@@ -46,7 +46,7 @@ import type { Change } from "@corvi/changes/record";
 import type { Changes } from "../integrations/api/capabilities.ts";
 import { startRequestedAgent } from "../change-workflow/server/agent.ts";
 import { attachOnCreate } from "../change-workflow/server/workflow.ts";
-import { runCreateActionsFor } from "../actions/server/run.ts";
+import { runCreateScriptsFor } from "../scripts-and-prompts/server/run.ts";
 import { announce } from "../capabilities/bus.ts";
 import { repoStates } from "./checkouts.ts";
 import { guard } from "../capabilities/web.ts";
@@ -125,9 +125,9 @@ export const changeRoutes = guard({
             workflowProblem === undefined
               ? []
               : [{ integration: "workflow", ok: false, error: workflowProblem }];
-          // What a new worktree needs before it is used (`onCreate` actions), in the ones that
+          // What a new worktree needs before it is used (`onCreate` scripts), in the ones that
           // were made: a checkout that failed is set up by its retry.
-          const actions = yield* runCreateActionsFor(change, run.checkedOut);
+          const setUp = yield* runCreateScriptsFor(change, run.checkedOut);
           // The agent the user asked for, once the change is set up and its workflow attached.
           // One that cannot start is reported with the rest, and leaves the change as it is.
           const agentProblem = body.startAgent === true ? yield* startRequestedAgent(change) : undefined;
@@ -148,7 +148,7 @@ export const changeRoutes = guard({
           return json(
             {
               change,
-              provision: [...run.provision, ...jira, ...workflow, ...actions, ...agent],
+              provision: [...run.provision, ...jira, ...workflow, ...setUp, ...agent],
               refresh: run.refresh,
               changeDir: changeDir(change),
             },
@@ -227,11 +227,11 @@ export const changeRoutes = guard({
             return json({ needsForce: result.needsForce, reasons: result.reasons }, 409);
           // A worktree this edit made is as fresh as one made at creation, and is set up the
           // same way; the change's other worktrees already were.
-          const actions = yield* runCreateActionsFor(result.change, result.checkedOut);
+          const setUp = yield* runCreateScriptsFor(result.change, result.checkedOut);
           // The same shape a create gives: the change, and what its checkouts reported.
           return json({
             change: result.change,
-            provision: [...result.provision, ...actions],
+            provision: [...result.provision, ...setUp],
             refresh: result.refresh,
             notes: result.notes,
           });
@@ -276,9 +276,9 @@ export const changeRoutes = guard({
           const { checkedOut, ...reopened } = yield* reopenChange(c);
           // Cancelling removed the worktrees, so the ones reopening made are new: set up as at
           // creation, once the shelved work is back on them.
-          const actions = yield* runCreateActionsFor(reopened.change, checkedOut);
+          const setUp = yield* runCreateScriptsFor(reopened.change, checkedOut);
           yield* Effect.sync(() => announce("changes"));
-          return json({ ...reopened, provision: [...reopened.provision, ...actions] });
+          return json({ ...reopened, provision: [...reopened.provision, ...setUp] });
         }),
       ),
   },

@@ -5,7 +5,6 @@
     "": {
       "name": "corvi",
       "dependencies": {
-        "@corvi/actions": "workspace:*",
         "@corvi/agents": "workspace:*",
         "@corvi/antigravity-harness": "workspace:*",
         "@corvi/azure-devops": "workspace:*",
@@ -19,6 +18,7 @@
         "@corvi/markdown": "workspace:*",
         "@corvi/opencode-harness": "workspace:*",
         "@corvi/repositories": "workspace:*",
+        "@corvi/scripts-and-prompts": "workspace:*",
         "@corvi/shell": "workspace:*",
         "@corvi/terminals": "workspace:*",
         "@corvi/test-support": "workspace:*",
@@ -75,7 +75,6 @@
       "name": "@corvi/server",
       "version": "0.0.0",
       "dependencies": {
-        "@corvi/actions": "workspace:*",
         "@corvi/agents": "workspace:*",
         "@corvi/antigravity-harness": "workspace:*",
         "@corvi/azure-devops": "workspace:*",
@@ -91,6 +90,7 @@
         "@corvi/opencode-harness": "workspace:*",
         "@corvi/pi-harness": "workspace:*",
         "@corvi/repositories": "workspace:*",
+        "@corvi/scripts-and-prompts": "workspace:*",
         "@corvi/shell": "workspace:*",
         "@corvi/terminals": "workspace:*",
         "@corvi/workflows": "workspace:*",
@@ -220,16 +220,6 @@
         "@corvi/test-support": "workspace:*",
       },
     },
-    "packages/actions": {
-      "name": "@corvi/actions",
-      "version": "0.0.0",
-      "dependencies": {
-        "@corvi/contracts": "workspace:*",
-        "@corvi/markdown": "workspace:*",
-        "@corvi/terminals": "workspace:*",
-        "effect": "catalog:",
-      },
-    },
     "packages/agents": {
       "name": "@corvi/agents",
       "version": "0.0.0",
@@ -309,6 +299,16 @@
         "@corvi/test-support": "workspace:*",
       },
     },
+    "packages/scripts-and-prompts": {
+      "name": "@corvi/scripts-and-prompts",
+      "version": "0.0.0",
+      "dependencies": {
+        "@corvi/contracts": "workspace:*",
+        "@corvi/markdown": "workspace:*",
+        "@corvi/terminals": "workspace:*",
+        "effect": "catalog:",
+      },
+    },
     "packages/shell": {
       "name": "@corvi/shell",
       "version": "0.0.0",
@@ -359,13 +359,13 @@
         "@codemirror/search": "^6.7.3",
         "@codemirror/state": "^6.7.6",
         "@codemirror/view": "^6.44.2",
-        "@corvi/actions": "workspace:*",
         "@corvi/agents": "workspace:*",
         "@corvi/change-workflow": "workspace:*",
         "@corvi/changes": "workspace:*",
         "@corvi/client": "workspace:*",
         "@corvi/contracts": "workspace:*",
         "@corvi/markdown": "workspace:*",
+        "@corvi/scripts-and-prompts": "workspace:*",
         "@corvi/terminals": "workspace:*",
         "@corvi/ui-file-browser": "workspace:*",
         "@lezer/highlight": "^1.2.5",
@@ -549,8 +549,6 @@
 
     "@codemirror/view": ["@codemirror/view@6.44.2", "", { "dependencies": { "@codemirror/state": "^6.7.0", "crelt": "^1.0.6", "style-mod": "^4.1.0", "w3c-keyname": "^2.2.4" } }, "sha512-7yxTh7+iCbxIV9QCJAVlkYjWV/TCHD0zmLIaIR3NOb47YpCWwVUuFUnHwkRC3z+8cXNgeJzrCy4QtlR3fVt5kg=="],
 
-    "@corvi/actions": ["@corvi/actions@workspace:packages/actions"],
-
     "@corvi/agents": ["@corvi/agents@workspace:packages/agents"],
 
     "@corvi/antigravity": ["@corvi/antigravity@workspace:integrations/antigravity"],
@@ -594,6 +592,8 @@
     "@corvi/pi-harness": ["@corvi/pi-harness@workspace:integrations/pi/harness"],
 
     "@corvi/repositories": ["@corvi/repositories@workspace:packages/repositories"],
+
+    "@corvi/scripts-and-prompts": ["@corvi/scripts-and-prompts@workspace:packages/scripts-and-prompts"],
 
     "@corvi/server": ["@corvi/server@workspace:apps/server"],
 

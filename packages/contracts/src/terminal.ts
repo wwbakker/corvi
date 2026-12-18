@@ -144,7 +144,7 @@ export type TerminalWindow = {
   attentionReason?: AttentionReason;
   /** The presenter's own words to carry beside the name, e.g. what the agent just answered. */
   note?: string;
-  /** Whether something still runs in any of its panes: a command, an action run, an editor, an
+  /** Whether something still runs in any of its panes: a command, a script run, an editor, an
    * agent in a turn. Closing it would end that, so the page asks first. */
   busy?: boolean;
   active: boolean;

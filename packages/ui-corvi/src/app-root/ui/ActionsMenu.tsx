@@ -5,6 +5,9 @@ import { useLeaderMenu } from "../keyboard/leader.tsx";
 
 export type Action = {
   label: string;
+  /** What tells it apart from the menu's other entries, when its label may not: a script and a
+   * prompt can share one. The label when absent. */
+  key?: string;
   disabled?: boolean;
   /** Set apart by a line above it: the destructive ones should not sit flush with the rest. */
   separated?: boolean;
@@ -95,7 +98,7 @@ export function ActionsMenu({
         <div className="menu-items" ref={itemsRef} data-leader-menu>
           {actions.map((action) => (
             <button
-              key={action.label}
+              key={action.key ?? action.label}
               className={action.separated ? "separated" : undefined}
               disabled={action.disabled}
               title={action.title}

@@ -2,7 +2,7 @@
  * offers at the caret, inside the frontmatter only. The lint half is `fieldProblems`, pinned in
  * packages/markdown/test/fields.test.ts. */
 import { expect, test } from "bun:test";
-import { actionFields } from "@corvi/actions/fields";
+import { promptFields } from "@corvi/scripts-and-prompts/fields";
 
 import { fieldCompletions, type FieldCompletion } from "../src/editor/client/frontmatterFields.ts";
 
@@ -19,7 +19,7 @@ const at = (
   const pos = marked.indexOf("|");
   if (pos < 0 || marked.indexOf("|", pos + 1) >= 0) throw new Error(`one | marks the caret: ${marked}`);
   const text = marked.slice(0, pos) + marked.slice(pos + 1);
-  const result = fieldCompletions(actionFields, text, pos, explicit);
+  const result = fieldCompletions(promptFields, text, pos, explicit);
   if (result === null) return null;
   return { from: result.from, labels: result.options.map((one) => one.label), options: result.options };
 };
@@ -32,19 +32,19 @@ test("a key at a line's start offers the fields not written yet", () => {
   expect(offered?.from).toBe("---\nlabel: A\n".length);
   // An empty line offers only when asked.
   expect(at("---\nlabel: A\n|\n---\n")).toBeNull();
-  expect(at("---\nlabel: A\n|\n---\n", true)?.labels).toContain("kind");
+  expect(at("---\nlabel: A\n|\n---\n", true)?.labels).toContain("submit");
 });
 
 test("a value after its key offers the field's closed set", () => {
-  expect(at("---\nkind: |\n---\n")?.labels).toEqual(["prompt", "command"]);
+  expect(at("---\ntarget: |\n---\n")?.labels).toEqual(["active", "agent", "new"]);
   expect(at("---\nsubmit: t|\n---\n")?.labels).toEqual(["true", "false"]);
   // A free-text field has nothing to offer.
   expect(at("---\nstart: |\n---\n")).toBeNull();
 });
 
 test("right after the colon a value brings its own space", () => {
-  const offered = at("---\nkind:|\n---\n");
-  expect(offered?.options.map((one) => one.apply)).toEqual([" prompt", " command"]);
+  const offered = at("---\ntarget:|\n---\n");
+  expect(offered?.options.map((one) => one.apply)).toEqual([" active", " agent", " new"]);
 });
 
 test("a list's items come from its set, in a flow list or a block list", () => {

@@ -70,7 +70,7 @@ export const textSizeChord = (e: Keyish & { readonly code: string }): TextSizeCh
  *
  * The host keeps them with the session: a session that ends takes them along (a crashed run
  * leaves nothing stale), and a kept window holds them for the presenter. */
-export const COMMAND_ACTION_OPTION = "@corvi_action";
+export const COMMAND_LABEL_OPTION = "@corvi_command";
 export const COMMAND_EXIT_OPTION = "@corvi_exit";
 export const COMMAND_NOTIFY_OPTION = "@corvi_notify";
 
@@ -110,7 +110,7 @@ export type NewWindowOptions = {
   };
   readonly cwd?: string;
   /** Whether the new window becomes the active tab, or stays in the background for work that is
-   * not the user's current attention (an action, a subagent). Defaults to background. */
+   * not the user's current attention (a script, a subagent). Defaults to background. */
   readonly intent?: "activate" | "background";
   /** Where the change env is seeded from when `cwd` is a checkout: the change's own directory. */
   readonly envDir?: string;

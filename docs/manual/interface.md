@@ -44,7 +44,7 @@ A terminal window is created only by an explicit open. **+**, or its leader key,
 that creates one, normally in the current window's working directory, and the window it opens
 becomes the current one; a change with no window and no browser tab shows one of its views over the
 whole page, under that **+**, and nothing is started just by arriving at the page. Opening a dashboard does not
-start a terminal either. Background work that opens a window — an action run, a subagent — leaves
+start a terminal either. Background work that opens a window — a script run, a subagent — leaves
 the terminal you are looking at selected.
 
 A remote workspace that cannot be reached stays selectable in the workspace menu; the menu and
@@ -219,7 +219,7 @@ when cancelled, **Reopen** instead of that menu. Renaming is the menu's **Rename
 entry, which opens a field in place of the name. Under the title row is the change's **tab
 row**: **+** for a new window, then the change's terminal windows with their status marks and its
 [browser tabs](#browser-tabs), in one order you set by dragging.
-A window you open takes the leading place in that group; background work — an action run, a
+A window you open takes the leading place in that group; background work — a script run, a
 subagent — appears at its end.
 In the desktop app the title row is the window's title bar — the part you drag the window by — and
 the tab row under it is not part of that drag area.
@@ -274,9 +274,10 @@ selector and the action menus are held back until it recovers.
 
 The title row's **Actions** menu is the change's and the window's at once: **Harnesses…** opens
 the change's shell-pane and subagent harness-profile choices; the change's endings
-first, then the actions that fit the window you are on — a prompt for the agent window you are
-looking at, a command for a plain shell — and the terminal cheat sheet. Each
-action is a file on disk, made and edited in the
+first, then the [scripts and the prompts](configuration.md#scripts-and-prompts) that fit the window
+you are on — a script for a plain shell, a prompt for the agent window you are looking at, and
+those that start or find their own window anywhere — and the terminal cheat sheet. Each script and
+prompt is a file on disk, made and edited in the
 [Configuration view](configuration.md#the-configuration-view); a checkout's own are in the
 change's **Files** tab.
 
@@ -428,7 +429,7 @@ into the pane and sends them (press it again after clearing the session). **Stop
 changes it started keep running. The orchestrator reads the
 queue of marked entries, oldest first, and for each one it starts: the entry becomes a change (as
 **Convert to change** makes it), the change gets the entry's workflow, and an agent is started in it
-on the "Follow the workflow" action's prompt, with the change's own harness profile. Before it starts
+on the "Follow the workflow" prompt, with the change's own harness profile. Before it starts
 anything, the orchestrator merges the queued entries that report the same thing into one (and open
 entries that duplicate a queued one into that one), so each becomes one change. It decides the
 order, holds back entries that would edit the same code (saying why in a comment on the entry), and
@@ -556,7 +557,7 @@ walks the same list of surfaces as `screens`, plus the two only a running instan
 change's terminal page (typed into its own shell) and the Appearance section of Settings. The
 change pages need a change on the instance — seed an isolated one — and are skipped, and named in
 the output, when there is none. A brand-new instance is a normal target: a surface whose setup
-needs content it does not have (an action file to edit, an uncommitted change to review) is
+needs content it does not have (a script or prompt file to edit, an uncommitted change to review) is
 skipped with the reason, and the rest are still pictures. A surface that does not arrive is
 reported and fails the command. Words on the command line choose surfaces by part of their name (`bun run shot feedback settings`;
 a word that matches nothing is refused with the list of names), and `--click <selector>`, repeated,

@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 import type { Change } from "@corvi/changes/record";
 import { resolveReference, type ScopedFileInput } from "@corvi/markdown/scoped";
-import { actionDiscoveryFor } from "../src/actions/server/run.ts";
+import { promptDiscoveryFor } from "../src/scripts-and-prompts/server/run.ts";
 import { discoverFor } from "../src/change-workflow/server/workflow.ts";
 import { harnessProfileDiscoveryFor } from "../src/harnesses/server/selection.ts";
 import { discoveryFor as subagentDiscoveryFor } from "../src/subagents/server/run.ts";
@@ -50,13 +50,13 @@ const named = (
 };
 
 test("a workspace with no files of its own lists and names the shipped files of every kind", async () => {
-  const actions = await runEffect(actionDiscoveryFor(change));
+  const prompts = await runEffect(promptDiscoveryFor(change));
   const harnesses = await runEffect(harnessProfileDiscoveryFor(change));
   const subagents = await runEffect(subagentDiscoveryFor(change));
   const workflows = await runEffect(discoverFor(change));
   const kinds = [
-    { name: "brief", listed: actions.actions, all: actions.all },
-    { name: "workflow", listed: actions.actions, all: actions.all },
+    { name: "brief", listed: prompts.entries, all: prompts.all },
+    { name: "workflow", listed: prompts.entries, all: prompts.all },
     { name: "claude", listed: harnesses.profiles, all: harnesses.all },
     { name: "reviewer", listed: subagents.profiles, all: subagents.all },
     { name: "plan", listed: workflows.steps, all: workflows.allSteps },

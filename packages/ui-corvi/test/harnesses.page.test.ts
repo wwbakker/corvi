@@ -118,7 +118,7 @@ test.skipIf(!usable)(
     expect(dock.scrolls).toBe(true);
     // The dock ends where the editor does: its own frame, never clipped by the window.
     const bottoms = await page.evaluate(() => ({
-      editor: document.querySelector(".action-editor .md-editor")?.getBoundingClientRect().bottom,
+      editor: document.querySelector(".file-editor-body .md-editor")?.getBoundingClientRect().bottom,
       dock: document.querySelector(".harness-docs")?.getBoundingClientRect().bottom,
     }));
     expect(bottoms.dock).toBe(bottoms.editor);
@@ -139,7 +139,7 @@ test.skipIf(!usable)(
     expect(view).toContain("excluded · inherited");
     expect(view).toContain("adversarial-review");
     // The field documentation is docked beside it and names the harness fields.
-    const fields = await page.locator(".harness-docs .action-docs .field h4 code").allTextContents();
+    const fields = await page.locator(".harness-docs .field-docs .field h4 code").allTextContents();
     expect(fields).toContain("harness");
     expect(fields).toContain("basedOnHarnessProfile");
     expect(fields).toContain("extensions");

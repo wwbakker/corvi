@@ -29,7 +29,7 @@ export type Reopened = {
   readonly change: Change;
   readonly provision: readonly ProvisionResult[];
   readonly refresh: readonly RefreshOutcome[];
-  /** The repositories whose checkouts were made again: the ones whose `onCreate` actions run. */
+  /** The repositories whose checkouts were made again: the ones whose `onCreate` scripts run. */
   readonly checkedOut: readonly string[];
   readonly restored: readonly RestoredShelf[];
 };

@@ -8,7 +8,7 @@
  * can adjust one thing — say, its model — without restating the environment. `harness:` names the
  * program, exactly as it does in a harness profile.
  *
- * Parsing is pure and total, exactly like `@corvi/actions/model`: a file is either one well-formed
+ * Parsing is pure and total, exactly like `@corvi/scripts-and-prompts/script`: a file is either one well-formed
  * `SubagentProfile` or a list of reasons it is not, and a malformed file is listed with its
  * reasons rather than hidden. Model and effort are checked loosely on purpose — a model catalog
  * changes with the harness, so an unknown id is a runtime concern, never a parse failure. An
@@ -40,7 +40,7 @@ export type SubagentProfile = HarnessProfileFields & {
   readonly phases?: readonly ChangePhase[];
   /** Whether it is offered at all; `enabled: false` turns it off without deleting it. */
   readonly enabled: boolean;
-  /** The initial prompt, rendered with the action placeholder facts when an instance is
+  /** The initial prompt, rendered with the script and prompt placeholder facts when an instance is
    * created. */
   readonly body: string;
 };

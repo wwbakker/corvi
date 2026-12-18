@@ -113,7 +113,7 @@ const openAgentSessions = (
     })
     .map(({ pane, harness, sessionId }) => ({ pane, harness, sessionId }));
 
-/** The raw window a host session presents as. A labelled one (an action run) uses the label as
+/** The raw window a host session presents as. A labelled one (a script run) uses the label as
  * its name and lets the presenter speak; a plain shell uses its directory. `title` is the name the
  * user gave it, which the presenter shows in place of either; `place` is where the shell is now
  * and `terminalTitle` what the terminal calls itself, which the presenter prefers in that order;
@@ -139,7 +139,7 @@ export const hostRaw = (
     ...(session?.title !== undefined ? { terminalTitle: session.title } : {}),
     // What the pane is running now, which is what `running`-style presentation wants: a shell at a
     // prompt names itself, a job names itself, and neither is the directory the window was opened
-    // in. A labelled window keeps the label's own "sh": its action says what it is, and the
+    // in. A labelled window keeps the label's own "sh": its script says what it is, and the
     // command string it runs is already the better answer for its detail.
     command: record.label !== undefined ? "sh" : (session?.job ?? record.command ?? "sh"),
     active: record.active,
@@ -167,8 +167,8 @@ const statusFor = (session: SessionInfo | undefined): AgentStatus | undefined =>
     session?.status,
   );
 
-/** The record as one pane of it presents: an action runs in the window's first pane, whose session id
- * is the window id, so only that pane carries the action's label and command. A shell split beside
+/** The record as one pane of it presents: a script runs in the window's first pane, whose session id
+ * is the window id, so only that pane carries the script's label and command. A shell split beside
  * the run is a plain shell, and is not "still running" for as long as it lives. */
 const paneRecord = (record: WindowRecord, pane: string): WindowRecord => {
   if (pane === record.id || (record.label === undefined && record.command === undefined)) return record;
@@ -296,7 +296,7 @@ export type EndedRun = {
   readonly label: string;
 };
 
-/** The session metadata that names the action whose successful end is announced without a window. */
+/** The session metadata that names the script whose successful end is announced without a window. */
 export const ENDED_RUN_METADATA = "announceEnd";
 
 /** The runs that ended well with no window left to say so, from the dead sessions the host retains

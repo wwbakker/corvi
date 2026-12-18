@@ -14,7 +14,7 @@ export const EXIT = {
   usage: 2,
   /** No server answered, or none owned the named change. */
   noServer: 3,
-  /** The server refused the request: unknown change/action/subagent, or a refused transition. */
+  /** The server refused the request: unknown change/script/prompt/subagent, or a refused transition. */
   refused: 4,
   /** An await ended without an answer: the window was lost, or a turn was interrupted or failed. */
   lost: 5,

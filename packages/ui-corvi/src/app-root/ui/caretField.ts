@@ -1,10 +1,10 @@
-/** Which field of an action file a line belongs to, for the editor's documentation panel to
+/** Which field of a frontmatter file a line belongs to, for the editor's documentation panel to
  * follow the caret with. Pure: the editor's text and the caret's 1-based line go in, the
  * frontmatter key — or `body`, below the frontmatter — comes out.
  *
- * The regions are `@corvi/actions/model`'s: a file opens with `---`, carries its fields until
+ * The regions are `@corvi/markdown/frontmatter`'s: a file opens with `---`, carries its fields until
  * the next `---`, and the body is everything below that. Inside the frontmatter a key line
- * (`kind:`) names the field, and the lines under it — a phase list, a wrapped value — belong to
+ * (`target:`) names the field, and the lines under it — a phase list, a wrapped value — belong to
  * it. A blank line or a comment belongs to no field. An undocumented key reports itself and
  * nothing lights: the panel matches what comes out against the fields it has entries for. */
 

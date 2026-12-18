@@ -14,16 +14,10 @@ import { Schema } from "effect";
 
 import { FileRootRefSchema } from "./files.ts";
 
-/** The file types Corvi reads. A script (a shell command Corvi runs) and a prompt (text it sends to
- * an agent) are the two kinds of action: the action menu offers both, and the extension says which
- * one a file is. */
+/** The file types Corvi reads. A script is a shell command Corvi runs; a prompt is text it sends to
+ * an agent. The change's menu offers both. */
 export const CONFIG_FILE_TYPES = ["script", "prompt", "harness", "subagent", "step", "workflow"] as const;
 export type ConfigFileType = (typeof CONFIG_FILE_TYPES)[number];
-
-/** The types the action menu runs, and the kind of action each one is. */
-export const ACTION_FILE_KINDS = { script: "command", prompt: "prompt" } as const;
-export type ActionFileType = keyof typeof ACTION_FILE_KINDS;
-export const isActionFileType = (type: ConfigFileType): type is ActionFileType => type in ACTION_FILE_KINDS;
 
 /** Each type's extension, the dot included. */
 export const CONFIG_FILE_EXTENSIONS: Readonly<Record<ConfigFileType, string>> = {

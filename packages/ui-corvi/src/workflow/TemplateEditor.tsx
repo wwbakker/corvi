@@ -247,7 +247,7 @@ export function TemplateEditor({
         </div>
       )}
       {showingSource ? (
-        <div className="action-editor">
+        <div className="file-editor-body">
           <MarkdownEditor
             fill
             value={draft}

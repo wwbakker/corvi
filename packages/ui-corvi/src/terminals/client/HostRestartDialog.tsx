@@ -45,7 +45,7 @@ export function HostRestartDialog({
 
       {status.identity !== null && (
         <p className="hint">
-          This server is using a terminal host it did not start. A restart ends every shell, agent and action
+          This server is using a terminal host it did not start. A restart ends every shell, agent and script
           run inside the old one — its windows come back empty.
         </p>
       )}

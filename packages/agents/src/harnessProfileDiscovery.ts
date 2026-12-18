@@ -1,7 +1,7 @@
 /** Which harness profiles a change can use, and what one resolves to — pure, over files already
  * read.
  *
- * Discovery is the same rule as actions and subagent profiles (repository > workspace >
+ * Discovery is the same rule as scripts, prompts and subagent profiles (repository > workspace >
  * built-in, with the same id in two repositories kept apart). Resolution walks the
  * `basedOnHarnessProfile:` chain from the selected file to a built-in end and merges the fields
  * along the way: scalars — nearest wins, absent inherits; sections — a mode replaces the section,

@@ -455,7 +455,7 @@ export function Sidebar({
         {changes && live.length === 0 && <p className="hint">nothing in progress</p>}
       </div>
 
-      {/* Not under a change, because they are not about one: the core's own Actions page first,
+      {/* Not under a change, because they are not about one: the core's own Configuration view first,
           then the extensions' pages, offered as the server lists them — a context without the
           extension has no entry, not an empty one. Settings stays hardcoded below: it is the
           core's own too, but where you go once in a while rather than while working. */}

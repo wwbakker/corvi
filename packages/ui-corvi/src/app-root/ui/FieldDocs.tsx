@@ -1,6 +1,6 @@
 /** The documentation panel beside a file editor: every field the file vocabulary has, what it is
  * for, the values it takes and what an absent one means. The entries are the owning package's
- * field specs (`@corvi/actions/fields`, `@corvi/agents/fields`, `@corvi/change-workflow/fields`)
+ * field specs (`@corvi/scripts-and-prompts/fields`, `@corvi/agents/fields`, `@corvi/change-workflow/fields`)
  * — the same ones the form and the text editor's completion read; this renders them and lights
  * the one being edited, scrolling it into view. */
 import { type JSX, useEffect, useRef } from "react";
@@ -60,7 +60,7 @@ export function FieldDocs({
     lit.current?.scrollIntoView({ block: "nearest" });
   }, [highlight]);
   return (
-    <aside className="action-docs" aria-label={ariaLabel}>
+    <aside className="field-docs" aria-label={ariaLabel}>
       <h3>{title}</h3>
       <p className="hint">the field you are editing is lit</p>
       {docs.map((doc) => (

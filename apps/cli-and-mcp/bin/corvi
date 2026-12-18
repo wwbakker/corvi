@@ -9,7 +9,7 @@
 # really lives in is the checkout whose CLI runs, so nothing is baked in at install time.
 #
 # Everything after the command name is the CLI's own (apps/cli-and-mcp/src/main.ts): bare `corvi`
-# prints its usage, and `corvi change`, `corvi action`, `corvi subagent` print theirs.
+# prints its usage, and `corvi change`, `corvi script`, `corvi prompt`, `corvi subagent` print theirs.
 set -eu
 
 # Resolved through symlinks first: a linked copy self-locates beside the link, and there is no

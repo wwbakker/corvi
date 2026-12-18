@@ -51,7 +51,7 @@
  *
  * A git repository, its commit pinned (dates and identity) so the hash the change shows is the
  * same every time, and two changes created through the API whose dates are then fixed to the
- * instant the page's frozen clock is about. The actions, harnesses and profiles are files written
+ * instant the page's frozen clock is about. The prompts, harnesses and profiles are files written
  * beside that config before the server starts. Azure DevOps's page, the two dashboard cards
  * whose rows need a login and the overview card's server-computed facts row are answered on the
  * page (`stubFixtureServices`), so no picture is a report of this machine's CLI or its `gh`/`az`
@@ -380,7 +380,7 @@ it changes.
 A merge gate, and not a baseline: a person reads the gallery and decides.
 `;
 
-/** The fixture: a repository with one commit and a GitHub-looking origin, the global actions,
+/** The fixture: a repository with one commit and a GitHub-looking origin, the workspace's prompts,
  * harnesses and profiles, a directory no change owns, and the two changes the pages are about. */
 const makeFixture = async (url: string): Promise<void> => {
   const repo = join(FIXTURE, "example-api");
@@ -394,13 +394,13 @@ const makeFixture = async (url: string): Promise<void> => {
   // smallest file that parses, so an editor has something to open.
   const configDir = join(dirname(FIXTURE_CONFIG), "workspaces", "default");
   await writeFixtureFile(
-    join(configDir, "actions", "sharpen-plan.prompt.md"),
-    "---\nlabel: Sharpen the plan\nkind: prompt\ntarget: agent\nstart: pi\n---\n" +
+    join(configDir, "prompts", "sharpen-plan.prompt.md"),
+    "---\nlabel: Sharpen the plan\ntarget: agent\nstart: pi\n---\n" +
       "Read {plan} for {id} and ask the three questions that would change it most.\n",
   );
   await writeFixtureFile(
-    join(configDir, "actions", "summarise-changes.prompt.md"),
-    "---\nlabel: Summarise the local changes\nkind: prompt\ntarget: active\n---\n" +
+    join(configDir, "prompts", "summarise-changes.prompt.md"),
+    "---\nlabel: Summarise the local changes\ntarget: active\n---\n" +
       "Say in a paragraph what changed in {id}, and what it is for.\n",
   );
   await writeFixtureFile(

@@ -68,7 +68,7 @@ export function BuiltinView({
           : there, that file is read instead.
         </p>
       )}
-      <div className="action-editor">
+      <div className="file-editor-body">
         <CodeEditor
           fill
           readOnly

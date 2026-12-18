@@ -49,8 +49,8 @@ export type SettingsOverrides = {
   terminalLinkClick?: string;
   /** What a left click on a web link in Corvi's own pages does, the same way. */
   pageLinkClick?: string;
-  /** Retired: the text that used to replace the `brief` action's body. The server moves it into
-   * `brief.md` at the same scope on its next start and drops the key. */
+  /** Retired: the text that used to replace the `brief` prompt's body. The server moves it into
+   * a `brief.prompt.md` of the user's on its next start and drops the key. */
   ideationPrompt?: string;
   /** The starting text of a new idea's PLAN.md, seeded into the wizard's plan editor: literal
    * Markdown, nothing filled in. An empty value means no template — a plan starts empty. */
@@ -152,6 +152,8 @@ export type ConfigFile = SettingsOverrides & {
   typedFilesConverted?: boolean;
   /** Whether Global's configuration folders were retired into the workspaces, once. */
   globalFilesRetired?: boolean;
+  /** Whether each workspace's `actions/` folder was split into `scripts/` and `prompts/`, once. */
+  scriptsAndPromptsSplit?: boolean;
   /** The contexts you switch between, as the file holds them. Decoded with the per-item
    * tolerance in `workspacesFrom`, so the schema sees them more loosely than this. */
   workspaces?: Workspace[];

@@ -9,7 +9,7 @@ import { budget, until } from "@corvi/test-support/wait";
 export const configRow = (page: Page, path: string): Locator =>
   page.locator(`.configuration-tree .fb-tree [data-path="${path}"]`);
 
-/** Open every folder on the way to `path` (`Global/actions/brief.prompt.md`), then the file. */
+/** Open every folder on the way to `path` (`default/prompts/review/brief.prompt.md`), then the file. */
 export const openConfigFile = async (page: Page, path: string): Promise<void> => {
   const parts = path.split("/");
   for (let depth = 1; depth < parts.length; depth++) {

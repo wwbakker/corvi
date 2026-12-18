@@ -4,6 +4,7 @@ import type { Locator, Page } from "playwright";
 import { waitFor } from "@corvi/test-support/wait";
 import { fakeChanges } from "./page/changes.ts";
 import { usePageHarness } from "./page/harness.ts";
+import type { FakeRequest } from "./page/server.ts";
 import { configRow, openConfigFile } from "./page/configuration.ts";
 import { fakeWorkflow, type FakeWorkflow } from "./page/workflow.ts";
 
@@ -167,12 +168,20 @@ test.skipIf(!usable)(
     );
     expect(myImplement()).toContain("label: Implement");
 
-    // The title row's step button hands the workflow to the agent first: the `workflow` action.
+    // The title row's step button hands the workflow to the agent first: the `workflow` prompt, sent
+    // through the prompts' route by its key.
     await page.locator("button.workflow-step").click();
-    expect(await page.locator(".menu-items button").first().textContent()).toBe("Follow the workflow");
+    const follow = page.locator(".menu-items button").first();
+    expect(await follow.textContent()).toBe("Follow the workflow");
     if (process.env.CORVI_WORKFLOW_SHOTS)
       await page.screenshot({ path: join(process.env.CORVI_WORKFLOW_SHOTS, "step-menu.png") });
-    await page.keyboard.press("Escape");
+    await follow.click();
+    const sent = (): FakeRequest[] =>
+      fake().requests.filter(
+        (request) => request.method === "POST" && request.path === `/api/changes/${CHANGE}/prompts`,
+      );
+    await waitFor("the workflow prompt sent", async () => sent().length === 1);
+    expect(sent()[0]?.body).toMatchObject({ key: "builtin:workflow" });
 
     // No finishing from here (that is the step button's); the switch disables and enables.
     expect(await page.locator(".workflow-header button", { hasText: "Finish" }).count()).toBe(0);
@@ -256,7 +265,7 @@ test.skipIf(!usable)(
     );
     expect(await inspector.locator(".workflow-reference").count()).toBe(0);
     await page.locator("header button", { hasText: "YAML" }).click();
-    const yaml = await page.locator(".action-editor").textContent();
+    const yaml = await page.locator(".file-editor-body").textContent();
     expect(yaml).toContain("step: plan");
     expect(yaml).not.toContain("step: agent-review");
     expect(yaml).toContain("fresh eyes");
@@ -290,7 +299,7 @@ test.skipIf(!usable)(
     if (process.env.CORVI_WORKFLOW_SHOTS)
       await page.screenshot({ path: join(process.env.CORVI_WORKFLOW_SHOTS, "template-saved-copy.png") });
     await page.locator("header button", { hasText: "YAML" }).click();
-    const saved = await page.locator(".action-editor").textContent();
+    const saved = await page.locator(".file-editor-body").textContent();
     expect(saved).toContain("step: my-review");
     expect(saved).not.toContain("fresh eyes");
 
@@ -303,7 +312,7 @@ test.skipIf(!usable)(
       .locator('.workflow-node[data-step="human-review"] .tag', { hasText: "human-review" })
       .waitFor();
     await page.locator("header button", { hasText: "YAML" }).click();
-    expect(await page.locator(".action-editor").textContent()).toContain("step: human-review");
+    expect(await page.locator(".file-editor-body").textContent()).toContain("step: human-review");
   },
   60_000,
 );
@@ -735,7 +744,7 @@ test.skipIf(!usable)(
     const outcome = inspector.getByLabel("outcome");
     expect(await outcome.locator("option").allTextContents()).toEqual(["question"]);
     await page.locator("header button", { hasText: "YAML" }).click();
-    const yaml = (await page.locator(".action-editor").textContent()) ?? "";
+    const yaml = (await page.locator(".file-editor-body").textContent()) ?? "";
     expect(yaml).toContain("workflow: triage");
     expect(yaml).toContain("outcome: bug");
   },
@@ -1062,7 +1071,7 @@ blocks: [{ id: g, workflow: elsewhere, label: Group }]
     await drop("Triage", 0.65);
     await page.locator('.workflow-node.block[data-step="triage"]').waitFor();
     await page.locator("header button", { hasText: "YAML" }).click();
-    const yaml = (await page.locator(".action-editor").textContent()) ?? "";
+    const yaml = (await page.locator(".file-editor-body").textContent()) ?? "";
     expect(yaml).toMatch(/step: human-review\s*block: g/);
     expect(yaml).toMatch(/workflow: triage\s*block: g/);
   },

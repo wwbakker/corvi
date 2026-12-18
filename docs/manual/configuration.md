@@ -70,7 +70,7 @@ workspace's `settings`, where it overrides the global one key by key. The settin
   It is not a confinement boundary: the browser can navigate to `/`.
 - `worktreeCopy`: directory names to copy into new worktrees; see
   [what a new worktree inherits](changes.md#what-a-new-worktree-inherits).
-- `ideationPrompt` is retired: the **Send PLAN.md instructions** text is the `brief` action's
+- `ideationPrompt` is retired: the **Send PLAN.md instructions** text is the `brief` prompt's
   own file (`brief.prompt.md`). A value left in the config file is moved into a
   `brief.prompt.md` of yours the next time Corvi starts — the workspace's own for a workspace's
   value, every workspace's for the global one — and the key is removed.
@@ -117,14 +117,14 @@ say): its environment variable is a fallback rather than an override, so a store
 
 ## The Configuration view
 
-Actions, workflow steps and templates, harness profiles and subagent profiles are files, and the
+Scripts, prompts, workflow steps and templates, harness profiles and subagent profiles are files, and the
 sidebar's **Configuration** view (`/configuration`) is a file browser over them, with the open
 file's editor beside the tree. A file's extension says what it is:
 
 | Extension | What it is |
 | --- | --- |
-| `.script.md` | an action that runs a command (`kind: command`) |
-| `.prompt.md` | an action that sends a prompt (`kind: prompt`) |
+| `.script.md` | a [script](#scripts-and-prompts): a shell command Corvi runs |
+| `.prompt.md` | a [prompt](#scripts-and-prompts): text Corvi sends to an agent |
 | `.step.md` | a workflow step |
 | `.workflow.yaml` | a workflow template |
 | `.harness.md` | a harness profile |
@@ -173,7 +173,7 @@ below; the text is the file itself. Both edit the same draft, so switching loses
 rewrites only the field you change — your comments, the order of the keys and any key Corvi does
 not read stay as written — and choosing a field's default removes it from the file. When the
 frontmatter is not valid YAML the form steps aside until it is fixed in Text. The editor opens on
-the view you used last. The same editor, form and documentation serve actions, workflow steps,
+the view you used last. The same editor, form and documentation serve scripts, prompts, workflow steps,
 harness profiles and subagent profiles; each kind declares its fields once (its package's
 `fields.ts`) and every one of these surfaces reads that declaration.
 
@@ -182,11 +182,11 @@ since is not overwritten. Leaving a file with unsaved edits — another file, an
 asks first, as the settings page does. **Cancel** drops the draft.
 
 Files Corvi read before typed names (`actions/review.md`, `harnesses/pi-env.md`, …) are renamed
-once when Corvi starts: an action by its `kind`, the others by their folder. A file whose new name
+once when Corvi starts: a file in `actions/` by its `kind` (a script or a prompt), the others by their folder. A file whose new name
 is taken, or whose kind does not read, keeps its name and is reported; a plain `.md` made in those
 folders later stays a plain file.
 
-The files Corvi ships — its actions, workflow steps and templates, harness profiles and the
+The files Corvi ships — its prompts, workflow steps and templates, harness profiles and the
 `reviewer` subagent — are the **Built-in** folder, read where they are installed: a later version's
 text is the one you get. They are read-only. Opening one shows it with **Copy to** a workspace;
 the copy has the same name, so it hides the built-in in that workspace and is yours to edit or turn
@@ -214,59 +214,101 @@ name the same one (`workspace:…` or `builtin:…`, each rewrite logged); and t
 `global-retired/` beside the config file, which Corvi no longer reads. It runs once
 (`globalFilesRetired` in the config file).
 
-## Actions
+## Scripts and prompts
 
-Actions are files, one per action: YAML frontmatter for the delivery (`label`, `kind`,
-`target`, `start`, `submit`, `phases`, `notify`, `keepOpen`, `onCreate`, `enabled`) and the body
-for the prompt text or command. The terminal page's **Actions** menu runs them; they are edited in
-the [Configuration view](#the-configuration-view). Besides `brief`,
-Corvi ships `workflow` (**Follow the workflow**), the prompt the workflow step button's first entry
-pastes: it tells the agent to read the workflow and its current step through Corvi's tools and go
-on. Run from the **Actions** menu (or `corvi action run`) on a change with no workflow, it is
-refused: attach one on the **Workflow** tab first. An agent that reads the workflow before it is
-attached is told none is attached yet, to read it again in a moment, and to ask you rather than
-pick a template itself.
+A **script** is a shell command Corvi runs (`<name>.script.md`); a **prompt** is text Corvi sends to
+an agent (`<name>.prompt.md`). Each is one file: YAML frontmatter for where it goes and the body for
+the command or the text. The extension says which it is. They are edited in the
+[Configuration view](#the-configuration-view), and the change's menu in the title row lists them —
+the scripts, then the prompts — under the change's own entries; `corvi script list|run` and
+`corvi prompt list|run` (and the agent tools `script` and `prompt`) do the same.
 
-The body is filled with the change's facts when the action runs: `{id}`, `{title}`, `{branch}`,
-`{plan}` (the plan file's path), `{state}`, `{dir}` (the change's directory), `{repos}` (the names
-of its checkouts) and `{checkout}`: for a repository's own action the directory of the checkout it
-came from, and the change's directory for any other. A command gets them shell-quoted.
+A script's fields:
 
-A command into a new window closes its window when it ends. `keepOpen: true` keeps the window with
+| Field | What it says |
+| --- | --- |
+| `label` | how the menu names it (required) |
+| `target` | `active` (the shell you are on; the default) or `new` (a window of its own) |
+| `phases` | the change phases it is offered in; every phase when absent |
+| `notify` | `true`, `false` (the default) or `on-failure` |
+| `keepOpen` | keep its window when the command ends |
+| `onCreate` | also run it when a change gets a fresh worktree (`target: new` only) |
+| `enabled` | `false` turns it off |
+
+A prompt's fields:
+
+| Field | What it says |
+| --- | --- |
+| `label` | how the menu names it (required) |
+| `target` | `active` (the agent you are on; the default), `agent` (the window an agent runs in) or `new` |
+| `start` | what a started window runs: required for `new`, the fallback for `agent` with none running |
+| `submit` | press Enter after pasting; without it the text waits in the agent's editor |
+| `phases` | the change phases it is offered in; every phase when absent |
+| `enabled` | `false` turns it off |
+
+A script for the window you are on runs only in a plain shell, and a prompt for it only into an
+agent: the menu offers each only where it fits, and the CLI's run is refused elsewhere. A `kind:`
+line, which older files had, is ignored.
+
+Corvi ships two prompts. `brief` (**Send PLAN.md instructions**) is offered in Ideation. `workflow`
+(**Follow the workflow**) is the prompt the workflow step button's first entry pastes, and the
+first prompt of an agent a change starts on its workflow: it tells the agent to read the workflow
+and its current step through Corvi's tools and go on. Sent from the menu (or `corvi prompt run`) on
+a change with no workflow, it is refused: attach one on the **Workflow** tab first. An agent that
+reads the workflow before it is attached is told none is attached yet, to read it again in a
+moment, and to ask you rather than pick a template itself.
+
+The body is filled with the change's facts when it runs: `{id}`, `{title}`, `{branch}`, `{plan}`
+(the plan file's path), `{state}`, `{dir}` (the change's directory), `{repos}` (the names of its
+checkouts) and `{checkout}`: for a repository's own script or prompt the directory of the checkout
+it came from, and the change's directory for any other. A script gets them shell-quoted.
+
+A script into a new window closes its window when it ends. `keepOpen: true` keeps the window with
 its output, and `notify: true` tells you when the command ends and keeps the window too. With
 `notify: true` and `keepOpen: false` the window closes when the command succeeds, and you are still
 told; when it fails, the window stays so you can read what went wrong. `notify: on-failure` tells
 you only about a failure: a command that succeeds closes its window without a word, and one that
 fails keeps it and tells you.
 
-A command into a new window (`kind: command`, `target: new`) can also say `onCreate: true`: Corvi
-then runs it by itself, once, whenever a change gets a fresh worktree — when it is created (in the
-wizard or from feedback), when a repository is added to it, when a checkout's **Create worktree**
-retry makes one, and when it is reopened — to set that worktree up. It runs only
-when at least one new worktree was made, and a repository's own `onCreate` action only when that
-repository's worktree is one of them: a checkout used in place is yours, already set up, and a
-worktree that was already there is not set up again. When one checkout fails, the worktrees made
-beside it are still set up, and the failed one is when its retry makes its worktree; a workspace
-action runs both times. A worktree that is there but whose checkout is
-reported as failed (it is on another branch, say) has no such retry: run the action from the
-**Actions** menu. It runs from the change's directory, like any action, in
-a window of its own, so creating the change does not wait for it; a repository's own action reaches
-its checkout with `{checkout}` (`cd {checkout} && …`), whatever the clone is called; `notify: on-failure` tells you only when it
-fails, as Corvi's own setup action does (`notify: true` tells you either way). One that is turned off, or not offered in the new change's phase, does not run, and one that
-cannot start is reported with the change's other provisioning problems without undoing the
-change. A checkout used in place never runs it: run it from the **Actions** menu there.
+A script into a new window (`target: new`) can also say `onCreate: true`: Corvi then runs it by
+itself, once, whenever a change gets a fresh worktree — when it is created (in the wizard or from
+feedback), when a repository is added to it, when a checkout's **Create worktree** retry makes one,
+and when it is reopened — to set that worktree up. It runs only when at least one new worktree was
+made, and a repository's own `onCreate` script only when that repository's worktree is one of them:
+a checkout used in place is yours, already set up, and a worktree that was already there is not set
+up again. When one checkout fails, the worktrees made beside it are still set up, and the failed one
+is when its retry makes its worktree; a workspace script runs both times. A worktree that is there
+but whose checkout is reported as failed (it is on another branch, say) has no such retry: run the
+script from the change's menu. It runs from the change's directory, like any script, in a window of
+its own, so creating the change does not wait for it; a repository's own script reaches its
+checkout with `{checkout}` (`cd {checkout} && …`), whatever the clone is called; `notify:
+on-failure` tells you only when it fails, as Corvi's own setup script does (`notify: true` tells you
+either way). One that is turned off, or not offered in the new change's phase, does not run, and one
+that cannot start is reported with the change's other provisioning problems without undoing the
+change. A checkout used in place never runs it: run it from the change's menu there.
 
-An action's key is its file's ([names, paths and keys](#the-configuration-view)). The same path
-in a more specific place hides the less specific one (repository, then workspace, then built-in):
-a checkout's `.corvi/actions/test.script.md` replaces the workspace's, and a workspace's
-`brief.prompt.md` the shipped briefing. Files at different paths are different actions,
-whatever their names. A file that does not parse is marked with its reasons
-rather than hidden: the Configuration view is where it gets fixed. `corvi action profile list`
-shows each file as written.
+A script's or a prompt's key is its file's ([names, paths and keys](#the-configuration-view)). The
+same path in a more specific place hides the less specific one (repository, then workspace, then
+built-in): a checkout's `.corvi/scripts/test.script.md` replaces the workspace's
+`scripts/test.script.md`, and a workspace's `brief.prompt.md` the shipped briefing. Files at
+different paths are different files, whatever their names, and a script and a prompt never hide
+each other. A file that does not parse is marked with its reasons rather than hidden: the
+Configuration view is where it gets fixed. `corvi script files` and `corvi prompt files` show each
+file as written.
+
+Scripts and prompts are Corvi's own: they are not handed to a harness as slash commands.
+
+Corvi used to call both **actions**, kept in a workspace's `actions/` folder with a `kind:` field
+(`command` or `prompt`). The first start of this version moves each workspace's
+`actions/**/*.script.md` to `scripts/` and `actions/**/*.prompt.md` to `prompts/`, at the same path
+below it, and takes the `kind:` line out of every script and prompt of the workspace. A file whose
+new place is taken stays where it is and is reported; other files in `actions/` stay. It runs once
+(`scriptsAndPromptsSplit` in the config file). A checkout's `.corvi/` is not converted: move its
+files yourself (Corvi's own setup script is `.corvi/scripts/setup.script.md`).
 
 ### Turning a file off
 
-Every action, workflow step, workflow template, harness profile and subagent profile has an
+Every script, prompt, workflow step, workflow template, harness profile and subagent profile has an
 `enabled` field, `true` when absent. **Turn off** and **Turn on**, in a file's right-click menu in
 the Configuration view, write `enabled: false` into the file or take it out, and change nothing
 else. A file that is off stays in the tree, dimmed, so it can be turned on again; elsewhere it is
@@ -274,14 +316,14 @@ not offered:
 
 | Kind | Turned off |
 | --- | --- |
-| Action | not in the Actions menu or `corvi action list`; running it is refused |
+| Script or prompt | not in the change's menu or `corvi script list` / `corvi prompt list`; running it is refused |
 | Workflow step | not in the toolbox or `corvi workflow library`; `workflow add` is refused, and workflows that already copied it are unaffected |
 | Workflow template | not offered to attach, or as a block in the toolbox; attaching it by name is refused |
 | Harness profile | not in the selectors, unless it is the one already selected; it still works as another profile's base |
 | Subagent profile | not offered to create or in `corvi subagent profile list`; `subagent create` is refused |
 
 A file that is off still hides the same path in the less specific places: turning off a
-workspace's copy of `brief` means the change has no such action, not that the built-in comes back.
+workspace's copy of `brief` means the change has no such prompt, not that the built-in comes back.
 That is how a built-in is turned off: copy it to the workspace and turn the copy off. The built-in
 harness profiles cannot be turned off; make a profile of yours based on one instead.
 
@@ -497,7 +539,7 @@ error. `model` and `effort` are passed to the resolved profile and are checked l
 model catalog changes with the harness. The rest of a profile's harness fields overlay the profile
 it is based on. `phases` limits when the profile is offered: a profile that names its phases is
 only offered in them, and `enabled: false` turns it off ([turning a file off](#turning-a-file-off)). The body is the initial prompt; `create` sends it rendered, with the same
-facts as an action (`{id}`, `{title}`, `{branch}`, `{plan}`, `{state}`, `{dir}`, `{repos}`) plus
+facts as a prompt (`{id}`, `{title}`, `{branch}`, `{plan}`, `{state}`, `{dir}`, `{repos}`) plus
 `{prompt}`, which the delegating task text fills in — or, without it, the task is appended as a
 final `## Task` section. An absent or empty task fills `{prompt}` with "Please await your initial
 instructions." (a body-less profile sends that text alone). A file that does not parse is marked

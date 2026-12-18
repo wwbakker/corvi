@@ -9,7 +9,7 @@
  * reads to draw the shell, the home page and the change.
  */
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
-import type { ActionSummaryDto } from "@corvi/contracts/actions";
+import type { PromptSummaryDto, ScriptSummaryDto } from "@corvi/contracts/scripts-and-prompts";
 import type {
   AppUpdateStatusDto,
   CardInfoDto,
@@ -84,7 +84,7 @@ export const WINDOWS: readonly TerminalWindowDto[] = [window];
  * extension there is to enable with the settings it declares. */
 export const settings: SettingsView = {
   path: "/home/me/.config/corvi/config.json",
-  file: { typedFilesConverted: true, globalFilesRetired: true },
+  file: { typedFilesConverted: true, globalFilesRetired: true, scriptsAndPromptsSplit: true },
   effective: {
     changesRoot: "/home/me/corvi/changes",
     archiveRoot: "/home/me/corvi/changes-archive",
@@ -291,7 +291,8 @@ export const changePage = (id: string, title: string): Record<string, unknown> =
     tagged: [],
     toMerge: [],
   } satisfies CompletionDto,
-  [`/api/changes/${id}/actions`]: [] satisfies ActionSummaryDto[],
+  [`/api/changes/${id}/scripts`]: [] satisfies ScriptSummaryDto[],
+  [`/api/changes/${id}/prompts`]: [] satisfies PromptSummaryDto[],
   // No completion has run, and an idea-like change has no checkouts.
   [`/api/changes/${id}/completion/progress`]: null,
   [`/api/changes/${id}/checkouts`]: [],

@@ -191,7 +191,7 @@ case "\${1:-}" in
     start)
         ;;
     *)
-        # Everything else is the CLI: change and action control over the running server. With no
+        # Everything else is the CLI: change, script and prompt control over the running server. With no
         # arguments it prints its usage, which is what bare corvi now means. Through the
         # checkout's own shim, which resolves its runner and its entry, so this installed file
         # names one path in the checkout and the CLI can move inside it.

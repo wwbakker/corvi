@@ -1,4 +1,4 @@
-/** Subagent profiles as files, against the same isolated config the actions tests use: a profile is
+/** Subagent profiles as files, against the same isolated config the scripts and prompts tests use: a profile is
  * any `.subagent.md`, in any folder; what the index says of it; what a change is offered; and the
  * shipped profile, read where it ships and turned off. */
 import { expect, test } from "bun:test";

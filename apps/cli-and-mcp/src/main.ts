@@ -94,7 +94,7 @@ export const run = async (
       throw new CliFailure("mcp takes no arguments or flags: a harness starts it as `corvi mcp`", EXIT.usage);
     }
     const [bare, bareCommand] = args.positionals;
-    const bareFamily = bare === "action" || bare === "subagent" || bare === "harness" ? bare : undefined;
+    const bareFamily = bare === "subagent" || bare === "harness" ? bare : undefined;
     // A bare group prints its usage; with flags it is a command missing its words, which the
     // grammar below refuses (exit 2) rather than answering with help.
     const onlyOutputFlags = [...args.flags.keys()].every((name) => name === "json");

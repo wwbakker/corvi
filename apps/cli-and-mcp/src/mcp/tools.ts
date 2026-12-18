@@ -1,6 +1,6 @@
 /**
  * The MCP tools, generated from the operation table: one tool per group (`change`, `workflow`,
- * `subagent`, `action`, `terminal`, …), each a flat object with an `operation` enum and every parameter of the
+ * `subagent`, `script`, `prompt`, `terminal`, …), each a flat object with an `operation` enum and every parameter of the
  * group's operations as an optional property. (A union per tool would state each operation's
  * own required fields, but Claude only accepts a tool input schema that is a plain object at the
  * top level.) The chosen operation's own schema and rules are applied when the tool runs, so a
@@ -35,7 +35,8 @@ export const CHANGE_TOOL_GROUPS: readonly ToolGroup[] = [
   "change",
   "workflow",
   "subagent",
-  "action",
+  "script",
+  "prompt",
   "terminal",
   "browser",
   "setup",
@@ -168,11 +169,12 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role, setup: PaneSetup) 
       "follow it unless they ask. Reusable workflow templates and workflow steps are under setup,",
       "not here.",
     ].join(" "),
-  action: () => "The actions this change may run: list them, then run one by its key.",
+  script: () => "The scripts (shell commands) this change may run: list them, then run one by its key.",
+  prompt: () => "The prompts this change may send to an agent: list them, then run one by its key.",
   terminal: (role, setup) =>
     [
       "This change's terminal windows, to read: list them, then screen with a window's id for what it shows",
-      "as text, with lines for the scrollback above it. Use it to see how a command or an action's window",
+      "as text, with lines for the scrollback above it. Use it to see how a command or a script's window",
       "is doing. It only looks: nothing is typed, and the user's view does not change. Without a window it",
       "reads the active one, which may be your own.",
       ...(offersSubagents(role, setup)
@@ -188,9 +190,9 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role, setup: PaneSetup) 
     ].join(" "),
   setup: () =>
     [
-      "Occasional configuration: the action, subagent and harness profile files (list, write, delete),",
-      "the harness programs and profiles, and the configured workspaces. A profile file is Markdown with",
-      "frontmatter; write takes its whole text as content. Also the reusable workflow templates (YAML)",
+      "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the",
+      "harness programs and profiles, and the configured workspaces. These files are written in the",
+      "Configuration view, or with your own tools. Also the reusable workflow templates (YAML)",
       "and workflow steps (Markdown) every change's workflow is copied from. A template's step usually",
       "points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes",
       "its label, kind, halt, phase and instructions from that file; a step without `step` is written",
@@ -467,8 +469,8 @@ export const serverInstructions = (role: Role, setup: PaneSetup = {}): string =>
   const subagents = offersSubagents(role, setup);
   return [
     role.role === "change"
-      ? `This pane belongs to Corvi change ${role.changeId}. These tools are its control plane: the change's record, ${subagents ? "subagents, " : ""}actions and configuration.`
-      : "Corvi's control plane for a change: its record, subagents, actions and configuration.",
+      ? `This pane belongs to Corvi change ${role.changeId}. These tools are its control plane: the change's record, ${subagents ? "subagents, " : ""}scripts, prompts and configuration.`
+      : "Corvi's control plane for a change: its record, subagents, scripts, prompts and configuration.",
     ...(subagents
       ? [
           "To delegate work, use the subagent tool: create or send, then await the turn you sent, then read its result.",

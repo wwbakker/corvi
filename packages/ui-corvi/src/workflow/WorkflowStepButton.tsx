@@ -3,8 +3,8 @@
  * halt, halt before what comes next, jump to another step, turn the workflow off — without opening
  * the Workflow tab. While the workflow is disabled the button stays, muted, to enable it again.
  *
- * Its first entry hands the workflow to the agent: the `workflow` action, which pastes a prompt
- * telling the agent to read the workflow and its current step through Corvi's tools, and go on. */
+ * Its first entry hands the workflow to the agent: the `workflow` prompt, which it pastes
+ * to tell the agent to read the workflow and its current step through Corvi's tools, and go on. */
 import { type JSX, type RefObject, useState } from "react";
 
 import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
@@ -34,11 +34,11 @@ export function WorkflowStepButton({
   blocked?: boolean;
   /** Open the change's Workflow tab. */
   onOpen: () => void;
-  /** The `workflow` action, when a scope has one: running it points the agent at the workflow.
+  /** The `workflow` prompt, when a scope has one: running it points the agent at the workflow.
    * When it does not fit the window you are on (a prompt for the window you are on, which is a
    * shell), it is named but disabled, with the reason. */
   follow?: { readonly label: string; readonly fits: boolean; readonly run: () => void };
-  /** The menu opened: the action list is read again, so an edited action shows. */
+  /** The menu opened: the prompt list is read again, so an edited prompt shows. */
   onMenuOpen?: () => void;
   /** The menu's button, for the leader key that opens it. */
   triggerRef?: RefObject<HTMLButtonElement | null>;

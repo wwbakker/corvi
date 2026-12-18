@@ -51,13 +51,20 @@ type Group = { readonly name: string; readonly title: string; readonly notes?: s
 const GROUPS: readonly Group[] = [
   { name: "change", title: "this change's record and lifecycle" },
   {
-    name: "action",
-    title: "the actions this change may run, and the files behind them",
-    notes: `An action is a file: <name>.script.md runs a command, <name>.prompt.md sends a prompt. A
-repository's are in the change's checkout, under <checkout>/.corvi/ in any folder; they show up in
-'action list' unless their frontmatter says enabled: false, which turns them off. Files are made,
-edited and moved in the Configuration view (a checkout's in the change's Files tab), or with your
-own tools.`,
+    name: "script",
+    title: "the scripts this change may run: shell commands, each a <name>.script.md file",
+    notes: `A repository's scripts are in the change's checkout, under <checkout>/.corvi/ in any folder;
+they show up in 'script list' unless their frontmatter says enabled: false, which turns them off.
+'script files' lists every script file with its problems. Files are made, edited and moved in the
+Configuration view (a checkout's in the change's Files tab), or with your own tools.`,
+  },
+  {
+    name: "prompt",
+    title: "the prompts this change may send to an agent, each a <name>.prompt.md file",
+    notes: `A repository's prompts are in the change's checkout, under <checkout>/.corvi/ in any folder;
+they show up in 'prompt list' unless their frontmatter says enabled: false, which turns them off.
+'prompt files' lists every prompt file with its problems. Files are made, edited and moved in the
+Configuration view (a checkout's in the change's Files tab), or with your own tools.`,
   },
   {
     name: "terminal",

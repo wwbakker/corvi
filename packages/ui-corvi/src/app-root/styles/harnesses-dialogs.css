@@ -18,7 +18,7 @@
   border: 1px solid var(--line);
   border-radius: 10px;
 }
-.harness-docs .action-docs {
+.harness-docs .field-docs {
   /* The field list is part of the one dock flow: its headings, fields and the example stack in
      the same grid, so the example cannot overlap the fields and the whole dock scrolls as one. */
   display: contents;

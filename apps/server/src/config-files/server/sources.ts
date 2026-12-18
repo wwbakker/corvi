@@ -1,15 +1,16 @@
 /** Every typed file a context's sources hold, read once, with each kind's own discovery over them:
  * what the index says of a file and what a reference can name both come from here, so the rules for
- * which files count (a file that does not parse, a user's file named like a built-in harness, the
- * second of a script and a prompt with one name) are the discoveries' and nobody else's. */
+ * which files count (a file that does not parse, a user's file named like a built-in harness) are
+ * the discoveries' and nobody else's. */
 import { HARNESSES } from "../../harnesses/registry.ts";
 import { Effect } from "effect";
 
 import {
-  mergeActionFiles,
-  type ActionFileInput,
-  type Discovery as ActionDiscovery,
-} from "@corvi/actions/discovery";
+  mergePromptFiles,
+  mergeScriptFiles,
+  type PromptDiscovery,
+  type ScriptDiscovery,
+} from "@corvi/scripts-and-prompts/discovery";
 import {
   mergeHarnessProfileFiles,
   type HarnessProfileDiscovery,
@@ -19,12 +20,7 @@ import {
   type SubagentProfileDiscovery,
 } from "@corvi/agents/subagent-profile-discovery";
 import { mergeWorkflowFiles, type WorkflowDiscovery } from "@corvi/change-workflow/discovery";
-import {
-  ACTION_FILE_KINDS,
-  isActionFileType,
-  type ActionFileType,
-  type ConfigFileType,
-} from "@corvi/contracts/config-files";
+import type { ConfigFileType } from "@corvi/contracts/config-files";
 import { keyOf } from "@corvi/markdown/scoped";
 import {
   discoveryInputOf,
@@ -37,10 +33,8 @@ import {
 export type ReadSources = {
   /** Every typed file of every root, in source order. */
   readonly files: readonly TypedFile[];
-  /** Scripts and prompts together, as the menu reads them: the twin rule is theirs. */
-  readonly actions: ActionDiscovery;
-  /** Each action type on its own, so the second of two twins still has its own label. */
-  readonly actionsOfType: Readonly<Record<ActionFileType, ActionDiscovery>>;
+  readonly scripts: ScriptDiscovery;
+  readonly prompts: PromptDiscovery;
   readonly subagents: SubagentProfileDiscovery;
   readonly harnesses: HarnessProfileDiscovery;
   readonly workflows: WorkflowDiscovery;
@@ -48,24 +42,13 @@ export type ReadSources = {
   readonly counts: (file: TypedFile) => boolean;
 };
 
-/** The file's type, from what discovery made of an action: a command is a script. */
-const actionTypeOf = (kind: "command" | "prompt"): ActionFileType =>
-  kind === "command" ? "script" : "prompt";
-
 export const readSources = (sources: ConfigSources): Effect.Effect<ReadSources> =>
   Effect.map(Effect.forEach(sources.roots, readRoot), (roots) => {
     const files = roots.flat();
     const inputs = (type: ConfigFileType): DiscoveryInput[] =>
       files.filter((file) => file.type === type).map(discoveryInputOf);
-    const actionFiles = files.filter((file) => isActionFileType(file.type) && file.readable);
-    const actionInputs = (only?: ActionFileType): ActionFileInput[] =>
-      actionFiles
-        .filter((file) => only === undefined || file.type === only)
-        .map((file) => ({
-          ...discoveryInputOf(file),
-          kind: ACTION_FILE_KINDS[file.type as ActionFileType],
-        }));
-    const actions = mergeActionFiles(actionInputs());
+    const scripts = mergeScriptFiles(inputs("script").filter((file) => file.readable));
+    const prompts = mergePromptFiles(inputs("prompt").filter((file) => file.readable));
     const subagents = mergeSubagentProfileFiles(inputs("subagent"));
     const harnesses = mergeHarnessProfileFiles(inputs("harness"), HARNESSES.catalog);
     const workflows = mergeWorkflowFiles({
@@ -77,7 +60,8 @@ export const readSources = (sources: ConfigSources): Effect.Effect<ReadSources> 
     const add = (type: ConfigFileType, key: string): void => {
       read.add(`${type} ${key}`);
     };
-    for (const one of actions.all) add(actionTypeOf(one.action.kind), one.key);
+    for (const one of scripts.all) add("script", one.key);
+    for (const one of prompts.all) add("prompt", one.key);
     for (const one of subagents.all) add("subagent", one.key);
     for (const one of harnesses.all) add("harness", one.key);
     // A template that parses can be named, though it is skipped: the naming block says why.
@@ -86,11 +70,8 @@ export const readSources = (sources: ConfigSources): Effect.Effect<ReadSources> 
 
     return {
       files,
-      actions,
-      actionsOfType: {
-        script: mergeActionFiles(actionInputs("script")),
-        prompt: mergeActionFiles(actionInputs("prompt")),
-      },
+      scripts,
+      prompts,
       subagents,
       harnesses,
       workflows,

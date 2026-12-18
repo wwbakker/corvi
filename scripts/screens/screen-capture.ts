@@ -86,7 +86,7 @@ export type CaptureOptions = {
   /** What a `setup` that cannot run means. The fixture walk leaves this out: its fixture promises
    * the rows, files and documents the setups click, so a setup that cannot run is a surface that
    * did not arrive and fails the run. The live walk passes `"skip"`: a running instance may simply
-   * have no action file, no uncommitted edit or no plan, and that is a surface to name and skip
+   * have no script or prompt file, no uncommitted edit or no plan, and that is a surface to name and skip
    * rather than a broken command. A surface that never arrives is fatal in either walk. */
   readonly setupFailure?: "fatal" | "skip";
 };

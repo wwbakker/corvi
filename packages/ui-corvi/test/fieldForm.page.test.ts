@@ -7,8 +7,8 @@ import { configRow, openConfigFile } from "./page/configuration.ts";
 import { usePageHarness } from "./page/harness.ts";
 
 /**
- * A file kind's form, through the page (an action in the Configuration view stands in for every
- * kind: they share the editor frame, `FieldForm` and the row's Turn off). The Form view edits the
+ * A file kind's form, through the page (a prompt in the Configuration view stands in for every
+ * kind, and a script for its own `notify`: they share the editor frame, `FieldForm` and the row's Turn off). The Form view edits the
  * same text the Text view shows — only the field changed is rewritten, so a comment and a key the
  * kind does not know survive — and a row's menu turns a file off without opening it. The specs and
  * the edits themselves are pinned in packages/markdown/test/fields.test.ts; this is the product
@@ -28,19 +28,28 @@ const source = [
   "",
 ].join("\n");
 
-const CHECK = "default/actions/check.prompt.md";
+const CHECK = "default/prompts/check.prompt.md";
+const RUN = "default/scripts/run.script.md";
 
-/** The Configuration view over the default workspace holding `check.prompt.md` as `source`. */
-const openList = async (): Promise<{ page: Page; actions: FakeConfigFiles }> => {
-  const actions = fakeConfigFiles({ workspaces: { default: [["actions/check.prompt.md", source]] } });
-  const page = await open("/configuration", { handle: actions.handle });
+/** The Configuration view over the default workspace holding `check.prompt.md` as `source`, and a
+ * script beside it. */
+const openList = async (): Promise<{ page: Page; files: FakeConfigFiles }> => {
+  const files = fakeConfigFiles({
+    workspaces: {
+      default: [
+        ["prompts/check.prompt.md", source],
+        ["scripts/run.script.md", "---\nlabel: Run\ntarget: new\n---\nbun run check\n"],
+      ],
+    },
+  });
+  const page = await open("/configuration", { handle: files.handle });
   await configRow(page, "default").waitFor();
-  return { page, actions };
+  return { page, files };
 };
 
 /** The file as the page left it. */
-const stored = (actions: FakeConfigFiles): string | undefined =>
-  actions.text({ workspace: "default" }, "actions/check.prompt.md");
+const stored = (files: FakeConfigFiles): string | undefined =>
+  files.text({ workspace: "default" }, "prompts/check.prompt.md");
 
 const editCheck = (page: Page): Promise<void> => openConfigFile(page, CHECK);
 
@@ -48,19 +57,16 @@ test.skipIf(!usable)(
   "the form edits the fields of the same text, keeping what it does not know",
   async () => {
     {
-      const { page, actions } = await openList();
+      const { page, files } = await openList();
       await editCheck(page);
       await page.getByRole("button", { name: "Form", exact: true }).click();
 
       // Every field of the kind has a control, named by the field.
       const form = page.locator(".field-form");
       expect(await form.getByLabel("label").inputValue()).toBe("Check");
-      // The extension is the kind: a prompt's form offers no other.
-      const kinds = await form
-        .getByLabel("kind")
-        .locator("option")
-        .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
-      expect(kinds.filter((value) => value !== "")).toEqual(["prompt"]);
+      // The extension is the kind: there is no field for it, and an old file's `kind:` line is a key
+      // the form does not know, kept as written.
+      expect(await form.getByLabel("kind").count()).toBe(0);
       await form.getByLabel("label").fill("Check it");
       await form.getByLabel("target").selectOption("agent");
       await form.getByRole("checkbox", { name: "Verification" }).check();
@@ -68,12 +74,12 @@ test.skipIf(!usable)(
 
       // The documentation lights the field being edited.
       await page.waitForFunction(
-        () => document.querySelector(".action-docs .field.at h4 code")?.textContent === "submit",
+        () => document.querySelector(".field-docs .field.at h4 code")?.textContent === "submit",
       );
 
       // The Text view shows the same draft: only the edited fields changed.
       await page.getByRole("button", { name: "Text", exact: true }).click();
-      expect(await editorText(page.locator(".action-editor > .md-editor"))).toBe(
+      expect(await editorText(page.locator(".file-editor-body > .md-editor"))).toBe(
         [
           "---",
           "# shown in the terminal menu",
@@ -92,7 +98,7 @@ test.skipIf(!usable)(
 
       await page.getByRole("button", { name: "Save" }).click();
       await until(
-        async () => stored(actions)?.includes("# shown in the terminal menu\nlabel: Check it\n"),
+        async () => stored(files)?.includes("# shown in the terminal menu\nlabel: Check it\n"),
         true,
         budget(10_000),
       );
@@ -108,7 +114,7 @@ test.skipIf(!usable)(
       const { page } = await openList();
       await editCheck(page);
       await page.getByRole("button", { name: "Text", exact: true }).click();
-      await fillEditor(page.locator(".action-editor > .md-editor"), "---\nlabel: [unclosed\n---\nbody");
+      await fillEditor(page.locator(".file-editor-body > .md-editor"), "---\nlabel: [unclosed\n---\nbody");
       await page.getByRole("button", { name: "Form", exact: true }).click();
       expect(await page.locator(".field-form .hint").textContent()).toContain("not valid YAML");
       await page.getByRole("button", { name: "Cancel" }).click();
@@ -152,7 +158,7 @@ test.skipIf(!usable)(
     await page.keyboard.type(" More.");
 
     await page.getByRole("button", { name: "Text", exact: true }).click();
-    expect(await editorText(page.locator(".action-editor > .md-editor"))).toBe(
+    expect(await editorText(page.locator(".file-editor-body > .md-editor"))).toBe(
       [
         "---",
         "label: Lean",
@@ -175,20 +181,20 @@ test.skipIf(!usable)(
 test.skipIf(!usable)(
   "a row's menu turns a file off and on again, rewriting only that field",
   async () => {
-    const { page, actions } = await openList();
+    const { page, files } = await openList();
     await configRow(page, "default").click();
-    await configRow(page, "default/actions").click();
+    await configRow(page, "default/prompts").click();
     const turn = async (item: string): Promise<void> => {
       await configRow(page, CHECK).click({ button: "right" });
       await page.locator('[role="menu"] [role="menuitem"]', { hasText: item }).click();
     };
     await turn("Turn off");
     const off = source.replace("description: for pi\n", "description: for pi\nenabled: false\n");
-    await until(async () => stored(actions), off, budget(10_000));
+    await until(async () => stored(files), off, budget(10_000));
     // The row shows what the file says once the write lands: faint.
     await page.locator(`.configuration-tree .fb-dimmed[data-path="${CHECK}"]`).waitFor();
     await turn("Turn on");
-    await until(async () => stored(actions), source, budget(10_000));
+    await until(async () => stored(files), source, budget(10_000));
     await page.locator(`.configuration-tree .fb-dimmed[data-path="${CHECK}"]`).waitFor({ state: "detached" });
   },
   60_000,
@@ -198,7 +204,7 @@ test.skipIf(!usable)(
   "keepOpen follows notify in the form, and notify's choice is written as the file has it",
   async () => {
     const { page } = await openList();
-    await editCheck(page);
+    await openConfigFile(page, RUN);
     await page.getByRole("button", { name: "Form", exact: true }).click();
     const form = page.locator(".field-form");
     const keepOpen = form.locator("#field-keepOpen");
@@ -208,13 +214,15 @@ test.skipIf(!usable)(
     await notify.selectOption("on-failure");
     expect(await keepOpen.isChecked()).toBe(false);
     await page.getByRole("button", { name: "Text", exact: true }).click();
-    expect(await editorText(page.locator(".action-editor > .md-editor"))).toContain("notify: on-failure\n");
+    expect(await editorText(page.locator(".file-editor-body > .md-editor"))).toContain(
+      "notify: on-failure\n",
+    );
     await page.getByRole("button", { name: "Form", exact: true }).click();
 
     // `false` picked (rather than the default entry) is written, as the YAML boolean.
     await notify.selectOption("false");
     await page.getByRole("button", { name: "Text", exact: true }).click();
-    expect(await editorText(page.locator(".action-editor > .md-editor"))).toContain("notify: false\n");
+    expect(await editorText(page.locator(".file-editor-body > .md-editor"))).toContain("notify: false\n");
     await page.getByRole("button", { name: "Form", exact: true }).click();
 
     // `true` is the YAML boolean, not a quoted string, and keepOpen follows it.
@@ -223,7 +231,7 @@ test.skipIf(!usable)(
     await keepOpen.uncheck();
 
     await page.getByRole("button", { name: "Text", exact: true }).click();
-    expect(await editorText(page.locator(".action-editor > .md-editor"))).toContain(
+    expect(await editorText(page.locator(".file-editor-body > .md-editor"))).toContain(
       "notify: true\nkeepOpen: false\n",
     );
   },

@@ -510,7 +510,7 @@ type Held =
   | { readonly kind: "ours"; readonly client: HostClient }
   | { readonly kind: "kept"; readonly client: HostClient; readonly stale: readonly HostMismatch[] };
 
-/** A running host, kept as it is: replacing it would end every shell, agent and action run inside
+/** A running host, kept as it is: replacing it would end every shell, agent and script run inside
  * it, so a difference is something to report and let the user act on. */
 const claim = (client: HostClient, owner: HostOwner, options: EnsureOptions): Held => {
   const stale = mismatches(identityOfOptions(options), identityOf(owner));

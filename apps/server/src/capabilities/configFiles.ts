@@ -18,7 +18,7 @@ import { readFile, readdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, sep } from "node:path";
 import { Effect } from "effect";
 
-import { builtinActionsDir } from "@corvi/actions/node";
+import { builtinScriptsAndPromptsDir } from "@corvi/scripts-and-prompts/node";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { HARNESSES } from "../harnesses/registry.ts";
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
@@ -42,8 +42,8 @@ export type ConfigSourceRoot = {
   readonly include?: readonly string[];
 };
 
-/** The scope roots a harness profile's relative `include`/`exclude` path, or an action's
- * `{checkout}`, resolves against: a workspace's directory, a checkout. */
+/** The scope roots a harness profile's relative `include`/`exclude` path, or a script's or a
+ * prompt's `{checkout}`, resolves against: a workspace's directory, a checkout. */
 export type ConfigBases = {
   readonly workspaces: readonly { readonly id: string; readonly dir: string }[];
   readonly repositories: readonly { readonly name: string; readonly dir: string }[];
@@ -163,7 +163,7 @@ export const workspaceConfigDirectory = (id: string): string => join(configDirec
 /** The folders Corvi ships its files in, each read flat: each harness's built-in profiles come
  * from its own integration. */
 export const builtinFolders = (): readonly string[] => [
-  builtinActionsDir(),
+  builtinScriptsAndPromptsDir(),
   ...HARNESSES.all.map((harness) => harness.builtinProfiles),
   builtinSubagentProfilesDir(),
   builtinWorkflowStepsDir(),

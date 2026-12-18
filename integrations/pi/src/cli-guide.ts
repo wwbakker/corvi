@@ -2,7 +2,7 @@
  * The fallback for a pi that predates MCP (no `registerMcpServer`, so no Corvi tools): the one
  * paragraph pointing the agent at the `corvi` CLI instead — behind the pane gate (the pane's
  * role, `./pane-role.ts`, which the server sets in every pane), so a pi outside Corvi sees nothing
- * of this. The details live in the CLI's own group help (`corvi change`, `corvi action`,
+ * of this. The details live in the CLI's own group help (`corvi change`, `corvi script`, `corvi prompt`,
  * `corvi subagent` each print theirs); this is only the pointer, deliberately a sentence or two,
  * because every run's prompt pays for it.
  */
@@ -12,7 +12,7 @@ import { paneRoleOf, type PaneRole } from "./pane-role.ts";
 
 /** The guide text. */
 export const guideText = (changeId: string): string =>
-  `This pane belongs to Corvi change ${changeId} (\`--change\` defaults to it). The \`corvi\` CLI is the change's control plane: \`corvi change\`, \`corvi action\`, and \`corvi subagent\` each print their own usage.`;
+  `This pane belongs to Corvi change ${changeId} (\`--change\` defaults to it). The \`corvi\` CLI is the change's control plane: \`corvi change\`, \`corvi script\`, \`corvi prompt\` and \`corvi subagent\` each print their own usage.`;
 
 /** The guide text in the feedback orchestrator's pane, which belongs to a workspace and no change. */
 export const orchestratorGuideText = (workspace: string): string =>

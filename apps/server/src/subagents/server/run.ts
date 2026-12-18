@@ -1,7 +1,7 @@
 /** Resolving the profiles a change can run: the roots its files live in, and the one a create
  * names by key.
  *
- * The same scope wiring as actions (`apps/server/src/actions/server/run.ts`): the shipped files,
+ * The same scope wiring as scripts and prompts (`apps/server/src/scripts-and-prompts/server/run.ts`): the shipped files,
  * the workspace's directory beside the config file (so `CORVI_CONFIG` moves it), the repository
  * scope inside each checkout. Discovery is per request — a small directory read — so an edit or a
  * new file needs no restart. */

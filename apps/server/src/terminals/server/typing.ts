@@ -1,7 +1,7 @@
 /**
  * Typing a turn into a pane. A subagent whose harness has no way to submit a turn from inside
  * (agy) gets its inbound messages typed into its pane by the server, which owns the pty — the same
- * kind of write an action's prompt delivery makes (`action-sessions.ts`).
+ * kind of write a prompt's delivery makes (`run-sessions.ts`).
  *
  * Two writes with a pause between them, so the program has read a whole paste before the return
  * that submits it arrives. What the bytes are is the harness's knowledge (`typedTurn` in

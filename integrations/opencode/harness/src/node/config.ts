@@ -2,7 +2,7 @@
  *
  * opencode reads `OPENCODE_CONFIG_CONTENT` as one more config layer on top of its files, so every
  * Corvi pane carries the `corvi` MCP server there: any `opencode` started in a pane — a harness
- * window, an action, one typed into a shell — has Corvi's tools, and nothing is written to
+ * window, a script, one typed into a shell — has Corvi's tools, and nothing is written to
  * opencode's own config. Outside a Corvi pane the variable is not set and opencode is untouched.
  * (Corvi's opencode plugin, the reporter, is installed globally and checks the pane itself.) */
 

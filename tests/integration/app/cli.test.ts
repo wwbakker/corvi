@@ -66,8 +66,8 @@ const capture = (): Capture => {
 };
 
 test("parseArgs reads flags with and without values, and everything else positionally", () => {
-  const args = parseArgs(["--json", "--change", "PROJ-1", "action", "run", "review", "--window=@3", "--"]);
-  expect(args.positionals).toEqual(["action", "run", "review"]);
+  const args = parseArgs(["--json", "--change", "PROJ-1", "script", "run", "review", "--window=@3", "--"]);
+  expect(args.positionals).toEqual(["script", "run", "review"]);
   expect(args.flags.get("json")).toBe(true);
   expect(args.flags.get("change")).toBe("PROJ-1");
   expect(args.flags.get("window")).toBe("@3");
@@ -892,12 +892,19 @@ test("change repository add supports the original/current pairing", async () => 
   expect(state).toMatchObject({ location: "original", branch: { kind: "current" } });
 });
 
-test("action list answers with the discoverable actions", async () => {
-  const list = capture();
-  expect(await run(["--server", baseUrl, "--change", CHANGE_ID, "action", "list", "--json"], list.io)).toBe(
-    0,
-  );
-  expect(Array.isArray(JSON.parse(list.out.join("")))).toBe(true);
+test("script list and prompt list answer with what the change may run", async () => {
+  for (const group of ["script", "prompt"]) {
+    const list = capture();
+    expect(await run(["--server", baseUrl, "--change", CHANGE_ID, group, "list", "--json"], list.io)).toBe(0);
+    expect(Array.isArray(JSON.parse(list.out.join("")))).toBe(true);
+  }
+});
+
+test("there is no action command any more: it is an unknown command", async () => {
+  for (const argv of [["action"], ["action", "list"], ["action", "run", "x"]]) {
+    const refused = capture();
+    expect(await run(argv, refused.io, { env: { CORVI_CHANGE_ID: CHANGE_ID } }), argv.join(" ")).toBe(2);
+  }
 });
 
 test("an unknown change is a refusal (4), not a crash", async () => {
@@ -1508,7 +1515,7 @@ test("a bare group prints its own usage, and the subagent one carries the delega
   expect(help).toContain("corvi subagent await");
   expect(help).toContain("corvi subagent result");
 
-  for (const name of ["change", "action"]) {
+  for (const name of ["change", "script", "prompt"]) {
     const bare = capture();
     expect(await run([name], bare.io)).toBe(0);
     expect(bare.out.join("")).toContain(`corvi ${name}`);
@@ -1609,36 +1616,79 @@ test("harness list names the programs, and profile list/show name the profiles",
   }
 });
 
-test("an action file in a workspace is listed with its type's key and shows up as a runnable action", async () => {
+test("a prompt file in a workspace is listed with its type's key and shows up as a prompt to send", async () => {
   // Written as the Configuration view writes one: the CLI only lists configuration files.
-  const mine = join(tmp, "workspaces", "default", "actions", "mine");
+  const mine = join(tmp, "workspaces", "default", "prompts", "mine");
   await mkdir(mine, { recursive: true });
   await writeFile(
-    join(mine, "test-action.prompt.md"),
-    "---\nlabel: Test action\ntarget: agent\nsubmit: true\n---\nDo the thing.\n",
+    join(mine, "test-prompt.prompt.md"),
+    "---\nlabel: Test prompt\ntarget: agent\nsubmit: true\n---\nDo the thing.\n",
     "utf8",
   );
   try {
     const files = capture();
-    expect(
-      await run(["--server", baseUrl, "--change", CHANGE_ID, "action", "profile", "list"], files.io),
-    ).toBe(0);
-    expect(files.out.join("\n")).toContain("workspace:actions/mine/test-action\tTest action");
+    expect(await run(["--server", baseUrl, "--change", CHANGE_ID, "prompt", "files"], files.io)).toBe(0);
+    expect(files.out.join("\n")).toContain("workspace:prompts/mine/test-prompt\tTest prompt");
+    // A prompt is not a script.
+    const scriptFiles = capture();
+    expect(await run(["--server", baseUrl, "--change", CHANGE_ID, "script", "files"], scriptFiles.io)).toBe(
+      0,
+    );
+    expect(scriptFiles.out.join("\n")).not.toContain("test-prompt");
 
     const runnable = capture();
     expect(
-      await run(["--server", baseUrl, "--change", CHANGE_ID, "action", "list", "--json"], runnable.io),
+      await run(["--server", baseUrl, "--change", CHANGE_ID, "prompt", "list", "--json"], runnable.io),
     ).toBe(0);
     const keys = (JSON.parse(runnable.out.join("")) as { key: string }[]).map((a) => a.key);
-    expect(keys).toContain("workspace:actions/mine/test-action");
+    expect(keys).toContain("workspace:prompts/mine/test-prompt");
   } finally {
     await rm(mine, { recursive: true, force: true });
   }
 });
 
+test("script run and prompt run deliver into a window of their own, and say where", async () => {
+  // Each into a new window, so the change needs no window of its own to run in. The script's
+  // command ends at once; the prompt's window runs `cat`, which takes the pasted text.
+  const scripts = join(tmp, "workspaces", "default", "scripts");
+  const prompts = join(tmp, "workspaces", "default", "prompts");
+  await mkdir(scripts, { recursive: true });
+  await mkdir(prompts, { recursive: true });
+  await writeFile(join(scripts, "cli-echo.script.md"), "---\nlabel: CLI echo\ntarget: new\n---\necho hi\n");
+  await writeFile(
+    join(prompts, "cli-note.prompt.md"),
+    "---\nlabel: CLI note\ntarget: new\nstart: cat\nsubmit: false\n---\nA note.\n",
+  );
+  try {
+    const ran = capture();
+    expect(
+      await run(
+        ["--server", baseUrl, "--change", CHANGE_ID, "script", "run", "workspace:scripts/cli-echo"],
+        ran.io,
+      ),
+    ).toBe(0);
+    expect(ran.out.join("")).toStartWith("ran workspace:scripts/cli-echo in ");
+
+    const sent = capture();
+    expect(
+      await run(["--server", baseUrl, "--change", CHANGE_ID, "prompt", "run", "cli-note", "--json"], sent.io),
+    ).toBe(0);
+    expect(JSON.parse(sent.out.join(""))).toMatchObject({ submitted: false, started: true });
+
+    // A script is not run as a prompt, nor a prompt as a script.
+    const wrong = capture();
+    expect(
+      await run(["--server", baseUrl, "--change", CHANGE_ID, "prompt", "run", "cli-echo"], wrong.io),
+    ).not.toBe(0);
+  } finally {
+    await rm(join(scripts, "cli-echo.script.md"), { force: true });
+    await rm(join(prompts, "cli-note.prompt.md"), { force: true });
+  }
+});
+
 test("the configuration files' write and delete operations are gone: files are written in Configuration", async () => {
   for (const argv of [
-    ["action", "profile", "write", "x"],
+    ["script", "profile", "write", "x"],
     ["subagent", "profile", "delete", "x"],
     ["harness", "profile", "write", "x"],
     ["setup", "workflow-templates", "write", "x"],
@@ -1709,7 +1759,7 @@ test("a global flag without its value, flags on a bare group, and corvi mcp with
     [["change", "show", "--change"], "--change needs the change's id"],
     [["change", "show", "--server"], "--server needs the server's URL"],
     [
-      ["action", "profile", "write", "x", "--scope", "global", "--from"],
+      ["subagent", "profile", "write", "x", "--scope", "global", "--from"],
       "--from needs the path of the file to read",
     ],
     // A bare group with flags is a command missing its words, not a request for help.

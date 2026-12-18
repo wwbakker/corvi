@@ -119,7 +119,9 @@ test("writing takes effect without a restart, and refuses what is wrong", async 
 test("a save clears every setting the page did not send, and keeps what Corvi does not own", async () => {
   // Every setting Corvi knows, set at the global level. Typed as all of them, so a new setting
   // fails to compile here until it is added — and then this test checks it can be cleared.
-  const everySetting: Required<Omit<Settings, "devices" | "globalFilesRetired" | "typedFilesConverted">> = {
+  const everySetting: Required<
+    Omit<Settings, "devices" | "globalFilesRetired" | "scriptsAndPromptsSplit" | "typedFilesConverted">
+  > = {
     changesRoot: join(tmp, "changes"),
     archiveRoot: join(tmp, "archive"),
     repositoriesDirectory: join(tmp, "repositories"),
@@ -145,7 +147,7 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
   };
   const device = { id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" };
   // The fixture covers the schema: no setting is left out of what is cleared.
-  const bookkeeping = ["devices", "globalFilesRetired", "typedFilesConverted"];
+  const bookkeeping = ["devices", "globalFilesRetired", "scriptsAndPromptsSplit", "typedFilesConverted"];
   expect(Object.keys(everySetting).sort()).toEqual(
     Object.keys(ConfigFile.fields)
       .filter((key) => !bookkeeping.includes(key))
@@ -157,6 +159,7 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
       ...everySetting,
       devices: [device],
       globalFilesRetired: true,
+      scriptsAndPromptsSplit: true,
       typedFilesConverted: true,
       somethingNewer: 1,
     }),
@@ -177,6 +180,7 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
   expect(Object.keys(written).sort()).toEqual([
     "devices",
     "globalFilesRetired",
+    "scriptsAndPromptsSplit",
     "somethingNewer",
     "typedFilesConverted",
     "workspaces",
@@ -245,6 +249,7 @@ test("saving the page's draft unchanged loses nothing: no setting, no secret, no
     ],
     devices: [{ id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" }],
     globalFilesRetired: true,
+    scriptsAndPromptsSplit: true,
     typedFilesConverted: true,
     somethingNewer: 1,
   } satisfies Settings & { somethingNewer: number };

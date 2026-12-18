@@ -2,7 +2,7 @@
  * The change's windows: the registry merged with the live host sessions, and the mutations the
  * routes expose.
  *
- * Interactive terminals, action runs and subagents are all `host` windows (a session id in the
+ * Interactive terminals, script runs and subagents are all `host` windows (a session id in the
  * terminal host). The registry gives them one ordered, labelled, active-flagged list per change,
  * and the same pure presenter draws them.
  *
@@ -58,7 +58,7 @@ import {
 export { placeOf, terminalSocketPath, whereOf };
 
 /** Whether opening a window is the user's explicit creation — the new terminal becomes the active
- * one — or background work (an action run, a subagent) that must leave the current terminal
+ * one — or background work (a script run, a subagent) that must leave the current terminal
  * selected. A named intent rather than a boolean, so a call site reads as what it means. */
 export type WindowIntent = "activate" | "background";
 
@@ -66,7 +66,7 @@ export type WindowIntent = "activate" | "background";
  * one and leads the row; with `intent: "background"` the existing selection is kept, and
  * `mergeRecords` leaves the first window active when the change had none (so the registry stays
  * usable). The order differs for the same reason the selection does: a window you opened is the
- * one you are looking at, so it belongs at the row's start, while background work — an action run,
+ * one you are looking at, so it belongs at the row's start, while background work — a script run,
  * a subagent — is news about a window you did not open and must not displace the ones you
  * arranged. Caller holds the registry lock. */
 const persistWindow = async (
@@ -293,7 +293,7 @@ export const newWindowHereAsync = (
     openShellWindow(owner, fallbackDir, size, await hereIn(owner, fallbackDir), pane),
   );
 
-/** A host window running one command — the window a command action gets. Returns its id. */
+/** A host window running one command — the window a script gets. Returns its id. */
 export const newWindowRunningAsync = (
   owner: TerminalOwner,
   dir: string,

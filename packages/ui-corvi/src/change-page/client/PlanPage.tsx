@@ -20,8 +20,8 @@ import { useSavedText } from "../../editor/client/useSavedText.ts";
  * reload, or keep what is here. A save is based on the revision it read, so a plan that moved
  * underneath is refused rather than overwritten.
  *
- * Briefing the agent about it is the change's Actions menu
- * (packages/ui-corvi/src/actions/terminalActions.ts), not this page's.
+ * Briefing the agent about it is a prompt in the change's menu
+ * (packages/ui-corvi/src/scripts-and-prompts/menu.ts), not this page's.
  */
 export function PlanPage({
   changeId,

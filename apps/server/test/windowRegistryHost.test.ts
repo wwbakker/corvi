@@ -206,8 +206,8 @@ test("a window can be named from its record: trimmed, persisted, cleared, and on
   await stopHostTerminals(changeOwner(namedChange));
 }, 60_000);
 
-test("naming an action window leaves its action label alone", async () => {
-  // `label` is what makes a window an action run (`@corvi_action`); a name is a separate fact, so
+test("naming a script window leaves its script label alone", async () => {
+  // `label` is what makes a window a script run (`@corvi_command`); a name is a separate fact, so
   // renaming one must not stop it being presented as a command window.
   const namedChange = "REG-RENAME-ACTION";
   const action = await newWindowRunningAsync(changeOwner(namedChange), dir, "sleep 30", {
@@ -458,7 +458,7 @@ test("a window's extra environment reaches the process it runs", async () => {
 test("a background window does not take the active one; explicit creation does", async () => {
   const backgroundChange = "REG-INTENT";
   const explicit = await newWindowAsync(changeOwner(backgroundChange), dir);
-  // An action run opens in the background: it must leave the current terminal selected.
+  // A script run opens in the background: it must leave the current terminal selected.
   const background = await newWindowRunningAsync(changeOwner(backgroundChange), dir, "sleep 30", {});
   let records = registry.records(keyOf(backgroundChange));
   expect(records.find((record) => record.id === explicit.id)?.active).toBe(true);
@@ -560,7 +560,7 @@ test("a split window is busy while any pane runs something, the focused one or n
   await closeWindowAsync(changeOwner(changeId), window.id);
 }, 60_000);
 
-test("a shell split beside an action run is not the run: the window is idle once the run ends", async () => {
+test("a shell split beside a script run is not the run: the window is idle once the run ends", async () => {
   const change = "REG-BUSY-ACTION";
   const action = await newWindowRunningAsync(changeOwner(change), dir, "sleep 6", {
     announce: { label: "Build", notify: false },

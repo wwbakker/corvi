@@ -200,7 +200,7 @@ test("changeActions: one menu for every change, with the endings last and apart"
   };
   // The name, the copy, then the two endings — Complete and Cancel — whatever phase the change
   // is in. The menu's one dividing line is not here: it separates these from the window's
-  // actions, which follow them (packages/ui-corvi/src/actions/terminalActions.ts).
+  // scripts and prompts, which follow them (packages/ui-corvi/src/scripts-and-prompts/menu.ts).
   const actions = changeActions(base);
   expect(actions.map((a) => a.label)).toEqual([
     "Rename change",

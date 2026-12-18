@@ -20,7 +20,7 @@
  * Wired in `bunfig.toml` (`[test] preload`), so it cannot be forgotten. `bun test` only: nothing
  * in a production or dev start-up loads this file.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ISOLATED_NAMES, PANE_VARIABLES, isolateGit, isolatedEnv } from "@corvi/test-support/isolation";
 import { testTempBase } from "@corvi/test-support/temp";
@@ -38,7 +38,6 @@ if (missing) {
   process.env.CORVI_TEST_RUN ??= `${Date.now().toString(36)}.${process.pid.toString(36)}`;
   const token: string = process.env.CORVI_TEST_RUN;
   const root = mkdtempSync(join(testTempBase(), `corvi-${token}-iso-`));
-  mkdirSync(join(root, "actions"), { recursive: true });
 
   Object.assign(process.env, isolatedEnv(root), isolateGit(root));
   // The empty config file a machine would not have: reads as "nothing configured", which is

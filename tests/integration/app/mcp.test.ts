@@ -207,7 +207,7 @@ afterAll(async () => {
   await rm(tmp, { recursive: true, force: true });
 });
 
-test("initialize and tools/list answer with no server running: eight tools, the change named", async () => {
+test("initialize and tools/list answer with no server running: nine tools, the change named", async () => {
   // A state root no server has written to: nothing to find, whatever the other tests started.
   const client = connect(paneEnv({ XDG_STATE_HOME: join(tmp, "no-server-state") }));
   try {
@@ -226,7 +226,8 @@ test("initialize and tools/list answer with no server running: eight tools, the 
       "change",
       "workflow",
       "subagent",
-      "action",
+      "script",
+      "prompt",
       "terminal",
       "browser",
       "setup",
@@ -322,6 +323,10 @@ test("a call can name another change, and messages use the tools' own names", as
     expect(global.isError).toBe(true);
     expect(global.content[0]!.text).toContain("setup workspace.list does not take change");
 
+    // The prompts this change may send, by the prompt tool: the shipped workflow prompt among them.
+    const prompts = await client.call("prompt", { operation: "list", change: CHANGE_ID });
+    expect(prompts.isError).toBe(false);
+    expect(prompts.content[0]!.text).toContain("builtin:workflow\tFollow the workflow");
     const missing = await client.call("setup", { operation: "harness.profile.show", change: CHANGE_ID });
     expect(missing.content[0]!.text).toContain("setup harness.profile.show needs key:");
   } finally {
@@ -332,11 +337,39 @@ test("a call can name another change, and messages use the tools' own names", as
   const unplaced = connect(paneEnv({ CORVI_CHANGE_ID: "" }), tmp);
   try {
     await unplaced.initialize();
-    const answer = await unplaced.call("action", { operation: "list" });
+    const answer = await unplaced.call("script", { operation: "list" });
     expect(answer.isError).toBe(true);
     expect(answer.content[0]!.text).toContain("no change given — pass change (the change's id)");
   } finally {
     await disconnect(unplaced);
+  }
+});
+
+test("the script and prompt tools run one, each into a window of its own, and say where", async () => {
+  await ensureServer();
+  const scripts = join(tmp, "workspaces", "default", "scripts");
+  const prompts = join(tmp, "workspaces", "default", "prompts");
+  await mkdir(scripts, { recursive: true });
+  await mkdir(prompts, { recursive: true });
+  await writeFile(join(scripts, "mcp-echo.script.md"), "---\nlabel: MCP echo\ntarget: new\n---\necho hi\n");
+  await writeFile(
+    join(prompts, "mcp-note.prompt.md"),
+    "---\nlabel: MCP note\ntarget: new\nstart: cat\nsubmit: false\n---\nA note.\n",
+  );
+  const client = connect(paneEnv());
+  try {
+    await client.initialize();
+    const ran = await client.call("script", { operation: "run", key: "workspace:scripts/mcp-echo" });
+    expect(ran.isError).toBe(false);
+    expect(ran.content[0]!.text).toStartWith("ran workspace:scripts/mcp-echo in ");
+    const sent = await client.call("prompt", { operation: "run", key: "mcp-note" });
+    expect(sent.isError).toBe(false);
+    expect(sent.content[0]!.text).toStartWith("sent mcp-note to ");
+    expect(sent.content[0]!.text).toEndWith(" (not submitted)");
+  } finally {
+    await disconnect(client);
+    await rm(join(scripts, "mcp-echo.script.md"), { force: true });
+    await rm(join(prompts, "mcp-note.prompt.md"), { force: true });
   }
 });
 
@@ -357,9 +390,14 @@ test("mistakes and refusals are error results naming what went wrong", async () 
     expect(unknown.isError).toBe(true);
     expect(unknown.content[0]!.text).toContain("refused");
 
-    const noOperation = await client.call("action", {});
+    const noOperation = await client.call("prompt", {});
     expect(noOperation.isError).toBe(true);
-    expect(noOperation.content[0]!.text).toContain("action needs operation: one of list, run");
+    expect(noOperation.content[0]!.text).toContain("prompt needs operation: one of list, run");
+
+    // There is no action tool any more, under any name.
+    const gone = await client.request("tools/call", { name: "action", arguments: { operation: "list" } });
+    // An unknown tool is refused by the protocol (an error, no result), or as an error result.
+    expect(gone.error !== undefined || (gone.result as ToolAnswer | undefined)?.isError === true).toBe(true);
 
     // Null for an absent optional field, as some clients send, is no field at all.
     const result = await client.call("subagent", { operation: "result", id: SUBAGENT_ID, turn: null });

@@ -1,13 +1,13 @@
 /** Rendering a subagent profile's body into the first message of a created instance.
  *
- * The profile's body is its initial prompt: the same facts an action gets (`{id}`, `{title}`,
+ * The profile's body is its initial prompt: the same facts a prompt gets (`{id}`, `{title}`,
  * `{branch}`, `{plan}`, `{state}`, `{dir}`, `{repos}`) plus `{prompt}` for the caller's task. The
- * engine (`@corvi/actions/render`) only substitutes; the profile-specific rules live here. A body
+ * engine (`@corvi/scripts-and-prompts/render`) only substitutes; the profile-specific rules live here. A body
  * with the `{prompt}` mark takes the task in place; a body without it gets the task appended as a
  * final `## Task` section; a whitespace-only body is the task alone. With no task (or a
  * whitespace-only one) the mark takes `AWAIT_INSTRUCTIONS`, so a created instance always has a
  * non-empty first message. */
-import { renderActionBody } from "@corvi/actions/render";
+import { renderTemplate } from "@corvi/scripts-and-prompts/render";
 
 import type { ChangeFacts } from "../../change/server/index.ts";
 
@@ -25,10 +25,10 @@ export const renderSubagentBody = (body: string, facts: ChangeFacts, prompt: str
   // The `## Task` append and the `{prompt}` substitution are mutually exclusive: the engine gets
   // a `prompt` fact only for a body that names the mark.
   if (body.includes("{prompt}")) {
-    const rendered = renderActionBody(body, { ...facts, prompt: task }, "text").trimEnd();
+    const rendered = renderTemplate(body, { ...facts, prompt: task }, "text").trimEnd();
     return rendered.trim() === "" ? task : rendered;
   }
-  const rendered = renderActionBody(body, facts, "text").trimEnd();
+  const rendered = renderTemplate(body, facts, "text").trimEnd();
   // A non-whitespace body can still render to nothing (only `{repos}` on a change with none):
   // the task/instruction is the guaranteed message then.
   if (rendered.trim() === "") return task;

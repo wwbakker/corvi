@@ -598,7 +598,7 @@ export const serializeWorkflowStepFile = (step: WorkflowStepTemplate): string =>
 };
 
 /** Parse a workflow step file: Markdown with `label`, `kind`, `halt`, `phase`, `outcomes` and `enabled`
- * in the frontmatter and the instructions as the body. Unknown keys are tolerated, like action files. */
+ * in the frontmatter and the instructions as the body. Unknown keys are tolerated, like script and prompt files. */
 export const parseWorkflowStepFile = (
   text: string,
 ): Result.Result<WorkflowStepTemplate, InvalidWorkflowFile> => {

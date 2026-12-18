@@ -9,7 +9,7 @@ import { useServerEvent } from "../../app-root/events.ts";
  * The terminal host this server is not running, and the restart it offers.
  *
  * The server keeps the host and reports the difference, because replacing it ends every shell,
- * agent and action run inside it. So finding out is cheap and passive — the status route reads the
+ * agent and script run inside it. So finding out is cheap and passive — the status route reads the
  * owner record — and the one destructive action waits here until somebody clicks.
  *
  * Read on mount, whenever the server says the windows changed, and every half minute: a foreign

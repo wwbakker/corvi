@@ -183,7 +183,7 @@ function App(): JSX.Element {
   const [view, setViewState] = useState<View>(() =>
     viewOf(window.location.pathname + window.location.search),
   );
-  // The old pages' URLs (`/actions`, `/workflows/steps`, …) open the Configuration view, and the
+  // The old pages' URLs (`/harnesses`, `/workflows/steps`, …) open the Configuration view, and the
   // address bar then says so: the URL the leave guard compares is the one it writes. Loaded or
   // reached with Back, alike.
   useEffect(() => {
