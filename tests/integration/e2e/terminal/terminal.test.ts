@@ -994,16 +994,24 @@ test.skipIf(!usable)(
       await route.continue();
     });
 
-    await tabs.nth(0).click();
-    await tabs.nth(1).click();
+    // Away from the window the change is on, then straight back: two selections, each of a tab that
+    // is not the current one when it is clicked, whichever tab the earlier tests left current. The
+    // page is attached first, so the current tab is the server's and not one the page shows while
+    // it loads (clicking the current tab selects nothing).
+    await awaitAttached(page);
+    const current = await page.locator(".window-tab.current").getAttribute("data-window-index");
+    const back = current ?? "1";
+    const away = back === "0" ? "1" : "0";
+    await page.locator(`.window-tab[data-window-index="${away}"]`).click();
+    await page.locator(`.window-tab[data-window-index="${back}"]`).click();
     await until(
       () => page.locator(".window-tab.current").getAttribute("data-window-index"),
-      "1",
+      back,
       budget(20_000),
     );
     // Let the held response arrive: it belongs to the older selection and must not roll it back.
     await Bun.sleep(1500);
-    expect(await page.locator(".window-tab.current").getAttribute("data-window-index")).toBe("1");
+    expect(await page.locator(".window-tab.current").getAttribute("data-window-index")).toBe(back);
     expect(posts).toBeGreaterThanOrEqual(2);
     await page.close();
   },
