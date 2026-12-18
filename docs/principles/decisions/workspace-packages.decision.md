@@ -9,6 +9,7 @@ context: >
   Corvi has around twenty workspace packages (apps, capabilities, integrations, harnesses).
   Workspaces alone do not prevent source-path imports; Bun is the toolchain, Node the server
   runtime.
+reviewed: 2026-12-18
 ---
 
 | Decision | Reason and boundary |

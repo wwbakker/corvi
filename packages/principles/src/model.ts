@@ -36,12 +36,29 @@ export type PrincipleNode = {
   readonly from: readonly PrincipleLink[];
   /** A principle's place among the roots where they trade off: lower comes first. */
   readonly priority?: number;
+  /** When `context` was last checked against how things are (`YYYY-MM-DD`). */
+  readonly reviewed?: string;
   /** The Markdown below the frontmatter. */
   readonly body: string;
 };
 
 const text = (value: unknown): string | undefined =>
   typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : undefined;
+
+/** A day as `reviewed:` writes it (`YYYY-MM-DD`, in UTC). */
+export const isoDate = (at: Date): string => at.toISOString().slice(0, 10);
+
+/** A `YYYY-MM-DD` date as written, or as a YAML reader took it (a `Date`). A day the calendar does
+ * not have (`2026-02-30`, `2026-18-12`) is none. */
+const dateOf = (value: unknown): string | undefined => {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return isoDate(value);
+  if (typeof value !== "string") return undefined;
+  const written = value.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(written);
+  if (match === null) return undefined;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  return isoDate(new Date(Date.UTC(year, month - 1, day))) === written ? written : undefined;
+};
 
 /** The node a file's text says, or why it is none. A reason left empty, a decision that follows from
  * nothing and a principle that follows from something are the graph's to say: the file is still a
@@ -61,6 +78,9 @@ export const parsePrincipleFile = (source: string, kind: PrincipleKind): ScopedP
   const priority = record["priority"];
   if (priority !== undefined && (typeof priority !== "number" || !Number.isFinite(priority)))
     reasons.push("priority: a number");
+  const reviewed = dateOf(record["reviewed"]);
+  if (record["reviewed"] !== undefined && reviewed === undefined)
+    reasons.push("reviewed: a date, YYYY-MM-DD");
   const from: PrincipleLink[] = [];
   const written = record["from"];
   if (written !== undefined && written !== null) {
@@ -85,6 +105,7 @@ export const parsePrincipleFile = (source: string, kind: PrincipleKind): ScopedP
       context: context ?? "",
       from,
       ...(typeof priority === "number" ? { priority } : {}),
+      ...(reviewed === undefined ? {} : { reviewed }),
       body: split.body,
     },
   };
@@ -116,6 +137,13 @@ const context: FieldEntry = {
   input: { kind: "text", note: "a few sentences", multiline: true },
 };
 
+const reviewed: FieldEntry = {
+  required: false,
+  about:
+    "When `context` was last checked against how things are (`YYYY-MM-DD`). A node never reviewed, or not for a year, is marked: does its context still hold?",
+  input: { kind: "text", note: "YYYY-MM-DD" },
+};
+
 const body: FieldEntry = {
   required: false,
   about:
@@ -133,6 +161,7 @@ export const principleFields: readonly FieldSpec[] = fieldSpecs({
       "Where principles trade off, the lower number wins; the map and the tree list roots in this order.",
     input: { kind: "text", note: "a number, 1 first" },
   },
+  reviewed,
   body,
 });
 
@@ -146,5 +175,6 @@ export const decisionFields: readonly FieldSpec[] = fieldSpecs({
     input: { kind: "list", note: "{ id, because }" },
   },
   context,
+  reviewed,
   body,
 });

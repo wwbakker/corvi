@@ -9,6 +9,7 @@ context: >
   Full-screen TUIs (pi, Claude Code) stream incremental, cursor-addressed output for long stretches.
   A headless screen costs about 12 bytes a cell; at the default 5,000-row scrollback that is roughly
   7–15 MB a session.
+reviewed: 2026-12-18
 ---
 
 Status: accepted and implemented. Supersedes the renderer-owned design ([below](#before-renderer-owned-screen-state)).

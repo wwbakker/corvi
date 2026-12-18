@@ -8,6 +8,7 @@ from:
 context: >
   Corvi is a multi-package TypeScript/Node application with terminals, git worktrees and agents,
   where test isolation and predictable resource cleanup matter. It runs on Effect 4.
+reviewed: 2026-12-18
 ---
 
 Layers construct services, Effects describe work, and scopes own cleanup. Pure transformations remain ordinary functions. No import-time application initialization or hidden live-service fallback.

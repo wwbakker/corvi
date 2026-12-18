@@ -416,7 +416,7 @@ test("discovery lets a more specific scope shadow a template and skips broken fi
   expect(discovery.templates.map((one) => [one.key, one.definition.label])).toEqual([
     ["workspace:feature", "Mine"],
   ]);
-  expect(discovery.skipped).toEqual([
+  expect(discovery.skipped).toMatchObject([
     {
       key: "workspace:broken",
       reasons: ['start: "b" is not a step: name one, or connect Start to it'],
@@ -555,7 +555,7 @@ test("discovery resolves a template's references and skips one that names no ste
     ],
   });
   expect(discovery.templates.map((one) => one.definition.steps[0]?.label)).toEqual(["Plan here"]);
-  expect(discovery.skipped).toEqual([
+  expect(discovery.skipped).toMatchObject([
     // The reason is also marked as a reference naming nothing, for a caller that checks those itself.
     {
       key: "builtin:dangling",

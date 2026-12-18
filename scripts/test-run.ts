@@ -73,7 +73,14 @@ import { env } from "@corvi/configuration/node";
 import { PANE_VARIABLES, isolateGit, isolatedEnv } from "@corvi/test-support/isolation";
 import { claimRunPidFile, testTempBase } from "@corvi/test-support/temp";
 import { budget } from "@corvi/test-support/wait";
-import { affectedBy, discoverWorkspaces, workspaceOf, type Affected, type Workspace } from "./graph.ts";
+import {
+  affectedBy,
+  discoverWorkspaces,
+  findLeftoverWorkspaceDirs,
+  workspaceOf,
+  type Affected,
+  type Workspace,
+} from "./graph.ts";
 
 export type Mode = "all" | "unit" | "e2e" | "e2e-terminal" | "e2e-rest";
 export type Group = "unit" | "e2e-terminal" | "e2e-rest";
@@ -338,6 +345,8 @@ export type SetupFacts = {
     | { readonly _tag: "Package"; readonly binaryVersion?: string; readonly packageVersion?: string };
   readonly chromium: boolean;
   readonly browserFiles: number;
+  /** Workspace folders a removed package left behind (`findLeftoverWorkspaceDirs`). */
+  readonly leftovers?: readonly string[];
 };
 
 /** What stops a run before it starts: each a line, empty when the checkout can run it. A fresh
@@ -366,7 +375,22 @@ export const setupProblems = (facts: SetupFacts): readonly string[] => {
         : `${facts.browserFiles} selected browser test files need it`;
     problems.push(`Playwright's Chromium is not installed (${files})`);
   }
+  // Checks that walk the workspaces (lint coverage, boundaries) trip over these with a message
+  // that does not say why; git ignores them, so nothing else ever does.
+  for (const dir of facts.leftovers ?? [])
+    problems.push(`${dir} is left over from a removed package (only its node_modules): remove it`);
   return problems;
+};
+
+/** What to do about `setupProblems`: `bun run setup` provides what is missing, but removes no
+ * leftover folder, so a run refused for those alone says to remove them. */
+export const setupHint = (facts: SetupFacts): string => {
+  const leftovers = facts.leftovers?.length ?? 0;
+  const rest = setupProblems({ ...facts, leftovers: [] }).length;
+  if (rest === 0) return "remove the leftover folders, then run the tests again";
+  return leftovers === 0
+    ? "run `bun run setup` (scripts/setup.ts), then run the tests again"
+    : "remove the leftover folders and run `bun run setup` (scripts/setup.ts), then run the tests again";
 };
 
 /** Read the setup facts off this checkout. The workspace and Playwright modules are imported here,
@@ -393,7 +417,14 @@ const readSetupFacts = async (files: readonly string[], groups: Groups): Promise
   const chromium =
     browserFiles === 0 ||
     (await import("@corvi/test-support/browser").then(({ browserAvailable }) => browserAvailable()));
-  return { nodeModules: true, ...(electron === undefined ? {} : { electron }), chromium, browserFiles };
+  const leftovers = findLeftoverWorkspaceDirs();
+  return {
+    nodeModules: true,
+    ...(electron === undefined ? {} : { electron }),
+    chromium,
+    browserFiles,
+    ...(leftovers.length === 0 ? {} : { leftovers }),
+  };
 };
 
 /** Why the suite cannot run from `dir`, or undefined when it can: the repository root is the
@@ -1003,17 +1034,16 @@ const main = async (): Promise<number> => {
   }
 
   const passes = runPasses(mode, groups, passthrough, base !== undefined);
-  const setup = setupProblems(
-    await readSetupFacts(
-      passes.flatMap((pass) => pass.files),
-      groups,
-    ),
+  const facts = await readSetupFacts(
+    passes.flatMap((pass) => pass.files),
+    groups,
   );
+  const setup = setupProblems(facts);
   if (setup.length > 0) {
     console.error(
       ["scripts/test-run.ts: this checkout is not set up:", ...setup.map((problem) => `  - ${problem}`)].join(
         "\n",
-      ) + "\nrun `bun run setup` (scripts/setup.ts), then run the tests again",
+      ) + `\n${setupHint(facts)}`,
     );
     return 5;
   }

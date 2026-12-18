@@ -11,9 +11,12 @@ import { useEffect, useState } from "react";
 
 import type { CorviClient } from "@corvi/client";
 import {
+  checkoutAreaOf as areaOfCheckoutPath,
   identityOf,
+  isCheckoutConfigPath,
   pathForIdentity,
   typeOf,
+  type CheckoutAreaPrefix,
   type ConfigFileType,
   type ConfigIndexEntry,
 } from "@corvi/contracts/config-files";
@@ -233,17 +236,11 @@ export const writeWholeFile = async (place: ConfigPlace, path: string, text: str
   }
 };
 
-/** A checkout's two configuration areas: `.corvi/` for every type but the design principles and
- * decisions, which are repository documentation in `docs/`. */
-export type CheckoutArea = ".corvi/" | "docs/";
+/** A checkout's configuration area, by its folder (`CHECKOUT_AREAS`). */
+export type CheckoutArea = CheckoutAreaPrefix;
 
 /** The configuration area a checkout's path is in (the area's folder itself too), or none. */
-export const checkoutAreaOf = (path: string): CheckoutArea | undefined =>
-  path === ".corvi" || path.startsWith(".corvi/")
-    ? ".corvi/"
-    : path === "docs" || path.startsWith("docs/")
-      ? "docs/"
-      : undefined;
+export const checkoutAreaOf = (path: string): CheckoutArea | undefined => areaOfCheckoutPath(path)?.prefix;
 
 /** A change's checkout's `.corvi/` (or `docs/`) as a place, through the change's server: its files
  * see the change's workspace and the built-ins there. `workspace` is the context the change's
@@ -291,17 +288,4 @@ export const checkoutPlace = (
 
 /** Whether a checkout's path is a configuration file its editor opens: a design principle or
  * decision in `docs/`; in `.corvi/`, a file of another type, or a skill's `SKILL.md`. */
-export const isCheckoutConfigFile = (path: string): boolean => {
-  const type = typeOf(path);
-  const principled = type === "principle" || type === "decision";
-  switch (checkoutAreaOf(path)) {
-    case "docs/":
-      return principled;
-    case ".corvi/":
-      return (
-        (type !== undefined && !principled) || (path !== ".corvi/SKILL.md" && path.endsWith("/SKILL.md"))
-      );
-    case undefined:
-      return false;
-  }
-};
+export const isCheckoutConfigFile = isCheckoutConfigPath;

@@ -5,6 +5,7 @@ context: >
   Corvi is built by a small team with agents doing much of the writing. Every concept added is one
   more thing a human or an agent must hold in mind, so complexity is what limits how fast Corvi can
   change.
+reviewed: 2026-12-18
 ---
 
 Simplicity is the primary value: a simpler system has fewer places for bugs to hide, feels elegant, and is easier to reason about and to compose.

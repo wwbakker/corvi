@@ -4,6 +4,7 @@ priority: 3
 context: >
   Corvi is used all day by the people building it, alongside terminals and agents that run for
   hours. Friction that is small once is large over a working day.
+reviewed: 2026-12-18
 ---
 
 - **Fast and responsive.** Nothing waits that need not.

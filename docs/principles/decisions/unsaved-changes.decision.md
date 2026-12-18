@@ -8,6 +8,7 @@ from:
 context: >
   Corvi's editors (settings, configuration files) hold drafts in the page; Back is the likeliest
   accidental exit. Window close and reload are the host's unload path, a separate mechanism.
+reviewed: 2026-12-18
 ---
 
 Status: accepted and implemented on the settings page and the actions editor.

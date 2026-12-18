@@ -8,6 +8,7 @@ from:
 context: >
   Corvi's server restarts often during development, while shells and agents run for hours. tmux had
   been the substrate and was a second system to install, configure and clean up.
+reviewed: 2026-12-18
 ---
 
 Status: accepted and implemented. Supersedes the tmux-era line in

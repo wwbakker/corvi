@@ -17,7 +17,7 @@ import {
   NotFoundError,
   type DecodeError,
 } from "@corvi/contracts/errors";
-import { configPathProblem, typeOf } from "@corvi/contracts/config-files";
+import { configPathProblem, holdsCheckoutConfiguration } from "@corvi/contracts/config-files";
 import { isChangeRecord, isChangeShelf } from "@corvi/contracts/files";
 import { Changes } from "../../integrations/api/capabilities.ts";
 import { real, type ResolvedRoot } from "./roots.ts";
@@ -195,14 +195,8 @@ const holdsConfiguration = (root: ResolvedRoot, inside: string): boolean => {
   switch (root.ref._tag) {
     case "workspace":
       return true;
-    case "checkout": {
-      const type = typeOf(inside);
-      return (
-        inside === ".corvi" ||
-        inside.startsWith(".corvi/") ||
-        (inside.startsWith("docs/") && (type === "principle" || type === "decision"))
-      );
-    }
+    case "checkout":
+      return holdsCheckoutConfiguration(inside);
     default:
       return false;
   }

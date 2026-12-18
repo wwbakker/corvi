@@ -11,6 +11,7 @@ context: >
   Corvi reads scripts, prompts, harness and subagent profiles, workflow steps and templates, and
   design principles and decisions, from the shipped files, each workspace's folder, and each
   checkout.
+reviewed: 2026-12-18
 ---
 
 A file's identity is its path in its root without the type extension; a reference names it by its name, its path, or a prefixed key (`workspace:`, `repository:<repo>:`, `builtin:`), and a move rewrites what names it.

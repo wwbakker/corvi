@@ -79,6 +79,53 @@ export const nameOfIdentity = (identity: string): string => lastSegment(identity
 export const pathForIdentity = (identity: string, type: ConfigFileType): string =>
   `${identity}${CONFIG_FILE_EXTENSIONS[type]}`;
 
+/** A checkout's configuration areas: `.corvi/` for every type but the design principles and
+ * decisions, which are repository documentation and live under `docs/`. `.corvi/` is the
+ * configuration's own: every path in it is. `docs/` is shared with the repository's other
+ * documentation: only its files of the area's types are configuration, and no folder is a skill. The server reads a checkout's roots, the file API
+ * guards their paths, and the page opens their files, all from this one table. */
+export const CHECKOUT_AREAS = [
+  {
+    prefix: ".corvi/",
+    types: CONFIG_FILE_TYPES.filter((type) => type !== "principle" && type !== "decision"),
+    skills: true,
+    shared: false,
+  },
+  { prefix: "docs/", types: ["principle", "decision"], skills: false, shared: true },
+] as const satisfies readonly {
+  readonly prefix: string;
+  readonly types: readonly ConfigFileType[];
+  readonly skills: boolean;
+  /** Whether other files share the folder: then only the area's typed files are configuration. */
+  readonly shared: boolean;
+}[];
+export type CheckoutArea = (typeof CHECKOUT_AREAS)[number];
+export type CheckoutAreaPrefix = CheckoutArea["prefix"];
+
+/** The area a checkout's path is in (the area's folder itself too), or none. */
+export const checkoutAreaOf = (path: string): CheckoutArea | undefined =>
+  CHECKOUT_AREAS.find((area) => path === area.prefix.slice(0, -1) || path.startsWith(area.prefix));
+
+/** Whether a checkout's path is configuration's, where a reference must be able to name it: any
+ * path in an area of its own, a file of the area's types in a shared one. */
+export const holdsCheckoutConfiguration = (path: string): boolean => {
+  const area = checkoutAreaOf(path);
+  if (area === undefined) return false;
+  if (!area.shared) return true;
+  const type = typeOf(path);
+  return type !== undefined && (area.types as readonly ConfigFileType[]).includes(type);
+};
+
+/** Whether a checkout's path is a configuration file of its area: a file of one of the area's
+ * types, or a skill's `SKILL.md` in an area of skills. */
+export const isCheckoutConfigPath = (path: string): boolean => {
+  const area = checkoutAreaOf(path);
+  if (area === undefined) return false;
+  const type = typeOf(path);
+  if (type !== undefined) return (area.types as readonly ConfigFileType[]).includes(type);
+  return area.skills && path !== `${area.prefix}SKILL.md` && path.endsWith("/SKILL.md");
+};
+
 /** Why a name cannot be part of a configuration file's path, or undefined when it can: a reference
  * spells its source with `:`, so a path with one in it could not be named. */
 export const configPathProblem = (path: string): string | undefined =>

@@ -49,18 +49,16 @@ type ArchitectureFile = {
 
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, "utf8")) as T;
 
-/** The workspace directories the root manifest declares, repo-relative and POSIX, sorted. A
- * pattern is a directory (`tools/cli`) or a directory's children (`apps/*`); a candidate without a
- * `package.json` (a leftover build folder) is not a workspace. The one discovery shared by
- * `bun run boundaries` and this graph, so both see the same workspaces. */
-export const findWorkspaceDirs = (root: string = process.cwd()): readonly string[] => {
+/** Every directory the root manifest's workspace patterns name, repo-relative and POSIX, sorted:
+ * a pattern is a directory (`tools/cli`) or a directory's children (`apps/*`). */
+const workspaceCandidates = (root: string): readonly string[] => {
   const declared = readJson<Manifest>(join(root, "package.json")).workspaces;
   const patterns = (Array.isArray(declared) ? declared : declared?.packages) ?? [];
   const dirs = new Set<string>();
   for (const pattern of patterns) {
     const clean = pattern.replace(/\/+$/, "");
     if (!clean.includes("*")) {
-      if (existsSync(join(root, clean, "package.json"))) dirs.add(clean);
+      if (existsSync(join(root, clean))) dirs.add(clean);
       continue;
     }
     // One `*` stands for one directory level, at the end (`integrations/*`) or inside
@@ -74,11 +72,24 @@ export const findWorkspaceDirs = (root: string = process.cwd()): readonly string
     if (!existsSync(join(root, parent))) continue;
     for (const entry of readdirSync(join(root, parent), { withFileTypes: true })) {
       const dir = [parent, entry.name, ...rest].join("/");
-      if (entry.isDirectory() && existsSync(join(root, dir, "package.json"))) dirs.add(dir);
+      if (entry.isDirectory() && existsSync(join(root, dir))) dirs.add(dir);
     }
   }
   return [...dirs].sort();
 };
+
+/** The workspace directories the root manifest declares, repo-relative and POSIX, sorted. A
+ * candidate without a `package.json` (a leftover build folder) is not a workspace. The one
+ * discovery shared by `bun run boundaries` and this graph, so both see the same workspaces. */
+export const findWorkspaceDirs = (root: string = process.cwd()): readonly string[] =>
+  workspaceCandidates(root).filter((dir) => existsSync(join(root, dir, "package.json")));
+
+/** The candidates a removed package left behind: no `package.json`, but the `node_modules` an
+ * install gave it, which git ignores and so keeps across the commit that removed the package. */
+export const findLeftoverWorkspaceDirs = (root: string = process.cwd()): readonly string[] =>
+  workspaceCandidates(root).filter(
+    (dir) => !existsSync(join(root, dir, "package.json")) && existsSync(join(root, dir, "node_modules")),
+  );
 
 /** The declared graph, or none when the root has no `architecture.json`. A file that is there but
  * does not parse is an error, not an empty graph: that would silently drop every runtime edge. */

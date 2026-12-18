@@ -23,7 +23,7 @@ import { NameField } from "./NameField.tsx";
 import type { FileApi } from "@corvi/client";
 import { rootOf } from "./treePaths.ts";
 import { Effect } from "effect";
-import { errorMessage, type FileBrowserError } from "@corvi/ui-file-browser/provider";
+import { errorMessage, FileOperationError } from "@corvi/ui-file-browser/provider";
 import {
   checkoutAreaOf,
   checkoutPlace,
@@ -31,7 +31,7 @@ import {
   isCheckoutConfigFile,
   type ConfigPlace,
 } from "../../config-files/configFiles.ts";
-import { askBeforeLeaving, moveWithReferences } from "../../config-files/compositeProvider.ts";
+import { moveInCheckout } from "../../config-files/compositeProvider.ts";
 import { editorFor } from "../../config-files/editors.tsx";
 import { useRewriteQuestion } from "../../config-files/MoveReferencesDialog.tsx";
 
@@ -168,19 +168,24 @@ export function FileViewer({
     [client, changeId, repo, workspace, area],
   );
   const { askRewrite, dialog } = useRewriteQuestion();
-  // A `.corvi/` or `docs/` file renamed within its area is moved through the configuration API,
-  // which offers to rewrite what names it; out of its area, what names it is said first, since it
-  // cannot follow (as the Files tab's tree does).
-  const rename = (to: string, git: boolean): Promise<void> => {
-    if (place === undefined || area === undefined) return api.move(root, file, to, git).then(onRenamed);
-    const run = <A,>(effect: Effect.Effect<A, FileBrowserError>): Promise<A> =>
-      Effect.runPromise(Effect.mapError(effect, (error) => new Error(errorMessage(error))));
-    return checkoutAreaOf(to) === area
-      ? run(moveWithReferences(place, file, to, { askRewrite, git })).then(onRenamed)
-      : run(askBeforeLeaving(place, file, `the checkout, outside ${area.slice(0, -1)}`, askRewrite))
-          .then(() => api.move(root, file, to, git))
-          .then(onRenamed);
-  };
+  // A `.corvi/` or `docs/` file is renamed through `moveInCheckout`, which asks about what names it.
+  const rename = (to: string, git: boolean): Promise<void> =>
+    place === undefined
+      ? api.move(root, file, to, git).then(onRenamed)
+      : Effect.runPromise(
+          Effect.mapError(
+            moveInCheckout(place, file, to, {
+              askRewrite,
+              git,
+              move: Effect.tryPromise({
+                try: () => api.move(root, file, to, git),
+                catch: (cause) =>
+                  new FileOperationError({ message: cause instanceof Error ? cause.message : String(cause) }),
+              }),
+            }),
+            (error) => new Error(errorMessage(error)),
+          ),
+        ).then(onRenamed);
   const deletion = (close: () => void): JSX.Element => (
     <DeleteDialog
       api={api}

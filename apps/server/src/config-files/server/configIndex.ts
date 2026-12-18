@@ -27,7 +27,6 @@ import {
   type TypedFile,
 } from "../../capabilities/configFiles.ts";
 import type { Change } from "@corvi/changes/record";
-import { parsePrincipleFile } from "@corvi/principles/model";
 import { Changes } from "../../integrations/api/capabilities.ts";
 import { workspaceOf, workspaces } from "../../workspace/server/index.ts";
 import { relativeInside } from "../../files/server/confine.ts";
@@ -213,7 +212,10 @@ const knownOf = (
           },
     );
   };
-  const skippedFrom = (kind: KnownKind, skipped: readonly ScopedSkipped[]): void => {
+  const skippedFrom = (
+    kind: KnownKind,
+    skipped: readonly Pick<ScopedSkipped, "key" | "reasons" | "unresolved">[],
+  ): void => {
     for (const one of skipped) {
       put(knownKey(kind, one.key), {
         problems: one.reasons,
@@ -338,12 +340,7 @@ const knownOf = (
     }
   }
   // A file that does not parse, by its own type: a principle and a decision of one name share a key.
-  for (const file of read.files) {
-    if (!file.readable || (file.type !== "principle" && file.type !== "decision")) continue;
-    const parsed = parsePrincipleFile(file.text, file.type);
-    if ("reasons" in parsed)
-      put(knownKey(file.type, keyOf(file.source, file.origin, file.id)), { problems: parsed.reasons });
-  }
+  for (const one of read.principles.skipped) put(knownKey(one.file.kind, one.key), { problems: one.reasons });
 
   for (const file of files) {
     if (!file.readable)

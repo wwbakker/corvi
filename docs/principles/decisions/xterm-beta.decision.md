@@ -8,6 +8,7 @@ from:
 context: >
   Kitty graphics exist only in @xterm/addon-image 0.10.0-beta, which requires the 6.1 beta, and the
   beta frees an image on a lowercase delete, which pi's redraw relies on keeping.
+reviewed: 2026-12-18
 ---
 
 Status: the page's xterm.js packages are on the 6.1 beta for kitty graphics, and the image addon

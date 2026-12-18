@@ -2,8 +2,11 @@
 import { expect, test } from "bun:test";
 
 import {
+  checkoutAreaOf,
   configPathProblem,
+  holdsCheckoutConfiguration,
   identityOf,
+  isCheckoutConfigPath,
   nameOfIdentity,
   pathForIdentity,
   typeOf,
@@ -41,4 +44,24 @@ test("a path with a colon cannot be named, so it is refused", () => {
   expect(configPathProblem("review/strict.step.md")).toBeUndefined();
   expect(configPathProblem("a:b.step.md")).toContain(":");
   expect(configPathProblem("team:x/plan.step.md")).toContain(":");
+});
+
+test("a checkout's configuration areas: .corvi/ is the configuration's own, docs/ only its principles and decisions", () => {
+  expect(checkoutAreaOf(".corvi")?.prefix).toBe(".corvi/");
+  expect(checkoutAreaOf("docs/principles/x.decision.md")?.prefix).toBe("docs/");
+  expect(checkoutAreaOf("src/docs/x.decision.md")).toBeUndefined();
+
+  expect(isCheckoutConfigPath(".corvi/review.step.md")).toBe(true);
+  expect(isCheckoutConfigPath(".corvi/skills/x/SKILL.md")).toBe(true);
+  expect(isCheckoutConfigPath(".corvi/SKILL.md")).toBe(false);
+  expect(isCheckoutConfigPath(".corvi/stray.decision.md")).toBe(false);
+  expect(isCheckoutConfigPath("docs/principles/simplicity.principle.md")).toBe(true);
+  expect(isCheckoutConfigPath("docs/run.script.md")).toBe(false);
+  expect(isCheckoutConfigPath("docs/x/SKILL.md")).toBe(false);
+
+  // Where a `:` is refused: anywhere in .corvi/, only principles and decisions in docs/.
+  expect(holdsCheckoutConfiguration(".corvi/a folder")).toBe(true);
+  expect(holdsCheckoutConfiguration("docs/guides/style.md")).toBe(false);
+  expect(holdsCheckoutConfiguration("docs/principles/a.decision.md")).toBe(true);
+  expect(holdsCheckoutConfiguration("src/main.ts")).toBe(false);
 });

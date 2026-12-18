@@ -59,7 +59,7 @@ export type PrincipleGraph<F extends ScopedFileInput> = {
    * decision that follows from nothing, a principle that follows from something, a cycle. */
   readonly problems: ReadonlyMap<string, readonly string[]>;
   /** Worth a look, by key: a name that several nodes answer, a repository's node that follows
-   * from a workspace's. */
+   * from a workspace's, a `context` not reviewed for a year (given `today`). */
   readonly warnings: ReadonlyMap<string, readonly string[]>;
   /** Each cycle once, its keys in order. */
   readonly cycles: readonly (readonly string[])[];
@@ -141,10 +141,25 @@ const cyclesOf = <F extends ScopedFileInput>(
   return found;
 };
 
-/** The graph of `nodes`, each `from` resolved by `resolve`. */
+/** How long a node's `context` holds before it is worth checking again. */
+const REVIEW_MONTHS = 12;
+
+/** The day `REVIEW_MONTHS` before `today` (`YYYY-MM-DD`): a review before it is stale. A day the
+ * earlier month does not have is its last (a year before 2028-02-29 is 2027-02-28). */
+const staleBefore = (today: string): string => {
+  const [year = 0, month = 1, day = 1] = today.split("-").map(Number);
+  const first = new Date(Date.UTC(year, month - 1 - REVIEW_MONTHS, 1));
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  first.setUTCDate(Math.min(day, last));
+  return first.toISOString().slice(0, 10);
+};
+
+/** The graph of `nodes`, each `from` resolved by `resolve`. Given `today` (`YYYY-MM-DD`), a node
+ * whose `context` was never reviewed, or not for `REVIEW_MONTHS`, is warned about. */
 export const buildPrincipleGraph = <F extends ScopedFileInput>(
   nodes: readonly GraphNode<F>[],
   resolve: Resolve<F> = scopedResolver(nodes),
+  options: { readonly today?: string } = {},
 ): PrincipleGraph<F> => {
   const problems = new Map<string, string[]>();
   const warnings = new Map<string, string[]>();
@@ -204,6 +219,15 @@ export const buildPrincipleGraph = <F extends ScopedFileInput>(
       edges.push(edge);
       parents.set(child, [...(parents.get(child) ?? []), edge]);
     });
+  }
+
+  if (options.today !== undefined) {
+    const before = staleBefore(options.today);
+    for (const node of nodes) {
+      const reviewed = node.node.reviewed;
+      if (reviewed === undefined || reviewed < before)
+        add(warnings, node.key, `context last reviewed ${reviewed ?? "never"}: does it still hold?`);
+    }
   }
 
   const cycles = cyclesOf(nodes, parents).map((cycle) => cycle.map((node) => node.key));

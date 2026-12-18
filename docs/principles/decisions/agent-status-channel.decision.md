@@ -8,6 +8,7 @@ from:
 context: >
   Corvi runs several harnesses (Claude Code, pi, OpenCode and others), each with its own plugin
   mechanism, inside host sessions on one machine. Status is a live fact about a running process.
+reviewed: 2026-12-18
 ---
 
 Status: accepted and implemented. Supersedes the tmux pane-option reporter described in

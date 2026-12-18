@@ -39,8 +39,10 @@ export type ScopedEntry<T, F extends ScopedFileInput = ScopedFileInput> = {
   readonly value: T;
 };
 
-export type ScopedSkipped = {
+export type ScopedSkipped<F extends ScopedFileInput = ScopedFileInput> = {
   readonly key: string;
+  /** The file itself: two files of different types can share a key. */
+  readonly file: F;
   readonly reasons: readonly string[];
   /** Those of `reasons` that say a reference names no file: a caller that checks references itself
    * (and names the candidates) can leave these out. */
@@ -53,7 +55,7 @@ export type ScopedDiscovery<T, F extends ScopedFileInput = ScopedFileInput> = {
   /** Every file that parsed, the shadowed ones too: what a prefixed reference can still name. */
   readonly parsed: readonly ScopedEntry<T, F>[];
   /** Files that did not parse, with their reasons. They never hide the rest. */
-  readonly skipped: readonly ScopedSkipped[];
+  readonly skipped: readonly ScopedSkipped<F>[];
 };
 
 /** `repository:orders-api:test`, `workspace:review/test`, `builtin:brief`. A change
@@ -84,13 +86,14 @@ export const mergeScopedFiles = <F extends ScopedFileInput, T>(
   parse: (file: F) => ScopedParse<T>,
 ): ScopedDiscovery<T, F> => {
   const parsed: ScopedEntry<T, F>[] = [];
-  const skipped: ScopedSkipped[] = [];
+  const skipped: ScopedSkipped<F>[] = [];
   for (const file of files) {
     const key = keyOf(file.source, file.origin, file.id);
     const result = parse(file);
     if ("reasons" in result) {
       skipped.push({
         key,
+        file,
         reasons: result.reasons,
         ...(result.unresolved === undefined || result.unresolved.length === 0
           ? {}

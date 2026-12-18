@@ -3,16 +3,19 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { check, resolveConfig } from "prettier";
 
 import { testTempDir } from "../helpers.ts";
 import { readPrinciples } from "../../../scripts/principles.ts";
 
 const REPOSITORY = join(import.meta.dir, "../../..");
 
-test("the repository's principles check clean and its map is current", () => {
-  const { problems, map } = readPrinciples(REPOSITORY);
+test("the repository's principles check clean, and its map is current and as prettier writes it", async () => {
+  const { problems, map } = await readPrinciples(REPOSITORY);
   expect(problems).toEqual([]);
   expect(readFileSync(join(REPOSITORY, "docs/principles/README.md"), "utf8")).toBe(map);
+  const at = join(REPOSITORY, "docs/principles/README.md");
+  expect(await check(map, { ...(await resolveConfig(at)), filepath: at })).toBe(true);
 });
 
 test("a broken from, a missing reason, a cycle and a shared name are each said with the file", async () => {
@@ -32,7 +35,7 @@ test("a broken from, a missing reason, a cycle and a shared name are each said w
     write("twin.decision.md", "---\nsummary: t\nfrom:\n  - id: root\n    because: z\ncontext: c\n---\n");
     write("odd.principle.md", "---\nsummary: o\ncontext: c\n---\n");
     write("odd.decision.md", "---\nsummary: o\n---\n");
-    const { problems, map } = readPrinciples(root);
+    const { problems, notes, map } = await readPrinciples(root, "2026-12-18");
     expect(problems).toEqual([
       "docs/principles/bad.decision.md: no frontmatter: summary and context go between --- lines",
       "docs/principles/odd.decision.md: context: what is true now is required",
@@ -44,8 +47,34 @@ test("a broken from, a missing reason, a cycle and a shared name are each said w
       "docs/principles/twin.principle.md: a principle and a decision share the name twin: rename one",
     ]);
     expect(map).toContain("- **[root](root.principle.md)** — r");
+    // Not reviewed: a note, never a failure on its own.
+    expect(notes).toContain(
+      "docs/principles/root.principle.md: context last reviewed never: does it still hold?",
+    );
     expect(map).toContain("[twin](twin.decision.md)");
     expect(map).toContain("**[twin](twin.principle.md)**");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a tree whose only finding is a node not reviewed passes --check, with a note", async () => {
+  const root = await testTempDir("principles-stale");
+  try {
+    const folder = join(root, "docs/principles");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "root.principle.md"), "---\nsummary: r\ncontext: c\n---\n");
+    writeFileSync(join(folder, "README.md"), (await readPrinciples(root)).map);
+    const run = Bun.spawn(["bun", join(REPOSITORY, "scripts/principles.ts"), "--check"], {
+      cwd: root,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [code, error] = await Promise.all([run.exited, new Response(run.stderr).text()]);
+    expect(error).toContain(
+      "principles: note: docs/principles/root.principle.md: context last reviewed never: does it still hold?",
+    );
+    expect(code).toBe(0);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

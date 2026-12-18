@@ -214,3 +214,36 @@ test("the map lists every node once, indented under its first parent", () => {
     "  - [files](files.decision.md) — Plain files. (also: local)",
   ]);
 });
+
+test("given today, a node never reviewed or not for a year is warned about; a fresh one is not", () => {
+  const nodes = mergePrincipleFiles([
+    file("fresh", "principle", principle("f", "reviewed: 2026-03-01\n")),
+    file("edge", "principle", principle("e", "reviewed: 2025-12-18\n")),
+    file("old", "principle", principle("o", "reviewed: 2025-12-17\n")),
+    file("never", "principle", principle("n")),
+  ]).parsed.map((entry) => ({ key: entry.key, file: entry.file, node: entry.value }));
+  const graph = buildPrincipleGraph(nodes, undefined, { today: "2026-12-18" });
+  expect(graph.warnings.get("repository:corvi:fresh")).toBeUndefined();
+  expect(graph.warnings.get("repository:corvi:edge")).toBeUndefined();
+  expect(graph.warnings.get("repository:corvi:old")).toEqual([
+    "context last reviewed 2025-12-17: does it still hold?",
+  ]);
+  expect(graph.warnings.get("repository:corvi:never")).toEqual([
+    "context last reviewed never: does it still hold?",
+  ]);
+  // Without today, nothing is judged stale.
+  expect(buildPrincipleGraph(nodes).warnings.size).toBe(0);
+  // A date is a date, and one the calendar has.
+  for (const written of ["soon", "2026-02-30", "2026-18-12"])
+    expect(parsePrincipleFile(principle("x", `reviewed: ${written}\n`), "principle")).toEqual({
+      reasons: ["reviewed: a date, YYYY-MM-DD"],
+    });
+  // A year before a leap day is the last of that February.
+  const leap = mergePrincipleFiles([
+    file("feb", "principle", principle("f", "reviewed: 2027-02-28\n")),
+    file("before", "principle", principle("b", "reviewed: 2027-02-27\n")),
+  ]).parsed.map((entry) => ({ key: entry.key, file: entry.file, node: entry.value }));
+  const onLeapDay = buildPrincipleGraph(leap, undefined, { today: "2028-02-29" });
+  expect(onLeapDay.warnings.get("repository:corvi:feb")).toBeUndefined();
+  expect(onLeapDay.warnings.get("repository:corvi:before")).toHaveLength(1);
+});

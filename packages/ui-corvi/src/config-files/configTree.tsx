@@ -253,7 +253,7 @@ export const skillTemplate: FileTemplate = {
 const templateOf = (one: (typeof starters)[number]): FileTemplate => ({
   label: one.label,
   name: one.name,
-  content: Effect.succeed(one.text),
+  content: () => Effect.sync(one.text),
 });
 
 /** Every "New…" entry of a configuration folder: each type's starter, and a skill. */

@@ -7,8 +7,9 @@ The design principles and decisions as files say them and as a reader walks them
 each a reference and its `because`) and says what was true when it was made (`context`). One file's
 shape (`parsePrincipleFile`, `principleFields`, `decisionFields`), both types merged as one
 namespace (`mergePrincipleFiles`), the graph over them (`buildPrincipleGraph`: references resolved
-across both types, what is wrong — a reason left out, a decision with no parent, a cycle — and the
-reading-order tree, each node under its first parent), and the Level 0 map (`formatPrincipleMap`).
+across both types, what is wrong — a reason left out, a decision with no parent, a cycle — what is worth a look —
+an ambiguous name, a `context` not `reviewed` for a year, given today — and the reading-order
+tree, each node under its first parent), and the Level 0 map (`formatPrincipleMap`).
 
 ## Does not own
 
@@ -19,7 +20,7 @@ repository's `docs/`), their editor (`@corvi/ui-corvi`), or Corvi's own principl
 ## Public entrypoints
 
 - `@corvi/principles/model`: `parsePrincipleFile`, `mergePrincipleFiles`, `principleFields`,
-  `decisionFields`, `PrincipleNode`, `PrincipleLink`, `PrincipleKind`, `PrincipleFileInput`
+  `decisionFields`, `isoDate`, `PrincipleNode`, `PrincipleLink`, `PrincipleKind`, `PrincipleFileInput`
 - `@corvi/principles/graph`: `buildPrincipleGraph`, `scopedResolver`, `PrincipleGraph`,
   `GraphNode`, `PrincipleEdge`, `TreeRow`, `Resolve`
 - `@corvi/principles/map`: `formatPrincipleMap`

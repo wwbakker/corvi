@@ -557,6 +557,9 @@ More ceremony up front, in exchange for never guessing where I/O happens.
 - `context` (required): what is true now that led here. When that stops being true, the decision
   is worth rethinking.
 - `priority` (a principle's): where principles trade off, the lower number wins.
+- `reviewed`: when `context` was last checked against how things are (`YYYY-MM-DD`). A node never
+  reviewed, or not for a year, is marked (a warning, never an error): does its context still hold?
+  **Mark reviewed** on the card sets it to today.
 - The body: a short trade-off, and links to the guides and code that carry it out.
 
 A workspace's principles and decisions live anywhere in its folder; a repository's live under its
@@ -572,7 +575,9 @@ the open one. A `from` that names nothing or several, a missing reason, and a cy
 the file. Renaming a file rewrites every `from` that names it, when you say so.
 
 A repository can check its tree and write a one-line-per-node map of it for agents to read first:
-Corvi's own does this with `bun run principles` (`docs/principles/README.md`).
+Corvi's own does this with `bun run principles` (`docs/principles/README.md`), which also notes the
+nodes due a review. The built-in Plan step asks the agent to name, in its approach, the principles
+and decisions each choice follows from, in a repository that has such a map.
 
 ## Skills
 

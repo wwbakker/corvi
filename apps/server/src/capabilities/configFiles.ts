@@ -23,7 +23,7 @@ import { builtinScriptsAndPromptsDir } from "@corvi/scripts-and-prompts/node";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { HARNESSES } from "../harnesses/registry.ts";
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
-import { CONFIG_FILE_TYPES, identityOf, typeOf, type ConfigFileType } from "@corvi/contracts/config-files";
+import { CHECKOUT_AREAS, identityOf, typeOf, type ConfigFileType } from "@corvi/contracts/config-files";
 import { discoverSkills, SKILL_FILE, type SkillDiscovery, type SkillFolder } from "@corvi/agents/skills";
 import type { ScopedSource } from "@corvi/markdown/scoped";
 import type { Change } from "@corvi/changes/record";
@@ -51,31 +51,20 @@ export type ConfigSourceRoot = {
   readonly prefix?: string;
 };
 
-/** A checkout's two roots: `.corvi/` for every type but the design principles and decisions, which
- * are repository documentation and live under `docs/` — so the two never share an identity. */
-export const CHECKOUT_CONFIG = ".corvi";
-export const CHECKOUT_DOCS = "docs";
-const DOCS_TYPES: readonly ConfigFileType[] = ["principle", "decision"];
-const CHECKOUT_CONFIG_TYPES: readonly ConfigFileType[] = CONFIG_FILE_TYPES.filter(
-  (type) => !DOCS_TYPES.includes(type),
-);
-
-/** A checkout's roots, as one repository's source. */
+/** A checkout's roots, as one repository's source: one per area of `CHECKOUT_AREAS`. */
 export const checkoutRoots = (
   name: string,
   checkout: string,
   include?: readonly string[],
 ): readonly ConfigSourceRoot[] =>
-  [
-    { folder: CHECKOUT_CONFIG, types: CHECKOUT_CONFIG_TYPES },
-    { folder: CHECKOUT_DOCS, types: DOCS_TYPES, skills: false as const },
-  ].map(({ folder, ...reads }) => ({
+  CHECKOUT_AREAS.map((area) => ({
     source: "repository",
     origin: name,
     originLabel: name,
-    directory: join(checkout, folder),
-    prefix: `${folder}/`,
-    ...reads,
+    directory: join(checkout, area.prefix.slice(0, -1)),
+    prefix: area.prefix,
+    types: area.types,
+    ...(area.skills ? {} : { skills: false as const }),
     ...(include === undefined ? {} : { include }),
   }));
 

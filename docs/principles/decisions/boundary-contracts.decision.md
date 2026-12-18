@@ -8,6 +8,7 @@ from:
 context: >
   Corvi's server is reached by its own page, the CLI and MCP tools, harness reporters and remote
   Corvi servers; input from all of them is untrusted.
+reviewed: 2026-12-18
 ---
 
 | Decision | Reason and boundary |

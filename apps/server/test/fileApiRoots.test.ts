@@ -574,17 +574,22 @@ test("a checkout's docs/ holds its principles and decisions: indexed, checked as
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, text);
   };
+  // Reviewed today, so no node is stale but the one left without a date.
+  const today = new Date().toISOString().slice(0, 10);
   const decision = (from: string, because = "it follows"): string =>
-    `---\nsummary: S\nfrom:\n  # why\n  - id: ${from}\n    because: ${because}\ncontext: C\n---\n\nBody\n`;
+    `---\nsummary: S\nfrom:\n  # why\n  - id: ${from}\n    because: ${because}\ncontext: C\nreviewed: ${today}\n---\n\nBody\n`;
   await put(join(docs, "principles/simplicity.principle.md"), "---\nsummary: Simple\ncontext: Now\n---\n");
   await put(join(docs, "principles/decisions/files.decision.md"), decision("simplicity"));
   await put(join(docs, "principles/decisions/deeper.decision.md"), decision("files"));
   await put(join(docs, "principles/decisions/lazy.decision.md"), decision("simplicity", '""'));
-  await put(join(docs, "a/dup.principle.md"), "---\nsummary: One\ncontext: Now\n---\n");
+  await put(join(docs, "a/dup.principle.md"), `---\nsummary: One\ncontext: Now\nreviewed: ${today}\n---\n`);
   await put(join(docs, "b/dup.decision.md"), decision("simplicity"));
   await put(join(docs, "principles/decisions/which.decision.md"), decision("dup"));
   await put(join(docs, "principles/decisions/mine.decision.md"), decision("personal"));
-  await put(join(own, "personal.principle.md"), "---\nsummary: Mine\ncontext: Now\n---\n");
+  await put(
+    join(own, "personal.principle.md"),
+    `---\nsummary: Mine\ncontext: Now\nreviewed: ${today}\n---\n`,
+  );
   // Not configuration: a decision in .corvi/, and a script in docs/.
   await put(join(worktree, ".corvi/stray.decision.md"), decision("simplicity"));
   await put(join(docs, "run.script.md"), "---\nlabel: Run\n---\necho\n");
@@ -613,6 +618,10 @@ test("a checkout's docs/ holds its principles and decisions: indexed, checked as
       /"dup" names several principle or decision files/,
     );
     expect(byPath.get("docs/a/dup.principle.md")?.warnings).toHaveLength(1);
+    // Never reviewed: worth a look, never a problem.
+    expect(byPath.get("docs/principles/simplicity.principle.md")?.warnings).toEqual([
+      "context last reviewed never: does it still hold?",
+    ]);
     expect(byPath.get("docs/principles/decisions/mine.decision.md")?.problems).toBeUndefined();
     expect(byPath.get("docs/principles/decisions/mine.decision.md")?.warnings).toEqual([
       'from "personal" names a workspace file: others working on the repository do not have it',

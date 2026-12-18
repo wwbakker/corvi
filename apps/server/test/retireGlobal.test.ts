@@ -11,7 +11,6 @@ import { dirname, join } from "node:path";
 import { Effect } from "effect";
 
 import type { Change } from "@corvi/changes/record";
-import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
 import { resolveReference } from "@corvi/markdown/scoped";
 import { RETIRED_GLOBAL_DIR, retireGlobalFiles } from "../src/config-files/server/retireGlobal.ts";
 import { archiveDir, changeDir } from "../src/change/server/index.ts";
@@ -56,7 +55,11 @@ const OLDER_BRIEF = [
   "",
 ].join("\n");
 
-const shippedPlan = await readFile(join(builtinWorkflowStepsDir(), "plan.step.md"), "utf8");
+/** The shipped files as Corvi once copied them into Global: frozen, since the shipped ones change
+ * and Global's list of untouched texts (`ONCE_SHIPPED`) does not. */
+const onceShipped = (name: string): Promise<string> =>
+  readFile(new URL(`./fixtures/global-${name}`, import.meta.url), "utf8");
+const shippedPlan = await onceShipped("plan.step.md");
 const editedPlan = shippedPlan.replace("label: Plan", "label: Our plan");
 const TEAM_ENV = "---\nlabel: Team environment\nbasedOnHarnessProfile: pi-bare\n---\n";
 const CLIENT_ENV = "---\nlabel: Client environment\nbasedOnHarnessProfile: pi\n---\n";
@@ -145,23 +148,12 @@ test("Global's files move into each workspace, the shipped copies give way, and 
   // Global: an edited step, an untouched one, the brief at a text it once shipped as, the shipped
   // template and reviewer untouched, a profile and a template of the user's, and a file of no type.
   await put("workflow-steps/plan.step.md", editedPlan);
-  await put(
-    "workflow-steps/implement.step.md",
-    await readFile(join(builtinWorkflowStepsDir(), "implement.step.md"), "utf8"),
-  );
+  await put("workflow-steps/implement.step.md", await onceShipped("implement.step.md"));
   await put("actions/brief.prompt.md", OLDER_BRIEF);
   await put("actions/notes.txt", "kept aside\n");
-  await put(
-    "workflow-templates/feature.workflow.yaml",
-    await readFile(join(builtinWorkflowTemplatesDir(), "feature.workflow.yaml"), "utf8"),
-  );
+  await put("workflow-templates/feature.workflow.yaml", await onceShipped("feature.workflow.yaml"));
   await put("workflow-templates/global-only.workflow.yaml", GLOBAL_ONLY);
-  await put(
-    "subagents/reviewer.subagent.md",
-    // The reviewer as it was copied into Global: the shipped one has changed since, and Global's
-    // list of untouched texts is frozen.
-    await readFile(new URL("./fixtures/global-reviewer.subagent.md", import.meta.url), "utf8"),
-  );
+  await put("subagents/reviewer.subagent.md", await onceShipped("reviewer.subagent.md"));
   await put("harnesses/team-env.harness.md", TEAM_ENV);
   // The client workspace has a profile of that path of its own: it shadowed Global's. And its own
   // turned-off feature at the shipped template's place, which hid the shipped one.

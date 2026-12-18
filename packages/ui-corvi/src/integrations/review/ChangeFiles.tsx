@@ -21,7 +21,7 @@ import {
   useSourceAvailability,
 } from "../../app-root/sources/sources.ts";
 import { checkoutAreaOf, checkoutPlace, type ConfigPlace } from "../../config-files/configFiles.ts";
-import { askBeforeLeaving, moveWithReferences } from "../../config-files/compositeProvider.ts";
+import { moveInCheckout, type AskRewrite } from "../../config-files/compositeProvider.ts";
 import { useRewriteQuestion } from "../../config-files/MoveReferencesDialog.tsx";
 import { ImportSkillsDialog, type SkillImportTarget } from "../../config-files/ImportSkillsDialog.tsx";
 import {
@@ -66,30 +66,26 @@ export const rootIdOf = (repo: string | undefined): string =>
 const repoOf = (id: string): string | undefined =>
   id === CHANGE_FOLDER ? undefined : id.slice("repo:".length);
 
-/** A checkout's provider whose move of anything in a configuration area (`.corvi/`, `docs/`) asks
- * what names the files it takes along first, and rewrites that on asking (`moveWithReferences`). A
- * move out of its area (or of the area's folder itself) leaves what names the files naming nothing:
- * it says so and moves only when told to (`askBeforeLeaving`). Anything else moves as before. */
+/** A checkout's provider whose moves go through `moveInCheckout`: in a configuration area, what
+ * names the files moved is asked about first. */
 const withConfigMoves = (
   provider: FileProvider,
   place: ConfigPlace | undefined,
-  askRewrite: Parameters<typeof moveWithReferences>[3]["askRewrite"],
+  askRewrite: AskRewrite,
   onPlaced: (placed: FilePlaced) => void,
 ): FileProvider =>
   place === undefined
     ? provider
     : {
         ...provider,
-        move: (from, to) => {
-          const area = checkoutAreaOf(from);
-          if (area === undefined) return provider.move(from, to);
-          return `${from}/` !== area && checkoutAreaOf(to) === area
-            ? Effect.map(moveWithReferences(place, from, to, { askRewrite }), onPlaced)
-            : Effect.andThen(
-                askBeforeLeaving(place, from, `the checkout, outside ${area.slice(0, -1)}`, askRewrite),
-                provider.move(from, to),
-              );
-        },
+        // Where it landed is noted as the plain provider notes its own (a second note is the same).
+        move: (from, to) =>
+          Effect.map(
+            moveInCheckout(place, from, to, { askRewrite, move: provider.move(from, to) }),
+            (placed) => {
+              if (placed !== undefined) onPlaced(placed);
+            },
+          ),
       };
 
 /** What a move of a checkout's `.corvi/actions/` did, as one line. */

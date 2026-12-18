@@ -197,3 +197,11 @@
     padding: 0 0 8px;
   }
 }
+.principles-reviewed-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.principles-reviewed-date {
+  font-family: var(--font-mono);
+}

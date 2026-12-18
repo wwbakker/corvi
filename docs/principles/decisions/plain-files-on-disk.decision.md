@@ -10,6 +10,7 @@ from:
 context: >
   Corvi runs on a developer's machine next to git checkouts; agents in its terminals work on files
   all day.
+reviewed: 2026-12-18
 ---
 
 Configuration files are Markdown with YAML frontmatter (or YAML), a change is a folder with its plan, and settings are a JSON file. Files are read fresh on every request, so an edit needs no restart.

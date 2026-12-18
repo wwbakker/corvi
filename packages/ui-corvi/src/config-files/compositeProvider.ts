@@ -22,7 +22,7 @@ import {
   type FileProvider,
 } from "@corvi/ui-file-browser/provider";
 import { serverProvider } from "../file-browser/serverProvider.ts";
-import type { ConfigPlace } from "./configFiles.ts";
+import { checkoutAreaOf, type ConfigPlace } from "./configFiles.ts";
 
 /** What the host answers a move that other files name: rewrite them, leave them, or do not move. */
 export type RewriteAnswer = "rewrite" | "leave" | "cancel";
@@ -90,6 +90,35 @@ export const askBeforeLeaving = (
     const answer = yield* askRewrite(references, across);
     if (answer === "cancel") return yield* Effect.fail(new FileOperationError({ message: "Not moved." }));
   });
+
+/** A move in a change's checkout, as the Files tab and the file viewer make it. Within a
+ * configuration area (`.corvi/`, `docs/`) it asks what names the files it takes along, and rewrites
+ * that on asking (`moveWithReferences`). Out of its area, or of the area's folder itself, what names
+ * the files will name nothing: it says so, and moves (`move`) only when told to. Anything outside
+ * the areas moves at once. */
+export const moveInCheckout = <Moved>(
+  place: ConfigPlace,
+  from: string,
+  to: string,
+  options: {
+    readonly askRewrite: AskRewrite;
+    readonly git?: boolean;
+    /** The plain move, outside the configuration API. */
+    readonly move: Effect.Effect<Moved, FileBrowserError>;
+  },
+): Effect.Effect<FilePlaced | Moved, FileBrowserError> => {
+  const area = checkoutAreaOf(from);
+  if (area === undefined) return options.move;
+  if (`${from}/` !== area && checkoutAreaOf(to) === area)
+    return moveWithReferences(place, from, to, {
+      askRewrite: options.askRewrite,
+      ...(options.git === undefined ? {} : { git: options.git }),
+    });
+  return Effect.andThen(
+    askBeforeLeaving(place, from, `the checkout, outside ${area.slice(0, -1)}`, options.askRewrite),
+    options.move,
+  );
+};
 
 export const compositeProvider = (
   places: readonly ConfigPlace[],

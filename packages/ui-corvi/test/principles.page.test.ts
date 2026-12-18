@@ -16,12 +16,14 @@ import { usePageHarness } from "./page/harness.ts";
 const { usable, open } = await usePageHarness("principles");
 
 const HOME = { workspace: "default" } as const;
+/** Reviewed today: no node is stale but the one a test leaves without a date. */
+const TODAY = new Date().toISOString().slice(0, 10);
 const principle = (summary: string, priority: number): string =>
-  `---\nsummary: ${summary}\npriority: ${priority}\ncontext: Now.\n---\n`;
+  `---\nsummary: ${summary}\npriority: ${priority}\ncontext: Now.\nreviewed: ${TODAY}\n---\n`;
 const decision = (summary: string, from: readonly (readonly [string, string])[]): string =>
   `---\nsummary: ${summary}\nfrom:\n${from
     .map(([id, because]) => `  - id: ${id}\n    because: ${because}\n`)
-    .join("")}context: Now.\n---\n\n## Trade-off\n\nSome.\n`;
+    .join("")}context: Now.\nreviewed: ${TODAY}\n---\n\n## Trade-off\n\nSome.\n`;
 
 const FILES = "default/principles/decisions/files.decision.md";
 
@@ -179,6 +181,10 @@ test.skipIf(!usable)(
     await tree(page).locator(".principles-add .error", { hasText: "is already there" }).waitFor();
     expect(files.text(HOME, "principles/decisions/typed.decision.md")).toBe(typed);
     await tree(page).getByLabel("the new decision's name").press("Escape");
+    // Opened again: a fresh form, without the last refusal.
+    await tree(page).getByRole("button", { name: "Add child decision…" }).click();
+    expect(await tree(page).locator(".principles-add .error").count()).toBe(0);
+    await tree(page).getByLabel("the new decision's name").press("Escape");
 
     // A required field cleared while it is retyped: the card says so, and the node keeps its place.
     await page
@@ -214,6 +220,35 @@ test.skipIf(!usable)(
       .evaluateAll((options) => options.map((one) => (one as HTMLOptionElement).value));
     expect(offered).toContain("workspace:principles/old/typed");
     expect(offered).not.toContain("typed");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a node never reviewed is marked, and Mark reviewed dates it today",
+  async () => {
+    const { page, files } = await openFiles([
+      [
+        "principles/decisions/stale.decision.md",
+        "---\nsummary: Old news.\nfrom:\n  - id: simplicity\n    because: Then.\ncontext: Then.\n---\n",
+      ],
+    ]);
+    const stale = tree(page).locator(".principles-row", { hasText: "stale" });
+    await stale.locator(".principles-warning").waitFor({ timeout: budget(10_000) });
+    await stale.locator(".principles-node").click();
+    await page.getByRole("button", { name: "Form", exact: true }).click();
+    await page.locator(".principles-card-warnings", { hasText: "context last reviewed never" }).waitFor();
+    expect(await page.locator(".principles-reviewed-date").innerText()).toBe("never");
+
+    await page.getByRole("button", { name: "Mark reviewed" }).click();
+    await until(async () => page.locator(".principles-reviewed-date").innerText(), TODAY, budget(5_000));
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await until(
+      async () => files.text(HOME, "principles/decisions/stale.decision.md")?.includes(`reviewed: ${TODAY}`),
+      true,
+      budget(10_000),
+    );
+    await until(async () => stale.locator(".principles-warning").count(), 0, budget(10_000));
   },
   60_000,
 );

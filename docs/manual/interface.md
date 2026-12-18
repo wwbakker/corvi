@@ -531,6 +531,7 @@ bun run screens --against <ref>   # against main, origin/main, a sha, HEAD~1
 bun run screens --only dashboard  # one surface, while iterating
 bun run sandbox:server            # an isolated instance with one change; prints its URL
 bun run sandbox:server --agents working,done,input  # and a window per agent state
+bun run sandbox:server --seed docs  # and the default workspace holding docs/'s files
 bun run shot                      # the same surfaces on a running instance
 bun run shot settings --click '.settings-tree .node:text-is("Ideation")'  # one, in a state
 bun run shot:fake <route> --click <selector>  # one surface against the page tests' fake
@@ -580,7 +581,9 @@ out of Ideation over a scratch repository, so `shot`'s change pages have somethi
 `--agents <state,…>` also opens a window on that change for each state named — `working`, `done`
 (its turn is finished) or `input` (it needs you) — and reports it as an agent's would be, so
 `shot change-terminal` shows the tabs in those states. The windows hold plain shells, and the states
-stay until the sandbox stops (`working` for a day at most). The sidebar draws one icon per change, for the most pressing state:
+stay until the sandbox stops (`working` for a day at most). `--seed <dir>` copies a folder's files
+into the default workspace before the server starts, so a configuration surface has files to show
+(`--seed docs` gives it Corvi's own principles and decisions, for `shot configuration-principles-editor`). The sidebar draws one icon per change, for the most pressing state:
 name one state to see its icon there. It
 prints the URL (an OS-picked port, or `--port <n>`) and the `shot` command to run, stays in the
 foreground, and on Ctrl+C stops the server and its terminal host and removes the root (`--keep`

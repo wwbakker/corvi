@@ -24,6 +24,7 @@ import {
   runEvery,
   runPasses,
   selectAffected,
+  setupHint,
   setupProblems,
   shardFiles,
   shardOf,
@@ -40,6 +41,7 @@ import {
 import {
   affectedBy,
   discoverWorkspaces,
+  findLeftoverWorkspaceDirs,
   isProse,
   reducedImports,
   workspaceOf,
@@ -309,6 +311,18 @@ test("a checkout that is not set up is refused with what is missing, a browser t
     "Playwright's Chromium is not installed (2 selected browser test files need it)",
   ]);
   expect(setupProblems({ ...ready, chromium: false })).toEqual([]);
+  // A removed package's leftover folder is named, to be removed by hand.
+  expect(setupProblems({ ...ready, leftovers: ["packages/actions"] })).toEqual([
+    "packages/actions is left over from a removed package (only its node_modules): remove it",
+  ]);
+  // `bun run setup` removes no leftover: a run refused for those alone does not send you there.
+  expect(setupHint({ ...ready, leftovers: ["packages/actions"] })).toBe(
+    "remove the leftover folders, then run the tests again",
+  );
+  expect(setupHint({ ...ready, chromium: false, browserFiles: 1 })).toContain("run `bun run setup`");
+  expect(
+    setupHint({ ...ready, chromium: false, browserFiles: 1, leftovers: ["packages/actions"] }),
+  ).toContain("remove the leftover folders and run `bun run setup`");
   // Every missing piece is listed, so one look says what `bun run setup` will fix.
   expect(
     setupProblems({ ...ready, electron: { _tag: "NoPackage" }, chromium: false, browserFiles: 1 }),
@@ -492,8 +506,11 @@ test("the workspaces and their graph come from the manifests", () => {
       name: "@x/app",
       dependencies: { "@x/feature": "workspace:*", "@x/base": "workspace:*" },
     });
-    // A folder without a manifest is not a workspace.
+    // A folder without a manifest is not a workspace; one that also kept its node_modules is what a
+    // removed package left behind.
     mkdirSync(join(root, "packages", "leftover"), { recursive: true });
+    mkdirSync(join(root, "packages", "removed", "node_modules", "effect"), { recursive: true });
+    expect(findLeftoverWorkspaceDirs(root)).toEqual(["packages/removed"]);
     expect(discoverWorkspaces(root)).toEqual([
       {
         name: "@x/app",

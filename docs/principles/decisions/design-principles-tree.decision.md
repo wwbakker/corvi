@@ -10,6 +10,7 @@ from:
 context: >
   Guidance had been spread over AGENTS.md, guides, decision records, review prompts and unwritten
   conventions, mostly saying what the rules are without why.
+reviewed: 2026-12-18
 ---
 
 Three levels: the generated [map](../README.md) (one line per node), the cards (summary, `from` with `because`, `context`, a short trade-off), and the guides and code the cards link to. `bun run principles --check` keeps the tree whole and the map current.

@@ -23,6 +23,7 @@ import {
 } from "@corvi/principles/graph";
 import {
   decisionFields,
+  isoDate,
   parsePrincipleFile,
   principleFields,
   type PrincipleKind,
@@ -84,8 +85,12 @@ const graphOf = (
     }
     return [];
   });
-  return buildPrincipleGraph(nodes, scopedResolver(nodes));
+  return buildPrincipleGraph(nodes, scopedResolver(nodes), { today: isoDate(new Date()) });
 };
+
+/** A row's own id: a principle and a decision of one name in one folder share a key, and are two
+ * rows. */
+const rowIdOf = (node: Node): string => `${node.node.kind} ${node.key}`;
 
 /** What a reference to `node` says among `nodes`: its name while that names it alone, else its key. */
 const referenceTo = (nodes: readonly Node[], node: Node): string => {
@@ -150,18 +155,19 @@ function PrincipleTree({
 }): JSX.Element {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [filter, setFilter] = useState("");
-  const [focused, setFocused] = useState<string>(open.key);
+  const openId = `${kindOf(open)} ${open.key}`;
+  const [focused, setFocused] = useState<string>(openId);
   const [adding, setAdding] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
-  useEffect(() => setFocused(open.key), [open.key]);
+  useEffect(() => setFocused(openId), [openId]);
   // The open node in view: again once the other files are read, which moves it.
   useEffect(() => {
     treeRef.current
-      ?.querySelector(`[data-key="${CSS.escape(open.key)}"]`)
+      ?.querySelector(`[data-key="${CSS.escape(openId)}"]`)
       ?.scrollIntoView({ block: "nearest" });
-  }, [open.key, status, graph.tree.length]);
+  }, [openId, status, graph.tree.length]);
 
   const lit = useMemo(() => ancestorsOf(graph, open.key), [graph, open.key]);
   const byKey = useMemo(() => new Map(graph.tree.map((row) => [row.node.key, row])), [graph]);
@@ -213,30 +219,33 @@ function PrincipleTree({
       return next;
     });
   const onKey = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const index = visible.findIndex((row) => row.node.key === focused);
+    const index = visible.findIndex((row) => rowIdOf(row.node) === focused);
     const row = visible[index];
     switch (event.key) {
       case "ArrowDown": {
         const next = visible[Math.min(index + 1, visible.length - 1)];
-        if (next !== undefined) focusRow(next.node.key);
+        if (next !== undefined) focusRow(rowIdOf(next.node));
         break;
       }
       case "ArrowUp": {
         const next = visible[Math.max(index - 1, 0)];
-        if (next !== undefined) focusRow(next.node.key);
+        if (next !== undefined) focusRow(rowIdOf(next.node));
         break;
       }
       case "ArrowLeft":
         if (row === undefined) return;
         if (row.children > 0 && !collapsed.has(row.node.key)) toggle(row.node.key, false);
-        else if (row.parent !== undefined) focusRow(row.parent);
+        else if (row.parent !== undefined) {
+          const parent = visible.slice(0, index).findLast((one) => one.node.key === row.parent);
+          if (parent !== undefined) focusRow(rowIdOf(parent.node));
+        }
         break;
       case "ArrowRight":
         if (row === undefined) return;
         if (row.children > 0 && collapsed.has(row.node.key)) toggle(row.node.key, true);
         else {
           const child = visible[index + 1];
-          if (child?.parent === row.node.key) focusRow(child.node.key);
+          if (child?.parent === row.node.key) focusRow(rowIdOf(child.node));
         }
         break;
       case "Enter":
@@ -277,17 +286,27 @@ function PrincipleTree({
             event.preventDefault();
             if (event.key === "Escape") {
               setFilter("");
-              setRefocus(graph.tree.some((row) => row.node.key === focused) ? focused : open.key);
+              setRefocus(graph.tree.some((row) => rowIdOf(row.node) === focused) ? focused : openId);
               return;
             }
             focusRow(
-              visible.some((row) => row.node.key === focused) ? focused : (visible[0]?.node.key ?? open.key),
+              visible.some((row) => rowIdOf(row.node) === focused)
+                ? focused
+                : visible[0] === undefined
+                  ? openId
+                  : rowIdOf(visible[0].node),
             );
           }}
         />
         {onAddChild !== undefined &&
           (adding === null ? (
-            <button title="a new decision that follows from this one" onClick={() => setAdding("")}>
+            <button
+              title="a new decision that follows from this one"
+              onClick={() => {
+                setAddError(null);
+                setAdding("");
+              }}
+            >
               Add child decision…
             </button>
           ) : (
@@ -305,7 +324,9 @@ function PrincipleTree({
                 value={adding}
                 onChange={(event) => setAdding(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Escape") setAdding(null);
+                  if (event.key !== "Escape") return;
+                  setAdding(null);
+                  setAddError(null);
                 }}
               />
               <button type="submit">Add</button>
@@ -328,7 +349,7 @@ function PrincipleTree({
           const Icon = row.node.node.kind === "principle" ? PrincipleIcon : DecisionIcon;
           return (
             <div
-              key={`${row.node.node.kind} ${key}`}
+              key={rowIdOf(row.node)}
               role="treeitem"
               aria-level={row.depth + 1}
               aria-selected={isOpen}
@@ -352,9 +373,9 @@ function PrincipleTree({
               )}
               <button
                 className="principles-node"
-                data-key={key}
-                tabIndex={key === focused ? 0 : -1}
-                onFocus={() => setFocused(key)}
+                data-key={rowIdOf(row.node)}
+                tabIndex={rowIdOf(row.node) === focused ? 0 : -1}
+                onFocus={() => setFocused(rowIdOf(row.node))}
                 onClick={() => onOpen(row.node.file.editor)}
                 title={[
                   row.node.node.summary,
@@ -417,6 +438,7 @@ const linksOf = (text: string): readonly PrincipleLink[] => {
 
 const fieldText = (text: string, name: string): string => {
   const value = (splitFrontmatter(text)?.fields as Record<string, unknown> | undefined)?.[name];
+  if (value instanceof Date) return isoDate(value);
   return typeof value === "string" ? value : typeof value === "number" ? String(value) : "";
 };
 
@@ -582,6 +604,24 @@ function PrincipleCard({
           onChange={(event) => set("context", event.target.value)}
         />
       </label>
+      <div className="form-field principles-reviewed">
+        <span className="name">
+          <code>reviewed</code>
+          <span className="summary">when the context was last checked against how things are</span>
+        </span>
+        <span className="principles-reviewed-row">
+          <span className="principles-reviewed-date">{fieldText(text, "reviewed") || "never"}</span>
+          <button
+            title="the context still holds: set reviewed to today"
+            onClick={() => {
+              onField("reviewed");
+              set("reviewed", isoDate(new Date()));
+            }}
+          >
+            Mark reviewed
+          </button>
+        </span>
+      </div>
       {kind === "principle" && (
         <label className="form-field">
           <span className="name">
@@ -633,7 +673,7 @@ export function PrinciplesEditor(props: ConfigEditorProps): JSX.Element {
           const self = graph.nodes.find((node) => sameFile(node.file.editor, file));
           const id = self === undefined ? nameOf(file.id) : referenceTo(graph.nodes, self);
           const path = newFilePath(file.place, "decision", `${childFolderOf(file)}${name}`);
-          const text = `---\nsummary: What was decided, in one sentence.\nfrom:\n  - id: ${id}\n    because: Why it follows from ${nameOf(file.id)}.\ncontext: >\n  What is true now that led to this choice.\n---\n`;
+          const text = `---\nsummary: What was decided, in one sentence.\nfrom:\n  - id: ${id}\n    because: Why it follows from ${nameOf(file.id)}.\ncontext: >\n  What is true now that led to this choice.\nreviewed: ${isoDate(new Date())}\n---\n`;
           // Made, never replaced: a name already taken is said, and the file there kept.
           await file.place.client.files
             .within(file.place.workspace)

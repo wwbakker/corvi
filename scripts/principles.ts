@@ -8,15 +8,18 @@
  * identities are paths under `docs/`, and a `from` names a node of either type. Only the
  * repository is read — a `from` that names a workspace's node is what others working on it do not
  * have, so here it names nothing. Fails on a file that is no node, a `from` that names nothing or
- * several, a reason left out, and a cycle.
+ * several, a reason left out, and a cycle. Notes, and passes, a node whose `context` was not
+ * reviewed for a year (`reviewed:`), and a name two files answer.
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 
+import { format, resolveConfig } from "prettier";
+
 import { identityOf, typeOf } from "@corvi/contracts/config-files";
 import { buildPrincipleGraph, type GraphNode } from "@corvi/principles/graph";
 import { formatPrincipleMap } from "@corvi/principles/map";
-import { mergePrincipleFiles, parsePrincipleFile, type PrincipleFileInput } from "@corvi/principles/model";
+import { isoDate, mergePrincipleFiles, type PrincipleFileInput } from "@corvi/principles/model";
 
 const DOCS = "docs";
 const MAP = join(DOCS, "principles", "README.md");
@@ -55,10 +58,17 @@ const findFiles = (root: string, origin: string): readonly Found[] => {
   return found;
 };
 
-/** What is wrong with the repository's nodes, one line each, and the map they make. */
-export const readPrinciples = (
+/** What is wrong with the repository's nodes, one line each, and the map they make, as prettier
+ * writes it with the repository's own settings: the map is checked by `format:check` too, so it
+ * reads the same to both. */
+export const readPrinciples = async (
   root: string,
-): { readonly problems: readonly string[]; readonly map: string } => {
+  today: string = isoDate(new Date()),
+): Promise<{
+  readonly problems: readonly string[];
+  readonly notes: readonly string[];
+  readonly map: string;
+}> => {
   const files = findFiles(root, basename(root));
   const merged = mergePrincipleFiles(files);
   const nodes: GraphNode<Found>[] = merged.parsed.map((entry) => ({
@@ -66,28 +76,36 @@ export const readPrinciples = (
     file: entry.file,
     node: entry.value,
   }));
-  const graph = buildPrincipleGraph(nodes);
+  const graph = buildPrincipleGraph(nodes, undefined, { today });
   const problems = [
-    ...files.flatMap((file) => {
-      const parsed = parsePrincipleFile(file.text, file.kind);
-      return "reasons" in parsed ? parsed.reasons.map((reason) => `${file.path}: ${reason}`) : [];
-    }),
+    ...merged.skipped.flatMap((skipped) =>
+      skipped.reasons.map((reason) => `${skipped.file.path}: ${reason}`),
+    ),
     ...nodes.flatMap((node) =>
       (graph.problems.get(node.key) ?? []).map((problem) => `${node.file.path}: ${problem}`),
     ),
   ];
-  const map = formatPrincipleMap(graph, (file) => relative(join(DOCS, "principles"), file.path));
-  return { problems, map };
+  const at = join(root, MAP);
+  const map = await format(
+    formatPrincipleMap(graph, (file) => relative(join(DOCS, "principles"), file.path)),
+    { ...(await resolveConfig(at)), filepath: at },
+  );
+  // Worth a look, never a failure: a name two files answer, a context not reviewed for a year.
+  const notes = nodes.flatMap((node) =>
+    (graph.warnings.get(node.key) ?? []).map((warning) => `${node.file.path}: ${warning}`),
+  );
+  return { problems, notes, map };
 };
 
-const main = (): number => {
+const main = async (): Promise<number> => {
   const args = process.argv.slice(2);
   if (args.length > 1 || (args.length === 1 && args[0] !== "--check")) {
     console.error("usage: scripts/principles.ts [--check]");
     return 2;
   }
   const root = process.cwd();
-  const { problems, map } = readPrinciples(root);
+  const { problems, notes, map } = await readPrinciples(root);
+  for (const note of notes) console.error(`principles: note: ${note}`);
   for (const problem of problems) console.error(`principles: ${problem}`);
   if (problems.length > 0) return 1;
   const current = existsSync(join(root, MAP)) ? readFileSync(join(root, MAP), "utf8") : undefined;
@@ -100,4 +118,4 @@ const main = (): number => {
   return 0;
 };
 
-if (import.meta.main) process.exit(main());
+if (import.meta.main) process.exit(await main());
