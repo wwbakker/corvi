@@ -171,14 +171,14 @@ export function FileViewer({
   // A `.corvi/` or `docs/` file is renamed through `moveInCheckout`, which asks about what names it.
   const rename = (to: string, git: boolean): Promise<void> =>
     place === undefined
-      ? api.move(root, file, to, git).then(onRenamed)
+      ? api.move(root, file, to, { git }).then(onRenamed)
       : Effect.runPromise(
           Effect.mapError(
             moveInCheckout(place, file, to, {
               askRewrite,
               git,
               move: Effect.tryPromise({
-                try: () => api.move(root, file, to, git),
+                try: () => api.move(root, file, to, { git }),
                 catch: (cause) =>
                   new FileOperationError({ message: cause instanceof Error ? cause.message : String(cause) }),
               }),
@@ -189,8 +189,7 @@ export function FileViewer({
   const deletion = (close: () => void): JSX.Element => (
     <DeleteDialog
       api={api}
-      root={root}
-      files={[file]}
+      targets={[{ root, file, name: file }]}
       onClose={close}
       onConfirm={async (assessments) => {
         for (const { file: path, revision } of assessments) await api.remove(root, path, revision);

@@ -6,6 +6,12 @@ import { fencedCodeLanguages, languageForFile, markdownSource } from "../src/edi
 import { holdsChange, letterOf } from "../src/integrations/review/ChangeFiles.tsx";
 import { deletionSummary, severalSummary } from "../src/integrations/review/DeleteDialog.tsx";
 import { documentKey, forgetChange, openFoldersOf, seeOpenFolders } from "../src/app-root/remember.ts";
+import { Effect, Result } from "effect";
+import { errorMessage, FileExistsError } from "@corvi/ui-file-browser/provider";
+import { memoryProvider } from "@corvi/ui-file-browser/memory-provider";
+import { changeTreeProvider, placeOf, treePathOf } from "../src/integrations/review/changeTree.ts";
+import { filesTabOf, seeFilesTab } from "../src/integrations/review/filesTabMemory.ts";
+import { clampListWidth } from "../src/integrations/review/LocalPane.tsx";
 import { goneWith, movedPath, rootOf } from "../src/integrations/review/treePaths.ts";
 import { nameSelection } from "../src/integrations/review/NameField.tsx";
 import { fuzzyMatch, rankPaths } from "../src/integrations/review/quickOpen.ts";
@@ -175,4 +181,80 @@ test("several entries deleted at once are asked about together, counted across t
   expect(severalSummary([folder, losing], false)).toMatch(
     /The change folder is not in git: this cannot be undone\.$/,
   );
+});
+
+const REPOS = ["/repos/api", "/repos/web"];
+
+test("a path of the change's tree is a root and a path in it, both ways", () => {
+  expect(placeOf(REPOS, "PLAN.md")).toEqual({ repo: undefined, file: "PLAN.md" });
+  expect(placeOf(REPOS, "api")).toEqual({ repo: "/repos/api", file: "" });
+  expect(placeOf(REPOS, "web/src/a.ts")).toEqual({ repo: "/repos/web", file: "src/a.ts" });
+  // Only a directory at the top is a repository's.
+  expect(placeOf(REPOS, "apis/a.ts")).toEqual({ repo: undefined, file: "apis/a.ts" });
+  expect(placeOf(REPOS, "notes/api/a.ts")).toEqual({ repo: undefined, file: "notes/api/a.ts" });
+  for (const path of ["", "PLAN.md", "api", "web/src/a.ts"]) {
+    const { repo, file } = placeOf(REPOS, path);
+    expect(treePathOf(repo, file)).toBe(path);
+  }
+});
+
+test("the change's tree works in each root through its own provider, and between two as it is told", () => {
+  const folder = memoryProvider({ files: { "PLAN.md": "plan" } });
+  const api = memoryProvider({ files: { "src/a.ts": "a" } });
+  const web = memoryProvider({ files: { "index.html": "w" } });
+  const put: unknown[] = [];
+  const tree = changeTreeProvider(
+    REPOS,
+    (repo) => (repo === undefined ? folder : repo === "/repos/api" ? api : web),
+    (verb, from, to) =>
+      to.file === "taken"
+        ? Effect.fail(new FileExistsError({ path: to.file }))
+        : Effect.sync(() => void put.push([verb, from, to])),
+  );
+  const paths = (dir: string): readonly string[] =>
+    Effect.runSync(tree.list(dir))
+      .map((entry) => entry.path)
+      .sort();
+  const refusal = (work: ReturnType<typeof tree.move>): string | undefined => {
+    const result = Effect.runSync(Effect.result(work));
+    return Result.isFailure(result) ? errorMessage(result.failure) : undefined;
+  };
+  expect(paths("")).toEqual(["PLAN.md", "api", "web"]);
+  expect(paths("api/src")).toEqual(["api/src/a.ts"]);
+  expect(Effect.runSync(tree.read("api/src/a.ts"))).toBe("a");
+
+  Effect.runSync(tree.move("api/src/a.ts", "api/src/b.ts"));
+  expect(Effect.runSync(api.read("src/b.ts"))).toBe("a");
+  // A refusal names the path as the tree has it.
+  expect(refusal(tree.create("api/src/b.ts", "file"))).toBe("api/src/b.ts already exists.");
+
+  Effect.runSync(tree.copy("PLAN.md", "api/docs/PLAN.md"));
+  Effect.runSync(tree.move("api/src/b.ts", "web/b.ts"));
+  expect(put).toEqual([
+    ["copy", { repo: undefined, file: "PLAN.md" }, { repo: "/repos/api", file: "docs/PLAN.md" }],
+    ["move", { repo: "/repos/api", file: "src/b.ts" }, { repo: "/repos/web", file: "b.ts" }],
+  ]);
+  expect(refusal(tree.copy("PLAN.md", "web/taken"))).toBe("web/taken already exists.");
+  expect(refusal(tree.copy("api", "api copy"))).toBe(
+    "api is a repository of this change: it cannot be copied.",
+  );
+  expect(refusal(tree.delete("api"))).toBe("api is read-only.");
+  expect(paths("web")).toEqual(["web/index.html"]);
+});
+
+test("how a change's Files tab was left is forgotten with the change", () => {
+  const change = "local\nPROJ-9";
+  expect(filesTabOf(change)).toEqual({ focus: null, tab: "git" });
+  const left = { focus: { kind: "file", repo: undefined, file: "PLAN.md" }, tab: "files" } as const;
+  seeFilesTab(change, left);
+  expect(filesTabOf(change)).toEqual(left);
+  forgetChange(change);
+  expect(filesTabOf(change)).toEqual({ focus: null, tab: "git" });
+});
+
+test("the list's width leaves the viewer its minimum, and keeps its own", () => {
+  expect(clampListWidth(400, 1000)).toBe(400);
+  expect(clampListWidth(900, 1000)).toBe(710);
+  expect(clampListWidth(10, 1000)).toBe(220);
+  expect(clampListWidth(400, 300)).toBe(220);
 });

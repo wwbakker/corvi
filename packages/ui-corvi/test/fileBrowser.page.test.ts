@@ -16,10 +16,10 @@ import { usePageHarness } from "./page/harness.ts";
 import { CHANGE, type FakeRequest } from "./page/server.ts";
 
 /**
- * The Files tab's file browser in a real browser: one browser over the change folder and each
- * checkout, a root each; git's letters on what is uncommitted; a text file in the editor that saves
+ * The Files tab's file browser in a real browser: the change folder as one tree, each checkout a
+ * directory in it and a root of its own on the server; git's letters on what is uncommitted; a text file in the editor that saves
  * against the revision it read, the change's record held read-only, an image shown as one; quick
- * open taking the browser to the file's root; making and renaming; and the tab's own question
+ * open revealing the file in the tree; making and renaming; and the tab's own question
  * before a delete. The routes behind it — confinement, git's view of the checkout, the revision
  * check — are the server's (`apps/server/test/fileApi.test.ts`).
  */
@@ -135,20 +135,33 @@ const tabAnswers = (shown: ChangeWireDto): Readonly<Record<string, unknown>> => 
   "/api/changes": [shown],
   [`/api/changes/${CHANGE.id}`]: shown,
   ...changePage(CHANGE.id, CHANGE.title),
-  [`/api/changes/${CHANGE.id}/tabs`]: { tabs: [{ id: "review", title: "Files", extension: "review" }] },
+  [`/api/changes/${CHANGE.id}/tabs`]: {
+    tabs: [{ id: "review", title: "Files", extension: "review", layout: "full" }],
+  },
 });
 
-const openTab = (shown: ChangeWireDto = withCheckout): Promise<Page> =>
-  open(`/changes/${CHANGE.id}/review`, { answers: tabAnswers(shown), handle: answer });
+/** The left side's tab with this name: the page opens on Git. */
+const listTab = (page: Page, name: "Git" | "Files"): Locator =>
+  page.locator(".local").getByRole("tab", { name, exact: true });
+
+const openTab = async (
+  shown: ChangeWireDto = withCheckout,
+  handle: (request: FakeRequest) => unknown = answer,
+): Promise<Page> => {
+  const page = await open(`/changes/${CHANGE.id}/review`, { answers: tabAnswers(shown), handle });
+  await listTab(page, "Files").click();
+  return page;
+};
 
 const browser = (page: Page): Locator => page.locator(".local .change-files");
 const row = (page: Page, path: string): Locator => browser(page).locator(`.fb-tree [data-path="${path}"]`);
 
-/** Switch the browser to the root with this label. */
-const switchTo = async (page: Page, label: string): Promise<void> => {
-  if ((await browser(page).locator(".fb-root").innerText()).includes(label)) return;
-  await browser(page).locator("button.fb-root").click();
-  await page.locator('[role="menu"] [role="menuitem"]', { hasText: label }).click();
+/** Open the checkout's directory in the tree, when it is not. */
+const openRepo = async (page: Page): Promise<void> => {
+  const api = row(page, "api");
+  await api.waitFor();
+  if ((await api.getAttribute("aria-expanded")) !== "true") await api.click();
+  await until(async () => await api.getAttribute("aria-expanded"), "true", budget(10_000));
 };
 
 const requests = (route: string, method?: string): FakeRequest[] =>
@@ -157,11 +170,12 @@ const requests = (route: string, method?: string): FakeRequest[] =>
   );
 
 test.skipIf(!usable)(
-  "the change folder and a checkout are roots of one browser, and a file opens as what it is",
+  "a checkout is a directory of the change folder, and a file opens as what it is",
   async () => {
     const page = await openTab();
     await row(page, "change.json").waitFor();
     expect(await browser(page).locator(".fb-tree [role='treeitem']").allInnerTexts()).toEqual([
+      "api",
       "change.json",
       "PLAN.md",
     ]);
@@ -175,9 +189,9 @@ test.skipIf(!usable)(
     );
 
     // A source file of the checkout opens in the editor, and an edit is saved against the revision it read.
-    await switchTo(page, "api");
-    await row(page, "src").click();
-    await row(page, "src/main.ts").click();
+    await openRepo(page);
+    await row(page, "api/src").click();
+    await row(page, "api/src/main.ts").click();
     const editor = page.locator(".local .viewer.text .cm-content");
     await page.waitForFunction(() =>
       (document.querySelector(".local .viewer.text .cm-content")?.textContent ?? "").includes(
@@ -198,7 +212,7 @@ test.skipIf(!usable)(
     });
 
     // An image is shown, with its size.
-    await row(page, "logo.png").click();
+    await row(page, "api/logo.png").click();
     await page.locator(".local .image-view figcaption").waitFor();
     expect((await page.locator(".local .image-view figcaption").innerText()).trim()).toBe("1 × 1");
   },
@@ -217,17 +231,20 @@ test.skipIf(!usable)(
     };
     try {
       const page = await openTab();
-      await switchTo(page, "api");
-      await row(page, "src").click();
-      await row(page, "src/main.ts").waitFor();
-      expect((await row(page, "src/main.ts").locator(".fb-mark").innerText()).trim()).toBe("M");
-      expect(await row(page, "src/main.ts").locator(".fb-mark").getAttribute("class")).toContain(
+      await openRepo(page);
+      await row(page, "api/src").click();
+      await row(page, "api/src/main.ts").waitFor();
+      expect((await row(page, "api/src/main.ts").locator(".fb-mark").innerText()).trim()).toBe("M");
+      expect(await row(page, "api/src/main.ts").locator(".fb-mark").getAttribute("class")).toContain(
         "fb-tone-mod",
       );
-      expect((await row(page, "logo.png").locator(".fb-mark").innerText()).trim()).toBe("?");
-      expect(await row(page, "logo.png").locator(".fb-mark").getAttribute("class")).toContain("fb-tone-add");
-      expect((await row(page, "src").locator(".fb-mark").innerText()).trim()).toBe("•");
-      expect(await row(page, "src").getAttribute("aria-label")).toBe("src, holds uncommitted changes");
+      expect((await row(page, "api/logo.png").locator(".fb-mark").innerText()).trim()).toBe("?");
+      expect(await row(page, "api/logo.png").locator(".fb-mark").getAttribute("class")).toContain(
+        "fb-tone-add",
+      );
+      expect((await row(page, "api/src").locator(".fb-mark").innerText()).trim()).toBe("•");
+      expect(await row(page, "api/src").getAttribute("aria-label")).toBe("src, holds uncommitted changes");
+      expect((await row(page, "api").locator(".fb-mark").innerText()).trim()).toBe("•");
     } finally {
       status = clean;
     }
@@ -236,7 +253,7 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a changed file's row takes the browser to its checkout and opens the folders to it",
+  "Git and Files are tabs of the left side, by click and by arrow key, and a changed file picked in Git is revealed in Files",
   async () => {
     status = {
       ...clean,
@@ -247,14 +264,22 @@ test.skipIf(!usable)(
     try {
       const page = await openTab();
       await row(page, "PLAN.md").waitFor();
+      expect(await page.locator('.local [role="tabpanel"] .group').count()).toBe(0);
+      await listTab(page, "Files").press("ArrowLeft");
+      expect(await listTab(page, "Git").getAttribute("aria-selected")).toBe("true");
+      expect(await browser(page).count()).toBe(0);
+
       await page.locator(".local .group .file", { hasText: "main.ts" }).first().click();
+      await page.locator(".local .diff-pane .diff, .local .diff-pane .hint").first().waitFor();
+      await listTab(page, "Git").press("ArrowRight");
       await until(
-        async () => await row(page, "src/main.ts").getAttribute("aria-selected"),
+        async () => await row(page, "api/src/main.ts").getAttribute("aria-selected"),
         "true",
         budget(10_000),
       );
-      expect(await browser(page).locator(".fb-root").innerText()).toContain("api");
-      expect(await row(page, "src").getAttribute("aria-expanded")).toBe("true");
+      expect(await row(page, "api/src").getAttribute("aria-expanded")).toBe("true");
+      // The right side still has the diff: the tab is the list's alone.
+      expect(await page.locator(".local .viewer").count()).toBe(0);
     } finally {
       status = clean;
     }
@@ -263,57 +288,184 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a file of the same name in another root is revealed there, and picking it again after switching away comes back",
+  "what the Files tab showed is there again after another view, and after another change",
   async () => {
-    checkoutTop = {
-      entries: [
-        { name: "src", path: "src", kind: "directory" },
-        { name: "PLAN.md", path: "PLAN.md", kind: "file" },
-      ],
+    const other: ChangeWireDto = { ...withCheckout, id: "OTHER-1", title: "Another change" };
+    const answers = {
+      ...tabAnswers(withCheckout),
+      ...changePage(other.id, "Another change"),
+      "/api/changes": [withCheckout, other],
+      [`/api/changes/${other.id}`]: other,
+      [`/api/changes/${other.id}/tabs`]: {
+        tabs: [{ id: "review", title: "Files", extension: "review", layout: "full" }],
+      },
     };
-    try {
-      const page = await openTab();
-      await row(page, "PLAN.md").click();
-      await until(
-        async () => await row(page, "PLAN.md").getAttribute("aria-selected"),
-        "true",
-        budget(10_000),
-      );
-      const goTo = async (): Promise<void> => {
-        await page.locator(".local .toolbar button", { hasText: "Go to file…" }).click();
-        const dialog = page.locator("dialog.quick-open");
-        await page.keyboard.type("PLAN");
-        await dialog.locator(".quick-open-list li", { hasText: "api" }).first().click();
-        await until(async () => await dialog.isVisible(), false, budget(10_000));
-      };
-      await goTo();
-      await until(
-        async () => (await browser(page).locator(".fb-root").innerText()).includes("api"),
-        true,
-        budget(10_000),
-      );
-      await until(
-        async () => await row(page, "PLAN.md").getAttribute("aria-selected"),
-        "true",
-        budget(10_000),
-      );
+    const page = await open(`/changes/${CHANGE.id}/review`, {
+      answers,
+      handle: (request) => {
+        const review = `/api/ext/review/changes/${other.id}/`;
+        if (request.path === `${review}shelves`) return [];
+        if (request.path === `${review}local`) return clean;
+        return answer(request);
+      },
+    });
+    await listTab(page, "Files").click();
+    await openRepo(page);
+    await row(page, "api/src").click();
+    await row(page, "api/src/main.ts").click();
+    const path = page.locator(".local .viewer-path", { hasText: "src/main.ts" });
+    await path.waitFor();
 
-      await switchTo(page, "Change folder");
-      await row(page, "change.json").waitFor();
-      await goTo();
+    const shownAgain = async (): Promise<void> => {
+      await path.waitFor();
+      expect(await listTab(page, "Files").getAttribute("aria-selected")).toBe("true");
       await until(
-        async () => (await browser(page).locator(".fb-root").innerText()).includes("api"),
-        true,
-        budget(10_000),
-      );
-      await until(
-        async () => await row(page, "PLAN.md").getAttribute("aria-selected"),
+        async () => await row(page, "api/src/main.ts").getAttribute("aria-selected"),
         "true",
         budget(10_000),
       );
-    } finally {
-      checkoutTop = null;
-    }
+    };
+    await page.locator('.tool-strip .tool-tab[title="Plan"]').click();
+    await page.locator(".local").waitFor({ state: "detached" });
+    await page.locator('.tool-strip .tool-tab[title="Files"]').click();
+    await shownAgain();
+
+    await page.locator(".sidebar .change-entry button", { hasText: "Another change" }).first().click();
+    await page.locator(".change-bar .change-name", { hasText: "Another change" }).waitFor();
+    await page.locator('.tool-strip .tool-tab[title="Files"]').click();
+    // The other change's tab is its own: on Git, with nothing shown.
+    await until(async () => await listTab(page, "Git").getAttribute("aria-selected"), "true", budget(10_000));
+    expect(await page.locator(".local .viewer-path").count()).toBe(0);
+    await page.locator(".sidebar .change-entry button", { hasText: CHANGE.title }).first().click();
+    await shownAgain();
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the edge between the list and the viewer is dragged and moved by key, and its width is remembered",
+  async () => {
+    const page = await openTab();
+    const handle = page.locator(".local > .resize-edge");
+    const listWidth = async (): Promise<number> =>
+      Math.round((await page.locator(".local .files").boundingBox())?.width ?? 0);
+    await until(listWidth, 340, budget(5_000));
+    const tab = await page.locator(".local").boundingBox();
+    const box = await handle.boundingBox();
+    if (tab === null || box === null) throw new Error("the Files tab did not lay out");
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(tab.x + 420, y, { steps: 4 });
+    await until(listWidth, 420, budget(5_000));
+    // Held at the list's minimum, and at the viewer's.
+    await page.mouse.move(tab.x + 20, y, { steps: 4 });
+    await until(listWidth, 220, budget(5_000));
+    await page.mouse.move(tab.x + tab.width, y, { steps: 4 });
+    await until(listWidth, Math.round(tab.width - 290), budget(5_000));
+    await page.mouse.move(tab.x + 400, y, { steps: 4 });
+    await page.mouse.up();
+    await until(listWidth, 400, budget(5_000));
+    await handle.press("ArrowRight");
+    await until(listWidth, 416, budget(5_000));
+
+    await page.reload();
+    await page.locator(".local").waitFor({ timeout: budget(15_000) });
+    await until(listWidth, 416, budget(5_000));
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the change folder's polling reads no folder of a checkout again",
+  async () => {
+    const page = await openTab();
+    await openRepo(page);
+    await row(page, "api/src").waitFor();
+    const listed = (root: string): number =>
+      requests("/list").filter((request) => request.search.get("root") === root).length;
+    // Settled first: the checkout's first status is news of its files.
+    const polled = listed("change");
+    await until(async () => listed("change") > polled, true, budget(15_000));
+    const checkout = listed("checkout");
+    const again = listed("change");
+    await until(async () => listed("change") > again, true, budget(15_000));
+    expect(listed("checkout")).toBe(checkout);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a file is copied from the change folder into a checkout, and an open one moved there is followed",
+  async () => {
+    const page = await openTab();
+    await openRepo(page);
+    await row(page, "api/src").waitFor();
+    await row(page, "PLAN.md").click();
+    await page.locator(".local .viewer-path", { hasText: "PLAN.md" }).waitFor();
+    // The repository's own folder is not offered to be copied.
+    await row(page, "api").click({ button: "right" });
+    expect(
+      await page.locator('[role="menu"] [role="menuitem"]', { hasText: /^Copy(?! path)/ }).isDisabled(),
+    ).toBe(true);
+    await page.keyboard.press("Escape");
+    const pasteInSrc = async (key: "c" | "x"): Promise<void> => {
+      await row(page, "PLAN.md").click();
+      await page.keyboard.press(`Control+${key}`);
+      await row(page, "api/src").click({ button: "right" });
+      await page.locator('[role="menu"] [role="menuitem"]', { hasText: /^Paste/ }).click();
+    };
+    const sent = {
+      root: { _tag: "change", change: CHANGE.id },
+      from: "PLAN.md",
+      to: "src/PLAN.md",
+      toRoot: { _tag: "checkout", change: CHANGE.id, repo: REPO },
+    };
+    await pasteInSrc("c");
+    await until(async () => requests("/copy", "POST").length, 1, budget(10_000));
+    expect(requests("/copy", "POST")[0]?.body).toEqual(sent);
+
+    await pasteInSrc("x");
+    await until(async () => requests("/move", "POST").length, 1, budget(10_000));
+    expect(requests("/move", "POST")[0]?.body).toEqual(sent);
+    // The pane shows the file where it is now, read from its new root.
+    await page.locator(".local .viewer-path", { hasText: "src/PLAN.md" }).waitFor();
+    expect(requests("/read").at(-1)?.search.get("root")).toBe("checkout");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a delete of entries in two roots asks once, and deletes each from its own",
+  async () => {
+    const assessed = (file: string): DeletionAssessment => ({
+      file,
+      kind: "file",
+      files: 1,
+      lost: [{ path: file, reason: file === "PLAN.md" ? "not-in-git" : "untracked" }],
+      lostCount: 1,
+      revision: `${file}-1`,
+    });
+    const page = await openTab(withCheckout, (request) => {
+      if (request.path === "/api/files/deletion") return assessed(request.search.get("file") ?? "");
+      if (request.path === "/api/files" && request.method === "DELETE") return {};
+      return answer(request);
+    });
+    await openRepo(page);
+    await row(page, "api/logo.png").click();
+    await row(page, "PLAN.md").click({ modifiers: ["ControlOrMeta"] });
+    await page.keyboard.press("Delete");
+    const dialog = page.locator("dialog.delete-path");
+    await dialog.locator(".lost-path").first().waitFor();
+    expect(await dialog.locator(".lost-path").allInnerTexts()).toEqual(["api/logo.png", "PLAN.md"]);
+    await dialog.locator("button.danger").click();
+    await until(async () => deletes().length, 2, budget(10_000));
+    expect(
+      deletes().map((r) => ["root", "repo", "file", "revision"].map((name) => r.search.get(name))),
+    ).toEqual([
+      ["checkout", REPO, "logo.png", "logo.png-1"],
+      ["change", null, "PLAN.md", "PLAN.md-1"],
+    ]);
   },
   60_000,
 );
@@ -322,11 +474,11 @@ test.skipIf(!usable)(
   "the open file renamed in the tree is followed to its new name",
   async () => {
     const page = await openTab();
-    await switchTo(page, "api");
-    await row(page, "src").click();
-    await row(page, "src/main.ts").click();
+    await openRepo(page);
+    await row(page, "api/src").click();
+    await row(page, "api/src/main.ts").click();
     await page.locator(".local .viewer-path", { hasText: "src/main.ts" }).waitFor();
-    await row(page, "src/main.ts").click({ button: "right" });
+    await row(page, "api/src/main.ts").click({ button: "right" });
     await page.locator('[role="menu"] [role="menuitem"]', { hasText: "Rename" }).click();
     const field = browser(page).locator(".fb-name-field input");
     await field.fill("app.ts");
@@ -347,34 +499,33 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "open folders are remembered per root, across a switch of root and of tab",
+  "open folders are remembered across a switch of tab",
   async () => {
     const page = await openTab();
-    await switchTo(page, "api");
-    await row(page, "src").click();
-    await row(page, "src/main.ts").waitFor();
-    await switchTo(page, "Change folder");
-    await row(page, "PLAN.md").waitFor();
-    await switchTo(page, "api");
-    await until(async () => await row(page, "src").getAttribute("aria-expanded"), "true", budget(10_000));
+    await openRepo(page);
+    await row(page, "api/src").click();
+    await row(page, "api/src/main.ts").waitFor();
+    await listTab(page, "Git").click();
+    await browser(page).waitFor({ state: "detached" });
+    await listTab(page, "Files").click();
+    await until(async () => await row(page, "api/src").getAttribute("aria-expanded"), "true", budget(10_000));
 
     // Away to another tab and back: the tab is drawn anew, and the folders come back open.
     await page.locator('.tool-strip .tool-tab[title="Plan"]').click();
     await browser(page).waitFor({ state: "detached" });
     await page.locator('.tool-strip .tool-tab[title="Files"]').click();
-    await switchTo(page, "api");
-    await until(async () => await row(page, "src").getAttribute("aria-expanded"), "true", budget(10_000));
-    await row(page, "src/main.ts").waitFor();
+    await until(async () => await row(page, "api/src").getAttribute("aria-expanded"), "true", budget(10_000));
+    await row(page, "api/src/main.ts").waitFor();
   },
   60_000,
 );
 
 test.skipIf(!usable)(
-  "a repository that leaves the change while the tab is open leaves the browser on the change folder",
+  "a repository that leaves the change while the tab is open leaves the tree",
   async () => {
     const page = await openTab();
-    await switchTo(page, "api");
-    await row(page, "src").waitFor();
+    await openRepo(page);
+    await row(page, "api/src").waitFor();
     // A rename answers with the change as it is now: without the repository.
     const without: ChangeWireDto = {
       ...change,
@@ -395,8 +546,7 @@ test.skipIf(!usable)(
     await page.keyboard.press("Enter");
     await page.locator(".change-bar .change-name", { hasText: "Renamed" }).waitFor();
     // What the browser shows, decorates and opens is the change folder's.
-    await row(page, "change.json").waitFor();
-    expect(await browser(page).locator(".fb-root").innerText()).toContain("Change folder");
+    await row(page, "api").waitFor({ state: "detached" });
     await row(page, "change.json").click({ button: "right" });
     expect(await page.locator('[role="menu"] [role="menuitem"]', { hasText: "Rename" }).isDisabled()).toBe(
       true,
@@ -464,11 +614,11 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "Go to file finds a file across the change by part of its name, and the browser goes to it",
+  "Go to file finds a file across the change by part of its name, and shows it in Files",
   async () => {
     const page = await openTab();
-    await row(page, "PLAN.md").waitFor();
-    await page.locator(".local .toolbar button", { hasText: "Go to file…" }).click();
+    await listTab(page, "Git").click();
+    await page.locator(".local .go-to-file").click();
     const dialog = page.locator("dialog.quick-open");
     await dialog.locator(".quick-open-list li", { hasText: "src/main.ts" }).waitFor();
     await page.keyboard.type("mn");
@@ -482,16 +632,12 @@ test.skipIf(!usable)(
       ),
     );
     expect(await dialog.isVisible()).toBe(false);
-    // The browser switched to the checkout and opened the folder to it.
+    // From Git, the list is on Files, with the folders opened to it.
     await until(
-      async () => await row(page, "src/main.ts").getAttribute("aria-selected"),
+      async () => await row(page, "api/src/main.ts").getAttribute("aria-selected"),
       "true",
       budget(10_000),
     );
-    expect(await browser(page).locator(".fb-root").innerText()).toContain("api");
-    // The person can still switch away from the file's root.
-    await switchTo(page, "Change folder");
-    await row(page, "PLAN.md").waitFor();
   },
   60_000,
 );
@@ -500,9 +646,9 @@ test.skipIf(!usable)(
   "New file makes a file in the folder looked at and opens it; Rename in the heading moves it",
   async () => {
     const page = await openTab();
-    await switchTo(page, "api");
-    await row(page, "src").click();
-    await row(page, "src/main.ts").waitFor();
+    await openRepo(page);
+    await row(page, "api/src").click();
+    await row(page, "api/src/main.ts").waitFor();
 
     await browser(page).locator('button[aria-label="New file"]').click();
     const field = browser(page).locator(".fb-name-field input");
@@ -551,8 +697,8 @@ test.skipIf(!usable)(
   "a new file where git ignores it is made, and the pane says the tree will not list it",
   async () => {
     const page = await openTab();
-    await switchTo(page, "api");
-    await row(page, "src").waitFor();
+    await openRepo(page);
+    await row(page, "api/src").waitFor();
     await browser(page).locator('button[aria-label="New file"]').click();
     const field = browser(page).locator(".fb-name-field input");
     await field.fill("ignored.log");
@@ -592,21 +738,21 @@ test.skipIf(!usable)(
     };
     try {
       const page = await openTab();
-      await switchTo(page, "api");
-      await row(page, "src").click();
-      await row(page, "src/main.ts").click();
+      await openRepo(page);
+      await row(page, "api/src").click();
+      await row(page, "api/src/main.ts").click();
       await page.locator(".local .viewer.text .cm-content").waitFor();
 
       const dialog = page.locator("dialog.delete-path");
       const ask = async (): Promise<void> => {
-        await row(page, "src").click({ button: "right" });
+        await row(page, "api/src").click({ button: "right" });
         await page.locator('[role="menu"] [role="menuitem"]', { hasText: "Delete" }).click();
-        await dialog.locator(".lost-paths li", { hasText: "src/node_modules/" }).waitFor();
+        await dialog.locator(".lost-paths li", { hasText: "api/src/node_modules/" }).waitFor();
       };
       await ask();
       expect(await dialog.locator(".lost-path").allInnerTexts()).toEqual([
-        "src/main.ts",
-        "src/node_modules/",
+        "api/src/main.ts",
+        "api/src/node_modules/",
       ]);
       // Enter on the question as it opens is not a yes.
       await page.keyboard.press("Enter");
@@ -632,8 +778,8 @@ test.skipIf(!usable)(
         [REPO, "src", "second"],
       ]);
       await page.locator(".local .notice", { hasText: "src is deleted" }).waitFor();
-      await row(page, "docs").waitFor();
-      expect(await row(page, "src/main.ts").count()).toBe(0);
+      await row(page, "api/docs").waitFor();
+      expect(await row(page, "api/src/main.ts").count()).toBe(0);
       expect(await page.locator(".local .viewer-path").count()).toBe(0);
     } finally {
       deletion = null;
@@ -688,14 +834,14 @@ test.skipIf(!usable)(
       state: "Completed",
       completedAt: "2026-12-02T09:00:00.000Z",
     });
-    await switchTo(page, "api");
-    await row(page, "src").click();
-    await row(page, "src/main.ts").click();
+    await openRepo(page);
+    await row(page, "api/src").click();
+    await row(page, "api/src/main.ts").click();
     await page.locator(".local .viewer-path", { hasText: "src/main.ts" }).waitFor();
     expect(await browser(page).locator(".fb-read-only").count()).toBe(1);
     expect(await browser(page).locator('button[aria-label="New file"]').count()).toBe(0);
     expect(await page.locator(".local .viewer-action").count()).toBe(0);
-    await row(page, "src/main.ts").click({ button: "right" });
+    await row(page, "api/src/main.ts").click({ button: "right" });
     const items = await page.locator('[role="menu"] [role="menuitem"]').allInnerTexts();
     expect(items.some((item) => /Rename|Delete|Move/.test(item))).toBe(false);
   },
@@ -705,29 +851,26 @@ test.skipIf(!usable)(
 test.skipIf(!usable)(
   "a checkout that still has .corvi/actions/ says so, and moves it apart on one click",
   async () => {
-    const page = await open(`/changes/${CHANGE.id}/review`, {
-      answers: tabAnswers(withCheckout),
-      handle: (request) => {
-        if (request.path !== "/api/config/actions-folder") return answer(request);
-        if (request.method === "GET") {
-          // Until it is moved, the folder is there.
-          const moved = fake().requests.some(
-            (one) => one.path === "/api/config/actions-folder" && one.method === "POST",
-          );
-          return { present: !moved };
-        }
-        return {
-          moved: [{ from: "actions/test.script.md", to: "scripts/test.script.md" }],
-          left: [],
-        } satisfies ActionsSplit;
-      },
+    const page = await openTab(withCheckout, (request) => {
+      if (request.path !== "/api/config/actions-folder") return answer(request);
+      if (request.method === "GET") {
+        // Until it is moved, the folder is there.
+        const moved = fake().requests.some(
+          (one) => one.path === "/api/config/actions-folder" && one.method === "POST",
+        );
+        return { present: !moved };
+      }
+      return {
+        moved: [{ from: "actions/test.script.md", to: "scripts/test.script.md" }],
+        left: [],
+      } satisfies ActionsSplit;
     });
     const line = page.locator(".local .actions-folder");
-    // The change folder is no checkout: nothing to say there.
+    // Nothing is said of a checkout that is not open.
     await row(page, "change.json").waitFor();
     expect(await line.count()).toBe(0);
 
-    await switchTo(page, "api");
+    await openRepo(page);
     await line.locator("button", { hasText: "Move them" }).click();
     await line.filter({ hasText: "Moved 1 file into scripts/ and prompts/." }).waitFor();
     const posts = fake().requests.filter(
@@ -748,32 +891,29 @@ test.skipIf(!usable)(
     checkoutTop = foldersAt(".corvi");
     try {
       const skillText = "---\nname: review\ndescription: Reviews.\n---\n";
-      const page = await open(`/changes/${CHANGE.id}/review`, {
-        answers: tabAnswers(withCheckout),
-        handle: (request) => {
-          const dir = request.search.get("dir");
-          const file = request.search.get("file");
-          if (request.path === "/api/files/list" && dir === ".corvi")
-            return { entries: [{ name: "review", path: ".corvi/review", kind: "directory" }] };
-          if (
-            request.path === "/api/files/read" &&
-            (file === ".corvi/review/SKILL.md" || file === ".corvi/check/SKILL.md")
-          )
-            return { _tag: "Text", text: skillText, revision: "skill-1", bytes: skillText.length };
-          if (request.path === "/api/config/references") return { references: [] };
-          if (request.path === "/api/config/move") return { file: ".corvi/check", rewritten: 0 };
-          if (request.path === "/api/files/save") return { revision: "skill-2" };
-          if (request.path === "/api/config/index")
-            return {
-              files: [],
-              skills: [{ path: ".corvi/review", id: "review", name: "review", key: "repository:api:review" }],
-            };
-          return answer(request);
-        },
+      const page = await openTab(withCheckout, (request) => {
+        const dir = request.search.get("dir");
+        const file = request.search.get("file");
+        if (request.path === "/api/files/list" && dir === ".corvi")
+          return { entries: [{ name: "review", path: ".corvi/review", kind: "directory" }] };
+        if (
+          request.path === "/api/files/read" &&
+          (file === ".corvi/review/SKILL.md" || file === ".corvi/check/SKILL.md")
+        )
+          return { _tag: "Text", text: skillText, revision: "skill-1", bytes: skillText.length };
+        if (request.path === "/api/config/references") return { references: [] };
+        if (request.path === "/api/config/move") return { file: ".corvi/check", rewritten: 0 };
+        if (request.path === "/api/files/save") return { revision: "skill-2" };
+        if (request.path === "/api/config/index")
+          return {
+            files: [],
+            skills: [{ path: ".corvi/review", id: "review", name: "review", key: "repository:api:review" }],
+          };
+        return answer(request);
       });
-      await switchTo(page, "api");
-      await row(page, ".corvi").click();
-      const skill = row(page, ".corvi/review");
+      await openRepo(page);
+      await row(page, "api/.corvi").click();
+      const skill = row(page, "api/.corvi/review");
       await until(async () => skill.locator("svg title").count(), 1, budget(10_000));
       await skill.click({ button: "right" });
       await page.locator('[role="menu"] [role="menuitem"]', { hasText: "Rename" }).click();
@@ -801,41 +941,38 @@ test.skipIf(!usable)(
     checkoutTop = foldersAt(".corvi");
     try {
       const skillText = "---\nname: review\ndescription: Reviews.\n---\n";
-      const page = await open(`/changes/${CHANGE.id}/review`, {
-        answers: tabAnswers(withCheckout),
-        handle: (request) => {
-          const dir = request.search.get("dir");
-          if (request.path === "/api/files/list" && dir === ".corvi")
-            return { entries: [{ name: "review", path: ".corvi/review", kind: "directory" }] };
-          if (request.path === "/api/files/list" && dir === ".corvi/review")
-            return { entries: [{ name: "SKILL.md", path: ".corvi/review/SKILL.md", kind: "file" }] };
-          if (request.path === "/api/files/read" && request.search.get("file") === ".corvi/review/SKILL.md")
-            return { _tag: "Text", text: skillText, revision: "skill-1", bytes: skillText.length };
-          if (request.path === "/api/config/index")
-            return {
-              files: [],
-              skills: [
-                {
-                  path: ".corvi/review",
-                  id: "review",
-                  name: "review",
-                  key: "repository:api:review",
-                  description: "Reviews.",
-                },
-              ],
-            };
-          if (request.path === "/api/config/skills/importable")
-            return {
-              skills: [
-                { folder: "/home/u/.claude/skills", folderLabel: "~/.claude/skills", name: "summarize" },
-              ],
-            };
-          return answer(request);
-        },
+      const page = await openTab(withCheckout, (request) => {
+        const dir = request.search.get("dir");
+        if (request.path === "/api/files/list" && dir === ".corvi")
+          return { entries: [{ name: "review", path: ".corvi/review", kind: "directory" }] };
+        if (request.path === "/api/files/list" && dir === ".corvi/review")
+          return { entries: [{ name: "SKILL.md", path: ".corvi/review/SKILL.md", kind: "file" }] };
+        if (request.path === "/api/files/read" && request.search.get("file") === ".corvi/review/SKILL.md")
+          return { _tag: "Text", text: skillText, revision: "skill-1", bytes: skillText.length };
+        if (request.path === "/api/config/index")
+          return {
+            files: [],
+            skills: [
+              {
+                path: ".corvi/review",
+                id: "review",
+                name: "review",
+                key: "repository:api:review",
+                description: "Reviews.",
+              },
+            ],
+          };
+        if (request.path === "/api/config/skills/importable")
+          return {
+            skills: [
+              { folder: "/home/u/.claude/skills", folderLabel: "~/.claude/skills", name: "summarize" },
+            ],
+          };
+        return answer(request);
       });
-      await switchTo(page, "api");
-      await row(page, ".corvi").click();
-      const skill = row(page, ".corvi/review");
+      await openRepo(page);
+      await row(page, "api/.corvi").click();
+      const skill = row(page, "api/.corvi/review");
       await skill.waitFor({ timeout: budget(10_000) });
       await until(async () => skill.locator("svg title").count(), 1, budget(10_000));
       await skill.click();
@@ -853,7 +990,7 @@ test.skipIf(!usable)(
       expect((await items()).some((item) => /Import skill|New skill/.test(item))).toBe(false);
       await page.keyboard.press("Escape");
 
-      await row(page, ".corvi").click({ button: "right" });
+      await row(page, "api/.corvi").click({ button: "right" });
       await page.locator('[role="menu"] [role="menuitem"]', { hasText: "Import skill…" }).click();
       const dialog = page.locator("dialog.import-skills-dialog");
       await dialog.locator("legend", { hasText: "~/.claude/skills" }).waitFor({ timeout: budget(10_000) });
@@ -877,47 +1014,44 @@ test.skipIf(!usable)(
         "docs/principles/simplicity.principle.md": principle,
         "docs/principles/files.decision.md": decision,
       };
-      const page = await open(`/changes/${CHANGE.id}/review`, {
-        answers: tabAnswers(withCheckout),
-        handle: (request) => {
-          const dir = request.search.get("dir");
-          const checkout = request.search.get("root") === "checkout";
-          if (request.path === "/api/files/list" && dir === "docs")
-            return { entries: [{ name: "principles", path: "docs/principles", kind: "directory" }] };
-          if (request.path === "/api/files/list" && dir === "docs/principles")
-            return {
-              entries: Object.keys(texts).map((path) => ({
-                name: path.slice("docs/principles/".length),
-                path,
-                kind: "file",
-              })),
-            };
-          const file = request.search.get("file") ?? "";
-          if (request.path === "/api/files/read" && texts[file] !== undefined)
-            return { _tag: "Text", text: texts[file], revision: `${file}-1`, bytes: texts[file].length };
-          if (request.path === "/api/config/index")
-            return {
-              files: checkout
-                ? Object.keys(texts).map((path) => {
-                    const id = path.slice("docs/".length).replace(/\.(principle|decision)\.md$/, "");
-                    return {
-                      path,
-                      type: path.endsWith(".principle.md") ? "principle" : "decision",
-                      id,
-                      key: `repository:api:${id}`,
-                    };
-                  })
-                : [],
-              skills: [],
-            };
-          if (request.path === "/api/config/references") return { references: [] };
-          return answer(request);
-        },
+      const page = await openTab(withCheckout, (request) => {
+        const dir = request.search.get("dir");
+        const checkout = request.search.get("root") === "checkout";
+        if (request.path === "/api/files/list" && dir === "docs")
+          return { entries: [{ name: "principles", path: "docs/principles", kind: "directory" }] };
+        if (request.path === "/api/files/list" && dir === "docs/principles")
+          return {
+            entries: Object.keys(texts).map((path) => ({
+              name: path.slice("docs/principles/".length),
+              path,
+              kind: "file",
+            })),
+          };
+        const file = request.search.get("file") ?? "";
+        if (request.path === "/api/files/read" && texts[file] !== undefined)
+          return { _tag: "Text", text: texts[file], revision: `${file}-1`, bytes: texts[file].length };
+        if (request.path === "/api/config/index")
+          return {
+            files: checkout
+              ? Object.keys(texts).map((path) => {
+                  const id = path.slice("docs/".length).replace(/\.(principle|decision)\.md$/, "");
+                  return {
+                    path,
+                    type: path.endsWith(".principle.md") ? "principle" : "decision",
+                    id,
+                    key: `repository:api:${id}`,
+                  };
+                })
+              : [],
+            skills: [],
+          };
+        if (request.path === "/api/config/references") return { references: [] };
+        return answer(request);
       });
-      await switchTo(page, "api");
-      await row(page, "docs").click();
-      await row(page, "docs/principles").click();
-      await row(page, "docs/principles/files.decision.md").click();
+      await openRepo(page);
+      await row(page, "api/docs").click();
+      await row(page, "api/docs/principles").click();
+      await row(page, "api/docs/principles/files.decision.md").click();
       // The tree, with the decision under its principle, beside its card.
       const tree = page.locator(".principles-tree");
       await tree.locator(".principles-row.open", { hasText: "files" }).waitFor({ timeout: budget(10_000) });

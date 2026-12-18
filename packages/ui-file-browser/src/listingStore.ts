@@ -17,7 +17,7 @@
  *   stopping it would leave the old listing, a ghost, for the filter.
  * - `reload` reads every wanted and every listed folder again, wanted or not, first reads
  *   included: an operation can change a folded one as much as an open one, and a read that began
- *   before the change may answer without it.
+ *   before the change may answer without it. Given which folders may have changed, only those.
  * - A wanted folder that cannot be read is listed as empty, and is the failure to report; a
  *   success, a fold or a `forget` clears that. A folded folder whose refresh fails is dropped.
  * - Each read carries a token: only a folder's latest read may answer, so a late answer (its
@@ -44,8 +44,9 @@ export type ListingSnapshot = {
 export type ListingStore = {
   /** The folders the tree shows now (its top and the open folders under it). */
   readonly want: (dirs: readonly string[]) => void;
-  /** Read every wanted and listed folder again, keeping what shows until the answers come. */
-  readonly reload: () => void;
+  /** Read every wanted and listed folder again (those `stale` names, when given), keeping what
+   * shows until the answers come. */
+  readonly reload: (stale?: ReadonlySet<string>) => void;
   /** Drop a folder and everything below it: it was deleted or moved. */
   readonly forget: (path: string) => void;
   readonly snapshot: () => ListingSnapshot;
@@ -170,8 +171,8 @@ export const listingStore = (provider: FileProvider): ListingStore => {
       if (failure !== null && !wanted.has(failure.dir)) failure = null;
       changed();
     },
-    reload: () => {
-      for (const dir of new Set([...wanted, ...folders.keys()])) read(dir);
+    reload: (stale) => {
+      for (const dir of new Set([...wanted, ...folders.keys()])) if (stale?.has(dir) !== false) read(dir);
       changed();
     },
     forget: (path) => {

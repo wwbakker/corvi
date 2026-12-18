@@ -23,7 +23,8 @@ import { CompleteAnywayDialog } from "./CompleteAnywayDialog.tsx";
 import { CancelDialog } from "./CancelDialog.tsx";
 import { WindowTabs } from "../../terminals/client/WindowTabs.tsx";
 import type { Page } from "../../app-root/Sidebar.tsx";
-import { PanelHeader, PanelResizeHandle, ToolStrip } from "./ChangePanel.tsx";
+import { PanelHeader, ToolStrip } from "./ChangePanel.tsx";
+import { ResizeHandle } from "../../app-root/ui/ResizeEdge.tsx";
 import { useTerminalKeyboard } from "./useTerminalKeyboard.ts";
 import { useViewPanel } from "./useViewPanel.ts";
 import { seeBrowserTab, shownBrowserTabOf } from "../../app-root/remember.ts";
@@ -514,7 +515,7 @@ export function ChangeView({
       <div
         className={`change-body${layout === "none" ? "" : ` panel-${layout}`}`}
         ref={bodyRef}
-        style={{ "--panel-width": `${panel.width}px` } as CSSProperties}
+        style={{ "--panel-width": `${panel.edge.width}px` } as CSSProperties}
       >
         <div className="change-main" hidden={!mainShows}>
           {/* The terminal: the only place a pty is attached, mounted while the change has a window
@@ -568,7 +569,7 @@ export function ChangeView({
             </div>
           )}
         </div>
-        {layout === "split" && <PanelResizeHandle onStart={panel.startResize} />}
+        {layout === "split" && <ResizeHandle edge={panel.edge} label="Resize the panel" />}
         {/* The open view. Keyed by the view, so arriving at one is the transition — core views and
             extension tabs alike, with no list of roots to maintain. The panel is a size container:
             the views lay themselves out for its width, not the window's. */}

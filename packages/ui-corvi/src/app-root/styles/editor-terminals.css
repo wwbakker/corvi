@@ -306,11 +306,16 @@
   margin: 14px;
 }
 
-/* Too narrow for their list beside their content: the list above it. */
+/* Too narrow for their list beside their content: the list above it, and no edge to drag. */
 @container change-panel (max-width: 639px) {
+  .change-panel .local > .resize-edge {
+    display: none;
+  }
+
   .change-panel :is(.local, .transcripts) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 12px;
   }
 }
 
@@ -374,8 +379,9 @@
   margin: 14px 18px;
 }
 
-/* The edge between the terminal and the panel: the whole edge is the handle, as the sidebar's is. */
-.change-panel-resize {
+/* A draggable edge between two panes (the terminal and the panel, the Files tab's list and its
+   viewer): the whole edge is the handle, as the sidebar's is. */
+.resize-edge {
   flex: none;
   width: 6px;
   margin-inline: -1px;
@@ -383,7 +389,8 @@
   border-radius: 3px;
 }
 
-.change-panel-resize:hover {
+.resize-edge:hover,
+.resize-edge:focus-visible {
   background: var(--accent);
 }
 

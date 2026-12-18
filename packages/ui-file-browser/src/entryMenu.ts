@@ -24,6 +24,8 @@ export type EntryMenuContext = {
   /** Every row may be renamed, moved, cut and deleted (none locked by the host, as disabled or
    * read-only, itself or through its folder): otherwise those are there, disabled. */
   readonly changeable: boolean;
+  /** Every row may be copied (none fixed by the host): otherwise Copy is there, disabled. */
+  readonly copyable: boolean;
   readonly canPaste: boolean;
   readonly templates: readonly FileTemplate[];
   readonly hostItems: readonly HostMenuItem[];
@@ -78,7 +80,12 @@ export const entryMenu = (context: EntryMenuContext, actions: EntryMenuActions):
         },
         { label: "Move to…", run: () => actions.move(entries), disabled: !changeable },
       );
-    items.push({ label: "Copy", hint: chord("C"), run: () => actions.clip(entries, "copy") });
+    items.push({
+      label: "Copy",
+      hint: chord("C"),
+      run: () => actions.clip(entries, "copy"),
+      disabled: !context.copyable,
+    });
     if (!readOnly)
       items.push({
         label: "Cut",

@@ -3,18 +3,8 @@
  * (stored, and dragged like the sidebar's edge) and the handle that drags it. `ChangeView`
  * composes them around the terminal; which view is open is the page's URL, not state here.
  */
-import {
-  type JSX,
-  type MouseEvent as ReactMouseEvent,
-  type ReactNode,
-  type RefObject,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { getPref, setPref } from "../../app-root/prefs.ts";
+import { type JSX, type ReactNode, type RefObject, useLayoutEffect, useState } from "react";
+import { useResizeEdge, type ResizeEdge } from "../../app-root/ui/ResizeEdge.tsx";
 import {
   DashboardIcon,
   MaximizeIcon,
@@ -38,13 +28,6 @@ export const TERMINAL_MIN = 240;
 
 const PANEL_DEFAULT = 560;
 
-/** The stored width, or the default when there is none or it is not a width. Clamped to the room
- * the page has when it is drawn (`clampPanelWidth`), not here: the window may have shrunk since. */
-const storedPanelWidth = (): number => {
-  const stored = Number(getPref(PANEL_WIDTH_KEY));
-  return Number.isFinite(stored) && stored >= PANEL_MIN ? stored : PANEL_DEFAULT;
-};
-
 /** A panel width that leaves the terminal its minimum in a body `available` pixels wide, and is
  * never narrower than the panel's own minimum. Pure, so the rule is a unit test's. */
 export const clampPanelWidth = (width: number, available: number): number =>
@@ -61,24 +44,25 @@ const roomIn = (body: HTMLElement): { right: number; width: number } => {
   return { right: box.right - strip, width: box.width - strip };
 };
 
-/** The panel's width, the drag that changes it, and whether the page is too narrow to split.
- * `body` is the row the terminal and the panel share: the panel's right edge is fixed against the
- * strip, so the width is that edge minus the pointer. The body is measured as it resizes (the
- * window, the sidebar beside it), not the viewport: the sidebar takes its share of the window.
- * The width is stored when the drag ends, not on every move, and the move is applied once a
- * frame. */
+/** The panel's edge, its width with it, and whether the page is too narrow to split. `body` is the
+ * row the terminal and the panel share: the panel's right edge is fixed against the strip. The body
+ * is measured as it resizes (the window, the sidebar beside it), not the viewport: the sidebar takes
+ * its share of the window. */
 export const usePanelWidth = (
   body: RefObject<HTMLElement | null>,
-): {
-  readonly width: number;
-  readonly narrow: boolean;
-  readonly startResize: (event: ReactMouseEvent) => void;
-} => {
-  const [width, setWidth] = useState(storedPanelWidth);
+): { readonly edge: ResizeEdge; readonly narrow: boolean } => {
+  const edge = useResizeEdge({
+    pref: PANEL_WIDTH_KEY,
+    initial: PANEL_DEFAULT,
+    min: PANEL_MIN,
+    side: "right",
+    room: () => {
+      if (body.current === null) return null;
+      const { right, width } = roomIn(body.current);
+      return { fixed: right, clamp: (wanted) => clampPanelWidth(wanted, width) };
+    },
+  });
   const [narrow, setNarrow] = useState(false);
-  const dragging = useRef(false);
-  const latest = useRef(width);
-  latest.current = width;
 
   // Measured before the first paint, so a narrow page never shows a split frame first.
   useLayoutEffect(() => {
@@ -91,74 +75,8 @@ export const usePanelWidth = (
     return () => observer.disconnect();
   }, [body]);
 
-  useEffect(() => {
-    let frame = 0;
-    let pointer = 0;
-    /** The width at the pointer, applied (and returned) now. */
-    const apply = (): number | null => {
-      if (body.current === null) return null;
-      const room = roomIn(body.current);
-      const next = clampPanelWidth(room.right - pointer, room.width);
-      setWidth(next);
-      return next;
-    };
-    const stop = (): void => {
-      if (!dragging.current) return;
-      dragging.current = false;
-      // A move still waiting for its frame is the drag's last: it is where the edge was let go.
-      const flushed = frame !== 0 ? apply() : null;
-      cancelAnimationFrame(frame);
-      frame = 0;
-      document.body.classList.remove("resizing");
-      setPref(PANEL_WIDTH_KEY, String(Math.round(flushed ?? latest.current)));
-    };
-    // Listened for on the window, so the pointer may leave the handle — which it always does,
-    // since the edge being dragged moves out from under it.
-    const move = (event: MouseEvent): void => {
-      if (!dragging.current) return;
-      event.preventDefault(); // otherwise the drag selects the text it passes over
-      pointer = event.clientX;
-      if (frame !== 0) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        apply();
-      });
-    };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", stop);
-    // A release the window never hears (the pointer let go over another window) ends the drag too.
-    window.addEventListener("blur", stop);
-    return () => {
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", stop);
-      window.removeEventListener("blur", stop);
-      // Leaving mid-drag must not leave the whole app with a resize cursor and no text selection.
-      stop();
-    };
-  }, [body]);
-
-  const startResize = useCallback((event: ReactMouseEvent) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    dragging.current = true;
-    document.body.classList.add("resizing");
-  }, []);
-  return { width, narrow, startResize };
+  return { edge, narrow };
 };
-
-/** The edge between the terminal and the panel: the whole edge is the handle. */
-export function PanelResizeHandle({ onStart }: { onStart: (event: ReactMouseEvent) => void }): JSX.Element {
-  return (
-    <div
-      className="change-panel-resize"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="Resize the panel"
-      title="drag to resize"
-      onMouseDown={onStart}
-    />
-  );
-}
 
 /** The panel's header: the open view's name, the button that gives it the whole page (or the split
  * back), and the one that hides it (the strip's button does the same). A button whose handler is

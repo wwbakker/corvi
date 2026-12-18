@@ -131,6 +131,9 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
   };
   const canChange = (entries: readonly FileEntry[]): boolean =>
     !readOnly && entries.length > 0 && entries.every((entry) => !lockedEntry(entry));
+  /** A folder the host fixed is one of its places, not something to have twice. */
+  const canCopy = (entries: readonly FileEntry[]): boolean =>
+    entries.every((entry) => decorate?.(entry)?.fixed !== true);
   const canPasteInto = (dir: string): boolean => clip !== null && !closedDir(dir);
 
   const startNew = (dir: string, entryKind: EntryKind, template?: FileTemplate): void => {
@@ -211,7 +214,7 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
 
   const takeClip = (entries: readonly FileEntry[], mode: Clip["mode"]): void => {
     if (entries.length === 0) return;
-    if (mode === "cut" && !canChange(entries)) return;
+    if (mode === "cut" ? !canChange(entries) : !canCopy(entries)) return;
     view.onClip({ mode, entries: entries.map(({ path, kind }) => ({ path, kind })) });
     dispatch({ type: "noticed", message: null });
   };
@@ -402,6 +405,7 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
         closed: closedDir(dir),
         directoriesOnly,
         changeable: canChange(entries),
+        copyable: canCopy(entries),
         canPaste: canPasteInto(dir),
         templates: closedDir(dir) ? [] : (view.templates?.(dir) ?? []),
         hostItems: entries.length === 0 ? [] : (view.menuItems?.(entries) ?? []),

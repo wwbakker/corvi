@@ -85,23 +85,27 @@ export const FileCreateBodySchema = Schema.Struct({
 });
 export type FileCreateBody = typeof FileCreateBodySchema.Type;
 
-/** Renaming or moving one file or folder within its root. Something at `to` is never written
- * over. */
+/** Renaming or moving one file or folder, within its root or to another root of the same change.
+ * Something at `to` is never written over. */
 export const FileMoveBodySchema = Schema.Struct({
   root: FileRootRefSchema,
   from: Schema.String,
   to: Schema.String,
-  /** In a checkout, as `git mv`: the rename staged. A plain rename when absent. */
+  /** The root `to` is in, when it is not `root`: the same change's folder, or another checkout. */
+  toRoot: Schema.optional(FileRootRefSchema),
+  /** Within a checkout, as `git mv`: the rename staged. A plain rename when absent. */
   git: Schema.optional(Schema.Boolean),
 });
 export type FileMoveBody = typeof FileMoveBodySchema.Type;
 
-/** Copying a file, or a folder and everything in it, within its root. Something at `to` is never
- * written over. */
+/** Copying a file, or a folder and everything in it, within its root or to another root of the
+ * same change. Something at `to` is never written over. */
 export const FileCopyBodySchema = Schema.Struct({
   root: FileRootRefSchema,
   from: Schema.String,
   to: Schema.String,
+  /** The root `to` is in, when it is not `root`: the same change's folder, or another checkout. */
+  toRoot: Schema.optional(FileRootRefSchema),
 });
 export type FileCopyBody = typeof FileCopyBodySchema.Type;
 

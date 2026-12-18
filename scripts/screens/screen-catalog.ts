@@ -563,6 +563,16 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
+    // The same tab's file browser: the change folder, with its repositories as folders in it.
+    name: "change-files",
+    route: changeRoute("review"),
+    ready: ".local .files .group",
+    setup: async (page: Page): Promise<void> => {
+      await page.locator(".local").getByRole("tab", { name: "Files", exact: true }).click();
+      await page.waitForSelector(".local .change-files [role='treeitem']");
+    },
+  },
+  {
     // The navigation column as the drawer it becomes below 720px: 700 wide, because that is the
     // window width the CSS turns the column into an overlay at.
     name: "drawer",
