@@ -1,6 +1,6 @@
 /** The editor registry: which editor opens a file, by its type (`@corvi/contracts/config-files`).
  * Every screen that shows configuration files opens them through it — the Configuration view and a
- * change's Files tab for its checkouts' `.corvi/` — so a kind looks the same wherever it is opened.
+ * change's Files tab for its checkouts' `.corvi/` and `docs/` — so a kind looks the same wherever it is opened.
  * A file of no type opens as text.
  *
  * Each editor edits a draft the host holds and saves: the host reads the file, writes it back
@@ -21,6 +21,7 @@ import { languageForFile } from "../editor/client/languages.ts";
 import { HarnessProfileEditor } from "../harnesses/HarnessProfileEditor.tsx";
 import { ProfileEditor } from "../subagents/ProfileEditor.tsx";
 import { TemplateEditor } from "../workflow/TemplateEditor.tsx";
+import { PrinciplesEditor } from "../principles/PrinciplesEditor.tsx";
 import type { ConfigEditorFile } from "./configFiles.ts";
 
 /** What every editor is given: the file, the draft and the host's save, cancel and delete. A
@@ -134,6 +135,8 @@ const EDITORS: Readonly<Record<ConfigFileType, ComponentType<ConfigEditorProps>>
   harness: HarnessProfileEditor,
   step: StepEditor,
   workflow: TemplateEditor,
+  principle: PrinciplesEditor,
+  decision: PrinciplesEditor,
 };
 
 /** Whether a path is a skill's `SKILL.md`: the file a skill's folder opens as. One at the top of a

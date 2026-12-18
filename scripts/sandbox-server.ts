@@ -7,6 +7,7 @@
  *   bun run sandbox:server --empty         # a brand-new install: no change, no repository
  *   bun run sandbox:server --agents working,done,input   # a window per agent state
  *   bun run sandbox:server --root ~/sb     # a root you keep (never removed) and can start again
+ *   bun run sandbox:server --seed docs     # the default workspace starts with docs/'s files
  *   bun run sandbox:server --keep          # keep the fresh root after Ctrl+C
  *   bun run sandbox:server --stop <root>   # stop the sandbox running on that root
  *
@@ -33,8 +34,8 @@
  * The root is not named with the reserved `corvi-` prefix: `bun run test:clean` sweeps those as
  * test runs, and a sandbox someone is looking at is not a leftover.
  */
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { TerminalStatusDto, TerminalWindowDto } from "@corvi/contracts/api";
 import { followServerUrl, serverEnv } from "@corvi/test-support/server";
@@ -43,12 +44,14 @@ import { HostClient } from "@corvi/terminals/node/host-client";
 import { cleanupOnce, installSignalCleanup } from "./run-lifecycle.ts";
 
 const USAGE =
-  "usage: bun run sandbox:server [--port <n>] [--root <dir>] [--empty | --agents <state,…>] [--keep]\n" +
+  "usage: bun run sandbox:server [--port <n>] [--root <dir>] [--empty | --agents <state,…>] [--seed <dir>] [--keep]\n" +
   "       bun run sandbox:server --stop <root>\n" +
   "  --port   default: one the OS picks\n" +
   "  --root   a directory to keep and start again; default: a fresh one, removed on exit unless --keep\n" +
   "  --empty  no seeded change (a brand-new install)\n" +
   "  --agents a window on the seeded change per state: working, done, input (needs you)\n" +
+  "  --seed   copy a folder's files into the default workspace before it starts (e.g. --seed docs);\n" +
+  "           refused for a --root whose default workspace already has files\n" +
   "  --stop   stop the sandbox running on <root> (the root it printed), as Ctrl+C would";
 
 /** The change the seed creates: what `bun run shot`'s change pages show. */
@@ -86,6 +89,9 @@ type Args = {
   readonly keep: boolean;
   /** The agent windows to seed, in tab order; a state may be named more than once. */
   readonly agents: readonly AgentState[];
+  /** A folder whose files go into the default workspace's configuration, which must have none yet:
+   * a kept root's own files are never overwritten. */
+  readonly seed?: string;
 };
 
 /** Where a sandbox records its own pid, for `--stop`. */
@@ -105,11 +111,17 @@ const parseArgs = (
   let empty = false;
   let keep = false;
   let agents: readonly AgentState[] = [];
+  let seedFrom: string | undefined;
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index]!;
     if (argument === "--empty") empty = true;
     else if (argument === "--keep") keep = true;
-    else if (argument === "--port" || argument === "--root" || argument === "--agents") {
+    else if (
+      argument === "--port" ||
+      argument === "--root" ||
+      argument === "--agents" ||
+      argument === "--seed"
+    ) {
       const value = argv[++index];
       if (value === undefined || value.startsWith("--")) return { error: `${argument} needs a value` };
       if (argument === "--port") {
@@ -124,12 +136,23 @@ const parseArgs = (
             error: `--agents takes ${Object.keys(AGENT_REPORTS).join(", ")}, separated by commas, not "${unknown}"`,
           };
         agents = states.filter(isAgentState);
+      } else if (argument === "--seed") {
+        if (!existsSync(resolve(value)) || !statSync(resolve(value)).isDirectory())
+          return { error: `--seed takes a folder that is there, not ${value}` };
+        seedFrom = resolve(value);
       } else root = resolve(value);
     } else return { error: `unknown argument ${argument}` };
   }
   if (empty && agents.length > 0)
     return { error: "--agents needs the seeded change, which --empty leaves out" };
-  return { port, empty, keep, agents, ...(root === undefined ? {} : { root }) };
+  return {
+    port,
+    empty,
+    keep,
+    agents,
+    ...(root === undefined ? {} : { root }),
+    ...(seedFrom === undefined ? {} : { seed: seedFrom }),
+  };
 };
 
 /** Run a command to completion, failing with its stderr. */
@@ -316,6 +339,20 @@ const main = async (): Promise<void> => {
     return;
   }
   const owned = args.root === undefined;
+  // A kept root's workspace is the user's: seeding it would overwrite what they changed there.
+  const seeded = args.root === undefined ? undefined : join(args.root, "workspaces", "default");
+  if (
+    args.seed !== undefined &&
+    seeded !== undefined &&
+    existsSync(seeded) &&
+    readdirSync(seeded).length > 0
+  ) {
+    console.error(
+      `sandbox:server: --seed would overwrite ${seeded}, which already has files: drop --seed to start it as it was left, or use a fresh --root\n${USAGE}`,
+    );
+    process.exitCode = 2;
+    return;
+  }
   const root = args.root ?? (await mkdtemp(join(testTempBase(), "sandbox-")));
   await mkdir(root, { recursive: true });
   const socket = join(root, "state", "corvi", "host.sock");
@@ -349,6 +386,13 @@ const main = async (): Promise<void> => {
     const dist = join(root, "web-dist");
     console.log(`sandbox:server: building the page bundle into ${dist}`);
     await run(["bun", "apps/web/src/node/build.ts", "--out", dist]);
+    if (args.seed !== undefined) {
+      // The default workspace's folder, as `serverEnv` places the configuration under the root.
+      const workspace = join(root, "workspaces", "default");
+      // Never over a file: the check before starting refused a workspace that had any.
+      await cp(args.seed, workspace, { recursive: true, force: false });
+      console.log(`sandbox:server: seeded ${workspace} from ${args.seed}`);
+    }
 
     server = Bun.spawn(["node", "apps/server/src/server.ts"], {
       env: serverEnv(root, {

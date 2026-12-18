@@ -57,6 +57,7 @@ jobs:
       - run: bun run format:check
       - run: bun run boundaries
       - run: bun run graph --check
+      - run: bun run principles --check
 
   test:
     # Everything that needs no browser: unit and integration tests.

@@ -22,6 +22,7 @@
     "@corvi/opencode-harness": "workspace:*",
     "@corvi/pi": "workspace:*",
     "@corvi/pi-harness": "workspace:*",
+    "@corvi/principles": "workspace:*",
     "@corvi/server": "workspace:*",
     "@corvi/terminals": "workspace:*",
     "@corvi/test-support": "workspace:*",

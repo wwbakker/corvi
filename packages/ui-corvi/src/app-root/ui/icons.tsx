@@ -734,3 +734,45 @@ export function ExternalIcon({ title }: { title: string }): JSX.Element {
     </>,
   );
 }
+
+/** A design principle: a pillar the rest stands on. */
+export function PrincipleIcon({ title }: { title: string }): JSX.Element {
+  return (
+    <svg
+      {...size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={title}
+    >
+      <title>{title}</title>
+      <path d="M2.5 5L8 2.5 13.5 5z" />
+      <path d="M5 7v5M8 7v5M11 7v5" />
+      <path d="M2.5 13.5h11" />
+    </svg>
+  );
+}
+
+/** A design decision: a fork in the road, one way taken. */
+export function DecisionIcon({ title }: { title: string }): JSX.Element {
+  return (
+    <svg
+      {...size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={title}
+    >
+      <title>{title}</title>
+      <path d="M8 14V8.5L4 4.5" />
+      <path d="M8 8.5l4-4" />
+      <path d="M9.5 4.5H12V7" />
+    </svg>
+  );
+}

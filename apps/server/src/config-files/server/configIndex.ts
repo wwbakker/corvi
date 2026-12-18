@@ -1,7 +1,7 @@
 /** A file API root as configuration: which configuration root it is (or holds), the sources its
  * files are read with, and what each typed file in it says — its label, whether it is on, and what
  * is wrong with it. The configuration view decorates its rows from this; the Files tab does the same
- * for a checkout's `.corvi/`.
+ * for a checkout's `.corvi/` and the principles and decisions in its `docs/`.
  */
 import { Effect, Result } from "effect";
 
@@ -19,6 +19,7 @@ import { keyOf, type ScopedSkipped } from "@corvi/markdown/scoped";
 import {
   builtinRoots,
   configSourcesFor,
+  isOfRoot,
   workspaceConfigRoot,
   workspaceConfigSources,
   type ConfigSourceRoot,
@@ -37,44 +38,64 @@ import {
   type AvailabilityInputs,
 } from "../../harnesses/server/availability.ts";
 
+/** One configuration root inside a file API root, and where it is in it: a workspace's whole
+ * folder (`""`), a checkout's `.corvi/` or `docs/`. */
+export type ConfigPart = {
+  readonly root: ConfigSourceRoot;
+  readonly prefix: string;
+};
+
 /** A file API root seen as configuration. */
 export type ConfigRoot = {
-  readonly root: ConfigSourceRoot;
+  /** The configuration roots in it: one, or a checkout's two. */
+  readonly parts: readonly ConfigPart[];
   /** What its files are read with: the sources a file of it sees. */
   readonly sources: ConfigSources;
   /** Whose references a move in it looks at. */
   readonly reach: Reach;
-  /** Where the configuration root is inside the file API root: `.corvi/` in a checkout. */
-  readonly prefix: string;
 };
+
+/** A configuration root that is the whole file API root. */
+const wholeRoot = (root: ConfigSourceRoot): readonly ConfigPart[] => [{ root, prefix: "" }];
 
 const bad = (message: string): BadRequestError => new BadRequestError({ message });
 
-/** A file API path as its configuration root's own path (`.corvi/skills/x` → `skills/x` in a
- * checkout), or undefined when it is not in the configuration. Slashes at either end are ignored; a
- * path with a `.` or `..` step is in none (`.corvi/../src` is the checkout's, whatever it starts with). */
-export const insideConfig = (config: ConfigRoot, path: string): string | undefined => {
+/** A file API path as the configuration root it is in and its own path there (`.corvi/skills/x` →
+ * `skills/x` in a checkout's `.corvi/`), or undefined when it is in none. Slashes at either end are
+ * ignored; a path with a `.` or `..` step is in none (`.corvi/../src` is the checkout's, whatever it
+ * starts with). */
+export const partOf = (
+  config: ConfigRoot,
+  path: string,
+): { readonly part: ConfigPart; readonly inside: string } | undefined => {
   const clean = path.replace(/^\/+|\/+$/g, "");
   if (clean.split("/").some((step) => step === "." || step === "..")) return undefined;
-  if (config.prefix === "") return clean;
-  const prefix = config.prefix.replace(/\/$/, "");
-  if (clean === prefix) return "";
-  return clean.startsWith(config.prefix) ? clean.slice(config.prefix.length) : undefined;
+  for (const part of config.parts) {
+    if (part.prefix === "") return { part, inside: clean };
+    if (clean === part.prefix.replace(/\/$/, "")) return { part, inside: "" };
+    if (clean.startsWith(part.prefix)) return { part, inside: clean.slice(part.prefix.length) };
+  }
+  return undefined;
 };
 
-/** A folder a request names in a root's configuration: normalized as the file API takes a path
- * (no `..` out of the root, nothing absolute), and inside the configuration. The file API path. */
-export const configFolderOf = (
+/** A folder a request names in a root's configuration where skills go: normalized as the file API
+ * takes a path (no `..` out of the root, nothing absolute), and inside a configuration root that
+ * holds skills (not a checkout's `docs/`). The file API path, and the root it is in. */
+export const skillFolderOf = (
   config: ConfigRoot | undefined,
   path: string,
   refusal: string,
-): Effect.Effect<{ readonly config: ConfigRoot; readonly folder: string }, BadRequestError> =>
+): Effect.Effect<
+  { readonly config: ConfigRoot; readonly part: ConfigPart; readonly folder: string },
+  BadRequestError
+> =>
   Effect.gen(function* () {
     const folder = yield* relativeInside(path);
-    if (config === undefined || insideConfig(config, folder) === undefined) {
+    const at = config === undefined ? undefined : partOf(config, folder);
+    if (config === undefined || at === undefined || at.part.root.skills === false) {
       return yield* bad(refusal);
     }
-    return { config, folder };
+    return { config, part: at.part, folder };
   });
 
 /** The configuration a file API root is, or holds; none for a change's folder. The shipped files
@@ -91,10 +112,9 @@ export const configRootOf = (
         if (workspace.remote)
           return yield* bad(`${ref.workspace} is a remote workspace: its own server holds its files`);
         return {
-          root: workspaceConfigRoot(workspace),
+          parts: wholeRoot(workspaceConfigRoot(workspace)),
           sources: workspaceConfigSources(workspace),
           reach: { kind: "workspace", workspace: workspace.id },
-          prefix: "",
         };
       }
       case "checkout": {
@@ -102,19 +122,20 @@ export const configRootOf = (
         if (!change) return yield* new NotFoundError({ message: `no such change: ${ref.change}` });
         const sources = yield* configSourcesFor(change);
         const name = ref.repo.slice(ref.repo.lastIndexOf("/") + 1);
-        const root = sources.roots.find((one) => one.source === "repository" && one.origin === name);
-        if (root === undefined) return undefined;
-        return { root, sources, reach: { kind: "checkout", change, repository: name }, prefix: ".corvi/" };
+        const parts = sources.roots
+          .filter((one) => one.source === "repository" && one.origin === name)
+          .map((root): ConfigPart => ({ root, prefix: root.prefix ?? "" }));
+        if (parts.length === 0) return undefined;
+        return { parts, sources, reach: { kind: "checkout", change, repository: name } };
       }
       case "builtin": {
         const roots = builtinRoots();
         const [first] = roots;
         if (first === undefined) return undefined;
         return {
-          root: first,
+          parts: wholeRoot(first),
           sources: { roots, bases: { workspaces: [], repositories: [] } },
           reach: { kind: "builtin" },
-          prefix: "",
         };
       }
       case "change":
@@ -191,7 +212,10 @@ const knownOf = (
           },
     );
   };
-  const skippedFrom = (kind: KnownKind, skipped: readonly ScopedSkipped[]): void => {
+  const skippedFrom = (
+    kind: KnownKind,
+    skipped: readonly Pick<ScopedSkipped, "key" | "reasons" | "unresolved">[],
+  ): void => {
     for (const one of skipped) {
       put(knownKey(kind, one.key), {
         problems: one.reasons,
@@ -304,6 +328,20 @@ const knownOf = (
     workflows.skipped.filter((one) => !workflows.skippedTemplates.includes(one)),
   );
 
+  // A principle's or decision's own shape, and what the graph says of it: a reason left out, a
+  // `from` that names nothing or several (with the candidates), a cycle.
+  for (const kind of ["principle", "decision"] as const) {
+    for (const one of read.principles.parsed.filter((entry) => entry.file.kind === kind)) {
+      const warnings = read.principleGraph.warnings.get(one.key);
+      put(knownKey(kind, one.key), {
+        problems: read.principleGraph.problems.get(one.key) ?? [],
+        ...(warnings === undefined ? {} : { warnings }),
+      });
+    }
+  }
+  // A file that does not parse, by its own type: a principle and a decision of one name share a key.
+  for (const one of read.principles.skipped) put(knownKey(one.file.kind, one.key), { problems: one.reasons });
+
   for (const file of files) {
     if (!file.readable)
       put(knownKey(file.type, keyOf(file.source, file.origin, file.id)), {
@@ -314,16 +352,20 @@ const knownOf = (
 };
 
 /** Every typed file of a configuration root, with what it says and what is wrong with it. Paths are
- * the file API root's (`.corvi/…` in a checkout). */
+ * the file API root's (`.corvi/…` and `docs/…` in a checkout). */
 export const configIndexOf = (config: ConfigRoot): Effect.Effect<ConfigIndex> =>
   Effect.gen(function* () {
     // One read of every root the files see; this root's files are among them.
     const read = yield* readSources(config.sources);
-    const files = read.files.filter(
-      (file) => file.source === config.root.source && file.origin === config.root.origin,
+    const placed = config.parts.flatMap((part) =>
+      read.files.filter((file) => isOfRoot(file, part.root)).map((file) => ({ file, part })),
     );
-    const known = knownOf(read, files, availabilityFor(config.reach));
-    const references = referenceProblems(config.root, read);
+    const known = knownOf(
+      read,
+      placed.map(({ file }) => file),
+      availabilityFor(config.reach),
+    );
+    const references = new Map(config.parts.map((part) => [part, referenceProblems(part.root, read)]));
     // A workspace's file hides the built-in of its type and identity (a harness profile cannot: the
     // built-ins' names are reserved, and such a file is not read).
     const shipped = new Map(
@@ -331,42 +373,48 @@ export const configIndexOf = (config: ConfigRoot): Effect.Effect<ConfigIndex> =>
         .filter((file) => file.source === "builtin" && file.type !== "harness")
         .map((file) => [`${file.type}\n${file.id}`, file]),
     );
-    const shadowsOf = (file: (typeof files)[number]): ConfigIndexEntry["shadows"] => {
+    const shadowsOf = (file: (typeof read.files)[number]): ConfigIndexEntry["shadows"] => {
       // Only a file discovery reads hides anything: one that does not parse leaves the built-in read.
-      if (config.root.source !== "workspace" || !read.counts(file)) return undefined;
+      if (file.source !== "workspace" || !read.counts(file)) return undefined;
       const twin = shipped.get(`${file.type}\n${file.id}`);
       return twin === undefined
         ? undefined
         : { key: keyOf(twin.source, twin.origin, twin.id), same: twin.text === file.text };
     };
     // Skills are checked against every root the files see: a checkout's hides the workspace's.
-    const skillChecks = read.skills.checks.filter(
-      (check) => check.folder.source === config.root.source && check.folder.origin === config.root.origin,
-    );
-    const skills = skillChecks.map((check): ConfigSkillEntry => ({
-      path: `${config.prefix}${check.folder.id}`,
-      id: check.folder.id,
-      name: check.name,
-      key: check.key,
-      ...(check.description === undefined ? {} : { description: check.description }),
-      ...(check.problems.length === 0 ? {} : { problems: [...check.problems] }),
-      ...(check.warnings.length === 0 ? {} : { warnings: [...check.warnings] }),
-    }));
+    const skills = config.parts
+      .filter((part) => part.root.skills !== false)
+      .flatMap((part) =>
+        read.skills.checks
+          .filter(
+            (check) => check.folder.source === part.root.source && check.folder.origin === part.root.origin,
+          )
+          .map((check): ConfigSkillEntry => ({
+            path: `${part.prefix}${check.folder.id}`,
+            id: check.folder.id,
+            name: check.name,
+            key: check.key,
+            ...(check.description === undefined ? {} : { description: check.description }),
+            ...(check.problems.length === 0 ? {} : { problems: [...check.problems] }),
+            ...(check.warnings.length === 0 ? {} : { warnings: [...check.warnings] }),
+          })),
+      );
     return {
       ...(skills.length === 0 ? {} : { skills }),
-      files: files.map((file): ConfigIndexEntry => {
+      files: placed.map(({ file, part }): ConfigIndexEntry => {
         const key = keyOf(file.source, file.origin, file.id);
         const shadows = shadowsOf(file);
         const said = known.get(knownKey(file.type, key));
-        const referenceProblemsHere = references.problems.get(file.relative) ?? [];
+        const checked = references.get(part);
+        const referenceProblemsHere = checked?.problems.get(file.relative) ?? [];
         const unresolved = referenceProblemsHere.length === 0 ? [] : (said?.unresolved ?? []);
         const problems = [
           ...(said?.problems ?? []).filter((line) => !unresolved.includes(line)),
           ...referenceProblemsHere,
         ];
-        const warnings = [...(said?.warnings ?? []), ...(references.warnings.get(file.relative) ?? [])];
+        const warnings = [...(said?.warnings ?? []), ...(checked?.warnings.get(file.relative) ?? [])];
         return {
-          path: `${config.prefix}${file.relative}`,
+          path: `${part.prefix}${file.relative}`,
           type: file.type,
           id: file.id,
           key,
@@ -380,8 +428,9 @@ export const configIndexOf = (config: ConfigRoot): Effect.Effect<ConfigIndex> =>
     };
   });
 
-/** Every typed file a change sees: the shipped ones, its workspace's and its checkouts' `.corvi/`,
- * each as its own root indexes it. What the CLI's file lists show; keys tell the roots apart. */
+/** Every typed file a change sees: the shipped ones, its workspace's and its checkouts' `.corvi/` and
+ * `docs/`, each as its own root indexes it. What the CLI's file lists show; keys tell the roots
+ * apart. */
 export const changeConfigIndex = (change: Change): Effect.Effect<ConfigIndex> =>
   Effect.gen(function* () {
     const sources = yield* configSourcesFor(change);
@@ -393,10 +442,9 @@ export const changeConfigIndex = (change: Change): Effect.Effect<ConfigIndex> =>
     ];
     const indexes = yield* Effect.forEach(roots, (root) =>
       configIndexOf({
-        root,
+        parts: wholeRoot(root),
         sources,
         reach: { kind: "workspace", workspace: workspaceOf(change).id },
-        prefix: "",
       }),
     );
     const skills = indexes.flatMap((index) => index.skills ?? []);

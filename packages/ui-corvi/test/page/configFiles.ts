@@ -36,6 +36,7 @@ import { keyOf } from "@corvi/markdown/scoped";
 import { builtinScriptsAndPromptsDir } from "@corvi/scripts-and-prompts/node";
 import { parsePromptFile } from "@corvi/scripts-and-prompts/prompt";
 import { parseScriptFile } from "@corvi/scripts-and-prompts/script";
+import { parsePrincipleFile } from "@corvi/principles/model";
 import type { FakeHandler, FakeRequest } from "./server.ts";
 
 /** Where a file is: the shipped files, or a workspace by id. */
@@ -133,6 +134,10 @@ const said = (path: string, text: string): Pick<ConfigIndexEntry, "label" | "ena
   if (type === "subagent") return of(parseSubagentProfileFile(text));
   if (type === "harness") return of(parseHarnessProfileFile(text));
   if (type === "step") return of(parseWorkflowStepFile(text));
+  if (type === "principle" || type === "decision") {
+    const parsed = parsePrincipleFile(text, type);
+    return "value" in parsed ? {} : { problems: parsed.reasons };
+  }
   const checked = checkTemplateText(text, id);
   return "value" in checked
     ? { label: checked.value.label, ...(templateTurnedOff(text) ? { enabled: false as const } : {}) }

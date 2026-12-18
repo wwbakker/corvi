@@ -20,8 +20,10 @@ import { writeField } from "@corvi/markdown/fields";
 import type { Decoration, FileEntry, FileTemplate } from "@corvi/ui-file-browser/browser";
 import {
   BoltIcon,
+  DecisionIcon,
   HarnessIcon,
   PlanIcon,
+  PrincipleIcon,
   SkillIcon,
   SubagentsIcon,
   TerminalIcon,
@@ -103,6 +105,8 @@ const TYPE_ICONS: Readonly<Record<ConfigFileType, (props: { title: string }) => 
   subagent: SubagentsIcon,
   step: PlanIcon,
   workflow: WorkflowIcon,
+  principle: PrincipleIcon,
+  decision: DecisionIcon,
 };
 
 /** The row's icon: its type's, or a skill's for a folder that is one. */
@@ -246,11 +250,19 @@ export const skillTemplate: FileTemplate = {
   content: (name) => Effect.succeed(skillStarter(name)),
 };
 
+const templateOf = (one: (typeof starters)[number]): FileTemplate => ({
+  label: one.label,
+  name: one.name,
+  content: () => Effect.sync(one.text),
+});
+
 /** Every "New…" entry of a configuration folder: each type's starter, and a skill. */
-export const configTemplates: readonly FileTemplate[] = [
-  ...starters.map((one) => ({ label: one.label, name: one.name, content: Effect.succeed(one.text) })),
-  skillTemplate,
-];
+export const configTemplates: readonly FileTemplate[] = [...starters.map(templateOf), skillTemplate];
+
+/** The "New…" entries of a checkout's `docs/`: a design principle and a design decision. */
+export const docsTemplates: readonly FileTemplate[] = starters
+  .filter((one) => one.type === "principle" || one.type === "decision")
+  .map(templateOf);
 
 /** A skill's `SKILL.md` with `name` made its folder's new name, after the folder was renamed to
  * `to`; undefined when its frontmatter does not read, or when it says that name already. */

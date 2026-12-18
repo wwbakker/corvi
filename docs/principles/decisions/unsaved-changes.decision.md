@@ -1,4 +1,15 @@
-# Leaving a page with unsaved edits
+---
+summary: "Leaving a page with unsaved edits asks Save and leave, Discard and leave, or Stay; there is no auto-save."
+from:
+  - id: joy-and-craft
+    because: "Losing work to an accidental click or Back is the kind of friction Corvi must not have."
+  - id: local-reasoning
+    because: "The page owns its draft and the shell owns navigation; the guard is the shell's one mechanism every page publishes to."
+context: >
+  Corvi's editors (settings, configuration files) hold drafts in the page; Back is the likeliest
+  accidental exit. Window close and reload are the host's unload path, a separate mechanism.
+reviewed: 2026-12-18
+---
 
 Status: accepted and implemented on the settings page and the actions editor.
 

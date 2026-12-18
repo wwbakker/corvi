@@ -1,5 +1,6 @@
 /** Configuration files as the interface reaches them: the places they live in (the shipped files,
- * each workspace through its own server, and a change's checkout's `.corvi/` in its Files tab), the
+ * each workspace through its own server, and a change's checkout's `.corvi/` and `docs/` in its Files
+ * tab), the
  * typed files of a place with their text, and what a file's reference names as the file itself sees
  * it (`@corvi/markdown/scoped`'s forms and order).
  *
@@ -10,9 +11,12 @@ import { useEffect, useState } from "react";
 
 import type { CorviClient } from "@corvi/client";
 import {
+  checkoutAreaOf as areaOfCheckoutPath,
   identityOf,
+  isCheckoutConfigPath,
   pathForIdentity,
   typeOf,
+  type CheckoutAreaPrefix,
   type ConfigFileType,
   type ConfigIndexEntry,
 } from "@corvi/contracts/config-files";
@@ -31,7 +35,7 @@ export type ConfigPlace = {
   readonly workspace?: string;
   /** A checkout's repository name: part of its files' keys. */
   readonly origin?: string;
-  /** Where the configuration is inside the root: `.corvi/` in a checkout. */
+  /** Where the configuration is inside the root: `.corvi/` or `docs/` in a checkout. */
   readonly prefix?: string;
   /** The places a checkout's files see besides their own (the built-ins, the change's workspace). */
   readonly sees?: readonly ConfigPlace[];
@@ -232,13 +236,21 @@ export const writeWholeFile = async (place: ConfigPlace, path: string, text: str
   }
 };
 
-/** A change's checkout's `.corvi/` as a place, through the change's server: its files see the
- * change's workspace and the built-ins there. `workspace` is the context the change's requests run as. */
+/** A checkout's configuration area, by its folder (`CHECKOUT_AREAS`). */
+export type CheckoutArea = CheckoutAreaPrefix;
+
+/** The configuration area a checkout's path is in (the area's folder itself too), or none. */
+export const checkoutAreaOf = (path: string): CheckoutArea | undefined => areaOfCheckoutPath(path)?.prefix;
+
+/** A change's checkout's `.corvi/` (or `docs/`) as a place, through the change's server: its files
+ * see the change's workspace and the built-ins there. `workspace` is the context the change's
+ * requests run as. */
 export const checkoutPlace = (
   client: CorviClient,
   change: string,
   repo: string,
   workspace: string | undefined,
+  area: CheckoutArea = ".corvi/",
 ): ConfigPlace => {
   const builtin: ConfigPlace = {
     id: "builtin",
@@ -262,11 +274,11 @@ export const checkoutPlace = (
           },
         ];
   return {
-    id: `checkout:${change}:${repo}`,
+    id: area === ".corvi/" ? `checkout:${change}:${repo}` : `checkout:${change}:${repo}:docs`,
     label: repo.slice(repo.lastIndexOf("/") + 1),
     source: "repository",
     origin: repo.slice(repo.lastIndexOf("/") + 1),
-    prefix: ".corvi/",
+    prefix: area,
     ...(workspace === undefined ? {} : { workspace }),
     client,
     root: { _tag: "checkout", change, repo },
@@ -274,8 +286,6 @@ export const checkoutPlace = (
   };
 };
 
-/** Whether a checkout's path is a configuration file its editor opens: inside `.corvi/`, with a
- * type, or a skill's `SKILL.md`. */
-export const isCheckoutConfigFile = (path: string): boolean =>
-  path.startsWith(".corvi/") &&
-  (typeOf(path) !== undefined || (path !== ".corvi/SKILL.md" && path.endsWith("/SKILL.md")));
+/** Whether a checkout's path is a configuration file its editor opens: a design principle or
+ * decision in `docs/`; in `.corvi/`, a file of another type, or a skill's `SKILL.md`. */
+export const isCheckoutConfigFile = isCheckoutConfigPath;

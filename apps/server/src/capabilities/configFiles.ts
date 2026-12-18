@@ -4,7 +4,8 @@
  * meaning. Each source is a root walked whole:
  *
  * - **workspace** — the workspace's own folder beside the config file, all of it.
- * - **repository** — each checkout's `.corvi/`.
+ * - **repository** — each checkout's `.corvi/`, and its `docs/` for design principles and decisions
+ *   only (nothing else there is configuration).
  * - **builtin** — the files Corvi ships, read where they ship and never copied. Each shipped
  *   folder is read flat (its own files, not its subfolders), so a built-in's identity is its file
  *   name (`plan`, `claude`): the shipped names are unique across the folders.
@@ -22,7 +23,7 @@ import { builtinScriptsAndPromptsDir } from "@corvi/scripts-and-prompts/node";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { HARNESSES } from "../harnesses/registry.ts";
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
-import { identityOf, typeOf, type ConfigFileType } from "@corvi/contracts/config-files";
+import { CHECKOUT_AREAS, identityOf, typeOf, type ConfigFileType } from "@corvi/contracts/config-files";
 import { discoverSkills, SKILL_FILE, type SkillDiscovery, type SkillFolder } from "@corvi/agents/skills";
 import type { ScopedSource } from "@corvi/markdown/scoped";
 import type { Change } from "@corvi/changes/record";
@@ -41,7 +42,31 @@ export type ConfigSourceRoot = {
   readonly flat?: boolean;
   /** Only these identities are offered from it (a wizard's tracked files). */
   readonly include?: readonly string[];
+  /** Only files of these types are read from it; every type when absent. */
+  readonly types?: readonly ConfigFileType[];
+  /** False when its folders are never skills (a checkout's `docs/`). */
+  readonly skills?: false;
+  /** Where it is in the file API root that holds it (`.corvi/` or `docs/` in a checkout); `""`
+   * when it is that root, or none holds it. */
+  readonly prefix?: string;
 };
+
+/** A checkout's roots, as one repository's source: one per area of `CHECKOUT_AREAS`. */
+export const checkoutRoots = (
+  name: string,
+  checkout: string,
+  include?: readonly string[],
+): readonly ConfigSourceRoot[] =>
+  CHECKOUT_AREAS.map((area) => ({
+    source: "repository",
+    origin: name,
+    originLabel: name,
+    directory: join(checkout, area.prefix.slice(0, -1)),
+    prefix: area.prefix,
+    types: area.types,
+    ...(area.skills ? {} : { skills: false as const }),
+    ...(include === undefined ? {} : { include }),
+  }));
 
 /** The scope roots a harness profile's relative `include`/`exclude` path, or a script's or a
  * prompt's `{checkout}`, resolves against: a workspace's directory, a checkout. */
@@ -56,6 +81,18 @@ export type ConfigSources = {
   readonly roots: readonly ConfigSourceRoot[];
   readonly bases: ConfigBases;
 };
+
+/** Whether a file was read from `root`: two roots of one checkout share its source and origin, so
+ * its folder tells them apart. The shipped folders are one source, read as one root. */
+export const isOfRoot = (
+  file: Pick<TypedFile, "source" | "origin" | "path">,
+  root: ConfigSourceRoot,
+): boolean =>
+  root.source === "builtin"
+    ? file.source === "builtin"
+    : file.source === root.source &&
+      file.origin === root.origin &&
+      file.path.startsWith(`${root.directory}${sep}`);
 
 /** One typed file as discovery reads it. */
 export type TypedFile = {
@@ -83,7 +120,10 @@ const DEPTH_LIMIT = 16;
  * configuration. */
 type RootContents = { readonly files: readonly string[]; readonly skills: readonly string[] };
 
-const walk = async (directory: string, flat: boolean): Promise<RootContents> => {
+const walk = async (root: ConfigSourceRoot): Promise<RootContents> => {
+  const { directory } = root;
+  const flat = root.flat === true;
+  const types = root.types;
   const found: string[] = [];
   const skills: string[] = [];
   let seen = 0;
@@ -94,7 +134,10 @@ const walk = async (directory: string, flat: boolean): Promise<RootContents> => 
   const visit = async (relative: string, depth: number): Promise<void> => {
     if (depth > DEPTH_LIMIT || seen > WALK_LIMIT) return;
     const entries = await readdir(join(directory, relative), { withFileTypes: true }).catch(() => []);
-    const skillFile = relative === "" ? undefined : entries.find((entry) => entry.name === SKILL_FILE);
+    const skillFile =
+      relative === "" || root.skills === false
+        ? undefined
+        : entries.find((entry) => entry.name === SKILL_FILE);
     // A SKILL.md makes its folder a skill: a file, or a link to a file inside the root, as for any
     // configuration file. A link that leaves the root, or leads nowhere, makes none.
     if (skillFile !== undefined) {
@@ -119,7 +162,8 @@ const walk = async (directory: string, flat: boolean): Promise<RootContents> => 
         await visit(path, depth + 1);
         continue;
       }
-      if (typeOf(entry.name) === undefined) continue;
+      const type = typeOf(entry.name);
+      if (type === undefined || (types !== undefined && !types.includes(type))) continue;
       if (entry.isFile()) {
         found.push(path);
         continue;
@@ -143,7 +187,7 @@ export type RootRead = { readonly files: readonly TypedFile[]; readonly skills: 
 /** One walk of a root, read: every typed file and every skill folder. */
 export const readRootWith = (root: ConfigSourceRoot): Effect.Effect<RootRead> =>
   Effect.promise(async () => {
-    const contents = await walk(root.directory, root.flat === true);
+    const contents = await walk(root);
     const origin = {
       ...(root.origin === undefined ? {} : { origin: root.origin }),
       ...(root.originLabel === undefined ? {} : { originLabel: root.originLabel }),
@@ -231,7 +275,7 @@ export const workspaceConfigRoot = (workspace: {
   directory: workspaceConfigDirectory(workspace.id),
 });
 
-/** The roots a change draws from: built-in, its workspace and its checkouts' `.corvi/`. */
+/** The roots a change draws from: built-in, its workspace and its checkouts' `.corvi/` and `docs/`. */
 export const configSourcesFor = (change: Change): Effect.Effect<ConfigSources> =>
   Effect.gen(function* () {
     const workspace = workspaceOf(change);
@@ -241,12 +285,7 @@ export const configSourcesFor = (change: Change): Effect.Effect<ConfigSources> =
       const checkout = yield* checkoutFor(change, spec.path);
       if (!checkout) continue;
       const name = basename(spec.path);
-      repositories.push({
-        source: "repository",
-        origin: name,
-        originLabel: name,
-        directory: join(checkout, ".corvi"),
-      });
+      repositories.push(...checkoutRoots(name, checkout));
       bases.push({ name, dir: checkout });
     }
     return {
@@ -272,13 +311,9 @@ export const workspaceConfigSources = (
   roots: [
     ...builtinRoots(),
     ...(options.workspace === false ? [] : [workspaceConfigRoot(workspace)]),
-    ...repositories.map((repository): ConfigSourceRoot => ({
-      source: "repository",
-      origin: repository.name,
-      originLabel: repository.name,
-      directory: join(repository.path, ".corvi"),
-      ...(repository.include === undefined ? {} : { include: repository.include }),
-    })),
+    ...repositories.flatMap((repository) =>
+      checkoutRoots(repository.name, repository.path, repository.include),
+    ),
   ],
   bases: {
     workspaces: [{ id: workspace.id, dir: workspaceConfigDirectory(workspace.id) }],

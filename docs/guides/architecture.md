@@ -1,7 +1,7 @@
 # Architecture
 
 Status: accepted and implemented. The layout below is the workspace as checked;
-`bun run boundaries` enforces the declared graph. The [decisions](../decisions/architecture.md)
+`bun run boundaries` enforces the declared graph. The [design principles and decisions](../principles/README.md)
 record scope and rationale.
 
 ## Structure
@@ -18,6 +18,7 @@ apps/
 packages/
   contracts/              shared boundary schemas and values
   markdown/               Markdown frontmatter and body, shared by document kinds
+  principles/             design principles and decisions: one node's file, their graph, the map
   configuration/          configuration and workspace resolution
   changes/                change records, lifecycle rules, documents and storage
   repositories/           Git repositories, branches, worktrees and local review
@@ -70,6 +71,7 @@ unrelated issue, build, and agent operations.
 | --- | --- | --- |
 | `contracts` | Shared IDs, decoded values, request/response/event schemas and transport declarations | Services, I/O, global state, native imports, every package's internal types |
 | `markdown` | A Markdown file's YAML frontmatter and body, parsed totally; the field-spec shape document kinds declare their fields in, and edits of one field that keep the rest as written | Any document kind's fields, validation or rendering |
+| `principles` | A design principle's or decision's file (`summary`, `from` with `because`, `context`), the graph of them (references across both types, reasons left out, cycles, the reading-order tree) and the Level 0 map | Where the files are read from, their editor, or the check script (`scripts/principles.ts`) |
 | `configuration` | Validated configuration snapshots, workspace selection, precedence and updates | Integration execution or a mutable singleton configuration object |
 | `changes` | Change invariants, persistence, archive location and reopening, plan/notes documents, shelves and associated metadata | Git commands, terminals, provider calls, HTTP or dashboard cards |
 | `repositories` | Repository facts, branches, worktree operations, safety assessment, diffs, commits and captured work (patches) | Corvi change-directory policy, persisted changes, GitHub calls or widgets |
@@ -144,6 +146,7 @@ flowchart LR
     configuration["@corvi/configuration"]
     contracts["@corvi/contracts"]
     markdown["@corvi/markdown"]
+    principles["@corvi/principles"]
     repositories["@corvi/repositories"]
     scripts_and_prompts["@corvi/scripts-and-prompts"]
     shell["@corvi/shell"]
@@ -181,6 +184,7 @@ flowchart LR
   server --> jira
   server --> opencode_harness
   server --> pi_harness
+  server --> principles
   server --> scripts_and_prompts
   server --> workflows
   web --> ui_corvi
@@ -206,6 +210,7 @@ flowchart LR
   client --> contracts
   configuration --> contracts
   contracts --> test_support
+  principles --> markdown
   repositories --> contracts
   scripts_and_prompts --> markdown
   scripts_and_prompts --> terminals
@@ -215,6 +220,7 @@ flowchart LR
   ui_corvi --> change_workflow
   ui_corvi --> changes
   ui_corvi --> client
+  ui_corvi --> principles
   ui_corvi --> scripts_and_prompts
   ui_corvi --> ui_file_browser
   ui_file_browser --> test_support
@@ -457,7 +463,7 @@ failure, and duplicate handling require an explicit policy before status automat
 - An agent conversation has its own provider/session identity; its terminal association is optional.
 
 Reattaching a live terminal, recreating a stopped process, and resuming an agent conversation are
-separate operations. Their initial product scope remains a [decision gate](../decisions/architecture.md).
+separate operations. Their initial product scope remains a [decision gate](../principles/decisions/modular-application.decision.md#decisions-still-required-before-related-features).
 
 ## Integrations
 

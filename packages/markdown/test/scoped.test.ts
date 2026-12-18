@@ -47,7 +47,9 @@ test("the most specific scope wins, except that repositories all stay", () => {
 test("a file that does not parse is skipped with its reasons", () => {
   const result = mergeScopedFiles([file("bad", "workspace")], () => ({ reasons: ["label: required"] }));
   expect(result.entries).toEqual([]);
-  expect(result.skipped).toEqual([{ key: "workspace:bad", reasons: ["label: required"] }]);
+  expect(result.skipped).toEqual([
+    { key: "workspace:bad", file: file("bad", "workspace"), reasons: ["label: required"] },
+  ]);
 });
 
 const entries = (files: ScopedFileInput[]): ScopedDiscovery<string>["parsed"] => merged(files).parsed;

@@ -23,14 +23,15 @@ import { NameField } from "./NameField.tsx";
 import type { FileApi } from "@corvi/client";
 import { rootOf } from "./treePaths.ts";
 import { Effect } from "effect";
-import { errorMessage } from "@corvi/ui-file-browser/provider";
+import { errorMessage, FileOperationError } from "@corvi/ui-file-browser/provider";
 import {
+  checkoutAreaOf,
   checkoutPlace,
   editorFileOf,
   isCheckoutConfigFile,
   type ConfigPlace,
 } from "../../config-files/configFiles.ts";
-import { moveWithReferences } from "../../config-files/compositeProvider.ts";
+import { moveInCheckout } from "../../config-files/compositeProvider.ts";
 import { editorFor } from "../../config-files/editors.tsx";
 import { useRewriteQuestion } from "../../config-files/MoveReferencesDialog.tsx";
 
@@ -160,21 +161,31 @@ export function FileViewer({
     };
   }, [identity, api]);
 
+  const area = checkoutAreaOf(file);
   const place = useMemo(
-    () => (repo === undefined ? undefined : checkoutPlace(client, changeId, repo, workspace)),
-    [client, changeId, repo, workspace],
+    () =>
+      repo === undefined ? undefined : checkoutPlace(client, changeId, repo, workspace, area ?? ".corvi/"),
+    [client, changeId, repo, workspace, area],
   );
   const { askRewrite, dialog } = useRewriteQuestion();
-  // A `.corvi/` file is moved through the configuration API, which asks about what names it.
+  // A `.corvi/` or `docs/` file is renamed through `moveInCheckout`, which asks about what names it.
   const rename = (to: string, git: boolean): Promise<void> =>
-    place !== undefined && file.startsWith(".corvi/")
-      ? Effect.runPromise(
+    place === undefined
+      ? api.move(root, file, to, git).then(onRenamed)
+      : Effect.runPromise(
           Effect.mapError(
-            moveWithReferences(place, file, to, { askRewrite, git }),
+            moveInCheckout(place, file, to, {
+              askRewrite,
+              git,
+              move: Effect.tryPromise({
+                try: () => api.move(root, file, to, git),
+                catch: (cause) =>
+                  new FileOperationError({ message: cause instanceof Error ? cause.message : String(cause) }),
+              }),
+            }),
             (error) => new Error(errorMessage(error)),
           ),
-        ).then(onRenamed)
-      : api.move(root, file, to, git).then(onRenamed);
+        ).then(onRenamed);
   const deletion = (close: () => void): JSX.Element => (
     <DeleteDialog
       api={api}
@@ -288,7 +299,8 @@ function TextFile({
   onOpen,
 }: {
   api: FileApi;
-  /** The checkout's `.corvi/` as a place, for a typed file there: it opens in its type's editor. */
+  /** The checkout's `.corvi/` or `docs/` as a place, for a typed file there: it opens in its type's
+   * editor. */
   place?: ConfigPlace;
   root: FileRootRef;
   /** What the viewer already read: the editor starts from it, and its revision, rather than
@@ -379,7 +391,7 @@ function TextFile({
   );
 }
 
-/** A typed `.corvi/` file in its type's editor, over the same saves as any text file: Save writes
+/** A typed `.corvi/` or `docs/` file in its type's editor, over the same saves as any text file: Save writes
  * now, Cancel reads the file again. Its delete is the heading's. */
 function TypedEditor({
   place,

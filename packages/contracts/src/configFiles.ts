@@ -15,8 +15,18 @@ import { Schema } from "effect";
 import { FileRootRefSchema } from "./files.ts";
 
 /** The file types Corvi reads. A script is a shell command Corvi runs; a prompt is text it sends to
- * an agent. The change's menu offers both. */
-export const CONFIG_FILE_TYPES = ["script", "prompt", "harness", "subagent", "step", "workflow"] as const;
+ * an agent. The change's menu offers both. A design principle and a design decision are the nodes
+ * of one tree of reasons (`@corvi/principles`): a decision names what it follows from. */
+export const CONFIG_FILE_TYPES = [
+  "script",
+  "prompt",
+  "harness",
+  "subagent",
+  "step",
+  "workflow",
+  "principle",
+  "decision",
+] as const;
 export type ConfigFileType = (typeof CONFIG_FILE_TYPES)[number];
 
 /** Each type's extension, the dot included. */
@@ -27,6 +37,8 @@ export const CONFIG_FILE_EXTENSIONS: Readonly<Record<ConfigFileType, string>> = 
   subagent: ".subagent.md",
   step: ".step.md",
   workflow: ".workflow.yaml",
+  principle: ".principle.md",
+  decision: ".decision.md",
 };
 
 /** How the interface names each type. */
@@ -37,6 +49,8 @@ export const CONFIG_FILE_LABELS: Readonly<Record<ConfigFileType, string>> = {
   subagent: "subagent profile",
   step: "workflow step",
   workflow: "workflow template",
+  principle: "design principle",
+  decision: "design decision",
 };
 
 const lastSegment = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
@@ -64,6 +78,53 @@ export const nameOfIdentity = (identity: string): string => lastSegment(identity
 /** The path a file of `type` with `identity` has within its root. */
 export const pathForIdentity = (identity: string, type: ConfigFileType): string =>
   `${identity}${CONFIG_FILE_EXTENSIONS[type]}`;
+
+/** A checkout's configuration areas: `.corvi/` for every type but the design principles and
+ * decisions, which are repository documentation and live under `docs/`. `.corvi/` is the
+ * configuration's own: every path in it is. `docs/` is shared with the repository's other
+ * documentation: only its files of the area's types are configuration, and no folder is a skill. The server reads a checkout's roots, the file API
+ * guards their paths, and the page opens their files, all from this one table. */
+export const CHECKOUT_AREAS = [
+  {
+    prefix: ".corvi/",
+    types: CONFIG_FILE_TYPES.filter((type) => type !== "principle" && type !== "decision"),
+    skills: true,
+    shared: false,
+  },
+  { prefix: "docs/", types: ["principle", "decision"], skills: false, shared: true },
+] as const satisfies readonly {
+  readonly prefix: string;
+  readonly types: readonly ConfigFileType[];
+  readonly skills: boolean;
+  /** Whether other files share the folder: then only the area's typed files are configuration. */
+  readonly shared: boolean;
+}[];
+export type CheckoutArea = (typeof CHECKOUT_AREAS)[number];
+export type CheckoutAreaPrefix = CheckoutArea["prefix"];
+
+/** The area a checkout's path is in (the area's folder itself too), or none. */
+export const checkoutAreaOf = (path: string): CheckoutArea | undefined =>
+  CHECKOUT_AREAS.find((area) => path === area.prefix.slice(0, -1) || path.startsWith(area.prefix));
+
+/** Whether a checkout's path is configuration's, where a reference must be able to name it: any
+ * path in an area of its own, a file of the area's types in a shared one. */
+export const holdsCheckoutConfiguration = (path: string): boolean => {
+  const area = checkoutAreaOf(path);
+  if (area === undefined) return false;
+  if (!area.shared) return true;
+  const type = typeOf(path);
+  return type !== undefined && (area.types as readonly ConfigFileType[]).includes(type);
+};
+
+/** Whether a checkout's path is a configuration file of its area: a file of one of the area's
+ * types, or a skill's `SKILL.md` in an area of skills. */
+export const isCheckoutConfigPath = (path: string): boolean => {
+  const area = checkoutAreaOf(path);
+  if (area === undefined) return false;
+  const type = typeOf(path);
+  if (type !== undefined) return (area.types as readonly ConfigFileType[]).includes(type);
+  return area.skills && path !== `${area.prefix}SKILL.md` && path.endsWith("/SKILL.md");
+};
 
 /** Why a name cannot be part of a configuration file's path, or undefined when it can: a reference
  * spells its source with `:`, so a path with one in it could not be named. */

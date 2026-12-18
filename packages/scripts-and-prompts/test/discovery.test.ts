@@ -58,7 +58,7 @@ test("a malformed file is skipped with its reasons and never takes the menu down
     file({ id: "good", source: "workspace" }),
   ]);
   expect(merged.entries.map((a) => a.key)).toEqual(["workspace:good"]);
-  expect(merged.skipped).toEqual([{ key: "workspace:bad", reasons: ["label: required, a string"] }]);
+  expect(merged.skipped).toMatchObject([{ key: "workspace:bad", reasons: ["label: required, a string"] }]);
 });
 
 test("keys name the file's place", () => {

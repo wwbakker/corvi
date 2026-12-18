@@ -1,0 +1,207 @@
+/* The design principles and decisions editor: the tree on the left, the card or the text beside it
+   (`principles/PrinciplesEditor.tsx`). */
+/* Beside the text or card, the tree needs room for three columns (tree, editor, docs); where
+   there is less, it goes above them. The Files tab's editor is measured as the Configuration
+   view's is (`files-settings.css`). */
+.viewer-config-editor:has(.principles-tree) {
+  container: configuration-editor / inline-size;
+}
+.principles-tree {
+  flex: none;
+  width: clamp(220px, 28%, 320px);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-right: 1px solid var(--line);
+  padding-right: 8px;
+}
+.principles-tree-head {
+  display: grid;
+  gap: 6px;
+}
+.principles-tree-head input {
+  width: 100%;
+}
+.principles-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.principles-add input {
+  flex: 1;
+  min-width: 0;
+}
+.principles-add .error {
+  color: var(--error);
+  font-size: 12px;
+}
+.principles-rows {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.principles-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+  min-width: 0;
+}
+.principles-row.ancestor {
+  background: var(--raise);
+}
+.principles-row.open {
+  background: var(--selection);
+}
+.principles-twisty {
+  flex: none;
+  width: 16px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--faint);
+  font-size: 11px;
+  text-align: center;
+}
+.principles-node {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 4px;
+  border: none;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.principles-node:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+.principles-row.principle .principles-name {
+  font-weight: 600;
+}
+.principles-name {
+  flex: 0 1 auto;
+  min-width: 3em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.principles-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 12px;
+}
+.principles-problem {
+  flex: none;
+  color: var(--error);
+  font-weight: 700;
+}
+.principles-warning {
+  flex: none;
+  color: var(--warn);
+  font-weight: 700;
+}
+.principles-also {
+  flex: 0 1 auto;
+  max-width: 7em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.principles-also:hover {
+  color: var(--text);
+}
+.principles-card-problems {
+  margin: 0;
+  padding: 8px 12px 8px 28px;
+  border-radius: 6px;
+  background: var(--error-wash);
+}
+.principles-card-warnings {
+  margin: 0;
+  padding: 8px 12px 8px 28px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+.principles-card .form-field {
+  max-width: none;
+}
+.field-form.principles-card :is(input:not([type="checkbox"]), textarea) {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+}
+.principles-from {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.principles-link {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.principles-link-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.principles-link-head input {
+  flex: 1;
+  min-width: 0;
+}
+.principles-unresolved {
+  color: var(--warn);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.principles-add-link {
+  justify-self: start;
+}
+@container configuration-editor (max-width: 1100px) {
+  .file-editor-body:has(> .principles-tree) {
+    flex-direction: column;
+  }
+  .file-editor-body:has(> .principles-tree) > :is(.md-editor, .field-form) {
+    min-height: 200px;
+  }
+  .file-editor-body:has(> .principles-tree) > .field-docs {
+    width: auto;
+    max-height: 30%;
+  }
+  .principles-tree {
+    width: auto;
+    max-height: 32%;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    padding: 0 0 8px;
+  }
+}
+.principles-reviewed-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.principles-reviewed-date {
+  font-family: var(--font-mono);
+}

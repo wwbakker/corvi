@@ -1,0 +1,14 @@
+{
+  "name": "@corvi/principles",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./model": "./src/model.ts",
+    "./graph": "./src/graph.ts",
+    "./map": "./src/map.ts"
+  },
+  "dependencies": {
+    "@corvi/markdown": "workspace:*"
+  }
+}

@@ -20,8 +20,8 @@ import {
   useSource,
   useSourceAvailability,
 } from "../../app-root/sources/sources.ts";
-import { checkoutPlace, type ConfigPlace } from "../../config-files/configFiles.ts";
-import { askBeforeLeaving, moveWithReferences } from "../../config-files/compositeProvider.ts";
+import { checkoutAreaOf, checkoutPlace, type ConfigPlace } from "../../config-files/configFiles.ts";
+import { moveInCheckout, type AskRewrite } from "../../config-files/compositeProvider.ts";
 import { useRewriteQuestion } from "../../config-files/MoveReferencesDialog.tsx";
 import { ImportSkillsDialog, type SkillImportTarget } from "../../config-files/ImportSkillsDialog.tsx";
 import {
@@ -30,6 +30,7 @@ import {
   SKILL_FILE,
   skillDecorationOf,
   skillIconOf,
+  docsTemplates,
   skillTemplate,
 } from "../../config-files/configTree.tsx";
 import type { FileProvider } from "@corvi/ui-file-browser/provider";
@@ -65,32 +66,26 @@ export const rootIdOf = (repo: string | undefined): string =>
 const repoOf = (id: string): string | undefined =>
   id === CHANGE_FOLDER ? undefined : id.slice("repo:".length);
 
-/** Whether a checkout path is its configuration: `.corvi` or anything in it. */
-const inConfig = (path: string): boolean => path === ".corvi" || path.startsWith(".corvi/");
-
-/** A checkout's provider whose move of anything in `.corvi/` asks what names the files it takes
- * along first, and rewrites that on asking (`moveWithReferences`). A move out of `.corvi/` (or of
- * `.corvi` itself) leaves what names the files naming nothing: it says so and moves only when told
- * to (`askBeforeLeaving`). Anything else moves as before. */
+/** A checkout's provider whose moves go through `moveInCheckout`: in a configuration area, what
+ * names the files moved is asked about first. */
 const withConfigMoves = (
   provider: FileProvider,
   place: ConfigPlace | undefined,
-  askRewrite: Parameters<typeof moveWithReferences>[3]["askRewrite"],
+  askRewrite: AskRewrite,
   onPlaced: (placed: FilePlaced) => void,
 ): FileProvider =>
   place === undefined
     ? provider
     : {
         ...provider,
+        // Where it landed is noted as the plain provider notes its own (a second note is the same).
         move: (from, to) =>
-          !inConfig(from)
-            ? provider.move(from, to)
-            : from !== ".corvi" && inConfig(to)
-              ? Effect.map(moveWithReferences(place, from, to, { askRewrite }), onPlaced)
-              : Effect.andThen(
-                  askBeforeLeaving(place, from, "the checkout, outside .corvi", askRewrite),
-                  provider.move(from, to),
-                ),
+          Effect.map(
+            moveInCheckout(place, from, to, { askRewrite, move: provider.move(from, to) }),
+            (placed) => {
+              if (placed !== undefined) onPlaced(placed);
+            },
+          ),
       };
 
 /** What a move of a checkout's `.corvi/actions/` did, as one line. */
@@ -441,9 +436,16 @@ export function ChangeFiles({
         }
         decorate={decorate}
         iconFor={(entry) => (skillAt(entry) === undefined ? undefined : skillIconOf())}
-        // In a checkout's `.corvi/`: a new skill, and skills copied in.
+        // In a checkout's `.corvi/`: a new skill, and skills copied in; in its `docs/`, a design
+        // principle or decision.
         templates={(dir) =>
-          repo !== undefined && inConfig(dir) && !inSkill(skills, dir) ? [skillTemplate] : []
+          repo === undefined
+            ? []
+            : checkoutAreaOf(dir) === "docs/"
+              ? docsTemplates
+              : checkoutAreaOf(dir) === ".corvi/" && !inSkill(skills, dir)
+                ? [skillTemplate]
+                : []
         }
         menuItems={(entries) => {
           const [entry] = entries;
@@ -452,7 +454,7 @@ export function ChangeFiles({
             entry?.kind !== "directory" ||
             place === undefined ||
             finished ||
-            !inConfig(entry.path) ||
+            checkoutAreaOf(entry.path) !== ".corvi/" ||
             inSkill(skills, entry.path)
           )
             return [];

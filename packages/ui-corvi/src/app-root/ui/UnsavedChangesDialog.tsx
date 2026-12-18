@@ -6,7 +6,7 @@ import { type JSX, useEffect, useRef } from "react";
  * behind, or stay — which is also Escape. Saving runs the page's own save, so its failure is
  * the page's own: this dialog closes and the page explains.
  *
- * The shell's dialog, shared by every guarded page (docs/decisions/unsaved-changes.md); what is
+ * The shell's dialog, shared by every guarded page (docs/principles/decisions/unsaved-changes.decision.md); what is
  * unsaved is the page's to name, so the subject comes with the guard it speaks of.
  */
 export function UnsavedChangesDialog({

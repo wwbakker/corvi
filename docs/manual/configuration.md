@@ -129,6 +129,8 @@ file's editor beside the tree. A file's extension says what it is:
 | `.workflow.yaml` | a workflow template |
 | `.harness.md` | a harness profile |
 | `.subagent.md` | a subagent profile |
+| `.principle.md` | a [design principle](#design-principles-and-decisions) |
+| `.decision.md` | a [design decision](#design-principles-and-decisions) |
 | `<name>/SKILL.md` | a [skill](#skills): the folder is the skill |
 
 Any other file is yours and Corvi does not read it. The tree's top folders are the places files
@@ -138,7 +140,7 @@ live:
 | --- | --- | --- |
 | Built-in | where Corvi is installed | none: the shipped files, by name, read-only |
 | A workspace | `~/.config/corvi/workspaces/<id>/` | any you make |
-| A repository | `<checkout>/.corvi/` | any you make |
+| A repository | `<checkout>/.corvi/`, and `<checkout>/docs/` for principles and decisions | any you make |
 
 A workspace's files can be arranged in folders of your own: `review/strict.step.md` is as much a
 workflow step as one at the top. A file for every workspace is a file in each: there is no place
@@ -526,6 +528,56 @@ replaced: if its harness cannot run, it is marked where it is chosen.
 The `corvi harness` command reads the same: `list` names the harnesses this server has, with
 their built-in profiles and why one cannot run here, and `profile list` and `profile show <key>`
 the profiles behind them (a profile whose harness cannot run says why).
+
+## Design principles and decisions
+
+A **design principle** (`*.principle.md`) is something a project values; a **design decision**
+(`*.decision.md`) is a choice that follows from principles or other decisions. Together they are a
+tree of reasons, kept as plain files so agents read them as easily as people do:
+
+```markdown
+---
+summary: Side effects live in Effect layers; pure logic stays plain functions.
+from:
+  - id: local-reasoning
+    because: If imports or helpers hide I/O, you cannot tell what a call does from its signature.
+context: >
+  A multi-package TypeScript app where test isolation and resource cleanup matter.
+---
+
+## Trade-off
+
+More ceremony up front, in exchange for never guessing where I/O happens.
+```
+
+- `summary` (required): one sentence.
+- `from` (a decision's, required): what it follows from — each entry names a principle or a
+  decision (`id`: a name, a path or a prefixed key, as any reference) and says why (`because`,
+  never empty). The first is its place in the tree.
+- `context` (required): what is true now that led here. When that stops being true, the decision
+  is worth rethinking.
+- `priority` (a principle's): where principles trade off, the lower number wins.
+- `reviewed`: when `context` was last checked against how things are (`YYYY-MM-DD`). A node never
+  reviewed, or not for a year, is marked (a warning, never an error): does its context still hold?
+  **Mark reviewed** on the card sets it to today.
+- The body: a short trade-off, and links to the guides and code that carry it out.
+
+A workspace's principles and decisions live anywhere in its folder; a repository's live under its
+`docs/` (nothing else in `docs/` is configuration), and are edited in a change's Files tab. A
+repository's decision may follow from a workspace's principle, but is marked: others working on the
+repository do not have it.
+
+Either opens beside a tree of every principle and decision the file sees: principles first, each
+decision under what it follows from (its other parents as badges), the open one's ancestors lit.
+Type to filter, or `/`; ↑ and ↓ move, ← and → fold and unfold, Enter opens. The card edits the
+fields, each `from` with its reason; **Add child decision…** makes a decision that follows from
+the open one. A `from` that names nothing or several, a missing reason, and a cycle are marked on
+the file. Renaming a file rewrites every `from` that names it, when you say so.
+
+A repository can check its tree and write a one-line-per-node map of it for agents to read first:
+Corvi's own does this with `bun run principles` (`docs/principles/README.md`), which also notes the
+nodes due a review. The built-in Plan step asks the agent to name, in its approach, the principles
+and decisions each choice follows from, in a repository that has such a map.
 
 ## Skills
 

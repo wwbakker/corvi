@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { withoutPaneVariables } from "@corvi/test-support/isolation";
 import { pidAlive, testTempDir } from "@corvi/test-support/temp";
@@ -79,6 +79,58 @@ test("a sandbox started in the background is stopped by --stop <root>, and clean
     await sandbox.exited;
   }
 }, 120_000);
+
+test("--seed copies a folder's files into the default workspace before the server reads it", async () => {
+  const from = await testTempDir("sandbox-seed");
+  await Bun.write(join(from, "principles", "simple.principle.md"), "---\nsummary: S\ncontext: C\n---\n");
+  const { sandbox, root } = await startSandbox(["--empty", "--seed", from]);
+  try {
+    expect(existsSync(join(root, "workspaces", "default", "principles", "simple.principle.md"))).toBe(true);
+  } finally {
+    await stopSandbox(root);
+    if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
+    await sandbox.exited;
+    await rm(from, { recursive: true, force: true });
+  }
+}, 120_000);
+
+test("--seed fills a kept root whose default workspace is there but empty", async () => {
+  const root = await testTempDir("sandbox-seed-empty");
+  const from = await testTempDir("sandbox-seed-into-empty");
+  await mkdir(join(root, "workspaces", "default"), { recursive: true });
+  await Bun.write(join(from, "simple.principle.md"), "---\nsummary: S\ncontext: C\n---\n");
+  const { sandbox } = await startSandbox(["--root", root, "--empty", "--seed", from]);
+  try {
+    expect(existsSync(join(root, "workspaces", "default", "simple.principle.md"))).toBe(true);
+  } finally {
+    await stopSandbox(root);
+    if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
+    await sandbox.exited;
+    await rm(root, { recursive: true, force: true });
+    await rm(from, { recursive: true, force: true });
+  }
+}, 120_000);
+
+test("--seed is refused for a kept root whose default workspace already has files", async () => {
+  const root = await testTempDir("sandbox-seed-kept");
+  const from = await testTempDir("sandbox-seed-from");
+  await Bun.write(join(root, "workspaces", "default", "mine.principle.md"), "edited\n");
+  await Bun.write(join(from, "mine.principle.md"), "seed\n");
+  try {
+    const refused = Bun.spawn(["bun", SCRIPT, "--root", root, "--seed", from], {
+      cwd: REPO,
+      stdout: "ignore",
+      stderr: "pipe",
+    });
+    const [code, error] = await Promise.all([refused.exited, new Response(refused.stderr).text()]);
+    expect(code).toBe(2);
+    expect(error).toContain("--seed would overwrite");
+    expect(await Bun.file(join(root, "workspaces", "default", "mine.principle.md")).text()).toBe("edited\n");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(from, { recursive: true, force: true });
+  }
+});
 
 /** A live agent trial logs its agents in to a root once and starts that root again later. */
 test("a kept --root starts again with its change and what was written to it", async () => {
@@ -189,6 +241,8 @@ test.each([
   [["--agents", "working,asleep"], 'not "asleep"'],
   [["--agents", ""], 'not ""'],
   [["--agents", "working", "--empty"], "--agents needs the seeded change"],
+  [["--seed"], "--seed needs a value"],
+  [["--seed", "no/such/folder"], "--seed takes a folder that is there"],
 ])("%j is refused before anything starts", async (args, reason) => {
   const refused = Bun.spawn(["bun", SCRIPT, ...args], { cwd: REPO, stdout: "ignore", stderr: "pipe" });
   const [code, error] = await Promise.all([refused.exited, new Response(refused.stderr).text()]);

@@ -20,6 +20,7 @@
     "@corvi/github": "workspace:*",
     "@corvi/jira": "workspace:*",
     "@corvi/markdown": "workspace:*",
+    "@corvi/principles": "workspace:*",
     "@corvi/opencode-harness": "workspace:*",
     "@corvi/pi-harness": "workspace:*",
     "@corvi/repositories": "workspace:*",
