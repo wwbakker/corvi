@@ -137,11 +137,19 @@ const walk = async (directory: string, flat: boolean): Promise<RootContents> => 
   return { files: found.sort(), skills: skills.sort() };
 };
 
-/** Every typed file of one root. */
-export const readRoot = (root: ConfigSourceRoot): Effect.Effect<readonly TypedFile[]> =>
+/** What one root holds, from one walk: its typed files, and its skill folders with `SKILL.md` read. */
+export type RootRead = { readonly files: readonly TypedFile[]; readonly skills: readonly SkillFolder[] };
+
+/** One walk of a root, read: every typed file and every skill folder. */
+export const readRootWith = (root: ConfigSourceRoot): Effect.Effect<RootRead> =>
   Effect.promise(async () => {
+    const contents = await walk(root.directory, root.flat === true);
+    const origin = {
+      ...(root.origin === undefined ? {} : { origin: root.origin }),
+      ...(root.originLabel === undefined ? {} : { originLabel: root.originLabel }),
+    };
     const files: TypedFile[] = [];
-    for (const relative of (await walk(root.directory, root.flat === true)).files) {
+    for (const relative of contents.files) {
       const type = typeOf(relative);
       const id = identityOf(relative);
       if (type === undefined || id === undefined) continue;
@@ -156,15 +164,25 @@ export const readRoot = (root: ConfigSourceRoot): Effect.Effect<readonly TypedFi
         id,
         relative,
         source: root.source,
-        ...(root.origin === undefined ? {} : { origin: root.origin }),
-        ...(root.originLabel === undefined ? {} : { originLabel: root.originLabel }),
+        ...origin,
         path,
         text: text?.read ?? "",
         readable: text !== undefined,
       });
     }
-    return files;
+    const skills: SkillFolder[] = [];
+    for (const relative of contents.skills) {
+      if (root.include !== undefined && !root.include.includes(relative)) continue;
+      const path = join(root.directory, relative);
+      const text = await readFile(join(path, SKILL_FILE), "utf8").catch(() => undefined);
+      skills.push({ id: relative, source: root.source, ...origin, path, text });
+    }
+    return { files, skills };
   });
+
+/** Every typed file of one root. */
+export const readRoot = (root: ConfigSourceRoot): Effect.Effect<readonly TypedFile[]> =>
+  Effect.map(readRootWith(root), (read) => read.files);
 
 /** Every typed file of `type` in the sources, in source order. */
 export const typedFiles = (
@@ -175,30 +193,12 @@ export const typedFiles = (
     all.flat().filter((file) => file.type === type),
   );
 
-/** Every skill folder of one root, with its `SKILL.md` read. */
-export const readSkillFolders = (root: ConfigSourceRoot): Effect.Effect<readonly SkillFolder[]> =>
-  Effect.promise(async () => {
-    const folders: SkillFolder[] = [];
-    for (const relative of (await walk(root.directory, root.flat === true)).skills) {
-      if (root.include !== undefined && !root.include.includes(relative)) continue;
-      const path = join(root.directory, relative);
-      const text = await readFile(join(path, SKILL_FILE), "utf8").catch(() => undefined);
-      folders.push({
-        id: relative,
-        source: root.source,
-        ...(root.origin === undefined ? {} : { origin: root.origin }),
-        ...(root.originLabel === undefined ? {} : { originLabel: root.originLabel }),
-        path,
-        text,
-      });
-    }
-    return folders;
-  });
-
 /** Every skill of the sources, checked against each other: what a pane can be given, and what the
  * Configuration view says of each folder. */
 export const skillsIn = (sources: ConfigSources): Effect.Effect<SkillDiscovery> =>
-  Effect.map(Effect.forEach(sources.roots, readSkillFolders), (all) => discoverSkills(all.flat()));
+  Effect.map(Effect.forEach(sources.roots, readRootWith), (all) =>
+    discoverSkills(all.flatMap((read) => read.skills)),
+  );
 
 /** The config directory: the parent of every workspace's folder. */
 export const configDirectory = (): string => dirname(configPath());

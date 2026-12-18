@@ -4,6 +4,7 @@
  *   bun run shot:fake /changes/demo/dashboard
  *   bun run shot:fake /changes/demo/dashboard --click '.card .edit' --answers repos.ts
  *   bun run shot:fake /changes/demo/review --click '[data-path="src"]' --wait '[data-path="src/main.ts"]'
+ *   bun run shot:fake /configuration --context '[data-path="default/skills"]' --click '[role=menuitem]:has-text("Import skill")'
  *   bun run shot:fake /changes/demo/plan --theme spaces
  *   CORVI_HEADED=1 bun run shot:fake / --viewport 900x700 --out /tmp/home.png
  *

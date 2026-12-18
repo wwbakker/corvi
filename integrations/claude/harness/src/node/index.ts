@@ -155,11 +155,14 @@ export const claude: HarnessImplementation = {
         Effect.sync(() => console.error(`could not trust ${directory} for claude: ${error.message}`)),
       ),
     ),
-  skills: { canHideOwn: false, folderFiles: [corviSkillsPluginManifest] },
-  // Its user skills (in its configuration directory) and a project's.
-  ownSkillFolders: {
-    machine: (env, home) => [join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "skills")],
-    checkout: [".claude/skills"],
+  skills: {
+    canHideOwn: false,
+    folderFiles: [corviSkillsPluginManifest],
+    // Its user skills (in its configuration directory) and a project's.
+    ownFolders: {
+      machine: (env, home) => [join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "skills")],
+      checkout: [".claude/skills"],
+    },
   },
 };
 

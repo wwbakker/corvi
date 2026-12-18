@@ -161,6 +161,8 @@ export type SkillsSupport = {
   /** Files the program needs in the skills folder beside `skills/` to read it (a manifest), by
    * their path in it. */
   readonly folderFiles?: readonly SkillsFolderFile[];
+  /** Where the program keeps skills of its own, which Corvi offers to copy in. */
+  readonly ownFolders?: OwnSkillFolders;
 };
 
 export type SkillsFolderFile = { readonly path: string; readonly content: string };
@@ -253,12 +255,10 @@ export type HarnessImplementation = {
   // Optional.
   readonly trust?: (input: TrustInput) => Effect.Effect<void>;
   readonly skills?: SkillsSupport;
-  /** Where the program keeps skills of its own, which Corvi offers to copy in: folders of skill
-   * folders on the machine, and in a checkout (relative to it). */
-  readonly ownSkillFolders?: OwnSkillFolders;
 };
 
-/** A program's own skill folders: each holds one folder per skill. */
+/** A program's own skill folders, each holding one folder per skill: on the machine, and in a
+ * checkout (relative to it). */
 export type OwnSkillFolders = {
   /** On the machine, given the server's environment and home directory. */
   readonly machine: (env: Readonly<Record<string, string | undefined>>, home: string) => readonly string[];

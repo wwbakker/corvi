@@ -8,7 +8,8 @@
  *
  * Skills, from opencode's documentation for 2.4.5 (opencode.ai/docs/skills, /docs/permissions): a
  * `skills` array in a config layer adds skill folders, and arrays from every layer are combined, so
- * the pane's `OPENCODE_CONFIG_CONTENT` carries skills per pane. Skill permission rules (`{ action:
+ * the pane's `OPENCODE_CONFIG_CONTENT` carries skills per pane; opencode follows the folder's links
+ * (`tests/integration/app/opencodeSkills.test.ts`, against the installed one). Skill permission rules (`{ action:
  * "skill", resource, effect }`, the last match wins) can deny `*` and allow the pane's own, and a
  * denied skill is hidden from the model, so it can hide its own. The pane's skills folder goes
  * into `skills` (`opencodeConfigContent`) and a profile's skills section into the permission rules

@@ -398,7 +398,7 @@ function TypedEditor({
   reload: () => void;
   open: (file: string) => void;
 }): JSX.Element {
-  const Editor = editorFor(editorFileOf(place, file, "").type);
+  const Editor = editorFor(editorFileOf(place, file, "").type, file);
   const target = useMemo(() => editorFileOf(place, file, text), [place, file, text]);
   const [notice, setNotice] = useState<string | null>(null);
   return (

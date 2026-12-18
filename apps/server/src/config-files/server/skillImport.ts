@@ -1,5 +1,5 @@
 /** Copying skills in: from a program's own skill folders on this server's machine (each harness
- * declares where it keeps them, `ownSkillFolders`) and from a checkout's, into a workspace's
+ * declares where it keeps them, `skills.ownFolders`) and from a checkout's, into a workspace's
  * configuration or a checkout's `.corvi/`.
  *
  * A copy is the skill's own from then on: nothing records where it came from, and nothing keeps it
@@ -39,12 +39,12 @@ export const skillSourceFolders = (config: ConfigRoot): Effect.Effect<readonly S
     if (config.reach.kind === "builtin") return [];
     const home = homedir();
     const machine = HARNESSES.all.flatMap((harness) =>
-      (harness.ownSkillFolders?.machine(process.env, home) ?? []).map((folder) => ({
+      (harness.skills?.ownFolders?.machine(process.env, home) ?? []).map((folder) => ({
         folder,
         label: shownPath(folder, home),
       })),
     );
-    const inCheckout = HARNESSES.all.flatMap((harness) => harness.ownSkillFolders?.checkout ?? []);
+    const inCheckout = HARNESSES.all.flatMap((harness) => harness.skills?.ownFolders?.checkout ?? []);
     const checkouts: { readonly name: string; readonly dir: string }[] = [];
     if (config.reach.kind === "workspace") {
       const workspace = config.reach.workspace;

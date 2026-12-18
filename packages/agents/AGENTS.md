@@ -56,7 +56,7 @@ anywhere else in `apps/*` or `packages/*` `src/` (`scripts/harness-names.ts`). A
 does not have is said (`resume: "none"`, `transcripts: "none"`, `efforts: "none"`), not left out.
 A harness that takes Corvi's skills declares `skills` (whether it can hide its own, and any file
 the pane's skills folder needs for it) and reads the folder from `PaneContext.skillsDir`, or its
-generated environment from `GenerateOptions.corviSkills`; `ownSkillFolders` says where its own
+generated environment from `GenerateOptions.corviSkills`; `skills.ownFolders` says where its own
 skills are, for "Import skill…".
 The test harness in `test/support/echoHarness.ts` is the smallest complete one.
 

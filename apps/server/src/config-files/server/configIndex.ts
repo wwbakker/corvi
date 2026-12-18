@@ -19,7 +19,6 @@ import { keyOf, type ScopedSkipped } from "@corvi/markdown/scoped";
 import {
   builtinRoots,
   configSourcesFor,
-  skillsIn,
   workspaceConfigRoot,
   workspaceConfigSources,
   type ConfigSourceRoot,
@@ -29,6 +28,7 @@ import {
 import type { Change } from "@corvi/changes/record";
 import { Changes } from "../../integrations/api/capabilities.ts";
 import { workspaceOf, workspaces } from "../../workspace/server/index.ts";
+import { relativeInside } from "../../files/server/confine.ts";
 import { referenceProblems, type Reach } from "./references.ts";
 import { readSources, type ReadSources } from "./sources.ts";
 import {
@@ -49,6 +49,33 @@ export type ConfigRoot = {
 };
 
 const bad = (message: string): BadRequestError => new BadRequestError({ message });
+
+/** A file API path as its configuration root's own path (`.corvi/skills/x` → `skills/x` in a
+ * checkout), or undefined when it is not in the configuration. Slashes at either end are ignored; a
+ * path with a `.` or `..` step is in none (`.corvi/../src` is the checkout's, whatever it starts with). */
+export const insideConfig = (config: ConfigRoot, path: string): string | undefined => {
+  const clean = path.replace(/^\/+|\/+$/g, "");
+  if (clean.split("/").some((step) => step === "." || step === "..")) return undefined;
+  if (config.prefix === "") return clean;
+  const prefix = config.prefix.replace(/\/$/, "");
+  if (clean === prefix) return "";
+  return clean.startsWith(config.prefix) ? clean.slice(config.prefix.length) : undefined;
+};
+
+/** A folder a request names in a root's configuration: normalized as the file API takes a path
+ * (no `..` out of the root, nothing absolute), and inside the configuration. The file API path. */
+export const configFolderOf = (
+  config: ConfigRoot | undefined,
+  path: string,
+  refusal: string,
+): Effect.Effect<{ readonly config: ConfigRoot; readonly folder: string }, BadRequestError> =>
+  Effect.gen(function* () {
+    const folder = yield* relativeInside(path);
+    if (config === undefined || insideConfig(config, folder) === undefined) {
+      return yield* bad(refusal);
+    }
+    return { config, folder };
+  });
 
 /** The configuration a file API root is, or holds; none for a change's folder. The shipped files
  * are one root of their own, read-only: they see only each other. */
@@ -313,7 +340,7 @@ export const configIndexOf = (config: ConfigRoot): Effect.Effect<ConfigIndex> =>
         : { key: keyOf(twin.source, twin.origin, twin.id), same: twin.text === file.text };
     };
     // Skills are checked against every root the files see: a checkout's hides the workspace's.
-    const skillChecks = (yield* skillsIn(config.sources)).checks.filter(
+    const skillChecks = read.skills.checks.filter(
       (check) => check.folder.source === config.root.source && check.folder.origin === config.root.origin,
     );
     const skills = skillChecks.map((check): ConfigSkillEntry => ({

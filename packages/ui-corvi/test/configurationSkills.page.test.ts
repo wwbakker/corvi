@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import type { WorkspacesResponseDto } from "@corvi/contracts/api";
 import { budget, until } from "@corvi/test-support/wait";
-import { editorLoaded, editorText } from "./page/editor.ts";
+import { editorLoaded, editorText, fillEditor } from "./page/editor.ts";
 import { fakeConfigFiles, type FakeConfigFiles } from "./page/configFiles.ts";
 import { configRow } from "./page/configuration.ts";
 import { usePageHarness } from "./page/harness.ts";
@@ -149,6 +149,127 @@ test.skipIf(!usable)(
     await page.locator('[role="menu"]').waitFor();
     const items = await page.locator('[role="menu"] [role="menuitem"]').allTextContents();
     expect(items.some((item) => /^New (skill|prompt|script)|Import skill/.test(item))).toBe(false);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a SKILL.md opens with its fields documented, and a name that is not the folder's is said while editing",
+  async () => {
+    const page = await openConfiguration();
+    await configRow(page, "default/skills/misnamed").click();
+    await editorLoaded(editorOf(page));
+    const docs = page.locator(".field-docs .field h4 code");
+    await docs.first().waitFor();
+    const names = await docs.allTextContents();
+    for (const name of ["name", "description", "body"]) expect(names).toContain(name);
+    const hint = page.locator(".configuration-editor .hint").first();
+    expect(await hint.innerText()).toContain("is not the folder's name");
+    await fillEditor(editorOf(page), skillText("misnamed"));
+    await until(
+      async () => (await hint.innerText()).includes("is not the folder's name"),
+      false,
+      budget(10_000),
+    );
+    // Its fields in a form, read from the text.
+    await page.getByRole("button", { name: "Form", exact: true }).click();
+    const form = page.locator(".field-form");
+    await form.waitFor();
+    expect(await form.locator("input, textarea").first().inputValue()).toBe("misnamed");
+    // Any other file keeps its own editor: a prompt opens as a prompt, not as a skill. (The edits
+    // above are left without saving.)
+    page.once("dialog", (dialog) => void dialog.accept());
+    await configRow(page, "default/prompts").click();
+    await configRow(page, "default/prompts/look-over.prompt.md").click();
+    await until(
+      async () => page.locator("[aria-label='skill file documentation']").count(),
+      0,
+      budget(10_000),
+    );
+    await editorLoaded(editorOf(page));
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "renaming the folder of the open skill reads its SKILL.md again at its new place, with the new name",
+  async () => {
+    const files = configFiles();
+    const page = await openConfiguration(files);
+    await configRow(page, "default/skills/review").click();
+    await editorLoaded(editorOf(page));
+    await menu(page, "default/skills/review", "Rename");
+    const field = page.locator(".configuration-tree .fb-name-field input");
+    await field.fill("check");
+    await field.press("Enter");
+    const renamed = skillText("review").replace("name: review", "name: check");
+    await until(async () => editorText(editorOf(page)), renamed, budget(10_000));
+    expect(files.text(HOME, "skills/check/SKILL.md")).toBe(renamed);
+    // Saved as it is: the revision is the rewritten file's, and the name is the folder's.
+    await page.getByRole("button", { name: "Save" }).click();
+    await page
+      .locator(".configuration-page, body", { hasText: "Saved skills/check/SKILL.md" })
+      .first()
+      .waitFor();
+    const row = configRow(page, "default/skills/check");
+    await until(
+      async () => ((await row.getAttribute("title")) ?? "").includes("is not the folder's name"),
+      false,
+      budget(10_000),
+    );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "renaming the folder of a skill open with edits renames it in the editor, saved with the edits",
+  async () => {
+    const files = configFiles();
+    const page = await openConfiguration(files);
+    await configRow(page, "default/skills/review").click();
+    await editorLoaded(editorOf(page));
+    const edited = skillText("review", "Reviews, better.");
+    await fillEditor(editorOf(page), edited);
+    await menu(page, "default/skills/review", "Rename");
+    const field = page.locator(".configuration-tree .fb-name-field input");
+    await field.fill("check");
+    await field.press("Enter");
+    const renamed = edited.replace("name: review", "name: check");
+    await until(async () => editorText(editorOf(page)), renamed, budget(10_000));
+    await page
+      .locator(".configuration-page, body", { hasText: "Renamed the skill to check in the editor" })
+      .first()
+      .waitFor();
+    await page.getByRole("button", { name: "Save" }).click();
+    await until(async () => files.text(HOME, "skills/check/SKILL.md"), renamed, budget(10_000));
+    const row = configRow(page, "default/skills/check");
+    await until(
+      async () => ((await row.getAttribute("title")) ?? "").includes("is not the folder's name"),
+      false,
+      budget(10_000),
+    );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "renaming a skill's folder rewrites its name, leaving the rest of its SKILL.md as it was",
+  async () => {
+    const files = configFiles();
+    const page = await openConfiguration(files);
+    await menu(page, "default/skills/review", "Rename");
+    const field = page.locator(".configuration-tree .fb-name-field input");
+    await field.fill("check");
+    await field.press("Enter");
+    await until(
+      async () => files.text(HOME, "skills/check/SKILL.md"),
+      skillText("review").replace("name: review", "name: check"),
+      budget(10_000),
+    );
+    await page
+      .locator(".configuration-page, body", { hasText: "Renamed the skill to check" })
+      .first()
+      .waitFor();
   },
   60_000,
 );

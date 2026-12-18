@@ -65,14 +65,16 @@ export const pi: HarnessImplementation = {
   profile: { program: "pi", sections: true, instructions: true, efforts: "any" },
   builtinProfiles: fileURLToPath(new URL("../../profiles/", import.meta.url)),
   takesModel: true,
-  skills: { canHideOwn: true },
-  // Its agent directory's skills, and the ones every agent shares, which pi reads too.
-  ownSkillFolders: {
-    machine: (env, home) => [
-      join(env.PI_CODING_AGENT_DIR || join(home, ".pi", "agent"), "skills"),
-      homeSkillsDir(home),
-    ],
-    checkout: [],
+  skills: {
+    canHideOwn: true,
+    // Its agent directory's skills, and the ones every agent shares, which pi reads too.
+    ownFolders: {
+      machine: (env, home) => [
+        join(env.PI_CODING_AGENT_DIR || join(home, ".pi", "agent"), "skills"),
+        homeSkillsDir(home),
+      ],
+      checkout: [],
+    },
   },
 };
 

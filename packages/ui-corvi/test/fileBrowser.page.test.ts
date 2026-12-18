@@ -743,6 +743,59 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "renaming a skill's folder in a checkout's .corvi/ rewrites its name, and says so",
+  async () => {
+    checkoutTop = foldersAt(".corvi");
+    try {
+      const skillText = "---\nname: review\ndescription: Reviews.\n---\n";
+      const page = await open(`/changes/${CHANGE.id}/review`, {
+        answers: tabAnswers(withCheckout),
+        handle: (request) => {
+          const dir = request.search.get("dir");
+          const file = request.search.get("file");
+          if (request.path === "/api/files/list" && dir === ".corvi")
+            return { entries: [{ name: "review", path: ".corvi/review", kind: "directory" }] };
+          if (
+            request.path === "/api/files/read" &&
+            (file === ".corvi/review/SKILL.md" || file === ".corvi/check/SKILL.md")
+          )
+            return { _tag: "Text", text: skillText, revision: "skill-1", bytes: skillText.length };
+          if (request.path === "/api/config/references") return { references: [] };
+          if (request.path === "/api/config/move") return { file: ".corvi/check", rewritten: 0 };
+          if (request.path === "/api/files/save") return { revision: "skill-2" };
+          if (request.path === "/api/config/index")
+            return {
+              files: [],
+              skills: [{ path: ".corvi/review", id: "review", name: "review", key: "repository:api:review" }],
+            };
+          return answer(request);
+        },
+      });
+      await switchTo(page, "api");
+      await row(page, ".corvi").click();
+      const skill = row(page, ".corvi/review");
+      await until(async () => skill.locator("svg title").count(), 1, budget(10_000));
+      await skill.click({ button: "right" });
+      await page.locator('[role="menu"] [role="menuitem"]', { hasText: "Rename" }).click();
+      const field = browser(page).locator(".fb-name-field input");
+      await field.fill("check");
+      await field.press("Enter");
+      await until(async () => requests("/save", "PUT").length > 0, true, budget(10_000));
+      expect(requests("/save", "PUT")[0]!.body).toEqual({
+        root: { _tag: "checkout", change: CHANGE.id, repo: REPO },
+        file: ".corvi/check/SKILL.md",
+        text: skillText.replace("name: review", "name: check"),
+        baseRevision: "skill-1",
+      });
+      await page.locator('p[role="status"]', { hasText: "Renamed the skill to check" }).waitFor();
+    } finally {
+      checkoutTop = null;
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
   "a skill in a checkout's .corvi/ is one item that opens its SKILL.md, and Import skill… is offered beside it",
   async () => {
     checkoutTop = foldersAt(".corvi");

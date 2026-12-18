@@ -26,6 +26,7 @@ import { useRewriteQuestion } from "../../config-files/MoveReferencesDialog.tsx"
 import { ImportSkillsDialog, type SkillImportTarget } from "../../config-files/ImportSkillsDialog.tsx";
 import {
   inSkill,
+  renamedSkillText,
   SKILL_FILE,
   skillDecorationOf,
   skillIconOf,
@@ -307,6 +308,8 @@ export function ChangeFiles({
   const skillAt = (entry: FileEntry): ConfigSkillEntry | undefined =>
     entry.kind === "directory" ? skills.find((skill) => skill.path === entry.path) : undefined;
   const [importing, setImporting] = useState<SkillImportTarget | null>(null);
+  // What the last rename of a skill's folder did to its name.
+  const [skillNotice, setSkillNotice] = useState<string | null>(null);
   const place = repo === undefined ? undefined : checkoutPlace(client, changeId, repo, workspace);
 
   const decorate = (entry: FileEntry): Decoration | undefined => {
@@ -358,6 +361,37 @@ export function ChangeFiles({
     landed.current.delete(id);
     return placed;
   };
+  /** A skill's folder renamed: its `name` rewritten to the new folder name, on disk, so the skill
+   * still reads; then `done`, so a SKILL.md open in the viewer is read with the new name. A failure
+   * is said, and the move stands. */
+  const renameSkill = (from: string, to: string, done: () => void): void => {
+    const provider = roots.find((root) => root.id === rootShown)?.provider;
+    if (!skills.some((skill) => skill.path === from) || provider === undefined) {
+      done();
+      return;
+    }
+    const skillFile = `${to}/${SKILL_FILE}`;
+    const name = to.slice(to.lastIndexOf("/") + 1);
+    void Effect.runPromise(
+      Effect.gen(function* () {
+        const next = renamedSkillText(yield* provider.read(skillFile), to);
+        if (next === undefined) return null;
+        yield* provider.write(skillFile, next);
+        return `Renamed the skill to ${name}`;
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.succeed(
+            `The folder moved, but its name was not rewritten: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        ),
+      ),
+    ).then((said) => {
+      setSkillNotice(said);
+      setSplit((count) => count + 1);
+      done();
+    });
+  };
+
   const changedHere = (change: FileChange): void => {
     switch (change.type) {
       case "created":
@@ -365,7 +399,9 @@ export function ChangeFiles({
       case "copied":
         return onPlaced(repo, placedAt(change.to), "copied");
       case "moved":
-        return onMoved(repo, change.from, change.to, placedAt(change.to));
+        return renameSkill(change.from, change.to, () =>
+          onMoved(repo, change.from, change.to, placedAt(change.to)),
+        );
       case "deleted":
         return onDeleted(repo, change.path);
     }
@@ -383,6 +419,11 @@ export function ChangeFiles({
           generation={`${generationOf(repo)}#${split}`}
           onMoved={() => setSplit((count) => count + 1)}
         />
+      )}
+      {skillNotice !== null && (
+        <p className="hint" role="status">
+          {skillNotice}
+        </p>
       )}
       <FileBrowserPane
         leaderGroup="change-files"

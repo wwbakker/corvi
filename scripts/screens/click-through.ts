@@ -1,7 +1,8 @@
 /**
  * Clicking a page into a state, by selector: what `--click` means in both `bun run shot` and
- * `bun run shot:fake`. Each selector is waited for until it is visible, then clicked; one that
- * never shows up, or shows up and cannot take the click, is a `NotFound` naming it.
+ * `bun run shot:fake`, and `shot:fake`'s `--context` (a right-click, for a context menu) and
+ * `--check` (a checkbox ticked). Each selector is waited for until it is visible, then acted on; one
+ * that never shows up, or shows up and cannot take the action, is a `NotFound` naming it.
  */
 import { errors, type Page } from "playwright";
 
@@ -21,21 +22,38 @@ export const appeared = async (page: Page, selector: string, what: string): Prom
   }
 };
 
-/** Click each selector in order, each once it is visible, running `after` between clicks (a
- * settle, so the next selector is looked for in the page the click made). */
+/** One step into a state: a selector to click, or one to right-click (`context`) or to tick
+ * (`check`). */
+export type ClickStep = string | { readonly selector: string; readonly action: "context" | "check" };
+
+/** The selector a step acts on. */
+export const stepSelector = (step: ClickStep): string => (typeof step === "string" ? step : step.selector);
+
+/** Do each step in order, each once its selector is visible, running `after` between them (a
+ * settle, so the next selector is looked for in the page the step made). */
 export const clickThrough = async (
   page: Page,
-  selectors: readonly string[],
+  steps: readonly ClickStep[],
   after: (page: Page) => Promise<void> = async () => undefined,
 ): Promise<void> => {
-  for (const selector of selectors) {
-    await appeared(page, selector, "--click");
+  for (const step of steps) {
+    const selector = stepSelector(step);
+    const action = typeof step === "string" ? "click" : step.action;
+    await appeared(page, selector, `--${action}`);
+    const target = page.locator(selector).first();
     try {
-      await page.locator(selector).first().click({ timeout: APPEAR_MS });
+      if (action === "check") await target.check({ timeout: APPEAR_MS });
+      else
+        await target.click({
+          timeout: APPEAR_MS,
+          ...(action === "context" ? { button: "right" as const } : {}),
+        });
     } catch (error) {
-      // Visible but covered, or moving: Playwright waits for it to take the click, then gives up.
+      // Visible but covered, or moving: Playwright waits for it to take the action, then gives up.
       if (!(error instanceof errors.TimeoutError)) throw error;
-      throw new NotFound(`--click ${selector} appeared but could not be clicked within ${APPEAR_MS / 1000}s`);
+      throw new NotFound(
+        `--${action} ${selector} appeared but could not take it within ${APPEAR_MS / 1000}s`,
+      );
     }
     await after(page);
   }

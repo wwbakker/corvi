@@ -77,7 +77,7 @@ When the change affects the UI, look at it before calling it done: start an isol
 capture against it with `CORVI_URL=<url> bun run shot [surface…] [--click <selector>]` — words pick catalog surfaces,
 clicks drive the one picked into a state such as a tab or a settings section; `CORVI_HEADED=1`
 when shots come out stale. For agent states (a tab or sidebar icon that is working, done or needs
-input), start it with `--agents working,done,input`. For one dialog or surface, `bun run shot:fake <route> --click <selector> --wait <selector>`
+input), start it with `--agents working,done,input`. For one dialog or surface, `bun run shot:fake <route> --click <selector> --wait <selector>` (`--context` right-clicks, for a menu)
 captures it against the page tests' fake (`--wait` holds the picture until a state is there), with no instance to run, and `--theme <id>` in another theme
 ([interface](docs/manual/interface.md)). Use these rather than a Playwright script of your own:
 bun resolves `playwright` from a script's directory, so one outside the repository cannot import it.

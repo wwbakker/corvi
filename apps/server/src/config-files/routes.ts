@@ -19,16 +19,23 @@ import { BadRequestError } from "@corvi/contracts/errors";
 import { rootFromQuery, type FileRootRef } from "@corvi/contracts/files";
 import { keyOf } from "@corvi/markdown/scoped";
 import { runRoute } from "../capabilities/effect/run.ts";
+import { skillsIn } from "../capabilities/configFiles.ts";
 import { bodyAs, guard, json, withChange } from "../capabilities/web.ts";
 import { writable } from "../files/server/common.ts";
-import { relativeInside } from "../files/server/confine.ts";
 import { movePath } from "../files/server/place.ts";
 import { resolveRoot } from "../files/server/roots.ts";
 import { regenerateAffected, type MovedHarnessProfile } from "../harnesses/server/regenerate.ts";
 import { Bus, type Capabilities } from "../integrations/api/capabilities.ts";
 import { capabilitiesLayer } from "../integrations/services.ts";
 import { workspaceById } from "../workspace/server/index.ts";
-import { changeConfigIndex, configIndexOf, configRootOf, type ConfigRoot } from "./server/configIndex.ts";
+import {
+  changeConfigIndex,
+  configFolderOf,
+  configIndexOf,
+  configRootOf,
+  insideConfig,
+  type ConfigRoot,
+} from "./server/configIndex.ts";
 import { importSkills, listImportableSkills, skillSourceFolders } from "./server/skillImport.ts";
 import {
   applyRewrites,
@@ -67,16 +74,6 @@ const required = (req: Request, name: string): Effect.Effect<string, BadRequestE
   return value ? Effect.succeed(value) : Effect.fail(new BadRequestError({ message: `${name} required` }));
 };
 
-/** A file API path as its configuration root's: `.corvi/x` in a checkout is `x`; anything outside
- * the configuration root is none. */
-const insideConfig = (config: ConfigRoot, path: string): string | undefined => {
-  const clean = path.replace(/^\/+|\/+$/g, "");
-  if (config.prefix === "") return clean;
-  const prefix = config.prefix.replace(/\/$/, "");
-  if (clean === prefix) return "";
-  return clean.startsWith(config.prefix) ? clean.slice(config.prefix.length) : undefined;
-};
-
 /** The harness keys a change to these configuration paths reaches: what to regenerate. A
  * subagent profile's change reaches the environments of the subagents made from it, which
  * regenerate with any change of theirs. */
@@ -95,11 +92,35 @@ const harnessKeys = (config: ConfigRoot | undefined, paths: readonly string[]): 
 /** After the file API changed these paths of a root: regenerate the harness environments they
  * reach. Best-effort, as a save is: the next launch regenerates again. `folders` is for a move,
  * copy or delete, whose path can be a folder of profiles; a save or a new file names one file. */
+/** Whether a path of the file API root is a skill's `SKILL.md` in its configuration. */
+const isSkillFileIn = (config: ConfigRoot, path: string): boolean => {
+  const inside = insideConfig(config, path);
+  return inside !== undefined && inside.endsWith(`/${SKILL_FILE}`);
+};
+
+/** Which skills the sources give a pane, by name and folder: what regeneration depends on. */
+const skillSetOf = (config: ConfigRoot): Effect.Effect<string> =>
+  Effect.map(skillsIn(config.sources), (found) =>
+    JSON.stringify(found.skills.map((skill) => [skill.key, skill.path]).sort()),
+  );
+
+/** Before a save: the skills there are, when the file saved is a skill's `SKILL.md` — what
+ * `afterConfigChange` compares with, so an edit that leaves them as they were regenerates nothing. */
+export const skillsBeforeSave = (
+  ref: FileRootRef,
+  path: string,
+): Effect.Effect<string | undefined, never, Capabilities> =>
+  Effect.gen(function* () {
+    const config = yield* configRootOf(ref).pipe(Effect.orElseSucceed(() => undefined));
+    return config !== undefined && isSkillFileIn(config, path) ? yield* skillSetOf(config) : undefined;
+  });
+
 export const afterConfigChange = (
   ref: FileRootRef,
   paths: readonly string[],
   folders = false,
   moved: readonly MovedHarnessProfile[] = [],
+  skillsBefore?: string,
 ): Effect.Effect<void, never, Capabilities> =>
   Effect.gen(function* () {
     const config = yield* configRootOf(ref).pipe(Effect.orElseSucceed(() => undefined));
@@ -113,13 +134,15 @@ export const afterConfigChange = (
         const inside = insideConfig(config, path);
         return inside !== undefined && typeOf(inside) === undefined;
       });
-    // A skill's `SKILL.md` made or changed: every generated environment lists Corvi's skills.
+    // A skill's `SKILL.md` made, moved, copied or deleted: a generated environment lists Corvi's
+    // skills by path, so it regenerates. A save compares the skills with those before it
+    // (`skillsBefore`): an edit that leaves them as they were (the instructions, the description)
+    // shows through the links at once.
+    const skillFile = config !== undefined && paths.some((path) => isSkillFileIn(config, path));
     const skill =
+      skillFile &&
       config !== undefined &&
-      paths.some((path) => {
-        const inside = insideConfig(config, path);
-        return inside !== undefined && (inside === SKILL_FILE || inside.endsWith(`/${SKILL_FILE}`));
-      });
+      (skillsBefore === undefined || (yield* skillSetOf(config)) !== skillsBefore);
     if (folder || skill) yield* regenerateAffected("all", moved);
     else if (keys.length > 0) yield* regenerateAffected(keys, moved);
   });
@@ -232,15 +255,11 @@ export const configFilesRoutes = guard({
         req,
         Effect.gen(function* () {
           const body = yield* bodyAs(req, SkillImportBodySchema);
-          const config = yield* configRootOf(body.root);
-          // A path in the root, as the file API takes one: no `..` out of it, nothing absolute.
-          const folder = yield* relativeInside(body.into);
-          const into = config === undefined ? undefined : insideConfig(config, folder);
-          if (config === undefined || into === undefined) {
-            return yield* new BadRequestError({
-              message: "skills are copied into a workspace's configuration or a checkout's .corvi/",
-            });
-          }
+          const { config, folder } = yield* configFolderOf(
+            yield* configRootOf(body.root),
+            body.into,
+            "skills are copied into a workspace's configuration or a checkout's .corvi/",
+          );
           const paths = yield* importSkills({
             config,
             root: body.root,

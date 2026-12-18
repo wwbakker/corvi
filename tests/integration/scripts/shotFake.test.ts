@@ -67,3 +67,27 @@ test("the default file name is the route, the last click and the theme", () => {
   expect(shotFakeSlug({ route: "/", clicks: [] })).toBe("home");
   expect(shotFakeSlug({ route: "/actions", clicks: [], theme: "raven" })).toBe("actions-raven");
 });
+
+test("a right-click and a tick are steps among the clicks, in the order given", () => {
+  const args = parseShotFakeArgs([
+    "/configuration",
+    "--click",
+    '[data-path="default"]',
+    "--context",
+    '[data-path="default/skills"]',
+    "--click",
+    '[role=menuitem]:has-text("Import skill")',
+    "--check=dialog[open] input[type=checkbox]",
+  ]);
+  expect(args).toEqual({
+    route: "/configuration",
+    clicks: [
+      '[data-path="default"]',
+      { selector: '[data-path="default/skills"]', action: "context" },
+      '[role=menuitem]:has-text("Import skill")',
+      { selector: "dialog[open] input[type=checkbox]", action: "check" },
+    ],
+  });
+  if (!("error" in args)) expect(shotFakeSlug(args)).toBe("configuration-dialog-open-input-type-checkbox");
+  expect(parseShotFakeArgs(["/configuration", "--context"])).toEqual({ error: "--context needs a value" });
+});

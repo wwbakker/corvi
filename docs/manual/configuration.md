@@ -544,7 +544,14 @@ Read the pull requests merged since the last tag, …
 
 `name` is the folder's name: lowercase letters, digits and single hyphens, at most 64 characters.
 `description` is required, at most 1024 characters. A skill that breaks either is marked in the
-tree with why, and no pane gets it.
+tree with why, and no pane gets it. A `SKILL.md` opens in an editor of its own: its fields are
+documented beside it and can be edited in a form, and what is wrong with it (a `name` that is not
+the folder's among it) is said while you type. Renaming a skill's folder in the tree rewrites its
+`name` to match.
+
+A pane's skills are links to the skill folders, so an edit needs nothing regenerated: the agent
+reads the skill as it is when it next reads it (one already running may have read its description
+at start). A skill added or removed changes which skills a pane is given, from its next start.
 
 A workspace's skills are in its configuration folder, in any folder you like
 (`skills/release-notes/`, `team/review/`); a repository's are in its checkout's `.corvi/`, edited in

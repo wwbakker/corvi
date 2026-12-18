@@ -21,10 +21,11 @@ import {
 } from "@corvi/agents/subagent-profile-discovery";
 import { mergeWorkflowFiles, type WorkflowDiscovery } from "@corvi/change-workflow/discovery";
 import type { ConfigFileType } from "@corvi/contracts/config-files";
+import { discoverSkills, type SkillDiscovery } from "@corvi/agents/skills";
 import { keyOf } from "@corvi/markdown/scoped";
 import {
   discoveryInputOf,
-  readRoot,
+  readRootWith,
   type ConfigSources,
   type DiscoveryInput,
   type TypedFile,
@@ -33,6 +34,8 @@ import {
 export type ReadSources = {
   /** Every typed file of every root, in source order. */
   readonly files: readonly TypedFile[];
+  /** Every skill of the roots, checked against each other. */
+  readonly skills: SkillDiscovery;
   readonly scripts: ScriptDiscovery;
   readonly prompts: PromptDiscovery;
   readonly subagents: SubagentProfileDiscovery;
@@ -43,8 +46,9 @@ export type ReadSources = {
 };
 
 export const readSources = (sources: ConfigSources): Effect.Effect<ReadSources> =>
-  Effect.map(Effect.forEach(sources.roots, readRoot), (roots) => {
-    const files = roots.flat();
+  Effect.map(Effect.forEach(sources.roots, readRootWith), (roots) => {
+    const files = roots.flatMap((root) => root.files);
+    const skills = discoverSkills(roots.flatMap((root) => root.skills));
     const inputs = (type: ConfigFileType): DiscoveryInput[] =>
       files.filter((file) => file.type === type).map(discoveryInputOf);
     const scripts = mergeScriptFiles(inputs("script").filter((file) => file.readable));
@@ -70,6 +74,7 @@ export const readSources = (sources: ConfigSources): Effect.Effect<ReadSources> 
 
     return {
       files,
+      skills,
       scripts,
       prompts,
       subagents,

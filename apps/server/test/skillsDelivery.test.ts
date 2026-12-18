@@ -19,7 +19,8 @@ import {
   userHarnessProfileLaunch,
 } from "../src/harnesses/server/env.ts";
 import { SKILLS_DIR_VARIABLE } from "../src/terminals/server/window-env.ts";
-import { configPath, reloadConfigSync, workspaceOf } from "../src/workspace/server/index.ts";
+import { afterConfigChange, skillsBeforeSave } from "../src/config-files/routes.ts";
+import { configPath, reloadConfigSync, settingsOf, workspaceOf } from "../src/workspace/server/index.ts";
 import { runEffect, testTempDir } from "./helpers.ts";
 
 const previous = {
@@ -227,4 +228,49 @@ test("a subagent whose profile turns skills off gets no folder; one on the defau
   expect(await piSkillsOf(quiet.dir)).not.toContain(REVIEW);
   const usual = await runEffect(subagentHarnessProfileLaunch(change, await subagent("usual", "as-pi")));
   expect(await delivered(usual.env)).toEqual({ docs: DOCS, review: REVIEW });
+});
+
+test("a SKILL.md save that keeps the same skills regenerates nothing; one that changes them, or a new skill, does", async () => {
+  // The change on disk, so regeneration finds it.
+  await write(
+    join(settingsOf(workspaceOf(change)).changesRoot, change.id, "change.json"),
+    `${JSON.stringify({ id: change.id, branch: change.branch, workspace: "default", state: "Implementation", createdAt: change.createdAt })}\n`,
+  );
+  const root = { _tag: "workspace", workspace: "default" } as const;
+  const launch = await runEffect(harnessProfileLaunchByKey(change, "workspace:harnesses/as-pi"));
+  const settings = join(launch.dir ?? "", "settings.json");
+  const marked = async (): Promise<void> => {
+    const now = JSON.parse(await readFile(settings, "utf8")) as Record<string, unknown>;
+    await writeFile(settings, `${JSON.stringify({ ...now, marker: true })}\n`);
+  };
+  const stillMarked = async (): Promise<boolean> =>
+    (JSON.parse(await readFile(settings, "utf8")) as { marker?: boolean }).marker === true;
+
+  await marked();
+  // A save, as the save route makes it: the skills before, the write, then the change.
+  const save = async (text: string): Promise<void> => {
+    const before = await runEffect(skillsBeforeSave(root, "skills/review/SKILL.md"));
+    expect(before).toBeDefined();
+    await write(join(REVIEW, "SKILL.md"), text);
+    await runEffect(afterConfigChange(root, ["skills/review/SKILL.md"], false, [], before));
+  };
+  await save(skillText("review").replace("What review does.", "Reviews, better."));
+  expect(await stillMarked()).toBe(true);
+  // A save that breaks the skill takes it from the panes: that regenerates.
+  await save(skillText("review").replace("name: review", "name: wrong"));
+  expect(await stillMarked()).toBe(false);
+  expect(await piSkillsOf(launch.dir)).not.toContain(REVIEW);
+  await save(skillText("review"));
+  await marked();
+
+  const fresh = join(workspaceDir(), "skills", "fresh");
+  await write(join(fresh, "SKILL.md"), skillText("fresh"));
+  try {
+    await runEffect(afterConfigChange(root, ["skills/fresh/SKILL.md"]));
+    expect(await stillMarked()).toBe(false);
+    expect(await piSkillsOf(launch.dir)).toContain(fresh);
+  } finally {
+    await rm(fresh, { recursive: true, force: true });
+    await write(join(REVIEW, "SKILL.md"), skillText("review"));
+  }
 });

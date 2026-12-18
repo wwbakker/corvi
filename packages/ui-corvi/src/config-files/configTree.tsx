@@ -1,7 +1,7 @@
 /** The Configuration view's tree as data: how its paths split into a place and a path inside it,
  * how a row is drawn and decorated from the indexes, what a new file may be, and what a copy of a
  * built-in is called and says. No state: the page and its actions read these. */
-import { SKILL_FILE } from "@corvi/agents/skills";
+import { readSkillMarkdown, SKILL_FILE } from "@corvi/agents/skills";
 import type { JSX } from "react";
 import { Effect } from "effect";
 
@@ -251,3 +251,13 @@ export const configTemplates: readonly FileTemplate[] = [
   ...starters.map((one) => ({ label: one.label, name: one.name, content: Effect.succeed(one.text) })),
   skillTemplate,
 ];
+
+/** A skill's `SKILL.md` with `name` made its folder's new name, after the folder was renamed to
+ * `to`; undefined when its frontmatter does not read, or when it says that name already. */
+export const renamedSkillText = (text: string, to: string): string | undefined => {
+  const name = to.slice(to.lastIndexOf("/") + 1);
+  const read = readSkillMarkdown(text, name);
+  if ("name" in read) return undefined;
+  const next = writeField(text, "name", name);
+  return next === text ? undefined : next;
+};

@@ -12,6 +12,7 @@
  * Which of them a pane gets is its harness profile's skills section (`selectCorviSkills`). Pure and
  * browser-safe: the server reads the folders, the Configuration view shows what this says. */
 import type { HarnessProfileSkillsMode } from "@corvi/contracts/harness-profiles";
+import { fieldSpecs, type FieldSpec } from "@corvi/markdown/fields";
 import { splitFrontmatter } from "@corvi/markdown/frontmatter";
 import { keyOf, nameOf, SCOPE_RANK, type ScopedFileInput, type ScopedSource } from "@corvi/markdown/scoped";
 
@@ -217,3 +218,38 @@ export const ownSkillsOf = (
     ? { kind: "all", except: names(section.exclude) }
     : { kind: "only", names: names(section.include).filter((name) => !section.exclude.includes(name)) };
 };
+
+/** A `SKILL.md`'s fields (the Agent Skills format), declared once for its editor: the documentation
+ * panel, the form and the text editor's completion. `readSkillMarkdown` stays the authority on what
+ * a valid one is. */
+export const skillFields: readonly FieldSpec[] = fieldSpecs({
+  name: {
+    required: true,
+    about:
+      "The skill's name, which is its folder's name: a harness lists the skill by it. Lowercase letters, digits and single hyphens, at most 64 characters. Renaming the folder in the tree rewrites it.",
+    input: { kind: "text", note: "the folder's name" },
+  },
+  description: {
+    required: true,
+    about:
+      "What the skill does and when an agent should use it: the agent reads this to decide whether to load the rest. At most 1024 characters.",
+    input: { kind: "text", note: "one or two sentences", multiline: true },
+  },
+  license: {
+    required: false,
+    about: "The license the skill is shared under, by name or by a file beside it.",
+    input: { kind: "text", note: "a license name or file" },
+  },
+  "allowed-tools": {
+    required: false,
+    about:
+      "Tools the skill may use without asking, where the harness supports it. Harnesses that do not, ignore it.",
+    input: { kind: "list", note: "tool names" },
+  },
+  body: {
+    required: false,
+    about:
+      "The instructions the agent follows once it uses the skill. Files beside SKILL.md in the folder (scripts, references) can be named here by their path in the folder. Any other frontmatter (such as a `metadata` mapping for tools that read it) is kept as written; edit it in the text.",
+    input: { kind: "body", note: "Markdown" },
+  },
+});

@@ -592,7 +592,8 @@ the cleanup is done. Ctrl+C during `shot` or `shot:fake` cleans up as well.
 `bun run shot:fake <route>` is the quick look at one surface while iterating, with no instance
 running and no change in any state: it builds the ui-corvi test page and serves it from the fake
 API the page tests use (a fresh install with one change, `demo`), opens the route, clicks each
-`--click <selector>` in order, and writes one PNG — the open dialog when there is one, otherwise
+`--click <selector>` in order, with `--context <selector>` (a right-click, for a context menu) and
+`--check <selector>` (a checkbox ticked) among them where given, and writes one PNG — the open dialog when there is one, otherwise
 the viewport, or `--element <selector>`. `--answers <file>` adds what the surface needs on top of
 the fake's defaults: a `.json` map of GET path to body, or a `.ts` module whose default export is
 the fake's overrides (`FakeOverrides` in `packages/ui-corvi/test/page/server.ts`). A request the

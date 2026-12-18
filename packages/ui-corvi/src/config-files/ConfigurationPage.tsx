@@ -126,7 +126,7 @@ export function ConfigurationPage({
   const { open, trail } = file;
   const say = (text: string): void => setNotice(text);
   const [importing, setImporting] = useState<SkillImportTarget | null>(null);
-  const { menuItems, copyOpen } = configActions({
+  const { menuItems, copyOpen, afterMove } = configActions({
     places,
     indexes,
     provider,
@@ -136,7 +136,7 @@ export function ConfigurationPage({
     importSkills: setImporting,
   });
 
-  const Editor = editorFor(open?.file.type);
+  const Editor = editorFor(open?.file.type, open?.file.path);
   // The open file as the index says now: its label, whether it is off, its problems — an index
   // that arrives (or changes) after the file was opened still reaches its editor.
   const openFile = open?.file;
@@ -205,16 +205,21 @@ export function ConfigurationPage({
             checkPath={pathProblemOf}
             onChanged={(change) => {
               refresh();
-              if (open === null) return;
-              const shown = `${open.file.place.id}/${open.file.path}`;
-              const within = (path: string): boolean => shown === path || shown.startsWith(`${path}/`);
+              const shown = open === null ? undefined : `${open.file.place.id}/${open.file.path}`;
+              const within = (path: string): boolean =>
+                shown !== undefined && (shown === path || shown.startsWith(`${path}/`));
               if (change.type === "deleted" && within(change.path)) file.close();
-              if (change.type === "moved" && within(change.from)) {
-                // The open file follows its move.
-                const { place, rest } = splitPath(`${change.to}${shown.slice(change.from.length)}`);
-                const at = places.find((one) => one.id === place);
-                if (at !== undefined) file.moved(at, rest);
-              }
+              if (change.type !== "moved") return;
+              // The open file follows its move, once a renamed skill's name is rewritten to match.
+              afterMove(change.from, change.to, (said) => {
+                const at =
+                  shown !== undefined && within(change.from)
+                    ? splitPath(`${change.to}${shown.slice(change.from.length)}`)
+                    : undefined;
+                const place = at === undefined ? undefined : places.find((one) => one.id === at.place);
+                if (at !== undefined && place !== undefined) file.moved(place, at.rest, said);
+                else if (said !== undefined) say(said);
+              });
             }}
           />
         </div>
