@@ -5,7 +5,13 @@
  * runs `--continue`: the latest conversation of its working directory, a new one the first time.
  * The subagent's directory holds its conversation and nothing else's, which is what makes that its
  * own. A window cannot resume a session by id at all. Its turns are typed into the pane: it has
- * hooks, no in-process API. */
+ * hooks, no in-process API.
+ *
+ * Skills are not recorded (`skills` is left out): agy 1.5.25 finds them in `.agents/skills`,
+ * `.gemini/config/skills`, `.claude/skills` and installed plugins, none of them per pane. Its
+ * `--settings` takes `settings.json` keys for one session, and its binary has an
+ * `extraSkillsPaths` field, but only in its internal protocol: neither can be shown to give one
+ * pane its skills or hide agy's own without a run of the program, so change 7 decides. */
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 

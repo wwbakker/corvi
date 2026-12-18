@@ -4,7 +4,15 @@
  *
  * A subagent's session takes a `ses_…` id, and is made first, with the model, through its API, then
  * opened with `--session` (as a prompted window's is, `opencodeWindowLaunch`); `effort` is ignored
- * there: opencode has no thinking level apart from a model's variant. */
+ * there: opencode has no thinking level apart from a model's variant.
+ *
+ * Skills, from opencode's documentation for 2.4.5 (opencode.ai/docs/skills, /docs/permissions): a
+ * `skills` array in a config layer adds skill folders, and arrays from every layer are combined, so
+ * the pane's `OPENCODE_CONFIG_CONTENT` carries skills per pane. Skill permission rules (`{ action:
+ * "skill", resource, effect }`, the last match wins) can deny `*` and allow the pane's own, and a
+ * denied skill is hidden from the model, so it can hide its own. Not yet run against the program:
+ * its skill list is only read through a running session, which change 7 starts when it delivers
+ * skills. */
 import { fileURLToPath } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -112,6 +120,7 @@ export const opencode: HarnessImplementation = {
   profile: { program: "opencode", sections: false, instructions: false, efforts: "none" },
   builtinProfiles: fileURLToPath(new URL("../../profiles/", import.meta.url)),
   takesModel: true,
+  skills: { perPane: true, canHideOwn: true },
 };
 
 /* For the server's isolation test: opencode's database, which the test environment must keep in
