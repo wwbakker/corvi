@@ -73,8 +73,8 @@ script's label or an agent's own session name wins over both, and a name you gav
 everything. There is no session manager underneath — a window *is* a host session, and the tabs
 switch between them. The views and the windows are one bar: when more windows exist than fit,
 they wrap onto another line at the row's left edge instead of showing a horizontal scrollbar, and
-the row grows with them. The window's scripts and prompts — the ones that fit the window you are on — and the
-terminal cheat sheet are entries of the change's **Actions** menu in the title row.
+the row grows with them. The change's scripts and prompts — one that does not fit the window you are on disabled, saying
+why — and the terminal cheat sheet are entries of the change's **Actions** menu in the title row.
 
 The **+** at the start of the window group creates another host session in the current window's
 directory — the first one, in a change that has none — and the window it opens takes the leading

@@ -1,4 +1,4 @@
-import type { Action } from "../../app-root/ui/ActionsMenu.tsx";
+import type { MenuItem } from "../../app-root/ui/Menu.tsx";
 import type { Completion } from "../../app-root/api.ts";
 
 /** Why a blocked change's actions are disabled, on their hover. */
@@ -28,17 +28,17 @@ export function changeActions(spec: {
   onCopyDescription: () => void;
   onComplete: () => void;
   onCancel: () => void;
-}): Action[] {
+}): MenuItem[] {
   const { completing, moving, cancelling, completion, blocked } = spec;
   // Renaming sits in the menu rather than on the name itself: the row the name is in is the
   // window's title bar in the app, and a button there would be a hole in the region you drag
   // the window by (docs/manual/interface.md).
-  const rename: Action = {
+  const rename: MenuItem = {
     label: "Rename change",
     title: "A name of your own; the ticket's summary is only a suggestion",
     onSelect: spec.onRename,
   };
-  const actions: Action[] = [
+  const actions: MenuItem[] = [
     rename,
     { label: "Copy PR description", onSelect: spec.onCopyDescription },
     {

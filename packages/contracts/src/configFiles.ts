@@ -140,3 +140,20 @@ export const ConfigMovedSchema = Schema.Struct({
   rewritten: Schema.Number,
 });
 export type ConfigMoved = typeof ConfigMovedSchema.Type;
+
+/** Whether a checkout's `.corvi/` still has the old `actions/` folder, from before scripts and
+ * prompts had folders of their own. */
+export const ActionsFolderSchema = Schema.Struct({ present: Schema.Boolean });
+export type ActionsFolder = typeof ActionsFolderSchema.Type;
+
+/** Move a checkout's `.corvi/actions/` apart: its scripts to `scripts/`, its prompts to `prompts/`. */
+export const ActionsSplitBodySchema = Schema.Struct({ root: FileRootRefSchema });
+export type ActionsSplitBody = typeof ActionsSplitBodySchema.Type;
+
+/** What the move did, paths inside `.corvi/`: what moved where, and what stayed, with why (its
+ * place is taken, or a folder on the way is a link). */
+export const ActionsSplitSchema = Schema.Struct({
+  moved: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String })),
+  left: Schema.Array(Schema.Struct({ path: Schema.String, why: Schema.String })),
+});
+export type ActionsSplit = typeof ActionsSplitSchema.Type;

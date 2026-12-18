@@ -1,15 +1,26 @@
 import { link } from "node:fs/promises";
+import { join } from "node:path";
 import { Effect } from "effect";
 
-import { ConfigMoveBodySchema, identityOf, typeOf, type ConfigMoved } from "@corvi/contracts/config-files";
+import {
+  ActionsSplitBodySchema,
+  ConfigMoveBodySchema,
+  identityOf,
+  typeOf,
+  type ActionsFolder,
+  type ActionsSplit,
+  type ConfigMoved,
+} from "@corvi/contracts/config-files";
 import { BadRequestError } from "@corvi/contracts/errors";
 import { rootFromQuery, type FileRootRef } from "@corvi/contracts/files";
 import { keyOf } from "@corvi/markdown/scoped";
 import { runRoute } from "../capabilities/effect/run.ts";
 import { bodyAs, guard, json, withChange } from "../capabilities/web.ts";
+import { writable } from "../files/server/common.ts";
 import { movePath } from "../files/server/place.ts";
+import { resolveRoot } from "../files/server/roots.ts";
 import { regenerateAffected, type MovedHarnessProfile } from "../harnesses/server/regenerate.ts";
-import type { Capabilities } from "../integrations/api/capabilities.ts";
+import { Bus, type Capabilities } from "../integrations/api/capabilities.ts";
 import { capabilitiesLayer } from "../integrations/services.ts";
 import { workspaceById } from "../workspace/server/index.ts";
 import { changeConfigIndex, configIndexOf, configRootOf, type ConfigRoot } from "./server/configIndex.ts";
@@ -20,6 +31,7 @@ import {
   referencesLeaving,
   referencesToMove,
 } from "./server/references.ts";
+import { hasActionsFolder, splitActionsFolder } from "./server/scriptAndPromptFolders.ts";
 
 /**
  * The configuration API, over the file API's roots (`@corvi/contracts/config-files`): what each
@@ -144,6 +156,42 @@ export const configFilesRoutes = guard({
               ? referencesLeaving(config.reach, plan)
               : referencesToMove(config.reach, plan),
           });
+        }),
+      ),
+  },
+
+  // A checkout's old `.corvi/actions/`: whether it is there, and moving it apart when asked. A
+  // workspace's was split when its server started on this version; only a checkout's is left.
+  "/api/config/actions-folder": {
+    GET: (req) =>
+      run(
+        req,
+        Effect.gen(function* () {
+          const ref = yield* queryRoot(req);
+          // The checkout as the file API resolves it: the change's own checkout of exactly that
+          // repository.
+          const root = ref._tag === "checkout" ? yield* resolveRoot(ref) : undefined;
+          const folder: ActionsFolder = {
+            present: root !== undefined && hasActionsFolder(join(root.directory, ".corvi")),
+          };
+          return json(folder);
+        }),
+      ),
+    POST: (req) =>
+      run(
+        req,
+        Effect.gen(function* () {
+          const { root } = yield* bodyAs(req, ActionsSplitBodySchema);
+          if (root._tag !== "checkout") {
+            return yield* new BadRequestError({
+              message: "only a checkout's .corvi/actions/ is moved on asking",
+            });
+          }
+          // Refused as any change to the file API's root is: a finished change's checkout is a record.
+          const checkout = yield* writable(root);
+          const split: ActionsSplit = splitActionsFolder(join(checkout.directory, ".corvi"));
+          yield* (yield* Bus).announce("changes");
+          return json(split);
         }),
       ),
   },

@@ -274,9 +274,10 @@ selector and the action menus are held back until it recovers.
 
 The title row's **Actions** menu is the change's and the window's at once: **Harnesses…** opens
 the change's shell-pane and subagent harness-profile choices; the change's endings
-first, then the [scripts and the prompts](configuration.md#scripts-and-prompts) that fit the window
-you are on — a script for a plain shell, a prompt for the agent window you are looking at, and
-those that start or find their own window anywhere — and the terminal cheat sheet. Each script and
+first, then the [scripts and the prompts](configuration.md#scripts-and-prompts) — a script for
+the window you are on runs only in a plain shell, a prompt for it only into an agent, and one that
+does not fit the window you are looking at is shown disabled, saying why; those that start or find
+their own window run from anywhere — and the terminal cheat sheet. Each script and
 prompt is a file on disk, made and edited in the
 [Configuration view](configuration.md#the-configuration-view); a checkout's own are in the
 change's **Files** tab.

@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmod, lstat, mkdir, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Effect } from "effect";
 import { createChange } from "../src/change/server/index.ts";
+import { writeChange } from "../src/change/server/store.ts";
 import { checkoutFor } from "../src/change/checkouts.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
 import { configFilesRoutes } from "../src/config-files/routes.ts";
@@ -469,4 +470,96 @@ test("what names a workspace file includes a checkout's own files, and .corvi le
   expect(await references(`${rootQuery(checkoutRoot())}&from=.corvi`)).toEqual([]);
   await rm(join(own, "roots-check.step.md"));
   await rm(join(worktree, ".corvi"), { recursive: true, force: true });
+});
+
+test("a checkout's old .corvi/actions/ is reported, and moved apart on asking under the workspace's rules", async () => {
+  const fetchConfig = routeFetchOf(configFilesRoutes);
+  const corvi = join(worktree, ".corvi");
+  const present = async (root: FileRootRef): Promise<boolean> => {
+    const response = await fetchConfig(`/api/config/actions-folder?${rootQuery(root).toString()}`);
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { present: boolean }).present;
+  };
+  const split = (root: FileRootRef): Promise<Response> =>
+    fetchConfig("/api/config/actions-folder", {
+      method: "POST",
+      body: JSON.stringify({ root }),
+      headers: { "content-type": "application/json" },
+    });
+  expect(await present(checkoutRoot())).toBe(false);
+  await mkdir(join(corvi, "actions", "review"), { recursive: true });
+  await mkdir(join(corvi, "prompts"), { recursive: true });
+  await writeFile(
+    join(corvi, "actions", "review", "test.script.md"),
+    "---\nlabel: Test\nkind: command\n---\nbun test\n",
+  );
+  await writeFile(join(corvi, "actions", "taken.prompt.md"), "---\nlabel: Mine\n---\nOne.\n");
+  await writeFile(join(corvi, "prompts", "taken.prompt.md"), "---\nlabel: There\n---\nTwo.\n");
+  expect(await present(checkoutRoot())).toBe(true);
+  // Only a checkout's is moved on asking: a workspace's was split when its server started.
+  expect(await present(HOME)).toBe(false);
+  expect((await split(HOME)).status).toBe(400);
+
+  const response = await split(checkoutRoot());
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    moved: [{ from: "actions/review/test.script.md", to: "scripts/review/test.script.md" }],
+    left: [{ path: "actions/taken.prompt.md", why: "prompts/taken.prompt.md is already there" }],
+  });
+  expect(await Bun.file(join(corvi, "scripts", "review", "test.script.md")).text()).toBe(
+    "---\nlabel: Test\n---\nbun test\n",
+  );
+  expect(await Bun.file(join(corvi, "prompts", "taken.prompt.md")).text()).toBe(
+    "---\nlabel: There\n---\nTwo.\n",
+  );
+  // What stayed keeps the folder, and the offer.
+  expect(await exists(join(corvi, "actions", "taken.prompt.md"))).toBe(true);
+  expect(await exists(join(corvi, "actions", "review"))).toBe(false);
+  expect(await present(checkoutRoot())).toBe(true);
+
+  // A repository named by another path with the same last name is not this checkout.
+  const elsewhere: FileRootRef = {
+    _tag: "checkout",
+    change: change.id,
+    repo: join(tmp, "other", basename(repo)),
+  };
+  expect((await split(elsewhere)).status).toBe(400);
+  expect(await exists(join(corvi, "actions", "taken.prompt.md"))).toBe(true);
+
+  // A finished change's checkout is a record: nothing is moved.
+  await rm(join(corvi, "prompts", "taken.prompt.md"));
+  await runEffect(writeChange({ ...change, completedAt: "2026-01-02T00:00:00Z" }));
+  try {
+    const refused = await split(checkoutRoot());
+    expect(refused.status).toBe(400);
+    expect(await errorOf(refused)).toMatch(/finished/);
+    expect(await exists(join(corvi, "actions", "taken.prompt.md"))).toBe(true);
+  } finally {
+    await runEffect(writeChange(change));
+  }
+
+  // An `actions/` folder with only other files has nothing to move: not offered again.
+  await rm(join(corvi, "actions", "taken.prompt.md"));
+  await writeFile(join(corvi, "actions", "README.md"), "Notes.\n");
+  expect(await present(checkoutRoot())).toBe(false);
+  // Nor one with only a link in it: the link is neither moved nor removed.
+  await rm(join(corvi, "actions", "README.md"));
+  await symlink(join(tmp, "secret.txt"), join(corvi, "actions", "link.script.md"));
+  expect(await present(checkoutRoot())).toBe(false);
+  await rm(corvi, { recursive: true, force: true });
+
+  // A `.corvi` that links elsewhere is not walked, and what it points at is left as it is.
+  const outside = join(tmp, "outside-corvi");
+  await mkdir(join(outside, "actions"), { recursive: true });
+  await writeFile(join(outside, "actions", "far.script.md"), "---\nlabel: Far\nkind: command\n---\nls\n");
+  await symlink(outside, corvi);
+  try {
+    expect(await present(checkoutRoot())).toBe(false);
+    expect(await (await split(checkoutRoot())).json()).toEqual({ moved: [], left: [] });
+    expect(await exists(join(outside, "actions", "far.script.md"))).toBe(true);
+    expect(await Bun.file(join(outside, "actions", "far.script.md")).text()).toContain("kind: command");
+  } finally {
+    await rm(corvi, { force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
 });

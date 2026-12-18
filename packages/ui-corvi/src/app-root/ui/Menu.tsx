@@ -3,7 +3,8 @@ import { type JSX, useEffect, useRef, useState, type RefObject } from "react";
 import { ChevronDownIcon } from "./icons.tsx";
 import { useLeaderMenu } from "../keyboard/leader.tsx";
 
-export type Action = {
+/** One entry of a `Menu`: what it says, and what picking it does. */
+export type MenuItem = {
   label: string;
   /** What tells it apart from the menu's other entries, when its label may not: a script and a
    * prompt can share one. The label when absent. */
@@ -16,17 +17,17 @@ export type Action = {
   onSelect: () => void | Promise<void>;
 };
 
-/** A button that opens a list of actions. Closes on Escape, on an outside click, and after
+/** A button that opens a list of things to do. Closes on Escape, on an outside click, and after
  * picking something, which is all a menu owes you. */
-export function ActionsMenu({
-  actions,
-  label = "Actions ▾",
+export function Menu({
+  items,
+  label,
   className = "primary",
   onOpen,
   triggerRef,
 }: {
-  actions: Action[];
-  label?: string;
+  items: MenuItem[];
+  label: string;
   className?: string;
   /** Called when the menu opens — where a list is fetched fresh rather than kept in the page. */
   onOpen?: () => void;
@@ -96,18 +97,18 @@ export function ActionsMenu({
       </button>
       {open && (
         <div className="menu-items" ref={itemsRef} data-leader-menu>
-          {actions.map((action) => (
+          {items.map((item) => (
             <button
-              key={action.key ?? action.label}
-              className={action.separated ? "separated" : undefined}
-              disabled={action.disabled}
-              title={action.title}
+              key={item.key ?? item.label}
+              className={item.separated ? "separated" : undefined}
+              disabled={item.disabled}
+              title={item.title}
               onClick={() => {
                 setOpen(false);
-                void action.onSelect();
+                void item.onSelect();
               }}
             >
-              {action.label}
+              {item.label}
             </button>
           ))}
         </div>

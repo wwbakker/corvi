@@ -10,7 +10,8 @@
  * taken is left where it is (said on stderr); any other file in `actions/` stays; empty folders left
  * behind are removed. Nothing names a script or a prompt by path in the stored settings, and the
  * shipped ones and the bare names (`workflow`, `brief`) still resolve, so no reference is rewritten.
- * A checkout's `.corvi/` is not converted: repository files never used the old layout.
+ * A checkout's `.corvi/` is split the same way (`splitActionsFolder`), when asked: its Files tab
+ * offers it while the folder is there (`/api/config/actions-folder`).
  *
  * Runs at server start after Global's files are retired (`retireGlobal.ts`), so a Global file
  * copied into a workspace's `actions/` is split on the same start. A remote server does the same
@@ -127,29 +128,43 @@ const linkOnTheWay = (root: string, dir: string): boolean => {
   return false;
 };
 
-/** Split one workspace's `actions/` and take the `kind:` lines out of its scripts and prompts. */
-const splitWorkspace = (workspaceDir: string): void => {
-  const old = join(workspaceDir, OLD_FOLDER);
+/** What a split did: the files it moved, and the ones it left where they were, with why. Paths are
+ * relative to the folder that was split. */
+export type SplitReport = {
+  readonly moved: readonly { readonly from: string; readonly to: string }[];
+  readonly left: readonly { readonly path: string; readonly why: string }[];
+};
+
+/** Split the `actions/` folder at the top of `root` — a workspace's folder, or a checkout's
+ * `.corvi/` — and take the `kind:` lines out of the scripts and prompts below `root`. */
+export const splitActionsFolder = (root: string): SplitReport => {
+  const moved: { from: string; to: string }[] = [];
+  const left: { path: string; why: string }[] = [];
+  // A root that is a link (a checkout's `.corvi` pointing elsewhere) is not walked: what it holds is
+  // not the checkout's.
+  if (!isDirectory(root)) return { moved, left };
+  const old = join(root, OLD_FOLDER);
   if (isDirectory(old)) {
     const { files, folders } = entriesUnder(old);
     for (const path of files) {
       const type = typeOf(path);
       if (type !== "script" && type !== "prompt") continue;
-      const from = join(old, path);
-      const to = join(workspaceDir, NEW_FOLDERS[type], path);
-      if (taken(to)) {
-        console.error(`${from} was left where it is: ${to} is already there`);
+      const from = join(OLD_FOLDER, path);
+      const to = join(NEW_FOLDERS[type], path);
+      if (taken(join(root, to))) {
+        left.push({ path: from, why: `${to} is already there` });
         continue;
       }
-      if (linkOnTheWay(workspaceDir, dirname(to))) {
-        console.error(`${from} was left where it is: a folder on the way to ${to} is a link`);
+      if (linkOnTheWay(root, dirname(join(root, to)))) {
+        left.push({ path: from, why: `a folder on the way to ${to} is a link` });
         continue;
       }
       try {
-        mkdirSync(dirname(to), { recursive: true });
-        renameSync(from, to);
+        mkdirSync(dirname(join(root, to)), { recursive: true });
+        renameSync(join(root, from), join(root, to));
+        moved.push({ from, to });
       } catch (error) {
-        console.error(`${from} could not be moved to ${to}: ${String(error)}`);
+        left.push({ path: from, why: `it could not be moved to ${to}: ${String(error)}` });
       }
     }
     // The folders it leaves empty go, deepest first, and so does `actions/` itself when nothing
@@ -157,10 +172,10 @@ const splitWorkspace = (workspaceDir: string): void => {
     for (const folder of folders) removeIfEmpty(join(old, folder));
     removeIfEmpty(old);
   }
-  for (const path of entriesUnder(workspaceDir).files) {
+  for (const path of entriesUnder(root).files) {
     const type = typeOf(path);
     if (type !== "script" && type !== "prompt") continue;
-    const at = join(workspaceDir, path);
+    const at = join(root, path);
     try {
       const text = readFileSync(at, "utf8");
       const kept = withoutKindLine(text);
@@ -168,6 +183,35 @@ const splitWorkspace = (workspaceDir: string): void => {
     } catch (error) {
       console.error(`${at}: its kind: line could not be taken out: ${String(error)}`);
     }
+  }
+  return { moved, left };
+};
+
+/** Whether `root` still has an `actions/` folder the split would change: one that holds a script or
+ * a prompt, or nothing at all (it is removed). One that holds only other files stays as it is, so
+ * it is not offered again after a split that had nothing to move. */
+export const hasActionsFolder = (root: string): boolean => {
+  const old = join(root, OLD_FOLDER);
+  if (!isDirectory(root) || !isDirectory(old)) return false;
+  let names: readonly string[];
+  try {
+    names = readdirSync(old);
+  } catch {
+    return false;
+  }
+  // Truly empty, it is removed; a link in it is neither moved nor removed, so it is no reason.
+  if (names.length === 0) return true;
+  const { files } = entriesUnder(old);
+  return files.some((path) => {
+    const type = typeOf(path);
+    return type === "script" || type === "prompt";
+  });
+};
+
+/** Split one workspace's folder, saying on stderr what stayed and why. */
+const splitWorkspace = (workspaceDir: string): void => {
+  for (const { path, why } of splitActionsFolder(workspaceDir).left) {
+    console.error(`${join(workspaceDir, path)} was left where it is: ${why}`);
   }
 };
 

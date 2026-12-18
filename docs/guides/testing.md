@@ -258,6 +258,12 @@ accepts more than one value or builds its own failure message. It returns the la
 whether or not `accept` took it, so its result must be asserted. A poll that runs out says so on
 stderr (`poll: gave up after …`), and a run that prints one has a wait to fix, not noise.
 
+Wait for the state you assert, not for a sign that it is coming. A page test that reads a list once
+right after a control turns on, a scope changes or a tab is clicked passes locally and fails on a
+slower CI runner, where the answer lands a moment later: wait for the option, the class or the
+request itself (`locator.waitFor`, `until`), and read what is current from the page before acting
+on it rather than assuming what an earlier test left.
+
 A passing run prints no expected failure: a line such as "the install stopped" reads as a problem with
 the run. When the code under test reports on `console.error`, take it with
 `using errors = captureErrors()` (`@corvi/test-support/console`) and assert `errors.lines`.

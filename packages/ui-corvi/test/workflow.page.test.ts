@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright";
 import { waitFor } from "@corvi/test-support/wait";
+import { WINDOWS } from "./page/answers.ts";
 import { fakeChanges } from "./page/changes.ts";
 import { usePageHarness } from "./page/harness.ts";
 import type { FakeRequest } from "./page/server.ts";
@@ -30,11 +31,22 @@ const CHANGE = "WF-PAGE";
 const openWorkflow = async (
   path: string,
   prepare?: (workflow: FakeWorkflow) => void,
+  options: { readonly agentWindow?: boolean } = {},
 ): Promise<{ page: Page; workflow: FakeWorkflow }> => {
   const workflow = fakeWorkflow(fake, CHANGE);
   prepare?.(workflow);
   const changes = fakeChanges([{ id: CHANGE, title: "Workflow page", state: "Implementation" }]);
   const page = await open(path, {
+    // With `agentWindow`, the change's one window runs an agent: the workflow prompt goes into the
+    // window you are on, and only an agent's takes it.
+    ...(options.agentWindow === true
+      ? {
+          answers: {
+            "/api/terminals": { [CHANGE]: [{ ...WINDOWS[0]!, icon: "agent" }] },
+            [`/api/changes/${CHANGE}/terminal`]: { url: `/api/changes/${CHANGE}/terminal/socket` },
+          },
+        }
+      : {}),
     handle: (request) => workflow.handle(request) ?? changes.handle(request),
   });
   return { page, workflow };
@@ -50,7 +62,10 @@ const stepIds = (workflow: FakeWorkflow): readonly string[] =>
 test.skipIf(!usable)(
   "the toolbox previews a step on click, adds it on drop, and Delete removes the selection after asking",
   async () => {
-    const { page, workflow } = await openWorkflow(`/changes/${CHANGE}/workflow`);
+    // An agent's window, so the step button's first entry can send the workflow prompt.
+    const { page, workflow } = await openWorkflow(`/changes/${CHANGE}/workflow`, undefined, {
+      agentWindow: true,
+    });
     // Every delete asks, and so does saving over a file: the first question of each kind is
     // declined, the rest accepted.
     const asked: string[] = [];

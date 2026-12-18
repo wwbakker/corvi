@@ -247,7 +247,7 @@ A prompt's fields:
 | `enabled` | `false` turns it off |
 
 A script for the window you are on runs only in a plain shell, and a prompt for it only into an
-agent: the menu offers each only where it fits, and the CLI's run is refused elsewhere. A `kind:`
+agent: elsewhere the menu shows it disabled, saying why, and the CLI's run is refused. A `kind:`
 line, which older files had, is ignored.
 
 Corvi ships two prompts. `brief` (**Send PLAN.md instructions**) is offered in Ideation. `workflow`
@@ -303,8 +303,11 @@ Corvi used to call both **actions**, kept in a workspace's `actions/` folder wit
 `actions/**/*.script.md` to `scripts/` and `actions/**/*.prompt.md` to `prompts/`, at the same path
 below it, and takes the `kind:` line out of every script and prompt of the workspace. A file whose
 new place is taken stays where it is and is reported; other files in `actions/` stay. It runs once
-(`scriptsAndPromptsSplit` in the config file). A checkout's `.corvi/` is not converted: move its
-files yourself (Corvi's own setup script is `.corvi/scripts/setup.script.md`).
+(`scriptsAndPromptsSplit` in the config file). A checkout's `.corvi/` is a repository's, so it is
+not changed on its own: while it still has an `actions/` folder, the change's Files tab says so
+above that checkout's files, and **Move them** splits it under the same rules, saying what moved
+and what stayed. Its files work where they are until then; the move is a change to the checkout
+like any other, to commit with the rest.
 
 ### Turning a file off
 

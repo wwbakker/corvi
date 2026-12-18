@@ -21,18 +21,19 @@ export type FakeChanges = {
   readonly get: (id: string) => ChangeWireDto | undefined;
 };
 
-/** The prompts a change's page offers: the two a fresh install has. It has no script. */
+/** The prompts a change's page offers: the two a fresh install has, as they ship (each into the
+ * agent you are on). It has no script. */
 const prompts: PromptSummaryDto[] = [
   {
     key: "builtin:brief",
     label: "Send PLAN.md instructions",
-    target: "agent",
+    target: "active",
     source: "builtin",
   },
   {
     key: "builtin:workflow",
     label: "Follow the workflow",
-    target: "agent",
+    target: "active",
     source: "builtin",
   },
 ];

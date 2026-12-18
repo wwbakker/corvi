@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { applicablePrompts, applicableScripts, noticeFor } from "../src/scripts-and-prompts/menu.ts";
+import { noticeFor, whyNotHere } from "../src/scripts-and-prompts/menu.ts";
 import type { PromptSummaryDto, ScriptSummaryDto } from "@corvi/contracts/scripts-and-prompts";
 import type { TerminalWindow } from "../src/domain/terminal.ts";
 
@@ -42,17 +42,28 @@ const scriptNew: ScriptSummaryDto = {
   source: "workspace",
 };
 
-test("an active target is offered where its delivery makes sense", () => {
+test("a target for the window you are on fits only its kind of window, and says so elsewhere", () => {
   const agent = tab({ icon: "agent" });
   const shell = tab({ icon: "terminal" });
   // A prompt goes to the agent you are looking at; a script goes to a plain shell.
-  expect(applicablePrompts([promptActive, promptAgent], agent)).toEqual([promptActive, promptAgent]);
-  expect(applicablePrompts([promptActive, promptAgent], shell)).toEqual([promptAgent]);
-  expect(applicableScripts([scriptActive, scriptNew], shell)).toEqual([scriptActive, scriptNew]);
-  expect(applicableScripts([scriptActive, scriptNew], agent)).toEqual([scriptNew]);
-  // With nothing on screen, only the targets that name their own window.
-  expect(applicablePrompts([promptActive, promptAgent], undefined)).toEqual([promptAgent]);
-  expect(applicableScripts([scriptActive, scriptNew], undefined)).toEqual([scriptNew]);
+  expect(whyNotHere("prompt", promptActive.target, agent)).toBeUndefined();
+  expect(whyNotHere("prompt", promptActive.target, shell)).toBe(
+    "Switch to an agent's window first: this prompt goes into the window you are on",
+  );
+  expect(whyNotHere("script", scriptActive.target, shell)).toBeUndefined();
+  expect(whyNotHere("script", scriptActive.target, agent)).toBe(
+    "Switch to a shell first: this script runs in the window you are on",
+  );
+  // A target that names or starts its own window fits anywhere, with nothing on screen too.
+  for (const active of [agent, shell, undefined]) {
+    expect(whyNotHere("prompt", promptAgent.target, active)).toBeUndefined();
+    expect(whyNotHere("script", scriptNew.target, active)).toBeUndefined();
+  }
+  // With no window at all, the server opens a shell for a script, and a prompt has no agent to go to.
+  expect(whyNotHere("script", scriptActive.target, undefined)).toBeUndefined();
+  expect(whyNotHere("prompt", promptActive.target, undefined)).toBe(
+    "Open an agent's window first: this prompt goes into the window you are on",
+  );
 });
 
 test("the notice names the window it went to and what happened there", () => {

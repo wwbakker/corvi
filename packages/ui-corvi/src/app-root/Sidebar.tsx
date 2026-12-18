@@ -21,7 +21,7 @@ import { availabilitySuffix, statusOf } from "./sources/sourceOwner.ts";
 import { draftLabel, type Draft } from "../wizard/draft.ts";
 import { setPref } from "./prefs.ts";
 import { ALL, type Workspace } from "../workspace/client/workspaces.ts";
-import { ActionsMenu } from "./ui/ActionsMenu.tsx";
+import { Menu } from "./ui/Menu.tsx";
 import { RavenMark } from "./ui/RavenMark.tsx";
 import type { AppUpdateStatus } from "../app-update/model.ts";
 import { coloursOf } from "../domain/theme.ts";
@@ -464,11 +464,11 @@ export function Sidebar({
         {/* Which client's world this is. It sits with the section's entries, below the changes:
             everything under it is what that context contains. Always shown, even with one
             workspace: which context you are in should be visible, not implied. */}
-        <ActionsMenu
+        <Menu
           className="workspace"
           triggerRef={workspaceRef}
           label={`${chosenWorkspace?.name ?? "All work"}${chosenWorkspace === undefined ? "" : availabilitySuffix(statusOfWorkspace(chosenWorkspace))} ▾`}
-          actions={[
+          items={[
             ...workspaces.map((w) => ({
               label: `${w.name}${availabilitySuffix(statusOfWorkspace(w))}`,
               disabled: w.id === chosen,

@@ -3,9 +3,13 @@
  * a move that rewrites those names, and every typed file a change sees. The
  * context a request runs as is chosen once, with `within`, as for the file API. */
 import {
+  ActionsFolderSchema,
+  ActionsSplitSchema,
   ConfigIndexSchema,
   ConfigMovedSchema,
   ConfigReferencesSchema,
+  type ActionsFolder,
+  type ActionsSplit,
   type ConfigIndex,
   type ConfigMoved,
   type ConfigReferences,
@@ -32,6 +36,10 @@ export interface ConfigApi {
     rewrite: boolean,
     git?: boolean,
   ) => Promise<ConfigMoved>;
+  /** Whether a checkout's `.corvi/` still has the old `actions/` folder. */
+  readonly actionsFolder: (root: FileRootRef, options?: RequestOptions) => Promise<ActionsFolder>;
+  /** Move a checkout's `.corvi/actions/` apart into `scripts/` and `prompts/`. */
+  readonly splitActionsFolder: (root: FileRootRef) => Promise<ActionsSplit>;
 }
 
 export interface ConfigFilesApi {
@@ -70,6 +78,12 @@ export const makeConfigFilesApi = (send: Send): ConfigFilesApi => ({
       move: (root, from, to, rewrite, git) =>
         request(send, "POST", `/config/move${context(root)}`, ConfigMovedSchema, {
           body: { root, from, to, rewrite, ...(git ? { git } : {}) },
+        }),
+      actionsFolder: (root, options) =>
+        request(send, "GET", `/config/actions-folder?${query(root)}`, ActionsFolderSchema, options),
+      splitActionsFolder: (root) =>
+        request(send, "POST", `/config/actions-folder${context(root)}`, ActionsSplitSchema, {
+          body: { root },
         }),
     };
   },

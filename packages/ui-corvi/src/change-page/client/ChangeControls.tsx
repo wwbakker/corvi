@@ -1,6 +1,6 @@
 import { type JSX, type ReactNode, type RefObject } from "react";
 import { CHANGE_STATES, type Change, type ChangeState } from "../../app-root/api.ts";
-import { ActionsMenu, type Action } from "../../app-root/ui/ActionsMenu.tsx";
+import { Menu, type MenuItem } from "../../app-root/ui/Menu.tsx";
 import { BranchIcon } from "../../app-root/ui/icons.tsx";
 import { StaleMarker } from "../../app-root/sources/RemoteAvailability.tsx";
 import { stateClass } from "../../app-root/stateClass.ts";
@@ -36,7 +36,7 @@ export function ChangeControls({
   /** The workspace is unavailable: the state select and an already-open rename are held back —
    * the transport gate would refuse them, and the UI must not offer a mutation it cannot make. */
   blocked?: boolean;
-  actions: Action[];
+  actions: MenuItem[];
   /** Called when the actions menu opens: the terminal's entries are discovered afresh then. */
   onActionsOpen?: () => void;
   /** The name being typed, or null while the field is shut. */
@@ -112,11 +112,11 @@ export function ChangeControls({
           {blocked === true ? (
             <span className={`state-chip ${stateClass(change.state)}`}>{change.state}</span>
           ) : (
-            <ActionsMenu
+            <Menu
               className={`state ${stateClass(change.state)}`}
               triggerRef={statusRef}
               label={change.state ?? "Implementation"}
-              actions={states.map((state) => ({
+              items={states.map((state) => ({
                 label: state,
                 // The state you are in is not something to move to: it would be a write that
                 // changes nothing. Nor is another write sent while one is in flight.
@@ -146,8 +146,9 @@ export function ChangeControls({
               )}
             </>
           ) : (
-            <ActionsMenu
-              actions={actions}
+            <Menu
+              items={actions}
+              label="Actions"
               className="actions"
               triggerRef={actionsRef}
               onOpen={onActionsOpen}

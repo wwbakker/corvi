@@ -222,7 +222,7 @@ export function Notifier({
       tabIndex={0}
       // Keeps the focus where it was: the toast floats over a terminal, and taking the keyboard
       // away to dismiss it would leave a terminal you have to click before typing again. The
-      // same reason as the actions menu's button (packages/ui-corvi/src/app-root/ui/ActionsMenu.tsx).
+      // same reason as the actions menu's button (packages/ui-corvi/src/app-root/ui/Menu.tsx).
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {
         onOpen(toast.source ?? "", toast.change, windowToOpen(toast));

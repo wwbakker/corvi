@@ -690,7 +690,7 @@ export function LeaderProvider({ children }: { readonly children: ReactNode }): 
         target.closest("button, a, input, select, textarea, [tabindex], [contenteditable='true']") !== null;
       if (!takesFocus) afterPress.current = restore.current;
       // The press closes what it lands on: a menu item runs, a press outside a menu closes it
-      // (ActionsMenu listens for that), and removing the menu here would eat the click.
+      // (Menu listens for that), and removing the menu here would eat the click.
       finish(false, false);
     };
     const onUp = (): void => {

@@ -13,7 +13,7 @@ import { ChangeId } from "@corvi/contracts/changes";
 import type { PromptSummaryDto, RunResultDto, ScriptSummaryDto } from "@corvi/contracts/scripts-and-prompts";
 import type { TerminalWindow } from "../domain/terminal.ts";
 import { useChangeClient } from "../app-root/sources/sources.ts";
-import type { Action as MenuEntry } from "../app-root/ui/ActionsMenu.tsx";
+import type { MenuItem } from "../app-root/ui/Menu.tsx";
 
 /** What kind of window is on screen. The agent kind is the presented icon — the app's
  * presenters set it from `@agent_status` and agent launch metadata. */
@@ -22,34 +22,35 @@ export type WindowKind = "agent" | "plain";
 /** A prompt found by id, for a control outside the menu. */
 export type NamedPrompt = {
   readonly label: string;
-  /** It may be sent from the window you are on (the menu's own rule, `applicablePrompts`). */
-  readonly fits: boolean;
+  /** Why it cannot be sent from the window you are on (the menu's own rule, `whyNotHere`), or
+   * nothing when it can. */
+  readonly whyNot: string | undefined;
   readonly run: () => void;
 };
 
 export const kindOf = (window?: TerminalWindow): WindowKind => (window?.icon === "agent" ? "agent" : "plain");
 
-/** Which scripts this window may run. A new window is offered anywhere; an `active` target only on
- * a plain shell. The server's delivery (`deliverScript`) enforces the same rule for every caller;
- * this filter only keeps the menu from offering what it would refuse. Pure. */
-export const applicableScripts = (
-  scripts: readonly ScriptSummaryDto[],
+/** Why a script or a prompt cannot be run from the window you are on, or nothing when it can. A new
+ * window, and a prompt for the window an agent runs in, fit anywhere; a script for the window you
+ * are on only a plain shell — or no window at all, where the server opens the shell it runs in — and
+ * a prompt for it only an agent. The server's delivery (`deliverScript`, `deliverPrompt`) enforces
+ * the same rule for every caller; the menu says it before you pick. */
+export const whyNotHere = (
+  kind: "script" | "prompt",
+  target: ScriptSummaryDto["target"] | PromptSummaryDto["target"],
   active?: TerminalWindow,
-): ScriptSummaryDto[] =>
-  scripts.filter(
-    (script) => script.target !== "active" || (active !== undefined && kindOf(active) === "plain"),
-  );
-
-/** Which prompts this window may send. `agent` and `new` targets are offered anywhere; an `active`
- * target only into the agent you are looking at. The server's delivery (`deliverPrompt`) enforces
- * the same rule. Pure. */
-export const applicablePrompts = (
-  prompts: readonly PromptSummaryDto[],
-  active?: TerminalWindow,
-): PromptSummaryDto[] =>
-  prompts.filter(
-    (prompt) => prompt.target !== "active" || (active !== undefined && kindOf(active) === "agent"),
-  );
+): string | undefined => {
+  if (target !== "active") return undefined;
+  if (kind === "script")
+    return active === undefined || kindOf(active) === "plain"
+      ? undefined
+      : "Switch to a shell first: this script runs in the window you are on";
+  if (active === undefined)
+    return "Open an agent's window first: this prompt goes into the window you are on";
+  return kindOf(active) === "agent"
+    ? undefined
+    : "Switch to an agent's window first: this prompt goes into the window you are on";
+};
 
 /** A more specific scope's file wins over a more general one's of the same id. */
 const SCOPE_RANK: Record<PromptSummaryDto["source"], number> = {
@@ -83,7 +84,7 @@ export function useScriptsAndPrompts({
   onNotice,
 }: {
   changeId: string;
-  /** This change's windows, so the filter can see what is on screen. */
+  /** This change's windows, so the menu can say which entries fit the one on screen. */
   windows: TerminalWindow[];
   /** The change's workspace is unavailable: the cheat sheet is local and still offered, but nothing
    * that would reach the remote is. */
@@ -95,7 +96,7 @@ export function useScriptsAndPrompts({
   /** What the page says after a run: the window it went to, or why it could not run. */
   onNotice: (message: string | null) => void;
 }): {
-  entries: MenuEntry[];
+  entries: MenuItem[];
   refresh: () => void;
   /** The prompt with this id, as the most specific scope has it, ready to send — none when no
    * scope has one (the user deleted it). */
@@ -141,44 +142,51 @@ export function useScriptsAndPrompts({
       .catch((e: Error) => say(e.message));
   };
 
-  const entriesOf = (kind: "script" | "prompt", found: readonly Summary[]): MenuEntry[] =>
-    found.map((one, index) => ({
-      // A script and a prompt may share a label, and a key: the kind tells them apart.
-      key: `${kind}:${one.key}`,
-      // The change's own endings sit above the scripts, and the scripts above the prompts: a line
-      // starts each block.
-      separated: index === 0,
-      // Named and disabled, not hidden: an unavailable workspace's entries explain themselves the
-      // way the change's own menu does, and the cheat sheet (local) stays usable.
-      disabled: disabled === true,
-      // A repository's own carries its source ("review — orders-api"), so the same id from two
-      // checkouts is two entries, each saying whose it is. A change sees one workspace: its files,
-      // and the shipped ones, need no such word.
-      label: one.source === "repository" ? `${one.label} — ${one.sourceLabel ?? one.source}` : one.label,
-      title:
-        disabled === true
-          ? "Unavailable: this workspace cannot be reached"
-          : one.target === "active"
-            ? kind === "script"
-              ? "Script, in this shell"
-              : "Prompt, to this agent"
-            : one.target === "agent"
-              ? "Prompt, to the window where an agent runs"
-              : kind === "script"
-                ? "Script, in a new window"
-                : "Prompt, in a new window",
-      onSelect: () => run(kind, one),
-    }));
+  const entriesOf = (kind: "script" | "prompt", found: readonly Summary[]): MenuItem[] =>
+    found.map((one, index) => {
+      // Listed whether or not it fits the window you are on: one that does not is disabled and says
+      // why, so a file of yours is never missing from the menu without a word.
+      const notHere = whyNotHere(kind, one.target, active);
+      return {
+        // A script and a prompt may share a label, and a key: the kind tells them apart.
+        key: `${kind}:${one.key}`,
+        // The change's own endings sit above the scripts, and the scripts above the prompts: a line
+        // starts each block.
+        separated: index === 0,
+        // Named and disabled, not hidden: an unavailable workspace's entries explain themselves the
+        // way the change's own menu does, and the cheat sheet (local) stays usable.
+        disabled: disabled === true || notHere !== undefined,
+        // A repository's own carries its source ("review — orders-api"), so the same id from two
+        // checkouts is two entries, each saying whose it is. A change sees one workspace: its files,
+        // and the shipped ones, need no such word.
+        label: one.source === "repository" ? `${one.label} — ${one.sourceLabel ?? one.source}` : one.label,
+        title:
+          disabled === true
+            ? "Unavailable: this workspace cannot be reached"
+            : notHere !== undefined
+              ? notHere
+              : one.target === "active"
+                ? kind === "script"
+                  ? "Script, in this shell"
+                  : "Prompt, to this agent"
+                : one.target === "agent"
+                  ? "Prompt, to the window where an agent runs"
+                  : kind === "script"
+                    ? "Script, in a new window"
+                    : "Prompt, in a new window",
+        onSelect: () => run(kind, one),
+      };
+    });
 
   // The run entries first, then the cheat sheet: the menu's last section is reading, not doing.
-  const entries: MenuEntry[] = [
-    ...entriesOf("script", applicableScripts(scripts, active)),
-    ...entriesOf("prompt", applicablePrompts(prompts, active)),
+  const entries: MenuItem[] = [
+    ...entriesOf("script", scripts),
+    ...entriesOf("prompt", prompts),
     { label: "terminal cheat sheet", separated: true, onSelect: onOpenCheatSheet },
   ];
 
-  /** One prompt by id, the most specific scope's. `fits` says whether it may be sent from the window
-   * you are on — the menu's own rule — so a caller outside the menu can say why it will not. */
+  /** One prompt by id, the most specific scope's. `whyNot` says why it may not be sent from the
+   * window you are on — the menu's own rule — so a caller outside the menu says the same. */
   const namedPrompt = (id: string): NamedPrompt | undefined => {
     const found = prompts
       .filter((one) => one.key.split(":").at(-1)?.split("/").at(-1) === id)
@@ -187,7 +195,7 @@ export function useScriptsAndPrompts({
       ? undefined
       : {
           label: found.label,
-          fits: applicablePrompts([found], active).length === 1,
+          whyNot: whyNotHere("prompt", found.target, active),
           run: () => run("prompt", found),
         };
   };

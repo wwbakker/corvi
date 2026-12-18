@@ -14,13 +14,19 @@ import type { DeletionAssessment, FilePlaced, FileRootRef } from "@corvi/contrac
 import type { LocalStatus } from "@corvi/contracts/integrations/review";
 import type { Decoration, FileChange, FileEntry, FileRoot, MarkTone } from "@corvi/ui-file-browser/browser";
 import { documentKey, openFoldersOf, seeOpenFolders } from "../../app-root/remember.ts";
-import { changeKey, useChangeClient, useSource } from "../../app-root/sources/sources.ts";
+import {
+  changeKey,
+  useChangeClient,
+  useSource,
+  useSourceAvailability,
+} from "../../app-root/sources/sources.ts";
 import { checkoutPlace, type ConfigPlace } from "../../config-files/configFiles.ts";
 import { askBeforeLeaving, moveWithReferences } from "../../config-files/compositeProvider.ts";
 import { useRewriteQuestion } from "../../config-files/MoveReferencesDialog.tsx";
 import type { FileProvider } from "@corvi/ui-file-browser/provider";
 import { FileBrowserPane } from "../../file-browser/FileBrowserPane.tsx";
-import type { FileApi } from "@corvi/client";
+import type { ConfigApi, FileApi } from "@corvi/client";
+import type { ActionsSplit } from "@corvi/contracts/config-files";
 import { serverProvider, type DeletionRevisions } from "../../file-browser/serverProvider.ts";
 import { DeleteDialog } from "./DeleteDialog.tsx";
 import { isChangeRecord, isChangeShelf } from "@corvi/contracts/files";
@@ -77,6 +83,89 @@ const withConfigMoves = (
                   provider.move(from, to),
                 ),
       };
+
+/** What a move of a checkout's `.corvi/actions/` did, as one line. */
+export const splitSummary = (split: ActionsSplit): string => {
+  const moved =
+    split.moved.length === 0
+      ? "Nothing was moved."
+      : `Moved ${split.moved.length === 1 ? "1 file" : `${split.moved.length} files`} into scripts/ and prompts/.`;
+  const left = split.left.map(({ path, why }) => `${path} (${why})`).join(", ");
+  return left === "" ? moved : `${moved} Left where they are: ${left}.`;
+};
+
+/** A checkout whose `.corvi/` still has the old `actions/` folder says so above its files, with
+ * the move that puts its scripts in `scripts/` and its prompts in `prompts/` — the conversion a
+ * workspace's folder had when its server started. The files work where they are meanwhile. */
+function ActionsFolderLine({
+  config,
+  changeId,
+  repo,
+  generation,
+  onMoved,
+}: {
+  config: ConfigApi;
+  changeId: string;
+  repo: string;
+  /** Read again whenever the checkout's files may have changed. */
+  generation: string;
+  onMoved: () => void;
+}): JSX.Element | null {
+  const [present, setPresent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  // An unreachable workspace is neither asked nor offered the move; asked again once it is back.
+  const availability = useSourceAvailability(useSource());
+  const reachable = availability.status._tag === "available";
+  // Whether the line is still on screen when a move answers. Set on every mount: development mode
+  // mounts an effect twice, and the cleanup between must not leave it false.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!reachable) return;
+    const abort = new AbortController();
+    config.actionsFolder(rootOf(changeId, repo), { signal: abort.signal }).then(
+      (folder) => abort.signal.aborted || setPresent(folder.present),
+      () => abort.signal.aborted || setPresent(false),
+    );
+    return () => abort.abort();
+  }, [config, changeId, repo, generation, reachable, availability.generation]);
+  if (!present && said === null) return null;
+  const move = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      const split = await config.splitActionsFolder(rootOf(changeId, repo));
+      if (!mounted.current) return;
+      setSaid(splitSummary(split));
+      onMoved();
+    } catch (error) {
+      if (!mounted.current) return;
+      setSaid(`The move did not happen: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
+  return (
+    <p className="hint actions-folder">
+      {present && (
+        <>
+          This checkout still has <code>.corvi/actions/</code>: scripts and prompts have folders of their own
+          now. Its files work where they are.{" "}
+          <button type="button" className="link" disabled={busy || !reachable} onClick={() => void move()}>
+            Move them
+          </button>
+          {said !== null && " "}
+        </>
+      )}
+      {said}
+    </p>
+  );
+}
 
 /** The delete question that is open: for which entries, and how the browser hears the answer. */
 type Asking = {
@@ -143,7 +232,10 @@ export function ChangeFiles({
     if (switching) setSwitching(false);
   }, [switching]);
   const [asking, setAsking] = useState<Asking | null>(null);
+  // Bumped by a move of `.corvi/actions/`, which no placement of the browser's own reports.
+  const [split, setSplit] = useState(0);
   const client = useChangeClient();
+  const config = useMemo(() => client.config.within(workspace), [client, workspace]);
   const { askRewrite, dialog } = useRewriteQuestion();
   // Per root: the revisions the delete question answered with, which the provider's delete names,
   // and where the server said the last create, move or copy landed (with git's ignore note).
@@ -247,6 +339,17 @@ export function ChangeFiles({
 
   return (
     <>
+      {repo !== undefined && !finished && (
+        <ActionsFolderLine
+          // One per checkout: what one said, or is moving, is not another's.
+          key={repo}
+          config={config}
+          changeId={changeId}
+          repo={repo}
+          generation={`${generationOf(repo)}#${split}`}
+          onMoved={() => setSplit((count) => count + 1)}
+        />
+      )}
       <FileBrowserPane
         leaderGroup="change-files"
         label="The change's files"
@@ -254,7 +357,7 @@ export function ChangeFiles({
         root={rootShown}
         onRootChange={setRootId}
         selected={!switching && shown !== null && rootIdOf(shown.repo) === rootShown ? shown.file : null}
-        generation={generationOf(repo)}
+        generation={`${generationOf(repo)}#${split}`}
         expanded={openFoldersOf(memory)}
         onExpandedChange={(open) => seeOpenFolders(memory, open)}
         onOpen={(entry) => onOpen(repo, entry.path)}

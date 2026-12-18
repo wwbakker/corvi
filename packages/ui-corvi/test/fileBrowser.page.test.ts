@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { ActionsSplit } from "@corvi/contracts/config-files";
 import type { Locator, Page } from "playwright";
 import type { ChangeWireDto } from "@corvi/contracts/api";
 import type { LocalStatus } from "@corvi/contracts/integrations/review";
@@ -697,6 +698,46 @@ test.skipIf(!usable)(
     await row(page, "src/main.ts").click({ button: "right" });
     const items = await page.locator('[role="menu"] [role="menuitem"]').allInnerTexts();
     expect(items.some((item) => /Rename|Delete|Move/.test(item))).toBe(false);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a checkout that still has .corvi/actions/ says so, and moves it apart on one click",
+  async () => {
+    const page = await open(`/changes/${CHANGE.id}/review`, {
+      answers: tabAnswers(withCheckout),
+      handle: (request) => {
+        if (request.path !== "/api/config/actions-folder") return answer(request);
+        if (request.method === "GET") {
+          // Until it is moved, the folder is there.
+          const moved = fake().requests.some(
+            (one) => one.path === "/api/config/actions-folder" && one.method === "POST",
+          );
+          return { present: !moved };
+        }
+        return {
+          moved: [{ from: "actions/test.script.md", to: "scripts/test.script.md" }],
+          left: [],
+        } satisfies ActionsSplit;
+      },
+    });
+    const line = page.locator(".local .actions-folder");
+    // The change folder is no checkout: nothing to say there.
+    await row(page, "change.json").waitFor();
+    expect(await line.count()).toBe(0);
+
+    await switchTo(page, "api");
+    await line.locator("button", { hasText: "Move them" }).click();
+    await line.filter({ hasText: "Moved 1 file into scripts/ and prompts/." }).waitFor();
+    const posts = fake().requests.filter(
+      (request) => request.path === "/api/config/actions-folder" && request.method === "POST",
+    );
+    expect(posts.map((request) => request.body)).toEqual([
+      { root: { _tag: "checkout", change: CHANGE.id, repo: REPO } },
+    ]);
+    // Moved, the folder is gone, and so is the offer once the page has asked again.
+    await line.locator("button").waitFor({ state: "detached" });
   },
   60_000,
 );
