@@ -101,7 +101,7 @@ describe("window registry merge", () => {
 
   test("keeps a user-given title across a rebuild and a live relabel", () => {
     const previous = [record({ id: "a", label: "Action", title: "Build logs" })];
-    // The live backing speaks again (a relabelled action run); the name you gave is untouched.
+    // The live backing speaks again (a relabelled script run); the name you gave is untouched.
     const rebuilt = mergeRecords(previous, [
       { id: "a", kind: "host", panes: ["a"], label: "Action (retry)", command: "gradle build" },
     ]);

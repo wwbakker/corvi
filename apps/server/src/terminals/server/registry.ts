@@ -56,7 +56,7 @@ export type WindowRecord = {
   readonly activePane: string;
   readonly label?: string;
   /** The name the user gave the window from its tab. Separate from `label`, which means "this is
-   * an action run": a named shell is still idle. Outlives the shell in the window; blank means
+   * a script run": a named shell is still idle. Outlives the shell in the window; blank means
    * no name at all. */
   readonly title?: string;
   /** The harness label this window's environment belongs to. */

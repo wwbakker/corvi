@@ -1,7 +1,7 @@
 /** The subagent profile vocabulary on the wire: what the Subagents page lists and edits.
  *
  * A profile is a template for a subagent instance — harness, model, effort and an initial
- * prompt. Like an action, it is one Markdown file with YAML frontmatter; the page edits the file
+ * prompt. Like a script or a prompt, it is one Markdown file with YAML frontmatter; the page edits the file
  * itself, so what it sends is the file's text. The profile's own parsed shape is
  * `@corvi/agents/subagent-profile`'s; this file is what the browser and the server share. */
 import { Schema } from "effect";

@@ -1,5 +1,5 @@
 /** The frontmatter block and the body below it, shared by every Markdown file Corvi reads as a
- * document with settings (actions, subagent profiles).
+ * document with settings (scripts, prompts, subagent profiles).
  *
  * A file without the `---` pair has no settings to read, whatever its body says. The raw
  * frontmatter text comes back too, so a caller can rewrite a body without reprinting what the

@@ -79,7 +79,7 @@ const isTextEntry = (element: HTMLElement): boolean =>
  * when it differs from the document, so a late load cannot jump the caret out of a sentence.
  * Callers keep their own save contract (load, debounce, flush): this only reports edits and
  * focus loss. Where the caret is comes out too (`onCaret`), for callers that read the document
- * as they go — the action editor follows its fields with it. Home and End move between line
+ * as they go — the script and prompt editors follow their fields with it. Home and End move between line
  * edges, which is what `@codemirror/commands`'
  * standard keymap binds on every platform — the behavior the notes widget used to implement
  * by hand.

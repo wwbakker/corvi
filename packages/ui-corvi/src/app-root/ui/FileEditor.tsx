@@ -103,7 +103,7 @@ export function FileEditor({
         <code>{file.path}</code>
         {file.problems && file.problems.length > 0 && <> — {file.problems.join("; ")}</>}
       </p>
-      <div className="action-editor">
+      <div className="file-editor-body">
         {view === "form" ? (
           <FieldForm specs={fields} text={draft} onText={onDraft} onField={setFormField} />
         ) : (

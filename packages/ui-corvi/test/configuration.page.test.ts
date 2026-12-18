@@ -32,7 +32,7 @@ const source = [
   "Look it over, then send it.",
   "",
 ].join("\n");
-const REVIEW = "default/actions/look-over.prompt.md";
+const REVIEW = "default/prompts/look-over.prompt.md";
 /** The default workspace, where these tests' own files are. */
 const HOME = { workspace: "default" } as const;
 /** A second local workspace, for a copy or a move out of the first. */
@@ -46,7 +46,7 @@ const configFiles = (): FakeConfigFiles =>
   fakeConfigFiles({
     workspaces: {
       default: [
-        ["actions/look-over.prompt.md", source],
+        ["prompts/look-over.prompt.md", source],
         ["subagents/mine.subagent.md", subagent],
         ["tools/setup.script.md", "---\nlabel: Set up\ntarget: new\n---\nbun install\n"],
       ],
@@ -108,23 +108,33 @@ test.skipIf(!usable)(
       expect(shipped).toContain(`Built-in/${name}`);
     expect(shipped.filter((path) => path?.startsWith("Built-in/") && path.split("/").length > 2)).toEqual([]);
 
-    // An action, by its extension: the Markdown source with the action's fields documented.
+    // A prompt, by its extension: the Markdown source with a prompt's fields documented, and none of
+    // a script's.
     await openReview(page);
     expect(await editorText(editor(page))).toBe(source);
-    const fields = await page.locator(".action-docs .field h4 code").allTextContents();
-    for (const name of ["label", "target", "phases", "enabled", "body"]) expect(fields).toContain(name);
+    const fieldNames = (): Promise<string[]> => page.locator(".field-docs .field h4 code").allTextContents();
+    const fields = await fieldNames();
+    for (const name of ["label", "target", "start", "submit", "phases", "enabled", "body"])
+      expect(fields).toContain(name);
+    for (const name of ["notify", "keepOpen", "onCreate", "kind"]) expect(fields).not.toContain(name);
     for (const control of ["Hide docs", "Cancel", "Save", "Delete"]) {
       await page.getByRole("button", { name: control }).waitFor();
     }
 
     // A subagent profile: its own fields.
     await openConfigFile(page, "default/subagents/mine.subagent.md");
-    await page.locator(".action-docs .field h4 code", { hasText: "harness" }).first().waitFor();
+    await page.locator(".field-docs .field h4 code", { hasText: "harness" }).first().waitFor();
 
-    // A workspace's file, wherever it is in its folder.
+    // A workspace's file, wherever it is in its folder: a script, with a script's fields and none of
+    // a prompt's.
     await openConfigFile(page, "default/tools/setup.script.md");
     await editorLoaded(editor(page));
     expect(await editorText(editor(page))).toContain("bun install");
+    await page.locator(".field-docs .field h4 code", { hasText: "onCreate" }).first().waitFor();
+    const scriptFields = await fieldNames();
+    for (const name of ["label", "target", "phases", "notify", "keepOpen", "onCreate", "enabled", "body"])
+      expect(scriptFields).toContain(name);
+    for (const name of ["start", "submit", "kind"]) expect(scriptFields).not.toContain(name);
   },
   60_000,
 );
@@ -251,10 +261,10 @@ test.skipIf(!usable)(
     const typed = "---\nlabel: Review it\ntarget: active\n---\nLook it over.\n";
     await fillEditor(editor(page), typed);
     await page.getByRole("button", { name: "Save" }).click();
-    await until(async () => files.text(HOME, "actions/look-over.prompt.md"), typed, budget(10_000));
+    await until(async () => files.text(HOME, "prompts/look-over.prompt.md"), typed, budget(10_000));
     expect(requests("PUT", "/api/files/save").at(-1)?.body).toMatchObject({
       root: { _tag: "workspace", workspace: "default" },
-      file: "actions/look-over.prompt.md",
+      file: "prompts/look-over.prompt.md",
       text: typed,
     });
     expect(
@@ -265,7 +275,7 @@ test.skipIf(!usable)(
     await fillEditor(editor(page), "no frontmatter at all");
     await page.getByRole("button", { name: "Save" }).click();
     await until(
-      async () => files.text(HOME, "actions/look-over.prompt.md"),
+      async () => files.text(HOME, "prompts/look-over.prompt.md"),
       "no frontmatter at all",
       budget(10_000),
     );
@@ -281,7 +291,7 @@ test.skipIf(!usable)(
   "leaving with unsaved edits asks first, and Save and leave writes them on the way out",
   async () => {
     const { page, files } = await openConfiguration();
-    const prompt = page.locator("dialog", { hasText: "Unsaved changes to actions/look-over.prompt.md" });
+    const prompt = page.locator("dialog", { hasText: "Unsaved changes to prompts/look-over.prompt.md" });
     await openReview(page);
     const guarded = "---\nlabel: Guarded\ntarget: active\n---\nHold these edits.\n";
     await fillEditor(editor(page), guarded);
@@ -297,7 +307,7 @@ test.skipIf(!usable)(
     await prompt.waitFor();
     await page.getByRole("button", { name: "Save and leave", exact: true }).click();
     await page.waitForFunction(() => location.pathname === "/");
-    expect(files.text(HOME, "actions/look-over.prompt.md")).toBe(guarded);
+    expect(files.text(HOME, "prompts/look-over.prompt.md")).toBe(guarded);
   },
   60_000,
 );
@@ -307,11 +317,11 @@ test.skipIf(!usable)(
   async () => {
     const { page, files } = await openConfiguration();
     await configRow(page, "default").click();
-    await configRow(page, "default/actions").click();
+    await configRow(page, "default/prompts").click();
     await configRow(page, REVIEW).waitFor();
     await menu(page, REVIEW, "Turn off");
     await until(
-      async () => files.text(HOME, "actions/look-over.prompt.md")?.includes("enabled: false"),
+      async () => files.text(HOME, "prompts/look-over.prompt.md")?.includes("enabled: false"),
       true,
       budget(10_000),
     );
@@ -321,7 +331,7 @@ test.skipIf(!usable)(
       budget(10_000),
     );
     await menu(page, REVIEW, "Turn on");
-    await until(async () => files.text(HOME, "actions/look-over.prompt.md"), source, budget(10_000));
+    await until(async () => files.text(HOME, "prompts/look-over.prompt.md"), source, budget(10_000));
   },
   60_000,
 );
@@ -359,7 +369,7 @@ test.skipIf(!usable)(
       },
     ]);
     await configRow(page, "default").click();
-    await configRow(page, "default/actions").click();
+    await configRow(page, "default/prompts").click();
     await menu(page, REVIEW, "Rename");
     const field = page.locator(".configuration-tree .fb-name-field input");
     await field.fill("looked-over.prompt.md");
@@ -373,19 +383,19 @@ test.skipIf(!usable)(
     await question.getByRole("button", { name: "Move and rewrite" }).click();
     await until(async () => files.moves().length, 1, budget(10_000));
     expect(files.moves()).toEqual([
-      { from: "actions/look-over.prompt.md", to: "actions/looked-over.prompt.md", rewrite: true },
+      { from: "prompts/look-over.prompt.md", to: "prompts/looked-over.prompt.md", rewrite: true },
     ]);
     await page.locator(".configuration-page .summary", { hasText: "1 reference rewritten" }).waitFor();
 
     // Leaving them moves all the same, and says so to the server.
-    await menu(page, "default/actions/looked-over.prompt.md", "Rename");
+    await menu(page, "default/prompts/looked-over.prompt.md", "Rename");
     await field.fill("again.prompt.md");
     await field.press("Enter");
     await question.getByRole("button", { name: "Move, leave them" }).click();
     await until(async () => files.moves().length, 2, budget(10_000));
     expect(files.moves()[1]).toEqual({
-      from: "actions/looked-over.prompt.md",
-      to: "actions/again.prompt.md",
+      from: "prompts/looked-over.prompt.md",
+      to: "prompts/again.prompt.md",
       rewrite: false,
     });
   },
@@ -397,15 +407,15 @@ test.skipIf(!usable)(
   async () => {
     const { page, files } = await openConfiguration();
     await configRow(page, "default").click();
-    await configRow(page, "default/actions").click();
+    await configRow(page, "default/prompts").click();
     // At the same path: the copy has the same identity there.
     await menu(page, REVIEW, "Copy to Team");
-    await until(async () => files.text(TEAM, "actions/look-over.prompt.md"), source, budget(10_000));
+    await until(async () => files.text(TEAM, "prompts/look-over.prompt.md"), source, budget(10_000));
 
     page.on("dialog", (dialog) => void dialog.accept());
     await openReview(page);
     await page.getByRole("button", { name: "Delete" }).click();
-    await until(async () => files.text(HOME, "actions/look-over.prompt.md"), undefined, budget(10_000));
+    await until(async () => files.text(HOME, "prompts/look-over.prompt.md"), undefined, budget(10_000));
     await page.locator(".configuration-editor .hint", { hasText: "Open a file" }).waitFor();
   },
   60_000,
@@ -496,7 +506,7 @@ test.skipIf(!usable)(
     expect((await items.allInnerTexts()).some((one) => one.startsWith("New"))).toBe(false);
     await page.keyboard.press("Escape");
     await configRow(page, "default").click();
-    await configRow(page, "default/actions").click({ button: "right" });
+    await configRow(page, "default/prompts").click({ button: "right" });
     await items.first().waitFor();
     for (const item of ["Rename", "Delete", "New prompt"])
       expect(await items.filter({ hasText: item }).isDisabled()).toBe(false);
@@ -519,7 +529,7 @@ test.skipIf(!usable)(
     );
     expect(await editorText(editor(page))).toContain("Look it over twice.");
     // Nothing was written behind the editor's back.
-    expect(files.text(HOME, "actions/look-over.prompt.md")).toBe(source);
+    expect(files.text(HOME, "prompts/look-over.prompt.md")).toBe(source);
   },
   60_000,
 );
@@ -536,13 +546,13 @@ test.skipIf(!usable)(
     await field.fill("renamed.prompt.md");
     await field.press("Enter");
     await until(
-      async () => files.text(HOME, "actions/renamed.prompt.md") !== undefined,
+      async () => files.text(HOME, "prompts/renamed.prompt.md") !== undefined,
       true,
       budget(10_000),
     );
     expect(await editorText(editor(page))).toBe(edited);
     await page.getByRole("button", { name: "Save" }).click();
-    await until(async () => files.text(HOME, "actions/renamed.prompt.md"), edited, budget(10_000));
+    await until(async () => files.text(HOME, "prompts/renamed.prompt.md"), edited, budget(10_000));
   },
   60_000,
 );
@@ -559,9 +569,9 @@ test.skipIf(!usable)(
     await page.keyboard.press("Enter");
     await dialog.locator(".fb-move-target", { hasText: "team" }).waitFor();
     await dialog.locator('button:has-text("Move here")').click();
-    await until(async () => files.text(HOME, "actions/team/look-over.prompt.md"), source, budget(10_000));
-    expect(files.text(HOME, "actions/look-over.prompt.md")).toBeUndefined();
-    await configRow(page, "default/actions/team/look-over.prompt.md").waitFor();
+    await until(async () => files.text(HOME, "prompts/team/look-over.prompt.md"), source, budget(10_000));
+    expect(files.text(HOME, "prompts/look-over.prompt.md")).toBeUndefined();
+    await configRow(page, "default/prompts/team/look-over.prompt.md").waitFor();
     expect(await editorText(editor(page))).toBe(source);
   },
   60_000,
@@ -580,7 +590,7 @@ test.skipIf(!usable)(
       },
     ]);
     await configRow(page, "default").click();
-    await configRow(page, "default/actions").click();
+    await configRow(page, "default/prompts").click();
     const question = page.locator("dialog.move-references-dialog");
     const moveToWorkspace = async (): Promise<void> => {
       await menu(page, REVIEW, "Cut");
@@ -595,13 +605,13 @@ test.skipIf(!usable)(
     expect(await question.getByRole("button", { name: "Move and rewrite" }).count()).toBe(0);
     await question.getByRole("button", { name: "Cancel" }).click();
     await question.waitFor({ state: "detached" });
-    expect(files.text(HOME, "actions/look-over.prompt.md")).toBe(source);
+    expect(files.text(HOME, "prompts/look-over.prompt.md")).toBe(source);
     expect(files.text(TEAM, "look-over.prompt.md")).toBeUndefined();
 
     await moveToWorkspace();
     await question.getByRole("button", { name: "Move anyway" }).click();
     await until(async () => files.text(TEAM, "look-over.prompt.md"), source, budget(10_000));
-    expect(files.text(HOME, "actions/look-over.prompt.md")).toBeUndefined();
+    expect(files.text(HOME, "prompts/look-over.prompt.md")).toBeUndefined();
   },
   60_000,
 );

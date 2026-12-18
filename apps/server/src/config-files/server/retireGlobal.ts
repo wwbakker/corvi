@@ -42,8 +42,8 @@ import {
 import { basename, dirname, join } from "node:path";
 import { Effect, Schema } from "effect";
 
-import { builtinActionsDir } from "@corvi/actions/node";
-import { splitFrontmatter } from "@corvi/actions/model";
+import { builtinScriptsAndPromptsDir } from "@corvi/scripts-and-prompts/node";
+import { splitFrontmatter } from "@corvi/markdown/frontmatter";
 import { WorkspaceId } from "@corvi/contracts/config";
 import { nameOfIdentity, type ConfigFileType } from "@corvi/contracts/config-files";
 import type { ConfigFile } from "@corvi/configuration/config";
@@ -245,7 +245,7 @@ const readIfThere = (path: string): string | undefined => {
 
 /** The shipped brief with another body: the legacy setting's text under the brief's frontmatter. */
 const briefWith = (body: string): string => {
-  const shipped = readFileSync(join(builtinActionsDir(), "brief.prompt.md"), "utf8");
+  const shipped = readFileSync(join(builtinScriptsAndPromptsDir(), "brief.prompt.md"), "utf8");
   const split = splitFrontmatter(shipped);
   return split === undefined ? body : `---\n${split.frontmatter}\n---\n${body}`;
 };

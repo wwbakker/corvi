@@ -10,7 +10,7 @@ import { type ComponentType, type JSX } from "react";
 
 import { workflowStepFields } from "@corvi/change-workflow/fields";
 import type { ConfigFileType } from "@corvi/contracts/config-files";
-import { ActionEditor } from "../actions/ActionEditor.tsx";
+import { PromptEditor, ScriptEditor } from "../scripts-and-prompts/editors.tsx";
 import { FieldDocs } from "../app-root/ui/FieldDocs.tsx";
 import { EditorChrome } from "../app-root/ui/EditorChrome.tsx";
 import { FileEditor, type EditorFile } from "../app-root/ui/FileEditor.tsx";
@@ -83,7 +83,7 @@ export function TextEditor({
       <p className="hint">
         <code>{file.path}</code>
       </p>
-      <div className="action-editor">
+      <div className="file-editor-body">
         <CodeEditor
           fill
           language={languageForFile(file.path)}
@@ -97,8 +97,8 @@ export function TextEditor({
 }
 
 const EDITORS: Readonly<Record<ConfigFileType, ComponentType<ConfigEditorProps>>> = {
-  script: ActionEditor,
-  prompt: ActionEditor,
+  script: ScriptEditor,
+  prompt: PromptEditor,
   subagent: ProfileEditor,
   harness: HarnessProfileEditor,
   step: StepEditor,

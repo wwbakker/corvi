@@ -62,7 +62,7 @@ export type RefreshOutcome = {
 
 /** What a checkout run reported back: the integration-level provisioning results, the
  * per-repository freshness outcomes, and the paths of the repositories whose checkout succeeded —
- * where `onCreate` actions may run, whatever happened to the others. */
+ * where `onCreate` scripts may run, whatever happened to the others. */
 export type ProvisionRun = {
   readonly provision: readonly ProvisionResult[];
   readonly refresh: readonly RefreshOutcome[];
@@ -233,7 +233,7 @@ export type SetReposResult =
        * repointed away from one, or left to dangle. One sentence each. */
       readonly notes: readonly string[];
       /** The repositories this edit gave a checkout — added, or changed and so made again: the
-       * ones whose `onCreate` actions run. */
+       * ones whose `onCreate` scripts run. */
       readonly checkedOut: readonly string[];
     }
   | { readonly _tag: "NeedsForce"; readonly needsForce: string[]; readonly reasons: ForceReason[] };

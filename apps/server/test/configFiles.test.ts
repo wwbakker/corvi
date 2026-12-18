@@ -290,16 +290,18 @@ test("a link that leads out of a workspace's folder is not one of its files", as
   await rm(elsewhere, { recursive: true, force: true });
 });
 
-test("the index says each file's own: twins and files of other types sharing a name", async () => {
-  await put("actions/twin.prompt.md", "---\nlabel: Twin prompt\n---\nHi.\n");
-  await put("actions/twin.script.md", "---\nlabel: Twin script\n---\necho hi\n");
+test("a script and a prompt at the same path are two files, each its own", async () => {
+  await put("tools/twin.prompt.md", "---\nlabel: Twin prompt\n---\nHi.\n");
+  await put("tools/twin.script.md", "---\nlabel: Twin script\n---\necho hi\n");
   const files = (await index()).files;
-  const prompt = files.find((file) => file.path === "actions/twin.prompt.md");
-  const script = files.find((file) => file.path === "actions/twin.script.md");
+  const prompt = files.find((file) => file.path === "tools/twin.prompt.md");
+  const script = files.find((file) => file.path === "tools/twin.script.md");
   expect(prompt).toMatchObject({ label: "Twin prompt" });
   expect(prompt?.problems).toBeUndefined();
   expect(script).toMatchObject({ label: "Twin script" });
-  expect(script?.problems?.join("; ")).toContain("rename one");
+  expect(script?.problems).toBeUndefined();
+  await rm(at("tools/twin.prompt.md"));
+  await rm(at("tools/twin.script.md"));
 });
 
 test("the index says which built-in a workspace file hides, and whether it is still the shipped text", async () => {
@@ -416,14 +418,16 @@ test("a template's step that names no file is said once, by the reference check"
   await rm(at("workflow-templates/orphan.workflow.yaml"));
 });
 
-test("the second twin is said to be one when the first does not parse", async () => {
-  await put("actions/deploy.prompt.md", "---\n---\n");
-  await put("actions/deploy.script.md", "---\nlabel: Deploy\n---\necho deploy\n");
+test("a prompt that does not parse says nothing about the script at its path", async () => {
+  await put("tools/deploy.prompt.md", "---\n---\n");
+  await put("tools/deploy.script.md", "---\nlabel: Deploy\n---\necho deploy\n");
   const files = (await index()).files;
-  const script = files.find((file) => file.path === "actions/deploy.script.md");
-  expect(script?.problems?.join("; ")).toContain("rename one");
-  await rm(at("actions/deploy.prompt.md"));
-  await rm(at("actions/deploy.script.md"));
+  const prompt = files.find((file) => file.path === "tools/deploy.prompt.md");
+  const script = files.find((file) => file.path === "tools/deploy.script.md");
+  expect(prompt?.problems?.length).toBeGreaterThan(0);
+  expect(script?.problems).toBeUndefined();
+  await rm(at("tools/deploy.prompt.md"));
+  await rm(at("tools/deploy.script.md"));
 });
 
 test("a step name two files have is said once on the template, with both paths", async () => {

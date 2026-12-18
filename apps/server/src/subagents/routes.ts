@@ -1,7 +1,7 @@
 /** The subagent routes: the profiles a change can run, and the instance operations
  * the CLI and the harness extension drive.
  *
- * Files are the source of truth for profiles, exactly like actions. Instances are the server's
+ * Files are the source of truth for profiles, exactly like scripts and prompts. Instances are the server's
  * own records and messages; the extension relays turns through `next`/`turn`, and the CLI drives
  * create/open/close/send/await/result. */
 import { Effect } from "effect";

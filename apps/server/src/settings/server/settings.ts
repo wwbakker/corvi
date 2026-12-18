@@ -265,6 +265,7 @@ export const writeSettings = (next: Settings): Effect.Effect<SettingsView, BadRe
         // The conversions' records are Corvi's own bookkeeping, never the page's.
         typedFilesConverted: stored.typedFilesConverted,
         globalFilesRetired: stored.globalFilesRetired,
+        scriptsAndPromptsSplit: stored.scriptsAndPromptsSplit,
       }) ?? {}) as ConfigFile;
     });
 

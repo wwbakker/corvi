@@ -142,9 +142,8 @@ const knownOf = (
   availability: AvailabilityInputs,
 ): ReadonlyMap<string, Known> => {
   const known = new Map<string, Known>();
-  // A file of another type can share an identity (`review.step.md` beside `review.subagent.md`),
-  // and two action files can share one (a script and a prompt both named `setup`): what is known
-  // is per kind, and what two reports say of one file is both of it.
+  // A file of another type can share an identity (`review.step.md` beside `review.subagent.md`):
+  // what is known is per kind, and what two reports say of one file is both of it.
   const put = (key: string, value: Known): void => {
     const before = known.get(key);
     known.set(
@@ -173,23 +172,18 @@ const knownOf = (
     }
   };
 
-  // Each action type on its own, so a file's label and problems are its own; then the twins, as
-  // the menu's discovery tells them: the first of a script and a prompt with one name stands, and
-  // the other is skipped under the same key.
-  for (const type of ["script", "prompt"] as const) {
-    const actions = read.actionsOfType[type];
-    for (const one of actions.all) {
+  for (const [type, discovery] of [
+    ["script", read.scripts],
+    ["prompt", read.prompts],
+  ] as const) {
+    for (const one of discovery.all) {
       put(knownKey(type, one.key), {
-        label: one.action.label,
-        ...(one.action.enabled ? {} : { enabled: false }),
+        label: one.value.label,
+        ...(one.value.enabled ? {} : { enabled: false }),
         problems: [],
       });
     }
-    skippedFrom(type, actions.skipped);
-  }
-  for (const one of read.actions.skipped) {
-    if (one.kind !== undefined)
-      put(knownKey(one.kind === "command" ? "script" : "prompt", one.key), { problems: one.reasons });
+    skippedFrom(type, discovery.skipped);
   }
 
   // As a start resolves it: its base with the profile's fields over it, else its own `harness:`. A

@@ -994,17 +994,23 @@ test.skipIf(!usable)(
       await route.continue();
     });
 
-    await tabs.nth(0).click();
-    await tabs.nth(1).click();
+    // Away from the window the change is on, then straight back, whichever tab the earlier tests
+    // left current. A tab turns current only when the server answers, so `back` is current before
+    // the clicks as well as after: the end state alone proves nothing. Wait for the second selection
+    // to leave — it goes once the held first one has answered — and then for the page to settle on
+    // it; the held answer, older, must not have rolled it back.
+    await awaitAttached(page);
+    const current = await page.locator(".window-tab.current").getAttribute("data-window-index");
+    const back = current ?? "1";
+    const away = back === "0" ? "1" : "0";
+    await page.locator(`.window-tab[data-window-index="${away}"]`).click();
+    await page.locator(`.window-tab[data-window-index="${back}"]`).click();
+    await until(async () => posts >= 2, true, budget(20_000));
     await until(
       () => page.locator(".window-tab.current").getAttribute("data-window-index"),
-      "1",
+      back,
       budget(20_000),
     );
-    // Let the held response arrive: it belongs to the older selection and must not roll it back.
-    await Bun.sleep(1500);
-    expect(await page.locator(".window-tab.current").getAttribute("data-window-index")).toBe("1");
-    expect(posts).toBeGreaterThanOrEqual(2);
     await page.close();
   },
   120_000,

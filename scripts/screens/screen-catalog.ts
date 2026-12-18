@@ -292,12 +292,12 @@ export const SURFACES: readonly Surface[] = [
     ready: '.configuration-tree [data-path="Built-in"]',
   },
   {
-    // An action open beside the tree: the Markdown source with the fields' documentation.
-    name: "configuration-action-editor",
+    // A prompt open beside the tree: the Markdown source with the fields' documentation.
+    name: "configuration-prompt-editor",
     route: "/configuration",
     ready: '.configuration-tree [data-path="Built-in"]',
     setup: async (page: Page): Promise<void> => {
-      await openFirstConfigFile(page, "default", "actions");
+      await openFirstConfigFile(page, "default", "prompts");
       await page.waitForSelector(".configuration-editor .md-editor .cm-content");
     },
   },

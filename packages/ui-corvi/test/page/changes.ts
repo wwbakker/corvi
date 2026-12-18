@@ -4,12 +4,12 @@
  * /api/changes`, the wizard) or a test adds — landing in the same list, so the page reads them
  * back as it would from a server.
  *
- * Each change's page is a fresh install's: its two actions, and the review extension's tab. Only
+ * Each change's page is a fresh install's: its two prompts, and the review extension's tab. Only
  * what the pages read is modelled: a created change is recorded as asked, with no provisioning, and
  * its plan is what it was created with.
  */
 import type { ChangeWireDto, CreateChangeBodyDto, ProvisionedChangeDto } from "@corvi/contracts/api";
-import type { ActionSummaryDto } from "@corvi/contracts/actions";
+import type { PromptSummaryDto, RunResultDto } from "@corvi/contracts/scripts-and-prompts";
 import { change as defaultChange, changePage } from "./answers.ts";
 import type { FakeHandler } from "./server.ts";
 
@@ -21,20 +21,19 @@ export type FakeChanges = {
   readonly get: (id: string) => ChangeWireDto | undefined;
 };
 
-/** The actions a change's page offers: the two a fresh install has. */
-const actions: ActionSummaryDto[] = [
+/** The prompts a change's page offers: the two a fresh install has, as they ship (each into the
+ * agent you are on). It has no script. */
+const prompts: PromptSummaryDto[] = [
   {
     key: "builtin:brief",
     label: "Send PLAN.md instructions",
-    kind: "prompt",
-    target: "agent",
+    target: "active",
     source: "builtin",
   },
   {
     key: "builtin:workflow",
     label: "Follow the workflow",
-    kind: "prompt",
-    target: "agent",
+    target: "active",
     source: "builtin",
   },
 ];
@@ -76,12 +75,17 @@ export const fakeChanges = (
         });
       }
       const at = /^\/api\/changes\/([^/]+)(\/.*)?$/.exec(request.path);
-      if (at === null || request.method !== "GET") return undefined;
+      if (at === null) return undefined;
+      // A script or a prompt run lands in a new window, as the server says when it opens one.
+      if (request.method === "POST" && (at[2] === "/scripts" || at[2] === "/prompts"))
+        return { submitted: true, started: true, window: { id: "@2", label: "run" } } satisfies RunResultDto;
+      if (request.method !== "GET") return undefined;
       const id = decodeURIComponent(at[1]!);
       const found = changes.get(id);
       if (found === undefined) return undefined;
       if (at[2] === undefined) return found;
-      if (at[2] === "/actions") return actions;
+      if (at[2] === "/prompts") return prompts;
+      if (at[2] === "/scripts") return [];
       // The review extension's tab, as a fresh install has it: the change row's keys count it.
       if (at[2] === "/tabs")
         return { tabs: [{ id: "review", title: "Files", extension: "review", layout: "full" }] };

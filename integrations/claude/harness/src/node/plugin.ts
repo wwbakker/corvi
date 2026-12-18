@@ -2,7 +2,7 @@
  *
  * Claude Code loads a plugin folder named in `CLAUDE_CODE_PLUGIN_DIRS` (path-delimited, the
  * environment twin of `--plugin-dir`), so every Corvi pane names this checkout's plugin there.
- * Any `claude` started in a pane — a harness window, an action, one typed into a shell — reports
+ * Any `claude` started in a pane — a harness window, a script, one typed into a shell — reports
  * to Corvi, and nothing is installed into `~/.claude`. Outside a Corvi pane the variable is not
  * set and Claude Code is untouched. */
 import { delimiter } from "node:path";

@@ -3,14 +3,15 @@
  * halt, halt before what comes next, jump to another step, turn the workflow off — without opening
  * the Workflow tab. While the workflow is disabled the button stays, muted, to enable it again.
  *
- * Its first entry hands the workflow to the agent: the `workflow` action, which pastes a prompt
- * telling the agent to read the workflow and its current step through Corvi's tools, and go on. */
+ * Its first entry hands the workflow to the agent: the `workflow` prompt, which it pastes
+ * to tell the agent to read the workflow and its current step through Corvi's tools, and go on. */
 import { type JSX, type RefObject, useState } from "react";
 
 import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
 import { qualifiedLabelOf } from "@corvi/change-workflow/blocks";
 import { edgesFrom } from "@corvi/change-workflow/validate";
-import { ActionsMenu, type Action } from "../app-root/ui/ActionsMenu.tsx";
+import { Menu, type MenuItem } from "../app-root/ui/Menu.tsx";
+import type { NamedPrompt } from "../scripts-and-prompts/menu.ts";
 import { DoneDialog, waysToFinish } from "./WorkflowDialogs.tsx";
 import { useChangeWorkflow } from "./useChangeWorkflow.ts";
 
@@ -34,11 +35,11 @@ export function WorkflowStepButton({
   blocked?: boolean;
   /** Open the change's Workflow tab. */
   onOpen: () => void;
-  /** The `workflow` action, when a scope has one: running it points the agent at the workflow.
+  /** The `workflow` prompt, when a scope has one: running it points the agent at the workflow.
    * When it does not fit the window you are on (a prompt for the window you are on, which is a
    * shell), it is named but disabled, with the reason. */
-  follow?: { readonly label: string; readonly fits: boolean; readonly run: () => void };
-  /** The menu opened: the action list is read again, so an edited action shows. */
+  follow?: NamedPrompt;
+  /** The menu opened: the prompt list is read again, so an edited prompt shows. */
   onMenuOpen?: () => void;
   /** The menu's button, for the leader key that opens it. */
   triggerRef?: RefObject<HTMLButtonElement | null>;
@@ -56,11 +57,11 @@ export function WorkflowStepButton({
   if (!workflow.active && workflow.status !== "finished") {
     return (
       <>
-        <ActionsMenu
+        <Menu
           className="workflow-step off"
           {...(triggerRef === undefined ? {} : { triggerRef })}
           label="○ Workflow disabled"
-          actions={[
+          items={[
             {
               label: `Enable (at ${label})`,
               title: "follow the workflow again, from where it was",
@@ -83,14 +84,14 @@ export function WorkflowStepButton({
   const nextStep = next === undefined ? undefined : workflow.steps.find((one) => one.id === next);
   const ways = waysToFinish(workflow).filter((way) => way.outcome !== undefined);
 
-  const actions: Action[] = [];
+  const actions: MenuItem[] = [];
   if (follow !== undefined && workflow.status !== "finished") {
     actions.push({
       label: follow.label,
-      title: follow.fits
-        ? "paste a prompt into this window's agent: read the workflow and its current step, and go on"
-        : "Switch to an agent's window first: this prompt goes into the window you are on",
-      disabled: blocked || !follow.fits,
+      title:
+        follow.whyNot ??
+        "paste a prompt into this window's agent: read the workflow and its current step, and go on",
+      disabled: blocked || follow.whyNot !== undefined,
       onSelect: follow.run,
     });
   }
@@ -151,11 +152,11 @@ export function WorkflowStepButton({
 
   return (
     <>
-      <ActionsMenu
+      <Menu
         className={`workflow-step ${workflow.status}`}
         {...(triggerRef === undefined ? {} : { triggerRef })}
         label={label}
-        actions={actions}
+        items={actions}
         {...(onMenuOpen === undefined ? {} : { onOpen: onMenuOpen })}
       />
       {state.problem && (

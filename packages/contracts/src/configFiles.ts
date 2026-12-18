@@ -14,16 +14,10 @@ import { Schema } from "effect";
 
 import { FileRootRefSchema } from "./files.ts";
 
-/** The file types Corvi reads. A script (a shell command Corvi runs) and a prompt (text it sends to
- * an agent) are the two kinds of action: the action menu offers both, and the extension says which
- * one a file is. */
+/** The file types Corvi reads. A script is a shell command Corvi runs; a prompt is text it sends to
+ * an agent. The change's menu offers both. */
 export const CONFIG_FILE_TYPES = ["script", "prompt", "harness", "subagent", "step", "workflow"] as const;
 export type ConfigFileType = (typeof CONFIG_FILE_TYPES)[number];
-
-/** The types the action menu runs, and the kind of action each one is. */
-export const ACTION_FILE_KINDS = { script: "command", prompt: "prompt" } as const;
-export type ActionFileType = keyof typeof ACTION_FILE_KINDS;
-export const isActionFileType = (type: ConfigFileType): type is ActionFileType => type in ACTION_FILE_KINDS;
 
 /** Each type's extension, the dot included. */
 export const CONFIG_FILE_EXTENSIONS: Readonly<Record<ConfigFileType, string>> = {
@@ -146,3 +140,20 @@ export const ConfigMovedSchema = Schema.Struct({
   rewritten: Schema.Number,
 });
 export type ConfigMoved = typeof ConfigMovedSchema.Type;
+
+/** Whether a checkout's `.corvi/` still has the old `actions/` folder, from before scripts and
+ * prompts had folders of their own. */
+export const ActionsFolderSchema = Schema.Struct({ present: Schema.Boolean });
+export type ActionsFolder = typeof ActionsFolderSchema.Type;
+
+/** Move a checkout's `.corvi/actions/` apart: its scripts to `scripts/`, its prompts to `prompts/`. */
+export const ActionsSplitBodySchema = Schema.Struct({ root: FileRootRefSchema });
+export type ActionsSplitBody = typeof ActionsSplitBodySchema.Type;
+
+/** What the move did, paths inside `.corvi/`: what moved where, and what stayed, with why (its
+ * place is taken, or a folder on the way is a link). */
+export const ActionsSplitSchema = Schema.Struct({
+  moved: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String })),
+  left: Schema.Array(Schema.Struct({ path: Schema.String, why: Schema.String })),
+});
+export type ActionsSplit = typeof ActionsSplitSchema.Type;

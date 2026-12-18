@@ -60,7 +60,7 @@ const merged = (raw: RawWindow): WindowPresentation =>
  * order across them); what nobody answered, the core says:
  *
  * - the base name is where the window is now (`place`, the directory its shell announced), then
- *   the terminal's own title, then the directory it was opened in, or the label an action gave
+ *   the terminal's own title, then the directory it was opened in, or the label a script gave
  *   it; a prompt that announces its cwd is what keeps a window named while a command takes the
  *   title over;
  * - a name you gave replaces all of that and is not extended with what is running; a split

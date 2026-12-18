@@ -1,6 +1,6 @@
 import { type JSX, useState } from "react";
 import type { WidgetItem } from "../../app-root/api.ts";
-import { ActionsMenu } from "../../app-root/ui/ActionsMenu.tsx";
+import { Menu } from "../../app-root/ui/Menu.tsx";
 import { Progress } from "../../app-root/ui/Progress.tsx";
 import { ago } from "../../domain/time.ts";
 import { moment } from "../../app-root/moment.ts";
@@ -63,10 +63,10 @@ export function Item({
         {item.progress && <Progress {...item.progress} />}
         <span className="spacer" />
         {item.menu?.length ? (
-          <ActionsMenu
+          <Menu
             className="dots"
             label="⋯"
-            actions={item.menu.map((a) => ({
+            items={item.menu.map((a) => ({
               label: a.label,
               disabled: busy,
               onSelect: () => {

@@ -9,11 +9,18 @@ import { operation } from "./types.ts";
 
 const NoParameters = Schema.Struct({});
 
-export const actionProfileList = configFileList({
-  name: "action.profile.list",
-  cliPath: ["action", "profile", "list"],
-  noun: "script and prompt",
-  types: ["script", "prompt"],
+export const scriptFileList = configFileList({
+  name: "script.files",
+  cliPath: ["script", "files"],
+  noun: "script",
+  types: ["script"],
+});
+
+export const promptFileList = configFileList({
+  name: "prompt.files",
+  cliPath: ["prompt", "files"],
+  noun: "prompt",
+  types: ["prompt"],
 });
 
 export const subagentProfileList = operation({
@@ -162,7 +169,8 @@ export const workspaceList = operation({
 });
 
 export const SETUP_OPERATIONS = [
-  actionProfileList,
+  scriptFileList,
+  promptFileList,
   subagentProfileList,
   harnessList,
   harnessProfileList,

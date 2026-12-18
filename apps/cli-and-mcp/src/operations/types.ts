@@ -19,7 +19,8 @@ export type ToolGroup =
   | "change"
   | "workflow"
   | "subagent"
-  | "action"
+  | "script"
+  | "prompt"
   | "terminal"
   | "browser"
   | "setup"
@@ -45,7 +46,7 @@ export type NonOrchestratorToolGroup = Exclude<ToolGroup, OrchestratorToolGroup>
  *
  * In a group the orchestrator's pane has, every operation says whether that pane is offered it
  * (`orchestrator`). It starts changes and watches them; it does not work inside one, so a change's
- * workflow, subagents, actions, repositories and lifecycle are not its to drive, and an entry becomes
+ * workflow, subagents, scripts, prompts, repositories and lifecycle are not its to drive, and an entry becomes
  * a change only through `orchestrator.start` (which also holds the cap), never through
  * `feedback.convert`. */
 export type Audience =
@@ -124,7 +125,7 @@ export type Outcome = {
 };
 
 export type Operation<P> = {
-  /** Unique and stable, dot-separated in CLI order: `subagent.await`, `action.profile.write`. */
+  /** Unique and stable, dot-separated in CLI order: `subagent.await`, `harness.profile.list`. */
   readonly name: string;
   /** The CLI words that name it: `["subagent", "await"]`. */
   readonly cliPath: readonly string[];

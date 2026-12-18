@@ -119,7 +119,7 @@ composes them). So this half can be tested against a real host without the Corvi
 - `registry.ts` + `windows.ts` — the persisted registry (`stateDir()/terminal-windows.json`): a
   **window** is an opaque id holding an ordered list of **panes** (host session ids) and an active
   pane, plus a label, a user-given title, the active flag, order and activity. `label` marks a window
-  as an action run (`@corvi_action` publishes it); `title` is the name the user gave from the tab,
+  as a script run (`@corvi_command` publishes it); `title` is the name the user gave from the tab,
   deliberately separate so a named shell is still an idle shell. `rebuild` merges the live host
   sessions into the saved records — it adopts a live pane whose metadata names an existing window (a
   split that crashed before its record was saved), and a pane the user closed is tombstoned so a pty
@@ -127,7 +127,7 @@ composes them). So this half can be tested against a real host without the Corvi
   `new`/`select`/`move`/`rename`/`close` and `split`/`close-pane`/`focus-pane` mutate it, and opening a pane
   creates its screen. This is what the tab strip and navigation read; the page still renders one
   pane per window until 5b composes the grid. A window is created only by an explicit open — the
-  `+` dialog, a split, a harness window, or the one an action run opens for a change that has none
+  `+` dialog, a split, a harness window, or the one a script run opens for a change that has none
   (`ensureActiveHostWindow`); attaching never creates one. Every creation announces the `windows`
   event from `openHostWindow`/`splitPaneAsync`, so a window that comes and goes between two of the
   watcher's looks is still heard.
@@ -141,8 +141,8 @@ composes them). So this half can be tested against a real host without the Corvi
   only.
 - `status.ts` — the agent-status store: `working`/`waiting`/`clear`, validated, incarnation-keyed,
   cleared when the session exits.
-- `action-sessions.ts` — host-backed action delivery (open a window running a command, bracketed
-  paste, submit).
+- `run-sessions.ts` — host-backed script and prompt delivery (open a window running a command,
+  bracketed paste, submit).
 - `typing.ts` — a subagent whose harness has no relay inside (claude, agy) gets each message typed into its
   pane: a paste, then the return.
 - `presenter.ts` — merges registry windows + status into the `PresentedWindow` shape, using the
@@ -223,10 +223,10 @@ failed read skips the tick and is never "no agents". The state lives in server m
 change to it is announced as the `power` event (a remote's arrives under the `source` envelope),
 so an open page refetches `GET /api/power`.
 
-## Actions
+## Scripts and prompts
 
-`packages/actions/src/deliver.ts` gets a host-backed `ActionSessions`: a new run opens a window
-running the action command, the prompt is a bracketed write, submit is Enter, and `keepOpen`/
+`packages/scripts-and-prompts/src/deliver.ts` gets a host-backed `RunSessions`: a new run opens a window
+running the script's command, the prompt is a bracketed write, submit is Enter, and `keepOpen`/
 `notify` ride on the window record so a finished command freezes over its output. A run with
 `notify: true` and `keepOpen: false` is kept only when it fails (`"on-failure"`); a successful one
 leaves the list, and the watcher announces its end from the dead session the host retains. A run

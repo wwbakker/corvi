@@ -238,7 +238,7 @@ export const issuesLayer = (workspace: WorkspaceShape): Layer.Layer<Issues, neve
 
 export const terminalSessionsLayer: Layer.Layer<TerminalSessions> = Layer.succeed(TerminalSessions, {
   stop: (changeId) =>
-    // Every terminal is a host session now (interactive shells, action runs and subagents), so
+    // Every terminal is a host session now (interactive shells, script runs and subagents), so
     // one stop ends them all; a completed change keeps no shell running.
     Effect.tryPromise({
       try: () => stopHostTerminals(changeOwner(changeId)),

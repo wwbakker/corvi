@@ -9,7 +9,7 @@
  * runs and the arguments it was given to a file named after its directory, the change's, and then
  * waits, so its window stays open until the host is stopped.
  *
- * The sample repository carries an `onCreate` action that keeps its window open, so each new change
+ * The sample repository carries an `onCreate` script that keeps its window open, so each new change
  * already has a window when the agent's opens. That is what makes the agent's intent visible: a
  * change's only window is always the active one, whatever opened it.
  */
@@ -39,13 +39,13 @@ beforeAll(async () => {
   tmp = await testTempDir("agent-start");
   repo = await gitRepo(tmp, "sample-repo");
   // Opened in the background before the agent, in every new worktree of the repository.
-  await mkdir(join(repo, ".corvi", "actions"), { recursive: true });
+  await mkdir(join(repo, ".corvi", "scripts"), { recursive: true });
   await writeFile(
-    join(repo, ".corvi", "actions", "hold.script.md"),
-    "---\nlabel: Hold a window\nkind: command\ntarget: new\nkeepOpen: true\nonCreate: true\n---\nsleep 600\n",
+    join(repo, ".corvi", "scripts", "hold.script.md"),
+    "---\nlabel: Hold a window\ntarget: new\nkeepOpen: true\nonCreate: true\n---\nsleep 600\n",
   );
   await runSh(["git", "add", "."], repo);
-  await commitIn(repo, "an action that holds a window");
+  await commitIn(repo, "a script that holds a window");
   logDir = join(tmp, "fake-pi-runs");
   await mkdir(logDir, { recursive: true });
   const fakeBin = join(tmp, "bin");
@@ -93,13 +93,13 @@ const fakePiRun = async (changeId: string): Promise<readonly string[]> => {
   return text.split("\n").filter((line) => line.length > 0);
 };
 
-/** One harness window was opened in the change beside the action's, taking the active tab or not
+/** One harness window was opened in the change beside the script's, taking the active tab or not
  * as `intent` says, and the harness in it was started in the change's directory on the workflow's
  * prompt for this change. */
 const expectAgentStarted = async (changeId: string, intent: "activate" | "background"): Promise<void> => {
   const run = await fakePiRun(changeId);
   expect(run[0]).toEndWith(join("changes", changeId));
-  // The prompt comes after `--` on the harness's command line: the "workflow" action's text,
+  // The prompt comes after `--` on the harness's command line: the "workflow" prompt's text,
   // rendered for this change.
   const separator = run.indexOf("--");
   expect(separator).toBeGreaterThan(0);
@@ -113,7 +113,7 @@ const expectAgentStarted = async (changeId: string, intent: "activate" | "backgr
   expect(agents).toHaveLength(1);
   expect(agents[0]?.harness).toBe("builtin:pi");
   expect(agents[0]?.active).toBe(intent === "activate");
-  // Exactly one window is active: the agent's, or the action's it left in front.
+  // Exactly one window is active: the agent's, or the script's it left in front.
   expect(windows.filter((window) => window.active)).toHaveLength(1);
 };
 
@@ -169,6 +169,6 @@ test("the orchestrator's start turns a marked entry into a change with its agent
     readonly problem?: string;
   };
   expect(body).toEqual({ changeId: body.changeId, entryId: entry, started: true });
-  // Started for the user, not by them: the action's window keeps the active tab.
+  // Started for the user, not by them: the script's window keeps the active tab.
   await expectAgentStarted(body.changeId, "background");
 }, 120_000);

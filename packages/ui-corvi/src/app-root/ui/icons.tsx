@@ -281,7 +281,7 @@ export function ChangesIcon({ title }: { title: string }): JSX.Element {
   );
 }
 
-/** Actions: something run, not something read. */
+/** A prompt: something sent to be acted on, not something read. */
 export function BoltIcon({ title }: { title: string }): JSX.Element {
   return (
     <svg

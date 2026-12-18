@@ -81,7 +81,7 @@ const settingsFields = {
   terminalLinkClick: Schema.optional(Schema.String),
   /** What a left click on a web link in Corvi's own pages does, the same way. */
   pageLinkClick: Schema.optional(Schema.String),
-  /** Retired: the text that used to replace the `brief` action's body. The server moves it into
+  /** Retired: the text that used to replace the `brief` prompt's body. The server moves it into
    * a `brief.prompt.md` of the user's on its next start (`config-files/server/retireGlobal.ts`) and
    * drops the key. */
   ideationPrompt: Schema.optional(Schema.String),
@@ -215,6 +215,10 @@ export const ConfigFile = Schema.Struct({
    * were retired: the user's files copied into each workspace, the stored references to them
    * rewritten. Done once. Bookkeeping, like `typedFilesConverted`. */
   globalFilesRetired: Schema.optional(Schema.Boolean),
+  /** Whether each workspace's `actions/` folder was split into `scripts/` and `prompts/`, and the
+   * `kind:` line its files no longer need taken out. Done once. Bookkeeping, like
+   * `typedFilesConverted`. */
+  scriptsAndPromptsSplit: Schema.optional(Schema.Boolean),
   workspaces: Schema.optional(Schema.mutable(Schema.Array(Schema.Any))),
 });
 export type ConfigFileDto = typeof ConfigFile.Type;

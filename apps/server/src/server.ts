@@ -18,7 +18,7 @@ import { integrationRoutes } from "./integrations/routes.ts";
 import { appRootRoutes } from "./app-root/routes.ts";
 import { identityRoutes } from "./app-root/identity.ts";
 import { pruneInstanceRecords, removeInstanceRecord, writeInstanceRecord } from "./app-root/instance.ts";
-import { actionsRoutes } from "./actions/routes.ts";
+import { scriptsAndPromptsRoutes } from "./scripts-and-prompts/routes.ts";
 import { changeRoutes } from "./change/routes.ts";
 import { changeWorkflowRoutes } from "./change-workflow/routes.ts";
 import { repositoriesRoutes } from "./change/repositories-route.ts";
@@ -64,6 +64,7 @@ import { putCliOnPath } from "./capabilities/env.ts";
 import { commandAvailable } from "./capabilities/os.ts";
 import { ID, env } from "@corvi/configuration/node";
 import { retireGlobalFiles } from "./config-files/server/retireGlobal.ts";
+import { splitScriptsAndPrompts } from "./config-files/server/scriptAndPromptFolders.ts";
 import { watchConfigFile } from "./settings/server/configWatch.ts";
 import { configFileSignature, reloadConfig } from "./workspace/server/index.ts";
 
@@ -132,7 +133,7 @@ const routes: Record<string, unknown> = {
   ...appRootRoutes,
   ...identityRoutes,
   ...appUpdateRoutes(appUpdate),
-  ...actionsRoutes,
+  ...scriptsAndPromptsRoutes,
   ...changeRoutes,
   ...changeWorkflowRoutes,
   ...repositoriesRoutes,
@@ -230,9 +231,11 @@ await inAppScope(
         } satisfies GatewayTimeouts,
       }),
     );
-    // Global's configuration files become each workspace's, once; the config reloads with the
-    // record of it and the references it rewrote.
+    // Global's configuration files become each workspace's, once; then each workspace's old
+    // `actions/` folder splits into `scripts/` and `prompts/`, once. The config reloads with the
+    // record of both and the references the first rewrote.
     yield* retireGlobalFiles;
+    yield* splitScriptsAndPrompts;
     yield* reloadConfig;
     // Closed before the runtime is uninstalled: the last save still reads it.
     yield* Effect.addFinalizer(() => cache.save().pipe(Effect.ignore));

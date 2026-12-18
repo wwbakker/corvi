@@ -21,7 +21,7 @@ import { availabilitySuffix, statusOf } from "./sources/sourceOwner.ts";
 import { draftLabel, type Draft } from "../wizard/draft.ts";
 import { setPref } from "./prefs.ts";
 import { ALL, type Workspace } from "../workspace/client/workspaces.ts";
-import { ActionsMenu } from "./ui/ActionsMenu.tsx";
+import { Menu } from "./ui/Menu.tsx";
 import { RavenMark } from "./ui/RavenMark.tsx";
 import type { AppUpdateStatus } from "../app-update/model.ts";
 import { coloursOf } from "../domain/theme.ts";
@@ -455,7 +455,7 @@ export function Sidebar({
         {changes && live.length === 0 && <p className="hint">nothing in progress</p>}
       </div>
 
-      {/* Not under a change, because they are not about one: the core's own Actions page first,
+      {/* Not under a change, because they are not about one: the core's own Configuration view first,
           then the extensions' pages, offered as the server lists them — a context without the
           extension has no entry, not an empty one. Settings stays hardcoded below: it is the
           core's own too, but where you go once in a while rather than while working. */}
@@ -464,11 +464,11 @@ export function Sidebar({
         {/* Which client's world this is. It sits with the section's entries, below the changes:
             everything under it is what that context contains. Always shown, even with one
             workspace: which context you are in should be visible, not implied. */}
-        <ActionsMenu
+        <Menu
           className="workspace"
           triggerRef={workspaceRef}
           label={`${chosenWorkspace?.name ?? "All work"}${chosenWorkspace === undefined ? "" : availabilitySuffix(statusOfWorkspace(chosenWorkspace))} ▾`}
-          actions={[
+          items={[
             ...workspaces.map((w) => ({
               label: `${w.name}${availabilitySuffix(statusOfWorkspace(w))}`,
               disabled: w.id === chosen,

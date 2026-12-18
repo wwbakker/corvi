@@ -23,7 +23,7 @@ packages/
   repositories/           Git repositories, branches, worktrees and local review
   terminals/              terminal sessions, windows and attachment
   agents/                 Corvi-facing agent-session capabilities
-  actions/                named actions from files, delivered to terminal sessions
+  scripts-and-prompts/    scripts and prompts from files, delivered to terminal sessions
   shell/                  subprocess execution capability
   workflows/              application operations and their required provider ports
   client/                 typed network operations for browser consumers
@@ -75,9 +75,9 @@ unrelated issue, build, and agent operations.
 | `repositories` | Repository facts, branches, worktree operations, safety assessment, diffs, commits and captured work (patches) | Corvi change-directory policy, persisted changes, GitHub calls or widgets |
 | `terminals` | The vocabulary shared by server and page (the CSI u sequences a terminal cannot encode, the command option names, the pure window presenters); the terminal host process; and the session bridge a page's socket drives (host connection, server screens, snapshots) | Agent conversation identity, change transitions or notifications policy |
 | `agents` | Corvi-facing session identity, supported capabilities, prompts, status, the transcripts port and the layer over every harness's store (each store, and where its harness keeps its sessions, is that harness's own); and the harness contract (`@corvi/agents/harnesses`) the implementations in `integrations/<harness>/harness` fulfil; it names no harness (`bun run boundaries` checks it) | A provider's SDK types or the assumption that every agent is a terminal |
-| `actions` | Action files and their vocabulary, scope precedence, placeholder rendering, delivery to terminal sessions | Terminal/session mechanics, change lifecycle, HTTP handlers or JSX |
+| `scripts-and-prompts` | Script and prompt files and their vocabularies, scope precedence, placeholder rendering, delivery to terminal sessions | Terminal/session mechanics, change lifecycle, HTTP handlers or JSX |
 | `change-workflow` | A change's own workflow (its step graph, pointer and history), workflow templates and workflow steps: parsing, the one validator, the moves and edits, the agent's guide text, and scope discovery of the files | Phases, launching or messaging agents, HTTP, or the canvas |
-| `workflows` | Create/provision/complete/cancel, multi-repository operations, overview aggregation and action orchestration | Vendor CLI/HTTP encoding, storage primitives, JSX or HTTP responses |
+| `workflows` | Create/provision/complete/cancel, multi-repository operations, overview aggregation and script and prompt orchestration | Vendor CLI/HTTP encoding, storage primitives, JSX or HTTP responses |
 | `integrations/*` | External authentication, transport, decoding and provider-specific operations | Change lifecycle policy, HTTP handlers for Corvi, or rendering cards |
 | `client` | Named network operations, decoding, cancellation and transport failures | Backend implementation imports or application startup |
 | `ui-corvi` | The Corvi UI in the page: the app shell, the change pages, dashboard, settings, wizard, workflow, editors and the integrations' client halves; the page's stylesheet and the host contract the desktop app implements; a slot for the change's terminal | The terminal pane (it declares the slot; the app fills it), the bundle, fonts and the HTML |
@@ -101,7 +101,7 @@ changes -> contracts
 repositories -> contracts
 terminals -> contracts, configuration
 agents -> contracts, markdown
-actions -> contracts, markdown, terminals
+scripts-and-prompts -> contracts, markdown, terminals
 change-workflow -> contracts, markdown
 shell -> contracts
 workflows -> contracts, configuration, changes, repositories, terminals, agents
@@ -110,7 +110,7 @@ integrations/<harness>/harness -> agents, contracts
 client -> contracts
 apps/server -> workflows, capabilities, integrations, contracts, client
 ui-* -> contracts, client, its own capability's browser entrypoints, React
-apps/web -> client, contracts, changes, terminals, actions, agents, change-workflow, markdown, ui-*
+apps/web -> client, contracts, changes, terminals, scripts-and-prompts, agents, change-workflow, markdown, ui-*
 apps/desktop -> web's public host contract, contracts, configuration
 ```
 
@@ -137,7 +137,6 @@ flowchart LR
     web["@corvi/web"]
   end
   subgraph packages["Capabilities"]
-    actions["@corvi/actions"]
     agents["@corvi/agents"]
     change_workflow["@corvi/change-workflow"]
     changes["@corvi/changes"]
@@ -146,6 +145,7 @@ flowchart LR
     contracts["@corvi/contracts"]
     markdown["@corvi/markdown"]
     repositories["@corvi/repositories"]
+    scripts_and_prompts["@corvi/scripts-and-prompts"]
     shell["@corvi/shell"]
     terminals["@corvi/terminals"]
     test_support["@corvi/test-support"]
@@ -173,7 +173,6 @@ flowchart LR
   cli_and_mcp --> client
   cli_and_mcp --> configuration
   desktop --> web
-  server --> actions
   server --> antigravity_harness
   server --> azure_devops
   server --> change_workflow
@@ -182,6 +181,7 @@ flowchart LR
   server --> jira
   server --> opencode_harness
   server --> pi_harness
+  server --> scripts_and_prompts
   server --> workflows
   web --> ui_corvi
   web --> ui_terminal
@@ -198,8 +198,6 @@ flowchart LR
   opencode_harness --> agents
   pi --> test_support
   pi_harness --> agents
-  actions --> markdown
-  actions --> terminals
   agents --> contracts
   agents --> markdown
   change_workflow --> contracts
@@ -209,13 +207,15 @@ flowchart LR
   configuration --> contracts
   contracts --> test_support
   repositories --> contracts
+  scripts_and_prompts --> markdown
+  scripts_and_prompts --> terminals
   shell --> contracts
   terminals --> configuration
-  ui_corvi --> actions
   ui_corvi --> agents
   ui_corvi --> change_workflow
   ui_corvi --> changes
   ui_corvi --> client
+  ui_corvi --> scripts_and_prompts
   ui_corvi --> ui_file_browser
   ui_file_browser --> test_support
   ui_terminal --> terminals
@@ -441,7 +441,7 @@ and archives the change. Repositories receive concrete repository/worktree input
 Change. The workflow gets paths from the change owner. HTTP only decodes, invokes, and encodes;
 the UI renders results and asks for confirmation.
 
-**Run an action:** a button or status-transition workflow invokes the same typed application
+**Run a script or a prompt:** a button or status-transition workflow invokes the same typed application
 operation. Distinguish a process command, terminal input, agent prompt, and provider skill; do not
 collapse them to `execute(string)`. Storage never triggers these operations implicitly. Retry,
 failure, and duplicate handling require an explicit policy before status automation is implemented.

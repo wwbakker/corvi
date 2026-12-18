@@ -28,7 +28,7 @@ icons and fonts (`apps/web`); xterm's own stylesheet. The server, its routes or 
 ## Dependencies
 
 `@corvi/client`, `@corvi/contracts`, `@corvi/changes`, the browser entrypoints of `@corvi/terminals`,
-`@corvi/actions`, `@corvi/change-workflow`, `@corvi/agents` and `@corvi/markdown`; React,
+`@corvi/scripts-and-prompts`, `@corvi/change-workflow`, `@corvi/agents` and `@corvi/markdown`; React,
 CodeMirror, `@xyflow/react` and `effect`. Never `@corvi/ui-terminal` or an application.
 Browser-only: `"browser": true` in `architecture.json` forbids Node built-ins and other workspaces'
 Node entrypoints anywhere in `src/`.

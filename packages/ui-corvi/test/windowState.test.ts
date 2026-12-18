@@ -121,6 +121,38 @@ test("conflicting selections are serialized and the last one wins", async () => 
   expect(activeId("", "C", store)).toBe("w1");
 });
 
+test("the local source's selections are sent while the page settles its sources", async () => {
+  // As the app does on load: the sources are set, and the local one is reconfigured again each time
+  // the workspaces' availability changes — with the same generation, so nothing it holds is retired.
+  const held = deferred<readonly TerminalWindow[]>();
+  const sent: string[] = [];
+  const store = makeWindowsStore(
+    transport({
+      list: async () => ({ C: [terminalWindow("w0", false), terminalWindow("w1", true)] }),
+      act: (_sourceId, _generation, _changeId, action) => {
+        sent.push(action.window ?? "");
+        if (sent.length === 1) return held.promise;
+        return Promise.resolve([terminalWindow("w0", false), terminalWindow("w1", true)]);
+      },
+    }),
+  );
+  store.setSources([""]);
+  store.reconfigure("", "", true);
+  await flush();
+
+  const away = store.select("", "C", "w0");
+  const back = store.select("", "C", "w1");
+  store.reconfigure("", "", true);
+  store.setSources(["", "remote"]);
+  store.reconfigure("", "", true);
+  held.resolve([terminalWindow("w0", true), terminalWindow("w1", false)]);
+  await Promise.all([away, back]);
+  // Both were sent, in order, and the later one is the one on screen.
+  expect(sent).toEqual(["w0", "w1"]);
+  expect(activeId("", "C", store)).toBe("w1");
+  expect(store.snapshot().errors[""]).toBeUndefined();
+});
+
 test("a slow earlier selection cannot overwrite the later one", async () => {
   const held = deferred<readonly TerminalWindow[]>();
   const sent: string[] = [];

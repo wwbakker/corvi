@@ -258,6 +258,12 @@ accepts more than one value or builds its own failure message. It returns the la
 whether or not `accept` took it, so its result must be asserted. A poll that runs out says so on
 stderr (`poll: gave up after …`), and a run that prints one has a wait to fix, not noise.
 
+Wait for the state you assert, not for a sign that it is coming. A page test that reads a list once
+right after a control turns on, a scope changes or a tab is clicked passes locally and fails on a
+slower CI runner, where the answer lands a moment later: wait for the option, the class or the
+request itself (`locator.waitFor`, `until`), and read what is current from the page before acting
+on it rather than assuming what an earlier test left.
+
 A passing run prints no expected failure: a line such as "the install stopped" reads as a problem with
 the run. When the code under test reports on `console.error`, take it with
 `using errors = captureErrors()` (`@corvi/test-support/console`) and assert `errors.lines`.
@@ -337,7 +343,7 @@ A fresh checkout or worktree is set up with `bun run setup` (`scripts/setup.ts`)
 `bun install --frozen-lockfile`, `bunx playwright install chromium` (browser tests) and
 `bun run electron:install` (the Electron binary, which `bun install` leaves for first use), and is
 quick and safe to run again. Corvi runs it by itself in the new worktrees it makes for a change
-(the repository's `onCreate` action, `.corvi/actions/setup.script.md`); a checkout used in place
+(the repository's `onCreate` script, `.corvi/scripts/setup.script.md`); a checkout used in place
 needs it run by hand.
 The tests that need the Electron binary do not skip when it is missing or does not match the
 installed `electron` package, because a skip would hide the only proof of the app's runtime:

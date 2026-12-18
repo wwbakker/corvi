@@ -79,7 +79,6 @@
     "dev:web": "bun apps/web/src/node/build.ts --watch"
   },
   "dependencies": {
-    "@corvi/actions": "workspace:*",
     "@corvi/agents": "workspace:*",
     "@corvi/antigravity-harness": "workspace:*",
     "@corvi/azure-devops": "workspace:*",
@@ -93,6 +92,7 @@
     "@corvi/markdown": "workspace:*",
     "@corvi/opencode-harness": "workspace:*",
     "@corvi/repositories": "workspace:*",
+    "@corvi/scripts-and-prompts": "workspace:*",
     "@corvi/shell": "workspace:*",
     "@corvi/terminals": "workspace:*",
     "@corvi/test-support": "workspace:*",

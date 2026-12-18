@@ -13,8 +13,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Result } from "effect";
 
-import { parseActionFile } from "@corvi/actions/model";
-import { builtinActionsDir } from "@corvi/actions/node";
 import { parseHarnessProfileFile } from "@corvi/agents/harness-profile";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { parseSubagentProfileFile } from "@corvi/agents/subagent-profile";
@@ -22,9 +20,7 @@ import { checkTemplateText } from "@corvi/change-workflow/discovery";
 import { parseWorkflowStepFile, templateTurnedOff } from "@corvi/change-workflow/model";
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
 import {
-  ACTION_FILE_KINDS,
   identityOf,
-  isActionFileType,
   typeOf,
   type ConfigIndex,
   type ConfigIndexEntry,
@@ -32,6 +28,9 @@ import {
 } from "@corvi/contracts/config-files";
 import type { FileRootRef, TreeListing } from "@corvi/contracts/files";
 import { keyOf } from "@corvi/markdown/scoped";
+import { builtinScriptsAndPromptsDir } from "@corvi/scripts-and-prompts/node";
+import { parsePromptFile } from "@corvi/scripts-and-prompts/prompt";
+import { parseScriptFile } from "@corvi/scripts-and-prompts/script";
 import type { FakeHandler, FakeRequest } from "./server.ts";
 
 /** Where a file is: the shipped files, or a workspace by id. */
@@ -69,7 +68,7 @@ const SHIPPED_HARNESS_PROFILES: readonly [string, string][] = [
 const shippedFiles = (): [string, string][] =>
   [
     ...[
-      builtinActionsDir(),
+      builtinScriptsAndPromptsDir(),
       builtinSubagentProfilesDir(),
       builtinWorkflowStepsDir(),
       builtinWorkflowTemplatesDir(),
@@ -114,7 +113,8 @@ const said = (path: string, text: string): Pick<ConfigIndexEntry, "label" | "ena
         }
       : { problems: parsed.failure.reasons };
   if (type === undefined) return {};
-  if (isActionFileType(type)) return of(parseActionFile(text, ACTION_FILE_KINDS[type]));
+  if (type === "script") return of(parseScriptFile(text));
+  if (type === "prompt") return of(parsePromptFile(text));
   if (type === "subagent") return of(parseSubagentProfileFile(text));
   if (type === "harness") return of(parseHarnessProfileFile(text));
   if (type === "step") return of(parseWorkflowStepFile(text));

@@ -27,7 +27,7 @@ import { hostBuildId } from "@corvi/terminals/node/host-identity";
  *  - the pty and the page agree on the grid, which is what makes wrapping and backspace line up;
  *  - a window is its own shell with its own screen, and that survives a reload and a restart;
  *  - a subagent's window is one of its change's windows, at the page's size;
- *  - an action's kept-open window freezes over its output, and the agent-status channel keeps the
+ *  - a script's kept-open window freezes over its output, and the agent-status channel keeps the
  *    window strip honest.
  *
  * The subagent harness is a fake `pi` on PATH that execs a shell: the harness window here is only
@@ -446,7 +446,7 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "an action window freezes over its output, and its agent status shows",
+  "a script window freezes over its output, and its agent status shows",
   async () => {
     const id = "ACC-ACTION";
     await createChange(id);
@@ -455,21 +455,21 @@ test.skipIf(!usable)(
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         root: { _tag: "workspace", workspace: "default" },
-        file: "actions/freeze-me.script.md",
+        file: "scripts/freeze-me.script.md",
         content:
-          "---\nlabel: Freeze Me\nkind: command\ntarget: new\nkeepOpen: true\nnotify: true\n---\necho ACTION-FROZEN\n",
+          "---\nlabel: Freeze Me\ntarget: new\nkeepOpen: true\nnotify: true\n---\necho ACTION-FROZEN\n",
       }),
     });
     expect(written.status).toBe(200);
 
     const page = await openTerminal(id);
     const tabs = page.locator(".window-tab:not(.new)");
-    // Run it from the change's Actions menu, the path a person takes: the window's actions are
+    // Run it from the change's Actions menu, the path a person takes: the window's scripts are
     // that menu's own entries.
     await page.locator(".change-bar .menu > button.actions").click();
     await page.locator(".menu-items button", { hasText: "Freeze Me" }).click();
 
-    // The kept-open window stays in the strip, labelled from the action.
+    // The kept-open window stays in the strip, labelled from the script.
     const frozen = tabs.filter({ hasText: "Freeze Me" });
     await frozen.first().waitFor({ timeout: 20_000 });
     const frozenWindow = await frozen.first().getAttribute("data-window-id");
@@ -490,8 +490,8 @@ test.skipIf(!usable)(
       id: string;
       label: string;
     }[];
-    // The shell the change opened with: the window the action did not run in. It is found by id,
-    // not by name — a window is named where its shell is, which says nothing about the action.
+    // The shell the change opened with: the window the script did not run in. It is found by id,
+    // not by name — a window is named where its shell is, which says nothing about the script.
     const live = listing.find((entry) => entry.id !== frozenWindow);
     expect(live).toBeDefined();
     const { client } = await ensureHost({
@@ -523,7 +523,7 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a notified action with keepOpen: false closes its window and tells you, and the notice opens the change",
+  "a notified script with keepOpen: false closes its window and tells you, and the notice opens the change",
   async () => {
     const id = "ACC-CLOSES";
     await createChange(id);
@@ -532,9 +532,8 @@ test.skipIf(!usable)(
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         root: { _tag: "workspace", workspace: "default" },
-        file: "actions/close-me.script.md",
-        content:
-          "---\nlabel: Close Me\nkind: command\ntarget: new\nkeepOpen: false\nnotify: true\n---\nsleep 3\n",
+        file: "scripts/close-me.script.md",
+        content: "---\nlabel: Close Me\ntarget: new\nkeepOpen: false\nnotify: true\n---\nsleep 3\n",
       }),
     });
     expect(written.status).toBe(200);

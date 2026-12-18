@@ -1,8 +1,8 @@
 /** The change's own values, as text that renders them needs them.
  *
- * A structural type of its own, not `@corvi/actions/render`'s `ActionFacts`: the change module
- * must not depend on the actions package, and the two shapes match without one importing the
- * other. `factsFor` keeps the exact values the actions runner used (`changeDir`/`PLAN_FILE` for
+ * A structural type of its own, not `@corvi/scripts-and-prompts/render`'s `TemplateFacts`: the
+ * change module must not depend on that package, and the two shapes match without one importing
+ * the other. `factsFor` keeps the exact values the script and prompt runner used (`changeDir`/`PLAN_FILE` for
  * the plan path, each checkout's basename for the repository names). */
 import { basename, join } from "node:path";
 

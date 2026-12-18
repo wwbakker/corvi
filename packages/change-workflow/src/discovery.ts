@@ -1,5 +1,5 @@
 /** Which workflow templates and workflow steps a change can use, and which file wins a collision —
- * pure, over files already read. The scopes and their precedence are the actions' and subagent
+ * pure, over files already read. The scopes and their precedence are the scripts', prompts' and subagent
  * profiles' (`@corvi/markdown/scoped`): repository > workspace > built-in. */
 import { Result } from "effect";
 

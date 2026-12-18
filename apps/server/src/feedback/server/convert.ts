@@ -33,7 +33,7 @@ import {
   writeSidecar,
 } from "../../change/server/index.ts";
 import { provisionRepositories } from "../../change/provisioning.ts";
-import { runCreateActionsFor } from "../../actions/server/run.ts";
+import { runCreateScriptsFor } from "../../scripts-and-prompts/server/run.ts";
 import { attachOnCreate } from "../../change-workflow/server/workflow.ts";
 import { imagesDirectory, markConverted, readFeedback, type ConvertedBy } from "./store.ts";
 
@@ -160,7 +160,7 @@ export const convertFeedback = (
     // The checkouts an idea has from creation, as the wizard's create gives them. A repository
     // that cannot be checked out is the change's to fix, not a reason to undo it: the change
     // exists and its plan is written.
-    // Its new worktrees are set up as the wizard's are (`onCreate` actions); what cannot start is
+    // Its new worktrees are set up as the wizard's are (`onCreate` scripts); what cannot start is
     // logged, like a checkout that failed, and the change stays.
     const run = yield* provisionRepositories(change).pipe(Effect.option);
     // After the checkouts, so a template a checkout carries can be the one attached. A template
@@ -170,7 +170,7 @@ export const convertFeedback = (
       yield* Effect.sync(() => console.error(`feedback ${id} → ${change.id}: ${workflowProblem}`));
     }
     if (Option.isSome(run)) {
-      for (const failure of yield* runCreateActionsFor(change, run.value.checkedOut)) {
+      for (const failure of yield* runCreateScriptsFor(change, run.value.checkedOut)) {
         yield* Effect.sync(() => console.error(`feedback ${id} → ${change.id}: ${failure.error}`));
       }
     }

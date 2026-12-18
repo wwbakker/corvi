@@ -4,11 +4,11 @@
  * Pure — raw window facts in, presentation out — like the agents package's presenter. A run
  * with nothing announced is not this presenter's window; it falls through to the core's defaults. */
 import type { TerminalPresenter } from "@corvi/contracts/terminal";
-import { COMMAND_ACTION_OPTION, COMMAND_EXIT_OPTION, COMMAND_NOTIFY_OPTION } from "./model.ts";
+import { COMMAND_LABEL_OPTION, COMMAND_EXIT_OPTION, COMMAND_NOTIFY_OPTION } from "./model.ts";
 
 export const commandWindowPresenter: TerminalPresenter = {
   present: (window) => {
-    const label = window.options[COMMAND_ACTION_OPTION]?.trim();
+    const label = window.options[COMMAND_LABEL_OPTION]?.trim();
     if (!label) return undefined;
     const rawExit = window.options[COMMAND_EXIT_OPTION]?.trim();
     // An exit code is a small number; anything else (absent, half-written) is "still running".

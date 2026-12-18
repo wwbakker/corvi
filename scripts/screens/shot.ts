@@ -15,7 +15,7 @@
  * entry's theme and viewport. A surface that does not arrive is reported and fails the command: a
  * person running this wants to know which page did not come up, not a folder that quietly holds
  * fewer pictures. A surface whose setup needs content a brand-new instance does not have — an
- * action file to edit, an uncommitted change to review — is skipped with a line naming it and the
+ * script or prompt file to edit, an uncommitted change to review — is skipped with a line naming it and the
  * reason, and the rest are still captured. The distinction is the walk's: a failed setup is fatal
  * in `bun run screens`, whose fixture promises that content.
  *
@@ -183,7 +183,7 @@ const walk = async (): Promise<void> => {
       change: changeId ?? "",
       now,
       headed,
-      // A running instance may have no action file to edit, no uncommitted change to review and
+      // A running instance may have no script or prompt file to edit, no uncommitted change to review and
       // no plan text to fill the editor. That is content it does not have, not a surface that
       // failed to arrive, so the setup's failure is named as a skip. An arrival or data failure
       // is still fatal: a surface that does not come up is what this command exists to report.

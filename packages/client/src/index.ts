@@ -5,7 +5,6 @@
  * and the client cannot disagree silently, and a failure is a classified `ClientError` rather
  * than a bare `Error`.
  */
-import { makeActionsApi, type ActionsApi } from "./actions.ts";
 import { makeBrowserApi, type BrowserApi } from "./browser.ts";
 import { makeChangesApi, type ChangesApi } from "./changes.ts";
 import { makeDashboardApi, type DashboardApi } from "./dashboard.ts";
@@ -20,6 +19,7 @@ import { makeFilesApi, type FilesApi } from "./fileApi.ts";
 import { makeConfigFilesApi, type ConfigFilesApi } from "./configApi.ts";
 import { makeRepositoriesApi, type RepositoriesApi } from "./repositories.ts";
 import { makeServerApi, type ServerApi } from "./server.ts";
+import { makePromptsApi, makeScriptsApi, type PromptsApi, type ScriptsApi } from "./scriptsAndPrompts.ts";
 import { makeSettingsApi, type SettingsApi } from "./settings.ts";
 import { makeSubagentsApi, type SubagentsApi } from "./subagents.ts";
 import { makeTailscaleApi, type TailscaleApi } from "./tailscale.ts";
@@ -48,7 +48,8 @@ export interface CorviClient {
   readonly wizard: WizardApi;
   readonly workspaces: WorkspacesApi;
   readonly settings: SettingsApi;
-  readonly actions: ActionsApi;
+  readonly scripts: ScriptsApi;
+  readonly prompts: PromptsApi;
   readonly subagents: SubagentsApi;
   readonly workflow: WorkflowApi;
   readonly harnessProfiles: HarnessProfilesApi;
@@ -76,7 +77,8 @@ export const makeCorviClient = (options: ClientOptions): CorviClient => {
     wizard: makeWizardApi(send),
     workspaces: makeWorkspacesApi(send),
     settings: makeSettingsApi(send),
-    actions: makeActionsApi(send),
+    scripts: makeScriptsApi(send),
+    prompts: makePromptsApi(send),
     subagents: makeSubagentsApi(send),
     workflow: makeWorkflowApi(send),
     harnessProfiles: makeHarnessProfilesApi(send),

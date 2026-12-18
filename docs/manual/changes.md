@@ -165,10 +165,10 @@ settings are left alone. Build outputs such as `target` and `node_modules` are n
 copy failure does not make worktree creation fail.
 
 Anything a new worktree has to build or download first — dependencies, a browser, a binary — is a
-command action with `onCreate: true` ([actions](configuration.md#actions)): Corvi runs it once,
+script with `onCreate: true` ([scripts and prompts](configuration.md#scripts-and-prompts)): Corvi runs it once,
 in a window of its own, when a change gets new worktrees: at creation, when a repository is added,
 when a checkout is retried, and on reopen. A checkout that fails does not hold back the others. A
-repository carries its own in `.corvi/actions/`; Corvi's runs `bun run setup`.
+repository carries its own in its `.corvi/` (Corvi's is `.corvi/scripts/setup.script.md`, which runs `bun run setup`).
 
 ## Dashboard and review
 
@@ -262,7 +262,7 @@ jumps name such a step with its block (**Feature › Plan**).
 The step button in the title row, left of the phase, names the current step. Its first entry,
 **Follow the workflow**, pastes a prompt into the window you are on — offered only when that window
 is an agent's — telling it to read the workflow (`workflow show`) and its current step (`workflow step`), and to
-go on from there; it is the `workflow` action, which you can edit in the Configuration view. Under it
+go on from there; it is the `workflow` prompt, which you can edit in the Configuration view. Under it
 are the quick moves: finish it by one of its ways out (with a note for the next step), continue past a halt (a
 halted step is continued, not finished), halt before the next step, jump to another step, and disable the workflow. Finishing a step is
 done here, not on the **Workflow** tab.

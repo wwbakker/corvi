@@ -1,6 +1,6 @@
 /**
  * Starting a change's agent on its workflow: a harness window on the change's user harness, opened
- * on the `workflow` action's text, so the agent's first turn is "follow the workflow".
+ * on the `workflow` prompt's text, so the agent's first turn is "follow the workflow".
  *
  * Shared by the orchestrator's start (in the background, its agent made to report) and by the
  * user's own create and convert when they ask for an agent (in front, checking nothing: theirs to
@@ -8,32 +8,32 @@
  */
 import { Effect } from "effect";
 
-import { findAction } from "@corvi/actions/discovery";
-import { renderActionBody } from "@corvi/actions/render";
+import { findIn } from "@corvi/scripts-and-prompts/discovery";
+import { renderTemplate } from "@corvi/scripts-and-prompts/render";
 import type { ExtensionDirs } from "@corvi/agents/node";
 import type { Change } from "@corvi/changes/record";
 import { BadRequestError } from "@corvi/contracts/errors";
 
-import { actionDiscoveryFor } from "../../actions/server/run.ts";
+import { promptDiscoveryFor } from "../../scripts-and-prompts/server/run.ts";
 import { factsFor } from "../../change/server/index.ts";
 import { openHarnessWindow, type OpenHarnessWindow } from "../../harnesses/server/env.ts";
 import { selectedHarnessProfileKey } from "../../harnesses/server/selection.ts";
-import { hasWorkflow, WORKFLOW_ACTION_ID } from "./workflow.ts";
+import { hasWorkflow, WORKFLOW_PROMPT_ID } from "./workflow.ts";
 
-/** The prompt the change's agent starts on: the `workflow` action's text, as this change would
- * run it (a workspace's or a repository's own file wins, as it does in the Actions menu). */
+/** The prompt the change's agent starts on: the `workflow` prompt's text, as this change would
+ * send it (a workspace's or a repository's own file wins, as it does in the change's menu). */
 const workflowPrompt = (change: Change): Effect.Effect<string, BadRequestError> =>
   Effect.gen(function* () {
-    const match = findAction(yield* actionDiscoveryFor(change), WORKFLOW_ACTION_ID);
+    const match = findIn(yield* promptDiscoveryFor(change), WORKFLOW_PROMPT_ID);
     if (match.kind !== "one") {
       return yield* new BadRequestError({
         message:
           match.kind === "none"
-            ? `there is no "${WORKFLOW_ACTION_ID}" action to start the agent on: restore it in Configuration`
-            : `"${WORKFLOW_ACTION_ID}" names several actions (${match.entries.map((one) => one.key).join(", ")}): keep one`,
+            ? `there is no "${WORKFLOW_PROMPT_ID}" prompt to start the agent on: restore it in Configuration`
+            : `"${WORKFLOW_PROMPT_ID}" names several prompts (${match.entries.map((one) => one.key).join(", ")}): keep one`,
       });
     }
-    return renderActionBody(match.entry.action.body, factsFor(change), "text");
+    return renderTemplate(match.entry.value.body, factsFor(change), "text");
   });
 
 /** How the agent's window starts. */

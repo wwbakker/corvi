@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import type { RawWindow } from "@corvi/contracts/terminal";
 import {
-  COMMAND_ACTION_OPTION,
+  COMMAND_LABEL_OPTION,
   COMMAND_EXIT_OPTION,
   COMMAND_NOTIFY_OPTION,
   endedWell,
@@ -29,7 +29,7 @@ test("a window Corvi did not set up is not this presenter's", () => {
 });
 
 test("a running command is busy and says nothing yet", () => {
-  const said = commandWindowPresenter.present(window({ [COMMAND_ACTION_OPTION]: "Run the tests" }));
+  const said = commandWindowPresenter.present(window({ [COMMAND_LABEL_OPTION]: "Run the tests" }));
   expect(said).toMatchObject({ label: "Run the tests", busy: true, state: "ok", attention: false });
   expect(said?.note).toBeUndefined();
 });
@@ -37,7 +37,7 @@ test("a running command is busy and says nothing yet", () => {
 test("a notified run wants you when it ends, and says how it ended", () => {
   const said = commandWindowPresenter.present(
     window({
-      [COMMAND_ACTION_OPTION]: "Run the tests",
+      [COMMAND_LABEL_OPTION]: "Run the tests",
       [COMMAND_EXIT_OPTION]: "3",
       [COMMAND_NOTIFY_OPTION]: "1",
     }),
@@ -56,7 +56,7 @@ test("a run that calls you on failure wants you only when it failed", () => {
   const ended = (exit: string): ReturnType<typeof commandWindowPresenter.present> =>
     commandWindowPresenter.present(
       window({
-        [COMMAND_ACTION_OPTION]: "Set up",
+        [COMMAND_LABEL_OPTION]: "Set up",
         [COMMAND_EXIT_OPTION]: exit,
         [COMMAND_NOTIFY_OPTION]: "failure",
       }),
@@ -68,7 +68,7 @@ test("a run that calls you on failure wants you only when it failed", () => {
 
 test("keeping a window is not calling you", () => {
   const said = commandWindowPresenter.present(
-    window({ [COMMAND_ACTION_OPTION]: "Peek", [COMMAND_EXIT_OPTION]: "0" }),
+    window({ [COMMAND_LABEL_OPTION]: "Peek", [COMMAND_EXIT_OPTION]: "0" }),
   );
   expect(said?.attention).toBe(false);
   expect(said?.note).toBe("finished with exit code 0");
@@ -76,7 +76,7 @@ test("keeping a window is not calling you", () => {
 
 test("a half-written exit code reads as still running", () => {
   const said = commandWindowPresenter.present(
-    window({ [COMMAND_ACTION_OPTION]: "Peek", [COMMAND_EXIT_OPTION]: "3x" }),
+    window({ [COMMAND_LABEL_OPTION]: "Peek", [COMMAND_EXIT_OPTION]: "3x" }),
   );
   expect(said?.busy).toBe(true);
   expect(said?.attention).toBe(false);

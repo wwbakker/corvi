@@ -8,7 +8,7 @@ Each change's terminals are **host sessions** in the terminal host: one long-liv
 Corvi state directory (`host.sock`) that owns the ptys. The page attaches over a WebSocket and
 renders with xterm.js.
 
-A window is created only by an explicit open: the **+** dialog, or background work — an action run,
+A window is created only by an explicit open: the **+** dialog, or background work — a script run,
 a subagent, a split. Arriving at a change's terminal view attaches to the window the change already
 has and starts nothing; a change with none shows only **+** and a line saying there is no terminal
 yet, with that **+** as the way in. Opening a dashboard starts nothing either. Closing the page or
@@ -21,7 +21,7 @@ it.
 One host serves one state directory, so every checkout on this machine shares it. When the running
 host is not the one this server would have started — it was started by another checkout, or by
 another build — the server keeps it and says so instead of replacing it: a replacement ends every
-shell, agent and action run inside it. An icon in the navigation column's bottom row appears while
+shell, agent and script run inside it. An icon in the navigation column's bottom row appears while
 that is the case, in the same yellow as an available update; it opens a question that names the
 difference, counts what a restart would close, and only then restarts. Nothing else ever replaces
 it: an out-of-date host with nothing running inside it is still the user's to restart.
@@ -68,13 +68,13 @@ change's activity icon opens the one that matters most. A default label is where
 `corvi/packages/terminals` — with the process in its foreground in brackets: `corvi (gradle)` while
 a build runs, `corvi (zsh)` at a prompt. The place is the directory the shell announces as you
 `cd`, so it stays put while a command takes the terminal's own title over. A shell that announces
-no directory is named by its terminal title instead, and then by the window's directory. An
-action's label or an agent's own session name wins over both, and a name you gave wins over
+no directory is named by its terminal title instead, and then by the window's directory. A
+script's label or an agent's own session name wins over both, and a name you gave wins over
 everything. There is no session manager underneath — a window *is* a host session, and the tabs
 switch between them. The views and the windows are one bar: when more windows exist than fit,
 they wrap onto another line at the row's left edge instead of showing a horizontal scrollbar, and
-the row grows with them. The window's actions — the ones that fit the window you are on, and the
-terminal cheat sheet — are entries of the change's **Actions** menu in the title row.
+the row grows with them. The change's scripts and prompts — one that does not fit the window you are on disabled, saying
+why — and the terminal cheat sheet are entries of the change's **Actions** menu in the title row.
 
 The **+** at the start of the window group creates another host session in the current window's
 directory — the first one, in a change that has none — and the window it opens takes the leading
@@ -84,7 +84,7 @@ place while it is picked; it is not a host session. The window tabs' leader key 
 row each, with the window's icon, its name and where it is — relative to the change, or the
 absolute path for a pane outside it — and the change's browser tabs among them, in the tab row's order. A digit picks a row (`0` is the tenth), the arrows walk the
 list, `Enter` takes the row they are on, and a click takes the one under the pointer; `Esc` closes
-the list without moving. Work that opens a window in the background — an action run, a subagent —
+the list without moving. Work that opens a window in the background — a script run, a subagent —
 does not: it lands at the row's end and leaves the terminal you are looking at selected, so an idle
 shell is never taken over by something you did not open. A command run in the window you are on,
 in a change that has no window at all, creates the shell it needs; a prompt for the window you are
@@ -106,7 +106,7 @@ be dropped or pasted in (see [Keyboard and clipboard](#keyboard-and-clipboard)).
 output that arrived while you were looking elsewhere.
 
 A window's name can be changed from its tab: right-click the tab and pick **Rename**. The name
-replaces the default label everywhere the label is shown — the tab row and notifications — and it wins over the name an action or an agent reports. A split window still says
+replaces the default label everywhere the label is shown — the tab row and notifications — and it wins over the name a script or an agent reports. A split window still says
 how many panes it holds, after the name. The tab's tooltip still says where the window is and what
 runs in it. An empty field restores the default. The name belongs to the window rather than to the
 shell in it, so a reload, a server restart and a Corvi restart keep it, while closing the window's
@@ -114,7 +114,7 @@ last pane takes it with the window.
 
 To close a window, right-click its tab and pick **Close**. It ends every pane of a split window,
 and whatever still runs in them. A window at its prompt closes at once. When something still runs in
-any of its panes (a command, an action run, an editor, or an agent in the middle of a turn), Close
+any of its panes (a command, a script run, an editor, or an agent in the middle of a turn), Close
 asks first. For a window with one pane, it names what runs. Cancel or Escape keeps the window. An agent waiting at its prompt
 does not count as running, because its session can be resumed. When the window you close is the current one, the
 tab to its right becomes current, or the one to its left when it was the last; the same goes for a
@@ -149,7 +149,7 @@ included ones are `integrations/pi`, `integrations/opencode`, `integrations/clau
 Code) and `integrations/antigravity` (the Antigravity CLI, `agy`). The reporter publishes through
 the Corvi CLI (`corvi status working --name pi --session-name … --message …`), which posts to the
 server; identity is the pty environment the terminal host seeds (`CORVI_SESSION_ID`), so any
-Corvi session — an interactive shell, an action run, a subagent — reports the same way. A program
+Corvi session — an interactive shell, a script run, a subagent — reports the same way. A program
 that cannot run the CLI may instead write the same facts as an OSC 1337 `corvi=<base64 json>`
 sequence, which the host parses and the server treats as a fallback. Status belongs to a session,
 not a pane; a crashed agent's status is cleared when its host session ends.
@@ -169,7 +169,7 @@ through the CLI/HTTP store first and the host's OSC parse as the fallback: the s
 becomes the window's label, the status colours the icon (the warning colour while it needs your
 input) and decides whether a notification is owed (the edge from working to waiting, except for a subagent — see [Attention
 notifications](#attention-notifications)), and the last sentence is the note beside the name. A
-window opened directly as an agent (from a harness profile or a prompt action) is presented as an
+window opened directly as an agent (from a harness profile or a prompt) is presented as an
 idle agent without attention until its reporter speaks; any other session whose reporter has not
 spoken — an old plugin, a plain shell — is presented as the terminal it plainly is. Anything else
 may read the facts too (the `corvi status` endpoint): the
@@ -227,7 +227,7 @@ waiting. An Esc interrupt relays nothing ([subagents](subagents.md)).
 
 Claude Code needs nothing installed: every Corvi pane names this checkout's plugin
 (`integrations/claude`) in `CLAUDE_CODE_PLUGIN_DIRS`, which Claude Code loads like a
-`--plugin-dir`, so any `claude` started in a pane — a harness window, an action, one you type —
+`--plugin-dir`, so any `claude` started in a pane — a harness window, a script, one you type —
 carries it, and a `claude` outside Corvi does not. A folder of your own already named in that
 variable is kept after Corvi's. The plugin's hooks need Node (22.6 or later, with type stripping)
 or Bun on `PATH`, the same runtime the `corvi` CLI uses. `claude plugin list` in a pane shows it as

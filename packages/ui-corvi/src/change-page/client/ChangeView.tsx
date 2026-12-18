@@ -42,7 +42,7 @@ import { PlanPage } from "./PlanPage.tsx";
 import { WorkflowPage } from "../../workflow/WorkflowPage.tsx";
 import { WorkflowStepButton } from "../../workflow/WorkflowStepButton.tsx";
 import { TranscriptsPage } from "./TranscriptsPage.tsx";
-import { useTerminalActions } from "../../actions/terminalActions.ts";
+import { useScriptsAndPrompts } from "../../scripts-and-prompts/menu.ts";
 import { TabHost } from "../../integrations/client.tsx";
 import { useLeaderGroup } from "../../app-root/keyboard/leader.tsx";
 import { useChangeRecord } from "./useChangeRecord.ts";
@@ -247,9 +247,9 @@ export function ChangeView({
   // gives it back without asking.
   const { focusRequest, giveTerminalKeyboard } = useTerminalKeyboard(terminalShows && hasWindows);
 
-  // The windows' actions are the change's menu's too: one menu, with the change's own endings at
-  // the top and the window's work under them (actions/terminalActions.ts).
-  const terminalActions = useTerminalActions({
+  // The windows' scripts and prompts are the change's menu's too: one menu, with the change's own
+  // endings at the top and the window's work under them (scripts-and-prompts/menu.ts).
+  const runnables = useScriptsAndPrompts({
     changeId: id,
     windows,
     disabled: blocked,
@@ -260,10 +260,10 @@ export function ChangeView({
 
   // Read once per change — and again when an unavailable workspace comes back — so the workflow
   // button's first entry is there before any menu opened. Not while unavailable: nothing answers.
-  const refreshTerminalActions = terminalActions.refresh;
+  const refreshRunnables = runnables.refresh;
   useEffect(() => {
-    if (!blocked) refreshTerminalActions();
-  }, [refreshTerminalActions, blocked]);
+    if (!blocked) refreshRunnables();
+  }, [refreshRunnables, blocked]);
 
   /** A window chosen from the row is a terminal to look at. */
   const selectWindow = (windowId: string): void => {
@@ -441,8 +441,8 @@ export function ChangeView({
               changeId={id}
               blocked={blocked || finished}
               onOpen={() => onOpenPage("workflow")}
-              follow={terminalActions.named("workflow")}
-              onMenuOpen={terminalActions.refresh}
+              follow={runnables.namedPrompt("workflow")}
+              onMenuOpen={runnables.refresh}
               triggerRef={workflowRef}
             />
           }
@@ -460,9 +460,9 @@ export function ChangeView({
                     onSelect: () => setHarnessDialogOpen(true),
                   },
                 ]),
-            ...terminalActions.actions,
+            ...runnables.entries,
           ]}
-          onActionsOpen={terminalActions.refresh}
+          onActionsOpen={runnables.refresh}
           draft={draft}
           onDraft={setDraft}
           onRename={commitRename}

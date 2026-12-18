@@ -183,7 +183,7 @@ function App(): JSX.Element {
   const [view, setViewState] = useState<View>(() =>
     viewOf(window.location.pathname + window.location.search),
   );
-  // The old pages' URLs (`/actions`, `/workflows/steps`, …) open the Configuration view, and the
+  // The old pages' URLs (`/harnesses`, `/workflows/steps`, …) open the Configuration view, and the
   // address bar then says so: the URL the leave guard compares is the one it writes. Loaded or
   // reached with Back, alike.
   useEffect(() => {
@@ -292,7 +292,7 @@ function App(): JSX.Element {
 
   // Escape is the keyboard's close while the drawer is open. Capture phase, and the key is taken
   // rather than passed on: a terminal underneath encodes keys as input and would swallow it before
-  // it bubbled (packages/ui-corvi/src/app-root/ui/ActionsMenu.tsx).
+  // it bubbled (packages/ui-corvi/src/app-root/ui/Menu.tsx).
   useEffect(() => {
     if (!drawerOpen) return;
     const onKey = (e: KeyboardEvent): void => {

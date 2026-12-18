@@ -5,7 +5,7 @@
  *
  * The one channel is the Corvi CLI (`corvi status`), which posts to the server; identity comes
  * from the pty environment the host seeds (`CORVI_SESSION_ID`/`CORVI_SESSION_INCARNATION`), so any
- * Corvi session — an interactive shell, an action run, a subagent — is reported. A program that
+ * Corvi session — an interactive shell, a script run, a subagent — is reported. A program that
  * cannot run the CLI may instead write the same status as an OSC 1337 `corvi=` sequence, which the
  * host parses and the server treats as a fallback (docs/manual/terminals.md).
  */

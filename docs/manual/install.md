@@ -141,8 +141,9 @@ corvi change create PROJ-2 --title "A new idea"
 corvi change repository list --change PROJ-1
 corvi change show --change PROJ-1
 corvi change phase Implementation --change PROJ-1
-corvi action list --change PROJ-1
-corvi action run review --change PROJ-1
+corvi script list --change PROJ-1
+corvi script run test --change PROJ-1
+corvi prompt run review --change PROJ-1
 ```
 
 Every command takes `--json` and then prints one JSON value on success or a JSON error envelope
@@ -168,10 +169,10 @@ Both `create` and `repository` check their arguments before discovery, so a bad 
 argument is `2` whether or not a server is running — as is `--location new` with `--branch
 current`, since a new worktree cannot take the branch a source checkout has checked out.
 
-Each group prints its own usage — bare `corvi change`, `corvi action`, or `corvi subagent` — and
+Each group prints its own usage — bare `corvi change`, `corvi script`, `corvi prompt` or `corvi subagent` — and
 the subagent one carries the delegation recipe an orchestrating agent follows. SubagentProfile keys are
-discoverable (`corvi subagent profile list` answers with what `create` accepts); the profile and
-action files themselves are made and edited in the Configuration view, or with your own tools. An agent running in a Corvi terminal gets the same operations as tools
+discoverable (`corvi subagent profile list` answers with what `create` accepts); the profile, script and
+prompt files themselves are made and edited in the Configuration view, or with your own tools. An agent running in a Corvi terminal gets the same operations as tools
 (see [agent tools](#agent-tools)).
 
 The CLI talks to the running server, so with the app closed a control command fails loudly rather
@@ -213,7 +214,8 @@ through Corvi:
   delegation recipe — await the turn you sent rather than polling. Not offered in a pane of a change
   whose workflow said `subagents: harness` or `subagents: none` when the pane opened
   ([workflows](changes.md#subagents)), which the pane's environment records as `CORVI_SUBAGENTS`.
-- `action`: list the change's actions and run one.
+- `script`: list the change's scripts and run one.
+- `prompt`: list the change's prompts and send one.
 - `terminal`: the change's terminal windows, to read — `list` them, and `screen` for what one shows as
   text ([reading a pane](terminals.md#reading-a-pane-as-text)). It types nothing. Also
   `corvi terminal <list|screen>` on the command line.
@@ -224,7 +226,7 @@ through Corvi:
   desktop app window that has the change open, and only for a page on the machine's loopback or a
   private network address ([browser tabs](interface.md#browser-tabs)); it cannot drive the page. Also
   `corvi browser <open|list|close|screenshot|text>` on the command line.
-- `setup`: the action, subagent and harness profile files, the workflow template and workflow step
+- `setup`: the script, prompt, subagent and harness profile files, the workflow template and workflow step
   files, the harnesses and the workspaces.
 - `feedback`: create, list, inspect, update, comment on, set status (with an optional `note` saying
   why), merge, delete and convert workspace feedback entries (also on the command line as

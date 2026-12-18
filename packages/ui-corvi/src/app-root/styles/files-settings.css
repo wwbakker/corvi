@@ -85,13 +85,13 @@
   container: configuration-editor / inline-size;
 }
 @container configuration-editor (max-width: 640px) {
-  .action-editor {
+  .file-editor-body {
     flex-direction: column;
   }
-  .action-editor > .md-editor {
+  .file-editor-body > .md-editor {
     min-height: 160px;
   }
-  .action-editor > .action-docs {
+  .file-editor-body > .field-docs {
     width: auto;
     max-height: 40%;
   }
@@ -122,14 +122,14 @@
   text-overflow: ellipsis;
 }
 
-.action-editor {
+.file-editor-body {
   flex: 1;
   min-height: 0;
   display: flex;
   gap: 16px;
 }
 
-.action-editor > .md-editor {
+.file-editor-body > .md-editor {
   flex: 1;
   min-width: 0;
 }
@@ -257,7 +257,7 @@
 
 /* The documentation panel: one card per field in a column of its own, as tall as the editor
    beside it and scrolling inside itself when the fields do not all fit. */
-.action-docs {
+.field-docs {
   flex: none;
   box-sizing: border-box;
   width: 320px;
@@ -272,18 +272,18 @@
   border-radius: 10px;
 }
 
-.action-docs h3 {
+.field-docs h3 {
   margin: 0;
   font-size: 14px;
 }
 
-.action-docs > .hint {
+.field-docs > .hint {
   margin: -8px 0 0;
   font-size: 11px;
 }
 
 /* One field's card: its name and what it is for, quietly — until the caret comes to it. */
-.action-docs .field {
+.field-docs .field {
   display: grid;
   gap: 4px;
   padding: 8px 10px;
@@ -291,12 +291,12 @@
   border-radius: 8px;
 }
 
-.action-docs .field.at {
+.field-docs .field.at {
   background: var(--raise);
   border-left-color: var(--accent);
 }
 
-.action-docs .field h4 {
+.field-docs .field h4 {
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -304,19 +304,19 @@
   font-size: 13px;
 }
 
-.action-docs .field h4 code {
+.field-docs .field h4 code {
   color: var(--text);
 }
 
 /* Required, or what an absent one means: a fact at the entry's end, not its subject. */
-.action-docs .field h4 .summary {
+.field-docs .field h4 .summary {
   margin-left: auto;
   font-size: 11px;
   font-weight: 400;
   color: var(--faint);
 }
 
-.action-docs .field p {
+.field-docs .field p {
   margin: 0;
   font-size: 12px;
   line-height: 1.5;
@@ -325,7 +325,7 @@
 
 /* The values as chips — exactly what may be typed — and the words that say what to type when
    there is no list to pick from. */
-.action-docs .values code {
+.field-docs .values code {
   display: inline-block;
   margin: 0 4px 2px 0;
   padding: 1px 5px;
@@ -336,7 +336,7 @@
   border-radius: 4px;
 }
 
-.action-docs .values .note {
+.field-docs .values .note {
   font-style: italic;
 }
 

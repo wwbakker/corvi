@@ -481,7 +481,7 @@ test("a window launched as an agent presents as an idle agent before @agent_stat
     activity: false,
     directory: "example-api",
     named: true,
-    options: { "@corvi_action": "Antigravity", "@corvi_notify": "0" },
+    options: { "@corvi_command": "Antigravity", "@corvi_notify": "0" },
     panes: ["w-1"],
     activePane: "w-1",
     harness: "builtin:antigravity",
@@ -517,7 +517,7 @@ test("a window launched as an agent presents as an idle agent before @agent_stat
   expect(
     presentWindow(
       raw({
-        options: { "@agent_status": "working", "@corvi_action": "Antigravity", "@corvi_notify": "0" },
+        options: { "@agent_status": "working", "@corvi_command": "Antigravity", "@corvi_notify": "0" },
       }),
     ),
   ).toMatchObject({
@@ -616,7 +616,7 @@ test("a name you gave replaces every label the presenters compose, and the prese
   // `detail` still says what runs and where.
   expect(agent).toMatchObject({ icon: "agent", state: "ok", busy: true, agent: true, working: true });
   expect(agent.detail).toBe("example-api (node) in example-api");
-  // A named plain shell stays an idle shell: a name is not an action label.
+  // A named plain shell stays an idle shell: a name is not a script label.
   expect(presentWindow(raw({ command: "zsh" }))).toMatchObject({
     label: "Build logs",
     state: "idle",

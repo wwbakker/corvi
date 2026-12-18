@@ -238,7 +238,11 @@ test.skipIf(!usable)(
     const shell = page.getByLabel("Shell panes");
     const subagents = page.getByLabel("New subagents");
     await until(async () => !(await shell.isDisabled()) && !(await subagents.isDisabled()), true);
-    expect(await shell.locator("option", { hasText: "Bare Pi" }).count()).toBeGreaterThan(0);
+    // The select turns on before its options are in when an answer lands between two asks: wait for
+    // Global's profiles, as above, rather than count them at once.
+    await shell
+      .locator("option", { hasText: "Bare Pi" })
+      .waitFor({ state: "attached", timeout: budget(10_000) });
     expect(
       fake().requests.some(
         (request) => request.path === "/api/harness-profiles" && request.search.get("workspace") === BETA.id,

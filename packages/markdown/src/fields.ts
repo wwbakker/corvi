@@ -1,7 +1,7 @@
 /** The fields a frontmatter document kind knows, declared once: the documentation panel, the form
  * and the text editor's completion and lint all read the same declaration.
  *
- * A kind (actions, harness and subagent profiles, workflow steps) declares one `FieldEntry` per
+ * A kind (scripts, prompts, harness and subagent profiles, workflow steps) declares one `FieldEntry` per
  * field, keyed by its own type's fields, and turns them into `FieldSpec`s with `fieldSpecs`. The
  * kind's parser stays the authority on what a valid file is; the specs say what each field is
  * for and what to type there.

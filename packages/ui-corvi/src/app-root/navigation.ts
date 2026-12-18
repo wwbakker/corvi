@@ -38,8 +38,8 @@ export type TopLevelRoute = {
 };
 
 /** The fixed views and their URLs, read both ways by `viewOf` and `pathOf`. The pages the
- * Configuration view replaced (Actions, Harness profiles, Subagents, Workflows) keep their URLs as
- * aliases of it. */
+ * Configuration view replaced (Harness profiles, Subagents, Workflows) keep their URLs as aliases
+ * of it. */
 export const TOP_LEVEL_ROUTES = [
   { view: { name: "home" }, path: "/" },
   { view: { name: "new" }, path: "/new" },
@@ -47,7 +47,6 @@ export const TOP_LEVEL_ROUTES = [
     view: { name: "configuration" },
     path: "/configuration",
     aliases: [
-      "/actions",
       "/harnesses",
       "/subagents",
       "/workflows",

@@ -9,7 +9,7 @@
  * reads to draw the shell, the home page and the change.
  */
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
-import type { ActionSummaryDto } from "@corvi/contracts/actions";
+import type { PromptSummaryDto, ScriptSummaryDto } from "@corvi/contracts/scripts-and-prompts";
 import type {
   AppUpdateStatusDto,
   CardInfoDto,
@@ -45,7 +45,7 @@ import type { DeviceSessionResponseDto } from "@corvi/contracts/devices";
 import type { PowerStateDto } from "@corvi/contracts/power";
 import type { TailscaleStatusDto } from "@corvi/contracts/tailscale";
 import type { SettingsView } from "@corvi/contracts/settings-view";
-import type { ConfigIndex } from "@corvi/contracts/config-files";
+import type { ActionsFolder, ConfigIndex } from "@corvi/contracts/config-files";
 import type { TreeListing } from "@corvi/contracts/files";
 
 /** The one change the fake knows, and the window its terminal shows. */
@@ -84,7 +84,7 @@ export const WINDOWS: readonly TerminalWindowDto[] = [window];
  * extension there is to enable with the settings it declares. */
 export const settings: SettingsView = {
   path: "/home/me/.config/corvi/config.json",
-  file: { typedFilesConverted: true, globalFilesRetired: true },
+  file: { typedFilesConverted: true, globalFilesRetired: true, scriptsAndPromptsSplit: true },
   effective: {
     changesRoot: "/home/me/corvi/changes",
     archiveRoot: "/home/me/corvi/changes-archive",
@@ -291,7 +291,8 @@ export const changePage = (id: string, title: string): Record<string, unknown> =
     tagged: [],
     toMerge: [],
   } satisfies CompletionDto,
-  [`/api/changes/${id}/actions`]: [] satisfies ActionSummaryDto[],
+  [`/api/changes/${id}/scripts`]: [] satisfies ScriptSummaryDto[],
+  [`/api/changes/${id}/prompts`]: [] satisfies PromptSummaryDto[],
   // No completion has run, and an idea-like change has no checkouts.
   [`/api/changes/${id}/completion/progress`]: null,
   [`/api/changes/${id}/checkouts`]: [],
@@ -388,6 +389,8 @@ export const answers: Readonly<Record<string, unknown>> = {
   // (`fakeConfigFiles`).
   "/api/files/list": { entries: [] } satisfies TreeListing,
   "/api/config/index": { files: [] } satisfies ConfigIndex,
+  // A checkout's `.corvi/` has no old `actions/` folder.
+  "/api/config/actions-folder": { present: false } satisfies ActionsFolder,
   "/api/feedback": { entries: [] } satisfies FeedbackListDto,
   "/api/tailscale": {
     available: false,
