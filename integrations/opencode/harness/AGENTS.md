@@ -27,7 +27,9 @@ default (the server's).
   (`"none"`), not left out.
 - Its built-in profiles are `profiles/*.harness.md`, named by `builtinProfiles`; a file there is a
   chain end.
-- The pane's `OPENCODE_CONFIG_CONTENT` layers Corvi's MCP server over the user's own config.
+- The pane's `OPENCODE_CONFIG_CONTENT` layers Corvi's MCP server over the user's own config, and
+  the pane's skills folder's `skills/` onto its `skills` paths; a profile's skills section hides
+  opencode's own skills by `skill` permission rules (the last matching rule wins).
 
 ## Verification
 

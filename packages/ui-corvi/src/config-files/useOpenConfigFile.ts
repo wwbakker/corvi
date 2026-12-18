@@ -29,7 +29,7 @@ export type OpenConfigFileState = {
   /** Read a file, as it would open (null, said, when it is not text). */
   readonly load: (place: ConfigPlace, rest: string) => Promise<OpenConfigFile | null>;
   /** Open a file in place of the open one (asked first when that has edits), with no trail. */
-  readonly show: (place: ConfigPlace, rest: string) => void;
+  readonly show: (place: ConfigPlace, rest: string, said?: string) => void;
   /** Open a file with the way back to another (`from`): a built-in from the copy that hides it. */
   readonly showFrom: (
     place: ConfigPlace,
@@ -50,10 +50,12 @@ export type OpenConfigFileState = {
   /** Delete the open file, asked first. */
   readonly remove: () => void;
   readonly setDraft: (draft: string) => void;
+  /** The draft made over from what it is now, when the change does not wait for a render. */
+  readonly updateDraft: (change: (draft: string) => string) => void;
   /** Nothing open any more. */
   readonly close: () => void;
-  /** The open file has moved: kept open at its new place, its edits with it. */
-  readonly moved: (place: ConfigPlace, rest: string) => void;
+  /** The open file has moved: kept open at its new place, its edits with it; `said` is the notice. */
+  readonly moved: (place: ConfigPlace, rest: string, said?: string) => void;
 };
 
 export const useOpenConfigFile = ({
@@ -93,10 +95,10 @@ export const useOpenConfigFile = ({
     say(said ?? null);
   };
 
-  const show = (place: ConfigPlace, rest: string): void => {
+  const show = (place: ConfigPlace, rest: string, said?: string): void => {
     if (dirty && !window.confirm(`Leave ${open.file.path} without saving it?`)) return;
     load(place, rest)
-      .then((next) => next !== null && replace(next))
+      .then((next) => next !== null && replace(next, said))
       .catch((error: unknown) => say(messageOf(error)));
   };
 
@@ -195,12 +197,18 @@ export const useOpenConfigFile = ({
       .catch((error: unknown) => say(messageOf(error)));
   };
 
-  const moved = (place: ConfigPlace, rest: string): void => {
-    // What was on disk moved as it was: edits not saved yet stay in the editor.
+  const moved = (place: ConfigPlace, rest: string, said?: string): void => {
+    // What was on disk moved as it was: edits not saved yet stay in the editor. Made over from the
+    // state as it is, so a draft change in the same turn is kept.
     if (open !== null && dirty) {
-      setOpen({ ...open, file: editorFileOf(place, rest, open.file.text, undefined) });
+      setOpen((current) =>
+        current === null
+          ? null
+          : { ...current, file: editorFileOf(place, rest, current.file.text, undefined) },
+      );
       setTrail([]);
-    } else show(place, rest);
+      if (said !== undefined) say(said);
+    } else show(place, rest, said);
   };
 
   return {
@@ -216,7 +224,9 @@ export const useOpenConfigFile = ({
     save,
     cancel,
     remove,
-    setDraft: (draft) => open !== null && setOpen({ ...open, draft }),
+    setDraft: (draft) => setOpen((current) => (current === null ? null : { ...current, draft })),
+    updateDraft: (change) =>
+      setOpen((current) => (current === null ? null : { ...current, draft: change(current.draft) })),
     close,
     moved,
   };

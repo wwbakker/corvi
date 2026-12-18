@@ -13,9 +13,14 @@ import {
   copyNameOf,
   copyTextOf,
   indexEntryOf,
+  inSkill,
+  renamedSkillText,
+  skillEntryOf,
+  SKILL_FILE,
   splitPath,
   type ConfigIndexes,
 } from "./configTree.tsx";
+import type { SkillImportTarget } from "./ImportSkillsDialog.tsx";
 import type { OpenConfigFileState } from "./useOpenConfigFile.ts";
 
 export type ConfigActions = {
@@ -23,6 +28,9 @@ export type ConfigActions = {
   readonly menuItems: (entries: readonly FileEntry[]) => readonly HostMenuItem[];
   /** Copy the open built-in to a workspace, and open the copy. */
   readonly copyOpen: (to: ConfigPlace) => void;
+  /** After a move in the tree: a skill's folder renamed gets its `name` rewritten to match, then
+   * `follow` moves the open file, with the notice to show. */
+  readonly afterMove: (from: string, to: string, follow: (said?: string) => void) => void;
 };
 
 export const configActions = ({
@@ -32,6 +40,7 @@ export const configActions = ({
   opened,
   say,
   refresh,
+  importSkills,
 }: {
   readonly places: readonly ConfigPlace[];
   readonly indexes: ConfigIndexes;
@@ -40,6 +49,8 @@ export const configActions = ({
   readonly opened: OpenConfigFileState;
   readonly say: (text: string) => void;
   readonly refresh: () => void;
+  /** Ask which skills to copy into a workspace's folder. */
+  readonly importSkills: (target: SkillImportTarget) => void;
 }): ConfigActions => {
   const run = (effect: Effect.Effect<void, FileBrowserError>, done: () => void): void => {
     Effect.runPromise(
@@ -104,9 +115,35 @@ export const configActions = ({
     });
   };
 
+  /** A workspace folder's "Import skill…" (a skill's own folder is no place for one). */
+  const folderItems = (entry: FileEntry): readonly HostMenuItem[] => {
+    const { place, rest } = splitPath(entry.path);
+    const at = places.find((one) => one.id === place);
+    if (at === undefined || at.source !== "workspace" || inSkill(indexes.get(place)?.skills, rest)) return [];
+    const taken = new Set(
+      (indexes.get(place)?.skills ?? [])
+        .filter((skill) => skill.path.slice(0, Math.max(0, skill.path.lastIndexOf("/"))) === rest)
+        .map((skill) => skill.name),
+    );
+    return [
+      {
+        label: "Import skill…",
+        separatorBefore: true,
+        run: () =>
+          importSkills({
+            place: at,
+            into: rest,
+            label: rest === "" ? at.label : `${at.label}/${rest}`,
+            taken,
+          }),
+      },
+    ];
+  };
+
   const menuItems = (entries: readonly FileEntry[]): readonly HostMenuItem[] => {
     if (entries.length !== 1) return [];
     const [entry] = entries;
+    if (entry?.kind === "directory") return folderItems(entry);
     const found = entry === undefined ? undefined : indexEntryOf(indexes, entry.path);
     if (entry === undefined || found === undefined) return [];
     const on = found.enabled === false;
@@ -172,5 +209,46 @@ export const configActions = ({
     });
   };
 
-  return { menuItems, copyOpen };
+  /** A skill whose folder was renamed is broken until its `name` says the new one: rewritten, and
+   * then `follow` moves the open file (with the notice to show). In the editor when its SKILL.md
+   * is open with edits (saved with them); else on disk first, so an open SKILL.md is read again
+   * at its new place with the new name. Anything else moved is followed at once. */
+  const afterMove = (from: string, to: string, follow: (said?: string) => void): void => {
+    if (skillEntryOf(indexes, from) === undefined) {
+      follow();
+      return;
+    }
+    const skillFile = `${to}/${SKILL_FILE}`;
+    const name = to.slice(to.lastIndexOf("/") + 1);
+    if (opened.open !== null && opened.dirty && opened.isOpen(`${from}/${SKILL_FILE}`)) {
+      // Moved without a new name (`skills/review` to `team/review`): nothing to rewrite or say.
+      const next = renamedSkillText(opened.open.draft, to);
+      if (next === undefined) {
+        follow();
+        return;
+      }
+      follow(`Renamed the skill to ${name} in the editor: save to keep it`);
+      opened.updateDraft((draft) => renamedSkillText(draft, to) ?? draft);
+      return;
+    }
+    const rename = Effect.gen(function* () {
+      const text = yield* provider.read(skillFile);
+      const next = renamedSkillText(text, to);
+      if (next === undefined) return undefined;
+      yield* provider.write(skillFile, next);
+      return `Renamed the skill to ${name}`;
+    });
+    Effect.runPromise(
+      Effect.catch(rename, (error) =>
+        Effect.succeed(`The folder moved, but its name was not rewritten: ${errorMessage(error)}`),
+      ),
+    )
+      .then((said) => {
+        refresh();
+        follow(said);
+      })
+      .catch(() => undefined);
+  };
+
+  return { menuItems, copyOpen, afterMove };
 };

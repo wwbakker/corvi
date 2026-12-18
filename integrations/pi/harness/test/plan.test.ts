@@ -1,6 +1,10 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
-import type { HarnessProfileSection } from "@corvi/agents/harness-profile-fields";
+import type {
+  HarnessProfileSection,
+  HarnessProfileSkillsSection,
+} from "@corvi/agents/harness-profile-fields";
+import type { CorviSkill } from "@corvi/agents/skills";
 import {
   generatedEnvironmentDir,
   harnessProfileScopeRoot,
@@ -431,7 +435,9 @@ test("an unknown name from another section says where it belongs", () => {
     warning.kind === "unknown-name" ? warning.message : "",
   );
   expect(messages).toContain('"spiega" is a skill, not an extension — list it under skills.include');
-  expect(messages).toContain('no skills named "ghost" in the base agent directory or ~/.agents/skills');
+  expect(messages).toContain(
+    `no skills named "ghost" in the base agent directory, ~/.agents/skills or Corvi's skills`,
+  );
 });
 
 test("skills include works for a name under ~/.agents/skills in mode none", () => {
@@ -548,4 +554,115 @@ test("package names come from the source, not its version or ref", () => {
   expect(packageNameOf("git:github.com/example/pi-tools@v1")).toBe("pi-tools");
   expect(packageNameOf("https://github.com/example/pi-tools")).toBe("pi-tools");
   expect(packageNameOf("./tools")).toBe("tools");
+});
+
+describe("Corvi's skills, by the skills section's mode", () => {
+  const corviSkills: readonly CorviSkill[] = [
+    {
+      key: "workspace:skills/review",
+      id: "skills/review",
+      name: "review",
+      description: "Reviews.",
+      source: "workspace",
+      origin: "personal",
+      path: "/config/workspaces/personal/skills/review",
+    },
+    {
+      key: "repository:api:deploy",
+      id: "deploy",
+      name: "deploy",
+      description: "Deploys.",
+      source: "repository",
+      origin: "api",
+      path: "/work/api/.corvi/deploy",
+    },
+  ];
+  const skillsOf = (skills: Partial<HarnessProfileSkillsSection>, scopeBase?: string): readonly unknown[] => {
+    const planned = planEnvironment({
+      harnessProfile: harnessProfileOf({ fields: { skills: { include: [], exclude: [], ...skills } } }),
+      dir: "/state/harnesses/change/workspace/review",
+      base: BASE,
+      corviSkills,
+      ...(scopeBase === undefined ? {} : { scopeBase }),
+    });
+    return settingsOf(planned)["skills"] as readonly unknown[];
+  };
+  const REVIEW = "/config/workspaces/personal/skills/review";
+  const DEPLOY = "/work/api/.corvi/deploy";
+
+  test("all: pi's own and Corvi's", () => {
+    expect(skillsOf({})).toEqual(["/home/u/.pi/agent/skills", REVIEW, DEPLOY]);
+    expect(skillsOf({ mode: "all" })).toEqual(["/home/u/.pi/agent/skills", REVIEW, DEPLOY]);
+  });
+
+  test("harness: pi's own only", () => {
+    expect(skillsOf({ mode: "harness" })).toEqual(["/home/u/.pi/agent/skills"]);
+  });
+
+  test("corvi: Corvi's only, pi's own turned off", () => {
+    expect(skillsOf({ mode: "corvi" })).toEqual(["!/home/u/.agents/skills/*", REVIEW, DEPLOY]);
+  });
+
+  test("none: neither", () => {
+    expect(skillsOf({ mode: "none" })).toEqual(["!/home/u/.agents/skills/*"]);
+  });
+
+  test("include adds one back from a source that is off, of either kind", () => {
+    expect(skillsOf({ mode: "none", include: ["review", "spiega"] })).toEqual([
+      "!/home/u/.agents/skills/*",
+      "+/home/u/.agents/skills/spiega",
+      REVIEW,
+    ]);
+    expect(skillsOf({ mode: "harness", include: ["deploy"] })).toEqual(["/home/u/.pi/agent/skills", DEPLOY]);
+  });
+
+  test("exclude takes one out of a source that is on, of either kind", () => {
+    expect(skillsOf({ exclude: ["deploy", "mine"] })).toEqual([
+      "/home/u/.pi/agent/skills",
+      "-/home/u/.pi/agent/skills/mine",
+      REVIEW,
+    ]);
+    expect(skillsOf({ mode: "corvi", exclude: [REVIEW] })).toEqual(["!/home/u/.agents/skills/*", DEPLOY]);
+  });
+
+  test("a path entry relative to the profile's folder names Corvi's skills as their path does", () => {
+    const scope = "/config/workspaces/personal";
+    expect(skillsOf({ mode: "none", include: ["./skills/review"] }, scope)).toEqual([
+      "!/home/u/.agents/skills/*",
+      REVIEW,
+    ]);
+    // Not dropped from pi as a path of its own: it was never pi's.
+    expect(skillsOf({ exclude: ["./skills/review"] }, scope)).toEqual(["/home/u/.pi/agent/skills", DEPLOY]);
+    expect(skillsOf({ exclude: ["./skills"] }, scope)).toEqual(["/home/u/.pi/agent/skills", DEPLOY]);
+    expect(skillsOf({ mode: "none", include: [REVIEW] })).toEqual(["!/home/u/.agents/skills/*", REVIEW]);
+    // A folder holding only Corvi's skills is no item of pi's own in the view.
+    const planned = planEnvironment({
+      harnessProfile: harnessProfileOf({
+        fields: { skills: { mode: "none", include: ["./skills"], exclude: [] } },
+      }),
+      dir: "/state/harnesses/change/workspace/review",
+      base: BASE,
+      corviSkills,
+      scopeBase: scope,
+    });
+    expect(planned.view.sections.skills.items.filter((item) => item.location === "file")).toEqual([]);
+  });
+
+  test("the view lists Corvi's skills with where they come from, and a Corvi name is no unknown name", () => {
+    const planned = planEnvironment({
+      harnessProfile: harnessProfileOf({
+        fields: { skills: { mode: "harness", include: ["review"], exclude: [] } },
+      }),
+      dir: "/state/harnesses/change/workspace/review",
+      base: BASE,
+      corviSkills,
+    });
+    const corvi = planned.view.sections.skills.items.filter((item) => item.location === "corvi-skills");
+    expect(corvi.map((item) => [item.name, item.state, item.origin, item.source])).toEqual([
+      ["review", "included", "included", "workspace:skills/review"],
+      ["deploy", "excluded", "excluded", "repository:api:deploy"],
+    ]);
+    expect(planned.view.sections.skills.mode).toBe("harness");
+    expect(planned.view.warnings).toEqual([]);
+  });
 });

@@ -8,7 +8,7 @@
  */
 import { Schema } from "effect";
 
-import type { Harness, HarnessProfileSectionMode } from "@corvi/contracts/harness-profiles";
+import type { Harness, HarnessProfileSkillsMode } from "@corvi/contracts/harness-profiles";
 import type { HarnessProfileWarning, ResolvedHarnessProfile } from "./harnessProfileDiscovery.ts";
 
 /** The scope roots a relative `include`/`exclude` path resolves against: a workspace's config
@@ -36,11 +36,19 @@ export const harnessProfileScopeRoot = (
 /** How one discovered item ends up in the generated environment. */
 export type EnvironmentItemState = "included" | "excluded";
 /** Why it is there, or not there. "added-by-corvi" is Corvi's own extension, which no base
- * directory declared. */
+ * directory declared, or a Corvi skill the section's mode gives the pane. */
 export type EnvironmentItemOrigin = "inherited" | "included" | "excluded" | "added-by-corvi";
 
 export type EnvironmentItemLocation =
-  "extensions" | "skills" | "agents-skills" | "settings" | "mcp" | "corvi" | "builtin" | "file";
+  | "extensions"
+  | "skills"
+  | "agents-skills"
+  | "settings"
+  | "mcp"
+  | "corvi"
+  | "corvi-skills"
+  | "builtin"
+  | "file";
 
 /** One discovered item as the page shows it: what it is, its effective state, and where that
  * came from. A path entry that matched no base item is a `file` item. */
@@ -55,7 +63,8 @@ export type EnvironmentItem = {
 };
 
 export type EnvironmentSection = {
-  readonly mode: HarnessProfileSectionMode;
+  /** The section's mode; only the skills section takes `harness` and `corvi`. */
+  readonly mode: HarnessProfileSkillsMode;
   readonly items: readonly EnvironmentItem[];
 };
 

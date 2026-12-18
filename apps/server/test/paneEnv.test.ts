@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { corviMcpEnvironment } from "@corvi/agents/node";
 
 import { changeOwner, orchestratorOwner } from "../src/terminals/server/owner.ts";
-import { paneEnv } from "../src/terminals/server/window-env.ts";
+import { paneEnv, SKILLS_DIR_VARIABLE } from "../src/terminals/server/window-env.ts";
 
 /**
  * A pane's environment carries Corvi's MCP server for opencode as an inline config layer, started
@@ -101,4 +101,18 @@ test("a pane tells pi it draws kitty graphics, unless the window chose a protoco
   expect(
     paneEnv(changeOwner("PROJ-1"), "/changes/PROJ-1", { PI_IMAGE_PROTOCOL: "none" }).PI_IMAGE_PROTOCOL,
   ).toBe("none");
+});
+
+test("a pane's skills folder reaches claude as a plugin and opencode as a skill path", () => {
+  const env = paneEnv(changeOwner("PROJ-1"), "/changes/PROJ-1", {
+    [SKILLS_DIR_VARIABLE]: "/state/skills/abc",
+  });
+  expect(env[SKILLS_DIR_VARIABLE]).toBe("/state/skills/abc");
+  expect((env.CLAUDE_CODE_PLUGIN_DIRS ?? "").split(":")).toContain("/state/skills/abc");
+  const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT!) as { skills?: readonly string[] };
+  expect(config.skills).toEqual(["/state/skills/abc/skills"]);
+  // A pane without one names none.
+  const without = paneEnv(changeOwner("PROJ-1"), "/changes/PROJ-1");
+  expect((JSON.parse(without.OPENCODE_CONFIG_CONTENT!) as { skills?: unknown }).skills).toBeUndefined();
+  expect((without.CLAUDE_CODE_PLUGIN_DIRS ?? "").split(":")).not.toContain("/state/skills/abc");
 });

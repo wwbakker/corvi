@@ -32,6 +32,7 @@ import {
   type EnvironmentBasePaths,
   type EnvironmentGenerationPlan,
 } from "./environmentTypes.ts";
+import type { CorviSkill } from "@corvi/agents/skills";
 import { absoluteResourcePath, planExtensions, planSkills, planPackages, planMcp } from "./sections.ts";
 import { joinPath, effectiveMode, dedupeWarnings } from "./paths.ts";
 
@@ -68,6 +69,8 @@ export type PlanEnvironmentInput = {
   /** The file's scope root for relative `include`/`exclude` paths. */
   readonly scopeBase?: string;
   readonly base: EnvironmentBase;
+  /** Every Corvi skill the pane could get; the profile's skills section picks from them. */
+  readonly corviSkills?: readonly CorviSkill[];
 };
 
 /** Plan the generated agent directory and its resolved view. Pure: the same inputs always answer
@@ -82,7 +85,7 @@ const absoluteResourceList = (value: unknown, base: EnvironmentBasePaths): unkno
 export const planEnvironment = (input: PlanEnvironmentInput): EnvironmentGenerationPlan => {
   const { harnessProfile: profile, base, dir } = input;
   const extensions = planExtensions(profile, base, input.scopeBase);
-  const skills = planSkills(profile, base, input.scopeBase);
+  const skills = planSkills(profile, base, input.scopeBase, input.corviSkills);
   const packages = planPackages(profile, base, input.scopeBase);
   const mcp = planMcp(profile, base);
 

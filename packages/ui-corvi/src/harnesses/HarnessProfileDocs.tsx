@@ -44,6 +44,11 @@ function ItemList({ view }: { view: NonNullable<HarnessProfileSummaryDto["view"]
                         : ""}
                     </span>
                     {item.byCorvi === true && <span className="badge">added by Corvi</span>}
+                    {item.location === "corvi-skills" && (
+                      <span className="badge" title={item.source}>
+                        Corvi skill{item.source === undefined ? "" : ` · ${item.source}`}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>

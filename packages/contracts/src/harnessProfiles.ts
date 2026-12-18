@@ -24,6 +24,13 @@ export type HarnessProfileSource = typeof HarnessProfileSource.Type;
 export const HarnessProfileSectionMode = Schema.Literals(["all", "none"]);
 export type HarnessProfileSectionMode = typeof HarnessProfileSectionMode.Type;
 
+/** The skills section's modes, which say which of the two sources of skills are on: the harness's
+ * own and Corvi's (the workspace's and the change's checkouts'). `all` is both, `harness` the
+ * program's own only, `corvi` Corvi's only, `none` neither. `include` adds a skill back from a
+ * source that is off; `exclude` takes one out of a source that is on. */
+export const HarnessProfileSkillsMode = Schema.Literals(["all", "harness", "corvi", "none"]);
+export type HarnessProfileSkillsMode = typeof HarnessProfileSkillsMode.Type;
+
 /** The four sections a harness profile file narrows or widens. */
 export const HarnessProfileSectionName = Schema.Literals(["extensions", "skills", "packages", "mcp"]);
 export type HarnessProfileSectionName = typeof HarnessProfileSectionName.Type;
@@ -51,6 +58,7 @@ export const EnvironmentItemSchema = Schema.Struct({
     "settings",
     "mcp",
     "corvi",
+    "corvi-skills",
     "builtin",
     "file",
   ]),
@@ -61,7 +69,8 @@ export const EnvironmentItemSchema = Schema.Struct({
 export type EnvironmentItemDto = typeof EnvironmentItemSchema.Type;
 
 export const EnvironmentSectionSchema = Schema.Struct({
-  mode: HarnessProfileSectionMode,
+  /** The section's mode; only the skills section takes `harness` and `corvi`. */
+  mode: HarnessProfileSkillsMode,
   items: Schema.Array(EnvironmentItemSchema),
 });
 export type EnvironmentSectionDto = typeof EnvironmentSectionSchema.Type;
@@ -201,6 +210,9 @@ export const HarnessCatalogEntrySchema = Schema.Struct({
   efforts: Schema.Union([Schema.Array(Schema.String), Schema.Literals(["none", "any"])]),
   /** Whether a session of it can be resumed by id. */
   resumes: Schema.Boolean,
+  /** What it does with skills: takes Corvi's and can hide its own (`corvi`), takes Corvi's but
+   * keeps its own on (`corvi-keeps-own`), or takes none of Corvi's (`none`). */
+  skills: Schema.Literals(["corvi", "corvi-keeps-own", "none"]),
   /** Whether its program is on the PATH a pane on this machine gets. */
   installed: Schema.Boolean,
   /** Where the program was found, when it was. */

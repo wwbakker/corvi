@@ -7,13 +7,16 @@
  * refuses it.
  *
  * Only what the Configuration view and the editors read is modelled: text files, no git, no
- * checkouts, and a move asks about the references a test gives (`references`).
+ * checkouts, and a move asks about the references a test gives (`references`). A folder with a
+ * `SKILL.md` is a skill, read by the same reader as the server's; the skills "Import skill…" offers
+ * are the ones a test seeds (`importable`), each a folder of files.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Result } from "effect";
 
 import { parseHarnessProfileFile } from "@corvi/agents/harness-profile";
+import { readSkillMarkdown, SKILL_FILE } from "@corvi/agents/skills";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { parseSubagentProfileFile } from "@corvi/agents/subagent-profile";
 import { checkTemplateText } from "@corvi/change-workflow/discovery";
@@ -25,6 +28,8 @@ import {
   type ConfigIndex,
   type ConfigIndexEntry,
   type ConfigReference,
+  type ConfigSkillEntry,
+  type ImportableSkill,
 } from "@corvi/contracts/config-files";
 import type { FileRootRef, TreeListing } from "@corvi/contracts/files";
 import { keyOf } from "@corvi/markdown/scoped";
@@ -51,6 +56,16 @@ export type FakeConfigFiles = {
   readonly references: (refs: readonly ConfigReference[]) => void;
   /** The moves the page asked for, with whether it asked to rewrite. */
   readonly moves: () => readonly { readonly from: string; readonly to: string; readonly rewrite: boolean }[];
+  /** The skill imports the page asked for: where to, and which. */
+  readonly imports: () => readonly { readonly into: string; readonly names: readonly string[] }[];
+};
+
+/** A skill "Import skill…" can offer: its folder as the server lists it, and its files. */
+export type FakeImportableSkill = {
+  readonly folder: string;
+  readonly folderLabel: string;
+  readonly name: string;
+  readonly files: Readonly<Record<string, string>>;
 };
 
 /** The built-in harness profiles the fake ships. The real ones ship with each harness's integration,
@@ -128,8 +143,10 @@ const said = (path: string, text: string): Pick<ConfigIndexEntry, "label" | "ena
 export const fakeConfigFiles = (
   seed: {
     readonly workspaces?: Readonly<Record<string, readonly (readonly [string, string])[]>>;
+    readonly importable?: readonly FakeImportableSkill[];
   } = {},
 ): FakeConfigFiles => {
+  const imports: { into: string; names: readonly string[] }[] = [];
   const roots = new Map<string, Map<string, string>>();
   roots.set("builtin", new Map(shippedFiles()));
   for (const [workspace, files] of Object.entries(seed.workspaces ?? {}))
@@ -181,13 +198,39 @@ export const fakeConfigFiles = (
     return undefined;
   };
 
+  /** The skills of a place: each folder with a `SKILL.md`, read as the server reads it. */
+  const skillsOf = (place: FakePlace): ConfigSkillEntry[] => {
+    if (place === "builtin") return [];
+    const files = rootOf(place);
+    return [...files]
+      .filter(([path]) => path.endsWith(`/${SKILL_FILE}`))
+      .map(([path, text]) => {
+        const folder = path.slice(0, -SKILL_FILE.length - 1);
+        const name = folder.slice(folder.lastIndexOf("/") + 1);
+        const read = readSkillMarkdown(text, name);
+        return {
+          path: folder,
+          id: folder,
+          name,
+          key: keyOf("workspace", place.workspace, folder),
+          ...("description" in read ? { description: read.description } : {}),
+          ...("problems" in read ? { problems: [...read.problems] } : {}),
+        };
+      })
+      .sort((a, b) => a.path.localeCompare(b.path));
+  };
+  const inSkill = (place: FakePlace, path: string): boolean =>
+    skillsOf(place).some((skill) => path.startsWith(`${skill.path}/`));
+
   const index = (place: FakePlace): ConfigIndex => {
     const files = rootOf(place);
     const source = place === "builtin" ? "builtin" : "workspace";
     const origin = place === "builtin" ? undefined : place.workspace;
+    const skills = skillsOf(place);
     return {
+      ...(skills.length === 0 ? {} : { skills }),
       files: [...files]
-        .filter(([path]) => typeOf(path) !== undefined)
+        .filter(([path]) => typeOf(path) !== undefined && !inSkill(place, path))
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([path, text]) => {
           const type = typeOf(path)!;
@@ -308,6 +351,40 @@ export const fakeConfigFiles = (
       }
       case "GET /api/config/index":
         return index(place);
+      case "GET /api/config/skills/importable":
+        return {
+          skills: (seed.importable ?? []).map(
+            ({ folder, folderLabel, name, files: own }): ImportableSkill => {
+              const read = readSkillMarkdown(own[SKILL_FILE] ?? "", name);
+              return {
+                folder,
+                folderLabel,
+                name,
+                ...("description" in read ? { description: read.description } : {}),
+              };
+            },
+          ),
+        };
+      case "POST /api/config/skills/import": {
+        const problem = refused(place);
+        if (problem !== undefined) return json(400, problem);
+        const asked = request.body as { into: string; skills: { folder: string; name: string }[] };
+        const paths: string[] = [];
+        for (const one of asked.skills) {
+          const skill = (seed.importable ?? []).find((s) => s.folder === one.folder && s.name === one.name);
+          if (skill === undefined) return json(400, `${one.folder} is not a folder skills are copied from`);
+          const path = asked.into === "" ? one.name : `${asked.into}/${one.name}`;
+          if (under(files, path).length > 0) return json(409, `a skill named "${one.name}" is already there`);
+          paths.push(path);
+        }
+        for (const [at, one] of asked.skills.entries()) {
+          const skill = (seed.importable ?? []).find((s) => s.folder === one.folder && s.name === one.name);
+          for (const [name, text] of Object.entries(skill?.files ?? {}))
+            files.set(`${paths[at]}/${name}`, text);
+        }
+        imports.push({ into: asked.into, names: asked.skills.map((one) => one.name) });
+        return { paths };
+      }
       case "GET /api/config/references": {
         // As the server answers: a move that keeps the path rewrites nothing, and files leaving the
         // place (no `to`) are named by every reference, as it reads now.
@@ -330,5 +407,6 @@ export const fakeConfigFiles = (
       references = refs;
     },
     moves: () => moves,
+    imports: () => imports,
   };
 };

@@ -54,7 +54,9 @@ test("a harness added to the registry is one discovery resolves, warning about w
       tools: { questions: "corvi", ownSubagents: true },
     }),
   ).toBe("exec echo-harness 'it'\\''s'");
-  expect(echo.profileVariables(resolved.success.fields, {})).toEqual({ ECHO_HARNESS_MODEL: "m1" });
+  expect(echo.profileVariables(resolved.success.fields, {}, { corviSkills: [] })).toEqual({
+    ECHO_HARNESS_MODEL: "m1",
+  });
 });
 
 test("a harness the registry does not have is an unknown harness, not a parse failure", () => {
@@ -87,4 +89,31 @@ test("only the harnesses that link an extension globally have one", () => {
   expect(
     harnessRegistry([echo, { ...echo, id: "linked", globalExtension: extension }]).globalExtensions,
   ).toEqual([extension]);
+});
+
+test("a harness that takes skills acts on the skills section, and one that cannot hide its own warns", () => {
+  const discoveryWith = (harness: typeof echo, mode: string): ReturnType<typeof mergeHarnessProfileFiles> =>
+    mergeHarnessProfileFiles(
+      [echoBuiltin, { id: "p", source: "workspace", text: `---\nlabel: P\nskills:\n  mode: ${mode}\n---\n` }],
+      harnessRegistry([harness]).catalog,
+    );
+  const warningsOf = (harness: typeof echo, mode: string): readonly string[] => {
+    const resolved = resolveHarnessProfileByKey(discoveryWith(harness, mode), "workspace:p");
+    return Result.isSuccess(resolved)
+      ? resolved.success.warnings.map((warning) => warning.message)
+      : ["unresolved"];
+  };
+  const keeps = { ...echo, skills: { canHideOwn: false } };
+  const hides = { ...echo, skills: { canHideOwn: true } };
+  expect(warningsOf(keeps, "all")).toEqual([]);
+  expect(warningsOf(keeps, "harness")).toEqual([]);
+  expect(warningsOf(keeps, "corvi")).toEqual([
+    'skills mode "corvi": echo-harness cannot hide its own skills, so they stay on',
+  ]);
+  expect(warningsOf(keeps, "none")).toEqual([
+    'skills mode "none": echo-harness cannot hide its own skills, so they stay on',
+  ]);
+  expect(warningsOf(hides, "none")).toEqual([]);
+  // A harness without skills support is told its skills section is not acted on.
+  expect(warningsOf(echo, "corvi").join("; ")).toContain("skills are not supported");
 });

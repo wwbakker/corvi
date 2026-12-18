@@ -274,6 +274,8 @@ export const checkoutPlace = (
   };
 };
 
-/** Whether a checkout's path is a typed configuration file: inside `.corvi/`, with a type. */
+/** Whether a checkout's path is a configuration file its editor opens: inside `.corvi/`, with a
+ * type, or a skill's `SKILL.md`. */
 export const isCheckoutConfigFile = (path: string): boolean =>
-  path.startsWith(".corvi/") && typeOf(path) !== undefined;
+  path.startsWith(".corvi/") &&
+  (typeOf(path) !== undefined || (path !== ".corvi/SKILL.md" && path.endsWith("/SKILL.md")));

@@ -17,8 +17,9 @@ export const withoutRefSuffix = (source: string): string => {
 
 export const lastSegment = (path: string): string => normalizePath(path).split("/").at(-1) ?? path;
 
-export const effectiveMode = (section: HarnessProfileSection): HarnessProfileSectionMode =>
-  section.mode ?? "all";
+export const effectiveMode = <Mode extends string = HarnessProfileSectionMode>(
+  section: HarnessProfileSection<Mode>,
+): Mode | "all" => section.mode ?? "all";
 
 export const matchesDirectoryItem = (item: EnvironmentDirectoryItem, entry: string): boolean =>
   item.name === entry || lastSegment(item.path) === entry;

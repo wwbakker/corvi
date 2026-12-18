@@ -8,11 +8,15 @@ import {
   ConfigIndexSchema,
   ConfigMovedSchema,
   ConfigReferencesSchema,
+  ImportableSkillsSchema,
+  SkillImportedSchema,
   type ActionsFolder,
   type ActionsSplit,
   type ConfigIndex,
   type ConfigMoved,
   type ConfigReferences,
+  type ImportableSkills,
+  type SkillImported,
 } from "@corvi/contracts/config-files";
 import { rootQuery, type FileRootRef } from "@corvi/contracts/files";
 
@@ -40,6 +44,16 @@ export interface ConfigApi {
   readonly actionsFolder: (root: FileRootRef, options?: RequestOptions) => Promise<ActionsFolder>;
   /** Move a checkout's `.corvi/actions/` apart into `scripts/` and `prompts/`. */
   readonly splitActionsFolder: (root: FileRootRef) => Promise<ActionsSplit>;
+  /** The skills that can be copied into the root: a program's own on its server's machine, and a
+   * checkout's. */
+  readonly importableSkills: (root: FileRootRef, options?: RequestOptions) => Promise<ImportableSkills>;
+  /** Copy skills, each named by the folder it was listed in and its name, into `into` (a folder of
+   * the root's configuration). */
+  readonly importSkills: (
+    root: FileRootRef,
+    into: string,
+    skills: readonly { readonly folder: string; readonly name: string }[],
+  ) => Promise<SkillImported>;
 }
 
 export interface ConfigFilesApi {
@@ -84,6 +98,12 @@ export const makeConfigFilesApi = (send: Send): ConfigFilesApi => ({
       splitActionsFolder: (root) =>
         request(send, "POST", `/config/actions-folder${context(root)}`, ActionsSplitSchema, {
           body: { root },
+        }),
+      importableSkills: (root, options) =>
+        request(send, "GET", `/config/skills/importable?${query(root)}`, ImportableSkillsSchema, options),
+      importSkills: (root, into, skills) =>
+        request(send, "POST", `/config/skills/import${context(root)}`, SkillImportedSchema, {
+          body: { root, into, skills },
         }),
     };
   },

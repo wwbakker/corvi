@@ -28,12 +28,16 @@ profile's fields are the contract; a harness's generator writes the files, the s
   implementations share. This package knows no harness: each one's implementation lives in its own
   integration (`integrations/<harness>/harness`, `@corvi/<harness>-harness`), and the server's
   registry (`apps/server/src/harnesses/registry.ts`) lists them
+- `./skills`: Corvi's skills — what a `SKILL.md` must say, which skill of a name is given, and
+  which a pane gets for each mode of a profile's skills section (`selectCorviSkills`,
+  `ownSkillsOf`)
 - `./environment-generation`, `./paths`: what a harness with a generated environment shares —
   scope roots, the generated and state directories, the resolved view's types, path entries and
   their resolution
 - `./node`: profile readers, the instance store, the transcripts layer over the harnesses' stores
   (`transcriptsLayer`), Corvi's MCP server for a pane, the global extension links, and the file
-  helpers the implementations share (atomic writes, transcript files)
+  helpers the implementations share (atomic writes, transcript files), and the folder a pane's
+  Corvi skills are handed over in (`writeSkillsDelivery`)
 
 ## Adding a harness
 
@@ -50,6 +54,10 @@ A harness lives in its own integration, beside the code that runs inside its pro
 Nothing else names it: `bun run boundaries` fails on a harness id or program named in code
 anywhere else in `apps/*` or `packages/*` `src/` (`scripts/harness-names.ts`). A member a harness
 does not have is said (`resume: "none"`, `transcripts: "none"`, `efforts: "none"`), not left out.
+A harness that takes Corvi's skills declares `skills` (whether it can hide its own, and any file
+the pane's skills folder needs for it) and reads the folder from `PaneContext.skillsDir`, or its
+generated environment from `GenerateOptions.corviSkills`; `skills.ownFolders` says where its own
+skills are, for "Import skill…".
 The test harness in `test/support/echoHarness.ts` is the smallest complete one.
 
 ## Invariants

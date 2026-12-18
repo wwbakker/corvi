@@ -29,8 +29,9 @@ export type FieldInput =
   | { readonly kind: "choices"; readonly choices: readonly string[] }
   /** A list of free strings; `note` says what one is. */
   | { readonly kind: "list"; readonly note: string }
-  /** `{ mode?: all | none, include?: [..], exclude?: [..] }`; `note` says what the names name. */
-  | { readonly kind: "section"; readonly note: string }
+  /** `{ mode?, include?: [..], exclude?: [..] }`: `modes` are the modes it takes, `note` says what
+   * the names name. */
+  | { readonly kind: "section"; readonly modes: readonly string[]; readonly note: string }
   /** The Markdown below the frontmatter; `note` says what it holds. */
   | { readonly kind: "body"; readonly note: string };
 
@@ -68,9 +69,10 @@ export const fieldValues = (input: FieldInput): FieldValues => {
     case "choice":
     case "choices":
       return { kind: "choices", choices: input.choices };
+    case "section":
+      return { kind: "text", note: `mode: ${input.modes.join(", ")}; ${input.note}` };
     case "text":
     case "list":
-    case "section":
     case "body":
       return { kind: "text", note: input.note };
   }

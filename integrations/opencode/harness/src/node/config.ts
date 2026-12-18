@@ -9,6 +9,7 @@
 import { questionsThroughCorvi } from "@corvi/contracts/questions";
 
 import { CORVI_MCP_SERVER } from "@corvi/agents/node";
+import type { OwnSkills } from "@corvi/agents/skills";
 
 /** The environment variable opencode reads an inline config layer from. */
 export const OPENCODE_CONFIG_CONTENT_ENV = "OPENCODE_CONFIG_CONTENT";
@@ -66,7 +67,8 @@ const withoutQuestions = (permission: unknown): Record<string, unknown> => ({
 const DENY_OWN_SUBAGENTS = { action: "subagent", resource: "*", effect: "deny" };
 
 /** The config layer a pane gets: Corvi's MCP server added to whatever the environment already
- * carried, and opencode's question tool denied when the pane asks through Corvi. `environment` is
+ * carried, Corvi's skills folder for the pane (`skillsDir`) added to its skill paths, and
+ * opencode's question tool denied when the pane asks through Corvi. `environment` is
  * what the server is started with: opencode may start a local server with less than its own
  * environment, and `corvi mcp` needs the change and the state root. An existing value that is not a
  * JSON object is the user's and is left alone.
@@ -76,10 +78,13 @@ const DENY_OWN_SUBAGENTS = { action: "subagent", resource: "*", effect: "deny" }
 export const opencodeConfigContent = (
   existing: string | undefined,
   environment: Readonly<Record<string, string>>,
-  options: { readonly ownSubagents: boolean } = { ownSubagents: true },
+  options: { readonly ownSubagents: boolean; readonly skillsDir?: string } = { ownSubagents: true },
 ): string | undefined => {
   const base = configLayer(existing);
   if (base === undefined) return existing;
+  // Corvi's skills folder holds one folder per skill under `skills/`, which opencode discovers.
+  const skillsPath = options.skillsDir === undefined ? undefined : `${options.skillsDir}/skills`;
+  const skills = Array.isArray(base.skills) ? (base.skills as readonly unknown[]) : [];
   const mcp =
     typeof base.mcp === "object" && base.mcp !== null && !Array.isArray(base.mcp)
       ? (base.mcp as Record<string, unknown>)
@@ -91,6 +96,11 @@ export const opencodeConfigContent = (
     ...(options.ownSubagents || !Array.isArray(permissions)
       ? {}
       : { permissions: [...(permissions as readonly unknown[]), DENY_OWN_SUBAGENTS] }),
+    // A `skills` that is not a list (opencode's older `{ paths, urls }`) is the user's and is left
+    // alone.
+    ...(skillsPath === undefined || (base.skills !== undefined && !Array.isArray(base.skills))
+      ? {}
+      : { skills: [...skills.filter((entry) => entry !== skillsPath), skillsPath] }),
     mcp: {
       ...mcp,
       [CORVI_MCP_SERVER]: {
@@ -105,4 +115,41 @@ export const opencodeConfigContent = (
       },
     },
   });
+};
+
+/** A skill permission rule: opencode hides a denied skill from the model. The last rule that
+ * matches a skill counts. */
+const skillRule = (resource: string, effect: "allow" | "deny"): Readonly<Record<string, string>> => ({
+  action: "skill",
+  resource,
+  effect,
+});
+
+/** The rules that hide opencode's own skills as a profile's skills section asks (`OwnSkills`):
+ * every skill denied but Corvi's and the included ones, or only the excluded ones. */
+export const opencodeSkillRules = (
+  own: OwnSkills,
+  corviSkills: readonly string[],
+): readonly Readonly<Record<string, string>>[] =>
+  own.kind === "all"
+    ? own.except.map((name) => skillRule(name, "deny"))
+    : [skillRule("*", "deny"), ...[...corviSkills, ...own.names].map((name) => skillRule(name, "allow"))];
+
+/** The variables that add skill rules to the layer the environment already carried; none when
+ * there are no rules, or when the layer is the user's (not a JSON object, or `permissions` not a
+ * list). */
+export const opencodeSkillsEnvironment = (
+  existing: string | undefined,
+  rules: readonly Readonly<Record<string, string>>[],
+): Record<string, string> => {
+  const base = configLayer(existing);
+  if (base === undefined || rules.length === 0) return {};
+  const permissions = base.permissions ?? [];
+  if (!Array.isArray(permissions)) return {};
+  return {
+    [OPENCODE_CONFIG_CONTENT_ENV]: JSON.stringify({
+      ...base,
+      permissions: [...(permissions as readonly unknown[]), ...rules],
+    }),
+  };
 };

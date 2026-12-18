@@ -17,7 +17,7 @@ import { workspaceById } from "../workspace/server/index.ts";
 import { copyPath, createPath, movePath } from "./server/place.ts";
 import { listAllFiles, listDirectory, readFileOf, saveFile } from "./server/read.ts";
 import { assessDeletion, deletePath } from "./server/remove.ts";
-import { afterConfigChange } from "../config-files/routes.ts";
+import { afterConfigChange, skillsBeforeSave } from "../config-files/routes.ts";
 
 /**
  * The file API: one set of operations over named roots (`@corvi/contracts/files`). A GET or a
@@ -88,8 +88,9 @@ export const filesRoutes = guard({
         req,
         Effect.gen(function* () {
           const body = yield* bodyAs(req, FileSaveBodySchema);
+          const skillsBefore = yield* skillsBeforeSave(body.root, body.file);
           const saved = yield* saveFile(body.root, body);
-          yield* afterConfigChange(body.root, [body.file]);
+          yield* afterConfigChange(body.root, [body.file], false, [], skillsBefore);
           return json(saved);
         }),
       ),

@@ -1,5 +1,5 @@
 import { type JSX, useEffect, useState } from "react";
-import type { HarnessCatalogResponseDto } from "@corvi/contracts/harness-profiles";
+import type { HarnessCatalogEntryDto, HarnessCatalogResponseDto } from "@corvi/contracts/harness-profiles";
 import { apiClient } from "../../app-root/api.ts";
 import { CheckField } from "./SettingsFields.tsx";
 import type { SettingsScope } from "./settingsScope.ts";
@@ -16,6 +16,14 @@ import type { SettingsScope } from "./settingsScope.ts";
  * gets. The default is the default harness, or the first that can run when it cannot; the server
  * says which, as saved.
  */
+/** What a harness does with skills, after its program: only what is worth knowing. */
+const skillsNote = (skills: HarnessCatalogEntryDto["skills"]): string =>
+  skills === "none"
+    ? " Gets no Corvi skills."
+    : skills === "corvi-keeps-own"
+      ? " Gets Corvi's skills; its own stay on whatever a profile says."
+      : "";
+
 export function HarnessesSection({
   scope,
   savedWorkspaceId,
@@ -81,11 +89,11 @@ export function HarnessesSection({
           key={harness.id}
           label={`${harness.label}${harness.default ? " (default)" : ""}`}
           checked={!disabled.includes(harness.id)}
-          hint={
+          hint={`${
             harness.installed
               ? `${harness.program} at ${harness.programPath ?? "?"}`
               : `Not installed: ${harness.program} is not on the PATH Corvi's panes get.`
-          }
+          }${skillsNote(harness.skills)}`}
           onChange={(on) => toggle(harness.id, on)}
         />
       ))}

@@ -18,12 +18,33 @@ export const corviClaudePluginDir = (): string =>
   // `integrations/claude`, the program side of this harness, without a trailing separator.
   fileURLToPath(new URL("../../../", import.meta.url)).replace(/\/$/, "");
 
-/** The plugin folders a pane gets: Corvi's first, then whatever the environment already named,
- * without naming Corvi's twice. */
+/** The plugin folders a pane gets: Corvi's first, then the pane's Corvi skills (a plugin folder of
+ * its own, `corvi-skills`), then whatever the environment already named, without naming either
+ * twice. */
 export const claudePluginDirs = (
   existing: string | undefined,
-  plugin: string = corviClaudePluginDir(),
-): string =>
-  [plugin, ...(existing ?? "").split(delimiter).filter((dir) => dir !== "" && dir !== plugin)].join(
-    delimiter,
-  );
+  options: { readonly plugin?: string; readonly skillsDir?: string } = {},
+): string => {
+  const plugin = options.plugin ?? corviClaudePluginDir();
+  const ours = [plugin, ...(options.skillsDir === undefined ? [] : [options.skillsDir])];
+  const others = (existing ?? "").split(delimiter).filter((dir) => dir !== "" && !ours.includes(dir));
+  return [...ours, ...others].join(delimiter);
+};
+
+/** The plugin a pane's Corvi skills folder is to Claude Code: its name is the namespace the skills
+ * are shown under (`corvi-skills:review`), beside Corvi's own plugin (`corvi`). */
+export const CORVI_SKILLS_PLUGIN = "corvi-skills";
+
+/** The manifest that makes a pane's skills folder a plugin (`skills/` is a plugin's skills). */
+export const corviSkillsPluginManifest = {
+  path: ".claude-plugin/plugin.json",
+  content: `${JSON.stringify(
+    {
+      name: CORVI_SKILLS_PLUGIN,
+      version: "0.0.0",
+      description: "Corvi's skills for this pane: the workspace's and the change's repositories'.",
+    },
+    null,
+    2,
+  )}\n`,
+} as const;

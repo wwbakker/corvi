@@ -28,12 +28,15 @@ import {
   hidesText,
   iconFor,
   pathProblemOf,
+  SKILL_FILE,
+  skillEntryOf,
   splitPath,
   templatesIn,
   type ConfigIndexes,
 } from "./configTree.tsx";
 import { editorFor } from "./editors.tsx";
 import { useRewriteQuestion } from "./MoveReferencesDialog.tsx";
+import { ImportSkillsDialog, type SkillImportTarget } from "./ImportSkillsDialog.tsx";
 import { useOpenConfigFile } from "./useOpenConfigFile.ts";
 
 export function ConfigurationPage({
@@ -122,9 +125,18 @@ export function ConfigurationPage({
   const file = useOpenConfigFile({ indexes, say: setNotice, refresh, onGuard });
   const { open, trail } = file;
   const say = (text: string): void => setNotice(text);
-  const { menuItems, copyOpen } = configActions({ places, indexes, provider, opened: file, say, refresh });
+  const [importing, setImporting] = useState<SkillImportTarget | null>(null);
+  const { menuItems, copyOpen, afterMove } = configActions({
+    places,
+    indexes,
+    provider,
+    opened: file,
+    say,
+    refresh,
+    importSkills: setImporting,
+  });
 
-  const Editor = editorFor(open?.file.type);
+  const Editor = editorFor(open?.file.type, open?.file.path);
   // The open file as the index says now: its label, whether it is off, its problems — an index
   // that arrives (or changes) after the file was opened still reaches its editor.
   const openFile = open?.file;
@@ -146,7 +158,8 @@ export function ConfigurationPage({
         workspace's own, and the ones Corvi ships (Built-in, read-only: copy one to a workspace to change it).
         A file's type is its extension (<code>.script.md</code>, <code>.prompt.md</code>,{" "}
         <code>.subagent.md</code>, <code>.harness.md</code>, <code>.step.md</code>,{" "}
-        <code>.workflow.yaml</code>); folders are yours to arrange. A repository's own <code>.corvi/</code> is
+        <code>.workflow.yaml</code>); a folder with a <code>SKILL.md</code> is a skill, given to the agents of
+        the workspace's changes. Folders are yours to arrange. A repository's own <code>.corvi/</code> is
         edited in a change's Files tab
         {activeChanges.length === 0 ? "." : ":"}
       </p>
@@ -178,28 +191,35 @@ export function ConfigurationPage({
               if ([...tops].some((top) => !opened.has(top))) setOpened(new Set([...opened, ...tops]));
             }}
             onOpen={(entry) => {
-              if (entry.kind !== "file") return;
-              const { place, rest } = splitPath(entry.path);
+              // A skill's folder opens as its `SKILL.md`.
+              const skill = entry.kind === "directory" && skillEntryOf(indexes, entry.path) !== undefined;
+              if (entry.kind !== "file" && !skill) return;
+              const { place, rest } = splitPath(skill ? `${entry.path}/${SKILL_FILE}` : entry.path);
               const at = places.find((one) => one.id === place);
               if (at !== undefined && rest !== "") file.show(at, rest);
             }}
             decorate={(entry: FileEntry) => decorationOf(entry, places, indexes)}
-            iconFor={iconFor}
+            iconFor={(entry) => iconFor(entry, indexes)}
             menuItems={menuItems}
-            templates={templatesIn}
+            templates={(dir) => templatesIn(indexes, dir)}
             checkPath={pathProblemOf}
             onChanged={(change) => {
               refresh();
-              if (open === null) return;
-              const shown = `${open.file.place.id}/${open.file.path}`;
-              const within = (path: string): boolean => shown === path || shown.startsWith(`${path}/`);
+              const shown = open === null ? undefined : `${open.file.place.id}/${open.file.path}`;
+              const within = (path: string): boolean =>
+                shown !== undefined && (shown === path || shown.startsWith(`${path}/`));
               if (change.type === "deleted" && within(change.path)) file.close();
-              if (change.type === "moved" && within(change.from)) {
-                // The open file follows its move.
-                const { place, rest } = splitPath(`${change.to}${shown.slice(change.from.length)}`);
-                const at = places.find((one) => one.id === place);
-                if (at !== undefined) file.moved(at, rest);
-              }
+              if (change.type !== "moved") return;
+              // The open file follows its move, once a renamed skill's name is rewritten to match.
+              afterMove(change.from, change.to, (said) => {
+                const at =
+                  shown !== undefined && within(change.from)
+                    ? splitPath(`${change.to}${shown.slice(change.from.length)}`)
+                    : undefined;
+                const place = at === undefined ? undefined : places.find((one) => one.id === at.place);
+                if (at !== undefined && place !== undefined) file.moved(place, at.rest, said);
+                else if (said !== undefined) say(said);
+              });
             }}
           />
         </div>
@@ -253,6 +273,19 @@ export function ConfigurationPage({
         </div>
       </div>
       {dialog}
+      {importing !== null && (
+        <ImportSkillsDialog
+          target={importing}
+          onClose={() => setImporting(null)}
+          onImported={(paths) => {
+            setImporting(null);
+            refresh();
+            setNotice(`Imported ${paths.length === 1 ? (paths[0] ?? "") : `${paths.length} skills`}`);
+            const first = paths[0];
+            if (first !== undefined) file.show(importing.place, `${first}/${SKILL_FILE}`);
+          }}
+        />
+      )}
     </section>
   );
 }

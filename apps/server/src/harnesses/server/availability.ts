@@ -116,6 +116,8 @@ export const harnessCatalog = (inputs: AvailabilityInputs): HarnessCatalogRespon
         default: harness.id === fallback.harness.id,
         efforts: harness.profile.efforts,
         resumes: harness.resume === "by-id",
+        skills:
+          harness.skills === undefined ? "none" : harness.skills.canHideOwn ? "corvi" : "corvi-keeps-own",
         installed: availability.installed,
         ...(availability.programPath === undefined ? {} : { programPath: availability.programPath }),
         enabled: availability.enabled,

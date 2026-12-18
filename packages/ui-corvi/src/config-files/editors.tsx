@@ -8,6 +8,7 @@
  * form, their field documentation and the switch to the raw text. */
 import { type ComponentType, type JSX } from "react";
 
+import { readSkillMarkdown, SKILL_FILE, skillFields } from "@corvi/agents/skills";
 import { workflowStepFields } from "@corvi/change-workflow/fields";
 import type { ConfigFileType } from "@corvi/contracts/config-files";
 import { PromptEditor, ScriptEditor } from "../scripts-and-prompts/editors.tsx";
@@ -61,6 +62,36 @@ function StepEditor(props: ConfigEditorProps): JSX.Element {
   );
 }
 
+function SkillDocs({ highlight }: { highlight?: string; file: EditorFile; draft: string }): JSX.Element {
+  return (
+    <FieldDocs
+      docs={skillFields}
+      title="The skill's SKILL.md"
+      ariaLabel="skill file documentation"
+      highlight={highlight}
+    />
+  );
+}
+
+/** A skill's `SKILL.md`: its fields, documented and in a form, and what is wrong with it said while
+ * it is edited, by the reader discovery uses — a `name` that is not the folder's among it. */
+function SkillEditor(props: ConfigEditorProps): JSX.Element {
+  const folder = props.file.path.split("/").slice(-2, -1)[0] ?? "";
+  const read = readSkillMarkdown(props.draft, folder);
+  const problems = "problems" in read ? read.problems : [];
+  return (
+    <FileEditor
+      {...props}
+      file={{ ...props.file, problems }}
+      documentName="skill"
+      placeholder="YAML frontmatter (name, description), then what the agent does when it uses the skill."
+      docsKey="corvi:skill-docs"
+      Docs={SkillDocs}
+      fields={skillFields}
+    />
+  );
+}
+
 /** Any other file: its text, in the language its name says. */
 export function TextEditor({
   file,
@@ -105,6 +136,10 @@ const EDITORS: Readonly<Record<ConfigFileType, ComponentType<ConfigEditorProps>>
   workflow: TemplateEditor,
 };
 
-/** The editor a file opens in: its type's, or text. */
-export const editorFor = (type: ConfigFileType | undefined): ComponentType<ConfigEditorProps> =>
-  type === undefined ? TextEditor : EDITORS[type];
+/** Whether a path is a skill's `SKILL.md`: the file a skill's folder opens as. One at the top of a
+ * root is no skill's (a skill is a folder in it). */
+export const isSkillFile = (path: string): boolean => path.endsWith(`/${SKILL_FILE}`);
+
+/** The editor a file opens in: its type's, a skill's for a `SKILL.md`, or text. */
+export const editorFor = (type: ConfigFileType | undefined, path = ""): ComponentType<ConfigEditorProps> =>
+  type !== undefined ? EDITORS[type] : isSkillFile(path) ? SkillEditor : TextEditor;

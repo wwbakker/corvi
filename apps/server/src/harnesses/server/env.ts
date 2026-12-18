@@ -6,7 +6,9 @@
  * program draws anything. What differs per harness is its implementation's
  * (`integrations/<harness>/harness`, listed in `../registry.ts`); nothing here names one.
  */
-import { currentAvailabilityInputs, refuseDisabled } from "./availability.ts";
+import { availabilityOf, currentAvailabilityInputs, refuseDisabled } from "./availability.ts";
+import { HARNESSES } from "../registry.ts";
+import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -21,14 +23,23 @@ import {
   type ResolvedHarnessProfile,
 } from "@corvi/agents/harness-profile-discovery";
 import {
+  environmentStateDir,
   generatedEnvironmentDir,
   harnessProfileScopeRoot,
   resolveOverlayPaths,
 } from "@corvi/agents/environment-generation";
+import { resolveSkillsSection, selectCorviSkills, type CorviSkill } from "@corvi/agents/skills";
+import type { HarnessProfileSkillsSection } from "@corvi/agents/harness-profile-fields";
 import { isWithin } from "@corvi/agents/transcripts";
 import { shellWord, type HarnessImplementation } from "@corvi/agents/harnesses";
-import { describeExtensionProblem, inspectGlobalExtension, type ExtensionDirs } from "@corvi/agents/node";
+import {
+  describeExtensionProblem,
+  inspectGlobalExtension,
+  writeSkillsDelivery,
+  type ExtensionDirs,
+} from "@corvi/agents/node";
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
+import { keyOf } from "@corvi/markdown/scoped";
 import { findSubagentProfile } from "@corvi/agents/subagent-profile-discovery";
 import type { SubagentRecord } from "@corvi/agents/instance";
 import { keepsOwnSubagents } from "@corvi/contracts/change-workflow";
@@ -36,11 +47,12 @@ import type { OpenHarnessWindowDto, ResumeHarnessSessionDto } from "@corvi/contr
 import { BadRequestError } from "@corvi/contracts/errors";
 import type { Change } from "@corvi/changes/record";
 import { stateDir } from "@corvi/configuration/node";
+import { SKILLS_DIR_VARIABLE } from "../../terminals/server/window-env.ts";
 import { changeDir } from "../../change/server/index.ts";
 import { paneSettingsOf, UNSET_PANE, type PaneSettings } from "../../change-workflow/server/paneSettings.ts";
 import { trustLaunch } from "./trust.ts";
 import { implementationOf } from "./implementation.ts";
-import { configSourcesFor, workspaceConfigSources } from "../../capabilities/configFiles.ts";
+import { configSourcesFor, skillsIn, workspaceConfigSources } from "../../capabilities/configFiles.ts";
 import { settingsOf, workspaceOf, type Workspace } from "../../workspace/server/index.ts";
 import { currentPaneDirectory, newWindowRunningAsync } from "../../terminals/server/windows.ts";
 import { discoverSubagentProfilesIn } from "../../subagents/server/run.ts";
@@ -88,17 +100,41 @@ const logWarnings = (label: string, warnings: readonly HarnessProfileWarning[]):
     if (line !== undefined) console.error(line);
   });
 
-/** Whose environment is generated: the name its state is kept under, and where the profile's
- * relative paths resolve from. */
+/** Whose environment is generated: the name its state is kept under, where the profile's
+ * relative paths resolve from, and the Corvi skills it can be given. */
 type EnvironmentSubject = {
   readonly stateId: string;
   readonly scopeBase: (resolved: ResolvedHarnessProfile) => Effect.Effect<string | undefined>;
+  readonly skills: Effect.Effect<readonly CorviSkill[]>;
 };
 
+/** A change's panes get the workspace's skills and those of the change's own checkouts. */
 const changeSubject = (change: Change): EnvironmentSubject => ({
   stateId: change.id,
   scopeBase: (resolved) => harnessProfileScopeBaseFor(change, resolved),
+  skills: corviSkillsFor(change),
 });
+
+/** The Corvi skills a change's panes can be given: the workspace's and its checkouts'. */
+export const corviSkillsFor = (change: Change): Effect.Effect<readonly CorviSkill[]> =>
+  Effect.map(Effect.flatMap(configSourcesFor(change), skillsIn), (found) => found.skills);
+
+/** The folder of Corvi's skills a pane with this profile gets, written for the launch: those its
+ * skills section picks (`selectCorviSkills`, its paths made absolute), or none. */
+const skillsDelivery = (
+  subject: EnvironmentSubject,
+  section: HarnessProfileSkillsSection,
+  corviSkills: readonly CorviSkill[],
+): Effect.Effect<{ readonly dir?: string; readonly names: readonly string[] }, BadRequestError> =>
+  Effect.gen(function* () {
+    const delivered = selectCorviSkills(corviSkills, section);
+    const dir = yield* writeSkillsDelivery({
+      root: join(environmentStateDir(stateDir(), subject.stateId), "skills"),
+      skills: delivered,
+      files: HARNESSES.all.flatMap((harness) => harness.skills?.folderFiles ?? []),
+    }).pipe(Effect.mapError((error) => badHarness(`Corvi's skills: ${error.message}`)));
+    return { ...(dir === undefined ? {} : { dir }), names: delivered.map((skill) => skill.name) };
+  });
 
 const generated = (
   change: Change,
@@ -117,10 +153,21 @@ const generatedFor = (
     // variables its implementation adds for the profile. Warnings still reach the log and the pane.
     const implementation = implementationOf(resolved.harness);
     const generator = implementation.generatedEnvironment;
+    const corviSkills = yield* subject.skills;
+    const scopeBase = yield* subject.scopeBase(resolved);
+    const skills = yield* skillsDelivery(
+      subject,
+      resolveSkillsSection(resolved.fields.skills, scopeBase, homedir()),
+      corviSkills,
+    );
+    // Every program in the pane that takes skills reads them from here, one typed by hand included.
+    const skillsVariables: Record<string, string> =
+      skills.dir === undefined ? {} : { [SKILLS_DIR_VARIABLE]: skills.dir };
     if (generator === undefined) {
       yield* logWarnings(resolved.label, resolved.warnings);
       const env: Record<string, string> = {
-        ...implementation.profileVariables(resolved.fields, process.env),
+        ...implementation.profileVariables(resolved.fields, process.env, { corviSkills: skills.names }),
+        ...skillsVariables,
       };
       return {
         env,
@@ -131,7 +178,6 @@ const generatedFor = (
           : { warningsLine: warningsLineOf(resolved.label, resolved.warnings) }),
       };
     }
-    const scopeBase = yield* subject.scopeBase(resolved);
     const generatedEnvironment = yield* generator
       .generate({
         stateDir: stateDir(),
@@ -139,20 +185,25 @@ const generatedFor = (
         harnessProfile: resolved,
         ...(scopeBase === undefined ? {} : { scopeBase }),
         ...(options.dir === undefined ? {} : { dir: options.dir }),
+        corviSkills,
       })
       .pipe(Effect.mapError((error) => badHarness(error.message)));
     const warningsLine = warningsLineOf(generatedEnvironment.view.label, generatedEnvironment.view.warnings);
     yield* logWarnings(generatedEnvironment.view.label, generatedEnvironment.view.warnings);
     return {
       dir: generatedEnvironment.dir,
-      env: { ...generator.variables(generatedEnvironment.dir) },
+      env: { ...generator.variables(generatedEnvironment.dir), ...skillsVariables },
       key: generatedEnvironment.view.key,
       label: generatedEnvironment.view.label,
       ...(warningsLine === undefined ? {} : { warningsLine }),
     };
   });
 
-/** The environment a shell or command pane of this change starts with: its user harness. */
+/** The environment a shell or command pane of this change starts with: its user harness. A program
+ * typed into the pane by hand is set up too: one whose environment is generated (pi) and is not the
+ * user harness's program gets the environment of its own built-in profile, so it has Corvi's
+ * extension and skills as well. The user harness's variables win. An installed program only; one
+ * that cannot be generated is left to start as it would outside Corvi, with a line in the log. */
 export const userHarnessProfileLaunch = (change: Change): Effect.Effect<EnvironmentLaunch, BadRequestError> =>
   Effect.gen(function* () {
     const discovery = yield* harnessProfileDiscoveryFor(change);
@@ -162,7 +213,48 @@ export const userHarnessProfileLaunch = (change: Change): Effect.Effect<Environm
         `harness profile "${selection.key}": ${describeHarnessProfileError(selection.resolved.failure)}`,
       );
     }
-    return yield* generated(change, selection.resolved.success, {});
+    const own = yield* generated(change, selection.resolved.success, {});
+    // Which skills a program in the pane gets is the pane's profile's choice, for one typed by hand
+    // too: its skills section, its paths made absolute where it lives, stands in the built-in's.
+    const paneSkills = resolveSkillsSection(
+      selection.resolved.success.fields.skills,
+      yield* changeSubject(change).scopeBase(selection.resolved.success),
+      homedir(),
+    );
+    const availability = currentAvailabilityInputs(workspaceOf(change));
+    const others: Record<string, string> = {};
+    for (const harness of HARNESSES.all) {
+      if (harness.generatedEnvironment === undefined || harness.id === selection.resolved.success.harness)
+        continue;
+      if (availabilityOf(harness, availability).unavailable !== undefined) continue;
+      const builtin = resolveHarnessProfileByKey(discovery, keyOf("builtin", undefined, harness.id));
+      if (Result.isFailure(builtin)) continue;
+      const companion: ResolvedHarnessProfile = {
+        ...builtin.success,
+        fields: { ...builtin.success.fields, skills: paneSkills },
+      };
+      // Its own directory, under the built-in's, named by the skills it was given: a shell's pi never
+      // rewrites the one a window of the built-in profile reads, nor one a shell with other skills
+      // reads. The same skills make the same skills folder (`writeSkillsDelivery`) too.
+      const dir = join(
+        generatedEnvironmentDir(stateDir(), change.id, builtin.success),
+        "shells",
+        createHash("sha256").update(JSON.stringify(paneSkills)).digest("hex").slice(0, 16),
+      );
+      const launch = yield* generated(change, companion, { dir }).pipe(
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            console.error(`${harness.label} in ${change.id}'s shells: ${error.message}`);
+            return undefined;
+          }),
+        ),
+      );
+      if (launch === undefined) continue;
+      // The pane's own skills folder is named by the pane's launch.
+      const { [SKILLS_DIR_VARIABLE]: _companionSkills, ...variables } = launch.env;
+      Object.assign(others, variables);
+    }
+    return { ...own, env: { ...others, ...own.env } };
   });
 
 /** A harness profile resolved for a pane, with the environment generated for it. */
@@ -203,6 +295,8 @@ export const orchestratorHarnessProfileLaunch = (
       {
         stateId,
         scopeBase: (profile) => Effect.succeed(harnessProfileScopeRoot(profile, roots.bases)),
+        // The orchestrator is no change's: it gets the workspace's skills only.
+        skills: Effect.map(skillsIn(roots), (found) => found.skills),
       },
       resolved.success,
       {},

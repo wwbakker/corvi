@@ -28,6 +28,7 @@ export {
   type GlobalExtensionName,
 } from "./globalExtensions.ts";
 export { AtomicWriteError, keyedLock, writeFileAtomic } from "./atomicFiles.ts";
+export { SkillsDeliveryError, writeSkillsDelivery } from "./skillsDelivery.ts";
 export {
   attempt,
   copySessionFiles,

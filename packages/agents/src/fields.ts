@@ -18,9 +18,12 @@ import type { SubagentProfile } from "./subagentProfile.ts";
 import { SUBAGENT_EFFORTS } from "./subagentProfile.ts";
 import type { HarnessProfile } from "./harnessProfileFile.ts";
 import { ChangePhase } from "@corvi/contracts/changes";
+import { HarnessProfileSectionMode, HarnessProfileSkillsMode } from "@corvi/contracts/harness-profiles";
 import { fieldSpecs, type FieldEntry, type FieldSpec } from "@corvi/markdown/fields";
 
 const phases: readonly string[] = ChangePhase.literals;
+const sectionModes: readonly string[] = HarnessProfileSectionMode.literals;
+const skillsModes: readonly string[] = HarnessProfileSkillsMode.literals;
 
 /** The entries both file kinds share. The subagent page and the Harness profiles page render the
  * same words for them, so a field cannot mean two things in two places. */
@@ -55,28 +58,28 @@ const shared = {
     required: false,
     about:
       "Which extensions to load, for a harness whose environment Corvi generates. `mode: all|none` replaces the harness profile's section; `include`/`exclude` names add to its lists.",
-    input: { kind: "section", note: "mode: all or none; include and exclude name extensions" },
+    input: { kind: "section", modes: sectionModes, note: "include and exclude name extensions" },
     defaultValue: "the harness profile's section",
   },
   skills: {
     required: false,
     about:
-      "Which skills to load. `mode: all|none` replaces the harness profile's section; `include`/`exclude` names add to its lists.",
-    input: { kind: "section", note: "mode: all or none; include and exclude name skills" },
+      "Which skills the pane gets: the harness's own, Corvi's (the workspace's and the change's repositories'), both or neither. `mode: all|harness|corvi|none` replaces the harness profile's section (`all`, both, is the default); `include` adds a skill back from a source that is off, `exclude` takes one out. A harness that cannot hide its own skills keeps them, with a warning, under `corvi` and `none`.",
+    input: { kind: "section", modes: skillsModes, note: "include and exclude name skills" },
     defaultValue: "the harness profile's section",
   },
   packages: {
     required: false,
     about:
       "Which packages to load. `mode: all|none` replaces the harness profile's section; `include`/`exclude` names add to its lists.",
-    input: { kind: "section", note: "mode: all or none; include and exclude name packages" },
+    input: { kind: "section", modes: sectionModes, note: "include and exclude name packages" },
     defaultValue: "the harness profile's section",
   },
   mcp: {
     required: false,
     about:
       "Which MCP servers to load. `mode: all|none` replaces the harness profile's section; `include`/`exclude` names add to its lists.",
-    input: { kind: "section", note: "mode: all or none; include and exclude name MCP servers" },
+    input: { kind: "section", modes: sectionModes, note: "include and exclude name MCP servers" },
     defaultValue: "the harness profile's section",
   },
 } satisfies Record<string, FieldEntry>;

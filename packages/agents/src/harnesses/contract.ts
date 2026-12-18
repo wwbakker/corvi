@@ -22,6 +22,7 @@ import type { HarnessSessionDto, TranscriptDto } from "@corvi/contracts/transcri
 import type { TranscriptError } from "../transcripts.ts";
 import type { EnvironmentGenerationError, EnvironmentView } from "../environmentGeneration.ts";
 import type { GlobalExtension } from "./globalExtension.ts";
+import type { CorviSkill } from "../skills.ts";
 
 /** A program and its arguments, as a pty runs them. */
 export type HarnessLaunch = {
@@ -72,6 +73,16 @@ export type PaneContext = {
   readonly ownSubagents: boolean;
   /** The variables Corvi's MCP server (`corvi mcp`) needs, for a harness that starts it itself. */
   readonly mcpEnvironment: Readonly<Record<string, string>>;
+  /** Corvi's skills for the pane, when it gets any: a folder with `skills/<name>/SKILL.md`, and the
+   * files each harness asked for beside it (`SkillsSupport.folderFiles`). A harness that takes
+   * skills per pane points any of its programs started in the pane at it, by hand or not. */
+  readonly skillsDir?: string;
+};
+
+/** What a profile's variables are made for, beside its fields. */
+export type ProfileVariablesInput = {
+  /** The names of Corvi's skills the pane gets, for a harness that hides its own skills by name. */
+  readonly corviSkills: readonly string[];
 };
 
 /** Where a change's sessions are looked for: its directory as written and as resolved, and how a
@@ -121,6 +132,9 @@ export type GenerateOptions = {
   readonly scopeBase?: string;
   /** An explicit directory (a subagent's own); the profile's own directory otherwise. */
   readonly dir?: string;
+  /** Every Corvi skill the pane could get (the workspace's and the change's checkouts'): the
+   * profile's skills section picks from them (`selectCorviSkills`). */
+  readonly corviSkills: readonly CorviSkill[];
 };
 
 /** A harness whose environment Corvi generates from the profile's sections (pi's agent directory):
@@ -137,12 +151,21 @@ export type GeneratedEnvironmentSupport = {
   readonly variables: (dir: string) => Readonly<Record<string, string>>;
 };
 
-/** Whether a harness can take skills per pane, and whether it can hide its own, each checked
- * against the program's version named in the implementation. Change 7 delivers skills through it. */
+/** A harness that takes Corvi's skills per pane: from `PaneContext.skillsDir` in its
+ * `paneEnvironment`, or, for one with a generated environment, from `GenerateOptions.corviSkills`.
+ * `canHideOwn` says whether a profile's skills section can turn its own skills off (modes `corvi`
+ * and `none`, `exclude`); checked against the program's version named in the implementation. A
+ * harness without `skills` gets no Corvi skills, and a profile's skills section is a warning. */
 export type SkillsSupport = {
-  readonly perPane: boolean;
   readonly canHideOwn: boolean;
+  /** Files the program needs in the skills folder beside `skills/` to read it (a manifest), by
+   * their path in it. */
+  readonly folderFiles?: readonly SkillsFolderFile[];
+  /** Where the program keeps skills of its own, which Corvi offers to copy in. */
+  readonly ownFolders?: OwnSkillFolders;
 };
+
+export type SkillsFolderFile = { readonly path: string; readonly content: string };
 
 /** Trust for a directory, given before the program opens on it so it does not stop on its own
  * trust question. Never fails: a failure is logged, and the program then asks as it would. */
@@ -192,6 +215,7 @@ export type HarnessImplementation = {
   readonly profileVariables: (
     fields: HarnessProfileFields,
     serverEnv: Readonly<Record<string, string | undefined>>,
+    input: ProfileVariablesInput,
   ) => Readonly<Record<string, string>>;
   /** For a harness whose environment is generated from the profile. */
   readonly generatedEnvironment?: GeneratedEnvironmentSupport;
@@ -233,6 +257,15 @@ export type HarnessImplementation = {
   readonly skills?: SkillsSupport;
 };
 
+/** A program's own skill folders, each holding one folder per skill: on the machine, and in a
+ * checkout (relative to it). */
+export type OwnSkillFolders = {
+  /** On the machine, given the server's environment and home directory. */
+  readonly machine: (env: Readonly<Record<string, string | undefined>>, home: string) => readonly string[];
+  /** In a checkout, relative to its root (`/`-separated). */
+  readonly checkout: readonly string[];
+};
+
 /** The registry's view of the implementations. */
 export type HarnessRegistry = {
   readonly all: readonly HarnessImplementation[];
@@ -260,7 +293,12 @@ export const harnessRegistry = (implementations: readonly HarnessImplementation[
     default: first,
     get: (id) => byId.get(id),
     catalog: {
-      support: new Map(implementations.map((one) => [one.id, one.profile])),
+      support: new Map(
+        implementations.map((one) => [
+          one.id,
+          one.skills === undefined ? one.profile : { ...one.profile, skills: one.skills },
+        ]),
+      ),
       defaultBase: first.id,
     },
     globalExtensions: implementations.flatMap((one) =>

@@ -8,11 +8,12 @@
  *
  * Skills, from opencode's documentation for 2.4.5 (opencode.ai/docs/skills, /docs/permissions): a
  * `skills` array in a config layer adds skill folders, and arrays from every layer are combined, so
- * the pane's `OPENCODE_CONFIG_CONTENT` carries skills per pane. Skill permission rules (`{ action:
+ * the pane's `OPENCODE_CONFIG_CONTENT` carries skills per pane; opencode follows the folder's links
+ * (`tests/integration/app/opencodeSkills.test.ts`, against the installed one). Skill permission rules (`{ action:
  * "skill", resource, effect }`, the last match wins) can deny `*` and allow the pane's own, and a
- * denied skill is hidden from the model, so it can hide its own. Not yet run against the program:
- * its skill list is only read through a running session, which change 7 starts when it delivers
- * skills. */
+ * denied skill is hidden from the model, so it can hide its own. The pane's skills folder goes
+ * into `skills` (`opencodeConfigContent`) and a profile's skills section into the permission rules
+ * (`opencodeSkillRules`). */
 import { fileURLToPath } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
@@ -27,7 +28,14 @@ import {
   opencodeModel,
   opencodeWindowLaunch,
 } from "../launch.ts";
-import { OPENCODE_CONFIG_CONTENT_ENV, opencodeConfigContent, opencodeModelEnvironment } from "./config.ts";
+import {
+  OPENCODE_CONFIG_CONTENT_ENV,
+  opencodeConfigContent,
+  opencodeModelEnvironment,
+  opencodeSkillRules,
+  opencodeSkillsEnvironment,
+} from "./config.ts";
+import { ownSkillsOf } from "@corvi/agents/skills";
 import { opencodeIfUsed, opencodeTranscriptCopies, opencodeTranscriptStore } from "./transcripts.ts";
 
 /** The id an opencode subagent's session is pinned to: opencode accepts only ids that start with
@@ -85,6 +93,7 @@ export const opencode: HarnessImplementation = {
   paneEnvironment: (env, pane) => {
     const content = opencodeConfigContent(env[OPENCODE_CONFIG_CONTENT_ENV], pane.mcpEnvironment, {
       ownSubagents: pane.ownSubagents,
+      ...(pane.skillsDir === undefined ? {} : { skillsDir: pane.skillsDir }),
     });
     return {
       // What opencode gives its shell tool: a Corvi started from one would pass it on, and Corvi's
@@ -95,11 +104,20 @@ export const opencode: HarnessImplementation = {
       ...(content === undefined ? {} : { [OPENCODE_CONFIG_CONTENT_ENV]: content }),
     };
   },
-  // opencode 2's interactive command has no model flag: the model is a config layer.
-  profileVariables: (fields, serverEnv) =>
-    fields.model === undefined
-      ? {}
-      : opencodeModelEnvironment(serverEnv[OPENCODE_CONFIG_CONTENT_ENV], fields.model),
+  // opencode 2's interactive command has no model flag: the model is a config layer. Its own skills
+  // are hidden by skill permission rules, in the same layer.
+  profileVariables: (fields, serverEnv, { corviSkills }) => {
+    const withModel =
+      fields.model === undefined
+        ? {}
+        : opencodeModelEnvironment(serverEnv[OPENCODE_CONFIG_CONTENT_ENV], fields.model);
+    const rules = opencodeSkillRules(ownSkillsOf(fields.skills, corviSkills), corviSkills);
+    const withSkills = opencodeSkillsEnvironment(
+      withModel[OPENCODE_CONFIG_CONTENT_ENV] ?? serverEnv[OPENCODE_CONFIG_CONTENT_ENV],
+      rules,
+    );
+    return { ...withModel, ...withSkills };
+  },
   turns: "relay",
   transcripts: {
     copies: opencodeTranscriptCopies,
@@ -120,7 +138,7 @@ export const opencode: HarnessImplementation = {
   profile: { program: "opencode", sections: false, instructions: false, efforts: "none" },
   builtinProfiles: fileURLToPath(new URL("../../profiles/", import.meta.url)),
   takesModel: true,
-  skills: { perPane: true, canHideOwn: true },
+  skills: { canHideOwn: true },
 };
 
 /* For the server's isolation test: opencode's database, which the test environment must keep in

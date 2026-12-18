@@ -23,6 +23,8 @@ export type EditorFile = {
   readonly id: string;
   readonly path: string;
   readonly problems?: readonly string[];
+  /** Worth a look, never a reason it is not usable: what its harness does not act on. */
+  readonly warnings?: readonly string[];
   /** Where the file came from; a harness editor uses it to find the matching resolved view. */
   readonly scope?: "builtin" | "workspace" | "repository";
   readonly workspace?: string;
@@ -102,6 +104,9 @@ export function FileEditor({
       <p className="hint">
         <code>{file.path}</code>
         {file.problems && file.problems.length > 0 && <> — {file.problems.join("; ")}</>}
+        {file.warnings && file.warnings.length > 0 && (
+          <span className="file-editor-warnings"> — {file.warnings.join("; ")}</span>
+        )}
       </p>
       <div className="file-editor-body">
         {view === "form" ? (

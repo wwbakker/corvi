@@ -7,11 +7,11 @@
  * own. A window cannot resume a session by id at all. Its turns are typed into the pane: it has
  * hooks, no in-process API.
  *
- * Skills are not recorded (`skills` is left out): agy 1.5.25 finds them in `.agents/skills`,
- * `.gemini/config/skills`, `.claude/skills` and installed plugins, none of them per pane. Its
- * `--settings` takes `settings.json` keys for one session, and its binary has an
- * `extraSkillsPaths` field, but only in its internal protocol: neither can be shown to give one
- * pane its skills or hide agy's own without a run of the program, so change 7 decides. */
+ * It takes no skills of Corvi's (`skills` is left out, so a profile's skills section is a
+ * warning): agy 1.5.25 finds skills in `.agents/skills`, `.gemini/config/skills`, `.claude/skills`
+ * and installed plugins, none of them per pane. Its `--settings` takes `settings.json` keys for one
+ * session, and its binary has an `extraSkillsPaths` field, but only in its internal protocol:
+ * neither gives one pane its skills or hides agy's own. */
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 

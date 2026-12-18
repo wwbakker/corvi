@@ -27,6 +27,9 @@ export type Decoration = {
   readonly fixed?: boolean;
   /** The row's tooltip, in place of its path. */
   readonly title?: string;
+  /** A folder that is one thing to the host: Enter or a click opens it (`onOpen`) as well
+   * as folding it. */
+  readonly opens?: boolean;
 };
 
 /** One entry the host adds to a row's context menu, after the browser's own. */
@@ -37,11 +40,16 @@ export type HostMenuItem = {
   readonly separatorBefore?: boolean;
 };
 
-/** A "New…" entry for a folder: a name to start from and the content the file is made with. */
+/** A "New…" entry for a folder: a name to start from and the content the file is made with, given
+ * the name typed when the content says it. */
 export type FileTemplate = {
   readonly label: string;
   readonly name: string;
-  readonly content: Effect.Effect<string, FileBrowserError>;
+  readonly content:
+    Effect.Effect<string, FileBrowserError> | ((name: string) => Effect.Effect<string, FileBrowserError>);
+  /** Made as a folder of the name typed, holding one file of this name with the content, rather
+   * than as a file: a thing that is a folder with its main file in it. The file opens. */
+  readonly inFolder?: string;
 };
 
 /** What the browser changed, so the host can follow a file it shows. */

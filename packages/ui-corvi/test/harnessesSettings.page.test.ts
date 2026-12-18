@@ -25,6 +25,7 @@ const HARNESSES: readonly Omit<HarnessCatalogEntryDto, "default" | "enabled" | "
     builtinProfile: "builtin:pi",
     efforts: "any",
     resumes: true,
+    skills: "corvi",
     installed: true,
     programPath: "/usr/bin/pi",
   },
@@ -35,6 +36,7 @@ const HARNESSES: readonly Omit<HarnessCatalogEntryDto, "default" | "enabled" | "
     builtinProfile: "builtin:claude",
     efforts: ["low"],
     resumes: true,
+    skills: "corvi-keeps-own",
     installed: true,
     programPath: "/usr/bin/claude",
   },
@@ -45,6 +47,7 @@ const HARNESSES: readonly Omit<HarnessCatalogEntryDto, "default" | "enabled" | "
     builtinProfile: "builtin:opencode",
     efforts: "none",
     resumes: true,
+    skills: "corvi",
     installed: false,
   },
 ];
@@ -123,6 +126,10 @@ test.skipIf(!usable)(
       "Not installed: opencode is not on the PATH Corvi's panes get.",
     );
     expect(await checkbox(page, "opencode").isChecked()).toBe(true);
+    // A harness that keeps its own skills on says so.
+    expect(await page.locator("[aria-label='harnesses']").innerText()).toContain(
+      "Gets Corvi's skills; its own stay on whatever a profile says.",
+    );
 
     await checkbox(page, "Pi (default)").uncheck();
     await page.getByRole("button", { name: "Save" }).click();

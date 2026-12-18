@@ -11,12 +11,13 @@
  * pane; `--disable-slash-commands` turns off every skill, Corvi's included, so it cannot hide only
  * its own. */
 import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { Effect } from "effect";
 
 import type { HarnessImplementation, PaneTools } from "@corvi/agents/harnesses";
 import { pastable, shellWord, firstMessageWord } from "@corvi/agents/harnesses";
-import { CLAUDE_PLUGIN_DIRS_ENV, claudePluginDirs } from "./plugin.ts";
+import { CLAUDE_PLUGIN_DIRS_ENV, claudePluginDirs, corviSkillsPluginManifest } from "./plugin.ts";
 import { claudeAccountEnvironment, trustClaudeDirectory } from "./trust.ts";
 import {
   claudeProjectsRoot,
@@ -106,7 +107,13 @@ export const claude: HarnessImplementation = {
   resume: "by-id",
   // Corvi's Claude Code plugin, for any `claude` started in the pane (its reporter and Corvi's MCP
   // server).
-  paneEnvironment: (env) => ({ [CLAUDE_PLUGIN_DIRS_ENV]: claudePluginDirs(env[CLAUDE_PLUGIN_DIRS_ENV]) }),
+  // Corvi's skills for the pane come as a second plugin folder, so they are namespaced
+  // (`corvi-skills:<name>`) and reach any `claude` in the pane.
+  paneEnvironment: (env, pane) => ({
+    [CLAUDE_PLUGIN_DIRS_ENV]: claudePluginDirs(env[CLAUDE_PLUGIN_DIRS_ENV], {
+      ...(pane.skillsDir === undefined ? {} : { skillsDir: pane.skillsDir }),
+    }),
+  }),
   profileVariables: () => ({}),
   turns: "typed-into-pane",
   // Asked with the environment a pane's claude gets, as the trust for its directory is.
@@ -148,7 +155,15 @@ export const claude: HarnessImplementation = {
         Effect.sync(() => console.error(`could not trust ${directory} for claude: ${error.message}`)),
       ),
     ),
-  skills: { perPane: true, canHideOwn: false },
+  skills: {
+    canHideOwn: false,
+    folderFiles: [corviSkillsPluginManifest],
+    // Its user skills (in its configuration directory) and a project's.
+    ownFolders: {
+      machine: (env, home) => [join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "skills")],
+      checkout: [".claude/skills"],
+    },
+  },
 };
 
 /* What the plugin's tests and the integration tests that run Claude Code itself work with: where
