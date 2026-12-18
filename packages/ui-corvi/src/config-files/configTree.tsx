@@ -1,6 +1,7 @@
 /** The Configuration view's tree as data: how its paths split into a place and a path inside it,
  * how a row is drawn and decorated from the indexes, what a new file may be, and what a copy of a
  * built-in is called and says. No state: the page and its actions read these. */
+import { SKILL_FILE } from "@corvi/agents/skills";
 import type { JSX } from "react";
 import { Effect } from "effect";
 
@@ -13,6 +14,7 @@ import {
   type ConfigFileType,
   type ConfigIndex,
   type ConfigIndexEntry,
+  type ConfigSkillEntry,
 } from "@corvi/contracts/config-files";
 import { writeField } from "@corvi/markdown/fields";
 import type { Decoration, FileEntry, FileTemplate } from "@corvi/ui-file-browser/browser";
@@ -20,6 +22,7 @@ import {
   BoltIcon,
   HarnessIcon,
   PlanIcon,
+  SkillIcon,
   SubagentsIcon,
   TerminalIcon,
   WorkflowIcon,
@@ -44,6 +47,20 @@ export const indexEntryOf = (indexes: ConfigIndexes, path: string): ConfigIndexE
   const { place, rest } = splitPath(path);
   return indexes.get(place)?.files.find((file) => file.path === rest);
 };
+
+/** What a place's index says of a folder of the tree that is a skill, when it is one. */
+export const skillEntryOf = (indexes: ConfigIndexes, path: string): ConfigSkillEntry | undefined => {
+  const { place, rest } = splitPath(path);
+  return indexes.get(place)?.skills?.find((skill) => skill.path === rest);
+};
+
+/** Whether a folder is a skill or inside one (`rest` as its place names it): its files are the
+ * skill's, so nothing of the configuration is made or copied there. */
+export const inSkill = (skills: readonly ConfigSkillEntry[] | undefined, rest: string): boolean =>
+  (skills ?? []).some((skill) => rest === skill.path || rest.startsWith(`${skill.path}/`));
+
+/** The file a skill opens as: its `SKILL.md`. */
+export { SKILL_FILE };
 
 /** The built-in harness profiles' names are theirs alone (a workspace file of one is refused): a
  * copy of one gets a name of its own. */
@@ -88,7 +105,9 @@ const TYPE_ICONS: Readonly<Record<ConfigFileType, (props: { title: string }) => 
   workflow: WorkflowIcon,
 };
 
-export const iconFor = (entry: FileEntry): JSX.Element | undefined => {
+/** The row's icon: its type's, or a skill's for a folder that is one. */
+export const iconFor = (entry: FileEntry, indexes: ConfigIndexes): JSX.Element | undefined => {
+  if (entry.kind === "directory" && skillEntryOf(indexes, entry.path) !== undefined) return skillIconOf();
   const type = entry.kind === "file" ? typeOf(entry.path) : undefined;
   if (type === undefined) return undefined;
   const Icon = TYPE_ICONS[type];
@@ -98,6 +117,13 @@ export const iconFor = (entry: FileEntry): JSX.Element | undefined => {
     </span>
   );
 };
+
+/** A skill's icon in a tree. */
+export const skillIconOf = (): JSX.Element => (
+  <span className="fb-icon config-type-icon" aria-hidden="true">
+    <SkillIcon title="skill" />
+  </span>
+);
 
 const counted = (count: number, one: string): string => `${count} ${one}${count === 1 ? "" : "s"}`;
 
@@ -121,6 +147,10 @@ export const decorationOf = (
           title: "Built-in: the files Corvi ships, read-only — copy one to a workspace to change it",
         }
       : { fixed: true, title: `workspace ${at?.label ?? place}` };
+  }
+  if (entry.kind === "directory") {
+    const skill = skillEntryOf(indexes, entry.path);
+    return skill === undefined ? undefined : skillDecorationOf(skill);
   }
   if (entry.kind !== "file") return undefined;
   const found = indexEntryOf(indexes, entry.path);
@@ -160,6 +190,35 @@ export const decorationOf = (
   };
 };
 
+/** A skill's row: its name and what it is for, marked with what keeps it from a harness, or with
+ * the skill that is given instead. */
+export const skillDecorationOf = (skill: ConfigSkillEntry): Decoration => {
+  const problems = skill.problems ?? [];
+  const warnings = skill.warnings ?? [];
+  const mark: Decoration["mark"] =
+    problems.length > 0
+      ? {
+          text: String(problems.length),
+          tone: "error",
+          label: `${counted(problems.length, "problem")}: ${problems.join("; ")}`,
+        }
+      : warnings.length > 0
+        ? {
+            text: String(warnings.length),
+            tone: "warn",
+            label: `${counted(warnings.length, "warning")}: ${warnings.join("; ")}`,
+          }
+        : undefined;
+  return {
+    opens: true,
+    ...(warnings.length > 0 ? { dimmed: true } : {}),
+    ...(mark === undefined ? {} : { mark }),
+    title: [`${skill.name} — skill (${skill.key})`, skill.description ?? "", ...problems, ...warnings]
+      .filter(Boolean)
+      .join("\n"),
+  };
+};
+
 /** Why a new file or folder cannot be at `path`, or undefined. */
 export const pathProblemOf = (path: string): string | undefined => {
   const { place, rest } = splitPath(path);
@@ -169,7 +228,26 @@ export const pathProblemOf = (path: string): string | undefined => {
 };
 
 /** The starters a new file in `dir` can begin from: none at the top or in Built-in. */
-export const templatesIn = (dir: string): readonly FileTemplate[] =>
-  dir === "" || splitPath(dir).place === BUILTIN
-    ? []
-    : starters.map((one) => ({ label: one.label, name: one.name, content: Effect.succeed(one.text) }));
+export const templatesIn = (indexes: ConfigIndexes, dir: string): readonly FileTemplate[] => {
+  if (dir === "") return [];
+  const { place, rest } = splitPath(dir);
+  return place === BUILTIN || inSkill(indexes.get(place)?.skills, rest) ? [] : configTemplates;
+};
+
+/** A skill's `SKILL.md` as it starts: its name, which is its folder's, and a line to replace. */
+export const skillStarter = (name: string): string =>
+  `---\nname: ${name}\ndescription: What this skill does, and when an agent should use it.\n---\n\nWhat the agent does when it uses this skill.\n`;
+
+/** A new skill: a folder of the name typed, with its `SKILL.md`. */
+export const skillTemplate: FileTemplate = {
+  label: "skill",
+  name: "new-skill",
+  inFolder: SKILL_FILE,
+  content: (name) => Effect.succeed(skillStarter(name)),
+};
+
+/** Every "New…" entry of a configuration folder: each type's starter, and a skill. */
+export const configTemplates: readonly FileTemplate[] = [
+  ...starters.map((one) => ({ label: one.label, name: one.name, content: Effect.succeed(one.text) })),
+  skillTemplate,
+];

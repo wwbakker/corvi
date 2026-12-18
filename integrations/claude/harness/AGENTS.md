@@ -29,6 +29,10 @@ default (the server's).
   chain end.
 - Claude Code's configuration is only ever changed under the changes root, only when an entry
   differs, and never replaced when it is not a JSON object.
+- Corvi's skills reach a pane's claude as a plugin: the pane's skills folder (`CORVI_SKILLS_DIR`)
+  goes into `CLAUDE_CODE_PLUGIN_DIRS` after Corvi's own plugin, and the manifest that makes it one
+  (`corvi-skills`) is the implementation's `skills.folderFiles`. Claude Code's own skills cannot be
+  hidden (`canHideOwn: false`).
 
 ## Verification
 

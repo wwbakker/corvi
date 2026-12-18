@@ -12,7 +12,7 @@ import { implementationOf } from "./implementation.ts";
 import { stateDir } from "@corvi/configuration/node";
 import type { ScopedSource } from "@corvi/markdown/scoped";
 import { changeDir, listChanges } from "../../change/server/index.ts";
-import { subagentHarnessProfileLaunch } from "./env.ts";
+import { corviSkillsFor, subagentHarnessProfileLaunch } from "./env.ts";
 import {
   harnessProfileDiscoveryFor,
   harnessProfileRootsFor,
@@ -54,6 +54,7 @@ export const regenerateAffected = (
       if (change.completedAt !== undefined) continue;
       const discovery = yield* harnessProfileDiscoveryFor(change);
       const roots = yield* Effect.map(harnessProfileRootsFor(change), (found) => found.bases);
+      const corviSkills = yield* corviSkillsFor(change);
       const selected = new Set([
         selectedHarnessProfileKey(change, "user"),
         selectedHarnessProfileKey(change, "subagents"),
@@ -83,6 +84,7 @@ export const regenerateAffected = (
               harnessProfile: harness,
               ...(scopeBase === undefined ? {} : { scopeBase }),
               ...(target === dir ? {} : { dir: target }),
+              corviSkills,
             })
             .pipe(
               Effect.catch((error) =>

@@ -6,11 +6,13 @@
  * operations runner, the host).
  */
 import type { RefObject } from "react";
+import { Effect } from "effect";
 import type { Action, ViewState } from "./browserState.ts";
 import { entryMenu } from "./entryMenu.ts";
 import type { MenuItem } from "./Menu.tsx";
 import {
   createEntry,
+  createFolderWith,
   inTurn,
   moveInto,
   pasteOne,
@@ -20,7 +22,13 @@ import {
   type InTurn,
 } from "./operations.ts";
 import { isWithin, nameOf, parentOf } from "./paths.ts";
-import { errorMessage, type EntryKind, type FileEntry, type FileRoot } from "./provider.ts";
+import {
+  errorMessage,
+  type EntryKind,
+  type FileBrowserError,
+  type FileEntry,
+  type FileRoot,
+} from "./provider.ts";
 import type { Row } from "./treeModel.ts";
 import type { FileBrowserProps, FileTemplate } from "./types.ts";
 import type { Run } from "./useOperations.ts";
@@ -129,7 +137,13 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
     if (closedDir(dir)) return;
     dispatch({
       type: "namingStarted",
-      naming: { kind: "new", dir, entryKind, initial: template?.name ?? "", content: template?.content },
+      naming: {
+        kind: "new",
+        dir,
+        entryKind,
+        initial: template?.name ?? "",
+        ...(template === undefined ? {} : { template }),
+      },
     });
   };
   const startRename = (entry: FileEntry | null): void => {
@@ -160,13 +174,26 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
     const refused = (message: string): void => dispatch({ type: "namingRefused", message });
     if (naming.kind === "new") {
       const { dir, entryKind } = naming;
-      run(createEntry(provider, dir, name, entryKind, naming.content, view.checkPath), {
-        onSuccess: (path) => {
+      const template = naming.template;
+      const folderFile = template?.inFolder;
+      type Made = { readonly path: string; readonly kind: EntryKind; readonly file?: string };
+      const made: Effect.Effect<Made, FileBrowserError> =
+        template !== undefined && folderFile !== undefined
+          ? Effect.map(
+              createFolderWith(provider, dir, name, { ...template, inFolder: folderFile }, view.checkPath),
+              (created): Made => ({ path: created.folder, kind: "directory", file: created.file }),
+            )
+          : Effect.map(
+              createEntry(provider, dir, name, entryKind, template?.content, view.checkPath),
+              (path): Made => ({ path, kind: entryKind, ...(entryKind === "file" ? { file: path } : {}) }),
+            );
+      run(made, {
+        onSuccess: ({ path, kind, file }) => {
           dispatch({ type: "created", path });
           focusTree();
-          host().onChanged?.({ type: "created", path, kind: entryKind });
-          if (entryKind === "file" && !directoriesOnly)
-            host().onOpen?.({ name: nameOf(path), path, kind: "file" });
+          host().onChanged?.({ type: "created", path, kind });
+          if (file !== undefined && !directoriesOnly)
+            host().onOpen?.({ name: nameOf(file), path: file, kind: "file" });
         },
         onFailure: refused,
       });
@@ -341,14 +368,19 @@ export const entryActions = (view: EntryActionsView): EntryActions => {
     );
   };
 
-  /** Enter on a row: a file opens, a folder folds or unfolds — or, in a picker, is the pick. A
-   * click is the same but never picks: a picker's click only points at the folder. */
+  /** Enter on a row: a file opens, a folder folds or unfolds (and opens, when the host says it is
+   * one thing) — or, in a picker, is the pick. A click is the same but never picks: a picker's click
+   * only points at the folder. */
   const openEntry = (entry: FileEntry, how: "key" | "click"): void => {
     if (entry.kind === "directory") {
       if (directoriesOnly && how === "key") {
         if (disabledEntry(entry)) return;
         if (host().onPick?.(entry.path) === false) dispatch({ type: "toggled", dir: entry.path });
-      } else dispatch({ type: "toggled", dir: entry.path });
+      } else {
+        dispatch({ type: "toggled", dir: entry.path });
+        if (!directoriesOnly && decorate?.(entry)?.opens === true && !disabledEntry(entry))
+          host().onOpen?.(entry);
+      }
       return;
     }
     if (!disabledEntry(entry)) host().onOpen?.(entry);

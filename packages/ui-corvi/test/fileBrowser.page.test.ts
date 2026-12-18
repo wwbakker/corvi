@@ -741,3 +741,73 @@ test.skipIf(!usable)(
   },
   60_000,
 );
+
+test.skipIf(!usable)(
+  "a skill in a checkout's .corvi/ is one item that opens its SKILL.md, and Import skill… is offered beside it",
+  async () => {
+    checkoutTop = foldersAt(".corvi");
+    try {
+      const skillText = "---\nname: review\ndescription: Reviews.\n---\n";
+      const page = await open(`/changes/${CHANGE.id}/review`, {
+        answers: tabAnswers(withCheckout),
+        handle: (request) => {
+          const dir = request.search.get("dir");
+          if (request.path === "/api/files/list" && dir === ".corvi")
+            return { entries: [{ name: "review", path: ".corvi/review", kind: "directory" }] };
+          if (request.path === "/api/files/list" && dir === ".corvi/review")
+            return { entries: [{ name: "SKILL.md", path: ".corvi/review/SKILL.md", kind: "file" }] };
+          if (request.path === "/api/files/read" && request.search.get("file") === ".corvi/review/SKILL.md")
+            return { _tag: "Text", text: skillText, revision: "skill-1", bytes: skillText.length };
+          if (request.path === "/api/config/index")
+            return {
+              files: [],
+              skills: [
+                {
+                  path: ".corvi/review",
+                  id: "review",
+                  name: "review",
+                  key: "repository:api:review",
+                  description: "Reviews.",
+                },
+              ],
+            };
+          if (request.path === "/api/config/skills/importable")
+            return {
+              skills: [
+                { folder: "/home/u/.claude/skills", folderLabel: "~/.claude/skills", name: "summarize" },
+              ],
+            };
+          return answer(request);
+        },
+      });
+      await switchTo(page, "api");
+      await row(page, ".corvi").click();
+      const skill = row(page, ".corvi/review");
+      await skill.waitFor({ timeout: budget(10_000) });
+      await until(async () => skill.locator("svg title").count(), 1, budget(10_000));
+      await skill.click();
+      await until(
+        async () => requests("/read").some((one) => one.search.get("file") === ".corvi/review/SKILL.md"),
+        true,
+        budget(10_000),
+      );
+
+      // Inside a skill: neither a new file of the configuration nor an import.
+      await skill.click({ button: "right" });
+      const items = (): Promise<string[]> =>
+        page.locator('[role="menu"] [role="menuitem"]').allTextContents();
+      await page.locator('[role="menu"]').waitFor();
+      expect((await items()).some((item) => /Import skill|New skill/.test(item))).toBe(false);
+      await page.keyboard.press("Escape");
+
+      await row(page, ".corvi").click({ button: "right" });
+      await page.locator('[role="menu"] [role="menuitem"]', { hasText: "Import skill…" }).click();
+      const dialog = page.locator("dialog.import-skills-dialog");
+      await dialog.locator("legend", { hasText: "~/.claude/skills" }).waitFor({ timeout: budget(10_000) });
+      expect(await dialog.locator("h3").innerText()).toContain("api/.corvi");
+    } finally {
+      checkoutTop = null;
+    }
+  },
+  60_000,
+);

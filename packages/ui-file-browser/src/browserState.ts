@@ -11,10 +11,10 @@
  * A new root (or provider) is a new view: the shell remounts it, so nothing here resets on a
  * root change. The clip is the shell's (it outlives a visit to another root).
  */
-import type { Effect } from "effect";
 import { ancestorsOf, isWithin, parentOf } from "./paths.ts";
-import type { EntryKind, FileBrowserError, FileEntry } from "./provider.ts";
+import type { EntryKind, FileEntry } from "./provider.ts";
 import type { CursorMove } from "./treeModel.ts";
+import type { FileTemplate } from "./types.ts";
 
 /** An inline name being typed: a new entry in a folder, or a new name for one. */
 export type Naming =
@@ -23,7 +23,8 @@ export type Naming =
       readonly dir: string;
       readonly entryKind: EntryKind;
       readonly initial: string;
-      readonly content?: Effect.Effect<string, FileBrowserError>;
+      /** What it is made from, when a template starts it. */
+      readonly template?: FileTemplate;
     }
   | { readonly kind: "rename"; readonly entry: FileEntry };
 

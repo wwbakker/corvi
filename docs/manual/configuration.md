@@ -129,6 +129,7 @@ file's editor beside the tree. A file's extension says what it is:
 | `.workflow.yaml` | a workflow template |
 | `.harness.md` | a harness profile |
 | `.subagent.md` | a subagent profile |
+| `<name>/SKILL.md` | a [skill](#skills): the folder is the skill |
 
 Any other file is yours and Corvi does not read it. The tree's top folders are the places files
 live:
@@ -457,7 +458,8 @@ file inherits it. A user file without a base inherits the default harness's buil
 id written where `basedOnHarnessProfile:` belongs.
 
 Scalars are the child's when set and inherited otherwise; a section `mode: all|none` replaces the
-section while `include`/`exclude` add to its parent's lists. `instructions` replaces the base
+section while `include`/`exclude` add to its parent's lists. The skills section has four modes
+([skills](#which-skills-a-pane-gets)). `instructions` replaces the base
 `AGENTS.md`; `enabledModels` is the model cycle. Everything else in the base agent directory —
 credentials, models, trust, sessions, packages, themes, prompts, keybindings, `SYSTEM.md`,
 `APPEND_SYSTEM.md` and `bin/` — is shared into every generated environment. Your own optional
@@ -488,7 +490,8 @@ opens it, and whose prompt Corvi's opencode plugin submits when it is installed;
 required: a session whose model has none runs on opencode's default), and
 `claude` takes `model` and `effort` (`--model`, `--effort`, for the levels Claude Code accepts:
 `low`, `medium`, `high`, `xhigh`, `max`); every other field or level set on one of those profiles
-is shown as a warning and not passed. Claude Code keeps everything from `~/.claude` — your login,
+is shown as a warning and not passed (the skills section, which both act on, is the exception:
+[skills](#which-skills-a-pane-gets)). Claude Code keeps everything from `~/.claude` — your login,
 settings, `CLAUDE.md`, skills, plugins and MCP servers — and every Corvi pane adds Corvi's own
 plugin through `CLAUDE_CODE_PLUGIN_DIRS` ([terminals](terminals.md#agent-status-and-the-reporter-protocol)).
 A `claude` profile runs a subagent like any other; its messages are typed into the window
@@ -523,6 +526,84 @@ replaced: if its harness cannot run, it is marked where it is chosen.
 The `corvi harness` command reads the same: `list` names the harnesses this server has, with
 their built-in profiles and why one cannot run here, and `profile list` and `profile show <key>`
 the profiles behind them (a profile whose harness cannot run says why).
+
+## Skills
+
+A **skill** is a folder with a `SKILL.md` in it, in the [Agent Skills](https://agentskills.io)
+format: instructions an agent loads when the task calls for them, and any files they use beside
+them. `SKILL.md` starts with frontmatter naming the skill and saying when to use it:
+
+```markdown
+---
+name: release-notes
+description: Write release notes from the merged pull requests. Use when asked for release notes.
+---
+
+Read the pull requests merged since the last tag, …
+```
+
+`name` is the folder's name: lowercase letters, digits and single hyphens, at most 64 characters.
+`description` is required, at most 1024 characters. A skill that breaks either is marked in the
+tree with why, and no pane gets it.
+
+A workspace's skills are in its configuration folder, in any folder you like
+(`skills/release-notes/`, `team/review/`); a repository's are in its checkout's `.corvi/`, edited in
+the change's **Files** tab. In the tree a skill's folder is one item with the skill's icon, and
+opening it opens its `SKILL.md`; the folder still opens to show the skill's own files, which are
+not configuration (a `.prompt.md` in a skill's folder is the skill's, not a prompt). **New → skill**
+in a folder's menu makes a folder of the name you type with a starting `SKILL.md`.
+
+Two skills of one name in one place are both marked, and neither is given to a pane. A repository's
+skill hides the workspace's of the same name, which is marked as hidden; a repository's skill
+reaches only the changes that have that repository's checkout. The orchestrator, which is no
+change's, gets the workspace's skills.
+
+### Importing skills
+
+**Import skill…**, in a folder's menu in a workspace (or in a checkout's `.corvi/` in the Files
+tab), copies skills you already have into it. It lists, by the folder they are in, the skills each
+program keeps on the machine that serves the workspace — `~/.claude/skills` (or
+`$CLAUDE_CONFIG_DIR/skills`), pi's `~/.pi/agent/skills` and `~/.agents/skills` — and those in a
+repository's `.claude/skills`: for a workspace, the repositories its changes use; in the Files tab,
+the change's checkouts. A name the folder has already is shown and not offered. The ones you pick
+are copied, a linked skill as the files it leads to, and the first copy opens.
+
+A copy is the workspace's own from then on: Corvi does not remember where it came from, and an
+update to the original does not reach it.
+
+### Which skills a pane gets
+
+A pane's harness profile chooses, in its `skills` section, between the program's **own** skills
+(the ones it finds itself: `~/.claude/skills`, pi's skill folders, opencode's) and **Corvi's** (the
+workspace's and the change's repositories'):
+
+| `skills.mode` | The program's own | Corvi's |
+| --- | --- | --- |
+| `all` (the default) | on | on |
+| `harness` | on | off |
+| `corvi` | off | on |
+| `none` | off | off |
+
+`include` adds a skill back from a side that is off, by its name or its folder's path (absolute,
+`~/…`, or relative to the profile's own folder: `./skills/review`); `exclude` takes one out of a
+side that is on, and wins over `include`. The other sections keep `all` and
+`none`.
+
+Corvi's skills reach a pane as a folder of links to them, made when the pane starts and named in
+its `CORVI_SKILLS_DIR`; an edit to a skill reaches a running pane at once, and a skill added reaches
+the panes started after it. Each harness reads it its own way:
+
+| Harness | Corvi's skills | Its own skills off |
+| --- | --- | --- |
+| pi | listed in the generated agent directory's settings | yes |
+| Claude Code | a plugin, `corvi-skills`, in `CLAUDE_CODE_PLUGIN_DIRS`: its skills show as `corvi-skills:<name>` | no: a warning, and they stay on |
+| opencode | a skill path in the pane's `OPENCODE_CONFIG_CONTENT` | yes, by its skill permission |
+| antigravity | not given | no: the section is a warning |
+
+The folder is the pane's, not only its first program's: a `claude`, `pi` or `opencode` you start
+by hand in a shell pane gets the same skills, chosen by the pane's profile. **Settings → Workspace →
+Harnesses** says which harness keeps its own skills on, and which gets none of Corvi's. A profile
+that asks for what its harness cannot do is marked with a warning in the tree and in its editor.
 
 ## Subagent profiles
 

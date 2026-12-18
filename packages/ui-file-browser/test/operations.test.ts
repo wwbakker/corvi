@@ -4,6 +4,7 @@ import { memoryProvider } from "../src/memoryProvider.ts";
 import {
   copyName,
   createEntry,
+  createFolderWith,
   freeName,
   inTurn,
   locate,
@@ -209,5 +210,35 @@ describe("inTurn", () => {
     expect(cut.failed).toBeUndefined();
     expect(run(all(provider))).toEqual(expect.arrayContaining(["a/b/top.md", "a/b/reviewer.subagent.md"]));
     expect(run(all(provider))).not.toContain("top.md");
+  });
+});
+
+describe("a folder made with a file in it", () => {
+  const skill = {
+    label: "skill",
+    name: "new-skill",
+    inFolder: "SKILL.md",
+    content: (name: string) => Effect.succeed(`name: ${name}\n`),
+  };
+
+  test("the folder of the name typed holds the file, its content made from that name", () => {
+    const provider = seeded();
+    expect(run(createFolderWith(provider, "a", "triage", skill))).toEqual({
+      folder: "a/triage",
+      file: "a/triage/SKILL.md",
+    });
+    expect(run(provider.read("a/triage/SKILL.md"))).toBe("name: triage\n");
+  });
+
+  test("a taken name, or one a check refuses, makes nothing", () => {
+    const provider = seeded();
+    expect(failure(createFolderWith(provider, "", "a", skill))).toContain("a");
+    const refused = failure(
+      createFolderWith(provider, "", "kept", skill, (path) =>
+        path.endsWith(".md") ? "not here" : undefined,
+      ),
+    );
+    expect(refused).toContain("not here");
+    expect(run(all(provider))).not.toContain("kept/");
   });
 });

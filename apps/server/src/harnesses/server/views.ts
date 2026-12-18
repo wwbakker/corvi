@@ -17,6 +17,8 @@ import {
   type EnvironmentView,
 } from "@corvi/agents/environment-generation";
 import { implementationOf } from "./implementation.ts";
+import { corviSkillsFor } from "./env.ts";
+import type { CorviSkill } from "@corvi/agents/skills";
 import { workspaceOf } from "../../workspace/server/index.ts";
 import { currentAvailabilityInputs, withAvailability } from "./availability.ts";
 import type {
@@ -92,6 +94,7 @@ const summaryOf = (
   change: Change,
   resolved: ResolvedHarnessProfile,
   scopeBase: string | undefined,
+  corviSkills: readonly CorviSkill[],
 ): Effect.Effect<HarnessProfileSummaryDto> =>
   Effect.gen(function* () {
     const base = summaryBase(resolved);
@@ -105,6 +108,7 @@ const summaryOf = (
         changeId: change.id,
         harnessProfile: resolved,
         ...(scopeBase === undefined ? {} : { scopeBase }),
+        corviSkills,
       })
       .pipe(Effect.result);
     return Result.isSuccess(preview)
@@ -122,6 +126,7 @@ const listOf = (
 ): Effect.Effect<HarnessProfileListResponseDto> =>
   Effect.gen(function* () {
     const roots = yield* harnessProfileScopeRootsFor(change);
+    const corviSkills = views ? yield* corviSkillsFor(change) : [];
     const summaries: HarnessProfileSummaryDto[] = [];
     for (const found of profiles) {
       const resolved = resolveHarnessProfileByKey(discovery, found.key);
@@ -139,7 +144,12 @@ const listOf = (
         continue;
       }
       const summary = views
-        ? yield* summaryOf(change, resolved.success, harnessProfileScopeRoot(resolved.success, roots))
+        ? yield* summaryOf(
+            change,
+            resolved.success,
+            harnessProfileScopeRoot(resolved.success, roots),
+            corviSkills,
+          )
         : summaryBase(resolved.success);
       summaries.push(found.harnessProfile.enabled ? summary : { ...summary, enabled: false });
     }

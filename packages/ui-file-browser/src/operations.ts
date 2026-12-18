@@ -5,6 +5,7 @@
 import { Effect } from "effect";
 import { FileOperationError, type EntryKind, type FileBrowserError, type FileProvider } from "./provider.ts";
 import { isWithin, joinPath, nameOf, parentOf, splitName } from "./paths.ts";
+import type { FileTemplate } from "./types.ts";
 
 /** The names a copy tries in turn: `a.md`, `a copy.md`, `a copy 2.md`, … */
 export const copyName = (name: string, attempt: number): string => {
@@ -84,21 +85,51 @@ export const pasteOne = (
     return to;
   });
 
+/** A template's content for the name typed. */
+const contentFor = (
+  content: FileTemplate["content"] | undefined,
+  name: string,
+): Effect.Effect<string, FileBrowserError> | undefined =>
+  content === undefined ? undefined : typeof content === "function" ? content(name) : content;
+
 /** Make a file or directory called `name` in `dir`. */
 export const createEntry = (
   provider: FileProvider,
   dir: string,
   name: string,
   kind: EntryKind,
-  content?: Effect.Effect<string, FileBrowserError>,
+  content?: FileTemplate["content"],
   check?: PathCheck,
 ): Effect.Effect<string, FileBrowserError> =>
   Effect.gen(function* () {
-    const path = joinPath(dir, yield* validName(name));
+    const valid = yield* validName(name);
+    const path = joinPath(dir, valid);
     yield* checked(path, check);
-    const text = content === undefined ? undefined : yield* content;
+    const made = contentFor(content, valid);
+    const text = made === undefined ? undefined : yield* made;
     yield* provider.create(path, kind, text);
     return path;
+  });
+
+/** Make a folder called `name` in `dir` holding the template's one file (`inFolder`), its content
+ * given the folder's name. */
+export const createFolderWith = (
+  provider: FileProvider,
+  dir: string,
+  name: string,
+  template: FileTemplate & { readonly inFolder: string },
+  check?: PathCheck,
+): Effect.Effect<{ readonly folder: string; readonly file: string }, FileBrowserError> =>
+  Effect.gen(function* () {
+    const valid = yield* validName(name);
+    const folder = joinPath(dir, valid);
+    const file = joinPath(folder, template.inFolder);
+    yield* checked(folder, check);
+    yield* checked(file, check);
+    const text = yield* contentFor(template.content, valid) ?? Effect.succeed("");
+    yield* provider.create(folder, "directory");
+    yield* provider.create(file, "file", text);
+    return { folder, file };
   });
 
 /** Rename an entry in place, or move it: a new name with a `/` in it is a path from the root. */

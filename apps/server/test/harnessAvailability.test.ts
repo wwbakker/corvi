@@ -76,6 +76,14 @@ test("the catalog lists every registered harness with its availability, the defa
     });
     expect(first?.unavailable).toBeUndefined();
     expect(catalog.harnesses.slice(1).every((one) => one.unavailable !== undefined)).toBe(true);
+    // What each does with skills, as its implementation declares it.
+    for (const harness of HARNESSES.all) {
+      const listed = catalog.harnesses.find((one) => one.id === harness.id);
+      expect(listed?.skills).toBe(
+        harness.skills === undefined ? "none" : harness.skills.canHideOwn ? "corvi" : "corvi-keeps-own",
+      );
+    }
+    expect(catalog.harnesses.some((one) => one.skills === "none")).toBe(true);
   }));
 
 test("a profile summary is marked with why its harness cannot run, and an unknown harness is not", () =>

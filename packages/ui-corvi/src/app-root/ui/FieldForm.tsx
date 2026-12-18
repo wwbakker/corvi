@@ -246,8 +246,11 @@ function Control({
               }
             >
               <option value="">inherit</option>
-              <option value="all">all</option>
-              <option value="none">none</option>
+              {input.modes.map((mode) => (
+                <option key={mode} value={mode}>
+                  {mode}
+                </option>
+              ))}
             </select>
           </label>
           <span className="label">include</span>

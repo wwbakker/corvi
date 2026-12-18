@@ -29,6 +29,9 @@ default (the server's).
 - Its built-in profiles are `profiles/*.harness.md`, named by `builtinProfiles`; a file there is a
   chain end.
 - The generated plan is the single answer the launch writes and the page shows.
+- Corvi's skills are planned with pi's own (`planSkills`): the ones the profile's skills section
+  picks are listed in the generated settings by path, and shown in the view as `corvi-skills`. pi
+  has no variable for extra skills, so a pane gets them only through its generated directory.
 
 ## Verification
 

@@ -23,6 +23,7 @@ import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { HARNESSES } from "../harnesses/registry.ts";
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
 import { identityOf, typeOf, type ConfigFileType } from "@corvi/contracts/config-files";
+import { discoverSkills, SKILL_FILE, type SkillDiscovery, type SkillFolder } from "@corvi/agents/skills";
 import type { ScopedSource } from "@corvi/markdown/scoped";
 import type { Change } from "@corvi/changes/record";
 import { checkoutFor } from "../change/checkouts.ts";
@@ -77,9 +78,14 @@ export type TypedFile = {
 const WALK_LIMIT = 5000;
 const DEPTH_LIMIT = 16;
 
-/** Every typed file's path under `directory` (relative, `/`-separated), sorted. */
-const walk = async (directory: string, flat: boolean): Promise<readonly string[]> => {
+/** What one root's walk finds: every typed file's path and every skill folder's (relative,
+ * `/`-separated), sorted. A skill's folder is not walked into: its files are the skill's, not
+ * configuration. */
+type RootContents = { readonly files: readonly string[]; readonly skills: readonly string[] };
+
+const walk = async (directory: string, flat: boolean): Promise<RootContents> => {
   const found: string[] = [];
+  const skills: string[] = [];
   let seen = 0;
   // A link is followed only to a file inside the root: one that leaves it is not configuration.
   const rootReal = await realpath(directory).catch(() => undefined);
@@ -88,6 +94,21 @@ const walk = async (directory: string, flat: boolean): Promise<readonly string[]
   const visit = async (relative: string, depth: number): Promise<void> => {
     if (depth > DEPTH_LIMIT || seen > WALK_LIMIT) return;
     const entries = await readdir(join(directory, relative), { withFileTypes: true }).catch(() => []);
+    const skillFile = relative === "" ? undefined : entries.find((entry) => entry.name === SKILL_FILE);
+    // A SKILL.md makes its folder a skill: a file, or a link to a file inside the root, as for any
+    // configuration file. A link that leaves the root, or leads nowhere, makes none.
+    if (skillFile !== undefined) {
+      const real = skillFile.isSymbolicLink()
+        ? await realpath(join(directory, relative, SKILL_FILE)).catch(() => undefined)
+        : undefined;
+      const isSkill =
+        skillFile.isFile() ||
+        (real !== undefined && inside(real) && (await stat(real).catch(() => undefined))?.isFile() === true);
+      if (isSkill) {
+        skills.push(relative);
+        return;
+      }
+    }
     for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
       seen += 1;
       if (seen > WALK_LIMIT) return;
@@ -113,14 +134,14 @@ const walk = async (directory: string, flat: boolean): Promise<readonly string[]
     }
   };
   await visit("", 0);
-  return found.sort();
+  return { files: found.sort(), skills: skills.sort() };
 };
 
 /** Every typed file of one root. */
 export const readRoot = (root: ConfigSourceRoot): Effect.Effect<readonly TypedFile[]> =>
   Effect.promise(async () => {
     const files: TypedFile[] = [];
-    for (const relative of await walk(root.directory, root.flat === true)) {
+    for (const relative of (await walk(root.directory, root.flat === true)).files) {
       const type = typeOf(relative);
       const id = identityOf(relative);
       if (type === undefined || id === undefined) continue;
@@ -153,6 +174,31 @@ export const typedFiles = (
   Effect.map(Effect.forEach(sources.roots, readRoot), (all) =>
     all.flat().filter((file) => file.type === type),
   );
+
+/** Every skill folder of one root, with its `SKILL.md` read. */
+export const readSkillFolders = (root: ConfigSourceRoot): Effect.Effect<readonly SkillFolder[]> =>
+  Effect.promise(async () => {
+    const folders: SkillFolder[] = [];
+    for (const relative of (await walk(root.directory, root.flat === true)).skills) {
+      if (root.include !== undefined && !root.include.includes(relative)) continue;
+      const path = join(root.directory, relative);
+      const text = await readFile(join(path, SKILL_FILE), "utf8").catch(() => undefined);
+      folders.push({
+        id: relative,
+        source: root.source,
+        ...(root.origin === undefined ? {} : { origin: root.origin }),
+        ...(root.originLabel === undefined ? {} : { originLabel: root.originLabel }),
+        path,
+        text,
+      });
+    }
+    return folders;
+  });
+
+/** Every skill of the sources, checked against each other: what a pane can be given, and what the
+ * Configuration view says of each folder. */
+export const skillsIn = (sources: ConfigSources): Effect.Effect<SkillDiscovery> =>
+  Effect.map(Effect.forEach(sources.roots, readSkillFolders), (all) => discoverSkills(all.flat()));
 
 /** The config directory: the parent of every workspace's folder. */
 export const configDirectory = (): string => dirname(configPath());

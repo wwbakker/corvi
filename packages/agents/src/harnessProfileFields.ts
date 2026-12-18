@@ -16,17 +16,25 @@
  * writes settings for. */
 import { Result, Schema } from "effect";
 
-import { Harness, HarnessProfileSectionMode } from "@corvi/contracts/harness-profiles";
+import {
+  Harness,
+  HarnessProfileSectionMode,
+  HarnessProfileSkillsMode,
+} from "@corvi/contracts/harness-profiles";
 
 /** The four sections a harness profile can narrow or widen. */
 export type HarnessProfileSectionName = "extensions" | "skills" | "packages" | "mcp";
 
-/** One section: a mode, and the names to add to or remove from the base's list. */
-export type HarnessProfileSection = {
-  readonly mode?: HarnessProfileSectionMode;
+/** One section: a mode, and the names to add to or remove from the base's list. The skills section
+ * takes more modes than the others (`HarnessProfileSkillsMode`). */
+export type HarnessProfileSection<Mode extends string = HarnessProfileSectionMode> = {
+  readonly mode?: Mode;
   readonly include: readonly string[];
   readonly exclude: readonly string[];
 };
+
+/** The skills section: which of the harness's own skills and Corvi's a pane gets. */
+export type HarnessProfileSkillsSection = HarnessProfileSection<HarnessProfileSkillsMode>;
 
 /** The effective harness-profile settings. Absent values inherit from the profile it is based on. */
 export type HarnessProfileFields = {
@@ -40,7 +48,7 @@ export type HarnessProfileFields = {
   /** Markdown that replaces the base `AGENTS.md`; absent inherits it, an empty string clears it. */
   readonly instructions?: string;
   readonly extensions: HarnessProfileSection;
-  readonly skills: HarnessProfileSection;
+  readonly skills: HarnessProfileSkillsSection;
   readonly packages: HarnessProfileSection;
   readonly mcp: HarnessProfileSection;
 };
@@ -62,7 +70,7 @@ const invalid = (
   ...reasons: string[]
 ): Result.Result<HarnessProfileFileFields, InvalidHarnessProfileFields> => Result.fail({ reasons });
 
-const emptySection = (): HarnessProfileSection => ({ include: [], exclude: [] });
+const emptySection = <Mode extends string>(): HarnessProfileSection<Mode> => ({ include: [], exclude: [] });
 
 export const emptyHarnessProfileFields: HarnessProfileFields = {
   extensions: emptySection(),
@@ -73,6 +81,7 @@ export const emptyHarnessProfileFields: HarnessProfileFields = {
 
 const isHarness = Schema.is(Harness);
 const isSectionMode = Schema.is(HarnessProfileSectionMode);
+const isSkillsMode = Schema.is(HarnessProfileSkillsMode);
 
 /** An absent value stays absent; a present one has to be a non-empty string. `null` means the
  * field was present but wrong (the caller records a reason). */
@@ -94,11 +103,12 @@ const optionalNames = (value: unknown): readonly string[] | null | undefined => 
 
 /** One section from its raw frontmatter value. Absent and `null` are an empty section; anything
  * that is not an object with a valid mode and name lists is a reason. */
-const parseSection = (
+const parseSection = <Mode extends string>(
   name: HarnessProfileSectionName,
   value: unknown,
   reasons: string[],
-): HarnessProfileSection => {
+  modes: { readonly is: (value: unknown) => value is Mode; readonly said: string },
+): HarnessProfileSection<Mode> => {
   if (value === undefined || value === null) return emptySection();
   if (typeof value !== "object" || Array.isArray(value)) {
     reasons.push(`${name}: an object with mode, include or exclude`);
@@ -106,8 +116,8 @@ const parseSection = (
   }
   const fields = value as Record<string, unknown>;
   const rawMode = fields["mode"];
-  const mode = rawMode === undefined ? undefined : isSectionMode(rawMode) ? rawMode : null;
-  if (mode === null) reasons.push(`${name}.mode: all or none`);
+  const mode = rawMode === undefined ? undefined : modes.is(rawMode) ? rawMode : null;
+  if (mode === null) reasons.push(`${name}.mode: ${modes.said}`);
   const include = optionalNames(fields["include"]);
   if (include === null) reasons.push(`${name}.include: a list of names`);
   const exclude = optionalNames(fields["exclude"]);
@@ -149,10 +159,14 @@ export const parseHarnessProfileFields = (
     rawInstructions === undefined ? undefined : typeof rawInstructions === "string" ? rawInstructions : null;
   if (instructions === null) reasons.push("instructions: a string");
 
-  const extensions = parseSection("extensions", fields["extensions"], reasons);
-  const skills = parseSection("skills", fields["skills"], reasons);
-  const packages = parseSection("packages", fields["packages"], reasons);
-  const mcp = parseSection("mcp", fields["mcp"], reasons);
+  const sectionModes = { is: isSectionMode, said: "all or none" };
+  const extensions = parseSection("extensions", fields["extensions"], reasons, sectionModes);
+  const skills = parseSection("skills", fields["skills"], reasons, {
+    is: isSkillsMode,
+    said: "all, harness, corvi or none",
+  });
+  const packages = parseSection("packages", fields["packages"], reasons, sectionModes);
+  const mcp = parseSection("mcp", fields["mcp"], reasons, sectionModes);
 
   if (reasons.length > 0) return invalid(...reasons);
 
@@ -174,10 +188,10 @@ export const parseHarnessProfileFields = (
 
 /** Merge one section: a child mode replaces the section outright; without a mode, the child's
  * lists append to the parent's. */
-export const mergeHarnessProfileSection = (
-  base: HarnessProfileSection,
-  child: HarnessProfileSection,
-): HarnessProfileSection =>
+export const mergeHarnessProfileSection = <Mode extends string>(
+  base: HarnessProfileSection<Mode>,
+  child: HarnessProfileSection<Mode>,
+): HarnessProfileSection<Mode> =>
   child.mode === undefined
     ? {
         ...(base.mode === undefined ? {} : { mode: base.mode }),

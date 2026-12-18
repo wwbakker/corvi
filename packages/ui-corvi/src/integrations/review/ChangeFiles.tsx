@@ -23,10 +23,18 @@ import {
 import { checkoutPlace, type ConfigPlace } from "../../config-files/configFiles.ts";
 import { askBeforeLeaving, moveWithReferences } from "../../config-files/compositeProvider.ts";
 import { useRewriteQuestion } from "../../config-files/MoveReferencesDialog.tsx";
+import { ImportSkillsDialog, type SkillImportTarget } from "../../config-files/ImportSkillsDialog.tsx";
+import {
+  inSkill,
+  SKILL_FILE,
+  skillDecorationOf,
+  skillIconOf,
+  skillTemplate,
+} from "../../config-files/configTree.tsx";
 import type { FileProvider } from "@corvi/ui-file-browser/provider";
 import { FileBrowserPane } from "../../file-browser/FileBrowserPane.tsx";
 import type { ConfigApi, FileApi } from "@corvi/client";
-import type { ActionsSplit } from "@corvi/contracts/config-files";
+import type { ActionsSplit, ConfigSkillEntry } from "@corvi/contracts/config-files";
 import { serverProvider, type DeletionRevisions } from "../../file-browser/serverProvider.ts";
 import { DeleteDialog } from "./DeleteDialog.tsx";
 import { isChangeRecord, isChangeShelf } from "@corvi/contracts/files";
@@ -279,6 +287,28 @@ export function ChangeFiles({
       new Map((repo === undefined ? [] : (statuses[repo]?.files ?? [])).map((f) => [f.path, letterOf(f)])),
     [repo, statuses],
   );
+  // What the checkout's `.corvi/` holds that is a skill: its folders draw and open as skills.
+  const [skills, setSkills] = useState<readonly ConfigSkillEntry[]>([]);
+  const indexGeneration = `${repo ?? ""}#${generationOf(repo)}#${split}`;
+  useEffect(() => {
+    let alive = true;
+    if (repo === undefined) {
+      setSkills([]);
+      return;
+    }
+    config
+      .index(rootOf(changeId, repo))
+      .then((index) => alive && setSkills(index.skills ?? []))
+      .catch(() => alive && setSkills([]));
+    return () => {
+      alive = false;
+    };
+  }, [config, changeId, indexGeneration]);
+  const skillAt = (entry: FileEntry): ConfigSkillEntry | undefined =>
+    entry.kind === "directory" ? skills.find((skill) => skill.path === entry.path) : undefined;
+  const [importing, setImporting] = useState<SkillImportTarget | null>(null);
+  const place = repo === undefined ? undefined : checkoutPlace(client, changeId, repo, workspace);
+
   const decorate = (entry: FileEntry): Decoration | undefined => {
     // The change folder's records and shelves open, but the browser offers nothing the server
     // refuses for them: their own pages (the record's fields, the Shelves list) change them.
@@ -287,9 +317,13 @@ export function ChangeFiles({
       return record || isChangeShelf(entry.path) ? { readOnly: true } : undefined;
     }
     if (entry.kind === "directory") {
-      return holdsChange(entry.path, changed)
-        ? { mark: { text: "•", tone: "mod", label: "holds uncommitted changes" } }
-        : undefined;
+      const skill = skillAt(entry);
+      const dirty = holdsChange(entry.path, changed);
+      const asSkill = skill === undefined ? undefined : skillDecorationOf(skill);
+      // A skill's own mark (a problem) comes first; otherwise git's dot.
+      return dirty && asSkill?.mark === undefined
+        ? { ...asSkill, mark: { text: "•", tone: "mod", label: "holds uncommitted changes" } }
+        : asSkill;
     }
     const letter = changed.get(entry.path);
     return letter === undefined ? undefined : { mark: { text: letter, tone: toneOf(letter) } };
@@ -360,8 +394,41 @@ export function ChangeFiles({
         generation={`${generationOf(repo)}#${split}`}
         expanded={openFoldersOf(memory)}
         onExpandedChange={(open) => seeOpenFolders(memory, open)}
-        onOpen={(entry) => onOpen(repo, entry.path)}
+        // A skill's folder opens as its `SKILL.md`.
+        onOpen={(entry) =>
+          onOpen(repo, skillAt(entry) === undefined ? entry.path : `${entry.path}/${SKILL_FILE}`)
+        }
         decorate={decorate}
+        iconFor={(entry) => (skillAt(entry) === undefined ? undefined : skillIconOf())}
+        // In a checkout's `.corvi/`: a new skill, and skills copied in.
+        templates={(dir) =>
+          repo !== undefined && inConfig(dir) && !inSkill(skills, dir) ? [skillTemplate] : []
+        }
+        menuItems={(entries) => {
+          const [entry] = entries;
+          if (
+            entries.length !== 1 ||
+            entry?.kind !== "directory" ||
+            place === undefined ||
+            finished ||
+            !inConfig(entry.path) ||
+            inSkill(skills, entry.path)
+          )
+            return [];
+          const taken = new Set(
+            skills
+              .filter((skill) => skill.path.slice(0, Math.max(0, skill.path.lastIndexOf("/"))) === entry.path)
+              .map((skill) => skill.name),
+          );
+          return [
+            {
+              label: "Import skill…",
+              separatorBefore: true,
+              run: () =>
+                setImporting({ place, into: entry.path, label: `${place.label}/${entry.path}`, taken }),
+            },
+          ];
+        }}
         // The store's names in the change folder (records, shelves): refused before the server would.
         checkPath={(path) =>
           repo === undefined && isChangeRecord(path)
@@ -374,6 +441,18 @@ export function ChangeFiles({
         onChanged={changedHere}
       />
       {dialog}
+      {importing !== null && (
+        <ImportSkillsDialog
+          target={importing}
+          onClose={() => setImporting(null)}
+          onImported={(paths) => {
+            setImporting(null);
+            setSplit((count) => count + 1);
+            const first = paths[0];
+            if (first !== undefined) onOpen(repo, `${first}/${SKILL_FILE}`);
+          }}
+        />
+      )}
       {asking && (
         <DeleteDialog
           api={api}

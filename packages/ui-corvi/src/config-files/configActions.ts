@@ -13,9 +13,11 @@ import {
   copyNameOf,
   copyTextOf,
   indexEntryOf,
+  inSkill,
   splitPath,
   type ConfigIndexes,
 } from "./configTree.tsx";
+import type { SkillImportTarget } from "./ImportSkillsDialog.tsx";
 import type { OpenConfigFileState } from "./useOpenConfigFile.ts";
 
 export type ConfigActions = {
@@ -32,6 +34,7 @@ export const configActions = ({
   opened,
   say,
   refresh,
+  importSkills,
 }: {
   readonly places: readonly ConfigPlace[];
   readonly indexes: ConfigIndexes;
@@ -40,6 +43,8 @@ export const configActions = ({
   readonly opened: OpenConfigFileState;
   readonly say: (text: string) => void;
   readonly refresh: () => void;
+  /** Ask which skills to copy into a workspace's folder. */
+  readonly importSkills: (target: SkillImportTarget) => void;
 }): ConfigActions => {
   const run = (effect: Effect.Effect<void, FileBrowserError>, done: () => void): void => {
     Effect.runPromise(
@@ -104,9 +109,35 @@ export const configActions = ({
     });
   };
 
+  /** A workspace folder's "Import skill…" (a skill's own folder is no place for one). */
+  const folderItems = (entry: FileEntry): readonly HostMenuItem[] => {
+    const { place, rest } = splitPath(entry.path);
+    const at = places.find((one) => one.id === place);
+    if (at === undefined || at.source !== "workspace" || inSkill(indexes.get(place)?.skills, rest)) return [];
+    const taken = new Set(
+      (indexes.get(place)?.skills ?? [])
+        .filter((skill) => skill.path.slice(0, Math.max(0, skill.path.lastIndexOf("/"))) === rest)
+        .map((skill) => skill.name),
+    );
+    return [
+      {
+        label: "Import skill…",
+        separatorBefore: true,
+        run: () =>
+          importSkills({
+            place: at,
+            into: rest,
+            label: rest === "" ? at.label : `${at.label}/${rest}`,
+            taken,
+          }),
+      },
+    ];
+  };
+
   const menuItems = (entries: readonly FileEntry[]): readonly HostMenuItem[] => {
     if (entries.length !== 1) return [];
     const [entry] = entries;
+    if (entry?.kind === "directory") return folderItems(entry);
     const found = entry === undefined ? undefined : indexEntryOf(indexes, entry.path);
     if (entry === undefined || found === undefined) return [];
     const on = found.enabled === false;

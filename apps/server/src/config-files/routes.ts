@@ -1,15 +1,19 @@
 import { link } from "node:fs/promises";
 import { join } from "node:path";
+import { SKILL_FILE } from "@corvi/agents/skills";
 import { Effect } from "effect";
 
 import {
   ActionsSplitBodySchema,
   ConfigMoveBodySchema,
   identityOf,
+  SkillImportBodySchema,
   typeOf,
   type ActionsFolder,
   type ActionsSplit,
   type ConfigMoved,
+  type ImportableSkills,
+  type SkillImported,
 } from "@corvi/contracts/config-files";
 import { BadRequestError } from "@corvi/contracts/errors";
 import { rootFromQuery, type FileRootRef } from "@corvi/contracts/files";
@@ -17,6 +21,7 @@ import { keyOf } from "@corvi/markdown/scoped";
 import { runRoute } from "../capabilities/effect/run.ts";
 import { bodyAs, guard, json, withChange } from "../capabilities/web.ts";
 import { writable } from "../files/server/common.ts";
+import { relativeInside } from "../files/server/confine.ts";
 import { movePath } from "../files/server/place.ts";
 import { resolveRoot } from "../files/server/roots.ts";
 import { regenerateAffected, type MovedHarnessProfile } from "../harnesses/server/regenerate.ts";
@@ -24,6 +29,7 @@ import { Bus, type Capabilities } from "../integrations/api/capabilities.ts";
 import { capabilitiesLayer } from "../integrations/services.ts";
 import { workspaceById } from "../workspace/server/index.ts";
 import { changeConfigIndex, configIndexOf, configRootOf, type ConfigRoot } from "./server/configIndex.ts";
+import { importSkills, listImportableSkills, skillSourceFolders } from "./server/skillImport.ts";
 import {
   applyRewrites,
   planMove,
@@ -107,7 +113,14 @@ export const afterConfigChange = (
         const inside = insideConfig(config, path);
         return inside !== undefined && typeOf(inside) === undefined;
       });
-    if (folder) yield* regenerateAffected("all", moved);
+    // A skill's `SKILL.md` made or changed: every generated environment lists Corvi's skills.
+    const skill =
+      config !== undefined &&
+      paths.some((path) => {
+        const inside = insideConfig(config, path);
+        return inside !== undefined && (inside === SKILL_FILE || inside.endsWith(`/${SKILL_FILE}`));
+      });
+    if (folder || skill) yield* regenerateAffected("all", moved);
     else if (keys.length > 0) yield* regenerateAffected(keys, moved);
   });
 
@@ -192,6 +205,51 @@ export const configFilesRoutes = guard({
           const split: ActionsSplit = splitActionsFolder(join(checkout.directory, ".corvi"));
           yield* (yield* Bus).announce("changes");
           return json(split);
+        }),
+      ),
+  },
+
+  // The skills that can be copied into this root: a program's own on this machine, and a checkout's.
+  "/api/config/skills/importable": {
+    GET: (req) =>
+      run(
+        req,
+        Effect.gen(function* () {
+          const config = yield* configRootOf(yield* queryRoot(req));
+          const skills: ImportableSkills = {
+            skills:
+              config === undefined ? [] : yield* listImportableSkills(yield* skillSourceFolders(config)),
+          };
+          return json(skills);
+        }),
+      ),
+  },
+
+  // Copy skills into a folder of a root's configuration.
+  "/api/config/skills/import": {
+    POST: (req) =>
+      run(
+        req,
+        Effect.gen(function* () {
+          const body = yield* bodyAs(req, SkillImportBodySchema);
+          const config = yield* configRootOf(body.root);
+          // A path in the root, as the file API takes one: no `..` out of it, nothing absolute.
+          const folder = yield* relativeInside(body.into);
+          const into = config === undefined ? undefined : insideConfig(config, folder);
+          if (config === undefined || into === undefined) {
+            return yield* new BadRequestError({
+              message: "skills are copied into a workspace's configuration or a checkout's .corvi/",
+            });
+          }
+          const paths = yield* importSkills({
+            config,
+            root: body.root,
+            into: folder,
+            skills: body.skills,
+          }).pipe(Effect.ensuring(Effect.flatMap(Bus, (bus) => bus.announce("changes"))));
+          yield* afterConfigChange(body.root, paths, true);
+          const imported: SkillImported = { paths: [...paths] };
+          return json(imported);
         }),
       ),
   },

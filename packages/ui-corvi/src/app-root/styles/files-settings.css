@@ -112,6 +112,53 @@
   overflow-y: auto;
 }
 
+/* "Import skill…": the skills by the folder they are in, one line each — a box, the name, and what
+   it is for (or that the folder has one of that name already). */
+.import-skills-dialog {
+  width: min(40rem, 90vw);
+}
+.import-skills-dialog .import-skills-list {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.import-skills-dialog fieldset {
+  margin: 0 0 0.6rem;
+  padding: 0.3rem 0.6rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.import-skills-dialog ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.import-skills-dialog li label {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.15rem 0;
+  cursor: pointer;
+}
+.import-skills-dialog li input {
+  flex: none;
+  margin: 0;
+}
+.import-skills-dialog li .name {
+  flex: none;
+  font-weight: 600;
+}
+.import-skills-dialog li .hint,
+.import-skills-dialog li .warn {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.import-skills-dialog li input:disabled + .name {
+  opacity: 0.6;
+}
+
 /* A file editor's title (`EditorChrome`) is the file's id, a name we did not write, and the row
    above the editor is one title bar: it truncates rather than pushing Save and Delete off the frame. */
 .page-chrome.editor-chrome h2 {

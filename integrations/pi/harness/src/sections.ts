@@ -7,6 +7,12 @@ import type { EnvironmentItem } from "@corvi/agents/environment-generation";
 import { isPackagePathEntry, withoutTrailingSlashes } from "@corvi/agents/environment-generation";
 import { isWithin, normalizePath } from "@corvi/agents/paths";
 import {
+  resolveSkillsSection,
+  selectCorviSkills,
+  skillSourcesOf,
+  type CorviSkill,
+} from "@corvi/agents/skills";
+import {
   CORVI_EXTENSION_NAME,
   type EnvironmentBase,
   type EnvironmentBasePaths,
@@ -345,15 +351,21 @@ export const planExtensions = (
   };
 };
 
+/** The skills section: pi's own (the base agent directory's and `~/.agents/skills`), on for modes
+ * `all` and `harness`, and Corvi's, on for `all` and `corvi` (`selectCorviSkills`). With its own
+ * off, pi's `~/.agents/skills` is turned off by pattern and an included one added back. */
 export const planSkills = (
   profile: ResolvedHarnessProfile,
   base: EnvironmentBase,
   scopeBase: string | undefined,
+  corviSkills: readonly CorviSkill[] = [],
 ): SectionPlan => {
   const section = profile.fields.skills;
-  const mode = effectiveMode(section);
+  const ownOn = skillSourcesOf(section.mode).harness;
   const items = base.catalogs.skills;
-  const known = (name: string): boolean => items.some((item) => matchesDirectoryItem(item, name));
+  const isCorvi = (name: string): boolean => corviSkills.some((skill) => skill.name === name);
+  const known = (name: string): boolean =>
+    isCorvi(name) || items.some((item) => matchesDirectoryItem(item, name));
   const includes = classifyEntries(
     "skills",
     section.include,
@@ -361,7 +373,7 @@ export const planSkills = (
     scopeBase,
     base.paths.homeDir,
     profile.source,
-    "the base agent directory or ~/.agents/skills",
+    "the base agent directory, ~/.agents/skills or Corvi's skills",
     (name) => crossSectionHint("skills", name, base),
   );
   const excludes = classifyEntries(
@@ -371,7 +383,7 @@ export const planSkills = (
     scopeBase,
     base.paths.homeDir,
     profile.source,
-    "the base agent directory or ~/.agents/skills",
+    "the base agent directory, ~/.agents/skills or Corvi's skills",
     (name) => crossSectionHint("skills", name, base),
   );
 
@@ -396,15 +408,21 @@ export const planSkills = (
   const excludedItem = (item: (typeof items)[number]): boolean =>
     excludedItems.has(item) || coveredByExclude(item.path);
 
+  // A path that is one of Corvi's skills, or holds only them: the section's selection of Corvi's
+  // skills acts on it, not pi's own entries.
+  const onlyCorvi = (path: string): boolean =>
+    corviSkills.some((skill) => isWithin(path, skill.path)) &&
+    !items.some((item) => isWithin(path, item.path));
+
   const entries: string[] = [];
-  if (mode === "all") entries.push(...inheritedOthers);
+  if (ownOn) entries.push(...inheritedOthers);
   // Mode none drops the base skills entries except any `builtin:` ones, as promised for every
   // section; Pi has no built-in skills today, but the rule must not silently lose a future one.
   entries.push(...inheritedBuiltins);
-  if (mode === "all" && base.present.skillsDir) entries.push(normalizePath(base.paths.skillsDir));
-  if (mode === "none") entries.push(`!${homeSkills}/*`);
+  if (ownOn && base.present.skillsDir) entries.push(normalizePath(base.paths.skillsDir));
+  if (!ownOn) entries.push(`!${homeSkills}/*`);
   for (const item of includedItems) {
-    if (mode === "all" || excludedItem(item)) continue;
+    if (ownOn || excludedItem(item)) continue;
     const path = normalizePath(item.path);
     entries.push(item.location === "agents-skills" ? `+${path}` : path);
   }
@@ -412,12 +430,15 @@ export const planSkills = (
     if (coveredByExclude(path)) continue;
     const knownItem = items.find((item) => normalizePath(item.path) === path);
     const fromHome = isWithin(homeSkills, path) || knownItem?.location === "agents-skills";
-    if (mode === "all" && (knownItem !== undefined || fromHome)) continue;
+    if (ownOn && (knownItem !== undefined || fromHome)) continue;
+    // Corvi's skills are added below, as the section picks them.
+    if (onlyCorvi(path)) continue;
     entries.push(fromHome ? `+${path}` : path);
   }
-  if (mode === "all") {
+  if (ownOn) {
     for (const item of excludedItems) entries.push(`-${normalizePath(item.path)}`);
-    for (const path of excludePaths) entries.push(`-${path}`);
+    // An exclusion that names only Corvi's skills is theirs: pi was never given them to drop.
+    for (const path of excludePaths) if (!onlyCorvi(path)) entries.push(`-${path}`);
   }
 
   const resolved: EnvironmentItem[] = items.map((item) => {
@@ -425,7 +446,7 @@ export const planSkills = (
       excludedItems.has(item) || [...excludePaths].some((path) => isWithin(path, item.path));
     const includedByEntry =
       includedItems.has(item) || [...includePaths].some((path) => isWithin(path, item.path));
-    const included = !explicitlyExcluded && (mode === "all" || includedByEntry);
+    const included = !explicitlyExcluded && (ownOn || includedByEntry);
     return {
       name: item.name,
       path: normalizePath(item.path),
@@ -434,8 +455,26 @@ export const planSkills = (
       location: item.location,
     };
   });
+  const delivered = selectCorviSkills(
+    corviSkills,
+    resolveSkillsSection(section, scopeBase, base.paths.homeDir),
+  );
+  for (const skill of delivered) entries.push(normalizePath(skill.path));
+  const corviOn = skillSourcesOf(section.mode).corvi;
+  for (const skill of corviSkills) {
+    const included = delivered.includes(skill);
+    resolved.push({
+      name: skill.name,
+      path: normalizePath(skill.path),
+      state: included ? "included" : "excluded",
+      origin: included ? (corviOn ? "added-by-corvi" : "included") : "excluded",
+      location: "corvi-skills",
+      source: skill.key,
+    });
+  }
   for (const path of includePaths) {
     if (items.some((item) => normalizePath(item.path) === path)) continue;
+    if (onlyCorvi(path)) continue;
     resolved.push({
       name: lastSegment(path),
       path,

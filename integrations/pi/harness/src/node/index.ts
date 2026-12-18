@@ -6,11 +6,12 @@
  * (`integrations/pi`), which every generated environment loads from the running checkout. Checked
  * against pi 1.8.0: `--skill <path>` loads a skill per run and `--no-skills` turns off its own. */
 import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { Effect } from "effect";
 
 import type { HarnessImplementation } from "@corvi/agents/harnesses";
 import { firstMessageWord, shellWord } from "@corvi/agents/harnesses";
-import { generateEnvironment, previewEnvironment } from "./environment.ts";
+import { generateEnvironment, homeSkillsDir, previewEnvironment } from "./environment.ts";
 import { piSessionRoots, piTranscriptCopies, piTranscriptStore } from "./transcripts.ts";
 
 /** The variable pi reads its agent directory from. */
@@ -64,7 +65,15 @@ export const pi: HarnessImplementation = {
   profile: { program: "pi", sections: true, instructions: true, efforts: "any" },
   builtinProfiles: fileURLToPath(new URL("../../profiles/", import.meta.url)),
   takesModel: true,
-  skills: { perPane: true, canHideOwn: true },
+  skills: { canHideOwn: true },
+  // Its agent directory's skills, and the ones every agent shares, which pi reads too.
+  ownSkillFolders: {
+    machine: (env, home) => [
+      join(env.PI_CODING_AGENT_DIR || join(home, ".pi", "agent"), "skills"),
+      homeSkillsDir(home),
+    ],
+    checkout: [],
+  },
 };
 
 /* What the server's tests and the integration tests that run pi itself work with: where Corvi's

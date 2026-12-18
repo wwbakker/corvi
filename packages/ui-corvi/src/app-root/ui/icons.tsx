@@ -300,6 +300,26 @@ export function BoltIcon({ title }: { title: string }): JSX.Element {
   );
 }
 
+/** A skill: a sparkle, what an agent can do that it was taught. */
+export function SkillIcon({ title }: { title: string }): JSX.Element {
+  return (
+    <svg
+      {...size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={title}
+    >
+      <title>{title}</title>
+      <path d="M7 2.5 8.3 6 12 7.3 8.3 8.6 7 12.2 5.7 8.6 2 7.3 5.7 6z" />
+      <path d="M12.5 10.5v3M11 12h3" />
+    </svg>
+  );
+}
+
 /** Subagents: one conversation opening two, the second still going. */
 export function HarnessIcon({ title }: { title: string }): JSX.Element {
   return (

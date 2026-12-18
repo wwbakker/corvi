@@ -111,3 +111,16 @@ test("scalars: the child wins, and an absent child inherits", () => {
   expect(merged.effort).toBe("low");
   expect(merged.instructions).toBe("");
 });
+
+test("the skills section takes four modes; the other sections keep all and none", () => {
+  for (const mode of ["all", "harness", "corvi", "none"] as const) {
+    expect(fieldsOf({ skills: { mode } }).skills).toEqual({ mode, include: [], exclude: [] });
+  }
+  const reasons = (source: Record<string, unknown>): string => {
+    const parsed = parseHarnessProfileFields(source);
+    return Result.isFailure(parsed) ? parsed.failure.reasons.join("; ") : "";
+  };
+  expect(reasons({ skills: { mode: "some" } })).toBe("skills.mode: all, harness, corvi or none");
+  expect(reasons({ extensions: { mode: "corvi" } })).toBe("extensions.mode: all or none");
+  expect(reasons({ mcp: { mode: "harness" } })).toBe("mcp.mode: all or none");
+});

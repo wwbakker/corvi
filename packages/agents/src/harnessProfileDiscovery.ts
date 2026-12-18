@@ -49,6 +49,8 @@ export type HarnessProfileSupport = {
   /** The effort levels it passes, `none` when it takes no effort, or `any` when every level reaches
    * it as written. */
   readonly efforts: readonly string[] | "none" | "any";
+  /** Present when it takes Corvi's skills per pane: whether a profile can hide its own skills. */
+  readonly skills?: { readonly canHideOwn: boolean };
 };
 
 /** The harnesses discovery resolves against: what each acts on, by id, and the built-in profile a
@@ -306,11 +308,25 @@ const warningsFor = (
     warnings.push(unsupported("instructions", "instructions are"));
   if (!support.sections) {
     for (const section of SECTION_NAMES) {
+      // A harness that takes skills acts on the skills section without a generated environment.
+      if (section === "skills" && support.skills !== undefined) continue;
       const value = fields[section];
       if (value.mode !== undefined || value.include.length > 0 || value.exclude.length > 0) {
         warnings.push(unsupported(section, `${section} are`));
       }
     }
+  }
+  const skillsMode = fields.skills.mode;
+  if (
+    support.skills !== undefined &&
+    !support.skills.canHideOwn &&
+    (skillsMode === "corvi" || skillsMode === "none")
+  ) {
+    warnings.push({
+      kind: "unsupported-field",
+      field: "skills",
+      message: `skills mode "${skillsMode}": ${support.program} cannot hide its own skills, so they stay on`,
+    });
   }
   return warnings;
 };

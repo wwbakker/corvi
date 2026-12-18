@@ -48,10 +48,10 @@ export const resolveOverlayPaths = (
   scopeBase: string | undefined,
   homeDir: string,
 ): HarnessProfileFields => {
-  const section = (
-    value: HarnessProfileSection,
+  const section = <Mode extends string>(
+    value: HarnessProfileSection<Mode>,
     pathLike: (entry: string) => boolean,
-  ): HarnessProfileSection => ({
+  ): HarnessProfileSection<Mode> => ({
     ...(value.mode === undefined ? {} : { mode: value.mode }),
     include: value.include.map((entry) =>
       pathLike(entry) ? (resolvePathEntry(entry, scopeBase, homeDir) ?? entry) : entry,

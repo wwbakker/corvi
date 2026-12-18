@@ -28,6 +28,7 @@ import {
   symlink,
 } from "node:fs/promises";
 import { homedir } from "node:os";
+import type { CorviSkill } from "@corvi/agents/skills";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
@@ -83,6 +84,8 @@ export type GenerateEnvironmentOptions = {
   /** An explicit directory, for a pane whose environment is derived (a subagent's harness plus
    * its profile overlay). Defaults to the harness's own generated directory. */
   readonly dir?: string;
+  /** Every Corvi skill the pane could get; the profile's skills section picks from them. */
+  readonly corviSkills?: readonly CorviSkill[];
 };
 
 export type GeneratedEnvironment = {
@@ -486,6 +489,7 @@ export const previewEnvironment = (
       dir,
       ...(scopeBase === undefined ? {} : { scopeBase }),
       base,
+      ...(options.corviSkills === undefined ? {} : { corviSkills: options.corviSkills }),
     });
     return { dir, plan, view: plan.view };
   });

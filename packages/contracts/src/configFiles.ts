@@ -99,7 +99,30 @@ export const ConfigIndexEntrySchema = Schema.Struct({
 });
 export type ConfigIndexEntry = typeof ConfigIndexEntrySchema.Type;
 
-export const ConfigIndexSchema = Schema.Struct({ files: Schema.Array(ConfigIndexEntrySchema) });
+/** One skill of a root: a folder with a `SKILL.md`, which Corvi hands to the harnesses that take
+ * skills. It is no typed file (a folder has no extension), so it is listed beside them. */
+export const ConfigSkillEntrySchema = Schema.Struct({
+  /** Its folder's path within the root. */
+  path: Schema.String,
+  /** Its identity: the folder's path within its configuration root. */
+  id: Schema.String,
+  /** The name a harness knows it by: the folder's name. */
+  name: Schema.String,
+  key: Schema.String,
+  /** What its `SKILL.md` says it is for. */
+  description: Schema.optionalKey(Schema.String),
+  /** Why no harness is given it. */
+  problems: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Worth a look: a more specific source's skill of its name is given instead. */
+  warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type ConfigSkillEntry = typeof ConfigSkillEntrySchema.Type;
+
+export const ConfigIndexSchema = Schema.Struct({
+  files: Schema.Array(ConfigIndexEntrySchema),
+  /** The root's skills; absent when it has none. */
+  skills: Schema.optionalKey(Schema.Array(ConfigSkillEntrySchema)),
+});
 export type ConfigIndex = typeof ConfigIndexSchema.Type;
 
 /** One place that names a configuration file. */
@@ -157,3 +180,34 @@ export const ActionsSplitSchema = Schema.Struct({
   left: Schema.Array(Schema.Struct({ path: Schema.String, why: Schema.String })),
 });
 export type ActionsSplit = typeof ActionsSplitSchema.Type;
+
+/** A skill that can be copied into a workspace's configuration or a checkout's `.corvi/`: one found
+ * in a program's own skill folder on the workspace's machine, or in a checkout. */
+export const ImportableSkillSchema = Schema.Struct({
+  /** The folder of skills it was found in, absolute: what an import names it by. */
+  folder: Schema.String,
+  /** How the folder is shown (`~/.claude/skills`, `orders-api/.claude/skills`). */
+  folderLabel: Schema.String,
+  /** Its folder's name. */
+  name: Schema.String,
+  description: Schema.optionalKey(Schema.String),
+  /** What is wrong with its `SKILL.md`: it can still be copied, and fixed here. */
+  problems: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type ImportableSkill = typeof ImportableSkillSchema.Type;
+
+export const ImportableSkillsSchema = Schema.Struct({ skills: Schema.Array(ImportableSkillSchema) });
+export type ImportableSkills = typeof ImportableSkillsSchema.Type;
+
+/** Copy skills into a folder of a root: each named by the folder it was listed in and its name. */
+export const SkillImportBodySchema = Schema.Struct({
+  root: FileRootRefSchema,
+  /** The folder within the root they go into (`""` for its top; `.corvi/skills` in a checkout). */
+  into: Schema.String,
+  skills: Schema.Array(Schema.Struct({ folder: Schema.String, name: Schema.String })),
+});
+export type SkillImportBody = typeof SkillImportBodySchema.Type;
+
+/** Where each copy is, within the root. */
+export const SkillImportedSchema = Schema.Struct({ paths: Schema.Array(Schema.String) });
+export type SkillImported = typeof SkillImportedSchema.Type;

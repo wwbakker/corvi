@@ -17,7 +17,8 @@
     "./harness-profile-discovery": "./src/harnessProfileDiscovery.ts",
     "./subagent-profile-discovery": "./src/subagentProfileDiscovery.ts",
     "./harnesses": "./src/harnesses/index.ts",
-    "./paths": "./src/paths.ts"
+    "./paths": "./src/paths.ts",
+    "./skills": "./src/skills.ts"
   },
   "dependencies": {
     "@corvi/contracts": "workspace:*",

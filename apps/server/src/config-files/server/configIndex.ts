@@ -12,13 +12,14 @@ import {
 } from "@corvi/agents/harness-profile-discovery";
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
 import { validateDefinition } from "@corvi/change-workflow/validate";
-import type { ConfigIndex, ConfigIndexEntry } from "@corvi/contracts/config-files";
+import type { ConfigIndex, ConfigIndexEntry, ConfigSkillEntry } from "@corvi/contracts/config-files";
 import { BadRequestError, NotFoundError, type DecodeError } from "@corvi/contracts/errors";
 import type { FileRootRef } from "@corvi/contracts/files";
 import { keyOf, type ScopedSkipped } from "@corvi/markdown/scoped";
 import {
   builtinRoots,
   configSourcesFor,
+  skillsIn,
   workspaceConfigRoot,
   workspaceConfigSources,
   type ConfigSourceRoot,
@@ -200,6 +201,15 @@ const knownOf = (
       : [describeHarnessProfileError(resolved.failure)];
   };
 
+  // What its harness chain, with the profile's own fields over it, does not act on: as a harness
+  // profile's warnings.
+  const subagentHarnessWarnings = (one: (typeof read.subagents.all)[number]): readonly string[] => {
+    const base = one.profile.basedOnHarnessProfile;
+    if (base === undefined) return [];
+    const resolved = resolveHarnessProfile(read.harnesses, base, harnessProfileFieldsOf(one.profile), one);
+    return Result.isSuccess(resolved) ? resolved.success.warnings.map((warning) => warning.message) : [];
+  };
+
   const subagents = read.subagents;
   for (const one of subagents.all) {
     put(knownKey("subagent", one.key), {
@@ -209,6 +219,7 @@ const knownOf = (
       // that cannot run here, or a `harness:` the base does not run, is said here rather than
       // first at a start.
       problems: subagentHarnessProblems(one),
+      ...(subagentHarnessWarnings(one).length === 0 ? {} : { warnings: subagentHarnessWarnings(one) }),
     });
   }
   skippedFrom("subagent", subagents.skipped);
@@ -234,6 +245,11 @@ const knownOf = (
             ? harnessProblems(resolved.success.harness, one.key, availability)
             : [],
       ...(problem !== undefined && ownBase ? { unresolved: [problem] } : {}),
+      // What the chain sets that its harness does not act on, as a launch says it: a field it
+      // ignores, a skills mode it cannot keep.
+      ...(Result.isSuccess(resolved) && resolved.success.warnings.length > 0
+        ? { warnings: resolved.success.warnings.map((warning) => warning.message) }
+        : {}),
     });
   }
   skippedFrom("harness", harnesses.skipped);
@@ -296,7 +312,21 @@ export const configIndexOf = (config: ConfigRoot): Effect.Effect<ConfigIndex> =>
         ? undefined
         : { key: keyOf(twin.source, twin.origin, twin.id), same: twin.text === file.text };
     };
+    // Skills are checked against every root the files see: a checkout's hides the workspace's.
+    const skillChecks = (yield* skillsIn(config.sources)).checks.filter(
+      (check) => check.folder.source === config.root.source && check.folder.origin === config.root.origin,
+    );
+    const skills = skillChecks.map((check): ConfigSkillEntry => ({
+      path: `${config.prefix}${check.folder.id}`,
+      id: check.folder.id,
+      name: check.name,
+      key: check.key,
+      ...(check.description === undefined ? {} : { description: check.description }),
+      ...(check.problems.length === 0 ? {} : { problems: [...check.problems] }),
+      ...(check.warnings.length === 0 ? {} : { warnings: [...check.warnings] }),
+    }));
     return {
+      ...(skills.length === 0 ? {} : { skills }),
       files: files.map((file): ConfigIndexEntry => {
         const key = keyOf(file.source, file.origin, file.id);
         const shadows = shadowsOf(file);
@@ -342,5 +372,6 @@ export const changeConfigIndex = (change: Change): Effect.Effect<ConfigIndex> =>
         prefix: "",
       }),
     );
-    return { files: indexes.flatMap((index) => index.files) };
+    const skills = indexes.flatMap((index) => index.skills ?? []);
+    return { files: indexes.flatMap((index) => index.files), ...(skills.length === 0 ? {} : { skills }) };
   });

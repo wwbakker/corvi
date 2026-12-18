@@ -4,6 +4,7 @@
  */
 import { HARNESSES } from "../../harnesses/registry.ts";
 import { corviMcpEnvironment } from "@corvi/agents/node";
+import type { PaneContext } from "@corvi/agents/harnesses";
 import { keepsOwnSubagents, subagentsOfPane } from "@corvi/contracts/change-workflow";
 import { paneRoleVariables } from "@corvi/contracts/pane-role";
 import { randomBytes } from "node:crypto";
@@ -18,6 +19,10 @@ import type { SessionInfo } from "@corvi/terminals/node/host-connection";
 import type { TerminalOwner } from "./owner.ts";
 import { closedIds, saveClosed, type WindowRecord } from "./registry.ts";
 import type { AgentStatus } from "./status.ts";
+
+/** The variable that names a pane's Corvi skills folder, which a launch sets
+ * (`harnesses/server/env.ts`) and every harness's pane environment reads (`PaneContext.skillsDir`). */
+export const SKILLS_DIR_VARIABLE = env("SKILLS_DIR");
 
 /** The shell a new window runs: the user's own, or `/bin/sh` when the server has none. */
 export const shell = (): string => process.env.SHELL ?? "/bin/sh";
@@ -66,9 +71,11 @@ export const paneEnv = (
   child.PATH = child.PATH === undefined ? cli : `${cli}:${child.PATH}`;
   // Every harness's pane variables, for any of its programs started in this pane (Corvi's
   // extension, its MCP server, what the pane draws), whether Corvi starts it or the user does.
-  const pane = {
+  const skillsDir = child[SKILLS_DIR_VARIABLE];
+  const pane: PaneContext = {
     ownSubagents: keepsOwnSubagents(subagentsOfPane(child)),
     mcpEnvironment: corviMcpEnvironment(child),
+    ...(skillsDir === undefined || skillsDir === "" ? {} : { skillsDir }),
   };
   for (const harness of HARNESSES.all) {
     for (const [name, value] of Object.entries(harness.paneEnvironment(child, pane))) {
