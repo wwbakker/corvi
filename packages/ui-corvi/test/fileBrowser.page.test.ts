@@ -436,6 +436,69 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "in leader mode the browser is one key that numbers its controls, beside the change's own row",
+  async () => {
+    const page = await openTab();
+    await row(page, "PLAN.md").waitFor();
+    const caps = (): Promise<readonly string[]> =>
+      page.$$eval(".leader-key", (keys) => keys.map((key) => key.textContent ?? ""));
+    const lead = async (): Promise<void> => {
+      await page.keyboard.press("Control+Space");
+      await page.locator(".leader-key", { hasText: /^K$/ }).waitFor();
+    };
+    /** Press K, then the number of the browser's control with this name. */
+    const pick = async (control: Locator): Promise<void> => {
+      await lead();
+      await page.keyboard.press("k");
+      await page.locator(".leader-key.number").first().waitFor();
+      const box = await control.boundingBox();
+      if (box === null) throw new Error("the control is not shown");
+      const label = await page.$$eval(
+        ".leader-key.number",
+        (keys, at) =>
+          keys.find((key) => {
+            const { x, y, width, height } = key.getBoundingClientRect();
+            const [cx, cy] = [x + width / 2, y + height / 2];
+            return cx >= at.x && cx <= at.x + at.width && cy >= at.y && cy <= at.y + at.height;
+          })?.textContent ?? "",
+        box,
+      );
+      if (label === "") throw new Error("no number sits on that control");
+      await page.keyboard.press(label);
+    };
+
+    await lead();
+    const shown = await caps();
+    expect(shown).toEqual(expect.arrayContaining(["A", "G", "H", "K", "M", "N"]));
+    expect(shown.filter((key, index) => shown.indexOf(key) !== index)).toEqual([]);
+    // The title row's letters are its own here too.
+    await page.keyboard.press("h");
+    await page.waitForSelector(".change-bar [data-leader-menu]");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".change-bar [data-leader-menu]", { state: "detached" });
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".leader-layer", { state: "detached" });
+
+    const filter = browser(page).getByPlaceholder("Filter");
+    await pick(filter);
+    await page.waitForSelector(".leader-layer", { state: "detached" });
+    expect(await filter.evaluate((field) => field === document.activeElement)).toBe(true);
+
+    // A menu picked by its number is numbered in its turn, and a number there runs its item.
+    await row(page, "PLAN.md").click();
+    await pick(browser(page).getByRole("button", { name: "Actions for PLAN.md", exact: true }));
+    await page.waitForSelector(".fb-menu");
+    await page.locator(".leader-key.number").first().waitFor();
+    const items = await page.$$eval(".fb-menu [role='menuitem']:not(:disabled) .fb-menu-label", (labels) =>
+      labels.map((label) => label.textContent),
+    );
+    await page.keyboard.press(String(items.indexOf("Rename") + 1));
+    await page.waitForSelector(".fb-name-field input:focus");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
   "a delete of entries in two roots asks once, and deletes each from its own",
   async () => {
     const assessed = (file: string): DeletionAssessment => ({

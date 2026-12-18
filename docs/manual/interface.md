@@ -88,6 +88,9 @@ The title row's menus come after the row: `F` the workflow's current step, `G` t
 control is not there — no windows to pick from, no workflow, no view open — does nothing, and the
 others keep their letters.
 
+In the **Files** view, `N` numbers the **Git** and **Files** tabs and `M` is **Go to file…**. With
+**Files** open, `K` numbers the browser's controls: the path, the toolbar and the filter.
+
 `Escape` puts a layer away at a time — a number selection, then an open menu, then the keycaps
 themselves — and `Ctrl+Space` leaves the mode outright. `[` and `]` are Back and Forward while the
 keys are showing. A key that has nothing mapped does nothing. The mode does not open while a dialog

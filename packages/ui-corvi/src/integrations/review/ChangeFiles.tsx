@@ -454,6 +454,7 @@ export function ChangeFiles({
       )}
       <FileBrowserPane
         leaderGroup="change-files"
+        leaderKey="k"
         label="The change's files"
         roots={roots}
         selected={
