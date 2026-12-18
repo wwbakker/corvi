@@ -13,6 +13,7 @@
  * record of its id left behind, and a change that is over keeps nothing after itself.
  */
 import type { StateEffect } from "@codemirror/state";
+import { forgetFilesTab } from "../integrations/review/filesTabMemory.ts";
 import { forgetDrafts } from "../questions/drafts.ts";
 
 /** One remembered document: its change's id and its own name, opaque to whoever holds it. The
@@ -121,6 +122,7 @@ export const forgetChange = (changeId: string): void => {
   maximizedViews.delete(changeId);
   browserTabs.delete(changeId);
   forgetDrafts(changeId);
+  forgetFilesTab(changeId);
   for (const key of [...scrolls.keys()]) {
     if (key.startsWith(`${changeId}\u0000`)) scrolls.delete(key);
   }

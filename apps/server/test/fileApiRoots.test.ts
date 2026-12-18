@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { chmod, lstat, mkdir, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { chmod, copyFile, lstat, mkdir, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { Effect } from "effect";
 import { createChange } from "../src/change/server/index.ts";
@@ -8,7 +8,7 @@ import { checkoutFor } from "../src/change/checkouts.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
 import { configFilesRoutes } from "../src/config-files/routes.ts";
 import { filesRoutes } from "../src/files/routes.ts";
-import { copyPath } from "../src/files/server/place.ts";
+import { copyPath, movePath } from "../src/files/server/place.ts";
 import { Changes } from "../src/integrations/api/capabilities.ts";
 import { configPath, workspaceOf } from "../src/workspace/server/index.ts";
 import type { Change } from "@corvi/changes/record";
@@ -411,6 +411,206 @@ test("in the change folder a copy lands off the records, the shelves and the che
   expect(linked.status).toBe(400);
   expect(await errorOf(linked)).toMatch(/links\/checkout links to a repository of this change/);
   expect(await exists(join(folder, "links-copy"))).toBe(false);
+});
+
+describe("between the roots of one change", () => {
+  const across = (
+    route: "move" | "copy",
+    from: readonly [FileRootRef, string],
+    to: readonly [FileRootRef, string],
+  ): Promise<Response> => send(route, "POST", { root: from[0], from: from[1], to: to[1], toRoot: to[0] });
+  /** A folder of the change folder with a program, bytes that are no text, and a link beside them. */
+  const makeKit = async (name: string): Promise<string> => {
+    const kit = join(worktree, "..", name);
+    await mkdir(join(kit, "bin"), { recursive: true });
+    await writeFile(join(kit, "bin", "run.sh"), "#!/bin/sh\n");
+    await chmod(join(kit, "bin", "run.sh"), 0o755);
+    await writeFile(join(kit, "blob.bin"), Buffer.from([0, 255, 1, 254]));
+    await symlink("bin/run.sh", join(kit, "start"));
+    return kit;
+  };
+  const expectKit = async (kit: string): Promise<void> => {
+    expect((await stat(join(kit, "bin", "run.sh"))).mode & 0o777).toBe(0o755);
+    expect([...new Uint8Array(await Bun.file(join(kit, "blob.bin")).arrayBuffer())]).toEqual([
+      0, 255, 1, 254,
+    ]);
+    expect(await readlink(join(kit, "start"))).toBe("bin/run.sh");
+  };
+
+  test("a folder is copied with its modes, bytes and links, and moved back", async () => {
+    const kit = await makeKit("kit");
+    expect((await across("copy", [changeRoot(), "kit"], [checkoutRoot(), "tools/kit"])).status).toBe(200);
+    await expectKit(kit);
+    await expectKit(join(worktree, "tools", "kit"));
+
+    expect((await across("move", [checkoutRoot(), "tools/kit"], [changeRoot(), "kit"])).status).toBe(409);
+    const moved = await across("move", [checkoutRoot(), "tools/kit"], [changeRoot(), "kit-back"]);
+    expect(moved.status).toBe(200);
+    expect(await moved.json()).toEqual({ file: "kit-back" });
+    await expectKit(join(worktree, "..", "kit-back"));
+    expect(await exists(join(worktree, "tools", "kit"))).toBe(false);
+  });
+
+  test("the answer says when git ignores it where it landed", async () => {
+    await writeFile(join(worktree, "..", "made.js"), "x\n");
+    const copied = await across("copy", [changeRoot(), "made.js"], [checkoutRoot(), "build/made.js"]);
+    expect(await copied.json()).toEqual({ file: "build/made.js", ignored: true });
+  });
+
+  test("each root keeps its own rules, and a refused one changes neither", async () => {
+    const folder = join(worktree, "..");
+    const refused = async (response: Promise<Response>): Promise<string> => {
+      const answer = await response;
+      expect(answer.status).toBe(400);
+      return errorOf(answer);
+    };
+    // A record is copied out, never moved out; its name and the shelves' are not taken.
+    expect(
+      (await across("copy", [changeRoot(), "change.json"], [checkoutRoot(), "record.json"])).status,
+    ).toBe(200);
+    expect(
+      await refused(across("move", [changeRoot(), "change.json"], [checkoutRoot(), "gone.json"])),
+    ).toMatch(/read-only/);
+    expect(await refused(across("copy", [checkoutRoot(), "run.sh"], [changeRoot(), "plan.json"]))).toMatch(
+      /records/,
+    );
+    expect(
+      await refused(across("move", [checkoutRoot(), "run.sh"], [changeRoot(), "shelves/run.sh"])),
+    ).toMatch(/shelves/);
+    expect(await refused(across("copy", [checkoutRoot(), "src"], [changeRoot(), "../src"]))).toMatch(
+      /inside the folder/,
+    );
+    // A link that would lead out of where it lands: the move is taken back, its folders too.
+    await mkdir(join(worktree, "linked"), { recursive: true });
+    await symlink("../src/main.ts", join(worktree, "linked", "main.ts"));
+    for (const route of ["move", "copy"] as const) {
+      const said = await refused(across(route, [checkoutRoot(), "linked"], [changeRoot(), "new/linked"]));
+      expect(said).toMatch(/linked\/main.ts would link outside its folder/);
+      expect(await exists(join(folder, "new"))).toBe(false);
+      expect(await readlink(join(worktree, "linked", "main.ts"))).toBe("../src/main.ts");
+    }
+    const git = await send("move", "POST", {
+      root: checkoutRoot(),
+      from: "run.sh",
+      to: "run.sh",
+      toRoot: changeRoot(),
+      git: true,
+    });
+    expect(await refused(Promise.resolve(git))).toMatch(/one checkout/);
+    expect(await exists(join(worktree, "run.sh"))).toBe(true);
+  });
+
+  test("nothing goes to another change, or between a change and another kind of root", async () => {
+    const others: readonly FileRootRef[] = [
+      { _tag: "change", change: "PROJ-OTHER" },
+      { _tag: "workspace", workspace: "home" },
+      { _tag: "builtin" },
+    ];
+    for (const root of others)
+      for (const route of ["move", "copy"] as const) {
+        const answer = await across(route, [checkoutRoot(), "run.sh"], [root, "run.sh"]);
+        expect(answer.status).toBe(400);
+        expect(await errorOf(answer)).toMatch(/only within one change/);
+      }
+    expect(await exists(join(worktree, "run.sh"))).toBe(true);
+  });
+
+  /** A move where the two roots are on different file systems; `during` runs as the rename fails,
+   * `copied` after each file is copied. */
+  const moveFar = (
+    from: string,
+    to: string,
+    during: () => Promise<void> = async () => {},
+    copied: () => Promise<void> = async () => {},
+  ): Promise<string> => {
+    const far = async (): Promise<void> => {
+      await during();
+      throw Object.assign(new Error("EXDEV"), { code: "EXDEV" });
+    };
+    return runEffect(
+      movePath(
+        changeRoot(),
+        { from, to, toRoot: checkoutRoot() },
+        {
+          link: far,
+          rename: far,
+          copyFile: (source, target, mode) => copyFile(source, target, mode).then(copied),
+        },
+      ).pipe(
+        Effect.map((placed) => placed.file),
+        Effect.catch((error) => Effect.succeed(`${error._tag}: ${error.message}`)),
+      ),
+    );
+  };
+
+  test("to another file system, a move is a whole copy and then a delete", async () => {
+    const kit = await makeKit("far-kit");
+    expect(await moveFar("far-kit", "far/kit")).toBe("far/kit");
+    await expectKit(join(worktree, "far", "kit"));
+    expect(await exists(kit)).toBe(false);
+    await writeFile(join(worktree, "..", "far.txt"), "one\n");
+    expect(await moveFar("far.txt", "far/one.txt")).toBe("far/one.txt");
+    expect(await Bun.file(join(worktree, "far", "one.txt")).text()).toBe("one\n");
+    expect(await exists(join(worktree, "..", "far.txt"))).toBe(false);
+  });
+
+  test("to another file system, what is written while it is copied is not lost", async () => {
+    const folder = join(worktree, "..", "busy");
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "a.txt"), "one\n");
+    const said = await moveFar("busy", "far/busy", undefined, () =>
+      writeFile(join(folder, "a.txt"), "one and more\n"),
+    );
+    expect(said).toBe("ConflictError: busy changed while it was moved: it is not moved");
+    expect(await Bun.file(join(folder, "a.txt")).text()).toBe("one and more\n");
+    expect(await exists(join(worktree, "far", "busy"))).toBe(false);
+  });
+
+  test("a move carries a link that leads nowhere on either side of a file system, and refuses one that would lead out", async () => {
+    const folder = join(worktree, "..");
+    for (const name of ["loose-near", "loose-far"]) {
+      await mkdir(join(folder, name), { recursive: true });
+      await symlink("nowhere", join(folder, name, "loose"));
+    }
+    expect((await across("move", [changeRoot(), "loose-near"], [checkoutRoot(), "loose-near"])).status).toBe(
+      200,
+    );
+    expect(await moveFar("loose-far", "loose-far")).toBe("loose-far");
+    for (const name of ["loose-near", "loose-far"]) {
+      expect(await readlink(join(worktree, name, "loose"))).toBe("nowhere");
+      expect(await exists(join(folder, name))).toBe(false);
+    }
+    await writeFile(join(folder, "beside.txt"), "beside\n");
+    await mkdir(join(folder, "leads-out"), { recursive: true });
+    await symlink("../beside.txt", join(folder, "leads-out", "beside"));
+    expect(await moveFar("leads-out", "leads-out")).toMatch(
+      /leads-out\/beside would link outside its folder/,
+    );
+    expect(await readlink(join(folder, "leads-out", "beside"))).toBe("../beside.txt");
+    expect(await exists(join(worktree, "leads-out"))).toBe(false);
+  });
+
+  test("to another file system, a folder holding what cannot be copied stays whole", async () => {
+    const folder = join(worktree, "..", "piped");
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "a.txt"), "one\n");
+    await runSh(["mkfifo", "pipe"], folder);
+    expect(await moveFar("piped", "piped")).toMatch(/piped\/pipe is neither a file/);
+    expect(await exists(join(folder, "pipe"))).toBe(true);
+    expect(await exists(join(folder, "a.txt"))).toBe(true);
+    expect(await exists(join(worktree, "piped"))).toBe(false);
+  });
+
+  test("to another file system, a name taken meanwhile is not written over, and nothing is lost", async () => {
+    const source = join(worktree, "..", "raced.txt");
+    await writeFile(source, "mine\n");
+    const target = join(worktree, "raced.txt");
+    expect(await moveFar("raced.txt", "raced.txt", () => writeFile(target, "theirs\n"))).toMatch(
+      /^ConflictError/,
+    );
+    expect(await Bun.file(source).text()).toBe("mine\n");
+    expect(await Bun.file(target).text()).toBe("theirs\n");
+  });
 });
 
 test("a finished change's roots copy nothing", async () => {

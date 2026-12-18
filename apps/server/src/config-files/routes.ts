@@ -1,4 +1,4 @@
-import { link } from "node:fs/promises";
+import { link, rename, copyFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SKILL_FILE } from "@corvi/agents/skills";
 import { Effect } from "effect";
@@ -318,7 +318,7 @@ export const configFilesRoutes = guard({
             plan !== undefined && config !== undefined && body.rewrite
               ? yield* prepareRewrites(config.reach, plan)
               : [];
-          const placed = yield* movePath(body.root, body, link);
+          const placed = yield* movePath(body.root, body, { link, rename, copyFile });
           const rewritten = plan === undefined ? 0 : yield* applyRewrites(rewrites, plan);
           // The harness profiles the move renamed, by their old identity and new key.
           const movedProfiles: MovedHarnessProfile[] =

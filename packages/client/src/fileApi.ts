@@ -37,9 +37,21 @@ export interface FileApi {
     kind: "file" | "folder",
     content?: string,
   ) => Promise<FilePlaced>;
-  /** With `git`, in a checkout: `git mv`, the rename staged. */
-  readonly move: (root: FileRootRef, from: string, to: string, git?: boolean) => Promise<FilePlaced>;
-  readonly copy: (root: FileRootRef, from: string, to: string) => Promise<FilePlaced>;
+  /** With `git`, within a checkout: `git mv`, the rename staged. With `toRoot`, `to` is in that
+   * root, which has to be of the same change. */
+  readonly move: (
+    root: FileRootRef,
+    from: string,
+    to: string,
+    options?: { readonly git?: boolean; readonly toRoot?: FileRootRef },
+  ) => Promise<FilePlaced>;
+  /** `toRoot` as for `move`. */
+  readonly copy: (
+    root: FileRootRef,
+    from: string,
+    to: string,
+    options?: { readonly toRoot?: FileRootRef },
+  ) => Promise<FilePlaced>;
   /** What deleting `file` would lose, and the revision a delete of it names. */
   readonly assess: (root: FileRootRef, file: string, options?: RequestOptions) => Promise<DeletionAssessment>;
   /** Refused with a 409 when what would be lost is no longer what `revision` assessed. */
@@ -83,12 +95,14 @@ export const makeFilesApi = (send: Send): FilesApi => ({
         request(send, "POST", `/files/create${context(root)}`, FilePlacedSchema, {
           body: { root, file, kind, ...(content === undefined ? {} : { content }) },
         }),
-      move: (root, from, to, git) =>
+      move: (root, from, to, { git, toRoot } = {}) =>
         request(send, "POST", `/files/move${context(root)}`, FilePlacedSchema, {
-          body: { root, from, to, ...(git ? { git } : {}) },
+          body: { root, from, to, ...(toRoot === undefined ? {} : { toRoot }), ...(git ? { git } : {}) },
         }),
-      copy: (root, from, to) =>
-        request(send, "POST", `/files/copy${context(root)}`, FilePlacedSchema, { body: { root, from, to } }),
+      copy: (root, from, to, { toRoot } = {}) =>
+        request(send, "POST", `/files/copy${context(root)}`, FilePlacedSchema, {
+          body: { root, from, to, ...(toRoot === undefined ? {} : { toRoot }) },
+        }),
       assess: (root, file, options) =>
         request(send, "GET", `/files/deletion?${query(root, { file })}`, DeletionAssessmentSchema, options),
       remove: async (root, file, revision) => {

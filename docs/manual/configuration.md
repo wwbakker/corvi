@@ -308,7 +308,7 @@ below it, and takes the `kind:` line out of every script and prompt of the works
 new place is taken stays where it is and is reported; other files in `actions/` stay. It runs once
 (`scriptsAndPromptsSplit` in the config file). A checkout's `.corvi/` is a repository's, so it is
 not changed on its own: while it still has an `actions/` folder, the change's Files tab says so
-above that checkout's files, and **Move them** splits it under the same rules, saying what moved
+above the tree while that repository's folder is open, and **Move them** splits it under the same rules, saying what moved
 and what stayed. Its files work where they are until then; the move is a change to the checkout
 like any other, to commit with the rest.
 

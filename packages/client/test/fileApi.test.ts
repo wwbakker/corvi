@@ -61,9 +61,11 @@ test("writes carry the root in the body, and run as the same context a read woul
   expect(await files.save(WORKSPACE, "x.md", "text", "r1")).toEqual({ revision: "r2" });
   await files.create(CHECKOUT, "new.md", "file", "hello");
   await files.create(CHANGE, "dir", "folder");
-  await files.move(CHECKOUT, "a.md", "b.md", true);
+  await files.move(CHECKOUT, "a.md", "b.md", { git: true });
   await files.move(CHANGE, "a.md", "b.md");
   await files.copy(BUILTIN, "a.md", "b.md");
+  await files.move(CHANGE, "a.md", "b.md", { toRoot: CHECKOUT });
+  await files.copy(CHECKOUT, "a.md", "b.md", { toRoot: CHANGE });
   expect(sent).toEqual([
     {
       method: "PUT",
@@ -87,6 +89,16 @@ test("writes carry the root in the body, and run as the same context a read woul
     },
     { method: "POST", path: "/files/move?workspace=ws-b", body: { root: CHANGE, from: "a.md", to: "b.md" } },
     { method: "POST", path: "/files/copy?workspace=ws-b", body: { root: BUILTIN, from: "a.md", to: "b.md" } },
+    {
+      method: "POST",
+      path: "/files/move?workspace=ws-b",
+      body: { root: CHANGE, from: "a.md", to: "b.md", toRoot: CHECKOUT },
+    },
+    {
+      method: "POST",
+      path: "/files/copy?workspace=ws-b",
+      body: { root: CHECKOUT, from: "a.md", to: "b.md", toRoot: CHANGE },
+    },
   ]);
 });
 

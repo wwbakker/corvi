@@ -63,9 +63,20 @@ use its title for the change, and close it on completion.
 
 ## Files
 
-The **Files** tab groups local file changes by repository and shows the selected diff.
-Clean repositories remain visible. Staged and unstaged versions of one path appear separately;
-untracked files are diffed against an empty file. The view refreshes while you work.
+The **Files** tab has a list on the left, in two tabs, and what you pick in it on the right:
+
+- **Git** groups local file changes by repository, with **Commit…**, **Push** and the shelves.
+- **Files** is a browser of the change's files.
+
+Click a tab, or use the arrow keys on it. **Go to file…**, beside them, works from both. Drag the edge
+between the list and the right side to size them, or focus it and use the arrow keys; the width is kept
+for every change. On a narrow page the list is above instead. Coming back to a change's Files tab, from
+another view or another change, finds the tab and the file or diff you left; a restart or a reload
+starts on Git with nothing open.
+
+In **Git**, selecting a file shows its diff. Clean repositories remain visible. Staged and unstaged
+versions of one path appear separately; untracked files are diffed against an empty file. The view
+refreshes while you work.
 
 **Commit…** opens one dialog for the change. The initial selection uses staged files, or all
 files when none are staged. One message is applied separately to each selected repository.
@@ -85,15 +96,15 @@ output that should be ignored. Nothing is discarded until the shelf is written, 
 is checked again just before: a file that changed in between stops the shelving with nothing lost.
 
 Selecting a repository's name shows every uncommitted diff in it at once, staged first.
-**Files**, under the repositories, is one file browser over the change: its root switcher, at the
-left of the path, chooses between the **Change folder** and each checkout. The change folder holds
-the plan, the workflow, the record and anything else kept there, without the checkouts, which are
-roots of their own; the `.json` files at its top are the change's own records and open read-only. A
-checkout lists what git would show: tracked files and untracked files that are not ignored, so
+
+**Files** shows the change folder as one tree: the plan, the workflow, the record, anything else kept
+there, and each repository as a folder in it. The `.json` files at its top are the change's own records
+and open read-only. A repository's folder itself stays where it is: it is not renamed, moved, copied or
+deleted from here, while what is in it changes like any file. It lists what git would show: tracked files and untracked files that are not ignored, so
 `node_modules`, build output and `.git` are left out. Files with uncommitted changes carry their
-status letter, and folders that contain one carry a dot. Selecting a file in the status list above,
-or in **Go to file…**, takes the browser to its root and opens the folders to it. Selecting a file
-opens it on the right:
+status letter, and folders that contain one carry a dot. The file on the right is marked in the tree,
+with the folders opened to it, also when it was picked in **Git** or with **Go to file…**. Selecting a
+file opens it on the right:
 
 - An image (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG) is shown at most at its own size,
   with its dimensions underneath.
@@ -103,7 +114,7 @@ opens it on the right:
   **Keep mine**.
 - A binary file, a text file over 1 MB, or an image over 10 MB is described but not opened.
 
-**Go to file…**, in the toolbar, finds a file anywhere in the change — the change folder and every
+**Go to file…** finds a file anywhere in the change — the change folder and every
 checkout, as the browser lists them — by a few characters of its name, typed in order: `rvfl`
 finds `review/files.ts`. Matches in the file's own name and at the starts of words rank first.
 Arrow keys move, and Enter opens the file.
@@ -113,7 +124,9 @@ menu (right-click, or the keyboard's menu key) renames, moves, copies, pastes an
 keyboard mark lists the keys. Something already there is never overwritten: the name field says so
 and stays open. Git lists neither an empty folder nor what it ignores, so a new path git ignores is
 made with a note that the browser will not show it. A copy keeps each file's mode and copies a
-folder's links as links. A copy or a move that would leave a link pointing outside the root, at
+folder's links as links. Files are copied and moved between the change folder and a repository, and
+between repositories, as within one: a file moved out of a repository shows there as deleted, and as
+new where it went, to commit in each. A copy or a move that would leave a link pointing outside its repository or the change folder, at
 the change's records or shelves, or at one of its repositories is refused and nothing is left of
 it; neither carries a folder holding a repository of its own. The shelves open read-only.
 

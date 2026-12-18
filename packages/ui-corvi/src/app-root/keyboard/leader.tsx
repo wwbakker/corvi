@@ -437,11 +437,12 @@ export function LeaderProvider({ children }: { readonly children: ReactNode }): 
       element.scrollIntoView({ block: "nearest", inline: "nearest" });
       if (target.run !== undefined) target.run();
       else element.click();
-      if (stay) {
+      // A menu it opens is numbered next, so a group it was picked from lets go of the numbers.
+      if (stay || target.keep === true) {
         setSelection(null);
         return;
       }
-      if (target.keep !== true) finish(false);
+      finish(false);
     },
     [finish],
   );
@@ -453,7 +454,9 @@ export function LeaderProvider({ children }: { readonly children: ReactNode }): 
         const index = [...group.keys].indexOf(key);
         if (index < 0) continue;
         const entry = group.entries()[index];
-        if (entry === null || entry === undefined) return;
+        // A row shorter than its letters leaves the rest to the page's other groups.
+        if (entry === undefined) continue;
+        if (entry === null) return;
         if (entry.kind === "target") {
           activate(entry);
           return;

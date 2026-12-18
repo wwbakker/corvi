@@ -140,6 +140,26 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "in leader mode each of the browser's controls has a letter of its own",
+  async () => {
+    const { page } = await openConfiguration();
+    // With the cursor in a workspace: nothing is made at the top, so New file has no key there.
+    await configRow(page, "default").click();
+    await configRow(page, "default/prompts").waitFor();
+    await page.keyboard.press("Control+Space");
+    await page.waitForFunction(() => {
+      const shown = [...document.querySelectorAll(".leader-key")].map((key) => key.textContent);
+      return ["A", "S", "D", "F"].every((key) => shown.includes(key));
+    });
+    // The path, then New file.
+    await page.keyboard.press("s");
+    await page.locator(".configuration-tree .fb-name-field input:focus").waitFor();
+    await page.waitForSelector(".leader-layer", { state: "detached" });
+  },
+  45_000,
+);
+
+test.skipIf(!usable)(
   "a built-in file opens read-only, and Copy to a workspace makes the copy there and opens it",
   async () => {
     const { page, files } = await openConfiguration();

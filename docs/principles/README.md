@@ -18,6 +18,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
   - [browser-by-feature](decisions/browser-by-feature.decision.md) — The browser code is organized by feature and reaches the server only through typed network operations, never backend internals. (also: workspace-packages)
   - [effect-for-io](decisions/effect-for-io.decision.md) — Side effects live in Effect services built by Layers, with scopes owning cleanup; pure logic stays plain functions. (also: simplicity)
 - **[joy-and-craft](joy-and-craft.principle.md)** — Corvi is an environment people live in for hours a day, so it must be fast, good-looking, keyboard-complete, and free of needless clicks.
+  - [change-files-one-tree](decisions/change-files-one-tree.decision.md) — The Files tab shows a change as one tree with its repositories as folders, composed in the browser; the server keeps a root per checkout. (also: local-reasoning)
   - [terminal-host](decisions/terminal-host.decision.md) — A separate terminal host process owns every pty and outlives server restarts; every terminal — shell, script run or subagent — is a host session. (also: simplicity)
     - [server-owned-screen](decisions/server-owned-screen.decision.md) — A headless xterm per session on the server owns the screen; the page is only a renderer that receives a snapshot and then the live bytes. (also: joy-and-craft)
   - [unsaved-changes](decisions/unsaved-changes.decision.md) — Leaving a page with unsaved edits asks Save and leave, Discard and leave, or Stay; there is no auto-save. (also: local-reasoning)
