@@ -15,8 +15,18 @@ import { Schema } from "effect";
 import { FileRootRefSchema } from "./files.ts";
 
 /** The file types Corvi reads. A script is a shell command Corvi runs; a prompt is text it sends to
- * an agent. The change's menu offers both. */
-export const CONFIG_FILE_TYPES = ["script", "prompt", "harness", "subagent", "step", "workflow"] as const;
+ * an agent. The change's menu offers both. A design principle and a design decision are the nodes
+ * of one tree of reasons (`@corvi/principles`): a decision names what it follows from. */
+export const CONFIG_FILE_TYPES = [
+  "script",
+  "prompt",
+  "harness",
+  "subagent",
+  "step",
+  "workflow",
+  "principle",
+  "decision",
+] as const;
 export type ConfigFileType = (typeof CONFIG_FILE_TYPES)[number];
 
 /** Each type's extension, the dot included. */
@@ -27,6 +37,8 @@ export const CONFIG_FILE_EXTENSIONS: Readonly<Record<ConfigFileType, string>> = 
   subagent: ".subagent.md",
   step: ".step.md",
   workflow: ".workflow.yaml",
+  principle: ".principle.md",
+  decision: ".decision.md",
 };
 
 /** How the interface names each type. */
@@ -37,6 +49,8 @@ export const CONFIG_FILE_LABELS: Readonly<Record<ConfigFileType, string>> = {
   subagent: "subagent profile",
   step: "workflow step",
   workflow: "workflow template",
+  principle: "design principle",
+  decision: "design decision",
 };
 
 const lastSegment = (path: string): string => path.slice(path.lastIndexOf("/") + 1);

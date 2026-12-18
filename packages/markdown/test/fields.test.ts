@@ -8,6 +8,7 @@ import {
   frontmatterRange,
   writeBody,
   writeField,
+  writeFrontmatterScalars,
   writeYamlKey,
   writeYamlScalars,
   type FieldSpec,
@@ -200,4 +201,14 @@ test("a top-level YAML key is set, added first, or removed, and the rest stays a
   expect(writeYamlKey(off, "enabled", undefined)).toBe("label: Feature\nsteps: []\n");
   expect(writeYamlKey(off, "label", "Other")).toBe("label: Other\nenabled: false\nsteps: []\n");
   expect(writeYamlKey("- a\n- b\n", "enabled", false)).toBeUndefined();
+});
+
+test("a nested frontmatter scalar is rewritten in place, comments, order and body kept", () => {
+  const text =
+    "---\nsummary: S\nfrom:\n  # the first\n  - id: simplicity\n    because: b\n  - id: other\n    because: c\ncontext: x\n---\n\nBody\n";
+  expect(writeFrontmatterScalars(text, [{ path: ["from", 0, "id"], value: "principles/simple" }])).toBe(
+    "---\nsummary: S\nfrom:\n  # the first\n  - id: principles/simple\n    because: b\n  - id: other\n    because: c\ncontext: x\n---\n\nBody\n",
+  );
+  expect(writeFrontmatterScalars(text, [{ path: ["from", 5, "id"], value: "x" }])).toBeUndefined();
+  expect(writeFrontmatterScalars("no frontmatter", [{ path: ["a"], value: "x" }])).toBeUndefined();
 });

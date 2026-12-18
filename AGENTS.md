@@ -4,6 +4,14 @@ Corvi is a modular application for a change, its repositories, terminals, and ag
 an extension platform. Favor descriptive names, explicit types, immutable values, and APIs that
 can be understood without reading their implementations.
 
+## Design principles
+
+Corvi's design choices trace back to five root principles. Before a design choice, read the
+[principles map](docs/principles/README.md) (one line per principle and decision), open only the
+cards that bear on the task, and reason from them; say which node a choice follows from. A new
+non-obvious choice, or one whose card's `context` no longer holds, gets a `*.decision.md` (or an
+edit to one) under `docs/principles/`, with `from` and `because`; then `bun run principles`.
+
 ## Read first
 
 - [Architecture](docs/guides/architecture.md): ownership, package layout, allowed dependencies.
@@ -24,8 +32,9 @@ evidence of behavior; they do not override the target architecture.
    prints the current exports without implementations.
 2. For a new or changed capability, describe its signatures, errors, dependencies, lifetime,
    and a realistic caller before implementing it. Use the API design checklist.
-3. Keep behavior changes separate from structural changes. Internal APIs may be replaced;
-   preserve user workflows and safety. Identify data migrations explicitly.
+3. Redesign freely, but land behavior changes and structural changes as separate, named steps.
+   Internal APIs may be replaced; change user workflows only deliberately, never safety. Identify
+   data migrations explicitly.
 4. Ask before changing package ownership, dependency direction, architectural rules, or
    unresolved product behavior. Do not approve your own exception by editing a guide.
 
@@ -54,6 +63,7 @@ bun run lint
 bun run format:check
 bun run boundaries
 bun run graph --check
+bun run principles --check
 bun run test
 ```
 

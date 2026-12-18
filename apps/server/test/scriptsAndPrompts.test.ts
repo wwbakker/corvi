@@ -45,10 +45,9 @@ const drop = (path: string): Promise<void> => rm(join(folder, path), { force: tr
 const workspaceIndex = (): Promise<ConfigIndex> =>
   runEffect(
     configIndexOf({
-      root: workspaceConfigRoot(workspace),
+      parts: [{ root: workspaceConfigRoot(workspace), prefix: "" }],
       sources: workspaceConfigSources(workspace),
       reach: { kind: "workspace", workspace: workspace.id },
-      prefix: "",
     }),
   );
 

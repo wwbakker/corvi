@@ -244,7 +244,9 @@ const listLoaded = async (
 const openFirstConfigFile = async (page: Page, top: string, folder = ""): Promise<void> => {
   const tree = page.locator(".configuration-tree .fb-tree");
   const at = folder === "" ? top : `${top}/${folder}`;
-  for (const path of folder === "" ? [top] : [top, at]) {
+  // Every folder on the way, a nested one's too (`principles/decisions`).
+  const steps = folder === "" ? [] : folder.split("/");
+  for (const path of [top, ...steps.map((_, index) => `${top}/${steps.slice(0, index + 1).join("/")}`)]) {
     const row = tree.locator(`[data-path="${path}"]`);
     await row.waitFor({ timeout: budget(10_000) });
     if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
@@ -299,6 +301,16 @@ export const SURFACES: readonly Surface[] = [
     setup: async (page: Page): Promise<void> => {
       await openFirstConfigFile(page, "default", "prompts");
       await page.waitForSelector(".configuration-editor .md-editor .cm-content");
+    },
+  },
+  {
+    // A design decision open beside the tree: the tree of principles and decisions, and its card.
+    name: "configuration-principles-editor",
+    route: "/configuration",
+    ready: '.configuration-tree [data-path="Built-in"]',
+    setup: async (page: Page): Promise<void> => {
+      await openFirstConfigFile(page, "default", "principles/decisions");
+      await page.waitForSelector(".principles-tree .principles-row");
     },
   },
   {

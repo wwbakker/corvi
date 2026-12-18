@@ -22,7 +22,9 @@ import {
 import { mergeWorkflowFiles, type WorkflowDiscovery } from "@corvi/change-workflow/discovery";
 import type { ConfigFileType } from "@corvi/contracts/config-files";
 import { discoverSkills, type SkillDiscovery } from "@corvi/agents/skills";
-import { keyOf } from "@corvi/markdown/scoped";
+import { keyOf, type ScopedDiscovery } from "@corvi/markdown/scoped";
+import { buildPrincipleGraph, type PrincipleGraph } from "@corvi/principles/graph";
+import { mergePrincipleFiles, type PrincipleFileInput, type PrincipleNode } from "@corvi/principles/model";
 import {
   discoveryInputOf,
   readRootWith,
@@ -41,9 +43,16 @@ export type ReadSources = {
   readonly subagents: SubagentProfileDiscovery;
   readonly harnesses: HarnessProfileDiscovery;
   readonly workflows: WorkflowDiscovery;
+  /** The design principles and decisions, one namespace for both types. */
+  readonly principles: ScopedDiscovery<PrincipleNode, PrincipleInput>;
+  /** Their graph: each `from` resolved as its own file sees it, and what is wrong with the whole. */
+  readonly principleGraph: PrincipleGraph<PrincipleInput>;
   /** Whether discovery read this file as its type (a shadowed one too): what a reference can name. */
   readonly counts: (file: TypedFile) => boolean;
 };
+
+/** A principle or decision as discovery takes it. */
+export type PrincipleInput = DiscoveryInput & PrincipleFileInput;
 
 export const readSources = (sources: ConfigSources): Effect.Effect<ReadSources> =>
   Effect.map(Effect.forEach(sources.roots, readRootWith), (roots) => {
@@ -55,6 +64,18 @@ export const readSources = (sources: ConfigSources): Effect.Effect<ReadSources> 
     const prompts = mergePromptFiles(inputs("prompt").filter((file) => file.readable));
     const subagents = mergeSubagentProfileFiles(inputs("subagent"));
     const harnesses = mergeHarnessProfileFiles(inputs("harness"), HARNESSES.catalog);
+    const principles = mergePrincipleFiles(
+      files
+        .filter((file) => file.readable && (file.type === "principle" || file.type === "decision"))
+        .map((file): PrincipleInput => ({
+          ...discoveryInputOf(file),
+          kind: file.type === "principle" ? "principle" : "decision",
+        })),
+    );
+    // Every node that parsed, the shadowed ones too: a prefixed `from` still reaches them.
+    const principleGraph = buildPrincipleGraph(
+      principles.parsed.map((entry) => ({ key: entry.key, file: entry.file, node: entry.value })),
+    );
     const workflows = mergeWorkflowFiles({
       templates: inputs("workflow").filter((file) => file.readable),
       steps: inputs("step").filter((file) => file.readable),
@@ -71,6 +92,7 @@ export const readSources = (sources: ConfigSources): Effect.Effect<ReadSources> 
     // A template that parses can be named, though it is skipped: the naming block says why.
     for (const key of workflows.nameableTemplates) add("workflow", key);
     for (const one of workflows.allSteps) add("step", one.key);
+    for (const one of principles.parsed) add(one.file.kind, one.key);
 
     return {
       files,
@@ -80,6 +102,8 @@ export const readSources = (sources: ConfigSources): Effect.Effect<ReadSources> 
       subagents,
       harnesses,
       workflows,
+      principles,
+      principleGraph,
       counts: (file) => read.has(`${file.type} ${keyOf(file.source, file.origin, file.id)}`),
     };
   });

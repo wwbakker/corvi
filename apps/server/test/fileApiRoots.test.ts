@@ -12,6 +12,7 @@ import { copyPath } from "../src/files/server/place.ts";
 import { Changes } from "../src/integrations/api/capabilities.ts";
 import { configPath, workspaceOf } from "../src/workspace/server/index.ts";
 import type { Change } from "@corvi/changes/record";
+import type { ConfigIndex } from "@corvi/contracts/config-files";
 import {
   rootQuery,
   type FileContent,
@@ -561,5 +562,103 @@ test("a checkout's old .corvi/actions/ is reported, and moved apart on asking un
   } finally {
     await rm(corvi, { force: true });
     await rm(outside, { recursive: true, force: true });
+  }
+});
+
+test("a checkout's docs/ holds its principles and decisions: indexed, checked as one graph, renamed with what names them", async () => {
+  const fetchConfig = routeFetchOf(configFilesRoutes);
+  const workspace = workspaceOf(change).id;
+  const own = join(dirname(configPath()), "workspaces", workspace);
+  const docs = join(worktree, "docs");
+  const put = async (path: string, text: string): Promise<void> => {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, text);
+  };
+  const decision = (from: string, because = "it follows"): string =>
+    `---\nsummary: S\nfrom:\n  # why\n  - id: ${from}\n    because: ${because}\ncontext: C\n---\n\nBody\n`;
+  await put(join(docs, "principles/simplicity.principle.md"), "---\nsummary: Simple\ncontext: Now\n---\n");
+  await put(join(docs, "principles/decisions/files.decision.md"), decision("simplicity"));
+  await put(join(docs, "principles/decisions/deeper.decision.md"), decision("files"));
+  await put(join(docs, "principles/decisions/lazy.decision.md"), decision("simplicity", '""'));
+  await put(join(docs, "a/dup.principle.md"), "---\nsummary: One\ncontext: Now\n---\n");
+  await put(join(docs, "b/dup.decision.md"), decision("simplicity"));
+  await put(join(docs, "principles/decisions/which.decision.md"), decision("dup"));
+  await put(join(docs, "principles/decisions/mine.decision.md"), decision("personal"));
+  await put(join(own, "personal.principle.md"), "---\nsummary: Mine\ncontext: Now\n---\n");
+  // Not configuration: a decision in .corvi/, and a script in docs/.
+  await put(join(worktree, ".corvi/stray.decision.md"), decision("simplicity"));
+  await put(join(docs, "run.script.md"), "---\nlabel: Run\n---\necho\n");
+
+  const indexed = async (): Promise<ConfigIndex["files"]> => {
+    const response = await fetchConfig(`/api/config/index?${rootQuery(checkoutRoot())}`);
+    expect(response.status).toBe(200);
+    return ((await response.json()) as ConfigIndex).files;
+  };
+  try {
+    const files = await indexed();
+    const byPath = new Map(files.map((file) => [file.path, file]));
+    expect(byPath.get("docs/principles/decisions/files.decision.md")).toMatchObject({
+      type: "decision",
+      id: "principles/decisions/files",
+      key: `repository:${basename(repo)}:principles/decisions/files`,
+    });
+    expect(byPath.get("docs/principles/decisions/files.decision.md")?.problems).toBeUndefined();
+    expect(byPath.get("docs/principles/simplicity.principle.md")?.type).toBe("principle");
+    expect(byPath.has(".corvi/stray.decision.md")).toBe(false);
+    expect(byPath.has("docs/run.script.md")).toBe(false);
+    expect(byPath.get("docs/principles/decisions/lazy.decision.md")?.problems).toEqual([
+      'from "simplicity": because is required — why does this follow from it?',
+    ]);
+    expect(byPath.get("docs/principles/decisions/which.decision.md")?.problems?.[0]).toMatch(
+      /"dup" names several principle or decision files/,
+    );
+    expect(byPath.get("docs/a/dup.principle.md")?.warnings).toHaveLength(1);
+    expect(byPath.get("docs/principles/decisions/mine.decision.md")?.problems).toBeUndefined();
+    expect(byPath.get("docs/principles/decisions/mine.decision.md")?.warnings).toEqual([
+      'from "personal" names a workspace file: others working on the repository do not have it',
+    ]);
+
+    // A rename rewrites every `from` that names the file, keeping the rest as written.
+    const moved = await fetchConfig("/api/config/move", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        root: checkoutRoot(),
+        from: "docs/principles/simplicity.principle.md",
+        to: "docs/principles/simple.principle.md",
+        rewrite: true,
+      }),
+    });
+    expect(moved.status).toBe(200);
+    expect(((await moved.json()) as { rewritten: number }).rewritten).toBe(3);
+    expect(await Bun.file(join(docs, "principles/decisions/files.decision.md")).text()).toBe(
+      decision("simple"),
+    );
+    expect(
+      (await indexed()).find((file) => file.path === "docs/principles/decisions/files.decision.md")?.problems,
+    ).toBeUndefined();
+
+    // Out of docs/ into .corvi/ is leaving: what names it cannot follow.
+    const leaving = await fetchConfig(
+      `/api/config/references?${rootQuery(checkoutRoot())}&from=${encodeURIComponent(
+        "docs/principles/decisions/files.decision.md",
+      )}&to=${encodeURIComponent(".corvi/files.decision.md")}`,
+    );
+    expect(
+      ((await leaving.json()) as { references: { value: string; rewritten: string }[] }).references,
+    ).toEqual([expect.objectContaining({ value: "files", rewritten: "files" })]);
+    // Out of both, into the checkout's own files, is leaving as well.
+    const out = await fetchConfig(
+      `/api/config/references?${rootQuery(checkoutRoot())}&from=${encodeURIComponent(
+        "docs/principles/decisions/files.decision.md",
+      )}&to=${encodeURIComponent("src/files.decision.md")}`,
+    );
+    expect(((await out.json()) as { references: { value: string; rewritten: string }[] }).references).toEqual(
+      [expect.objectContaining({ value: "files", rewritten: "files" })],
+    );
+  } finally {
+    await rm(docs, { recursive: true, force: true });
+    await rm(join(worktree, ".corvi"), { recursive: true, force: true });
+    await rm(join(own, "personal.principle.md"), { force: true });
   }
 });

@@ -10,7 +10,7 @@
  * A snapshot is `data` plus the host byte offset it covers (`highWater`), keyed by incarnation so
  * a reused session id never inherits its predecessor's screen. The shape is the one the page's
  * store used; the writer is now the hub (`./session.ts`), and the decision is
- * `docs/decisions/server-owned-screen.md`.
+ * `docs/principles/decisions/server-owned-screen.decision.md`.
  */
 import { appendFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";

@@ -17,7 +17,7 @@ import {
   NotFoundError,
   type DecodeError,
 } from "@corvi/contracts/errors";
-import { configPathProblem } from "@corvi/contracts/config-files";
+import { configPathProblem, typeOf } from "@corvi/contracts/config-files";
 import { isChangeRecord, isChangeShelf } from "@corvi/contracts/files";
 import { Changes } from "../../integrations/api/capabilities.ts";
 import { real, type ResolvedRoot } from "./roots.ts";
@@ -189,13 +189,20 @@ export const reservedTarget = (
 };
 
 /** Whether a path is where configuration files live — a workspace's folder, a checkout's
- * `.corvi/` — where a reference must be able to name it, so a `:` cannot be in it. */
+ * `.corvi/`, a design principle or decision in its `docs/` — where a reference must be able to
+ * name it, so a `:` cannot be in it. */
 const holdsConfiguration = (root: ResolvedRoot, inside: string): boolean => {
   switch (root.ref._tag) {
     case "workspace":
       return true;
-    case "checkout":
-      return inside === ".corvi" || inside.startsWith(".corvi/");
+    case "checkout": {
+      const type = typeOf(inside);
+      return (
+        inside === ".corvi" ||
+        inside.startsWith(".corvi/") ||
+        (inside.startsWith("docs/") && (type === "principle" || type === "decision"))
+      );
+    }
     default:
       return false;
   }

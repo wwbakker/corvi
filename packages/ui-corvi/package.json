@@ -36,6 +36,7 @@
     "@corvi/client": "workspace:*",
     "@corvi/contracts": "workspace:*",
     "@corvi/markdown": "workspace:*",
+    "@corvi/principles": "workspace:*",
     "@corvi/scripts-and-prompts": "workspace:*",
     "@corvi/terminals": "workspace:*",
     "@corvi/ui-file-browser": "workspace:*",

@@ -258,7 +258,7 @@ carries no `announceEnd`), and its kept window wants you only for a nonzero exit
   have no cursor at all.
 - A stored screen is seeded into the server's headless terminal even when the host's ring has
   evicted past its offset (the gap policy in
-  [server-owned screen state](../decisions/server-owned-screen.md)): the deep history is kept and
+  [server-owned screen state](../principles/decisions/server-owned-screen.decision.md)): the deep history is kept and
   the ring's incremental bytes land on top. A gap triggers a best-effort background reprint after
   the snapshot; a TUI that does not repaint on `SIGWINCH` can still look scrambled until its next
   full paint. The missing span between the stored offset and the ring's oldest byte is unbounded;
@@ -287,7 +287,7 @@ carries no `announceEnd`), and its kept window wants you only for a nonzero exit
   would put a store of megabytes behind every snapshot, well beyond its 1 MiB cap. The one
   exception lives in the page: kitty uploads are kept per session across its own reattaches, and a
   program that drew some is resized by a column and back so it places them again by id
-  ([the xterm.js beta](../decisions/xterm-beta.md)).
+  ([the xterm.js beta](../principles/decisions/xterm-beta.decision.md)).
 - "Exact" resume is screen-content exact: the serializer restores the text and the modes it knows,
   not every parser state, and the stored offset can fall mid-escape.
 

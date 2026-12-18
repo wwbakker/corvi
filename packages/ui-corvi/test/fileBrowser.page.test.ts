@@ -864,3 +864,84 @@ test.skipIf(!usable)(
   },
   60_000,
 );
+
+test.skipIf(!usable)(
+  "a checkout's docs/ decision opens the principles editor, and renamed out of docs/ is moved as a plain file once what names it is asked",
+  async () => {
+    checkoutTop = foldersAt("docs", "src");
+    try {
+      const principle = "---\nsummary: Simpler is better.\npriority: 1\ncontext: Now.\n---\n";
+      const decision =
+        "---\nsummary: Plain files on disk.\nfrom:\n  - id: simplicity\n    because: No database.\ncontext: Now.\n---\n";
+      const texts: Readonly<Record<string, string>> = {
+        "docs/principles/simplicity.principle.md": principle,
+        "docs/principles/files.decision.md": decision,
+      };
+      const page = await open(`/changes/${CHANGE.id}/review`, {
+        answers: tabAnswers(withCheckout),
+        handle: (request) => {
+          const dir = request.search.get("dir");
+          const checkout = request.search.get("root") === "checkout";
+          if (request.path === "/api/files/list" && dir === "docs")
+            return { entries: [{ name: "principles", path: "docs/principles", kind: "directory" }] };
+          if (request.path === "/api/files/list" && dir === "docs/principles")
+            return {
+              entries: Object.keys(texts).map((path) => ({
+                name: path.slice("docs/principles/".length),
+                path,
+                kind: "file",
+              })),
+            };
+          const file = request.search.get("file") ?? "";
+          if (request.path === "/api/files/read" && texts[file] !== undefined)
+            return { _tag: "Text", text: texts[file], revision: `${file}-1`, bytes: texts[file].length };
+          if (request.path === "/api/config/index")
+            return {
+              files: checkout
+                ? Object.keys(texts).map((path) => {
+                    const id = path.slice("docs/".length).replace(/\.(principle|decision)\.md$/, "");
+                    return {
+                      path,
+                      type: path.endsWith(".principle.md") ? "principle" : "decision",
+                      id,
+                      key: `repository:api:${id}`,
+                    };
+                  })
+                : [],
+              skills: [],
+            };
+          if (request.path === "/api/config/references") return { references: [] };
+          return answer(request);
+        },
+      });
+      await switchTo(page, "api");
+      await row(page, "docs").click();
+      await row(page, "docs/principles").click();
+      await row(page, "docs/principles/files.decision.md").click();
+      // The tree, with the decision under its principle, beside its card.
+      const tree = page.locator(".principles-tree");
+      await tree.locator(".principles-row.open", { hasText: "files" }).waitFor({ timeout: budget(10_000) });
+      expect(await tree.locator(".principles-row .principles-name").allInnerTexts()).toEqual([
+        "simplicity",
+        "files",
+      ]);
+
+      // Out of docs/: asked what names it (nothing here), then moved by the file API, not the
+      // configuration's, which could not follow it.
+      await page.locator(".viewer-rename-button").click();
+      await page.getByLabel("New path").fill("src/files.decision.md");
+      await page.getByRole("button", { name: "Rename", exact: true }).click();
+      await until(async () => requests("/move").length, 1, budget(10_000));
+      expect(requests("/move")[0]?.body).toMatchObject({
+        from: "docs/principles/files.decision.md",
+        to: "src/files.decision.md",
+      });
+      const asked = fake().requests.filter((one) => one.path === "/api/config/references");
+      expect(asked.at(-1)?.search.get("to")).toBeNull();
+      expect(fake().requests.some((one) => one.path === "/api/config/move")).toBe(false);
+    } finally {
+      checkoutTop = null;
+    }
+  },
+  60_000,
+);

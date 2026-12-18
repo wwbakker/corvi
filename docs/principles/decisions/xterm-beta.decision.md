@@ -1,4 +1,14 @@
-# The xterm.js beta and the image addon patch
+---
+summary: "The page's xterm.js packages are pinned to the 6.1 beta, with a local patch to the image addon, for kitty graphics."
+from:
+  - id: joy-and-craft
+    because: "pi's default fullscreen mode draws images only in kitty graphics; without them its images are missing."
+  - id: native-agent-based-development
+    because: "The agents' own interfaces should work fully inside Corvi's terminals."
+context: >
+  Kitty graphics exist only in @xterm/addon-image 0.10.0-beta, which requires the 6.1 beta, and the
+  beta frees an image on a lowercase delete, which pi's redraw relies on keeping.
+---
 
 Status: the page's xterm.js packages are on the 6.1 beta for kitty graphics, and the image addon
 carries a local patch, until a stable release has both.

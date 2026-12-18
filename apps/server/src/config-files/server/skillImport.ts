@@ -114,6 +114,8 @@ export const listImportableSkills = (
  * one that appears meanwhile fails that copy, after the ones before it. Returns where each copy is. */
 export const importSkills = (input: {
   readonly config: ConfigRoot;
+  /** Where the configuration root it goes into is in the file API root (`.corvi/` in a checkout). */
+  readonly prefix: string;
   readonly root: FileRootRef;
   readonly into: string;
   readonly skills: readonly { readonly folder: string; readonly name: string }[];
@@ -162,7 +164,7 @@ export const importSkills = (input: {
         ),
       );
       // Where it really lands, links followed: still in the configuration.
-      if (!inside.startsWith(input.config.prefix)) {
+      if (!inside.startsWith(input.prefix)) {
         return yield* new BadRequestError({
           message: `${path} leads outside the configuration (${inside})`,
         });

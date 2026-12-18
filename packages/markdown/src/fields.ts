@@ -156,6 +156,25 @@ export const writeField = (text: string, name: string, value: unknown): string |
   return `${parts.opener}${yaml}${parts.closer}${parts.rest}`;
 };
 
+/** The text with the frontmatter's scalars at `edits`' paths (`["from", 0, "id"]`) set to their
+ * values, and everything else as written: comments, style, key order, the body. `undefined` without
+ * a frontmatter block, or when it is not YAML or a path does not lead to a scalar. */
+export const writeFrontmatterScalars = (
+  text: string,
+  edits: readonly { readonly path: readonly (string | number)[]; readonly value: string }[],
+): string | undefined => {
+  const parts = partsOf(text);
+  if (parts === undefined) return undefined;
+  const document = documentOf(parts.yaml);
+  if (document === undefined) return undefined;
+  for (const edit of edits) {
+    const node = document.getIn(edit.path, true);
+    if (!isScalar(node)) return undefined;
+    node.value = edit.value;
+  }
+  return `${parts.opener}${printed(document)}${parts.closer}${parts.rest}`;
+};
+
 /** A whole YAML document (a workflow template) with the scalars at `edits`' paths set to their
  * values, and everything else as written: comments, flow or block style, key order. `undefined`
  * when the text is not YAML or a path does not lead to a scalar: nothing is changed by guessing. */

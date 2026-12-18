@@ -16,6 +16,8 @@ test("a file's type is its double extension, at any depth; any other file has no
   expect(typeOf("pi-bare.harness.md")).toBe("harness");
   expect(typeOf("a/b/agent-review.step.md")).toBe("step");
   expect(typeOf("feature.workflow.yaml")).toBe("workflow");
+  expect(typeOf("principles/simplicity.principle.md")).toBe("principle");
+  expect(typeOf("principles/decisions/effect-for-io.decision.md")).toBe("decision");
   expect(typeOf("notes.md")).toBeUndefined();
   expect(typeOf("feature.yaml")).toBeUndefined();
   // A bare extension has no name before it: it is no typed file.

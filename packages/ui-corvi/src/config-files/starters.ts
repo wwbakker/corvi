@@ -24,6 +24,10 @@ const STARTERS: Readonly<Record<ConfigFileType, (name: string) => string>> = {
       ],
       edges: [],
     }),
+  principle: () =>
+    `---\nsummary: What this principle values, in one sentence.\ncontext: >\n  What is true now that makes it matter.\n---\n`,
+  decision: () =>
+    `---\nsummary: What was decided, in one sentence.\nfrom: []\ncontext: >\n  What is true now that led to this choice.\n---\n\n## Trade-off\n\nWhat it costs.\n`,
 };
 
 /** One "New…" entry per type: its label (the menu says "New <label>"), the name it starts from,

@@ -11,6 +11,7 @@ import {
   typeOf,
   type ActionsFolder,
   type ActionsSplit,
+  type ConfigFileType,
   type ConfigMoved,
   type ImportableSkills,
   type SkillImported,
@@ -30,10 +31,10 @@ import { capabilitiesLayer } from "../integrations/services.ts";
 import { workspaceById } from "../workspace/server/index.ts";
 import {
   changeConfigIndex,
-  configFolderOf,
+  skillFolderOf,
   configIndexOf,
   configRootOf,
-  insideConfig,
+  partOf,
   type ConfigRoot,
 } from "./server/configIndex.ts";
 import { importSkills, listImportableSkills, skillSourceFolders } from "./server/skillImport.ts";
@@ -81,12 +82,12 @@ const harnessKeys = (config: ConfigRoot | undefined, paths: readonly string[]): 
   config === undefined
     ? []
     : paths.flatMap((path) => {
-        const inside = insideConfig(config, path);
-        if (inside === undefined) return [];
-        const type = typeOf(inside);
-        const id = identityOf(inside);
+        const at = partOf(config, path);
+        if (at === undefined) return [];
+        const type = typeOf(at.inside);
+        const id = identityOf(at.inside);
         if (id === undefined || (type !== "harness" && type !== "subagent")) return [];
-        return [keyOf(config.root.source, config.root.origin, id)];
+        return [keyOf(at.part.root.source, at.part.root.origin, id)];
       });
 
 /** After the file API changed these paths of a root: regenerate the harness environments they
@@ -94,8 +95,8 @@ const harnessKeys = (config: ConfigRoot | undefined, paths: readonly string[]): 
  * copy or delete, whose path can be a folder of profiles; a save or a new file names one file. */
 /** Whether a path of the file API root is a skill's `SKILL.md` in its configuration. */
 const isSkillFileIn = (config: ConfigRoot, path: string): boolean => {
-  const inside = insideConfig(config, path);
-  return inside !== undefined && inside.endsWith(`/${SKILL_FILE}`);
+  const at = partOf(config, path);
+  return at !== undefined && at.part.root.skills !== false && at.inside.endsWith(`/${SKILL_FILE}`);
 };
 
 /** Which skills the sources give a pane, by name and folder: what regeneration depends on. */
@@ -126,13 +127,16 @@ export const afterConfigChange = (
     const config = yield* configRootOf(ref).pipe(Effect.orElseSucceed(() => undefined));
     const keys = harnessKeys(config, paths);
     // A folder of the configuration moved or deleted may hold profiles: regenerate as if any had
-    // changed. A path outside it (a checkout's `src/`) holds none.
+    // changed. A path outside it (a checkout's `src/`) holds none, nor one in a part that reads no
+    // profiles (a checkout's `docs/`).
+    const holdsProfiles = (types: readonly ConfigFileType[] | undefined): boolean =>
+      types === undefined || types.includes("harness") || types.includes("subagent");
     const folder =
       folders &&
       config !== undefined &&
       paths.some((path) => {
-        const inside = insideConfig(config, path);
-        return inside !== undefined && typeOf(inside) === undefined;
+        const at = partOf(config, path);
+        return at !== undefined && typeOf(at.inside) === undefined && holdsProfiles(at.part.root.types);
       });
     // A skill's `SKILL.md` made, moved, copied or deleted: a generated environment lists Corvi's
     // skills by path, so it regenerates. A save compares the skills with those before it
@@ -173,20 +177,25 @@ export const configFilesRoutes = guard({
         req,
         Effect.gen(function* () {
           const config = yield* configRootOf(yield* queryRoot(req));
-          const from = config === undefined ? undefined : insideConfig(config, yield* required(req, "from"));
-          const leaving = new URL(req.url).searchParams.get("to") === null;
-          const to =
-            config === undefined
-              ? undefined
-              : leaving
-                ? from
-                : insideConfig(config, yield* required(req, "to"));
+          const from = config === undefined ? undefined : partOf(config, yield* required(req, "from"));
+          const asked = new URL(req.url).searchParams.get("to");
+          const target = config === undefined || asked === null ? undefined : partOf(config, asked);
+          // Into another configuration root of the checkout (`.corvi/` to `docs/`) is leaving this
+          // one: what names the files cannot follow them there.
+          // Out of every one (a checkout's `src/`) is leaving too.
+          const leaving = asked === null || target === undefined || target.part !== from?.part;
+          const to = leaving ? from?.inside : target?.inside;
           // The configuration root itself (`.corvi` in a checkout) can only leave: it has no place
           // in itself to go to.
-          if (config === undefined || from === undefined || to === undefined || (from === "" && !leaving)) {
+          if (
+            config === undefined ||
+            from === undefined ||
+            to === undefined ||
+            (from.inside === "" && !leaving)
+          ) {
             return json({ references: [] });
           }
-          const plan = yield* planMove(config.root, from, to);
+          const plan = yield* planMove(from.part.root, from.inside, to);
           return json({
             references: yield* leaving
               ? referencesLeaving(config.reach, plan)
@@ -255,13 +264,14 @@ export const configFilesRoutes = guard({
         req,
         Effect.gen(function* () {
           const body = yield* bodyAs(req, SkillImportBodySchema);
-          const { config, folder } = yield* configFolderOf(
+          const { config, part, folder } = yield* skillFolderOf(
             yield* configRootOf(body.root),
             body.into,
             "skills are copied into a workspace's configuration or a checkout's .corvi/",
           );
           const paths = yield* importSkills({
             config,
+            prefix: part.prefix,
             root: body.root,
             into: folder,
             skills: body.skills,
@@ -281,12 +291,13 @@ export const configFilesRoutes = guard({
         Effect.gen(function* () {
           const body = yield* bodyAs(req, ConfigMoveBodySchema);
           const config = yield* configRootOf(body.root);
-          const from = config === undefined ? undefined : insideConfig(config, body.from);
-          const to = config === undefined ? undefined : insideConfig(config, body.to);
+          const from = config === undefined ? undefined : partOf(config, body.from);
+          const to = config === undefined ? undefined : partOf(config, body.to);
+          // Only a move within one configuration root can be followed by what names its files.
           const plan =
-            config === undefined || from === undefined || to === undefined || from === ""
+            from === undefined || to === undefined || from.inside === "" || from.part !== to.part
               ? undefined
-              : yield* planMove(config.root, from, to);
+              : yield* planMove(from.part.root, from.inside, to.inside);
           // What names the files now: worked out before the move, since afterwards they name nothing.
           const rewrites =
             plan !== undefined && config !== undefined && body.rewrite

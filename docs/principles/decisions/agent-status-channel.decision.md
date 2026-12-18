@@ -1,7 +1,17 @@
-# The agent-status channel
+---
+summary: "A reporter inside an agent publishes its status through the `corvi status` CLI to a typed server endpoint, with an OSC sequence as the fallback."
+from:
+  - id: native-agent-based-development
+    because: "Corvi must know what every agent is doing, from any harness; a CLI call is the one channel every harness can make."
+  - id: terminal-host
+    because: "Status belongs to a host session: the pty environment the host seeds names the session and its incarnation."
+context: >
+  Corvi runs several harnesses (Claude Code, pi, OpenCode and others), each with its own plugin
+  mechanism, inside host sessions on one machine. Status is a live fact about a running process.
+---
 
 Status: accepted and implemented. Supersedes the tmux pane-option reporter described in
-[terminals](../manual/terminals.md)' earlier revision.
+[terminals](../../manual/terminals.md)' earlier revision.
 
 | Decision | Reason and boundary |
 | --- | --- |

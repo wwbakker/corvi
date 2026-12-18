@@ -12,7 +12,6 @@ import { Effect } from "effect";
 
 import type { Change } from "@corvi/changes/record";
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
-import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { resolveReference } from "@corvi/markdown/scoped";
 import { RETIRED_GLOBAL_DIR, retireGlobalFiles } from "../src/config-files/server/retireGlobal.ts";
 import { archiveDir, changeDir } from "../src/change/server/index.ts";
@@ -159,7 +158,9 @@ test("Global's files move into each workspace, the shipped copies give way, and 
   await put("workflow-templates/global-only.workflow.yaml", GLOBAL_ONLY);
   await put(
     "subagents/reviewer.subagent.md",
-    await readFile(join(builtinSubagentProfilesDir(), "reviewer.subagent.md"), "utf8"),
+    // The reviewer as it was copied into Global: the shipped one has changed since, and Global's
+    // list of untouched texts is frozen.
+    await readFile(new URL("./fixtures/global-reviewer.subagent.md", import.meta.url), "utf8"),
   );
   await put("harnesses/team-env.harness.md", TEAM_ENV);
   // The client workspace has a profile of that path of its own: it shadowed Global's. And its own

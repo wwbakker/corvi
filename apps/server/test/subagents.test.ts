@@ -43,10 +43,9 @@ const changeIn = (state: Change["state"], over: Partial<Change> = {}): Change =>
 const workspaceIndex = (): Promise<ConfigIndex> =>
   runEffect(
     configIndexOf({
-      root: workspaceConfigRoot(workspace),
+      parts: [{ root: workspaceConfigRoot(workspace), prefix: "" }],
       sources: workspaceConfigSources(workspace),
       reach: { kind: "workspace", workspace: workspace.id },
-      prefix: "",
     }),
   );
 

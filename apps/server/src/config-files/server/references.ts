@@ -3,7 +3,8 @@
  * A reference is a value that names a file of one type (`@corvi/markdown/scoped`'s three forms):
  *
  * - in a file: a workflow template's `step:` and `workflow:` (a block), a subagent or harness
- *   profile's `basedOnHarnessProfile:`;
+ *   profile's `basedOnHarnessProfile:`, a design decision's `from:` ids (each names a principle or
+ *   a decision: one namespace for both types);
  * - in a setting: the harness profile defaults, the orchestrator's harness profile, the default
  *   workflow — the config file's top layer and each workspace's own;
  * - in a change: its user and subagent harness profiles.
@@ -28,7 +29,7 @@ import {
   type ConfigReference,
 } from "@corvi/contracts/config-files";
 import { splitFrontmatter } from "@corvi/markdown/frontmatter";
-import { writeField, writeYamlScalars } from "@corvi/markdown/fields";
+import { writeField, writeFrontmatterScalars, writeYamlScalars } from "@corvi/markdown/fields";
 import {
   describeReferenceProblem,
   keyOf,
@@ -42,6 +43,7 @@ import { isFinished, type Change } from "@corvi/changes/record";
 import type { ConfigFile } from "@corvi/configuration/config";
 import {
   configSourcesFor,
+  isOfRoot,
   readRoot,
   workspaceConfigRoot,
   workspaceConfigSources,
@@ -62,11 +64,18 @@ const recordsDirOf = (change: Change): Effect.Effect<string> =>
 
 /** One reference as written, before it is resolved. */
 type Written = {
-  readonly type: ConfigFileType;
+  /** The types it can name: one, or a principle and a decision alike. */
+  readonly types: readonly ConfigFileType[];
   readonly value: string;
-  /** Where in the file: a YAML path in a template, a frontmatter field in a profile. */
-  readonly at: { readonly yaml: readonly (string | number)[] } | { readonly field: string };
+  /** Where in the file: a YAML path in a template, a frontmatter field in a profile, a path into a
+   * decision's frontmatter. */
+  readonly at:
+    | { readonly yaml: readonly (string | number)[] }
+    | { readonly field: string }
+    | { readonly frontmatter: readonly (string | number)[] };
 };
+
+const PRINCIPLE_TYPES: readonly ConfigFileType[] = ["principle", "decision"];
 
 /** The references one file holds. */
 const referencesIn = (file: Pick<TypedFile, "type" | "text">): readonly Written[] => {
@@ -78,11 +87,15 @@ const referencesIn = (file: Pick<TypedFile, "type" | "text">): readonly Written[
       return parsed.success.steps.flatMap((step, index): Written[] => [
         ...(step.step === undefined
           ? []
-          : [{ type: "step" as const, value: step.step, at: { yaml: ["steps", index, "step"] } }]),
+          : [{ types: ["step" as const], value: step.step, at: { yaml: ["steps", index, "step"] } }]),
         ...(step.workflow === undefined
           ? []
           : [
-              { type: "workflow" as const, value: step.workflow, at: { yaml: ["steps", index, "workflow"] } },
+              {
+                types: ["workflow" as const],
+                value: step.workflow,
+                at: { yaml: ["steps", index, "workflow"] },
+              },
             ]),
       ]);
     }
@@ -90,8 +103,19 @@ const referencesIn = (file: Pick<TypedFile, "type" | "text">): readonly Written[
     case "harness": {
       const based = splitFrontmatter(file.text)?.fields as { basedOnHarnessProfile?: unknown } | undefined;
       return typeof based?.basedOnHarnessProfile === "string"
-        ? [{ type: "harness", value: based.basedOnHarnessProfile, at: { field: "basedOnHarnessProfile" } }]
+        ? [{ types: ["harness"], value: based.basedOnHarnessProfile, at: { field: "basedOnHarnessProfile" } }]
         : [];
+    }
+    case "principle":
+    case "decision": {
+      const from = (splitFrontmatter(file.text)?.fields as { from?: unknown } | undefined)?.from;
+      if (!Array.isArray(from)) return [];
+      return from.flatMap((entry: unknown, index): Written[] => {
+        const id = typeof entry === "object" && entry !== null ? (entry as { id?: unknown }).id : undefined;
+        return typeof id === "string" && id.trim() !== ""
+          ? [{ types: PRINCIPLE_TYPES, value: id, at: { frontmatter: ["from", index, "id"] } }]
+          : [];
+      });
     }
     case "script":
     case "prompt":
@@ -124,6 +148,10 @@ const seenOf = (read: ReadSources): Seen => {
 
 const seenIn = (sources: ConfigSources): Effect.Effect<Seen> => Effect.map(readSources(sources), seenOf);
 
+/** Every file of the types a reference can name. */
+const candidatesOf = (seen: Seen, types: readonly ConfigFileType[]): readonly Candidate[] =>
+  types.flatMap((type) => seen.get(type) ?? []);
+
 /** Where a reference is, and how to change it. */
 type Holder =
   | { readonly kind: "file"; readonly file: TypedFile; readonly at: Written["at"] }
@@ -149,7 +177,7 @@ type Holder =
 /** One reference found, read in its context. */
 type Found = {
   readonly holder: Holder;
-  readonly type: ConfigFileType;
+  readonly types: readonly ConfigFileType[];
   readonly value: string;
   readonly where: string;
   readonly viewer: ReferenceViewer | undefined;
@@ -217,7 +245,7 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
           for (const written of referencesIn(file)) {
             found.push({
               holder: { kind: "file", file, at: written.at },
-              type: written.type,
+              types: written.types,
               value: written.value,
               where: file.relative,
               viewer: viewer ?? file,
@@ -235,7 +263,7 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
       for (const { setting, value } of settingsOf(layer)) {
         found.push({
           holder: { kind: "setting", ...(workspace === undefined ? {} : { workspace }), setting },
-          type: SETTING_TYPES[setting],
+          types: [SETTING_TYPES[setting]],
           value,
           where:
             workspace === undefined
@@ -273,7 +301,7 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
             if (value === undefined || value === "") continue;
             found.push({
               holder: { kind: "instance", change, id: record.id, field },
-              type,
+              types: [type],
               value,
               where: `change ${change.id}: subagent ${record.id}${field === "profile" ? "" : " (its harness)"}`,
               viewer: undefined,
@@ -289,7 +317,7 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
         if (value === undefined || value === null || value === "") continue;
         found.push({
           holder: { kind: "change", change, field },
-          type: "harness",
+          types: ["harness"],
           value,
           where: `change ${change.id}: ${field === "userHarnessProfile" ? "your panes" : "subagents"}`,
           viewer: undefined,
@@ -319,10 +347,11 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
       case "checkout": {
         const sources = yield* configSourcesFor(reach.change);
         const seen = yield* seenIn(sources);
-        const own = sources.roots.find(
+        for (const own of sources.roots.filter(
           (root) => root.source === "repository" && root.origin === reach.repository,
-        );
-        if (own !== undefined) yield* fileReferences(own, seen);
+        )) {
+          yield* fileReferences(own, seen);
+        }
         yield* changeReferences(reach.change, sources, seen, false);
         return found;
       }
@@ -330,8 +359,8 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
   });
 
 /** What a reference names in its own context. */
-const matchOf = (found: Pick<Found, "type" | "value" | "viewer" | "seen">): ReferenceMatch<Candidate> =>
-  resolveReference(found.seen.get(found.type) ?? [], found.value, found.viewer);
+const matchOf = (found: Pick<Found, "types" | "value" | "viewer" | "seen">): ReferenceMatch<Candidate> =>
+  resolveReference(candidatesOf(found.seen, found.types), found.value, found.viewer);
 
 /** A move of files within one root: each moved file's identity before and after. */
 /** Where one moved file goes. */
@@ -375,9 +404,11 @@ const namingOf = (
       const match = matchOf(found);
       if (match.kind !== "one") return [];
       const target = match.entry.typed;
-      if (target.source !== plan.root.source || target.origin !== plan.root.origin) return [];
+      if (!isOfRoot(target, plan.root)) return [];
       const moved = plan.moves.get(target.relative);
-      if (moved === undefined || moved.type !== target.type) return [];
+      // A file renamed out of the types the reference names (a step into a script) is not what it
+      // names any more; a principle made a decision still is.
+      if (moved === undefined || !found.types.includes(moved.type)) return [];
       return [{ found, target, moved }];
     }),
   );
@@ -387,16 +418,15 @@ const rewritesOf = (reach: Reach, plan: MovePlan): Effect.Effect<readonly Rewrit
   Effect.map(namingOf(reach, plan), (all) =>
     all.flatMap(({ found, target, moved }): Rewrite[] => {
       // The context once the move is made: the moved files under their new identities.
-      const after = (found.seen.get(found.type) ?? []).map((candidate) => {
-        const next =
-          candidate.typed.source === plan.root.source && candidate.typed.origin === plan.root.origin
-            ? plan.moves.get(candidate.typed.relative)
-            : undefined;
+      const after = candidatesOf(found.seen, found.types).map((candidate) => {
+        const next = isOfRoot(candidate.typed, plan.root)
+          ? plan.moves.get(candidate.typed.relative)
+          : undefined;
         return next === undefined
           ? candidate
-          : candidateOf({ ...candidate.typed, id: next.id, relative: next.relative });
+          : candidateOf({ ...candidate.typed, id: next.id, relative: next.relative, type: next.type });
       });
-      const movedTarget = { ...target, id: moved.id, relative: moved.relative };
+      const movedTarget = { ...target, id: moved.id, relative: moved.relative, type: moved.type };
       const namesMovedFile = (reference: string): boolean => {
         const again = resolveReference(after, reference, found.viewer);
         return again.kind === "one" && sameFile(again.entry.typed, movedTarget);
@@ -447,10 +477,7 @@ export const applyRewrites = (rewrites: readonly Rewrite[], plan: MovePlan): Eff
       byFile.set(file.path, entry);
     }
     for (const { file, edits } of byFile.values()) {
-      const movedSelf =
-        file.source === plan.root.source && file.origin === plan.root.origin
-          ? plan.moves.get(file.relative)
-          : undefined;
+      const movedSelf = isOfRoot(file, plan.root) ? plan.moves.get(file.relative) : undefined;
       const path = movedSelf === undefined ? file.path : join(plan.root.directory, movedSelf.relative);
       const text = yield* Effect.promise(() => readFile(path, "utf8").catch(() => undefined));
       if (text === undefined) continue;
@@ -461,6 +488,13 @@ export const applyRewrites = (rewrites: readonly Rewrite[], plan: MovePlan): Eff
           : [],
       );
       if (yamlEdits.length > 0) next = writeYamlScalars(next, yamlEdits);
+      const frontmatterEdits = edits.flatMap((edit) =>
+        edit.found.holder.kind === "file" && "frontmatter" in edit.found.holder.at
+          ? [{ path: edit.found.holder.at.frontmatter, value: edit.rewritten }]
+          : [],
+      );
+      if (frontmatterEdits.length > 0 && next !== undefined)
+        next = writeFrontmatterScalars(next, frontmatterEdits);
       for (const edit of edits) {
         if (next === undefined) break;
         if (edit.found.holder.kind === "file" && "field" in edit.found.holder.at) {
@@ -589,16 +623,21 @@ export const referenceProblems = (
     if (!list.includes(text)) list.push(text);
     map.set(path, list);
   };
-  const ofRoot = read.files.filter((file) => file.source === root.source && file.origin === root.origin);
+  // A principle's or decision's `from` is the principle graph's to check (`sources.ts`), with its
+  // reasons and cycles.
+  const ofRoot = read.files.filter(
+    (file) => isOfRoot(file, root) && file.type !== "principle" && file.type !== "decision",
+  );
   for (const file of ofRoot) {
     for (const written of referencesIn(file)) {
       // `basedOnHarnessProfile: pi` and the like end at a built-in: a name it always has.
-      const match = matchOf({ type: written.type, value: written.value, viewer: file, seen });
-      const problem = describeReferenceProblem(CONFIG_FILE_LABELS[written.type], written.value, match);
+      const match = matchOf({ types: written.types, value: written.value, viewer: file, seen });
+      const label = written.types.map((type) => CONFIG_FILE_LABELS[type]).join(" or ");
+      const problem = describeReferenceProblem(label, written.value, match);
       if (problem !== undefined) add(problems, file.relative, problem);
       if (match.kind === "ambiguous") {
         for (const entry of match.entries) {
-          if (entry.typed.source !== root.source || entry.typed.origin !== root.origin) continue;
+          if (!isOfRoot(entry.typed, root)) continue;
           add(
             warnings,
             entry.typed.relative,
@@ -643,7 +682,7 @@ export const storedReferences = (): Effect.Effect<readonly StoredReference[]> =>
         value,
         workspace,
         where,
-        found: { holder, type, value, where, viewer, seen: empty },
+        found: { holder, types: [type], value, where, viewer, seen: empty },
       });
     };
     const config = yield* readConfigFile().pipe(Effect.orElseSucceed((): ConfigFile => ({})));
@@ -653,9 +692,13 @@ export const storedReferences = (): Effect.Effect<readonly StoredReference[]> =>
     for (const workspace of workspaces().filter((one) => !one.remote)) {
       for (const file of yield* readRoot(workspaceConfigRoot(workspace))) {
         for (const written of referencesIn(file)) {
+          // A reference of one type: what Global's retirement rewrites. A decision's `from` came
+          // after it, and never named a Global file.
+          const [type] = written.types;
+          if (written.types.length !== 1 || type === undefined) continue;
           add(
             { kind: "file", file, at: written.at },
-            written.type,
+            type,
             written.value,
             workspace.id,
             `${workspace.id}/${file.relative}`,

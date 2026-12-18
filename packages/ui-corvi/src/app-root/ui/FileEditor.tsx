@@ -31,6 +31,14 @@ export type EditorFile = {
   readonly repository?: string;
 };
 
+/** What a kind's own form is given: the draft, its change, and the field being edited (for the
+ * documentation panel to light). */
+export type FormProps = {
+  readonly text: string;
+  readonly onText: (text: string) => void;
+  readonly onField: (name: string) => void;
+};
+
 export function FileEditor({
   file,
   draft,
@@ -44,6 +52,8 @@ export function FileEditor({
   docsKey,
   Docs,
   fields,
+  form,
+  aside,
 }: {
   file: EditorFile;
   /** The text as written so far. */
@@ -62,6 +72,10 @@ export function FileEditor({
   Docs: ComponentType<{ highlight?: string; file: EditorFile; draft: string }>;
   /** The kind's fields: the form's controls and the text editor's completion and lint. */
   fields: readonly FieldSpec[];
+  /** The kind's own form, in place of one control per field. */
+  form?: (props: FormProps) => JSX.Element;
+  /** Beside the form or text, on the left: a kind's navigator. */
+  aside?: JSX.Element;
 }): JSX.Element {
   const [caret, setCaret] = useState(1);
   const [docs, setDocs] = useState<boolean>(() => getPref(docsKey) !== "closed");
@@ -109,8 +123,13 @@ export function FileEditor({
         )}
       </p>
       <div className="file-editor-body">
+        {aside}
         {view === "form" ? (
-          <FieldForm specs={fields} text={draft} onText={onDraft} onField={setFormField} />
+          form !== undefined ? (
+            form({ text: draft, onText: onDraft, onField: setFormField })
+          ) : (
+            <FieldForm specs={fields} text={draft} onText={onDraft} onField={setFormField} />
+          )
         ) : (
           <MarkdownEditor
             fill
