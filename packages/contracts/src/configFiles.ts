@@ -157,6 +157,8 @@ export const ConfigIndexEntrySchema = Schema.Struct({
   /** A workspace's file of a shipped file's type and identity: the built-in it hides (its key),
    * and whether its text is still the shipped text. */
   shadows: Schema.optionalKey(Schema.Struct({ key: Schema.String, same: Schema.Boolean })),
+  /** What the file holds, for a type whose text was asked for; absent when it cannot be read. */
+  text: Schema.optionalKey(Schema.String),
 });
 export type ConfigIndexEntry = typeof ConfigIndexEntrySchema.Type;
 

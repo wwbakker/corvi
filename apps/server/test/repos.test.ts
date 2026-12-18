@@ -12,12 +12,14 @@ import {
 import { setRepos, provisionRepositories } from "../src/change/provisioning.ts";
 import {
   checkoutsOf,
+  fakeShell,
   runEffect,
   runFileDiff,
   runLocalChanges,
   runSetRepos,
   runSh,
   runShResult,
+  runWithShell,
   useOwnChangeRoot,
   commitIn,
   gitRepo,
@@ -55,6 +57,15 @@ test("adding a repository creates its worktree, removing one takes it away", asy
   expect("change" in dropped).toBe(true);
   expect(((dropped as { change: Change }).change.checkouts ?? []).map((spec) => spec.path)).toEqual([a]);
   expect(await runEffect(checkoutFor(withBoth, b))).toBeUndefined();
+});
+test("finding a checkout asks git only where it is: every read of a file in it does", async () => {
+  const repo = join(tmp, "only-where");
+  const change = await changeFor("PROJ-WHERE", [repo]);
+  const shell = fakeShell({
+    "git worktree list --porcelain": `worktree ${tmp}/wt\nHEAD ${"a".repeat(40)}\nbranch refs/heads/PROJ-WHERE-work\n`,
+  });
+  expect(await runWithShell(shell, checkoutFor(change, repo))).toBe(`${tmp}/wt`);
+  expect(shell.calls.map((call) => call.cmd.join(" "))).toEqual(["git worktree list --porcelain"]);
 });
 test("a new worktree gets the IDE state the repository had, pointing at itself", async () => {
   const repo = await gitRepo(tmp, "ide", { remote: true });

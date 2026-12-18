@@ -56,11 +56,16 @@ const WORKSPACES = {
 
 const openFiles = async (
   extra: readonly (readonly [string, string])[] = [],
-): Promise<{ page: Page; files: FakeConfigFiles }> => {
+): Promise<{ page: Page; files: FakeConfigFiles; requests: readonly string[] }> => {
+  // The files read one by one, by path.
+  const requests: string[] = [];
   const files = configFiles(extra);
   const page = await open("/configuration", {
     answers: { "/api/workspaces": WORKSPACES },
-    handle: files.handle,
+    handle: (request) => {
+      if (request.path === "/api/files/read") requests.push(request.search.get("file") ?? "");
+      return files.handle(request);
+    },
   });
   await configRow(page, "default").waitFor();
   await openConfigFile(page, FILES);
@@ -68,7 +73,7 @@ const openFiles = async (
     .locator(".principles-row")
     .first()
     .waitFor({ timeout: budget(10_000) });
-  return { page, files };
+  return { page, files, requests };
 };
 
 const tree = (page: Page): Locator => page.locator(".principles-tree");
@@ -90,8 +95,10 @@ const editorPath = (page: Page): Locator => page.locator(".configuration-editor 
 test.skipIf(!usable)(
   "the tree shows every principle and decision the file sees, each under its first parent, the open one's ancestors lit",
   async () => {
-    const { page } = await openFiles();
+    const { page, requests } = await openFiles();
     expect(await rowNames(page)).toEqual(["1:simplicity", "2:files ↖ local", "3:typed", "1:local"]);
+    // The others' text came with the index: only the open file was read by itself.
+    expect(requests.filter((path) => path !== "principles/decisions/files.decision.md")).toEqual([]);
     const openRow = tree(page).locator(".principles-row.open");
     expect(await openRow.locator(".principles-name").innerText()).toBe("files");
     expect(await tree(page).locator(".principles-row.ancestor .principles-name").allInnerTexts()).toEqual([

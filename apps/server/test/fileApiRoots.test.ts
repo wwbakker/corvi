@@ -602,6 +602,16 @@ test("a checkout's docs/ holds its principles and decisions: indexed, checked as
   try {
     const files = await indexed();
     const byPath = new Map(files.map((file) => [file.path, file]));
+    // Text only for the types asked for, and the file's own.
+    expect(files.some((file) => file.text !== undefined)).toBe(false);
+    const asked = async (textOf: string): Promise<Response> =>
+      fetchConfig(`/api/config/index?${rootQuery(checkoutRoot())}&textOf=${textOf}`);
+    const texts = ((await (await asked("decision")).json()) as ConfigIndex).files;
+    expect(texts.find((file) => file.path === "docs/principles/decisions/files.decision.md")?.text).toBe(
+      decision("simplicity"),
+    );
+    expect(texts.find((file) => file.type === "principle")?.text).toBeUndefined();
+    expect((await asked("decision,nonsense")).status).toBe(400);
     expect(byPath.get("docs/principles/decisions/files.decision.md")).toMatchObject({
       type: "decision",
       id: "principles/decisions/files",
