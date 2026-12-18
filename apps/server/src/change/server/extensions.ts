@@ -9,6 +9,7 @@
  * links: it only says what will dangle. */
 import { Effect } from "effect";
 
+import { HARNESSES } from "../../harnesses/registry.ts";
 import { extensionsLinkedInto, resolvesWithin, type GlobalExtensionName } from "@corvi/agents/node";
 import { BadRequestError, type CliError } from "@corvi/contracts/errors";
 import type { Change } from "@corvi/changes/record";
@@ -20,7 +21,7 @@ import { changeDir } from "./store.ts";
 
 const LIMITS = { timeoutSeconds: 60 } as const;
 
-/** "agy's extension link points" or "… links point", for one or more. */
+/** "Corvi's <harness> extension link points" or "… links point", for one or more. */
 const linksPhrase = (linked: readonly GlobalExtensionName[]): string =>
   `Corvi's ${linked.join(" and ")} extension ${linked.length === 1 ? "link points" : "links point"}`;
 
@@ -35,7 +36,7 @@ export const preserveExtensionLinks = (
 ): Effect.Effect<readonly string[], BadRequestError> =>
   Effect.gen(function* () {
     if (extensions === undefined) return [];
-    const linked = yield* extensionsLinkedInto(extensions.dirs, directory);
+    const linked = yield* extensionsLinkedInto(HARNESSES.globalExtensions, extensions.dirs, directory);
     if (linked.length === 0) return [];
     if (!extensions.repoint)
       return [

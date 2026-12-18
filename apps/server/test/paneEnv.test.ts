@@ -1,14 +1,7 @@
 import { paneRoleOf } from "@corvi/contracts/pane-role";
-import { SUBAGENT_AWAIT_MAX_WAIT_SECONDS } from "@corvi/contracts/subagents";
 import { expect, test } from "bun:test";
 
-import {
-  CORVI_MCP_SERVER,
-  CORVI_MCP_TIMEOUT_MS,
-  corviMcpEnvironment,
-  opencodeConfigContent,
-  opencodeModelEnvironment,
-} from "@corvi/agents/node";
+import { corviMcpEnvironment } from "@corvi/agents/node";
 
 import { changeOwner, orchestratorOwner } from "../src/terminals/server/owner.ts";
 import { paneEnv } from "../src/terminals/server/window-env.ts";
@@ -57,61 +50,6 @@ test("an orchestrator's pane names its workspace and no change", () => {
   expect(config.mcp.corvi!.environment.CORVI_ORCHESTRATOR_WORKSPACE).toBe("personal");
 });
 
-test("a pane's opencode config layer adds Corvi's MCP server and keeps the user's own", () => {
-  const environment = { CORVI_CHANGE_ID: "PROJ-1" };
-  const fresh = JSON.parse(opencodeConfigContent(undefined, environment)!) as {
-    mcp: Record<string, unknown>;
-  };
-  expect(fresh.mcp[CORVI_MCP_SERVER]).toEqual({
-    type: "local",
-    command: ["corvi", "mcp"],
-    environment,
-    enabled: true,
-    timeout: CORVI_MCP_TIMEOUT_MS,
-    codemode: false,
-  });
-  // Past the longest await: opencode does not extend a call on progress.
-  expect(CORVI_MCP_TIMEOUT_MS).toBeGreaterThan(SUBAGENT_AWAIT_MAX_WAIT_SECONDS * 1000);
-  const merged = JSON.parse(
-    opencodeConfigContent(JSON.stringify({ model: "x/y", mcp: { mine: { type: "remote" } } }), environment)!,
-  ) as { model: string; mcp: Record<string, unknown> };
-  expect(merged.model).toBe("x/y");
-  expect(Object.keys(merged.mcp).sort()).toEqual([CORVI_MCP_SERVER, "mine"]);
-  // A value that is not a JSON object is the user's, untouched.
-  expect(opencodeConfigContent("not json", environment)).toBe("not json");
-  expect(opencodeConfigContent("[1]", environment)).toBe("[1]");
-  // An mcp section that is not an object is replaced, not spread.
-  const fromArray = JSON.parse(opencodeConfigContent(JSON.stringify({ mcp: [] }), environment)!) as {
-    mcp: Record<string, unknown>;
-  };
-  expect(Object.keys(fromArray.mcp)).toEqual([CORVI_MCP_SERVER]);
-});
-
-test("opencode loses its own question tool where questions go through Corvi, except in a subagent", () => {
-  const permissionOf = (existing: unknown, environment: Record<string, string>): unknown =>
-    (JSON.parse(opencodeConfigContent(JSON.stringify(existing), environment)!) as { permission?: unknown })
-      .permission;
-  const corvi = { CORVI_QUESTIONS: "corvi" };
-  expect(permissionOf({}, corvi)).toEqual({ question: "deny" });
-  expect(permissionOf({ permission: { bash: "ask", question: "allow" } }, corvi)).toEqual({
-    bash: "ask",
-    question: "deny",
-  });
-  expect(permissionOf({ permission: "ask" }, corvi)).toEqual({ "*": "ask", question: "deny" });
-  expect(permissionOf({}, {})).toBeUndefined();
-  expect(permissionOf({}, { ...corvi, CORVI_SUBAGENT_ID: "sub-1" })).toBeUndefined();
-});
-
-test("an opencode window's model joins the config layer it already had", () => {
-  expect(opencodeModelEnvironment(undefined, "zai/glm-5.3")).toEqual({
-    OPENCODE_CONFIG_CONTENT: JSON.stringify({ model: "zai/glm-5.3" }),
-  });
-  const own = opencodeModelEnvironment(JSON.stringify({ theme: "x", model: "a/b" }), "zai/glm-5.3");
-  expect(JSON.parse(own.OPENCODE_CONFIG_CONTENT!)).toEqual({ theme: "x", model: "zai/glm-5.3" });
-  // A value that is not a JSON object is the user's, untouched.
-  expect(opencodeModelEnvironment("not json", "zai/glm-5.3")).toEqual({});
-});
-
 test("opencode is denied its own subagents where the pane delegates to Corvi's or to none", () => {
   const DENIED = { action: "subagent", resource: "*", effect: "deny" };
   const permissions = (own: Record<string, string>): unknown =>
@@ -155,4 +93,12 @@ test("a pane's environment reads back as its owner's role", () => {
   for (const owner of [changeOwner("PROJ-1"), orchestratorOwner("personal")]) {
     expect(paneRoleOf(paneEnv(owner, "/somewhere"))).toEqual(owner);
   }
+});
+
+test("a pane tells pi it draws kitty graphics, unless the window chose a protocol", () => {
+  // pi cannot detect the page as a kitty-graphics terminal: its implementation says so for it.
+  expect(paneEnv(changeOwner("PROJ-1"), "/changes/PROJ-1").PI_IMAGE_PROTOCOL).toBe("kitty");
+  expect(
+    paneEnv(changeOwner("PROJ-1"), "/changes/PROJ-1", { PI_IMAGE_PROTOCOL: "none" }).PI_IMAGE_PROTOCOL,
+  ).toBe("none");
 });

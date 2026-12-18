@@ -33,6 +33,7 @@ import type {
 import type { ChangeWorkflowResponseDto, WorkflowPointersDto } from "@corvi/contracts/change-workflow";
 import type { FeedbackListDto } from "@corvi/contracts/feedback";
 import type {
+  HarnessCatalogResponseDto,
   HarnessProfileChoicesResponseDto,
   HarnessProfileListResponseDto,
 } from "@corvi/contracts/harness-profiles";
@@ -109,6 +110,7 @@ export const settings: SettingsView = {
       enabled: false,
       port: 4110,
     },
+    disabledHarnesses: [],
     env: {},
     worktreeCopy: [".idea", ".bsp", ".bloop", ".scala-build", ".metals", ".vscode"],
   },
@@ -337,6 +339,35 @@ export const answers: Readonly<Record<string, unknown>> = {
     ],
     skipped: [],
   } satisfies HarnessProfileChoicesResponseDto,
+  // The server's harnesses: pi, installed and the default, and Claude Code, which is not installed.
+  "/api/harnesses": {
+    harnesses: [
+      {
+        id: "pi",
+        label: "Pi",
+        program: "pi",
+        builtinProfile: "builtin:pi",
+        default: true,
+        efforts: "any",
+        resumes: true,
+        installed: true,
+        programPath: "/usr/bin/pi",
+        enabled: true,
+      },
+      {
+        id: "claude",
+        label: "Claude Code",
+        program: "claude",
+        builtinProfile: "builtin:claude",
+        default: false,
+        efforts: ["low", "medium", "high", "xhigh", "max"],
+        resumes: true,
+        installed: false,
+        enabled: true,
+        unavailable: "Claude Code is not installed here: `claude` is not on the PATH Corvi's panes get",
+      },
+    ],
+  } satisfies HarnessCatalogResponseDto,
   "/api/repos": {
     path: "/home/me",
     entries: [{ path: "/home/me/Documents", name: "Documents", isRepo: false }],

@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { lstat, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { CORVI_MCP_SERVER, corviClaudePluginDir, corviExtensionDir } from "@corvi/agents/node";
+import { CORVI_MCP_SERVER } from "@corvi/agents/node";
+import { corviClaudePluginDir } from "@corvi/claude-harness/node";
+import { corviExtensionDir } from "@corvi/pi-harness/node";
 import { SUBAGENT_AWAIT_MAX_WAIT_SECONDS } from "@corvi/contracts/subagents";
 
 import { MCP_TIMEOUT_SECONDS } from "../../../integrations/pi/src/mcp.ts";

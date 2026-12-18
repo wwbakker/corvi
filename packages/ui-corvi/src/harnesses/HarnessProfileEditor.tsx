@@ -5,6 +5,7 @@ import { harnessProfileFields } from "@corvi/agents/fields";
 
 import { FileEditor, type EditorFile } from "../app-root/ui/FileEditor.tsx";
 import { HarnessProfileDocs } from "./HarnessProfileDocs.tsx";
+import { useHarnessCatalogFields } from "./catalogFields.ts";
 
 export function HarnessProfileEditor({
   file,
@@ -23,6 +24,7 @@ export function HarnessProfileEditor({
   onCancel: () => void;
   onDelete?: () => void;
 }): JSX.Element {
+  const fields = useHarnessCatalogFields(harnessProfileFields);
   return (
     <FileEditor
       file={file}
@@ -36,7 +38,7 @@ export function HarnessProfileEditor({
       placeholder="YAML frontmatter for the environment (label, harness, basedOnHarnessProfile, model, effort, instructions, sections), the body for notes."
       docsKey="corvi:harnesses-docs"
       Docs={HarnessProfileDocs}
-      fields={harnessProfileFields}
+      fields={fields}
     />
   );
 }

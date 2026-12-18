@@ -15,9 +15,9 @@ import { dirname, join } from "node:path";
 import { stateDir } from "@corvi/configuration/node";
 import { writeAtomicSync } from "../../capabilities/files.ts";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
-import { isTranscriptHarness, type TranscriptHarness } from "@corvi/contracts/transcripts";
 import type { KeepOpen, Notify } from "@corvi/terminals/model";
 import { storedOwnerKey, type OwnerKey } from "./owner.ts";
+import { resumesById } from "../../harnesses/server/implementation.ts";
 
 /** Which substrate owns a window. Every window is a host session now; the field remains in the
  * persisted record so older files still read. */
@@ -40,7 +40,8 @@ export type LiveWindow = {
 export type PaneAgentSession = {
   readonly pane: string;
   readonly incarnation: number;
-  readonly harness: TranscriptHarness;
+  /** A harness that resumes its sessions by id. */
+  readonly harness: string;
   readonly sessionId: string;
 };
 
@@ -121,7 +122,7 @@ const parseAgentSessions = (value: unknown): readonly PaneAgentSession[] =>
         const { pane, incarnation, harness, sessionId } = raw as Record<string, unknown>;
         return typeof pane === "string" &&
           typeof incarnation === "number" &&
-          isTranscriptHarness(harness) &&
+          resumesById(harness) &&
           typeof sessionId === "string"
           ? [{ pane, incarnation, harness, sessionId }]
           : [];

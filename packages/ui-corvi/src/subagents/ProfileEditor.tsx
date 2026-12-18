@@ -5,6 +5,7 @@ import { subagentProfileFields } from "@corvi/agents/fields";
 
 import { FileEditor, type EditorFile } from "../app-root/ui/FileEditor.tsx";
 import { ProfileDocs } from "./ProfileDocs.tsx";
+import { useHarnessCatalogFields } from "../harnesses/catalogFields.ts";
 
 export function ProfileEditor({
   file,
@@ -23,6 +24,7 @@ export function ProfileEditor({
   onCancel: () => void;
   onDelete?: () => void;
 }): JSX.Element {
+  const fields = useHarnessCatalogFields(subagentProfileFields);
   return (
     <FileEditor
       file={file}
@@ -36,7 +38,7 @@ export function ProfileEditor({
       placeholder="YAML frontmatter for the settings (label, harness, model, …), the body for the initial prompt."
       docsKey="corvi:subagents-docs"
       Docs={ProfileDocs}
-      fields={subagentProfileFields}
+      fields={fields}
     />
   );
 }

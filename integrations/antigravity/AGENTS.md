@@ -54,6 +54,11 @@ so `apps/server` delivers each inbound message — the first on agy's command li
 `launchPrompt`), the rest typed into the pane (`subagents/server/typed.ts`). The plugin only relays
 the settled reply.
 
+## The Corvi side
+
+`harness/` is agy's Corvi side, `@corvi/antigravity-harness`: its `HarnessImplementation` and the
+built-in `antigravity` profile. It runs in Corvi's server, not in agy.
+
 ## Invariants
 
 Verified against `agy` 1.5.22 unless a bullet names a later version:
@@ -82,7 +87,7 @@ Verified against `agy` 1.5.22 unless a bullet names a later version:
 ## Does not own
 
 Corvi's reader for the protocol (`@corvi/agents/presenter`), the vocabulary (docs/manual/
-terminals.md), the launch flags and session-only trust (`@corvi/agents/harness`), or the typing of
+terminals.md), the launch flags and session-only trust (`@corvi/antigravity-harness`), or the typing of
 inbound messages (apps/server).
 
 ## Public entrypoints

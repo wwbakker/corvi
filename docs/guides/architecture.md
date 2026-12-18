@@ -37,7 +37,16 @@ integrations/
   pi/                     pi's agent-state reporter (runs inside pi)
   opencode/               opencode's plugin: reporter, subagent relay, inbox (runs inside opencode)
   antigravity/            agy's plugin: reporter hooks, subagent relay, Corvi's MCP server
+  claude/                 Claude Code's plugin: reporter hooks, subagent relay, Corvi's MCP server
+  <harness>/harness/      that harness's Corvi side (@corvi/<harness>-harness): its
+                          HarnessImplementation, built-in profiles, transcripts and launch
 ```
+
+Each harness integration has two halves. The program side (`integrations/<harness>/src`) runs
+inside the program and depends on nothing. The Corvi side (`integrations/<harness>/harness`) runs
+in the server and implements the harness contract from `@corvi/agents/harnesses`. The server's
+registry (`apps/server/src/harnesses/registry.ts`) lists the implementations, the default first,
+and everything else asks it.
 
 All entries under `apps/*`, `packages/*`, and `integrations/*` are ordinary Bun workspaces once
 extracted. Integrations have no special loader or privilege level. Create packages when their
@@ -65,7 +74,7 @@ unrelated issue, build, and agent operations.
 | `changes` | Change invariants, persistence, archive location and reopening, plan/notes documents, shelves and associated metadata | Git commands, terminals, provider calls, HTTP or dashboard cards |
 | `repositories` | Repository facts, branches, worktree operations, safety assessment, diffs, commits and captured work (patches) | Corvi change-directory policy, persisted changes, GitHub calls or widgets |
 | `terminals` | The vocabulary shared by server and page (the CSI u sequences a terminal cannot encode, the command option names, the pure window presenters); the terminal host process; and the session bridge a page's socket drives (host connection, server screens, snapshots) | Agent conversation identity, change transitions or notifications policy |
-| `agents` | Corvi-facing session identity, supported capabilities, prompts, status, and where each harness keeps its sessions (transcripts) | A provider's SDK types or the assumption that every agent is a terminal |
+| `agents` | Corvi-facing session identity, supported capabilities, prompts, status, the transcripts port and the layer over every harness's store (each store, and where its harness keeps its sessions, is that harness's own); and the harness contract (`@corvi/agents/harnesses`) the implementations in `integrations/<harness>/harness` fulfil; it names no harness (`bun run boundaries` checks it) | A provider's SDK types or the assumption that every agent is a terminal |
 | `actions` | Action files and their vocabulary, scope precedence, placeholder rendering, delivery to terminal sessions | Terminal/session mechanics, change lifecycle, HTTP handlers or JSX |
 | `change-workflow` | A change's own workflow (its step graph, pointer and history), workflow templates and workflow steps: parsing, the one validator, the moves and edits, the agent's guide text, and scope discovery of the files | Phases, launching or messaging agents, HTTP, or the canvas |
 | `workflows` | Create/provision/complete/cancel, multi-repository operations, overview aggregation and action orchestration | Vendor CLI/HTTP encoding, storage primitives, JSX or HTTP responses |
@@ -97,6 +106,7 @@ change-workflow -> contracts, markdown
 shell -> contracts
 workflows -> contracts, configuration, changes, repositories, terminals, agents
 integrations/* -> contracts, configuration, shell, relevant capability APIs, workflows/ports
+integrations/<harness>/harness -> agents, contracts
 client -> contracts
 apps/server -> workflows, capabilities, integrations, contracts, client
 ui-* -> contracts, client, its own capability's browser entrypoints, React
@@ -146,12 +156,16 @@ flowchart LR
   end
   subgraph integrations["Integrations"]
     antigravity["@corvi/antigravity"]
+    antigravity_harness["@corvi/antigravity-harness"]
     azure_devops["@corvi/azure-devops"]
     claude["@corvi/claude"]
+    claude_harness["@corvi/claude-harness"]
     github["@corvi/github"]
     jira["@corvi/jira"]
     opencode["@corvi/opencode"]
+    opencode_harness["@corvi/opencode-harness"]
     pi["@corvi/pi"]
+    pi_harness["@corvi/pi-harness"]
   end
   subgraph tests["Tests"]
     integration_tests["@corvi/integration-tests"]
@@ -160,22 +174,30 @@ flowchart LR
   cli_and_mcp --> configuration
   desktop --> web
   server --> actions
+  server --> antigravity_harness
   server --> azure_devops
   server --> change_workflow
+  server --> claude_harness
   server --> client
   server --> jira
+  server --> opencode_harness
+  server --> pi_harness
   server --> workflows
   web --> ui_corvi
   web --> ui_terminal
   antigravity --> agents
+  antigravity_harness --> agents
   azure_devops --> configuration
   azure_devops --> github
-  claude --> agents
+  claude --> claude_harness
+  claude_harness --> agents
   github --> shell
   jira --> configuration
   jira --> shell
   opencode --> test_support
+  opencode_harness --> agents
   pi --> test_support
+  pi_harness --> agents
   actions --> markdown
   actions --> terminals
   agents --> contracts
@@ -212,8 +234,8 @@ flowchart LR
   server -. "puts its bin on the panes' PATH" .-> cli_and_mcp
   server -. "runs its installer (install.ts) to apply an update" .-> desktop
   server -. "serves its built bundle (apps/web/dist)" .-> web
-  agents -. "points Claude Code at the plugin directory" .-> claude
-  agents -. "adds pi's Corvi extension (src) to every generated harness" .-> pi
+  claude_harness -. "points Claude Code at the plugin directory" .-> claude
+  pi_harness -. "adds pi's Corvi extension (src) to every generated agent directory" .-> pi
 ```
 
 <!-- graph:end -->

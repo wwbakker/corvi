@@ -54,7 +54,7 @@ test("a file that is not a profile is refused with the reasons", () => {
   const missing = parseSubagentProfileFile("---\nlabel: X\n---\nbody");
   expect(Result.isSuccess(missing)).toBe(true);
   if (Result.isSuccess(missing)) expect(missing.success.harness).toBeUndefined();
-  const badHarness = parseSubagentProfileFile("---\nlabel: X\nharness: cursor\n---\nbody");
+  const badHarness = parseSubagentProfileFile("---\nlabel: X\nharness: 7\n---\nbody");
   expect(Result.isFailure(badHarness)).toBe(true);
   const badModel = parseSubagentProfileFile("---\nlabel: X\nharness: pi\nmodel: 7\n---\nbody");
   expect(Result.isFailure(badModel)).toBe(true);
@@ -71,11 +71,11 @@ test("harness names the program; a harness profile goes in basedOnHarnessProfile
   expect(Result.isSuccess(based)).toBe(true);
   if (Result.isSuccess(based)) expect(based.success.basedOnHarnessProfile).toBe("review-env");
 
-  // An id in `harness:` is a reason, not a base by another name.
+  // A profile's id in `harness:` parses as a harness id; resolving it is what says it is no harness
+  // (harnessProfileDiscovery.test.ts), not a base by another name.
   const wrong = parseSubagentProfileFile("---\nlabel: X\nharness: review-env\n---\nbody");
-  expect(Result.isFailure(wrong)).toBe(true);
-  if (Result.isFailure(wrong))
-    expect(wrong.failure.reasons.join("; ")).toContain("harness: pi, opencode, claude or antigravity");
+  expect(Result.isSuccess(wrong) && wrong.success.harness).toBe("review-env");
+  expect(Result.isSuccess(wrong) && wrong.success.basedOnHarnessProfile).toBeUndefined();
 
   // Claude Code runs a subagent like any other harness.
   const claude = parseSubagentProfileFile("---\nlabel: X\nharness: claude\n---\nbody");

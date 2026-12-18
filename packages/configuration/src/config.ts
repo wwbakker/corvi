@@ -78,6 +78,8 @@ export type SettingsOverrides = {
   /** Which extensions exist here, by name (see apps/server/src/integrations/). Absent means all
    * of them; an empty list means none. */
   extensions?: string[];
+  /** The harnesses turned off here, by id. A workspace's list replaces the global one. */
+  disabledHarnesses?: string[];
   /** Settings the extensions declared: `extensionSettings[name][key]` holds the field the
    * extension's `settings` declaration names, which is where the extension reads it back. A
    * value is one string or a list of them. The core carries the bag without looking inside. */

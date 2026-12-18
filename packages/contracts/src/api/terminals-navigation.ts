@@ -1,7 +1,7 @@
 /** Terminals, wizard steps, pages, and directory browser wire schemas. */
 import { Schema } from "effect";
 
-import { TranscriptHarness } from "../transcripts.ts";
+import { HarnessId } from "../transcripts.ts";
 
 // --- Terminals, wizard steps, pages, and the directory browser -------------------------------------
 
@@ -12,7 +12,7 @@ export const AttentionReasonSchema = Schema.Literals(["done", "input"]);
  * harness resumes it by. */
 export const OpenAgentSessionSchema = Schema.Struct({
   pane: Schema.String,
-  harness: TranscriptHarness,
+  harness: HarnessId,
   sessionId: Schema.String,
 });
 

@@ -85,7 +85,8 @@ export function NewTerminalDialog({
   const [sessions, setSessions] = useState<readonly HarnessSessionDto[] | null | undefined>(undefined);
   /** The session the harness resumes; null starts a new one. */
   const [resume, setResume] = useState<HarnessSessionDto | null>(null);
-  const [userDefault, setUserDefault] = useState("builtin:pi");
+  /** The change's user harness profile, once the list says it: what "Change default" starts. */
+  const [userDefault, setUserDefault] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -269,6 +270,8 @@ export function NewTerminalDialog({
       return;
     }
     const chosen = picked?.harness ?? harness;
+    // "Change default" names nothing until the change's list says what it is.
+    if (wanted === "harness" && chosen === "" && userDefault === "") return;
     if (resuming !== null && harnessOf(chosen) !== resuming.harness) {
       setError(`no harness profile runs ${resuming.harness}`);
       return;
@@ -506,7 +509,7 @@ export function NewTerminalDialog({
                 onChange={(event) => setHarness(event.target.value)}
               >
                 <option value="" disabled={resume !== null && harnessOf("") !== resume.harness}>
-                  Change default ({userDefault})
+                  {userDefault === "" ? "Change default" : `Change default (${userDefault})`}
                 </option>
                 {harnesses.map((entry) => (
                   <option
@@ -590,7 +593,11 @@ export function NewTerminalDialog({
         <button
           type="button"
           className="create"
-          disabled={busy || (kind === "harness" && !resumable && !switching)}
+          disabled={
+            busy ||
+            (kind === "harness" && !resumable && !switching) ||
+            (kind === "harness" && harness === "" && userDefault === "" && !switching)
+          }
           onClick={() => void start(kind)}
         >
           {busy

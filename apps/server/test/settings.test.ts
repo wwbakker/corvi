@@ -140,6 +140,7 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
     extensionSettings: { jira: { project: "PROJ" } },
     env: { CORVI_TEST: "1" },
     remoteAccess: { enabled: true, port: 4999 },
+    disabledHarnesses: ["opencode"],
     workspaces: [{ id: "client", name: "Client" }],
   };
   const device = { id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" };
@@ -229,6 +230,7 @@ test("saving the page's draft unchanged loses nothing: no setting, no secret, no
     extensionSettings: { jira: { server: "https://x.example", token: "root-secret" } },
     env: { CORVI_TEST: "1" },
     remoteAccess: { enabled: false, port: 4999 },
+    disabledHarnesses: ["opencode"],
     workspaces: [
       {
         id: "client",

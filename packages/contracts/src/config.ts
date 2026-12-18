@@ -117,6 +117,10 @@ const settingsFields = {
    * one string or a list of strings per key. Not validated here — the fields are the
    * integration's own business. */
   extensionSettings: Schema.optional(ExtensionBag),
+  /** The harnesses turned off here, by id: installed or not, none is offered or started. A
+   * workspace's list replaces the global one, as `extensions` does, so a workspace can turn one
+   * off for itself or back on. Absent means the level above's; an empty list means none is off. */
+  disabledHarnesses: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
   /** The environment added to every CLI run here. Entries resolve per key: a workspace entry
    * beats the global one for its key and leaves the others inherited. */
   env: Schema.optional(EnvMap),
@@ -249,6 +253,8 @@ export const Resolved = Schema.Struct({
   env: EnvMap,
   devices: Schema.mutable(Schema.Array(DeviceSchema)),
   remoteAccess: RemoteAccess,
+  /** The harnesses turned off in this scope, by id; empty when none is. */
+  disabledHarnesses: Schema.mutable(Schema.Array(Schema.String)),
   workspaces: Schema.mutable(Schema.Array(Workspace)),
 });
 export type ResolvedDto = typeof Resolved.Type;

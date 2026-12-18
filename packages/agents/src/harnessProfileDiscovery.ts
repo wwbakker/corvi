@@ -11,11 +11,13 @@
  *
  * - an error is a chain that cannot run at all: an unknown id, a cycle, a chain that switches
  *   harness, or an id several repositories define;
- * - a warning is a value that will not do what it says: an opencode profile setting fields only
- *   `pi` acts on. The generator adds unknown-name, unresolved-path and kept-by-corvi warnings.
+ * - a warning is a value that will not do what it says: a field the profile's harness does not act
+ *   on (`HarnessProfileSupport`, which each harness declares). The generator adds unknown-name,
+ *   unresolved-path and kept-by-corvi warnings.
  *
- * The built-in ids (`pi`, `pi-bare`, `opencode`) are chain ends, so a user file may not take one:
- * it is skipped with that reason instead of breaking every chain that ends there.
+ * Which harnesses exist is the caller's (`HarnessCatalog`, from the registry): this module names
+ * none. The built-in files are chain ends, so a user file may not take a built-in's id: it is
+ * skipped with that reason instead of breaking every chain that ends there.
  */
 import { Result } from "effect";
 
@@ -28,18 +30,33 @@ import {
   resolveReference,
   type ReferenceViewer,
 } from "@corvi/markdown/scoped";
-import { ANTIGRAVITY_EFFORTS, CLAUDE_EFFORTS, isAntigravityEffort, isClaudeEffort } from "./harness.ts";
 import {
   emptyHarnessProfileFields,
   mergeHarnessProfileFields,
   type HarnessProfileFields,
   type HarnessProfileSectionName,
 } from "./harnessProfileFields.ts";
-import {
-  BUILTIN_HARNESS_PROFILE_IDS,
-  parseHarnessProfileFile,
-  type HarnessProfile,
-} from "./harnessProfileFile.ts";
+import { parseHarnessProfileFile, type HarnessProfile } from "./harnessProfileFile.ts";
+
+/** What a harness acts on in a profile, as its implementation declares it. */
+export type HarnessProfileSupport = {
+  /** What a warning calls it: its program (`effort "x" is not one agy accepts`). */
+  readonly program: string;
+  /** Whether the profile's sections and `enabledModels` shape its environment: a generated one. */
+  readonly sections: boolean;
+  /** Whether it takes the profile's `instructions`. */
+  readonly instructions: boolean;
+  /** The effort levels it passes, `none` when it takes no effort, or `any` when every level reaches
+   * it as written. */
+  readonly efforts: readonly string[] | "none" | "any";
+};
+
+/** The harnesses discovery resolves against: what each acts on, by id, and the built-in profile a
+ * user file without `basedOnHarnessProfile:` is based on (the default harness's). */
+export type HarnessCatalog = {
+  readonly support: ReadonlyMap<string, HarnessProfileSupport>;
+  readonly defaultBase: string;
+};
 
 /** One file as discovery reads it: its id is its identity, the path without `.harness.md`. */
 export type HarnessProfileFileInput = {
@@ -76,6 +93,8 @@ export type HarnessProfileDiscovery = {
   readonly all: readonly DiscoveredHarnessProfile[];
   /** Files that did not parse. They are skipped with their reasons and never hide the rest. */
   readonly skipped: readonly SkippedHarnessProfileFile[];
+  /** The harnesses the profiles resolve against. */
+  readonly harnesses: HarnessCatalog;
 };
 
 export { keyOf };
@@ -88,8 +107,11 @@ export const isHarnessProfileKey = (reference: string): boolean => isPrefixedRef
  * (built-in, workspace, repositories) and the list keeps it. */
 export const mergeHarnessProfileFiles = (
   files: readonly HarnessProfileFileInput[],
+  harnesses: HarnessCatalog,
 ): HarnessProfileDiscovery => {
-  const builtinIds: readonly string[] = BUILTIN_HARNESS_PROFILE_IDS;
+  const builtinIds: readonly string[] = files
+    .filter((file) => file.source === "builtin")
+    .map((file) => nameOf(file.id));
   const merged = mergeScopedFiles<HarnessProfileFileInput, HarnessProfile>(files, (file) => {
     if (file.readable === false) return { reasons: ["cannot read this file"] };
     if (file.source !== "builtin" && builtinIds.includes(nameOf(file.id))) {
@@ -120,6 +142,7 @@ export const mergeHarnessProfileFiles = (
     profiles: merged.entries.map((entry) => discovered.get(entry)!),
     all: [...discovered.values()],
     skipped: merged.skipped,
+    harnesses,
   };
 };
 
@@ -159,13 +182,13 @@ export type HarnessProfileWarning =
       readonly message: string;
     }
   | {
-      /** A field only `pi` acts on, set on an opencode or claude profile. */
+      /** A field the profile's harness does not act on. */
       readonly kind: "unsupported-field";
       readonly field: UnsupportedHarnessProfileField;
       readonly message: string;
     };
 
-/** The fields a non-pi harness may not act on. */
+/** The fields a harness may not act on. */
 type UnsupportedHarnessProfileField = "effort" | "enabledModels" | "instructions" | HarnessProfileSectionName;
 
 /** Why a chain cannot be resolved. Every variant names the chain, so a log line is useful. */
@@ -178,6 +201,12 @@ export type HarnessProfileResolutionError =
       readonly chain: readonly string[];
     }
   | { readonly kind: "cycle"; readonly chain: readonly string[] }
+  | {
+      /** The chain names a harness no implementation has. */
+      readonly kind: "unknown-harness";
+      readonly harness: string;
+      readonly chain: readonly string[];
+    }
   | {
       /** The built-in end does not say which harness runs it. */
       readonly kind: "missing-harness";
@@ -248,39 +277,39 @@ const lookupHarnessProfile = (
 
 const SECTION_NAMES: readonly HarnessProfileSectionName[] = ["extensions", "skills", "packages", "mcp"];
 
-/** What a non-pi profile cannot act on: pi generates a whole environment from the profile, while
- * opencode takes only `model`, and claude and antigravity `model` and `effort` (their `--model` and
- * `--effort`, for the levels each accepts). */
-const warningsFor = (harness: Harness, fields: HarnessProfileFields): readonly HarnessProfileWarning[] => {
-  if (harness === "pi") return [];
+/** What a profile's harness will not act on, from what it declares (`HarnessProfileSupport`): a
+ * harness whose environment is generated from the profile acts on every field; the others take the
+ * model, and the effort levels they pass. */
+const warningsFor = (
+  harness: Harness,
+  support: HarnessProfileSupport,
+  fields: HarnessProfileFields,
+): readonly HarnessProfileWarning[] => {
   const unsupported = (field: UnsupportedHarnessProfileField, what: string): HarnessProfileWarning => ({
     kind: "unsupported-field",
     field,
     message: `${what} not supported for ${harness} yet`,
   });
   const warnings: HarnessProfileWarning[] = [];
-  if (harness === "opencode" && fields.effort !== undefined)
-    warnings.push(unsupported("effort", "effort is"));
-  if (harness === "claude" && fields.effort !== undefined && !isClaudeEffort(fields.effort)) {
+  const { efforts } = support;
+  if (fields.effort !== undefined && efforts === "none") warnings.push(unsupported("effort", "effort is"));
+  if (fields.effort !== undefined && Array.isArray(efforts) && !efforts.includes(fields.effort)) {
     warnings.push({
       kind: "unsupported-field",
       field: "effort",
-      message: `effort "${fields.effort}" is not one claude accepts (${CLAUDE_EFFORTS.join(", ")}): it is not passed`,
+      message: `effort "${fields.effort}" is not one ${support.program} accepts (${efforts.join(", ")}): it is not passed`,
     });
   }
-  if (harness === "antigravity" && fields.effort !== undefined && !isAntigravityEffort(fields.effort)) {
-    warnings.push({
-      kind: "unsupported-field",
-      field: "effort",
-      message: `effort "${fields.effort}" is not one agy accepts (${ANTIGRAVITY_EFFORTS.join(", ")}): it is not passed`,
-    });
-  }
-  if (fields.enabledModels !== undefined) warnings.push(unsupported("enabledModels", "enabledModels is"));
-  if (fields.instructions !== undefined) warnings.push(unsupported("instructions", "instructions are"));
-  for (const section of SECTION_NAMES) {
-    const value = fields[section];
-    if (value.mode !== undefined || value.include.length > 0 || value.exclude.length > 0) {
-      warnings.push(unsupported(section, `${section} are`));
+  if (!support.sections && fields.enabledModels !== undefined)
+    warnings.push(unsupported("enabledModels", "enabledModels is"));
+  if (!support.instructions && fields.instructions !== undefined)
+    warnings.push(unsupported("instructions", "instructions are"));
+  if (!support.sections) {
+    for (const section of SECTION_NAMES) {
+      const value = fields[section];
+      if (value.mode !== undefined || value.include.length > 0 || value.exclude.length > 0) {
+        warnings.push(unsupported(section, `${section} are`));
+      }
     }
   }
   return warnings;
@@ -296,10 +325,11 @@ const resolveChain = (
   const seen = new Set<string>([start.key]);
   let current = start;
   for (;;) {
-    // A user file without `basedOnHarnessProfile:` is based on the built-in `pi`: the plan calls
-    // pi the default environment, and a chain still has to end at a built-in.
+    // A user file without `basedOnHarnessProfile:` is based on the default harness's built-in: a
+    // chain still has to end at a built-in.
     const basedOn =
-      current.harnessProfile.basedOnHarnessProfile ?? (current.source === "builtin" ? undefined : "pi");
+      current.harnessProfile.basedOnHarnessProfile ??
+      (current.source === "builtin" ? undefined : discovery.harnesses.defaultBase);
     if (basedOn === undefined) break;
     const found = lookupHarnessProfile(discovery, basedOn, chainOf(links), current);
     if (Result.isFailure(found)) return Result.fail(found.failure);
@@ -322,12 +352,20 @@ const resolveChain = (
     (harness): harness is Harness => harness !== undefined,
   );
   const harnesses = [...new Set(declared)];
+  // A name no harness has is the error, before any switch: it is usually a profile's id written
+  // in `harness:`, and the sentence says so.
+  const unknown = harnesses.find((harness) => !discovery.harnesses.support.has(harness));
+  if (unknown !== undefined)
+    return Result.fail({ kind: "unknown-harness", harness: unknown, chain: chainOf(links) });
   const first = harnesses[0];
   const conflicting = harnesses.find((harness) => harness !== first);
   if (first === undefined) return Result.fail({ kind: "missing-harness", chain: chainOf(links) });
   if (conflicting !== undefined) {
     return Result.fail({ kind: "harness-switch", chain: chainOf(links), harnesses: [first, conflicting] });
   }
+  const support = discovery.harnesses.support.get(first);
+  if (support === undefined)
+    return Result.fail({ kind: "unknown-harness", harness: first, chain: chainOf(links) });
 
   let fields = emptyHarnessProfileFields;
   for (const link of [...links].reverse()) fields = mergeHarnessProfileFields(fields, link.harnessProfile);
@@ -343,7 +381,7 @@ const resolveChain = (
     harness: first,
     fields,
     chain: links.map(linkOf),
-    warnings: warningsFor(first, fields),
+    warnings: warningsFor(first, support, fields),
   });
 };
 
@@ -380,8 +418,10 @@ export const describeHarnessProfileError = (error: HarnessProfileResolutionError
       return `harness profile "${error.id}" names several files (${error.keys.join(", ")}); name one by its path or key`;
     case "cycle":
       return `harness profile chain loops: ${chain}`;
+    case "unknown-harness":
+      return `${error.chain.length === 0 ? "the profile" : `harness profile chain ${chain}`} runs harness "${error.harness}", which Corvi does not know: \`harness:\` names a program; to base a file on a harness profile, name it in \`basedOnHarnessProfile:\``;
     case "missing-harness":
-      return `the built-in end of ${chain} does not name a harness (pi, opencode or claude)`;
+      return `the built-in end of ${chain} does not name a harness`;
     case "harness-switch":
       // The usual way to see this is a file that declares a program instead of basing itself on
       // the built-in that runs it, so the sentence says what to write instead.

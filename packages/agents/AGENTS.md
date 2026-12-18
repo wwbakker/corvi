@@ -3,14 +3,15 @@
 ## Owns
 
 Corvi-facing agent vocabulary and models: subagent profiles and instances, harness profiles,
-scoped discovery, chain resolution, and the Pi agent-directory generator. Pure modules are
-browser-safe; OS access stays behind `src/node/**`.
+scoped discovery, chain resolution, and the harness contract every harness's implementation
+fulfils. It names no harness. Pure modules are browser-safe; OS access stays behind `src/node/**`.
 
 ## Does not own
 
 Terminal mechanics (that is `@corvi/terminals`), server wiring or HTTP (apps/server), the
-browser page (apps/web), or an agent's SDK types. A harness profile's fields are the contract;
-the generator writes the files, the server decides when.
+browser page (apps/web), or an agent's SDK types. Any one harness's implementation (each is its
+integration's, `@corvi/<harness>-harness`), and the list of them (the server's registry). A harness
+profile's fields are the contract; a harness's generator writes the files, the server decides when.
 
 ## Public entrypoints
 
@@ -19,36 +20,55 @@ the generator writes the files, the server decides when.
   the form and the text editor's completion read
 - `./harness-profile`, `./harness-profile-fields`, `./harness-profile-discovery`: harness-profile
   vocabulary, discovery, chains and warnings
-- `./environment-generation`: the pure plan (settings, mcp, AGENTS.md, symlinks, resolved view)
-- `./harness`, `./instance`, `./presenter`, `./transcripts`: the program launcher (including agy's
-  session-only trust, claude's resume-else-create — `--resume`, then `--session-id` only when that
-  fails, so a crash cannot fork a second session — and the bytes that type a turn into a pane whose
-  harness has no relay inside) and derived state
-- `./claude-trust`: which directories a claude Corvi starts is trusted for in Claude Code's
-  configuration (the changes root, and a repository root under it) and which entries under the
-  changes root are forgotten; `./node`'s `trustClaudeDirectory` reads and writes the file, and
-  `claudeAccountEnvironment` resolves the `CLAUDE_CONFIG_DIR` of the Omarchy account a claude
-  will run as
-- `./transcripts`: also the live sessions a change's harness windows can resume
-  (`AgentTranscripts.sessions`), read from the harnesses' own stores without copying them
-- `./node`: profile readers, the instance store, transcripts and the generator's I/O, and where
-  Corvi's Claude Code plugin is (`corviClaudePluginDir`, `claudePluginDirs` for the pane's
-  `CLAUDE_CODE_PLUGIN_DIRS`)
+- `./harness`, `./instance`, `./presenter`, `./transcripts`: what every harness shares (the bytes
+  that type a turn into a pane, a pasted prompt), instances and their derived state, and the
+  transcripts service with its pure helpers
+- `./harnesses`: the harness contract (`HarnessImplementation`), `harnessRegistry` (which builds
+  a registry from a list of implementations, the default first) and the shell helpers the
+  implementations share. This package knows no harness: each one's implementation lives in its own
+  integration (`integrations/<harness>/harness`, `@corvi/<harness>-harness`), and the server's
+  registry (`apps/server/src/harnesses/registry.ts`) lists them
+- `./environment-generation`, `./paths`: what a harness with a generated environment shares —
+  scope roots, the generated and state directories, the resolved view's types, path entries and
+  their resolution
+- `./node`: profile readers, the instance store, the transcripts layer over the harnesses' stores
+  (`transcriptsLayer`), Corvi's MCP server for a pane, the global extension links, and the file
+  helpers the implementations share (atomic writes, transcript files)
+
+## Adding a harness
+
+A harness lives in its own integration, beside the code that runs inside its program:
+
+- `integrations/<id>/harness/` is the package `@corvi/<id>-harness` (in `architecture.json`, depending
+  on `@corvi/agents` and `@corvi/contracts`). Its `./node` entrypoint exports one
+  `HarnessImplementation`; pure modules sit in `src/`, Node ones in `src/node/`, tests in `test/`.
+- Its built-in profiles are `profiles/<id>.harness.md` (and any others it ships), named by the
+  implementation's `builtinProfiles`.
+- Add it to `HARNESSES` in `apps/server/src/harnesses/registry.ts` and to the server's
+  dependencies.
+
+Nothing else names it: `bun run boundaries` fails on a harness id or program named in code
+anywhere else in `apps/*` or `packages/*` `src/` (`scripts/harness-names.ts`). A member a harness
+does not have is said (`resume: "none"`, `transcripts: "none"`, `efforts: "none"`), not left out.
+The test harness in `test/support/echoHarness.ts` is the smallest complete one.
 
 ## Invariants
 
 - Parsing is pure and total; discovery skips a malformed file with its reasons.
-- The shipped subagent and harness profiles are read where they ship, as the built-in source, by
+- The shipped subagent profiles, and each harness's built-in profiles, are read where they ship, as the built-in source, by
   file name (`builtin:reviewer`).
-- Built-in harness-profile ids are chain ends and cannot be replaced by a user file.
+- Built-in harness-profile ids are chain ends and cannot be replaced by a user file. A file without
+  a base is based on the default harness's built-in profile.
+- A harness id parses as any non-empty string: which harnesses there are is the registry's, and
+  discovery reports a chain on a harness it does not have (`unknown-harness`).
 - `harness:` names the program; `basedOnHarnessProfile:` names the profile. One key, one meaning.
 - `enabled` belongs to the file, never the chain: a harness profile turned off still resolves as a
   base, and discovery keeps off files (they still shadow their id); offering is the caller's.
 - The generated plan is the single answer the launch writes and the page shows; names and
   paths resolve against the base agent directory and `~/.agents/skills`.
 - Writes are atomic per file and symlinks are swapped by rename.
-- Claude Code's configuration is only ever changed under the changes root, only when an entry
-  differs, and never replaced when it is not a JSON object.
+- A harness's copied transcripts read without its store (`transcripts.copies`), so an archive
+  stays readable on a machine where that harness is no longer used.
 
 ## Verification
 

@@ -11,8 +11,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmod, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import { launchOf, opencodeWindowLaunch } from "@corvi/agents/harness";
-import { opencodeConfigContent, opencodeModelEnvironment } from "@corvi/agents/node";
+import { opencode } from "@corvi/opencode-harness/node";
 import { budget, waitFor } from "@corvi/test-support/wait";
 import { testTempDir } from "../helpers.ts";
 
@@ -175,8 +174,7 @@ withOpencode(
     inPane(
       "subagent",
       (cwd) => {
-        const launch = launchOf({
-          harness: "opencode",
+        const launch = opencode.subagent.launch({
           sessionId: SESSION,
           label: "Reviewer",
           cwd,
@@ -210,25 +208,32 @@ withOpencode(
   "a window's opencode takes its model, question and subagent settings from the pane, and runs an inbox notice",
   async () => {
     const questions = { CORVI_QUESTIONS: "corvi" };
-    const { OPENCODE_CONFIG_CONTENT: layer } = opencodeModelEnvironment(undefined, "fake/other");
+    // The model's config layer, as a profile with `model:` gives it (`profileVariables`).
+    const layer = JSON.stringify({ model: "fake/other" });
     requests.length = 0;
     await inPane(
       "window",
       (cwd) => {
         // As Corvi opens a window that starts on a prompt (`harnessWindowCommand`).
-        const launch = opencodeWindowLaunch({
-          sessionId: "ses_corvicontractwindow",
-          cwd,
+        const command = opencode.windowCommand({
+          directory: cwd,
           model: "fake/other",
           prompt: "Fix the login",
+          tools: { questions: "corvi", ownSubagents: false },
           // The plugin is linked here, as `bun run extension:install:opencode` links it.
-          submittedBy: "plugin",
+          newSession: { id: "ses_corvicontractwindow", extensionInstalled: true },
         });
-        return [launch.command, ...launch.args];
+        return ["sh", "-c", command];
       },
       {
         ...questions,
-        OPENCODE_CONFIG_CONTENT: opencodeConfigContent(layer, questions, { ownSubagents: false }) ?? "",
+        // As every pane's environment is made: the layer, with Corvi's MCP server and the pane's
+        // tools over it.
+        OPENCODE_CONFIG_CONTENT:
+          opencode.paneEnvironment(
+            { OPENCODE_CONFIG_CONTENT: layer },
+            { ownSubagents: false, mcpEnvironment: questions },
+          ).OPENCODE_CONFIG_CONTENT ?? "",
       },
       async ({ dir }) => {
         await waitFor(

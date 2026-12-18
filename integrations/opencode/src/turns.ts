@@ -3,7 +3,7 @@
  * shared relay loop in `./relay-core.ts`.
  *
  * Corvi starts a subagent's opencode on a session it made for it and names that session in
- * `CORVI_OPENCODE_SESSION_ID` (`@corvi/agents/harness`).
+ * `CORVI_OPENCODE_SESSION_ID` (`@corvi/opencode-harness`, `src/launch.ts`).
  */
 import type { HostEvent, PluginContext } from "./host.ts";
 import { abortableSleep, relayLoop, type Exec, type FailedRun } from "./relay-core.ts";

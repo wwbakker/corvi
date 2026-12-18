@@ -6,8 +6,41 @@
  * `bun run sandbox:server` (`scripts/sandbox-server.ts`), so a test server and a sandbox are
  * isolated by the same list — a variable added here isolates both.
  */
-import { join } from "node:path";
+import { accessSync, constants, mkdirSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { isolatedEnv, withoutPaneVariables } from "./isolation.ts";
+
+/** The programs of the harnesses Corvi ships, as their implementations declare them
+ * (`integrations/<harness>/harness/src`): this package imports no workspace, so they are written
+ * out, and apps/server/test/harnessAvailability.test.ts pins them to the server's registry. */
+export const HARNESS_PROGRAMS = ["pi", "claude", "opencode", "agy"] as const;
+
+const onPath = (program: string, path: string): boolean =>
+  path
+    .split(delimiter)
+    .filter((dir) => dir !== "")
+    .some((dir) => {
+      try {
+        accessSync(join(dir, program), constants.X_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+
+/** `path` with a stand-in for each harness program it does not have, in a folder under `tmp`
+ * placed last: a server then offers every harness on every machine, as one with all of them
+ * installed would, so what a test sees does not depend on what the machine has. A program that
+ * is installed stays the real one. A stand-in does nothing and exits 0. For test servers only
+ * (`startTestServer`): a sandbox server is where real agents are tried. */
+export const withHarnessStandIns = (tmp: string, path: string): string => {
+  const missing = HARNESS_PROGRAMS.filter((program) => !onPath(program, path));
+  if (missing.length === 0) return path;
+  const bin = join(tmp, "harness-bin");
+  mkdirSync(bin, { recursive: true });
+  for (const program of missing) writeFileSync(join(bin, program), "#!/bin/sh\n", { mode: 0o755 });
+  return path === "" ? bin : `${path}${delimiter}${bin}`;
+};
 
 /** Environment for a spawned test server: the OS picks the port (`CORVI_PORT=0`), and every
  * path is the file's own tmp dir, so parallel workers share nothing — not the changes, the

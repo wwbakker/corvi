@@ -1551,10 +1551,12 @@ test("subagent profile list names the keys create takes, and never a shipped pro
 test("harness list names the programs, and profile list/show name the profiles", async () => {
   const programs = capture();
   expect(await run(["--server", baseUrl, "harness", "list", "--json"], programs.io)).toBe(0);
+  // The server's catalog: each harness with its built-in profile and whether it can run there.
   const foundPrograms = JSON.parse(programs.out.join("")) as {
-    harnesses: { harness: string; profile: string }[];
+    harnesses: { id: string; builtinProfile: string; installed: boolean; enabled: boolean }[];
   };
-  expect(foundPrograms.harnesses.map((one) => one.harness).sort()).toEqual([
+  expect(foundPrograms.harnesses.every((one) => one.builtinProfile === `builtin:${one.id}`)).toBe(true);
+  expect(foundPrograms.harnesses.map((one) => one.id).sort()).toEqual([
     "antigravity",
     "claude",
     "opencode",
@@ -1583,6 +1585,28 @@ test("harness list names the programs, and profile list/show name the profiles",
   expect(shown.view?.chain[0]?.id).toBe("pi");
   expect(shown.view?.generatedDir).toContain(`/harnesses/${CHANGE_ID}/builtin/pi`);
   expect(shown.view?.sections.extensions.items.length ?? 0).toBeGreaterThan(0);
+
+  // A profile whose harness is turned off says why, in the text a person reads.
+  const view = (await (await fetch(`${baseUrl}/api/settings`)).json()) as { file: Record<string, unknown> };
+  const put = (file: Record<string, unknown>): Promise<Response> =>
+    fetch(`${baseUrl}/api/settings`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(file),
+    });
+  expect((await put({ ...view.file, disabledHarnesses: ["opencode"] })).status).toBe(200);
+  try {
+    const off = capture();
+    expect(
+      await run(
+        ["--server", baseUrl, "--change", CHANGE_ID, "harness", "profile", "show", "builtin:opencode"],
+        off.io,
+      ),
+    ).toBe(0);
+    expect(off.out.join("")).toContain("cannot run: opencode is turned off in Settings › Harnesses");
+  } finally {
+    expect((await put(view.file)).status).toBe(200);
+  }
 });
 
 test("an action file in a workspace is listed with its type's key and shows up as a runnable action", async () => {

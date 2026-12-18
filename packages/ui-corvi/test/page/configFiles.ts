@@ -16,7 +16,7 @@ import { Result } from "effect";
 import { parseActionFile } from "@corvi/actions/model";
 import { builtinActionsDir } from "@corvi/actions/node";
 import { parseHarnessProfileFile } from "@corvi/agents/harness-profile";
-import { builtinHarnessProfilesDir, builtinSubagentProfilesDir } from "@corvi/agents/node";
+import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { parseSubagentProfileFile } from "@corvi/agents/subagent-profile";
 import { checkTemplateText } from "@corvi/change-workflow/discovery";
 import { parseWorkflowStepFile, templateTurnedOff } from "@corvi/change-workflow/model";
@@ -54,21 +54,32 @@ export type FakeConfigFiles = {
   readonly moves: () => readonly { readonly from: string; readonly to: string; readonly rewrite: boolean }[];
 };
 
+/** The built-in harness profiles the fake ships. The real ones ship with each harness's integration,
+ * which the page never imports: these stand for them, in their shape. */
+const SHIPPED_HARNESS_PROFILES: readonly [string, string][] = [
+  ["pi.harness.md", "---\nlabel: Pi\nharness: pi\n---\nThe pi agent, with its own extensions and skills.\n"],
+  [
+    "pi-bare.harness.md",
+    "---\nlabel: Bare Pi\nbasedOnHarnessProfile: pi\nextensions: { mode: none }\nskills: { mode: none }\n---\nPi without extensions or skills.\n",
+  ],
+  ["claude.harness.md", "---\nlabel: Claude Code\nharness: claude\n---\nClaude Code.\n"],
+];
+
 /** The shipped files, flat by name, as the server reads them where they ship. */
 const shippedFiles = (): [string, string][] =>
   [
-    builtinActionsDir(),
-    builtinHarnessProfilesDir(),
-    builtinSubagentProfilesDir(),
-    builtinWorkflowStepsDir(),
-    builtinWorkflowTemplatesDir(),
-  ]
-    .flatMap((dir) =>
+    ...[
+      builtinActionsDir(),
+      builtinSubagentProfilesDir(),
+      builtinWorkflowStepsDir(),
+      builtinWorkflowTemplatesDir(),
+    ].flatMap((dir) =>
       readdirSync(dir)
         .filter((name) => typeOf(name) !== undefined)
         .map((name): [string, string] => [name, readFileSync(join(dir, name), "utf8")]),
-    )
-    .sort(([a], [b]) => a.localeCompare(b));
+    ),
+    ...SHIPPED_HARNESS_PROFILES,
+  ].sort(([a], [b]) => a.localeCompare(b));
 
 const placeKey = (place: FakePlace): string =>
   place === "builtin" ? "builtin" : `workspace:${place.workspace}`;

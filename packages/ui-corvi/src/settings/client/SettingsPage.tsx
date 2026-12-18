@@ -11,6 +11,7 @@ import {
 import type { Settings, SettingsView } from "../model.ts";
 import { ExtensionToggles } from "./SettingsFields.tsx";
 import { RemoteAccessSection } from "./RemoteAccessSection.tsx";
+import { HarnessesSection } from "./HarnessesSection.tsx";
 import { DevicesSection } from "./DevicesSection.tsx";
 import { AppearanceSection } from "./AppearanceSection.tsx";
 import { ContextsSection } from "./ContextsSection.tsx";
@@ -161,6 +162,11 @@ export function SettingsPage({
     setBagValue,
     dropBagValue,
   } = scopeDraft({ draft, effective, selectedScope, lock, set });
+  // The workspace the server knows: one added in this draft and not saved yet has no files or
+  // settings there to ask about.
+  const savedWorkspaceId = view.effective.workspaces.some((saved) => saved.id === workspace?.id)
+    ? workspace?.id
+    : undefined;
 
   // The extensions with a page of their own, in the order they loaded. They sit in the tree at
   // every scope: whether one is enabled in a workspace decides what its page says, not whether
@@ -180,6 +186,7 @@ export function SettingsPage({
         { id: "ideation", label: "Ideation" },
         { id: "environment", label: "Environment" },
         { id: "harness-defaults", label: "Harness profile defaults" },
+        { id: "harnesses", label: "Harnesses" },
       ],
     },
     {
@@ -400,13 +407,17 @@ export function SettingsPage({
               {selectedId === "ideation" && <IdeationSection scope={sectionScope} />}
 
               {selectedId === "harness-defaults" && (
-                <HarnessProfileDefaultsSection scope={sectionScope} workspaceId={workspace?.id} />
+                <HarnessProfileDefaultsSection scope={sectionScope} savedWorkspaceId={savedWorkspaceId} />
               )}
               {selectedId === "environment" && (
                 <EnvironmentSection scope={sectionScope} inheritedEnv={draft.env ?? effective.env} />
               )}
 
               {selectedId === "devices" && <DevicesSection />}
+
+              {selectedId === "harnesses" && (
+                <HarnessesSection scope={sectionScope} savedWorkspaceId={savedWorkspaceId} revision={view} />
+              )}
 
               {selectedId === "remoteAccess" && (
                 <RemoteAccessSection

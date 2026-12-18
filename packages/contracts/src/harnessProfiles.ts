@@ -7,11 +7,11 @@ import { Schema } from "effect";
 
 import { TerminalWindowSchema } from "./api.ts";
 import { ConfigFileSourceSchema } from "./configFiles.ts";
-import { TranscriptHarness } from "./transcripts.ts";
+import { HarnessId } from "./transcripts.ts";
 
-/** A harness: the program a pane runs. Pi is first: it is the one Corvi generates an environment for. */
-export const Harness = Schema.Literals(["pi", "opencode", "claude", "antigravity"]);
-export type Harness = typeof Harness.Type;
+/** A harness: the program a pane runs, by its id in the server's registry. */
+export const Harness = HarnessId;
+export type Harness = HarnessId;
 
 /** Where a harness profile file was discovered. Built-in files ship with Corvi; a repository file lives
  * in one of the change's checkouts. */
@@ -120,6 +120,10 @@ export const HarnessProfileSummarySchema = Schema.Struct({
   /** Present, and `false`, only for a profile turned off: selectors leave it out unless it is
    * the one already selected. */
   enabled: Schema.optional(Schema.Literal(false)),
+  /** Why the profile's harness cannot run on this machine (not installed, or turned off in
+   * Settings › Harnesses), when it cannot: selectors leave it out unless it is the one already
+   * selected, as they do a profile turned off. */
+  unavailable: Schema.optional(Schema.String),
   view: Schema.optional(HarnessProfileViewSchema),
   problem: Schema.optional(Schema.String),
 });
@@ -132,6 +136,12 @@ export const HarnessProfileSelectionSchema = Schema.Struct({
   subagentHarnessProfile: Schema.optional(Schema.String),
   userDefault: Schema.String,
   subagentDefault: Schema.String,
+  /** Why `userDefault` is another harness's built-in here: the default harness is turned off or
+   * not installed, so the first one that can run answers instead. Absent when the default is
+   * configured, or is the default harness's. */
+  userDefaultNote: Schema.optional(Schema.String),
+  /** The same, for `subagentDefault`. */
+  subagentDefaultNote: Schema.optional(Schema.String),
 });
 export type HarnessProfileSelectionDto = typeof HarnessProfileSelectionSchema.Type;
 
@@ -145,7 +155,7 @@ export type HarnessProfileListResponseDto = typeof HarnessProfileListResponseSch
 /** A session a new harness window resumes instead of starting one: the harness it belongs to,
  * which must be the profile's, and the id that harness resumes it by. */
 export const ResumeHarnessSessionSchema = Schema.Struct({
-  harness: TranscriptHarness,
+  harness: HarnessId,
   sessionId: Schema.String.pipe(Schema.check(Schema.isMinLength(1))),
 });
 export type ResumeHarnessSessionDto = typeof ResumeHarnessSessionSchema.Type;
@@ -175,3 +185,36 @@ export const HarnessProfileChoicesResponseSchema = Schema.Struct({
   skipped: Schema.Array(Schema.Struct({ key: Schema.String, reasons: Schema.Array(Schema.String) })),
 });
 export type HarnessProfileChoicesResponseDto = typeof HarnessProfileChoicesResponseSchema.Type;
+
+/** One harness as the server that runs it knows it: what it is, what it takes, and whether it can
+ * be offered here. The page and the CLI learn the harnesses from this list, never by name. */
+export const HarnessCatalogEntrySchema = Schema.Struct({
+  id: HarnessId,
+  label: Schema.String,
+  /** The program its launches run. */
+  program: Schema.String,
+  /** Its built-in harness profile's key (`builtin:<id>`). */
+  builtinProfile: Schema.String,
+  /** Whether it is the harness a change runs when nothing names one. */
+  default: Schema.Boolean,
+  /** The effort levels it passes, `none` when it takes none, `any` when every level reaches it. */
+  efforts: Schema.Union([Schema.Array(Schema.String), Schema.Literals(["none", "any"])]),
+  /** Whether a session of it can be resumed by id. */
+  resumes: Schema.Boolean,
+  /** Whether its program is on the PATH a pane on this machine gets. */
+  installed: Schema.Boolean,
+  /** Where the program was found, when it was. */
+  programPath: Schema.optional(Schema.String),
+  /** Whether it is on in Settings › Harnesses (`disabledHarnesses`). */
+  enabled: Schema.Boolean,
+  /** Why it is not offered, when it is not: not installed, or turned off. */
+  unavailable: Schema.optional(Schema.String),
+});
+export type HarnessCatalogEntryDto = typeof HarnessCatalogEntrySchema.Type;
+
+export const HarnessCatalogResponseSchema = Schema.Struct({
+  harnesses: Schema.Array(HarnessCatalogEntrySchema),
+  /** Why the entry marked `default` is not the first harness: that one cannot run here. */
+  defaultNote: Schema.optional(Schema.String),
+});
+export type HarnessCatalogResponseDto = typeof HarnessCatalogResponseSchema.Type;

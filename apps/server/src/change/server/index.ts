@@ -3,8 +3,8 @@
  * per operation. Routes and other core modules enter here; the module's own files import each
  * other (and the store) directly, which is what keeps this barrel cycle-free.
  *
- * The client half (`../client/`) has its own entry points and is not re-exported here: a
- * server barrel pulled into the browser bundle would drag the filesystem and the CLIs with it.
+ * The client half is the page's (`@corvi/ui-corvi`) and is not re-exported here: a server barrel
+ * pulled into the browser bundle would drag the filesystem and the CLIs with it.
  */
 export { applyPatch } from "../model.ts";
 

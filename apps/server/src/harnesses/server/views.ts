@@ -16,7 +16,9 @@ import {
   EnvironmentGenerationError,
   type EnvironmentView,
 } from "@corvi/agents/environment-generation";
-import { previewEnvironment } from "@corvi/agents/node";
+import { implementationOf } from "./implementation.ts";
+import { workspaceOf } from "../../workspace/server/index.ts";
+import { currentAvailabilityInputs, withAvailability } from "./availability.ts";
 import type {
   HarnessProfileListResponseDto,
   HarnessProfileSummaryDto,
@@ -93,14 +95,18 @@ const summaryOf = (
 ): Effect.Effect<HarnessProfileSummaryDto> =>
   Effect.gen(function* () {
     const base = summaryBase(resolved);
-    // opencode has no generated Pi environment yet: the summary still names it and its model.
-    if (resolved.harness !== "pi") return base;
-    const preview = yield* previewEnvironment({
-      stateDir: stateDir(),
-      changeId: change.id,
-      harnessProfile: resolved,
-      ...(scopeBase === undefined ? {} : { scopeBase }),
-    }).pipe(Effect.result);
+    // A harness without a generated environment has no view: the summary still names it and its
+    // model.
+    const generator = implementationOf(resolved.harness).generatedEnvironment;
+    if (generator === undefined) return base;
+    const preview = yield* generator
+      .preview({
+        stateDir: stateDir(),
+        changeId: change.id,
+        harnessProfile: resolved,
+        ...(scopeBase === undefined ? {} : { scopeBase }),
+      })
+      .pipe(Effect.result);
     return Result.isSuccess(preview)
       ? { ...base, view: viewDto(preview.success.view) }
       : { ...base, problem: previewError(preview.failure) };
@@ -137,8 +143,9 @@ const listOf = (
         : summaryBase(resolved.success);
       summaries.push(found.harnessProfile.enabled ? summary : { ...summary, enabled: false });
     }
+    const availability = currentAvailabilityInputs(workspaceOf(change));
     return {
-      harnessProfiles: summaries,
+      harnessProfiles: summaries.map((summary) => withAvailability(summary, availability)),
       skipped: discovery.skipped.map((file) => ({ key: file.key, reasons: [...file.reasons] })),
       selection: harnessProfileSelectionFor(change),
     };

@@ -63,13 +63,19 @@ export const findWorkspaceDirs = (root: string = process.cwd()): readonly string
       if (existsSync(join(root, clean, "package.json"))) dirs.add(clean);
       continue;
     }
-    if (!clean.endsWith("/*") || clean.slice(0, -2).includes("*"))
+    // One `*` stands for one directory level, at the end (`integrations/*`) or inside
+    // (`integrations/*/harness`).
+    const parts = clean.split("/");
+    const star = parts.indexOf("*");
+    if (parts.filter((part) => part.includes("*")).length !== 1 || star === -1)
       throw new Error(`unsupported workspace pattern: ${pattern}`);
-    const parent = clean.slice(0, -2);
+    const parent = parts.slice(0, star).join("/");
+    const rest = parts.slice(star + 1);
     if (!existsSync(join(root, parent))) continue;
-    for (const entry of readdirSync(join(root, parent), { withFileTypes: true }))
-      if (entry.isDirectory() && existsSync(join(root, parent, entry.name, "package.json")))
-        dirs.add(`${parent}/${entry.name}`);
+    for (const entry of readdirSync(join(root, parent), { withFileTypes: true })) {
+      const dir = [parent, entry.name, ...rest].join("/");
+      if (entry.isDirectory() && existsSync(join(root, dir, "package.json"))) dirs.add(dir);
+    }
   }
   return [...dirs].sort();
 };

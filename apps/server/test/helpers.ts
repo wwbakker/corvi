@@ -10,7 +10,7 @@ import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { testRun, testTempBase, testTempDir } from "@corvi/test-support/temp";
 import { isolatedEnv } from "@corvi/test-support/isolation";
-import { followServerUrl, serverEnv } from "@corvi/test-support/server";
+import { followServerUrl, serverEnv, withHarnessStandIns } from "@corvi/test-support/server";
 import { Effect, Exit, Layer, Result, Schema, Scope } from "effect";
 import { TestClock, TestConsole } from "effect/testing";
 import type { Workspace } from "../src/workspace/server/index.ts";
@@ -286,7 +286,12 @@ export const startTestServer = async (
 ): Promise<{ server: ReturnType<typeof Bun.spawn>; url: string }> => {
   const server = Bun.spawn(["node", "apps/server/src/server.ts", `--corvi-test-run=${testRun()}`], {
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-    env: serverEnv(tmp, options.env),
+    // Every harness offered, whatever this machine has installed; a test that wants one missing
+    // passes its own PATH.
+    env: serverEnv(tmp, {
+      ...(options.env?.PATH === undefined ? { PATH: withHarnessStandIns(tmp, process.env.PATH ?? "") } : {}),
+      ...options.env,
+    }),
     stdout: "pipe",
     stderr: options.stderr ?? (process.env.CORVI_TEST_LOUD ? "inherit" : "ignore"),
   });

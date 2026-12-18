@@ -8,8 +8,11 @@ import { archiveRoot, root } from "../src/change/server/store.ts";
 import { isRunToken, testTempBase, testTempDir } from "@corvi/test-support/temp";
 import { Effect } from "effect";
 import { stateDir, workspacesDataDir } from "@corvi/configuration/node";
-import { claudeGlobalConfigFile } from "@corvi/agents/claude-trust";
-import { defaultExtensionDirs, opencodeDatabase, piSessionRoots } from "@corvi/agents/node";
+import { HARNESSES } from "../src/harnesses/registry.ts";
+import { claudeGlobalConfigFile } from "@corvi/claude-harness/node";
+import { opencodeDatabase } from "@corvi/opencode-harness/node";
+import { piSessionRoots } from "@corvi/pi-harness/node";
+import { defaultExtensionDirs } from "@corvi/agents/node";
 import { commitIn, runSh, runShResult, withEnv } from "./helpers.ts";
 
 /**
@@ -51,8 +54,9 @@ test("the suite runs against its own tree, never the user's", async () => {
   // Starting claude writes workspace trust into Claude Code's configuration: the run's, not the user's.
   expect(inTestTemp(claudeGlobalConfigFile(process.env, homedir()))).toBe(true);
   // Corvi's global agent extension links: a server inspects them, and the app repoints them.
-  const dirs = defaultExtensionDirs();
-  for (const dir of [dirs.opencode, dirs.antigravity]) expect(inTestTemp(dir)).toBe(true);
+  const dirs = Object.values(defaultExtensionDirs(HARNESSES.globalExtensions));
+  expect(dirs.length).toBeGreaterThan(0);
+  for (const dir of dirs) expect(inTestTemp(dir)).toBe(true);
   // And the run is attributable: its token is the shape scripts/clean-test.ts reads, so a
   // crashed run's resources can be swept without touching a live one's.
   expect(isRunToken(process.env.CORVI_TEST_RUN ?? "")).toBe(true);

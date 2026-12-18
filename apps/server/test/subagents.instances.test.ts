@@ -54,7 +54,7 @@ import { AWAIT_INSTRUCTIONS } from "../src/subagents/server/prompt.ts";
 import { changeDir, writeChange } from "../src/change/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import { budget, captureErrors, testTempDir, until, waitFor, withEnv, withRuntime } from "./helpers.ts";
-import { configPath } from "../src/workspace/server/index.ts";
+import { configPath, reloadConfigSync } from "../src/workspace/server/index.ts";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { changeOwner } from "../src/terminals/server/owner.ts";
 
@@ -1847,4 +1847,42 @@ test("await --all ranks failed under interrupted and over ready", async () => {
     (await run(awaitReady(own, { ids, mode: "all" }))).status;
   expect(await settled([failed, ready])).toBe("failed");
   expect(await settled([interrupted, failed, ready])).toBe("interrupted");
+});
+
+test("a subagent is not started on a harness turned off, nor on one Corvi does not have", async () => {
+  const own = await isolatedChange();
+  const recordOn = async (harness: string): Promise<string> => {
+    const id = `${harness}-${Math.random().toString(36).slice(2, 8)}`;
+    const record: SubagentRecord = {
+      id,
+      changeId: own.id,
+      profile: "workspace:subagents/reviewer",
+      label: "Reviewer",
+      harness,
+      createdBy: "orchestrator",
+      createdAt: new Date().toISOString(),
+      log: [],
+    };
+    await run(createInstance(changeDir(own), record));
+    return id;
+  };
+  const before = await readFile(configPath(), "utf8").catch(() => undefined);
+  await writeFile(
+    configPath(),
+    JSON.stringify({ ...JSON.parse(before ?? "{}"), disabledHarnesses: ["claude"] }),
+  );
+  reloadConfigSync();
+  try {
+    // Refused by the server's own launcher before anything is opened.
+    await expect(run(openSubagent(own, await recordOn("claude")))).rejects.toThrow(
+      "Claude Code is turned off in Settings › Harnesses",
+    );
+    await expect(run(openSubagent(own, await recordOn("gone")))).rejects.toThrow(
+      'unknown harness "gone": Corvi has no such harness',
+    );
+  } finally {
+    if (before === undefined) await rm(configPath(), { force: true });
+    else await writeFile(configPath(), before);
+    reloadConfigSync();
+  }
 });

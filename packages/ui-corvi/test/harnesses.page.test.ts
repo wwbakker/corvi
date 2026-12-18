@@ -5,6 +5,7 @@ import type {
   HarnessProfileSummaryDto,
 } from "@corvi/contracts/harness-profiles";
 import { budget } from "@corvi/test-support/wait";
+import { change, settings } from "./page/answers.ts";
 import { CHANGE } from "./page/server.ts";
 import { fakeConfigFiles } from "./page/configFiles.ts";
 import { openConfigFile } from "./page/configuration.ts";
@@ -183,6 +184,140 @@ test.skipIf(!usable)(
     await bad.waitFor({ state: "attached", timeout: budget(10_000) });
     expect(await bad.count()).toBe(1);
     expect(await bad.isDisabled()).toBe(true);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "Settings defaults leave out a profile whose harness cannot run, and mark a selected one with why",
+  async () => {
+    const reason = "Claude Code is not installed here: `claude` is not on the PATH Corvi's panes get";
+    const choices: HarnessProfileChoicesResponseDto = {
+      harnessProfiles: [
+        { key: "builtin:pi", id: "pi", source: "builtin", label: "Pi", harness: "pi" },
+        {
+          key: "builtin:claude",
+          id: "claude",
+          source: "builtin",
+          label: "Claude Code",
+          harness: "claude",
+          unavailable: reason,
+        },
+      ],
+      skipped: [],
+    };
+    const page = await open("/settings#harness-defaults", {
+      answers: {
+        "/api/harness-profiles": choices,
+        "/api/settings": {
+          ...settings,
+          file: { ...settings.file, harnessProfileDefaults: { user: "builtin:claude" } },
+        },
+      },
+    });
+    await page.waitForSelector("text=Harness profile defaults");
+    // Selected already: still shown, so it can be changed, with why it cannot run.
+    const selected = page.getByLabel("Shell panes").locator("option", { hasText: "Claude Code" });
+    await selected.waitFor({ state: "attached", timeout: budget(10_000) });
+    expect(await selected.textContent()).toContain(reason);
+    // Not selected: not offered.
+    await page
+      .getByLabel("New subagents")
+      .locator("option", { hasText: "Pi" })
+      .first()
+      .waitFor({
+        state: "attached",
+        timeout: budget(10_000),
+      });
+    expect(await page.getByLabel("New subagents").locator("option", { hasText: "Claude Code" }).count()).toBe(
+      0,
+    );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "typing harness: in a harness profile offers the server's harnesses",
+  async () => {
+    const files = fakeConfigFiles({ workspaces: { default: [["harnesses/review-env.harness.md", source]] } });
+    const page = await open("/configuration", {
+      answers: { [`/api/changes/${CHANGE.id}/harness-profiles`]: forChange },
+      handle: files.handle,
+    });
+    await openConfigFile(page, "default/harnesses/review-env.harness.md");
+    // The catalog answers after the editor opens: its ids must still reach the Text view.
+    await page.locator(".cm-content .cm-line", { hasText: "label: Review environment" }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("harness: ");
+    await page.keyboard.press("Control+Space");
+    const offered = page.locator(".cm-tooltip-autocomplete li");
+    await offered.first().waitFor({ timeout: budget(10_000) });
+    // The editor sorts what it offers.
+    expect((await offered.allTextContents()).sort()).toEqual(["claude", "pi"]);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the change's selects say why a default moved, each for its own kind, and mark a selected profile that cannot run",
+  async () => {
+    const note = "Pi is turned off in Settings › Harnesses, so Claude Code is the default";
+    const reason = "Pi is turned off in Settings › Harnesses";
+    const listed: HarnessProfileListResponseDto = {
+      harnessProfiles: [
+        { key: "builtin:pi", id: "pi", source: "builtin", label: "Pi", harness: "pi", unavailable: reason },
+        { key: "builtin:claude", id: "claude", source: "builtin", label: "Claude Code", harness: "claude" },
+      ],
+      skipped: [],
+      // Shell panes take the built-in default; new subagents a configured one, so they have no note.
+      selection: { userDefault: "builtin:claude", subagentDefault: "builtin:pi", userDefaultNote: note },
+    };
+    const page = await open(`/changes/${CHANGE.id}`, {
+      answers: {
+        [`/api/changes/${CHANGE.id}/harness-profiles`]: listed,
+        "/api/changes": [{ ...change, subagentHarnessProfile: "builtin:pi" }],
+        [`/api/changes/${CHANGE.id}`]: { ...change, subagentHarnessProfile: "builtin:pi" },
+      },
+    });
+    await page.locator(".change-bar button", { hasText: "Actions" }).click();
+    await page.locator(".change-bar .menu-items").getByRole("button", { name: "Harness profiles…" }).click();
+    const dialog = page.getByRole("dialog", { name: "change harness profiles" });
+    const user = dialog.locator("label", { has: page.getByLabel("change user harness") });
+    await user.locator(".hint").waitFor({ timeout: budget(10_000) });
+    expect(await user.locator(".hint").textContent()).toBe(`${note}.`);
+    const subagents = dialog.locator("label", { has: page.getByLabel("subagent harness", { exact: true }) });
+    expect(await subagents.locator(".hint").count()).toBe(0);
+    // The subagent profile selected for the change cannot run: still shown, with why.
+    const selected = page
+      .getByLabel("subagent harness", { exact: true })
+      .locator("option", { hasText: "Pi" })
+      .last();
+    expect(await selected.textContent()).toContain(reason);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the docs beside a harness profile say why it cannot run here",
+  async () => {
+    const reason = "Pi is turned off in Settings › Harnesses";
+    const files = fakeConfigFiles({ workspaces: { default: [["harnesses/review-env.harness.md", source]] } });
+    const page = await open("/configuration", {
+      answers: {
+        [`/api/changes/${CHANGE.id}/harness-profiles`]: {
+          ...forChange,
+          harnessProfiles: forChange.harnessProfiles.map((one) =>
+            one.key === reviewEnv.key ? { ...one, unavailable: reason } : one,
+          ),
+        },
+      },
+      handle: files.handle,
+    });
+    await openConfigFile(page, "default/harnesses/review-env.harness.md");
+    const banner = page.locator(".harness-docs .error-banner", { hasText: reason });
+    await banner.waitFor({ timeout: budget(10_000) });
+    expect(await banner.count()).toBe(1);
   },
   60_000,
 );

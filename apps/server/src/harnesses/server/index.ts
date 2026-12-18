@@ -1,7 +1,7 @@
 /** The harness-profile server's public face for the modules that launch panes: the change's
  * discovery and pane environments, plus the resolver a create and a reopen share.
  *
- * The pages and routes read `./files.ts`, `./views.ts` and `./choices.ts` directly; keeping this
+ * The pages and routes read `./views.ts` and `./choices.ts` directly; keeping this
  * surface small keeps the launch contract readable. */
 export {
   harnessProfileDiscoveryFor,
@@ -19,4 +19,5 @@ export {
   withWarningsLine,
   type EnvironmentLaunch,
 } from "./env.ts";
-export { trustClaudeLaunch } from "./claudeTrust.ts";
+export { trustLaunch } from "./trust.ts";
+export { implementationOf, requireImplementation, turnsTypedIntoPane } from "./implementation.ts";

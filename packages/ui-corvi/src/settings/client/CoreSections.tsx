@@ -163,7 +163,7 @@ export function IdeationSection({ scope }: { scope: SettingsScope }): JSX.Elemen
       />
       <Field
         label="Orchestrator: harness profile"
-        hint="The harness profile the feedback orchestrator's own pane runs, by key (workspace:claude-opus). Empty: the default user harness profile. The Orchestrator tab offers the profiles to pick from."
+        hint="The harness profile the feedback orchestrator's own pane runs, by key (workspace:deep-review). Empty: the default user harness profile. The Orchestrator tab offers the profiles to pick from."
         value={scope.value("orchestratorHarnessProfile")}
         placeholder={scope.inherited("orchestratorHarnessProfile") || "default user harness profile"}
         locked={scope.lock("orchestratorHarnessProfile")}
@@ -302,22 +302,37 @@ function LinkClickField({
  * change itself, not here. */
 export function HarnessProfileDefaultsSection({
   scope,
-  workspaceId,
+  savedWorkspaceId,
 }: {
   scope: SettingsScope;
-  /** The workspace this scope is editing; a global default sees no workspace's own files. */
-  workspaceId?: string;
+  /** The workspace this scope is editing, once it is saved; a global default, and a workspace not
+   * saved yet, see Global's choices only. */
+  savedWorkspaceId?: string;
 }): JSX.Element {
   const [files, setFiles] = useState<
-    readonly { key: string; label: string; problem?: string; harness?: Harness; enabled?: false }[]
+    readonly {
+      key: string;
+      label: string;
+      problem?: string;
+      harness?: Harness;
+      enabled?: false;
+      unavailable?: string;
+    }[]
   >([]);
   const [available, setAvailable] = useState(false);
   useEffect(() => {
+    // Only the latest request's answer lands: a quick switch between scopes must not show the
+    // previous scope's choices.
+    let current = true;
+    // Nothing to pick until this scope's choices are in: the last scope's are not this one's.
+    setAvailable(false);
+    setFiles([]);
     apiClient.harnessProfiles
       .choices({
-        ...(scope.at === "global" || workspaceId === undefined ? {} : { workspace: workspaceId }),
+        ...(scope.at === "global" || savedWorkspaceId === undefined ? {} : { workspace: savedWorkspaceId }),
       })
       .then((listed) => {
+        if (!current) return;
         setAvailable(true);
         setFiles(
           listed.harnessProfiles
@@ -327,15 +342,20 @@ export function HarnessProfileDefaultsSection({
               label: `${harness.label} (${harness.source === "workspace" ? "workspace" : harness.source})`,
               ...(harness.problem === undefined ? {} : { problem: harness.problem }),
               ...(harness.harness === undefined ? {} : { harness: harness.harness }),
+              ...(harness.unavailable === undefined ? {} : { unavailable: harness.unavailable }),
             }))
             .sort((left, right) => left.label.localeCompare(right.label)),
         );
       })
       .catch(() => {
+        if (!current) return;
         setAvailable(false);
         setFiles([]);
       });
-  }, [scope.at, workspaceId]);
+    return () => {
+      current = false;
+    };
+  }, [scope.at, savedWorkspaceId]);
   const own = scope.value("harnessProfileDefaults") ?? {};
   const inherited = scope.inherited("harnessProfileDefaults") ?? {};
   const pick = (kind: "user" | "subagents", value: string): void => {
@@ -356,7 +376,7 @@ export function HarnessProfileDefaultsSection({
           disabled={!available}
           onChange={(event) => pick(kind, event.target.value)}
         >
-          <option value="">Default ({inherited[kind] ?? "builtin:pi"})</option>
+          <option value="">Default ({inherited[kind] ?? "the default harness"})</option>
           {value !== undefined && !offered.some((file) => file.key === value) && (
             <option value={value}>{value} (not available in this scope)</option>
           )}

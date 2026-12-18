@@ -7,7 +7,8 @@ import { Effect, Result } from "effect";
 
 import { resolveHarnessProfileByKey } from "@corvi/agents/harness-profile-discovery";
 import { generatedEnvironmentDir, harnessProfileScopeRoot } from "@corvi/agents/environment-generation";
-import { generateEnvironment, listInstances } from "@corvi/agents/node";
+import { listInstances } from "@corvi/agents/node";
+import { implementationOf } from "./implementation.ts";
 import { stateDir } from "@corvi/configuration/node";
 import type { ScopedSource } from "@corvi/markdown/scoped";
 import { changeDir, listChanges } from "../../change/server/index.ts";
@@ -62,8 +63,10 @@ export const regenerateAffected = (
         const resolved = resolveHarnessProfileByKey(discovery, found.key);
         if (Result.isFailure(resolved)) continue;
         const harness = resolved.success;
-        // Only pi has a generated directory: the other harnesses get their settings at launch.
-        if (harness.harness !== "pi") continue;
+        // Only a harness with a generated environment has a directory: the others get their
+        // settings at launch.
+        const generator = implementationOf(harness.harness).generatedEnvironment;
+        if (generator === undefined) continue;
         const dir = generatedEnvironmentDir(stateDir(), change.id, harness);
         const chainAffected = harness.chain.some((link) => reaches(link.key));
         if (!selected.has(harness.key) && !chainAffected && !(yield* exists(dir))) continue;
@@ -73,19 +76,21 @@ export const regenerateAffected = (
           .map((one) => generatedEnvironmentDir(stateDir(), change.id, one.from));
         for (const target of [dir, ...before]) {
           if (target !== dir && !(yield* exists(target))) continue;
-          yield* generateEnvironment({
-            stateDir: stateDir(),
-            changeId: change.id,
-            harnessProfile: harness,
-            ...(scopeBase === undefined ? {} : { scopeBase }),
-            ...(target === dir ? {} : { dir: target }),
-          }).pipe(
-            Effect.catch((error) =>
-              Effect.sync(() =>
-                console.error(`could not regenerate harness "${harness.key}": ${error.message}`),
+          yield* generator
+            .generate({
+              stateDir: stateDir(),
+              changeId: change.id,
+              harnessProfile: harness,
+              ...(scopeBase === undefined ? {} : { scopeBase }),
+              ...(target === dir ? {} : { dir: target }),
+            })
+            .pipe(
+              Effect.catch((error) =>
+                Effect.sync(() =>
+                  console.error(`could not regenerate harness "${harness.key}": ${error.message}`),
+                ),
               ),
-            ),
-          );
+            );
         }
       }
       // A subagent's environment is its pinned harness plus the profile's current overlay, in its

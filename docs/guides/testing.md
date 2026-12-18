@@ -128,7 +128,10 @@ bun scripts/test-run.ts e2e-terminal tests/integration/e2e/terminal/terminal.tes
 
 `bun run boundaries` checks the workspace dependency graph declared in `architecture.json`:
 decoded imports, declared dependencies, deep imports, relative escapes, and cycles for extracted
-packages. Negative fixtures for it live in `tests/integration/scripts/architecture.test.ts`.
+packages. It also checks that only a harness's integration names it (`scripts/harness-names.ts`),
+and that what a source comment or a guide names in backticks is there: a relative path next to
+the comment, and a `@corvi/<package>/<entry>` the package exports (`scripts/code-references.ts`).
+Negative fixtures for it live in `tests/integration/scripts/architecture.test.ts`.
 
 Run tests through `bun run test`. The wrapper isolates the changes root, archive, configuration,
 and state directory and runs owned-resource cleanup on exit. Bare `bun test` does not provide all
@@ -452,6 +455,10 @@ The fixtures every workspace's tests share are `@corvi/test-support`; the server
 - `runSh(...)` (the server's helpers) runs a command that has to succeed and throws what it printed
   when it does not. Use `runShResult(...)` only where the test reads the failure from `code`.
 - `serverEnv(...)` (the server's helpers) isolates data/cache/config for a spawned server.
+- `startTestServer(...)` (the server's helpers) also puts a stand-in for every harness program the
+  machine lacks last on the server's PATH (`withHarnessStandIns`, `@corvi/test-support/server`), so
+  every harness is offered as on a machine that has them all, and CI answers as a laptop does. An
+  installed program stays the real one. A test that wants a harness missing passes its own `PATH`.
 - `requireFreshWebBundle()` (`tests/integration/helpers.ts`) refuses a page run whose built bundle is older
   than the sources it is built from — the silent trap above, made loud;
   `tests/integration/app/webBundle.test.ts` pins both directions.

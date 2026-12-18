@@ -8,6 +8,7 @@
   },
   "devDependencies": {
     "@corvi/agents": "workspace:*",
+    "@corvi/claude-harness": "workspace:*",
     "@corvi/test-support": "workspace:*"
   }
 }

@@ -1,0 +1,272 @@
+/** The one contract for everything Corvi does with a harness: the program a pane runs.
+ *
+ * Every harness Corvi knows is one `HarnessImplementation`, in its own integration
+ * (`integrations/<harness>/harness`), and the server's registry (`harnessRegistry` over a list)
+ * lists them. Nothing else names a harness (`bun run boundaries` checks it): code that needs one asks
+ * the registry for it by id and calls what it declares.
+ *
+ * The required members are required keys. A harness that cannot do something says so in the value
+ * (`resume: "none"`, `transcripts: "none"`, `efforts: "none"`) rather than by leaving the key out.
+ * The optional members are what only some harnesses have: trust, a profile's instructions, an
+ * environment generated from the profile, skills. This is not a plugin system: implementations are
+ * compiled in, and the registry is a constant. */
+import type { Effect } from "effect";
+
+import type { HarnessProfileFields } from "../harnessProfileFields.ts";
+import type {
+  HarnessCatalog,
+  HarnessProfileSupport,
+  ResolvedHarnessProfile,
+} from "../harnessProfileDiscovery.ts";
+import type { HarnessSessionDto, TranscriptDto } from "@corvi/contracts/transcripts";
+import type { TranscriptError } from "../transcripts.ts";
+import type { EnvironmentGenerationError, EnvironmentView } from "../environmentGeneration.ts";
+import type { GlobalExtension } from "./globalExtension.ts";
+
+/** A program and its arguments, as a pty runs them. */
+export type HarnessLaunch = {
+  readonly command: string;
+  readonly args: readonly string[];
+};
+
+/** What a subagent's launch is made from. */
+export type SubagentLaunchInput = {
+  /** The id the session is pinned to: `subagent.sessionId`'s answer. */
+  readonly sessionId: string;
+  readonly label: string;
+  /** The window's working directory: the subagent's own directory. */
+  readonly cwd: string;
+  readonly model?: string;
+  readonly effort?: string;
+  /** The message to start on, for a harness whose turns are typed into its pane: a message typed
+   * into a program that has only just started can be lost, so the first goes in at launch. */
+  readonly prompt?: string;
+};
+
+/** Which of the program's own tools a pane keeps: its own question tool (`questions: "corvi"` asks
+ * through Corvi instead) and its own subagents. */
+export type PaneTools = {
+  readonly questions: "corvi" | "harness";
+  readonly ownSubagents: boolean;
+};
+
+/** What a harness window's command is made from. */
+export type WindowCommandInput = {
+  /** The window's working directory. */
+  readonly directory: string;
+  readonly model?: string;
+  readonly effort?: string;
+  /** The message the program starts on, on its command line. */
+  readonly prompt?: string;
+  readonly tools: PaneTools;
+  /** A session to resume, for a harness with `resume: "by-id"`. */
+  readonly resumeSessionId?: string;
+  /** For a harness with `newSessionId`: the session a window that starts on a prompt is made and
+   * opened in, and whether Corvi's global extension is installed to submit the prompt. */
+  readonly newSession?: { readonly id: string; readonly extensionInstalled: boolean };
+};
+
+/** What every pane of a change knows about itself when its environment is made. */
+export type PaneContext = {
+  /** Whether the pane's program may use its own subagents (the change's workflow decides). */
+  readonly ownSubagents: boolean;
+  /** The variables Corvi's MCP server (`corvi mcp`) needs, for a harness that starts it itself. */
+  readonly mcpEnvironment: Readonly<Record<string, string>>;
+};
+
+/** Where a change's sessions are looked for: its directory as written and as resolved, and how a
+ * session's directory reads relative to it. */
+export type TranscriptScope = {
+  /** The change's directory as written and once links are resolved. */
+  readonly bases: readonly string[];
+  /** The change's directory a session ran under, or undefined when it is not the change's. */
+  readonly baseOf: (cwd: string) => string | undefined;
+};
+
+/** How a harness's copied sessions are read back from a change's `transcripts/<id>/`: needs no
+ * store, so a copy stays readable on a machine where the harness is no longer used. */
+export type TranscriptCopies = {
+  /** What a copy's file name ends with (`.jsonl`). */
+  readonly extension: string;
+  /** A copy, read for display. */
+  readonly parse: (text: string, meta: { readonly id: string; readonly where: string }) => TranscriptDto;
+};
+
+/** One harness's sessions, in its own store: copied when a change is archived, and offered to
+ * resume. */
+export type TranscriptStore = {
+  /** Copy every session that ran in the change into `to/<id>/<where>/`. A note says why it could
+   * not look (not installed, unreadable). */
+  readonly collect: (input: {
+    readonly from: string;
+    readonly to: string;
+    readonly scope: TranscriptScope;
+  }) => Effect.Effect<{ readonly copied: number; readonly notes: readonly string[] }, TranscriptError>;
+  /** The sessions that ran in the change and can be resumed. `whereOf` is undefined for one that
+   * ran elsewhere or somewhere left out. */
+  readonly sessions: (input: {
+    readonly from: string;
+    readonly scope: TranscriptScope;
+    readonly whereOf: (cwd: string) => string | undefined;
+  }) => Effect.Effect<readonly HarnessSessionDto[], TranscriptError>;
+};
+
+/** What a generated environment is made for. */
+export type GenerateOptions = {
+  readonly stateDir: string;
+  /** The name its state is kept under: a change id, or the orchestrator's. */
+  readonly changeId: string;
+  readonly harnessProfile: ResolvedHarnessProfile;
+  /** Where the profile's relative paths resolve from. */
+  readonly scopeBase?: string;
+  /** An explicit directory (a subagent's own); the profile's own directory otherwise. */
+  readonly dir?: string;
+};
+
+/** A harness whose environment Corvi generates from the profile's sections (pi's agent directory):
+ * written at every launch, previewed for the Harnesses page, and named to the pane. */
+export type GeneratedEnvironmentSupport = {
+  readonly generate: (
+    options: GenerateOptions,
+  ) => Effect.Effect<{ readonly dir: string; readonly view: EnvironmentView }, EnvironmentGenerationError>;
+  /** The same plan, read without writing anything: the Harnesses page's view. */
+  readonly preview: (
+    options: GenerateOptions,
+  ) => Effect.Effect<{ readonly dir: string; readonly view: EnvironmentView }, EnvironmentGenerationError>;
+  /** The variables that point the program at a generated directory. */
+  readonly variables: (dir: string) => Readonly<Record<string, string>>;
+};
+
+/** Whether a harness can take skills per pane, and whether it can hide its own, each checked
+ * against the program's version named in the implementation. Change 7 delivers skills through it. */
+export type SkillsSupport = {
+  readonly perPane: boolean;
+  readonly canHideOwn: boolean;
+};
+
+/** Trust for a directory, given before the program opens on it so it does not stop on its own
+ * trust question. Never fails: a failure is logged, and the program then asks as it would. */
+export type TrustInput = {
+  /** The root everything trusted lies under: the changes root, or the orchestrator's directory. */
+  readonly root: string;
+  readonly directory: string;
+  /** The environment the pane's program gets. */
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly home: string;
+};
+
+export type HarnessImplementation = {
+  /** The id profiles and records name it by (`harness: pi`). */
+  readonly id: string;
+  /** How a person calls it ("Claude Code"). */
+  readonly label: string;
+  /** The program its launches run, which must be on the pane's PATH. */
+  readonly program: string;
+
+  // Start and resume.
+  readonly subagent: {
+    /** The id a subagent's session is pinned to, the same at every start of that subagent. */
+    readonly sessionId: (changeId: string, subagentId: string) => string;
+    /** The command that starts, or resumes, a subagent's session. */
+    readonly launch: (input: SubagentLaunchInput) => HarnessLaunch;
+    /** Whether the harness profile's effort is pinned on the subagent's record: a program that
+     * takes its effort only from the command line. */
+    readonly pinsEffort: boolean;
+  };
+  /** The shell command a harness window runs, after `exec`'s warnings line. */
+  readonly windowCommand: (input: WindowCommandInput) => string;
+  /** Whether a session can be resumed by its id. */
+  readonly resume: "by-id" | "none";
+  /** A new session id, for a harness whose prompted window opens a session made first. */
+  readonly newSessionId?: () => string;
+
+  // Pane environment.
+  /** The variables every pane gets for this program, given the pane's environment so far: a value
+   * of `undefined` removes the variable. */
+  readonly paneEnvironment: (
+    env: Readonly<Record<string, string | undefined>>,
+    pane: PaneContext,
+  ) => Readonly<Record<string, string | undefined>>;
+  /** The variables a profile adds to its pane, for a harness without a generated environment
+   * (opencode's model). `serverEnv` is the server's own environment. */
+  readonly profileVariables: (
+    fields: HarnessProfileFields,
+    serverEnv: Readonly<Record<string, string | undefined>>,
+  ) => Readonly<Record<string, string>>;
+  /** For a harness whose environment is generated from the profile. */
+  readonly generatedEnvironment?: GeneratedEnvironmentSupport;
+
+  // Sending a turn.
+  /** How a subagent's next message reaches it: its relay inside the program asks for it, or the
+   * server types it into the pane (a program with hooks only). */
+  readonly turns: "relay" | "typed-into-pane";
+
+  // Transcripts.
+  /** Its sessions: how its copies read, and its store, asked with the environment a pane's program
+   * gets (undefined when there is nothing to ask, the harness not used here). */
+  readonly transcripts:
+    | {
+        readonly copies: TranscriptCopies;
+        readonly store: (
+          env: Readonly<Record<string, string | undefined>>,
+          home: string,
+        ) => Effect.Effect<TranscriptStore | undefined>;
+      }
+    | "none";
+
+  // Install health.
+  /** Corvi's extension for this program, when it is linked into the program's own plugin
+   * directory rather than loaded from the running checkout in every pane. */
+  readonly globalExtension?: GlobalExtension;
+
+  // Models and efforts.
+  readonly profile: HarnessProfileSupport;
+  /** The directory its built-in harness profiles ship in, read flat as the built-in source: one
+   * named after its id (`<id>.harness.md`, the chain end a file without a base can reach), and any
+   * others it offers. */
+  readonly builtinProfiles: string;
+  /** Whether a profile's `model` reaches the program. */
+  readonly takesModel: boolean;
+
+  // Optional.
+  readonly trust?: (input: TrustInput) => Effect.Effect<void>;
+  readonly skills?: SkillsSupport;
+};
+
+/** The registry's view of the implementations. */
+export type HarnessRegistry = {
+  readonly all: readonly HarnessImplementation[];
+  /** The harness a change runs when nothing names one. */
+  readonly default: HarnessImplementation;
+  readonly get: (id: string) => HarnessImplementation | undefined;
+  /** What discovery resolves profiles against: what each harness acts on, and the default
+   * harness's built-in profile (its own id), which a user file without a base is based on. */
+  readonly catalog: HarnessCatalog;
+  /** Corvi's global extensions, in registry order. */
+  readonly globalExtensions: readonly GlobalExtension[];
+};
+
+/** A registry over `implementations`, the first being the default. Ids must be unique. */
+export const harnessRegistry = (implementations: readonly HarnessImplementation[]): HarnessRegistry => {
+  const [first] = implementations;
+  if (first === undefined) throw new Error("a harness registry needs at least one harness");
+  const byId = new Map<string, HarnessImplementation>();
+  for (const implementation of implementations) {
+    if (byId.has(implementation.id)) throw new Error(`harness "${implementation.id}" is registered twice`);
+    byId.set(implementation.id, implementation);
+  }
+  return {
+    all: implementations,
+    default: first,
+    get: (id) => byId.get(id),
+    catalog: {
+      support: new Map(implementations.map((one) => [one.id, one.profile])),
+      defaultBase: first.id,
+    },
+    globalExtensions: implementations.flatMap((one) =>
+      one.globalExtension === undefined ? [] : [one.globalExtension],
+    ),
+  };
+};
+
+export type { ResolvedHarnessProfile };

@@ -10,7 +10,8 @@ import {
 const STARTERS: Readonly<Record<ConfigFileType, (name: string) => string>> = {
   script: (name) => `---\nlabel: ${name}\ntarget: new\nnotify: on-failure\n---\necho "${name}"\n`,
   prompt: (name) => `---\nlabel: ${name}\ntarget: active\n---\nWhat to tell the agent.\n`,
-  subagent: (name) => `---\nlabel: ${name}\nharness: pi\n---\n`,
+  // No harness: the subagent runs the change's default until the file names one.
+  subagent: (name) => `---\nlabel: ${name}\n---\n`,
   harness: (name) => `---\nlabel: ${name}\n---\n`,
   step: (name) => `---\nlabel: ${name}\nkind: agent\n---\nWhat to do in this step, and when it is done.\n`,
   workflow: (name) =>

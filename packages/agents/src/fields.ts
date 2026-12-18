@@ -2,11 +2,11 @@
  * for, the values it takes, and what an absent one means. The harness profile's fields are the
  * same vocabulary with the two profile-specific entries left out.
  *
- * `harness` names the program in both file kinds (`pi` | `opencode` | `claude` | `antigravity` for a
- * harness profile; `pi` | `opencode` | `antigravity` for a subagent, since Claude Code cannot be one
- * yet); `basedOnHarnessProfile` names the harness profile a file is layered on. One key, one meaning.
+ * `harness` names the program in both file kinds, by its id in Corvi's harness registry (Settings ›
+ * Harnesses lists them); `basedOnHarnessProfile` names the harness profile a file is layered on. One
+ * key, one meaning.
  *
- * The vocabulary this describes is `./subagent-profile`'s and `./harness-profile-file`'s, and the
+ * The vocabulary this describes is `@corvi/agents/subagent-profile`'s and `@corvi/agents/harness-profile`'s, and the
  * two cannot drift: the entries are keyed by those types (the `satisfies` below fails to compile
  * when the vocabulary learns a field this has not documented, or vice versa), and the possible
  * values are read from the contracts schemas rather than retyped. The words are the manual's
@@ -17,11 +17,9 @@
 import type { SubagentProfile } from "./subagentProfile.ts";
 import { SUBAGENT_EFFORTS } from "./subagentProfile.ts";
 import type { HarnessProfile } from "./harnessProfileFile.ts";
-import { Harness } from "@corvi/contracts/harness-profiles";
 import { ChangePhase } from "@corvi/contracts/changes";
 import { fieldSpecs, type FieldEntry, type FieldSpec } from "@corvi/markdown/fields";
 
-const harnesses: readonly string[] = Harness.literals;
 const phases: readonly string[] = ChangePhase.literals;
 
 /** The entries both file kinds share. The subagent page and the Harness profiles page render the
@@ -36,13 +34,14 @@ const shared = {
   },
   effort: {
     required: false,
-    about: "How hard the harness thinks, mapped to the harness's own setting (pi: --thinking).",
+    about:
+      "How hard the harness thinks, mapped to the harness's own setting. A level a harness does not take is a warning on the profile.",
     input: { kind: "choice", choices: [...SUBAGENT_EFFORTS] },
     defaultValue: "the harness profile's own default",
   },
   enabledModels: {
     required: false,
-    about: "The model ids a pi session may switch between.",
+    about: "The model ids a session may switch between, for a harness whose environment Corvi generates.",
     input: { kind: "list", note: "a model id" },
     defaultValue: "the harness profile's own list",
   },
@@ -55,7 +54,7 @@ const shared = {
   extensions: {
     required: false,
     about:
-      "Which pi extensions to load. `mode: all|none` replaces the harness profile's section; `include`/`exclude` names add to its lists.",
+      "Which extensions to load, for a harness whose environment Corvi generates. `mode: all|none` replaces the harness profile's section; `include`/`exclude` names add to its lists.",
     input: { kind: "section", note: "mode: all or none; include and exclude name extensions" },
     defaultValue: "the harness profile's section",
   },
@@ -93,8 +92,8 @@ const documented = {
   harness: {
     required: false,
     about:
-      "The program this subagent runs: `pi`, `opencode`, `claude` or `antigravity`. It must agree with the harness profile it is based on; a value that disagrees is an error.",
-    input: { kind: "choice", choices: harnesses },
+      "The program this subagent runs, by its harness id (Settings › Harnesses lists them). It must agree with the harness profile it is based on; a value that disagrees is an error.",
+    input: { kind: "text", note: "a harness id" },
     defaultValue: "the harness profile's own program",
   },
   basedOnHarnessProfile: {
@@ -102,7 +101,8 @@ const documented = {
     about:
       "The harness profile this subagent is layered on, by id (`subagents-base`) or key (`workspace:subagents-base`). Its environment comes from that profile; this file's fields overlay it.",
     input: { kind: "text", note: "a harness profile id or key, e.g. subagents-base" },
-    defaultValue: "the change's subagent selector, then the settings default, then builtin:pi",
+    defaultValue:
+      "the change's subagent selector, then the settings default, then the default harness's built-in profile",
   },
   ...shared,
   phases: {
@@ -142,16 +142,16 @@ const documentedHarness = {
   harness: {
     required: false,
     about:
-      "The program the environment runs: `pi`, `opencode`, `claude` or `antigravity`. Only a built-in chain end declares it; every other file inherits it, and a file that switches it is an error.",
-    input: { kind: "choice", choices: harnesses },
-    defaultValue: "the program of the built-in the chain ends at (pi)",
+      "The program the environment runs, by its harness id (Settings › Harnesses lists them). Only a built-in chain end declares it; every other file inherits it, and a file that switches it is an error.",
+    input: { kind: "text", note: "a harness id" },
+    defaultValue: "the program of the built-in the chain ends at",
   },
   basedOnHarnessProfile: {
     required: false,
     about:
-      "The harness profile this file inherits from, by id (`pi-bare`) or key (`builtin:pi`). The chain ends at a built-in (`pi`, `pi-bare`, `opencode`, `claude`, `antigravity`); a user file may name one by id or key.",
-    input: { kind: "text", note: "a harness profile id or key, e.g. pi-bare" },
-    defaultValue: "the built-in pi (a user file without a base inherits pi)",
+      "The harness profile this file inherits from, by id or key (`builtin:<id>`). The chain ends at one of the built-in profiles; a user file may name one by id or key.",
+    input: { kind: "text", note: "a harness profile id or key" },
+    defaultValue: "the default harness's built-in profile",
   },
   ...shared,
   enabled: {

@@ -16,7 +16,8 @@ import type { OrchestratorPaneDto } from "@corvi/contracts/orchestrator";
 import { messageOf } from "../../capabilities/effect/support.ts";
 import { typedTurn } from "@corvi/agents/harness";
 
-import { trustClaudeOrchestrator } from "../../harnesses/server/claudeTrust.ts";
+import { trustOrchestratorLaunch } from "../../harnesses/server/trust.ts";
+import { implementationOf } from "../../harnesses/server/implementation.ts";
 import { harnessWindowCommand, orchestratorHarnessProfileLaunch } from "../../harnesses/server/env.ts";
 import {
   orchestratorOwner,
@@ -80,15 +81,16 @@ export const startOrchestrator = (
       if (existing.running) return existing;
       const owner = orchestratorOwner(workspace.id);
       const directory = orchestratorDirectory(workspace.id);
+      // Resolved, and refused when its harness is turned off, before anything is written.
+      const { profile, launch } = yield* orchestratorHarnessProfileLaunch(workspace, ownerKey(owner));
       yield* Effect.tryPromise({
         try: () => mkdir(directory, { recursive: true }),
         catch: (cause) => new InternalError({ message: `could not make ${directory}: ${messageOf(cause)}` }),
       });
-      const { profile, launch } = yield* orchestratorHarnessProfileLaunch(workspace, ownerKey(owner));
       const command = harnessWindowCommand(profile, { directory, warningsLine: launch.warningsLine });
-      // As a change's claude is: else it opens on "Do you trust this folder?", and Submit prompt
-      // pastes into that question and its Enter picks the default, "No, exit".
-      if (profile.harness === "claude") yield* trustClaudeOrchestrator(directory, launch.env);
+      // As a change's is: else a harness with a trust question opens on it, and Submit prompt
+      // pastes into that question and its Enter picks the default, which exits.
+      yield* trustOrchestratorLaunch(implementationOf(profile.harness), directory, launch.env);
       yield* Effect.tryPromise({
         try: () =>
           newWindowRunningAsync(owner, directory, command, {

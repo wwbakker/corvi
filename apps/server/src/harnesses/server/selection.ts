@@ -32,11 +32,20 @@ import type { Harness, HarnessProfileSelectionDto } from "@corvi/contracts/harne
 import type { SubagentRecord } from "@corvi/agents/instance";
 import type { Change } from "@corvi/changes/record";
 import type { ReferenceViewer } from "@corvi/markdown/scoped";
+import { HARNESSES } from "../registry.ts";
 import { configSourcesFor, discoveryInputs, type ConfigSources } from "../../capabilities/configFiles.ts";
-import { settingsOf, workspaceOf } from "../../workspace/server/index.ts";
+import { settingsOf, workspaceOf, type Workspace } from "../../workspace/server/index.ts";
+import { currentAvailabilityInputs, defaultHarness } from "./availability.ts";
 
-/** The harness profile a change's panes start when nothing else says. */
-export const DEFAULT_HARNESS_PROFILE_KEY = "builtin:pi";
+/** The harness profile a workspace's panes start when nothing else says: the default harness's
+ * built-in profile, or, when that harness cannot run here, the first one's that can (`note` says
+ * so). */
+export const defaultHarnessProfile = (
+  workspace?: Workspace,
+): { readonly key: string; readonly harness: string; readonly note?: string } => {
+  const { harness, note } = defaultHarness(currentAvailabilityInputs(workspace));
+  return { key: `builtin:${harness.id}`, harness: harness.id, ...(note === undefined ? {} : { note }) };
+};
 
 export type HarnessProfileKind = "user" | "subagents";
 
@@ -49,7 +58,9 @@ export const harnessProfileRootsFor = (change: Change): Effect.Effect<ConfigSour
 
 /** The harness profiles some sources hold: the built-ins, read in place, and every `.harness.md`. */
 export const discoverHarnessProfilesIn = (sources: ConfigSources): Effect.Effect<HarnessProfileDiscovery> =>
-  Effect.map(discoveryInputs(sources, "harness"), mergeHarnessProfileFiles);
+  Effect.map(discoveryInputs(sources, "harness"), (files) =>
+    mergeHarnessProfileFiles(files, HARNESSES.catalog),
+  );
 
 export const harnessProfileDiscoveryFor = (change: Change): Effect.Effect<HarnessProfileDiscovery> =>
   Effect.flatMap(harnessProfileRootsFor(change), discoverHarnessProfilesIn);
@@ -78,17 +89,23 @@ export const configuredHarnessProfileDefaults = (
   };
 };
 
-/** The defaults in effect: the configured values, or the built-in `pi` profile. */
+/** The defaults in effect: the configured values, or the built-in default (`defaultHarnessProfile`),
+ * each with its note when it is the built-in and that is not the default harness's. */
 export const harnessProfileDefaultsFor = (
   change: Change,
 ): {
   readonly user: string;
   readonly subagents: string;
+  readonly userNote?: string;
+  readonly subagentNote?: string;
 } => {
   const defaults = configuredHarnessProfileDefaults(change);
+  const builtin = defaultHarnessProfile(workspaceOf(change));
   return {
-    user: defaults.user ?? DEFAULT_HARNESS_PROFILE_KEY,
-    subagents: defaults.subagents ?? DEFAULT_HARNESS_PROFILE_KEY,
+    user: defaults.user ?? builtin.key,
+    subagents: defaults.subagents ?? builtin.key,
+    ...(defaults.user === undefined && builtin.note !== undefined ? { userNote: builtin.note } : {}),
+    ...(defaults.subagents === undefined && builtin.note !== undefined ? { subagentNote: builtin.note } : {}),
   };
 };
 
@@ -101,6 +118,8 @@ export const harnessProfileSelectionFor = (change: Change): HarnessProfileSelect
       : { subagentHarnessProfile: change.subagentHarnessProfile }),
     userDefault: defaults.user,
     subagentDefault: defaults.subagents,
+    ...(defaults.userNote === undefined ? {} : { userDefaultNote: defaults.userNote }),
+    ...(defaults.subagentNote === undefined ? {} : { subagentDefaultNote: defaults.subagentNote }),
   };
 };
 
@@ -217,8 +236,15 @@ export const resolveSubagentHarnessProfile = (input: {
     return Result.fail(resolved.failure);
   }
 
-  // Nothing configured: the built-in pi profile, unless the profile names another program.
-  if (wanted !== undefined && wanted !== "pi") {
+  // Nothing configured: the default harness's built-in profile, unless the profile names another
+  // program.
+  const builtin = defaultHarnessProfile(workspaceOf(change));
+  // A program this Corvi does not have is reported as that, with the hint that `harness:` names a
+  // program, not as a missing built-in profile.
+  if (wanted !== undefined && !discovery.harnesses.support.has(wanted)) {
+    return Result.fail({ kind: "unknown-harness", harness: wanted, chain: [] });
+  }
+  if (wanted !== undefined && wanted !== builtin.harness) {
     return Result.map(
       builtinFallback(discovery, wanted, overlay, {
         kind: "unknown-harness-profile",
@@ -232,8 +258,12 @@ export const resolveSubagentHarnessProfile = (input: {
       }),
     );
   }
-  const pi = resolveHarnessProfileByKey(discovery, DEFAULT_HARNESS_PROFILE_KEY, overlay);
-  return Result.map(pi, (resolved) => ({ resolved, source: "default" as const }));
+  const fallback = resolveHarnessProfileByKey(discovery, builtin.key, overlay);
+  return Result.map(fallback, (resolved) => ({
+    resolved,
+    source: "default" as const,
+    ...(builtin.note === undefined ? {} : { note: builtin.note }),
+  }));
 };
 
 export const harnessProfileErrorText = (error: HarnessProfileResolutionError): string =>

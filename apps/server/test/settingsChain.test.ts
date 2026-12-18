@@ -38,6 +38,7 @@ const globalConfig: Config = {
   env: { GH_CONFIG_DIR: "/global/gh", GIT_AUTHOR_NAME: "Global" },
   devices: [],
   remoteAccess: { enabled: false, port: 4110 },
+  disabledHarnesses: [],
   workspaces: [],
 };
 
@@ -168,6 +169,25 @@ test("the extensions list resolves down the same chain: the workspace's, the glo
     true,
   );
   expect(extensionsFor(globalConfig, workspaceOf({}))).toEqual(["jira"]);
+});
+
+test("the harnesses turned off resolve as the extensions list does: a workspace's list replaces Global's", () => {
+  const global = { ...globalConfig, disabledHarnesses: ["opencode"] };
+  expect(settingsFor(global, workspaceOf({}), ENV_OVERRIDES).disabledHarnesses).toEqual(["opencode"]);
+  // A workspace can turn one off for itself, or turn Global's back on.
+  expect(
+    settingsFor(global, workspaceOf({ disabledHarnesses: ["claude"] }), ENV_OVERRIDES).disabledHarnesses,
+  ).toEqual(["claude"]);
+  expect(
+    settingsFor(global, workspaceOf({ disabledHarnesses: [] }), ENV_OVERRIDES).disabledHarnesses,
+  ).toEqual([]);
+  // An id is trimmed, and a blank one is no harness.
+  expect(
+    settingsFor(global, workspaceOf({ disabledHarnesses: [" claude "] }), ENV_OVERRIDES).disabledHarnesses,
+  ).toEqual(["claude"]);
+  expect(
+    settingsFor(global, workspaceOf({ disabledHarnesses: [" ", "pi"] }), ENV_OVERRIDES).disabledHarnesses,
+  ).toEqual(["pi"]);
 });
 
 test("orchestratorMaxOpen is no limit unless a level sets one, and the workspace's cap wins", () => {

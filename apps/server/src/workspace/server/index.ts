@@ -1,7 +1,7 @@
 /**
  * The workspace module's public face: the config loader, the file schema, the workspace
- * resolution and the repository browser. The client half (`../client/`) has its own entry
- * points and is not re-exported here: it runs in the browser.
+ * resolution and the repository browser. The client half is the page's (`@corvi/ui-corvi`) and is
+ * not re-exported here: it runs in the browser.
  *
  * The config vocabulary (`Config`, `Workspace`, `DEFAULT_WORKSPACE`) lives in
  * `@corvi/configuration/config` and is re-exported here so a consumer of this module needs one

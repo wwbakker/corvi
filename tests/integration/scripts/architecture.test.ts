@@ -769,3 +769,117 @@ test("workspace patterns may name a directory itself; a manifest without a name 
   await Bun.write(join(root, "packages", "changes", "package.json"), JSON.stringify({ version: "0.0.0" }));
   expect(() => checkArchitecture(root)).toThrow("packages/changes/package.json has no name");
 });
+
+test("only a harness's integration names it: code elsewhere that does fails, prose and tests do not", async () => {
+  const root = await writeFixture(
+    "harness-names",
+    { packages: { "@corvi/contracts": { dependsOn: [] } } },
+    [
+      {
+        ...contractsPackage({
+          "changes.ts": [
+            "// A comment may say echo: it is prose.",
+            'export const which = "echo";',
+            "export const echoctlPath = `/usr/bin/${which}`;",
+            'export const unrelated = "an echoing hall";',
+            'export { launch } from "@corvi/echo-harness/node";',
+            'export const relay = { mode: "relayd" };',
+            'export const geminiCliPath = "/usr/bin/gemini";',
+            "",
+          ].join("\n"),
+        }),
+        tests: { "echo.test.ts": 'export const harness = "echo";\n' },
+      },
+    ],
+    {
+      // The implementation names its harness, and declares the names the rule looks for.
+      "integrations/echo/harness/src/node/index.ts": [
+        'import type { HarnessImplementation } from "@corvi/agents/harnesses";',
+        'export const echo: HarnessImplementation = { id: "echo", program: "echoctl" };',
+        "",
+      ].join("\n"),
+      // One that says what it is with `satisfies` declares its names too.
+      "integrations/relay/harness/src/node/index.ts": [
+        'import type { HarnessImplementation } from "@corvi/agents/harnesses";',
+        'export const relay = { id: "relay", program: "relayd" } satisfies HarnessImplementation;',
+        "",
+      ].join("\n"),
+      // A name of several words is found as those words in a row, however the code spells them.
+      "integrations/gemini-cli/harness/src/node/index.ts": [
+        'import type { HarnessImplementation } from "@corvi/agents/harnesses";',
+        'export const gemini: HarnessImplementation = { id: "gemini-cli", program: "gemini-cli" };',
+        "",
+      ].join("\n"),
+    },
+  );
+  const problems = checkArchitecture(root).filter((problem) => problem.includes("names a harness"));
+  expect(problems.map((problem) => problem.replace(/ names a harness.*/, ""))).toEqual([
+    "packages/contracts/src/changes.ts:2: echo",
+    "packages/contracts/src/changes.ts:3: echoctl",
+    // A harness's package is its integration: only the registry imports it.
+    "packages/contracts/src/changes.ts:5: echo",
+    "packages/contracts/src/changes.ts:6: relay",
+    "packages/contracts/src/changes.ts:6: relayd",
+    "packages/contracts/src/changes.ts:7: gemini-cli",
+  ]);
+});
+
+test("what a comment or a guide names in backticks is there: a moved file or an unknown entry fails", async () => {
+  const root = await writeFixture(
+    "code-references",
+    { packages: { "@corvi/contracts": { dependsOn: [] } } },
+    [
+      {
+        ...contractsPackage({
+          "changes.ts": [
+            "/** What `./model.ts` and `./model` hold, beside `./store/` and `./gone.ts`. */",
+            "export const changes = 1; // see `../src/` and `./missing/`",
+            'export const text = "a string is not a comment: `./nowhere.ts`";',
+            "// `@corvi/contracts`, `@corvi/contracts/changes`, `@corvi/contracts/gone`, `@corvi/nobody/x`",
+            "// A placeholder is neither: `integrations/<harness>/harness`, `@corvi/<h>-harness/node`.",
+            "",
+          ].join("\n"),
+          "model.ts": "export const model = 1;\n",
+          "view.tsx": [
+            "export const f = (): number => {",
+            "  const x = 1;",
+            "  return x;",
+            "  // at the end of a block: `./endOfBlock.ts`",
+            "};",
+            "export const g = (): void => {",
+            "  try {",
+            "    f();",
+            "  } catch {",
+            "    // in an empty block: `./emptyBlock.ts`",
+            "  }",
+            "};",
+            "export const v = <div>{/* in JSX: `@corvi/contracts/jsxGone` */}// JSX text: `./text.ts`</div>;",
+            "// `@corvi/contracts/camelCase` and `@corvi/contracts/styles.css`",
+            "",
+          ].join("\n"),
+          "store/index.ts": "export const store = 1;\n",
+        }),
+        tests: { "changes.test.ts": "// A test names fixtures: `./fixture.ts`, `@corvi/contracts/gone`.\n" },
+        elsewhere: { "AGENTS.md": "- `@corvi/contracts/changes` and `@corvi/contracts/model`.\n" },
+      },
+    ],
+    {
+      "AGENTS.md": "Start at `@corvi/contracts`.\n",
+      "docs/guides/x.md": "Read `@corvi/contracts/old`; relative paths in prose are links: `./gone.ts`.\n",
+      "scripts/x.ts": "// `./nothing.ts` and `@corvi/nothing`\n",
+    },
+  );
+  expect(checkArchitecture(root)).toEqual([
+    "packages/contracts/src/changes.ts:1: `./gone.ts` names nothing next to it",
+    "packages/contracts/src/changes.ts:2: `./missing/` names nothing next to it",
+    "packages/contracts/src/changes.ts:4: `@corvi/contracts/gone` is not an entry @corvi/contracts exports",
+    "packages/contracts/src/changes.ts:4: `@corvi/nobody/x` names no workspace",
+    "packages/contracts/src/view.tsx:4: `./endOfBlock.ts` names nothing next to it",
+    "packages/contracts/src/view.tsx:10: `./emptyBlock.ts` names nothing next to it",
+    "packages/contracts/src/view.tsx:13: `@corvi/contracts/jsxGone` is not an entry @corvi/contracts exports",
+    "packages/contracts/src/view.tsx:14: `@corvi/contracts/camelCase` is not an entry @corvi/contracts exports",
+    "packages/contracts/src/view.tsx:14: `@corvi/contracts/styles.css` is not an entry @corvi/contracts exports",
+    "packages/contracts/AGENTS.md:1: `@corvi/contracts/model` is not an entry @corvi/contracts exports",
+    "docs/guides/x.md:1: `@corvi/contracts/old` is not an entry @corvi/contracts exports",
+  ]);
+});
