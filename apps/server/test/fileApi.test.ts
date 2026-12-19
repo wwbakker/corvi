@@ -485,6 +485,37 @@ test("a hard link that fails for another reason fails the rename, and moves noth
   expect(await exists(join(worktree, "gone.txt"))).toBe(false);
 });
 
+// Root may remove anything, so nothing would fail.
+test.skipIf(process.getuid?.() === 0)(
+  "a file whose old name cannot be removed keeps only that name, and moves once it can",
+  async () => {
+    const locked = join(worktree, "locked-source");
+    await mkdir(locked);
+    await writeFile(join(locked, "mine.txt"), "mine\n");
+    await chmod(locked, 0o555);
+    try {
+      expect((await move("locked-source/mine.txt", "moved/away/mine.txt")).status).toBe(400);
+      expect(await Bun.file(join(locked, "mine.txt")).text()).toBe("mine\n");
+      // Neither the new name nor the folders made for it stay.
+      expect(await exists(join(worktree, "moved"))).toBe(false);
+    } finally {
+      await chmod(locked, 0o755);
+    }
+    expect((await move("locked-source/mine.txt", "moved/away/mine.txt")).status).toBe(200);
+    expect(await exists(join(locked, "mine.txt"))).toBe(false);
+  },
+);
+
+test("an old name that is gone once the new one is linked leaves the file under the new name", async () => {
+  await writeFile(join(worktree, "vanishing.txt"), "mine\n");
+  const thenGone: Renaming["link"] = async (existing, created) => {
+    await link(existing, created);
+    await rm(existing);
+  };
+  expect(await moveLinking("vanishing.txt", "kept.txt", thenGone)).toBe("kept.txt");
+  expect(await Bun.file(join(worktree, "kept.txt")).text()).toBe("mine\n");
+});
+
 test("a finished change makes and renames nothing", async () => {
   const outcome = (effect: ReturnType<typeof createPath>): Promise<string> =>
     runEffect(

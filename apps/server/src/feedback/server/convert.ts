@@ -35,7 +35,7 @@ import {
 import { provisionRepositories } from "../../change/provisioning.ts";
 import { runCreateScriptsFor } from "../../scripts-and-prompts/server/run.ts";
 import { attachOnCreate } from "../../change-workflow/server/workflow.ts";
-import { imagesDirectory, markConverted, readFeedback, type ConvertedBy } from "./store.ts";
+import { imagesDirectory, markConverted, whileConverting, type ConvertedBy } from "./store.ts";
 
 /** Where the images go, inside the new change's directory. */
 export const CHANGE_IMAGES_DIR = "feedback-images";
@@ -112,74 +112,68 @@ const freeChangeId = (title: string): Effect.Effect<string, CorviError> =>
     return yield* new ConflictError({ message: `no free change id for ${base}` });
   });
 
-/** Turn the entry into an idea change. An entry already turned into one is refused. `by` says who
- * is converting it: only the orchestrator's own conversion keeps the entry's pickup mark. */
+/** Turn the entry into an idea change. An entry already turned into one, or being turned into one,
+ * is refused. `by` says who is converting it: only the orchestrator's own conversion keeps the
+ * entry's pickup mark. */
 export const convertFeedback = (
   workspace: string,
   id: string,
   by: ConvertedBy = "user",
 ): Effect.Effect<FeedbackConvertResultDto, CorviError> =>
-  Effect.gen(function* () {
-    const entry = yield* readFeedback(workspace, id);
-    if (entry.convertedTo) {
-      return yield* new ConflictError({
-        message: `feedback ${id} is already the change ${entry.convertedTo}`,
-      });
-    }
-    if (entry.mergedInto) {
-      return yield* new ConflictError({
-        message: `feedback ${id} was merged into ${entry.mergedInto}: convert that one instead`,
-      });
-    }
-    const title = titleOf(entry);
-    const changeId = yield* freeChangeId(title);
-    const checkouts: CheckoutSpec[] = entry.metadata.repositories.map((spec) => ({ ...spec }));
-    const change = yield* createChange({ id: changeId, title, workspace, state: IDEATION, checkouts }).pipe(
-      Effect.mapError((error) =>
-        error._tag === "ChangeAlreadyExists"
-          ? new ConflictError({ message: error.message })
-          : new BadRequestError({ message: error.message }),
-      ),
-    );
-    if (entry.images.length) {
-      const from = yield* imagesDirectory(workspace, id);
-      const directory = yield* currentDirOf(change.id);
-      if (directory === null) return yield* new NotFoundError({ message: `the change ${change.id} is gone` });
-      yield* Effect.tryPromise({
-        try: async () => {
-          const to = join(directory, CHANGE_IMAGES_DIR);
-          await mkdir(to, { recursive: true });
-          for (const name of entry.images) await copyFile(join(from, name), join(to, name));
-        },
-        catch: (cause) => new InternalError({ message: `could not copy the images: ${messageOf(cause)}` }),
-      });
-    }
-    yield* writeSidecar(change.id, PLAN_FILE, planOf(entry)).pipe(
-      Effect.mapError((error) => new ConflictError({ message: error.message })),
-    );
-    // The checkouts an idea has from creation, as the wizard's create gives them. A repository
-    // that cannot be checked out is the change's to fix, not a reason to undo it: the change
-    // exists and its plan is written.
-    // Its new worktrees are set up as the wizard's are (`onCreate` scripts); what cannot start is
-    // logged, like a checkout that failed, and the change stays.
-    const run = yield* provisionRepositories(change).pipe(Effect.option);
-    // After the checkouts, so a template a checkout carries can be the one attached. A template
-    // that cannot be attached does not undo the change: the reason is answered with it.
-    const workflowProblem = by === "user" ? yield* attachOnCreate(change, entry.pickup?.workflow) : undefined;
-    if (workflowProblem !== undefined) {
-      yield* Effect.sync(() => console.error(`feedback ${id} → ${change.id}: ${workflowProblem}`));
-    }
-    if (Option.isSome(run)) {
-      for (const failure of yield* runCreateScriptsFor(change, run.value.checkedOut)) {
-        yield* Effect.sync(() => console.error(`feedback ${id} → ${change.id}: ${failure.error}`));
+  whileConverting(workspace, id, (entry) =>
+    Effect.gen(function* () {
+      const title = titleOf(entry);
+      const changeId = yield* freeChangeId(title);
+      const checkouts: CheckoutSpec[] = entry.metadata.repositories.map((spec) => ({ ...spec }));
+      const change = yield* createChange({ id: changeId, title, workspace, state: IDEATION, checkouts }).pipe(
+        Effect.mapError((error) =>
+          error._tag === "ChangeAlreadyExists"
+            ? new ConflictError({ message: error.message })
+            : new BadRequestError({ message: error.message }),
+        ),
+      );
+      if (entry.images.length) {
+        const from = yield* imagesDirectory(workspace, id);
+        const directory = yield* currentDirOf(change.id);
+        if (directory === null)
+          return yield* new NotFoundError({ message: `the change ${change.id} is gone` });
+        yield* Effect.tryPromise({
+          try: async () => {
+            const to = join(directory, CHANGE_IMAGES_DIR);
+            await mkdir(to, { recursive: true });
+            for (const name of entry.images) await copyFile(join(from, name), join(to, name));
+          },
+          catch: (cause) => new InternalError({ message: `could not copy the images: ${messageOf(cause)}` }),
+        });
       }
-    }
-    yield* Effect.sync(() => announce("changes"));
-    const converted = yield* markConverted(workspace, id, change.id, by);
-    yield* Effect.sync(() => announce("feedback"));
-    return {
-      entry: converted,
-      changeId: change.id,
-      ...(workflowProblem === undefined ? {} : { workflowProblem }),
-    };
-  });
+      yield* writeSidecar(change.id, PLAN_FILE, planOf(entry)).pipe(
+        Effect.mapError((error) => new ConflictError({ message: error.message })),
+      );
+      // The checkouts an idea has from creation, as the wizard's create gives them. A repository
+      // that cannot be checked out is the change's to fix, not a reason to undo it: the change
+      // exists and its plan is written.
+      // Its new worktrees are set up as the wizard's are (`onCreate` scripts); what cannot start is
+      // logged, like a checkout that failed, and the change stays.
+      const run = yield* provisionRepositories(change).pipe(Effect.option);
+      // After the checkouts, so a template a checkout carries can be the one attached. A template
+      // that cannot be attached does not undo the change: the reason is answered with it.
+      const workflowProblem =
+        by === "user" ? yield* attachOnCreate(change, entry.pickup?.workflow) : undefined;
+      if (workflowProblem !== undefined) {
+        yield* Effect.sync(() => console.error(`feedback ${id} → ${change.id}: ${workflowProblem}`));
+      }
+      if (Option.isSome(run)) {
+        for (const failure of yield* runCreateScriptsFor(change, run.value.checkedOut)) {
+          yield* Effect.sync(() => console.error(`feedback ${id} → ${change.id}: ${failure.error}`));
+        }
+      }
+      yield* Effect.sync(() => announce("changes"));
+      const converted = yield* markConverted(workspace, id, change.id, by);
+      yield* Effect.sync(() => announce("feedback"));
+      return {
+        entry: converted,
+        changeId: change.id,
+        ...(workflowProblem === undefined ? {} : { workflowProblem }),
+      };
+    }),
+  );

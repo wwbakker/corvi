@@ -110,6 +110,7 @@ jobs:
     # starts a shell through a spawn helper there, whose executable bit its version is pinned for, and
     # Linux has no such helper. It runs on every change: the test boots the whole server, so almost any
     # change selects it. It records no timings: the shards balance by Linux's.
+    # With it runs fileApiCase.test.ts: renames by case alone, on a case-insensitive file system.
     runs-on: macos-latest
     # The Electron binary is downloaded first, as in `test`; ten is the budget before a hang is a
     # failure.
@@ -126,7 +127,7 @@ jobs:
           node-version-file: .tool-versions
       - run: bun install --frozen-lockfile
       - run: bun run electron:install
-      - run: bun scripts/test-run.ts unit tests/integration/app/node-runtime.test.ts
+      - run: bun scripts/test-run.ts unit tests/integration/app/node-runtime.test.ts apps/server/test/fileApiCase.test.ts
 
   e2e-plan:
     # The timings both e2e shards split by, read once: CI's newest merged copy from the cache (a

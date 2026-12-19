@@ -117,8 +117,27 @@ test("a positional parameter may be given as its flag, as the MCP tools name it"
   expect(byFlag.raw).toEqual({ outcome: "changes-requested", note: "fix it" });
   const positional = commandFor(parseArgs(["workflow", "done", "approved"]));
   expect(positional.raw).toEqual({ outcome: "approved" });
-  // The flag sets it, so a word left over is not taken for it.
-  expect(() => commandFor(parseArgs(["workflow", "done", "--outcome", "approved", "extra"]))).toThrow(
+  // The flag sets it, so a word left over is not taken for it, but for the next positional.
+  const noted = commandFor(parseArgs(["workflow", "done", "--outcome", "approved", "fine"]));
+  expect(noted.raw).toEqual({ outcome: "approved", note: "fine" });
+  expect(() => commandFor(parseArgs(["workflow", "jump", "--step", "plan", "extra"]))).toThrow(
+    "takes no more arguments: extra",
+  );
+});
+
+test("workflow done takes its note after the outcome, or by its flag, and nothing more", () => {
+  const raw = (...argv: readonly string[]): unknown =>
+    commandFor(parseArgs(["workflow", "done", ...argv])).raw;
+  expect(raw("changes-requested", "Fix: the race")).toEqual({
+    outcome: "changes-requested",
+    note: "Fix: the race",
+  });
+  expect(raw("changes-requested", "--note", "Fix it")).toEqual({
+    outcome: "changes-requested",
+    note: "Fix it",
+  });
+  expect(() => raw("changes-requested", "Fix", "it")).toThrow("takes no more arguments: it");
+  expect(() => raw("changes-requested", "extra", "--note", "Fix it")).toThrow(
     "takes no more arguments: extra",
   );
 });

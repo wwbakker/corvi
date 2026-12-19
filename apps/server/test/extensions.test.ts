@@ -12,8 +12,8 @@ import {
   widgetsFor,
   wizardStepsFor,
 } from "../src/integrations/index.ts";
-import { matchRoute } from "../src/integrations/dispatch.ts";
-import type { CompiledRoute } from "../src/integrations/loaded.ts";
+import { dispatchIntegrationRoute } from "../src/integrations/dispatch.ts";
+import { compileRoutes } from "../src/integrations/loaded.ts";
 import { planIssueClose, repoFromRemote } from "@corvi/github/issues";
 import { planIssueCompletion } from "@corvi/jira";
 import { refOf, refLabel } from "@corvi/contracts/integrations/github-issues";
@@ -42,45 +42,73 @@ afterAll(async () => {
   reloadConfigSync();
 });
 const ws = (patch: Partial<Workspace> = {}): Workspace => ({ id: "test", name: "Test", ...patch });
-const route = (method: "GET" | "POST", path: string): CompiledRoute => ({
-  method,
-  segments: path.split("/").filter((segment) => segment !== ""),
-  handler: () => Effect.succeed(new Response()),
-});
-test("extension routes match :param patterns, first fit wins", () => {
+/** What a request to an integration with these routes is answered: the status, the route that
+ * answered with its parameters, and the `allow` of a 405. */
+const answerOf = async (
+  routes: readonly (readonly ["GET" | "POST", string])[],
+  method: string,
+  path: string,
+): Promise<unknown> => {
+  const response = await dispatchIntegrationRoute(
+    new Request(`http://localhost/api/ext/sample/${path}`, { method }),
+    [
+      {
+        name: "sample",
+        routes: compileRoutes(
+          routes.map(([on, pattern]) => ({
+            method: on,
+            path: pattern,
+            handler: (_req, params) => Effect.succeed(Response.json({ pattern, params })),
+          })),
+        ),
+      },
+    ],
+  );
+  if (response === undefined) return undefined;
+  return response.status === 200
+    ? await response.json()
+    : { status: response.status, allow: response.headers.get("allow") };
+};
+test("integration routes match :param patterns, the most specific first, as the core's do", async () => {
   const routes = [
-    route("GET", "/services/:service/versions"),
-    route("GET", "/services/:service"),
-    route("POST", "/services/:service/deploy"),
-  ];
-  const match = (method: "GET" | "POST", path: string): Record<string, string> | undefined => {
-    const parts = path.split("/");
-    for (const candidate of routes) {
-      const params = matchRoute(candidate, method, parts);
-      if (params) return params;
-    }
-    return undefined;
-  };
-  // Registration order: the more specific pattern is declared first and wins.
-  expect(match("GET", "services/web/versions")).toEqual({ service: "web" });
-  expect(match("GET", "services/web")).toEqual({ service: "web" });
-  // The method is part of the pattern.
-  expect(match("GET", "services/web/deploy")).toBeUndefined();
-  expect(match("POST", "services/web/deploy")).toEqual({ service: "web" });
+    ["GET", "/services/:service"],
+    ["GET", "/services/all"],
+    ["GET", "/services/:service/versions"],
+    ["GET", "/services/:service/deploy"],
+    ["POST", "/services/:service/deploy"],
+  ] as const;
+  expect(await answerOf(routes, "GET", "services/web/versions")).toEqual({
+    pattern: "/services/:service/versions",
+    params: { service: "web" },
+  });
+  expect(await answerOf(routes, "GET", "services/web")).toEqual({
+    pattern: "/services/:service",
+    params: { service: "web" },
+  });
+  expect(await answerOf(routes, "GET", "services/all")).toEqual({ pattern: "/services/all", params: {} });
+  expect(await answerOf(routes, "POST", "services/web/deploy")).toEqual({
+    pattern: "/services/:service/deploy",
+    params: { service: "web" },
+  });
+  // A path without the method says which it has.
+  expect(await answerOf(routes, "POST", "services/web/versions")).toEqual({ status: 405, allow: "GET" });
+  expect(await answerOf(routes, "PUT", "services/web/deploy")).toEqual({ status: 405, allow: "GET, POST" });
   // No pattern of that shape: undefined, which the server turns into its 404.
-  expect(match("GET", "other")).toBeUndefined();
-  expect(match("GET", "services/web/versions/extra")).toBeUndefined();
+  expect(await answerOf(routes, "GET", "other")).toBeUndefined();
+  expect(await answerOf(routes, "GET", "services/web/versions/extra")).toBeUndefined();
 });
-test("extension route params are percent-decoded", () => {
-  const candidate = route("GET", "/services/:service/versions");
-  const match = (part: string): Record<string, string> | undefined =>
-    matchRoute(candidate, "GET", ["services", part, "versions"]);
-  // The client encodes (encodeURIComponent), and a captured segment arrives decoded, as the
-  // handlers see it elsewhere.
-  expect(match("a%20b")).toEqual({ service: "a b" });
-  expect(match("web%2Fapi")).toEqual({ service: "web/api" });
+test("integration route params are percent-decoded", async () => {
+  const service = async (part: string): Promise<unknown> =>
+    answerOf([["GET", "/services/:service/versions"]], "GET", `services/${part}/versions`);
+  const answer = (value: string): unknown => ({
+    pattern: "/services/:service/versions",
+    params: { service: value },
+  });
+  // The client encodes (encodeURIComponent), and a captured segment arrives decoded.
+  expect(await service("a%20b")).toEqual(answer("a b"));
+  expect(await service("web%2Fapi")).toEqual(answer("web/api"));
   // A malformed escape falls back to the raw segment rather than throwing.
-  expect(match("a%zz")).toEqual({ service: "a%zz" });
+  expect(await service("a%zz")).toEqual(answer("a%zz"));
 });
 test("a remote URL is read in every shape GitHub answers to", () => {
   const parse = (url: string): { owner: string; name: string } | undefined => repoFromRemote(url);

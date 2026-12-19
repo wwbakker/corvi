@@ -74,7 +74,7 @@ export const integrationRoutes = guard({
   // Extension routes: whatever the extensions registered, under one namespace, with the same
   // origin guard as the rest and the workspace the request names. The wildcard is the whole
   // rest of the path — an extension's declared patterns may capture several segments
-  // (/services/:service/versions) — and the dispatcher does its own matching on the pathname.
+  // (/services/:service/versions) — and the dispatcher matches it in the integration's own table.
   // Unknown routes 404.
   "/api/ext/:name/*": async (req) =>
     (await dispatchIntegrationRoute(req)) ?? new Response("no such extension route", { status: 404 }),

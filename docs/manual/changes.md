@@ -342,8 +342,8 @@ the step: such a review does not come from fresh eyes.
 
 An agent reads the workflow through the `workflow` tool or `corvi workflow`: `show` once for the
 overview and the workflow's own instructions, `step` for the current step's instructions (with
-the note it arrived with), and `done [outcome] --note …` when it is finished. On a step without
-named outcomes, `done "<text>"` takes the text as the note, unless it is another step's outcome.
+the note it arrived with), and `done [outcome] "<note>"` when it is finished (`--note` takes the note
+too). On a step without named outcomes, `done "<text>"` takes the text as the note, unless it is another step's outcome.
 `corvi change show`
 says which workflow a change has. The save button saves a change's graph as a workflow template
 (`corvi workflow save-as`; with `--step <id>`, one step as a workflow step, which the step then

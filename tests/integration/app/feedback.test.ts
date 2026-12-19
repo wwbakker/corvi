@@ -3,6 +3,8 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { Effect } from "effect";
+
 import { makeCorviClient } from "@corvi/client";
 import type { FeedbackEntryDto } from "@corvi/contracts/feedback";
 
@@ -14,7 +16,7 @@ import {
 } from "../../../apps/server/src/change/server/index.ts";
 import { feedbackRoutes } from "../../../apps/server/src/feedback/routes.ts";
 import { CHANGE_IMAGES_DIR } from "../../../apps/server/src/feedback/server/convert.ts";
-import { feedbackDirectory } from "../../../apps/server/src/feedback/server/store.ts";
+import { feedbackDirectory, whileConverting } from "../../../apps/server/src/feedback/server/store.ts";
 import { changeOwner, ownerKey } from "../../../apps/server/src/terminals/server/owner.ts";
 import { save as saveWindows } from "../../../apps/server/src/terminals/server/registry.ts";
 import { setStatus } from "../../../apps/server/src/terminals/server/status.ts";
@@ -286,6 +288,42 @@ test("agent submission auto-fills change, repositories, harness, agent and sessi
     await expect(client.feedback.convert(entry.id, {}, { change: sourceChange.id })).rejects.toMatchObject({
       status: 409,
     });
+  });
+});
+
+test("an entry converted twice at once becomes one change, and one whose convert failed converts again", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "twice", name: "Twice" }] }, async () => {
+    const at = { workspace: "twice" };
+    const entry = await client.feedback.create({ description: "Converted twice at once" }, at);
+    const other = await client.feedback.create({ description: "Merged meanwhile" }, at);
+
+    // A convert that fails gives the entry back; while it runs, no other convert, merge or delete gets it.
+    const failed = runEffect(
+      whileConverting("twice", entry.id, () =>
+        Effect.promise(async () => {
+          await expect(client.feedback.convert(entry.id, {}, at)).rejects.toMatchObject({ status: 409 });
+          await expect(client.feedback.merge(entry.id, [other.id], at)).rejects.toMatchObject({
+            status: 400,
+          });
+          await expect(client.feedback.merge(other.id, [entry.id], at)).rejects.toMatchObject({
+            status: 400,
+          });
+          await expect(client.feedback.delete(entry.id, at)).rejects.toMatchObject({ status: 409 });
+        }).pipe(Effect.andThen(Effect.fail(new Error("the convert failed")))),
+      ),
+    );
+    await expect(failed).rejects.toThrow("the convert failed");
+
+    const both = await Promise.allSettled([
+      client.feedback.convert(entry.id, {}, at),
+      client.feedback.convert(entry.id, {}, at),
+    ]);
+    const converted = both.flatMap((one) => (one.status === "fulfilled" ? [one.value] : []));
+    const refused = both.flatMap((one) => (one.status === "rejected" ? [one.reason] : []));
+    expect(converted.map((one) => one.changeId)).toEqual(["converted-twice-at-once"]);
+    expect(refused).toMatchObject([{ status: 409 }]);
+    expect((await client.feedback.get(entry.id, at)).convertedTo).toBe("converted-twice-at-once");
+    expect(await runEffect(readChange("converted-twice-at-once-2"))).toBeNull();
   });
 });
 

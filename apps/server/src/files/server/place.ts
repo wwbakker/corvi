@@ -16,9 +16,10 @@ import {
   unlink,
 } from "node:fs/promises";
 import { constants } from "node:fs";
-import { dirname, join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { basename, dirname, join } from "node:path";
 import { Effect } from "effect";
-import { ConflictError } from "@corvi/contracts/errors";
+import { ConflictError, InternalError } from "@corvi/contracts/errors";
 import { AbsolutePath } from "@corvi/contracts/paths";
 import { rootQuery, type FilePlaced, type FileRootRef } from "@corvi/contracts/files";
 import { Repositories } from "@corvi/repositories";
@@ -165,6 +166,54 @@ const cannotLink = (cause: unknown): boolean =>
     (cause as NodeJS.ErrnoException | undefined)?.code ?? "",
   );
 
+/** A path as the disk names it, and as its root does. */
+type Place = { readonly target: string; readonly inside: string };
+
+type RenameStep<E, R> = (from: string, to: string) => Effect.Effect<void, E, R>;
+
+/** Rename an entry to a name that differs only in case, with `step` doing each rename: by way of a
+ * name of its own beside it. Where the two names are one to the file system, a direct rename may
+ * succeed and change nothing, and git takes a folder for a move into itself. When the second step
+ * fails the old name is put back, or the answer says what the entry is called now. */
+const renameByCase = <R>(
+  step: RenameStep<FileError, R>,
+  from: string,
+  to: string,
+): Effect.Effect<void, FileError, R> => {
+  const name = `.renaming-${randomUUID()}`;
+  const between = `${from.slice(0, from.length - basename(from).length)}${name}`;
+  return step(from, between).pipe(
+    Effect.andThen(
+      step(between, to).pipe(
+        Effect.catch((error) =>
+          step(between, from).pipe(
+            Effect.mapError(
+              () =>
+                new InternalError({
+                  message: `${error.message}; its old name could not be put back: it is now ${name}, in the same folder`,
+                }),
+            ),
+            Effect.andThen(Effect.fail(error)),
+          ),
+        ),
+      ),
+    ),
+  );
+};
+
+/** Remove a file's old name once it is hard-linked to its new one. When the old name cannot go, the
+ * new one does, so a failed rename leaves the file as it was; an old name that is gone already
+ * leaves the new one as the only name the file has, which stays. */
+const dropOldName = async (old: string, created: string): Promise<void> => {
+  try {
+    await unlink(old);
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return;
+    await unlink(created).catch(() => undefined);
+    throw cause;
+  }
+};
+
 const lexists = (path: string): Effect.Effect<boolean> =>
   Effect.promise(() =>
     lstat(path).then(
@@ -210,7 +259,8 @@ const sourceAndTarget = (
  * stays a link, pointing where it did. Nothing already at the new path is ever written over: a
  * file is hard-linked to its new name, which fails when the name is taken, and then unlinked from
  * the old one; a folder (and a file where the file system cannot hard-link) is renamed after the
- * new name is seen to be free — a narrow race, taken knowingly.
+ * new name is seen to be free — a narrow race, taken knowingly. A new name that differs only in
+ * case, where the file system takes the two for one, goes by `renameByCase`.
  *
  * Within a checkout this is the file system's rename unless `git` is asked for: then it is `git mv`,
  * the rename staged, which git refuses for a path it does not track. Between two roots git sees a
@@ -235,7 +285,7 @@ export const movePath = (
     if (body.git && across) return yield* badRequest("git mv stays within one checkout");
     const { from, to, source, isFolder } = yield* sourceAndTarget(root, targetRoot, body, "moved");
     if (!across && from === to) return yield* placed(root, to, source.inside);
-    const { target, inside } = yield* resolveNew(targetRoot, to);
+    const { target, inside, sameByCase } = yield* resolveNew(targetRoot, to, source);
     if (isFolder && !across && inside.startsWith(`${source.inside}/`))
       return yield* badRequest(`${from} cannot go into itself`);
     // What the move carries: a folder holding a repository of its own, or a link to one of the
@@ -260,9 +310,16 @@ export const movePath = (
             Effect.provide(repositoriesOverShell),
           );
         });
-      const undo = body.git ? gitMove(inside, source.inside) : io(from, () => rename(target, source.target));
-      if (body.git && ref._tag === "checkout" && root.change !== undefined) {
-        yield* gitMove(source.inside, inside);
+      const renameFrom = (old: Place, created: Place): Effect.Effect<void, FileError, Needs> => {
+        const step: RenameStep<FileError, Needs> = body.git
+          ? gitMove
+          : (a, b) => io(from, () => rename(a, b));
+        const key = body.git ? "inside" : "target";
+        return sameByCase ? renameByCase(step, old[key], created[key]) : step(old[key], created[key]);
+      };
+      const undo = renameFrom({ target, inside }, source);
+      if (body.git || sameByCase) {
+        yield* renameFrom(source, { target, inside });
       } else {
         const linked = isFolder
           ? false
@@ -275,7 +332,7 @@ export const movePath = (
                 },
               ),
             );
-        if (linked) yield* io(from, () => unlink(source.target));
+        if (linked) yield* io(from, () => dropOldName(source.target, target));
         else {
           if (yield* lexists(target)) return yield* new ConflictError({ message: `${to} is there already` });
           const renamed = yield* io(from, () =>

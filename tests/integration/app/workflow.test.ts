@@ -185,7 +185,9 @@ test("an agent follows the attached workflow through the CLI; the user finishes 
   // Another step's outcome is refused, and the refusal says where a note goes.
   const misplaced = await cli("workflow", "done", "approved");
   expect(misplaced.code).not.toBe(0);
-  expect(misplaced.err).toContain('if "approved" was meant as a note, pass it as --note');
+  expect(misplaced.err).toContain(
+    'if "approved" was meant as a note, it goes after the outcome: corvi workflow done <outcome> <note>',
+  );
   // Any other text on a step without named outcomes is its note.
   const noted = await cli("workflow", "done", "did it");
   expect(noted.code).toBe(0);
@@ -222,6 +224,13 @@ test("an agent follows the attached workflow through the CLI; the user finishes 
   );
   expect(looped.out).toContain('Arrived from "Agent review" via changes-requested: add a test for the halt');
   expect(await phase()).toBe("Implementation");
+  await cli("workflow", "done");
+  // The note after the outcome, as without one.
+  await cli("workflow", "done", "changes-requested", "Fix: the race");
+  expect((await client.workflow.read(changeId)).workflow?.history.at(-1)).toMatchObject({
+    outcome: "changes-requested",
+    note: "Fix: the race",
+  });
   await cli("workflow", "done");
   const halted = await cli("workflow", "done", "approved");
   expect(halted.out).toStartWith(

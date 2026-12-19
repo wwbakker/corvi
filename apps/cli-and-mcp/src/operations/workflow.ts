@@ -44,7 +44,7 @@ const finished = (workflow: ChangeWorkflow | null): string => {
 const isRefusal = Schema.is(WorkflowRefusalSchema);
 
 /** A `done` given an outcome and no note, refused because the step has no way out by that name:
- * the refusal also says where a note goes, as the caller's surface spells it — the outcome may be
+ * the refusal also shows the call with a note, as the caller's surface spells it — the outcome may be
  * a note in the wrong place (`workflow done "fixed it"`). The server names the reason in its
  * answer; any other error is left alone (undefined). */
 const noteHint = (
@@ -56,9 +56,9 @@ const noteHint = (
   if (error.body.reason !== "unknown-outcome") return undefined;
   const outcome = params.outcome;
   if (outcome === undefined || outcome === "" || params.note !== undefined) return undefined;
-  const note = context.surface.names(workflowDone)("note");
+  const call = context.surface.invocation(workflowDone, { outcome: "<outcome>", note: "<note>" });
   return new CliFailure(
-    `${error.message} — if "${outcome}" was meant as a note, pass it as ${note}`,
+    `${error.message} — if "${outcome}" was meant as a note, it goes after the outcome: ${call}`,
     EXIT.refused,
   );
 };
@@ -161,7 +161,7 @@ export const workflowDone = operation({
       description: "a note for the next step: what was done, or what to fix",
     }),
   }),
-  cli: { positionals: ["outcome"] },
+  cli: { positionals: ["outcome", "note"] },
   run: async (context, params) => {
     const finish = (given: {
       readonly outcome?: string;

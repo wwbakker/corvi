@@ -1,3 +1,4 @@
+import { compileAll, type Route } from "../capabilities/routing.ts";
 import type { IncludedIntegration } from "../integrations/types.ts";
 import { includedIntegrations } from "../integrations/included.ts";
 import type {
@@ -24,10 +25,8 @@ export type LoadedIntegration = {
   title: string;
   cards: Card[];
   wizardSteps: WizardStep[];
-  /** The routes, compiled at import: each declared path split on "/", with `:name` segments
-   * capturing. Matched in registration order within the integration, composition order across
-   * them. */
-  routes: CompiledRoute[];
+  /** The routes, compiled at import as the listener compiles its own table. */
+  routes: Route[];
   /** Pages this integration offers the sidebar. */
   pages: Page[];
   /** Tabs this integration adds to a change's page, in declaration order. A tab id is the tab's
@@ -43,21 +42,13 @@ export type LoadedIntegration = {
   settings: ExtensionSetting[];
 };
 
-/** One route pattern, compiled from its declaration: the declared path split on "/". A segment
- * starting with ":" captures one path segment of the request; the others must match exactly.
- * There is no pattern syntax beyond that — routes that need more read the URL themselves. */
-export type CompiledRoute = {
-  method: RequestMethod;
-  segments: string[];
-  handler: RouteHandler;
+/** An integration's routes as the listener's kind of table, one entry per path with its methods, and
+ * compiled the same way. A method and path declared twice keep the first handler. */
+export const compileRoutes = (routes: NonNullable<IncludedIntegration["routes"]>): Route[] => {
+  const table: Record<string, Partial<Record<RequestMethod, RouteHandler>>> = {};
+  for (const { method, path, handler } of routes) (table[path] ??= {})[method] ??= handler;
+  return compileAll(table);
 };
-
-export const compileRoutes = (ext: IncludedIntegration): CompiledRoute[] =>
-  (ext.routes ?? []).map((r) => ({
-    method: r.method,
-    segments: r.path.split("/").filter((segment) => segment !== ""),
-    handler: r.handler,
-  }));
 
 const normalize = (ext: IncludedIntegration): LoadedIntegration => ({
   name: ext.name,
@@ -65,7 +56,7 @@ const normalize = (ext: IncludedIntegration): LoadedIntegration => ({
   settings: ext.settings ?? [],
   cards: ext.cards ?? [],
   wizardSteps: ext.wizardSteps ?? [],
-  routes: compileRoutes(ext),
+  routes: compileRoutes(ext.routes ?? []),
   pages: ext.pages ?? [],
   changeTabs: ext.changeTabs ?? [],
   dashboardWidgets: ext.dashboardWidgets ?? [],
