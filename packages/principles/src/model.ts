@@ -2,8 +2,8 @@
  *
  * A `*.principle.md` is a root: what the project values, and nothing it follows from. A
  * `*.decision.md` is a concept or a concrete choice, and says what it follows from (`from`: each
- * parent named by a reference and the reason it leads here) and what was true when it was made
- * (`context`), so a reader can tell when that has stopped being true. Both share one namespace: a
+ * parent named by a reference and the reason it leads here). Either may say what was true when it was
+ * made (`context`), so a reader can tell when that has stopped being true. Both share one namespace: a
  * `from` names a principle or a decision alike.
  *
  * This reads one file's shape; what a file's references name, and what is wrong with the whole
@@ -31,8 +31,8 @@ export type PrincipleNode = {
   readonly kind: PrincipleKind;
   /** One sentence: what the map and the tree show. */
   readonly summary: string;
-  /** What was true when the choice was made. */
-  readonly context: string;
+  /** What was true when the choice was made; left out when nothing in particular was. */
+  readonly context?: string;
   readonly from: readonly PrincipleLink[];
   /** A principle's place among the roots where they trade off: lower comes first. */
   readonly priority?: number;
@@ -65,7 +65,7 @@ const dateOf = (value: unknown): string | undefined => {
  * node others can name. */
 export const parsePrincipleFile = (source: string, kind: PrincipleKind): ScopedParse<PrincipleNode> => {
   const split = splitFrontmatter(source);
-  if (split === undefined) return { reasons: ["no frontmatter: summary and context go between --- lines"] };
+  if (split === undefined) return { reasons: ["no frontmatter: summary goes between --- lines"] };
   const fields = split.fields ?? {};
   if (typeof fields !== "object" || Array.isArray(fields))
     return { reasons: ["the frontmatter is not a set of fields"] };
@@ -73,8 +73,8 @@ export const parsePrincipleFile = (source: string, kind: PrincipleKind): ScopedP
   const reasons: string[] = [];
   const summary = text(record["summary"]);
   if (summary === undefined || summary === "") reasons.push("summary: one sentence is required");
-  const context = text(record["context"]);
-  if (context === undefined || context === "") reasons.push("context: what is true now is required");
+  const context = text(record["context"] ?? "");
+  if (context === undefined) reasons.push("context: text, or left out");
   const priority = record["priority"];
   if (priority !== undefined && (typeof priority !== "number" || !Number.isFinite(priority)))
     reasons.push("priority: a number");
@@ -102,7 +102,7 @@ export const parsePrincipleFile = (source: string, kind: PrincipleKind): ScopedP
     value: {
       kind,
       summary: summary ?? "",
-      context: context ?? "",
+      ...(context === undefined || context === "" ? {} : { context }),
       from,
       ...(typeof priority === "number" ? { priority } : {}),
       ...(reviewed === undefined ? {} : { reviewed }),
@@ -131,16 +131,16 @@ const summary: FieldEntry = {
 };
 
 const context: FieldEntry = {
-  required: true,
+  required: false,
   about:
-    "What is true now — constraints, scale, experience, environment — that leads here. Not a guess at the future: when reality stops matching this, the node needs rethinking.",
+    "What is true now — constraints, scale, experience, environment — that leads here. Not a guess at the future: when reality stops matching this, the node needs rethinking. Leave it out when nothing in particular does.",
   input: { kind: "text", note: "a few sentences", multiline: true },
 };
 
 const reviewed: FieldEntry = {
   required: false,
   about:
-    "When `context` was last checked against how things are (`YYYY-MM-DD`). A node never reviewed, or not for a year, is marked: does its context still hold?",
+    "When `context` was last checked against how things are (`YYYY-MM-DD`). A node with a context never reviewed, or not for a year, is marked: does its context still hold?",
   input: { kind: "text", note: "YYYY-MM-DD" },
 };
 

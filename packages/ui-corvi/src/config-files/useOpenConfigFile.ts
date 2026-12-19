@@ -2,7 +2,7 @@
  * files opened before it from its editor (a block's template). Opening another, following a
  * reference with edits not saved yet, saving against the revision read, reading it again, deleting
  * it, and the leave guard that keeps unsaved edits from being lost. */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ClientError } from "@corvi/client";
 import { nameOf } from "@corvi/markdown/scoped";
@@ -74,6 +74,9 @@ export const useOpenConfigFile = ({
   const [open, setOpen] = useState<OpenConfigFile | null>(null);
   const [trail, setTrail] = useState<readonly ConfigEditorFile[]>([]);
   const dirty = open !== null && open.draft !== open.file.text;
+  // The open file as it is now, for a step that waited and must not close over an old render's.
+  const latest = useRef(open);
+  latest.current = open;
 
   const load = async (place: ConfigPlace, rest: string): Promise<OpenConfigFile | null> => {
     const content = await place.client.files.within(place.workspace).read(place.root, rest);
@@ -125,7 +128,13 @@ export const useOpenConfigFile = ({
       const saved = await place.client.files
         .within(place.workspace)
         .save(place.root, path, open.draft, open.revision);
-      setOpen({ file: { ...open.file, text: open.draft }, revision: saved.revision, draft: open.draft });
+      // Only what is on disk moves: what was typed since stays in the draft, unsaved, and another
+      // file opened meanwhile stays open.
+      setOpen((current) =>
+        current !== null && current.file.place.id === place.id && current.file.path === path
+          ? { ...current, file: { ...current.file, text: open.draft }, revision: saved.revision }
+          : current,
+      );
       say(`Saved ${path}`);
       refresh();
       return true;
@@ -152,6 +161,12 @@ export const useOpenConfigFile = ({
     try {
       const loaded = await load(next.place, next.path);
       if (loaded === null) return;
+      // Typed since the question was answered: that text is nobody's to drop.
+      if (latest.current !== null && latest.current.draft !== open.draft) {
+        const name = latest.current.file.path.split("/").at(-1);
+        say(`${name} stays open: it was edited while it was being saved`);
+        return;
+      }
       setOpen(loaded);
       setTrail(nextTrail);
     } catch (error) {

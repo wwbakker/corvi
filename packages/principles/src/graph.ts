@@ -155,7 +155,8 @@ const staleBefore = (today: string): string => {
 };
 
 /** The graph of `nodes`, each `from` resolved by `resolve`. Given `today` (`YYYY-MM-DD`), a node
- * whose `context` was never reviewed, or not for `REVIEW_MONTHS`, is warned about. */
+ * whose `context` was never reviewed, or not for `REVIEW_MONTHS`, is warned about; one without a
+ * `context` has nothing to review. */
 export const buildPrincipleGraph = <F extends ScopedFileInput>(
   nodes: readonly GraphNode<F>[],
   resolve: Resolve<F> = scopedResolver(nodes),
@@ -224,7 +225,8 @@ export const buildPrincipleGraph = <F extends ScopedFileInput>(
   if (options.today !== undefined) {
     const before = staleBefore(options.today);
     for (const node of nodes) {
-      const reviewed = node.node.reviewed;
+      const { context, reviewed } = node.node;
+      if (context === undefined) continue;
       if (reviewed === undefined || reviewed < before)
         add(warnings, node.key, `context last reviewed ${reviewed ?? "never"}: does it still hold?`);
     }

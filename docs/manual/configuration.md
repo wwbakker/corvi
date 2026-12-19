@@ -563,12 +563,12 @@ More ceremony up front, in exchange for never guessing where I/O happens.
 - `from` (a decision's, required): what it follows from — each entry names a principle or a
   decision (`id`: a name, a path or a prefixed key, as any reference) and says why (`because`,
   never empty). The first is its place in the tree.
-- `context` (required): what is true now that led here. When that stops being true, the decision
-  is worth rethinking.
+- `context`: what is true now that led here. When that stops being true, the decision is worth
+  rethinking. Leave it out when the choice follows from its parents alone.
 - `priority` (a principle's): where principles trade off, the lower number wins.
-- `reviewed`: when `context` was last checked against how things are (`YYYY-MM-DD`). A node never
-  reviewed, or not for a year, is marked (a warning, never an error): does its context still hold?
-  **Mark reviewed** on the card sets it to today.
+- `reviewed`: when `context` was last checked against how things are (`YYYY-MM-DD`). A node with a
+  context never reviewed, or not for a year, is marked (a warning, never an error): does its
+  context still hold? **Mark reviewed** on the card sets it to today.
 - The body: a short trade-off, and links to the guides and code that carry it out.
 
 A workspace's principles and decisions live anywhere in its folder; a repository's live under its

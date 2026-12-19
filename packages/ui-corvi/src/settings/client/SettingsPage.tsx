@@ -116,7 +116,8 @@ export function SettingsPage({
     try {
       const v = await apiClient.settings.write(draft);
       setView(v);
-      setDraft(v.file);
+      // What was typed while the save was on its way stays, unsaved.
+      setDraft((current) => (current === draft ? v.file : current));
       setSaved(true);
       // The sidebar's contexts come from the same file: it should not still be showing a
       // workspace that has just been renamed away.
