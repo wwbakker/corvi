@@ -175,6 +175,18 @@ test("a conditional write refuses a record it cannot read", async () => {
   expect(await Bun.file(path).text()).toBe(corrupt);
 });
 
+test("a rename through the route is answered and kept, and leaves the phase alone", async () => {
+  const { changeRoutes } = await import("../src/change/routes.ts");
+  const idea = await runEffect(createChange({ id: "idea-renamed", title: "Before", state: "Ideation" }));
+  const response = await callGuarded(changeRoutes, "PATCH", "/api/changes/:id", {
+    params: { id: idea.id },
+    body: { title: "After" },
+  });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ title: "After", titleEdited: true, state: "Ideation" });
+  expect((await runEffect(readChange(idea.id)))!.title).toBe("After");
+});
+
 test("a blank phase is refused at the boundary, and nothing is written or moved", async () => {
   const { changeRoutes } = await import("../src/change/routes.ts");
   const idea = await runEffect(createChange({ id: "idea-blank-phase", state: "Ideation" }));

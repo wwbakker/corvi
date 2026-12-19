@@ -8,7 +8,7 @@ import type {
 } from "@corvi/contracts/api";
 import { budget, until } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
-import { CHANGE } from "./page/server.ts";
+import { CHANGE, type FakeHandler } from "./page/server.ts";
 
 /**
  * The repository browser: the disk in the file browser's directories mode, a mark on each
@@ -66,25 +66,30 @@ const recent: RecentRepositoriesDto["entries"] = [
   { path: "/work/delta", name: "delta", isRepo: true },
 ];
 
+/** The directories, the recent repositories and a repository's branches. */
+const repositories =
+  (
+    /** What the recent strip is answered, per request: a Response body can be read only once. */
+    recentAnswer: () => RecentRepositoriesDto | Response = () => ({ entries: recent }),
+  ): FakeHandler =>
+  (request) =>
+    request.path === "/api/repos"
+      ? hiddenOnly(listings[request.search.get("path") ?? REPOS], request.search.get("hidden") === "1")
+      : request.path === "/api/repos/recent"
+        ? recentAnswer()
+        : request.path === "/api/repos/branches"
+          ? ({ branches: ["main"], default: "main" } satisfies BranchesDto)
+          : undefined;
+
 /** The change's dashboard with the Local changes card, whose Edit opens the browser. */
-const openDashboard = async (
-  /** What the recent strip is answered, per request: a Response body can be read only once. */
-  recentAnswer: () => RecentRepositoriesDto | Response = () => ({ entries: recent }),
-): Promise<Page> => {
+const openDashboard = async (recentAnswer?: () => RecentRepositoriesDto | Response): Promise<Page> => {
   const page = await open(`/changes/${CHANGE.id}/dashboard`, {
     answers: {
       [`/api/changes/${CHANGE.id}/cards`]: [
         { name: "git", title: "Local changes", perRepo: true, column: "right", editable: true },
       ] satisfies CardInfoDto[],
     },
-    handle: (request) =>
-      request.path === "/api/repos"
-        ? hiddenOnly(listings[request.search.get("path") ?? REPOS], request.search.get("hidden") === "1")
-        : request.path === "/api/repos/recent"
-          ? recentAnswer()
-          : request.path === "/api/repos/branches"
-            ? ({ branches: ["main"], default: "main" } satisfies BranchesDto)
-            : undefined,
+    handle: repositories(recentAnswer),
   });
   return page;
 };
@@ -317,4 +322,81 @@ test.skipIf(!usable)(
     }
   },
   120_000,
+);
+
+test.skipIf(!usable)(
+  "the repository browser asks where the checkout lives and which branch it uses",
+  async () => {
+    const page = await open("/", { handle: repositories() });
+    await page.waitForSelector(".change-card");
+
+    await page.locator(".sidebar .ideas-row .create").click();
+    await page.waitForSelector(".wizard");
+    // Straight to the repositories: the wizard is one screen, and the section's Edit… opens
+    // the browser dialog — this is about the browser, not the idea's fields.
+    await page.locator(".wizard-sections .repos-field").getByRole("button", { name: "Edit…" }).click();
+    await page.waitForSelector("dialog .browser");
+
+    await row(page, `${REPOS}/alpha`).dblclick();
+    const selection = page.locator(".selected-pane li.selection");
+    await selection.waitFor();
+
+    // Every field is named, with its explanation an icon away: the two questions and the two
+    // branch questions say which is which instead of reading as anonymous boxes.
+    expect(
+      (await selection.locator(".field .caption").allInnerTexts()).map((s) => s.replace("ⓘ", "").trim()),
+    ).toEqual(["Checkout", "Branch", "Starts from", "Merges into"]);
+    expect(await selection.locator(".field .info[title]").count()).toBe(4);
+
+    // The two questions, as the selects say them — and where the row starts: a worktree on the
+    // change's own branch.
+    const location = selection.locator("select").nth(0);
+    const branchKind = selection.locator("select").nth(1);
+    expect(await location.inputValue()).toBe("new");
+    expect((await location.locator("option").allInnerTexts()).map((s) => s.trim())).toEqual([
+      "New worktree",
+      "In place",
+    ]);
+    expect(await branchKind.inputValue()).toBe("change");
+    expect((await branchKind.locator("option").allInnerTexts()).map((s) => s.trim())).toEqual([
+      "New branch",
+      "Current branch",
+      "Existing branch",
+    ]);
+
+    // A new worktree cannot adopt the branch a source checkout has checked out: the option says
+    // why instead of being offered. The disabled attribute is what the browser enforces.
+    const current = branchKind.locator("option", { hasText: "Current branch" });
+    expect(await current.getAttribute("disabled")).not.toBeNull();
+    expect(await current.getAttribute("title")).toBe(
+      "a new worktree cannot use the branch a source checkout has checked out",
+    );
+
+    // A created branch starts somewhere and merges somewhere; an existing branch is named
+    // instead of started.
+    expect(await selection.locator("select.base").count()).toBe(1);
+    expect(await selection.locator("select.name").count()).toBe(0);
+    expect(await selection.locator("select.target").count()).toBe(1);
+    await branchKind.selectOption("existing");
+    expect(await selection.locator("select.name").count()).toBe(1);
+    expect(await selection.locator("select.base").count()).toBe(0);
+    expect(await selection.locator("select.target").count()).toBe(1);
+    expect(
+      (await selection.locator(".field .caption").allInnerTexts()).map((s) => s.replace("ⓘ", "").trim()),
+    ).toEqual(["Checkout", "Branch", "Branch name", "Merges into"]);
+
+    // In place, the current branch becomes the offer — and taking it drops both branch pickers:
+    // what a pull request merges into is the one branch question left.
+    await location.selectOption("original");
+    expect(await current.getAttribute("disabled")).toBeNull();
+    await branchKind.selectOption("current");
+    expect(await selection.locator("select.name").count()).toBe(0);
+    expect(await selection.locator("select.base").count()).toBe(0);
+    expect(await selection.locator("select.target").count()).toBe(1);
+
+    // Going back to a worktree cannot keep it: the row falls back to the change's own branch.
+    await location.selectOption("new");
+    expect(await branchKind.inputValue()).toBe("change");
+  },
+  60_000,
 );

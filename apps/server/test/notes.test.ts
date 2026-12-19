@@ -96,6 +96,14 @@ test("notes written before the store still show, and the first write lands under
   );
   expect(await textAt(join(archiveDir(change), "notes.md"))).toBe("ask about the flag\n");
 });
+test("a change's notes are its own", async () => {
+  const one = await changeFor("PROJ-NOTES-ONE");
+  const two = await changeFor("PROJ-NOTES-TWO");
+  await ext(`changes/${one.id}/notes`, "PUT", { text: "about one" });
+  await ext(`changes/${two.id}/notes`, "PUT", { text: "about two" });
+  expect(await (await ext(`changes/${one.id}/notes`)).json()).toEqual({ text: "about one" });
+  expect(await (await ext(`changes/${two.id}/notes`)).json()).toEqual({ text: "about two" });
+});
 test("the notes route answers an unknown change with 404 and a malformed body with 400", async () => {
   const missing = await ext("changes/PROJ-NOPE/notes");
   expect(missing.status).toBe(404);
