@@ -248,7 +248,13 @@ const openFirstConfigFile = async (page: Page, top: string, folder = ""): Promis
   const steps = folder === "" ? [] : folder.split("/");
   for (const path of [top, ...steps.map((_, index) => `${top}/${steps.slice(0, index + 1).join("/")}`)]) {
     const row = tree.locator(`[data-path="${path}"]`);
-    await row.waitFor({ timeout: budget(10_000) });
+    try {
+      await row.waitFor({ timeout: budget(10_000) });
+    } catch (error) {
+      // Only a wait that ran out says the folder is not there; a page that went away is its own failure.
+      if (!(error instanceof Error && error.name === "TimeoutError")) throw error;
+      throw new Error(`the configuration has no ${path} folder`, { cause: error });
+    }
     if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
   }
   const files = tree.locator(`[data-path^="${at}/"]:not([aria-expanded])`);
@@ -599,15 +605,27 @@ export const SURFACES: readonly Surface[] = [
     // fixture walk skips it: xterm's timing is the least deterministic thing in the app, and a
     // comparison is only worth the name when both pictures cancel.
     name: "change-terminal",
-    // Attached, not merely drawn: the pane sets `data-attached` once the socket is open, and a
-    // keystroke before that has nowhere to go — the echo would be lost and the capture would show
-    // only the second command.
+    // The tab row's "+", which a change has with or without a window.
     route: changeRoute("terminals"),
-    ready: ".terminal-screen[data-attached]",
+    ready: ".change-tabs button.window-tab.new",
     live: true,
     // Two harmless commands in the change's own checkout, so the capture shows a shell that has
     // answered rather than an empty screen. Nothing outside the checkout is touched.
-    setup: async (page: Page): Promise<void> => {
+    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
+      // A change may have no window yet, and one is made only by an explicit open: the "+" and then
+      // the dialog's first key, a shell.
+      await context.answered("/api/terminals");
+      await afterRender(page);
+      if ((await page.locator(".change-tabs [data-window-index]").count()) === 0) {
+        await page.locator(".change-tabs button.window-tab.new").click();
+        await page.waitForSelector(".new-terminal-dialog[open]");
+        await page.keyboard.press("1");
+        await page.waitForSelector(".new-terminal-dialog[open]", { state: "detached" });
+      }
+      // Attached, not merely drawn: the pane sets `data-attached` once the socket is open, and a
+      // keystroke before that has nowhere to go — the echo would be lost and the capture would show
+      // only the second command.
+      await page.waitForSelector(".terminal-screen[data-attached]", { timeout: budget(30_000) });
       await page.locator(".terminal-screen").click();
       await page.keyboard.type("echo 'corvi terminal on a host session'");
       await page.keyboard.press("Enter");
@@ -619,13 +637,10 @@ export const SURFACES: readonly Surface[] = [
     scroll: [".terminal-screen .xterm-viewport"],
   },
   {
-    // Where the theme is chosen: the Appearance section of Settings. `live` because the section
-    // is the settings tree's own state — a walk of a fixture would have to recreate it, and the
-    // running instance has it.
+    // Where the theme is chosen: the Appearance section of Settings.
     name: "settings-appearance",
     route: "/settings",
     ready: ".settings-tree",
-    live: true,
     setup: async (page: Page): Promise<void> => {
       // The tree's leaf, matched exactly: the group above it is "Appearance & Behavior", and a
       // substring match would hit both.

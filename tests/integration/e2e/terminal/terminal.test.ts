@@ -227,7 +227,7 @@ const typeOnceUntil = async (page: Page, command: string, needle: string, ms = 2
 };
 
 const usable = await browserAvailable();
-if (usable) requireFreshWebBundle();
+if (usable) await requireFreshWebBundle();
 
 let tmp: string;
 let browser: Browser;

@@ -9,6 +9,7 @@
  *   bun run sandbox:server --root ~/sb     # a root you keep (never removed) and can start again
  *   bun run sandbox:server --seed docs     # the default workspace starts with docs/'s files
  *   bun run sandbox:server --keep          # keep the fresh root after Ctrl+C
+ *   bun run sandbox:server --json          # one line for a script: {"url":"…","root":"…"}
  *   bun run sandbox:server --stop <root>   # stop the sandbox running on that root
  *
  * What it does: makes a root (a fresh `sandbox-XXXXXX` under the test temp base, or `--root`),
@@ -26,10 +27,16 @@
  *
  * A sandbox started in the background (an agent's) is stopped with `--stop <root>`: the sandbox
  * writes its own pid and start time to `<root>/sandbox.pid`, and `--stop` sends that process
- * SIGINT — the same Ctrl+C, so the same cleanup runs — after checking that the process with that
- * pid started at that time and is this script. Nothing is found by name or port, and a pid the
+ * SIGTERM, after checking that the process with that pid started at that time and is this script. The
+ * same cleanup runs as on Ctrl+C, and the sandbox exits 0: it was asked to stop, and did. Nothing is found by name or port, and a pid the
  * system handed to another process since is not the one recorded, so nothing else can be stopped
  * by it.
+ *
+ * The server reads the page bundle from disk on each request, so a page edit shows up once the bundle
+ * is built into the root again (the `rebuild:` command printed); an edit to the server needs a restart.
+ *
+ * `--json` is for scripts: stdout holds one line, the URL and the root, once the sandbox is up and
+ * seeded, and everything else goes to stderr.
  *
  * The root is not named with the reserved `corvi-` prefix: `bun run test:clean` sweeps those as
  * test runs, and a sandbox someone is looking at is not a leftover.
@@ -44,7 +51,7 @@ import { HostClient } from "@corvi/terminals/node/host-client";
 import { cleanupOnce, installSignalCleanup } from "./run-lifecycle.ts";
 
 const USAGE =
-  "usage: bun run sandbox:server [--port <n>] [--root <dir>] [--empty | --agents <state,…>] [--seed <dir>] [--keep]\n" +
+  "usage: bun run sandbox:server [--port <n>] [--root <dir>] [--empty | --agents <state,…>] [--seed <dir>] [--keep] [--json]\n" +
   "       bun run sandbox:server --stop <root>\n" +
   "  --port   default: one the OS picks\n" +
   "  --root   a directory to keep and start again; default: a fresh one, removed on exit unless --keep\n" +
@@ -52,7 +59,8 @@ const USAGE =
   "  --agents a window on the seeded change per state: working, done, input (needs you)\n" +
   "  --seed   copy a folder's files into the default workspace before it starts (e.g. --seed docs);\n" +
   "           refused for a --root whose default workspace already has files\n" +
-  "  --stop   stop the sandbox running on <root> (the root it printed), as Ctrl+C would";
+  '  --json   print one line on stdout once it is up, {"url":"…","root":"…"}; the rest goes to stderr\n' +
+  "  --stop   stop the sandbox running on <root> (the root it printed), as Ctrl+C would; it exits 0";
 
 /** The change the seed creates: what `bun run shot`'s change pages show. */
 const SEEDED = "sandbox";
@@ -87,6 +95,8 @@ type Args = {
   readonly root?: string;
   readonly empty: boolean;
   readonly keep: boolean;
+  /** Print the URL and root as one JSON line on stdout, and everything else on stderr. */
+  readonly json: boolean;
   /** The agent windows to seed, in tab order; a state may be named more than once. */
   readonly agents: readonly AgentState[];
   /** A folder whose files go into the default workspace's configuration, which must have none yet:
@@ -110,12 +120,14 @@ const parseArgs = (
   let root: string | undefined;
   let empty = false;
   let keep = false;
+  let json = false;
   let agents: readonly AgentState[] = [];
   let seedFrom: string | undefined;
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index]!;
     if (argument === "--empty") empty = true;
     else if (argument === "--keep") keep = true;
+    else if (argument === "--json") json = true;
     else if (
       argument === "--port" ||
       argument === "--root" ||
@@ -149,6 +161,7 @@ const parseArgs = (
     port,
     empty,
     keep,
+    json,
     agents,
     ...(root === undefined ? {} : { root }),
     ...(seedFrom === undefined ? {} : { seed: seedFrom }),
@@ -200,7 +213,7 @@ const startedAt = (pid: number): string | undefined => {
 /** How long `--stop` waits for the sandbox to finish its cleanup before giving up on it. */
 const STOP_WAIT_MS = 30_000;
 
-/** Stop the sandbox running on `root`: SIGINT to the pid it recorded, once that process is seen to
+/** Stop the sandbox running on `root`: SIGTERM to the pid it recorded, once that process is seen to
  * be the one that wrote the record — started when the record says, and this script. A pid file
  * that is missing, stale (the process is gone) or foreign (the pid now belongs to something else,
  * another sandbox included) is reported and nothing is signalled. Resolves the exit code. */
@@ -228,14 +241,14 @@ const stop = async (root: string): Promise<number> => {
     );
     return 1;
   }
-  process.kill(pid, "SIGINT");
+  process.kill(pid, "SIGTERM");
   const deadline = Date.now() + STOP_WAIT_MS;
   // Running as the sandbox still: a process that has exited and waits for its parent to collect it
   // keeps its pid, but not its command line.
   const running = (): boolean => pidAlive(pid) && isSandbox(commandOf(pid));
   while (running() && Date.now() < deadline) await Bun.sleep(200);
   if (running()) {
-    console.error(`sandbox:server: pid ${pid} is still running ${STOP_WAIT_MS / 1000}s after SIGINT`);
+    console.error(`sandbox:server: pid ${pid} is still running ${STOP_WAIT_MS / 1000}s after SIGTERM`);
     return 1;
   }
   console.log(`sandbox:server: stopped the sandbox on ${root}`);
@@ -338,6 +351,8 @@ const main = async (): Promise<void> => {
     process.exitCode = await stop(args.stop);
     return;
   }
+  /** Say something to a person: not on stdout when that is a script's. */
+  const say = args.json ? console.error : console.log;
   const owned = args.root === undefined;
   // A kept root's workspace is the user's: seeding it would overwrite what they changed there.
   const seeded = args.root === undefined ? undefined : join(args.root, "workspaces", "default");
@@ -373,25 +388,30 @@ const main = async (): Promise<void> => {
     else {
       // A kept root holds no sandbox any more: the next one on it writes its own.
       await rm(pidFile(root), { force: true });
-      console.log(`sandbox:server: kept ${root}`);
+      say(`sandbox:server: kept ${root}`);
     }
   });
   let stopping = false;
-  installSignalCleanup(cleanUp, () => {
-    stopping = true;
-  });
+  installSignalCleanup(
+    cleanUp,
+    () => {
+      stopping = true;
+    },
+    // What `--stop` sends: a sandbox that was asked to stop, and did, has not failed.
+    { SIGTERM: 0 },
+  );
 
   try {
     await writeFile(pidFile(root), `${process.pid}\n${startedAt(process.pid) ?? ""}\n`);
     const dist = join(root, "web-dist");
-    console.log(`sandbox:server: building the page bundle into ${dist}`);
+    say(`sandbox:server: building the page bundle into ${dist}`);
     await run(["bun", "apps/web/src/node/build.ts", "--out", dist]);
     if (args.seed !== undefined) {
       // The default workspace's folder, as `serverEnv` places the configuration under the root.
       const workspace = join(root, "workspaces", "default");
       // Never over a file: the check before starting refused a workspace that had any.
       await cp(args.seed, workspace, { recursive: true, force: false });
-      console.log(`sandbox:server: seeded ${workspace} from ${args.seed}`);
+      say(`sandbox:server: seeded ${workspace} from ${args.seed}`);
     }
 
     server = Bun.spawn(["node", "apps/server/src/server.ts"], {
@@ -407,7 +427,7 @@ const main = async (): Promise<void> => {
     // reads fills up, and a server writing to it then blocks.
     const url = await followServerUrl(
       { stdout: server.stdout as ReadableStream<Uint8Array>, exited: server.exited },
-      { forward: (text) => void process.stdout.write(text) },
+      { forward: (text) => void (args.json ? process.stderr : process.stdout).write(text) },
     );
 
     const kept = await isSeeded(url);
@@ -419,12 +439,14 @@ const main = async (): Promise<void> => {
         : `change: ${SEEDED} (feature workflow, out of Ideation)`;
     await seedAgents(url, socket, args.agents);
 
-    console.log(`
+    say(`
 sandbox:server: ${url}
   root:    ${root}${owned && !args.keep ? " (removed on exit)" : ""}
   ${change}${args.agents.length === 0 ? "" : `\n  agents:  ${args.agents.join(", ")} (shells reported as agents)`}
   capture: CORVI_URL=${url} bun run shot [surface…] [--click <selector>]
+  rebuild: bun run build:web --out ${dist} (after a page edit; a server edit needs a restart)
   stop:    Ctrl+C, or from elsewhere: bun run sandbox:server --stop ${root}`);
+    if (args.json) console.log(JSON.stringify({ url, root }));
 
     const code = await server.exited;
     server = undefined;
