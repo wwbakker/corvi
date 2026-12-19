@@ -76,6 +76,10 @@ they wrap onto another line at the row's left edge instead of showing a horizont
 the row grows with them. The change's scripts and prompts — one that does not fit the window you are on disabled, saying
 why — and the terminal cheat sheet are entries of the change's **Actions** menu in the title row.
 
+A dot on a tab, and on the change's activity icon while its terminal is not on screen, says that a
+window in the background printed something since you left it. It goes when you open that window. An
+agent's window never gets it: its icon already says whether it works or wants you.
+
 The **+** at the start of the window group creates another host session in the current window's
 directory — the first one, in a change that has none — and the window it opens takes the leading
 place in the row. Its **Web page** choice opens a [browser tab](interface.md#browser-tabs) instead,
@@ -375,6 +379,10 @@ window is ignored. An agent without the reporter extension looks like a plain pr
 invisible to this, exactly as it is to [attention
 notifications](#attention-notifications), so arm a machine only when the agents it lists are the
 ones you started.
+
+For the first minute after Corvi's server starts, an agent it has not heard from yet counts as
+working: a restart forgets what the agents last said, and one in the middle of a turn says so again
+within that minute.
 
 Arming starts a 60-second countdown as soon as the machine is quiet. The dialog shows the
 countdown, but the armed machine's own server owns it, so it runs whether or not a page is open.

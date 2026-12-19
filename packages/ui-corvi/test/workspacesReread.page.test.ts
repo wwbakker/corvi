@@ -30,8 +30,8 @@ const workspaceReads = (): number => fake().requests.filter((r) => r.path === "/
 test.skipIf(!usable)(
   "a failed workspace list is read again, and the remote workspace follows",
   async () => {
-    // Every read fails until the mount's reads (its sources' and its switcher's, twice each under
-    // StrictMode) have: nothing but a reread asks for the list after that.
+    // Every read fails until the mount's read has (twice under StrictMode): nothing but a reread asks
+    // for the list after that.
     let failing = true;
     const page = await open("/", {
       answers: {
@@ -46,7 +46,7 @@ test.skipIf(!usable)(
       },
     });
     await page.locator(".sidebar .workspace-row button.workspace").waitFor();
-    await until(async () => workspaceReads() >= 2, true);
+    await until(async () => workspaceReads() >= 1, true);
     const failedReads = workspaceReads();
     expect(fake().requests.some((r) => r.path === "/remote/remote/api/changes")).toBe(false);
     failing = false;
@@ -58,6 +58,35 @@ test.skipIf(!usable)(
     // The switcher read it again too: the remote workspace is offered.
     await page.locator(".sidebar .workspace-row button.workspace").click();
     await page.locator(".sidebar .workspace-row .menu-items button", { hasText: "Remote" }).waitFor();
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the switcher, the sources and the Configuration view share one read of the workspace list",
+  async () => {
+    const page = await open("/", {
+      answers: {
+        "/api/workspaces": workspaces,
+        "/api/remotes/availability": availability,
+        "/remote/remote/api/changes": [],
+        "/remote/remote/api/terminals": {},
+        "/remote/remote/api/power": { phase: "disarmed", agents: [] },
+      },
+    });
+    // Both have it: the sources ask the remote for its changes, and the switcher offers it.
+    await until(async () => fake().requests.some((r) => r.path === "/remote/remote/api/changes"), true);
+    await page.locator(".sidebar .workspace-row button.workspace").click();
+    await page.locator(".sidebar .workspace-row .menu-items button", { hasText: "Remote" }).waitFor();
+    await page.keyboard.press("Escape");
+    // One reader, mounted twice by the test page's StrictMode: a second reader would make it four.
+    const mounted = workspaceReads();
+    expect(mounted).toBe(2);
+
+    await page.locator(".sidebar").getByText("Configuration", { exact: true }).click();
+    // Its tree names the workspaces, from the same answer.
+    await page.locator(".configuration-tree").getByText("Local", { exact: true }).waitFor();
+    expect(workspaceReads()).toBe(mounted);
   },
   60_000,
 );

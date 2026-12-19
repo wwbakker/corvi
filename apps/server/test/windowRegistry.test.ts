@@ -8,6 +8,7 @@ import {
   type PaneAgentSession,
   type WindowRecord,
 } from "../src/terminals/server/registry.ts";
+import { withNewOutput, type PaneOutput } from "../src/terminals/server/output-marks.ts";
 
 /**
  * The registry's pure half: how persisted records and the live backings become one ordered list.
@@ -176,5 +177,68 @@ describe("registry records", () => {
     expect(parse("   ")).toBeUndefined();
     expect(parse(7)).toBeUndefined();
     expect(parse(undefined)).toBeUndefined();
+  });
+});
+
+describe("new output in a background window", () => {
+  const output = (lastSeq: number, over: Partial<PaneOutput> = {}): PaneOutput => ({
+    incarnation: 1,
+    lastSeq,
+    agent: false,
+    ...over,
+  });
+  const front = record({ id: "front", active: true });
+  const back = record({ id: "back" });
+  const activity = (records: readonly WindowRecord[]): Record<string, boolean> =>
+    Object.fromEntries(records.map((entry) => [entry.id, entry.activity]));
+
+  test("what was there at first sight is not new; what comes after is, until the window is active", () => {
+    const first = withNewOutput(
+      [front, back],
+      new Map([
+        ["front", output(10)],
+        ["back", output(10)],
+      ]),
+      new Map(),
+    );
+    expect(activity(first.records)).toEqual({ front: false, back: false });
+    const printed = new Map([
+      ["front", output(90)],
+      ["back", output(11)],
+    ]);
+    const second = withNewOutput(first.records, printed, first.marks);
+    expect(activity(second.records)).toEqual({ front: false, back: true });
+    // Lit until looked at, with nothing more printed.
+    const third = withNewOutput(second.records, printed, second.marks);
+    expect(activity(third.records)).toEqual({ front: false, back: true });
+    // Selected: cleared, and what it prints while it is in front is seen.
+    const selected = third.records.map((entry) => ({ ...entry, active: entry.id === "back" }));
+    const fourth = withNewOutput(selected, new Map([["back", output(50)]]), third.marks);
+    expect(activity(fourth.records)).toEqual({ front: false, back: false });
+    // Left again: counting starts from there.
+    const left = fourth.records.map((entry) => ({ ...entry, active: entry.id === "front" }));
+    const fifth = withNewOutput(left, new Map([["back", output(60)]]), fourth.marks);
+    expect(activity(fifth.records)).toEqual({ front: false, back: false });
+  });
+
+  test("an agent's output lights nothing, then or once it has ended", () => {
+    const agent = withNewOutput([back], new Map([["back", output(10, { agent: true })]]), new Map());
+    const repainted = withNewOutput([back], new Map([["back", output(99, { agent: true })]]), agent.marks);
+    expect(activity(repainted.records)).toEqual({ back: false });
+    const shell = withNewOutput([back], new Map([["back", output(99)]]), repainted.marks);
+    expect(activity(shell.records)).toEqual({ back: false });
+  });
+
+  test("any pane counts, and a pane started again counts from its own start", () => {
+    const split = record({ id: "back", panes: ["back", "p-2"] });
+    const before = new Map([
+      ["back", output(10)],
+      ["p-2", output(10)],
+    ]);
+    const { marks } = withNewOutput([split], before, new Map());
+    const second = new Map([...before, ["p-2", output(12)] as const]);
+    expect(activity(withNewOutput([split], second, marks).records)).toEqual({ back: true });
+    const again = new Map([...before, ["p-2", output(40, { incarnation: 2 })] as const]);
+    expect(activity(withNewOutput([split], again, marks).records)).toEqual({ back: false });
   });
 });

@@ -17,6 +17,7 @@ export {
   listWindows,
   allWindows,
   endedRuns,
+  setupRuns,
   newWindow,
   newWindowHere,
   activeHostPane,
@@ -38,6 +39,8 @@ export {
   type EndedSubagent,
   type LiveSubagent,
 } from "./windows.ts";
+export type { SetupRun } from "./window-reads.ts";
+export { inRestartGrace } from "./restart-grace.ts";
 export { changeOwner, orchestratorOwner, type TerminalOwner } from "./owner.ts";
 export { presentWindow, type PresentedWindow } from "./presenter.ts";
 export { storeAttachment } from "./attachments.ts";

@@ -169,6 +169,9 @@ script with `onCreate: true` ([scripts and prompts](configuration.md#scripts-and
 in a window of its own, when a change gets new worktrees: at creation, when a repository is added,
 when a checkout is retried, and on reopen. A checkout that fails does not hold back the others. A
 repository carries its own in its `.corvi/` (Corvi's is `.corvi/scripts/setup.script.md`, which runs `bun run setup`).
+An agent started with the change waits for it: its window opens when the scripts have ended, or after
+ten minutes (`CORVI_SETUP_WAIT_MS`, in milliseconds) if one is still running. When setup failed, or is
+not done by then, the agent's workflow step says so, naming the window unless you closed it.
 
 ## Dashboard and review
 

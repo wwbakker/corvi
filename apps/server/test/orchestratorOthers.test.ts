@@ -123,3 +123,28 @@ test("a change of yours whose agent works takes a working slot; waiting, or in a
     },
   );
 }, 60_000);
+
+test("an agent window not heard from starts no cooldown: once it says it waits, its slot is free", async () => {
+  await withRuntimeConfig(
+    {
+      // The other test's changes keep workspaces of their own: one that is gone falls back to the first.
+      workspaces: [
+        { id: "quiet", name: "Quiet" },
+        { id: "mine", name: "Mine" },
+        { id: "elsewhere", name: "Elsewhere" },
+      ],
+      orchestratorMaxActive: 1,
+      orchestratorCooldownSeconds: 600,
+    },
+    async () => {
+      const workspace = workspaceById("quiet");
+      const { session, incarnation } = await handChange("QUIET-1", "quiet");
+      expect((await listWindowsAsync(changeOwner("QUIET-1")))[0]?.silent).toBe(true);
+      await run(orchestratorStatus(workspace));
+      setStatus(session, incarnation, { state: "waiting", at: at() });
+      const status = await run(orchestratorStatus(workspace));
+      expect(status.others).toEqual([]);
+      expect(status.freeSlots).toBe(1);
+    },
+  );
+}, 60_000);

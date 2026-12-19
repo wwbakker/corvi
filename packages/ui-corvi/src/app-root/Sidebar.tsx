@@ -100,7 +100,7 @@ export function Sidebar({
   /** Every change of the chosen workspace; the list below "Changes" shows the ones still going. */
   changes: Change[] | undefined;
   /** The contexts there are to switch between, and which one is on. */
-  workspaces: Workspace[];
+  workspaces: readonly Workspace[];
   chosen: string;
   onChooseWorkspace: (id: string) => void;
   current?: Change;

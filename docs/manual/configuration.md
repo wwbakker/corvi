@@ -283,7 +283,8 @@ up again. When one checkout fails, the worktrees made beside it are still set up
 is when its retry makes its worktree; a workspace script runs both times. A worktree that is there
 but whose checkout is reported as failed (it is on another branch, say) has no such retry: run the
 script from the change's menu. It runs from the change's directory, like any script, in a window of
-its own, so creating the change does not wait for it; a repository's own script reaches its
+its own, so creating the change does not wait for it, but an agent started with the change does
+([worktrees](changes.md#what-a-new-worktree-inherits)); a repository's own script reaches its
 checkout with `{checkout}` (`cd {checkout} && …`), whatever the clone is called; `notify:
 on-failure` tells you only when it fails, as Corvi's own setup script does (`notify: true` tells you
 either way). One that is turned off, or not offered in the new change's phase, does not run, and one

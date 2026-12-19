@@ -957,3 +957,28 @@ test("a template is turned off by `enabled: false` at its top, and still shadows
   });
   expect(discovery.templates.map((one) => [one.key, one.enabled])).toEqual([["workspace:feature", false]]);
 });
+
+test("the step says which worktree setup still runs or failed, and nothing when there is none", () => {
+  const fill = (text: string): string => text;
+  const quiet = renderWorkflowStep(started(), fill);
+  expect(quiet).not.toContain("worktrees");
+  expect(renderWorkflowStep(started(), fill, [])).toBe(quiet);
+
+  const running = renderWorkflowStep(started(), fill, [
+    { label: "Set up the checkout", window: "w-1", state: { _tag: "Running" } },
+  ]);
+  expect(running).toContain('"Set up the checkout" is running in window w-1');
+  expect(running).not.toContain("did not succeed");
+  // Read before the step's own instructions, which it bears on.
+  expect(running.indexOf("w-1")).toBeLessThan(running.indexOf("Instructions:"));
+
+  const failed = renderWorkflowStep(started(), fill, [
+    { label: "Install", window: "w-2", state: { _tag: "Failed", exitCode: 3 } },
+    { label: "Build", window: "w-3", state: { _tag: "Failed" } },
+  ]);
+  expect(failed).toContain('"Install" failed with exit code 3 (window w-2)');
+  expect(failed).toContain('"Build" was stopped');
+  // Its window went with it: nothing to look at.
+  expect(failed).not.toContain("w-3");
+  expect(failed).not.toContain("still being set up");
+});

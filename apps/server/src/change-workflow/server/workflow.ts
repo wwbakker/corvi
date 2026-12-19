@@ -30,7 +30,11 @@ import {
   mergeWorkflowFiles,
   type WorkflowDiscovery,
 } from "@corvi/change-workflow/discovery";
-import { renderWorkflowOverview, renderWorkflowStep } from "@corvi/change-workflow/guide";
+import {
+  renderWorkflowOverview,
+  renderWorkflowStep,
+  type UnfinishedSetup,
+} from "@corvi/change-workflow/guide";
 import {
   parseChangeWorkflow,
   serializeChangeWorkflow,
@@ -61,6 +65,7 @@ import {
 } from "../../capabilities/configFiles.ts";
 import { textRevision } from "../../capabilities/files.ts";
 import { factsFor, readSidecar, writeSidecar } from "../../change/server/index.ts";
+import { changeOwner, setupRuns } from "../../terminals/server/index.ts";
 import { settingsOf, workspaceOf } from "../../workspace/server/index.ts";
 import { placeIn, writableRoot, writeConfigFile } from "../../config-files/server/write.ts";
 import { nameOf, parseReference } from "@corvi/markdown/scoped";
@@ -489,10 +494,21 @@ const NO_WORKFLOW_GUIDE =
   "This change has no workflow. If you were told to follow one, it may not be attached yet: " +
   "read it again in a moment. If there is still none, ask the user to attach one rather than pick a template yourself.";
 
+/** The change's setup scripts that have not ended well. A host that cannot be asked says nothing:
+ * the step is still the agent's to read. */
+const unfinishedSetup = (change: Change): Effect.Effect<readonly UnfinishedSetup[]> =>
+  setupRuns(changeOwner(change.id)).pipe(
+    Effect.map((runs) =>
+      runs.flatMap(({ state, ...run }) => (state._tag === "Done" ? [] : [{ ...run, state }])),
+    ),
+    Effect.orElseSucceed(() => []),
+  );
+
 /** What an agent reads: the whole workflow once, or the current step. Placeholders are filled
  * with the change's facts, as a prompt's text is. */
 export const guideFor = (change: Change, part: "overview" | "step"): Effect.Effect<WorkflowGuideDto> =>
-  Effect.map(readWorkflowFile(change), (read) => {
+  Effect.gen(function* () {
+    const read = yield* readWorkflowFile(change);
     if (read.problems !== undefined) {
       return {
         text: `This change's workflow.yaml does not read:\n- ${read.problems.join("\n- ")}`,
@@ -505,7 +521,7 @@ export const guideFor = (change: Change, part: "overview" | "step"): Effect.Effe
       text:
         part === "overview"
           ? renderWorkflowOverview(read.workflow, fill)
-          : renderWorkflowStep(read.workflow, fill),
+          : renderWorkflowStep(read.workflow, fill, yield* unfinishedSetup(change)),
       workflow: read.workflow,
     };
   });

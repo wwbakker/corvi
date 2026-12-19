@@ -17,10 +17,12 @@ import type { OrchestratorStatusDto } from "@corvi/contracts/orchestrator";
 import { messageOf } from "../../capabilities/effect/support.ts";
 import { listChangesStrict, readChange } from "../../change/server/index.ts";
 import { listFeedback } from "../../feedback/server/store.ts";
+import { isAgentHeld } from "../../change-workflow/server/held-start.ts";
 import { agentBlockers, agentStates } from "../../power/rule.ts";
 import { listSubagentsStrict } from "../../subagents/server/instances.ts";
 import { SubagentPresenceLive } from "../../subagents/server/presence.ts";
 import { changeOwner, listWindows } from "../../terminals/server/index.ts";
+import { serverStartedAt } from "../../terminals/server/restart-grace.ts";
 import { settingsOf, workspaceOf, type Workspace } from "../../workspace/server/index.ts";
 import { START_GRACE_MS, startedEntriesOf, statusFrom, type ChangeObservation } from "./model.ts";
 import { forgetChange, forgetSightingsExcept, noteWorking, startedAtOf, wasSeenWorking } from "./started.ts";
@@ -29,10 +31,6 @@ const unreadable =
   (what: string) =>
   (cause: unknown): InternalError =>
     new InternalError({ message: `${what}: ${messageOf(cause)}` });
-
-/** When this server started: statuses from before it are not known (`./model.ts`'s restart
- * grace), the same origin the subagent views use for "since this process started". */
-const serverStartedAt = performance.timeOrigin;
 
 /** What one started change is doing now. A change that is gone has no observation. */
 const observe = (
@@ -48,7 +46,7 @@ const observe = (
       forgetChange(changeId);
       return undefined;
     }
-    return yield* observeChange(change, now, cooldownMs);
+    return { ...(yield* observeChange(change, now, cooldownMs)), agentHeld: isAgentHeld(changeId) };
   });
 
 /** What one change, read, is doing now. */
@@ -86,7 +84,7 @@ const observeChange = (
       open: true,
       title,
       agentWorking,
-      agentSilent: windows.some((window) => window.agent && window.silent === true),
+      agentSilent: windows.some((window) => window.silent === true),
       // Seen working: noted just above when it works now. A subagent that exists was made by one.
       agentSeenWorking: wasSeenWorking(changeId) || subagents.length > 0,
       ...(startedAt === undefined ? {} : { startedAt }),

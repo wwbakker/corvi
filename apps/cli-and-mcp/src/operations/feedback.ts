@@ -350,7 +350,9 @@ export const feedbackConvert = operation({
       [
         `converted ${params.id} to change ${result.changeId}`,
         ...(result.workflowProblem === undefined ? [] : [`it has no workflow: ${result.workflowProblem}`]),
-        ...(result.agentStarted === true ? ["agent started on the workflow"] : []),
+        ...(result.agentStarted === true
+          ? ["an agent starts on the workflow once the change is set up"]
+          : []),
         ...(result.agentProblem === undefined ? [] : [`agent not started: ${result.agentProblem}`]),
       ].join("\n"),
     );

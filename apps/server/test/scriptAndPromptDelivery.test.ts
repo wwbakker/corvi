@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { Effect, Result } from "effect";
 import { parseScriptFile } from "@corvi/scripts-and-prompts/script";
 
+import { isAgentHeld, openOnceSetUp } from "../src/change-workflow/server/held-start.ts";
+import { currentDirOf, readChange, writeChange } from "../src/change/server/index.ts";
 import { runCreateScriptsFor, runPromptFor, runScriptFor } from "../src/scripts-and-prompts/server/run.ts";
 import { convertFeedback } from "../src/feedback/server/convert.ts";
 import { createFeedback } from "../src/feedback/server/store.ts";
@@ -12,7 +14,7 @@ import type { Change } from "@corvi/changes/record";
 import { closeHostClient, hostClient } from "@corvi/terminals/node/host-connection";
 import * as registry from "../src/terminals/server/registry.ts";
 import { setStatus } from "../src/terminals/server/status.ts";
-import { endedRunsAsync, listWindowsAsync } from "../src/terminals/server/window-reads.ts";
+import { endedRunsAsync, listWindowsAsync, setupRunsAsync } from "../src/terminals/server/window-reads.ts";
 import { newWindowAsync } from "../src/terminals/server/windows.ts";
 import { configPath, DEFAULT_WORKSPACE, reloadConfigSync } from "../src/workspace/server/index.ts";
 import { callGuarded, commitIn, gitRepo, rememberEnv, runSh, testTempDir, waitFor } from "./helpers.ts";
@@ -782,3 +784,82 @@ test("the repository's own setup script parses, and runs when a change is create
   // It names its checkout by placeholder: a clone under another name is set up all the same.
   expect(parsed.success.body.trim()).toBe("cd {checkout} && bun run setup");
 });
+
+test("a change's setup reads as running, then as it ended, and a rerun replaces a failure", async () => {
+  const created = await newChange("PROJ-setup-state");
+  const owner = changeOwner(created.id);
+  const gate = join(own, "setup-gate.txt");
+  const broken = join(own, "setup-broken.txt");
+  await Bun.write(broken, "");
+  await writeScript(
+    "setup-slow",
+    `---\nlabel: Slow\ntarget: new\nonCreate: true\n---\nwhile [ ! -e ${gate} ]; do sleep 0.05; done\n`,
+  );
+  await writeScript(
+    "setup-broken",
+    `---\nlabel: Broken\ntarget: new\nnotify: on-failure\nonCreate: true\n---\n[ ! -e ${broken} ] || exit 7\n`,
+  );
+  const states = async (): Promise<Record<string, unknown>> =>
+    Object.fromEntries((await setupRunsAsync(owner)).map((run) => [run.label, run.state]));
+  try {
+    expect(await states()).toEqual({});
+    expect(await Effect.runPromise(runCreateScriptsFor(created, checkedOut))).toEqual([]);
+    await waitFor(
+      "the broken script to fail beside the running one",
+      async () =>
+        JSON.stringify(await states()) ===
+        JSON.stringify({ Broken: { _tag: "Failed", exitCode: 7 }, Slow: { _tag: "Running" } }),
+      20_000,
+    );
+    await Bun.write(gate, "");
+    await rm(broken);
+    await Effect.runPromise(runScriptFor(created, "setup-broken"));
+    await waitFor(
+      "both to have ended well",
+      async () =>
+        JSON.stringify(await states()) ===
+        JSON.stringify({ Broken: { _tag: "Done" }, Slow: { _tag: "Done" } }),
+      20_000,
+    );
+  } finally {
+    await removeScripts("setup-slow", "setup-broken");
+  }
+}, 60_000);
+
+test("an agent held for a setup that never ends opens at the limit, and one for a finished change never", async () => {
+  await writeScript("setup-endless", "---\nlabel: Endless\ntarget: new\nonCreate: true\n---\nsleep 600\n");
+  try {
+    const opened: string[] = [];
+    const hold = async (id: string, limitMs: number): Promise<Change> => {
+      const created = await newChange(id);
+      await Effect.runPromise(writeChange(created));
+      expect(await Effect.runPromise(runCreateScriptsFor(created, checkedOut))).toEqual([]);
+      const open = openOnceSetUp(created, async () => (opened.push(id), "w-agent"), { limitMs, pollMs: 20 });
+      // Asked for twice while it waits, it is still one agent.
+      for (let asked = 0; asked < 2; asked += 1)
+        expect(await open(changeOwner(id), own, "agent", { cwd: own, env: {} })).toBe("");
+      expect(opened).not.toContain(id);
+      expect(isAgentHeld(id)).toBe(true);
+      return created;
+    };
+    await hold("PROJ-held-limit", 300);
+    await waitFor("the agent to open at the limit", async () => !isAgentHeld("PROJ-held-limit"), 10_000);
+    expect(opened).toEqual(["PROJ-held-limit"]);
+
+    // A record that cannot be read does not say the change is over.
+    const unreadable = await hold("PROJ-held-unreadable", 1_500);
+    const file = join((await Effect.runPromise(currentDirOf(unreadable.id)))!, "change.json");
+    expect(existsSync(file)).toBe(true);
+    await writeFile(file, "{");
+    await waitFor("the agent to open all the same", async () => !isAgentHeld(unreadable.id), 10_000);
+    expect(opened).toEqual(["PROJ-held-limit", unreadable.id]);
+
+    const finished = await hold("PROJ-held-finished", 1_500);
+    const record = (await Effect.runPromise(readChange(finished.id)))!;
+    await Effect.runPromise(writeChange({ ...record, completedAt: new Date().toISOString() }));
+    await waitFor("the hold to be over", async () => !isAgentHeld(finished.id), 10_000);
+    expect(opened).toEqual(["PROJ-held-limit", unreadable.id]);
+  } finally {
+    await removeScripts("setup-endless");
+  }
+}, 40_000);
