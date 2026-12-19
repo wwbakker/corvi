@@ -11,9 +11,6 @@ context: >
 reviewed: 2026-12-18
 ---
 
-Status: the page's xterm.js packages are on the 6.1 beta for kitty graphics, and the image addon
-carries a local patch, until a stable release has both.
-
 | Decision | Reason and boundary |
 | --- | --- |
 | `@corvi/ui-terminal` uses `@xterm/xterm` 6.1.0-beta and the matching beta of every addon, pinned exactly | Kitty graphics exist only in `@xterm/addon-image` 0.10.0-beta, which requires the 6.1 beta; pi's fullscreen mode (its default) draws images only in kitty graphics, and turns iTerm2 images off. The addons are moved together because each beta is built against the same core internals, and the WebGL renderer reads many of them. An exact pin, because a beta's next build may change what the page relies on: the scrollbar's class names already moved (`.xterm-scrollbar.xterm-vertical`). |
