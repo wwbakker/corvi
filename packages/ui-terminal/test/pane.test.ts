@@ -608,18 +608,22 @@ afterAll(async () => {
 
 const started = new Set<string>();
 
-/** Open the page on `session`, starting its shell the first time: the server opens a host session
- * in its own directory, as a window's shell starts in its change's. `options` are the test page's
- * own (`test/page/main.tsx`). */
+/** Start a session's shell the first time it is asked for: the server opens a host session in its
+ * own directory, as a window's shell starts in its change's. */
+const startSession = async (session: string): Promise<void> => {
+  if (started.has(session)) return;
+  const response = await fetch(`${url}/sessions?name=${encodeURIComponent(session)}`, { method: "POST" });
+  if (!response.ok) throw new Error(`the session did not start: ${await response.text()}`);
+  started.add(session);
+};
+
+/** Open the page on `session`, with its shell started. `options` are the test page's own
+ * (`test/page/main.tsx`). */
 const openTerminal = async (
   session: string,
   options: Readonly<Record<string, string>> = {},
 ): Promise<{ page: Page; dir: string }> => {
-  if (!started.has(session)) {
-    const response = await fetch(`${url}/sessions?name=${encodeURIComponent(session)}`, { method: "POST" });
-    if (!response.ok) throw new Error(`the session did not start: ${await response.text()}`);
-    started.add(session);
-  }
+  await startSession(session);
   const page = watchPage(await browser.newPage({ viewport: { width: 1200, height: 800 } }));
   await page.goto(`${url}/?${new URLSearchParams({ session, ...options }).toString()}`);
   await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
@@ -641,8 +645,132 @@ const focused = (page: Page): Promise<string> =>
 /** The test page's controls (`?controls=1`). Their clicks do not move the focus themselves. */
 const pressControl = (
   page: Page,
-  name: "Hide pane" | "Show pane" | "Request focus" | "Larger elsewhere",
+  name: "Hide pane" | "Show pane" | "Request focus" | "Larger elsewhere" | "Switch session",
 ): Promise<void> => page.getByRole("button", { name, exact: true }).click();
+
+/** Open the page while the server keeps its socket connecting, with the keyboard in the pane. */
+const openConnecting = async (
+  session: string,
+  options: Readonly<Record<string, string>> = {},
+): Promise<Page> => {
+  const page = watchPage(await browser.newPage({ viewport: { width: 1200, height: 800 } }));
+  await page.goto(`${url}/?${new URLSearchParams({ session, ...options }).toString()}`);
+  await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
+  await until(() => focused(page), "terminal", budget(5_000));
+  expect(await page.locator(".terminal-screen[data-attached]").count()).toBe(0);
+  return page;
+};
+
+const sockets = async (action: "hold" | "release"): Promise<void> => {
+  const response = await fetch(`${url}/sockets/${action}`, { method: "POST" });
+  expect(response.ok).toBe(true);
+};
+
+test.skipIf(!usable)(
+  "what is typed while the pane still connects reaches the shell, whole and in order",
+  async () => {
+    await startSession("early");
+    await sockets("hold");
+    try {
+      const page = await openConnecting("early");
+      await page.keyboard.type("echo typed early > early.txt\n");
+      await sockets("release");
+      await until(() => fileText(join(sessions, "early", "early.txt")), "typed early\n", budget(60_000));
+      await page.close();
+    } finally {
+      await sockets("release");
+    }
+  },
+  90_000,
+);
+
+test.skipIf(!usable)(
+  "what is typed before the pane knows its session reaches it once it is named",
+  async () => {
+    await startSession("named-late");
+    await sockets("hold");
+    try {
+      const page = await openConnecting("named-late", { unnamed: "1" });
+      await page.keyboard.type("echo typed ");
+      await pressControl(page, "Switch session");
+      await page.locator('.terminal-screen[data-session="named-late"]').waitFor({ timeout: budget(5_000) });
+      await page.keyboard.type("early > early.txt\n");
+      await sockets("release");
+      await until(() => fileText(join(sessions, "named-late", "early.txt")), "typed early\n", budget(60_000));
+      await page.close();
+    } finally {
+      await sockets("release");
+    }
+  },
+  90_000,
+);
+
+test.skipIf(!usable)(
+  "what was typed reaches a pane that is named while it is hidden, and no other",
+  async () => {
+    const [named, other] = ["named-hidden", "shown-instead"];
+    await startSession(named);
+    await startSession(other);
+    const typed = async (file: string, shown: string): Promise<Page> => {
+      await sockets("hold");
+      const page = await openConnecting(named, { unnamed: "1", controls: "1", other });
+      await page.keyboard.type(`echo typed early > ${file}\n`);
+      await pressControl(page, "Hide pane");
+      await pressControl(page, "Switch session");
+      if (shown === other) await pressControl(page, "Switch session");
+      await page
+        .locator(`.terminal-screen[data-session="${shown}"]`)
+        .waitFor({ state: "attached", timeout: budget(5_000) });
+      await pressControl(page, "Show pane");
+      await sockets("release");
+      return page;
+    };
+    try {
+      const kept = await typed("kept.txt", named);
+      await until(() => fileText(join(sessions, named, "kept.txt")), "typed early\n", budget(60_000));
+      await kept.close();
+
+      const page = await typed("leaked.txt", other);
+      for (const session of [other, named]) {
+        const dir = join(sessions, session);
+        await runCommand(page, "echo after > after.txt", join(dir, "after.txt"), "after\n");
+        expect(await fileText(join(dir, "leaked.txt"))).toBe("");
+        await pressControl(page, "Switch session");
+      }
+      await page.close();
+    } finally {
+      await sockets("release");
+    }
+  },
+  120_000,
+);
+
+test.skipIf(!usable)(
+  "what was typed for a session that never connected does not reach the one switched to, nor itself later",
+  async () => {
+    const [left, shown] = ["left-early", "switched-to"];
+    await startSession(left);
+    await startSession(shown);
+    await sockets("hold");
+    try {
+      const page = await openConnecting(left, { other: shown });
+      await page.keyboard.type("echo leaked > leaked.txt\n");
+      await pressControl(page, "Switch session");
+      await sockets("release");
+      // Each shell runs what is typed after it attached, so anything sent before has run by then.
+      for (const session of [shown, left]) {
+        const dir = join(sessions, session);
+        await runCommand(page, "echo after > after.txt", join(dir, "after.txt"), "after\n");
+        expect(await fileText(join(dir, "leaked.txt"))).toBe("");
+        await pressControl(page, "Switch session");
+      }
+      await page.close();
+    } finally {
+      await sockets("release");
+    }
+  },
+  90_000,
+);
 
 test.skipIf(!usable)(
   "a pane beside a form leaves the keyboard where it is until it is clicked",
