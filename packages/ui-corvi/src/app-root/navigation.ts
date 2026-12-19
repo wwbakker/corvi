@@ -12,12 +12,21 @@
 import type { ProvisionResult } from "./api.ts";
 import type { Page } from "./Sidebar.tsx";
 
+/** A configuration file to open: in a workspace (as this app names it), or in the built-ins its
+ * server ships. */
+export type ConfigFileTarget = {
+  readonly workspace: string;
+  readonly builtin: boolean;
+  readonly path: string;
+};
+
 /** The views, switched by state: a router library would add a dependency to save nothing. */
 export type View =
   | { name: "home" }
   | { name: "new" }
-  /** The configuration files: the built-ins and each workspace's, in one tree. */
-  | { name: "configuration" }
+  /** The configuration files: the built-ins and each workspace's, in one tree. `open` is the file the
+   * view opens on, once: the URL does not carry it. */
+  | { name: "configuration"; open?: ConfigFileTarget }
   | { name: "feedback" }
   | { name: "questions" }
   | { name: "ext-page"; id: string; extension: string }

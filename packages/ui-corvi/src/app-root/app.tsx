@@ -736,6 +736,7 @@ function App(): JSX.Element {
           {view.name === "configuration" && (
             <ConfigurationPage
               onGuard={onGuard}
+              target={view.open}
               activeChanges={(everything ?? [])
                 .filter((change) => !isFinished(change))
                 .map((change) => ({
@@ -835,6 +836,7 @@ function App(): JSX.Element {
                 platform={platform}
                 provision={view.provision}
                 onOpenPage={(page) => setView({ ...view, page, provision: undefined })}
+                onOpenConfigFile={(open) => setView({ name: "configuration", open })}
                 terminal={terminal}
                 windows={terminals.windows[changeKey(selectedSource, view.id)] ?? []}
                 // An answered list with no entry for this change means it has no windows; a source

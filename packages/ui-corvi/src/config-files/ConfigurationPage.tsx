@@ -9,10 +9,10 @@
  * what the menus do is `configActions.ts`'s. A move within a place that other files, settings or
  * changes name asks first whether to rewrite those names. A checkout's own `.corvi/` is edited in
  * its change's Files tab. */
-import { type JSX, useCallback, useEffect, useMemo, useState } from "react";
+import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { FileEntry } from "@corvi/ui-file-browser/browser";
-import type { LeaveGuard } from "../app-root/navigation.ts";
+import type { ConfigFileTarget, LeaveGuard } from "../app-root/navigation.ts";
 import { PageChrome } from "../app-root/ui/PageChrome.tsx";
 import { useAvailability, useSourceOwner } from "../app-root/sources/sources.ts";
 import { FileBrowserPane } from "../file-browser/FileBrowserPane.tsx";
@@ -41,10 +41,13 @@ import { useOpenConfigFile } from "./useOpenConfigFile.ts";
 
 export function ConfigurationPage({
   onGuard,
+  target,
   activeChanges,
   onOpenFiles,
 }: {
   onGuard: (guard: LeaveGuard | null) => void;
+  /** The file to open on arrival; a new value opens another. */
+  target: ConfigFileTarget | undefined;
   /** The changes not finished yet: their Files tabs are where a repository's `.corvi/` is edited. */
   activeChanges: readonly { readonly source: string; readonly id: string; readonly title: string }[];
   onOpenFiles: (change: { readonly source: string; readonly id: string }) => void;
@@ -104,7 +107,9 @@ export function ConfigurationPage({
   // What each place's index says of its files: Built-in's and each local workspace's from the start
   // (a built-in hidden in a workspace says so while that folder is closed), a remote workspace's
   // when its folder is opened.
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set([BUILTIN]));
+  const [opened, setOpened] = useState<ReadonlySet<string>>(
+    () => new Set(target === undefined ? [BUILTIN] : [BUILTIN, target.workspace]),
+  );
   const [indexes, setIndexes] = useState<ConfigIndexes>(new Map());
   const openedKey = [...opened].sort().join("\n");
   useEffect(() => {
@@ -124,6 +129,15 @@ export function ConfigurationPage({
 
   const file = useOpenConfigFile({ indexes, say: setNotice, refresh, onGuard });
   const { open, trail } = file;
+  // Opened once, when its workspace is among the places: they may still be on their way.
+  const arrived = useRef<ConfigFileTarget | undefined>(undefined);
+  useEffect(() => {
+    const workspace = places.find((one) => one.id === target?.workspace);
+    if (target === undefined || workspace === undefined || arrived.current === target) return;
+    arrived.current = target;
+    const shipped = workspace.client === local ? places.find((one) => one.id === BUILTIN) : undefined;
+    file.show(target.builtin ? (shipped ?? builtinOf(workspace)) : workspace, target.path);
+  }, [target, places]);
   const say = (text: string): void => setNotice(text);
   const [importing, setImporting] = useState<SkillImportTarget | null>(null);
   const { menuItems, copyOpen, afterMove } = configActions({

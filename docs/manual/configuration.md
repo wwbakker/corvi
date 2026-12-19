@@ -400,7 +400,8 @@ right-click: the steps and the connections between them are saved as a new templ
 the dialog says, and a block pointing to it takes their place. The connections into them become the
 block's way in, so they must all lead to one step; the ones out of them become its ways out, so each
 outcome must lead one way. Steps that cannot be one block are refused with why, before anything is
-saved. Steps that point to a file keep pointing to it in the new template.
+saved. Steps that point to a file keep pointing to it in the new template. **Delete** removes all the
+chosen steps, after asking once.
 
 Attaching a template copies every step into the change's workflow, so editing the change's
 workflow, or a step file later, never changes the other. The copy remembers its step file, and

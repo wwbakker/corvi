@@ -2,10 +2,13 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright";
 import { waitFor } from "@corvi/test-support/wait";
-import { WINDOWS } from "./page/answers.ts";
+import type { WorkspacesResponseDto } from "@corvi/contracts/api";
+import type { RemoteAvailabilitySnapshotDto } from "@corvi/contracts/availability";
+import type { LocalStatus } from "@corvi/contracts/integrations/review";
+import { change, WINDOWS } from "./page/answers.ts";
 import { fakeChanges } from "./page/changes.ts";
 import { usePageHarness } from "./page/harness.ts";
-import type { FakeRequest } from "./page/server.ts";
+import type { FakeHandler, FakeRequest } from "./page/server.ts";
 import { configRow, openConfigFile } from "./page/configuration.ts";
 import { fakeWorkflow, type FakeWorkflow } from "./page/workflow.ts";
 
@@ -31,11 +34,24 @@ const CHANGE = "WF-PAGE";
 const openWorkflow = async (
   path: string,
   prepare?: (workflow: FakeWorkflow) => void,
-  options: { readonly agentWindow?: boolean } = {},
+  options: {
+    readonly agentWindow?: boolean;
+    /** The change is over: its workflow is a record. */
+    readonly finished?: boolean;
+    /** Attach this template instead of Feature, once it is written to the workspace. */
+    readonly template?: { readonly id: string; readonly text: string };
+    /** A test's own answer to a request, before the fakes'. */
+    readonly handle?: FakeHandler;
+  } = {},
 ): Promise<{ page: Page; workflow: FakeWorkflow }> => {
-  const workflow = fakeWorkflow(fake, CHANGE);
+  const workflow =
+    options.template === undefined
+      ? fakeWorkflow(fake, CHANGE)
+      : fakeWorkflow(fake, CHANGE, options.template.id, [{ scope: "workspace", ...options.template }]);
   prepare?.(workflow);
-  const changes = fakeChanges([{ id: CHANGE, title: "Workflow page", state: "Implementation" }]);
+  const changes = fakeChanges([
+    { id: CHANGE, title: "Workflow page", state: options.finished === true ? "Completed" : "Implementation" },
+  ]);
   const page = await open(path, {
     // With `agentWindow`, the change's one window runs an agent: the workflow prompt goes into the
     // window you are on, and only an agent's takes it.
@@ -47,7 +63,7 @@ const openWorkflow = async (
           },
         }
       : {}),
-    handle: (request) => workflow.handle(request) ?? changes.handle(request),
+    handle: (request) => options.handle?.(request) ?? workflow.handle(request) ?? changes.handle(request),
   });
   return { page, workflow };
 };
@@ -116,9 +132,9 @@ test.skipIf(!usable)(
 
     // The step the workflow is at stays, and says why.
     await page.locator('.workflow-node[data-step="plan"]').click();
-    expect(await page.locator('.workflow-inspector button[aria-label="Delete step"]').isDisabled()).toBe(
-      true,
-    );
+    const bin = page.locator('.workflow-inspector button[aria-label="Delete step"]');
+    expect(await bin.isDisabled()).toBe(true);
+    expect(await bin.getAttribute("title")).toBe("the workflow is at this step: jump elsewhere first");
     await page.keyboard.press("Delete");
     await page.locator(".workflow-refusal").waitFor();
     expect(stepIds(workflow)).toEqual(["plan", "implement"]);
@@ -339,7 +355,7 @@ test.skipIf(!usable)(
       workflow.templates.write({
         scope: "workspace",
         id: "dangling",
-        text: "label: Dangling\nsteps: [{ id: a, step: gone }]\n",
+        text: DANGLING,
       }),
     );
     await editTemplate(page, "dangling");
@@ -356,6 +372,9 @@ test.skipIf(!usable)(
   },
   60_000,
 );
+
+/** A template that points to a step file nobody has. */
+const DANGLING = "label: Dangling\nsteps: [{ id: a, step: gone }]\n";
 
 /** The shipped Feature as a block, and a step after it. */
 const COMPOSED = `label: Feature and complete
@@ -592,17 +611,16 @@ test.skipIf(!usable)(
     await page.keyboard.press("Delete");
     await problem.filter({ hasText: 'start: "plan" is not a step' }).waitFor();
     await shot(page, "template-no-start");
-    // However many lines the problem takes, the editor follows it whole, and fits in the window
-    // once scrolled to.
+    // In a narrow window too it is over the canvas, and the editor fits in the window once scrolled to.
     const size = page.viewportSize()!;
-    const banner = async (): Promise<number> => (await problem.boundingBox())!.height;
-    const oneLine = await banner();
     await page.setViewportSize({ width: 360, height: size.height });
-    expect(await banner()).toBeGreaterThan(oneLine);
     await page.locator(".workflow-editor").scrollIntoViewIfNeeded();
-    const below = (await problem.boundingBox())!;
+    const said = (await problem.boundingBox())!;
+    const canvas = (await page.locator(".workflow-canvas").boundingBox())!;
+    expect(said.y).toBeGreaterThanOrEqual(canvas.y);
+    expect(said.y + said.height).toBeLessThanOrEqual(canvas.y + canvas.height);
+    expect(said.x + said.width).toBeLessThanOrEqual(canvas.x + canvas.width);
     const editor = (await page.locator(".workflow-editor").boundingBox())!;
-    expect(editor.y).toBeGreaterThanOrEqual(below.y + below.height);
     expect(editor.height).toBeLessThanOrEqual(size.height);
     await shot(page, "template-no-start-narrow");
     await page.setViewportSize(size);
@@ -657,12 +675,6 @@ test.skipIf(!usable)(
     // Two outcomes to the same step, picked from the ones without an arrow.
     await addOutcome("unclear");
     await addOutcome("too-big");
-    // The server's answer adds a notice above the canvas for each outcome without an arrow, which moves
-    // the canvas down: a drag made while it lands drops beside the handle. The last answer is in once
-    // its notice is.
-    await page
-      .locator(".notice", { hasText: 'the outcome "too-big" of "review" is not connected' })
-      .waitFor();
     await review.locator(".react-flow__handle-bottom").dragTo(implement.locator(".react-flow__handle-top"));
     const dialog = page.locator("dialog[open]");
     await dialog.locator("select").waitFor();
@@ -780,17 +792,409 @@ edges:
   - { from: review, to: ship, outcome: approved }
 `;
 
+/** Draw a box around steps with Shift held, which chooses them. */
+const drawBoxAround = async (page: Page, first: string, last: string): Promise<void> => {
+  const boxOf = async (id: string): Promise<{ x: number; y: number; width: number; height: number }> =>
+    (await page.locator(`.workflow-node[data-step="${id}"]`).boundingBox())!;
+  const from = await boxOf(first);
+  const to = await boxOf(last);
+  await page.keyboard.down("Shift");
+  await page.mouse.move(from.x - 30, from.y - 15);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width + 30, to.y + to.height + 10, { steps: 8 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+};
+
 test.skipIf(!usable)(
-  "on a change's workflow, where steps are not chosen together, a Ctrl-click selects the step it clicks",
+  "steps chosen together on a change are deleted after one question, but never the one it is at",
   async () => {
-    const { page } = await openWorkflow(`/changes/${CHANGE}/workflow`);
+    const { page, workflow } = await openWorkflow(`/changes/${CHANGE}/workflow`);
+    const asked: string[] = [];
+    page.on("dialog", (dialog) => {
+      asked.push(dialog.message());
+      void (asked.length === 1 ? dialog.dismiss() : dialog.accept());
+    });
     const inspector = page.locator(".workflow-inspector");
-    await page.locator('.workflow-node[data-step="plan"]').click();
-    await inspector.locator("h4", { hasText: "Plan" }).waitFor();
-    await page.locator('.workflow-node[data-step="implement"]').click({ modifiers: ["Control"] });
-    await inspector.locator("h4", { hasText: "Implement" }).waitFor();
-    expect(await page.locator(".workflow-node.selected").count()).toBe(1);
+    const step = (id: string): Locator => page.locator(`.workflow-node[data-step="${id}"]`);
+
+    // With the current step among them nothing is asked, and nothing goes.
+    await step("plan").click();
+    await step("implement").click({ modifiers: ["Control"] });
+    await inspector.locator("h4", { hasText: "2 steps" }).waitFor();
+    const bin = inspector.getByRole("button", { name: "Delete steps" });
+    expect(await bin.isDisabled()).toBe(true);
+    await page.keyboard.press("Delete");
+    await page.locator(".workflow-refusal", { hasText: '"Plan": the workflow is at this step' }).waitFor();
+    expect(asked).toEqual([]);
+    // A template of them is the template editor's to make.
     expect(await inspector.getByRole("button", { name: /Make a template/ }).count()).toBe(0);
+
+    await step("plan").click({ modifiers: ["Control"] });
+    await step("review").click({ modifiers: ["Control"] });
+    await shot(page, "change-chosen-steps");
+    await bin.click();
+    await waitFor("the question", async () => asked.length === 1);
+    expect(asked[0]).toBe('Delete these 2 steps: "Implement", "Agent review"?');
+    expect(stepIds(workflow)).toEqual(["plan", "implement", "review"]);
+    await bin.click();
+    await waitFor("both steps to be gone", async () => stepIds(workflow).length === 1);
+    expect(stepIds(workflow)).toEqual(["plan"]);
+    expect(asked.length).toBe(2);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the Delete key and the menu delete every step in a box drawn around them",
+  async () => {
+    const { page } = await openWorkflow("/configuration", (files) =>
+      files.templates.write({ scope: "workspace", id: "long", text: LONG }),
+    );
+    const asked: string[] = [];
+    page.on("dialog", (dialog) => {
+      asked.push(dialog.message());
+      void (asked.length === 1 ? dialog.dismiss() : dialog.accept());
+    });
+    await editTemplate(page, "long");
+    await page.locator('.workflow-node[data-step="build"]').waitFor();
+    await drawBoxAround(page, "build", "review");
+    await page.locator(".workflow-inspector h4", { hasText: "2 steps" }).waitFor();
+
+    await page.locator(".react-flow__nodesselection-rect").click({ button: "right" });
+    await page.locator(".workflow-menu").getByRole("menuitem", { name: "Delete 2 steps" }).click();
+    await waitFor("the menu's question", async () => asked.length === 1);
+    expect(await page.locator(".workflow-node").count()).toBe(4);
+
+    await drawBoxAround(page, "build", "review");
+    await page.locator(".workflow-inspector h4", { hasText: "2 steps" }).waitFor();
+    await page.keyboard.press("Delete");
+    await waitFor("the steps to be gone", async () => (await page.locator(".workflow-node").count()) === 2);
+    expect(asked).toEqual(Array(2).fill('Delete these 2 steps: "Build", "Review"?'));
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the canvas stays where it is when the server's warnings arrive, so an arrow being drawn lands",
+  async () => {
+    // The answer to the first edit is held, once the edit is there, until the test lets it go.
+    const released = Promise.withResolvers<void>();
+    let edits = 0;
+    const { page, workflow } = await openWorkflow(`/changes/${CHANGE}/workflow`, undefined, {
+      handle: (request) =>
+        request.method === "PUT" && ++edits === 1
+          ? released.promise.then(() => workflow.handle(request))
+          : undefined,
+    });
+    const canvasBox = (): ReturnType<Locator["boundingBox"]> =>
+      page.locator(".workflow-canvas").boundingBox();
+    const middleOf = async (handle: Locator): Promise<{ x: number; y: number }> => {
+      const { x, y, width, height } = (await handle.boundingBox())!;
+      return { x: x + width / 2, y: y + height / 2 };
+    };
+    const review = page.locator('.workflow-node[data-step="review"]');
+    await review.click();
+    const before = await canvasBox();
+    const outcome = page.locator(".workflow-inspector").getByLabel("new outcome");
+    await outcome.fill("rejected");
+    await outcome.press("Enter");
+    await review.locator(".tag.unconnected", { hasText: "rejected" }).waitFor();
+    await waitFor("the edit to be held", async () => edits === 1);
+
+    const from = await middleOf(review.locator(".react-flow__handle-bottom"));
+    const to = await middleOf(page.locator('.workflow-node[data-step="implement"] .react-flow__handle-top'));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move((from.x + to.x) / 2 + 40, (from.y + to.y) / 2, { steps: 4 });
+    const warning = page.locator(".notice", {
+      hasText: 'the outcome "rejected" of "review" is not connected',
+    });
+    expect(await warning.count()).toBe(0);
+    released.resolve();
+    await warning.waitFor();
+    expect(await canvasBox()).toEqual(before);
+    // It covers a part of the graph, and the pointer goes through it.
+    const over = await middleOf(warning);
+    expect(
+      await page.evaluate(
+        ({ x, y }) => document.elementFromPoint(x, y)?.closest(".react-flow") !== null,
+        over,
+      ),
+    ).toBe(true);
+    await page.mouse.move(to.x, to.y, { steps: 4 });
+    await page.mouse.up();
+    await waitFor(
+      "the arrow",
+      async () =>
+        workflow.workflow()?.edges.some((edge) => edge.outcome === "rejected" && edge.to === "implement") ===
+        true,
+    );
+    expect(await canvasBox()).toEqual(before);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a finished change's workflow is read, not edited: nothing to delete, add or fill in",
+  async () => {
+    const { page, workflow } = await openWorkflow(`/changes/${CHANGE}/workflow`, undefined, {
+      finished: true,
+      template: { id: "composed", text: COMPOSED },
+    });
+    const asked: string[] = [];
+    page.on("dialog", (dialog) => {
+      asked.push(dialog.message());
+      void dialog.accept();
+    });
+    const inspector = page.locator(".workflow-inspector");
+    const fieldsDisabled = async (count: number): Promise<void> => {
+      const fields = inspector.locator("input, textarea, select");
+      expect(await fields.count()).toBe(count);
+      expect(await inspector.locator(":is(input, textarea, select):not(:disabled)").count()).toBe(0);
+    };
+    // Nothing selected: the workflow's name, instructions, questions and subagents.
+    await inspector.getByLabel("workflow name").waitFor();
+    await fieldsDisabled(4);
+    expect(await page.locator(".workflow-toolbox").count()).toBe(0);
+
+    await page.locator('.workflow-frame[data-block="feature"] button').click();
+    await inspector.getByLabel("block name").waitFor();
+    await fieldsDisabled(2);
+
+    // Not the current step, whose delete is refused for another reason.
+    await page.locator('.workflow-node[data-step="feature.implement"]').click();
+    await inspector.locator("h4", { hasText: "Implement" }).waitFor();
+    expect(await inspector.getByLabel("step instructions").isDisabled()).toBe(true);
+    expect(await inspector.getByRole("button").count()).toBe(0);
+    await page.keyboard.press("Delete");
+
+    await clickArrow(page, "feature.plan", "feature.implement");
+    await inspector.locator("h4", { hasText: "→" }).waitFor();
+    await fieldsDisabled(1);
+    expect(await inspector.getByRole("button").count()).toBe(0);
+    await page.keyboard.press("Delete");
+    await shot(page, "finished");
+    expect(asked).toEqual([]);
+    expect(stepIds(workflow).length).toBe(4);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a step file that could not be read is not called missing",
+  async () => {
+    const { page } = await openWorkflow(
+      "/configuration",
+      (files) => files.templates.write({ scope: "workspace", id: "dangling", text: DANGLING }),
+      {
+        handle: (request) =>
+          request.path === "/api/config/index" && request.search.get("textOf") === "step"
+            ? Response.json({ error: "the disk is away" }, { status: 500 })
+            : undefined,
+      },
+    );
+    await editTemplate(page, "dangling");
+    await page.locator('.workflow-node[data-step="a"]').click();
+    const reference = page.locator(".workflow-inspector .workflow-reference");
+    await reference.locator(".hint", { hasText: "could not be read" }).waitFor();
+    expect(await reference.locator(".error").count()).toBe(0);
+    expect(await reference.getByRole("button").count()).toBe(0);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a block on a change opens the template it was copied from, and Back returns to the workflow",
+  async () => {
+    const { page } = await openWorkflow(
+      `/changes/${CHANGE}/workflow`,
+      (files) => {
+        copyBuiltin(files, "templates", "feature");
+      },
+      { template: { id: "composed", text: COMPOSED } },
+    );
+    await page.locator('.workflow-frame[data-block="feature"] button').click();
+    await shot(page, "change-block-open");
+    await page.locator(".workflow-inspector").getByRole("button", { name: "Open template" }).click();
+    await page.waitForURL("**/configuration");
+    await page.locator(".editor-chrome h2", { hasText: "Feature" }).waitFor();
+    expect(await page.locator(".configuration-editor .hint code").first().textContent()).toBe(
+      "feature.workflow.yaml",
+    );
+    await shot(page, "change-block-opened");
+    await page.goBack();
+    await page.locator('.workflow-frame[data-block="feature"]').waitFor();
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a block's built-in template opens read-only from a change, one that is turned off opens to edit, and one that is gone says so",
+  async () => {
+    let gone = false;
+    const { page, workflow } = await openWorkflow(`/changes/${CHANGE}/workflow`, undefined, {
+      template: { id: "composed", text: COMPOSED },
+      handle: (request) =>
+        gone && request.path === `/api/changes/${CHANGE}/workflow/library`
+          ? { templates: [], steps: [], nameable: [], workspace: "default" }
+          : undefined,
+    });
+    const openTemplate = async (): Promise<void> => {
+      await page.locator('.workflow-frame[data-block="feature"] button').click();
+      await page.locator(".workflow-inspector").getByRole("button", { name: "Open template" }).click();
+    };
+    await openTemplate();
+    await page.locator(".configuration-editor").getByText("builtin:feature").waitFor();
+    expect(await page.getByRole("button", { name: "Save", exact: true }).count()).toBe(0);
+
+    workflow.templates.write({
+      scope: "workspace",
+      id: "feature",
+      text: LONG.replace("label: Long", "label: Resting\nenabled: false"),
+    });
+    await page.goBack();
+    await openTemplate();
+    await page.locator('.configuration-editor .workflow-node[data-step="ship"]').waitFor();
+    expect(await page.locator(".editor-chrome h2").textContent()).toBe("Resting");
+
+    gone = true;
+    await page.goBack();
+    await openTemplate();
+    await page
+      .locator(".workflow-messages .error-banner", { hasText: 'no workflow template "feature"' })
+      .waitFor();
+    expect(new URL(page.url()).pathname).toBe(`/changes/${CHANGE}/workflow`);
+    await shot(page, "change-block-gone");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "on a remote change, a block's template opens from that change's own server",
+  async () => {
+    const gateway = "/remote/hosted";
+    const theirs = fakeWorkflow(fake, CHANGE, "composed", [
+      { scope: "workspace", id: "composed", text: COMPOSED },
+    ]);
+    const changes = fakeChanges([{ id: CHANGE, title: "Remote change", state: "Implementation" }]);
+    const ours = fakeWorkflow(fake, "LOCAL");
+    const page = await open(`/changes/${CHANGE}/workflow?source=hosted`, {
+      answers: {
+        "/api/workspaces": {
+          workspaces: [
+            { id: "default", name: "Default workspace" },
+            // Their server calls the workspace "default" too: only the source tells them apart.
+            {
+              id: "hosted",
+              name: "Hosted",
+              remote: { url: "http://remote.example:4100", workspace: "default" },
+            },
+          ],
+          platform: "linux",
+        } as WorkspacesResponseDto,
+        "/api/remotes/availability": {
+          instance: "workflow-test",
+          revision: 1,
+          availability: [{ source: "hosted", status: { _tag: "available" }, generation: "g1", revision: 1 }],
+        } satisfies RemoteAvailabilitySnapshotDto,
+        [`${gateway}/api/terminals`]: {},
+        [`${gateway}/api/workflow-pointers`]: {},
+        [`${gateway}/api/power`]: { phase: "disarmed", agents: [] },
+      },
+      handle: (request) => {
+        if (!request.path.startsWith(gateway)) return ours.handle(request);
+        const theirRequest = { ...request, path: request.path.slice(gateway.length) };
+        return theirs.handle(theirRequest) ?? changes.handle(theirRequest);
+      },
+    });
+    const openTemplate = async (): Promise<void> => {
+      await page.locator('.workflow-frame[data-block="feature"] button').click();
+      await page.locator(".workflow-inspector").getByRole("button", { name: "Open template" }).click();
+      await page.waitForURL("**/configuration");
+    };
+    /** The servers the template's file was read from, by root. */
+    const readFrom = (): readonly string[] =>
+      fake()
+        .requests.filter(
+          ({ path, search }) =>
+            path.endsWith("/api/files/read") && search.get("file") === "feature.workflow.yaml",
+        )
+        .map(({ path, search }) => `${path.startsWith(gateway) ? "theirs" : "ours"}:${search.get("root")}`);
+
+    await openTemplate();
+    await page.locator(".configuration-editor").getByText("builtin:feature").waitFor();
+    expect(await page.getByRole("button", { name: "Save", exact: true }).count()).toBe(0);
+    expect(new Set(readFrom())).toEqual(new Set(["theirs:builtin"]));
+
+    // Their workspace's own copy hides it: that one opens, to edit there.
+    theirs.templates.write({
+      scope: "workspace",
+      id: "feature",
+      text: LONG.replace("label: Long", "label: Theirs"),
+    });
+    await page.goBack();
+    await openTemplate();
+    await page.locator('.configuration-editor .workflow-node[data-step="ship"]').waitFor();
+    expect(await page.locator(".editor-chrome h2").textContent()).toBe("Theirs");
+    expect(readFrom().at(-1)).toBe("theirs:workspace");
+    await shot(page, "change-block-remote");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a block's template from a repository opens in the change's Files tab",
+  async () => {
+    const repo = "/repos/api";
+    const path = ".corvi/feature.workflow.yaml";
+    const tabsRead = Promise.withResolvers<void>();
+    const { page } = await openWorkflow(`/changes/${CHANGE}/workflow`, undefined, {
+      template: { id: "composed", text: COMPOSED },
+      handle: ({ path: route, search }) => {
+        if (route === `/api/changes/${CHANGE}`)
+          return {
+            ...change,
+            id: CHANGE,
+            checkouts: [{ path: repo, location: "new", branch: { kind: "change" } }],
+          };
+        if (route === `/api/changes/${CHANGE}/workflow/library`)
+          return {
+            templates: [
+              { key: "repository:api:feature", id: "feature", label: "Feature", source: "repository" },
+            ],
+            steps: [],
+            workspace: "default",
+          };
+        if (route === `/api/changes/${CHANGE}/tabs`)
+          return tabsRead.promise.then(() => ({
+            tabs: [{ id: "review", title: "Files", extension: "review", layout: "full" }],
+          }));
+        const review = `/api/ext/review/changes/${CHANGE}/`;
+        if (route === `${review}shelves`) return [];
+        if (route === `${review}local`)
+          return { repo, name: "api", files: [], unpushed: 0, tracked: true } satisfies LocalStatus;
+        if (search.get("root") !== "checkout" && !(route === "/api/files/list" && search.has("change")))
+          return undefined;
+        if (route === "/api/files/list") return { entries: [] };
+        if (route === "/api/config/index") return { files: [], skills: [] };
+        if (route === "/api/files/read" && search.get("file") === path)
+          return { _tag: "Text", text: LONG, revision: "r1", bytes: LONG.length };
+        return undefined;
+      },
+    });
+    await page.locator('.workflow-frame[data-block="feature"] button').click();
+    const openTemplate = page.locator(".workflow-inspector").getByRole("button", { name: "Open template" });
+    // Whether there is a Files tab is not known yet: it does not say there is none.
+    await openTemplate.click();
+    await page.locator(".workflow-messages", { hasText: "still being read" }).waitFor();
+    tabsRead.resolve();
+    await page.locator('.tool-strip .tool-tab[title="Files"]').waitFor();
+    await openTemplate.click();
+    await page.waitForURL(`**/changes/${CHANGE}/review`);
+    await page.locator('.viewer-config-editor .workflow-node[data-step="ship"]').waitFor();
+    expect(await page.locator(".viewer-config-editor .hint code").first().textContent()).toBe(path);
+    await shot(page, "change-block-repository");
   },
   60_000,
 );
@@ -926,16 +1330,7 @@ test.skipIf(!usable)(
     await shot(page, "template-chosen-steps");
     // A box drawn with Shift held chooses the steps inside it, as the clicks did.
     await page.locator(".react-flow__pane").click({ position: { x: 20, y: 20 } });
-    const boxOf = async (id: string): Promise<{ x: number; y: number; width: number; height: number }> =>
-      (await page.locator(`.workflow-node[data-step="${id}"]`).boundingBox())!;
-    const from = await boxOf("build");
-    const to = await boxOf("review");
-    await page.keyboard.down("Shift");
-    await page.mouse.move(from.x - 30, from.y - 15);
-    await page.mouse.down();
-    await page.mouse.move(to.x + to.width + 30, to.y + to.height + 10, { steps: 8 });
-    await page.mouse.up();
-    await page.keyboard.up("Shift");
+    await drawBoxAround(page, "build", "review");
     await inspector.locator("h4", { hasText: "2 steps" }).waitFor();
     expect(await inspector.locator(".workflow-contents li").allTextContents()).toEqual(["Build", "Review"]);
     await inspector.getByRole("button", { name: "Make a template of these steps…" }).click();

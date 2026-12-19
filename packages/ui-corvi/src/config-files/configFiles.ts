@@ -10,6 +10,7 @@
 import { useEffect, useState } from "react";
 
 import type { CorviClient } from "@corvi/client";
+import { baseName } from "@corvi/contracts/paths";
 import {
   checkoutAreaOf as areaOfCheckoutPath,
   identityOf,
@@ -278,9 +279,9 @@ export const checkoutPlace = (
         ];
   return {
     id: area === ".corvi/" ? `checkout:${change}:${repo}` : `checkout:${change}:${repo}:docs`,
-    label: repo.slice(repo.lastIndexOf("/") + 1),
+    label: baseName(repo),
     source: "repository",
-    origin: repo.slice(repo.lastIndexOf("/") + 1),
+    origin: baseName(repo),
     prefix: area,
     ...(workspace === undefined ? {} : { workspace }),
     client,

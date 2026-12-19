@@ -504,6 +504,29 @@ test("await --all discards a settled sibling when the horizon expires", async ()
   });
 });
 
+test("an await whose time runs out before its first read still answers what has settled", async () => {
+  const own = await isolatedChange();
+  const replied = await run(createSubagent(own, { profile: REVIEWER, prompt: "a" }, fakeLauncher));
+  await deliveredThrough(own, replied.id, 1);
+  await run(recordTurn(own, replied.id, { text: "Done.", inReplyTo: 1 }));
+  const busy = await liveBusy(own, "b");
+  const outcome = { id: replied.id, status: "ready", reason: "replied", turn: 1, reply: 2 } as const;
+  for (const mode of ["any", "all"] as const) {
+    presence.stallsOnce(own);
+    const awaited = await run(awaitReady(own, { ids: [replied.id], mode, waitMs: 50 }));
+    expect(awaited).toMatchObject({ status: "ready", outcomes: [outcome] });
+  }
+  // One that is still busy settles nothing, alone or beside one that has.
+  for (const input of [
+    { ids: [busy], mode: "any" },
+    { ids: [replied.id, busy], mode: "all" },
+  ] as const) {
+    presence.stallsOnce(own);
+    const awaited = await run(awaitReady(own, { ...input, waitMs: 50 }));
+    expect(awaited).toMatchObject({ status: "timeout", outcomes: [] });
+  }
+});
+
 test("await --all parks every target concurrently", async () => {
   const own = await isolatedChange();
   const a = { id: await liveBusy(own, "a") };

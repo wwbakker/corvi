@@ -330,6 +330,9 @@ export type WorkflowStepTemplateDto = typeof WorkflowStepTemplateSchema.Type;
 export const WorkflowLibrarySchema = Schema.Struct({
   templates: Schema.Array(WorkflowTemplateSummarySchema),
   steps: Schema.Array(WorkflowStepTemplateSchema),
+  /** The keys of every template a block can name: also one that is turned off, or hidden by a more
+   * specific one. Absent from a server that does not say. */
+  nameable: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The workspace a `workspace`-scoped save of this change writes to: its own, or the default
    * when its record names none. */
   workspace: Schema.String,

@@ -164,6 +164,7 @@ export const fakeWorkflow = (
           source: found.source,
           ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
         })),
+      nameable: discovery.nameableTemplates,
       workspace: WORKSPACE,
     };
   };
