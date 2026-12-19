@@ -55,7 +55,14 @@ const contextAnswering = (answers: {
       return new Response("not found", { status: 404 });
     },
   });
-  return { client, role: { role: "change", changeId: "c-1" }, env: {}, cwd: "/", surface: MCP_SURFACE };
+  return {
+    client,
+    role: { role: "change", changeId: "c-1" },
+    env: {},
+    cwd: "/",
+    surface: MCP_SURFACE,
+    rediscover: async () => {},
+  };
 };
 
 /** A scripted server without `subagents` answers at once, so the tool's wait ends on its first

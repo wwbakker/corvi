@@ -379,7 +379,14 @@ test("CLI/MCP feedback operations work inside a change and refuse calls outside 
     await expect(
       perform(
         createOp,
-        { client, role: { role: "none" }, env: {}, cwd: tmp, surface: MCP_SURFACE },
+        {
+          client,
+          role: { role: "none" },
+          env: {},
+          cwd: tmp,
+          surface: MCP_SURFACE,
+          rediscover: async () => {},
+        },
         rawParams,
       ),
     ).rejects.toMatchObject({ exitCode: EXIT.usage } satisfies Partial<CliFailure>);
@@ -390,6 +397,7 @@ test("CLI/MCP feedback operations work inside a change and refuse calls outside 
       role: { role: "change", changeId: change.id },
       env: {},
       cwd: tmp,
+      rediscover: async () => {},
       surface: MCP_SURFACE,
     };
     const created = await perform(
@@ -729,6 +737,7 @@ test("CLI/MCP comment, merge and search operations", async () => {
       role: { role: "change", changeId: change.id },
       env: {},
       cwd: tmp,
+      rediscover: async () => {},
       surface: MCP_SURFACE,
     };
     const a = await client.feedback.create({ description: "Crash on start" }, { workspace: "ops" });

@@ -41,7 +41,7 @@ const run = async (
     },
   });
   const op = operationNamed(name);
-  const context = { client, role, env: {}, cwd: "/", surface: MCP_SURFACE };
+  const context = { client, role, env: {}, cwd: "/", surface: MCP_SURFACE, rediscover: async () => {} };
   const { human } = await perform(op, context, prepare(op, raw, MCP_SURFACE));
   return { human, asked };
 };

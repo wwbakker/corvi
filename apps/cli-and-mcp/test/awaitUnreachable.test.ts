@@ -19,7 +19,7 @@ const unreachable = (): ClientError => new ClientError({ message: "the server co
 test("a read that reaches no server is asked again, and ends on the first answer", async () => {
   let tries = 0;
   const answer = await untilAnswered(
-    {},
+    { rediscover: async () => {} },
     performance.now() + 10_000,
     async () => {
       if (tries++ < 2) throw unreachable();
@@ -35,7 +35,7 @@ test("past the deadline it ends on the unreachable verdict, with how long the se
   let tries = 0;
   let gone = -1;
   const ended = await untilAnswered(
-    {},
+    { rediscover: async () => {} },
     performance.now() + 1200,
     async () => {
       tries++;
@@ -51,6 +51,52 @@ test("past the deadline it ends on the unreachable verdict, with how long the se
   expect(gone).toBeGreaterThanOrEqual(1000);
 });
 
+test("the time out of reach counts from the failure, not from the healthy park before it", async () => {
+  let tries = 0;
+  let gone = -1;
+  await untilAnswered(
+    { rediscover: async () => {} },
+    performance.now() + 900,
+    async () => {
+      // The first request is parked for a while before its server goes away.
+      if (tries++ === 0) await new Promise((resolve) => setTimeout(resolve, 600));
+      throw unreachable();
+    },
+    (unreachableMs) => {
+      gone = unreachableMs;
+      return new Error("gone");
+    },
+  ).catch(() => undefined);
+  expect(gone).toBeGreaterThanOrEqual(0);
+  expect(gone).toBeLessThan(600);
+});
+
+test("the server is looked for again before each new try, and not after a refusal", async () => {
+  const steps: string[] = [];
+  const rediscover = async (): Promise<void> => void steps.push("rediscover");
+  await untilAnswered(
+    { rediscover },
+    performance.now() + 10_000,
+    async () => {
+      steps.push("ask");
+      if (steps.length < 3) throw unreachable();
+    },
+    () => new Error("unreachable"),
+  );
+  expect(steps).toEqual(["ask", "rediscover", "ask"]);
+  steps.length = 0;
+  const refusal = new ClientError({ status: 404, message: "no such change" });
+  await untilAnswered(
+    { rediscover },
+    performance.now() + 10_000,
+    async () => {
+      throw refusal;
+    },
+    () => new Error("unreachable"),
+  ).catch(() => undefined);
+  expect(steps).toEqual([]);
+});
+
 test("a refusal, another error, or a cancelled call is not asked again", async () => {
   for (const thrown of [
     new ClientError({ status: 404, message: "no such workspace" }),
@@ -58,7 +104,7 @@ test("a refusal, another error, or a cancelled call is not asked again", async (
   ]) {
     let tries = 0;
     const ended = await untilAnswered(
-      {},
+      { rediscover: async () => {} },
       performance.now() + 10_000,
       async () => {
         tries++;
@@ -73,7 +119,7 @@ test("a refusal, another error, or a cancelled call is not asked again", async (
   controller.abort();
   const own = unreachable();
   const cancelled = await untilAnswered(
-    { signal: controller.signal },
+    { signal: controller.signal, rediscover: async () => {} },
     performance.now() + 10_000,
     async () => {
       throw own;
@@ -109,6 +155,7 @@ test("orchestrator await rides out a server that is out of reach for a moment", 
     role: { role: "orchestrator", workspace: "w" },
     env: {},
     cwd: "/",
+    rediscover: async () => {},
     surface: MCP_SURFACE,
   };
   const outcome = await orchestratorAwait.run(context, { since: "r-1" });
@@ -131,6 +178,7 @@ test("orchestrator await cancelled while the server is out of reach ends on the 
       role: { role: "orchestrator", workspace: "w" },
       env: {},
       cwd: "/",
+      rediscover: async () => {},
       surface: MCP_SURFACE,
       signal: controller.signal,
     },
@@ -167,6 +215,7 @@ test("orchestrator await ends as unreachable once the server's park is up, with 
           role: { role: "orchestrator", workspace: "w" },
           env: { CORVI_ORCHESTRATOR_AWAIT_MS: "1200" },
           cwd: "/",
+          rediscover: async () => {},
           surface,
         },
         { since: "r-1", workspace: "w" },

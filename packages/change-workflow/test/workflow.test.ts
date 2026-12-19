@@ -936,6 +936,13 @@ test("the shipped review step has the reviewer told not to stash, nor to repeat 
   expect(text).toContain("not the whole suite again");
 });
 
+test("the shipped review step asks for calibrated ratings, and nits alone do not send the work back", async () => {
+  const text = await Bun.file(join(builtinWorkflowStepsDir(), "agent-review.step.md")).text();
+  expect(text).toContain("`must-fix` only for a real bug in normal use");
+  expect(text).toContain("`nit` for everything else");
+  expect(text).toContain("nits alone do not send the work");
+});
+
 test("a template is turned off by `enabled: false` at its top, and still shadows its identity", () => {
   const off = `enabled: false\n${FEATURE}`;
   expect(templateTurnedOff(off)).toBe(true);

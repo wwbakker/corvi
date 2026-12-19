@@ -22,6 +22,9 @@ lacks:
   role and setup call for, each a flat object with an `operation` enum (Claude refuses a tool schema that is not a
   plain object, so no union) and runs a call; `server.ts` serves them over stdio with
   `effect/ai`'s `McpServer`, with progress while a call runs and abort on cancellation.
+- `src/connection.ts`: the one client a call uses, and finding its server again (`rediscover`) when an
+  await outlives an app restart, which changes the port. It moves only to a server that is certainly
+  the one, and never away from a named address that answered.
 - `src/discovery.ts`, `src/change-context.ts`, `src/errors.ts`: finding the server (`--server`,
   `CORVI_URL`, the instance records, the dev port; the one that owns the change), the change
   (`--change`, the pane's role from `@corvi/contracts/pane-role`, the nearest `change.json`), and
