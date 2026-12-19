@@ -930,6 +930,12 @@ test("the shipped review step is one that delegates to a Corvi subagent", async 
   expect(usesCorviSubagents(Result.getOrThrow(parseWorkflowStepFile(text)))).toBe(true);
 });
 
+test("the shipped review step has the reviewer told not to stash, nor to repeat the whole suite", async () => {
+  const text = await Bun.file(join(builtinWorkflowStepsDir(), "agent-review.step.md")).text();
+  expect(text).toContain("never to run `git stash`");
+  expect(text).toContain("not the whole suite again");
+});
+
 test("a template is turned off by `enabled: false` at its top, and still shadows its identity", () => {
   const off = `enabled: false\n${FEATURE}`;
   expect(templateTurnedOff(off)).toBe(true);

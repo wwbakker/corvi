@@ -29,8 +29,8 @@ import { turnsTypedIntoPane } from "../../harnesses/server/implementation.ts";
 import { claimInbound, readInstance, releaseClaim } from "@corvi/agents/node";
 import type { Change } from "@corvi/changes/record";
 import { changeDir, readChange } from "../../change/server/index.ts";
-import { liveSubagents, markState, onWaiting, typeIntoSession } from "../../terminals/server/index.ts";
-import { changeOwner } from "../../terminals/server/owner.ts";
+import { markState, onWaiting, typeIntoSession } from "../../terminals/server/index.ts";
+import { SubagentPresence } from "./presence.ts";
 
 /** The `inFlightWindow` of a claim made for a launch, before its window exists. */
 export const LAUNCHING = "";
@@ -75,13 +75,14 @@ export const deliverTyped = (
   change: Change,
   id: string,
   options: { readonly settled?: boolean } = {},
-): Effect.Effect<void> =>
+): Effect.Effect<void, never, SubagentPresence> =>
   Effect.gen(function* () {
+    const presence = yield* SubagentPresence;
     const settled = options.settled === true;
     const dir = changeDir(change);
     const record = yield* readInstance(dir, id);
     if (record === null || !turnsTypedIntoPane(record.harness)) return;
-    let live = (yield* liveSubagents(changeOwner(change.id))).get(id);
+    let live = (yield* presence.live(change.id)).get(id);
     if (live === undefined || live.agentBlocked === true) return;
     if (live.agentStatus === "working" && !settled) return;
     if (live.agentStatus === undefined && !settled) {
@@ -90,7 +91,7 @@ export const deliverTyped = (
       if (wait > 0) {
         yield* Effect.sleep(wait);
         // The window may have started a turn, closed or been replaced while it was starting.
-        const now = (yield* liveSubagents(changeOwner(change.id))).get(id);
+        const now = (yield* presence.live(change.id)).get(id);
         if (now === undefined || now.window !== live.window) return;
         if (now.agentStatus === "working" || now.agentBlocked === true) return;
         live = now;
@@ -111,31 +112,34 @@ export const deliverTyped = (
   }).pipe(Effect.catch(logged(id, "typing the next message")));
 
 /** The settle the server just recorded, marked on the window: the program is idle at its prompt. */
-export const markSettled = (change: Change, id: string): Effect.Effect<void> =>
+export const markSettled = (change: Change, id: string): Effect.Effect<void, never, SubagentPresence> =>
   Effect.gen(function* () {
-    const live = (yield* liveSubagents(changeOwner(change.id))).get(id);
+    const presence = yield* SubagentPresence;
+    const live = (yield* presence.live(change.id)).get(id);
     if (live !== undefined) yield* Effect.promise(() => markState(live.window, "waiting"));
   }).pipe(Effect.catch(logged(id, "marking the settled turn")));
 
 /** While the app runs: a reporter that says a subagent waits may have held a message back (a turn
  * of the user's own, or the reporter's lag after a settle), so deliver it then. Scoped: the
  * subscription and every delivery it started end with the scope. */
-export const watchWaitingSubagents: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
-  const run = yield* FiberSet.makeRuntime<never, void, never>();
-  yield* Effect.acquireRelease(
-    Effect.sync(() =>
-      onWaiting((report) => {
-        const subagentId = report.subagentId?.trim();
-        if (report.owner?.role !== "change" || subagentId === undefined || subagentId === "") return;
-        const changeId = report.owner.changeId;
-        run(
-          Effect.gen(function* () {
-            const change = yield* readChange(changeId);
-            if (change !== null) yield* deliverTyped(change, subagentId);
-          }).pipe(Effect.catch(logged(subagentId, "delivering after a waiting report"))),
-        );
-      }),
-    ),
-    (stop) => Effect.sync(stop),
-  );
-});
+export const watchWaitingSubagents: Effect.Effect<void, never, Scope.Scope | SubagentPresence> = Effect.gen(
+  function* () {
+    const run = yield* FiberSet.makeRuntime<SubagentPresence, void, never>();
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        onWaiting((report) => {
+          const subagentId = report.subagentId?.trim();
+          if (report.owner?.role !== "change" || subagentId === undefined || subagentId === "") return;
+          const changeId = report.owner.changeId;
+          run(
+            Effect.gen(function* () {
+              const change = yield* readChange(changeId);
+              if (change !== null) yield* deliverTyped(change, subagentId);
+            }).pipe(Effect.catch(logged(subagentId, "delivering after a waiting report"))),
+          );
+        }),
+      ),
+      (stop) => Effect.sync(stop),
+    );
+  },
+);

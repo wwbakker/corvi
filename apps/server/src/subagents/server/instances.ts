@@ -10,11 +10,11 @@
  * a log.
  *
  * Presence is a live host session whose metadata carries `subagentId`, opened here and read back
- * with the host list. Activity is the reporter's status (the CLI/HTTP store, or the host's OSC
- * parse), except that a claimed turn reads as working even while the reporter's last status is a
- * stale `waiting`. The one stored fact is `inFlight`: whether a turn was in flight cannot be
- * derived after a reboot, so it is written when `next` hands a message over and cleared when the
- * reply settles.
+ * with the host list (`./presence.ts`). Activity is the reporter's status (the CLI/HTTP store, or
+ * the host's OSC parse), except that a claimed turn reads as working even while the reporter's last
+ * status is a stale `waiting`. The one stored fact is `inFlight`: whether a turn was in flight
+ * cannot be derived after a reboot, so it is written when `next` hands a message over and cleared
+ * when the reply settles.
  */
 
 import { workspaceOf } from "../../workspace/server/index.ts";
@@ -58,14 +58,10 @@ import { announce } from "../../capabilities/bus.ts";
 import { envNumber } from "../../capabilities/effect/support.ts";
 import { changeDir, factsFor } from "../../change/server/index.ts";
 import {
-  endedSubagents,
   killHostWindow,
-  liveSubagents,
   newSubagentWindow,
   subagentWindowEnv,
   selectWindowById,
-  type EndedSubagent,
-  type LiveSubagent,
 } from "../../terminals/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import { profileNamed, profileOfferedIn } from "./run.ts";
@@ -80,6 +76,7 @@ import {
   turnsTypedIntoPane,
   withWarningsLine,
 } from "../../harnesses/server/index.ts";
+import { endedBySubagent, liveBySubagent, SubagentPresence, type Ended, type Live } from "./presence.ts";
 import { renderSubagentBody } from "./prompt.ts";
 import { LAUNCHING } from "./typed.ts";
 import { notify } from "./waiters.ts";
@@ -102,19 +99,6 @@ const openLock = (key: string): Semaphore.Semaphore => {
   }
   return lock;
 };
-
-export type Live = LiveSubagent;
-export type Ended = EndedSubagent;
-
-/** How each subagent's last window ended, as the host still knows it. Best-effort, like presence:
- * a host that cannot be read knows none. */
-export const endedBySubagent = (changeId: string): Effect.Effect<Map<string, Ended>> =>
-  endedSubagents(changeOwner(changeId)).pipe(Effect.catch(() => Effect.succeed(new Map<string, Ended>())));
-
-/** The live subagent host sessions of a change, keyed by subagent id. A host that is not running
- * is an empty map: presence is best-effort, never a request failure. */
-export const liveBySubagent = (changeId: string): Effect.Effect<Map<string, Live>> =>
-  liveSubagents(changeOwner(changeId)).pipe(Effect.catch(() => Effect.succeed(new Map<string, Live>())));
 
 /** The `viewOf` input for a live entry (or its absence): one projection, so `toDto` and
  * `awaitReady` cannot disagree about presence or the reporter's status. */
@@ -267,7 +251,7 @@ const viewDto = (
   change: Change,
   record: SubagentWithMessages,
   live: Live | undefined,
-): Effect.Effect<SubagentInstanceDto> =>
+): Effect.Effect<SubagentInstanceDto, never, SubagentPresence> =>
   Effect.gen(function* () {
     const current = yield* currentHarnessProfiles(change, [record]);
     const problems = yield* currentExtensionProblems();
@@ -277,14 +261,19 @@ const viewDto = (
   });
 
 /** The DTO for one instance, freshly read with its live window. */
-const refreshSubagent = (change: Change, id: string): Effect.Effect<SubagentInstanceDto, NotFoundError> =>
+const refreshSubagent = (
+  change: Change,
+  id: string,
+): Effect.Effect<SubagentInstanceDto, NotFoundError, SubagentPresence> =>
   Effect.gen(function* () {
     const record = yield* requireInstance(change, id);
     const live = (yield* liveBySubagent(change.id)).get(id);
     return yield* viewDto(change, record, live);
   });
 
-export const listSubagents = (change: Change): Effect.Effect<readonly SubagentInstanceDto[]> =>
+export const listSubagents = (
+  change: Change,
+): Effect.Effect<readonly SubagentInstanceDto[], never, SubagentPresence> =>
   Effect.gen(function* () {
     const records = yield* listInstances(changeDir(change));
     const live = yield* liveBySubagent(change.id);
@@ -305,15 +294,18 @@ export const listSubagents = (change: Change): Effect.Effect<readonly SubagentIn
  * own `listSubagents` stays best-effort. */
 export const listSubagentsStrict = (
   change: Change,
-): Effect.Effect<readonly SubagentInstanceDto[], SubagentStoreError | CommandFailure> =>
+): Effect.Effect<readonly SubagentInstanceDto[], SubagentStoreError | CommandFailure, SubagentPresence> =>
   Effect.gen(function* () {
     const records = yield* listInstancesStrict(changeDir(change));
-    const live = yield* liveSubagents(changeOwner(change.id));
+    const presence = yield* SubagentPresence;
+    const live = yield* presence.live(change.id);
     return records.map((record) => toDto(record, live.get(record.id)));
   });
 
-export const showSubagent = (change: Change, id: string): Effect.Effect<SubagentInstanceDto, NotFoundError> =>
-  refreshSubagent(change, id);
+export const showSubagent = (
+  change: Change,
+  id: string,
+): Effect.Effect<SubagentInstanceDto, NotFoundError, SubagentPresence> => refreshSubagent(change, id);
 
 /** A filename-shaped id derived from the label, with a timestamp and a counter for uniqueness. */
 const uniqueId = (change: Change, label: string): Effect.Effect<string> =>
@@ -461,7 +453,7 @@ export const createSubagent = (
   input: SubagentCreateRequestDto,
   launcher: SubagentLauncher = startWindow,
   key?: string,
-): Effect.Effect<SubagentInstanceDto, BadRequestError | ConflictError | NotFoundError> =>
+): Effect.Effect<SubagentInstanceDto, BadRequestError | ConflictError | NotFoundError, SubagentPresence> =>
   Effect.gen(function* () {
     if (change.completedAt) {
       return yield* new BadRequestError({ message: "this change is finished: no new subagents" });
@@ -567,15 +559,22 @@ export const createSubagent = (
     );
   });
 
+/** Open a subagent's window, or bring the one it has to the front. Presence is read strictly: over a
+ * host that cannot be read, an open could start a second window for the same subagent, so it is
+ * refused with the host's reason. */
 export const openSubagent = (
   change: Change,
   id: string,
   launcher: SubagentLauncher = startWindow,
-): Effect.Effect<SubagentInstanceDto, NotFoundError | BadRequestError> =>
+): Effect.Effect<SubagentInstanceDto, NotFoundError | BadRequestError, SubagentPresence> =>
   openLock(`${change.id}\u0000${id}`).withPermits(1)(
     Effect.gen(function* () {
       const record = yield* requireInstance(change, id);
-      const existing = (yield* liveBySubagent(change.id)).get(id);
+      const presence = yield* SubagentPresence;
+      const live = yield* presence
+        .live(change.id)
+        .pipe(Effect.mapError((failure) => new BadRequestError({ message: failure.message })));
+      const existing = live.get(id);
       if (existing !== undefined) {
         // An explicit open is the user asking for this terminal: bring it to the front by its
         // stable window id, not a position another read computed. Creation (`createSubagent`)
@@ -611,12 +610,13 @@ export const reopenDetached = (
   change: Change,
   id: string,
   launcher: SubagentLauncher = startWindow,
-): Effect.Effect<boolean, NotFoundError | BadRequestError | CommandFailure> =>
+): Effect.Effect<boolean, NotFoundError | BadRequestError | CommandFailure, SubagentPresence> =>
   change.completedAt
     ? Effect.succeed(false)
     : openLock(`${change.id}\u0000${id}`).withPermits(1)(
         Effect.gen(function* () {
-          const live = yield* liveSubagents(changeOwner(change.id));
+          const presence = yield* SubagentPresence;
+          const live = yield* presence.live(change.id);
           if (live.has(id)) return false;
           const record = yield* requireInstance(change, id);
           const window = yield* launcher(change, record);
@@ -629,7 +629,7 @@ export const reopenDetached = (
 export const closeSubagent = (
   change: Change,
   id: string,
-): Effect.Effect<SubagentInstanceDto, NotFoundError> =>
+): Effect.Effect<SubagentInstanceDto, NotFoundError, SubagentPresence> =>
   Effect.gen(function* () {
     const record = yield* requireInstance(change, id);
     if (record.window !== undefined) {

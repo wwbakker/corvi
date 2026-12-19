@@ -14,7 +14,9 @@ than from the agent that wrote it. Do not review it yourself.
    checkout ({repos}) against the plan ({plan}), and to look for bugs, missing tests, behaviour
    the plan asked for that is not there, and code that does not follow the repository's
    guidelines. Tell it which checks already passed (the note this step arrived with names them),
-   and to run only the tests it wants to probe, not the whole suite again.
+   and to run only the tests it wants to probe, not the whole suite again. Tell it to leave the
+   checkout as it is and never to run `git stash`, whose stack every worktree shares: it compares
+   with the base in a temporary worktree, which it removes.
 2. Wait for its reply with `corvi subagent await <id> --turn <n>`, then read it with
    `corvi subagent result <id> --turn <n>`: `<n>` is the message number `create` (or `send`)
    printed, not a count of turns, and their answer spells out that await (`corvi subagent await

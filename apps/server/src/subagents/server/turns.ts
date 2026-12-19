@@ -26,23 +26,19 @@ import { changeDir } from "../../change/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import type { GlobalExtensionName } from "@corvi/agents/node";
 import { claimIsStale, deliverTyped, markSettled } from "./typed.ts";
-import { liveSubagents } from "../../terminals/server/index.ts";
+import { endedBySubagent, SubagentPresence, type Ended, type Live } from "./presence.ts";
 import { notify, subscribe } from "./waiters.ts";
 import {
   now,
   viewInputOf,
   paneStatusOf,
-  endedBySubagent,
   notFound,
   replyOverdueFor,
   currentExtensionProblems,
   reopenDetached,
   requireInstance,
-  type Ended,
-  type Live,
   type SubagentLauncher,
 } from "./instances.ts";
-import { changeOwner } from "../../terminals/server/owner.ts";
 
 /** The longest an `await`/`next` parks before answering "nothing yet": the caller re-issues.
  * `SUBAGENT_LONG_POLL_SECONDS` keeps it under the client's own wait for a response.
@@ -62,8 +58,9 @@ export const sendToSubagent = (
   from: "orchestrator" | "user",
   key?: string,
   launcher?: SubagentLauncher,
-): Effect.Effect<SubagentMessage, NotFoundError | BadRequestError> =>
+): Effect.Effect<SubagentMessage, NotFoundError | BadRequestError, SubagentPresence> =>
   Effect.gen(function* () {
+    const presence = yield* SubagentPresence;
     const instance = yield* requireInstance(change, id);
     const typed = turnsTypedIntoPane(instance.harness);
     // A typed harness's (claude's, agy's) new message waits for the turn in flight to settle, so
@@ -72,7 +69,7 @@ export const sendToSubagent = (
     // gone: a host that cannot be read says nothing, and leaves the claim alone — and then opens
     // nothing either, since a window opened over a claim kept would start on nothing.
     const seen = typed
-      ? yield* liveSubagents(changeOwner(change.id)).pipe(
+      ? yield* presence.live(change.id).pipe(
           Effect.map((live) => ({ read: true, stale: claimIsStale(instance, live.get(id)) })),
           Effect.orElseSucceed(() => ({ read: false, stale: false })),
         )
@@ -141,7 +138,7 @@ export const recordTurn = (
     readonly inReplyTo?: number;
     readonly failed?: string;
   },
-): Effect.Effect<SubagentMessage, NotFoundError | BadRequestError> =>
+): Effect.Effect<SubagentMessage, NotFoundError | BadRequestError, SubagentPresence> =>
   Effect.gen(function* () {
     const instance = yield* requireInstance(change, id);
     const { message, replayed } = yield* appendMessageAndPatch(
@@ -341,8 +338,9 @@ export const recheckMs = 2_000;
 export const awaitReady = (
   change: Change,
   input: AwaitInput,
-): Effect.Effect<SubagentAwaitResponseDto, NotFoundError | BadRequestError> =>
+): Effect.Effect<SubagentAwaitResponseDto, NotFoundError | BadRequestError, SubagentPresence> =>
   Effect.gen(function* () {
+    const presence = yield* SubagentPresence;
     if (input.turn !== undefined && (!Number.isInteger(input.turn) || input.turn < 1)) {
       return yield* new BadRequestError({ message: "turn needs a positive message number" });
     }
@@ -374,24 +372,26 @@ export const awaitReady = (
 
     /** The live windows, read strictly: a window the host does not list is gone, so a host that
      * cannot be read must not read as every window gone. */
-    const livePresence: Effect.Effect<{ readonly live: Map<string, Live>; readonly hostRead: boolean }> =
-      liveSubagents(changeOwner(change.id)).pipe(
-        Effect.map((live) => ({ live, hostRead: true })),
-        Effect.orElseSucceed(() => ({ live: new Map<string, Live>(), hostRead: false })),
-      );
+    const livePresence: Effect.Effect<{
+      readonly live: ReadonlyMap<string, Live>;
+      readonly hostRead: boolean;
+    }> = presence.live(change.id).pipe(
+      Effect.map((live) => ({ live, hostRead: true })),
+      Effect.orElseSucceed(() => ({ live: new Map<string, Live>(), hostRead: false })),
+    );
 
     /** The live windows and the records, read once: everything one answer says comes from one
      * snapshot, so its outcomes, `overdue` and `subagents` cannot contradict each other. */
     type Snapshot = {
-      readonly live: Map<string, Live>;
+      readonly live: ReadonlyMap<string, Live>;
       /** Whether the host answered: when it did not, `live` is empty without saying anything. */
       readonly hostRead: boolean;
       /** How each subagent's last window ended, as the host still knows it. */
-      readonly ended: Map<string, Ended>;
+      readonly ended: ReadonlyMap<string, Ended>;
       readonly latest: readonly SubagentWithMessages[];
       readonly problems: ReadonlyMap<GlobalExtensionName, string>;
     };
-    const snapshot: Effect.Effect<Snapshot> = Effect.gen(function* () {
+    const snapshot: Effect.Effect<Snapshot, never, SubagentPresence> = Effect.gen(function* () {
       const { live, hostRead } = yield* livePresence;
       const ended = yield* endedBySubagent(change.id);
       const latest = yield* listInstances(changeDir(change));
@@ -428,7 +428,9 @@ export const awaitReady = (
     };
     const timedOut = Effect.map(snapshot, timedOutIn);
     /** A settled answer, with how every target stands once it settled. */
-    const withStatus = (response: SubagentAwaitResponseDto): Effect.Effect<SubagentAwaitResponseDto> =>
+    const withStatus = (
+      response: SubagentAwaitResponseDto,
+    ): Effect.Effect<SubagentAwaitResponseDto, never, SubagentPresence> =>
       Effect.map(snapshot, (snap) => ({ ...response, subagents: statusesIn(snap) }));
 
     type Decision = { readonly outcome?: SubagentAwaitOutcomeDto; readonly targetTurn: number };

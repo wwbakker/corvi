@@ -15,6 +15,7 @@ import type { PowerAgent } from "@corvi/contracts/power";
 
 import { listChangesStrict } from "../../change/server/index.ts";
 import { listSubagentsStrict } from "../../subagents/server/instances.ts";
+import { SubagentPresenceLive } from "../../subagents/server/presence.ts";
 import { listWindows } from "../../terminals/server/index.ts";
 import { agentStates } from "../rule.ts";
 import { changeOwner } from "../../terminals/server/owner.ts";
@@ -29,7 +30,7 @@ export const localAgents = (): Effect.Effect<readonly PowerAgent[], unknown> =>
       (change) =>
         Effect.all({
           windows: listWindows(changeOwner(change.id)),
-          subagents: listSubagentsStrict(change),
+          subagents: listSubagentsStrict(change).pipe(Effect.provide(SubagentPresenceLive)),
         }),
       { concurrency: "unbounded" },
     );
