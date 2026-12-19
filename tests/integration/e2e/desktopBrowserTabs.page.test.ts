@@ -183,7 +183,7 @@ const windowEnv = async (root: string, displayName: string): Promise<Record<stri
 beforeAll(async () => {
   if (!usable) return;
   const electron = electronBinary();
-  requireFreshWebBundle();
+  await requireFreshWebBundle();
   const root = await testTempDir("desktop-browser-tabs");
   tmp = root;
   ({ server, url } = await startTestServer(root));

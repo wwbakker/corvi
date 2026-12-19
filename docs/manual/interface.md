@@ -528,16 +528,19 @@ shortcuts.
 
 ## Checking the interface
 
-Two screenshot commands, for two different questions.
+The screenshot commands, each for its own question.
 
 ```sh
 bunx playwright install chromium
 bun run screens                   # against the branch point with main
 bun run screens --against <ref>   # against main, origin/main, a sha, HEAD~1
 bun run screens --only dashboard  # one surface, while iterating
+bun run screens --check           # does every surface still arrive? this checkout only, as CI runs it
 bun run sandbox:server            # an isolated instance with one change; prints its URL
 bun run sandbox:server --agents working,done,input  # and a window per agent state
 bun run sandbox:server --seed docs  # and the default workspace holding docs/'s files
+bun run sandbox:server --json     # for a script: one line on stdout, {"url":"…","root":"…"}
+bun run sandbox:server --stop <root>  # end it, from anywhere
 bun run shot                      # the same surfaces on a running instance
 bun run shot settings --click '.settings-tree .node:text-is("Ideation")'  # one, in a state
 bun run shot:fake <route> --click <selector>  # one surface against the page tests' fake
@@ -557,12 +560,19 @@ builds both page bundles itself and serves what it built, so it never reads a st
 `apps/web/dist`, and it holds a lock while it runs: one run at a time, and a second run stops and
 says who holds it. `--fail-on-diff` makes any difference non-zero, for a pre-release check.
 
+`bun run screens --check` asks only whether every surface still arrives, on this checkout: the same
+fixture and walk, with no earlier revision, comparison or gallery, in about a minute. It fails naming
+the surface and what it waited for, when a change to the interface moved what the catalog
+(`scripts/screens/screen-catalog.ts`) waits for or needs a file the fixture (`scripts/screens/screens.ts`)
+does not hold. The browser tests run it, so such a change fails its own checks. It works in a temp
+directory, beside any other run.
+
 `bun run shot` is the walk of a running instance, for when you are looking at a dev server and
 want its pages as pictures. It reads `CORVI_URL` (default `http://127.0.0.1:4000`), starts no
-server, builds nothing and stubs nothing, and writes `shots/live/NN-<surface>.png` — so the
+server, gives it no build and stubs nothing, and writes `shots/live/NN-<surface>.png` — so the
 pictures are the instance's own data, including what a machine without `az` or `gh` shows. It
-walks the same list of surfaces as `screens`, plus the two only a running instance has: a
-change's terminal page (typed into its own shell) and the Appearance section of Settings. The
+walks the same list of surfaces as `screens`, plus the one only a running instance has: a
+change's terminal page (typed into its own shell, which it opens when the change has none). The
 change pages need a change on the instance — seed an isolated one — and are skipped, and named in
 the output, when there is none. A brand-new instance is a normal target: a surface whose setup
 needs content it does not have (a script or prompt file to edit, an uncommitted change to review) is
@@ -577,6 +587,9 @@ captured: both were asked for by name. A filtered run still clears
 `shots/live`, and leaves the check for pages without a catalog entry to the full walk.
 `shot` holds `shots/live.lock` while it runs, so two shots cannot
 race; it does not conflict with a `screens` run, which owns its own fixture, output and lock.
+A server serves the page bundle it was given, so after an edit its pages are still the old ones.
+`shot` compares what the instance serves with what the sources of its own checkout make, and says so when they
+differ, before the walk and as a `stale-bundle` note in the report. The pictures are still taken.
 
 `bun run sandbox:server` is the instance to point `shot` at. It makes a fresh root under the test
 temp base (`--root <dir>` names one it never removes, and that starts again as it was left), builds this checkout's page bundle into it,
@@ -591,12 +604,15 @@ stay until the sandbox stops (`working` for a day at most). `--seed <dir>` copie
 into the default workspace before the server starts, so a configuration surface has files to show
 (`--seed docs` gives it Corvi's own principles and decisions, for `shot configuration-principles-editor`). The sidebar draws one icon per change, for the most pressing state:
 name one state to see its icon there. It
-prints the URL (an OS-picked port, or `--port <n>`) and the `shot` command to run, stays in the
+prints the URL (an OS-picked port, or `--port <n>`), the `shot` command to run and the `rebuild:`
+command that gives it the page as you have edited it since, with no restart (an edit to the server needs one), stays in the
 foreground, and on Ctrl+C stops the server and its terminal host and removes the root (`--keep`
 leaves it). One started in the background is stopped the same way from elsewhere with
 `bun run sandbox:server --stop <root>`, the root it printed: it signals the process the sandbox
 recorded in `<root>/sandbox.pid`, after checking that the process is still that sandbox (the record holds its start time too, so a pid another process has since been given is left alone), and returns once
-the cleanup is done. Ctrl+C during `shot` or `shot:fake` cleans up as well.
+the cleanup is done. A sandbox stopped that way exits 0, and one ended with Ctrl+C exits 130. For a script, `--json`
+prints one line on stdout once the sandbox is up and seeded, `{"url":"…","root":"…"}`, and everything else on stderr; in a
+log that holds both, it is the line that starts with `{"url"`. Ctrl+C during `shot` or `shot:fake` cleans up as well.
 
 `bun run shot:fake <route>` is the quick look at one surface while iterating, with no instance
 running and no change in any state: it builds the ui-corvi test page and serves it from the fake
@@ -615,8 +631,9 @@ The pictures in this manual (`docs/images/`) are `bun run shot overview change-d
 change-terminal settings-appearance` against a `bun run sandbox:server --empty` given two ideas and
 one change with example names. Retake them when a change to the interface makes them wrong.
 
-Neither command keeps a baseline or gates a merge: a person reads the pictures and decides. Both
-drive the page in a browser, so neither captures the native macOS title bar — that needs the app
+No command keeps a baseline, and no picture gates a merge: a person reads them and decides. What CI
+checks (`screens --check`) is that each surface arrives, not how it looks. They
+drive the page in a browser, so none captures the native macOS title bar — that needs the app
 on macOS. Chromium because that is the engine the app renders in: its window is Electron, and
 Electron is Chromium.
 

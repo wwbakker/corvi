@@ -72,7 +72,7 @@ dependency graph ([testing](docs/guides/testing.md)). Use `bun run test`, not ba
 script isolates data and cleans up owned test resources. Report failures and skips honestly.
 The full suite takes about ten minutes, longer than an agent shell's foreground limit: run it in the
 background and wait for it. Do not save sources while it runs: it builds the page bundle first, and
-its page tests refuse a bundle older than its sources ("apps/web/dist is stale").
+its page tests refuse a bundle that is not what its sources make ("apps/web/dist is stale").
 A fresh checkout or worktree needs `bun run setup` first (dependencies, Playwright's Chromium and
 the Electron binary; quick and safe to repeat). Corvi runs it in the new worktrees it makes for a change
 (creation, a repository added later, a retried checkout, a reopen), in a window of its own
@@ -85,10 +85,12 @@ For documentation changes, also check local links and remove references to delet
 Do not claim target boundary checks exist before they are implemented.
 
 When the change affects the UI, look at it before calling it done: start an isolated instance with
-`bun run sandbox:server` (it prints the URL, and the `--stop <root>` command that ends it) and
-capture against it with `CORVI_URL=<url> bun run shot [surface…] [--click <selector>]` — words pick catalog surfaces,
+`bun run sandbox:server` (it prints the URL, and the `--stop <root>` command that ends it; for a
+script, `--json` prints the URL and root as one line, `{"url":"…","root":"…"}`) and capture against it
+with `CORVI_URL=<url> bun run shot [surface…] [--click <selector>]` — words pick catalog surfaces,
 clicks drive the one picked into a state such as a tab or a settings section; `CORVI_HEADED=1`
-when shots come out stale. For agent states (a tab or sidebar icon that is working, done or needs
+when shots come out stale. After a page edit, run the `rebuild:` command it printed: `shot` notes
+`stale-bundle` when the instance still serves the old page. For agent states (a tab or sidebar icon that is working, done or needs
 input), start it with `--agents working,done,input`. For one dialog or surface, `bun run shot:fake <route> --click <selector> --wait <selector>` (`--context` right-clicks, for a menu)
 captures it against the page tests' fake (`--wait` holds the picture until a state is there), with no instance to run, and `--theme <id>` in another theme
 ([interface](docs/manual/interface.md)). Use these rather than a Playwright script of your own:
