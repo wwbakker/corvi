@@ -161,6 +161,51 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "only an element that takes typing keeps the keyboard from the terminal when it is pressed",
+  async () => {
+    const page = await openChange("dashboard");
+    await page.locator(".change-panel .widgets").waitFor({ timeout: budget(5_000) });
+    /** Puts the element on top of the page, presses it, and answers whether the terminal has the keyboard. */
+    const terminalAfterPressing = async (html: string): Promise<boolean> => {
+      await input(page).click();
+      await settled(page);
+      await page.evaluate((markup) => {
+        const box = document.createElement("div");
+        box.id = "pressed";
+        box.style.cssText = "position: fixed; top: 40%; left: 40%; z-index: 999";
+        box.innerHTML = markup;
+        document.body.append(box);
+      }, html);
+      const element = page.locator("#pressed > *");
+      // Focused by hand too: a press on a frame is the frame's, and the page never hears it.
+      await element.focus();
+      await pressOn(page, element);
+      await settled(page);
+      const has = await hasFocus(input(page));
+      await page.evaluate(() => document.querySelector("#pressed")?.remove());
+      return has;
+    };
+    const types = [
+      "<input>",
+      '<input type="number">',
+      "<textarea></textarea>",
+      '<div contenteditable="true">text</div>',
+      "<iframe></iframe>",
+    ];
+    for (const html of types) expect([html, await terminalAfterPressing(html)]).toEqual([html, false]);
+    const pressed = [
+      '<input type="checkbox">',
+      '<input type="range">',
+      "<button>press</button>",
+      '<input readonly value="">',
+      "<textarea readonly></textarea>",
+    ];
+    for (const html of pressed) expect([html, await terminalAfterPressing(html)]).toEqual([html, true]);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
   "selected text stays selected, and a button reached with Tab keeps the keyboard",
   async () => {
     const page = await openChange("terminals");

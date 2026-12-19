@@ -24,6 +24,7 @@ import {
 } from "@codemirror/view";
 import { editorChrome, markdownHighlighting } from "./theme.ts";
 import { markdownSource } from "./languages.ts";
+import { takesTyping } from "../../app-root/keyboard/takesTyping.ts";
 import { scrollOf, seeScroll, type DocumentKey } from "../../app-root/remember.ts";
 
 /** Read-only is a prop that changes (a finished change's plan is a record), so it lives in a
@@ -56,18 +57,85 @@ export type MarkdownEditorKeyboard = {
   readonly focus: () => void;
 };
 
-/** Whether an element takes what is typed: a text field, a picker, or another editor — not a
- * button, a checkbox or a read-only field, which a click leaves focused without anything being
- * typed there. */
-const isTextEntry = (element: HTMLElement): boolean =>
-  element.isContentEditable ||
-  element.matches("select:not(:disabled), textarea:not(:disabled):not([readonly])") ||
-  (element instanceof HTMLInputElement &&
-    !element.disabled &&
-    !element.readOnly &&
-    !["button", "checkbox", "color", "file", "image", "radio", "range", "reset", "submit"].includes(
-      element.type,
-    ));
+/**
+ * Keeps where the reader is in a remembered document (app-root/remember.ts) and brings them back to
+ * it: recorded as the view scrolls and once more as it leaves, restored when the document arrives.
+ * Call it after the effects that make the view and put `value` in it: its own read both.
+ */
+const useRememberedScroll = (
+  editor: RefObject<EditorView | null>,
+  /** The document's key; it may follow the editor to another document while the view lives. */
+  remember: DocumentKey | undefined,
+  /** The document's text: one that arrives late is restored into then. */
+  value: string,
+): void => {
+  const memory = useRef(remember);
+  memory.current = remember;
+  // Which view has taken which key's position, and which has settled on it since. Keyed by the view,
+  // not by the component: React re-runs the creating effect, and the rebuilt view must restore and
+  // settle again before its scroll is worth recording.
+  const restored = useRef<{ view: EditorView; key: string } | null>(null);
+  const settled = useRef<{ view: EditorView; key: string } | null>(null);
+  // Record where the reader is in this key's document. A view still filling with text, or one
+  // already taken off the page, records nothing: only a settled, attached view's place is worth
+  // remembering.
+  const record = (view: EditorView): void => {
+    const key = memory.current;
+    if (
+      key !== undefined &&
+      view.scrollDOM.isConnected &&
+      settled.current?.view === view &&
+      settled.current.key === key
+    ) {
+      seeScroll(key, view.scrollSnapshot());
+    }
+  };
+
+  useEffect(() => {
+    const view = editor.current;
+    if (view === null) return;
+    const onScroll = (): void => record(view);
+    view.scrollDOM.addEventListener("scroll", onScroll);
+    return () => view.scrollDOM.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // The place the reader leaves from is where they are as the editor goes, not only what the last
+  // scroll event saw: a layout cleanup runs while the scroller is still on the page (a passive
+  // one finds it detached, reading zero).
+  useLayoutEffect(
+    () => () => {
+      if (editor.current) record(editor.current);
+    },
+    [],
+  );
+
+  // Where this key's reader left it comes back as a scroll snapshot: the view scrolls to the
+  // remembered line once it has measured it, so heights still estimated elsewhere cannot move
+  // it. Not into an empty document — the text still loading — which would spend the place on
+  // nothing. A document nothing is remembered of keeps whatever scroll it has. The next
+  // measurement is when the view settles on the key and its scroll starts being recorded. Once
+  // per view and key.
+  useEffect(() => {
+    const view = editor.current;
+    const key = remember;
+    if (
+      view === null ||
+      key === undefined ||
+      view.state.doc.length === 0 ||
+      (restored.current?.view === view && restored.current.key === key)
+    )
+      return;
+    restored.current = { view, key };
+    const place = scrollOf(key);
+    if (place !== undefined) view.dispatch({ effects: place });
+    view.requestMeasure({
+      read: () => undefined,
+      write: () => {
+        settled.current = { view, key };
+      },
+    });
+  }, [value, remember]);
+};
 
 /**
  * The Markdown source editor the plan, the notes and the wizard's description are written in: a
@@ -161,32 +229,9 @@ export function CodeEditor({
   // writing, not a person typing, and reporting it would mark a just-loaded document unsaved —
   // and, in the save contract, "being typed in".
   const applying = useRef(false);
-  // Which key's scroll is being remembered now — the prop may follow the document to another
-  // change while the view lives — and which view has taken that key's position: the view is
-  // rebuilt around the same document (React re-runs the creating effect), and the rebuilt one
-  // must restore again and settle again before its scroll is worth recording. Keyed by the
-  // view, not by the component, so a rebuilt view is a fresh subject.
-  const memory = useRef(remember);
-  memory.current = remember;
-  const restored = useRef<{ view: EditorView; key: string } | null>(null);
-  const settled = useRef<{ view: EditorView; key: string } | null>(null);
   // Whether the caret is the writer's: they typed, or put it somewhere in text. `initialFocus`
   // leaves such a caret where it is.
   const caretIsWriters = useRef(false);
-  // Record where the reader is in this key's document. A view still filling with text, or one
-  // already taken off the page, records nothing: only a settled, attached view's place is worth
-  // remembering.
-  const rememberScroll = (view: EditorView): void => {
-    const key = memory.current;
-    if (
-      key !== undefined &&
-      view.scrollDOM.isConnected &&
-      settled.current?.view === view &&
-      settled.current.key === key
-    ) {
-      seeScroll(key, view.scrollSnapshot());
-    }
-  };
   useEffect(() => {
     events.current = { onChange, onBlur, onCaret };
   });
@@ -270,27 +315,12 @@ export function CodeEditor({
       }),
     });
     editor.current = view;
-    // Where the reader was, in the remembered document (remember.ts): recorded as the view
-    // scrolls and once more as it leaves (below), and restored on arrival.
-    const saveScroll = (): void => rememberScroll(view);
-    view.scrollDOM.addEventListener("scroll", saveScroll);
     return () => {
-      view.scrollDOM.removeEventListener("scroll", saveScroll);
       view.destroy();
       editor.current = null;
     };
     // Mount once: prop changes are applied below, to the view that exists.
   }, []);
-
-  // The place the reader leaves from is where they are as the editor goes, not only what the last
-  // scroll event saw: a layout cleanup runs while the scroller is still on the page (a passive
-  // one finds it detached, reading zero).
-  useLayoutEffect(
-    () => () => {
-      if (editor.current) rememberScroll(editor.current);
-    },
-    [],
-  );
 
   useEffect(() => {
     const view = editor.current;
@@ -300,29 +330,8 @@ export function CodeEditor({
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } });
       applying.current = false;
     }
-    // Where this key's reader left it comes back as a scroll snapshot: the view scrolls to the
-    // remembered line once it has measured it, so heights still estimated elsewhere cannot move
-    // it. Not into an empty document — the text still loading — which would spend the place on
-    // nothing. A document nothing is remembered of keeps whatever scroll it has. The next
-    // measurement is when the view settles on the key and its scroll starts being recorded. Once
-    // per view and key: the key may follow the editor to another change while the view lives.
-    const key = remember;
-    if (
-      key !== undefined &&
-      view.state.doc.length > 0 &&
-      (restored.current?.view !== view || restored.current.key !== key)
-    ) {
-      restored.current = { view, key };
-      const place = scrollOf(key);
-      if (place !== undefined) view.dispatch({ effects: place });
-      view.requestMeasure({
-        read: () => undefined,
-        write: () => {
-          settled.current = { view, key };
-        },
-      });
-    }
   }, [value, remember]);
+  useRememberedScroll(editor, remember, value);
 
   useEffect(() => {
     editor.current?.dispatch({ effects: languageCompartment.reconfigure(language ?? markdownSource) });
@@ -376,7 +385,7 @@ export function CodeEditor({
     // coming back to the plan lands on the heading. A button that only opened the page (the
     // column's New) is not such a field.
     const active = view.dom.ownerDocument.activeElement;
-    if (active instanceof HTMLElement && !view.dom.contains(active) && isTextEntry(active)) return;
+    if (active instanceof HTMLElement && !view.dom.contains(active) && takesTyping(active)) return;
     view.focus();
   }, [initialFocus]);
 

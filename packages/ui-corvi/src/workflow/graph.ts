@@ -120,12 +120,14 @@ export const withBlock = (
   blocks: (definition.blocks ?? []).map((block) => (block.id === id ? change(block) : block)),
 });
 
-/** Delete a step and its edges. A deleted start stays named, for the validator to report: a template's
+/** Delete steps and their edges. A deleted start stays named, for the validator to report: a template's
  * draft waits for another one, and a change's workflow moves it (`withDefinition`). */
-export const removeStep = (definition: WorkflowDefinition, id: string): WorkflowDefinition => ({
+export const removeSteps = (definition: WorkflowDefinition, ids: readonly string[]): WorkflowDefinition => ({
   ...definition,
-  steps: definition.steps.filter((step) => step.id !== id),
-  edges: definition.edges.filter((edge) => edge.from !== id && edge.to !== id),
+  steps: definition.steps.filter((step) => !ids.includes(step.id)),
+  edges: definition.edges.filter(
+    (edge) => !ids.includes(edge.from) && (edge.to === undefined || !ids.includes(edge.to)),
+  ),
 });
 
 /** The outcomes a step's ways out choose from: the ones it lists or, for a block, the ones its workflow

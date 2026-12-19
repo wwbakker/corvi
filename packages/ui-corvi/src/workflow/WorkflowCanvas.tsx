@@ -41,7 +41,8 @@ import type {
 import { STEP_ID } from "@corvi/change-workflow/model";
 import { nameOf } from "@corvi/markdown/scoped";
 import { edgesFrom } from "@corvi/change-workflow/validate";
-import { AgentIcon, UserIcon, WorkflowIcon } from "../app-root/ui/icons.tsx";
+import { takesTyping } from "../app-root/keyboard/takesTyping.ts";
+import { AgentIcon, TrashIcon, UserIcon, WorkflowIcon } from "../app-root/ui/icons.tsx";
 import { StepInspector, type UnresolvedReference } from "./StepInspector.tsx";
 import {
   BlockInspector,
@@ -65,7 +66,7 @@ import {
   outcomeChoices,
   planConnection,
   removeEdge,
-  removeStep,
+  removeSteps,
   renameOutcome,
   startPosition,
   stepsAboveStart,
@@ -84,11 +85,6 @@ const NEW_STEP = "new";
 const isNewStep = (id: string): boolean => nameOf(id) === NEW_STEP;
 
 const CURRENT_STAYS = "the workflow is at this step: jump elsewhere first";
-
-/** Typing in a field is not deleting from the graph. */
-const isTextEntry = (target: EventTarget): boolean =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 
 const EXTRACT_LABEL = "Make a template of these steps…";
 
@@ -109,13 +105,30 @@ const toggled = (selection: Selection, id: string): Selection => {
 function StepsInspector({
   steps,
   onExtract,
+  onDelete,
+  unremovable,
 }: {
   steps: readonly WorkflowStep[];
   onExtract: (() => void) | undefined;
+  onDelete: () => void;
+  /** Why they cannot be deleted, when one of them cannot. */
+  unremovable: string | undefined;
 }): JSX.Element {
   return (
     <section>
-      <h4>{steps.length} steps</h4>
+      <div className="workflow-inspector-title">
+        <h4>{steps.length} steps</h4>
+        <button
+          type="button"
+          className="icon"
+          aria-label="Delete steps"
+          disabled={unremovable !== undefined}
+          title={unremovable ?? "Delete these steps (or press Delete)"}
+          onClick={onDelete}
+        >
+          <TrashIcon title="Delete steps" />
+        </button>
+      </div>
       <div className="workflow-contents">
         <ul>
           {steps.map((step) => (
@@ -145,7 +158,7 @@ function StepsInspector({
  * canvas. */
 type Selection =
   | { kind: "step"; id: string }
-  /** Several steps, chosen together to be made a template of. */
+  /** Several steps, chosen together to be deleted or made a template of. */
   | { kind: "steps"; ids: readonly string[] }
   | { kind: "edge"; key: string }
   | { kind: "block"; id: string }
@@ -182,8 +195,7 @@ export type WorkflowCanvasProps = {
   /** Write a block (by step id) out in place: its template's steps, kept in this template. */
   readonly onWriteOutBlock?: (step: string) => void;
   /** Make a template of several steps (by id), with a block pointing to it in their place; answers
-   * why not when they cannot be one block, which the canvas says. Without it, steps are chosen one at
-   * a time. */
+   * why not when they cannot be one block, which the canvas says. Without it, it is not offered. */
   readonly onExtractTemplate?: (steps: readonly string[]) => string | undefined;
   /** The template steps whose reference has no content here, by id, with why: the step file is
    * missing, or not read (yet, or on this page). They are neither copied nor saved to the
@@ -191,6 +203,8 @@ export type WorkflowCanvasProps = {
   readonly unresolvedReferences?: ReadonlyMap<string, UnresolvedReference>;
   /** A workflow template: the workflows its toolbox offers as a block. */
   readonly workflows?: readonly WorkflowTool[];
+  /** What is said of the graph, over the canvas's top edge: it comes and goes without moving the steps. */
+  readonly messages?: ReactNode;
   /** Under the inspector: a change's history. */
   readonly aside?: ReactNode;
 };
@@ -223,6 +237,7 @@ function CanvasInner({
   onExtractTemplate,
   unresolvedReferences,
   workflows = NO_WORKFLOWS,
+  messages,
   aside,
 }: WorkflowCanvasProps): JSX.Element {
   const flow = useReactFlow<CanvasNode, Edge>();
@@ -230,8 +245,6 @@ function CanvasInner({
   const [menu, setMenu] = useState<Menu | null>(null);
   const [pending, setPending] = useState<PendingConnection | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  // Several steps are chosen together only where they can be made a template of.
-  const choosing = onExtractTemplate !== undefined && !readOnly;
 
   const built = useMemo<CanvasNode[]>(() => {
     const steps: CanvasNode[] = definition.steps.map((step) => {
@@ -374,13 +387,17 @@ function CanvasInner({
   const removable = (id: string): boolean => id !== current;
 
   /** Every way of deleting asks first: a step carries instructions someone wrote. */
-  const deleteStep = (id: string): void => {
-    if (!removable(id)) {
-      setRefusal(`"${labelOf(id)}": ${CURRENT_STAYS}`);
+  const deleteSteps = (ids: readonly string[]): void => {
+    const stays = ids.find((id) => !removable(id));
+    if (stays !== undefined) {
+      setRefusal(`"${labelOf(stays)}": ${CURRENT_STAYS}`);
       return;
     }
-    if (!window.confirm(`Delete the step "${labelOf(id)}"?`)) return;
-    if (onChange(removeStep(definition, id)) !== false) setSelection(null);
+    const names = ids.map((id) => `"${labelOf(id)}"`).join(", ");
+    const asked =
+      ids.length === 1 ? `Delete the step ${names}?` : `Delete these ${ids.length} steps: ${names}?`;
+    if (!window.confirm(asked)) return;
+    if (onChange(removeSteps(definition, ids)) !== false) setSelection(null);
   };
 
   /** Every connection delete asks first. From a step's "Ways out" the step stays selected. */
@@ -393,9 +410,11 @@ function CanvasInner({
 
   /** Delete (or Backspace) removes what is selected on the graph, as the menus do. */
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (readOnly || (event.key !== "Delete" && event.key !== "Backspace") || isTextEntry(event.target))
-      return;
-    if (selection?.kind === "step") deleteStep(selection.id);
+    if (readOnly || (event.key !== "Delete" && event.key !== "Backspace")) return;
+    // Typing in a field is not deleting from the graph.
+    if (event.target instanceof Element && takesTyping(event.target)) return;
+    if (selectedSteps.length > 0) deleteSteps(selectedSteps.map((step) => step.id));
+    else if (selection?.kind === "step") deleteSteps([selection.id]);
     else if (selection?.kind === "edge") deleteEdge(selection.key);
     else return;
     event.preventDefault();
@@ -615,8 +634,8 @@ function CanvasInner({
           }}
           onConnect={onConnect}
           onNodeClick={(event, node) => {
-            // Where steps are not chosen together, a modifier-click selects the step as any click does.
-            if (choosing && node.type === "step" && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+            // Read-only, there is nothing to choose several for: a modifier-click is any click.
+            if (!readOnly && node.type === "step" && (event.ctrlKey || event.metaKey || event.shiftKey)) {
               setSelection(toggled(selection, node.id));
               return;
             }
@@ -630,7 +649,7 @@ function CanvasInner({
           }}
           onSelectionEnd={() => {
             // A box drawn with Shift held: the steps inside it.
-            if (!choosing) return;
+            if (readOnly) return;
             const ids = flow
               .getNodes()
               .filter((node) => node.type === "step" && node.selected)
@@ -669,8 +688,8 @@ function CanvasInner({
             setSelection({ kind: "edge", key: edge.id });
             setMenu({ x: event.clientX, y: event.clientY, kind: "edge", key: edge.id });
           }}
-          multiSelectionKeyCode={choosing ? undefined : null}
-          selectionKeyCode={choosing ? undefined : null}
+          multiSelectionKeyCode={readOnly ? null : undefined}
+          selectionKeyCode={readOnly ? null : undefined}
           nodesDraggable={!readOnly}
           nodesConnectable={!readOnly}
           deleteKeyCode={null}
@@ -682,6 +701,7 @@ function CanvasInner({
           <Background gap={20} size={1} />
           <Controls showInteractive={false} />
         </ReactFlow>
+        {messages && <div className="workflow-messages">{messages}</div>}
         {refusal && (
           <p className="workflow-refusal error" role="alert">
             {refusal}
@@ -716,20 +736,37 @@ function CanvasInner({
                 onEnd={() => startConnection(menu.id, undefined)}
                 onDelete={() => {
                   setMenu(null);
-                  deleteStep(menu.id);
+                  deleteSteps([menu.id]);
                 }}
               />
             ) : menu.kind === "steps" ? (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenu(null);
-                  extract(menu.ids);
-                }}
-              >
-                {EXTRACT_LABEL}
-              </button>
+              <>
+                {onExtractTemplate && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenu(null);
+                      extract(menu.ids);
+                    }}
+                  >
+                    {EXTRACT_LABEL}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={onExtractTemplate ? "separated" : undefined}
+                  disabled={!menu.ids.every(removable)}
+                  title={menu.ids.every(removable) ? undefined : CURRENT_STAYS}
+                  onClick={() => {
+                    setMenu(null);
+                    deleteSteps(menu.ids);
+                  }}
+                >
+                  Delete {menu.ids.length} steps
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -771,7 +808,7 @@ function CanvasInner({
               if (renamed) setSelection({ kind: "step", id: renamed.id });
             }}
             onEnd={() => startConnection(selectedStep.id, undefined)}
-            onDelete={() => deleteStep(selectedStep.id)}
+            onDelete={() => deleteSteps([selectedStep.id])}
             onDeleteEdge={(key) => deleteEdge(key, true)}
             {...(removable(selectedStep.id) ? {} : { unremovable: CURRENT_STAYS })}
           />
@@ -781,6 +818,8 @@ function CanvasInner({
             onExtract={
               onExtractTemplate === undefined ? undefined : () => extract(selectedSteps.map((one) => one.id))
             }
+            onDelete={() => deleteSteps(selectedSteps.map((one) => one.id))}
+            unremovable={selectedSteps.every((one) => removable(one.id)) ? undefined : CURRENT_STAYS}
           />
         ) : selectedTool !== undefined ? (
           <ToolPreview tool={selectedTool} readOnly={readOnly} references={references} />

@@ -15,6 +15,7 @@ import type {
   ChangeWorkflow,
   WorkflowDefinition,
   WorkflowHistoryEntry,
+  WorkflowLibraryDto,
 } from "@corvi/contracts/change-workflow";
 import { qualifiedLabelOf } from "@corvi/change-workflow/blocks";
 import { visitsOf } from "@corvi/change-workflow/transitions";
@@ -26,6 +27,7 @@ import { OpenIcon, SaveIcon, ToggleOffIcon, ToggleOnIcon, TrashIcon } from "../a
 import { SaveAsDialog, useExistingWorkflowFiles } from "./WorkflowDialogs.tsx";
 import { readConfigFiles, type ConfigPlace } from "../config-files/configFiles.ts";
 import { useChangeWorkflow, useWorkflowLibrary } from "./useChangeWorkflow.ts";
+import { templatePlaceOf, type TemplatePlace } from "./templatePlace.ts";
 import { withDefinition } from "./withDefinition.ts";
 
 const STATUS_TEXT = { running: "running", waiting: "halted: waiting for you", finished: "finished" } as const;
@@ -64,9 +66,13 @@ function HistoryEntry({
 export function WorkflowPage({
   changeId,
   readOnly = false,
+  onOpenTemplate,
 }: {
   changeId: string;
   readOnly?: boolean;
+  /** Go to a workflow template's own file, where it is edited; `workspace` is the change's. Answers why
+   * not when it cannot be opened from here. */
+  onOpenTemplate: (template: TemplatePlace, workspace: string) => string | undefined;
 }): JSX.Element {
   const state = useChangeWorkflow(changeId);
   const [library, setLibrary] = useWorkflowLibrary(changeId);
@@ -177,6 +183,13 @@ export function WorkflowPage({
   const labelOf = (id: string): string => qualifiedLabelOf(workflow, id);
   const current = labelOf(workflow.current);
 
+  const problem = localProblem ?? state.problem;
+  /** Open the template a block was copied from, or say why it cannot be. */
+  const openTemplate = ({ templates, workspace }: WorkflowLibraryDto, reference: string): void => {
+    const place = templatePlaceOf(templates, reference);
+    setLocalProblem(("problem" in place ? place.problem : onOpenTemplate(place, workspace)) ?? null);
+  };
+
   const save = (next: WorkflowDefinition): boolean => {
     const merged = withDefinition(workflow, next);
     const errors = validateDefinition(merged).errors;
@@ -258,19 +271,6 @@ export function WorkflowPage({
           </button>
         )}
       </div>
-      {!workflow.active && !finished && (
-        <div className="notice">
-          This workflow is disabled: you are working on {changeId} without it, and agents are told not to
-          follow it. It keeps its place and history; edit it freely, and enable it to pick it up again.
-        </div>
-      )}
-      {(localProblem ?? state.problem) && <div className="error-banner">{localProblem ?? state.problem}</div>}
-      {state.response.warnings?.map((warning) => (
-        <div key={warning} className="notice warn">
-          {warning}
-        </div>
-      ))}
-      {savedAs && <div className="notice">saved as {savedAs}</div>}
       <WorkflowCanvas
         definition={workflow}
         library={library?.steps ?? []}
@@ -282,6 +282,25 @@ export function WorkflowPage({
         onHalt={(id, on) => void state.operate({ op: "halt", step: id, on })}
         onJump={readOnly ? undefined : (id) => void state.operate({ op: "jump", step: id })}
         onSaveStep={(id) => setSavingAs({ step: id })}
+        {...(library === undefined
+          ? {}
+          : { onOpenTemplate: (reference: string) => openTemplate(library, reference) })}
+        messages={
+          <>
+            {problem && <div className="error-banner">{problem}</div>}
+            {!workflow.active && !finished && (
+              <div className="notice">
+                Disabled: agents are told not to follow it. It keeps its place until you enable it.
+              </div>
+            )}
+            {state.response.warnings?.map((warning) => (
+              <div key={warning} className="notice warn">
+                {warning}
+              </div>
+            ))}
+            {savedAs && <div className="notice">saved as {savedAs}</div>}
+          </>
+        }
         aside={
           <section className="workflow-history">
             <h4>History</h4>
