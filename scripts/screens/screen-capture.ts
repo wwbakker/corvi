@@ -52,10 +52,31 @@ import {
  * walk's page-and-tab check reports under the same shape so that one report lists everything. */
 export type Finding = {
   readonly surface: string;
-  readonly kind: "did-not-arrive" | "still-loading" | "console-error" | "page-error" | "clipped" | "coverage";
+  readonly kind:
+    | "did-not-arrive"
+    | "still-loading"
+    | "console-error"
+    | "page-error"
+    | "clipped"
+    | "coverage"
+    | "stale-bundle";
   readonly detail: string;
   readonly fatal: boolean;
   readonly pass: "before" | "after";
+};
+
+/** What the walk found, a line each. */
+export const reportFindings = (findings: readonly Finding[]): void => {
+  if (findings.length === 0) {
+    console.log("no findings");
+    return;
+  }
+  console.log(`${findings.length} finding(s):`);
+  for (const finding of findings) {
+    console.log(
+      `  ${finding.fatal ? "fatal" : "note "}  ${finding.surface}${finding.pass === "before" ? " (base)" : ""}: ${finding.kind}: ${finding.detail}`,
+    );
+  }
 };
 
 /** A walk's answers to the reads that need a login or a target this machine may not have. Given
