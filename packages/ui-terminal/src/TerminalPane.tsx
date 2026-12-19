@@ -136,6 +136,12 @@ export function TerminalPane({
   const openedFor = useRef<string | null>(null);
   /** A resize that arrives while the socket is still connecting: sent as soon as it opens. */
   const pendingResize = useRef<{ cols: number; rows: number } | null>(null);
+  /** What was typed while the socket is still connecting: sent in order as soon as it opens, and
+   * only by a socket for the `target` it was typed for: another pane's is another shell. */
+  const pendingInput = useRef<{ target: string; chunks: Uint8Array<ArrayBuffer>[] }>({
+    target: "",
+    chunks: [],
+  });
   /** The host session id the **current** socket resolved to, from its own control frame's
    * `sessionId`. A superseded socket's late frame must not claim it, so the message handler
    * ignores frames from a socket that is no longer `socket.current`. */
@@ -316,17 +322,18 @@ export function TerminalPane({
     void pageRef.current.loadSymbolsFont().then((loaded) => {
       if (loaded && !disposed) term.clearTextureAtlas();
     });
-    // Input goes out through whatever socket is open, so a reconnected pane keeps typing.
-    const input = term.onData((chunk) => {
+    // Input goes out through whatever socket is open, so a reconnected pane keeps typing. What is
+    // typed while it still connects waits for it to open: a new window has the keyboard before its
+    // socket is up, and its first keys must not be lost.
+    const sendInput = (bytes: Uint8Array<ArrayBuffer>): void => {
       const ws = socket.current;
-      if (ws?.readyState === WebSocket.OPEN) ws.send(new TextEncoder().encode(chunk));
-    });
+      if (ws?.readyState === WebSocket.OPEN) ws.send(bytes);
+      else if (ws?.readyState === WebSocket.CONNECTING) pendingInput.current.chunks.push(bytes);
+    };
+    const input = term.onData((chunk) => sendInput(new TextEncoder().encode(chunk)));
     // Mouse input in the legacy DEFAULT (X10) encoding arrives as `onBinary`, a string of one byte
     // per char rather than UTF-8 text, and would otherwise be dropped: send the raw bytes.
-    const binary = term.onBinary((chunk) => {
-      const ws = socket.current;
-      if (ws?.readyState === WebSocket.OPEN) ws.send(Uint8Array.from(chunk, (c) => c.charCodeAt(0)));
-    });
+    const binary = term.onBinary((chunk) => sendInput(Uint8Array.from(chunk, (c) => c.charCodeAt(0))));
     // A selection dragged into empty rows ends at the last non-empty cell: xterm's range can run
     // into blanks, so clamp it on every change (both the highlight and `getSelection()` come from
     // the range). Mid-drag each move clamps its own trailing blanks and dragging back still works;
@@ -449,6 +456,7 @@ export function TerminalPane({
         socket.current = null;
         socketSession.current = null;
         openedFor.current = null;
+        pendingInput.current.chunks = [];
         setAttached(null);
         setSocketState("closed");
         open.close();
@@ -469,6 +477,10 @@ export function TerminalPane({
       if (kept) {
         openedFor.current = target;
       } else {
+        // The pane got its name while its unnamed socket was still connecting: what was typed was
+        // for this pane, so it goes along. Between two named panes it would reach the wrong shell.
+        const named = openedUnnamed.current && openedFor.current === `${url}#`;
+        if (named && socket.current.readyState === WebSocket.CONNECTING) pendingInput.current.target = target;
         socket.current.close();
         socket.current = null;
       }
@@ -565,9 +577,10 @@ export function TerminalPane({
       detachedRef.current = false;
       setDetached(false);
       setSocketState("open");
-      if (!pendingResize.current) return;
-      ws.send(JSON.stringify({ type: "resize", ...pendingResize.current }));
+      if (pendingResize.current) ws.send(JSON.stringify({ type: "resize", ...pendingResize.current }));
       pendingResize.current = null;
+      for (const bytes of pendingInput.current.chunks) ws.send(bytes);
+      pendingInput.current.chunks = [];
     };
     // A socket that closes (its session died, the server restarted) is forgotten. The next
     // connection starts with the server's snapshot; a server restart is retried with a bounded
@@ -579,6 +592,8 @@ export function TerminalPane({
       setAttached(null);
       setSocketState("closed");
       pendingResize.current = null;
+      // Typed for a connection that failed: not run whenever the next one succeeds.
+      pendingInput.current.chunks = [];
       // A detached close is deliberate: the other window has it, and this pane waits for the
       // take-over rather than racing it for the connection.
       if (detachedRef.current || sessionGone.current || !mounted.current) return;
@@ -589,6 +604,8 @@ export function TerminalPane({
       }, delay);
     };
     socket.current = ws;
+    // What was typed for another pane, whose socket never opened, is not this one's.
+    if (pendingInput.current.target !== target) pendingInput.current = { target, chunks: [] };
     openedFor.current = target;
     socketSession.current = null;
     openedUnnamed.current = sessionId === undefined || sessionId === null;

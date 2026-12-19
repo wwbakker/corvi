@@ -189,7 +189,8 @@ export type RuntimeConfigPatch = Partial<Config>;
  * design, so a test that opened a terminal must end it explicitly or leave a pty owner behind.
  * The socket is the test's own (`serverEnv` put it under `tmp`), so this never touches another
  * run's host. */
-export const stopRunHost = async (tmp: string): Promise<void> => {
+export const stopRunHost = async (tmp: string | undefined): Promise<void> => {
+  if (tmp === undefined) return;
   const socket = join(tmp, "state", "corvi", "host.sock");
   if (!existsSync(socket)) return;
   const { ensureHost } = await import("@corvi/terminals/node/host-client");
@@ -299,10 +300,11 @@ export const startTestServer = async (
 };
 
 /** Stop the server and the terminal host it started, in the order a test's teardown needs: the
- * host outlives the server by design, so it is asked to shut down explicitly. */
+ * host outlives the server by design, so it is asked to shut down explicitly. A test that skipped,
+ * or failed before its setup made them, has neither, and nothing to stop. */
 export const stopTestServer = async (
   server: ReturnType<typeof Bun.spawn> | undefined,
-  tmp: string,
+  tmp: string | undefined,
 ): Promise<void> => {
   if (server !== undefined) {
     server.kill();

@@ -12,6 +12,11 @@ import type { TerminalUpload } from "../../src/payload.ts";
 
 const query = new URL(location.href).searchParams;
 const session = query.get("session") ?? "main";
+/** `?other=<session>`: a button that switches the pane between the two, as a window tab does. */
+const other = query.get("other");
+/** `?unnamed=1`: the pane starts without a session, as before the window list has answered; the same
+ * button then names `session`. */
+const unnamed = query.get("unnamed") === "1";
 /** `?beside=form`: the pane sits beside a field that has the keyboard, and must not take it. */
 const besideForm = query.get("beside") === "form";
 /** `?controls=1`: buttons that hide and show the pane, ask it to take the focus, and change the
@@ -67,6 +72,7 @@ const keepFocus = (event: MouseEvent): void => event.preventDefault();
 function TestPage(): JSX.Element {
   const [visible, setVisible] = useState(true);
   const [focusRequest, setFocusRequest] = useState(0);
+  const [shown, setShown] = useState<string | null>(unnamed ? null : session);
   return (
     <>
       {controls && (
@@ -76,13 +82,20 @@ function TestPage(): JSX.Element {
           <button onClick={() => page.fontSize.change("larger")}>Larger elsewhere</button>
         </div>
       )}
+      {(other !== null || unnamed) && (
+        <div onMouseDown={keepFocus}>
+          <button onClick={() => setShown((now) => (now === session ? other : session))}>
+            Switch session
+          </button>
+        </div>
+      )}
       {besideForm && <input className="beside" aria-label="answer" autoFocus />}
       {/* Hidden by the page around it, as the app's change page does. */}
       <div hidden={!visible}>
         <TerminalPane
           owner={{ role: "change", changeId: "pane-test", attach }}
           url="/terminal/socket"
-          sessionId={session}
+          sessionId={shown}
           error={null}
           visible={visible}
           focusRequest={focusRequest}

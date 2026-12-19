@@ -38,15 +38,45 @@ export type News = { event: EventName; data?: string };
  * page. */
 const INTERVAL = Schedule.spaced("1.5 seconds");
 
-/** What was last broadcast, to say nothing when nothing happened. `forgetWatchedNews` clears one
- * event's entry so the next look says it again after an action that made it true. */
-const last = new Map<EventName, string>();
+/** What was last broadcast of each event, to say nothing when nothing happened. */
+export type LastSaid = {
+  /** Begin a look, before its read. The answer is called with what was read and says whether that
+   * is news, remembering it. */
+  readonly look: (event: EventName) => (payload: string) => boolean;
+  /** Forget one event, so that the next look says it again. A look already begun may have read the
+   * state from before, so it is not news and is not remembered: the next one would find that state
+   * again and stay quiet, leaving the pages with what was announced in between. */
+  readonly forget: (event: EventName) => void;
+  readonly clear: () => void;
+};
+
+export const makeLastSaid = (): LastSaid => {
+  // Forgetting replaces the entry, which is how a look that began before it can tell.
+  const entries = new Map<EventName, { payload?: string }>();
+  const entryOf = (event: EventName): { payload?: string } => {
+    const entry = entries.get(event) ?? {};
+    entries.set(event, entry);
+    return entry;
+  };
+  return {
+    look: (event) => {
+      const entry = entryOf(event);
+      return (payload) => {
+        if (entries.get(event) !== entry || entry.payload === payload) return false;
+        entry.payload = payload;
+        return true;
+      };
+    },
+    forget: (event) => void entries.delete(event),
+    clear: () => entries.clear(),
+  };
+};
+
+const lastSaid = makeLastSaid();
 
 /** An action that changes the world itself says so at once; the next look would otherwise stay
  * quiet because it sees the same state the action just announced. */
-export const forgetWatchedNews = (event: EventName): void => {
-  last.delete(event);
-};
+export const forgetWatchedNews = (event: EventName): void => lastSaid.forget(event);
 
 /** One channel of the watcher: read, drop consecutive duplicates (including consecutive failed
  * reads, which `Stream.changes` folds together), and say the event name when there is news.
@@ -56,11 +86,9 @@ export const forgetWatchedNews = (event: EventName): void => {
 const channel = (event: EventName, read: Effect.Effect<string, unknown>): Stream.Stream<News> =>
   Stream.fromEffectSchedule(
     Effect.gen(function* () {
+      const isNews = lastSaid.look(event);
       const payload = Option.fromNullOr(yield* Effect.orElseSucceed(read, () => null));
-      if (Option.isNone(payload)) return Option.none();
-      if (last.get(event) === payload.value) return Option.none();
-      last.set(event, payload.value);
-      return Option.some({ event });
+      return Option.isSome(payload) && isNews(payload.value) ? Option.some({ event }) : Option.none();
     }),
     INTERVAL,
   ).pipe(
@@ -77,7 +105,7 @@ const channel = (event: EventName, read: Effect.Effect<string, unknown>): Stream
  * `windows` event. The attention edges are computed against the previous successful read — keyed
  * by window id, because reordering the tabs changes indices and an index-keyed diff would
  * report a window that merely moved — and only the edge into "wants you" is news. The state
- * lives in the watcher run, like `last`: a fresh watcher only seeds the picture, so a server
+ * lives in the watcher run, like `lastSaid`: a fresh watcher only seeds the picture, so a server
  * that has just started (or a page that has just connected) does not announce every waiting
  * agent it finds, and nothing that happened while nobody listened is replayed.
  */
@@ -104,15 +132,12 @@ export const isAttentionEdge = (was: WantsYou | undefined, now: WantsYou): boole
 const windowsNews = (state: Attention): Stream.Stream<News> =>
   Stream.fromEffectSchedule(
     Effect.gen(function* () {
+      const isNews = lastSaid.look("windows");
       const read = yield* Effect.exit(allWindows());
       if (!Exit.isSuccess(read)) return []; // no host yet, or a read being written as we look
       const windows = read.value;
       const news: News[] = [];
-      const serialized = JSON.stringify(windows);
-      if (last.get("windows") !== serialized) {
-        last.set("windows", serialized);
-        news.push({ event: "windows" });
-      }
+      if (isNews(JSON.stringify(windows))) news.push({ event: "windows" });
       const seen = new Set<string>();
       for (const [change, list] of Object.entries(windows)) {
         for (const window of list) {
@@ -179,7 +204,7 @@ const windowsNews = (state: Attention): Stream.Stream<News> =>
  */
 export const watch = (sink: (news: News) => void): Effect.Effect<void> =>
   Effect.gen(function* () {
-    last.clear();
+    lastSaid.clear();
     yield* Stream.merge(
       channel(
         "changes",

@@ -244,8 +244,9 @@ CI-only failure look like a code failure. Change a version in that file only: ci
 (`tests/integration/scripts/toolchain.test.ts` fails when a CI step names a version of its own),
 and `bun run test` warns when the Bun or Node it runs on is not the pinned one. The browser jobs
 run without `--retry`: a test that passes on a later attempt hides the defect that reddened it, so
-a flake is meant to be red. Do not make a job green by adding a
-retry or a longer sleep. Wait for the condition instead — `budget()` scales a deadline,
+a flake is meant to be red. Only the install of Chromium's system packages is tried again
+(`scripts/ci-chromium.sh`), since a runner can start without its package sources. Do not make a job
+green by adding a retry or a longer sleep. Wait for the condition instead — `budget()` scales a deadline,
 `settleLayout()` waits for fonts and for the page's boxes to stop moving before a layout
 measurement, and a gate (the new session exists, the tooltip is visible) beats a guessed pause.
 
@@ -379,6 +380,8 @@ terminal host under Node and on the one the server starts under Electron's Node.
 Linux x64 (`test`) and on Apple silicon macOS (`test-macos`, the only job that uses the spawn helper).
 That job also runs `apps/server/test/fileApiCase.test.ts`, whose renames by case alone need a
 case-insensitive file system to prove anything; on Linux, a tmpfs mounted with `casefold` is one.
+It runs the Claude plugin's process lookups too (`processes.test.ts` and `children.test.ts` in
+`integrations/claude/test`), which read `/proc` on Linux and ask `ps` elsewhere.
 Intel Macs are not supported, so no job runs the Intel macOS prebuild and its own spawn helper,
 and moving the pin needs no run on one.
 

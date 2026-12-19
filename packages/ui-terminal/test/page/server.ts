@@ -7,6 +7,9 @@
  *
  *   node server.ts --bundle <dir with page.js and page.css> --dir <the sessions' parent directory>
  *
+ * `POST /sockets/hold` keeps the sockets asked for from then on connecting, until
+ * `POST /sockets/release`.
+ *
  * It says `pane test server on <url>` once it listens. The host it starts is the state directory's
  * (`XDG_STATE_HOME`); the test shuts it down.
  */
@@ -50,6 +53,10 @@ const bodyOf = async (request: IncomingMessage): Promise<Buffer> => {
   return Buffer.concat(chunks);
 };
 
+/** Resolves when new sockets may open: at once, except while a test holds them. */
+let mayOpen = Promise.withResolvers<void>();
+mayOpen.resolve();
+
 const server = createServer((request, response) => {
   void (async () => {
     const url = new URL(request.url ?? "/", "http://localhost");
@@ -76,6 +83,16 @@ const server = createServer((request, response) => {
         metadata: { change: CHANGE },
       });
       json(response, 200, { dir: cwd });
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/sockets/hold") {
+      mayOpen = Promise.withResolvers<void>();
+      json(response, 200, {});
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/sockets/release") {
+      mayOpen.resolve();
+      json(response, 200, {});
       return;
     }
     if (request.method === "POST" && url.pathname === "/terminal/attachments") {
@@ -110,7 +127,10 @@ server.on("upgrade", (request, socket, head) => {
     cols: Number(url.searchParams.get("cols")) || 80,
     rows: Number(url.searchParams.get("rows")) || 24,
   };
-  openSession(url.searchParams.get("session") ?? "", size, () => false).then(
+  const opened = mayOpen.promise.then(() =>
+    openSession(url.searchParams.get("session") ?? "", size, () => false),
+  );
+  opened.then(
     (session) => {
       if (socket.destroyed) {
         session.kill();
