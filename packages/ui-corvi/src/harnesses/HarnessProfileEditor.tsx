@@ -15,6 +15,7 @@ export function HarnessProfileEditor({
   onSave,
   onCancel,
   onDelete,
+  pathShown = false,
 }: {
   file: EditorFile;
   draft: string;
@@ -23,6 +24,7 @@ export function HarnessProfileEditor({
   onSave: () => void;
   onCancel: () => void;
   onDelete?: () => void;
+  pathShown?: boolean;
 }): JSX.Element {
   const fields = useHarnessCatalogFields(harnessProfileFields);
   return (
@@ -34,6 +36,7 @@ export function HarnessProfileEditor({
       onSave={onSave}
       onCancel={onCancel}
       {...(onDelete === undefined ? {} : { onDelete })}
+      pathShown={pathShown}
       documentName="harness"
       placeholder="YAML frontmatter for the environment (label, harness, basedOnHarnessProfile, model, effort, instructions, sections), the body for notes."
       docsKey="corvi:harnesses-docs"

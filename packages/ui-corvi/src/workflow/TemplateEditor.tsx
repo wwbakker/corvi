@@ -51,6 +51,7 @@ export function TemplateEditor({
   onDelete,
   onOpen,
   back,
+  pathShown = false,
 }: EditorProps): JSX.Element {
   const { library: allSteps, stepFiles, status: stepStatus, reload: reloadLibrary } = useStepLibrary(file);
   const {
@@ -251,9 +252,11 @@ export function TemplateEditor({
           {showingSource ? "Graph" : "YAML"}
         </button>
       </EditorChrome>
-      <p className="hint">
-        <code>{file.path}</code>
-      </p>
+      {!pathShown && (
+        <p className="hint">
+          <code>{file.path}</code>
+        </p>
+      )}
       {showingSource ? (
         <>
           <div className="file-editor-body">

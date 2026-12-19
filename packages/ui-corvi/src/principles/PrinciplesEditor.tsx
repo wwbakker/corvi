@@ -1,7 +1,7 @@
 /** A design principle or decision, edited where its place in the tree shows: the tree of every
- * principle and decision the file sees on the left (collapsible, filtered, the open node's
- * ancestors lit, a decision's other parents as badges), and the open node's card on the right —
- * its summary, what it follows from and why, its context and its body — or its raw text.
+ * principle and decision the file sees on the left (put away or sized by its edge, filtered, the
+ * open node's ancestors lit, a decision's parents on a line under its name), and the open node's
+ * card on the right — its summary, what it follows from and why, its context and its body — or its raw text.
  *
  * The tree reads the files the open one sees (`useConfigFilesSeen`), with the open one as it is
  * being typed, and builds the same graph the server checks (`@corvi/principles/graph`). Choosing a
@@ -10,7 +10,15 @@
  *
  * Keys: in the tree, ↑/↓ move, ← collapses (or goes to the parent), → expands (or goes to the first
  * child), Enter opens; `/` filters and Escape goes back to the tree. */
-import { type JSX, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type JSX,
+  type KeyboardEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { writeBody, writeField } from "@corvi/markdown/fields";
 import { nameOf, type ScopedFileInput } from "@corvi/markdown/scoped";
@@ -33,6 +41,8 @@ import type { FormProps } from "../app-root/ui/FileEditor.tsx";
 import { FieldDocs } from "../app-root/ui/FieldDocs.tsx";
 import { FileEditor, type EditorFile } from "../app-root/ui/FileEditor.tsx";
 import { MarkdownEditor } from "../editor/client/CodeEditor.tsx";
+import { CollapseButton, CollapsedRail, useCollapsiblePane } from "../app-root/ui/CollapsiblePane.tsx";
+import { ResizeHandle, useResizeEdge } from "../app-root/ui/ResizeEdge.tsx";
 import { DecisionIcon, PrincipleIcon } from "../app-root/ui/icons.tsx";
 import {
   editorFileOf,
@@ -41,6 +51,18 @@ import {
   type ConfigEditorFile,
 } from "../config-files/configFiles.ts";
 import type { ConfigEditorProps } from "../config-files/editors.tsx";
+
+/** The tree's width, and whether it is put away: one for every file, kept like the Files tab's. */
+const TREE_WIDTH_KEY = "corvi:principles-tree-width";
+const TREE_PANE_KEY = "corvi:principles-tree";
+const TREE_DEFAULT = 300;
+const TREE_MIN = 220;
+const TREE_NAME = "the principles and decisions";
+
+/** What the editor keeps beside a tree dragged as wide as it goes, and the gap between the columns:
+ * the stylesheet's `.principles-tree` holds a stored width to the same. */
+const EDITOR_MIN = 280;
+const COLUMN_GAP = 16;
 
 /** A file of the tree, as the resolver reads it, with the file the host opens. */
 type TreeFile = ScopedFileInput & { readonly editor: ConfigEditorFile; readonly kind: PrincipleKind };
@@ -159,6 +181,22 @@ function PrincipleTree({
   const [focused, setFocused] = useState<string>(openId);
   const [adding, setAdding] = useState<string | null>(null);
   const [addError, setAddError] = useState<string | null>(null);
+  const pane = useCollapsiblePane(TREE_PANE_KEY);
+  const navRef = useRef<HTMLElement>(null);
+  const edge = useResizeEdge({
+    pref: TREE_WIDTH_KEY,
+    initial: TREE_DEFAULT,
+    min: TREE_MIN,
+    side: "left",
+    room: () => {
+      const columns = navRef.current?.parentElement;
+      if (columns === null || columns === undefined) return null;
+      const { left, width } = columns.getBoundingClientRect();
+      const docs = columns.querySelector<HTMLElement>(":scope > .field-docs");
+      const taken = EDITOR_MIN + COLUMN_GAP + (docs === null ? 0 : docs.offsetWidth + COLUMN_GAP);
+      return { fixed: left, clamp: (wanted) => Math.max(TREE_MIN, Math.min(wanted, width - taken)) };
+    },
+  });
   const treeRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
   useEffect(() => setFocused(openId), [openId]);
@@ -167,7 +205,7 @@ function PrincipleTree({
     treeRef.current
       ?.querySelector(`[data-key="${CSS.escape(openId)}"]`)
       ?.scrollIntoView({ block: "nearest" });
-  }, [openId, status, graph.tree.length]);
+  }, [openId, status, graph.tree.length, pane.collapsed]);
 
   const lit = useMemo(() => ancestorsOf(graph, open.key), [graph, open.key]);
   const byKey = useMemo(() => new Map(graph.tree.map((row) => [row.node.key, row])), [graph]);
@@ -271,154 +309,181 @@ function PrincipleTree({
     );
   };
 
+  if (pane.collapsed) {
+    return (
+      <nav className="principles-tree collapsed" aria-label="principles and decisions">
+        <CollapsedRail pane={pane} name={TREE_NAME} />
+      </nav>
+    );
+  }
   return (
-    <nav className="principles-tree" aria-label="principles and decisions">
-      <div className="principles-tree-head">
-        <input
-          ref={filterRef}
-          type="search"
-          placeholder="Filter  /"
-          aria-label="filter principles and decisions"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape" && event.key !== "Enter") return;
-            event.preventDefault();
-            if (event.key === "Escape") {
-              setFilter("");
-              setRefocus(graph.tree.some((row) => rowIdOf(row.node) === focused) ? focused : openId);
-              return;
-            }
-            focusRow(
-              visible.some((row) => rowIdOf(row.node) === focused)
-                ? focused
-                : visible[0] === undefined
-                  ? openId
-                  : rowIdOf(visible[0].node),
-            );
-          }}
-        />
-        {onAddChild !== undefined &&
-          (adding === null ? (
-            <button
-              title="a new decision that follows from this one"
-              onClick={() => {
-                setAddError(null);
-                setAdding("");
-              }}
-            >
-              Add child decision…
-            </button>
-          ) : (
-            <form
-              className="principles-add"
-              onSubmit={(event) => {
+    <>
+      <nav
+        className="principles-tree"
+        aria-label="principles and decisions"
+        ref={navRef}
+        style={{ "--principles-tree-width": `${edge.width}px` } as CSSProperties}
+      >
+        <div className="principles-tree-head">
+          <div className="principles-filter">
+            <input
+              ref={filterRef}
+              type="search"
+              placeholder="Filter  /"
+              aria-label="filter principles and decisions"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape" && event.key !== "Enter") return;
                 event.preventDefault();
-                add();
+                if (event.key === "Escape") {
+                  setFilter("");
+                  setRefocus(graph.tree.some((row) => rowIdOf(row.node) === focused) ? focused : openId);
+                  return;
+                }
+                focusRow(
+                  visible.some((row) => rowIdOf(row.node) === focused)
+                    ? focused
+                    : visible[0] === undefined
+                      ? openId
+                      : rowIdOf(visible[0].node),
+                );
               }}
-            >
-              <input
-                autoFocus
-                aria-label="the new decision's name"
-                placeholder="name, e.g. plain-files"
-                value={adding}
-                onChange={(event) => setAdding(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key !== "Escape") return;
-                  setAdding(null);
-                  setAddError(null);
-                }}
-              />
-              <button type="submit">Add</button>
-              {addError !== null && <span className="error">{addError}</span>}
-            </form>
-          ))}
-      </div>
-      {status === "loading" && <p className="hint">reading…</p>}
-      {status === "failed" && <p className="hint">The other principles and decisions could not be read.</p>}
-      <div className="principles-rows" role="tree" ref={treeRef} onKeyDown={onKey}>
-        {visible.map((row) => {
-          const key = row.node.key;
-          const isOpen = sameFile(row.node.file.editor, open);
-          const shut = collapsed.has(key) && query === "";
-          const problems = graph.problems.get(key) ?? [];
-          const warnings = graph.warnings.get(key) ?? [];
-          const because = graph.edges.find(
-            (edge) => edge.child.key === key && edge.parent.key === row.parent,
-          )?.because;
-          const Icon = row.node.node.kind === "principle" ? PrincipleIcon : DecisionIcon;
-          return (
-            <div
-              key={rowIdOf(row.node)}
-              role="treeitem"
-              aria-level={row.depth + 1}
-              aria-selected={isOpen}
-              {...(row.children > 0 ? { "aria-expanded": !shut } : {})}
-              className={`principles-row${isOpen ? " open" : ""}${lit.has(key) ? " ancestor" : ""}${
-                row.node.node.kind === "principle" ? " principle" : ""
-              }`}
-              style={{ paddingLeft: `${row.depth * 14 + 4}px` }}
-            >
-              {row.children > 0 && query === "" ? (
-                <button
-                  className="principles-twisty"
-                  tabIndex={-1}
-                  aria-label={shut ? "expand" : "collapse"}
-                  onClick={() => toggle(key)}
-                >
-                  {shut ? "▸" : "▾"}
-                </button>
-              ) : (
-                <span className="principles-twisty" />
-              )}
+            />
+            <CollapseButton pane={pane} name={TREE_NAME} />
+          </div>
+          {onAddChild !== undefined &&
+            (adding === null ? (
               <button
-                className="principles-node"
-                data-key={rowIdOf(row.node)}
-                tabIndex={rowIdOf(row.node) === focused ? 0 : -1}
-                onFocus={() => setFocused(rowIdOf(row.node))}
-                onClick={() => onOpen(row.node.file.editor)}
-                title={[
-                  row.node.node.summary,
-                  because === undefined ? "" : `because: ${because}`,
-                  ...problems,
-                  ...warnings,
-                ]
-                  .filter((line) => line !== "")
-                  .join("\n")}
+                title="a new decision that follows from this one"
+                onClick={() => {
+                  setAddError(null);
+                  setAdding("");
+                }}
               >
-                <span className="fb-icon config-type-icon" aria-hidden="true">
+                Add child decision…
+              </button>
+            ) : (
+              <form
+                className="principles-add"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  add();
+                }}
+              >
+                <input
+                  autoFocus
+                  aria-label="the new decision's name"
+                  placeholder="name, e.g. plain-files"
+                  value={adding}
+                  onChange={(event) => setAdding(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape") return;
+                    setAdding(null);
+                    setAddError(null);
+                  }}
+                />
+                <button type="submit">Add</button>
+                {addError !== null && <span className="error">{addError}</span>}
+              </form>
+            ))}
+        </div>
+        {status === "loading" && <p className="hint">reading…</p>}
+        {status === "failed" && <p className="hint">The other principles and decisions could not be read.</p>}
+        <div className="principles-rows" role="tree" ref={treeRef} onKeyDown={onKey}>
+          {visible.map((row) => {
+            const key = row.node.key;
+            const isOpen = sameFile(row.node.file.editor, open);
+            const shut = collapsed.has(key) && query === "";
+            const problems = graph.problems.get(key) ?? [];
+            const warnings = graph.warnings.get(key) ?? [];
+            const primary = graph.edges.find(
+              (edge) => edge.child.key === key && edge.parent.key === row.parent,
+            );
+            const because = primary?.because;
+            // Everything it follows from, the one it sits under first.
+            const parents = primary === undefined ? row.also : [primary.parent, ...row.also];
+            const Icon = row.node.node.kind === "principle" ? PrincipleIcon : DecisionIcon;
+            return (
+              <div
+                key={rowIdOf(row.node)}
+                role="treeitem"
+                aria-level={row.depth + 1}
+                aria-selected={isOpen}
+                {...(row.children > 0 ? { "aria-expanded": !shut } : {})}
+                className={`principles-row${isOpen ? " open" : ""}${lit.has(key) ? " ancestor" : ""}${
+                  row.node.node.kind === "principle" ? " principle" : ""
+                }`}
+                style={{ paddingLeft: `${row.depth * 14 + 4}px` }}
+              >
+                {row.children > 0 && query === "" ? (
+                  <button
+                    className="principles-twisty"
+                    tabIndex={-1}
+                    aria-label={shut ? "expand" : "collapse"}
+                    onClick={() => toggle(key)}
+                  >
+                    {shut ? "▸" : "▾"}
+                  </button>
+                ) : (
+                  <span className="principles-twisty" />
+                )}
+                <span className="principles-icon" aria-hidden="true">
                   <Icon title={row.node.node.kind} />
                 </span>
-                <span className="principles-name">{nameOf(row.node.file.id)}</span>
-                {problems.length > 0 ? (
-                  <span className="principles-problem" aria-label={`${problems.length} problems`}>
-                    !
-                  </span>
-                ) : (
-                  warnings.length > 0 && (
-                    <span className="principles-warning" aria-label={`${warnings.length} warnings`}>
-                      ?
-                    </span>
-                  )
-                )}
-                <span className="principles-summary">{row.node.node.summary}</span>
-              </button>
-              {row.also.map((parent) => (
-                <button
-                  key={parent.key}
-                  className="principles-also"
-                  tabIndex={-1}
-                  title={`also follows from ${parent.key}`}
-                  onClick={() => onOpen(parent.file.editor)}
-                >
-                  ↖ {nameOf(parent.file.id)}
-                </button>
-              ))}
-            </div>
-          );
-        })}
-      </div>
-    </nav>
+                <div className="principles-lines">
+                  <button
+                    className="principles-node"
+                    data-key={rowIdOf(row.node)}
+                    tabIndex={rowIdOf(row.node) === focused ? 0 : -1}
+                    onFocus={() => setFocused(rowIdOf(row.node))}
+                    onClick={() => onOpen(row.node.file.editor)}
+                    title={[
+                      row.node.node.summary,
+                      because === undefined ? "" : `because: ${because}`,
+                      ...problems,
+                      ...warnings,
+                    ]
+                      .filter((line) => line !== "")
+                      .join("\n")}
+                  >
+                    <span className="principles-name">{nameOf(row.node.file.id)}</span>
+                    {problems.length > 0 ? (
+                      <span className="principles-problem" aria-label={`${problems.length} problems`}>
+                        !
+                      </span>
+                    ) : (
+                      warnings.length > 0 && (
+                        <span className="principles-warning" aria-label={`${warnings.length} warnings`}>
+                          ?
+                        </span>
+                      )
+                    )}
+                    <span className="principles-summary">{row.node.node.summary}</span>
+                  </button>
+                  {parents.length > 0 && (
+                    <div className="principles-parents">
+                      {parents.map((parent) => (
+                        <button
+                          key={parent.key}
+                          className="principles-parent"
+                          tabIndex={-1}
+                          title={`follows from ${parent.key}`}
+                          onClick={() => onOpen(parent.file.editor)}
+                        >
+                          ↖ {nameOf(parent.file.id)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </nav>
+      <ResizeHandle edge={edge} label="Resize the principles and decisions" />
+    </>
   );
 }
 

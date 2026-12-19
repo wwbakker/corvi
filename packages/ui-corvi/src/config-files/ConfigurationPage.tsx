@@ -13,6 +13,8 @@ import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from "rea
 
 import type { FileEntry } from "@corvi/ui-file-browser/browser";
 import type { ConfigFileTarget, LeaveGuard } from "../app-root/navigation.ts";
+import { CollapseButton, CollapsedRail, useCollapsiblePane } from "../app-root/ui/CollapsiblePane.tsx";
+import { useLeaderGroup } from "../app-root/keyboard/leader.tsx";
 import { PageChrome } from "../app-root/ui/PageChrome.tsx";
 import { useAvailability, useSourceOwner } from "../app-root/sources/sources.ts";
 import { FileBrowserPane } from "../file-browser/FileBrowserPane.tsx";
@@ -38,6 +40,10 @@ import { editorFor } from "./editors.tsx";
 import { useRewriteQuestion } from "./MoveReferencesDialog.tsx";
 import { ImportSkillsDialog, type SkillImportTarget } from "./ImportSkillsDialog.tsx";
 import { useOpenConfigFile } from "./useOpenConfigFile.ts";
+
+/** Whether the file tree is put away, remembered between visits. */
+const TREE_PANE_KEY = "corvi:configuration-tree";
+const TREE_NAME = "the configuration files";
 
 export function ConfigurationPage({
   onGuard,
@@ -161,6 +167,9 @@ export function ConfigurationPage({
     [openFile, openEntry],
   );
   const back = trail.at(-1);
+  const tree = useCollapsiblePane(TREE_PANE_KEY);
+  // The key the Files tab's list has too; the browser's own controls take the row before it.
+  useLeaderGroup("configuration-tree", "l", () => [{ kind: "target", element: tree.button.current }]);
   return (
     <section className="page configuration-page">
       <PageChrome title="Configuration">
@@ -192,8 +201,10 @@ export function ConfigurationPage({
           ))}
         </ul>
       )}
-      <div className="configuration-panes">
-        <div className="configuration-tree">
+      <div className={tree.collapsed ? "configuration-panes collapsed" : "configuration-panes"}>
+        {tree.collapsed && <CollapsedRail pane={tree} name={TREE_NAME} />}
+        {/* Hidden, not unmounted, so the tree comes back with its folders and filter as they were. */}
+        <div className="configuration-tree" hidden={tree.collapsed}>
           <FileBrowserPane
             leaderGroup="configuration"
             label="Configuration files"
@@ -237,6 +248,7 @@ export function ConfigurationPage({
               });
             }}
           />
+          {!tree.collapsed && <CollapseButton pane={tree} name={TREE_NAME} />}
         </div>
         <div className="configuration-editor">
           {open === null ? (

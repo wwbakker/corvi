@@ -88,7 +88,9 @@ The title row's menus come after the row: `F` the workflow's current step, `G` t
 control is not there — no windows to pick from, no workflow, no view open — does nothing, and the
 others keep their letters.
 
-In the **Files** view, `N` numbers the **Git** and **Files** tabs and `M` is **Go to file…**. With
+In the **Files** view, `N` numbers the **Git** and **Files** tabs, `M` is **Go to file…** and `L` hides
+the list or shows it again (hidden, it leaves `N`, `M` and `K` nothing to reach). `L` does the same for
+the file tree on the **Configuration** page. With
 **Files** open, `K` numbers the browser's controls: the path, the toolbar and the filter.
 
 `Escape` puts a layer away at a time — a number selection, then an open menu, then the keycaps
@@ -235,7 +237,8 @@ at a time. Drag the edge between the terminal and the
 panel to resize it, as you would the navigation column: the width is remembered, one for every
 view, and the terminal always keeps some room. A view that needs the width — **Files**, whose
 file list sits beside its diff — takes the whole page instead, the terminal hidden (its shells
-keep running) until you click the view again or pick a window. When the room beside the
+keep running) until you click the view again or pick a window. It has no header: there is nothing to
+maximize, and its button in the strip hides it. When the room beside the
 navigation column is too narrow for a panel and a usable terminal side by side, every view takes
 the whole page this way.
 

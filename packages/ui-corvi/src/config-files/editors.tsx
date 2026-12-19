@@ -37,6 +37,8 @@ export type ConfigEditorProps = {
   readonly onDelete?: () => void;
   readonly onOpen: (file: ConfigEditorFile) => void;
   readonly back: { readonly label: string; readonly onBack: () => void } | undefined;
+  /** The host shows the file's path already (the Files tab's heading): the editor does not repeat it. */
+  readonly pathShown?: boolean;
 };
 
 function StepDocs({ highlight }: { highlight?: string; file: EditorFile; draft: string }): JSX.Element {
@@ -102,6 +104,7 @@ export function TextEditor({
   onSave,
   onCancel,
   onDelete,
+  pathShown = false,
 }: ConfigEditorProps): JSX.Element {
   return (
     <>
@@ -112,9 +115,11 @@ export function TextEditor({
         onSave={onSave}
         {...(onDelete === undefined ? {} : { onDelete })}
       />
-      <p className="hint">
-        <code>{file.path}</code>
-      </p>
+      {!pathShown && (
+        <p className="hint">
+          <code>{file.path}</code>
+        </p>
+      )}
       <div className="file-editor-body">
         <CodeEditor
           fill

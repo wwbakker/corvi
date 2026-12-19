@@ -420,6 +420,25 @@ dialog .hint.error {
   min-height: 0;
 }
 
+/* The list put away: its rail in its place, and what it would say over the viewer. */
+.local.collapsed {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0 8px;
+}
+
+.local.collapsed > .files[hidden] {
+  display: none;
+}
+
+.local.collapsed > .pane-rail {
+  grid-row: 1 / -1;
+}
+
+.local.collapsed > :is(.local-messages, .diff-pane) {
+  grid-column: 2;
+}
+
 .local .files,
 .local .diff-pane {
   background: var(--surface);

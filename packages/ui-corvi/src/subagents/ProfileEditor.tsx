@@ -15,6 +15,7 @@ export function ProfileEditor({
   onSave,
   onCancel,
   onDelete,
+  pathShown = false,
 }: {
   file: EditorFile;
   draft: string;
@@ -23,6 +24,7 @@ export function ProfileEditor({
   onSave: () => void;
   onCancel: () => void;
   onDelete?: () => void;
+  pathShown?: boolean;
 }): JSX.Element {
   const fields = useHarnessCatalogFields(subagentProfileFields);
   return (
@@ -34,6 +36,7 @@ export function ProfileEditor({
       onSave={onSave}
       onCancel={onCancel}
       {...(onDelete === undefined ? {} : { onDelete })}
+      pathShown={pathShown}
       documentName="profile"
       placeholder="YAML frontmatter for the settings (label, harness, model, …), the body for the initial prompt."
       docsKey="corvi:subagents-docs"

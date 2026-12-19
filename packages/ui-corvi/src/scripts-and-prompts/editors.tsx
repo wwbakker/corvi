@@ -16,6 +16,7 @@ type EditorProps = {
   onSave: () => void;
   onCancel: () => void;
   onDelete?: () => void;
+  pathShown?: boolean;
 };
 
 /** What differs between the two editors. */

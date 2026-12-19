@@ -635,3 +635,32 @@ test.skipIf(!usable)(
   },
   60_000,
 );
+
+test.skipIf(!usable)(
+  "the file tree is put away and brought back as it was, by mouse and by key, and stays so over a reload",
+  async () => {
+    const { page } = await openConfiguration();
+    await openReview(page);
+    const tree = page.locator(".configuration-tree");
+    const editorWidth = async (): Promise<number> =>
+      (await page.locator(".configuration-editor").boundingBox())?.width ?? 0;
+    const before = await editorWidth();
+    await page.getByRole("button", { name: "Hide the configuration files" }).click();
+    await tree.waitFor({ state: "hidden", timeout: budget(5_000) });
+    expect(await editorWidth()).toBeGreaterThan(before + 200);
+
+    // The hidden browser's keys reach nothing; the rail's brings it back, its folders still open.
+    await page.keyboard.press("Control+Space");
+    await page.keyboard.press("a");
+    await page.keyboard.press("l");
+    await configRow(page, REVIEW).waitFor({ timeout: budget(5_000) });
+
+    await page.getByRole("button", { name: "Hide the configuration files" }).click();
+    await page.reload();
+    await page
+      .getByRole("button", { name: "Show the configuration files" })
+      .waitFor({ timeout: budget(15_000) });
+    expect(await tree.isVisible()).toBe(false);
+  },
+  60_000,
+);

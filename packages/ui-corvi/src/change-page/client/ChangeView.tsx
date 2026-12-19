@@ -602,13 +602,15 @@ export function ChangeView({
             the views lay themselves out for its width, not the window's. */}
         {layout !== "none" && (
           <section className="change-panel" key={activeId} aria-label={activeTitle}>
-            <PanelHeader
-              title={activeTitle}
-              maximized={panel.maximized}
-              maximizeRef={maximizeRef}
-              onToggleMaximized={toggleMaximized}
-              onHide={hide}
-            />
+            {panel.headed && (
+              <PanelHeader
+                title={activeTitle}
+                maximized={panel.maximized}
+                maximizeRef={maximizeRef}
+                onToggleMaximized={toggleMaximized}
+                onHide={hide}
+              />
+            )}
             <div className="view-slot">
               {active.kind === "dashboard" && (
                 <ChangeDashboard

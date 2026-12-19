@@ -146,7 +146,9 @@ A workspace's files can be arranged in folders of your own: `review/strict.step.
 workflow step as one at the top. A file for every workspace is a file in each: there is no place
 above them. A repository's files are the checkout's own, edited in the change's **Files** tab (the
 line under the tree links the active changes' tabs); they do not appear here. A remote
-workspace's folder is read through its own server, the first time it is opened.
+workspace's folder is read through its own server, the first time it is opened. The button at the end of
+the tree's address bar hides the tree to give the editor its room, and the rail it leaves shows it
+again; that is remembered.
 
 A file is named three ways wherever another file or a setting points to it: by its **name**
 (`strict`) when that names one file, by its **path** in its place without the extension
@@ -570,7 +572,11 @@ repository's decision may follow from a workspace's principle, but is marked: ot
 repository do not have it.
 
 Either opens beside a tree of every principle and decision the file sees: principles first, each
-decision under what it follows from (its other parents as badges), the open one's ancestors lit.
+decision under the first thing it follows from, the open one's ancestors lit. A decision takes two lines:
+its name, and under it everything it follows from, each a click away. Drag the edge between the tree and
+the editor to size them, or focus it and use the arrow keys; the button beside the filter hides the
+tree, and the rail it leaves shows it again. Both are kept for every file. Where there is no room for
+the tree beside the editor it is above it, with no edge to drag; hiding the docs makes room.
 Type to filter, or `/`; ↑ and ↓ move, ← and → fold and unfold, Enter opens. The card edits the
 fields, each `from` with its reason; **Add child decision…** makes a decision that follows from
 the open one. A `from` that names nothing or several, a missing reason, and a cycle are marked on
