@@ -32,7 +32,7 @@ const listPath = `/api/changes/${CHANGE.id}/subagents`;
 const instance = (
   id: string,
   label: string,
-  fields: { readonly presence: "attached" | "detached"; readonly interrupted?: boolean },
+  fields: { readonly presence: SubagentInstanceDto["presence"]; readonly interrupted?: boolean },
 ): SubagentInstanceDto => ({
   id,
   changeId: CHANGE.id,
@@ -80,13 +80,17 @@ test.skipIf(!usable)(
     const page = await openDashboard(() => [
       instance("reviewer-1", "Reviewer one", { presence: "detached" }),
       instance("reviewer-2", "Interrupted reviewer", { presence: "detached", interrupted: true }),
+      instance("reviewer-3", "Unread reviewer", { presence: "unknown" }),
     ]);
     await card(page).waitFor();
     expect((await card(page).locator(".item .label").allInnerTexts()).map((s) => s.trim()).sort()).toEqual([
       "Interrupted reviewer",
       "Reviewer one",
+      "Unread reviewer",
     ]);
-    expect(await card(page).getByRole("button", { name: "Open" }).count()).toBe(2);
+    expect(await row(page, "Unread reviewer").locator(".detail").innerText()).toContain("unknown");
+    expect(await row(page, "Unread reviewer").locator("button").allInnerTexts()).toEqual(["Open"]);
+    expect(await card(page).getByRole("button", { name: "Open" }).count()).toBe(3);
     expect(await card(page).getByRole("button", { name: "Close" }).count()).toBe(0);
     const interrupted = row(page, "Interrupted reviewer");
     expect((await interrupted.locator(".badge.warn").allInnerTexts()).map((s) => s.trim())).toEqual([

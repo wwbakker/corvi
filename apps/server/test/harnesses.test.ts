@@ -50,6 +50,7 @@ import { changeDir } from "../src/change/server/index.ts";
 import { readChange, writeChange } from "../src/change/server/store.ts";
 import { createInstance, readInstance, type SubagentRecord } from "@corvi/agents/node";
 import { listSubagents, showSubagent } from "../src/subagents/server/instances.ts";
+import { SubagentPresenceLive, type SubagentPresence } from "../src/subagents/server/presence.ts";
 import { captureErrors, runEffect, runSh, testTempDir, withEnv, commitIn } from "./helpers.ts";
 
 /** These tests set the process's config and agent directories: the file that runs after this one
@@ -120,6 +121,10 @@ const reviewHarness = (extra: string): string =>
   ["---", "label: Review environment", "basedOnHarnessProfile: pi-bare", extra, "---", "notes"]
     .filter((line) => line !== "")
     .join("\n");
+
+/** Run a subagent view, with the terminal host's own presence. */
+const runView = <A, E>(effect: Effect.Effect<A, E, SubagentPresence>): Promise<A> =>
+  runEffect(Effect.provide(effect, SubagentPresenceLive));
 
 /** One parsed subagent profile, for the resolution tests. */
 const profileOf = (text: string): SubagentProfile => {
@@ -395,11 +400,11 @@ test("a harness key written before the vocabulary split is not a pin", async () 
   expect((await readSettings(launched.dir))["extensions"]).toEqual([corviExtensionDir()]);
   // The views name the profile that start ran in, not only the program, and pin nothing.
   expect(launched.key).toBe("workspace:harnesses/review-env");
-  const shown = await runEffect(showSubagent(change, "legacy-pin-sub"));
+  const shown = await runView(showSubagent(change, "legacy-pin-sub"));
   expect(shown.harnessProfileKey).toBeUndefined();
   expect(shown.currentHarnessProfileKey).toBe("workspace:harnesses/review-env");
   expect(shown.currentHarnessProfileFrom).toBe("default");
-  const listed = await runEffect(listSubagents(change));
+  const listed = await runView(listSubagents(change));
   expect(listed.find((one) => one.id === "legacy-pin-sub")?.currentHarnessProfileKey).toBe(
     "workspace:harnesses/review-env",
   );
@@ -435,20 +440,20 @@ test("a subagent's view names what its next start runs in and what decided it, o
   await write("view-unpinned");
 
   // A pin is shown as the pin; nothing is re-decided for it.
-  const pinned = await runEffect(showSubagent(change, "view-pinned"));
+  const pinned = await runView(showSubagent(change, "view-pinned"));
   expect(pinned.harnessProfileKey).toBe("builtin:pi-bare");
   expect(pinned.currentHarnessProfileKey).toBeUndefined();
   expect(pinned.currentHarnessProfileProblem).toBeUndefined();
 
   // A selector set after creation decides the unpinned one, and the view says so.
-  const selected = await runEffect(
+  const selected = await runView(
     showSubagent({ ...change, subagentHarnessProfile: "workspace:harnesses/review-env" }, "view-unpinned"),
   );
   expect(selected.currentHarnessProfileKey).toBe("workspace:harnesses/review-env");
   expect(selected.currentHarnessProfileFrom).toBe("change");
 
   // A selector that no longer resolves: the view says why the next start will be refused.
-  const refused = await runEffect(
+  const refused = await runView(
     showSubagent({ ...change, subagentHarnessProfile: "workspace:gone" }, "view-unpinned"),
   );
   expect(refused.currentHarnessProfileKey).toBeUndefined();

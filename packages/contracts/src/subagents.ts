@@ -77,6 +77,11 @@ export type SubagentSystemEventDto = typeof SubagentSystemEventSchema.Type;
  * reply's `inReplyTo` are all one, so `0`, negatives, fractions and non-numbers are never valid. */
 const MessageNumber = Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0)));
 
+/** Whether a live window carries a subagent. `unknown`: the terminal host could not be read, so
+ * nothing is said about its window. */
+export const SubagentPresenceSchema = Schema.Literals(["attached", "detached", "unknown"]);
+export type SubagentPresence = typeof SubagentPresenceSchema.Type;
+
 /** The delivery cursor: how far the relay has handed inbound messages over. `0` is the legitimate
  * "nothing delivered yet", so the cursor is non-negative where a message number is positive. */
 const MessageCursor = Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)));
@@ -215,7 +220,7 @@ export const SubagentInstanceSchema = Schema.Struct({
   effort: Schema.optional(Schema.String),
   createdBy: Schema.Literals(["orchestrator", "user"]),
   createdAt: Schema.String,
-  presence: Schema.Literals(["attached", "detached"]),
+  presence: SubagentPresenceSchema,
   activity: Schema.Literals(["idle", "working"]),
   interrupted: Schema.Boolean,
   awaitingReply: Schema.Boolean,
@@ -309,7 +314,7 @@ export const SUBAGENT_AWAIT_DEFAULT_WAIT_SECONDS = 300;
 /** One awaited subagent as it stands when the await answers: what an orchestrator checks in on. */
 export const SubagentAwaitStatusSchema = Schema.Struct({
   id: Schema.String,
-  presence: Schema.Literals(["attached", "detached"]),
+  presence: SubagentPresenceSchema,
   activity: Schema.Literals(["idle", "working"]),
   interrupted: Schema.Boolean,
   /** Whether a reply to its latest inbound turn is parked. */

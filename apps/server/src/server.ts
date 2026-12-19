@@ -50,6 +50,7 @@ import { questionsRoutes } from "./questions/routes.ts";
 import { browserRoutes } from "./browser/routes.ts";
 import { watchWaitingAskers } from "./questions/server/push.ts";
 import { orchestratorRoutes } from "./orchestrator/routes.ts";
+import { SubagentPresenceLive } from "./subagents/server/presence.ts";
 import { watchWaitingSubagents } from "./subagents/server/typed.ts";
 import { terminalsRoutes } from "./terminals/routes.ts";
 import { workspaceRoutes } from "./workspace/routes.ts";
@@ -295,7 +296,7 @@ await inAppScope(
     yield* Effect.forkScoped(powerMonitorLoop);
     yield* Effect.forkScoped(updateChecksLoop(appUpdate));
     // A typed subagent's (agy's) message held back while it worked goes in when it says it waits.
-    yield* watchWaitingSubagents;
+    yield* watchWaitingSubagents.pipe(Effect.provide(SubagentPresenceLive));
     // An agent told of an answer while it worked hears of it when it says it waits.
     yield* watchWaitingAskers;
     // A hand edit of the config file is applied like a save from the settings page.

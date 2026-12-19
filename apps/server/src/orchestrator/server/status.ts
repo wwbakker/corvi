@@ -19,6 +19,7 @@ import { listChangesStrict, readChange } from "../../change/server/index.ts";
 import { listFeedback } from "../../feedback/server/store.ts";
 import { agentBlockers, agentStates } from "../../power/rule.ts";
 import { listSubagentsStrict } from "../../subagents/server/instances.ts";
+import { SubagentPresenceLive } from "../../subagents/server/presence.ts";
 import { changeOwner, listWindows } from "../../terminals/server/index.ts";
 import { settingsOf, workspaceOf, type Workspace } from "../../workspace/server/index.ts";
 import { START_GRACE_MS, startedEntriesOf, statusFrom, type ChangeObservation } from "./model.ts";
@@ -75,6 +76,7 @@ const observeChange = (
       Effect.mapError(unreadable(`could not read the windows of ${changeId}`)),
     );
     const subagents = yield* listSubagentsStrict(change).pipe(
+      Effect.provide(SubagentPresenceLive),
       Effect.mapError(unreadable(`could not read the subagents of ${changeId}`)),
     );
     const agentWorking = agentBlockers(agentStates(windows, subagents)).length > 0;

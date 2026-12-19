@@ -120,7 +120,12 @@ const statusLine = (surface: Surface, status: SubagentAwaitStatusDto): string =>
         : status.awaitingReply
           ? `idle, its reply${turn === "" ? "" : ` to turn ${status.turn}`} is parked`
           : `idle${turn}`;
-  const closed = status.presence === "detached" && !status.interrupted ? ", window closed" : "";
+  const closed =
+    status.presence === "unknown"
+      ? ", window unknown (the terminal host cannot be read)"
+      : status.presence === "detached" && !status.interrupted
+        ? ", window closed"
+        : "";
   const pane = status.pane === undefined ? "" : `; ${paneLine(status.pane)}`;
   return `${status.id}: ${state}${closed}${pane}`;
 };

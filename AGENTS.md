@@ -79,6 +79,8 @@ the Electron binary; quick and safe to repeat). Corvi runs it in the new worktre
 (`.corvi/scripts/setup.script.md`); a checkout used in place needs it by hand. A server started before
 the code it runs was pulled does not know newer scripts yet: restart the app after an update. The runner refuses a checkout that is not set up and
 names it ([testing](docs/guides/testing.md)).
+When you review a change, rely on the checks its author reported: run only the tests that probe
+something you doubt, not the full suite again.
 For documentation changes, also check local links and remove references to deleted guidance.
 Do not claim target boundary checks exist before they are implemented.
 
@@ -112,6 +114,8 @@ credentials into one ([live agent trials](docs/guides/testing.md#live-agent-tria
 - Do not restart, reinstall, or automate the installed Corvi app to verify a change. Use an
   isolated development/test instance. The installed app may be running from another checkout.
 - Never commit unless explicitly asked.
+- Never run `git stash`: every worktree of the repository shares one stash stack, so another session
+  can pop your diff. To compare with the base, use a temporary worktree at the base commit and remove it.
 
 ## Documentation maintenance
 

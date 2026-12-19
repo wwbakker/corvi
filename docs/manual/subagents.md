@@ -255,6 +255,10 @@ interrupted subagent that message takes the place of the lost turn. An `await` o
 subagent with a message still undelivered answers `lost` at once instead of waiting out its time.
 Nothing else restarts a subagent behind your back.
 
+While the terminal host cannot be read, a subagent's window is **unknown** rather than detached: a
+turn in flight is not called interrupted, an `await` settles only on a reply already on disk, and
+`open` is refused with the host's reason instead of starting a second window.
+
 ## The relay
 
 Corvi's extension inside the harness is what carries the conversation. It parks on
