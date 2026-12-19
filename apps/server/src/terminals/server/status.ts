@@ -18,7 +18,7 @@ import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import { ownerKey, ownerOfKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
 import { saveAgentSession, withRegistryLock } from "./registry.ts";
 import { recordEvent } from "../../event-log/server/record.ts";
-import { isAttentionEdge, wantsYou, type WantsYou } from "./attention.ts";
+import { isReportNews, wantsYou, type WantsYou } from "./attention.ts";
 
 export type AgentStatus = SessionStatus;
 
@@ -257,9 +257,11 @@ const recordTransition = (
   if (owner === undefined || session.metadata?.subagentId !== undefined) return;
   const was = previous ? wants(previous) : undefined;
   const now = wants({ ...input, state: input.status });
-  if (input.status === "working" ? previous?.state === "working" : !isAttentionEdge(was, now)) return;
+  if (input.status === "working" ? previous?.state === "working" : !isReportNews(was, now)) return;
   const of = ownerOfKey(owner);
-  const who = capped(input.name, NAME_CAP) ?? "The agent";
+  const sessionName = capped(input.sessionName, NAME_CAP);
+  // The session's name tells one agent of a change from another, as its tab does.
+  const who = sessionName === undefined ? (capped(input.name, NAME_CAP) ?? "The agent") : `"${sessionName}"`;
   const message = capped(input.message, MESSAGE_CAP);
   recordEvent({
     kind: input.status === "working" ? "agent.working" : now === "input" ? "agent.input" : "agent.done",

@@ -31,6 +31,8 @@ export type EventLogPageProps = {
   readonly windows: Readonly<Record<string, readonly TerminalWindow[]>>;
   readonly onOpenChange: (source: string, changeId: string) => void;
   readonly onOpenWindow: (source: string, changeId: string, windowId: string) => void;
+  /** Open the settings that say which events notify. */
+  readonly onNotificationSettings: () => void;
 };
 
 const groupLabel = (group: EventGroup): string =>
@@ -41,6 +43,7 @@ export function EventLogPage({
   windows,
   onOpenChange,
   onOpenWindow,
+  onNotificationSettings,
 }: EventLogPageProps): JSX.Element {
   const client = useWorkspaceClient();
   const source = useWorkspaceSource();
@@ -147,7 +150,14 @@ export function EventLogPage({
           ))}
         </select>
         <span className="hint">
-          Kept for 30 days. Which events notify you is in Settings → Notifications.
+          Kept for 30 days.{" "}
+          {source === "" ? (
+            <button className="link" onClick={onNotificationSettings}>
+              Choose which events notify you
+            </button>
+          ) : (
+            "This workspace's own server decides which of them notify you."
+          )}
         </span>
       </div>
       {error && <div className="error-banner">{error}</div>}

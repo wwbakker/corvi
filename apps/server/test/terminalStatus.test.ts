@@ -179,6 +179,54 @@ test("what an agent does is logged with no page connected, once per transition",
   ]);
 }, 60_000);
 
+test("a first report that says why it waits is logged, and one that only starts is not", async () => {
+  const kindsAfter = async (...reports: Record<string, unknown>[]): Promise<(string | undefined)[]> => {
+    const { sessionId, incarnation } = await openWindow();
+    for (const report of [...reports, { status: "working", name: "last" }])
+      expect((await postStatus({ sessionId, incarnation, name: "claude", ...report })).ok).toBe(true);
+    const titles = async (): Promise<string[]> =>
+      ((await (await fetch(`${url}/api/event-log?change=${id}`)).json()) as EventLogPageDto).events
+        .filter((event) => event.window === sessionId && event.kind.startsWith("agent."))
+        .map((event) => event.title)
+        .toReversed();
+    // The last report is always news, so once it is there the others are too.
+    await waitFor("the last report to be logged", async () => (await titles()).at(-1) === "last is working");
+    return (await titles()).slice(0, -1);
+  };
+  const done = { status: "waiting", reason: "done", sessionName: "Fix the parser" };
+  expect(await kindsAfter(done, done)).toEqual(['"Fix the parser" is done']);
+  expect(await kindsAfter({ status: "waiting", reason: "input" })).toEqual(["claude needs your input"]);
+  expect(await kindsAfter({ status: "waiting" })).toEqual([]);
+}, 60_000);
+
+test("a terminal the user closes was closed, and one that fails says with which code", async () => {
+  const ended = async (window: string): Promise<string | undefined> => {
+    const { events } = (await (
+      await fetch(`${url}/api/event-log?kind=terminal.ended`)
+    ).json()) as EventLogPageDto;
+    return events.find((event) => event.window === window)?.title;
+  };
+  const closed = await openWindow();
+  const failed = await openWindow();
+  await fetch(`${url}/api/changes/${id}/terminal/windows`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "close", window: closed.sessionId }),
+  });
+  await (await hostClient()).write(failed.sessionId, "exit 3\r");
+  // Every read of the windows prunes what is closed and gone: the log must still know.
+  await waitFor(
+    "both ends to be logged",
+    async () => {
+      await windowsOf();
+      return (await ended(closed.sessionId)) !== undefined && (await ended(failed.sessionId)) !== undefined;
+    },
+    20_000,
+  );
+  expect(await ended(closed.sessionId)).toBe("A terminal was closed");
+  expect(await ended(failed.sessionId)).toBe("A terminal ended with exit code 3");
+}, 60_000);
+
 test("a dead session's status is not presented, and a reused id starts clean", async () => {
   const { sessionId, incarnation } = await openWindow();
   expect((await postStatus({ sessionId, incarnation, status: "waiting", name: "pi" })).ok).toBe(true);

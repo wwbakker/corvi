@@ -31,7 +31,7 @@ export type View =
   | { name: "questions" }
   | { name: "events" }
   | { name: "ext-page"; id: string; extension: string }
-  | { name: "settings" }
+  | { name: "settings"; /** The section to open on. */ section?: string }
   /** The file browser on its own, over files in memory: reached by its URL only. */
   | { name: "sandbox-file-browser" }
   | { name: "change"; source: string; id: string; page: Page; provision?: ProvisionResult[] };

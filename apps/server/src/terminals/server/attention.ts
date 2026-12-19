@@ -13,3 +13,9 @@ export const wantsYou = (window: { attention: boolean; attentionReason?: Attenti
  * stop must not be silent). A window seen for the first time (`was` undefined) is not news. */
 export const isAttentionEdge = (was: WantsYou | undefined, now: WantsYou): boolean =>
   was !== undefined && now !== "no" && (was === "no" || (now === "input" && was !== "input"));
+
+/** Whether an agent's report that it waits is news to the log. Besides the edge, the first report of a
+ * window counts when it says why: statuses do not outlive the server, so it can be the end of a turn
+ * that ran across a restart. A first report without a reason is an agent that only started. */
+export const isReportNews = (was: WantsYou | undefined, now: WantsYou): boolean =>
+  was === undefined ? now === "done" || now === "input" : isAttentionEdge(was, now);

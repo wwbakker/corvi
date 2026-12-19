@@ -509,7 +509,10 @@ replied; a terminal opened or ended; a script ended; a change was created, moved
 completed, cancelled or reopened; a workflow arrived at a step or halted; questions were asked or
 answered; feedback was written or became a change; and Corvi itself started, which every workspace
 shows. Filter by group (Agents, Terminals, Changes and so on) and by change. Clicking an event opens the terminal it is about, or its
-change once that terminal is gone. The page follows the log while it is open.
+change once that terminal is gone. The page follows the log while it is open. An agent goes by its
+session's name when it has one, as on its tab, and a terminal you closed reads "was closed", whatever
+code its shell left with. One that ended by itself keeps its exit code, also when you close its window
+afterwards, and "was stopped" is one that a signal from outside Corvi ended.
 
 The server records the events itself, also while no page is open. They are files on its machine,
 one line of JSON per event and one file per day: `~/.local/state/corvi/events/<day>.jsonl` (the day

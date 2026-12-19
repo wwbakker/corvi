@@ -408,14 +408,29 @@ export const newSubagentWindow = (
 ): Effect.Effect<string, CommandFailure> =>
   Effect.tryPromise({ try: () => newSubagentWindowAsync(owner, args), catch: asFailure });
 
+/** Close a host session at the user's or Corvi's own request. One that still lives gets a tombstone
+ * first: its pty can outlive `kill` (a process that ignores SIGHUP), a rebuild must not re-adopt it in
+ * the meantime, and its end is no failure. One that ended by itself keeps that end, with its exit code;
+ * it needs no tombstone, being shown only while its window's record lists it. */
+const closeSession = async (sessionId: string): Promise<void> => {
+  if (!hostRunning()) return markClosed(sessionId);
+  const client = await hostClient();
+  const ended = await client.list().then(
+    (sessions) => sessions.some((session) => session.id === sessionId && !session.alive),
+    () => false,
+  );
+  if (ended) return;
+  markClosed(sessionId);
+  await client.kill(sessionId).catch(() => undefined);
+};
+
 /** Kill a subagent's host session and drop its pane, or the window if it was the last pane. */
 const killHostWindowAsync = async (owner: TerminalOwner, sessionId: string): Promise<void> =>
   withRegistryLock(async () => {
     const records = await listRecords(owner);
     const record = records.find((r) => r.panes.includes(sessionId));
     if (record === undefined) {
-      markClosed(sessionId);
-      if (hostRunning()) await (await hostClient()).kill(sessionId).catch(() => undefined);
+      await closeSession(sessionId);
       return;
     }
     await closePaneUnlocked(owner, record.id, sessionId);
@@ -630,8 +645,7 @@ export const splitPaneAsync = (
     } catch (error) {
       // The session is live but could not be recorded; close it rather than leave a pane nothing
       // will show. A crash cannot be caught, but the adopt rule recovers the pane on the next read.
-      markClosed(paneId);
-      if (hostRunning()) await (await hostClient()).kill(paneId).catch(() => undefined);
+      await closeSession(paneId);
       throw error;
     }
     // A pane that appears changes the change's window list, and can be gone again before the
@@ -647,10 +661,7 @@ const closePaneUnlocked = async (
   windowId: string,
   paneSessionId: string,
 ): Promise<void> => {
-  // Tombstone before signalling: the pty can outlive `kill` (a process that ignores SIGHUP), and a
-  // rebuild must not re-adopt it in the meantime.
-  markClosed(paneSessionId);
-  if (hostRunning()) await (await hostClient()).kill(paneSessionId).catch(() => undefined);
+  await closeSession(paneSessionId);
   const records = await listRecords(owner);
   const record = records.find((entry) => entry.id === windowId);
   if (record === undefined) return;
@@ -783,9 +794,7 @@ export const stopHostTerminals = (owner: TerminalOwner): Promise<void> =>
     if (hostRunning()) {
       const client = await hostClient();
       for (const session of await client.list()) {
-        if (sessionOwnerKey(session) !== ownerKey(owner)) continue;
-        markClosed(session.id);
-        await client.kill(session.id).catch(() => undefined);
+        if (sessionOwnerKey(session) === ownerKey(owner)) await closeSession(session.id);
       }
     }
     removeRecords(ownerKey(owner));

@@ -125,12 +125,18 @@ export const markClosed = (sessionId: string): void => {
   saveClosed([...closedSessions]);
 };
 
-export const isClosedSession = (sessionId: string): boolean => closedSessions.has(sessionId);
+/** Whether Corvi was asked to close this session, so its end is no failure. Known for as long as the
+ * terminal host lists the session, dead or alive. */
+export const isClosedSession = (sessionId: string): boolean => {
+  loadClosed();
+  return closedSessions.has(sessionId);
+};
 
-export const pruneClosedSessions = (aliveIds: ReadonlySet<string>): void => {
+/** Forget the closed sessions the terminal host no longer lists. */
+export const pruneClosedSessions = (listedIds: ReadonlySet<string>): void => {
   let pruned = false;
   for (const id of closedSessions) {
-    if (aliveIds.has(id)) continue;
+    if (listedIds.has(id)) continue;
     closedSessions.delete(id);
     pruned = true;
   }

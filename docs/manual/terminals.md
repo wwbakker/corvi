@@ -362,7 +362,8 @@ there is no server-side OS notifier.
 Settings → Notifications says, per kind of [event](interface.md#events) and per workspace, how it
 tells you: not at all, with a message inside Corvi, or with a desktop notification, silent or with
 sound. An agent that needs your input, an agent that is done and a script that ended notify with sound
-unless you say otherwise; every other kind is off. **Play a sound** turns all sound off at once.
+unless you say otherwise; every other kind is off. A remote
+workspace's own server decides for its events. **Play a sound** turns all sound off at once.
 Several waiting windows can notify separately; each uses a stable window identity.
 
 A change in a remote workspace notifies too. Its notice carries the source it came from, so the

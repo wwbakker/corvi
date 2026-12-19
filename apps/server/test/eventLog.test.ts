@@ -211,7 +211,7 @@ test("an ended terminal is logged once, at the time it ended and with how", asyn
   expect((await logged()).toReversed().map(({ kind, title, at }) => ({ kind, title, at }))).toEqual([
     { kind: "terminal.ended", title: "A terminal ended", at: "2026-12-19T10:00:00.000Z" },
     { kind: "script.ended", title: 'Script "Tests" ended with exit code 2', at: "2026-12-19T10:00:00.000Z" },
-    { kind: "terminal.ended", title: "A claude terminal was closed", at: "2026-12-19T10:00:00.000Z" },
+    { kind: "terminal.ended", title: "A claude terminal was stopped", at: "2026-12-19T10:00:00.000Z" },
   ]);
 });
 

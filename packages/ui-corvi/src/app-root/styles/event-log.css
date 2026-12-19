@@ -18,6 +18,20 @@
   max-width: 24rem;
 }
 
+/* A link in a sentence, as in Settings. */
+.event-log-filters button.link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+}
+
+.event-log-filters button.link:hover {
+  color: var(--text);
+}
+
 .event-log-list {
   list-style: none;
   margin: 0;

@@ -792,11 +792,13 @@ function App(): JSX.Element {
                 windows={terminals.windows}
                 onOpenChange={(source, id) => setView({ name: "change", source, id, page: "plan" })}
                 onOpenWindow={openWindow}
+                onNotificationSettings={() => setView({ name: "settings", section: "notifications" })}
               />
             </WorkspaceSourceContext.Provider>
           )}
           {view.name === "settings" && (
             <SettingsPage
+              section={view.section}
               onGuard={onGuard}
               onSaved={() => {
                 // A save may have toggled an extension's enablement, which the workspaces carry

@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import type { WorkspacesResponseDto } from "@corvi/contracts/api";
+import type { RemoteAvailabilitySnapshotDto } from "@corvi/contracts/availability";
 import { budget, until } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
 import { CHANGE, WINDOW, WINDOWS, type FakeHandler } from "./page/server.ts";
@@ -85,9 +87,11 @@ test.skipIf(!usable)("an event opens its window, or its change once the window i
   await page.waitForURL(`**/changes/${CHANGE.id}/terminals`, { timeout: budget(5_000) });
 });
 
-test.skipIf(!usable)("an empty log says so", async () => {
+test.skipIf(!usable)("an empty log says so, and leads to the settings of what notifies", async () => {
   const page = await open("/events", { handle: log([]).handle });
   await page.getByText("Nothing has happened yet.").waitFor({ timeout: budget(5_000) });
+  await page.getByRole("button", { name: "Choose which events notify you" }).click();
+  await page.getByRole("combobox", { name: "Agent is done" }).waitFor({ timeout: budget(5_000) });
 });
 
 test.skipIf(!usable)("a toast-level notice shows in the page and leaves the desktop alone", async () => {
@@ -129,4 +133,48 @@ test.skipIf(!usable)("a toast-level notice shows in the page and leaves the desk
     }),
   );
   await until(shown, ["B was created"], budget(5_000), 50);
+});
+
+test.skipIf(!usable)("a remote workspace's events are read from its server, and followed live", async () => {
+  const theirs = log([event("1", { title: "Over there", change: "FAR-1" })]);
+  const gateway = "/remote/far";
+  const page = await open("/events", {
+    answers: {
+      "/api/workspaces": {
+        workspaces: [
+          { id: "here", name: "Here" },
+          { id: "far", name: "Far away", remote: { url: "http://remote.example:4100", workspace: "theirs" } },
+        ],
+        platform: "linux",
+      } as WorkspacesResponseDto,
+      "/api/remotes/availability": {
+        instance: "event-log-test",
+        revision: 1,
+        availability: [{ source: "far", status: { _tag: "available" }, generation: "g1", revision: 1 }],
+      } satisfies RemoteAvailabilitySnapshotDto,
+      [`${gateway}/api/changes`]: [],
+      [`${gateway}/api/terminals`]: {},
+      [`${gateway}/api/power`]: { phase: "disarmed", agents: [] },
+      [`${gateway}/api/pages`]: [],
+      [`${gateway}/api/questions`]: { changes: [], open: 0 },
+    },
+    handle: (request) =>
+      request.path === `${gateway}/api/event-log`
+        ? theirs.handle({ ...request, path: "/api/event-log" })
+        : undefined,
+  });
+  await page.locator(".sidebar .workspace-row button.workspace").click();
+  await page.locator(".sidebar .workspace-row .menu-items button", { hasText: "Far away" }).click();
+  const titles = (): Promise<string[]> => page.locator(".event-log-title").allTextContents();
+  await until(titles, ["Over there"], budget(5_000), 50);
+  // The settings here do not decide for them.
+  await page.getByText("This workspace's own server decides").waitFor({ timeout: budget(5_000) });
+  expect(await page.getByRole("button", { name: "Choose which events notify you" }).count()).toBe(0);
+  // Asked as the workspace is called on its own server.
+  const asked = fake().requests.filter((request) => request.path === `${gateway}/api/event-log`);
+  expect(asked.every((request) => request.search.get("workspace") === "theirs")).toBe(true);
+
+  theirs.add(event("2", { title: "Just now", change: "FAR-1" }));
+  fake().push("source", JSON.stringify({ source: "far", event: "event-log", data: "" }));
+  await until(titles, ["Just now", "Over there"], budget(5_000), 50);
 });

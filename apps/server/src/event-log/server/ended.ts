@@ -9,14 +9,17 @@ import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import type { SessionInfo } from "@corvi/terminals/protocol";
 
 import { ownerOfKey, sessionOwnerKey } from "../../terminals/server/owner.ts";
+import { isClosedSession } from "../../terminals/server/window-env.ts";
 import { recordEvent, type EventToRecord } from "./record.ts";
 import { SCRIPT_METADATA, terminalName } from "./terminal-name.ts";
 import { eventDays, eventsDirectory, pruneEvents, recordedIds } from "./store.ts";
 
 const endedId = (session: SessionInfo): string => `ended:${session.id}#${session.incarnation}`;
 
-const howItEnded = ({ exitCode, signal }: SessionInfo): string => {
-  if ((signal ?? 0) > 0) return "was closed";
+const howItEnded = ({ id, exitCode, signal }: SessionInfo): string => {
+  // A shell that is hung up exits with a code of its own, which is no failure.
+  if (isClosedSession(id)) return "was closed";
+  if ((signal ?? 0) > 0) return "was stopped";
   if (exitCode === undefined) return "ended";
   return exitCode === 0 ? "ended" : `ended with exit code ${exitCode}`;
 };
