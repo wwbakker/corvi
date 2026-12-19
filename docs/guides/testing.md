@@ -37,7 +37,8 @@ bun scripts/test-run.ts e2e-terminal tests/integration/e2e/terminal/terminal.tes
 
 `bun run boundaries` checks the graph declared in `architecture.json`: imports, declared dependencies,
 deep imports, relative escapes and cycles. It also checks that only a harness's integration names it,
-and that paths and `@corvi/*` entrypoints named in backticks exist.
+that paths and `@corvi/*` entrypoints named in backticks exist, and that the guides' and manual's links
+name a file and a heading that exist.
 
 ## Where a test lives
 

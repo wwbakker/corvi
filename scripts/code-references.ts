@@ -1,14 +1,16 @@
-/** The rule that the code a comment or a guide names in backticks is there.
+/** The rule that what a comment or a guide points at is there.
  *
  * Comments and guides point at code: a file next to them (`./registry.ts`), a folder
  * (`../client/`), or a package's entrypoint (`@corvi/agents/harnesses`). A move or a rename leaves
- * such a pointer behind without any compiler noticing, so this rule checks two kinds:
+ * such a pointer behind without any compiler noticing, so this rule checks three kinds:
  *
  * - a backticked relative path in a comment of a workspace's sources (`src/`) names a file or a
  *   folder that exists, with or without its extension;
  * - a backticked `@corvi/<package>` or `@corvi/<package>/<entry>` in such a comment, in a
  *   workspace's own Markdown, in the repository's top-level Markdown or under `docs/` names a
- *   workspace, and an entry that workspace exports.
+ *   workspace, and an entry that workspace exports;
+ * - a relative link in that Markdown names a file or a folder that exists, and its `#anchor` a heading
+ *   of the Markdown file it names. A link shown as code is not one.
  *
  * Tests and `scripts/` are not read: their comments name fixtures and example paths. A pointer
  * written with a placeholder (`integrations/<harness>/harness`) is not either kind. */
@@ -27,6 +29,10 @@ interface ReferencingWorkspace {
 const RELATIVE = /`(\.\.?\/[A-Za-z0-9_.\-/]*)`/g;
 // An entry may be camelCase (`@corvi/jira/jiraHttp`) or a file (`@corvi/ui-terminal/xterm.css`).
 const ENTRYPOINT = /`(@corvi\/[a-z0-9-]+(?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)*)`/g;
+/** An inline link or image: its target, without a title. */
+const LINK = /\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)/g;
+const FENCED = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm;
+const CODE_SPAN = /(?<!`)(`+)(?!`)(?:(?!\n\s*\n)[\s\S])*?(?<!`)\1(?!`)/g;
 const EXTENSIONS = ["", ".ts", ".tsx", ".js", ".md", ".json"];
 
 const local = (root: string, file: string): string => relative(root, file).split(sep).join("/");
@@ -68,6 +74,39 @@ const pathExists = (from: string, path: string): boolean => {
   const target = resolve(dirname(from), path);
   if (path.endsWith("/")) return existsSync(target) && statSync(target).isDirectory();
   return EXTENSIONS.some((extension) => existsSync(target + extension));
+};
+
+/** `text` with each match blanked, line for line, so an offset still names the same place. */
+const blank = (text: string, pattern: RegExp): string =>
+  text.replace(pattern, (match) => match.replace(/[^\n]/g, " "));
+
+/** The anchors a Markdown file's headings get, as GitHub makes them: a repeated one is numbered. */
+const anchorsOf = (text: string): ReadonlySet<string> => {
+  const counts = new Map<string, number>();
+  const anchors = new Set<string>();
+  for (const [, heading] of blank(text, FENCED).matchAll(/^ {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/gm)) {
+    const slug = heading!
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}_\- ]/gu, "")
+      .replaceAll(" ", "-");
+    const seen = counts.get(slug) ?? 0;
+    counts.set(slug, seen + 1);
+    anchors.add(seen === 0 ? slug : `${slug}-${seen}`);
+  }
+  return anchors;
+};
+
+const linkProblem = (file: string, target: string): string | undefined => {
+  // A URL has a scheme; `/path` is a route of the app or the site, not a file here.
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(target)) return undefined;
+  const [path = "", anchor] = target.split("#", 2);
+  const named = path === "" ? file : resolve(dirname(file), decodeURIComponent(path));
+  if (!existsSync(named)) return `the link \`${target}\` names no file`;
+  if (anchor === undefined || !named.endsWith(".md")) return undefined;
+  return anchorsOf(readFileSync(named, "utf8")).has(decodeURIComponent(anchor))
+    ? undefined
+    : `the link \`${target}\` names no heading of ${path === "" ? "this file" : path}`;
 };
 
 const markdownUnder = (dir: string): readonly string[] =>
@@ -116,6 +155,11 @@ export const codeReferenceProblems = (
   const markdown = (file: string): void => {
     const text = readFileSync(file, "utf8");
     entrypointsIn(file, text, text, 0);
+    for (const match of blank(blank(text, FENCED), CODE_SPAN).matchAll(LINK)) {
+      const problem = linkProblem(file, match[1]!);
+      if (problem !== undefined)
+        problems.push(`${local(root, file)}:${lineAt(text, match.index)}: ${problem}`);
+    }
   };
 
   for (const workspace of workspaces) {

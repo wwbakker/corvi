@@ -71,7 +71,8 @@ make ("apps/web/dist is stale"). Report failures and skips honestly.
 When you review a change, rely on the checks its author reported: run only the tests that probe
 something you doubt, not the full suite again.
 
-For documentation changes, also check local links and remove references to deleted guidance.
+For documentation changes, `bun run boundaries` checks the local links; also remove other references to
+deleted guidance.
 
 When the change affects the UI, look at it before calling it done, with
 [the screenshot commands](docs/guides/testing.md#looking-at-the-interface) rather than a Playwright
