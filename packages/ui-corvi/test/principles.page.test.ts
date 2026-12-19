@@ -259,3 +259,40 @@ test.skipIf(!usable)(
   },
   60_000,
 );
+
+test.skipIf(!usable)(
+  "a decision without a context has nothing to review; writing one offers the review, clearing it removes the field",
+  async () => {
+    const path = "principles/decisions/bare.decision.md";
+    const { page, files } = await openFiles([
+      [
+        path,
+        `---\nsummary: It follows.\nfrom:\n  - id: simplicity\n    because: Less to hold.\nreviewed: ${TODAY}\n---\n`,
+      ],
+    ]);
+    const bare = tree(page).locator(".principles-row", { hasText: "bare" });
+    await bare.locator(".principles-node").click();
+    await page.getByRole("button", { name: "Form", exact: true }).click();
+    const context = page.locator(".principles-card label", { hasText: "context" }).locator("textarea");
+    await context.waitFor({ timeout: budget(10_000) });
+    const review = page.getByRole("button", { name: "Mark reviewed" });
+    expect(await page.locator(".principles-card-problems, .principles-card-warnings").count()).toBe(0);
+    expect(await bare.locator(".principles-warning").count()).toBe(0);
+    expect(await review.count()).toBe(0);
+
+    await context.fill("A small team.");
+    await review.waitFor({ timeout: budget(5_000) });
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await until(async () => files.text(HOME, path)?.includes("context: A small team."), true, budget(10_000));
+    // The save has come back: it sets the draft to what it saved.
+    await page.getByText(`Saved ${path}`).waitFor({ timeout: budget(10_000) });
+
+    await context.fill("");
+    await until(async () => review.count(), 0, budget(5_000));
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await until(async () => files.text(HOME, path)?.includes("context"), false, budget(10_000));
+    // The date is kept, without effect until there is a context again.
+    expect(files.text(HOME, path)).toContain(`reviewed: ${TODAY}`);
+  },
+  60_000,
+);

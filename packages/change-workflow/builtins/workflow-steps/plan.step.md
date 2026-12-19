@@ -15,7 +15,7 @@ proves it. A review judges the work against this. One line is enough for a small
 When a repository has design principles (a map at `docs/principles/README.md`), read the map and
 the cards that bear on the change, and say in the approach which principles and decisions each
 choice follows from. A new choice that is not obvious from them gets a proposed decision: its
-`from`, each with its `because`, and its `context`.
+`from`, each with its `because`, and its `context` when something true now led to it.
 
 When the plan comes from a report (a feedback entry gives its "Reported at"), check what has landed
 since: read the log of the files it names from that date on. Part of it may already be done; say

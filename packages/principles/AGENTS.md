@@ -4,8 +4,8 @@
 
 The design principles and decisions as files say them and as a reader walks them. A
 `*.principle.md` is a root; a `*.decision.md` follows from principles or other decisions (`from`:
-each a reference and its `because`) and says what was true when it was made (`context`). One file's
-shape (`parsePrincipleFile`, `principleFields`, `decisionFields`), both types merged as one
+each a reference and its `because`). Either may say what was true when it was made (`context`).
+One file's shape (`parsePrincipleFile`, `principleFields`, `decisionFields`), both types merged as one
 namespace (`mergePrincipleFiles`), the graph over them (`buildPrincipleGraph`: references resolved
 across both types, what is wrong — a reason left out, a decision with no parent, a cycle — what is worth a look —
 an ambiguous name, a `context` not `reviewed` for a year, given today — and the reading-order

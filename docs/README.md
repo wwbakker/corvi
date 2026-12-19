@@ -25,7 +25,7 @@ Read architecture and API design before changing a public surface. Read local pa
 when they exist. Historical implementation choices do not override these rules. Why the rules are what they are
 is in the [design principles and decisions](principles/README.md): five root principles, and each
 settled choice as a `*.decision.md` card under what it follows from, with the context it was made
-in. Read the map first and open only the cards that bear on the task.
+in where that matters. Read the map first and open only the cards that bear on the task.
 
 ## Repository and change contracts
 
@@ -51,9 +51,9 @@ system. Update the manual when behavior changes, not when a target is merely pro
 - **Guides** are the current rules. Each rule has one authoritative home.
 - **Principles and decisions** (`docs/principles/`) record why: a `*.principle.md` is a root value,
   a `*.decision.md` a current choice with what it follows from (`from`, each with `because`), the
-  `context` it was made in, and a short rationale, not a transcript. Owner approval is required to
-  change architectural policy; update the relevant guide in the same change, and run
-  `bun run principles` to refresh the map.
+  `context` it was made in where that matters, and a short rationale, not a transcript. Owner
+  approval is required to change architectural policy; update the relevant guide in the same
+  change, and run `bun run principles` to refresh the map.
 - **Designs** specify concrete contracts pending implementation. Typecheck examples, link their
   owner, and retire prototypes when the implemented public APIs become authoritative.
 - **Plans** contain unfinished implementation work and explicit decision gates. Delete completed

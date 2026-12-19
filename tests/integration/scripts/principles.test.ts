@@ -34,11 +34,11 @@ test("a broken from, a missing reason, a cycle and a shared name are each said w
     write("twin.principle.md", "---\nsummary: t\ncontext: c\n---\n");
     write("twin.decision.md", "---\nsummary: t\nfrom:\n  - id: root\n    because: z\ncontext: c\n---\n");
     write("odd.principle.md", "---\nsummary: o\ncontext: c\n---\n");
-    write("odd.decision.md", "---\nsummary: o\n---\n");
+    write("odd.decision.md", "---\ncontext: c\n---\n");
     const { problems, notes, map } = await readPrinciples(root, "2026-12-18");
     expect(problems).toEqual([
-      "docs/principles/bad.decision.md: no frontmatter: summary and context go between --- lines",
-      "docs/principles/odd.decision.md: context: what is true now is required",
+      "docs/principles/bad.decision.md: no frontmatter: summary goes between --- lines",
+      "docs/principles/odd.decision.md: summary: one sentence is required",
       expect.stringMatching(/^docs\/principles\/a\.decision\.md: in a cycle: /),
       expect.stringMatching(/^docs\/principles\/b\.decision\.md: in a cycle: /),
       'docs/principles/lazy.decision.md: from "root": because is required — why does this follow from it?',
@@ -53,6 +53,25 @@ test("a broken from, a missing reason, a cycle and a shared name are each said w
     );
     expect(map).toContain("[twin](twin.decision.md)");
     expect(map).toContain("**[twin](twin.principle.md)**");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a tree of nodes without a context has nothing wrong and nothing to note", async () => {
+  const root = await testTempDir("principles-bare");
+  try {
+    const folder = join(root, "docs/principles");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "root.principle.md"), "---\nsummary: r\n---\n");
+    writeFileSync(
+      join(folder, "choice.decision.md"),
+      "---\nsummary: s\nfrom:\n  - id: root\n    because: b\n---\n",
+    );
+    const { problems, notes, map } = await readPrinciples(root);
+    expect(problems).toEqual([]);
+    expect(notes).toEqual([]);
+    expect(map).toContain("[choice](choice.decision.md) — s");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

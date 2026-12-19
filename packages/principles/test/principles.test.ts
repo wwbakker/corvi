@@ -42,16 +42,24 @@ const graphOf = (
   return { merged, graph: buildPrincipleGraph(nodes) };
 };
 
-test("a file without summary or context is no node, with the reasons", () => {
+test("a file without summary is no node, with the reasons", () => {
   expect(parsePrincipleFile("no frontmatter", "principle")).toEqual({
-    reasons: ["no frontmatter: summary and context go between --- lines"],
+    reasons: ["no frontmatter: summary goes between --- lines"],
   });
   expect(parsePrincipleFile("---\nfrom: nope\n---\n", "decision")).toEqual({
-    reasons: [
-      "summary: one sentence is required",
-      "context: what is true now is required",
-      "from: a list of { id, because }",
-    ],
+    reasons: ["summary: one sentence is required", "from: a list of { id, because }"],
+  });
+});
+
+test("context may be left out or blank, in a principle and a decision; what is not text is refused", () => {
+  for (const kind of ["principle", "decision"] as const)
+    for (const written of ["", "context:\n", 'context: ""\n', "context: >\n\n"]) {
+      const parsed = parsePrincipleFile(`---\nsummary: S\n${written}---\n`, kind);
+      expect(parsed).toEqual({ value: { kind, summary: "S", from: [], body: "" } });
+      expect("value" in parsed && "context" in parsed.value).toBe(false);
+    }
+  expect(parsePrincipleFile("---\nsummary: S\ncontext: [a, b]\n---\n", "decision")).toEqual({
+    reasons: ["context: text, or left out"],
   });
 });
 
@@ -221,6 +229,9 @@ test("given today, a node never reviewed or not for a year is warned about; a fr
     file("edge", "principle", principle("e", "reviewed: 2025-12-18\n")),
     file("old", "principle", principle("o", "reviewed: 2025-12-17\n")),
     file("never", "principle", principle("n")),
+    // Nothing to review: no context, dated or not.
+    file("bare", "principle", "---\nsummary: b\n---\n"),
+    file("bare-old", "principle", "---\nsummary: b\nreviewed: 2020-01-01\n---\n"),
   ]).parsed.map((entry) => ({ key: entry.key, file: entry.file, node: entry.value }));
   const graph = buildPrincipleGraph(nodes, undefined, { today: "2026-12-18" });
   expect(graph.warnings.get("repository:corvi:fresh")).toBeUndefined();
@@ -231,6 +242,8 @@ test("given today, a node never reviewed or not for a year is warned about; a fr
   expect(graph.warnings.get("repository:corvi:never")).toEqual([
     "context last reviewed never: does it still hold?",
   ]);
+  expect(graph.warnings.get("repository:corvi:bare")).toBeUndefined();
+  expect(graph.warnings.get("repository:corvi:bare-old")).toBeUndefined();
   // Without today, nothing is judged stale.
   expect(buildPrincipleGraph(nodes).warnings.size).toBe(0);
   // A date is a date, and one the calendar has.
