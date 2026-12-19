@@ -8,7 +8,7 @@ import { CHANGE, type FakeHandler } from "./page/server.ts";
 
 /**
  * Leaving the settings page with unsaved edits, by a click and by Back, and a save that fails on the
- * way out; and the one setting the page itself obeys everywhere, the right-click menu. The fake keeps
+ * way out; what is typed while a save is on its way; and the one setting the page itself obeys everywhere, the right-click menu. The fake keeps
  * the file Save writes. The server's half is pinned in `apps/server/test/settings.test.ts`, and one
  * write through the real file in `tests/integration/e2e/pages.test.ts`.
  */
@@ -100,6 +100,43 @@ test.skipIf(!usable)(
     await page.waitForFunction(() => location.pathname === "/");
     await page.locator(".change-card").first().waitFor();
     expect(file().extensionSettings?.["jira"]?.["doneTransition"]).toBe("saved past the guard");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "what is typed while a save is on its way stays, unsaved, and the next save writes it",
+  async () => {
+    const store = fakeSettings();
+    const sent = Promise.withResolvers<void>();
+    const landing = Promise.withResolvers<void>();
+    const page = await open("/settings", {
+      handle: async (request) => {
+        if (request.method === "PUT" && request.path === "/api/settings") {
+          sent.resolve();
+          await landing.promise;
+        }
+        return store.handle(request);
+      },
+    });
+    await page.waitForSelector(".settings-tree");
+    const field = page.getByLabel("Transition on completing one");
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    const onDisk = (): unknown => store.file().extensionSettings?.["jira"]?.["doneTransition"];
+    await editField(page, "first");
+    await save.click();
+    await sent.promise;
+    await field.fill("second");
+    landing.resolve();
+    // The button is back once the answer is in.
+    await save.and(page.locator(":enabled")).waitFor({ timeout: budget(10_000) });
+    expect(onDisk()).toBe("first");
+    expect(await field.inputValue()).toBe("second");
+    expect(await page.locator(".hint.saved").count()).toBe(0);
+
+    await save.click();
+    await page.locator(".hint.saved").waitFor({ timeout: budget(10_000) });
+    expect(onDisk()).toBe("second");
   },
   60_000,
 );

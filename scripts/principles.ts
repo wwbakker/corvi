@@ -8,7 +8,7 @@
  * identities are paths under `docs/`, and a `from` names a node of either type. Only the
  * repository is read — a `from` that names a workspace's node is what others working on it do not
  * have, so here it names nothing. Fails on a file that is no node, a `from` that names nothing or
- * several, a reason left out, and a cycle. Notes, and passes, a node whose `context` was not
+ * several, a reason left out, and a cycle. Notes, and passes, a node with a `context` not
  * reviewed for a year (`reviewed:`), and a name two files answer.
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
