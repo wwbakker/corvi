@@ -276,7 +276,7 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a decision's name is whole above what it follows from, its icon between the lines, in the narrowest tree",
+  "a decision's name is above what it follows from and cut by nothing beside it, its icon between the lines",
   async () => {
     const name = "design-principles-tree";
     const { page } = await openFiles([
@@ -290,6 +290,37 @@ test.skipIf(!usable)(
       ],
     ]);
     await beside(page);
+    const measure = (): Promise<{
+      readonly cut: boolean;
+      readonly summary: number;
+      readonly below: boolean;
+      readonly offCentre: number;
+      readonly parents: number;
+      readonly past: boolean;
+    }> =>
+      tree(page)
+        .locator(".principles-row", { hasText: name })
+        .evaluate((row) => {
+          const box = (selector: string): DOMRect => {
+            const found = row.querySelector(selector);
+            if (found === null) throw new Error(`no ${selector}`);
+            return found.getBoundingClientRect();
+          };
+          const label = row.querySelector<HTMLElement>(".principles-name");
+          const whole = row.getBoundingClientRect();
+          const icon = box(".principles-icon");
+          return {
+            cut: label === null || label.scrollWidth > label.clientWidth,
+            summary: box(".principles-summary").width,
+            below: box(".principles-parents").top >= box(".principles-name").bottom,
+            offCentre: Math.abs(icon.top + icon.height / 2 - (whole.top + whole.height / 2)),
+            parents: row.querySelectorAll(".principles-parent").length,
+            past: box(".principles-parents").right > whole.right,
+          };
+        });
+    // Whole at the tree's own width, beside as much of the summary as fits.
+    expect(await measure()).toMatchObject({ cut: false, below: true, parents: 3, past: false });
+
     // Dragged past its minimum, the tree stays at it.
     const handle = page.locator(".principles-tree + .resize-edge");
     const at = await handle.boundingBox();
@@ -300,26 +331,10 @@ test.skipIf(!usable)(
     await page.mouse.up();
     await until(async () => Math.round((await tree(page).boundingBox())?.width ?? 0), 220, budget(5_000));
 
-    const laid = await tree(page)
-      .locator(".principles-row", { hasText: name })
-      .evaluate((row) => {
-        const box = (selector: string): DOMRect => {
-          const found = row.querySelector(selector);
-          if (found === null) throw new Error(`no ${selector}`);
-          return found.getBoundingClientRect();
-        };
-        const label = row.querySelector<HTMLElement>(".principles-name");
-        const whole = row.getBoundingClientRect();
-        const icon = box(".principles-icon");
-        return {
-          cut: label === null || label.scrollWidth > label.clientWidth,
-          below: box(".principles-parents").top >= box(".principles-name").bottom,
-          offCentre: Math.abs(icon.top + icon.height / 2 - (whole.top + whole.height / 2)),
-          parents: row.querySelectorAll(".principles-parent").length,
-          past: box(".principles-parents").right > whole.right,
-        };
-      });
-    expect(laid).toMatchObject({ cut: false, below: true, parents: 3, past: false });
+    const laid = await measure();
+    expect(laid).toMatchObject({ below: true, parents: 3, past: false });
+    // A wide font may not fit the name here: then the summary has given it all its room.
+    if (laid.cut) expect(laid.summary).toBeLessThanOrEqual(1);
     expect(laid.offCentre).toBeLessThanOrEqual(1);
 
     // The icon is part of the row, which opens its file.
