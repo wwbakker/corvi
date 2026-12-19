@@ -37,7 +37,7 @@ import { hostBuildId } from "@corvi/terminals/node/host-identity";
  * Skipped where the browser is missing, since the rest of Corvi works without it.
  */
 const usable = await browserAvailable();
-if (usable) requireFreshWebBundle();
+if (usable) await requireFreshWebBundle();
 
 let tmp: string;
 let browser: Browser;

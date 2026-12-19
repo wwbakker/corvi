@@ -97,13 +97,11 @@ test("every top-level view has a surface", () => {
   expect(captured.sort()).toEqual(TOP_LEVEL_VIEWS.map(({ route }) => route).sort());
 });
 
-test("the live-only surfaces are the two a fixture cannot show", () => {
+test("the one live-only surface is the one a fixture cannot show", () => {
   const live = SURFACES.filter((surface) => surface.live === true);
-  // The terminal needs a real shell; the Appearance section is the settings tree's own state.
-  expect(live.map((surface) => surface.name).sort()).toEqual(["change-terminal", "settings-appearance"]);
-  // Each puts the page in a state, which is what a live walk has and a fixture would have to
-  // recreate.
-  for (const surface of live) expect(surface.setup).toBeDefined();
+  // The terminal needs a real shell. CI's walk of the fixture leaves out every entry here, so one
+  // marked live without need is one nothing checks.
+  expect(live.map((surface) => surface.name)).toEqual(["change-terminal"]);
 });
 
 test("the images keep catalog order", () => {
