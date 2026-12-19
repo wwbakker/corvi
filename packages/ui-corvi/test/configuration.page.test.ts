@@ -15,7 +15,8 @@ import type { FakeRequest } from "./page/server.ts";
  * documented beside it, a built-in one read-only with a copy to a workspace, a file that does not
  * read marked with why, turning a file off and on from its row, a new file from its type's starter,
  * a rename that other files name asking whether to rewrite them, a copy to another workspace, a
- * delete, and the question before leaving with unsaved edits. The routes behind it —
+ * delete, the question before leaving with unsaved edits, and a save answered after more was typed or
+ * another file opened. The routes behind it —
  * the index, the references, the move that rewrites them — are the server's
  * (`apps/server/test/configFiles.test.ts`); the fake keeps the files and reads them with each
  * type's own parser (`page/configFiles.ts`).
@@ -328,6 +329,84 @@ test.skipIf(!usable)(
     await page.getByRole("button", { name: "Save and leave", exact: true }).click();
     await page.waitForFunction(() => location.pathname === "/");
     expect(files.text(HOME, "prompts/look-over.prompt.md")).toBe(guarded);
+  },
+  60_000,
+);
+
+/** The Configuration view with the first save held: `sent` once it has arrived, then answered when
+ * `land` is called. */
+const openHeldSave = async (): Promise<{
+  readonly page: Page;
+  readonly files: FakeConfigFiles;
+  readonly sent: Promise<void>;
+  readonly land: () => void;
+}> => {
+  const files = configFiles();
+  const sent = Promise.withResolvers<void>();
+  const landing = Promise.withResolvers<void>();
+  const page = await open("/configuration", {
+    answers: { "/api/workspaces": WORKSPACES },
+    handle: async (request) => {
+      if (request.method === "PUT" && request.path === "/api/files/save") {
+        sent.resolve();
+        await landing.promise;
+      }
+      return files.handle(request);
+    },
+  });
+  await configRow(page, "default").waitFor();
+  return { page, files, sent: sent.promise, land: landing.resolve };
+};
+
+/** Type at the end of the open file. */
+const typeAtEnd = async (page: Page, text: string): Promise<void> => {
+  await editor(page).locator(".cm-content").click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type(text);
+};
+
+test.skipIf(!usable)(
+  "what is typed while a save is on its way stays, unsaved, and the next save writes it",
+  async () => {
+    const { page, files, sent, land } = await openHeldSave();
+    await openReview(page);
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    const onDisk = (): string => files.text(HOME, "prompts/look-over.prompt.md") ?? "";
+    await typeAtEnd(page, "First.");
+    await save.click();
+    await sent;
+    await typeAtEnd(page, " Second.");
+    land();
+    await page.getByText("Saved prompts/look-over.prompt.md").waitFor({ timeout: budget(10_000) });
+    expect(onDisk()).toContain("First.");
+    expect(onDisk()).not.toContain("Second.");
+    expect(await editorText(editor(page))).toContain("First. Second.");
+
+    // Against the revision the first save made, so it is not refused.
+    await save.click();
+    await until(async () => onDisk().includes("First. Second."), true, budget(10_000));
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a save that lands after another file was opened leaves that one open",
+  async () => {
+    const { page, sent, land } = await openHeldSave();
+    await openReview(page);
+    await typeAtEnd(page, "First.");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await sent;
+    // Not saved yet, so leaving it is asked.
+    page.once("dialog", (dialog) => void dialog.accept());
+    await openConfigFile(page, "default/tools/setup.script.md");
+    const openPath = page.locator(".configuration-editor .hint code").first();
+    await until(async () => openPath.innerText(), "tools/setup.script.md", budget(10_000));
+    await editorLoaded(editor(page));
+    land();
+    await page.getByText("Saved prompts/look-over.prompt.md").waitFor({ timeout: budget(10_000) });
+    expect(await openPath.innerText()).toBe("tools/setup.script.md");
+    expect(await editorText(editor(page))).toContain("bun install");
   },
   60_000,
 );

@@ -660,33 +660,35 @@ function PrincipleCard({
       <label className="form-field">
         <span className="name">
           <code>context</code>
-          <span className="summary">what is true now</span>
+          <span className="summary">optional: what is true now that leads here</span>
         </span>
         <textarea
           rows={3}
           value={fieldText(text, "context")}
           onFocus={() => onField("context")}
-          onChange={(event) => set("context", event.target.value)}
+          onChange={(event) => set("context", event.target.value === "" ? undefined : event.target.value)}
         />
       </label>
-      <div className="form-field principles-reviewed">
-        <span className="name">
-          <code>reviewed</code>
-          <span className="summary">when the context was last checked against how things are</span>
-        </span>
-        <span className="principles-reviewed-row">
-          <span className="principles-reviewed-date">{fieldText(text, "reviewed") || "never"}</span>
-          <button
-            title="the context still holds: set reviewed to today"
-            onClick={() => {
-              onField("reviewed");
-              set("reviewed", isoDate(new Date()));
-            }}
-          >
-            Mark reviewed
-          </button>
-        </span>
-      </div>
+      {fieldText(text, "context").trim() !== "" && (
+        <div className="form-field principles-reviewed">
+          <span className="name">
+            <code>reviewed</code>
+            <span className="summary">when the context was last checked against how things are</span>
+          </span>
+          <span className="principles-reviewed-row">
+            <span className="principles-reviewed-date">{fieldText(text, "reviewed") || "never"}</span>
+            <button
+              title="the context still holds: set reviewed to today"
+              onClick={() => {
+                onField("reviewed");
+                set("reviewed", isoDate(new Date()));
+              }}
+            >
+              Mark reviewed
+            </button>
+          </span>
+        </div>
+      )}
       {kind === "principle" && (
         <label className="form-field">
           <span className="name">
@@ -738,7 +740,7 @@ export function PrinciplesEditor(props: ConfigEditorProps): JSX.Element {
           const self = graph.nodes.find((node) => sameFile(node.file.editor, file));
           const id = self === undefined ? nameOf(file.id) : referenceTo(graph.nodes, self);
           const path = newFilePath(file.place, "decision", `${childFolderOf(file)}${name}`);
-          const text = `---\nsummary: What was decided, in one sentence.\nfrom:\n  - id: ${id}\n    because: Why it follows from ${nameOf(file.id)}.\ncontext: >\n  What is true now that led to this choice.\nreviewed: ${isoDate(new Date())}\n---\n`;
+          const text = `---\nsummary: What was decided, in one sentence.\nfrom:\n  - id: ${id}\n    because: Why it follows from ${nameOf(file.id)}.\n---\n`;
           // Made, never replaced: a name already taken is said, and the file there kept.
           await file.place.client.files
             .within(file.place.workspace)
@@ -755,7 +757,7 @@ export function PrinciplesEditor(props: ConfigEditorProps): JSX.Element {
     <FileEditor
       {...props}
       documentName={kind}
-      placeholder="YAML frontmatter (summary, from, context), then a short trade-off and links to the rules."
+      placeholder="YAML frontmatter (summary, from, an optional context), then a short trade-off and links to the rules."
       docsKey="corvi:principles-docs"
       Docs={PrincipleDocs}
       fields={kind === "principle" ? principleFields : decisionFields}
