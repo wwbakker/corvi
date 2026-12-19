@@ -100,26 +100,30 @@ test("the view derives presence, activity and interruption", () => {
     log: [],
   };
   // Attached and the reporter says working.
-  expect(viewOf(base, { attached: true, agentStatus: "working" }, [])).toMatchObject({
+  expect(viewOf(base, { presence: "attached", agentStatus: "working" }, [])).toMatchObject({
     presence: "attached",
     activity: "working",
     interrupted: false,
     awaitingReply: false,
   });
   // A claimed turn is working even while the reporter's last status is a stale waiting.
-  expect(viewOf({ ...base, inFlight: 1 }, { attached: true, agentStatus: "waiting" }, [])).toMatchObject({
+  expect(
+    viewOf({ ...base, inFlight: 1 }, { presence: "attached", agentStatus: "waiting" }, []),
+  ).toMatchObject({
     presence: "attached",
     activity: "working",
     interrupted: false,
     awaitingReply: false,
   });
   // In flight with no live window: interrupted.
-  expect(viewOf({ ...base, inFlight: 1 }, { attached: false }, [])).toMatchObject({
+  expect(viewOf({ ...base, inFlight: 1 }, { presence: "detached" }, [])).toMatchObject({
     presence: "detached",
     interrupted: true,
   });
   // The latest message is the subagent's, and nothing newer is in the way: a reply is waiting.
-  expect(viewOf(base, { attached: true, agentStatus: "waiting" }, [message(2, "subagent")])).toMatchObject({
+  expect(
+    viewOf(base, { presence: "attached", agentStatus: "waiting" }, [message(2, "subagent")]),
+  ).toMatchObject({
     awaitingReply: true,
     activity: "idle",
   });
@@ -142,7 +146,7 @@ const reply = (number: number, inReplyTo?: number): SubagentMessage => ({
   ...(inReplyTo === undefined ? {} : { inReplyTo }),
 });
 
-const attached = { attached: true } as const;
+const attached = { presence: "attached" } as const;
 
 test("awaitingReply tracks the latest inbound turn, not the latest message", () => {
   // An attributed reply to the latest inbound turn, nothing newer pending: parked.
@@ -238,7 +242,7 @@ test("awaitDecisionOf settles an explicit parked reply before an interrupted new
     inFlight: 2,
     messages: [message(1, "orchestrator"), message(2, "orchestrator"), reply(3, 1)],
   };
-  const detached = { attached: false } as const;
+  const detached = { presence: "detached" } as const;
   // The explicit turn's reply is on disk: it wins over the interrupted claim on turn 2.
   expect(awaitDecisionOf(claimed, detached, 1)).toEqual({
     status: "ready",
@@ -259,7 +263,7 @@ test("awaitDecisionOf labels an interruption with the claimed turn", () => {
     messages: [message(1, "orchestrator"), message(2, "orchestrator"), message(3, "orchestrator")],
   };
   // Turn 3 is queued but not claimed: the label is the in-flight turn 2, never the latest 3.
-  expect(awaitDecisionOf(claimed, { attached: false })).toEqual({ status: "interrupted", turn: 2 });
+  expect(awaitDecisionOf(claimed, { presence: "detached" })).toEqual({ status: "interrupted", turn: 2 });
 });
 
 test("awaitDecisionOf calls a closed window with pending work lost, naming the pending turn", () => {
@@ -269,7 +273,7 @@ test("awaitDecisionOf calls a closed window with pending work lost, naming the p
     messages: [message(1, "orchestrator"), message(2, "orchestrator"), message(3, "orchestrator")],
   };
   // The lowest undelivered inbound is 2, not the latest inbound 3.
-  expect(awaitDecisionOf(gone, { attached: false })).toEqual({ status: "lost", turn: 2 });
+  expect(awaitDecisionOf(gone, { presence: "detached" })).toEqual({ status: "lost", turn: 2 });
   // A window live before its id is written (an open in progress) is no loss: the wait goes on.
   expect(awaitDecisionOf(gone, attached)).toBeUndefined();
 });
@@ -282,11 +286,11 @@ test("awaitDecisionOf calls pending work lost when the window the record names i
     messages: [message(1, "orchestrator"), reply(2, 1), message(3, "orchestrator")],
   };
   // The record still names a window, but the host has none: nothing will deliver turn 3.
-  expect(awaitDecisionOf(stale, { attached: false })).toEqual({ status: "lost", turn: 3 });
+  expect(awaitDecisionOf(stale, { presence: "detached" })).toEqual({ status: "lost", turn: 3 });
   // While the window lives, the pending turn is a wait.
   expect(awaitDecisionOf(stale, attached)).toBeUndefined();
   // An explicit turn whose reply is on disk still settles first.
-  expect(awaitDecisionOf(stale, { attached: false }, 1)).toEqual({
+  expect(awaitDecisionOf(stale, { presence: "detached" }, 1)).toEqual({
     status: "ready",
     reason: "replied",
     turn: 1,
@@ -405,14 +409,18 @@ test("replyOverdueOf names a turn in flight whose pane has been waiting since af
   const now = Date.parse("2026-12-05T14:40:00Z");
   const sent = { number: 3, role: "orchestrator" as const, body: "Review it", at: "2026-12-05T14:20:00Z" };
   const inFlight = { inFlight: 3, messages: [sent] };
-  const waiting = { attached: true, agentStatus: "waiting" as const, agentStatusAt: "2026-12-05T14:29:22Z" };
+  const waiting = {
+    presence: "attached",
+    agentStatus: "waiting",
+    agentStatusAt: "2026-12-05T14:29:22Z",
+  } as const;
   expect(replyOverdueOf(inFlight, waiting, now)).toEqual({ turn: 3, waitingSince: "2026-12-05T14:29:22Z" });
   // Inside the grace, settled, working, detached, or with no time to judge by: not overdue.
   expect(replyOverdueOf(inFlight, waiting, now, 60 * 60_000)).toBeUndefined();
   expect(replyOverdueOf({ messages: [sent] }, waiting, now)).toBeUndefined();
   expect(replyOverdueOf(inFlight, { ...waiting, agentStatus: "working" }, now)).toBeUndefined();
-  expect(replyOverdueOf(inFlight, { ...waiting, attached: false }, now)).toBeUndefined();
-  expect(replyOverdueOf(inFlight, { attached: true, agentStatus: "waiting" }, now)).toBeUndefined();
+  expect(replyOverdueOf(inFlight, { ...waiting, presence: "detached" }, now)).toBeUndefined();
+  expect(replyOverdueOf(inFlight, { presence: "attached", agentStatus: "waiting" }, now)).toBeUndefined();
   // A `waiting` from before the turn was sent is the previous turn's: it says nothing about this
   // one, which has been silent since it was sent once the silent grace is up.
   const before = { ...waiting, agentStatusAt: "2026-12-05T14:00:00Z" };
@@ -425,11 +433,11 @@ test("replyOverdueOf names a pane blocked on a prompt at once, as blocked", () =
   const sent = { number: 3, role: "orchestrator" as const, body: "Review it", at: "2026-12-05T14:20:00Z" };
   const inFlight = { inFlight: 3, messages: [sent] };
   const blocked = {
-    attached: true,
-    agentStatus: "waiting" as const,
+    presence: "attached",
+    agentStatus: "waiting",
     agentStatusAt: "2026-12-05T14:29:22Z",
     agentBlocked: true,
-  };
+  } as const;
   // Eight seconds in: well inside the grace a plain `waiting` gets.
   expect(replyOverdueOf(inFlight, { ...blocked, agentBlocked: false }, now)).toBeUndefined();
   expect(replyOverdueOf(inFlight, blocked, now)).toEqual({
@@ -449,7 +457,7 @@ test("replyOverdueOf names a pane blocked on a prompt at once, as blocked", () =
 test("replyOverdueOf names a turn silent when its pane has reported nothing since it was sent", () => {
   const sent = { number: 1, role: "orchestrator" as const, body: "Review it", at: "2026-12-06T10:00:00Z" };
   const inFlight = { inFlight: 1, messages: [sent] };
-  const attached = { attached: true };
+  const attached = { presence: "attached" } as const;
   // agy without Corvi's plugin: no status ever, past the silent grace.
   expect(replyOverdueOf(inFlight, attached, Date.parse("2026-12-06T10:05:00Z"))).toEqual({
     turn: 1,
@@ -480,13 +488,15 @@ test("replyOverdueOf names a turn silent when its pane has reported nothing sinc
   });
   // Inside the grace, detached, or settled: not silent.
   expect(replyOverdueOf(inFlight, attached, Date.parse("2026-12-06T10:01:00Z"))).toBeUndefined();
-  expect(replyOverdueOf(inFlight, { attached: false }, Date.parse("2026-12-06T10:05:00Z"))).toBeUndefined();
+  expect(
+    replyOverdueOf(inFlight, { presence: "detached" }, Date.parse("2026-12-06T10:05:00Z")),
+  ).toBeUndefined();
   expect(replyOverdueOf({ messages: [sent] }, attached, Date.parse("2026-12-06T10:05:00Z"))).toBeUndefined();
   // A reporter that said `working` after the turn was sent is listening: not silent, not overdue.
   expect(
     replyOverdueOf(
       inFlight,
-      { attached: true, agentStatus: "working", agentStatusAt: "2026-12-06T10:00:02Z" },
+      { presence: "attached", agentStatus: "working", agentStatusAt: "2026-12-06T10:00:02Z" },
       Date.parse("2026-12-06T10:30:00Z"),
     ),
   ).toBeUndefined();
@@ -502,10 +512,10 @@ test("replyOverdueOf reads a status from before the turn was handed over as the 
     log: [{ kind: "turn_started", at: "2026-12-06T10:05:01Z", note: "message 2" }],
   };
   const settledBefore = {
-    attached: true,
-    agentStatus: "waiting" as const,
+    presence: "attached",
+    agentStatus: "waiting",
     agentStatusAt: "2026-12-06T10:05:00Z",
-  };
+  } as const;
   // Never `waiting` overdue on the previous turn's status, however long ago.
   expect(replyOverdueOf(record, settledBefore, Date.parse("2026-12-06T10:06:30Z"))).toBeUndefined();
   // Silent once the silent grace has passed since the turn was handed over.
@@ -542,7 +552,11 @@ test("a failed turn is settled as failed, not as a parked reply", () => {
     messages: [message(1, "orchestrator"), failedReply(2, 1)],
   };
   const outcome = { status: "failed", turn: 1, reply: 2, failed: LIMIT } as const;
-  for (const live of [attached, { attached: true, agentStatus: "waiting" }, { attached: false }] as const) {
+  for (const live of [
+    attached,
+    { presence: "attached", agentStatus: "waiting" },
+    { presence: "detached" },
+  ] as const) {
     expect(viewOf(failed, live, failed.messages)).toMatchObject({ awaitingReply: false, failed: LIMIT });
     expect(awaitDecisionOf(failed, live)).toEqual(outcome);
     expect(awaitDecisionOf(failed, live, 1)).toEqual(outcome);
@@ -556,7 +570,7 @@ test("a session that goes on with its failed turn is waited for, and its answer 
     deliveredThrough: 1,
     messages: [message(1, "orchestrator"), failedReply(2, 1)],
   };
-  const working = { attached: true, agentStatus: "working" } as const;
+  const working = { presence: "attached", agentStatus: "working" } as const;
   expect(viewOf(failed, working, failed.messages)).toEqual({
     presence: "attached",
     activity: "working",
@@ -588,7 +602,7 @@ test("replyOverdueOf names a turn quiet, not silent, when its pane reported work
   const sent = { number: 3, role: "orchestrator" as const, body: "Review it", at: "2026-12-11T00:00:00Z" };
   const inFlight = { inFlight: 3, messages: [sent] };
   // pi reported working at 00:01, and its stale `working` is no longer presented.
-  const stale = { attached: true, agentReportedAt: "2026-12-11T00:01:00Z" };
+  const stale = { presence: "attached", agentReportedAt: "2026-12-11T00:01:00Z" } as const;
   // Inside the silent grace after that report: nothing to say yet.
   expect(replyOverdueOf(inFlight, stale, Date.parse("2026-12-11T00:02:30Z"))).toBeUndefined();
   expect(replyOverdueOf(inFlight, stale, Date.parse("2026-12-11T00:10:00Z"))).toEqual({
@@ -599,7 +613,7 @@ test("replyOverdueOf names a turn quiet, not silent, when its pane reported work
   expect(
     replyOverdueOf(
       inFlight,
-      { attached: true, agentReportedAt: "2026-12-10T23:59:00Z" },
+      { presence: "attached", agentReportedAt: "2026-12-10T23:59:00Z" },
       Date.parse("2026-12-11T00:10:00Z"),
     ),
   ).toEqual({ turn: 3, silentSince: "2026-12-11T00:00:00.000Z" });
@@ -609,11 +623,38 @@ test("replyOverdueOf counts silence only from when the status store began", () =
   const sent = { number: 3, role: "orchestrator" as const, body: "Review it", at: "2026-12-11T00:00:00Z" };
   const inFlight = { inFlight: 3, messages: [sent] };
   // The server restarted at 00:09 and forgot every status: a minute later is not two of silence.
-  const restarted = { attached: true, reportsSince: Date.parse("2026-12-11T00:09:00Z") };
+  const restarted = { presence: "attached", reportsSince: Date.parse("2026-12-11T00:09:00Z") } as const;
   expect(replyOverdueOf(inFlight, restarted, Date.parse("2026-12-11T00:10:00Z"))).toBeUndefined();
   // Past the grace after the restart, with still nothing reported, it is silent from when it was sent.
   expect(replyOverdueOf(inFlight, restarted, Date.parse("2026-12-11T00:12:00Z"))).toEqual({
     turn: 3,
     silentSince: "2026-12-11T00:00:00.000Z",
   });
+});
+
+test("a window that could not be read is unknown: never interrupted, and only a reply on disk settles", () => {
+  const unknown = { presence: "unknown" } as const;
+  const asked = message(1, "orchestrator");
+  const answer = { ...message(2, "subagent"), inReplyTo: 1 };
+  const pending = { ...record(), messages: [asked] };
+  const inFlight = { ...pending, deliveredThrough: 1, inFlight: 1 };
+  const delivered = { ...pending, deliveredThrough: 1 };
+  const failed = { ...delivered, messages: [asked, { ...answer, failed: LIMIT }] };
+  expect(viewOf(inFlight, unknown, inFlight.messages)).toMatchObject({
+    presence: "unknown",
+    activity: "working",
+    interrupted: false,
+  });
+  for (const held of [pending, inFlight, delivered, failed]) {
+    expect(awaitDecisionOf(held, unknown)).toBeUndefined();
+    expect(awaitDecisionOf(held, unknown, 1)).toBeUndefined();
+  }
+  // Nor is its reply overdue: a pane nobody could read is not a silent one.
+  const longAfter = Date.parse(asked.at) + 24 * 60 * 60_000;
+  expect(replyOverdueOf(inFlight, { presence: "attached" }, longAfter)).toMatchObject({ turn: 1 });
+  expect(replyOverdueOf(inFlight, unknown, longAfter)).toBeUndefined();
+  const replied = { ...delivered, messages: [asked, answer] };
+  const ready = { status: "ready", reason: "replied", turn: 1, reply: 2 } as const;
+  expect(awaitDecisionOf(replied, unknown)).toEqual(ready);
+  expect(awaitDecisionOf(replied, unknown, 1)).toEqual(ready);
 });

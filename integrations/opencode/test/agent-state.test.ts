@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { budget, until } from "@corvi/test-support/wait";
 
 import { firstSentence, paneStatus, startReporter } from "../src/agent-state.ts";
 import type { HostEvent } from "../src/host.ts";
@@ -156,7 +157,8 @@ test("an unchanged status is published once, and statuses that pile up land as t
 test("a corvi that refuses the session's id or the reason still gets the wait", async () => {
   const sessions = sessionsAfter(...running, permissionAsked("ses_1", "per_1"));
   const { reporter, calls, logs } = reporting(sessions, (args) => (args.includes("--reason") ? 2 : 0));
-  await Bun.sleep(20);
+  // Each call starts once the one before it was refused.
+  await until(async () => calls.length, 3, budget(5_000), 5);
   const message = "--message Permission needed: shell echo hi";
   expect(calls).toEqual([
     `status waiting --reason input --blocked --name opencode --agent-session ses_1 ${message}`,
@@ -168,7 +170,7 @@ test("a corvi that refuses the session's id or the reason still gets the wait", 
 
   // One that knows the reason keeps it.
   const newer = reporting(sessions, (args) => (args.includes("--agent-session") ? 2 : 0));
-  await Bun.sleep(20);
+  await until(async () => newer.calls.length, 2, budget(5_000), 5);
   expect(newer.calls.at(-1)).toBe(`status waiting --reason input --blocked --name opencode ${message}`);
   await newer.reporter.stop();
 });

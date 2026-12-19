@@ -177,7 +177,8 @@ export function SubagentsCard({
             </span>
           )}
           {instance.awaitingReply && <span className="badge warn">awaiting reply</span>}
-          {instance.presence === "detached" ? (
+          {/* Over an unknown window, Open answers why; Close would record one that may not have happened. */}
+          {instance.presence !== "attached" ? (
             <button disabled={acting !== null} onClick={() => void open(instance)}>
               Open
             </button>

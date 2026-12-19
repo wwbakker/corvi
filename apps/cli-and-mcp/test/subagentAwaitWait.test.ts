@@ -140,6 +140,7 @@ test("a timeout says how each subagent stands", async () => {
       status({ id: "rev-2", presence: "detached", activity: "idle", interrupted: true }),
       status({ id: "rev-3", activity: "idle", awaitingReply: true }),
       status({ id: "rev-4", presence: "detached", activity: "idle", turn: undefined, turnAt: undefined }),
+      status({ id: "rev-5", presence: "unknown", turnAt: undefined }),
     ]),
   ]);
   const outcome = await subagentAwait.run(context, { waitSeconds: 0 });
@@ -157,6 +158,7 @@ test("a timeout says how each subagent stands", async () => {
   expect(lines.slice(3)).toEqual([
     "rev-3: idle, its reply to turn 3 is parked",
     "rev-4: idle, window closed",
+    "rev-5: working on turn 3, window unknown (the terminal host cannot be read)",
   ]);
 });
 

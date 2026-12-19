@@ -76,7 +76,15 @@ import {
   turnsTypedIntoPane,
   withWarningsLine,
 } from "../../harnesses/server/index.ts";
-import { endedBySubagent, liveBySubagent, SubagentPresence, type Ended, type Live } from "./presence.ts";
+import {
+  endedBySubagent,
+  seenWindows,
+  SubagentPresence,
+  windowIn,
+  type Ended,
+  type Live,
+  type SeenWindow,
+} from "./presence.ts";
 import { renderSubagentBody } from "./prompt.ts";
 import { LAUNCHING } from "./typed.ts";
 import { notify } from "./waiters.ts";
@@ -100,14 +108,15 @@ const openLock = (key: string): Semaphore.Semaphore => {
   return lock;
 };
 
-/** The `viewOf` input for a live entry (or its absence): one projection, so `toDto` and
- * `awaitReady` cannot disagree about presence or the reporter's status. */
-export const viewInputOf = (
-  live: Live | undefined,
-): { readonly attached: boolean; readonly agentStatus?: "working" | "waiting" } => ({
-  attached: live !== undefined,
-  agentStatus: live?.agentStatus,
-});
+/** The `viewOf` input for a window: one projection, so `toDto` and `awaitReady` cannot disagree
+ * about presence or the reporter's status. */
+export const viewInputOf = ({
+  presence,
+  live,
+}: SeenWindow): {
+  readonly presence: SeenWindow["presence"];
+  readonly agentStatus?: "working" | "waiting";
+} => ({ presence, agentStatus: live?.agentStatus });
 
 /** What a live pane last reported about itself, for the views: absent when it has reported
  * nothing (or there is no live pane). */
@@ -127,13 +136,14 @@ export const paneStatusOf = (live: Live | undefined): SubagentPaneStatusDto | un
  * for a test; read per call. */
 export const replyOverdueFor = (
   record: SubagentWithMessages,
-  live: Live | undefined,
+  window: SeenWindow,
   problems: ReadonlyMap<GlobalExtensionName, string> = new Map(),
 ): ReplyOverdue | undefined => {
+  const { live } = window;
   const overdue = replyOverdueOf(
     record,
     {
-      ...viewInputOf(live),
+      ...viewInputOf(window),
       ...(live?.agentStatusAt === undefined ? {} : { agentStatusAt: live.agentStatusAt }),
       ...(live?.agentBlocked === true ? { agentBlocked: true } : {}),
       ...(live?.agentReportedAt === undefined ? {} : { agentReportedAt: live.agentReportedAt }),
@@ -173,11 +183,12 @@ export type ViewExtras = {
 
 export const toDto = (
   record: SubagentWithMessages,
-  live: Live | undefined,
+  window: SeenWindow,
   { current, problems, ended }: ViewExtras = {},
 ): SubagentInstanceDto => {
-  const view = viewOf(record, viewInputOf(live), record.messages);
-  const replyOverdue = replyOverdueFor(record, live, problems);
+  const { live } = window;
+  const view = viewOf(record, viewInputOf(window), record.messages);
+  const replyOverdue = replyOverdueFor(record, window, problems);
   const pane = paneStatusOf(live);
   return {
     id: record.id,
@@ -250,14 +261,14 @@ const currentHarnessProfiles = (
 const viewDto = (
   change: Change,
   record: SubagentWithMessages,
-  live: Live | undefined,
+  window: SeenWindow,
 ): Effect.Effect<SubagentInstanceDto, never, SubagentPresence> =>
   Effect.gen(function* () {
     const current = yield* currentHarnessProfiles(change, [record]);
     const problems = yield* currentExtensionProblems();
     // Read only for a record with no live window: nothing else shows how a window ended.
-    const ended = live === undefined ? (yield* endedBySubagent(change.id)).get(record.id) : undefined;
-    return toDto(record, live, { current: current.get(record.id), problems, ended });
+    const ended = window.live === undefined ? (yield* endedBySubagent(change.id)).get(record.id) : undefined;
+    return toDto(record, window, { current: current.get(record.id), problems, ended });
   });
 
 /** The DTO for one instance, freshly read with its live window. */
@@ -267,8 +278,8 @@ const refreshSubagent = (
 ): Effect.Effect<SubagentInstanceDto, NotFoundError, SubagentPresence> =>
   Effect.gen(function* () {
     const record = yield* requireInstance(change, id);
-    const live = (yield* liveBySubagent(change.id)).get(id);
-    return yield* viewDto(change, record, live);
+    const seen = yield* seenWindows(change.id);
+    return yield* viewDto(change, record, seen(id));
   });
 
 export const listSubagents = (
@@ -276,12 +287,12 @@ export const listSubagents = (
 ): Effect.Effect<readonly SubagentInstanceDto[], never, SubagentPresence> =>
   Effect.gen(function* () {
     const records = yield* listInstances(changeDir(change));
-    const live = yield* liveBySubagent(change.id);
+    const seen = yield* seenWindows(change.id);
     const current = yield* currentHarnessProfiles(change, records);
     const problems = yield* currentExtensionProblems();
     const ended = yield* endedBySubagent(change.id);
     return records.map((record) =>
-      toDto(record, live.get(record.id), {
+      toDto(record, seen(record.id), {
         current: current.get(record.id),
         problems,
         ended: ended.get(record.id),
@@ -299,7 +310,7 @@ export const listSubagentsStrict = (
     const records = yield* listInstancesStrict(changeDir(change));
     const presence = yield* SubagentPresence;
     const live = yield* presence.live(change.id);
-    return records.map((record) => toDto(record, live.get(record.id)));
+    return records.map((record) => toDto(record, windowIn(live, record.id)));
   });
 
 export const showSubagent = (
@@ -462,7 +473,7 @@ export const createSubagent = (
       const existing = yield* findCreatedByKey(changeDir(change), key).pipe(
         Effect.mapError((error) => new BadRequestError({ message: error.message })),
       );
-      if (existing) return yield* viewDto(change, existing, undefined);
+      if (existing) return yield* refreshSubagent(change, existing.id);
     }
     const named = yield* profileNamed(change, input.profile);
     if ("problem" in named) return yield* new BadRequestError({ message: named.problem });
@@ -583,7 +594,7 @@ export const openSubagent = (
         yield* selectWindowById(changeOwner(change.id), existing.windowId).pipe(
           Effect.mapError((failure) => new BadRequestError({ message: failure.message })),
         );
-        return yield* viewDto(change, record, existing);
+        return yield* viewDto(change, record, { presence: "attached", live: existing });
       }
       const window = yield* launcher(change, record);
       yield* opened(change, id, window);

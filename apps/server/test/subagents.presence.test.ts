@@ -7,6 +7,7 @@ import { Effect } from "effect";
 import { pendingInbound, type SubagentWithMessages } from "@corvi/agents/instance";
 import { readInstance, writeRecord } from "@corvi/agents/node";
 import type { Change } from "@corvi/changes/record";
+import type { SubagentInstanceDto } from "@corvi/contracts/subagents";
 import { changeDir } from "../src/change/server/index.ts";
 import {
   closeSubagent,
@@ -100,6 +101,7 @@ for (const { state, arrange, gone, onDisk } of STATES) {
       const awaited = await run(awaitReady(own, { ids: [id], mode: "any", waitMs }));
       expect(awaited.status).toBe(onDisk ? "ready" : "timeout");
       expect(awaited.outcomes).toEqual(onDisk ? [{ id, turn: 1, ...gone } as never] : []);
+      expect(awaited.subagents).toMatchObject([{ id, presence: "unknown", interrupted: false }]);
     }
     // Read again, and the window seen gone: now the state answers.
     presence.readable(own);
@@ -214,14 +216,29 @@ test("an open is refused when the host cannot be read, rather than start a secon
   expect(presence.launches(own)).toBe(1);
 });
 
+test("a create repeated with its key answers with the subagent's window as it is now", async () => {
+  const own = await isolatedChange();
+  const create = (): Promise<SubagentInstanceDto> =>
+    run(createSubagent(own, { profile: REVIEWER, prompt: "x" }, presence.launcher, "create-1"));
+  const { id } = await create();
+  expect(await create()).toMatchObject({ id, presence: "attached" });
+  presence.unreadable(own);
+  expect(await create()).toMatchObject({ id, presence: "unknown" });
+  expect(presence.launches(own)).toBe(1);
+});
+
 test("the strict list fails when the host cannot be read; the page's list still answers", async () => {
   const own = await isolatedChange();
   const id = await liveBusy(own);
+  await run(nextForSubagent(own, id));
   presence.unreadable(own);
   expect(await run(Effect.flip(listSubagentsStrict(own)))).toMatchObject({
     message: "the terminal host does not answer",
   });
-  expect((await run(listSubagents(own))).map((one) => [one.id, one.presence])).toEqual([[id, "detached"]]);
+  // Not "interrupted": its turn may be going on in a window nobody could read.
+  expect(await run(listSubagents(own))).toMatchObject([
+    { id, presence: "unknown", activity: "working", interrupted: false },
+  ]);
 });
 
 test("await wakes on a relayed reply and reports it parked", async () => {

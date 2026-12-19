@@ -26,7 +26,7 @@ import { changeDir } from "../../change/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import type { GlobalExtensionName } from "@corvi/agents/node";
 import { claimIsStale, deliverTyped, markSettled } from "./typed.ts";
-import { endedBySubagent, SubagentPresence, type Ended, type Live } from "./presence.ts";
+import { endedBySubagent, seenWindows, SubagentPresence, type Ended, type SeenWindow } from "./presence.ts";
 import { notify, subscribe } from "./waiters.ts";
 import {
   now,
@@ -302,13 +302,13 @@ export type AwaitInput = {
 /** One target as it stands, for every await's answer: what the orchestrator checks in on. */
 const statusOf = (
   record: SubagentWithMessages,
-  live: Live | undefined,
+  window: SeenWindow,
   ended: Ended | undefined,
 ): SubagentAwaitStatusDto => {
-  const view = viewOf(record, viewInputOf(live), record.messages);
+  const view = viewOf(record, viewInputOf(window), record.messages);
   const turn = latestInboundNumber(record.messages);
   const turnAt = record.messages.find((message) => message.number === turn)?.at;
-  const pane = paneStatusOf(live);
+  const pane = paneStatusOf(window.live);
   return {
     id: record.id,
     presence: view.presence,
@@ -340,7 +340,6 @@ export const awaitReady = (
   input: AwaitInput,
 ): Effect.Effect<SubagentAwaitResponseDto, NotFoundError | BadRequestError, SubagentPresence> =>
   Effect.gen(function* () {
-    const presence = yield* SubagentPresence;
     if (input.turn !== undefined && (!Number.isInteger(input.turn) || input.turn < 1)) {
       return yield* new BadRequestError({ message: "turn needs a positive message number" });
     }
@@ -370,39 +369,27 @@ export const awaitReady = (
     }
     const horizonMs = Math.min(input.waitMs ?? longPollMs(), longPollMs());
 
-    /** The live windows, read strictly: a window the host does not list is gone, so a host that
-     * cannot be read must not read as every window gone. */
-    const livePresence: Effect.Effect<{
-      readonly live: ReadonlyMap<string, Live>;
-      readonly hostRead: boolean;
-    }> = presence.live(change.id).pipe(
-      Effect.map((live) => ({ live, hostRead: true })),
-      Effect.orElseSucceed(() => ({ live: new Map<string, Live>(), hostRead: false })),
-    );
-
     /** The live windows and the records, read once: everything one answer says comes from one
      * snapshot, so its outcomes, `overdue` and `subagents` cannot contradict each other. */
     type Snapshot = {
-      readonly live: ReadonlyMap<string, Live>;
-      /** Whether the host answered: when it did not, `live` is empty without saying anything. */
-      readonly hostRead: boolean;
+      readonly seen: (id: string) => SeenWindow;
       /** How each subagent's last window ended, as the host still knows it. */
       readonly ended: ReadonlyMap<string, Ended>;
       readonly latest: readonly SubagentWithMessages[];
       readonly problems: ReadonlyMap<GlobalExtensionName, string>;
     };
     const snapshot: Effect.Effect<Snapshot, never, SubagentPresence> = Effect.gen(function* () {
-      const { live, hostRead } = yield* livePresence;
+      const seen = yield* seenWindows(change.id);
       const ended = yield* endedBySubagent(change.id);
       const latest = yield* listInstances(changeDir(change));
       const problems = yield* currentExtensionProblems();
-      return { live, hostRead, ended, latest, problems };
+      return { seen, ended, latest, problems };
     });
     /** Every target as it stands in the snapshot, in the order awaited: part of every answer. */
     const statusesIn = (snap: Snapshot): SubagentAwaitStatusDto[] =>
       targets.flatMap((id) => {
         const record = snap.latest.find((one) => one.id === id);
-        return record === undefined ? [] : [statusOf(record, snap.live.get(id), snap.ended.get(id))];
+        return record === undefined ? [] : [statusOf(record, snap.seen(id), snap.ended.get(id))];
       });
 
     if (targets.length === 0) return { status: "timeout", outcomes: [], subagents: [] };
@@ -412,8 +399,7 @@ export const awaitReady = (
     const timedOutIn = (snap: Snapshot): SubagentAwaitResponseDto => {
       const overdue = targets.flatMap((id) => {
         const record = snap.latest.find((one) => one.id === id);
-        const late =
-          record === undefined ? undefined : replyOverdueFor(record, snap.live.get(id), snap.problems);
+        const late = record === undefined ? undefined : replyOverdueFor(record, snap.seen(id), snap.problems);
         // An await for one named turn speaks only of that turn.
         return late === undefined || (input.turn !== undefined && late.turn !== input.turn)
           ? []
@@ -434,16 +420,9 @@ export const awaitReady = (
       Effect.map(snapshot, (snap) => ({ ...response, subagents: statusesIn(snap) }));
 
     type Decision = { readonly outcome?: SubagentAwaitOutcomeDto; readonly targetTurn: number };
-    /** One target's decision from its record (null: it is gone) and its live window: its outcome
-     * when it is settled, and the turn it is on. With a host that could not be read, the window is
-     * not known, so only an answer on disk settles it — never idle, lost, interrupted or failed (the
-     * session may be going on with a failed turn): the wait goes on and the next read decides. */
-    const decideIn = (
-      id: string,
-      record: SubagentWithMessages | null,
-      live: Live | undefined,
-      hostRead: boolean,
-    ): Decision => {
+    /** One target's decision from its record (null: it is gone) and its window: its outcome when it
+     * is settled, and the turn it is on. */
+    const decideIn = (id: string, record: SubagentWithMessages | null, window: SeenWindow): Decision => {
       if (record === null) {
         const outcome = {
           id,
@@ -452,29 +431,21 @@ export const awaitReady = (
         };
         return { outcome, targetTurn: input.turn ?? 0 };
       }
-      const decision = awaitDecisionOf(record, viewInputOf(live), input.turn);
+      const decision = awaitDecisionOf(record, viewInputOf(window), input.turn);
       const targetTurn = input.turn ?? latestInboundNumber(record.messages);
-      // Unread presence leaves only what is on disk: an answer. The other outcomes all read the
-      // window.
-      if (
-        decision === undefined ||
-        (!hostRead && !(decision.status === "ready" && decision.reason === "replied"))
-      ) {
-        return { targetTurn };
-      }
-      return { outcome: { id, ...decision }, targetTurn };
+      return decision === undefined ? { targetTurn } : { outcome: { id, ...decision }, targetTurn };
     };
     /** One target as it is now, read on its own: the park re-reads only its own record. */
-    const decideNow = (id: string): Effect.Effect<Decision> =>
+    const decideNow = (id: string): Effect.Effect<Decision, never, SubagentPresence> =>
       Effect.gen(function* () {
-        const { live, hostRead } = yield* livePresence;
+        const seen = yield* seenWindows(change.id);
         const record = yield* requireInstance(change, id).pipe(Effect.catch(() => Effect.succeed(null)));
-        return decideIn(id, record, live.get(id), hostRead);
+        return decideIn(id, record, seen(id));
       });
 
     /** One subagent's own wait: settled by the read whenever it is ready, woken by the next
      * event, and re-checked on the tick for state the reporter changes without one. */
-    const settleOne = (id: string): Effect.Effect<SubagentAwaitOutcomeDto> =>
+    const settleOne = (id: string): Effect.Effect<SubagentAwaitOutcomeDto, never, SubagentPresence> =>
       Effect.gen(function* () {
         for (;;) {
           // Subscribe before reading anything, and keep the subscription until the step settles:
@@ -524,12 +495,7 @@ export const awaitReady = (
       // A check-in: the state as it is, with no park at all, from one snapshot.
       const snap = yield* snapshot;
       const settled = targets.flatMap((id) => {
-        const { outcome } = decideIn(
-          id,
-          snap.latest.find((one) => one.id === id) ?? null,
-          snap.live.get(id),
-          snap.hostRead,
-        );
+        const { outcome } = decideIn(id, snap.latest.find((one) => one.id === id) ?? null, snap.seen(id));
         return outcome === undefined ? [] : [outcome];
       });
       if (input.mode === "all" ? settled.length === targets.length : settled.length > 0) {
@@ -553,7 +519,9 @@ export const awaitReady = (
       return yield* withStatus(settledAs(settled.value));
     }
     const raced =
-      waits.length > 1 ? Effect.raceAll(waits) : (waits[0] as Effect.Effect<SubagentAwaitOutcomeDto>);
+      waits.length > 1
+        ? Effect.raceAll(waits)
+        : (waits[0] as Effect.Effect<SubagentAwaitOutcomeDto, never, SubagentPresence>);
     const result = yield* raced.pipe(Effect.timeoutOption(horizonMs));
     if (result._tag === "None") return yield* timedOut;
     return yield* withStatus({ status: result.value.status, outcomes: [result.value] });
