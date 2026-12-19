@@ -508,6 +508,40 @@ export function ReviewIcon({ title }: { title: string }): JSX.Element {
   );
 }
 
+/** Put a side pane away: a pane with an arrow into its side. Decorative: the button it sits in carries the name. */
+export function CollapsePaneIcon(): JSX.Element {
+  return (
+    <svg
+      {...size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2.5 3h11v10h-11zM6 3v10M11 6 9 8l2 2" />
+    </svg>
+  );
+}
+
+/** Bring a side pane back: a pane with an arrow out of its side. Decorative: the button it sits in carries the name. */
+export function ExpandPaneIcon(): JSX.Element {
+  return (
+    <svg
+      {...size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2.5 3h11v10h-11zM6 3v10M9 6l2 2-2 2" />
+    </svg>
+  );
+}
+
 /** Give a view the whole page: two arrows out to the corners. Decorative: the button it sits in carries the name. */
 export function MaximizeIcon(): JSX.Element {
   return (

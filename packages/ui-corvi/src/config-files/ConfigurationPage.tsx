@@ -9,10 +9,13 @@
  * what the menus do is `configActions.ts`'s. A move within a place that other files, settings or
  * changes name asks first whether to rewrite those names. A checkout's own `.corvi/` is edited in
  * its change's Files tab. */
-import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type JSX, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { FileEntry } from "@corvi/ui-file-browser/browser";
 import type { ConfigFileTarget, LeaveGuard } from "../app-root/navigation.ts";
+import { CollapseButton, CollapsedRail, useCollapsiblePane } from "../app-root/ui/CollapsiblePane.tsx";
+import { ResizeHandle, useResizeEdge } from "../app-root/ui/ResizeEdge.tsx";
+import { useLeaderGroup } from "../app-root/keyboard/leader.tsx";
 import { PageChrome } from "../app-root/ui/PageChrome.tsx";
 import { useAvailability, useSourceOwner } from "../app-root/sources/sources.ts";
 import { FileBrowserPane } from "../file-browser/FileBrowserPane.tsx";
@@ -38,6 +41,18 @@ import { editorFor } from "./editors.tsx";
 import { useRewriteQuestion } from "./MoveReferencesDialog.tsx";
 import { ImportSkillsDialog, type SkillImportTarget } from "./ImportSkillsDialog.tsx";
 import { useOpenConfigFile } from "./useOpenConfigFile.ts";
+
+/** Whether the file tree is put away, remembered between visits. */
+const TREE_PANE_KEY = "corvi:configuration-tree";
+const TREE_NAME = "the configuration files";
+
+/** The tree's width, remembered too. The stylesheet's `.configuration-panes` holds a stored one to the
+ * same: the editor keeps `EDITOR_MIN`, and the gap is between them. */
+const TREE_WIDTH_KEY = "corvi:configuration-tree-width";
+const TREE_DEFAULT = 280;
+const TREE_MIN = 200;
+const EDITOR_MIN = 400;
+const PANES_GAP = 16;
 
 export function ConfigurationPage({
   onGuard,
@@ -161,6 +176,24 @@ export function ConfigurationPage({
     [openFile, openEntry],
   );
   const back = trail.at(-1);
+  const tree = useCollapsiblePane(TREE_PANE_KEY);
+  const panes = useRef<HTMLDivElement>(null);
+  const edge = useResizeEdge({
+    pref: TREE_WIDTH_KEY,
+    initial: TREE_DEFAULT,
+    min: TREE_MIN,
+    side: "left",
+    room: () => {
+      if (panes.current === null) return null;
+      const { left, width } = panes.current.getBoundingClientRect();
+      return {
+        fixed: left,
+        clamp: (wanted) => Math.max(TREE_MIN, Math.min(wanted, width - EDITOR_MIN - PANES_GAP)),
+      };
+    },
+  });
+  // The key the Files tab's list has too; the browser's own controls take the row before it.
+  useLeaderGroup("configuration-tree", "l", () => [{ kind: "target", element: tree.button.current }]);
   return (
     <section className="page configuration-page">
       <PageChrome title="Configuration">
@@ -192,8 +225,14 @@ export function ConfigurationPage({
           ))}
         </ul>
       )}
-      <div className="configuration-panes">
-        <div className="configuration-tree">
+      <div
+        className={tree.collapsed ? "configuration-panes collapsed" : "configuration-panes"}
+        ref={panes}
+        style={{ "--configuration-tree-width": `${edge.width}px` } as CSSProperties}
+      >
+        {tree.collapsed && <CollapsedRail pane={tree} name={TREE_NAME} />}
+        {/* Hidden, not unmounted, so the tree comes back with its folders and filter as they were. */}
+        <div className="configuration-tree" hidden={tree.collapsed}>
           <FileBrowserPane
             leaderGroup="configuration"
             label="Configuration files"
@@ -237,7 +276,9 @@ export function ConfigurationPage({
               });
             }}
           />
+          {!tree.collapsed && <CollapseButton pane={tree} name={TREE_NAME} />}
         </div>
+        {!tree.collapsed && <ResizeHandle edge={edge} label="Resize the configuration files" />}
         <div className="configuration-editor">
           {open === null ? (
             <p className="hint">Open a file to edit it.</p>

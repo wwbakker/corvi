@@ -54,6 +54,7 @@ export function FileEditor({
   fields,
   form,
   aside,
+  pathShown = false,
 }: {
   file: EditorFile;
   /** The text as written so far. */
@@ -76,12 +77,17 @@ export function FileEditor({
   form?: (props: FormProps) => JSX.Element;
   /** Beside the form or text, on the left: a kind's navigator. */
   aside?: JSX.Element;
+  /** The host shows the file's path already: it is not said again here. */
+  pathShown?: boolean;
 }): JSX.Element {
   const [caret, setCaret] = useState(1);
   const [docs, setDocs] = useState<boolean>(() => getPref(docsKey) !== "closed");
   const [view, setView] = useState<"form" | "text">(() => (getPref(VIEW_PREF) === "form" ? "form" : "text"));
   const [formField, setFormField] = useState<string | undefined>(undefined);
   const textExtensions = useMemo(() => [frontmatterFields(fields)], [fields]);
+  const problems = file.problems ?? [];
+  const warnings = file.warnings ?? [];
+  const separator = pathShown ? "" : " — ";
   const choose = (next: "form" | "text"): void => {
     setView(next);
     // A new text view's caret starts on line 1, and only a move is reported.
@@ -115,13 +121,23 @@ export function FileEditor({
           {docs ? "Hide docs" : "Show docs"}
         </button>
       </EditorChrome>
-      <p className="hint">
-        <code>{file.path}</code>
-        {file.problems && file.problems.length > 0 && <> — {file.problems.join("; ")}</>}
-        {file.warnings && file.warnings.length > 0 && (
-          <span className="file-editor-warnings"> — {file.warnings.join("; ")}</span>
-        )}
-      </p>
+      {(!pathShown || problems.length > 0 || warnings.length > 0) && (
+        <p className="hint">
+          {!pathShown && <code>{file.path}</code>}
+          {problems.length > 0 && (
+            <>
+              {separator}
+              {problems.join("; ")}
+            </>
+          )}
+          {warnings.length > 0 && (
+            <span className="file-editor-warnings">
+              {problems.length > 0 ? " — " : separator}
+              {warnings.join("; ")}
+            </span>
+          )}
+        </p>
+      )}
       <div className="file-editor-body">
         {aside}
         {view === "form" ? (

@@ -35,13 +35,34 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(200px, 280px) minmax(0, 1fr);
+  /* The width the edge was dragged to, as far as the editor's minimum allows (`EDITOR_MIN`,
+     ConfigurationPage.tsx). The edge and the gaps beside it are 16px. */
+  grid-template-columns:
+    max(200px, min(var(--configuration-tree-width, 280px), calc(100% - 416px))) 6px
+    minmax(0, 1fr);
+  gap: 5px;
+}
+.configuration-panes.collapsed {
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 16px;
 }
 .configuration-tree {
+  position: relative;
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+.configuration-tree[hidden] {
+  display: none;
+}
+/* The button that hides the tree, at the end of the address bar's row. */
+.configuration-tree .fb-address {
+  margin-right: 30px;
+}
+.configuration-tree > .pane-toggle {
+  position: absolute;
+  top: 4px;
+  right: 0;
 }
 .configuration-editor {
   min-width: 0;
@@ -74,6 +95,15 @@
   .configuration-panes {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(120px, 30vh) auto;
+    gap: 16px;
+  }
+  .configuration-panes > .resize-edge {
+    display: none;
+  }
+  .configuration-panes.collapsed {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    gap: 4px;
   }
   /* The template editor, stacked, scrolls inside itself at the window's height. */
   .configuration-editor .workflow-editor {

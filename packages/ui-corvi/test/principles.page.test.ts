@@ -8,8 +8,8 @@ import { usePageHarness } from "./page/harness.ts";
 
 /**
  * A design principle or decision in the Configuration view: the tree of every one the file sees
- * beside its card — roots first by priority, each decision under its first parent with its others
- * as badges, filtered, walked by keys — the card's `because` edited into the draft, and a child
+ * beside its card — roots first by priority, each decision under its first parent with all it
+ * follows from on a second line, filtered, walked by keys — the card's `because` edited into the draft, and a child
  * decision added that follows from the open one. The server's own index and rename are
  * `apps/server/test/fileApiRoots.test.ts`'s.
  */
@@ -54,6 +54,12 @@ const WORKSPACES = {
   platform: "linux",
 } as WorkspacesResponseDto;
 
+/** The tree beside the editor rather than above it: the docs closed, so two columns fit. */
+const beside = async (page: Page): Promise<void> => {
+  await page.getByRole("button", { name: "Hide docs" }).click();
+  await page.locator(".principles-tree + .resize-edge").waitFor({ timeout: budget(5_000) });
+};
+
 const openFiles = async (
   extra: readonly (readonly [string, string])[] = [],
 ): Promise<{ page: Page; files: FakeConfigFiles; requests: readonly string[] }> => {
@@ -84,7 +90,7 @@ const rowNames = (page: Page): Promise<string[]> =>
       rows.map((row) => {
         const name = row.querySelector(".principles-name")?.textContent ?? "";
         const level = row.getAttribute("aria-level") ?? "";
-        const also = [...row.querySelectorAll(".principles-also")].map(
+        const also = [...row.querySelectorAll(".principles-parent")].map(
           (one) => one.textContent?.trim() ?? "",
         );
         return [`${level}:${name}`, ...also].join(" ");
@@ -96,7 +102,12 @@ test.skipIf(!usable)(
   "the tree shows every principle and decision the file sees, each under its first parent, the open one's ancestors lit",
   async () => {
     const { page, requests } = await openFiles();
-    expect(await rowNames(page)).toEqual(["1:simplicity", "2:files ↖ local", "3:typed", "1:local"]);
+    expect(await rowNames(page)).toEqual([
+      "1:simplicity",
+      "2:files ↖ simplicity ↖ local",
+      "3:typed ↖ files",
+      "1:local",
+    ]);
     // The others' text came with the index: only the open file was read by itself.
     expect(requests.filter((path) => path !== "principles/decisions/files.decision.md")).toEqual([]);
     const openRow = tree(page).locator(".principles-row.open");
@@ -110,13 +121,13 @@ test.skipIf(!usable)(
     await tree(page).getByLabel("filter principles and decisions").fill("extension");
     await until(
       async () => (await rowNames(page)).join("|"),
-      "1:simplicity|2:files ↖ local|3:typed",
+      "1:simplicity|2:files ↖ simplicity ↖ local|3:typed ↖ files",
       budget(5_000),
     );
     await tree(page).getByLabel("filter principles and decisions").fill("");
 
-    // A badge opens the other parent.
-    await tree(page).locator(".principles-also", { hasText: "local" }).click();
+    // A parent on the second line opens.
+    await tree(page).locator(".principles-parent", { hasText: "local" }).click();
     await until(async () => editorPath(page).innerText(), "principles/local.principle.md", budget(10_000));
   },
   60_000,
@@ -178,7 +189,11 @@ test.skipIf(!usable)(
     const made = "principles/decisions/readable-names.decision.md";
     await until(async () => files.text(HOME, made)?.includes("  - id: files\n"), true, budget(10_000));
     await until(async () => editorPath(page).innerText(), made, budget(10_000));
-    await until(async () => (await rowNames(page)).includes("3:readable-names"), true, budget(10_000));
+    await until(
+      async () => (await rowNames(page)).includes("3:readable-names ↖ files"),
+      true,
+      budget(10_000),
+    );
 
     // A name already taken is said, and the file there is kept.
     const typed = files.text(HOME, "principles/decisions/typed.decision.md");
@@ -201,7 +216,7 @@ test.skipIf(!usable)(
     await page
       .locator(".principles-card-problems", { hasText: "summary: one sentence is required" })
       .waitFor();
-    expect(await rowNames(page)).toContain("3:readable-names");
+    expect(await rowNames(page)).toContain("3:readable-names ↖ files");
   },
   60_000,
 );
@@ -256,6 +271,115 @@ test.skipIf(!usable)(
       budget(10_000),
     );
     await until(async () => stale.locator(".principles-warning").count(), 0, budget(10_000));
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a decision's name is above what it follows from and cut by nothing beside it, its icon between the lines",
+  async () => {
+    const name = "design-principles-tree";
+    const { page } = await openFiles([
+      [
+        `principles/${name}.decision.md`,
+        decision("Follows from three.", [
+          ["simplicity", "One."],
+          ["local", "Two."],
+          ["files", "Three."],
+        ]),
+      ],
+    ]);
+    await beside(page);
+    const measure = (): Promise<{
+      readonly cut: boolean;
+      readonly summary: number;
+      readonly below: boolean;
+      readonly offCentre: number;
+      readonly parents: number;
+      readonly past: boolean;
+    }> =>
+      tree(page)
+        .locator(".principles-row", { hasText: name })
+        .evaluate((row) => {
+          const box = (selector: string): DOMRect => {
+            const found = row.querySelector(selector);
+            if (found === null) throw new Error(`no ${selector}`);
+            return found.getBoundingClientRect();
+          };
+          const label = row.querySelector<HTMLElement>(".principles-name");
+          const whole = row.getBoundingClientRect();
+          const icon = box(".principles-icon");
+          return {
+            cut: label === null || label.scrollWidth > label.clientWidth,
+            summary: box(".principles-summary").width,
+            below: box(".principles-parents").top >= box(".principles-name").bottom,
+            offCentre: Math.abs(icon.top + icon.height / 2 - (whole.top + whole.height / 2)),
+            parents: row.querySelectorAll(".principles-parent").length,
+            past: box(".principles-parents").right > whole.right,
+          };
+        });
+    // Whole at the tree's own width, beside as much of the summary as fits.
+    expect(await measure()).toMatchObject({ cut: false, below: true, parents: 3, past: false });
+
+    // Dragged past its minimum, the tree stays at it.
+    const handle = page.locator(".principles-tree + .resize-edge");
+    const at = await handle.boundingBox();
+    if (at === null) throw new Error("the tree has no edge");
+    await page.mouse.move(at.x + at.width / 2, at.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(at.x - 400, at.y + 100, { steps: 4 });
+    await page.mouse.up();
+    await until(async () => Math.round((await tree(page).boundingBox())?.width ?? 0), 220, budget(5_000));
+
+    const laid = await measure();
+    expect(laid).toMatchObject({ below: true, parents: 3, past: false });
+    // A wide font may not fit the name here: then the summary has given it all its room.
+    if (laid.cut) expect(laid.summary).toBeLessThanOrEqual(1);
+    expect(laid.offCentre).toBeLessThanOrEqual(1);
+
+    // The icon is part of the row, which opens its file.
+    const icon = await tree(page)
+      .locator(".principles-row", { hasText: name })
+      .locator(".principles-icon")
+      .boundingBox();
+    if (icon === null) throw new Error("the row has no icon");
+    await page.mouse.click(icon.x + icon.width / 2, icon.y + icon.height / 2);
+    await until(async () => editorPath(page).innerText(), `principles/${name}.decision.md`, budget(10_000));
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the tree is sized by its edge and put away, kept for the next file and over a reload",
+  async () => {
+    const { page } = await openFiles();
+    await beside(page);
+    const width = async (): Promise<number> => Math.round((await tree(page).boundingBox())?.width ?? 0);
+    const handle = page.locator(".principles-tree + .resize-edge");
+    await until(width, 300, budget(5_000));
+    await handle.press("ArrowRight");
+    await until(width, 316, budget(5_000));
+    const opened = async (path: string): Promise<void> => {
+      await openConfigFile(page, path);
+      await until(async () => editorPath(page).innerText(), path.slice("default/".length), budget(10_000));
+    };
+    await opened("default/principles/local.principle.md");
+    await until(width, 316, budget(5_000));
+
+    await page.getByRole("button", { name: "Hide the principles and decisions" }).click();
+    const show = page.getByRole("button", { name: "Show the principles and decisions" });
+    await show.waitFor({ timeout: budget(5_000) });
+    expect(await handle.count()).toBe(0);
+    expect(await width()).toBeLessThan(40);
+    await opened(FILES);
+    await show.waitFor({ timeout: budget(5_000) });
+
+    await page.reload();
+    await configRow(page, "default").waitFor({ timeout: budget(15_000) });
+    await openConfigFile(page, FILES);
+    await show.click();
+    await until(width, 316, budget(10_000));
+    expect((await rowNames(page)).length).toBe(4);
   },
   60_000,
 );

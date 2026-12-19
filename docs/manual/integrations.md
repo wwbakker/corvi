@@ -70,7 +70,8 @@ The **Files** tab has a list on the left, in two tabs, and what you pick in it o
 
 Click a tab, or use the arrow keys on it. **Go to file…**, beside them, works from both. Drag the edge
 between the list and the right side to size them, or focus it and use the arrow keys; the width is kept
-for every change. On a narrow page the list is above instead. Coming back to a change's Files tab, from
+for every change. The button at the end of the tabs' row hides the list, leaving a narrow rail with the
+button that shows it again; that is kept for every change too. On a narrow page the list is above instead. Coming back to a change's Files tab, from
 another view or another change, finds the tab and the file or diff you left; a restart or a reload
 starts on Git with nothing open.
 

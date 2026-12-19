@@ -6,17 +6,8 @@ import { promptFields, scriptFields } from "@corvi/scripts-and-prompts/fields";
 import type { FieldSpec } from "@corvi/markdown/fields";
 
 import { FieldDocs } from "../app-root/ui/FieldDocs.tsx";
-import { FileEditor, type EditorFile } from "../app-root/ui/FileEditor.tsx";
-
-type EditorProps = {
-  file: EditorFile;
-  draft: string;
-  notice: string | null;
-  onDraft: (text: string) => void;
-  onSave: () => void;
-  onCancel: () => void;
-  onDelete?: () => void;
-};
+import { FileEditor } from "../app-root/ui/FileEditor.tsx";
+import type { ConfigEditorProps } from "../config-files/editors.tsx";
 
 /** What differs between the two editors. */
 type Kind = {
@@ -59,13 +50,11 @@ const PROMPT_DOCS = docsFor(PROMPT);
 function KindEditor({
   kind,
   Docs,
-  onDelete,
   ...props
-}: EditorProps & { kind: Kind; Docs: (props: DocsProps) => JSX.Element }): JSX.Element {
+}: ConfigEditorProps & { kind: Kind; Docs: (props: DocsProps) => JSX.Element }): JSX.Element {
   return (
     <FileEditor
       {...props}
-      {...(onDelete === undefined ? {} : { onDelete })}
       documentName={kind.name}
       placeholder={kind.placeholder}
       docsKey={`corvi:${kind.name}-docs`}
@@ -75,10 +64,10 @@ function KindEditor({
   );
 }
 
-export function ScriptEditor(props: EditorProps): JSX.Element {
+export function ScriptEditor(props: ConfigEditorProps): JSX.Element {
   return <KindEditor {...props} kind={SCRIPT} Docs={SCRIPT_DOCS} />;
 }
 
-export function PromptEditor(props: EditorProps): JSX.Element {
+export function PromptEditor(props: ConfigEditorProps): JSX.Element {
   return <KindEditor {...props} kind={PROMPT} Docs={PROMPT_DOCS} />;
 }

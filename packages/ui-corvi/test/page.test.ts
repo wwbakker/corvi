@@ -107,6 +107,18 @@ test.skipIf(!usable)(
       .waitFor({ state: "attached", timeout: budget(5_000) });
     expect(await page.locator(".change-main").getAttribute("hidden")).not.toBeNull();
     expect(await page.locator(".change-body > .resize-edge").count()).toBe(0);
+    // It has nothing to maximize, so no header: its button in the strip names it, and hides it.
+    expect(await page.locator(".change-panel-header").count()).toBe(0);
+    const inset = await page.evaluate(() => {
+      const top = (selector: string): number =>
+        document.querySelector(selector)?.getBoundingClientRect().top ?? Number.NaN;
+      return Math.round(top(".local .files") - top(".change-panel"));
+    });
+    expect(inset).toBe(14);
+    await page.locator('.tool-strip .tool-tab[title="Files"]').click();
+    await page.locator(".change-panel").waitFor({ state: "detached", timeout: budget(5_000) });
+    await page.locator('.tool-strip .tool-tab[title="Files"]').click();
+    await page.locator(".local").waitFor({ timeout: budget(5_000) });
 
     // Choosing a window gives the page back to the terminal.
     await page.locator(".window-tab[data-window-index]").first().click();

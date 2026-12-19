@@ -3,37 +3,16 @@
 import { type JSX } from "react";
 import { harnessProfileFields } from "@corvi/agents/fields";
 
-import { FileEditor, type EditorFile } from "../app-root/ui/FileEditor.tsx";
+import { FileEditor } from "../app-root/ui/FileEditor.tsx";
+import type { ConfigEditorProps } from "../config-files/editors.tsx";
 import { HarnessProfileDocs } from "./HarnessProfileDocs.tsx";
 import { useHarnessCatalogFields } from "./catalogFields.ts";
 
-export function HarnessProfileEditor({
-  file,
-  draft,
-  notice,
-  onDraft,
-  onSave,
-  onCancel,
-  onDelete,
-}: {
-  file: EditorFile;
-  draft: string;
-  notice: string | null;
-  onDraft: (text: string) => void;
-  onSave: () => void;
-  onCancel: () => void;
-  onDelete?: () => void;
-}): JSX.Element {
+export function HarnessProfileEditor(props: ConfigEditorProps): JSX.Element {
   const fields = useHarnessCatalogFields(harnessProfileFields);
   return (
     <FileEditor
-      file={file}
-      draft={draft}
-      notice={notice}
-      onDraft={onDraft}
-      onSave={onSave}
-      onCancel={onCancel}
-      {...(onDelete === undefined ? {} : { onDelete })}
+      {...props}
       documentName="harness"
       placeholder="YAML frontmatter for the environment (label, harness, basedOnHarnessProfile, model, effort, instructions, sections), the body for notes."
       docsKey="corvi:harnesses-docs"

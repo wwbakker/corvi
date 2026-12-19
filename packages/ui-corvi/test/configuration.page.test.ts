@@ -714,3 +714,72 @@ test.skipIf(!usable)(
   },
   60_000,
 );
+
+test.skipIf(!usable)(
+  "the file tree is put away and brought back as it was, by mouse and by key, and stays so over a reload",
+  async () => {
+    const { page } = await openConfiguration();
+    await openReview(page);
+    const tree = page.locator(".configuration-tree");
+    const editorWidth = async (): Promise<number> =>
+      (await page.locator(".configuration-editor").boundingBox())?.width ?? 0;
+    const before = await editorWidth();
+    await page.getByRole("button", { name: "Hide the configuration files" }).click();
+    await tree.waitFor({ state: "hidden", timeout: budget(5_000) });
+    expect(await editorWidth()).toBeGreaterThan(before + 200);
+
+    // The hidden browser's keys reach nothing; the rail's brings it back, its folders still open.
+    await page.keyboard.press("Control+Space");
+    await page.keyboard.press("a");
+    await page.keyboard.press("l");
+    await configRow(page, REVIEW).waitFor({ timeout: budget(5_000) });
+
+    await page.getByRole("button", { name: "Hide the configuration files" }).click();
+    await page.reload();
+    await page
+      .getByRole("button", { name: "Show the configuration files" })
+      .waitFor({ timeout: budget(15_000) });
+    expect(await tree.isVisible()).toBe(false);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the file tree is sized by its edge, kept while it is hidden and over a reload",
+  async () => {
+    const { page } = await openConfiguration();
+    const width = async (): Promise<number> =>
+      Math.round((await page.locator(".configuration-tree").boundingBox())?.width ?? 0);
+    const handle = page.locator(".configuration-panes > .resize-edge");
+    await until(width, 280, budget(5_000));
+    const at = await handle.boundingBox();
+    if (at === null) throw new Error("the tree has no edge");
+    await page.mouse.move(at.x + at.width / 2, at.y + 50);
+    await page.mouse.down();
+    // Held at the editor's minimum, and at the tree's.
+    await page.mouse.move(at.x + 900, at.y + 50, { steps: 4 });
+    await until(
+      async () => Math.round((await page.locator(".configuration-editor").boundingBox())?.width ?? 0),
+      400,
+      budget(5_000),
+    );
+    await page.mouse.move(at.x - 250, at.y + 50, { steps: 4 });
+    await until(width, 200, budget(5_000));
+    await page.mouse.up();
+    await handle.press("ArrowRight");
+    await until(width, 216, budget(5_000));
+
+    await page.getByRole("button", { name: "Hide the configuration files" }).click();
+    expect(await handle.count()).toBe(0);
+    await page.getByRole("button", { name: "Show the configuration files" }).click();
+    await until(width, 216, budget(5_000));
+    await page.reload();
+    await configRow(page, "default").waitFor({ timeout: budget(15_000) });
+    await until(width, 216, budget(5_000));
+
+    // Above the editor on a narrow window: no edge to drag.
+    await page.setViewportSize({ width: 600, height: 700 });
+    await handle.waitFor({ state: "hidden", timeout: budget(5_000) });
+  },
+  60_000,
+);
