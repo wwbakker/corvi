@@ -35,11 +35,16 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(200px, 280px) minmax(0, 1fr);
-  gap: 16px;
+  /* The width the edge was dragged to, as far as the editor's minimum allows (`EDITOR_MIN`,
+     ConfigurationPage.tsx). The edge and the gaps beside it are 16px. */
+  grid-template-columns:
+    max(200px, min(var(--configuration-tree-width, 280px), calc(100% - 416px))) 6px
+    minmax(0, 1fr);
+  gap: 5px;
 }
 .configuration-panes.collapsed {
   grid-template-columns: auto minmax(0, 1fr);
+  gap: 16px;
 }
 .configuration-tree {
   position: relative;
@@ -90,6 +95,10 @@
   .configuration-panes {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(120px, 30vh) auto;
+    gap: 16px;
+  }
+  .configuration-panes > .resize-edge {
+    display: none;
   }
   .configuration-panes.collapsed {
     grid-template-columns: minmax(0, 1fr);
