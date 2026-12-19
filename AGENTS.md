@@ -72,7 +72,7 @@ dependency graph ([testing](docs/guides/testing.md)). Use `bun run test`, not ba
 script isolates data and cleans up owned test resources. Report failures and skips honestly.
 The full suite takes about ten minutes, longer than an agent shell's foreground limit: run it in the
 background and wait for it. Do not save sources while it runs: it builds the page bundle first, and
-its page tests refuse a bundle older than its sources ("apps/web/dist is stale").
+its page tests refuse a bundle that is not what its sources make ("apps/web/dist is stale").
 A fresh checkout or worktree needs `bun run setup` first (dependencies, Playwright's Chromium and
 the Electron binary; quick and safe to repeat). Corvi runs it in the new worktrees it makes for a change
 (creation, a repository added later, a retried checkout, a reopen), in a window of its own

@@ -374,7 +374,8 @@ from a Linux run.
 
 One environment trap around the page tests. The bundle one no longer fails silently: page tests
 serve the built bundle, so a bare `bun test` after an edit runs `apps/web/dist` as it was — the
-page tests refuse a stale bundle (`requireFreshWebBundle`) and name the build that fixes it
+page tests refuse a bundle that is not what the sources make (`requireFreshWebBundle`; a touched file
+changes nothing, an edit in any bundled package does) and name the build that fixes it
 (`bun run build:web`; `bun run test` builds when the run has a browser test, or when there is
 no bundle yet — a run of server or package unit tests reuses the bundle there is, since they only
 need a page to serve).

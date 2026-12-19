@@ -7,9 +7,9 @@ import { withoutPaneVariables } from "@corvi/test-support/isolation";
 import { testTempDir } from "@corvi/test-support/temp";
 
 /**
- * An agent's look at a UI change, scripted: start a sandbox (`--json`), shoot it, stop it. The shots
- * are of the two surfaces only a running instance has, which the catalog's own check
- * (`screenCatalog.page.test.ts`) cannot show.
+ * An agent's look at a UI change, scripted: start a sandbox (`--json`), shoot it, stop it. Among the
+ * shots is the terminal, the one surface only a running instance has, which the catalog's own check
+ * (`screenCatalog.page.test.ts`) cannot show; the sandbox's change has no window until it is shot.
  */
 
 const REPO = join(import.meta.dir, "..", "..", "..");
@@ -43,8 +43,7 @@ let cwd: string | undefined;
 beforeAll(async () => {
   if (!usable) return;
   cwd = await testTempDir("sandbox-shot");
-  // With a window on its change: the terminal page has a shell to attach to.
-  sandbox = Bun.spawn(["bun", "run", "sandbox:server", "--json", "--agents", "done"], {
+  sandbox = Bun.spawn(["bun", "run", "sandbox:server", "--json"], {
     cwd: REPO,
     env: withoutPaneVariables(process.env),
     stdin: "ignore",
@@ -84,11 +83,21 @@ const shoot = (...words: readonly string[]): Promise<{ code: number; output: str
   });
 
 test.skipIf(!usable)(
-  "shot takes the surfaces only a running instance has, of the page these sources make",
+  "shot takes surfaces of a plain sandbox, its terminal included, of the page these sources make",
   async () => {
     const shot = await shoot("change-terminal", "settings-appearance");
     expect(shot).toEqual({ code: 0, output: expect.stringContaining("2 of 2 surfaces written") });
     expect(shot.output).not.toContain("stale-bundle");
+
+    // The change has the window that shot opened now: the next one uses it.
+    const windows = async (): Promise<number> => {
+      const listed = (await (await fetch(`${ready!.url}/api/terminals`)).json()) as Record<string, unknown[]>;
+      return listed["sandbox"]?.length ?? 0;
+    };
+    expect(await windows()).toBe(1);
+    const again = await shoot("change-terminal");
+    expect(again).toEqual({ code: 0, output: expect.stringContaining("1 of 1 surfaces written") });
+    expect(await windows()).toBe(1);
   },
   120_000,
 );

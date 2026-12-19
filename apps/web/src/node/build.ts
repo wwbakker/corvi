@@ -68,6 +68,19 @@ export const bundlePage = async (
   ];
 };
 
+/** Whether a build is the page these sources make: the production one, or the development one that
+ * `--watch` serves. `read` answers the build's file of a name. By content, not by time: a checkout or a
+ * touched file moves a time without changing the page, and an edit in any bundled package counts. */
+export const isCurrentPage = async (read: (name: string) => Promise<Uint8Array>): Promise<boolean> => {
+  const matches = async (development: boolean): Promise<boolean> => {
+    for (const { name, contents } of await bundlePage({ development })) {
+      if (!Buffer.from(await read(name)).equals(contents)) return false;
+    }
+    return true;
+  };
+  return (await matches(false)) || (await matches(true));
+};
+
 /**
  * Build the page into `outDir` (default `apps/web/dist`). The HTML keeps its shape; only two
  * references change: the script is the bundle above, and the icons are the copied files the

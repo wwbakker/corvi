@@ -38,8 +38,7 @@
  * a machine without `az` or `gh` gives, because a `shot` of stub data would be a picture of
  * nothing. The comparison against an earlier revision is `bun run screens` (`scripts/screens/screens.ts`),
  * which shares this walk's capture (`scripts/screens/screen-capture.ts`) and skips this walk's `live`
- * entries (the terminal page and the Appearance section, which need a real shell or the settings
- * tree's own state).
+ * entry (the terminal page, which needs a real shell).
  *
  * Against an isolated instance, never the installed app: a change page opens a terminal, and a
  * change's checkout is where the typed commands run. Chromium because that is what the app is —
@@ -52,7 +51,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { env } from "@corvi/configuration/node";
 import { settleLayout } from "@corvi/test-support/browser";
-import { captureSurface, takeActiveBrowser, type Finding } from "./screen-capture.ts";
+import { captureSurface, reportFindings, takeActiveBrowser, type Finding } from "./screen-capture.ts";
 import { SURFACES, changeRoute, fileNameOf, isChangeSurface, type Surface } from "./screen-catalog.ts";
 import { clickThrough } from "./click-through.ts";
 import { parseShotArgs, selectSurfaces, SHOT_USAGE } from "./shot-args.ts";
@@ -281,16 +280,7 @@ const report = (
     `\n${written.length} of ${walkable} surfaces written to ${OUT}` +
       (skippedCount > 0 ? ` (${skippedCount} skipped)` : ""),
   );
-  if (findings.length === 0) {
-    console.log("no findings");
-  } else {
-    console.log(`${findings.length} finding(s):`);
-    for (const finding of findings) {
-      console.log(
-        `  ${finding.fatal ? "fatal" : "note "}  ${finding.surface}: ${finding.kind}: ${finding.detail}`,
-      );
-    }
-  }
+  reportFindings(findings);
   if (fatal.length > 0) {
     console.log(`\n${fatal.length} surface(s) did not arrive; the command fails.`);
     process.exitCode = 1;

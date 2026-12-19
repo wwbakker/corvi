@@ -65,6 +65,20 @@ export type Finding = {
   readonly pass: "before" | "after";
 };
 
+/** What the walk found, a line each. */
+export const reportFindings = (findings: readonly Finding[]): void => {
+  if (findings.length === 0) {
+    console.log("no findings");
+    return;
+  }
+  console.log(`${findings.length} finding(s):`);
+  for (const finding of findings) {
+    console.log(
+      `  ${finding.fatal ? "fatal" : "note "}  ${finding.surface}${finding.pass === "before" ? " (base)" : ""}: ${finding.kind}: ${finding.detail}`,
+    );
+  }
+};
+
 /** A walk's answers to the reads that need a login or a target this machine may not have. Given
  * by the fixture walk only: a live capture must never photograph stub data. */
 export type BrowserStub = (context: BrowserContext) => Promise<void>;

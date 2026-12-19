@@ -568,8 +568,8 @@ directory, beside any other run.
 want its pages as pictures. It reads `CORVI_URL` (default `http://127.0.0.1:4000`), starts no
 server, gives it no build and stubs nothing, and writes `shots/live/NN-<surface>.png` — so the
 pictures are the instance's own data, including what a machine without `az` or `gh` shows. It
-walks the same list of surfaces as `screens`, plus the two only a running instance has: a
-change's terminal page (typed into its own shell) and the Appearance section of Settings. The
+walks the same list of surfaces as `screens`, plus the one only a running instance has: a
+change's terminal page (typed into its own shell, which it opens when the change has none). The
 change pages need a change on the instance — seed an isolated one — and are skipped, and named in
 the output, when there is none. A brand-new instance is a normal target: a surface whose setup
 needs content it does not have (a script or prompt file to edit, an uncommitted change to review) is
