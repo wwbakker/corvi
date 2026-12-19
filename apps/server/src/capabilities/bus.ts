@@ -1,5 +1,6 @@
 import { Effect, Fiber } from "effect";
 import type { RemoteAvailabilitySnapshotDto } from "@corvi/contracts/availability";
+import type { NoticeDto } from "@corvi/contracts/event-log";
 import type { EventNameDto, SourceEventDto, StreamEventDto } from "@corvi/contracts/events";
 import { runRoute } from "./effect/run.ts";
 import { guard, json } from "./web.ts";
@@ -92,6 +93,11 @@ function forget(client: Client): void {
 export function announce(event: EventNameDto): void {
   forgetWatchedNews(event);
   broadcast(event);
+}
+
+/** Tell the pages something the user should hear of. They decide whether it is shown. */
+export function sendNotice(notice: NoticeDto): void {
+  broadcast("notify", JSON.stringify(notice));
 }
 
 /** Re-emit a remote workspace's event on the local bus, under the one `source` name.

@@ -23,7 +23,7 @@ import {
   type OperationContext,
 } from "../../../apps/cli-and-mcp/src/operations/index.ts";
 import { CliFailure, EXIT } from "../../../apps/cli-and-mcp/src/errors.ts";
-import { runEffect, useOwnChangeRoot, withRuntimeConfig, routeFetchOf } from "../helpers.ts";
+import { loggedKinds, runEffect, useOwnChangeRoot, withRuntimeConfig, routeFetchOf } from "../helpers.ts";
 
 /**
  * A change's questions: asked by its agent through the `inbox` operations, answered by the user
@@ -119,6 +119,9 @@ test("an agent asks, goes on, and reads only the answers that differ from its re
     expect(view.questions.map((one) => one.state)).toEqual(["answered", "answered"]);
     // Only the changed answer is something to tell the agent.
     expect(view.unread).toBe(1);
+    // Sending the same answer again changes nothing, and is no event.
+    await client.questions.answer(id, [{ id: 2, kind: "option", label: "inbox" }]);
+    expect(await loggedKinds(change.id)).toEqual(["change.created", "question.asked", "question.answered"]);
 
     // Any other operation's output ends with the notice, spelled as the surface calls `read`.
     expect(await inboxNoticeFor(operationNamed("inbox.questions"), context)).toBe(

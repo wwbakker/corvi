@@ -39,6 +39,7 @@ import {
   requireInstance,
   type SubagentLauncher,
 } from "./instances.ts";
+import { recordEvent } from "../../event-log/server/record.ts";
 
 /** The longest an `await`/`next` parks before answering "nothing yet": the caller re-issues.
  * `SUBAGENT_LONG_POLL_SECONDS` keeps it under the client's own wait for a response.
@@ -189,6 +190,12 @@ export const recordTurn = (
     // A replayed relay changed nothing: it settled no turn, so it delivers nothing either.
     if (replayed) return message;
     yield* notify(change.id, id, { kind: "reply", id, message });
+    recordEvent({
+      kind: "subagent.replied",
+      change: change.id,
+      title: message.failed === undefined ? `Subagent ${id} replied` : `Subagent ${id} failed`,
+      ...(message.failed === undefined ? {} : { detail: message.failed }),
+    });
     yield* Effect.sync(() => announce("changes"));
     // A typed harness's settled turn is what lets its next message in.
     if (turnsTypedIntoPane(instance.harness)) yield* markSettled(change, id);

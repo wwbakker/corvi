@@ -57,6 +57,8 @@ import {
   type EndedRun,
   type RecordExtra,
 } from "./window-reads.ts";
+import { recordEvent } from "../../event-log/server/record.ts";
+import { SCRIPT_METADATA, terminalName } from "../../event-log/server/terminal-name.ts";
 
 export { placeOf, terminalSocketPath, whereOf };
 
@@ -194,6 +196,7 @@ const openPane = async (
     ...(settings?.subagents === undefined ? {} : { [SUBAGENTS_ENV]: settings.subagents }),
     ...options.env,
   };
+  const metadata = options.metadata ?? {};
   const { incarnation } = await client.open(paneId, {
     cwd: options.cwd ?? dir,
     command: [...command],
@@ -210,6 +213,12 @@ const openPane = async (
       ...(settings === undefined ? {} : { [QUESTIONS_METADATA]: settings.questions }),
       ...options.metadata,
     },
+  });
+  recordEvent({
+    kind: "terminal.opened",
+    ...(owner.role === "change" ? { change: owner.changeId } : { workspace: owner.workspace }),
+    window: windowId,
+    title: `${terminalName({ ...metadata, ...(options.agent === undefined ? {} : { agent: options.agent }) })} opened`,
   });
   // The screen exists for the pane's whole life, not only while a page is attached: a pane opened
   // with no page (a subagent, a command) is fed from the start, so a page attaching later gets a
@@ -331,6 +340,9 @@ export const newWindowRunningAsync = (
           ...(options.announce?.notify === true && options.keepOpen !== true
             ? { [ENDED_RUN_METADATA]: options.announce.label }
             : {}),
+          ...(options.announce === undefined || options.agent !== undefined
+            ? {}
+            : { [SCRIPT_METADATA]: options.announce.label }),
           ...(options.setup === undefined
             ? {}
             : { [SETUP_METADATA.label]: options.setup.label, [SETUP_METADATA.key]: options.setup.key }),

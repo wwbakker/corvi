@@ -49,6 +49,7 @@ import { applyInterfaceSize, interfaceSize, useInterfaceSizeChords, useSteppedSi
 import { ConfigurationPage } from "../config-files/ConfigurationPage.tsx";
 import { FeedbackPage } from "../feedback/FeedbackPage.tsx";
 import { NewFeedbackDialog } from "../feedback/NewFeedbackDialog.tsx";
+import { EventLogPage } from "../event-log/EventLogPage.tsx";
 import { QuestionsPage } from "../questions/QuestionsPage.tsx";
 import { useOpenQuestions } from "../questions/useOpenQuestions.ts";
 import { LeaderProvider, useLeaderActive } from "./keyboard/leader.tsx";
@@ -429,6 +430,8 @@ function App(): JSX.Element {
   // window by the time it is clicked, and it may have gone altogether, which the server answers
   // rather than the page guessing at a position. A notice about a window that closed names none.
   const openWindow = (source: string, change: string, windowId: string): void => {
+    // An event of no change (Corvi started): raising the window was all there was to do.
+    if (change === "") return;
     setView({ name: "change", source, id: change, page: "terminals" });
     if (windowId === "") return;
     pickWindow(source, change, windowId);
@@ -645,6 +648,8 @@ function App(): JSX.Element {
         feedback={view.name === "feedback"}
         onQuestions={() => setView({ name: "questions" })}
         questions={view.name === "questions"}
+        onEvents={() => setView({ name: "events" })}
+        events={view.name === "events"}
         openQuestions={openQuestions}
         onNewFeedback={() => {
           // The narrow window's drawer closes behind a modal, as it does for a page: its own
@@ -777,6 +782,17 @@ function App(): JSX.Element {
                   platform={platform}
                 />
               </fieldset>
+            </WorkspaceSourceContext.Provider>
+          )}
+          {view.name === "events" && (
+            <WorkspaceSourceContext.Provider value={pageSource}>
+              <EventLogPage
+                key={`${pageSource}\u0000${pageAvailability.generation}\u0000${pageWorkspace ?? ""}\u0000events`}
+                workspace={pageWorkspace}
+                windows={terminals.windows}
+                onOpenChange={(source, id) => setView({ name: "change", source, id, page: "plan" })}
+                onOpenWindow={openWindow}
+              />
             </WorkspaceSourceContext.Provider>
           )}
           {view.name === "settings" && (

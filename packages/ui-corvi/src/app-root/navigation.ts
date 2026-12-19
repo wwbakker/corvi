@@ -29,6 +29,7 @@ export type View =
   | { name: "configuration"; open?: ConfigFileTarget }
   | { name: "feedback" }
   | { name: "questions" }
+  | { name: "events" }
   | { name: "ext-page"; id: string; extension: string }
   | { name: "settings" }
   /** The file browser on its own, over files in memory: reached by its URL only. */
@@ -68,6 +69,7 @@ export const TOP_LEVEL_ROUTES = [
   },
   { view: { name: "feedback" }, path: "/feedback" },
   { view: { name: "questions" }, path: "/questions" },
+  { view: { name: "events" }, path: "/events" },
   { view: { name: "settings" }, path: "/settings" },
   { view: { name: "sandbox-file-browser" }, path: "/sandbox/file-browser" },
 ] as const satisfies readonly TopLevelRoute[];

@@ -48,6 +48,7 @@ import { startRequestedAgent } from "../change-workflow/server/agent.ts";
 import { attachOnCreate } from "../change-workflow/server/workflow.ts";
 import { runCreateScriptsFor } from "../scripts-and-prompts/server/run.ts";
 import { announce } from "../capabilities/bus.ts";
+import { recordEvent } from "../event-log/server/record.ts";
 import { repoStates } from "./checkouts.ts";
 import { guard } from "../capabilities/web.ts";
 import { bodyAs, json, withChange } from "../capabilities/web.ts";
@@ -395,6 +396,12 @@ export const patchChange = (
     // The answer is the record that won on disk (with the revision it was given), never the
     // snapshot this edit was decided on.
     const winning = yield* writeChangeAt(next, observed.revision ?? 0).pipe(Effect.mapError(changeError));
+    if (stateChanges)
+      recordEvent({
+        kind: "change.phase",
+        change: winning.id,
+        title: `Moved from ${observed.state ?? "Implementation"} to ${winning.state ?? "Implementation"}`,
+      });
     if (firstStart) {
       // After the write won and outside any checkout lock: a slow Jira never holds up the change,
       // and a failure is logged rather than thrown, so the phase change stands and the ticket

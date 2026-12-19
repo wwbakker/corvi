@@ -361,6 +361,15 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
+    // The Events page: what happened in the workspace, under its day.
+    name: "events",
+    route: "/events",
+    ready: ".event-log-page",
+    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
+      await listLoaded(page, context, ".event-log-page", "/api/event-log");
+    },
+  },
+  {
     // The new-feedback dialog the page's "New" (and the sidebar's feedback icon) opens: the
     // entry's fields, the repositories behind "Edit…", and Cancel beside Add.
     name: "feedback-new",

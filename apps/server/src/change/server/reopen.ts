@@ -21,6 +21,7 @@ import { workspaceOf } from "../../workspace/server/index.ts";
 import { changeShelvesLayer, lifecycleLayer } from "../lifecycle-layer.ts";
 import { provisionRepositories, type RefreshOutcome } from "../provisioning.ts";
 import { changePairs, readChange } from "./store.ts";
+import { recordEvent } from "../../event-log/server/record.ts";
 
 /** What restoring one repository's cancel shelf did. */
 export type RestoredShelf = { readonly repository: string; readonly outcome: ApplyShelfResultDto };
@@ -47,6 +48,11 @@ export const reopenChange = (change: Change): Effect.Effect<Reopened, CorviError
     if (!reopened)
       return yield* new NotFoundError({ message: `${change.id} could not be read back after reopening` });
 
+    recordEvent({
+      kind: "change.reopened",
+      change: change.id,
+      title: `${change.title ?? change.id} was reopened`,
+    });
     const run = yield* provisionRepositories(reopened);
     const restored = yield* shelves.restoreCancelShelves(changeId);
     return {

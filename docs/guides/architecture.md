@@ -406,12 +406,12 @@ boundary becomes clearer, not to reach a file-count or line-count target. Tests 
 package-local implementation details without publishing them.
 
 Browser code lives in `packages/ui-corvi/src`, grouped by feature: `change-page`, `dashboard`,
-`settings`, `terminals`, `wizard` and `workspace` each keep that feature's views, state and
+`event-log`, `settings`, `terminals`, `wizard` and `workspace` each keep that feature's views, state and
 request hooks together, with its browser half under `client/` (at the directory root for
 `wizard`). Where a feature has vocabulary of its own, a `model.ts` beside the half re-exports
 the contract it lives in, as `settings/model.ts` and `workspace/model.ts` do. The server half
 sits in the like-named directory under `apps/server/src` where the feature has one — `settings/server`, `terminals/server`,
-`dashboard/server`, `workspace/server` — and `change-page` and the wizard are answered by the
+`dashboard/server`, `event-log/server`, `workspace/server` — and `change-page` and the wizard are answered by the
 change capability (`apps/server/src/change/server`) instead. Add a deeper group once a
 feature's browser half grows a second distinct concept, the way a package does above.
 A browser feature that stands on its own moves into a UI package, `packages/ui-<feature>`

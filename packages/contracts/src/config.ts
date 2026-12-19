@@ -74,6 +74,9 @@ const settingsFields = {
   repositoriesDirectory: Schema.optional(Schema.String),
   /** Whether a notification plays the system sound. Absent means yes. */
   notificationSound: Schema.optional(Schema.Boolean),
+  /** How each kind of event tells you, by kind (`EVENT_KIND_INFO`). Written as strings: a kind or a
+   * level Corvi does not know is kept and read as not set (`notificationLevelOf`). */
+  notifications: Schema.optional(Schema.Record(Schema.String, Schema.mutableKey(Schema.String))),
   /** Whether right-clicking shows the browser's own menu. Absent means yes. */
   contextMenu: Schema.optional(Schema.Boolean),
   /** What a left click on a link in a terminal does (`LINK_CLICKS`). Written as a string: a value
@@ -234,6 +237,8 @@ export const Resolved = Schema.Struct({
   archiveRoot: Schema.String,
   repositoriesDirectory: Schema.String,
   notificationSound: Schema.Boolean,
+  /** How each kind of event tells you, where a scope says; a kind left out has its default. */
+  notifications: Schema.Record(Schema.String, Schema.mutableKey(Schema.String)),
   contextMenu: Schema.Boolean,
   terminalLinkClick: LinkClickSchema,
   pageLinkClick: LinkClickSchema,

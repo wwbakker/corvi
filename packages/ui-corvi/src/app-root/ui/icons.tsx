@@ -405,6 +405,27 @@ export function QuestionsIcon({ title }: { title: string }): JSX.Element {
   );
 }
 
+/** Events: what happened, as a list along a line of time. */
+export function EventsIcon({ title }: { title: string }): JSX.Element {
+  return (
+    <svg
+      {...size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={title}
+    >
+      <title>{title}</title>
+      <path d="M3.5 2v12" />
+      <path d="M3.5 4h.01M3.5 8h.01M3.5 12h.01" strokeWidth="3.2" />
+      <path d="M7 4h6.5M7 8h4.5M7 12h6.5" />
+    </svg>
+  );
+}
+
 /** Feedback: issues, improvements and ideas logged for this workspace. */
 export function FeedbackIcon({ title }: { title: string }): JSX.Element {
   return (

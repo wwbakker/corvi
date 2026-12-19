@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { isAttentionEdge, wantsYou } from "../src/capabilities/watch.ts";
+import { isAttentionEdge, wantsYou } from "../src/terminals/server/attention.ts";
 
 /** The server notifies on the edge into wanting you. A finished turn that turns into a question
  * without working in between is news too; anything else that stays wanting you is not. */

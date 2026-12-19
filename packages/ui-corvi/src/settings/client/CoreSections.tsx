@@ -1,6 +1,15 @@
 import { type JSX, useEffect, useState } from "react";
 import type { Harness } from "@corvi/contracts/harness-profiles";
 import { DEFAULT_LINK_CLICK, LINK_CLICKS, linkClickOf, type LinkClick } from "@corvi/contracts/config";
+import {
+  EVENT_GROUPS,
+  EVENT_KIND_INFO,
+  kindsOfGroup,
+  notificationLevelOf,
+  NotificationLevelSchema,
+  type EventKind,
+  type NotificationLevel,
+} from "@corvi/contracts/event-log";
 import { apiClient } from "../../app-root/api.ts";
 import {
   CheckField,
@@ -196,12 +205,57 @@ export function EnvironmentSection({
   );
 }
 
+const LEVEL_LABELS: Readonly<Record<NotificationLevel, string>> = {
+  off: "Off",
+  toast: "Message inside Corvi",
+  silent: "Desktop notification, no sound",
+  sound: "Desktop notification with sound",
+};
+
+/** A label inside a sentence: only its first letter changes, since "Corvi" is a name. */
+const midSentence = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1);
+
+/** How one kind of event tells you, in this scope: its own choice, or what it falls back to. */
+function NotificationLevelField({ scope, kind }: { scope: SettingsScope; kind: EventKind }): JSX.Element {
+  const own = scope.value("notifications");
+  const chosen = own?.[kind];
+  const fallback = notificationLevelOf(
+    scope.at === "global" ? undefined : scope.inherited("notifications"),
+    kind,
+  );
+  const choose = (level: string): void => {
+    const { [kind]: _before, ...others } = own ?? {};
+    const next = level === "" ? others : { ...others, [kind]: level };
+    if (Object.keys(next).length === 0) scope.drop("notifications");
+    else scope.set("notifications", next);
+  };
+  return (
+    <label className="notification-level">
+      <span>{EVENT_KIND_INFO[kind].label}</span>
+      <select
+        // A level Corvi does not know is not set.
+        value={chosen !== undefined && Object.hasOwn(LEVEL_LABELS, chosen) ? chosen : ""}
+        onChange={(event) => choose(event.target.value)}
+      >
+        <option value="">
+          {scope.at === "global" ? "Default" : "Global's"} ({midSentence(LEVEL_LABELS[fallback])})
+        </option>
+        {NotificationLevelSchema.literals.map((level) => (
+          <option key={level} value={level}>
+            {LEVEL_LABELS[level]}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export function NotificationsSection({ scope }: { scope: SettingsScope }): JSX.Element {
   return (
     <div className="form">
       <CheckField
         label="Play a sound"
-        hint="When a window starts waiting for you. Whether a notification appears at all is the app's own permission, in System Settings."
+        hint="For the notifications below that have one. Whether a desktop notification appears at all is the app's own permission, in System Settings."
         // The flags are written as they are. In a workspace the flag is one decision more than
         // the global level's, and "use Global's" takes it back.
         checked={scope.value("notificationSound") ?? scope.inherited("notificationSound") ?? true}
@@ -215,6 +269,14 @@ export function NotificationsSection({ scope }: { scope: SettingsScope }): JSX.E
         }
         onChange={(sound) => scope.set("notificationSound", sound)}
       />
+      {EVENT_GROUPS.map((group) => (
+        <fieldset key={group.id} className="notification-group">
+          <legend>{group.label}</legend>
+          {kindsOfGroup(group.id).map((kind) => (
+            <NotificationLevelField key={kind} scope={scope} kind={kind} />
+          ))}
+        </fieldset>
+      ))}
     </div>
   );
 }

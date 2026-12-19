@@ -70,6 +70,7 @@ import { changeOwner, setupRuns } from "../../terminals/server/index.ts";
 import { settingsOf, workspaceOf } from "../../workspace/server/index.ts";
 import { placeIn, writableRoot, writeConfigFile } from "../../config-files/server/write.ts";
 import { nameOf, parseReference } from "@corvi/markdown/scoped";
+import { recordEvent } from "../../event-log/server/record.ts";
 
 /** An operation or a whole-file write the workflow's own rules refuse: the reason a surface can
  * act on, and the words. The route answers it as a 400 that carries both. */
@@ -254,6 +255,27 @@ const arrivedIn = (before: ChangeWorkflow, after: ChangeWorkflow): boolean => {
   );
 };
 
+/** Log a move: work began on a step, or the workflow stopped before one for the user. An edit of the
+ * workflow is neither. */
+const recordMove = (
+  change: Change,
+  before: ChangeWorkflow,
+  after: ChangeWorkflow,
+  arrived: boolean,
+): void => {
+  const halted =
+    after.active &&
+    after.status === "waiting" &&
+    (before.status !== "waiting" || before.current !== after.current);
+  if (!arrived && !halted) return;
+  const step = stepOf(after, after.current)?.label ?? after.current;
+  recordEvent({
+    kind: halted ? "workflow.halted" : "workflow.step",
+    change: change.id,
+    title: halted ? `The workflow halted before "${step}"` : `The workflow is at "${step}"`,
+  });
+};
+
 /** Apply one operation to the file as it is now. `add` resolves its workflow step here, from the
  * change's own scopes, so the copy is whatever the file says at this moment. `arrived` says the
  * operation began work on the current step (see `arrivedIn`): what a step's phase follows. */
@@ -299,7 +321,9 @@ export const operateOn = (
       });
       if (Result.isFailure(next)) return yield* new WorkflowRefused(next.failure);
       const response = yield* store(change, next.success);
-      return { response, arrived: arrivedIn(workflow, next.success) };
+      const arrived = arrivedIn(workflow, next.success);
+      recordMove(change, workflow, next.success, arrived);
+      return { response, arrived };
     }),
   );
 

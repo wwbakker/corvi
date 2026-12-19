@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { EventLogPageDto, LoggedEventDto } from "@corvi/contracts/event-log";
 import { ensureHost, type HostClient } from "@corvi/terminals/node/host-client";
 import { isStale, liveStatusOf, presentStatus, type AgentStatus } from "../src/terminals/server/status.ts";
 import {
@@ -145,6 +146,38 @@ test("an endpoint report presents the host window as an agent, and clear returns
   expect(window?.icon).toBe("terminal");
   expect(window?.attention).toBe(false);
 }, 40_000);
+
+test("what an agent does is logged with no page connected, once per transition", async () => {
+  const { sessionId, incarnation } = await openWindow();
+  const report = async (more: Record<string, unknown>): Promise<void> => {
+    expect((await postStatus({ sessionId, incarnation, name: "pi", ...more })).ok).toBe(true);
+  };
+  await report({ status: "working" });
+  await report({ status: "working" });
+  await report({ status: "waiting", reason: "input", message: "May I?" });
+  await report({ status: "working" });
+  await report({ status: "waiting", reason: "done", message: "All green." });
+  await report({ status: "waiting", reason: "done", message: "All green." });
+  await (await hostClient()).kill(sessionId);
+
+  const events = async (): Promise<readonly LoggedEventDto[]> =>
+    ((await (await fetch(`${url}/api/event-log?change=${id}`)).json()) as EventLogPageDto).events.filter(
+      (event) => event.window === sessionId,
+    );
+  await waitFor(
+    "the terminal's end to be logged",
+    async () => (await events()).some((event) => event.kind === "terminal.ended"),
+    20_000,
+  );
+  expect((await events()).toReversed().map(({ kind, detail }) => [kind, detail])).toEqual([
+    ["terminal.opened", undefined],
+    ["agent.working", undefined],
+    ["agent.input", "May I?"],
+    ["agent.working", undefined],
+    ["agent.done", "All green."],
+    ["terminal.ended", undefined],
+  ]);
+}, 60_000);
 
 test("a dead session's status is not presented, and a reused id starts clean", async () => {
   const { sessionId, incarnation } = await openWindow();

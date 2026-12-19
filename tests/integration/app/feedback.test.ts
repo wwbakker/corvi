@@ -30,6 +30,7 @@ import {
 import { CliFailure, EXIT } from "../../../apps/cli-and-mcp/src/errors.ts";
 import {
   checkoutsOf,
+  loggedKinds,
   runEffect,
   useOwnChangeRoot,
   withRuntimeConfig,
@@ -608,6 +609,7 @@ test("a convert may ask for an agent: without a workflow it says why, and no bod
     // No pickup workflow and no default: the change has no workflow to follow.
     const result = await client.feedback.convert(asked.id, { startAgent: true }, target);
     expect(result.entry.convertedTo).toBe(result.changeId);
+    expect(await loggedKinds(result.changeId)).toEqual(["change.created", "feedback.converted"]);
     expect(result.agentStarted).toBe(false);
     expect(result.agentProblem).toStartWith("the change has no workflow for an agent to follow");
 

@@ -26,6 +26,7 @@ import { lifecycleLayer } from "../lifecycle-layer.ts";
 import { changePairs, readChange, type ChangeRoots } from "./store.ts";
 import { removeEnvironmentState } from "../../harnesses/server/cleanup.ts";
 import { preserveChangeExtensionLinks } from "./extensions.ts";
+import { recordEvent } from "../../event-log/server/record.ts";
 
 /** Names of the repositories whose work would be lost, when that needs asking about first, and
  * what that work is. */
@@ -138,6 +139,11 @@ export const cancelChange = (
       if (!updated)
         return yield* new InternalError({ message: "the cancelled change could not be read back" });
       yield* removeEnvironmentState(change.id);
+      recordEvent({
+        kind: "change.cancelled",
+        change: change.id,
+        title: `${change.title ?? change.id} was cancelled`,
+      });
       return {
         _tag: "Done",
         change: updated,

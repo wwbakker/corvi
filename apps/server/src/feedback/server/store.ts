@@ -33,6 +33,7 @@ import {
 } from "@corvi/contracts/feedback";
 import { messageOf } from "../../capabilities/effect/support.ts";
 import { attachmentName, createFreeFile, streamToFreeFile } from "../../terminals/server/attachments.ts";
+import { recordEvent } from "../../event-log/server/record.ts";
 
 /** An entry id: when it was written (sortable) and four random characters. */
 const ID_SHAPE = /^\d{8}-\d{6}-[a-z0-9]{4}$/;
@@ -251,7 +252,15 @@ export const createFeedback = (
       createdAt: at,
       updatedAt: at,
     };
-    return yield* save(directory, entry);
+    const saved = yield* save(directory, entry);
+    recordEvent({
+      kind: "feedback.created",
+      workspace: saved.metadata.workspace,
+      ...(saved.metadata.changeId === undefined ? {} : { change: saved.metadata.changeId }),
+      title: `Feedback from ${saved.source === "agent" ? (saved.metadata.agent ?? "an agent") : "you"}`,
+      detail: description,
+    });
+    return saved;
   });
 
 /** `value` applied to an optional field: absent keeps, null (or blank) clears. */

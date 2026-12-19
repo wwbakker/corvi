@@ -13,7 +13,8 @@ for you. The workspace switcher sits beside the
 **Workspace** heading, with the pages that belong to that context. A waiting
 agent shows as the change's dot in the list and on its terminal tab, not as an entry of its own.
 Among the pages are **Feedback** and, below it, **Questions**, which counts the questions agents
-asked that you have not answered (see [Questions](#questions)).
+asked that you have not answered (see [Questions](#questions)), and **Events**, what happened (see
+[Events](#events)).
 At the bottom sit Settings — a gear — **New feedback** (see [Feedback](#feedback)), the power control (see [Power down when
 done](terminals.md#power-down-when-done)), the terminal host's restart icon, and the update icon:
 yellow when a new version of the app is waiting, grey when there is none, and absent when this run
@@ -499,6 +500,30 @@ change lists the agent windows opened before it, which follow the new setting on
 
 Nothing waits for your answers. To hold a change back until you have looked, use the workflow: a
 halt before a step, or a user step ([workflows](changes.md#workflows)).
+
+## Events
+
+Below Questions sits **Events** (`/events`): what happened in the workspace, newest first, under the
+day it happened on. An agent started working, is done or needs your input; a subagent was created or
+replied; a terminal opened or ended; a script ended; a change was created, moved to another phase,
+completed, cancelled or reopened; a workflow arrived at a step or halted; questions were asked or
+answered; feedback was written or became a change; and Corvi itself started, which every workspace
+shows. Filter by group (Agents, Terminals, Changes and so on) and by change. Clicking an event opens the terminal it is about, or its
+change once that terminal is gone. The page follows the log while it is open.
+
+The server records the events itself, also while no page is open. They are files on its machine,
+one line of JSON per event and one file per day: `~/.local/state/corvi/events/<day>.jsonl` (the day
+is in UTC), readable only by you, since an event can quote an agent's last message. A day is kept for
+30 days. A remote workspace's events are kept by, and read from, its own server. An agent that reports
+its status only through the terminal's own escape sequence, not through `corvi status`, has no events
+of its own.
+
+`corvi events list` prints the same: in a change's terminal that change's events, in an
+orchestrator's its workspace's, and elsewhere everything. `--everything` lifts that limit, `--change`
+names another change, `--kind` (repeatable) and `--limit` narrow it, and `--json` prints the events as
+data.
+
+Which events also notify you is a setting: see [notifications](terminals.md#attention-notifications).
 
 ## Desktop and browser
 
