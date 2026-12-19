@@ -22,11 +22,13 @@ import {
   type OwnerKey,
   type TerminalOwner,
 } from "./owner.ts";
+import { noteOutput, pruneOutputMarks, type PaneOutput } from "./output-marks.ts";
 import { presentWindow, type PresentedWindow } from "./presenter.ts";
 import {
   prune as pruneRegistry,
   rebuild,
   records as registryRecords,
+  save,
   withRegistryLock,
   type LiveWindow,
   type PaneAgentSession,
@@ -183,7 +185,21 @@ export const listWindowsAsync = (owner: TerminalOwner): Promise<PresentedWindow[
     const key = ownerKey(owner);
     const dir = await dirOf(owner);
     const { live, host } = await liveFor(key);
-    const records = rebuild(key, live);
+    const rebuilt = rebuild(key, live);
+    const presentedPanes = new Map<string, PresentedWindow>();
+    const outputs = new Map<string, PaneOutput>();
+    for (const record of rebuilt) {
+      for (const pane of record.panes) {
+        const session = host.get(pane);
+        if (session === undefined) continue;
+        const own = presentWindow(hostRaw(paneRecord(record, pane), dir, session, statusFor(session)));
+        presentedPanes.set(pane, own);
+        // A subagent's window is no agent's to the presenter, but it repaints like one.
+        const agent = own.agent || session.metadata?.subagentId !== undefined;
+        outputs.set(pane, { incarnation: session.incarnation, lastSeq: session.lastSeq, agent });
+      }
+    }
+    const records = save(key, noteOutput(key, rebuilt, outputs));
     return records.map((record, index) => {
       // A window's label and status come from its active pane; a split window is still one tab.
       const session = host.get(record.activePane) ?? host.get(record.panes[0] ?? "");
@@ -193,24 +209,27 @@ export const listWindowsAsync = (owner: TerminalOwner): Promise<PresentedWindow[
         index,
         ...(agentSessions.length === 0 ? {} : { agentSessions }),
       });
-      // Busy and working are the whole window's: a build or an agent's turn in a pane that is not
-      // focused still runs, and closing the window would end it. `agent` stays the focused pane's,
+      // Busy, working and silent are the whole window's: a build or an agent's turn in a pane that is
+      // not focused still runs, and closing the window would end it. `agent` stays the focused pane's,
       // since it is how the window presents; the power rule reads `working` for the rest.
       const panes = record.panes.flatMap((pane) => {
         const paneSession = host.get(pane);
-        if (paneSession?.alive !== true) return [];
-        return [presentWindow(hostRaw(paneRecord(record, pane), dir, paneSession, statusFor(paneSession)))];
+        const own = presentedPanes.get(pane);
+        if (paneSession?.alive !== true || own === undefined) return [];
+        // Nothing stored (not even a clear) and nothing parsed from OSC: not heard since this server
+        // started. A stale `working` was heard, and reads as the idle agent it presents as.
+        const silent =
+          own.agent &&
+          statusOf(paneSession.id, paneSession.incarnation) === undefined &&
+          paneSession.status === undefined;
+        return [{ busy: own.busy, working: own.working, silent }];
       });
       const whole = {
         ...presented,
         busy: panes.some((pane) => pane.busy),
         working: panes.some((pane) => pane.working),
       };
-      // Nothing stored (not even a clear) and nothing parsed from OSC: not heard since this server
-      // started. A stale `working` was heard, and reads as the idle agent it presents as.
-      const stored = session === undefined ? undefined : statusOf(session.id, session.incarnation);
-      const silent = presented.agent && stored === undefined && session?.status === undefined;
-      return silent ? { ...whole, silent } : whole;
+      return panes.some((pane) => pane.silent) ? { ...whole, silent: true } : whole;
     });
   });
 
@@ -221,10 +240,12 @@ export const allWindowsAsync = async (): Promise<Record<string, PresentedWindow[
   const existing = new Set(changeList.map((change) => change.id));
   // An orchestrator's records are not a change's: they stay while the registry holds them, and
   // go when its window is closed.
-  pruneRegistry((key) => {
+  const ownerExists = (key: OwnerKey): boolean => {
     const owner = ownerOfKey(key);
     return owner.role === "orchestrator" || existing.has(owner.changeId);
-  });
+  };
+  pruneRegistry(ownerExists);
+  pruneOutputMarks(ownerExists);
   const sessions = hostRunning() ? await (await hostClient()).list() : [];
   pruneStatuses(
     new Set(
@@ -319,4 +340,46 @@ export const endedRunsAsync = async (): Promise<EndedRun[]> => {
     });
   }
   return runs;
+};
+
+/** The session metadata that marks a run of an `onCreate` script, which sets a new worktree up: its
+ * label, and its key, which tells two repositories' scripts with one label apart. */
+export const SETUP_METADATA = { label: "setup", key: "setupKey" } as const;
+
+/** Where the latest run of one of a change's `onCreate` scripts is. */
+export type SetupRun = {
+  readonly label: string;
+  readonly window: string;
+  /** `exitCode` is absent when the run was stopped rather than ending itself. */
+  readonly state:
+    | { readonly _tag: "Running" }
+    | { readonly _tag: "Done" }
+    | { readonly _tag: "Failed"; readonly exitCode?: number };
+};
+
+const setupStateOf = (session: SessionInfo): SetupRun["state"] => {
+  if (session.alive) return { _tag: "Running" };
+  if (endedWell(session)) return { _tag: "Done" };
+  const stopped = (session.signal ?? 0) > 0 || session.exitCode === undefined;
+  return { _tag: "Failed", ...(stopped ? {} : { exitCode: session.exitCode }) };
+};
+
+/** The latest run of each `onCreate` script of an owner, from the sessions the host holds: the live
+ * ones, and the ended ones it retains (a bounded number, none across its own restart). Running a
+ * script again replaces how it ended before. */
+export const setupRunsAsync = async (owner: TerminalOwner): Promise<readonly SetupRun[]> => {
+  if (!hostRunning()) return [];
+  const key = ownerKey(owner);
+  const latest = new Map<string, SessionInfo>();
+  for (const session of await (await hostClient()).list()) {
+    const script = session.metadata?.[SETUP_METADATA.key];
+    if (script === undefined || sessionOwnerKey(session) !== key) continue;
+    const before = latest.get(script);
+    if (before === undefined || before.createdAt <= session.createdAt) latest.set(script, session);
+  }
+  return [...latest].map(([script, session]) => ({
+    label: session.metadata?.[SETUP_METADATA.label] ?? script,
+    window: session.metadata?.window ?? session.id,
+    state: setupStateOf(session),
+  }));
 };

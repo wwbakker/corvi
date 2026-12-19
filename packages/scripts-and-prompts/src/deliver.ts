@@ -34,6 +34,8 @@ export type DeliverContext = {
   readonly changeId: string;
   /** Where a started window begins when the active pane has nowhere to ask. */
   readonly changeDir: string;
+  /** The key of the file being delivered. */
+  readonly key: string;
   /** The rendered body: the prompt to paste, or the command to run. */
   readonly text: string;
   /** The change's windows, in index order — the order the selection rule walks. */
@@ -190,6 +192,7 @@ export const deliverScript = (
         ...(script.keepOpen || script.notify !== false
           ? { announce: { label: script.label, notify: script.notify } }
           : {}),
+        ...(script.onCreate ? { setup: { key: context.key, label: script.label } } : {}),
         ...harnessOptions(context),
       };
       const started = yield* sessions.newWindowRunning(changeId, changeDir, text, options);

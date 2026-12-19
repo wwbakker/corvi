@@ -192,15 +192,7 @@ function App(): JSX.Element {
   }, [view]);
   const { reload: reloadSources } = useSources();
   const { changes: everything, error, staleSources, reload } = useChanges();
-  const {
-    workspaces,
-    chosen,
-    choose,
-    current: workspace,
-    ready,
-    platform,
-    reload: reloadWorkspaces,
-  } = useWorkspaces();
+  const { workspaces, chosen, choose, current: workspace, ready, platform } = useWorkspaces();
   // The pages the sidebar offers in this context, from the context's own server: which extensions
   // exist and what they contribute is not the page's to know. Undefined ("All work") is the local
   // server's default context, which is what a request without a workspace gets. A remote
@@ -793,12 +785,11 @@ function App(): JSX.Element {
               onSaved={() => {
                 // A save may have toggled an extension's enablement, which the workspaces carry
                 // and the sidebar's pages answer to — both are asked again — and it may have
-                // changed the right-click menu, which this shell behaves by.
-                reloadWorkspaces();
+                // changed the right-click menu, which this shell behaves by. The workspaces and
+                // the sources are one read: a remote added or retargeted follows with it.
+                reloadSources();
                 reloadPages();
                 reloadSettings();
-                // A save may have added or retargeted a remote workspace: the sources follow.
-                reloadSources();
               }}
             />
           )}

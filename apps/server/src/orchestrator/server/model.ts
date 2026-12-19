@@ -19,17 +19,12 @@ import type {
   OtherWorkingChangeDto,
 } from "@corvi/contracts/orchestrator";
 
+import { inRestartGrace } from "../../terminals/server/restart-grace.ts";
+
 /** How long a change just started counts as working before its agent has said anything. A
  * reporter speaks at its first turn, so without this two starts in a row would both find the
  * same slot free. */
 export const START_GRACE_MS = 60_000;
-
-/** How long after this server started an agent window it has not heard from counts as working.
- * Statuses live in server memory (`terminals/server/status.ts`), so a restart forgets them; a
- * working reporter heartbeats every 20 seconds and a `working` older than a minute is dropped as
- * stale, so a minute after the start every working agent has spoken, and one still silent is not
- * working. Without this a restart would free every slot at once. */
-export const RESTART_GRACE_MS = 60_000;
 
 const oldestFirst = (a: FeedbackEntryDto, b: FeedbackEntryDto): number =>
   a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
@@ -70,6 +65,9 @@ export type ChangeObservation = {
    * waiting as its session starts, before it reads the message it was started on (pi does), and
    * that would end the grace and free the slot of an agent about to work. */
   readonly agentSeenWorking: boolean;
+  /** Whether the agent the orchestrator started in it waits for its worktrees to be set up: it takes
+   * its slot from the start. */
+  readonly agentHeld?: boolean;
   /** When the orchestrator started its agent, while this server remembers it. */
   readonly startedAt?: number;
   /** When one of its agents was last seen working, while this server remembers it: the start of
@@ -100,11 +98,11 @@ export const standingOf = (
   serverStartedAt: number,
 ): ChangeStanding => {
   if (!observation.open) return { state: "done" };
-  if (observation.agentWorking) return { state: "working" };
+  if (observation.agentWorking || observation.agentHeld === true) return { state: "working" };
   const coolingUntil =
     observation.lastWorkingAt === undefined ? undefined : observation.lastWorkingAt + cooldownMs;
   if (coolingUntil !== undefined && now < coolingUntil) return { state: "working", coolingUntil };
-  if (observation.agentSilent && now - serverStartedAt < RESTART_GRACE_MS) return { state: "working" };
+  if (observation.agentSilent && inRestartGrace(now, serverStartedAt)) return { state: "working" };
   if (observation.agentSeenWorking) return { state: "waiting" };
   const inGrace = observation.startedAt !== undefined && now - observation.startedAt < START_GRACE_MS;
   return { state: inGrace ? "working" : "waiting" };

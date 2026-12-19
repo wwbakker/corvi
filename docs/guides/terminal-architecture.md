@@ -118,7 +118,8 @@ composes them). So this half can be tested against a real host without the Corvi
   while the answer is `stale`, because that count is what the restart warning is about.
 - `registry.ts` + `windows.ts` — the persisted registry (`stateDir()/terminal-windows.json`): a
   **window** is an opaque id holding an ordered list of **panes** (host session ids) and an active
-  pane, plus a label, a user-given title, the active flag, order and activity. `label` marks a window
+  pane, plus a label, a user-given title, the active flag, order and activity (`output-marks.ts`: a background window printed
+  since you left it, counted from the host's `lastSeq`; an agent's output does not count). `label` marks a window
   as a script run (`@corvi_command` publishes it); `title` is the name the user gave from the tab,
   deliberately separate so a named shell is still an idle shell. `rebuild` merges the live host
   sessions into the saved records — it adopts a live pane whose metadata names an existing window (a
@@ -218,7 +219,8 @@ servers with each workspace's device token, and serves `GET /api/power` plus the
 routes. A server-owned fiber ticks once a second (a disarmed tick reads nothing) and runs a
 60-second countdown, which `CORVI_POWER_COUNTDOWN_MS` overrides (`0` fires on the next quiet
 tick). The control and the monitor read one server-computed list (`agentStates`), so
-the dialog shows exactly what the power-off waits on; the agent and change reads are strict — a
+the dialog shows exactly what the power-off waits on; within the restart grace
+(`terminals/server/restart-grace.ts`) it counts an agent not heard from as working; the agent and change reads are strict — a
 failed read skips the tick and is never "no agents". The state lives in server memory, and a
 change to it is announced as the `power` event (a remote's arrives under the `source` envelope),
 so an open page refetches `GET /api/power`.

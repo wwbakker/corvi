@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import type { SubagentInstanceDto } from "@corvi/contracts/subagents";
 import type { PresentedWindow } from "../src/terminals/server/index.ts";
 import { agentBlockers, agentStates, isQuiet } from "../src/power/rule.ts";
+import { inRestartGrace, RESTART_GRACE_MS } from "../src/terminals/server/restart-grace.ts";
 
 /** A presented window with only the fields the rule reads made explicit; the rest are the
  * core's defaults. No `icon` means a plain shell, which is not an agent. */
@@ -97,4 +98,24 @@ test("no agents at all is quiet", () => {
   expect(agents).toEqual([]);
   expect(agentBlockers(agents)).toEqual([]);
   expect(isQuiet(agents)).toBe(true);
+});
+
+test("right after a restart a window not heard from counts as working; after the grace it does not", () => {
+  const silent = [window({ label: "orders-api", agent: true, silent: true })];
+  expect(agentStates(silent, [], { restarting: true })).toEqual([{ label: "orders-api", working: true }]);
+  expect(agentStates(silent, [], { restarting: false })).toEqual([{ label: "orders-api", working: false }]);
+  // The default is the plain reading, which the orchestrator's cooldown is counted from.
+  expect(isQuiet(agentStates(silent, []))).toBe(true);
+  // The agent may be in a pane that is not focused, which the window does not present as.
+  const behind = [window({ label: "zsh", silent: true })];
+  expect(isQuiet(agentStates(behind, [], { restarting: true }))).toBe(false);
+  // One that was heard is taken at its word, and a plain shell stays no agent.
+  const heard = [window({ label: "waiting", agent: true }), window({ label: "shell" })];
+  expect(agentStates(heard, [], { restarting: true })).toEqual([{ label: "waiting", working: false }]);
+});
+
+test("the restart grace is the first minute of the server's life", () => {
+  expect(inRestartGrace(1_000, 1_000)).toBe(true);
+  expect(inRestartGrace(1_000 + RESTART_GRACE_MS - 1, 1_000)).toBe(true);
+  expect(inRestartGrace(1_000 + RESTART_GRACE_MS, 1_000)).toBe(false);
 });

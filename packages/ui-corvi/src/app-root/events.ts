@@ -1,3 +1,4 @@
+import { StreamEventSchema, type StreamEventDto } from "@corvi/contracts/events";
 import { useEffect } from "react";
 
 /**
@@ -19,45 +20,19 @@ import { useEffect } from "react";
  * treats the empty payload of an `open` re-emit as "re-read the snapshot" rather than parsing it.
  */
 
-/** The events a page can hear. */
-export type ServerEvent =
-  | "changes"
-  | "windows"
-  | "notify"
-  | "update"
-  | "power"
-  | "feedback"
-  | "questions"
-  | "browser"
-  | "browser-reads"
-  | "source"
-  | "availability";
-
 type Listener = (data: string) => void;
 
 const listeners = new Map<string, Set<Listener>>();
 let source: EventSource | undefined;
 
-function emit(event: ServerEvent, data: string): void {
+function emit(event: StreamEventDto, data: string): void {
   for (const listener of listeners.get(event) ?? []) listener(data);
 }
 
 function connect(): EventSource {
   if (source) return source;
   const opened = new EventSource("/api/events");
-  for (const event of [
-    "changes",
-    "windows",
-    "notify",
-    "update",
-    "power",
-    "feedback",
-    "questions",
-    "browser",
-    "browser-reads",
-    "source",
-    "availability",
-  ] as const) {
+  for (const event of StreamEventSchema.literals) {
     opened.addEventListener(event, (e) => emit(event, (e as MessageEvent).data ?? ""));
   }
   // EventSource reconnects by itself, and what it missed while it was away is exactly what its
@@ -80,7 +55,7 @@ function connect(): EventSource {
  * `onChange` is expected to be stable — a `useCallback` — as it is for every caller here; an
  * identity that changes each render would resubscribe each render.
  */
-export function useServerEvent(event: ServerEvent, onChange: Listener): void {
+export function useServerEvent(event: StreamEventDto, onChange: Listener): void {
   useEffect(() => {
     connect();
     const set = listeners.get(event) ?? new Set<Listener>();

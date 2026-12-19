@@ -4,7 +4,10 @@
  * the Workflow tab. While the workflow is disabled the button stays, muted, to enable it again.
  *
  * Its first entry hands the workflow to the agent: the `workflow` prompt, which it pastes
- * to tell the agent to read the workflow and its current step through Corvi's tools, and go on. */
+ * to tell the agent to read the workflow and its current step through Corvi's tools, and go on.
+ *
+ * While the agent started with the change waits for its setup scripts, a second button beside it says
+ * so, and starts the agent now or drops it. */
 import { type JSX, type RefObject, useState } from "react";
 
 import type { ChangeWorkflow } from "@corvi/contracts/change-workflow";
@@ -47,7 +50,26 @@ export function WorkflowStepButton({
   const state = useChangeWorkflow(changeId);
   const [finishing, setFinishing] = useState<{ outcome?: string } | null>(null);
   const workflow = state.workflow;
-  if (workflow === null) return null;
+  const waitingAgent = state.response?.agentWaits === true && (
+    <Menu
+      className="workflow-agent-waits"
+      label="Agent starts after setup"
+      items={[
+        {
+          label: "Start the agent now",
+          title: "the setup scripts go on beside it",
+          disabled: blocked || state.busy,
+          onSelect: () => void state.waitingAgent("start"),
+        },
+        {
+          label: "Don't start the agent",
+          disabled: blocked || state.busy,
+          onSelect: () => void state.waitingAgent("drop"),
+        },
+      ]}
+    />
+  );
+  if (workflow === null) return waitingAgent || null;
 
   const step = workflow.steps.find((one) => one.id === workflow.current);
   const label = workflow.status === "finished" ? "Workflow finished" : (step?.label ?? workflow.current);
@@ -57,6 +79,7 @@ export function WorkflowStepButton({
   if (!workflow.active && workflow.status !== "finished") {
     return (
       <>
+        {waitingAgent}
         <Menu
           className="workflow-step off"
           {...(triggerRef === undefined ? {} : { triggerRef })}
@@ -152,6 +175,7 @@ export function WorkflowStepButton({
 
   return (
     <>
+      {waitingAgent}
       <Menu
         className={`workflow-step ${workflow.status}`}
         {...(triggerRef === undefined ? {} : { triggerRef })}

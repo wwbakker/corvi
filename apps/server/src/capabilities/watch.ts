@@ -3,6 +3,7 @@ import { listChanges, readSidecar } from "../change/server/store.ts";
 import { isFinished, PLAN_FILE } from "@corvi/changes/record";
 import { WORKFLOW_FILE } from "@corvi/change-workflow/model";
 import { textRevision } from "./files.ts";
+import type { EventNameDto } from "@corvi/contracts/events";
 import type { AttentionReason } from "@corvi/contracts/terminal";
 import { allWindows, endedRuns } from "../terminals/server/index.ts";
 import { runtimeConfig } from "../workspace/server/index.ts";
@@ -20,18 +21,7 @@ import { runtimeConfig } from "../workspace/server/index.ts";
  * rather than a wrong screen. The one exception is `notify`, which carries the sentence a
  * notification shows — it has no route to re-read.
  */
-export type EventName =
-  | "changes"
-  | "windows"
-  | "notify"
-  | "update"
-  | "power"
-  | "feedback"
-  | "questions"
-  | "browser"
-  | "browser-reads";
-
-export type News = { event: EventName; data?: string };
+export type News = { event: EventNameDto; data?: string };
 
 /** How often the server looks. Terminals change under your hands — a command finishes, an agent
  * starts waiting — so this is a fast cadence, paid once for everybody rather than once per open
@@ -42,18 +32,18 @@ const INTERVAL = Schedule.spaced("1.5 seconds");
 export type LastSaid = {
   /** Begin a look, before its read. The answer is called with what was read and says whether that
    * is news, remembering it. */
-  readonly look: (event: EventName) => (payload: string) => boolean;
+  readonly look: (event: EventNameDto) => (payload: string) => boolean;
   /** Forget one event, so that the next look says it again. A look already begun may have read the
    * state from before, so it is not news and is not remembered: the next one would find that state
    * again and stay quiet, leaving the pages with what was announced in between. */
-  readonly forget: (event: EventName) => void;
+  readonly forget: (event: EventNameDto) => void;
   readonly clear: () => void;
 };
 
 export const makeLastSaid = (): LastSaid => {
   // Forgetting replaces the entry, which is how a look that began before it can tell.
-  const entries = new Map<EventName, { payload?: string }>();
-  const entryOf = (event: EventName): { payload?: string } => {
+  const entries = new Map<EventNameDto, { payload?: string }>();
+  const entryOf = (event: EventNameDto): { payload?: string } => {
     const entry = entries.get(event) ?? {};
     entries.set(event, entry);
     return entry;
@@ -76,14 +66,14 @@ const lastSaid = makeLastSaid();
 
 /** An action that changes the world itself says so at once; the next look would otherwise stay
  * quiet because it sees the same state the action just announced. */
-export const forgetWatchedNews = (event: EventName): void => lastSaid.forget(event);
+export const forgetWatchedNews = (event: EventNameDto): void => lastSaid.forget(event);
 
 /** One channel of the watcher: read, drop consecutive duplicates (including consecutive failed
  * reads, which `Stream.changes` folds together), and say the event name when there is news.
  *
  * A read that fails — no host yet, a change being written as we look — is not news: it
  * arrives as `Option.none()`, which the stream drops, and the next tick will find it. */
-const channel = (event: EventName, read: Effect.Effect<string, unknown>): Stream.Stream<News> =>
+const channel = (event: EventNameDto, read: Effect.Effect<string, unknown>): Stream.Stream<News> =>
   Stream.fromEffectSchedule(
     Effect.gen(function* () {
       const isNews = lastSaid.look(event);

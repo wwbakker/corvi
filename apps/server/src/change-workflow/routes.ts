@@ -15,6 +15,7 @@ import {
   WorkflowGuidePart,
   WorkflowOperationRequestSchema,
   WorkflowSaveAsRequestSchema,
+  WorkflowWaitingAgentRequestSchema,
   WorkflowWriteRequestSchema,
   type ChangeWorkflowResponseDto,
   type WorkflowPointersDto,
@@ -39,6 +40,7 @@ import {
   workflowOf,
   type WorkflowRefused,
 } from "./server/workflow.ts";
+import { dropHeldStart, startHeldNow } from "./server/held-start.ts";
 
 const GuideQuery = Schema.Struct({ part: WorkflowGuidePart });
 
@@ -126,6 +128,19 @@ export const changeWorkflowRoutes = guard({
           const body = yield* bodyAs(req, WorkflowSaveAsRequestSchema);
           // Saving a step to the catalogue also writes the change's workflow (the step's origin).
           return yield* announced(saveAsTemplate(change, body));
+        }),
+      ),
+  },
+
+  // The agent that waits for the change's setup: open it now, or not at all. With none waiting any
+  // more there is nothing to do, and the answer says so.
+  "/api/changes/:id/workflow/agent": {
+    POST: (req) =>
+      withChange(req.params.id, (change) =>
+        Effect.gen(function* () {
+          const body = yield* bodyAs(req, WorkflowWaitingAgentRequestSchema);
+          yield* body.waiting === "start" ? startHeldNow(change.id) : dropHeldStart(change.id);
+          return yield* announced(workflowOf(change));
         }),
       ),
   },

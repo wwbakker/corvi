@@ -1487,3 +1487,32 @@ blocks: [{ id: g, workflow: elsewhere, label: Group }]
   },
   60_000,
 );
+
+test.skipIf(!usable)(
+  "an agent that waits for setup is named beside the step, and starts now, is dropped, or goes by itself",
+  async () => {
+    const { page, workflow } = await openWorkflow(`/changes/${CHANGE}`);
+    await page.locator("button.workflow-step").waitFor();
+    const waits = page.locator("button.workflow-agent-waits");
+    expect(await waits.count()).toBe(0);
+    for (const [item, asked] of [
+      ["Start the agent now", "start"],
+      ["Don't start the agent", "drop"],
+    ] as const) {
+      workflow.holdAgent(true);
+      await waits.waitFor();
+      expect(await waits.textContent()).toContain("Agent starts after setup");
+      await waits.click();
+      if (process.env.CORVI_WORKFLOW_SHOTS)
+        await page.screenshot({ path: join(process.env.CORVI_WORKFLOW_SHOTS, `agent-${asked}.png`) });
+      await page.getByText(item, { exact: true }).click();
+      await waits.waitFor({ state: "detached" });
+      expect(workflow.agentAsks.at(-1)).toBe(asked);
+    }
+    workflow.holdAgent(true);
+    await waits.waitFor();
+    workflow.holdAgent(false);
+    await waits.waitFor({ state: "detached" });
+    expect(workflow.agentAsks).toEqual(["start", "drop"]);
+  },
+);

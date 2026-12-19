@@ -177,8 +177,16 @@ export const ChangeWorkflowResponseSchema = Schema.Struct({
   problems: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Steps no edge from the start reaches: worth a look, not an error. */
   warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** True while an agent started in the change waits for its setup scripts to end. */
+  agentWaits: Schema.optionalKey(Schema.Boolean),
 });
 export type ChangeWorkflowResponseDto = typeof ChangeWorkflowResponseSchema.Type;
+
+/** What to do with an agent that waits for the change's setup: open it now, or not at all. */
+export const WorkflowWaitingAgentRequestSchema = Schema.Struct({
+  waiting: Schema.Literals(["start", "drop"]),
+});
+export type WorkflowWaitingAgentRequestDto = typeof WorkflowWaitingAgentRequestSchema.Type;
 
 /** One edit or move of a change's workflow. Every surface — the page, the CLI, MCP — sends one of
  * these, and the server applies it to the file as it is now, so two edits cannot overwrite each

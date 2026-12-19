@@ -11,6 +11,7 @@ import {
 } from "./capabilities/runtime.ts";
 import { installRouteRuntime } from "./capabilities/effect/run.ts";
 import { closeEvents, eventsRoutes } from "./capabilities/bus.ts";
+import { dropHeldStarts } from "./change-workflow/server/held-start.ts";
 import { serve, type ServerWebSocket } from "./capabilities/serve.ts";
 import { installLogStamps, logAnswered } from "./capabilities/serverLog.ts";
 import { warnUnknownIntegrations } from "./integrations/index.ts";
@@ -254,6 +255,7 @@ await inAppScope(
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         closeEvents();
+        dropHeldStarts();
         flushScreens();
         closeAttachments();
       }),

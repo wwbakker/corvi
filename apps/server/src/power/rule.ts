@@ -14,14 +14,20 @@ import type { PresentedWindow } from "../terminals/server/index.ts";
  * its presenter says so explicitly (`agent`), never by its glyph or name; subagents come from
  * their own views, whose derived `activity` folds in the stored `inFlight` while a live window
  * carries them — an interrupted (detached) turn reads idle, since it can never settle. A plain
- * shell and a waiting or finished agent are listed but not working. */
+ * shell and a waiting or finished agent are listed but not working.
+ *
+ * `restarting` counts a window with an agent not heard from since the server started (`silent`) as
+ * working too: it may be mid-turn. Only a caller for which a wrong "idle" is worse than a wrong
+ * "working" sets it, and only within the restart grace. */
 export const agentStates = (
   windows: readonly PresentedWindow[],
   subagents: readonly SubagentInstanceDto[],
+  { restarting = false }: { readonly restarting?: boolean } = {},
 ): readonly PowerAgent[] => [
   ...windows
     // `agent` is the focused pane's; `working` counts every pane, so an agent mid-turn in a pane
     // that is not focused is listed too.
+    .map((window) => ({ ...window, working: window.working || (restarting && window.silent === true) }))
     .filter((window) => window.agent || window.working)
     .map((window): PowerAgent => ({ label: window.label, working: window.working })),
   ...subagents.map((subagent): PowerAgent => ({

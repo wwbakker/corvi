@@ -76,7 +76,7 @@ its page tests refuse a bundle older than its sources ("apps/web/dist is stale")
 A fresh checkout or worktree needs `bun run setup` first (dependencies, Playwright's Chromium and
 the Electron binary; quick and safe to repeat). Corvi runs it in the new worktrees it makes for a change
 (creation, a repository added later, a retried checkout, a reopen), in a window of its own
-(`.corvi/scripts/setup.script.md`); a checkout used in place needs it by hand. A server started before
+(`.corvi/scripts/setup.script.md`), which an agent started with the change waits for, and `workflow step` says when it failed or still runs; a checkout used in place needs it by hand. A server started before
 the code it runs was pulled does not know newer scripts yet: restart the app after an update. The runner refuses a checkout that is not set up and
 names it ([testing](docs/guides/testing.md)).
 When you review a change, rely on the checks its author reported: run only the tests that probe

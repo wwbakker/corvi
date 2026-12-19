@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { CorviClient } from "@corvi/client";
 import { apiClient } from "../../app-root/api.ts";
 import { getPref, setPref } from "../../app-root/prefs.ts";
-import { makeRereader, type Rereader } from "../../app-root/sources/reread.ts";
+import { useSources } from "../../app-root/sources/sources.ts";
 import type { Platform } from "@corvi/terminals/model";
 import { DEFAULT_WORKSPACE, type WorkspaceDto } from "@corvi/contracts/config";
 
@@ -35,46 +35,19 @@ const CHOSEN = "corvi:workspace";
  * looking at.
  */
 export function useWorkspaces(): {
-  workspaces: Workspace[];
+  workspaces: readonly Workspace[];
   chosen: string;
   choose: (id: string) => void;
   current: Workspace | undefined;
   ready: boolean;
   platform: Platform;
-  reload: () => void;
 } {
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  const [chosen, setChosen] = useState<string>(() => getPref(CHOSEN) ?? ALL);
-  // Until this is known, no list is shown. A moment of "everything" before the filter arrives
-  // would be a moment of another client's work on the screen, which is the one thing a
+  // The list is the sources' (`SourcesProvider`), so the switcher and the sources cannot disagree.
+  // Until it is known (`ready`), no list is shown. A moment of "everything" before the filter
+  // arrives would be a moment of another client's work on the screen, which is the one thing a
   // workspace exists to prevent.
-  const [ready, setReady] = useState(false);
-  // The server's platform, told once with the workspaces: what the key hints and shortcuts
-  // should assume. "other" until then, which reads as the macOS bindings the UI always had.
-  const [platform, setPlatform] = useState<Platform>("other");
-
-  // Read on mount, and again after the settings page writes them: a context that has just been
-  // renamed should not still be in the switcher under its old name. A failed read is read again
-  // (no workspaces meanwhile is the same as one: everything); nothing else would ask for it. Made
-  // in the effect, so StrictMode's cleanup-and-rerun drives a fresh rereader.
-  const rereader = useRef<Rereader | undefined>(undefined);
-  useEffect(() => {
-    const workspaceList = makeRereader({
-      read: () => apiClient.workspaces.list(),
-      onAnswer: ({ workspaces: next, platform: told }) => {
-        setWorkspaces(next);
-        setPlatform(told);
-      },
-      onSettled: () => setReady(true),
-    });
-    rereader.current = workspaceList;
-    workspaceList.start();
-    return () => {
-      workspaceList.dispose();
-      if (rereader.current === workspaceList) rereader.current = undefined;
-    };
-  }, []);
-  const reload = useCallback((): void => rereader.current?.start(), []);
+  const { workspaces, platform, ready } = useSources();
+  const [chosen, setChosen] = useState<string>(() => getPref(CHOSEN) ?? ALL);
 
   const choose = (id: string): void => {
     setPref(CHOSEN, id);
@@ -91,7 +64,6 @@ export function useWorkspaces(): {
     current,
     ready,
     platform,
-    reload,
   };
 }
 
@@ -166,12 +138,14 @@ export function usePages(
  * Which context a change belongs to. A change that names none belongs to the first context,
  * which is where a change written outside any workspace sits.
  */
-export const workspaceOf = (change: { readonly workspace?: string }, workspaces: Workspace[]): string =>
-  change.workspace ?? workspaces[0]?.id ?? ALL;
+export const workspaceOf = (
+  change: { readonly workspace?: string },
+  workspaces: readonly Workspace[],
+): string => change.workspace ?? workspaces[0]?.id ?? ALL;
 
 /** The changes of one context, or all of them. */
 export const inWorkspace = <T extends { readonly workspace?: string }>(
   changes: T[],
   chosen: string,
-  workspaces: Workspace[],
+  workspaces: readonly Workspace[],
 ): T[] => (chosen === ALL ? changes : changes.filter((c) => workspaceOf(c, workspaces) === chosen));

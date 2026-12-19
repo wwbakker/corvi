@@ -11,6 +11,7 @@
  */
 import type { CorviClient, WireClient } from "@corvi/client";
 import type { WorkspaceDto } from "@corvi/contracts/config";
+import type { Platform } from "@corvi/terminals/model";
 import {
   createContext,
   createElement,
@@ -77,11 +78,20 @@ export const sourcesFrom = (workspaces: readonly WorkspaceDto[]): Source[] => [
     })),
 ];
 
-/** The sources this page talks to, their owner, and the availability the owner has established.
- * One provider, so every consumer shares one request and one gate. */
+/** The workspace list as the local server last answered it, the sources it names, and their owner.
+ * One provider, so every consumer (the switcher too: `useWorkspaces`) shares one request, one
+ * answer and one gate. */
 export type SourcesState = {
+  /** Empty until the list has answered. */
+  workspaces: readonly WorkspaceDto[];
+  /** The server's platform, told with the workspaces: what the key hints and shortcuts should
+   * assume. "other" until then, which reads as the macOS bindings the UI always had. */
+  platform: Platform;
+  /** The local server, then one per remote workspace. The same array until the list is read again. */
   sources: Source[];
+  /** Whether the first read has answered or failed. */
   ready: boolean;
+  /** Read the list again: a settings save may have renamed, added or retargeted a workspace. */
   reload: () => void;
   owner: SourceOwner;
 };
@@ -89,7 +99,11 @@ export type SourcesState = {
 const SourcesContext = createContext<SourcesState | null>(null);
 
 export function SourcesProvider({ children }: { children: ReactNode }): ReactElement {
-  const [sources, setSources] = useState<Source[]>([LOCAL_SOURCE]);
+  const [list, setList] = useState<{ workspaces: readonly WorkspaceDto[]; platform: Platform }>({
+    workspaces: [],
+    platform: "other",
+  });
+  const sources = useMemo(() => sourcesFrom(list.workspaces), [list]);
   const [ready, setReady] = useState(false);
   const ownerRef = useRef<SourceOwner | null>(null);
   if (ownerRef.current === null) {
@@ -107,7 +121,7 @@ export function SourcesProvider({ children }: { children: ReactNode }): ReactEle
   useEffect(() => {
     const workspaceList = makeRereader({
       read: () => apiClient.workspaces.list(),
-      onAnswer: ({ workspaces }) => setSources(sourcesFrom(workspaces)),
+      onAnswer: ({ workspaces, platform }) => setList({ workspaces, platform }),
       onSettled: () => setReady(true),
     });
     rereader.current = workspaceList;
@@ -142,7 +156,11 @@ export function SourcesProvider({ children }: { children: ReactNode }): ReactEle
     owner.refresh();
   }, [owner]);
 
-  return createElement(SourcesContext.Provider, { value: { sources, ready, reload, owner } }, children);
+  return createElement(
+    SourcesContext.Provider,
+    { value: { ...list, sources, ready, reload, owner } },
+    children,
+  );
 }
 
 /** The provider state; throws outside the provider, because there is no defensible fallback for

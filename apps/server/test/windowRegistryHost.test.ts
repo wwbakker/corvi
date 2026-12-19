@@ -15,6 +15,7 @@ import {
   newWindowAsync,
   newWindowHereAsync,
   placeOf,
+  newSubagentWindowAsync,
   newWindowRunningAsync,
   renameWindowAsync,
   writeToPane,
@@ -851,4 +852,42 @@ test("completing/cancelling a change stops its host sessions through the lifecyc
       ),
     budget(15_000),
   );
+}, 60_000);
+
+test("a background shell that prints lights its window until it is selected; an agent's or a subagent's does not", async () => {
+  const change = "REG-OUTPUT";
+  const owner = changeOwner(change);
+  const back = await newWindowAsync(owner, dir);
+  const agent = await newWindowRunningAsync(owner, dir, "while :; do echo busy; sleep 0.1; done", {
+    agent: "pi",
+  });
+  const subagent = await newSubagentWindowAsync(owner, {
+    changeDir: dir,
+    cwd: dir,
+    subagentId: "reviewer",
+    label: "reviewer",
+    command: ["/bin/sh", "-c", "while :; do echo busy; sleep 0.1; done"],
+  });
+  await newWindowAsync(owner, dir); // in front of them all
+  const activityOf = async (id: string): Promise<boolean | undefined> =>
+    (await listWindowsAsync(owner)).find((entry) => entry.id === id)?.activity;
+  const client = await hostClient();
+  const printed = async (id: string): Promise<number> =>
+    (await client.list()).find((session) => session.id === id)?.lastSeq ?? 0;
+  // The prompt has been drawn and read as already there.
+  await waitFor("the background shell at its prompt", async () => (await printed(back.id)) > 0, 15_000);
+  await activityOf(back.id);
+
+  await client.write(back.id, "echo news\n");
+  await waitFor("the bell", async () => (await activityOf(back.id)) === true, 15_000);
+  // The agent's window printed all along, between reads that saw it.
+  for (const id of [agent, subagent]) {
+    const before = await printed(id);
+    await waitFor("the agent to print more", async () => (await printed(id)) > before, 15_000);
+    expect(await activityOf(id)).toBe(false);
+  }
+
+  await selectWindowByIdAsync(owner, back.id);
+  expect(await activityOf(back.id)).toBe(false);
+  await stopHostTerminals(owner);
 }, 60_000);

@@ -188,7 +188,8 @@ export const FeedbackConvertResultSchema = Schema.Struct({
   /** Why the change has no workflow, when the one it was to start on (the entry's pickup
    * workflow, else the workspace's default) could not be attached. The change exists all the same. */
   workflowProblem: Schema.optional(Schema.String),
-  /** Whether an agent was started in the change, when one was asked for. */
+  /** Whether an agent was started in the change, when one was asked for. Its window opens once the
+   * change's setup scripts have ended. */
   agentStarted: Schema.optional(Schema.Boolean),
   /** Why the agent asked for did not start. The change exists all the same. */
   agentProblem: Schema.optional(Schema.String),
