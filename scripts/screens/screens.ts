@@ -8,6 +8,7 @@
  *   bun run screens --headed               # watch it happen
  *   bun run screens --keep                 # say where the fixture is instead of removing it
  *   bun run screens --fail-on-diff         # a pre-release check: any difference is non-zero
+ *   bun run screens --check                # does every surface still arrive? this checkout only
  *
  * What this file is: the comparison walk. It makes the fixture, starts the server that answers
  * it, builds and serves the base revision's page bundle, captures each surface from both sides,
@@ -47,6 +48,15 @@
  *
  * One run at a time: `shots/screens.lock` names the run that holds the fixed fixture and output.
  *
+ * ## The check
+ *
+ * `--check` is the half a machine can judge, and CI runs it
+ * (`tests/integration/e2e/screenCatalog.page.test.ts`): the same fixture, capture and findings on this
+ * checkout alone, with no base, comparison or gallery. It fails on a fatal finding, so a change that
+ * moves what an entry waits for, or what the fixture must hold, hears about it itself. Its fixture,
+ * output and lock are in a temp directory of its own, so it neither waits for nor clears a run's
+ * `shots/`; the pictures of the surfaces that failed go to `CORVI_TEST_ARTIFACTS` when that is set.
+ *
  * ## The fixture
  *
  * A git repository, its commit pinned (dates and identity) so the hash the change shows is the
@@ -62,7 +72,18 @@
  * arrived, a page still drawing a placeholder, a console or page error and a page or tab the
  * server offers without an entry all fail the run; clipping is reported and does not fail yet.
  */
-import { mkdir, readFile, readdir, rename, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  symlink,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PNG } from "pngjs";
@@ -89,26 +110,6 @@ const GIT_DATE = "2026-11-20T09:00:00 +0000";
 const GIT_NAME = "Corvi fixture";
 const GIT_EMAIL = "fixture@corvi.test";
 
-/** The fixture's roots. Fixed on purpose (see the header): a per-run path would be printed by
- * several pages, and the differing path lengths would reflow the cards that print it. Absolute,
- * because the server refuses a relative root and the config file records these paths. */
-const FIXTURE = resolve("shots", "fixture");
-const FIXTURE_CHANGES = join(FIXTURE, "changes");
-const FIXTURE_ARCHIVE = join(FIXTURE, "changes-archive");
-const FIXTURE_CONFIG = join(FIXTURE, "config.json");
-
-/** Where the images go, from the repository root. The finished run's directory, replaced as a
- * whole only once its gallery is complete. */
-const OUT = join("shots", "screens");
-
-/** Where this run writes while it walks: a staging directory beside the published one, so a run
- * that dies before its gallery leaves the previous `OUT` — gallery and all its pictures — intact.
- * The lock makes one fixed staging path safe. */
-const STAGE = join("shots", "screens.next");
-
-/** The run's exclusive lock, beside the fixture it guards. */
-const LOCK = resolve("shots", "screens.lock");
-
 const argv = process.argv.slice(2);
 const has = (name: string): boolean => argv.includes(`--${name}`);
 
@@ -121,6 +122,7 @@ const KNOWN_FLAGS: ReadonlySet<string> = new Set([
   "--headed",
   "--keep",
   "--fail-on-diff",
+  "--check",
 ]);
 const unknownFlag = argv.find((argument) => argument.startsWith("--") && !KNOWN_FLAGS.has(argument));
 if (unknownFlag !== undefined) {
@@ -148,6 +150,11 @@ const against = valueOf("against", "a revision to compare against (e.g. --agains
 const headed = has("headed");
 const keep = has("keep");
 const failOnDiff = has("fail-on-diff");
+const check = has("check");
+if (check && (against !== undefined || failOnDiff)) {
+  console.error("screens: --check compares nothing, so it takes no --against or --fail-on-diff");
+  process.exit(2);
+}
 
 /** The surfaces this walk captures, in catalog order: every entry a fixture can show. A `live`
  * entry needs a running instance (a real shell, the settings tree's own state) and is named in
@@ -180,6 +187,30 @@ const liveOnly = SURFACES.map((surface, index) => ({ surface, index })).filter(
  * the top of the file, because the module makes its own root from the run token as it loads. */
 const { checkoutsOf, startTestServer, stopTestServer, testRun, testTempDir } =
   await import("../../apps/server/test/helpers.ts");
+
+/** Where this run's fixture, output and lock are: the checkout's `shots/`, or the check's own temp
+ * directory, whose pictures nobody compares. */
+const SHOTS = check ? await testTempDir("screens-check") : "shots";
+
+/** The fixture's roots. Fixed on purpose (see the header): a per-run path would be printed by
+ * several pages, and the differing path lengths would reflow the cards that print it. Absolute,
+ * because the server refuses a relative root and the config file records these paths. */
+const FIXTURE = resolve(SHOTS, "fixture");
+const FIXTURE_CHANGES = join(FIXTURE, "changes");
+const FIXTURE_ARCHIVE = join(FIXTURE, "changes-archive");
+const FIXTURE_CONFIG = join(FIXTURE, "config.json");
+
+/** Where the images go, from the repository root. The finished run's directory, replaced as a
+ * whole only once its gallery is complete. */
+const OUT = join(SHOTS, "screens");
+
+/** Where this run writes while it walks: a staging directory beside the published one, so a run
+ * that dies before its gallery leaves the previous `OUT` — gallery and all its pictures — intact.
+ * The lock makes one fixed staging path safe. */
+const STAGE = join(SHOTS, "screens.next");
+
+/** The run's exclusive lock, beside the fixture it guards. */
+const LOCK = resolve(SHOTS, "screens.lock");
 
 /** The services the Azure DevOps page draws, in the shapes its own routes answer with: the list,
  * then each row's environments and newest main build. One settled environment behind main's
@@ -419,6 +450,14 @@ const makeFixture = async (url: string): Promise<void> => {
   await writeFixtureFile(
     join(configDir, "workflow-templates", "daily.workflow.yaml"),
     "label: Daily\nsteps:\n  - { id: plan, step: plan }\n  - { id: implement, step: implement }\nedges:\n  - { from: plan, to: implement }\n",
+  );
+  await writeFixtureFile(
+    join(configDir, "principles", "simplicity.principle.md"),
+    "---\nsummary: Simpler systems are easier to change.\npriority: 1\ncontext: A small team.\n---\nOne clean way in place of four.\n",
+  );
+  await writeFixtureFile(
+    join(configDir, "principles", "decisions", "plain-files.decision.md"),
+    "---\nsummary: Everything is a file you can read.\nfrom:\n  - id: simplicity\n    because: A file needs no tool to inspect.\ncontext: One machine, one user.\n---\nNo database to look after.\n",
   );
   await writeFixtureFile(
     join(configDir, "subagents", "explorer.subagent.md"),
@@ -1224,10 +1263,44 @@ ${sections.join("\n")}
 `;
 };
 
+/** The entries this walk leaves to the live one, named rather than silently absent: what it captured
+ * must not read as the whole catalog. */
+const reportLiveOnly = (): void => {
+  if (liveOnly.length === 0) return;
+  const names = liveOnly.map(({ surface, index }) => fileNameOf(index, surface).replace(/\.png$/, ""));
+  console.log(
+    `\nlive surfaces, not captured here: ${names.join(", ")} — bun run shot captures them against a running instance`,
+  );
+};
+
+/** What the walk found, a line each. */
+const reportFindings = (findings: readonly Finding[]): void => {
+  if (findings.length === 0) {
+    console.log("no findings");
+    return;
+  }
+  console.log(`${findings.length} finding(s):`);
+  for (const finding of findings) {
+    console.log(
+      `  ${finding.fatal ? "fatal" : "note "}  ${finding.surface}${finding.pass === "before" ? " (base)" : ""}: ${finding.kind}: ${finding.detail}`,
+    );
+  }
+};
+
+/** Keep a failed surface's picture where CI uploads it from: the check's own output is removed when it
+ * ends. The capture writes one name when the surface arrived and another when it did not. */
+const keepEvidence = async (image: string): Promise<void> => {
+  const artifacts = process.env.CORVI_TEST_ARTIFACTS;
+  if (artifacts === undefined) return;
+  await mkdir(artifacts, { recursive: true });
+  for (const name of [image, image.replace(/\.png$/, "-failed.png")])
+    await copyFile(join(STAGE, "after", name), join(artifacts, `screens-${name}`)).catch(() => undefined);
+};
+
 const main = async (): Promise<void> => {
   // The revision and the surface selection are decided before the run owns anything, so a refusal
   // leaves the last gallery and the temp base untouched.
-  const base = await resolveBase();
+  const base = check ? undefined : await resolveBase();
   // The run token and its pid-file come first: everything this run makes carries them, so
   // scripts/clean-test.ts can tell its resources from another run's.
   const token = testRun();
@@ -1257,6 +1330,7 @@ const main = async (): Promise<void> => {
     else await rm(FIXTURE, { recursive: true, force: true });
     // A staged run that never reached its gallery is this run's partial output, not a report.
     await rm(STAGE, { recursive: true, force: true });
+    if (check && !keep) await rm(SHOTS, { recursive: true, force: true });
     await removeRunPaths(token, tmp, keep);
     await releaseLock(LOCK, token);
   });
@@ -1266,7 +1340,7 @@ const main = async (): Promise<void> => {
 
   try {
     const headDist = await buildHead(tmp);
-    const built = await buildBase(base, tmp);
+    const built = base === undefined ? undefined : await buildBase(base, tmp);
     // This run writes into its own staging directory. The published one, its gallery and all its
     // pictures stay as they are until this run has a complete gallery to replace them with, so a
     // run killed during the walk leaves the previous report readable rather than images with no
@@ -1291,9 +1365,10 @@ const main = async (): Promise<void> => {
     server = started.server;
     const url = started.url;
     await makeFixture(url);
-    const origin = await serveBase(built.dist, url);
-    baseOrigin = origin;
-    await checkBase(origin, built.dist);
+    if (built !== undefined) {
+      baseOrigin = await serveBase(built.dist, url);
+      await checkBase(baseOrigin, built.dist);
+    }
 
     // The page list is asked of the server before the walk: the base's route table needs it to
     // tell an extension page (`/leftovers`, `/azure-devops`) from the home fallback, and a run that
@@ -1312,8 +1387,8 @@ const main = async (): Promise<void> => {
      * genuine answer only for the overview, and anywhere else it is what a route with no view
      * falls back to. The base bundle may still fail to draw that view for a reason of its own;
      * this answers whether it *has* one, which is what `new` claims. */
-    const baseHasView = (route: string): boolean =>
-      route === "/" || built.routes.viewOf(route, pages).name !== "home";
+    const baseHasView = (routes: BaseRoutes, route: string): boolean =>
+      route === "/" || routes.viewOf(route, pages).name !== "home";
 
     for (const { surface, index } of selected) {
       if (interrupted) break;
@@ -1328,6 +1403,15 @@ const main = async (): Promise<void> => {
         stub: stubFixtureServices,
       });
       findings.push(...after.findings);
+      if (built === undefined || baseOrigin === undefined) {
+        // The check: whether the surface arrived is the whole answer.
+        const failed = after.findings.filter((finding) => finding.fatal);
+        console.log(
+          `${fileNameOf(index, surface).replace(/\.png$/, "")}: ${failed.length === 0 ? "arrived" : "failed"}`,
+        );
+        if (failed.length > 0) await keepEvidence(fileNameOf(index, surface));
+        continue;
+      }
       if (after.path === undefined) {
         rows.push({ surface, index, verdict: { kind: "failed" } });
         continue;
@@ -1335,14 +1419,14 @@ const main = async (): Promise<void> => {
       // A surface the base's route table does not have is new. Capturing it would photograph the
       // home fallback, and a comparison of that against this revision's page would be a diff of
       // two unrelated pictures.
-      if (!baseHasView(surface.route)) {
+      if (!baseHasView(built.routes, surface.route)) {
         rows.push({ surface, index, verdict: { kind: "new" } });
         continue;
       }
       const before = await captureSurface(surface, index, {
         pass: "before",
         out: join(STAGE, "before"),
-        origin: origin.url,
+        origin: baseOrigin.url,
         serverUrl: url,
         change: CHANGE,
         now: NOW,
@@ -1414,6 +1498,13 @@ const main = async (): Promise<void> => {
     }
 
     const fatal = findings.filter((finding) => finding.fatal);
+    if (base === undefined) {
+      console.log(`\n${selected.length} surfaces checked`);
+      reportLiveOnly();
+      reportFindings(findings);
+      if (fatal.length > 0) process.exitCode = 1;
+      return;
+    }
     const changedCount = rows.filter((row) => row.verdict.kind === "changed").length;
     const totalPixels = rows.reduce(
       (sum, row) => sum + (row.verdict.kind === "changed" ? row.verdict.pixels : 0),
@@ -1435,24 +1526,8 @@ const main = async (): Promise<void> => {
         (totalPixels > 0 ? `; ${totalPixels.toLocaleString("en-US")} px differ` : "") +
         (only === undefined ? "" : ` (--only ${only})`),
     );
-    // The entries this walk leaves to the live one, named rather than silently absent: a gallery
-    // of nineteen pictures must not read as the whole catalog.
-    if (liveOnly.length > 0) {
-      const names = liveOnly.map(({ surface, index }) => fileNameOf(index, surface).replace(/\.png$/, ""));
-      console.log(
-        `\nlive surfaces, not compared here: ${names.join(", ")} — bun run shot captures them against a running instance`,
-      );
-    }
-    if (findings.length === 0) {
-      console.log("no findings");
-    } else {
-      console.log(`${findings.length} finding(s):`);
-      for (const finding of findings) {
-        console.log(
-          `  ${finding.fatal ? "fatal" : "note "}  ${finding.surface}${finding.pass === "before" ? " (base)" : ""}: ${finding.kind}: ${finding.detail}`,
-        );
-      }
-    }
+    reportLiveOnly();
+    reportFindings(findings);
     // The gallery is the run's last artefact and is written before the staging directory is
     // published, so what replaces the previous report is a complete one.
     await writeFile(

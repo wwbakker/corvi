@@ -85,10 +85,12 @@ For documentation changes, also check local links and remove references to delet
 Do not claim target boundary checks exist before they are implemented.
 
 When the change affects the UI, look at it before calling it done: start an isolated instance with
-`bun run sandbox:server` (it prints the URL, and the `--stop <root>` command that ends it) and
-capture against it with `CORVI_URL=<url> bun run shot [surface…] [--click <selector>]` — words pick catalog surfaces,
+`bun run sandbox:server` (it prints the URL, and the `--stop <root>` command that ends it; for a
+script, `--json` prints the URL and root as one line, `{"url":"…","root":"…"}`) and capture against it
+with `CORVI_URL=<url> bun run shot [surface…] [--click <selector>]` — words pick catalog surfaces,
 clicks drive the one picked into a state such as a tab or a settings section; `CORVI_HEADED=1`
-when shots come out stale. For agent states (a tab or sidebar icon that is working, done or needs
+when shots come out stale. After a page edit, run the `rebuild:` command it printed: `shot` notes
+`stale-bundle` when the instance still serves the old page. For agent states (a tab or sidebar icon that is working, done or needs
 input), start it with `--agents working,done,input`. For one dialog or surface, `bun run shot:fake <route> --click <selector> --wait <selector>` (`--context` right-clicks, for a menu)
 captures it against the page tests' fake (`--wait` holds the picture until a state is there), with no instance to run, and `--theme <id>` in another theme
 ([interface](docs/manual/interface.md)). Use these rather than a Playwright script of your own:

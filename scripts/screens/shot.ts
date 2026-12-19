@@ -28,7 +28,12 @@
  *
  * Two shots cannot race on `shots/live`: the walk holds `shots/live.lock` (`scripts/screens/screen-lock.ts`).
  *
- * What it is not: a comparison and not a fixture. It starts no server, builds nothing, stubs
+ * A server serves the bundle it was given, so after an edit its pages are the old ones until that
+ * bundle is built again. The walk compares what the instance serves with what these sources make
+ * (`served-bundle.ts`) and says so when they differ, first and again in the report; the pictures are
+ * still taken, since an instance of another checkout is worth a picture too.
+ *
+ * What it is not: a comparison and not a fixture. It starts no server, gives it no build, stubs
  * nothing and compares nothing — the pictures are the instance's own data, including the answers
  * a machine without `az` or `gh` gives, because a `shot` of stub data would be a picture of
  * nothing. The comparison against an earlier revision is `bun run screens` (`scripts/screens/screens.ts`),
@@ -51,6 +56,7 @@ import { captureSurface, takeActiveBrowser, type Finding } from "./screen-captur
 import { SURFACES, changeRoute, fileNameOf, isChangeSurface, type Surface } from "./screen-catalog.ts";
 import { clickThrough } from "./click-through.ts";
 import { parseShotArgs, selectSurfaces, SHOT_USAGE } from "./shot-args.ts";
+import { staleBundle } from "./served-bundle.ts";
 import { releaseLock, takeLock } from "./screen-lock.ts";
 import { cleanupOnce, installSignalCleanup } from "../run-lifecycle.ts";
 
@@ -150,6 +156,17 @@ const walk = async (): Promise<void> => {
 
   console.log(`shot: chromium against ${url}`);
   const findings: Finding[] = [];
+  const stale = await staleBundle(url);
+  if (stale !== undefined) {
+    console.warn(`shot: ${stale}`);
+    findings.push({
+      surface: "the instance",
+      kind: "stale-bundle",
+      detail: stale,
+      fatal: false,
+      pass: "after",
+    });
+  }
   if (changeId === undefined && filtered && skipped.length > 0) {
     // A change page asked for by name, on an instance with nothing to show it about, is a failure
     // rather than a skip; the other chosen surfaces are still captured.

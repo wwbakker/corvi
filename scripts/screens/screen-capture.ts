@@ -52,7 +52,14 @@ import {
  * walk's page-and-tab check reports under the same shape so that one report lists everything. */
 export type Finding = {
   readonly surface: string;
-  readonly kind: "did-not-arrive" | "still-loading" | "console-error" | "page-error" | "clipped" | "coverage";
+  readonly kind:
+    | "did-not-arrive"
+    | "still-loading"
+    | "console-error"
+    | "page-error"
+    | "clipped"
+    | "coverage"
+    | "stale-bundle";
   readonly detail: string;
   readonly fatal: boolean;
   readonly pass: "before" | "after";

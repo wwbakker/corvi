@@ -30,13 +30,14 @@ const stopSandbox = async (
 const startSandbox = async (
   args: readonly string[],
   env: Readonly<Record<string, string>> = {},
+  command: readonly string[] = ["bun", SCRIPT],
 ): Promise<{
   sandbox: Bun.Subprocess<"ignore", "pipe", "pipe">;
   root: string;
   url: string;
   output: string;
 }> => {
-  const sandbox = Bun.spawn(["bun", SCRIPT, ...args], {
+  const sandbox = Bun.spawn([...command, ...args], {
     cwd: REPO,
     env: { ...withoutPaneVariables(process.env), ...env },
     stdin: "ignore",
@@ -60,15 +61,18 @@ const startSandbox = async (
  * own cleanup then takes its server, its terminal host and its root. The shell that stops it need
  * not have the time zone or locale of the one that started it. */
 test("a sandbox started in the background is stopped by --stop <root>, and cleans up", async () => {
-  const { sandbox, root } = await startSandbox(["--empty"], { TZ: "Asia/Tokyo", LC_ALL: "en_US.UTF-8" });
+  // Through `bun run`, as an agent starts it: the exit code it reports is the wrapper's.
+  const { sandbox, root } = await startSandbox(["--empty"], { TZ: "Asia/Tokyo", LC_ALL: "en_US.UTF-8" }, [
+    "bun",
+    "run",
+    "sandbox:server",
+  ]);
   try {
-    const [recordedPid] = (await Bun.file(join(root, "sandbox.pid")).text()).split("\n");
-    expect(Number(recordedPid)).toBe(sandbox.pid);
-
     const stopped = await stopSandbox(root, { TZ: "America/New_York", LC_ALL: "de_DE.UTF-8" });
     expect(stopped).toEqual({ code: 0, output: expect.stringContaining("stopped the sandbox") });
-    // `--stop` returns once the sandbox has exited, its cleanup done: by its own SIGINT path.
-    expect(await sandbox.exited).toBe(130);
+    // `--stop` returns once the sandbox has exited, its cleanup done: and a sandbox asked to stop has not
+    // failed.
+    expect(await sandbox.exited).toBe(0);
     expect(existsSync(root)).toBe(false);
 
     // Nothing is recorded there any more, and nothing is signalled.
@@ -78,6 +82,15 @@ test("a sandbox started in the background is stopped by --stop <root>, and clean
     if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
     await sandbox.exited;
   }
+}, 120_000);
+
+test("Ctrl+C still ends a sandbox as an interruption, and cleans up", async () => {
+  const { sandbox, root } = await startSandbox(["--empty"]);
+  const [recordedPid] = (await Bun.file(join(root, "sandbox.pid")).text()).split("\n");
+  expect(Number(recordedPid)).toBe(sandbox.pid);
+  sandbox.kill("SIGINT");
+  expect(await sandbox.exited).toBe(130);
+  expect(existsSync(root)).toBe(false);
 }, 120_000);
 
 test("--seed copies a folder's files into the default workspace before the server reads it", async () => {
@@ -241,6 +254,8 @@ test.each([
   [["--agents", "working,asleep"], 'not "asleep"'],
   [["--agents", ""], 'not ""'],
   [["--agents", "working", "--empty"], "--agents needs the seeded change"],
+  [["--json", "--stop", "somewhere"], "unknown argument --stop"],
+  [["--stop", "somewhere", "--json"], "--stop takes the root and nothing else"],
   [["--seed"], "--seed needs a value"],
   [["--seed", "no/such/folder"], "--seed takes a folder that is there"],
 ])("%j is refused before anything starts", async (args, reason) => {

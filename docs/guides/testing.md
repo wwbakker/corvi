@@ -178,8 +178,11 @@ runs the whole suite.
 A package's own tests run only when it or one of its dependencies changes, so a test that needs
 only one package belongs in that package's `test/` directory rather than in `tests/integration/`.
 
-`bun run screens` is a local tool outside this suite, not a test to run in CI and not a replacement
-for the page tests ([Checking the interface](../manual/interface.md)).
+`bun run screens` compares pictures for a person to judge: a local tool outside this suite, and not a
+replacement for the page tests ([Checking the interface](../manual/interface.md)). Its `--check` is
+part of the suite (`tests/integration/e2e/screenCatalog.page.test.ts`): every surface of the catalog
+must arrive on the fixture. When it fails after a change to the interface, update the entry in
+`scripts/screens/screen-catalog.ts`, or the fixture in `scripts/screens/screens.ts`, in that change.
 
 ## Watching a browser test
 
