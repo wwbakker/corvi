@@ -186,16 +186,16 @@ export const listWindowsAsync = (owner: TerminalOwner): Promise<PresentedWindow[
     const dir = await dirOf(owner);
     const { live, host } = await liveFor(key);
     const rebuilt = rebuild(key, live);
-    const presentedPane = (record: WindowRecord, pane: string, session: SessionInfo): PresentedWindow =>
-      presentWindow(hostRaw(paneRecord(record, pane), dir, session, statusFor(session)));
+    const presentedPanes = new Map<string, PresentedWindow>();
     const outputs = new Map<string, PaneOutput>();
     for (const record of rebuilt) {
       for (const pane of record.panes) {
         const session = host.get(pane);
         if (session === undefined) continue;
+        const own = presentWindow(hostRaw(paneRecord(record, pane), dir, session, statusFor(session)));
+        presentedPanes.set(pane, own);
         // A subagent's window is no agent's to the presenter, but it repaints like one.
-        const agent =
-          presentedPane(record, pane, session).agent || session.metadata?.subagentId !== undefined;
+        const agent = own.agent || session.metadata?.subagentId !== undefined;
         outputs.set(pane, { incarnation: session.incarnation, lastSeq: session.lastSeq, agent });
       }
     }
@@ -214,8 +214,8 @@ export const listWindowsAsync = (owner: TerminalOwner): Promise<PresentedWindow[
       // since it is how the window presents; the power rule reads `working` for the rest.
       const panes = record.panes.flatMap((pane) => {
         const paneSession = host.get(pane);
-        if (paneSession?.alive !== true) return [];
-        const own = presentedPane(record, pane, paneSession);
+        const own = presentedPanes.get(pane);
+        if (paneSession?.alive !== true || own === undefined) return [];
         // Nothing stored (not even a clear) and nothing parsed from OSC: not heard since this server
         // started. A stale `working` was heard, and reads as the idle agent it presents as.
         const silent =

@@ -12,7 +12,8 @@ reviewed: 2026-12-19
 ---
 
 `openOnceSetUp` (`apps/server/src/change-workflow/server/held-start.ts`) holds the window; a held agent
-counts as working for the power rule, and for its slot when the orchestrator started it. A server that
+counts as working for the power rule, and for its slot when the orchestrator started it. The title row shows the wait,
+and the user can start the agent now or drop it (`startHeldNow`, `dropHeldStart`). A server that
 stops drops the starts it holds. After a failed setup, or at the limit, `renderWorkflowStep` says so.
 
 ## Rules

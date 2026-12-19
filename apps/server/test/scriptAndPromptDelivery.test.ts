@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { Effect, Result } from "effect";
 import { parseScriptFile } from "@corvi/scripts-and-prompts/script";
 
-import { isAgentHeld, openOnceSetUp } from "../src/change-workflow/server/held-start.ts";
+import {
+  agentWaits,
+  dropHeldStart,
+  isAgentHeld,
+  openOnceSetUp,
+  startHeldNow,
+} from "../src/change-workflow/server/held-start.ts";
 import { currentDirOf, readChange, writeChange } from "../src/change/server/index.ts";
 import { runCreateScriptsFor, runPromptFor, runScriptFor } from "../src/scripts-and-prompts/server/run.ts";
 import { convertFeedback } from "../src/feedback/server/convert.ts";
@@ -859,6 +865,21 @@ test("an agent held for a setup that never ends opens at the limit, and one for 
     await Effect.runPromise(writeChange({ ...record, completedAt: new Date().toISOString() }));
     await waitFor("the hold to be over", async () => !isAgentHeld(finished.id), 10_000);
     expect(opened).toEqual(["PROJ-held-limit", unreadable.id]);
+
+    // The user ends the wait: one agent now, or none. The limit is out of reach of both.
+    const now = await hold("PROJ-held-now", 600_000);
+    expect(agentWaits(now.id)).toBe(true);
+    await Effect.runPromise(startHeldNow(now.id));
+    // Opening already: too late to drop.
+    expect(agentWaits(now.id)).toBe(false);
+    await Effect.runPromise(dropHeldStart(now.id));
+    await waitFor("the agent to open when asked", async () => !isAgentHeld(now.id), 10_000);
+    expect(opened).toEqual(["PROJ-held-limit", unreadable.id, now.id]);
+
+    const dropped = await hold("PROJ-held-dropped", 600_000);
+    await Effect.runPromise(dropHeldStart(dropped.id));
+    expect(isAgentHeld(dropped.id)).toBe(false);
+    expect(opened).not.toContain(dropped.id);
   } finally {
     await removeScripts("setup-endless");
   }

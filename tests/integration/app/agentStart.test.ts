@@ -99,6 +99,13 @@ const stepOf = async (changeId: string): Promise<string> => {
   return ((await response.json()) as { readonly text: string }).text;
 };
 
+const agentWaitsIn = async (changeId: string): Promise<boolean | undefined> =>
+  (
+    (await (await fetch(`${url}/api/changes/${encodeURIComponent(changeId)}/workflow`)).json()) as {
+      readonly agentWaits?: boolean;
+    }
+  ).agentWaits;
+
 /** While the change's setup runs there is no agent, its step says so and the machine is not quiet; then
  * setup ends. */
 const letSetupEnd = async (changeId: string): Promise<void> => {
@@ -108,6 +115,7 @@ const letSetupEnd = async (changeId: string): Promise<void> => {
     readonly agents: readonly { readonly working: boolean }[];
   };
   expect(power.agents.filter((agent) => agent.working)).not.toHaveLength(0);
+  expect(await agentWaitsIn(changeId)).toBe(true);
   await writeFile(join(tmp, `set-up-${changeId}`), "");
 };
 
@@ -161,6 +169,7 @@ test("a change created with startAgent reports its agent started, and the agent 
   await expectAgentStarted("AGENT-CREATE", "activate");
   // Setup that ended well is nothing to say.
   expect(await stepOf("AGENT-CREATE")).not.toContain("worktrees");
+  expect(await agentWaitsIn("AGENT-CREATE")).toBeUndefined();
 }, 120_000);
 
 test("an entry converted with startAgent reports its agent started in the new change", async () => {

@@ -63,6 +63,7 @@ import {
   workspaceConfigSources,
   type ConfigSources,
 } from "../../capabilities/configFiles.ts";
+import { agentWaits } from "./held-start.ts";
 import { textRevision } from "../../capabilities/files.ts";
 import { factsFor, readSidecar, writeSidecar } from "../../change/server/index.ts";
 import { changeOwner, setupRuns } from "../../terminals/server/index.ts";
@@ -161,12 +162,13 @@ const readWorkflowFile = (change: Change): Effect.Effect<Read> =>
     };
   });
 
-const responseOf = (read: Read): ChangeWorkflowResponseDto => ({
+const responseOf = (change: Change, read: Read): ChangeWorkflowResponseDto => ({
   workflow: read.workflow ?? null,
   text: read.text,
   revision: textRevision(read.text),
   ...(read.problems === undefined ? {} : { problems: read.problems }),
   ...(read.warnings === undefined ? {} : { warnings: read.warnings }),
+  ...(agentWaits(change.id) ? { agentWaits: true } : {}),
 });
 
 /** The id of the shipped prompt that tells an agent to follow its change's workflow. */
@@ -178,7 +180,7 @@ export const hasWorkflow = (change: Change): Effect.Effect<boolean> =>
 
 /** The change's workflow as the page and the CLI read it. */
 export const workflowOf = (change: Change): Effect.Effect<ChangeWorkflowResponseDto> =>
-  Effect.map(readWorkflowFile(change), responseOf);
+  Effect.map(readWorkflowFile(change), (read) => responseOf(change, read));
 
 /** Where the change's workflow stands, for the sidebar badge; none without one, or while it is
  * off — nobody is following it then. */
@@ -214,7 +216,7 @@ const store = (
       // A change written by a newer Corvi: the file is not this server's to change.
       Effect.mapError((error) => new ConflictError({ message: error.message })),
     );
-    return responseOf({ text, workflow, ...warningsOf(workflow) });
+    return responseOf(change, { text, workflow, ...warningsOf(workflow) });
   });
 
 const warningsOf = (workflow: ChangeWorkflow): { warnings?: readonly string[] } => {
@@ -394,7 +396,7 @@ export const detachWorkflow = (
         // A change written by a newer Corvi: the file is not this server's to change.
         Effect.mapError((error) => new ConflictError({ message: error.message })),
       );
-      return responseOf({ text: "", workflow: undefined });
+      return responseOf(change, { text: "", workflow: undefined });
     }),
   );
 

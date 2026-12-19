@@ -631,7 +631,8 @@
 }
 
 .change-bar .menu > button.workflow-step.finished,
-.change-bar .menu > button.workflow-step.off {
+.change-bar .menu > button.workflow-step.off,
+.change-bar .menu > button.workflow-agent-waits {
   border-color: var(--line);
   color: var(--muted);
 }

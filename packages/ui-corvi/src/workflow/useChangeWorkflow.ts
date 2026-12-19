@@ -30,6 +30,8 @@ export type ChangeWorkflowState = {
   readonly replace: (next: ChangeWorkflow) => Promise<boolean>;
   readonly attach: (template: string) => Promise<boolean>;
   readonly detach: () => Promise<boolean>;
+  /** Open the agent that waits for the change's setup now, or drop it. */
+  readonly waitingAgent: (waiting: "start" | "drop") => Promise<boolean>;
 };
 
 const messageOf = (error: unknown): string =>
@@ -138,6 +140,7 @@ export const useChangeWorkflow = (changeId: string, enabled = true): ChangeWorkf
     },
     attach: (template) => run(() => client.workflow.attach(id, template, "user")),
     detach: () => run(() => client.workflow.detach(id)),
+    waitingAgent: (waiting) => run(() => client.workflow.waitingAgent(id, waiting)),
   };
 };
 

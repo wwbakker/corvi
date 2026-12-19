@@ -85,7 +85,7 @@ export const changeCreate = operation({
           .filter((entry) => entry.integration === "agent")
           .map((entry) =>
             entry.ok
-              ? "agent started on the workflow"
+              ? "an agent starts on the workflow once the change is set up"
               : `agent not started: ${entry.error ?? "unknown problem"}`,
           ),
         "next:",
