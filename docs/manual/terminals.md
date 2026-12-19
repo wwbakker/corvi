@@ -40,7 +40,7 @@ session name wins over that, and a name you gave wins over everything.
   because its session can be resumed.
 - With the `contextMenu` setting off, neither this menu nor the terminal's own opens.
 - A dot on a tab, and on the change's activity icon, says that a background window printed something since
-  you left it. An agent's window never gets it: its icon already says whether it works or wants you.
+  you left it. It goes when you open that window. An agent's window never gets it: its icon already says whether it works or wants you.
 - Your windows open at the start of the row and background work at its end, without taking the screen.
 - A prompt is pasted only into an agent window, and a script for the current window runs only in a plain
   shell.

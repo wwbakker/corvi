@@ -215,7 +215,7 @@ overflowed, which element had focus, and what the page logged.
   An install alone is no proof: `tests/integration/app/node-runtime.test.ts` runs a terminal under
   Node and under Electron's Node, in CI on Linux x64 and Apple silicon. Intel Macs are not supported.
 - CI's macOS job also runs what only macOS proves: `apps/server/test/fileApiCase.test.ts`, whose renames by
-  case alone need a case-insensitive file system, and the Claude plugin's process lookups, which ask `ps`
+  case alone need a case-insensitive file system (on Linux, a tmpfs mounted with `casefold`), and the Claude plugin's process lookups, which ask `ps`
   there and read `/proc` on Linux.
 - Before moving to another Electron version, run `bun run electron:check` with the candidate's binary.
   It checks the canvas font xterm's WebGL renderer builds, which no headless test sees.

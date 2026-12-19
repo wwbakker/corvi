@@ -899,6 +899,12 @@ test("a relative link in a guide names a file that exists, and a heading in it",
     "## Not a heading",
     "```",
     "[a heading in code](#not-a-heading)",
+    "- A list:",
+    "    ```md",
+    "    [x](nested.md)",
+    "    ```",
+    "[escaped](a%20b.md), [not an escape](50%.md), [with a picture](other.md#-pictured)",
+    "[gone too](60%.md)",
     "",
   ].join("\n");
   const root = await writeFixture(
@@ -913,7 +919,11 @@ test("a relative link in a guide names a file that exists, and a heading in it",
     {
       "AGENTS.md": "[the guide](docs/guides/x.md#guide)\n",
       "docs/guides/x.md": guide,
-      "docs/guides/other.md": "# What `it` is: 2 parts\n\n## Again\n\n## [Again](x.md)\n",
+      "docs/guides/other.md":
+        "# What `it` is: 2 parts\n\n## Again\n\n## [Again](x.md)\n\n## ![icon](x.png) Pictured\n",
+      "docs/guides/a b.md": "",
+      "docs/guides/50%.md": "",
+      "docs/guides/x.png": "",
     },
   );
   expect(checkArchitecture(root)).toEqual([
@@ -924,5 +934,6 @@ test("a relative link in a guide names a file that exists, and a heading in it",
     "docs/guides/x.md:7: the link `other.md#again-2` names no heading of other.md",
     "docs/guides/x.md:7: the link `../images/gone.png` names no file",
     "docs/guides/x.md:13: the link `#not-a-heading` names no heading of this file",
+    "docs/guides/x.md:19: the link `60%.md` names no file",
   ]);
 });

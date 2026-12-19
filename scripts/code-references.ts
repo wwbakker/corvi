@@ -31,7 +31,7 @@ const RELATIVE = /`(\.\.?\/[A-Za-z0-9_.\-/]*)`/g;
 const ENTRYPOINT = /`(@corvi\/[a-z0-9-]+(?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)*)`/g;
 /** An inline link or image: its target, without a title. */
 const LINK = /\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)/g;
-const FENCED = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm;
+const FENCED = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|(?![\s\S]))/gm;
 const CODE_SPAN = /(?<!`)(`+)(?!`)(?:(?!\n\s*\n)[\s\S])*?(?<!`)\1(?!`)/g;
 const EXTENSIONS = ["", ".ts", ".tsx", ".js", ".md", ".json"];
 
@@ -86,7 +86,8 @@ const anchorsOf = (text: string): ReadonlySet<string> => {
   const anchors = new Set<string>();
   for (const [, heading] of blank(text, FENCED).matchAll(/^ {0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/gm)) {
     const slug = heading!
-      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
       .toLowerCase()
       .replace(/[^\p{L}\p{N}_\- ]/gu, "")
       .replaceAll(" ", "-");
@@ -97,14 +98,23 @@ const anchorsOf = (text: string): ReadonlySet<string> => {
   return anchors;
 };
 
+/** A link's text with its escapes read; one that is not an escape (`50%.md`) stands for itself. */
+const decoded = (text: string): string => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
 const linkProblem = (file: string, target: string): string | undefined => {
   // A URL has a scheme; `/path` is a route of the app or the site, not a file here.
   if (/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(target)) return undefined;
   const [path = "", anchor] = target.split("#", 2);
-  const named = path === "" ? file : resolve(dirname(file), decodeURIComponent(path));
+  const named = path === "" ? file : resolve(dirname(file), decoded(path));
   if (!existsSync(named)) return `the link \`${target}\` names no file`;
   if (anchor === undefined || !named.endsWith(".md")) return undefined;
-  return anchorsOf(readFileSync(named, "utf8")).has(decodeURIComponent(anchor))
+  return anchorsOf(readFileSync(named, "utf8")).has(decoded(anchor))
     ? undefined
     : `the link \`${target}\` names no heading of ${path === "" ? "this file" : path}`;
 };
