@@ -1,26 +1,15 @@
 import { expect, test } from "bun:test";
-import type { WorkflowTemplateSummaryDto } from "@corvi/contracts/change-workflow";
 import { templatePlaceOf } from "../src/workflow/templatePlace.ts";
 
 /** Which file a block's reference opens, among the templates its change can use. */
 
-const template = (key: string, id: string): WorkflowTemplateSummaryDto => ({
-  key,
-  id,
-  label: id,
-  source: key.startsWith("repository:")
-    ? "repository"
-    : key.startsWith("workspace:")
-      ? "workspace"
-      : "builtin",
-});
-
 const templates = [
-  template("builtin:feature", "feature"),
-  template("workspace:team/deploy", "team/deploy"),
-  template("repository:orders-api:release", "release"),
-  template("repository:orders-api:check", "check"),
-  template("repository:web:check", "check"),
+  "builtin:feature",
+  "builtin:deploy",
+  "workspace:team/deploy",
+  "repository:orders-api:release",
+  "repository:orders-api:check",
+  "repository:web:check",
 ];
 
 test("a reference opens the file it names, in the source that has it", () => {
@@ -36,9 +25,17 @@ test("a reference opens the file it names, in the source that has it", () => {
   expect(templatePlaceOf(templates, "repository:web:check")).toMatchObject({ repository: "web" });
 });
 
+test("a template hidden by a more specific one opens by its key; the bare name means the other", () => {
+  expect(templatePlaceOf(templates, "builtin:deploy")).toEqual({
+    source: "builtin",
+    path: "deploy.workflow.yaml",
+  });
+  expect(templatePlaceOf(templates, "deploy")).toMatchObject({ source: "workspace" });
+});
+
 test("a reference that names no template, or several, says so", () => {
   expect(templatePlaceOf(templates, "gone")).toEqual({
-    problem: 'no workflow template "gone" this change can use: it is gone, turned off or hidden by another',
+    problem: 'no workflow template "gone" to open: it is gone, or its file does not read',
   });
   expect(templatePlaceOf(templates, "check")).toEqual({
     problem:

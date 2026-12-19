@@ -250,7 +250,7 @@ finished which step, which way, and the note they left. Everything stays editabl
 workflow runs; an edit made while an agent moved the workflow is refused and the tab re-reads.
 Steps that came from a template inside the template are framed as a block. The frame's name selects it,
 and **Open template** in the inspector goes to the template they were copied from: in the Configuration
-view, or in the change's Files tab when a repository has it.
+view, or in the change's Files tab when a repository has it. It opens a template that is turned off too.
 Over the top of the canvas, the tab warns about a step nothing leads to, an outcome that is not connected and an agent step with no instructions for its
 agent to follow; so do the CLI's and the agent tools' edits. A workflow template says the same in
 the Configuration view (on its row and in its editor) and in `setup workflow-templates list`, once

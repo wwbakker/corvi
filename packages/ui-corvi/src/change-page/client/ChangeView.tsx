@@ -9,6 +9,7 @@ import {
 } from "react";
 import { ClientError } from "@corvi/client";
 import { ChangeId } from "@corvi/contracts/changes";
+import { baseName } from "@corvi/contracts/paths";
 import { type ProvisionResult } from "../../app-root/api.ts";
 import type { TerminalWindow } from "../../domain/terminal.ts";
 import { FORMAT_VERSION, isFinished, repoPathsOf, type Change } from "../../domain/change.ts";
@@ -255,9 +256,7 @@ export function ChangeView({
       });
       return undefined;
     }
-    const repo = repoPathsOf(change).find(
-      (path) => path.slice(path.lastIndexOf("/") + 1) === template.repository,
-    );
+    const repo = repoPathsOf(change).find((path) => baseName(path) === template.repository);
     if (tabs === undefined) return "this change's tabs are still being read: try again in a moment";
     if (repo === undefined || !tabs.some((tab) => tab.id === "review"))
       return `the template is ${template.path} in ${template.repository}, which this page cannot open`;

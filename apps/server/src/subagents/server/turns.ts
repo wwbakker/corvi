@@ -412,7 +412,6 @@ export const awaitReady = (
         subagents: statusesIn(snap),
       };
     };
-    const timedOut = Effect.map(snapshot, timedOutIn);
     /** A settled answer, with how every target stands once it settled. */
     const withStatus = (
       response: SubagentAwaitResponseDto,
@@ -491,9 +490,9 @@ export const awaitReady = (
       outcomes,
     });
 
-    if (horizonMs === 0) {
-      // A check-in: the state as it is, with no park at all, from one snapshot.
-      const snap = yield* snapshot;
+    /** The state as it is, from one snapshot, with no park: a check-in's answer, and the one of a
+     * wait whose time ran out. A reply can be there without the wait having read it. */
+    const asItStands = Effect.map(snapshot, (snap): SubagentAwaitResponseDto => {
       const settled = targets.flatMap((id) => {
         const { outcome } = decideIn(id, snap.latest.find((one) => one.id === id) ?? null, snap.seen(id));
         return outcome === undefined ? [] : [outcome];
@@ -505,7 +504,8 @@ export const awaitReady = (
         };
       }
       return timedOutIn(snap);
-    }
+    });
+    if (horizonMs === 0) return yield* asItStands;
 
     const waits = targets.map(settleOne);
     if (input.mode === "all") {
@@ -515,7 +515,7 @@ export const awaitReady = (
       const settled = yield* Effect.all(waits, { concurrency: "unbounded" }).pipe(
         Effect.timeoutOption(horizonMs),
       );
-      if (settled._tag === "None") return yield* timedOut;
+      if (settled._tag === "None") return yield* asItStands;
       return yield* withStatus(settledAs(settled.value));
     }
     const raced =
@@ -523,6 +523,6 @@ export const awaitReady = (
         ? Effect.raceAll(waits)
         : (waits[0] as Effect.Effect<SubagentAwaitOutcomeDto, never, SubagentPresence>);
     const result = yield* raced.pipe(Effect.timeoutOption(horizonMs));
-    if (result._tag === "None") return yield* timedOut;
+    if (result._tag === "None") return yield* asItStands;
     return yield* withStatus({ status: result.value.status, outcomes: [result.value] });
   });

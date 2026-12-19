@@ -185,8 +185,8 @@ export function WorkflowPage({
 
   const problem = localProblem ?? state.problem;
   /** Open the template a block was copied from, or say why it cannot be. */
-  const openTemplate = ({ templates, workspace }: WorkflowLibraryDto, reference: string): void => {
-    const place = templatePlaceOf(templates, reference);
+  const openTemplate = ({ templates, nameable, workspace }: WorkflowLibraryDto, reference: string): void => {
+    const place = templatePlaceOf(nameable ?? templates.map(({ key }) => key), reference);
     setLocalProblem(("problem" in place ? place.problem : onOpenTemplate(place, workspace)) ?? null);
   };
 

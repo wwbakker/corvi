@@ -1030,15 +1030,14 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a block's built-in template opens read-only from a change, and one that is turned off says so",
+  "a block's built-in template opens read-only from a change, one that is turned off opens to edit, and one that is gone says so",
   async () => {
-    let off = false;
-    const { page } = await openWorkflow(`/changes/${CHANGE}/workflow`, undefined, {
+    let gone = false;
+    const { page, workflow } = await openWorkflow(`/changes/${CHANGE}/workflow`, undefined, {
       template: { id: "composed", text: COMPOSED },
-      // The library leaves out a template that is turned off.
       handle: (request) =>
-        off && request.path === `/api/changes/${CHANGE}/workflow/library`
-          ? { templates: [], steps: [], workspace: "default" }
+        gone && request.path === `/api/changes/${CHANGE}/workflow/library`
+          ? { templates: [], steps: [], nameable: [], workspace: "default" }
           : undefined,
     });
     const openTemplate = async (): Promise<void> => {
@@ -1049,14 +1048,24 @@ test.skipIf(!usable)(
     await page.locator(".configuration-editor").getByText("builtin:feature").waitFor();
     expect(await page.getByRole("button", { name: "Save", exact: true }).count()).toBe(0);
 
-    off = true;
+    workflow.templates.write({
+      scope: "workspace",
+      id: "feature",
+      text: LONG.replace("label: Long", "label: Resting\nenabled: false"),
+    });
+    await page.goBack();
+    await openTemplate();
+    await page.locator('.configuration-editor .workflow-node[data-step="ship"]').waitFor();
+    expect(await page.locator(".editor-chrome h2").textContent()).toBe("Resting");
+
+    gone = true;
     await page.goBack();
     await openTemplate();
     await page
       .locator(".workflow-messages .error-banner", { hasText: 'no workflow template "feature"' })
       .waitFor();
     expect(new URL(page.url()).pathname).toBe(`/changes/${CHANGE}/workflow`);
-    await shot(page, "change-block-off");
+    await shot(page, "change-block-gone");
   },
   60_000,
 );
