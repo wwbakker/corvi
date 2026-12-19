@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import type { ChangeWorkflow, WorkflowDefinition } from "@corvi/contracts/change-workflow";
 
-import { removeStep } from "../src/workflow/graph.ts";
+import { removeSteps } from "../src/workflow/graph.ts";
 import { withDefinition } from "../src/workflow/withDefinition.ts";
 
 /** An edit of a change's workflow graph, applied to the workflow as it runs. */
@@ -50,7 +50,7 @@ test("the start moves on from a deleted step", () => {
       steps: [step("a"), step("plan"), step("b"), step("c")],
       edges,
     };
-    return withDefinition(before, removeStep(before, "plan")).start;
+    return withDefinition(before, removeSteps(before, ["plan"])).start;
   };
   expect(startAfterDeleting([{ from: "plan", to: "b" }])).toBe("b");
   // Several ways out: the first that leads to another step, past the end and the step itself.
@@ -64,4 +64,28 @@ test("the start moves on from a deleted step", () => {
   ).toBe("c");
   // It led to no step: the first one there is.
   expect(startAfterDeleting([{ from: "plan" }])).toBe("a");
+});
+
+test("the start moves past every deleted step, to the nearest one left", () => {
+  const step = (id: string): WorkflowDefinition["steps"][number] => ({ ...definition.steps[0]!, id });
+  const before = {
+    ...workflow,
+    current: "d",
+    steps: ["a", "plan", "b", "c", "d"].map(step),
+    edges: [
+      { from: "plan", to: "b", outcome: "small" },
+      { from: "plan", to: "c", outcome: "large" },
+      { from: "b", to: "plan", outcome: "again" },
+      { from: "b", to: "d", outcome: "done" },
+      { from: "c", to: "d" },
+    ],
+  };
+  const startWithout = (...ids: string[]): string => withDefinition(before, removeSteps(before, ids)).start;
+  expect(startWithout("plan", "b")).toBe("c");
+  expect(startWithout("plan", "b", "c")).toBe("d");
+  // Deleted steps that only lead to each other: the first step there is.
+  const loop = { ...before, edges: before.edges.filter((edge) => edge.to !== "d" && edge.to !== "c") };
+  expect(withDefinition(loop, removeSteps(loop, ["plan", "b"])).start).toBe("a");
+  // Their connections go with them, and the others stay.
+  expect(removeSteps(before, ["plan", "b"]).edges).toEqual([{ from: "c", to: "d" }]);
 });

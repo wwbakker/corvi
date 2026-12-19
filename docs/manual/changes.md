@@ -236,7 +236,8 @@ offers the workflow steps — click one to read it in the inspector, drag it ont
 copy; **New** is an empty one to fill in — and the inspector on the right edits what is selected: a step's name, id, who finishes it, its halt, the phase it puts the change in, its instructions and its outcomes, or which outcome a
 connection takes. Dragging from a step's bottom handle to another step (or to **End**)
 connects them, and dragging from **Start** to a step makes the workflow begin there; **Delete** (the key, the bin at the top of the inspector, or the right-click menu)
-removes the selected step or connection, after asking. A step's **outcomes** are the results it can finish with (`approved`,
+removes the selected step or connection, after asking. Ctrl-, ⌘- or Shift-click steps, or draw a box
+around them with Shift held, to choose several and delete them together. A step's **outcomes** are the results it can finish with (`approved`,
 `changes-requested`), and whoever finishes it picks one. An arrow takes one of them: drawing it asks
 which, unless only one is left. Several can lead to the same step, or to **End**, and one arrow can
 take **any outcome**. An outcome without an arrow is marked on the step, and the step cannot be
@@ -245,12 +246,15 @@ deletes the arrow. Right-click a step to jump the workflow
 there, toggle its halt, make it the start, connect it to the end, duplicate it, save it to the
 workflow steps catalogue (**Save to catalogue…**, which every toolbox then offers), or delete it. The
 step the workflow is at cannot be deleted. Deleting the step **Start** leads to moves **Start** to the
-step that one led to, or to the workflow's first step when it led to none. In a workflow template,
+nearest step left after it, or to the workflow's first step when it led to none. In a workflow template,
 **Start** is left without a step instead, and the template cannot be saved until you give it one. A finished step carries a ✓ and, when it
 was finished more than once, how often. Under the inspector is the history: who
 finished which step, which way, and the note they left. Everything stays editable while the
 workflow runs; an edit made while an agent moved the workflow is refused and the tab re-reads.
-The tab warns about a step nothing leads to, an outcome that is not connected and an agent step with no instructions for its
+Steps that came from a template inside the template are framed as a block. The frame's name selects it,
+and **Open template** in the inspector goes to the template they were copied from: in the Configuration
+view, or in the change's Files tab when a repository has it. It opens a template that is turned off too.
+Over the top of the canvas, the tab warns about a step nothing leads to, an outcome that is not connected and an agent step with no instructions for its
 agent to follow; so do the CLI's and the agent tools' edits. A workflow template says the same in
 the Configuration view (on its row and in its editor) and in `setup workflow-templates list`, once
 the step files it points to are read, so an empty step shows before a change copies it.

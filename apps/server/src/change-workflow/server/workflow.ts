@@ -136,6 +136,7 @@ export const libraryFor = (change: Change): Effect.Effect<WorkflowLibraryDto> =>
         source: found.source,
         ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
       })),
+    nameable: discovery.nameableTemplates,
     workspace: workspaceOf(change).id,
   }));
 

@@ -251,9 +251,13 @@ test("a move told to leave the references leaves them, and the index says they n
 });
 
 test("a workflow template turned off is not offered, and attaching it by name is refused", async () => {
-  const library = await getJson<{ templates: { key: string }[] }>(`/api/changes/${CHANGE}/workflow/library`);
+  const library = await getJson<{ templates: { key: string }[]; nameable: string[] }>(
+    `/api/changes/${CHANGE}/workflow/library`,
+  );
   expect(library.templates.map((one) => one.key)).toContain("workspace:workflow-templates/flow");
   expect(library.templates.map((one) => one.key)).not.toContain("workspace:workflow-templates/resting");
+  // A block can still name it, so its file can be found.
+  expect(library.nameable).toContain("workspace:workflow-templates/resting");
   const refused = await send("POST", `/api/changes/${CHANGE}/workflow/attach`, { template: "resting" });
   expect(refused.status).toBe(400);
   expect(await refused.text()).toContain("turned off");

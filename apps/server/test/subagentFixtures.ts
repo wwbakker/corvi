@@ -87,14 +87,21 @@ export type ScriptedPresence = {
   /** The host cannot be read for this change: for the next `reads` reads, or until `readable`. */
   readonly unreadable: (change: Change, reads?: number) => void;
   readonly readable: (change: Change) => void;
+  /** The next read of this change's windows never answers; the ones after it do. */
+  readonly stallsOnce: (change: Change) => void;
 };
 
 /** A presence whose answers the test scripts, each change on its own. */
 export const scriptedPresence = (): ScriptedPresence => {
-  type State = { readonly live: Map<string, Live>; launches: number; failing: number };
+  type State = { readonly live: Map<string, Live>; launches: number; failing: number; stalls: boolean };
   const states = new Map<string, State>();
   const stateOf = (changeId: string): State => {
-    const state = states.get(changeId) ?? { live: new Map<string, Live>(), launches: 0, failing: 0 };
+    const state = states.get(changeId) ?? {
+      live: new Map<string, Live>(),
+      launches: 0,
+      failing: 0,
+      stalls: false,
+    };
     states.set(changeId, state);
     return state;
   };
@@ -108,6 +115,10 @@ export const scriptedPresence = (): ScriptedPresence => {
       live: (changeId) =>
         Effect.suspend(() => {
           const state = stateOf(changeId);
+          if (state.stalls) {
+            state.stalls = false;
+            return Effect.never;
+          }
           if (state.failing === 0) return Effect.succeed(new Map(state.live));
           state.failing -= 1;
           return Effect.fail(unread);
@@ -141,6 +152,9 @@ export const scriptedPresence = (): ScriptedPresence => {
     },
     readable: (change) => {
       stateOf(change.id).failing = 0;
+    },
+    stallsOnce: (change) => {
+      stateOf(change.id).stalls = true;
     },
   };
 };

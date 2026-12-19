@@ -63,6 +63,47 @@
   border-color: var(--warn);
 }
 
+/* What is said of the graph: over the canvas's top edge, so that it comes and goes without moving a
+   step, with the pointer going through it to the graph. A template's YAML has it under the text. */
+.workflow-messages {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.workflow-messages:empty {
+  display: none;
+}
+
+.workflow-messages > * {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.workflow-canvas .workflow-messages {
+  position: absolute;
+  inset: 8px 8px auto;
+  z-index: 5;
+  align-items: center;
+  pointer-events: none;
+}
+
+/* On the opaque colour: the graph is behind them. */
+.workflow-canvas .workflow-messages > * {
+  padding: 4px 10px;
+  font-size: 0.9em;
+  background: color-mix(in srgb, var(--ok) 15%, var(--well));
+}
+
+.workflow-canvas .workflow-messages > .warn {
+  background: color-mix(in srgb, var(--warn) 15%, var(--well));
+}
+
+.workflow-canvas .workflow-messages > .error-banner {
+  background: color-mix(in srgb, var(--error) 15%, var(--well));
+}
+
 .workflow-editor {
   flex: 1;
   min-height: 420px;

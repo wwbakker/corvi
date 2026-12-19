@@ -202,6 +202,20 @@ export function TemplateEditor({
   const placeLabel = file.place.source === "repository" ? `${file.place.label}'s .corvi/` : "this workspace";
   // YAML that does not read has no graph to show: the source stays until it reads again.
   const showingSource = source || definition === undefined;
+  const messages = (
+    <>
+      {problems.length > 0 && (
+        <div className="error-banner" role="alert">
+          {problems.join("; ")}
+        </div>
+      )}
+      {warnings.map((warning) => (
+        <div key={warning} className="notice warn">
+          {warning}
+        </div>
+      ))}
+    </>
+  );
   return (
     <>
       <EditorChrome
@@ -239,23 +253,20 @@ export function TemplateEditor({
       </EditorChrome>
       <p className="hint">
         <code>{file.path}</code>
-        {warnings.length > 0 && <> — {warnings.join("; ")}</>}
       </p>
-      {problems.length > 0 && (
-        <div className="error-banner" role="alert">
-          {problems.join("; ")}
-        </div>
-      )}
       {showingSource ? (
-        <div className="file-editor-body">
-          <MarkdownEditor
-            fill
-            value={draft}
-            onChange={onDraft}
-            remember={documentKey("workflow-template", file.path)}
-            placeholder="label, instructions, start, steps and edges, in YAML."
-          />
-        </div>
+        <>
+          <div className="file-editor-body">
+            <MarkdownEditor
+              fill
+              value={draft}
+              onChange={onDraft}
+              remember={documentKey("workflow-template", file.path)}
+              placeholder="label, instructions, start, steps and edges, in YAML."
+            />
+          </div>
+          <div className="workflow-messages">{messages}</div>
+        </>
       ) : (
         <WorkflowCanvas
           definition={definition}
@@ -263,6 +274,7 @@ export function TemplateEditor({
           onChange={(next) => onDraft(serialize(next))}
           {...(savesSteps ? { onSaveStep: setSavingStep } : {})}
           references
+          messages={messages}
           workflows={workflows}
           unresolvedReferences={unresolved}
           onOpenStepFile={(id) => {

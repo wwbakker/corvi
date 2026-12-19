@@ -9,9 +9,10 @@ import {
 } from "react";
 import { ClientError } from "@corvi/client";
 import { ChangeId } from "@corvi/contracts/changes";
+import { baseName } from "@corvi/contracts/paths";
 import { type ProvisionResult } from "../../app-root/api.ts";
 import type { TerminalWindow } from "../../domain/terminal.ts";
-import { FORMAT_VERSION, isFinished } from "../../domain/change.ts";
+import { FORMAT_VERSION, isFinished, repoPathsOf, type Change } from "../../domain/change.ts";
 import type { RemoteAvailabilityReasonDto } from "@corvi/contracts/availability";
 import type { BrowserPlacementDto } from "@corvi/contracts/browser";
 import { useChangeClient } from "../../app-root/sources/sources.ts";
@@ -22,6 +23,7 @@ import type { Platform } from "@corvi/terminals/model";
 import { CompleteAnywayDialog } from "./CompleteAnywayDialog.tsx";
 import { CancelDialog } from "./CancelDialog.tsx";
 import { WindowTabs } from "../../terminals/client/WindowTabs.tsx";
+import type { ConfigFileTarget } from "../../app-root/navigation.ts";
 import type { Page } from "../../app-root/Sidebar.tsx";
 import { PanelHeader, ToolStrip } from "./ChangePanel.tsx";
 import { ResizeHandle } from "../../app-root/ui/ResizeEdge.tsx";
@@ -41,6 +43,8 @@ import { ChangeHarnessProfilesDialog } from "../../harnesses/ChangeHarnessProfil
 import { ChangeDashboard } from "./ChangeDashboard.tsx";
 import { PlanPage } from "./PlanPage.tsx";
 import { WorkflowPage } from "../../workflow/WorkflowPage.tsx";
+import type { TemplatePlace } from "../../workflow/templatePlace.ts";
+import { seeFilesTab } from "../../integrations/review/filesTabMemory.ts";
 import { WorkflowStepButton } from "../../workflow/WorkflowStepButton.tsx";
 import { TranscriptsPage } from "./TranscriptsPage.tsx";
 import { useScriptsAndPrompts } from "../../scripts-and-prompts/menu.ts";
@@ -75,6 +79,7 @@ export function ChangeView({
   onRenameWindow,
   onCloseWindow,
   onOpenPage,
+  onOpenConfigFile,
   onChanged,
   onWindowsCreated,
   windowPick,
@@ -120,6 +125,8 @@ export function ChangeView({
   /** Opening one of the change's views, or `terminals` to hide the open one: they are views of
    * the same change, not separate places. */
   onOpenPage: (page: Page) => void;
+  /** Open a configuration file in the Configuration view. */
+  onOpenConfigFile: (file: ConfigFileTarget) => void;
   /** The change was renamed, completed or otherwise altered: the lists elsewhere are stale. */
   onChanged: () => void;
   /** The new-terminal dialog opened windows: its answer is the change's list, which the store
@@ -237,6 +244,26 @@ export function ChangeView({
     onOpenPage,
   });
   const { nav, active, activeId, activeTitle, layout, showMain, toggleMaximized, hide } = panel;
+  /** Open a workflow template where it is edited: a checkout's in this change's Files tab, any other in
+   * the Configuration view. Answers why not when it cannot be. */
+  const openTemplate = (change: Change, template: TemplatePlace, workspace: string): string | undefined => {
+    if (template.source !== "repository") {
+      // A remote change's workspace is known here by its source: the local id of that workspace.
+      onOpenConfigFile({
+        workspace: source === "" ? workspace : source,
+        builtin: template.source === "builtin",
+        path: template.path,
+      });
+      return undefined;
+    }
+    const repo = repoPathsOf(change).find((path) => baseName(path) === template.repository);
+    if (tabs === undefined) return "this change's tabs are still being read: try again in a moment";
+    if (repo === undefined || !tabs.some((tab) => tab.id === "review"))
+      return `the template is ${template.path} in ${template.repository}, which this page cannot open`;
+    seeFilesTab(key, { focus: { kind: "file", repo, file: template.path }, tab: "files" });
+    onOpenPage("review");
+    return undefined;
+  };
   // The terminal's place shows unless a view has the whole page: it is the page's own content. In
   // it is the terminal, or the browser tab picked instead.
   const mainShows = layout !== "full";
@@ -615,7 +642,11 @@ export function ChangeView({
               {/* The steps the agent follows for this change, and where it is in them. */}
               {active.kind === "workflow" &&
                 (change ? (
-                  <WorkflowPage changeId={id} readOnly={isFinished(change) || blocked} />
+                  <WorkflowPage
+                    changeId={id}
+                    readOnly={isFinished(change) || blocked}
+                    onOpenTemplate={(template, workspace) => openTemplate(change, template, workspace)}
+                  />
                 ) : (
                   <p className="hint">loading…</p>
                 ))}
