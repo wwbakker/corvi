@@ -57,13 +57,7 @@ puts `bin/corvi` on `PATH` (apps/server).
 - `@corvi/cli-and-mcp`: `run(argv, io, options)`, the CLI as a function (`corvi mcp` included).
 - `bin/corvi`: the shim; runs `src/main.ts` with Node (type stripping) or Bun.
 
-## Dependencies
-
-`@corvi/client`, `@corvi/configuration`, `@corvi/contracts` and `effect` (Schema for the table,
-`effect/ai` for the MCP server). Node built-ins are allowed.
-
 ## Verification
 
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`
-(`tests/integration/app/cli.test.ts`, `cliContract.test.ts`, `mcp.test.ts`, and `apps/cli-and-mcp/test/operations.test.ts`, which
-drives the real `corvi mcp` process over stdio against an isolated server).
+`tests/integration/app/cli.test.ts`, `cliContract.test.ts` and `mcp.test.ts`;
+`test/operations.test.ts` drives the real `corvi mcp` process over stdio against an isolated server.

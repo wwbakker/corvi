@@ -28,13 +28,8 @@ own sheet (`./xterm.css`).
 
 ## Dependencies
 
-`@corvi/terminals` (its browser entrypoints: `./model`) and `@corvi/contracts`; React and the
-`@xterm/*` browser packages. Browser-only: `"browser": true` in `architecture.json` forbids Node
-built-ins and other workspaces' Node entrypoints anywhere in `src/`.
+Browser-only (`"browser": true` in `architecture.json`).
 
 ## Verification
 
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, and `bun test` in this directory.
-`test/pane.test.ts` drives the pane in a browser on its own test page (`test/page/`): `Bun.build`
-bundles it, and a Node server (`test/page/server.ts`) serves it with the real terminal host and
-session bridge from `@corvi/terminals`, without the Corvi server.
+`test/pane.test.ts` drives the pane in a browser, with the real terminal host and session bridge.

@@ -16,4 +16,4 @@ assignees: ""
 
 - OS:
 - Corvi version or commit:
-- Node, Bun and tmux versions:
+- Node and Bun versions:

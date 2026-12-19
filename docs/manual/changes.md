@@ -8,53 +8,31 @@ configured archive.
 
 ## Creating an idea
 
-**New** opens the wizard: one screen, the plan on the left and everything else down the right.
-The left half is `PLAN.md`'s starting text in the Markdown editor, seeded from the `planTemplate`
-setting (see [configuration](configuration.md)). A new idea opens on that heading: the keyboard is
-in the plan, with the title the first thing to type. The shipped template is a lone `# `, so the
-heading is empty and takes the title you write; a template that puts a title there has that title
-selected, so typing replaces it. The change's name is the plan's first `#` heading — the title
-follows it as you write, one-way, and the id and branch follow the title until you edit either by
-hand.
+**New** opens the wizard: the plan on the left, everything else on the right. The plan starts from the
+`planTemplate` setting ([configuration](configuration.md#settings-and-scopes)), with the keyboard on its
+heading. The change's name is the plan's first `#` heading, and the id and branch follow it until you
+edit either by hand.
 
-The right half holds the sections. Each enabled issue integration is collapsed to its pick: Jira
-tickets and GitHub issues alike are a single field with an **Edit…** that opens the board or the
-issue list in a dialog, where you can select or create an issue (the GitHub field shows the
-issue's number under its repository). Picking an issue names the change too — by writing the
-plan's heading — while that heading is still the template's; your own words are never rewritten.
-Both issue integrations can be used together. Below them: the workspace, the change id and
-branch, and the repositories as a small list of what is picked, with the same kind of edit
-button over the directory browser. Repositories are optional for an idea; the browser starts at
-`repositoriesDirectory` and can go up to `/` through the path above the tree. It is the file
-browser of the Files tab showing directories only, and it changes nothing on disk. A repository
-carries a **repo** mark (**added** once it is in the change); `Enter` or a double-click on one adds
-it, and again takes it out, as its menu's **Add to the change** and **Remove from the change** do;
-on a plain directory they open it.
-`↑`/`↓` move, `→` and `←` open and close a directory, and the keyboard mark beside the filter lists
-the rest. **Show hidden directories** lists dot-directories too. The settings' directory picker is
-the same browser: the directory under the cursor (or, with none, the one the tree shows) is the
-choice, and `Enter`, a double-click or `Ctrl+Enter` uses it. Above the tree, **Recent** offers the repositories this
-workspace's changes used, the most recently active change first: the latest of when it was
-created, started or finished (up to eight, only those still on disk). A click adds one, and so does
-`Alt` with the number on its chip, from anywhere in the browser; one already selected shows a ✓.
-Where the desktop takes `Alt`+number for itself, the click and `Tab` still reach the chips.
+On the right:
 
-Leaving the wizard preserves one draft in the page. It appears under **Ideas** as *New idea* or
-its title. Reopening restores the fields and selections. **Discard** removes it; closing/reloading
-the application forgets it. No server-side change exists until **Create idea**, which
-`Ctrl+Enter` also does — and `Ctrl+Enter` closes the wizard's own browsers (repositories, a
-step's picker) and confirms the dashboard's **Repositories** dialog.
+- **Issues.** Each enabled issue integration has an **Edit…** that opens its board or issue list, where
+  you select or create an issue. Jira and GitHub issues can be used together. Picking an issue names the
+  change too, while the heading is still the template's.
+- **Workspace**, change id and branch. With a remote workspace selected, the idea, its checkouts and its
+  terminals are made on that server.
+- **Repositories**, optional for an idea. Its browser starts at `repositoriesDirectory` and can go up to
+  `/`. `Enter` or a double-click on a repository adds it, and again takes it out; **Recent** offers up to
+  eight this workspace's changes used (`Alt` with the number on its chip adds one). **Show hidden
+  directories** lists dot-directories too.
+
+Leaving the wizard keeps one draft in the page, under **Ideas**; **Discard**, closing or reloading the
+application drops it. Nothing exists on the server until **Create idea** (`Ctrl+Enter`).
 
 Creating an idea writes its record and `PLAN.md`, and opens the change on its plan. The selected
 repositories get their checkouts straight away — the worktree and the change's branch exist from
 creation, so an agent works in them while the change is still an idea — and a linked Jira ticket
 is assigned to you. No ticket moves yet. The **Plan** tab edits the same file an agent can read.
 **Brief the agent** pastes the configured briefing into the change's terminal.
-
-The chosen workspace also decides *where* the idea is made. With a remote workspace selected, the
-wizard asks that server for its plan template, issue boards and repositories, and **Create idea**
-creates the change there — its terminals, its checkouts, its integrations — opening on its plan
-just like a local one. See [workspaces](configuration.md#workspaces).
 
 `Ideation` is an ordinary phase: pick `Implementation`, `Verification` or `Blocked` from the
 state menu to leave it, and pick `Ideation` again to come back. The **first** departure from
@@ -63,23 +41,16 @@ ticket comes onto the active sprint). The change records that moment (`startedAt
 back to `Ideation` and out again is a plain phase change — the ticket is not reassigned and an
 advanced ticket is not pulled back.
 
-The ticket move is never fatal: a slow or failing ticket system does not hold up the phase
-change — the record is written before the move is attempted — but the phase change's response
-does wait for it, so a slow Jira makes that one click slow. A failure is a line in the server log
-rather than a message on the page — the phase change stands, and the ticket is yours to correct
-from the Jira card. A change created directly in a
-working phase (rather than moved out of `Ideation`) never runs the start transition, so its ticket
-stays in whatever status it already had.
+A failed ticket move never undoes the phase change: it is logged on the server, and you correct the
+ticket from the Jira card. The click does wait for the move, so a slow Jira makes it slow. A change
+created directly in a working phase never moves its ticket.
 
 Checkouts are not brought up to date by a phase change. The **Local changes** card offers
 **Fast-forward** on a repository row when that checkout is clean, has no commits of its own, and
 is behind the same ref the checkout policy advances to — the selected branch's remote counterpart
-for an existing branch, the base (or the repository's own default branch) for a new one. The
-action fetches first and then fast-forwards only, so it never rewrites a branch and never runs
-over uncommitted work; it advances the checkout that is there and never creates one. The card
-itself refreshes its repositories in the background at most once every five minutes (one fetch
-per repository per window, never waited on by the page), so a checkout that fell behind while the
-change sat shows the action on the next poll rather than only after a manual fetch.
+for an existing branch, the base (or the repository's own default branch) for a new one. It
+fetches first and only fast-forwards, so it never rewrites a branch. The card fetches in the background
+at most once every five minutes.
 
 ## Repositories and checkouts
 
@@ -114,8 +85,7 @@ Two branch questions per repository, split on purpose:
 - **Starts from** (`base`) — where a new branch grows out of. Offered for *New branch* only.
 - **Merges into** (`target`) — what a pull request targets, and the ref the dashboard measures
   "merged" against. Offered for every row; another change's branch makes a stacked pull request.
-  Unset means the base, and then the repository's default. A record written before the split has
-  one field serving both, and keeps meaning both.
+  Unset means the base, and then the repository's default.
 
 Freshness is checked twice. Existing branches refresh from their selected remote ref or upstream;
 new branches use the chosen base. Corvi fetches the relevant remote before it creates or moves
@@ -123,19 +93,14 @@ anything — a fetch that will not answer stops that repository's checkout and i
 nothing is made from refs that may
 be stale — and it only ever fast-forwards a branch, never resets or rebases one. Where the base
 moved on and the branch has commits of its own, the checkout is left exactly as it is and the
-row says why. The check runs at creation, on a repository edit, and when the **Local changes**
-card's **Fast-forward** action is used — which is how a checkout picks up the base commits that
-landed while the change sat.
+row says why. The check runs at creation, on a repository edit, and on **Fast-forward**.
 
 A retry does not automatically repair a worktree that is detached or has been switched away from
 its expected branch. Inspect and preserve any work first, then explicitly switch to the intended
-local branch and retry. Older records naming `origin/…` remain supported without editing the record.
+local branch and retry.
 
-Repositories without a remote can still use local branches. Creating a worktree must not make
-the remote default branch the new branch's push upstream.
-
-The Local changes card's repository editor applies additions/removals together when confirmed.
-Cancelling the editor changes nothing. An existing change's list may be emptied and repopulated.
+Repositories without a remote can still use local branches. The Local changes card's repository editor
+applies additions and removals together when confirmed.
 Repositories with the same directory basename cannot share a change directory.
 
 Removal safety is enforced on the server:
@@ -149,7 +114,6 @@ Removal safety is enforced on the server:
 - Unpushed commits require acknowledgement; the branch remains unless its contents are proven
   integrated into the default branch. Only a branch Corvi created for a worktree is ever deleted;
   an existing branch you named is yours and stays.
-- A failed integration proof keeps the branch. A cautious display label is not proof for deletion.
 
 ### What a new worktree inherits
 
@@ -165,37 +129,20 @@ settings are left alone. Build outputs such as `target` and `node_modules` are n
 copy failure does not make worktree creation fail.
 
 Anything a new worktree has to build or download first — dependencies, a browser, a binary — is a
-script with `onCreate: true` ([scripts and prompts](configuration.md#scripts-and-prompts)): Corvi runs it once,
-in a window of its own, when a change gets new worktrees: at creation, when a repository is added,
-when a checkout is retried, and on reopen. A checkout that fails does not hold back the others. A
-repository carries its own in its `.corvi/` (Corvi's is `.corvi/scripts/setup.script.md`, which runs `bun run setup`).
+script with `onCreate: true` ([scripts and prompts](configuration.md#scripts-and-prompts)), which a
+repository carries in its `.corvi/`.
 
 ## Dashboard and review
 
-A change's page is its title row — name, id, branch, state and actions — over a row of its terminal
-windows, its terminal, and a strip of its views down the right edge that open beside the terminal;
-[the interface](interface.md#change-views) describes them.
+The page and its views are described in [the interface](interface.md#change-views). The dashboard shows
+the notes above independently loaded status cards: local worktrees, Jira, GitHub pull requests and
+checks, and Azure pipeline runs where enabled.
 
-The dashboard shows the notes above independently loaded integration status cards: local
-worktrees, Jira, GitHub pull requests/checks, and Azure pipeline runs where enabled.
-At every panel width it is one list — the notes first, at the top, then the status cards — that
-scrolls inside the panel.
-
-A card that owns something editable carries a pencil in its header, the same way the Local
-changes card's repository editor does. The Jira and GitHub issues cards re-point their change at
+A card that owns something editable carries a pencil in its header. The Jira and GitHub issues cards re-point their change at
 another issue through it: the board or issue list again, and what the change's completion later
 moves or closes follows the new link. The old ticket is left where it is. A finished change is a
 record — its cards carry no pencil, and its links are read-only.
 
-The **Plan** tab holds the change's own document, between the dashboard and the tabs extensions
-contribute: `PLAN.md` as Markdown source, in the same editor the notes are written in. The text
-follows the file when it changes outside Corvi — an agent or an IDE editing it — and when edits
-are in flight it asks, with **Reload** and **Keep mine**, before either version goes away. A
-finished change's plan is a read-only record.
-
-The **Files** tab shows per-repository staged/unstaged changes and diffs, and browses each
-checkout's files: images are shown, and text files open in an editor. Its commit, push and file
-browsing are described in [integrations and included features](integrations.md#files).
 Repository menus can open the relevant checkout in the file manager or IntelliJ when available.
 
 ## Workflows
@@ -227,30 +174,25 @@ to follow it, finishing or continuing a step is refused, the sidebar shows no st
 step button reads **○ Workflow disabled**. You can still edit it and jump it to another step.
 **Enable** (`corvi workflow on`) picks it up where it was.
 
-The **Workflow** tab draws the steps as a graph, the current one outlined: green while it is
-worked on, yellow when the workflow is halted before it, waiting for you. The toolbox on the left
-offers the workflow steps — click one to read it in the inspector, drag it onto the canvas to add a
-copy; **New** is an empty one to fill in — and the inspector on the right edits what is selected: a step's name, id, who finishes it, its halt, the phase it puts the change in, its instructions and its outcomes, or which outcome a
-connection takes. Dragging from a step's bottom handle to another step (or to **End**)
-connects them, and dragging from **Start** to a step makes the workflow begin there; **Delete** (the key, the bin at the top of the inspector, or the right-click menu)
-removes the selected step or connection, after asking. A step's **outcomes** are the results it can finish with (`approved`,
-`changes-requested`), and whoever finishes it picks one. An arrow takes one of them: drawing it asks
-which, unless only one is left. Several can lead to the same step, or to **End**, and one arrow can
-take **any outcome**. An outcome without an arrow is marked on the step, and the step cannot be
-finished with it until it is connected. Renaming an outcome renames it on its arrow, and deleting it
-deletes the arrow. Right-click a step to jump the workflow
-there, toggle its halt, make it the start, connect it to the end, duplicate it, save it to the
-workflow steps catalogue (**Save to catalogue…**, which every toolbox then offers), or delete it. The
-step the workflow is at cannot be deleted. Deleting the step **Start** leads to moves **Start** to the
-step that one led to, or to the workflow's first step when it led to none. In a workflow template,
-**Start** is left without a step instead, and the template cannot be saved until you give it one. A finished step carries a ✓ and, when it
-was finished more than once, how often. Under the inspector is the history: who
-finished which step, which way, and the note they left. Everything stays editable while the
-workflow runs; an edit made while an agent moved the workflow is refused and the tab re-reads.
-The tab warns about a step nothing leads to, an outcome that is not connected and an agent step with no instructions for its
-agent to follow; so do the CLI's and the agent tools' edits. A workflow template says the same in
-the Configuration view (on its row and in its editor) and in `setup workflow-templates list`, once
-the step files it points to are read, so an empty step shows before a change copies it.
+The **Workflow** tab draws the steps as a graph, the current one outlined: green while it is worked on,
+yellow when the workflow is halted before it, waiting for you. A finished step carries a ✓ and how often.
+
+- **Add a step** by dragging one from the toolbox on the left; **New** is an empty one. Select a step to
+  edit it in the inspector on the right: its name, id, who finishes it, halt, phase, instructions and
+  outcomes.
+- **Connect** by dragging from a step's bottom handle to another step or to **End**; dragging from
+  **Start** sets where the workflow begins. **Delete** removes the selected step or connection, after
+  asking. The step the workflow is at cannot be deleted.
+- A step's **outcomes** are the results it can finish with (`approved`, `changes-requested`). Each arrow
+  takes one of them, or **any outcome**. An outcome without an arrow is marked, and the step cannot be
+  finished with it.
+- **Right-click** a step to jump the workflow there, toggle its halt, make it the start, duplicate it, or
+  **Save to catalogue…**, which every toolbox then offers.
+
+Everything stays editable while the workflow runs; an edit made while an agent moved the workflow is
+refused and the tab re-reads. The tab warns about a step nothing leads to, an unconnected outcome and an
+agent step without instructions. The history, under the inspector, says who finished which step, which
+way, and the note they left.
 
 Steps that came from a template inside the template
 ([blocks](configuration.md#workflow-templates-and-workflow-steps)) are drawn in a frame with that
@@ -259,14 +201,10 @@ like the others. Click the frame's name to edit the instructions that apply to a
 step dropped inside a frame joins that block. The tab's status, the history and the step button's
 jumps name such a step with its block (**Feature › Plan**).
 
-The step button in the title row, left of the phase, names the current step. Its first entry,
-**Follow the workflow**, pastes a prompt into the window you are on — offered only when that window
-is an agent's — telling it to read the workflow (`workflow show`) and its current step (`workflow step`), and to
-go on from there; it is the `workflow` prompt, which you can edit in the Configuration view. Under it
-are the quick moves: finish it by one of its ways out (with a note for the next step), continue past a halt (a
-halted step is continued, not finished), halt before the next step, jump to another step, and disable the workflow. Finishing a step is
-done here, not on the **Workflow** tab.
-What the server refuses shows beside it.
+The step button in the title row names the current step. **Follow the workflow** pastes the `workflow`
+[prompt](configuration.md#scripts-and-prompts) into the agent window you are on. Under it are the quick
+moves: finish the step by one of its ways out (with a note for the next step), continue past a halt, halt
+before the next step, jump, and disable the workflow. You finish a step here, not on the **Workflow** tab.
 
 **Agent steps** can be finished by the agent or by you; **user steps** only by you — the tab and
 the step button act as you, the CLI and the agent's tools as the agent. A step with **halt before**
@@ -294,18 +232,13 @@ plan to pull request without you at the terminal. Only where a step says to stop
 **Commit, PR, checks** when a CI job has still found no runner after three re-runs, does the agent
 ask a question to wait for, and stop until you answer it.
 
-The setting is read when a terminal of the change is opened, and stays as it was for that
+The setting is read when a terminal of the change is opened (`CORVI_QUESTIONS` in its environment), and stays as it was for that
 terminal: changing it applies to the windows you open afterwards, and the **Questions** page names
 the agent windows opened before it, to restart. An agent in such a window is told so when it reads
 the workflow (`workflow show`, or after `workflow attach`): it has no `inbox` tool, so it asks with
-`corvi inbox ask` in a shell and checks `corvi inbox read` itself. Every terminal of a change set to `corvi` carries
-`CORVI_QUESTIONS=corvi`, so an agent started in it, by a harness profile or typed into a shell, is
-offered the `inbox` tool. Claude Code is kept from asking in the terminal: a harness window starts
-it without its own question tool (`--disallowedTools AskUserQuestion`), and in a shell Corvi's
-Claude Code plugin refuses that tool and points the agent at the inbox. opencode is started without
-its question tool too, through the pane's `OPENCODE_CONFIG_CONTENT` (an `opencode` typed into a shell
-needs `--standalone` for that). The other harnesses keep
-theirs and are told by the tool's description to ask through Corvi. A subagent's window is not
+`corvi inbox ask` in a shell and checks `corvi inbox read` itself. Claude Code and
+opencode lose their own question tool in such a terminal (an `opencode` you type into a shell needs
+`--standalone` for that). The other harnesses keep theirs and are told to ask through Corvi. A subagent's window is not
 affected: its questions are its replies to the agent that delegated to it.
 
 ### Subagents
@@ -320,12 +253,9 @@ is selected, `subagents` at the top of the file, carried by a template like `que
 | `harness`   | not offered             | offered                     |
 | `none`      | not offered             | taken away                  |
 
-Claude Code and opencode lose theirs. A harness window starts Claude Code without the tools that
-start subagents (`--disallowedTools Agent,Workflow`), and in a shell Corvi's Claude Code plugin
-refuses them. opencode is denied its `subagent` permission through the configuration every Corvi
-terminal gives it (an `opencode` typed into a shell needs `--standalone` for that); a rule of your own
-for one agent can still allow it. A skill or plugin that starts
-agents does not work there either. pi and agy keep theirs and get only Corvi's side of the setting;
+Only Claude Code and opencode can lose theirs (an `opencode` you type into a shell needs `--standalone`
+for that, and an opencode permission rule of your own can still allow it); a skill or plugin that starts
+agents does not work there either. pi and agy keep theirs and get only Corvi's side of the setting.
 `workflow show` tells every agent where to delegate.
 The setting decides what an agent is offered, and is not a lock: `corvi subagent` in a shell works
 whatever it says.
@@ -356,18 +286,10 @@ template that points to it changes. `save-as` from the CLI or an agent replaces 
 asking, but a step file only with `--overwrite`.
 
 Corvi ships these as built-in files (see
-[configuration](configuration.md#the-configuration-view)): copy one to a workspace to edit it. The template **Feature** is Plan → Implement → Agent review, where the review — which the
-agent hands to a reviewer subagent — either sends the work back (`changes-requested`) or ends it
-(`approved`), with no halts. Plan writes the approach into the change's plan, with what shows each part
-is done, which the review judges the work against. Implement finishes with a note of the checks it
-ran, which the review passes to its reviewer so they are not all run again, and a later round goes to
-the same reviewer. The shipped steps also include **Human review** (a user step),
-**Commit, PR, checks** (commit on the change's branch in the repository's own style, bring it up
-to date with the default branch, push, open the pull request, confirm it can be merged and that the
-repository's CI started — a pull request that conflicts runs none, and a lone code scanner passing
-is not the checks passing — and watch its checks until they pass; a failure clearly unrelated to
-the change is re-run once and recorded as a flake; the pull request is never merged), and **New**,
-an empty step to fill in.
+[configuration](configuration.md#the-configuration-view)): copy one to a workspace to edit it. The template **Feature** is Plan → Implement → Agent review, where a reviewer subagent either sends
+the work back (`changes-requested`) or ends it (`approved`), with no halts. The shipped steps also
+include **Human review** (a user step) and **Commit, PR, checks**, which commits, opens the pull request
+and watches its checks until they pass, and never merges it.
 
 ## Names, state, and ordering
 
@@ -388,11 +310,8 @@ phase — `Ideation` included — moves to every other from the state menu; `Com
 `Cancelled` are reached only by completing or cancelling. A record without a state is treated as
 `Implementation`.
 
-Each edit is written only onto the revision the server read for that request. If another write
-lands between that read and the edit's write — the lifecycle finishing the change, a title
-refresh or a background title refresh — the edit is refused with a conflict instead of
-overwriting it: reload and make the edit again. Edits made one after another do not conflict; the
-second reads the result of the first.
+An edit that would overwrite another write made at the same moment is refused with a conflict: reload
+and make it again.
 
 A change's title can come from its associated issue. Provider failures leave the last stored title
 intact. Renaming through the change's Actions menu makes the title user-owned; clearing the edit
@@ -402,14 +321,8 @@ allows automatic naming again. Archived records retain their names.
 
 `change.json` holds the change's name, state, and one checkout spec per repository — where its
 checkout lives, which branch it uses, and what that branch starts from and merges into (see
-[Repositories and checkouts](#repositories-and-checkouts)). Once the change first leaves
-`Ideation`, the record also holds `startedAt`: when its work began, which is what keeps the ticket
-move to one time. The record carries the format's version in `formatVersion`.
-
-Corvi upgrades the record in place: a record from before the format version is converted on its
-next read, and one written by a newer Corvi is opened read-only — every write is refused with an
-explanation, so a newer format is never flattened into an older one. Upgrade Corvi before editing
-a change a newer version has written.
+[Repositories and checkouts](#repositories-and-checkouts)). It also holds `startedAt`, when the change first left `Ideation`, and the format's version. A record
+written by a newer Corvi opens read-only: upgrade Corvi before editing it.
 
 ## Completing a change
 
@@ -436,10 +349,8 @@ operation; use it when abandoning rather than completing work.
 Progress is stored in `completion.json`: steps, running/done/failed status, details, and timestamps.
 It remains visible after a restart or from another page. **Try again** reassesses what remains,
 including merges already completed; do not assume that arbitrary external operations are exactly-once.
-The progress card remains available after successful completion.
 
-Finished changes retain their dashboard without mutation actions. The server also rejects actions
-that would revive an archived checkout. Browsing a finished change does not start a terminal.
+A finished change keeps its dashboard, read-only.
 
 ## Cancelling a change
 
@@ -477,16 +388,10 @@ reopen; it landed.
 
 Completing or cancelling a change copies every agent session that ran in it — in the change
 directory, its worktrees and its subagents' directories — into the change's `transcripts/`, so
-the archive keeps them. The copies are the agents' own files, whole: pi's session files, and
-opencode's sessions as `opencode session export` writes them. The agents' stores are only read,
-so an agent resumes its own session as before, including after a reopen. pi's sessions are found
-where pi's own configuration puts them (`PI_CODING_AGENT_SESSION_DIR`, its `sessionDir` setting,
-`PI_CODING_AGENT_DIR`, else `~/.pi/agent/sessions`) and confirmed by the directory each session
-records; Claude Code's are found in `projects/` under its configuration (`CLAUDE_CONFIG_DIR`, else
-`~/.claude`) and, with Omarchy's agent accounts, under the configuration of the account selected
-when the change is archived as well; opencode is asked through its CLI, and only when it has a
-database (`OPENCODE_DB`, else its data directory). A Claude Code session that ran under an Omarchy
-account which is no longer the selected one is not found. A failure to read them is noted in the progress and does not stop the archive.
+the archive keeps them. The copies are the agents' own files, whole. The agents' stores are only read,
+so an agent resumes its own session as before, including after a reopen. Sessions are found where each
+agent's own configuration puts them. A Claude Code session that ran under an Omarchy agent account which
+is no longer the selected one is not found. A failure to read them is noted in the progress and does not stop the archive.
 
 A finished change has a **Transcripts** tab: the sessions listed — the change's terminal, each
 subagent, each checkout — and the selected one shown as a conversation, with thinking, tool calls

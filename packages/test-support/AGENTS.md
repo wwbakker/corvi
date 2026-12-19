@@ -15,25 +15,8 @@ A workspace's own fixtures (the server's are `apps/server/test/helpers.ts`), and
 
 ## Public entrypoints
 
-- `@corvi/test-support/temp`: `testTempBase`, `testTempBaseFor`, `testRun`, `testTempDir`,
-  `isRunToken`, `RUN_TOKEN_PATTERN`, `runPidPath`, `claimRunPidFile`, `pidAlive`
-- `@corvi/test-support/isolation`: `isolatedEnv` (every isolated location under a root, by its
-  variable), `isolateGit` (a run's git configuration, without an identity), `ISOLATED_NAMES`, `PANE_VARIABLES` (what a Corvi pane exports and a run drops),
-  `withoutPaneVariables`
-- `@corvi/test-support/server`: `serverEnv` (a spawned server's isolated environment), `followServerUrl` (the URL a spawned server prints, its output drained),
-  `withHarnessStandIns` (a PATH with a do-nothing stand-in for each harness program it lacks, placed last; `startTestServer` uses it), `HARNESS_PROGRAMS`
-- `@corvi/test-support/wait`: `budget`, `until` (throws when a wait runs out), `waitFor` (the same,
-  naming what never happened), `poll` (returns the last value read for the caller to assert, and
-  reports a wait that runs out on stderr),
-  `writeOnceQuiet` (write to a stream once it is quiet, then wait for it to grow: a command typed at
-  a shell's settled prompt)
-- `@corvi/test-support/console`: `captureErrors` (what the code under test says on `console.error`, for
-  the test to assert; restored by `using`)
-- `@corvi/test-support/timeouts`: `scaleTestTimeouts` (the `bun:test` functions with every
-  timeout scaled by `budget`; `scripts/test-timeouts.ts` installs it as a preload)
-- `@corvi/test-support/browser`: `browserAvailable`, `launchBrowser`, `headlessFor`, `watchPage`,
-  `capturePageFailure`, `closePages`, `VIEWPORT`, `withPage`, `settleLayout`
-
-## Verification
-
-`bun run typecheck`, `bun run lint`, `bun run format:check`, `bun run boundaries`, `bun run test`.
+- `./temp`: the test temp base, run tokens and token-named directories
+- `./isolation`: the isolated locations, a run's git configuration, and the pane variables it drops
+- `./server`: a spawned server's environment, and stand-ins for harness programs the machine lacks
+- `./wait`, `./timeouts`: deadlines, condition waits, and test timeouts scaled alike
+- `./console`: capturing `console.error`; `./browser`: the browser a page test drives

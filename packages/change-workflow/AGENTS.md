@@ -1,19 +1,13 @@
 # @corvi/change-workflow
 
-Named `change-workflow` beside the older `@corvi/workflows` (create/provision/complete); renaming
-that package is a separate change.
+Not `@corvi/workflows`, which creates, provisions and completes changes.
 
 ## Owns
 
 A change's own workflow (`<change>/workflow.yaml`: the step graph copied from a template, the
 current step, the status and the append-only history), workflow templates
-(`workflow-templates/<id>.yaml`) and workflow steps (`workflow-steps/<id>.md`): parsing and
-serializing them, resolving a template's step references (`resolveTemplate`), writing out the
-templates inside a template (`expandBlocks`) and folding them back (`collapseBlocks`), the one structural
-validator, the moves and edits (`applyWorkflowOperation`),
-the text an agent reads (`renderWorkflowOverview`, `renderWorkflowStep`), discovering the files
-across scopes (repository › workspace › built-in), and what saving a change's workflow as a template,
-or one step as a step file, writes (which step files and templates the saved one points to).
+(`*.workflow.yaml`) and workflow steps (`*.step.md`): their
+rules, moves, files and the text an agent reads.
 The shipped templates and steps live under `builtins/`, and the server reads them there as the
 built-in source, by file name (`builtin:plan`).
 
@@ -26,31 +20,15 @@ the roots), HTTP, locking, or the canvas.
 
 ## Public entrypoints
 
-- `@corvi/change-workflow/model`: parse/serialize, `WORKFLOW_FILE`, `STEP_ID`, defaults.
-- `@corvi/change-workflow/validate`: `validateDefinition`, `validateChangeWorkflow`, `edgesFrom`,
-  and the ways a step can finish (`waysOf`, `outcomesOf`, `onlyWay`).
-- `@corvi/change-workflow/transitions`: `startWorkflow`, `startWithout`, `applyWorkflowOperation`,
-  `replaceWorkflow`, `freshStepId`.
-- `@corvi/change-workflow/guide`: the overview and current-step text.
-- `@corvi/change-workflow/blocks`: expanding and collapsing blocks, a workflow's endings
-  (`endingsOf`), and the blocks around a step (`blocksAround`, `qualifiedLabelOf`).
-- `@corvi/change-workflow/discovery`: merging scoped files by key or id, resolving a template's
-  references (`resolveTemplate`, `checkTemplateText` with lookups; `makeTemplateResolver` for
-  templates inside templates, which also finds one that contains itself) and telling whether a
-  workflow's step still matches its step file (`matchesStepFile`).
-- `@corvi/change-workflow/save-as`: what a save-as writes, for the server and the page tests' fake
-  alike — the template a change's workflow is saved as (`templateOfWorkflow`), a step's step file
-  (`stepFileOfStep`), the key of the file written (`savedKey`), whether listed step files already
-  hold the one a step save writes (`stepFileTaken`) and the refusal then (`stepFileExistsMessage`),
-  and the step remembering the file it was saved as (`withStepFile`). Listing and writing the files
-  stay the caller's.
-- `@corvi/change-workflow/fields`: the workflow step file's field specs (`workflowStepFields`).
-- `@corvi/change-workflow/node`: the built-in directories and file discovery (`node:*` only here).
-
-## Dependencies
-
-`@corvi/contracts`, `@corvi/markdown`, `effect`, `yaml`. `node:*` imports live only under
-`src/node/`.
+- `./model`: the file's shape, parsing and serializing
+- `./validate`: the one validator, and the ways a step can finish
+- `./transitions`: starting a workflow, its moves and its edits
+- `./guide`: the text an agent reads
+- `./blocks`: expanding and collapsing templates inside templates
+- `./discovery`: merging scoped files and resolving a template's references
+- `./save-as`: what a save-as writes, for the server and the page tests' fake alike
+- `./fields`: the step file's field specs
+- `./node`: the built-in directories and file discovery
 
 ## Invariants
 
@@ -74,8 +52,3 @@ the roots), HTTP, locking, or the canvas.
   steps, flat, with ids under the block's and `block` naming their entry in `blocks`: the pointer,
   the history and the moves know nothing of blocks.
 - A block is folded back into a reference only when expanding the folded graph gives the same one.
-
-## Verification
-
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`
-(`packages/change-workflow/test`, `tests/integration/app/workflow.test.ts`).

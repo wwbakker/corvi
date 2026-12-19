@@ -1,8 +1,7 @@
 # Architecture
 
-Status: accepted and implemented. The layout below is the workspace as checked;
-`bun run boundaries` enforces the declared graph. The [design principles and decisions](../principles/README.md)
-record scope and rationale.
+`bun run boundaries` enforces the dependency graph. The
+[design principles and decisions](../principles/README.md) say why.
 
 ## Structure
 
@@ -10,38 +9,8 @@ Corvi is a modular application around a change, its repositories, terminals, and
 Capabilities own coherent domains. Workflows compose capabilities into application behavior.
 Integrations implement external-system behavior. Applications assemble, expose, and present it.
 
-```text
-apps/
-  server/                 HTTP/SSE/WebSocket hosting and backend composition
-  web/                    the page's composition: the Corvi UI with the terminal in its slot, and its build
-  desktop/                Electron host and native platform adapter
-packages/
-  contracts/              shared boundary schemas and values
-  markdown/               Markdown frontmatter and body, shared by document kinds
-  principles/             design principles and decisions: one node's file, their graph, the map
-  configuration/          configuration and workspace resolution
-  changes/                change records, lifecycle rules, documents and storage
-  repositories/           Git repositories, branches, worktrees and local review
-  terminals/              terminal sessions, windows and attachment
-  agents/                 Corvi-facing agent-session capabilities
-  scripts-and-prompts/    scripts and prompts from files, delivered to terminal sessions
-  shell/                  subprocess execution capability
-  workflows/              application operations and their required provider ports
-  client/                 typed network operations for browser consumers
-  ui-corvi/               the Corvi UI: the change pages, dashboard, settings, wizard and workflow
-  ui-terminal/            the terminal pane: the page's xterm over a terminal socket
-  ui-file-browser/        a generic file browser over named roots, knowing nothing of Corvi
-integrations/
-  github/                 pull requests, issues, checks and stacks
-  jira/                   Jira issues and transitions
-  azure-devops/           pipelines, builds and deployments
-  pi/                     pi's agent-state reporter (runs inside pi)
-  opencode/               opencode's plugin: reporter, subagent relay, inbox (runs inside opencode)
-  antigravity/            agy's plugin: reporter hooks, subagent relay, Corvi's MCP server
-  claude/                 Claude Code's plugin: reporter hooks, subagent relay, Corvi's MCP server
-  <harness>/harness/      that harness's Corvi side (@corvi/<harness>-harness): its
-                          HarnessImplementation, built-in profiles, transcripts and launch
-```
+The packages are in the ownership table below and in [the actual graph](#the-actual-graph). Each has
+an `AGENTS.md` with what it owns, its entrypoints and its invariants.
 
 Each harness integration has two halves. The program side (`integrations/<harness>/src`) runs
 inside the program and depends on nothing. The Corvi side (`integrations/<harness>/harness`) runs
@@ -49,17 +18,9 @@ in the server and implements the harness contract from `@corvi/agents/harnesses`
 registry (`apps/server/src/harnesses/registry.ts`) lists the implementations, the default first,
 and everything else asks it.
 
-All entries under `apps/*`, `packages/*`, and `integrations/*` are ordinary Bun workspaces once
-extracted. Integrations have no special loader or privilege level. Create packages when their
-responsibility is implemented; do not scaffold empty future packages. The agent reporters
-(`integrations/pi`, `integrations/opencode`, `integrations/antigravity`) are ordinary workspace
-packages too, even though they run inside their agent rather than in Corvi's server:
-`bun run extension:install:pi`, `bun run extension:install:opencode` and
-`bun run extension:install:antigravity` symlink them into the agent's plugin directory, in the
-shape that agent's loader resolves.
-Their only dependency is type-only on their agent's SDK (agy's, which is hooks, and opencode's
-have none and use Node's built-ins only), and they speak the reporter protocol stated in
-docs/manual/terminals.md.
+Everything under `apps/*`, `packages/*`, and `integrations/*` is an ordinary Bun workspace.
+Integrations have no special loader or privilege level. Create a package when its responsibility is
+implemented; do not scaffold empty future packages.
 
 Git, worktrees, and changes are fundamental. GitHub is not. Keep Git semantics explicit rather
 than inventing a generic version-control framework. Do not create a universal provider API for
@@ -119,14 +80,10 @@ apps/desktop -> web's public host contract, contracts, configuration
 ### The actual graph
 
 The rules above are what is **allowed**; this is what **is**: every workspace, its imports
-(solid, transitively reduced: an edge another path implies is left out) and its **runtime
-edges** (dashed): a workspace reaching another by path rather than by import, such as starting
-its process, serving its build or reading its files. A runtime edge is declared as `runtime`
-(target → how) on the workspace's rule in `architecture.json`. `bun run boundaries` fails on a
-path into another workspace that is not declared there, and on a declaration with no path left.
-`bun run graph` prints this graph (`--json` as data), and `scripts/test-run.ts --affected`
-selects tests from its import edges ([testing](testing.md)): a runtime edge says what the running
-application reaches, not what a workspace's own tests reach.
+(solid; an edge another path implies is left out) and its **runtime edges** (dashed): a workspace
+reaching another by path, such as starting its process or serving its build. A runtime edge is
+declared as `runtime` on the workspace's rule in `architecture.json`, and `bun run boundaries` checks
+both directions.
 
 <!-- graph:begin (generated by `bun run graph --write`; do not edit) -->
 
@@ -250,12 +207,8 @@ flowchart LR
 terminals, agents, workflows, `integrations/*`, `apps/server`). The provider's environment,
 limits and tracing stay with the host that constructs the Node implementation.
 
-The browser application is built ahead of time: `bun run build:web` bundles `apps/web/src/main.tsx`
-(the Corvi UI from `packages/ui-corvi` with the terminal from `packages/ui-terminal` in its slot)
-into `apps/web/dist`, and `apps/server` serves that directory (`CORVI_WEB_DIST` names another one).
-The server does not import the web application, and the desktop host imports `@corvi/web`'s
-public host contract (`./host`, `./chrome`, re-exported from `@corvi/ui-corvi`) rather than
-reaching into its sources.
+The browser application is built ahead of time into `apps/web/dist`, which `apps/server` serves
+without importing it. The desktop host imports only `@corvi/web`'s public host contract.
 
 Packages may use appropriate external libraries; OS implementations belong behind their owner's
 adapter entrypoint. Applications may import Node built-ins directly — `apps/server` hosts the
@@ -291,10 +244,7 @@ header (the gateway and CLI) or an `HttpOnly`, `Secure`, `SameSite=Strict` cooki
 page), with the two pairing routes (`/api/devices/pairing-codes/redeem` and `/api/devices/pair`)
 reachable without one. Trust is a property of
 the listener, not of the peer address: through `tailscale serve` every connection arrives from
-`127.0.0.1`. The capabilities live in `apps/server`: `src/devices` (identity, pairing, token
-hashing, the request authorizer), `src/remote-access` (the listener's lifecycle), `src/tailscale`
-(publishing it as a `serve` mapping and reporting the URL), `src/gateway` and `src/remote-events`.
-The last two are the page's way to a remote server, described next.
+`127.0.0.1`.
 
 The local server is also the **single origin** for its page and its gateway to remote servers. A
 workspace is **local** (a settings scope) or **remote** (a `remote` target on another server,
@@ -307,62 +257,25 @@ never reaches it.
 
 ### Remote availability
 
-The per-workspace event subscription is also the **availability owner** (`src/remote-events`). An
-open stream that keeps sending bytes — event frames or the server's heartbeat comments — means
-the workspace is reachable; silence past a bound means it is not. The bounded checks
-(`src/remote-events/model.ts`, constructed by the entrypoint and injectable in tests) are a time
-to the response headers, a time to the stream's first byte, and a maximum silence between bytes —
-never a total-duration timeout on a healthy stream. The owner publishes one snapshot per change
-(`@corvi/contracts/availability`): `checking`, `available`, or `unavailable` with a fixed reason
-(`notFound`, `refused`, `unanswered`, `unreachable`, `authentication`, `configuration`,
-`stalled`). The three transport reasons are separate because each names a different remedy — a
-name that does not resolve is DNS, an address that refuses is nothing published there, one that
-never answers is a machine that is off — and `capabilities/network.ts` reads the socket code out
-of the failure `fetch` wraps it in. A random per-target `generation`
-changes whenever `url`, `workspace` or `token` changes (never derived from the credential), and a
-per-target `revision` plus a random per-process `instance` order snapshots. A consumer establishes
-the instance from an authoritative read (a fresh page, or the snapshot it fetches after
-reconnecting) and applies events only for that instance and a newer revision; an event naming an
-unestablished instance is an old server's frame and triggers a snapshot re-read rather than being
-accepted as a new epoch.
+The same subscription says whether the remote is reachable (`apps/server/src/remote-events`): an open
+stream that keeps sending bytes is available, silence past a bound is not. The page applies what the
+server publishes (`@corvi/contracts/availability`) and gates every remote client on it
+(`packages/ui-corvi/src/app-root/sources/sourceOwner.ts`). The rules:
 
-`GET /api/remotes/availability` serves the whole map; `POST /api/remotes/:source/availability/retry`
-asks for one coordinated check (a healthy stream is left untouched, and repeated asks share one
-attempt); the `availability` event carries the same map on the page's existing stream. The gateway
-reports only transport- and auth-level observations to the owner, and those at most request a
-recheck — a single failed operation never classifies a workspace, and an operation error from the
-remote is not whole-source offline. Retries are health reconnects: a failed write is never queued
-or replayed. The gateway's own waits are the same kind: a read (GET/HEAD) has a response-header
-bound — except the subagent `await`/`next` long polls, which are parked by design and answer only
-when they have something — a WebSocket handshake has a deadline, and a mutation or command has no
-total-duration bound at all (`src/gateway/server/timeouts.ts`). The bounds come from the
-entrypoint: an invalid or non-positive environment value falls back to the named default.
-
-The page side of the same ownership is one **availability owner per sources provider**
-(`packages/ui-corvi/src/app-root/sources/sourceOwner.ts`): it holds the map, re-reads the snapshot after its
-stream reconnects, and builds every remote client and wire on a gate that refuses a send unless
-that source is `available` (the local source is never gated). A capability is bound to the target
-**generation it was acquired for** and cached by `(source, generation)`, so an unmount flush or a
-queued window action that captured an old target is refused as `stale-target` without reaching
-the new one; the hooks re-acquire on a generation change, and the workspace wire's identity also
-changes on recovery so a page re-reads in place without a remount. The window store captures the
-generation for each read and queued action and passes it to the transport, so no isolation rule
-depends on the timing of a React effect.
+- A bound is on silence, never on the total duration of a healthy stream or of a mutation.
+- One failed operation never makes a workspace unavailable; it only asks for a recheck.
+- A failed write is never queued, retried or replayed.
+- A client is bound to the **generation** of its target, which changes with `url`, `workspace` or
+  `token`. A late write meant for the old target is refused rather than sent to the new one.
+- The page orders snapshots by `(instance, revision)`, so an old server's answer is not taken for a
+  new one.
 
 Because two servers can mint the same change id, the browser identifies a change by
 `(source, changeId)`: change lists are merged and tagged with their source, and change-scoped
 reads, writes and terminal sockets route to the owning source. The network type is unchanged — a
-remote client is `makeCorviClient({ baseUrl: "/remote/<id>" })`. Contracts carry the shared
-shapes: the device record and pairing schemas, the Tailscale publication status, the `source`
-event envelope, and the config's `remoteAccess`, `devices` and `RemoteWorkspace`. `@corvi/client`
-adds the `workspaces.pairRemote` operation the settings editor calls — the local server performs
-the outbound redeem through the same client and returns the token for the draft — and the server's
-`src/workspace` keeps the remote entry with the same per-item tolerance, masking its device token
-and every declared extension secret at both read surfaces.
+remote client is `makeCorviClient({ baseUrl: "/remote/<id>" })`.
 
 ## Enforced package boundaries
-
-Required as packages are extracted:
 
 - Use `workspace:*` dependencies, a committed lockfile, and a shared catalog for common versions.
 - Export explicit public entrypoints. Do not export `./*`, expose every implementation through a
@@ -378,9 +291,7 @@ Required as packages are extracted:
   runtime inputs. Smoke-test package resolution under Node and Electron's Node.
 - Keep public interface/model entrypoints separate from adapters that load native modules.
 
-The checked graph (`architecture.json`, `scripts/architecture.ts`) enforces these rules for
-extracted workspaces, with negative fixtures proving it rejects violations. Do not disable a
-failing rule without replacing its protection; migrate enforcement with the package it protects.
+Do not disable a failing rule without replacing its protection.
 
 ## Layout within a package
 
@@ -405,35 +316,20 @@ A cohesive module may contain several related operations. Split when a distinct 
 boundary becomes clearer, not to reach a file-count or line-count target. Tests may inspect
 package-local implementation details without publishing them.
 
-Browser code lives in `packages/ui-corvi/src`, grouped by feature: `change-page`, `dashboard`,
-`settings`, `terminals`, `wizard` and `workspace` each keep that feature's views, state and
-request hooks together, with its browser half under `client/` (at the directory root for
-`wizard`). Where a feature has vocabulary of its own, a `model.ts` beside the half re-exports
-the contract it lives in, as `settings/model.ts` and `workspace/model.ts` do. The server half
-sits in the like-named directory under `apps/server/src` where the feature has one — `settings/server`, `terminals/server`,
-`dashboard/server`, `workspace/server` — and `change-page` and the wizard are answered by the
-change capability (`apps/server/src/change/server`) instead. Add a deeper group once a
-feature's browser half grows a second distinct concept, the way a package does above.
-A browser feature that stands on its own moves into a UI package, `packages/ui-<feature>`
-(today `ui-terminal`, the terminal pane, `ui-file-browser`, the file browser, and `ui-corvi`, the rest of the UI). A UI package is browser-only: no Node built-in in its
-sources (`src/`) and no other workspace's Node entrypoint (`"browser": true` in
-`architecture.json`, which `bun run boundaries` enforces and requires of every `packages/ui-*`).
-Its test page's server may use Node. It may depend on React, its own capability package's browser
-entrypoints, `contracts` and `client`; never on `apps/web` or another application, which compose
-it. What it needs from the page around it (fonts, preferences, where a file goes) comes in as
-props. One UI package does not import another: where `ui-corvi` shows a terminal it declares a slot
-(`@corvi/ui-corvi/terminal-slot`) that `apps/web` fills with `ui-terminal`'s components, and its own
-tests fill with a stub. The one exception is a generic component that depends on no `@corvi`
-package at all: `ui-corvi` imports `ui-file-browser` directly, because its screens configure the
-browser per screen (marks, menu entries, templates) and a slot would have to carry all of that. It has a test page of its own, so its browser tests run without the Corvi server and only
-when it or what it depends on changes ([testing](testing.md)).
-`app-root` is the page's composition root and holds the pieces every feature draws from —
-navigation, icons, action menus. `domain` holds the pure vocabulary shared between features:
-no I/O, no Effect, no ambient process. `integrations` holds the included integrations'
-browser halves, `client.tsx` composing each `<name>/client.tsx`. The script that bundles the page ahead of time is
-not browser code and stays with the app (`apps/web/src/node`). `bun run lint` enforces the half boundary:
-a browser half may import a server module only with `import type`, which erases before the
-bundle sees it.
+Browser code lives in `packages/ui-corvi/src`, grouped by feature: each directory keeps that
+feature's views, state and request hooks, with its browser half under `client/`. Its server half is in
+the like-named directory under `apps/server/src`, where there is one. `app-root` is the page's
+composition root and holds what every feature draws from, `domain` the pure vocabulary they share, and
+`integrations` the integrations' browser halves. A browser half imports a server module only with
+`import type`; `bun run lint` enforces it.
+
+A browser feature that stands on its own is a UI package, `packages/ui-<feature>`. It is browser-only
+(`"browser": true` in `architecture.json`) and may depend on React, its own capability's browser
+entrypoints, `contracts` and `client`, never on an application. What it needs from the page around it
+comes in as props, and it has a test page of its own. One UI package does not import another:
+`ui-corvi` declares a slot (`@corvi/ui-corvi/terminal-slot`) that `apps/web` fills with `ui-terminal`.
+The exception is `ui-file-browser`, which depends on no `@corvi` package at all: `ui-corvi` imports it
+directly, because a slot would have to carry all of its per-screen configuration.
 
 ## Composition and execution
 
@@ -463,7 +359,7 @@ failure, and duplicate handling require an explicit policy before status automat
 - An agent conversation has its own provider/session identity; its terminal association is optional.
 
 Reattaching a live terminal, recreating a stopped process, and resuming an agent conversation are
-separate operations. Their initial product scope remains a [decision gate](../principles/decisions/modular-application.decision.md#decisions-still-required-before-related-features).
+separate operations, even where one button composes them.
 
 ## Integrations
 
@@ -472,6 +368,5 @@ setting definitions remain useful, but do not require a universal contribution r
 optional integrations report their availability; they do not silently masquerade as empty data.
 
 Third-party loading, public extension compatibility, dynamic client chunks, and hot replacement
-are out of scope. Code hosted by another product, such as Corvi's agent reporters
-(`integrations/pi`, `integrations/opencode`), is an integration
+are out of scope. Code hosted by another product, such as Corvi's agent reporters, is an integration
 adapter; removing Corvi's plugin host does not mean removing that adapter.

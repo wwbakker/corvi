@@ -1,9 +1,7 @@
 # Integrations and included features
 
-Available features depend on the scope's `extensions` list. Current configuration uses the
-`extensions` and `extensionSettings` keys, at the global level and per workspace; see
-[configuration](configuration.md). Included features
-do not require installing external Corvi plugins.
+Available features depend on the scope's `extensions` list. See
+[configuration](configuration.md#settings-and-scopes).
 
 Features are answered where the work lives. A change's tab or card is read from the server that
 owns the change; a workspace-scoped page (Azure DevOps, Leftovers) from the server that hosts the
@@ -21,8 +19,7 @@ The change wizard lists sprint issues and backlog issues, with assignee/status/s
 You can select an existing issue, create one, or skip the step. Jira and GitHub issues can both
 be associated with a change.
 
-A linked issue is assigned to you from the moment it is linked — at creation and when the link is
-re-pointed — rather than when work starts. The first time a change leaves `Ideation` for a manual
+A linked issue is assigned to you from the moment it is linked. The first time a change leaves `Ideation` for a manual
 phase, the issue moves to the configured start transition and, when it waits in the backlog, onto
 the board's active sprint (with several active sprints, the one with the latest start date; an
 issue already in a sprint stays where it is). That happens once per change: returning to
@@ -40,8 +37,7 @@ Useful environment settings include:
 - `CORVI_JIRA_SPRINT_STATES`, default `active,future`.
 - `CORVI_JIRA_START_TRANSITION` and `CORVI_JIRA_DONE_TRANSITION`.
 
-Tokens can also be stored through settings; they are masked in the interface and the config file
-is saved with owner-only permissions.
+Tokens can also be stored through settings ([credentials](configuration.md#credentials)).
 
 ## GitHub
 
@@ -137,9 +133,7 @@ checkouts, or another repository.
 
 A finished change's files are read-only: nothing is saved, made, renamed, copied or deleted. Paths
 are confined to their root: nothing outside it, or inside `.git`, is read or written, even through
-a symlink. The same file API (`/api/files/…`) also serves a workspace's own folder and Corvi's
-shipped files (read-only), for the configuration pages that follow; through a remote workspace it
-reaches that workspace's server.
+a symlink.
 
 The **Shelves** list shows every shelf of the change; selecting one shows its patch. **Apply**
 puts the work back on a clean checkout, with a three-way merge when the branch has moved since; a
@@ -152,9 +146,7 @@ shelves are listed but not applied or deleted; reopen the change first.
 The dashboard's **Notes** card saves shortly after typing stops, on blur, and when navigating
 away. Current storage is `extensions/notes/notes.md` under the change directory, so notes travel
 with the archive. A root-level `notes.md` remains a fallback for existing data; new saves use the
-namespaced file. The Notes card heads the dashboard, above the status cards. Its editor is as tall
-as its text, from six lines up to twenty, and scrolls inside past that; its corner still drags it
-taller, and a height set that way stays.
+namespaced file.
 
 ## Azure DevOps
 
@@ -204,5 +196,4 @@ repository the pipeline's YAML lives in. The deploy itself is the same either wa
 where is about the version, not about which definition deployed it.
 
 A later environment can receive only a version successfully deployed to the preceding environment.
-The server enforces this, not only the dialog. Deployment failures remain visible; Corvi does not
-maintain a second authoritative deployment database.
+The server enforces this, not only the dialog.
