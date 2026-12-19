@@ -93,10 +93,13 @@ Those defaults are typed against `@corvi/contracts`: a fresh install with one ch
 in a workspace with no extensions. To make a different change's page answer, use `changePage(id,
 title)`. A test that writes and reads back keeps the state in a handler. A GET the test answers by
 path (`answers`) gets that answer even when its handler would have answered too, so a shared
-handler's default for one path can be replaced without wrapping the handler. These are shared:
-- `fakeFileStore` (`test/page/files.ts`): a file kind's listing and its checkouts' files. Give it
-  the kind's own parser, and a write the server would refuse is refused the same way.
-- `fakeChanges` (`test/page/changes.ts`): the changes list and creation.
+handler's default for one path can be replaced without wrapping the handler. A handler may return a
+promise, which holds the request until it settles: use it to catch a read in flight. These are shared:
+- `fakeConfigFiles` (`test/page/configFiles.ts`): the shipped configuration files and each
+  workspace's own, read by each type's own parser, so a file with a problem says so as it would from
+  the server.
+- `fakeChanges` (`test/page/changes.ts`): the changes list, creation and renaming.
+- `fakeNotes` (`test/page/notes.ts`): the changes' notes and their widget.
 - `fakePlans` (`test/page/plan.ts`): the plans under their revision contract, and an edit made
   outside Corvi.
 - `fakeWorkflow` (`test/page/workflow.ts`): a change's workflow and the workflow files, under
@@ -185,7 +188,7 @@ there. `CORVI_HEADED=1` opens the window instead — `bun run test:e2e:headed` f
 or any mode through the runner for the files you mean:
 
 ```sh
-bun run test:e2e:headed tests/integration/e2e/pages.test.ts -t "the notes card"
+bun run test:e2e:headed packages/ui-corvi/test/dashboard.page.test.ts -t "the notes card"
 CORVI_HEADED=1 bun scripts/test-run.ts e2e-rest --repeat=3
 ```
 

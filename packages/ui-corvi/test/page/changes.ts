@@ -2,13 +2,14 @@
  * The changes as the fake keeps them for a test file: the list the column reads, each change's
  * record and the rest of its page (`changePage`), and the changes the page creates (`POST
  * /api/changes`, the wizard) or a test adds — landing in the same list, so the page reads them
- * back as it would from a server.
+ * back as it would from a server. An id already taken is refused and a rename is kept, as the server
+ * does (`apps/server/test/changes.test.ts`, `apps/server/test/ideation.test.ts`).
  *
  * Each change's page is a fresh install's: its two prompts, and the review extension's tab. Only
  * what the pages read is modelled: a created change is recorded as asked, with no provisioning, and
  * its plan is what it was created with.
  */
-import type { ChangeWireDto, CreateChangeBodyDto, ProvisionedChangeDto } from "@corvi/contracts/api";
+import type { ChangeWireDto, CreateChangeBodyDto, ProvisionedChangeDto, UrlDto } from "@corvi/contracts/api";
 import type { PromptSummaryDto, RunResultDto } from "@corvi/contracts/scripts-and-prompts";
 import { change as defaultChange, changePage } from "./answers.ts";
 import type { FakeHandler } from "./server.ts";
@@ -68,6 +69,8 @@ export const fakeChanges = (
         if (request.method === "GET") return [...changes.values()];
         if (request.method !== "POST") return undefined;
         const body = request.body as CreateChangeBodyDto;
+        if (changes.has(body.id))
+          return Response.json({ error: `change already exists: ${body.id}` }, { status: 409 });
         const created = add(body.id, body.title ?? body.id, body.state ?? "Ideation");
         if (body.plan !== undefined) plans.set(body.id, body.plan);
         return Response.json({ change: created, provision: [], refresh: [] } satisfies ProvisionedChangeDto, {
@@ -79,11 +82,20 @@ export const fakeChanges = (
       // A script or a prompt run lands in a new window, as the server says when it opens one.
       if (request.method === "POST" && (at[2] === "/scripts" || at[2] === "/prompts"))
         return { submitted: true, started: true, window: { id: "@2", label: "run" } } satisfies RunResultDto;
-      if (request.method !== "GET") return undefined;
       const id = decodeURIComponent(at[1]!);
       const found = changes.get(id);
       if (found === undefined) return undefined;
+      if (request.method === "PATCH" && at[2] === undefined) {
+        const { title } = request.body as { readonly title?: string };
+        // Only the name is modelled: any other edit is the test's to answer.
+        if (title === undefined) return undefined;
+        const renamed: ChangeWireDto = { ...found, title, titleEdited: true };
+        changes.set(id, renamed);
+        return renamed;
+      }
+      if (request.method !== "GET") return undefined;
       if (at[2] === undefined) return found;
+      if (at[2] === "/terminal") return { url: `/api/changes/${at[1]!}/terminal/socket` } satisfies UrlDto;
       if (at[2] === "/prompts") return prompts;
       if (at[2] === "/scripts") return [];
       // The review extension's tab, as a fresh install has it: the change row's keys count it.
