@@ -32,7 +32,7 @@ export {
 
 export { factsFor, type ChangeFacts } from "./facts.ts";
 
-export { createChange, type CreateChangeInput } from "./create.ts";
+export { createChange, discardNewChange, type CreateChangeInput } from "./create.ts";
 
 export {
   completeChange,

@@ -8,7 +8,8 @@ import { checkoutFor } from "../src/change/checkouts.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
 import { configFilesRoutes } from "../src/config-files/routes.ts";
 import { filesRoutes } from "../src/files/routes.ts";
-import { copyPath, movePath } from "../src/files/server/place.ts";
+import { movePath } from "../src/files/server/move.ts";
+import { copyPath } from "../src/files/server/place.ts";
 import { Changes } from "../src/integrations/api/capabilities.ts";
 import { configPath, workspaceOf } from "../src/workspace/server/index.ts";
 import type { Change } from "@corvi/changes/record";
@@ -600,6 +601,30 @@ describe("between the roots of one change", () => {
     expect(await exists(join(folder, "a.txt"))).toBe(true);
     expect(await exists(join(worktree, "piped"))).toBe(false);
   });
+
+  // Root may remove anything, so nothing would fail.
+  test.skipIf(process.getuid?.() === 0)(
+    "to another file system, a source that cannot be deleted leaves a file where it was, and a folder's copy whole",
+    async () => {
+      const locked = join(worktree, "..", "locked-far");
+      await mkdir(join(locked, "inner"), { recursive: true });
+      await writeFile(join(locked, "one.txt"), "one\n");
+      await writeFile(join(locked, "inner", "two.txt"), "two\n");
+      await chmod(locked, 0o555);
+      try {
+        expect(await moveFar("locked-far/one.txt", "unlocked/one.txt")).toMatch(/^BadRequestError/);
+        expect(await Bun.file(join(locked, "one.txt")).text()).toBe("one\n");
+        expect(await exists(join(worktree, "unlocked"))).toBe(false);
+
+        expect(await moveFar("locked-far/inner", "unlocked/inner")).toMatch(
+          /locked-far\/inner was copied whole to unlocked\/inner, but not all of it could be deleted/,
+        );
+        expect(await Bun.file(join(worktree, "unlocked", "inner", "two.txt")).text()).toBe("two\n");
+      } finally {
+        await chmod(locked, 0o755);
+      }
+    },
+  );
 
   test("to another file system, a name taken meanwhile is not written over, and nothing is lost", async () => {
     const source = join(worktree, "..", "raced.txt");

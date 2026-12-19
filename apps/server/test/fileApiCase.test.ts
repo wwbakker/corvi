@@ -10,7 +10,7 @@ import { checkoutFor } from "../src/change/checkouts.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
 import { createChange } from "../src/change/server/index.ts";
 import { filesRoutes } from "../src/files/routes.ts";
-import { movePath } from "../src/files/server/place.ts";
+import { movePath } from "../src/files/server/move.ts";
 import {
   checkoutsOf,
   commitIn,

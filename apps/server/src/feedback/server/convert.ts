@@ -27,6 +27,7 @@ import { messageOf } from "../../capabilities/effect/support.ts";
 import {
   createChange,
   currentDirOf,
+  discardNewChange,
   PLAN_FILE,
   readChange,
   slugFor,
@@ -112,6 +113,31 @@ const freeChangeId = (title: string): Effect.Effect<string, CorviError> =>
     return yield* new ConflictError({ message: `no free change id for ${base}` });
   });
 
+/** Write the entry into its new change: the images copied beside the plan that shows them. */
+const writeEntryInto = (
+  changeId: string,
+  workspace: string,
+  entry: FeedbackEntryDto,
+): Effect.Effect<void, CorviError> =>
+  Effect.gen(function* () {
+    if (entry.images.length) {
+      const from = yield* imagesDirectory(workspace, entry.id);
+      const directory = yield* currentDirOf(changeId);
+      if (directory === null) return yield* new NotFoundError({ message: `the change ${changeId} is gone` });
+      yield* Effect.tryPromise({
+        try: async () => {
+          const to = join(directory, CHANGE_IMAGES_DIR);
+          await mkdir(to, { recursive: true });
+          for (const name of entry.images) await copyFile(join(from, name), join(to, name));
+        },
+        catch: (cause) => new InternalError({ message: `could not copy the images: ${messageOf(cause)}` }),
+      });
+    }
+    yield* writeSidecar(changeId, PLAN_FILE, planOf(entry)).pipe(
+      Effect.mapError((error) => new ConflictError({ message: error.message })),
+    );
+  });
+
 /** Turn the entry into an idea change. An entry already turned into one, or being turned into one,
  * is refused. `by` says who is converting it: only the orchestrator's own conversion keeps the
  * entry's pickup mark. */
@@ -132,22 +158,16 @@ export const convertFeedback = (
             : new BadRequestError({ message: error.message }),
         ),
       );
-      if (entry.images.length) {
-        const from = yield* imagesDirectory(workspace, id);
-        const directory = yield* currentDirOf(change.id);
-        if (directory === null)
-          return yield* new NotFoundError({ message: `the change ${change.id} is gone` });
-        yield* Effect.tryPromise({
-          try: async () => {
-            const to = join(directory, CHANGE_IMAGES_DIR);
-            await mkdir(to, { recursive: true });
-            for (const name of entry.images) await copyFile(join(from, name), join(to, name));
-          },
-          catch: (cause) => new InternalError({ message: `could not copy the images: ${messageOf(cause)}` }),
-        });
-      }
-      yield* writeSidecar(change.id, PLAN_FILE, planOf(entry)).pipe(
-        Effect.mapError((error) => new ConflictError({ message: error.message })),
+      // Nothing but the change's directory is there yet, so a failure here takes it back and leaves
+      // the entry to be converted again.
+      yield* writeEntryInto(change.id, workspace, entry).pipe(
+        Effect.onError(() =>
+          discardNewChange(change.id).pipe(
+            Effect.catch((error) =>
+              Effect.sync(() => console.error(`feedback ${id} → ${change.id}: ${error.message}`)),
+            ),
+          ),
+        ),
       );
       // The checkouts an idea has from creation, as the wizard's create gives them. A repository
       // that cannot be checked out is the change's to fix, not a reason to undo it: the change
@@ -168,7 +188,15 @@ export const convertFeedback = (
         }
       }
       yield* Effect.sync(() => announce("changes"));
-      const converted = yield* markConverted(workspace, id, change.id, by);
+      // The change is made and stays, so the answer names it: converting again would make another.
+      const converted = yield* markConverted(workspace, id, change.id, by).pipe(
+        Effect.mapError(
+          (error) =>
+            new InternalError({
+              message: `feedback ${id} became the change ${change.id}, but could not be marked as converted: ${error.message}`,
+            }),
+        ),
+      );
       yield* Effect.sync(() => announce("feedback"));
       return {
         entry: converted,

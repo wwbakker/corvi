@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { Effect } from "effect";
@@ -326,6 +326,48 @@ test("an entry converted twice at once becomes one change, and one whose convert
     expect(await runEffect(readChange("converted-twice-at-once-2"))).toBeNull();
   });
 });
+
+test("a convert that fails before its checkouts leaves no change, and the entry converts again", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "retry", name: "Retry" }] }, async () => {
+    const at = { workspace: "retry" };
+    const entry = await client.feedback.create({ description: "Converted at the second try" }, at);
+    const image = new Blob([await readFile(sampleImage)], { type: "image/png" });
+    await client.feedback.uploadImage(entry.id, "shot.png", image, at);
+    const stored = join(await runEffect(feedbackDirectory("retry")), entry.id, "shot.png");
+    await rm(stored);
+
+    await expect(client.feedback.convert(entry.id, {}, at)).rejects.toMatchObject({ status: 500 });
+    expect(await runEffect(currentDirOf("converted-at-the-second-try"))).toBeNull();
+    const kept = await client.feedback.get(entry.id, at);
+    expect([kept.status, kept.convertedTo]).toEqual(["open", undefined]);
+
+    await writeFile(stored, await readFile(sampleImage));
+    const converted = await client.feedback.convert(entry.id, {}, at);
+    expect(converted.changeId).toBe("converted-at-the-second-try");
+  });
+});
+
+// Root may write anywhere, so nothing would fail.
+test.skipIf(process.getuid?.() === 0)(
+  "an entry that cannot be marked as converted names its change",
+  async () => {
+    await withRuntimeConfig({ workspaces: [{ id: "unmarked", name: "Unmarked" }] }, async () => {
+      const at = { workspace: "unmarked" };
+      const entry = await client.feedback.create({ description: "Made but not marked" }, at);
+      const directory = await runEffect(feedbackDirectory("unmarked"));
+      await chmod(directory, 0o555);
+      try {
+        await expect(client.feedback.convert(entry.id, {}, at)).rejects.toMatchObject({
+          status: 500,
+          message: expect.stringContaining("became the change made-but-not-marked"),
+        });
+      } finally {
+        await chmod(directory, 0o755);
+      }
+      expect(await runEffect(readChange("made-but-not-marked"))).not.toBeNull();
+    });
+  },
+);
 
 test("CLI/MCP feedback operations work inside a change and refuse calls outside Corvi", async () => {
   await withRuntimeConfig({ workspaces: [{ id: "cli-ws", name: "CLI" }] }, async () => {
