@@ -1,15 +1,18 @@
 import { expect, test } from "bun:test";
+import type { Page } from "playwright";
 import { budget, until } from "@corvi/test-support/wait";
-import { editorLoaded, editorText } from "./page/editor.ts";
+import { fakeChanges } from "./page/changes.ts";
+import { editorLoaded, editorText, fillEditor } from "./page/editor.ts";
 import { usePageHarness } from "./page/harness.ts";
 import type { FakeHandler } from "./page/server.ts";
 
 /**
  * The wizard's "Start an agent on the workflow": offered only with a workflow to follow, sent with
- * the create when ticked, and remembered per workspace. What the server does with it is its own
+ * the create when ticked, and remembered per workspace; and the draft itself: where it opens, what it
+ * keeps when you leave it, and a template that arrives late. What the server does with a create is its own
  * (`tests/integration/app/orchestrator.test.ts`, `apps/server/test/changes.test.ts`).
  */
-const { usable, open } = await usePageHarness("wizard");
+const { usable, open, fake } = await usePageHarness("wizard");
 
 const WORKFLOW = { key: "workspace:feature", id: "feature", label: "Feature" } as const;
 
@@ -154,6 +157,170 @@ test.skipIf(!usable)(
     await editor.locator(".cm-content").focus();
     await page.keyboard.type("My idea");
     expect(await editorText(editor)).toBe("# My idea\n");
+  },
+  60_000,
+);
+
+/** The page beside one change, with the shipped template: a lone `# `. `held` keeps the wizard's
+ * answer back until it settles. */
+const openIdeas = (path: string, held?: Promise<void>): Promise<Page> => {
+  const changes = fakeChanges([{ id: "PROJ-1", title: "First change", state: "Implementation" }]);
+  return open(path, {
+    handle: async (request) => {
+      if (request.path === "/api/wizard") await held;
+      return changes.handle(request);
+    },
+  });
+};
+
+test.skipIf(!usable)(
+  "New starts an idea from the column or the overview",
+  async () => {
+    // One control in two places: the overview's header has it, and so does the column beside the
+    // Ideas heading — the entries it adds to. Both say the same word and open the same wizard.
+    const page = await openIdeas("/");
+    await page.waitForSelector(".change-card");
+
+    expect((await page.locator(".page > .page-chrome .create").innerText()).trim()).toBe("New");
+    // The column's is the glyph, with the word as its label (docs/manual/interface.md).
+    expect(await page.locator(".sidebar .ideas-row .create").getAttribute("aria-label")).toBe("new idea");
+
+    await page.locator(".sidebar .ideas-row .create").click();
+    await page.waitForSelector(".wizard");
+    expect(new URL(page.url()).pathname).toBe("/new");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a new idea opens on its plan, with the title the first thing to type",
+  async () => {
+    // Starting an idea should cost no click: the wizard opens with the keyboard in the plan, on
+    // the heading that names the change (packages/ui-corvi/src/wizard/Wizard.tsx). The shipped template is
+    // a lone `# ` — a heading with no title — so what is typed next is the title.
+    const page = await openIdeas("/new");
+    await page.waitForSelector(".wizard-body");
+    const editor = page.locator(".wizard-plan .md-editor");
+    await page.waitForFunction(() => document.activeElement?.classList.contains("cm-content"));
+    expect(await editorText(editor)).toBe("# ");
+
+    await page.keyboard.type("Typed without a click");
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".sidebar .entry.change.state-ideation .subject")?.textContent ===
+        "Typed without a click",
+    );
+    expect(await page.locator(".wizard-sections .form").getByLabel("Title").inputValue()).toBe(
+      "Typed without a click",
+    );
+    expect(await editorText(editor)).toBe("# Typed without a click");
+
+    // Back into the same draft: the keyboard is in the plan again, and the title you wrote is
+    // left as it is — not selected, so the next keystroke adds to it rather than replacing it.
+    await page.locator(".sidebar > button.entry", { hasText: "Changes" }).click();
+    await page.waitForSelector(".change-card");
+    await page.locator(".sidebar .ideas-row .create").click();
+    await page.waitForSelector(".wizard-body");
+    await page.waitForFunction(() => document.activeElement?.classList.contains("cm-content"));
+    expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("");
+    await page.keyboard.type("!");
+    expect(await editorText(editor)).toBe("# Typed without a click!");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a half-filled idea is still there after leaving the wizard",
+  async () => {
+    // The promise this change is about: leaving /new loses nothing. The form lives in the App
+    // (packages/ui-corvi/src/wizard/draft.ts), and the column's row under Ideas is the way back to it.
+    const page = await openIdeas("/");
+    await page.waitForSelector(".change-card");
+
+    await page.locator(".sidebar .ideas-row .create").click();
+    await page.waitForSelector(".wizard");
+    // The draft row is where "here" is while the wizard is open, not the overview entry.
+    expect(await page.locator(".sidebar .entry.change.state-ideation.current").count()).toBe(1);
+    expect(await page.locator(".sidebar > button.entry.current").count()).toBe(0);
+
+    // The template first: filling selects everything to type over it, which is only the
+    // template once it has arrived.
+    await editorLoaded(page.locator(".wizard-plan .md-editor"));
+    await fillEditor(
+      page.locator(".wizard-plan .md-editor"),
+      "# A half-written idea\n\nThe first paragraph of the plan.",
+    );
+
+    // The row says what the draft is called while it is being typed: its plan's heading.
+    const row = page.locator(".sidebar .entry.change.state-ideation");
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".sidebar .entry.change.state-ideation .subject")?.textContent ===
+        "A half-written idea",
+    );
+
+    // Leave for the overview: the draft is no longer the page, and the row is where it waits.
+    await page.locator(".sidebar > button.entry", { hasText: "Changes" }).click();
+    await page.waitForSelector(".change-card");
+    expect(await row.count()).toBe(1);
+    expect(await page.locator(".sidebar .entry.change.state-ideation.current").count()).toBe(0);
+
+    // Back through the row: the plan and the fields are where they were left. (The fields are
+    // found in the details form: the steps' dialogs carry fields of their own with familiar
+    // names.)
+    await row.click();
+    await page.waitForSelector(".wizard-body");
+    expect(new URL(page.url()).pathname).toBe("/new");
+    expect(await page.locator(".wizard-sections .form").getByLabel("Title").inputValue()).toBe(
+      "A half-written idea",
+    );
+    expect(await editorText(page.locator(".wizard-plan .md-editor"))).toBe(
+      "# A half-written idea\n\nThe first paragraph of the plan.",
+    );
+
+    // The other way in — the New button — opens the same draft, not a second, empty one.
+    await page.locator(".sidebar > button.entry", { hasText: "Changes" }).click();
+    await page.waitForSelector(".change-card");
+    await page.locator(".sidebar .ideas-row .create").click();
+    await page.waitForSelector(".wizard-body");
+    expect(await page.locator(".wizard-sections .form").getByLabel("Title").inputValue()).toBe(
+      "A half-written idea",
+    );
+    expect(await row.count()).toBe(1);
+
+    // Discarding is the one thing that throws it away.
+    await page.getByRole("button", { name: "Discard" }).click();
+    await page.waitForSelector(".change-card");
+    expect(await row.count()).toBe(0);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "typing in the wizard before the template arrives keeps the caret where you are",
+  async () => {
+    // Held mid-sentence: the template lands while a sentence is being typed.
+    let releaseWizard = (): void => {};
+    const wizardHold = new Promise<void>((resolve) => (releaseWizard = resolve));
+    const page = await openIdeas("/", wizardHold);
+    await page.waitForSelector(".change-card");
+    await page.locator(".sidebar .ideas-row .create").click();
+    await page.waitForSelector(".wizard");
+    await until(async () => fake().requests.some((one) => one.path === "/api/wizard"), true);
+
+    const editor = page.locator(".wizard-plan .md-editor");
+    await editor.locator(".cm-content").click();
+    await page.keyboard.type("# My early heading\n\nFirst ");
+
+    // Release `/api/wizard` mid-sentence and wait for its response to land before finishing.
+    const wizardAnswered = page.waitForResponse((res) => res.url().includes("/api/wizard"));
+    releaseWizard();
+    await wizardAnswered;
+    await page.keyboard.type("paragraph stays on line three.");
+
+    expect(await editorText(editor)).toBe("# My early heading\n\nFirst paragraph stays on line three.");
+    await page.getByRole("button", { name: "Discard" }).click();
+    await page.waitForSelector(".change-card");
   },
   60_000,
 );

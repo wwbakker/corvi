@@ -608,6 +608,10 @@ fake had no answer for is named on stderr. `--theme <id>` (`dusk`, `ultramarine`
 `shots/fake/`) round it out. It is stub data with the page tests' stub terminal and fallback fonts:
 a picture of a component, not of the app.
 
+The pictures in this manual (`docs/images/`) are `bun run shot overview change-dashboard
+change-terminal settings-appearance` against a `bun run sandbox:server --empty` given two ideas and
+one change with example names. Retake them when a change to the interface makes them wrong.
+
 Neither command keeps a baseline or gates a merge: a person reads the pictures and decides. Both
 drive the page in a browser, so neither captures the native macOS title bar — that needs the app
 on macOS. Chromium because that is the engine the app renders in: its window is Electron, and
