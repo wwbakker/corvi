@@ -24,7 +24,7 @@ import { runRoute } from "../capabilities/effect/run.ts";
 import { skillsIn } from "../capabilities/configFiles.ts";
 import { bodyAs, guard, json, withChange } from "../capabilities/web.ts";
 import { writable } from "../files/server/common.ts";
-import { movePath } from "../files/server/place.ts";
+import { movePath } from "../files/server/move.ts";
 import { resolveRoot } from "../files/server/roots.ts";
 import { regenerateAffected, type MovedHarnessProfile } from "../harnesses/server/regenerate.ts";
 import { Bus, type Capabilities } from "../integrations/api/capabilities.ts";

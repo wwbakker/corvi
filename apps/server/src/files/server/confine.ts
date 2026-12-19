@@ -7,8 +7,8 @@
  * in between can still win that race — the page itself cannot make links.
  */
 import type { Stats } from "node:fs";
-import { lstat, realpath, stat } from "node:fs/promises";
-import { basename, isAbsolute, join, normalize, sep } from "node:path";
+import { lstat, readdir, realpath, stat } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, normalize, sep } from "node:path";
 import { Effect } from "effect";
 import {
   BadRequestError,
@@ -108,14 +108,33 @@ export const resolveInside = (
     return { target, inside };
   });
 
+/** An entry on disk: where it really is, and what `lstat` says of it. */
+type EntryOnDisk = { readonly target: string; readonly info: Stats };
+
+/** Whether `target`, where `found` is, is `source` itself under a name that differs only in case: what a
+ * case-insensitive file system answers for a name that is free to take. Two hard links to one file
+ * are one inode too, but then the folder lists both names. */
+const isSameByCase = async (source: EntryOnDisk, target: string, found: Stats): Promise<boolean> =>
+  target !== source.target &&
+  dirname(target) === dirname(source.target) &&
+  basename(target).toLowerCase() === basename(source.target).toLowerCase() &&
+  found.dev === source.info.dev &&
+  found.ino === source.info.ino &&
+  !(await readdir(dirname(target))).includes(basename(target));
+
 /** Where a path that is not there yet would be, really: its nearest existing folder resolved, with
  * the rest appended — refused like `resolveInside` when that is anywhere the root may not show, or
  * a name the root keeps for itself (`reservedTarget`), and only then a conflict when something is
- * there already. */
+ * there already. A move names its `source`: that entry under a name differing only in case is no
+ * conflict, and is answered as `sameByCase`. */
 export const resolveNew = (
   root: ResolvedRoot,
   relative: string,
-): Effect.Effect<{ readonly target: string; readonly inside: string }, FileError | ConflictError> =>
+  source?: EntryOnDisk,
+): Effect.Effect<
+  { readonly target: string; readonly inside: string; readonly sameByCase: boolean },
+  FileError | ConflictError
+> =>
   Effect.gen(function* () {
     if (relative === "") return yield* badRequest("a file needs a name");
     const parts = relative.split("/");
@@ -156,14 +175,12 @@ export const resolveNew = (
     if (reserved) return yield* reserved;
     // Looked for last, where the path really is: what is there is nobody's business until the
     // path is known to be one the root may show and take.
-    const there = yield* Effect.promise(() =>
-      lstat(target).then(
-        () => true,
-        () => false,
-      ),
-    );
-    if (there) return yield* new ConflictError({ message: `${relative} is there already` });
-    return { target, inside };
+    const found = yield* Effect.promise(() => lstat(target).catch(() => undefined));
+    if (found === undefined) return { target, inside, sameByCase: false };
+    const sameByCase =
+      source !== undefined && (yield* io(relative, () => isSameByCase(source, target, found)));
+    if (!sameByCase) return yield* new ConflictError({ message: `${relative} is there already` });
+    return { target, inside, sameByCase };
   });
 
 /** A file at the top of the change folder that the store owns: its record and its journals. */

@@ -19,7 +19,7 @@ import { Effect, Schema, Semaphore } from "effect";
 import { checkoutSpecProblem } from "@corvi/changes/record";
 import { workspacesDataDir } from "@corvi/configuration/node";
 import type { CheckoutSpecDto } from "@corvi/contracts/api";
-import { BadRequestError, InternalError, NotFoundError } from "@corvi/contracts/errors";
+import { BadRequestError, ConflictError, InternalError, NotFoundError } from "@corvi/contracts/errors";
 import {
   FeedbackEntrySchema,
   type FeedbackCommentDto,
@@ -395,6 +395,43 @@ export const updateFeedback = (
     return yield* save(yield* feedbackDirectory(workspace), next);
   }).pipe(lock.withPermits(1));
 
+/** The entries being turned into a change right now, by workspace and id. In memory like the lock:
+ * one left on disk by a crash would keep its entry from ever being converted. */
+const converting = new Set<string>();
+const claimKey = (workspace: string, id: string): string => `${workspace}/${id}`;
+
+/** Run `use` on the entry while no one else can convert, merge or delete it. Refused when it is a change
+ * already, was merged into another, or is being converted. The claim is taken under the lock and
+ * `use` runs outside it, since a convert is too slow to hold up every write; the claim goes however
+ * `use` ends. */
+export const whileConverting = <A, E, R>(
+  workspace: string,
+  id: string,
+  use: (entry: FeedbackEntryDto) => Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | BadRequestError | ConflictError | NotFoundError | InternalError, R> =>
+  Effect.acquireUseRelease(
+    Effect.gen(function* () {
+      const entry = yield* readFeedback(workspace, id);
+      if (entry.convertedTo) {
+        return yield* new ConflictError({
+          message: `feedback ${id} is already the change ${entry.convertedTo}`,
+        });
+      }
+      if (entry.mergedInto) {
+        return yield* new ConflictError({
+          message: `feedback ${id} was merged into ${entry.mergedInto}: convert that one instead`,
+        });
+      }
+      if (converting.has(claimKey(workspace, id))) {
+        return yield* new ConflictError({ message: `feedback ${id} is being turned into a change already` });
+      }
+      converting.add(claimKey(workspace, id));
+      return entry;
+    }).pipe(lock.withPermits(1)),
+    use,
+    () => Effect.sync(() => converting.delete(claimKey(workspace, id))),
+  );
+
 /** Who turned an entry into a change: a person (the page, a change's agent), or the orchestrator
  * picking it up. */
 export type ConvertedBy = "user" | "orchestrator";
@@ -420,13 +457,16 @@ export const markConverted = (
     });
   }).pipe(lock.withPermits(1));
 
-/** Delete an entry for good: its file and its images. `dismissed` is how one is kept but hidden. */
+/** Delete an entry for good: its file and its images. Refused while it is being converted. `dismissed` is how one is kept but hidden. */
 export const deleteFeedback = (
   workspace: string,
   id: string,
-): Effect.Effect<void, BadRequestError | NotFoundError | InternalError> =>
+): Effect.Effect<void, BadRequestError | ConflictError | NotFoundError | InternalError> =>
   Effect.gen(function* () {
     yield* readFeedback(workspace, id);
+    if (converting.has(claimKey(workspace, id))) {
+      return yield* new ConflictError({ message: `feedback ${id} is being turned into a change` });
+    }
     const directory = yield* feedbackDirectory(workspace);
     yield* Effect.tryPromise({
       try: async () => {
@@ -639,7 +679,9 @@ export const mergeFeedback = (
     const sources: FeedbackEntryDto[] = [];
     for (const sourceId of sourceIds) sources.push(yield* readFeedback(workspace, sourceId));
     for (const entry of [target, ...sources]) {
-      const refusal = mergeRefusal(entry);
+      const refusal = converting.has(claimKey(workspace, entry.id))
+        ? `feedback ${entry.id} is being turned into a change`
+        : mergeRefusal(entry);
       if (refusal !== undefined) return yield* new BadRequestError({ message: refusal });
     }
     const repositories = [...target.metadata.repositories];

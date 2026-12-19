@@ -36,7 +36,7 @@ export const warnUnknownIntegrations = (config: Config): void => {
 
 // The public surface: every symbol the rest of the server imports from here, whichever module
 // implements it.
-export { loaded, type CompiledRoute, type LoadedIntegration } from "./loaded.ts";
+export { loaded, type LoadedIntegration } from "./loaded.ts";
 export {
   cardForExtension,
   cardsFor,

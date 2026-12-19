@@ -135,7 +135,7 @@ command line takes, and 'profile show' warns about a field one ignores.`,
     name: "workflow",
     title: "this change's workflow: the steps to follow, where it is, and the graph",
     notes: `Read 'workflow show' once for the whole workflow and 'workflow step' for the step you are at;
-finish a step with 'workflow done [outcome] --note "…"', which moves on (or halts, if the next step
+finish a step with 'workflow done [outcome] "note"', which moves on (or halts, if the next step
 waits for a person) and answers with the step it leads to, as 'workflow proceed' does: no need to
 call 'workflow step' after them. On a step without named outcomes, 'workflow done "…"' takes the text
 as the note. Edits to the graph (add, remove, connect, disconnect, instructions) apply to this

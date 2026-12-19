@@ -377,6 +377,8 @@ on the macOS spawn helper. A successful install alone is not a native-runtime te
 `tests/integration/app/node-runtime.test.ts` checks spawn, output, resize, exit, and shutdown on a
 terminal host under Node and on the one the server starts under Electron's Node. CI runs it on
 Linux x64 (`test`) and on Apple silicon macOS (`test-macos`, the only job that uses the spawn helper).
+That job also runs `apps/server/test/fileApiCase.test.ts`, whose renames by case alone need a
+case-insensitive file system to prove anything; on Linux, a tmpfs mounted with `casefold` is one.
 Intel Macs are not supported, so no job runs the Intel macOS prebuild and its own spawn helper,
 and moving the pin needs no run on one.
 
