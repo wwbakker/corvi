@@ -8,6 +8,7 @@
  *   bun run screens --headed               # watch it happen
  *   bun run screens --keep                 # say where the fixture is instead of removing it
  *   bun run screens --fail-on-diff         # a pre-release check: any difference is non-zero
+ *   bun run screens --check                # does every surface still arrive? this checkout only
  *
  * What this file is: the comparison walk. It makes the fixture, starts the server that answers
  * it, builds and serves the base revision's page bundle, captures each surface from both sides,
@@ -15,8 +16,8 @@
  * the capture itself — the browser, the environment, the readiness wait, the setup, the data
  * wait and the no-baseline findings live in `scripts/screens/screen-capture.ts`, shared with
  * `bun run shot` — and not the live walk: a running instance's pages are `bun run shot`'s
- * business, and that command compares nothing. The catalog's `live` entries (the terminal page,
- * the Appearance section) are skipped here and named in the output, because a picture of them
+ * business, and that command compares nothing. The catalog's `live` entry (the terminal
+ * page) is skipped here and named in the output, because a picture of it
  * would be a picture of the fixture's shell rather than a comparison.
  *
  * Each surface is captured twice — from the current revision and from the page bundle built out
@@ -47,67 +48,41 @@
  *
  * One run at a time: `shots/screens.lock` names the run that holds the fixed fixture and output.
  *
- * ## The fixture
+ * ## The check
  *
- * A git repository, its commit pinned (dates and identity) so the hash the change shows is the
- * same every time, and two changes created through the API whose dates are then fixed to the
- * instant the page's frozen clock is about. The prompts, harnesses and profiles are files written
- * beside that config before the server starts. Azure DevOps's page, the two dashboard cards
- * whose rows need a login and the overview card's server-computed facts row are answered on the
- * page (`stubFixtureServices`), so no picture is a report of this machine's CLI or its `gh`/`az`
- * — those answers belong to this walk, not to the capture, because a live walk must never
- * photograph stub data.
+ * `--check` is the half a machine can judge, and CI runs it
+ * (`tests/integration/e2e/screenCatalog.page.test.ts`): the same fixture, capture and findings on this
+ * checkout alone, with no base, comparison or gallery. It fails on a fatal finding, so a change that
+ * moves what an entry waits for, or what the fixture must hold, hears about it itself. Its fixture,
+ * output and lock are in a temp directory of its own, so it neither waits for nor clears a run's
+ * `shots/`; the pictures of the surfaces that failed go to `CORVI_TEST_ARTIFACTS` when that is set.
  *
  * Findings: the capture's own are collected per surface and reported here. A surface that never
  * arrived, a page still drawing a placeholder, a console or page error and a page or tab the
  * server offers without an entry all fail the run; clipping is reported and does not fail yet.
  */
-import { mkdir, readFile, readdir, rename, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  symlink,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PNG } from "pngjs";
-import type { BrowserContext, Route } from "playwright";
 import { testTempBase } from "@corvi/test-support/temp";
 import { compareImages, type Comparison } from "./screen-compare.ts";
-import { captureSurface, takeActiveBrowser, type Finding } from "./screen-capture.ts";
+import { captureSurface, reportFindings, takeActiveBrowser, type Finding } from "./screen-capture.ts";
+import { fixtureIn, makeFixture, NOW, stubFixtureServices } from "./screen-fixture.ts";
 import { releaseLock, takeLock } from "./screen-lock.ts";
 import { cleanupOnce, installSignalCleanup } from "../run-lifecycle.ts";
 import { CHANGE, IDEA, SURFACES, changeRoute, fileNameOf, type Surface } from "./screen-catalog.ts";
-
-/** The instant every relative time on the page is measured from: a settled Friday afternoon, so
- * `3h ago` and a progress bar's elapsed time read the same on every run. */
-const NOW = new Date("2026-11-20T12:00:00.000Z");
-
-/** The dates the fixture's changes carry, written over the ones the API stamps at creation. */
-const ACTIVE_CREATED = "2026-11-20T09:00:00.000Z";
-const ACTIVE_STARTED = "2026-11-20T09:05:00.000Z";
-const IDEA_CREATED = "2026-11-20T10:30:00.000Z";
-
-/** The fixture's git identity and commit date: a commit's hash is in the change's title row and
- * in its roster of repositories, so a wall-clock timestamp would change the picture. */
-const GIT_DATE = "2026-11-20T09:00:00 +0000";
-const GIT_NAME = "Corvi fixture";
-const GIT_EMAIL = "fixture@corvi.test";
-
-/** The fixture's roots. Fixed on purpose (see the header): a per-run path would be printed by
- * several pages, and the differing path lengths would reflow the cards that print it. Absolute,
- * because the server refuses a relative root and the config file records these paths. */
-const FIXTURE = resolve("shots", "fixture");
-const FIXTURE_CHANGES = join(FIXTURE, "changes");
-const FIXTURE_ARCHIVE = join(FIXTURE, "changes-archive");
-const FIXTURE_CONFIG = join(FIXTURE, "config.json");
-
-/** Where the images go, from the repository root. The finished run's directory, replaced as a
- * whole only once its gallery is complete. */
-const OUT = join("shots", "screens");
-
-/** Where this run writes while it walks: a staging directory beside the published one, so a run
- * that dies before its gallery leaves the previous `OUT` — gallery and all its pictures — intact.
- * The lock makes one fixed staging path safe. */
-const STAGE = join("shots", "screens.next");
-
-/** The run's exclusive lock, beside the fixture it guards. */
-const LOCK = resolve("shots", "screens.lock");
 
 const argv = process.argv.slice(2);
 const has = (name: string): boolean => argv.includes(`--${name}`);
@@ -121,6 +96,7 @@ const KNOWN_FLAGS: ReadonlySet<string> = new Set([
   "--headed",
   "--keep",
   "--fail-on-diff",
+  "--check",
 ]);
 const unknownFlag = argv.find((argument) => argument.startsWith("--") && !KNOWN_FLAGS.has(argument));
 if (unknownFlag !== undefined) {
@@ -148,6 +124,11 @@ const against = valueOf("against", "a revision to compare against (e.g. --agains
 const headed = has("headed");
 const keep = has("keep");
 const failOnDiff = has("fail-on-diff");
+const check = has("check");
+if (check && (against !== undefined || failOnDiff)) {
+  console.error("screens: --check compares nothing, so it takes no --against or --fail-on-diff");
+  process.exit(2);
+}
 
 /** The surfaces this walk captures, in catalog order: every entry a fixture can show. A `live`
  * entry needs a running instance (a real shell, the settings tree's own state) and is named in
@@ -178,352 +159,28 @@ const liveOnly = SURFACES.map((surface, index) => ({ surface, index })).filter(
 
 /** The server's spawn-and-wait helpers (`apps/server/test/helpers.ts`). Imported here rather than at
  * the top of the file, because the module makes its own root from the run token as it loads. */
-const { checkoutsOf, startTestServer, stopTestServer, testRun, testTempDir } =
+const { startTestServer, stopTestServer, testRun, testTempDir } =
   await import("../../apps/server/test/helpers.ts");
 
-/** The services the Azure DevOps page draws, in the shapes its own routes answer with: the list,
- * then each row's environments and newest main build. One settled environment behind main's
- * newest build and one deploy in flight, so the picture has a table with rows, a progress bar and
- * a "New" label rather than an unconfigured hint. */
-const AZURE_SERVICES = {
-  services: [
-    {
-      name: "example-api",
-      pipeline: { id: 1, name: "deploy-example-api" },
-      build: { id: 2, name: "build-example-api" },
-    },
-    {
-      name: "example-service",
-      pipeline: { id: 3, name: "deploy-example-service" },
-      build: { id: 4, name: "build-example-service" },
-    },
-  ],
-  environments: ["accept", "production"],
-};
+/** Where this run's fixture, output and lock are: the checkout's `shots/`, or the check's own temp
+ * directory, whose pictures nobody compares. */
+const SHOTS = check ? await testTempDir("screens-check") : "shots";
 
-const AZURE_DEPLOYMENTS: Record<string, unknown> = {
-  "example-api": {
-    environments: [
-      {
-        environment: "accept",
-        version: "20261120.7",
-        at: "2026-11-20T11:57:00.000Z",
-        state: "pending",
-        detail: "deploying 20261120.7",
-        url: "https://dev.azure.com/example/proj/_build/results?buildId=9",
-        expectedMs: 10 * 60_000,
-      },
-      {
-        environment: "production",
-        version: "20261119.3",
-        at: "2026-11-19T15:20:00.000Z",
-        state: "ok",
-        detail: "a day ago",
-      },
-    ],
-  },
-  "example-service": {
-    environments: [
-      {
-        environment: "accept",
-        version: "20261120.6",
-        at: "2026-11-20T08:10:00.000Z",
-        state: "ok",
-        detail: "3h ago",
-        url: "https://dev.azure.com/example/proj/_build/results?buildId=7",
-      },
-      {
-        environment: "production",
-        version: "20261120.6",
-        at: "2026-11-20T07:40:00.000Z",
-        state: "ok",
-        detail: "4h ago",
-      },
-    ],
-  },
-};
+/** The fixture's folder and what is in it (`screen-fixture.ts`). Fixed on purpose: a per-run path would
+ * be printed by several pages, and the differing path lengths would reflow the cards that print it. */
+const FIXTURE = fixtureIn(resolve(SHOTS, "fixture"));
 
-const AZURE_MAIN_BUILDS: Record<string, unknown> = {
-  "example-api": {
-    newest: { runId: 8, version: "20261120.7", branch: "main", finishedAt: "2026-11-20T11:50:00.000Z" },
-    known: [],
-  },
-  "example-service": {
-    newest: { runId: 6, version: "20261120.6", branch: "main", finishedAt: "2026-11-20T08:00:00.000Z" },
-    known: [],
-  },
-};
+/** Where the images go, from the repository root. The finished run's directory, replaced as a
+ * whole only once its gallery is complete. */
+const OUT = join(SHOTS, "screens");
 
-/** The dashboard's GitHub rows for one repository: a pull request that is green, answered on the
- * page because the card's own read needs `gh` and a login this machine may not have. */
-const GITHUB_CARD = {
-  items: [
-    {
-      label: "example-api",
-      state: "ok",
-      children: [
-        {
-          label: "#128 Add the media queries",
-          detail: "approved · checks 14/14",
-          state: "ok",
-          url: "https://github.com/example/example-api/pull/128",
-          children: [
-            { label: "build", detail: "2m10s", state: "ok" },
-            { label: "test (linux)", detail: "5m02s", state: "ok" },
-            { label: "test (macos)", detail: "4m48s", state: "ok" },
-          ],
-        },
-      ],
-    },
-  ],
-};
+/** Where this run writes while it walks: a staging directory beside the published one, so a run
+ * that dies before its gallery leaves the previous `OUT` — gallery and all its pictures — intact.
+ * The lock makes one fixed staging path safe. */
+const STAGE = join(SHOTS, "screens.next");
 
-/** The dashboard's Azure DevOps rows for one repository, for the same reason: the card reads
- * pipelines through `az`. */
-const AZURE_CARD = {
-  items: [
-    {
-      label: "example-api",
-      state: "ok",
-      children: [
-        {
-          label: "build-example-api",
-          detail: "20261120.7 · 4m 12s",
-          state: "ok",
-          url: "https://dev.azure.com/example/proj/_build/results?buildId=8",
-        },
-        {
-          label: "deploy-example-api",
-          detail: "20261120.7 · 1m 40s",
-          state: "ok",
-          url: "https://dev.azure.com/example/proj/_build/results?buildId=9",
-        },
-      ],
-    },
-  ],
-};
-
-/** The overview card's facts row. Its content is computed server-side from this machine's `gh`
- * and `az` (`apps/server/src/dashboard/server/summary.ts`), so without this the row would be a
- * report of the machine and the moment rather than of the branch — the difference a comparison
- * must not show. The fixture answers it like the two dashboard cards: fixed text, both passes. */
-const CHANGE_SUMMARY = {
-  facts: [
-    { id: "terminals", label: "terminals idle", state: "none" },
-    { id: "github", label: "1 pull request · checks green", state: "ok" },
-    { id: "azure-devops", label: "2 pipelines · 1 deploying", state: "ok" },
-  ],
-  state: "ok",
-};
-
-/** The fixture's answers to the reads that need a login or a tool this machine may not have:
- * Azure DevOps's deployments table, the dashboard's two cards and the overview card's facts row
- * (whose contributors run `gh` and `az` server-side). They are this walk's, given to the capture
- * as its `stub` — a live walk passes nothing, so `bun run shot` shows the instance's own answers
- * rather than these. */
-const stubFixtureServices = async (context: BrowserContext): Promise<void> => {
-  const answer =
-    (json: unknown) =>
-    (route: Route): Promise<void> =>
-      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(json) });
-  await context.route("**/api/ext/azure-devops/services*", answer(AZURE_SERVICES));
-  // One row's reads, by the service the path names.
-  const perService =
-    (answers: Record<string, unknown>) =>
-    (route: Route): Promise<void> =>
-      answer(answers[/\/services\/([^/]+)\//.exec(new URL(route.request().url()).pathname)?.[1] ?? ""])(
-        route,
-      );
-  await context.route("**/api/ext/azure-devops/services/*/deployments*", perService(AZURE_DEPLOYMENTS));
-  await context.route("**/api/ext/azure-devops/services/*/main-build*", perService(AZURE_MAIN_BUILDS));
-  await context.route("**/api/changes/*/cards/github/items*", answer(GITHUB_CARD));
-  await context.route("**/api/changes/*/cards/azure-devops/items*", answer(AZURE_CARD));
-  await context.route("**/api/changes/*/summary*", answer(CHANGE_SUMMARY));
-};
-
-/** A file the fixture writes before the server reads it, with its directory made on the way. */
-const writeFixtureFile = async (path: string, text: string): Promise<void> => {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, text);
-};
-
-/** One git command in the fixture, with the identity and the dates pinned: the same tree and the
- * same commit every run, so the hash the page shows does not move. */
-const git = async (args: readonly string[], cwd?: string): Promise<void> => {
-  const code = await Bun.spawn(
-    ["git", "-c", `user.name=${GIT_NAME}`, "-c", `user.email=${GIT_EMAIL}`, ...args],
-    {
-      ...(cwd === undefined ? {} : { cwd }),
-      env: { ...process.env, GIT_AUTHOR_DATE: GIT_DATE, GIT_COMMITTER_DATE: GIT_DATE },
-      stdout: "ignore",
-      stderr: "ignore",
-    },
-  ).exited;
-  if (code !== 0) throw new Error(`git ${args.join(" ")} failed with ${code}`);
-};
-
-/** The plan text the change's page shows: a document, so the editor is the thing on screen rather
- * than its placeholder. */
-const PLAN = `# Screenshot every page
-
-The stylesheet is shared by every surface, and nothing in the suite says which of them moved when
-it changes.
-
-## What it does
-
-- one list of surfaces, written down
-- a capture with a frozen clock and a fixture
-- a comparison of two revisions, read as pictures
-
-## What it is not
-
-A merge gate, and not a baseline: a person reads the gallery and decides.
-`;
-
-/** The fixture: a repository with one commit and a GitHub-looking origin, the workspace's prompts,
- * harnesses and profiles, a directory no change owns, and the two changes the pages are about. */
-const makeFixture = async (url: string): Promise<void> => {
-  const repo = join(FIXTURE, "example-api");
-  await git(["init", "-b", "main", repo]);
-  await writeFixtureFile(join(repo, "README.md"), "example-api\n");
-  await writeFixtureFile(join(repo, "src", "server.ts"), "export const start = (): string => 'listening';\n");
-  await git(["add", "."], repo);
-  await git(["commit", "-m", "init"], repo);
-
-  // The default workspace's files the Configuration view lists, by their types' names. Each is the
-  // smallest file that parses, so an editor has something to open.
-  const configDir = join(dirname(FIXTURE_CONFIG), "workspaces", "default");
-  await writeFixtureFile(
-    join(configDir, "prompts", "sharpen-plan.prompt.md"),
-    "---\nlabel: Sharpen the plan\ntarget: agent\nstart: pi\n---\n" +
-      "Read {plan} for {id} and ask the three questions that would change it most.\n",
-  );
-  await writeFixtureFile(
-    join(configDir, "prompts", "summarise-changes.prompt.md"),
-    "---\nlabel: Summarise the local changes\ntarget: active\n---\n" +
-      "Say in a paragraph what changed in {id}, and what it is for.\n",
-  );
-  await writeFixtureFile(
-    join(configDir, "harnesses", "review.harness.md"),
-    "---\nlabel: Review pane\nharness: pi\neffort: high\n---\n" +
-      "Read the change's plan before you answer, and name the file you are talking about.\n",
-  );
-  await writeFixtureFile(
-    join(configDir, "harnesses", "quick.harness.md"),
-    "---\nlabel: Quick answers\nharness: pi\n---\nShort answers, no preamble.\n",
-  );
-  await writeFixtureFile(
-    join(configDir, "subagents", "reviewer.subagent.md"),
-    "---\nlabel: Reviewer\nharness: pi\neffort: high\n---\nReview {plan} for {id}: correctness first, then tests.\n",
-  );
-  await writeFixtureFile(
-    join(configDir, "workflow-templates", "daily.workflow.yaml"),
-    "label: Daily\nsteps:\n  - { id: plan, step: plan }\n  - { id: implement, step: implement }\nedges:\n  - { from: plan, to: implement }\n",
-  );
-  await writeFixtureFile(
-    join(configDir, "subagents", "explorer.subagent.md"),
-    "---\nlabel: Explorer\nharness: pi\n---\nFind where {title} is implemented, and say which files matter.\n",
-  );
-
-  // A directory in the changes root that no change owns: what the Leftovers page exists for.
-  await writeFixtureFile(join(FIXTURE_CHANGES, "example-api-2f4c", "target", "build.log"), "built\n");
-  await writeFixtureFile(join(FIXTURE_CHANGES, "example-api-2f4c", "notes.txt"), "a scratch note\n");
-
-  const create = async (body: Record<string, unknown>): Promise<void> => {
-    const response = await fetch(`${url}/api/changes`, { method: "POST", body: JSON.stringify(body) });
-    if (!response.ok) {
-      throw new Error(`creating ${String(body["id"])} failed: ${response.status} ${await response.text()}`);
-    }
-    const answer = (await response.json()) as {
-      provision?: { integration: string; ok: boolean; error?: string }[];
-    };
-    for (const step of answer.provision ?? []) {
-      if (step.ok) continue;
-      throw new Error(
-        `provisioning ${String(body["id"])} failed in ${step.integration}: ${step.error ?? ""}`,
-      );
-    }
-  };
-  await create({
-    id: CHANGE,
-    title: "Screenshot every page",
-    branch: `${CHANGE}-x`,
-    checkouts: checkoutsOf([repo]),
-    // The built-in workflow, so the Workflow tab, the step button and the sidebar badge have
-    // something to show.
-    workflow: "feature",
-  });
-  await create({ id: IDEA, title: "A visual check for the whole interface", state: "Ideation" });
-
-  // A GitHub-looking origin, added once the change exists: provisioning would otherwise reach for
-  // the network to fetch it, and the fixture has to work offline. The worktrees share it.
-  await git(["remote", "add", "origin", "git@github.com:example/example-api.git"], repo);
-
-  // One uncommitted edit in the change's worktree, so its local-changes pane shows a file, a
-  // diff and a commit button rather than a clean tree.
-  await writeFixtureFile(
-    join(FIXTURE_CHANGES, CHANGE, "example-api", "README.md"),
-    "example-api\n\nThe screenshot fixture changed this file to have something to review.\n",
-  );
-
-  // The plan is a document the change carries, written through its own route.
-  const plan = await fetch(`${url}/api/changes/${encodeURIComponent(CHANGE)}/plan`, {
-    method: "PUT",
-    body: JSON.stringify({ text: PLAN }),
-  });
-  if (!plan.ok) throw new Error(`writing the plan failed: ${plan.status} ${await plan.text()}`);
-
-  // The change's agent asks through Corvi: its workflow says so, and two questions are there to
-  // answer: one still open, one the user answered in their own words.
-  const changePath = `${url}/api/changes/${encodeURIComponent(CHANGE)}`;
-  const send = async (what: string, path: string, method: string, body: unknown): Promise<void> => {
-    const response = await fetch(`${changePath}${path}`, { method, body: JSON.stringify(body) });
-    if (!response.ok) throw new Error(`${what} failed: ${response.status} ${await response.text()}`);
-  };
-  const workflow = (await (await fetch(`${changePath}/workflow`)).json()) as { text: string };
-  await send("setting the workflow's questions", "/workflow", "PUT", {
-    text: `questions: corvi\n${workflow.text}`,
-  });
-  await send("asking the questions", "/questions", "POST", {
-    questions: [
-      {
-        question: "Which surfaces should the capture walk cover first?",
-        header: "Scope",
-        options: [
-          {
-            label: "Every page",
-            description: "The whole catalog on each run: slower, and nothing is missed.",
-            recommended: true,
-          },
-          { label: "Changed pages only", description: "Faster, but a shared stylesheet can slip through." },
-        ],
-      },
-      {
-        question: "Where should the pictures be written?",
-        header: "Output",
-        options: [
-          { label: "shots/screens", description: "Beside the fixture, ignored by git.", recommended: true },
-          { label: "The system temp directory", description: "Gone after a reboot." },
-        ],
-      },
-    ],
-  });
-  await send("answering a question", "/questions/answers", "POST", {
-    answers: [{ id: 2, kind: "text", text: "shots/screens, with one directory per theme" }],
-  });
-
-  // The API stamps creation with the wall clock; the page renders ages against a frozen one, so
-  // the record is given the dates the pictures are about.
-  const redate = async (id: string, createdAt: string, startedAt?: string): Promise<void> => {
-    const path = join(FIXTURE_CHANGES, id, "change.json");
-    const record = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
-    record["createdAt"] = createdAt;
-    if (startedAt !== undefined) record["startedAt"] = startedAt;
-    await writeFile(path, `${JSON.stringify(record, null, 2)}\n`);
-  };
-  await redate(CHANGE, ACTIVE_CREATED, ACTIVE_STARTED);
-  await redate(IDEA, IDEA_CREATED);
-};
+/** The run's exclusive lock, beside the fixture it guards. */
+const LOCK = resolve(SHOTS, "screens.lock");
 
 /** Remove what this run made, except what `--keep` asks to leave. The helper's root and pid file
  * are plumbing rather than the fixture a person wants to inspect, so they go either way. */
@@ -1224,10 +881,30 @@ ${sections.join("\n")}
 `;
 };
 
+/** The entries this walk leaves to the live one, named rather than silently absent: what it captured
+ * must not read as the whole catalog. */
+const reportLiveOnly = (): void => {
+  if (liveOnly.length === 0) return;
+  const names = liveOnly.map(({ surface, index }) => fileNameOf(index, surface).replace(/\.png$/, ""));
+  console.log(
+    `\nlive surfaces, not captured here: ${names.join(", ")} — bun run shot captures them against a running instance`,
+  );
+};
+
+/** Keep a failed surface's picture where CI uploads it from: the check's own output is removed when it
+ * ends. The capture writes one name when the surface arrived and another when it did not. */
+const keepEvidence = async (image: string): Promise<void> => {
+  const artifacts = process.env.CORVI_TEST_ARTIFACTS;
+  if (artifacts === undefined) return;
+  await mkdir(artifacts, { recursive: true });
+  for (const name of [image, image.replace(/\.png$/, "-failed.png")])
+    await copyFile(join(STAGE, "after", name), join(artifacts, `screens-${name}`)).catch(() => undefined);
+};
+
 const main = async (): Promise<void> => {
   // The revision and the surface selection are decided before the run owns anything, so a refusal
   // leaves the last gallery and the temp base untouched.
-  const base = await resolveBase();
+  const base = check ? undefined : await resolveBase();
   // The run token and its pid-file come first: everything this run makes carries them, so
   // scripts/clean-test.ts can tell its resources from another run's.
   const token = testRun();
@@ -1253,10 +930,11 @@ const main = async (): Promise<void> => {
     baseOrigin?.stop();
     await stopTestServer(server, tmp);
     await killHostByPid(tmp);
-    if (keep) console.log(`\nfixture kept in ${FIXTURE} and ${tmp}`);
-    else await rm(FIXTURE, { recursive: true, force: true });
+    if (keep) console.log(`\nfixture kept in ${FIXTURE.dir} and ${tmp}`);
+    else await rm(FIXTURE.dir, { recursive: true, force: true });
     // A staged run that never reached its gallery is this run's partial output, not a report.
     await rm(STAGE, { recursive: true, force: true });
+    if (check && !keep) await rm(SHOTS, { recursive: true, force: true });
     await removeRunPaths(token, tmp, keep);
     await releaseLock(LOCK, token);
   });
@@ -1266,7 +944,7 @@ const main = async (): Promise<void> => {
 
   try {
     const headDist = await buildHead(tmp);
-    const built = await buildBase(base, tmp);
+    const built = base === undefined ? undefined : await buildBase(base, tmp);
     // This run writes into its own staging directory. The published one, its gallery and all its
     // pictures stay as they are until this run has a complete gallery to replace them with, so a
     // run killed during the walk leaves the previous report readable rather than images with no
@@ -1275,25 +953,26 @@ const main = async (): Promise<void> => {
     await mkdir(STAGE, { recursive: true });
     for (const pass of ["before", "after", "diff"] as const)
       await mkdir(join(STAGE, pass), { recursive: true });
-    await rm(FIXTURE, { recursive: true, force: true });
-    await mkdir(FIXTURE_CHANGES, { recursive: true });
-    await mkdir(FIXTURE_ARCHIVE, { recursive: true });
+    await rm(FIXTURE.dir, { recursive: true, force: true });
+    await mkdir(FIXTURE.changes, { recursive: true });
+    await mkdir(FIXTURE.archive, { recursive: true });
 
     const started = await startTestServer(tmp, {
       env: {
-        CORVI_ROOT: FIXTURE_CHANGES,
-        CORVI_ARCHIVE_ROOT: FIXTURE_ARCHIVE,
-        CORVI_CONFIG: FIXTURE_CONFIG,
-        CORVI_REPOSITORIES_DIRECTORY: FIXTURE,
+        CORVI_ROOT: FIXTURE.changes,
+        CORVI_ARCHIVE_ROOT: FIXTURE.archive,
+        CORVI_CONFIG: FIXTURE.config,
+        CORVI_REPOSITORIES_DIRECTORY: FIXTURE.dir,
         CORVI_WEB_DIST: headDist,
       },
     });
     server = started.server;
     const url = started.url;
-    await makeFixture(url);
-    const origin = await serveBase(built.dist, url);
-    baseOrigin = origin;
-    await checkBase(origin, built.dist);
+    await makeFixture(FIXTURE, url);
+    if (built !== undefined) {
+      baseOrigin = await serveBase(built.dist, url);
+      await checkBase(baseOrigin, built.dist);
+    }
 
     // The page list is asked of the server before the walk: the base's route table needs it to
     // tell an extension page (`/leftovers`, `/azure-devops`) from the home fallback, and a run that
@@ -1312,8 +991,8 @@ const main = async (): Promise<void> => {
      * genuine answer only for the overview, and anywhere else it is what a route with no view
      * falls back to. The base bundle may still fail to draw that view for a reason of its own;
      * this answers whether it *has* one, which is what `new` claims. */
-    const baseHasView = (route: string): boolean =>
-      route === "/" || built.routes.viewOf(route, pages).name !== "home";
+    const baseHasView = (routes: BaseRoutes, route: string): boolean =>
+      route === "/" || routes.viewOf(route, pages).name !== "home";
 
     for (const { surface, index } of selected) {
       if (interrupted) break;
@@ -1328,6 +1007,15 @@ const main = async (): Promise<void> => {
         stub: stubFixtureServices,
       });
       findings.push(...after.findings);
+      if (built === undefined || baseOrigin === undefined) {
+        // The check: whether the surface arrived is the whole answer.
+        const failed = after.findings.filter((finding) => finding.fatal);
+        console.log(
+          `${fileNameOf(index, surface).replace(/\.png$/, "")}: ${failed.length === 0 ? "arrived" : "failed"}`,
+        );
+        if (failed.length > 0) await keepEvidence(fileNameOf(index, surface));
+        continue;
+      }
       if (after.path === undefined) {
         rows.push({ surface, index, verdict: { kind: "failed" } });
         continue;
@@ -1335,14 +1023,14 @@ const main = async (): Promise<void> => {
       // A surface the base's route table does not have is new. Capturing it would photograph the
       // home fallback, and a comparison of that against this revision's page would be a diff of
       // two unrelated pictures.
-      if (!baseHasView(surface.route)) {
+      if (!baseHasView(built.routes, surface.route)) {
         rows.push({ surface, index, verdict: { kind: "new" } });
         continue;
       }
       const before = await captureSurface(surface, index, {
         pass: "before",
         out: join(STAGE, "before"),
-        origin: origin.url,
+        origin: baseOrigin.url,
         serverUrl: url,
         change: CHANGE,
         now: NOW,
@@ -1414,6 +1102,13 @@ const main = async (): Promise<void> => {
     }
 
     const fatal = findings.filter((finding) => finding.fatal);
+    if (base === undefined) {
+      console.log(`\n${selected.length} surfaces checked`);
+      reportLiveOnly();
+      reportFindings(findings);
+      if (fatal.length > 0) process.exitCode = 1;
+      return;
+    }
     const changedCount = rows.filter((row) => row.verdict.kind === "changed").length;
     const totalPixels = rows.reduce(
       (sum, row) => sum + (row.verdict.kind === "changed" ? row.verdict.pixels : 0),
@@ -1435,24 +1130,8 @@ const main = async (): Promise<void> => {
         (totalPixels > 0 ? `; ${totalPixels.toLocaleString("en-US")} px differ` : "") +
         (only === undefined ? "" : ` (--only ${only})`),
     );
-    // The entries this walk leaves to the live one, named rather than silently absent: a gallery
-    // of nineteen pictures must not read as the whole catalog.
-    if (liveOnly.length > 0) {
-      const names = liveOnly.map(({ surface, index }) => fileNameOf(index, surface).replace(/\.png$/, ""));
-      console.log(
-        `\nlive surfaces, not compared here: ${names.join(", ")} — bun run shot captures them against a running instance`,
-      );
-    }
-    if (findings.length === 0) {
-      console.log("no findings");
-    } else {
-      console.log(`${findings.length} finding(s):`);
-      for (const finding of findings) {
-        console.log(
-          `  ${finding.fatal ? "fatal" : "note "}  ${finding.surface}${finding.pass === "before" ? " (base)" : ""}: ${finding.kind}: ${finding.detail}`,
-        );
-      }
-    }
+    reportLiveOnly();
+    reportFindings(findings);
     // The gallery is the run's last artefact and is written before the staging directory is
     // published, so what replaces the previous report is a complete one.
     await writeFile(

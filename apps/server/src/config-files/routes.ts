@@ -1,10 +1,11 @@
-import { link } from "node:fs/promises";
+import { link, rename, copyFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SKILL_FILE } from "@corvi/agents/skills";
 import { Effect } from "effect";
 
 import {
   ActionsSplitBodySchema,
+  CONFIG_FILE_TYPES,
   ConfigMoveBodySchema,
   identityOf,
   SkillImportBodySchema,
@@ -23,7 +24,7 @@ import { runRoute } from "../capabilities/effect/run.ts";
 import { skillsIn } from "../capabilities/configFiles.ts";
 import { bodyAs, guard, json, withChange } from "../capabilities/web.ts";
 import { writable } from "../files/server/common.ts";
-import { movePath } from "../files/server/place.ts";
+import { movePath } from "../files/server/move.ts";
 import { resolveRoot } from "../files/server/roots.ts";
 import { regenerateAffected, type MovedHarnessProfile } from "../harnesses/server/regenerate.ts";
 import { Bus, type Capabilities } from "../integrations/api/capabilities.ts";
@@ -74,6 +75,18 @@ const required = (req: Request, name: string): Effect.Effect<string, BadRequestE
   const value = new URL(req.url).searchParams.get(name);
   return value ? Effect.succeed(value) : Effect.fail(new BadRequestError({ message: `${name} required` }));
 };
+
+/** The types whose text an index request asks for (`textOf=principle,decision`); none without it. */
+const queryTextOf = (req: Request): Effect.Effect<readonly ConfigFileType[], BadRequestError> =>
+  Effect.forEach(
+    (new URL(req.url).searchParams.get("textOf") ?? "").split(",").filter((name) => name !== ""),
+    (name) => {
+      const type = CONFIG_FILE_TYPES.find((one) => one === name);
+      return type === undefined
+        ? Effect.fail(new BadRequestError({ message: `no such configuration file type: ${name}` }))
+        : Effect.succeed(type);
+    },
+  );
 
 /** The harness keys a change to these configuration paths reaches: what to regenerate. A
  * subagent profile's change reaches the environments of the subagents made from it, which
@@ -157,14 +170,16 @@ export const configFilesRoutes = guard({
     GET: (req) => withChange(req.params.id, (change) => Effect.map(changeConfigIndex(change), json)),
   },
 
-  // Every typed file of a root, with its label, whether it is on, and what is wrong with it.
+  // Every typed file of a root, with its label, whether it is on, what is wrong with it, and its
+  // text for the types `textOf` names.
   "/api/config/index": {
     GET: (req) =>
       run(
         req,
         Effect.gen(function* () {
+          const textOf = yield* queryTextOf(req);
           const config = yield* configRootOf(yield* queryRoot(req));
-          return json(config === undefined ? { files: [] } : yield* configIndexOf(config));
+          return json(config === undefined ? { files: [] } : yield* configIndexOf(config, textOf));
         }),
       ),
   },
@@ -303,7 +318,7 @@ export const configFilesRoutes = guard({
             plan !== undefined && config !== undefined && body.rewrite
               ? yield* prepareRewrites(config.reach, plan)
               : [];
-          const placed = yield* movePath(body.root, body, link);
+          const placed = yield* movePath(body.root, body, { link, rename, copyFile });
           const rewritten = plan === undefined ? 0 : yield* applyRewrites(rewrites, plan);
           // The harness profiles the move renamed, by their old identity and new key.
           const movedProfiles: MovedHarnessProfile[] =

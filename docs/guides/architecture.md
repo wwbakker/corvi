@@ -32,7 +32,7 @@ unrelated issue, build, and agent operations.
 | --- | --- | --- |
 | `contracts` | Shared IDs, decoded values, request/response/event schemas and transport declarations | Services, I/O, global state, native imports, every package's internal types |
 | `markdown` | A Markdown file's YAML frontmatter and body, parsed totally; the field-spec shape document kinds declare their fields in, and edits of one field that keep the rest as written | Any document kind's fields, validation or rendering |
-| `principles` | A design principle's or decision's file (`summary`, `from` with `because`, `context`), the graph of them (references across both types, reasons left out, cycles, the reading-order tree) and the Level 0 map | Where the files are read from, their editor, or the check script (`scripts/principles.ts`) |
+| `principles` | A design principle's or decision's file (`summary`, `from` with `because`, an optional `context`), the graph of them (references across both types, reasons left out, cycles, the reading-order tree) and the Level 0 map | Where the files are read from, their editor, or the check script (`scripts/principles.ts`) |
 | `configuration` | Validated configuration snapshots, workspace selection, precedence and updates | Integration execution or a mutable singleton configuration object |
 | `changes` | Change invariants, persistence, archive location and reopening, plan/notes documents, shelves and associated metadata | Git commands, terminals, provider calls, HTTP or dashboard cards |
 | `repositories` | Repository facts, branches, worktree operations, safety assessment, diffs, commits and captured work (patches) | Corvi change-directory policy, persisted changes, GitHub calls or widgets |

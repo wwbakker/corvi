@@ -16,6 +16,9 @@ test("the page bundle is browser-only", async () => {
     const script = await Bun.file(join(out, "app.js")).text();
     expect(script.length).toBeGreaterThan(0);
     expect(script).not.toMatch(/(?:from|require\()\s*["']node:/);
+    // React's production build: the development one runs every mount's reads twice.
+    expect(script).toContain("react-dom-client.production.js");
+    expect(script).not.toContain("react-dom-client.development.js");
     // The page's other assets are built beside it, not fetched at runtime.
     expect(await Bun.file(join(out, "index.html")).exists()).toBe(true);
     expect(await Bun.file(join(out, "styles.css")).exists()).toBe(true);

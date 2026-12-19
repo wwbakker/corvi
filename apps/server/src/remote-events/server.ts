@@ -15,7 +15,7 @@
  * `Authorization` header on the upstream request.
  */
 import { randomUUID } from "node:crypto";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import type { RemoteWorkspaceDto } from "@corvi/contracts/config";
 import type {
@@ -24,6 +24,7 @@ import type {
   RemoteAvailabilityStatusDto,
 } from "@corvi/contracts/availability";
 import { NotFoundError } from "@corvi/contracts/errors";
+import { EventNameSchema } from "@corvi/contracts/events";
 import { announceAvailability, announceFromSource } from "../capabilities/bus.ts";
 import { connectFailure } from "../capabilities/network.ts";
 import { runtimeConfig } from "../capabilities/runtime.ts";
@@ -35,28 +36,9 @@ import {
   type RemoteObservation,
 } from "./model.ts";
 
-/** The remote event names the fan-in forwards. `open` and anything unknown are ignored. */
-const EVENT_NAMES = new Set([
-  "changes",
-  "windows",
-  "notify",
-  "update",
-  "power",
-  "feedback",
-  "questions",
-  "browser",
-  "browser-reads",
-]);
-type Forwarded =
-  | "changes"
-  | "windows"
-  | "notify"
-  | "update"
-  | "power"
-  | "feedback"
-  | "questions"
-  | "browser"
-  | "browser-reads";
+/** Whether the fan-in forwards a remote's event: every event a server broadcasts about itself. `open`,
+ * the remote's own `source` and `availability`, and anything unknown are ignored. */
+const isForwarded = Schema.is(EventNameSchema);
 
 export type RemoteEvents = {
   /** Start, stop or restart subscriptions to match `runtimeConfig().workspaces`. */
@@ -271,8 +253,8 @@ const readAttempt = async (
       while (separator !== undefined) {
         const parsed = parseFrame(buffer.slice(0, separator.at));
         buffer = buffer.slice(separator.at + separator.length);
-        if (parsed.event !== undefined && isCurrent(owner, entry) && EVENT_NAMES.has(parsed.event)) {
-          announceFromSource(entry.source, parsed.event as Forwarded, parsed.data);
+        if (isForwarded(parsed.event) && isCurrent(owner, entry)) {
+          announceFromSource(entry.source, parsed.event, parsed.data);
         }
         separator = separatorAt(buffer);
       }

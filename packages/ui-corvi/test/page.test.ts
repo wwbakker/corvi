@@ -78,7 +78,7 @@ test.skipIf(!usable)(
     await page.locator('.tool-strip .tool-tab[title="Plan"]').click();
     await page.locator(".change-panel").waitFor({ timeout: budget(5_000) });
     expect(await page.locator('.stub-terminal[data-visible="true"]').count()).toBe(1);
-    expect(await page.locator(".change-panel-resize").count()).toBe(1);
+    expect(await page.locator(".change-body > .resize-edge").count()).toBe(1);
 
     // The panel says which view it is.
     expect(await page.locator(".change-panel-header h2").textContent()).toBe("Plan");
@@ -106,7 +106,7 @@ test.skipIf(!usable)(
       .locator('.stub-terminal[data-visible="false"]')
       .waitFor({ state: "attached", timeout: budget(5_000) });
     expect(await page.locator(".change-main").getAttribute("hidden")).not.toBeNull();
-    expect(await page.locator(".change-panel-resize").count()).toBe(0);
+    expect(await page.locator(".change-body > .resize-edge").count()).toBe(0);
 
     // Choosing a window gives the page back to the terminal.
     await page.locator(".window-tab[data-window-index]").first().click();
@@ -130,7 +130,7 @@ test.skipIf(!usable)(
     await page.getByRole("button", { name: "Maximize Plan" }).click();
     await full.waitFor({ timeout: budget(5_000) });
     await hiddenPane.waitFor({ state: "attached", timeout: budget(5_000) });
-    expect(await page.locator(".change-panel-resize").count()).toBe(0);
+    expect(await page.locator(".change-body > .resize-edge").count()).toBe(0);
 
     // Another view opens maximized too, and Restore puts it beside the terminal.
     await page.locator('.tool-strip .tool-tab[title="Dashboard"]').click();
@@ -296,7 +296,7 @@ test.skipIf(!usable)(
   "dragging the panel's edge resizes it within its limits, and the width is remembered",
   async () => {
     const page = await open(`/changes/${CHANGE.id}/plan`);
-    const handle = page.locator(".change-panel-resize");
+    const handle = page.locator(".change-body > .resize-edge");
     await handle.waitFor({ timeout: budget(15_000) });
     const panelWidth = async (): Promise<number> =>
       Math.round((await page.locator(".change-panel").boundingBox())?.width ?? 0);
@@ -353,7 +353,7 @@ test.skipIf(!usable)(
     await page
       .locator('.stub-terminal[data-visible="false"]')
       .waitFor({ state: "attached", timeout: budget(5_000) });
-    expect(await page.locator(".change-panel-resize").count()).toBe(0);
+    expect(await page.locator(".change-body > .resize-edge").count()).toBe(0);
     const panel = await page.locator(".change-panel").boundingBox();
     const strip = await page.locator(".tool-strip").boundingBox();
     const body = await page.locator(".change-body").boundingBox();

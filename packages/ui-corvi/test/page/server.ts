@@ -31,7 +31,8 @@ export type FakeRequest = {
 };
 
 /** A test's own answer to a request: a value (sent as JSON), a `Response` (sent as is), or
- * `undefined` to leave it to the fake's answers. */
+ * `undefined` to leave it to the fake's answers. A promise of one holds the request until it
+ * settles, which is how a test catches a read in flight. */
 export type FakeHandler = (request: FakeRequest) => unknown;
 
 /** What a test sets for itself on top of the fake's defaults: answers to GETs by path, and a
@@ -106,7 +107,7 @@ export const startFakeCorvi = (bundle: string): FakeCorvi => {
         request.method === "GET" && overrides.answers !== undefined && url.pathname in overrides.answers;
       const own = named ? overrides.answers?.[url.pathname] : undefined;
       if (own !== undefined) return Response.json(own);
-      const handled = overrides.handle?.(seen);
+      const handled = await overrides.handle?.(seen);
       if (handled instanceof Response) return handled;
       if (handled !== undefined) return Response.json(handled);
       if (url.pathname === "/api/events") {

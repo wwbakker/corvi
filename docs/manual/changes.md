@@ -132,6 +132,11 @@ Anything a new worktree has to build or download first — dependencies, a brows
 script with `onCreate: true` ([scripts and prompts](configuration.md#scripts-and-prompts)), which a
 repository carries in its `.corvi/`.
 
+An agent started with the change waits for it: its window opens when the scripts have ended, or after
+ten minutes (`CORVI_SETUP_WAIT_MS`, in milliseconds) if one is still running. Until then **Agent starts
+after setup** stands in the title row: its menu starts the agent now, or drops it. When setup failed, or
+is not done by then, the agent's workflow step says so, naming the window unless you closed it.
+
 ## Dashboard and review
 
 The page and its views are described in [the interface](interface.md#change-views). The dashboard shows
@@ -182,7 +187,8 @@ yellow when the workflow is halted before it, waiting for you. A finished step c
   outcomes.
 - **Connect** by dragging from a step's bottom handle to another step or to **End**; dragging from
   **Start** sets where the workflow begins. **Delete** removes the selected step or connection, after
-  asking. The step the workflow is at cannot be deleted.
+  asking. The step the workflow is at cannot be deleted. Ctrl-, ⌘- or Shift-click steps, or draw a box
+  around them with Shift held, to delete several together.
 - A step's **outcomes** are the results it can finish with (`approved`, `changes-requested`). Each arrow
   takes one of them, or **any outcome**. An outcome without an arrow is marked, and the step cannot be
   finished with it.
@@ -197,7 +203,8 @@ way, and the note they left.
 Steps that came from a template inside the template
 ([blocks](configuration.md#workflow-templates-and-workflow-steps)) are drawn in a frame with that
 workflow's name. They are ordinary steps of this change: jump to them, halt before them and edit them
-like the others. Click the frame's name to edit the instructions that apply to all of its steps. A
+like the others. Click the frame's name to edit the instructions that apply to all of its steps;
+**Open template** in the inspector goes to the template they were copied from, also when it is turned off. A
 step dropped inside a frame joins that block. The tab's status, the history and the step button's
 jumps name such a step with its block (**Feature › Plan**).
 
@@ -272,8 +279,8 @@ the step: such a review does not come from fresh eyes.
 
 An agent reads the workflow through the `workflow` tool or `corvi workflow`: `show` once for the
 overview and the workflow's own instructions, `step` for the current step's instructions (with
-the note it arrived with), and `done [outcome] --note …` when it is finished. On a step without
-named outcomes, `done "<text>"` takes the text as the note, unless it is another step's outcome.
+the note it arrived with), and `done [outcome] "<note>"` when it is finished (`--note` takes the note
+too). On a step without named outcomes, `done "<text>"` takes the text as the note, unless it is another step's outcome.
 `corvi change show`
 says which workflow a change has. The save button saves a change's graph as a workflow template
 (`corvi workflow save-as`; with `--step <id>`, one step as a workflow step, which the step then

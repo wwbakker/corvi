@@ -63,6 +63,8 @@ header comment says how it works.
   named shell is still an idle shell.
 - A window is created only by an explicit open: the `+` dialog, a split, a harness window, or the one
   a script run opens for a change that has none. Attaching never creates one.
+- A background window's dot (`output-marks.ts`) is counted from the host's `lastSeq`. An agent's output
+  does not count.
 - A pane the user closed is tombstoned, so a pty that outlives the kill cannot bring it back.
 - A window belongs to a change or to a workspace's orchestrator. `window-env.ts` gives its panes the
   environment of that role.
@@ -89,7 +91,8 @@ message into the pane, and their `Stop` hook calls `turn`.
 `apps/server/src/power/` runs on every machine for itself: the local server arms itself and sends the
 command to the selected remote servers. The dialog and the monitor read one server-computed list, so
 the dialog shows exactly what the power-off waits on. A failed read skips the tick; it never counts as
-"no agents". The state is in server memory, so a restart disarms.
+"no agents". The state is in server memory, so a restart disarms, and for a short while after one
+(`restart-grace.ts`) an agent not heard from yet counts as working.
 
 ## Invariants
 

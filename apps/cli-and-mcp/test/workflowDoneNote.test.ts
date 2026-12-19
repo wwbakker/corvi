@@ -48,6 +48,7 @@ const refusing = (
     role: { role: "change", changeId: "c-1" },
     env: {},
     cwd: "/",
+    rediscover: async () => {},
     surface,
   };
 };
@@ -62,14 +63,14 @@ const failureOf = async (run: Promise<unknown>): Promise<unknown> => {
 };
 
 test("an outcome refused without a note says where a note goes, on each surface", async () => {
-  for (const [surface, note] of [
-    [CLI_SURFACE, "--note"],
-    [MCP_SURFACE, "note"],
+  for (const [surface, call] of [
+    [CLI_SURFACE, "corvi workflow done <outcome> <note>"],
+    [MCP_SURFACE, 'workflow {"operation":"done","outcome":"<outcome>","note":"<note>"}'],
   ] as const) {
     const error = await failureOf(workflowDone.run(refusing(surface), { outcome: "fixed it" }));
     expect(error).toBeInstanceOf(CliFailure);
     expect((error as CliFailure).message).toBe(
-      `${OUTCOME_REFUSAL} — if "fixed it" was meant as a note, pass it as ${note}`,
+      `${OUTCOME_REFUSAL} — if "fixed it" was meant as a note, it goes after the outcome: ${call}`,
     );
     expect((error as CliFailure).exitCode).toBe(EXIT.refused);
   }

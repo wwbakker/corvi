@@ -85,6 +85,16 @@ export function FocusPane({
   // point of the pane is watching your own edits appear.
   const focusedRepo =
     focus?.kind === "diff" ? focus.selection.repo : focus?.kind === "repository" ? focus.repo : null;
+  // Committed, shelved or reverted since it was picked: there is no diff to show, which is said.
+  const status = selected === null ? undefined : statuses[selected.repo];
+  const settled =
+    selected !== null &&
+    status !== undefined &&
+    !status.error &&
+    !status.files.some(
+      (file) =>
+        file.path === selected.file && (selected.staged ? file.staged : file.unstaged || file.untracked),
+    );
   const fingerprint = focusedRepo ? fingerprintOf(statuses[focusedRepo]) : "";
   useEffect(() => {
     if (!selected) return setDiff(null);
@@ -198,7 +208,11 @@ export function FocusPane({
           <Diff text={patch} />
         )
       ) : selected ? (
-        diff === null ? (
+        settled ? (
+          <p className="hint">
+            {selected.file} has no {selected.staged ? "staged" : "unstaged"} changes any more
+          </p>
+        ) : diff === null ? (
           <p className="hint">loading…</p>
         ) : (
           <Diff text={diff} />

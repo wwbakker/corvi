@@ -377,11 +377,20 @@ dialog .hint.error {
   }
 }
 
-/* Local changes: the files on the left, the diff of the selected one on the right. */
+/* The Files tab: its list on the left (Git or the file browser, a tab each), what is picked on the
+   right, and the edge between them to drag. */
 .subtabs {
   display: flex;
+  flex: none;
+  align-items: center;
   gap: 4px;
-  margin: -8px 0 12px;
+  margin: 0 0 10px;
+}
+
+.subtabs [role="tablist"] {
+  display: flex;
+  gap: 4px;
+  margin-right: auto;
 }
 
 .subtabs .tab {
@@ -401,8 +410,10 @@ dialog .hint.error {
 
 .local {
   display: grid;
-  grid-template-columns: minmax(280px, 380px) 1fr;
-  gap: 12px;
+  /* The width the edge was dragged to, as far as the room allows beside the viewer's minimum
+     (`FILES_VIEWER_MIN`, LocalPane.tsx). */
+  grid-template-columns: min(var(--files-list-width, 340px), calc(100% - 290px)) 6px minmax(0, 1fr);
+  gap: 0 2px;
   /* Fills the panel it is shown in, through the flex chain, as the plan and the workflow do: its
      two panes scroll inside. */
   flex: 1;
@@ -742,10 +753,22 @@ dialog .hint.error {
   background: var(--selection);
 }
 
-/* The change's files: the file browser over the change folder and its checkouts, as tall as
-   the column lets it be without crowding the shelves below it. */
+/* The file browser fills the list's height and scrolls its own tree. */
+.local .files.browsing {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.local .change-files {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .local .change-files .fb {
-  height: clamp(240px, 50vh, 480px);
+  flex: 1;
 }
 
 .local .name-field {

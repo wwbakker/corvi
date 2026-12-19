@@ -205,6 +205,7 @@ const runResolved = <T extends Runnable>(
     const delivery = yield* deliver({
       changeId: change.id,
       changeDir: dir,
+      key: found.key,
       text,
       candidates,
       explicitWindow,

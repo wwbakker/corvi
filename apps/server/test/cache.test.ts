@@ -113,6 +113,24 @@ test("a stale answer is handed over at once, and replaced when the refresh lands
   );
 });
 
+test("readers of one stale answer share its refresh, even one that lands before the next starts", async () => {
+  let calls = 0;
+  const work = Effect.sync(() => `answer ${++calls}`);
+
+  await runEffectWithTestClock(
+    Effect.gen(function* () {
+      yield* runtimeCache().swr("k", 1000, work);
+      yield* TestClock.adjust(1000);
+      // Both find it stale and leave a refresh behind; the first is done before the second runs.
+      expect(yield* runtimeCache().swr("k", 1000, work)).toBe("answer 1");
+      expect(yield* runtimeCache().swr("k", 1000, work)).toBe("answer 1");
+      yield* TestClock.adjust(0);
+      expect(calls).toBe(2);
+      expect(yield* runtimeCache().swr("k", 1000, work)).toBe("answer 2");
+    }),
+  );
+});
+
 test("an invalidate during a refresh leaves the newer answer, not the one it replaced", async () => {
   const slow = gate("old answer");
 

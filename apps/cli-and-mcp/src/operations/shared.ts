@@ -44,28 +44,34 @@ const UNREACHABLE_PAUSES_MS = [500, 1000, 2000, 5000] as const;
 
 /** A read that waits, asked again while it reaches no server (a restart, a moment of overload)
  * until `deadline` (on `performance.now()`'s clock): what an await answers once the server is back.
- * A refusal is an answer and ends it at once; a cancelled call (`context.signal`) ends on the
- * request's own error; a server still out of reach at the deadline ends it on `unreachable`, given
- * how long it was out of reach. Only for reads: a write asked twice may land twice. */
+ * Before each new try the server is looked for again (`context.rediscover`): one that restarted has
+ * another address. A refusal is an answer and ends it at once; a cancelled call (`context.signal`)
+ * ends on the request's own error; a server still out of reach at the deadline ends it on
+ * `unreachable`, given how long it was out of reach, counted from the first request that failed.
+ * Only for reads: a write asked twice may land twice. */
 export const untilAnswered = async <A>(
-  context: Pick<OperationContext, "signal">,
+  context: Pick<OperationContext, "signal" | "rediscover">,
   deadline: number,
   ask: () => Promise<A>,
   unreachable: (unreachableMs: number) => Error,
 ): Promise<A> => {
-  const since = performance.now();
+  let since: number | undefined;
   const cancelled = (): boolean => context.signal?.aborted === true;
   for (let tries = 0; ; tries++) {
     try {
       return await ask();
     } catch (error) {
       if (!(error instanceof ClientError) || error.status !== undefined || cancelled()) throw error;
-      const left = deadline - performance.now();
-      if (left <= 0) throw unreachable(performance.now() - since);
+      const now = performance.now();
+      since ??= now;
+      const left = deadline - now;
+      if (left <= 0) throw unreachable(now - since);
       await pause(
         Math.min(UNREACHABLE_PAUSES_MS[Math.min(tries, UNREACHABLE_PAUSES_MS.length - 1)] ?? 0, left),
         context.signal,
       );
+      if (cancelled()) throw error;
+      await context.rediscover();
       if (cancelled()) throw error;
     }
   }

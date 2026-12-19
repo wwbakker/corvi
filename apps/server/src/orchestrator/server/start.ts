@@ -58,6 +58,8 @@ const startAgent = (
       intent: "background",
       ...(open === undefined ? {} : { open }),
       ...(reporterDirs === undefined ? {} : { reporterDirs }),
+      // The start grace runs from the window, not from the hold before it.
+      onOpened: () => rememberStart(change.id),
     });
   });
 
@@ -97,7 +99,6 @@ export const startEntry = (
           problem: started.failure.message,
         };
       }
-      yield* Effect.sync(() => rememberStart(change.id));
       return { changeId: change.id, entryId: entry.id, started: true };
     }),
   );

@@ -39,7 +39,8 @@ session name wins over that, and a name you gave wins over everything.
   run, an editor, or an agent in the middle of a turn. An agent waiting at its prompt does not count,
   because its session can be resumed.
 - With the `contextMenu` setting off, neither this menu nor the terminal's own opens.
-- A dot marks output that arrived while you were looking elsewhere.
+- A dot on a tab, and on the change's activity icon, says that a background window printed something since
+  you left it. An agent's window never gets it: its icon already says whether it works or wants you.
 - Your windows open at the start of the row and background work at its end, without taking the screen.
 - A prompt is pasted only into an agent window, and a script for the current window runs only in a plain
   shell.
@@ -190,7 +191,8 @@ column's bottom row lists this machine and any remote workspaces, each with the 
 that the agents you started are listed before arming: one without a reporter is invisible here.
 
 Only a **working** agent or subagent blocks the power-off. A waiting or finished agent does not, and
-neither does a plain command such as a build.
+neither does a plain command such as a build. For the first minute after Corvi's server starts, an agent it
+has not heard from yet counts as working.
 
 Once the machine is quiet a 60-second countdown starts, and an agent that starts working cancels it
 until the machine is quiet again. **Disarm** stops it. The machine's own server runs the countdown, so a

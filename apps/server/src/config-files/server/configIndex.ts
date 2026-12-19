@@ -12,7 +12,12 @@ import {
 } from "@corvi/agents/harness-profile-discovery";
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
 import { validateDefinition } from "@corvi/change-workflow/validate";
-import type { ConfigIndex, ConfigIndexEntry, ConfigSkillEntry } from "@corvi/contracts/config-files";
+import type {
+  ConfigFileType,
+  ConfigIndex,
+  ConfigIndexEntry,
+  ConfigSkillEntry,
+} from "@corvi/contracts/config-files";
 import { BadRequestError, NotFoundError, type DecodeError } from "@corvi/contracts/errors";
 import type { FileRootRef } from "@corvi/contracts/files";
 import { keyOf, type ScopedSkipped } from "@corvi/markdown/scoped";
@@ -352,8 +357,12 @@ const knownOf = (
 };
 
 /** Every typed file of a configuration root, with what it says and what is wrong with it. Paths are
- * the file API root's (`.corvi/…` and `docs/…` in a checkout). */
-export const configIndexOf = (config: ConfigRoot): Effect.Effect<ConfigIndex> =>
+ * the file API root's (`.corvi/…` and `docs/…` in a checkout). An entry of a type in `textOf`
+ * carries its text: the index has read it, so a reader of them all asks once, not per file. */
+export const configIndexOf = (
+  config: ConfigRoot,
+  textOf: readonly ConfigFileType[] = [],
+): Effect.Effect<ConfigIndex> =>
   Effect.gen(function* () {
     // One read of every root the files see; this root's files are among them.
     const read = yield* readSources(config.sources);
@@ -423,6 +432,7 @@ export const configIndexOf = (config: ConfigRoot): Effect.Effect<ConfigIndex> =>
           ...(problems.length === 0 ? {} : { problems }),
           ...(warnings.length === 0 ? {} : { warnings }),
           ...(shadows === undefined ? {} : { shadows }),
+          ...(file.readable && textOf.includes(file.type) ? { text: file.text } : {}),
         };
       }),
     };

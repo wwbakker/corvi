@@ -1,27 +1,15 @@
 /**
- * The file API's operations that put something somewhere in a root: create, move and copy. None
- * writes over what is there, and a move or a copy whose links would lead anywhere a link may not
- * is taken back. Every change is announced on the bus (`changes`), so open pages read again.
+ * The file API's operations that make something new in a root, create and copy, with what a copy
+ * shares with a move (`move.ts`). None writes over what is there, and a copy whose links would lead
+ * anywhere a link may not is taken back. Every change is announced on the bus (`changes`), so open pages read again.
  */
-import {
-  copyFile,
-  lstat,
-  mkdir,
-  open,
-  readdir,
-  readlink,
-  rename,
-  rm,
-  rmdir,
-  symlink,
-  unlink,
-} from "node:fs/promises";
+import { copyFile, lstat, mkdir, open, readdir, readlink, rm, rmdir, symlink } from "node:fs/promises";
 import { constants } from "node:fs";
 import { dirname, join } from "node:path";
 import { Effect } from "effect";
 import { ConflictError } from "@corvi/contracts/errors";
 import { AbsolutePath } from "@corvi/contracts/paths";
-import type { FilePlaced, FileRootRef } from "@corvi/contracts/files";
+import { rootQuery, type FilePlaced, type FileRootRef } from "@corvi/contracts/files";
 import { Repositories } from "@corvi/repositories";
 import { Bus } from "../../integrations/api/capabilities.ts";
 import { repositoriesOverShell } from "../../change/lifecycle-layer.ts";
@@ -30,7 +18,6 @@ import {
   checkoutIn,
   exclusive,
   io,
-  linkToCheckout,
   placeIn,
   linkRefusal,
   relativeInside,
@@ -39,11 +26,26 @@ import {
   type FileError,
 } from "./confine.ts";
 import { checkoutOf, workspaceDirectory, type ResolvedRoot } from "./roots.ts";
-import { type Needs, writable, surveyFolder } from "./common.ts";
+import { type Needs, writable } from "./common.ts";
 
-/** Give an existing file a second name, failing with `EEXIST` when the name is taken: `link` of
- * `node:fs/promises`. The caller supplies it, since whether it works is up to the file system. */
-export type HardLink = (existing: string, created: string) => Promise<void>;
+export type CopyFile = (from: string, to: string, mode: number) => Promise<void>;
+
+/** The root a move or a copy puts something in: the source's own, or another root of the same
+ * change — its folder or a checkout. Nothing goes between two changes, or in or out of a
+ * workspace's folder or the shipped files. */
+export const targetRootOf = (
+  root: ResolvedRoot,
+  to: FileRootRef | undefined,
+): Effect.Effect<ResolvedRoot, FileError, Needs> =>
+  Effect.gen(function* () {
+    if (to === undefined || rootQuery(to).toString() === rootQuery(root.ref).toString()) return root;
+    const changeOf = (ref: FileRootRef): string | undefined =>
+      ref._tag === "change" || ref._tag === "checkout" ? ref.change : undefined;
+    if (changeOf(to) === undefined || changeOf(to) !== changeOf(root.ref))
+      return yield* badRequest("files go from one folder to another only within one change");
+    return yield* writable(to);
+  });
+
 /** Whether git ignores a path of a checkout: something made there is not in the tree, which lists
  * what git shows. Only a note for the page, asked after the work is done: a probe that fails says
  * "not ignored" rather than turning work that happened into a refusal. */
@@ -63,19 +65,23 @@ const ignoredIn = (root: ResolvedRoot, inside: string): Effect.Effect<boolean, n
       );
 
 /** Where something made or moved now is, and — in a checkout — whether git ignores it there. */
-const placed = (root: ResolvedRoot, file: string, inside: string): Effect.Effect<FilePlaced, never, Needs> =>
+export const placed = (
+  root: ResolvedRoot,
+  file: string,
+  inside: string,
+): Effect.Effect<FilePlaced, never, Needs> =>
   Effect.map(ignoredIn(root, inside), (ignored) => (ignored ? { file, ignored } : { file }));
 
 /** Make the folders on the way to `target`, answering the first one it made (none when they were
  * all there): what a copy or move that fails takes back with it. */
-const makeParents = (relative: string, target: string): Effect.Effect<string | undefined, FileError> =>
+export const makeParents = (relative: string, target: string): Effect.Effect<string | undefined, FileError> =>
   io(dirname(relative) === "." ? "the folder" : dirname(relative), () =>
     mkdir(dirname(target), { recursive: true }),
   );
 
 /** Take back the folders a failed copy or move made on its way to `target`: each, from the
  * deepest up to `made`, only while it is empty, so nothing put there meanwhile goes with it. */
-const unmakeParents = (made: string | undefined, target: string): Effect.Effect<void> =>
+export const unmakeParents = (made: string | undefined, target: string): Effect.Effect<void> =>
   made === undefined
     ? Effect.void
     : Effect.promise(async () => {
@@ -134,25 +140,11 @@ export const createPath = (
     return yield* placed(root, relative, inside);
   });
 
-/** Whether an errno says the file system cannot hard-link here, so a rename has to go without the
- * link's no-clobber guarantee. */
-const cannotLink = (cause: unknown): boolean =>
-  ["EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EMLINK"].includes(
-    (cause as NodeJS.ErrnoException | undefined)?.code ?? "",
-  );
-
-const lexists = (path: string): Effect.Effect<boolean> =>
-  Effect.promise(() =>
-    lstat(path).then(
-      () => true,
-      () => false,
-    ),
-  );
-
 /** The source and target of a move or a copy, checked alike: the source as it is, not the root, not
  * a folder holding a checkout; the target new, not reserved, not inside the source. */
-const sourceAndTarget = (
+export const sourceAndTarget = (
   root: ResolvedRoot,
+  targetRoot: ResolvedRoot,
   body: { readonly from: string; readonly to: string },
   verb: "moved" | "copied",
 ): Effect.Effect<
@@ -175,128 +167,14 @@ const sourceAndTarget = (
     const checkout = isFolder ? checkoutIn(root, source.inside) : undefined;
     if (checkout !== undefined)
       return yield* badRequest(`${from} holds the checkout ${checkout}: it is not ${verb} from here`);
-    if (isFolder && to.startsWith(`${from}/`)) return yield* badRequest(`${from} cannot go into itself`);
-    return { from, to, source, isFolder };
-  });
-
-/**
- * Rename (or move) one file or folder within its root. The entry is renamed as it is — a symlink
- * stays a link, pointing where it did. Nothing already at the new path is ever written over: a
- * file is hard-linked to its new name, which fails when the name is taken, and then unlinked from
- * the old one; a folder (and a file where the file system cannot hard-link) is renamed after the
- * new name is seen to be free — a narrow race, taken knowingly.
- *
- * In a checkout this is the file system's rename unless `git` is asked for: then it is `git mv`,
- * the rename staged, which git refuses for a path it does not track.
- */
-export const movePath = (
-  ref: FileRootRef,
-  body: { readonly from: string; readonly to: string; readonly git?: boolean | undefined },
-  hardLink: HardLink,
-): Effect.Effect<FilePlaced, FileError | ConflictError, Needs | Bus> =>
-  Effect.gen(function* () {
-    const root = yield* writable(ref);
-    if (body.git && ref._tag !== "checkout") return yield* badRequest("git mv is for a checkout's files");
-    const { from, to, source, isFolder } = yield* sourceAndTarget(root, body, "moved");
-    if (from === to) return yield* placed(root, to, source.inside);
-    const { target, inside } = yield* resolveNew(root, to);
-    if (isFolder && inside.startsWith(`${source.inside}/`))
+    if (isFolder && targetRoot === root && to.startsWith(`${from}/`))
       return yield* badRequest(`${from} cannot go into itself`);
-    // What the move carries: a folder holding a repository of its own, or a link to one of the
-    // change's repositories, stays; the links that are fine where they are must still be fine
-    // where they land, checked once they are there.
-    const carried = yield* carriedLinks(root, source.target, from, isFolder, source.info.isSymbolicLink());
-    const madeParents = yield* makeParents(to, target);
-    // Whatever fails from here takes back the folders made on the way.
-    return yield* Effect.gen(function* () {
-      const gitMove = (fromInside: string, toInside: string): Effect.Effect<void, FileError, Needs> =>
-        Effect.gen(function* () {
-          if (ref._tag !== "checkout" || root.change === undefined) return;
-          const worktree = yield* checkoutOf(root.change, ref.repo);
-          yield* Effect.gen(function* () {
-            yield* (yield* Repositories).movePath({
-              directory: AbsolutePath.make(worktree),
-              from: fromInside,
-              to: toInside,
-            });
-          }).pipe(
-            Effect.mapError((error) => badRequest(error.message)),
-            Effect.provide(repositoriesOverShell),
-          );
-        });
-      const undo = body.git ? gitMove(inside, source.inside) : io(from, () => rename(target, source.target));
-      if (body.git && ref._tag === "checkout" && root.change !== undefined) {
-        yield* gitMove(source.inside, inside);
-      } else {
-        const linked = isFolder
-          ? false
-          : yield* exclusive(to, () =>
-              hardLink(source.target, target).then(
-                () => true,
-                (cause: unknown) => {
-                  if (cannotLink(cause)) return false;
-                  throw cause;
-                },
-              ),
-            );
-        if (linked) yield* io(from, () => unlink(source.target));
-        else {
-          if (yield* lexists(target)) return yield* new ConflictError({ message: `${to} is there already` });
-          yield* io(from, () => rename(source.target, target));
-        }
-      }
-      const refused = yield* misplacedLink(root, target, carried);
-      if (refused !== undefined) {
-        yield* undo;
-        const shown = refused.path === "" ? from : `${from}/${refused.path}`;
-        return yield* badRequest(
-          `${shown} would ${refused.reason.replace(/^links/, "link")} from ${to}: it is not moved`,
-        );
-      }
-      yield* (yield* Bus).announce("changes");
-      return yield* placed(root, to, inside);
-    }).pipe(Effect.onError(() => unmakeParents(madeParents, target)));
-  });
-
-/** The links a move carries, relative to what is moved ("" for a moved link itself), refused up
- * front when the folder holds a repository of its own or a link to one of the change's
- * repositories. A link already refused where it is (one that leads nowhere, say) is not the move's
- * business: only those that are fine now are checked where they land. */
-const carriedLinks = (
-  root: ResolvedRoot,
-  source: string,
-  from: string,
-  isFolder: boolean,
-  isLink: boolean,
-): Effect.Effect<readonly string[], FileError, Needs> =>
-  Effect.gen(function* () {
-    const links = isFolder
-      ? yield* Effect.gen(function* () {
-          const survey = yield* io(from, () => surveyFolder(source));
-          if (survey.repository !== undefined) {
-            const shown = survey.repository === "" ? from : `${from}/${survey.repository}`;
-            return yield* badRequest(`${shown} is a repository of its own: it is not moved`);
-          }
-          return survey.links;
-        })
-      : isLink
-        ? [""]
-        : [];
-    const fine: string[] = [];
-    for (const link of links) {
-      const at = link === "" ? source : join(source, link);
-      if ((yield* linkToCheckout(root, [at])) !== undefined) {
-        const shown = link === "" ? from : `${from}/${link}`;
-        return yield* badRequest(`${shown} links to a repository of this change: it stays where it is`);
-      }
-      if ((yield* linkRefusal(root, at)) === undefined) fine.push(link);
-    }
-    return fine;
+    return { from, to, source, isFolder };
   });
 
 /** The first of `links` (relative to `placed`, "" for `placed` itself) that may not be where it
  * now is, and why. */
-const misplacedLink = (
+export const misplacedLink = (
   root: ResolvedRoot,
   placed: string,
   links: readonly string[],
@@ -309,7 +187,7 @@ const misplacedLink = (
     return undefined;
   });
 
-type CopyPlan = {
+export type CopyPlan = {
   readonly folders: string[];
   readonly files: string[];
   readonly links: { path: string; to: string }[];
@@ -317,11 +195,14 @@ type CopyPlan = {
 
 /** What copying `source` takes, relative to it, refused before anything is written when it would
  * carry something out of the root: a link that resolves outside it (or nowhere), a `.git`, a
- * fenced checkout, or a link to one of the change's repositories. */
-const planCopy = (
+ * fenced checkout, or a link to one of the change's repositories. A move takes every link as it is
+ * (`carriedLinks` has refused those that stay), and is refused for what cannot be copied (a socket,
+ * a pipe), which the delete after it would lose. */
+export const planCopy = (
   root: ResolvedRoot,
   source: string,
   from: string,
+  verb: "moved" | "copied" = "copied",
 ): Effect.Effect<CopyPlan, FileError, Needs> =>
   Effect.gen(function* () {
     const plan: CopyPlan = { folders: [], files: [], links: [] };
@@ -332,7 +213,8 @@ const planCopy = (
         const info = yield* io(shown, () => lstat(at));
         if (info.isSymbolicLink()) {
           const refused = yield* linkRefusal(root, at);
-          if (refused !== undefined) return yield* badRequest(`${shown} ${refused}: it is not copied`);
+          if (refused !== undefined && verb === "copied")
+            return yield* badRequest(`${shown} ${refused}: it is not copied`);
           plan.links.push({ path, to: yield* io(shown, () => readlink(at)) });
         } else if (info.isDirectory()) {
           const inside = placeIn(root, at);
@@ -340,56 +222,67 @@ const planCopy = (
           plan.folders.push(path);
           for (const name of yield* io(shown, () => readdir(at))) {
             if (name === ".git")
-              return yield* badRequest(`${shown} is a repository of its own: it is not copied`);
+              return yield* badRequest(`${shown} is a repository of its own: it is not ${verb}`);
             yield* visit(path === "" ? name : `${path}/${name}`);
           }
         } else if (info.isFile()) plan.files.push(path);
+        else if (verb === "moved")
+          return yield* badRequest(`${shown} is neither a file, a folder nor a link: it is not moved`);
       });
     yield* visit("");
     return plan;
   });
 
+/** Make what `plan` holds of `source` at `target`, nothing written over: each folder made without
+ * `recursive`, each file copied with `COPYFILE_EXCL` and its mode, each link made as the link it is. */
+export const placeCopy = (
+  plan: CopyPlan,
+  source: string,
+  target: string,
+  to: string,
+  copyOne: CopyFile = copyFile,
+): Effect.Effect<void, FileError | ConflictError> =>
+  Effect.gen(function* () {
+    const shown = (path: string): string => (path === "" ? to : `${to}/${path}`);
+    for (const folder of plan.folders) yield* exclusive(shown(folder), () => mkdir(join(target, folder)));
+    for (const file of plan.files)
+      yield* exclusive(shown(file), () =>
+        copyOne(join(source, file), join(target, file), constants.COPYFILE_EXCL),
+      );
+    for (const link of plan.links)
+      yield* exclusive(shown(link.path), () => symlink(link.to, join(target, link.path)));
+  });
+
 /**
- * Copy a file, or a folder and everything in it, within its root. Nothing at the target is ever
- * written over (each file is copied with `COPYFILE_EXCL`, each folder made without `recursive`),
- * files keep their mode, and a link inside the root is copied as the link it is. A copy that would
- * carry anything out of the root is refused before anything is written, and one whose links, once
- * placed, lead anywhere a link may not is taken back whole; one that fails halfway otherwise
- * leaves what it copied.
+ * Copy a file, or a folder and everything in it, within its root or to another root of its change.
+ * Nothing at the target is ever written over, files keep their mode, and a link inside the root is
+ * copied as the link it is. A copy that would carry anything out of the root is refused before
+ * anything is written, and one whose links, once placed, lead anywhere a link may not is taken back
+ * whole; one that fails halfway otherwise leaves what it copied.
  */
 export const copyPath = (
   ref: FileRootRef,
-  body: { readonly from: string; readonly to: string },
+  body: { readonly from: string; readonly to: string; readonly toRoot?: FileRootRef | undefined },
 ): Effect.Effect<FilePlaced, FileError | ConflictError, Needs | Bus> =>
   Effect.gen(function* () {
     const root = yield* writable(ref);
-    const { from, to, source, isFolder } = yield* sourceAndTarget(root, body, "copied");
-    if (from === to) return yield* new ConflictError({ message: `${to} is there already` });
-    const { target, inside } = yield* resolveNew(root, to);
-    if (isFolder && inside.startsWith(`${source.inside}/`))
+    const targetRoot = yield* targetRootOf(root, body.toRoot);
+    const across = targetRoot !== root;
+    const { from, to, source, isFolder } = yield* sourceAndTarget(root, targetRoot, body, "copied");
+    if (!across && from === to) return yield* new ConflictError({ message: `${to} is there already` });
+    const { target, inside } = yield* resolveNew(targetRoot, to);
+    if (isFolder && !across && inside.startsWith(`${source.inside}/`))
       return yield* badRequest(`${from} cannot go into itself`);
     const plan = yield* planCopy(root, source.target, from);
     const madeParents = yield* makeParents(to, target);
     const bus = yield* Bus;
     yield* Effect.gen(function* () {
-      for (const folder of plan.folders) {
-        yield* exclusive(folder === "" ? to : `${to}/${folder}`, () => mkdir(join(target, folder)));
-      }
-      for (const file of plan.files) {
-        yield* exclusive(file === "" ? to : `${to}/${file}`, () =>
-          copyFile(join(source.target, file), join(target, file), constants.COPYFILE_EXCL),
-        );
-      }
-      for (const link of plan.links) {
-        yield* exclusive(link.path === "" ? to : `${to}/${link.path}`, () =>
-          symlink(link.to, join(target, link.path)),
-        );
-      }
+      yield* placeCopy(plan, source.target, target, to);
       // A relative link means something else from its new folder, and links placed beside each
       // other can lead through one another: each is checked where it really is now, and a copy
       // with one that may not be there is taken back whole. The target was not there before.
       const refused = yield* misplacedLink(
-        root,
+        targetRoot,
         target,
         plan.links.map((link) => link.path),
       );
@@ -404,5 +297,5 @@ export const copyPath = (
       Effect.onError(() => unmakeParents(madeParents, target)),
       Effect.ensuring(bus.announce("changes")),
     );
-    return yield* placed(root, to, inside);
+    return yield* placed(targetRoot, to, inside);
   });

@@ -13,14 +13,17 @@ import { Effect } from "effect";
 
 import type { PowerAgent } from "@corvi/contracts/power";
 
+import { isAgentHeld } from "../../change-workflow/server/held-start.ts";
 import { listChangesStrict } from "../../change/server/index.ts";
 import { listSubagentsStrict } from "../../subagents/server/instances.ts";
-import { listWindows } from "../../terminals/server/index.ts";
+import { SubagentPresenceLive } from "../../subagents/server/presence.ts";
+import { inRestartGrace, listWindows } from "../../terminals/server/index.ts";
 import { agentStates } from "../rule.ts";
 import { changeOwner } from "../../terminals/server/owner.ts";
 
 /** Every agent across the machine's local changes: the presented windows plus each change's
- * subagent views, folded by the shared rule. */
+ * subagent views, folded by the shared rule. Right after a server start an agent not heard from yet
+ * counts as working, so a countdown cannot start on a status the restart forgot. */
 export const localAgents = (): Effect.Effect<readonly PowerAgent[], unknown> =>
   Effect.gen(function* () {
     const changes = yield* listChangesStrict();
@@ -29,12 +32,18 @@ export const localAgents = (): Effect.Effect<readonly PowerAgent[], unknown> =>
       (change) =>
         Effect.all({
           windows: listWindows(changeOwner(change.id)),
-          subagents: listSubagentsStrict(change),
+          subagents: listSubagentsStrict(change).pipe(Effect.provide(SubagentPresenceLive)),
         }),
       { concurrency: "unbounded" },
     );
-    return agentStates(
+    // An agent waiting for its change's setup has no window yet, and is about to work.
+    const held = changes
+      .filter((change) => isAgentHeld(change.id))
+      .map((change): PowerAgent => ({ label: change.title ?? change.id, working: true }));
+    const present = agentStates(
       perChange.flatMap((entry) => entry.windows),
       perChange.flatMap((entry) => entry.subagents),
+      { restarting: inRestartGrace(Date.now()) },
     );
+    return [...present, ...held];
   });

@@ -78,6 +78,7 @@ const deliver = (
   const context: DeliverContext = {
     changeId: "PROJ-1",
     changeDir: "/changes/PROJ-1",
+    key: "workspace:review",
     text: "Look at it",
     candidates: windows,
     ...overrides,
@@ -285,4 +286,21 @@ test("a script for the window you are on is refused when that window is an agent
   });
   expect(calls).toEqual([]);
   expect(started).toEqual([]);
+});
+
+test("a run of an onCreate script says which setup it is; another script's does not", () => {
+  const setUp = recording();
+  const script = { ...command, label: "Set up", onCreate: true };
+  Effect.runSync(
+    deliver(setUp.sessions, request({ script, key: "repository:set-up" })).pipe(
+      Effect.orElseSucceed(() => undefined),
+    ),
+  );
+  expect(setUp.started[0]?.options.setup).toEqual({ key: "repository:set-up", label: "Set up" });
+
+  const plain = recording();
+  Effect.runSync(
+    deliver(plain.sessions, request({ script: command })).pipe(Effect.orElseSucceed(() => undefined)),
+  );
+  expect(plain.started[0]?.options.setup).toBeUndefined();
 });

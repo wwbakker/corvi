@@ -19,6 +19,19 @@ test("every shipped profile is a valid profile file", () => {
     expect(Result.isSuccess(parsed)).toBe(true);
   }
 });
+
+test("the shipped reviewer neither stashes the work under review nor repeats the whole suite", () => {
+  const text = readFileSync(join(builtinSubagentProfilesDir(), "reviewer.subagent.md"), "utf8");
+  expect(text).toContain("never run `git stash`");
+  expect(text).toContain("not the whole suite again");
+});
+
+test("the shipped reviewer rates only real problems as must-fix", () => {
+  const text = readFileSync(join(builtinSubagentProfilesDir(), "reviewer.subagent.md"), "utf8");
+  expect(text).toContain("`must-fix` is only for a real bug in normal use");
+  expect(text).toContain("is a `nit`");
+});
+
 test("a profile is parsed, and unknown frontmatter keys are tolerated", () => {
   const parsed = parseSubagentProfileFile(
     [

@@ -52,20 +52,25 @@ export const severalSummary = (assessments: readonly DeletionAssessment[], inChe
   return `${what}Git cannot bring these back:`;
 };
 
+/** One file or folder the question is about: its root, its path there, and how the page names it. */
+export type DeletionTarget = { readonly root: FileRootRef; readonly file: string; readonly name: string };
+
+/** A path inside a target as the page names it: the target's own name, then what is below it. */
+const namedIn = (target: DeletionTarget, path: string): string =>
+  path.startsWith(target.file) ? `${target.name}${path.slice(target.file.length)}` : path;
+
 export function DeleteDialog({
   api,
-  root,
-  files,
+  targets,
   onClose,
   onConfirm,
 }: {
   api: FileApi;
-  root: FileRootRef;
-  /** The files or folders, relative to the root. */
-  files: readonly string[];
+  /** The files or folders, which may be in different roots. */
+  targets: readonly DeletionTarget[];
   /** Closed without deleting, or after `onConfirm` is done. */
   onClose: () => void;
-  /** Yes, with what was shown. A 409 from it (something changed since) asks again; any other
+  /** Yes, with what was shown of each target, in their order. A 409 from it (something changed since) asks again; any other
    * failure is shown. */
   onConfirm: (assessments: readonly DeletionAssessment[]) => Promise<void>;
 }): JSX.Element {
@@ -75,7 +80,7 @@ export function DeleteDialog({
   const [round, setRound] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const key = files.join("\n");
+  const key = JSON.stringify(targets);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -85,13 +90,13 @@ export function DeleteDialog({
   useEffect(() => {
     let alive = true;
     setAssessments(null);
-    Promise.all(files.map((file) => api.assess(root, file)))
+    Promise.all(targets.map(({ root, file }) => api.assess(root, file)))
       .then((next) => alive && setAssessments(next))
       .catch((e: Error) => alive && setError(e.message));
     return () => {
       alive = false;
     };
-  }, [api, root, key, round]);
+  }, [api, key, round]);
 
   // An answer that lands after the dialog is gone must not move the pane.
   const mounted = useRef(true);
@@ -115,10 +120,19 @@ export function DeleteDialog({
       });
   };
 
-  const inCheckout = root._tag === "checkout";
+  const inCheckout = targets.some(({ root }) => root._tag === "checkout");
   const one = assessments?.length === 1 ? assessments[0] : undefined;
   // One file's reason is in the sentence; a folder's files, and several entries', are named.
-  const listed = one?.kind === "file" ? [] : (assessments ?? []).flatMap((a) => a.lost);
+  const listed =
+    one?.kind === "file"
+      ? []
+      : (assessments ?? []).flatMap((a, index) => {
+          const target = targets[index];
+          return a.lost.map(({ path, reason }) => ({
+            path: target === undefined ? path : namedIn(target, path),
+            reason,
+          }));
+        });
   const unnamed =
     one?.kind === "file" ? 0 : (assessments ?? []).reduce((n, a) => n + a.lostCount - a.lost.length, 0);
   const lostCount = (assessments ?? []).reduce((n, a) => n + a.lostCount, 0);
@@ -132,7 +146,7 @@ export function DeleteDialog({
       }}
       onClose={onClose}
     >
-      <h3>Delete {files.length === 1 ? files[0] : `${files.length} entries`}?</h3>
+      <h3>Delete {targets.length === 1 ? targets[0]?.name : `${targets.length} entries`}?</h3>
       {error && <div className="error-banner">{error}</div>}
       {assessments ? (
         <p>{one ? deletionSummary(one, inCheckout) : severalSummary(assessments, inCheckout)}</p>

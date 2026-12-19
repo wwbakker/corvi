@@ -10,6 +10,7 @@
 import { useEffect, useState } from "react";
 
 import type { CorviClient } from "@corvi/client";
+import { baseName } from "@corvi/contracts/paths";
 import {
   checkoutAreaOf as areaOfCheckoutPath,
   identityOf,
@@ -112,7 +113,8 @@ export const placesSeenFrom = (place: ConfigPlace): readonly ConfigPlace[] =>
       ? [place]
       : [builtinOf(place), place];
 
-/** Every typed file of `types` in some places, with its text. */
+/** Every typed file of `types` in some places, with its text: one request per place, the index
+ * carrying it. */
 export const readConfigFiles = async (
   places: readonly ConfigPlace[],
   types: readonly ConfigFileType[],
@@ -120,11 +122,13 @@ export const readConfigFiles = async (
   const all = await Promise.all(
     places.map(async (place) => {
       const workspace = place.workspace;
-      const index = await place.client.config.within(workspace).index(place.root);
+      const index = await place.client.config.within(workspace).index(place.root, { textOf: types });
       const files = place.client.files.within(workspace);
       const wanted = index.files.filter((entry) => types.includes(entry.type));
       return Promise.all(
         wanted.map(async (entry) => {
+          if (entry.text !== undefined) return editorFileOf(place, entry.path, entry.text, entry);
+          // The index could not read it: its own read says why, or finds it there by now.
           const content = await files.read(place.root, entry.path);
           return editorFileOf(place, entry.path, content._tag === "Text" ? content.text : "", entry);
         }),
@@ -275,9 +279,9 @@ export const checkoutPlace = (
         ];
   return {
     id: area === ".corvi/" ? `checkout:${change}:${repo}` : `checkout:${change}:${repo}:docs`,
-    label: repo.slice(repo.lastIndexOf("/") + 1),
+    label: baseName(repo),
     source: "repository",
-    origin: repo.slice(repo.lastIndexOf("/") + 1),
+    origin: baseName(repo),
     prefix: area,
     ...(workspace === undefined ? {} : { workspace }),
     client,

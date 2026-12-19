@@ -162,7 +162,10 @@ record the server writes at startup (`$XDG_STATE_HOME/corvi/corvi-app-<port>.jso
 window's pid-files, then `http://127.0.0.1:4000`. An explicit `--server` or `CORVI_URL` that
 answers wins outright; otherwise the server that owns the change is used, and the answer is
 ambiguous (`CORVI_URL` names one) only when several servers answer and none or more than one owns
-it.
+it. An await that loses its server looks for it the same way, so it goes on when the app restarts on
+another port; it moves only to the one server that owns the change (for `orchestrator await`, which
+names no change, the only one that answers besides the 4000 default), and never away from an explicit
+address that answered.
 
 No `corvi` is installed on macOS. Inside Corvi's own terminals the CLI is available on both platforms;
 where a `corvi` already resolves on your `PATH`, that one wins, and a shell whose startup replaces `PATH`

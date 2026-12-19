@@ -25,13 +25,17 @@ const MAX_STEPS = 8;
  * pid 1. */
 const USER_INIT = "systemd";
 
-/** What `ps` prints, or undefined when it fails. */
+/** What `ps` prints, asked twice (a busy machine can fail one call), or undefined when it fails:
+ * also when the one process asked for is gone. */
 export const ps = (args: readonly string[]): string | undefined => {
-  try {
-    return execFileSync("ps", [...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  } catch {
-    return undefined;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return execFileSync("ps", [...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    } catch {
+      // asked once more, then given up
+    }
   }
+  return undefined;
 };
 
 /** The rows of a `ps` listing of `pid=,ppid=,comm=`. */
@@ -62,15 +66,11 @@ export const procRow = (pid: number): ProcessRow | undefined => {
   return Number.isInteger(ppid) ? { pid, ppid, name: stat.slice(open + 1, close) } : undefined;
 };
 
-/** One process's row: from `/proc`, else from `ps`, asked twice (a busy machine can fail one
- * call). Undefined when the process is gone or the lookup failed. */
+/** One process's row: from `/proc`, else from `ps`. Undefined when the process is gone or the lookup failed. */
 const rowOf = (pid: number): ProcessRow | undefined => {
   if (hasProc()) return procRow(pid);
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const text = ps(["-o", "pid=,ppid=,comm=", "-p", String(pid)]);
-    if (text !== undefined) return rowsOf(text)[0];
-  }
-  return undefined;
+  const text = ps(["-o", "pid=,ppid=,comm=", "-p", String(pid)]);
+  return text === undefined ? undefined : rowsOf(text)[0];
 };
 
 /** The process a hook runs for: its nearest ancestor that is not a shell or a wrapper, starting at

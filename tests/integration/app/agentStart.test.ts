@@ -9,8 +9,8 @@
  * runs and the arguments it was given to a file named after its directory, the change's, and then
  * waits, so its window stays open until the host is stopped.
  *
- * The sample repository carries an `onCreate` script that keeps its window open, so each new change
- * already has a window when the agent's opens. That is what makes the agent's intent visible: a
+ * The sample repository carries an `onCreate` script that runs until its test lets it end, and keeps its
+ * window open, so each new change already has a window when the agent's opens, which is only then. That is what makes the agent's intent visible: a
  * change's only window is always the active one, whatever opened it.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
@@ -42,7 +42,7 @@ beforeAll(async () => {
   await mkdir(join(repo, ".corvi", "scripts"), { recursive: true });
   await writeFile(
     join(repo, ".corvi", "scripts", "hold.script.md"),
-    "---\nlabel: Hold a window\ntarget: new\nkeepOpen: true\nonCreate: true\n---\nsleep 600\n",
+    `---\nlabel: Hold a window\ntarget: new\nkeepOpen: true\nonCreate: true\n---\nwhile [ ! -e ${join(tmp, "set-up")}-{id} ]; do sleep 0.1; done\n`,
   );
   await runSh(["git", "add", "."], repo);
   await commitIn(repo, "a script that holds a window");
@@ -93,6 +93,32 @@ const fakePiRun = async (changeId: string): Promise<readonly string[]> => {
   return text.split("\n").filter((line) => line.length > 0);
 };
 
+const stepOf = async (changeId: string): Promise<string> => {
+  const response = await fetch(`${url}/api/changes/${encodeURIComponent(changeId)}/workflow/guide?part=step`);
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { readonly text: string }).text;
+};
+
+const agentWaitsIn = async (changeId: string): Promise<boolean | undefined> =>
+  (
+    (await (await fetch(`${url}/api/changes/${encodeURIComponent(changeId)}/workflow`)).json()) as {
+      readonly agentWaits?: boolean;
+    }
+  ).agentWaits;
+
+/** While the change's setup runs there is no agent, its step says so and the machine is not quiet; then
+ * setup ends. */
+const letSetupEnd = async (changeId: string): Promise<void> => {
+  expect((await windowsOf(changeId)).map((window) => window.agent)).toEqual([false]);
+  expect(await stepOf(changeId)).toContain('"Hold a window" is running in window');
+  const power = (await (await fetch(`${url}/api/power`)).json()) as {
+    readonly agents: readonly { readonly working: boolean }[];
+  };
+  expect(power.agents.filter((agent) => agent.working)).not.toHaveLength(0);
+  expect(await agentWaitsIn(changeId)).toBe(true);
+  await writeFile(join(tmp, `set-up-${changeId}`), "");
+};
+
 /** One harness window was opened in the change beside the script's, taking the active tab or not
  * as `intent` says, and the harness in it was started in the change's directory on the workflow's
  * prompt for this change. */
@@ -139,7 +165,11 @@ test("a change created with startAgent reports its agent started, and the agent 
   const body = (await response.json()) as { readonly provision: readonly unknown[] };
   expect(body.provision).toContainEqual({ integration: "agent", ok: true });
   expect(body.provision).not.toContainEqual(expect.objectContaining({ ok: false }));
+  await letSetupEnd("AGENT-CREATE");
   await expectAgentStarted("AGENT-CREATE", "activate");
+  // Setup that ended well is nothing to say.
+  expect(await stepOf("AGENT-CREATE")).not.toContain("worktrees");
+  expect(await agentWaitsIn("AGENT-CREATE")).toBeUndefined();
 }, 120_000);
 
 test("an entry converted with startAgent reports its agent started in the new change", async () => {
@@ -155,6 +185,7 @@ test("an entry converted with startAgent reports its agent started in the new ch
   expect(body.workflowProblem).toBeUndefined();
   expect(body.agentProblem).toBeUndefined();
   expect(body.agentStarted).toBe(true);
+  await letSetupEnd(body.changeId);
   await expectAgentStarted(body.changeId, "activate");
 }, 120_000);
 
@@ -169,6 +200,12 @@ test("the orchestrator's start turns a marked entry into a change with its agent
     readonly problem?: string;
   };
   expect(body).toEqual({ changeId: body.changeId, entryId: entry, started: true });
+  // It holds its slot while it waits.
+  const status = (await (await fetch(`${url}/api/orchestrator/status`)).json()) as {
+    readonly changes: readonly { readonly changeId: string; readonly state: string }[];
+  };
+  expect(status.changes.find((one) => one.changeId === body.changeId)?.state).toBe("working");
+  await letSetupEnd(body.changeId);
   // Started for the user, not by them: the script's window keeps the active tab.
   await expectAgentStarted(body.changeId, "background");
 }, 120_000);

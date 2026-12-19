@@ -29,7 +29,7 @@ Start with [AGENTS.md](../AGENTS.md).
 - **Guides** are the current rules. Each rule has one authoritative home.
 - **Principles and decisions** (`docs/principles/`) record why: a `*.principle.md` is a root value,
   a `*.decision.md` a current choice with what it follows from (`from`, each with `because`), the
-  `context` it was made in, and a short rationale, not a transcript. Owner approval is required to
+  `context` it was made in where that matters, and a short rationale, not a transcript. Owner approval is required to
   change architectural policy; update the relevant guide in the same change, and run
   `bun run principles` to refresh the map.
 - **Plans** contain unfinished work and explicit decision gates. Delete them when complete, after

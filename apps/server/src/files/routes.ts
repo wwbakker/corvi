@@ -1,4 +1,4 @@
-import { link } from "node:fs/promises";
+import { link, rename, copyFile } from "node:fs/promises";
 import { Effect } from "effect";
 import { BadRequestError } from "@corvi/contracts/errors";
 import {
@@ -14,7 +14,8 @@ import { bodyAs, guard, json } from "../capabilities/web.ts";
 import type { Capabilities } from "../integrations/api/capabilities.ts";
 import { capabilitiesLayer } from "../integrations/services.ts";
 import { workspaceById } from "../workspace/server/index.ts";
-import { copyPath, createPath, movePath } from "./server/place.ts";
+import { movePath } from "./server/move.ts";
+import { copyPath, createPath } from "./server/place.ts";
 import { listAllFiles, listDirectory, readFileOf, saveFile } from "./server/read.ts";
 import { assessDeletion, deletePath } from "./server/remove.ts";
 import { afterConfigChange, skillsBeforeSave } from "../config-files/routes.ts";
@@ -110,21 +111,27 @@ export const filesRoutes = guard({
       ),
   },
 
-  // Renaming or moving within a root, never over something else; as `git mv` on asking.
+  // Renaming or moving, within a root or to another of the same change, never over something else;
+  // as `git mv` on asking.
   "/api/files/move": {
     POST: (req) =>
       run(
         req,
         Effect.gen(function* () {
           const body = yield* bodyAs(req, FileMoveBodySchema);
-          const placed = yield* movePath(body.root, body, link);
-          yield* afterConfigChange(body.root, [body.from, placed.file], true);
+          const placed = yield* movePath(body.root, body, { link, rename, copyFile });
+          if (body.toRoot === undefined) yield* afterConfigChange(body.root, [body.from, placed.file], true);
+          else {
+            yield* afterConfigChange(body.root, [body.from], true);
+            yield* afterConfigChange(body.toRoot, [placed.file], true);
+          }
           return json(placed);
         }),
       ),
   },
 
-  // Copying a file or a folder within a root, never over something else.
+  // Copying a file or a folder, within a root or to another of the same change, never over
+  // something else.
   "/api/files/copy": {
     POST: (req) =>
       run(
@@ -132,7 +139,7 @@ export const filesRoutes = guard({
         Effect.gen(function* () {
           const body = yield* bodyAs(req, FileCopyBodySchema);
           const placed = yield* copyPath(body.root, body);
-          yield* afterConfigChange(body.root, [placed.file], true);
+          yield* afterConfigChange(body.toRoot ?? body.root, [placed.file], true);
           return json(placed);
         }),
       ),

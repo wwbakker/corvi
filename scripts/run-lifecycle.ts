@@ -3,8 +3,8 @@
  *
  * The trap takes away everything an interrupted walk owns before the process exits — the browser,
  * the fixture, the temp dir and the lock — and exits with the signal's code (130 for SIGINT, 143
- * for SIGTERM). `interrupt` stops the walk from starting another surface, so nothing new is owned
- * while the cleanup runs.
+ * for SIGTERM) unless the script names another. `interrupt` stops the walk from starting another
+ * surface, so nothing new is owned while the cleanup runs.
  *
  * It holds only while nothing else exits the process on the same signal. Playwright does, by
  * default: launching a browser installs a SIGINT handler that closes it and calls
@@ -26,12 +26,17 @@ export const cleanupOnce = (cleanup: () => Promise<void>): (() => Promise<void>)
     }));
 };
 
-/** Install the SIGINT/SIGTERM trap. Both signals share the same one-shot cleanup. */
-export const installSignalCleanup = (cleanup: () => Promise<void>, interrupt: () => void): void => {
+/** Install the SIGINT/SIGTERM trap. Both signals share the same one-shot cleanup. `exitCodes` names
+ * the exit code of a signal that is not an interruption: the one a script is asked to stop with. */
+export const installSignalCleanup = (
+  cleanup: () => Promise<void>,
+  interrupt: () => void,
+  exitCodes: Partial<Record<NodeJS.Signals, number>> = {},
+): void => {
   for (const [signal, code] of SIGNAL_EXIT_CODES) {
     process.on(signal, () => {
       interrupt();
-      void cleanup().then(() => process.exit(code));
+      void cleanup().then(() => process.exit(exitCodes[signal] ?? code));
     });
   }
 };

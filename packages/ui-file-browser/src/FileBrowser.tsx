@@ -24,6 +24,7 @@ export type {
   FileBrowserProps,
   FileChange,
   FileTemplate,
+  Generation,
   HostMenuItem,
   MarkTone,
   OpenMenu,

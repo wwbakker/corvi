@@ -8,12 +8,13 @@
  * (`apps/server/src/app-root/pages.ts`), so a production instance never runs a bundler and a
  * missing bundle is a build problem, not a page problem.
  *
- * `bun run build:web` runs this once; `--watch` rebuilds when a source file changes.
+ * `bun run build:web` runs this once, with React's production build; `--watch` rebuilds when a source
+ * file changes, with its development build.
  */
 import { build } from "esbuild";
 import { existsSync, readFileSync, realpathSync, watch } from "node:fs";
 import { cp, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fontsDir, SYMBOLS_FONT_FILE } from "./fonts.ts";
 
@@ -26,9 +27,17 @@ const pageDir = join(sourceDir, "page");
 /** Where a build goes when no output directory is named: `apps/web/dist`. */
 export const defaultOutDir = fileURLToPath(new URL("../../dist", import.meta.url));
 
-/** One bundle, written through a temp file: a reader never sees a half-written file. */
-async function bundle(entrypoint: string, outfile: string): Promise<void> {
+/** The repository's root: what the paths esbuild writes into a bundle's comments are relative to, so
+ * the same sources give the same bytes whatever folder the build is started from. */
+const repositoryDir = fileURLToPath(new URL("../../../..", import.meta.url));
+
+/** A bundled file of the page: its name in the build, and its bytes. */
+export type PageFile = { readonly name: string; readonly contents: Uint8Array };
+
+/** One bundle, in memory. */
+async function bundle(entrypoint: string, outfile: string, development: boolean): Promise<PageFile[]> {
   const result = await build({
+    absWorkingDir: repositoryDir,
     entryPoints: [entrypoint],
     outfile,
     bundle: true,
@@ -37,27 +46,59 @@ async function bundle(entrypoint: string, outfile: string): Promise<void> {
     target: "es2022",
     logLevel: "silent",
     write: false,
+    // Said, not left to esbuild, whose default is React's development build: slower, and its
+    // StrictMode runs every effect, so every read a page makes on mount, twice.
+    define: { "process.env.NODE_ENV": JSON.stringify(development ? "development" : "production") },
     // The stylesheet's fonts are files the server serves from the build (`/fonts/:file`), not
     // sources to bundle.
     external: ["/fonts/*"],
   });
-  for (const file of result.outputFiles) {
-    const temporary = `${file.path}.tmp-${process.pid}`;
-    await writeFile(temporary, file.contents);
-    await rename(temporary, file.path);
-  }
+  return result.outputFiles.map((file) => ({ name: basename(file.path), contents: file.contents }));
 }
+
+/** The page's script and stylesheet as the sources make them now, in memory: what `buildWeb` writes,
+ * and what a served bundle is compared with to tell whether it is these sources'. */
+export const bundlePage = async (
+  options: { readonly development?: boolean } = {},
+): Promise<readonly PageFile[]> => {
+  const development = options.development ?? false;
+  return [
+    ...(await bundle(join(sourceDir, "main.tsx"), "app.js", development)),
+    ...(await bundle(join(sourceDir, "styles.css"), "styles.css", development)),
+  ];
+};
+
+/** Whether a build is the page these sources make: the production one, or the development one that
+ * `--watch` serves. `read` answers the build's file of a name. By content, not by time: a checkout or a
+ * touched file moves a time without changing the page, and an edit in any bundled package counts. */
+export const isCurrentPage = async (read: (name: string) => Promise<Uint8Array>): Promise<boolean> => {
+  const matches = async (development: boolean): Promise<boolean> => {
+    for (const { name, contents } of await bundlePage({ development })) {
+      if (!Buffer.from(await read(name)).equals(contents)) return false;
+    }
+    return true;
+  };
+  return (await matches(false)) || (await matches(true));
+};
 
 /**
  * Build the page into `outDir` (default `apps/web/dist`). The HTML keeps its shape; only two
  * references change: the script is the bundle above, and the icons are the copied files the
- * server's `/icons` route serves.
+ * server's `/icons` route serves. `development` bundles React's development build, with its
+ * warnings and StrictMode's checks: what `--watch` serves.
  */
-export async function buildWeb(options: { outDir?: string } = {}): Promise<string> {
+export async function buildWeb(
+  options: { readonly outDir?: string; readonly development?: boolean } = {},
+): Promise<string> {
   const outDir = resolve(options.outDir ?? defaultOutDir);
   await mkdir(outDir, { recursive: true });
-  await bundle(join(sourceDir, "main.tsx"), join(outDir, "app.js"));
-  await bundle(join(sourceDir, "styles.css"), join(outDir, "styles.css"));
+  for (const { name, contents } of await bundlePage(options)) {
+    // Through a temp file: a reader never sees a half-written file.
+    const path = join(outDir, name);
+    const temporary = `${path}.tmp-${process.pid}`;
+    await writeFile(temporary, contents);
+    await rename(temporary, path);
+  }
   const html = (await readFile(join(pageDir, "index.html"), "utf8"))
     .replace("./main.tsx", "./app.js")
     .replaceAll("./icons/", "/icons/");
@@ -101,7 +142,7 @@ async function watchWeb(outDir: string): Promise<void> {
   const rebuild = (): void => {
     clearTimeout(timer);
     timer = setTimeout(() => {
-      void buildWeb({ outDir }).then(
+      void buildWeb({ outDir, development: true }).then(
         () => console.log(`web: rebuilt ${outDir}`),
         (e: unknown) => console.error(`web: rebuild failed — ${e instanceof Error ? e.message : String(e)}`),
       );
@@ -117,7 +158,8 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   const outIndex = args.indexOf("--out");
   const outDir = resolve(outIndex >= 0 ? (args[outIndex + 1] ?? defaultOutDir) : defaultOutDir);
-  await buildWeb({ outDir });
+  const watching = args.includes("--watch");
+  await buildWeb({ outDir, development: watching });
   console.log(`web: built ${outDir}`);
-  if (args.includes("--watch")) await watchWeb(outDir);
+  if (watching) await watchWeb(outDir);
 }

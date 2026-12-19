@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+
+import { Effect } from "effect";
 
 import { makeCorviClient } from "@corvi/client";
 import type { FeedbackEntryDto } from "@corvi/contracts/feedback";
@@ -14,7 +16,7 @@ import {
 } from "../../../apps/server/src/change/server/index.ts";
 import { feedbackRoutes } from "../../../apps/server/src/feedback/routes.ts";
 import { CHANGE_IMAGES_DIR } from "../../../apps/server/src/feedback/server/convert.ts";
-import { feedbackDirectory } from "../../../apps/server/src/feedback/server/store.ts";
+import { feedbackDirectory, whileConverting } from "../../../apps/server/src/feedback/server/store.ts";
 import { changeOwner, ownerKey } from "../../../apps/server/src/terminals/server/owner.ts";
 import { save as saveWindows } from "../../../apps/server/src/terminals/server/registry.ts";
 import { setStatus } from "../../../apps/server/src/terminals/server/status.ts";
@@ -289,6 +291,84 @@ test("agent submission auto-fills change, repositories, harness, agent and sessi
   });
 });
 
+test("an entry converted twice at once becomes one change, and one whose convert failed converts again", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "twice", name: "Twice" }] }, async () => {
+    const at = { workspace: "twice" };
+    const entry = await client.feedback.create({ description: "Converted twice at once" }, at);
+    const other = await client.feedback.create({ description: "Merged meanwhile" }, at);
+
+    // A convert that fails gives the entry back; while it runs, no other convert, merge or delete gets it.
+    const failed = runEffect(
+      whileConverting("twice", entry.id, () =>
+        Effect.promise(async () => {
+          await expect(client.feedback.convert(entry.id, {}, at)).rejects.toMatchObject({ status: 409 });
+          await expect(client.feedback.merge(entry.id, [other.id], at)).rejects.toMatchObject({
+            status: 400,
+          });
+          await expect(client.feedback.merge(other.id, [entry.id], at)).rejects.toMatchObject({
+            status: 400,
+          });
+          await expect(client.feedback.delete(entry.id, at)).rejects.toMatchObject({ status: 409 });
+        }).pipe(Effect.andThen(Effect.fail(new Error("the convert failed")))),
+      ),
+    );
+    await expect(failed).rejects.toThrow("the convert failed");
+
+    const both = await Promise.allSettled([
+      client.feedback.convert(entry.id, {}, at),
+      client.feedback.convert(entry.id, {}, at),
+    ]);
+    const converted = both.flatMap((one) => (one.status === "fulfilled" ? [one.value] : []));
+    const refused = both.flatMap((one) => (one.status === "rejected" ? [one.reason] : []));
+    expect(converted.map((one) => one.changeId)).toEqual(["converted-twice-at-once"]);
+    expect(refused).toMatchObject([{ status: 409 }]);
+    expect((await client.feedback.get(entry.id, at)).convertedTo).toBe("converted-twice-at-once");
+    expect(await runEffect(readChange("converted-twice-at-once-2"))).toBeNull();
+  });
+});
+
+test("a convert that fails before its checkouts leaves no change, and the entry converts again", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "retry", name: "Retry" }] }, async () => {
+    const at = { workspace: "retry" };
+    const entry = await client.feedback.create({ description: "Converted at the second try" }, at);
+    const image = new Blob([await readFile(sampleImage)], { type: "image/png" });
+    await client.feedback.uploadImage(entry.id, "shot.png", image, at);
+    const stored = join(await runEffect(feedbackDirectory("retry")), entry.id, "shot.png");
+    await rm(stored);
+
+    await expect(client.feedback.convert(entry.id, {}, at)).rejects.toMatchObject({ status: 500 });
+    expect(await runEffect(currentDirOf("converted-at-the-second-try"))).toBeNull();
+    const kept = await client.feedback.get(entry.id, at);
+    expect([kept.status, kept.convertedTo]).toEqual(["open", undefined]);
+
+    await writeFile(stored, await readFile(sampleImage));
+    const converted = await client.feedback.convert(entry.id, {}, at);
+    expect(converted.changeId).toBe("converted-at-the-second-try");
+  });
+});
+
+// Root may write anywhere, so nothing would fail.
+test.skipIf(process.getuid?.() === 0)(
+  "an entry that cannot be marked as converted names its change",
+  async () => {
+    await withRuntimeConfig({ workspaces: [{ id: "unmarked", name: "Unmarked" }] }, async () => {
+      const at = { workspace: "unmarked" };
+      const entry = await client.feedback.create({ description: "Made but not marked" }, at);
+      const directory = await runEffect(feedbackDirectory("unmarked"));
+      await chmod(directory, 0o555);
+      try {
+        await expect(client.feedback.convert(entry.id, {}, at)).rejects.toMatchObject({
+          status: 500,
+          message: expect.stringContaining("became the change made-but-not-marked"),
+        });
+      } finally {
+        await chmod(directory, 0o755);
+      }
+      expect(await runEffect(readChange("made-but-not-marked"))).not.toBeNull();
+    });
+  },
+);
+
 test("CLI/MCP feedback operations work inside a change and refuse calls outside Corvi", async () => {
   await withRuntimeConfig({ workspaces: [{ id: "cli-ws", name: "CLI" }] }, async () => {
     const change = await runEffect(createChange({ id: "PROJ-CLI", workspace: "cli-ws", state: "Ideation" }));
@@ -299,7 +379,14 @@ test("CLI/MCP feedback operations work inside a change and refuse calls outside 
     await expect(
       perform(
         createOp,
-        { client, role: { role: "none" }, env: {}, cwd: tmp, surface: MCP_SURFACE },
+        {
+          client,
+          role: { role: "none" },
+          env: {},
+          cwd: tmp,
+          surface: MCP_SURFACE,
+          rediscover: async () => {},
+        },
         rawParams,
       ),
     ).rejects.toMatchObject({ exitCode: EXIT.usage } satisfies Partial<CliFailure>);
@@ -310,6 +397,7 @@ test("CLI/MCP feedback operations work inside a change and refuse calls outside 
       role: { role: "change", changeId: change.id },
       env: {},
       cwd: tmp,
+      rediscover: async () => {},
       surface: MCP_SURFACE,
     };
     const created = await perform(
@@ -649,6 +737,7 @@ test("CLI/MCP comment, merge and search operations", async () => {
       role: { role: "change", changeId: change.id },
       env: {},
       cwd: tmp,
+      rediscover: async () => {},
       surface: MCP_SURFACE,
     };
     const a = await client.feedback.create({ description: "Crash on start" }, { workspace: "ops" });

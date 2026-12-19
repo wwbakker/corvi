@@ -24,7 +24,8 @@ obvious from the name:
 - `./pane-role` and `./mcp-environment`: pi carries a byte-for-byte copy of each
   (`integrations/pi/src/`), pinned by `tests/integration/app/relayParity.test.ts`, so they have no
   imports
-- `./files` and `./config-files`: the file API's roots and the typed configuration files. The rules for
+- `./files` and `./config-files`: the file API's roots and the typed configuration files. A move or copy
+  stays within a root, or goes to another root of the same change. The rules for
   which paths are the change's own records live here, so the server that refuses them and the Files tab
   cannot differ
 - `./integrations/*`: the provider shapes both halves decode

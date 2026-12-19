@@ -31,6 +31,7 @@ test("the workflow calls name their routes, and an operation says who made it", 
   await client.workflow.write(id, "label: x\n", "r0");
   await client.workflow.attach(id, "feature");
   await client.workflow.detach(id);
+  await client.workflow.waitingAgent(id, "drop");
   expect((await client.workflow.pointers())["A"]?.status).toBe("waiting");
 
   expect(calls.map((call) => `${call.method} ${call.url.replace("http://x", "")}`)).toEqual([
@@ -39,6 +40,7 @@ test("the workflow calls name their routes, and an operation says who made it", 
     "PUT /api/changes/A/workflow",
     "POST /api/changes/A/workflow/attach",
     "DELETE /api/changes/A/workflow",
+    "POST /api/changes/A/workflow/agent",
     "GET /api/workflow-pointers",
   ]);
   expect(calls[1]?.body).toEqual({
@@ -47,4 +49,5 @@ test("the workflow calls name their routes, and an operation says who made it", 
   });
   expect(calls[2]?.body).toEqual({ text: "label: x\n", revision: "r0" });
   expect(calls[3]?.body).toEqual({ template: "feature" });
+  expect(calls[5]?.body).toEqual({ waiting: "drop" });
 });

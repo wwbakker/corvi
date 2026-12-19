@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import type { SourceEventDto } from "@corvi/contracts/events";
+import { EventNameSchema, type SourceEventDto } from "@corvi/contracts/events";
 import { eventsRoutes } from "../src/capabilities/bus.ts";
 import { serve, type Serving } from "../src/capabilities/serve.ts";
 import { makeRemoteEvents, type RemoteEvents } from "../src/remote-events/server.ts";
@@ -346,6 +346,33 @@ test("a remote power event is forwarded, and an unknown one is ignored", async (
     expect(JSON.parse(frame!.data)).toEqual({ source: "remote-client", event: "power", data: "" });
     // The unknown event never becomes a source envelope; the stream's own timeout proves it.
     expect(await stream.until("source")).toBeUndefined();
+  } finally {
+    stream.close();
+  }
+});
+
+test("every event a server broadcasts is forwarded, and a remote's own envelopes are not", async () => {
+  const fake = await newFake();
+  fake.onConnection((res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    // The page-only names first: had they been forwarded, they would be the first to arrive.
+    for (const event of ["source", "availability", ...EventNameSchema.literals])
+      res.write(`event: ${event}\ndata: ${event}\n\n`);
+  });
+  writeTestWorkspaces([remoteWorkspace("remote-client", fake.url)]);
+  const controller = newController();
+
+  const stream = await connectLocal();
+  try {
+    expect((await stream.until("open"))?.event).toBe("open");
+    await runEffect(controller.reconcile());
+    const forwarded: string[] = [];
+    while (forwarded.length < EventNameSchema.literals.length) {
+      const frame = await stream.until("source");
+      if (frame === undefined) break;
+      forwarded.push((JSON.parse(frame.data) as { readonly event: string }).event);
+    }
+    expect(forwarded).toEqual([...EventNameSchema.literals]);
   } finally {
     stream.close();
   }

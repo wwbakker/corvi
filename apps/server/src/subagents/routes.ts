@@ -15,6 +15,9 @@ import {
 import { bodyAs, guard, json, withChange } from "../capabilities/web.ts";
 import { changeOwner } from "../terminals/server/index.ts";
 import { paneScreen, screenLinesOf } from "../terminals/server/pane-screen.ts";
+import type { Change } from "@corvi/changes/record";
+import type { RouteRunOptions } from "../capabilities/effect/run.ts";
+import { SubagentPresence, SubagentPresenceLive } from "./server/presence.ts";
 import { profilesFor } from "./server/run.ts";
 import {
   closeSubagent,
@@ -48,18 +51,26 @@ const awaitInputOf = (url: string): AwaitInput => {
   return { ids, mode, ...(turn === undefined ? {} : { turn }), ...(waitMs === undefined ? {} : { waitMs }) };
 };
 
+/** `withChange`, with the presence the subagent operations read: the real terminal host's. */
+const withSubagents = (
+  id: string,
+  effect: (change: Change) => Effect.Effect<Response, unknown, SubagentPresence>,
+  options?: RouteRunOptions,
+): Promise<Response> =>
+  withChange(id, (change) => Effect.provide(effect(change), SubagentPresenceLive), options);
+
 export const subagentsRoutes = guard({
   "/api/changes/:id/subagent-profiles": {
-    GET: (req) => withChange(req.params.id, (change) => Effect.map(profilesFor(change), json)),
+    GET: (req) => withSubagents(req.params.id, (change) => Effect.map(profilesFor(change), json)),
   },
 
   "/api/changes/:id/subagents": {
     GET: (req) =>
-      withChange(req.params.id, (change) =>
+      withSubagents(req.params.id, (change) =>
         Effect.map(listSubagents(change), (instances) => json({ instances })),
       ),
     POST: (req) =>
-      withChange(req.params.id, (change) =>
+      withSubagents(req.params.id, (change) =>
         Effect.gen(function* () {
           const body = yield* bodyAs(req, SubagentCreateRequestSchema);
           const key = req.headers.get("idempotency-key") ?? undefined;
@@ -74,30 +85,30 @@ export const subagentsRoutes = guard({
   // subscriptions and re-check loop at once rather than at the horizon.
   "/api/changes/:id/subagents/await": {
     GET: (req) =>
-      withChange(req.params.id, (change) => Effect.map(awaitReady(change, awaitInputOf(req.url)), json), {
+      withSubagents(req.params.id, (change) => Effect.map(awaitReady(change, awaitInputOf(req.url)), json), {
         signal: req.signal,
       }),
   },
 
   "/api/changes/:id/subagents/:subagent": {
     GET: (req) =>
-      withChange(req.params.id, (change) => Effect.map(showSubagent(change, req.params.subagent), json)),
+      withSubagents(req.params.id, (change) => Effect.map(showSubagent(change, req.params.subagent), json)),
   },
 
   "/api/changes/:id/subagents/:subagent/open": {
     POST: (req) =>
-      withChange(req.params.id, (change) => Effect.map(openSubagent(change, req.params.subagent), json)),
+      withSubagents(req.params.id, (change) => Effect.map(openSubagent(change, req.params.subagent), json)),
   },
 
   "/api/changes/:id/subagents/:subagent/close": {
     POST: (req) =>
-      withChange(req.params.id, (change) => Effect.map(closeSubagent(change, req.params.subagent), json)),
+      withSubagents(req.params.id, (change) => Effect.map(closeSubagent(change, req.params.subagent), json)),
   },
 
   // What the subagent's pane shows, or last showed when its window ended.
   "/api/changes/:id/subagents/:subagent/screen": {
     GET: (req) =>
-      withChange(req.params.id, (change) =>
+      withSubagents(req.params.id, (change) =>
         Effect.gen(function* () {
           const lines = yield* screenLinesOf(req.url);
           const { id } = yield* showSubagent(change, req.params.subagent);
@@ -108,7 +119,7 @@ export const subagentsRoutes = guard({
 
   "/api/changes/:id/subagents/:subagent/messages": {
     POST: (req) =>
-      withChange(req.params.id, (change) =>
+      withSubagents(req.params.id, (change) =>
         Effect.gen(function* () {
           const body = yield* bodyAs(req, SubagentSendRequestSchema);
           const key = req.headers.get("idempotency-key") ?? undefined;
@@ -126,7 +137,7 @@ export const subagentsRoutes = guard({
 
   "/api/changes/:id/subagents/:subagent/result": {
     GET: (req) =>
-      withChange(req.params.id, (change) =>
+      withSubagents(req.params.id, (change) =>
         Effect.gen(function* () {
           const turnRaw = new URL(req.url).searchParams.get("turn");
           // A plain positive message number or nothing; `0x10` is not a turn.
@@ -145,7 +156,7 @@ export const subagentsRoutes = guard({
   // Parked like `await`, and interrupted the same way when its client hangs up.
   "/api/changes/:id/subagents/:subagent/next": {
     GET: (req) =>
-      withChange(
+      withSubagents(
         req.params.id,
         (change) =>
           Effect.gen(function* () {
@@ -161,7 +172,7 @@ export const subagentsRoutes = guard({
 
   "/api/changes/:id/subagents/:subagent/turn": {
     POST: (req) =>
-      withChange(req.params.id, (change) =>
+      withSubagents(req.params.id, (change) =>
         Effect.gen(function* () {
           const body = yield* bodyAs(req, SubagentTurnRequestSchema);
           const key = req.headers.get("idempotency-key") ?? undefined;

@@ -66,8 +66,10 @@ bun run test
 Use `bun run test`, not bare `bun test`: the script isolates data and cleans up what it started.
 `--affected` runs only the tests your changes need. The full suite takes about ten minutes, longer
 than an agent shell's foreground limit: run it in the background and wait for it. Do not save
-sources while it runs: its page tests refuse a bundle older than its sources
-("apps/web/dist is stale"). Report failures and skips honestly.
+sources while it runs: its page tests refuse a bundle that is not what its sources
+make ("apps/web/dist is stale"). Report failures and skips honestly.
+When you review a change, rely on the checks its author reported: run only the tests that probe
+something you doubt, not the full suite again.
 
 For documentation changes, also check local links and remove references to deleted guidance.
 
@@ -92,6 +94,8 @@ credentials into one ([live agent trials](docs/guides/testing.md#live-agent-tria
   isolated development/test instance. The installed app may be running from another checkout, and a
   server started before its code was pulled does not know newer scripts until it restarts.
 - Never commit unless explicitly asked.
+- Never run `git stash`: every worktree of the repository shares one stash stack, so another session
+  can pop your diff. To compare with the base, use a temporary worktree at the base commit and remove it.
 
 ## Documentation maintenance
 

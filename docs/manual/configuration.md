@@ -238,7 +238,8 @@ A script into a new window closes its window when it ends, unless a field says o
 With `onCreate: true` (and `target: new`) Corvi also runs the script by itself to set up new worktrees:
 when a change is created, gets a repository, is reopened, or a checkout's **Create worktree** retry makes
 one. It runs once for the worktrees made then, from the change's directory, in a window of its own, so
-the change does not wait for it. A repository's own script runs only for a new worktree of that
+the change does not wait for it, but an agent started with the change does
+([worktrees](changes.md#what-a-new-worktree-inherits)). A repository's own script runs only for a new worktree of that
 repository, and reaches it with `{checkout}` (`cd {checkout} && …`).
 
 - A checkout used in place, or a worktree that was already there, is not set up: run the script from the
@@ -337,6 +338,7 @@ On the graph editor:
 - To turn steps into a block, select them in a workspace template (Ctrl-, ⌘- or Shift-click, or a box
   drawn with Shift held) and choose **Make a template of these steps…**. The connections into them must
   all lead to one step, and each outcome out of them must lead one way; otherwise it is refused with why.
+  **Delete** removes all the chosen steps, after asking once.
 
 Attaching a template copies every step into the change's workflow, so editing the change's workflow, or
 a step file later, never changes the other. The copy remembers its step file or block (block steps get
@@ -471,12 +473,12 @@ More ceremony up front, in exchange for never guessing where I/O happens.
 - `from` (a decision's, required): what it follows from — each entry names a principle or a
   decision (`id`: a name, a path or a prefixed key, as any reference) and says why (`because`,
   never empty). The first is its place in the tree.
-- `context` (required): what is true now that led here. When that stops being true, the decision
-  is worth rethinking.
+- `context`: what is true now that led here. When that stops being true, the decision is worth
+  rethinking. Leave it out when the choice follows from its parents alone.
 - `priority` (a principle's): where principles trade off, the lower number wins.
-- `reviewed`: when `context` was last checked against how things are (`YYYY-MM-DD`). A node never
-  reviewed, or not for a year, is marked (a warning, never an error): does its context still hold?
-  **Mark reviewed** on the card sets it to today.
+- `reviewed`: when `context` was last checked against how things are (`YYYY-MM-DD`). A node with a
+  context never reviewed, or not for a year, is marked (a warning, never an error): does its
+  context still hold? **Mark reviewed** on the card sets it to today.
 - The body: a short trade-off, and links to the guides and code that carry it out.
 
 A workspace's principles and decisions live anywhere in its folder; a repository's live under its

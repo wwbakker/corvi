@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { budget } from "@corvi/test-support/wait";
+import { budget, poll } from "@corvi/test-support/wait";
 import { editorLoaded, editorText, fillEditor } from "./page/editor.ts";
 import { fakeChanges } from "./page/changes.ts";
 import { usePageHarness } from "./page/harness.ts";
@@ -51,16 +51,14 @@ const source = [
 const typed = "typed **more**";
 
 /** The ideas the tests open: one with the plan above, one cancelled (its plan a record), and one
- * whose plan is edited outside Corvi. */
-const openPlan = async (id: string): Promise<{ page: Page; plans: FakePlans }> => {
+ * whose plan (`outside`) a test sets or edits outside Corvi. */
+const openPlan = async (id: string, outside = "start text"): Promise<{ page: Page; plans: FakePlans }> => {
   const changes = fakeChanges([
     { id: "PROJ-1", title: "A plan", state: "Ideation" },
     { id: "PROJ-DONE", title: "A finished plan", state: "Cancelled" },
     { id: "PROJ-3", title: "PROJ-3", state: "Ideation" },
   ]);
-  const plans = fakePlans(fake, { "PROJ-1": source, "PROJ-DONE": source, "PROJ-3": "start text" }, [
-    "PROJ-DONE",
-  ]);
+  const plans = fakePlans(fake, { "PROJ-1": source, "PROJ-DONE": source, "PROJ-3": outside }, ["PROJ-DONE"]);
   const page = await open(`/changes/${id}/plan`, {
     handle: (request) => plans.handle(request) ?? changes.handle(request),
   });
@@ -374,6 +372,112 @@ test.skipIf(!usable)(
     await page.getByRole("button", { name: "Reload" }).click();
     await banner.waitFor({ state: "detached" });
     expect(await editorText(page.locator(".plan-page .md-editor"))).toBe("their last word");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the plan is where you left it: its scroll comes back",
+  async () => {
+    // In memory only: a fresh page — or a restart of the app — opens the document at the top
+    // again (packages/ui-corvi/src/app-root/remember.ts).
+    const long = Array.from({ length: 120 }, (_, i) => `paragraph ${i + 1}`).join("\n\n");
+    const { page } = await openPlan("PROJ-3", long);
+
+    // Every move of the plan's scroller, in order — what a failure below reports, so it says
+    // what moved the scroll rather than only where it ended.
+    await page.addInitScript(() => {
+      const trace: string[] = [];
+      Object.assign(window, { planScrollTrace: trace });
+      const start = performance.now();
+      document.addEventListener(
+        "scroll",
+        (event) => {
+          const el = event.target;
+          if (el instanceof HTMLElement && el.matches(".plan-page .cm-scroller")) {
+            const at = Math.round(performance.now() - start);
+            trace.push(`${at}ms top=${el.scrollTop} height=${el.scrollHeight} view=${el.clientHeight}`);
+          }
+        },
+        true,
+      );
+    });
+    const failWithTrace = async (holds: boolean, what: string): Promise<void> => {
+      if (holds) return;
+      const trace = await page.evaluate(() =>
+        (window as unknown as { planScrollTrace: string[] }).planScrollTrace.join("\n"),
+      );
+      throw new Error(`${what}\nthe plan's scroll, event by event:\n${trace}`);
+    };
+
+    // The document itself, in the editor. Not "the placeholder is gone": that holds before the
+    // plan page is there at all, and a scroll then lands in the empty editor still loading.
+    const longLoaded = (): Promise<void> =>
+      page.locator(".plan-page .cm-line", { hasText: "paragraph 1" }).first().waitFor();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await longLoaded();
+
+    // Scroll the document well down…
+    const scroller = page.locator(".plan-page .cm-scroller");
+    const scrolled = await scroller.evaluate((el) => {
+      el.scrollTop = el.scrollHeight / 2;
+      return el.scrollTop;
+    });
+    expect(scrolled).toBeGreaterThan(0);
+    // …and let it come to rest: the freshly filled editor measures its lines and the scroll
+    // settles with them, a line or so at a time — but it stays where the reader put it, give
+    // or take those lines. What is remembered is where that leaves the reader.
+    const rested = async (): Promise<number> => {
+      let top = await scroller.evaluate((el) => el.scrollTop);
+      for (let i = 0; i < 30; i++) {
+        await Bun.sleep(150);
+        const now = await scroller.evaluate((el) => el.scrollTop);
+        if (Math.abs(now - top) < 2) return now;
+        top = now;
+      }
+      return top;
+    };
+    const left = await rested();
+    await failWithTrace(
+      Math.abs(left - scrolled) < 70,
+      `scrolled to ${scrolled}, the plan came to rest at ${left}: the scroll did not stay put`,
+    );
+
+    // Leave for the dashboard and come back: the same place in the document, to the pixel. It
+    // comes back as the rebuilt editor measures the remembered line, a frame or a few after it
+    // is on the page, so wait for the place itself.
+    const comeBack = async (): Promise<void> => {
+      await page.waitForURL(`**/changes/PROJ-3/dashboard`);
+      await page.locator('.tool-strip .tool-tab[title="Plan"]').click();
+      await page.waitForURL("**/changes/PROJ-3");
+      await longLoaded();
+    };
+    const cameBackTo = (place: number): Promise<number> =>
+      poll(
+        () => scroller.evaluate((el) => el.scrollTop),
+        (top) => Math.abs(top - place) < 2,
+        budget(5_000),
+      );
+    await page.locator('.tool-strip .tool-tab[title="Dashboard"]').click();
+    await comeBack();
+    const restored = await cameBackTo(left);
+    await failWithTrace(Math.abs(restored - left) < 2, `left the plan at ${left}, came back to ${restored}`);
+
+    // Leaving the moment the reader has scrolled — before the scroll is announced — keeps that
+    // place too: it is read as the editor goes. Within the lines already measured, so the place
+    // is where the reader sees it.
+    const moved = await scroller.evaluate((el) => {
+      el.scrollTop -= 200;
+      const top = el.scrollTop;
+      document.querySelector<HTMLElement>('.tool-strip .tool-tab[title="Dashboard"]')?.click();
+      return top;
+    });
+    await comeBack();
+    const again = await cameBackTo(moved);
+    await failWithTrace(
+      Math.abs(again - moved) < 2,
+      `left the plan at ${moved} at once, came back to ${again}`,
+    );
   },
   60_000,
 );

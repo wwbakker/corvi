@@ -143,10 +143,57 @@ export const renderWorkflowOverview = (workflow: ChangeWorkflow, fill: Fill): st
   return lines.join("\n");
 };
 
-/** The step the workflow is at, read on arrival: its instructions, its ways out, and the note
- * that brought it here. Ends with a pointer back to the overview, for the workflow's own
+/** A script that sets the change's new worktrees up and has not ended well: still running, or failed
+ * (without an exit code when it was stopped). */
+export type UnfinishedSetup = {
+  readonly label: string;
+  readonly window: string;
+  readonly state: { readonly _tag: "Running" } | { readonly _tag: "Failed"; readonly exitCode?: number };
+};
+
+/** What the agent must know about its worktrees before it works in them. */
+const setupLines = (setup: readonly UnfinishedSetup[]): readonly string[] => {
+  const running = setup.filter(({ state }) => state._tag === "Running");
+  const failed = setup.flatMap(({ label, window, state }) =>
+    state._tag === "Failed" ? [{ label, window, exitCode: state.exitCode }] : [],
+  );
+  return [
+    ...(running.length === 0
+      ? []
+      : [
+          "",
+          "The change's new worktrees are still being set up:",
+          ...running.map(({ label, window }) => `  "${label}" is running in window ${window}`),
+          "Do not run the same setup a second time beside it. Start on what does not need it, and before",
+          "you use what it installs (dependencies, tools), wait until it has ended: `workflow step` no",
+          "longer says this then, and `corvi terminal screen --window <window>` shows how far it is.",
+        ]),
+    ...(failed.length === 0
+      ? []
+      : [
+          "",
+          "Setting up the change's new worktrees did not succeed:",
+          ...failed.map(({ label, window, exitCode }) =>
+            exitCode === undefined
+              ? `  "${label}" was stopped`
+              : `  "${label}" failed with exit code ${exitCode} (window ${window})`,
+          ),
+          ...(failed.some(({ exitCode }) => exitCode !== undefined)
+            ? ["`corvi terminal screen --window <window>` shows a failed one's output."]
+            : []),
+          "Set the worktree up yourself before you rely on it.",
+        ]),
+  ];
+};
+
+/** The step the workflow is at, read on arrival: its instructions, its ways out, the note that
+ * brought it here, and the setup of the change's worktrees while that is not done. Ends with a pointer back to the overview, for the workflow's own
  * instructions. */
-export const renderWorkflowStep = (workflow: ChangeWorkflow, fill: Fill): string => {
+export const renderWorkflowStep = (
+  workflow: ChangeWorkflow,
+  fill: Fill,
+  setup: readonly UnfinishedSetup[] = [],
+): string => {
   const step = stepOf(workflow, workflow.current);
   if (step === undefined) return `The current step "${workflow.current}" is not in the workflow.`;
   const lines: string[] = [`Current step: "${step.label}" (${step.id}, ${step.kind} step)`];
@@ -172,6 +219,7 @@ export const renderWorkflowStep = (workflow: ChangeWorkflow, fill: Fill): string
     );
     return lines.join("\n");
   }
+  lines.push(...setupLines(setup));
   for (const block of blocksAround(workflow, step.id)) {
     if (block.instructions === "") continue;
     lines.push("", `Instructions for every step of "${block.label}":`, indent(fill(block.instructions)));

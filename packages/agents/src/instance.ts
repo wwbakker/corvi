@@ -9,7 +9,8 @@
  * derived after a reboot (the session and the reporter are gone), so `inFlight` is written before a
  * message is delivered and cleared when the reply settles. A claimed turn counts as working even
  * when the reporter's last published status is a stale `waiting`, so `inFlight` wins over the
- * reporter. `interrupted` is exactly "in flight and no live window".
+ * reporter. `interrupted` is exactly "in flight and no live window"; a window that could not be read
+ * (presence `unknown`) is not one that is gone.
  *
  * A reply carries `inReplyTo`, the inbound turn it answers, so readiness is judged against the
  * latest inbound turn rather than the latest message: a reply parked for an earlier turn never
@@ -24,6 +25,7 @@ import { Result, Schema } from "effect";
 import {
   SubagentRecordSchema,
   type SubagentMessageDto,
+  type SubagentPresence,
   type SubagentRecordDto,
   type SubagentRole,
   type SubagentSystemEventDto,
@@ -32,13 +34,11 @@ import {
 export type SubagentMessage = SubagentMessageDto;
 export type SubagentRecord = SubagentRecordDto;
 export type SubagentSystemEvent = SubagentSystemEventDto;
-export type { SubagentRole };
+export type { SubagentPresence, SubagentRole };
 
 /** A record with its messages, as the store and the list answers carry it. */
 export type SubagentWithMessages = SubagentRecord & { readonly messages: readonly SubagentMessage[] };
 
-/** Whether a live window carries this subagent. */
-export type SubagentPresence = "attached" | "detached";
 /** What it is doing: a turn in flight (`working`) or settled (`idle`). */
 export type SubagentActivity = "idle" | "working";
 
@@ -128,13 +128,14 @@ export const failureReason = (text: string): string => {
  * the reporter's status is a stale `waiting`: the stored claim wins over the reporter. */
 export const viewOf = (
   record: SubagentRecord,
-  live: { readonly attached: boolean; readonly agentStatus?: "working" | "waiting" },
+  live: { readonly presence: SubagentPresence; readonly agentStatus?: "working" | "waiting" },
   messages: readonly SubagentMessage[],
 ): SubagentView => {
   const message = latestMessage(messages);
   // A claimed turn is working even when the reporter's last status is stale: `inFlight` is the
   // stored fact that the relay is about to run the turn.
-  const working = live.attached && (live.agentStatus === "working" || record.inFlight !== undefined);
+  const working =
+    live.presence !== "detached" && (live.agentStatus === "working" || record.inFlight !== undefined);
   // A reply is parked only when the latest inbound turn is settled and nothing newer is pending.
   // `inReplyTo` is credited only for a turn the relay delivered, so an earlier reply (or a bogus
   // high attribution) cannot stand in for the latest turn; `latestInbound` includes the claimed
@@ -159,9 +160,9 @@ export const viewOf = (
     ? undefined
     : (replyForTurn(messages, latestInbound, deliveredThrough) ?? message)?.failed;
   return {
-    presence: live.attached ? "attached" : "detached",
+    presence: live.presence,
     activity: working ? "working" : "idle",
-    interrupted: record.inFlight !== undefined && !live.attached,
+    interrupted: record.inFlight !== undefined && live.presence === "detached",
     awaitingReply: settled && failed === undefined,
     ...(failed === undefined || working ? {} : { failed }),
   };
@@ -212,7 +213,7 @@ export const replyOverdueOf = (
     readonly log?: readonly { readonly kind: string; readonly at: string; readonly note?: string }[];
   },
   live: {
-    readonly attached: boolean;
+    readonly presence: SubagentPresence;
     readonly agentStatus?: "working" | "waiting";
     readonly agentStatusAt?: string;
     readonly agentBlocked?: boolean;
@@ -226,7 +227,7 @@ export const replyOverdueOf = (
   silentMs: number = REPLY_SILENT_MS,
 ): ReplyOverdue | undefined => {
   const turn = record.inFlight;
-  if (turn === undefined || !live.attached) return undefined;
+  if (turn === undefined || live.presence !== "attached") return undefined;
   const sentAt = record.messages.find((message) => message.number === turn)?.at;
   const sent = Date.parse(sentAt ?? "");
   if (!Number.isFinite(sent)) return undefined;
@@ -299,11 +300,14 @@ export type AwaitDecision =
  * pane is working with nothing newer in flight: the session is going on with that turn, and the wait
  * goes on for its answer.
  *
+ * A window that could not be read (`unknown`) is neither live nor gone: only a reply on disk settles
+ * the wait, and anything else is left to a read that succeeds.
+ *
  * The pending-message hold-back is what keeps `send` (or a create's first prompt) followed by
  * `await` from answering before the relay has picked the message up. */
 export const awaitDecisionOf = (
   record: SubagentWithMessages,
-  live: { readonly attached: boolean; readonly agentStatus?: "working" | "waiting" },
+  live: { readonly presence: SubagentPresence; readonly agentStatus?: "working" | "waiting" },
   turn?: number,
 ): AwaitDecision | undefined => {
   const deliveredThrough = record.deliveredThrough ?? 0;
@@ -312,8 +316,10 @@ export const awaitDecisionOf = (
   if (turn !== undefined) {
     const reply = replyForTurn(record.messages, turn, deliveredThrough);
     if (reply?.failed !== undefined) {
+      // Unread, the session may be going on with it too.
+      if (live.presence === "unknown") return undefined;
       const goingOn =
-        live.attached &&
+        live.presence === "attached" &&
         live.agentStatus === "working" &&
         record.inFlight === undefined &&
         failedTurnOf(record) === turn;
@@ -326,7 +332,7 @@ export const awaitDecisionOf = (
   }
   // In flight with no live window: the machine was interrupted mid-turn. The turn named is the
   // one actually claimed, never a newer pending message.
-  if (record.inFlight !== undefined && !live.attached) {
+  if (record.inFlight !== undefined && live.presence === "detached") {
     return { status: "interrupted", turn: record.inFlight };
   }
   const pending = pendingInbound(record);
@@ -335,13 +341,15 @@ export const awaitDecisionOf = (
   // stored `window`: after a reboot or a host restart the record still names the old window, and a
   // window just opened is live before its id is written. The turn named is the pending inbound the
   // wait is stuck on.
-  if (pending !== undefined && !live.attached) {
+  if (pending !== undefined && live.presence === "detached") {
     return { status: "lost", turn: pending.number };
   }
   if (turn === undefined) {
     const latestInbound = latestInboundNumber(record.messages);
     const withTarget = latestInbound > 0 ? { turn: latestInbound } : {};
     const view = viewOf(record, live, record.messages);
+    // Without the window, only an answer on disk settles it: idle and failed both read the pane.
+    if (live.presence === "unknown" && !view.awaitingReply) return undefined;
     // Ready is what lets the orchestrator process: a reply is parked, or the subagent is idle with
     // nothing of the orchestrator's still to be delivered.
     if (view.awaitingReply || view.failed !== undefined) {

@@ -16,6 +16,7 @@
 import { Result } from "effect";
 import type {
   ChangeWorkflowResponseDto,
+  WorkflowWaitingAgentRequestDto,
   WorkflowLibraryDto,
   WorkflowOperationRequestDto,
   WorkflowSaveAsRequestDto,
@@ -74,6 +75,10 @@ export type FakeWorkflow = {
   readonly handle: FakeHandler;
   /** The change's workflow as it stands now: what `workflow.yaml` holds. */
   readonly workflow: () => ChangeWorkflow | null;
+  /** Say that the change's agent waits for setup, or no longer does. */
+  readonly holdAgent: (waits: boolean) => void;
+  /** What the page asked of a waiting agent, in order. */
+  readonly agentAsks: readonly string[];
   readonly config: FakeConfigFiles;
   readonly templates: FakeWorkflowFiles;
   readonly steps: FakeWorkflowFiles;
@@ -164,6 +169,7 @@ export const fakeWorkflow = (
           source: found.source,
           ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
         })),
+      nameable: discovery.nameableTemplates,
       workspace: WORKSPACE,
     };
   };
@@ -240,18 +246,35 @@ export const fakeWorkflow = (
   };
 
   const base = `/api/changes/${change}/workflow`;
+  let agentWaits = false;
+  const agentAsks: string[] = [];
   return {
     config,
     templates,
     steps,
     workflow: () => read().workflow,
+    holdAgent: (waits) => {
+      agentWaits = waits;
+      fake().push("changes");
+    },
+    agentAsks,
     handle: (request) => {
       const files = config.handle(request);
       if (files !== undefined) return files;
       if (request.path !== base && !request.path.startsWith(`${base}/`)) return undefined;
       const rest = request.path.slice(base.length);
       const { workflow, response } = read();
-      if (rest === "" && request.method === "GET") return response;
+      const answer = (): ChangeWorkflowResponseDto => ({
+        ...response,
+        ...(agentWaits ? { agentWaits } : {}),
+      });
+      if (rest === "" && request.method === "GET") return answer();
+      if (rest === "/agent" && request.method === "POST") {
+        agentAsks.push((request.body as WorkflowWaitingAgentRequestDto).waiting);
+        agentWaits = false;
+        fake().push("changes");
+        return answer();
+      }
       if (rest === "/library" && request.method === "GET") return library();
       if (rest === "" && request.method === "PUT") {
         const body = request.body as WorkflowWriteRequestDto;

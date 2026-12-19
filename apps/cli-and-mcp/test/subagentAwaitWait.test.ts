@@ -71,6 +71,7 @@ const scripted = (
       role: { role: "change", changeId: "c-1" },
       env: {},
       cwd: "/",
+      rediscover: async () => {},
       surface,
       ...(signal === undefined ? {} : { signal }),
     },
@@ -140,6 +141,7 @@ test("a timeout says how each subagent stands", async () => {
       status({ id: "rev-2", presence: "detached", activity: "idle", interrupted: true }),
       status({ id: "rev-3", activity: "idle", awaitingReply: true }),
       status({ id: "rev-4", presence: "detached", activity: "idle", turn: undefined, turnAt: undefined }),
+      status({ id: "rev-5", presence: "unknown", turnAt: undefined }),
     ]),
   ]);
   const outcome = await subagentAwait.run(context, { waitSeconds: 0 });
@@ -157,6 +159,7 @@ test("a timeout says how each subagent stands", async () => {
   expect(lines.slice(3)).toEqual([
     "rev-3: idle, its reply to turn 3 is parked",
     "rev-4: idle, window closed",
+    "rev-5: working on turn 3, window unknown (the terminal host cannot be read)",
   ]);
 });
 
@@ -305,6 +308,7 @@ const flaky = (
       role: { role: "change", changeId: "c-1" },
       env: {},
       cwd: "/",
+      rediscover: async () => {},
       surface: options.surface ?? MCP_SURFACE,
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     },
@@ -389,6 +393,7 @@ test("send and create answer with the await for their message, in the tool's spe
     role: { role: "change", changeId: "c-1" },
     env: {},
     cwd: "/",
+    rediscover: async () => {},
     surface: MCP_SURFACE,
   };
   expect((await subagentSend.run(context, { id: "rev-1", text: "Look again" })).human).toBe(
@@ -424,6 +429,7 @@ test("awaiting a named turn that replied prints the reply after its line", async
     role: { role: "change", changeId: "c-1" },
     env: {},
     cwd: "/",
+    rediscover: async () => {},
     surface: CLI_SURFACE,
   };
   const outcome = await subagentAwait.run(context, { ids: ["rev-1"], turn: 3 });

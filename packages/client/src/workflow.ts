@@ -14,6 +14,7 @@ import {
   type WorkflowPointersDto,
   type WorkflowSaveAsRequestDto,
   type WorkflowSavedDto,
+  type WorkflowWaitingAgentRequestDto,
 } from "@corvi/contracts/change-workflow";
 import type { ChangeId } from "@corvi/contracts/changes";
 
@@ -37,6 +38,11 @@ export interface WorkflowApi {
   ) => Promise<ChangeWorkflowResponseDto>;
   readonly detach: (changeId: ChangeId) => Promise<ChangeWorkflowResponseDto>;
   readonly saveAs: (changeId: ChangeId, request: WorkflowSaveAsRequestDto) => Promise<WorkflowSavedDto>;
+  /** Open the agent that waits for the change's setup now, or drop it. Nothing waiting: no effect. */
+  readonly waitingAgent: (
+    changeId: ChangeId,
+    waiting: WorkflowWaitingAgentRequestDto["waiting"],
+  ) => Promise<ChangeWorkflowResponseDto>;
   /** What an agent reads: the whole workflow, or the step it is at. */
   readonly guide: (changeId: ChangeId, part: WorkflowGuidePart) => Promise<WorkflowGuideDto>;
   readonly library: (changeId: ChangeId) => Promise<WorkflowLibraryDto>;
@@ -63,6 +69,10 @@ export const makeWorkflowApi = (send: Send): WorkflowApi => {
     detach: async (changeId) => request(send, "DELETE", workflow(changeId), ChangeWorkflowResponseSchema),
     saveAs: async (changeId, body) =>
       request(send, "POST", `${workflow(changeId)}/save-as`, WorkflowSavedSchema, { body }),
+    waitingAgent: async (changeId, waiting) =>
+      request(send, "POST", `${workflow(changeId)}/agent`, ChangeWorkflowResponseSchema, {
+        body: { waiting },
+      }),
     guide: async (changeId, part) =>
       request(send, "GET", `${workflow(changeId)}/guide?part=${part}`, WorkflowGuideSchema),
     library: async (changeId) => request(send, "GET", `${workflow(changeId)}/library`, WorkflowLibrarySchema),

@@ -1,4 +1,12 @@
-import { type JSX, useEffect, useMemo, useState } from "react";
+import {
+  type CSSProperties,
+  type JSX,
+  type KeyboardEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   changeKey,
   useChangeClient,
@@ -19,11 +27,15 @@ import {
 import { type FilePlaced } from "@corvi/contracts/files";
 import { FileRow, applied } from "./LocalRows.tsx";
 import { ChangeFiles } from "./ChangeFiles.tsx";
+import type { TreePlace } from "./changeTree.ts";
 import { FocusPane, fingerprintOf, type Focus } from "./FocusPane.tsx";
 import { QuickOpenDialog } from "./QuickOpenDialog.tsx";
 import { reviewUrl } from "./reviewUrl.ts";
 import { ShelvesList } from "./ShelvesList.tsx";
 import { goneWith, movedPath } from "./treePaths.ts";
+import { filesTabOf, seeFilesTab, type ListTab } from "./filesTabMemory.ts";
+import { ResizeHandle, useResizeEdge } from "../../app-root/ui/ResizeEdge.tsx";
+import { useLeaderGroup } from "../../app-root/keyboard/leader.tsx";
 
 /** The transport: the page's classified `ClientError`, with this extension's own DTOs. */
 const commitResultsSchema = Schema.mutable(Schema.Array(CommitResultSchema));
@@ -41,12 +53,46 @@ export const summarise = (status?: LocalStatus): { text: string; state: string }
   return parts.length === 0 ? { text: "clean", state: "ok" } : { text: parts.join(", "), state: "pending" };
 };
 
+/** The list's width, one for every change, kept like the change panel's. */
+const LIST_WIDTH_KEY = "corvi:files-list-width";
+const LIST_DEFAULT = 340;
+export const FILES_LIST_MIN = 220;
+
+/** What the viewer keeps beside a list dragged as wide as it goes. */
+export const FILES_VIEWER_MIN = 280;
+
+/** What the edge and the gaps beside it take: the stylesheet's `.local` columns. */
+const EDGE = 10;
+
+/** A list width that leaves the viewer its minimum in a tab `available` pixels wide, and is never
+ * narrower than the list's own. */
+export const clampListWidth = (width: number, available: number): number =>
+  Math.max(FILES_LIST_MIN, Math.min(width, available - FILES_VIEWER_MIN - EDGE));
+
+const LIST_TABS: readonly { readonly id: ListTab; readonly label: string }[] = [
+  { id: "git", label: "Git" },
+  { id: "files", label: "Files" },
+];
+
+/** What is remembered as shown, unless its repository has left the change since. */
+const stillThere = (focus: Focus | null, repos: readonly string[]): Focus | null => {
+  const repo =
+    focus?.kind === "diff" ? focus.selection.repo : focus?.kind === "shelf" ? undefined : focus?.repo;
+  return repo === undefined || repos.includes(repo) ? focus : null;
+};
+
+/** One change's tab: another change is another tab, which starts as that one was left. */
+export function LocalPane(props: { change: Change; workspace?: string }): JSX.Element {
+  const key = changeKey(useSource(), props.change.id);
+  return <ChangeFilesTab key={key} {...props} thisChange={key} />;
+}
+
 /**
- * Uncommitted work across the change: every repository in one list on the left, the diff of the
- * selected file on the right — an IDE's local-changes window, for a unit of work that spans
- * repositories rather than for one checkout. It is the change's file browser too: a repository's
- * heading shows everything uncommitted in it at once, and its Files tree opens any file of the
- * checkout — an image as the image, a text file in the source editor.
+ * The change's Files tab. Its left side is one of two tabs: **Git**, the uncommitted work across the
+ * change, every repository in one list — an IDE's local-changes window, for a unit of work that
+ * spans repositories rather than for one checkout — and **Files**, the change's files as one tree.
+ * The right side shows what was picked in either: a file's diff, everything uncommitted in a
+ * repository, a shelf, or a file itself — an image as the image, a text file in the source editor.
  *
  * A repository with nothing uncommitted still gets its heading, because "nothing here" is an
  * answer: a change where one repository is clean and another is not is the normal case, and the
@@ -55,21 +101,28 @@ export const summarise = (status?: LocalStatus): { text: string; state: string }
  * This is the review extension's change tab; the change it is about and its workspace arrive
  * through the tab contract.
  */
-export function LocalPane({ change, workspace }: { change: Change; workspace?: string }): JSX.Element {
+function ChangeFilesTab({
+  change,
+  workspace,
+  thisChange,
+}: {
+  change: Change;
+  workspace?: string;
+  /** Which change, on which server, this is: what is remembered is kept under it. */
+  thisChange: string;
+}): JSX.Element {
   const wire = useChangeWireClient();
   const client = useChangeClient();
   const api = useMemo(() => client.files.within(workspace), [client, workspace]);
-  // The tab stays mounted when the page moves to another change, so what is shown and what is
-  // remembered are keyed by which change, on which server, this is.
-  const source = useSource();
-  const thisChange = changeKey(source, change.id);
   const changeId = change.id;
   const repos = repoPathsOf(change);
   // What people write anyway, so it is there to edit rather than to type.
   const suggestion = change.title ? `${changeId} ${change.title}` : changeId;
 
   const [statuses, setStatuses] = useState<Record<string, LocalStatus>>({});
-  const [focus, setFocus] = useState<Focus | null>(null);
+  const [focus, setFocus] = useState<Focus | null>(() => stillThere(filesTabOf(thisChange).focus, repos));
+  const [tab, setTab] = useState<ListTab>(() => filesTabOf(thisChange).tab);
+  useEffect(() => seeFilesTab(thisChange, { focus, tab }), [thisChange, focus, tab]);
   const selected = focus?.kind === "diff" ? focus.selection : null;
   const viewing = focus?.kind === "shelf" ? focus.id : null;
   const [error, setError] = useState<string | null>(null);
@@ -123,12 +176,6 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
     };
   }, [changeId, repos.join("|"), reload, workspace, wire]);
 
-  // Another change: nothing of the last one's stays on show.
-  useEffect(() => {
-    setFocus(null);
-    setStatuses({});
-  }, [thisChange]);
-
   const fingerprint = (repo: string): string => fingerprintOf(statuses[repo]);
 
   /** Something was made or moved in a root: a file is shown, the trees and statuses read again,
@@ -148,12 +195,14 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
     } else setNotice(null);
   };
 
-  /** A folder moved: a file shown from inside it is followed to where it is now. */
-  const folderRenamed = (repo: string | undefined, from: string, to: string, placed: FilePlaced): void => {
+  /** Something moved, perhaps to another root: a file shown from it is followed to where it is now. */
+  const movedIn = (from: TreePlace, to: TreePlace, placed: FilePlaced): void => {
     setFocus((now) =>
-      now?.kind === "file" && now.repo === repo ? { ...now, file: movedPath(now.file, from, to) } : now,
+      now?.kind === "file" && now.repo === from.repo && goneWith(now.file, from.file)
+        ? { ...now, repo: to.repo, file: movedPath(now.file, from.file, to.file) }
+        : now,
     );
-    placedIn(repo, placed, "moved");
+    placedIn(to.repo, placed, "moved");
   };
 
   /** A file or folder is gone: what was shown of it is too, and the trees and statuses are read
@@ -242,45 +291,82 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
       .finally(() => setPushing(false));
   };
 
+  const body = useRef<HTMLDivElement>(null);
+  const edge = useResizeEdge({
+    pref: LIST_WIDTH_KEY,
+    initial: LIST_DEFAULT,
+    min: FILES_LIST_MIN,
+    side: "left",
+    room: () => {
+      if (body.current === null) return null;
+      const { left, width } = body.current.getBoundingClientRect();
+      return { fixed: left, clamp: (wanted) => clampListWidth(wanted, width) };
+    },
+  });
+
+  const tabButtons = useRef(new Map<ListTab, HTMLButtonElement | null>());
+  const goToFile = useRef<HTMLButtonElement>(null);
+  /** The arrow keys move between the tabs, opening the one they reach. */
+  const onTabKey = (event: KeyboardEvent): void => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const next: ListTab = tab === "git" ? "files" : "git";
+    setTab(next);
+    tabButtons.current.get(next)?.focus();
+  };
+  // The letters the page's other groups leave free.
+  useLeaderGroup("files-tab", "nm", () => [
+    {
+      kind: "selector",
+      items: () => LIST_TABS.map(({ id }) => ({ element: tabButtons.current.get(id) ?? null })),
+    },
+    { kind: "target", element: goToFile.current },
+  ]);
+
   return (
-    <div className="local">
-      <div className="files">
-        {error && <div className="error-banner">{error}</div>}
-        {notice && <div className="notice">{notice}</div>}
-        <div className="toolbar">
+    <div className="local" ref={body} style={{ "--files-list-width": `${edge.width}px` } as CSSProperties}>
+      <div className={tab === "files" ? "files browsing" : "files"}>
+        <div className="subtabs">
+          <div role="tablist" aria-label="Git or files" onKeyDown={onTabKey}>
+            {LIST_TABS.map(({ id, label }) => (
+              <button
+                key={id}
+                ref={(element) => void tabButtons.current.set(id, element)}
+                type="button"
+                role="tab"
+                id={`files-tab-${id}`}
+                className={tab === id ? "tab current" : "tab"}
+                aria-selected={tab === id}
+                aria-controls="files-tab-panel"
+                tabIndex={tab === id ? 0 : -1}
+                onClick={() => setTab(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <button
-            className="create"
-            disabled={candidates.length === 0}
-            title={candidates.length === 0 ? "nothing to commit" : "commit across the change"}
-            onClick={() => setCommitting(true)}
-          >
-            Commit…
-          </button>
-          <button
+            ref={goToFile}
             type="button"
+            className="go-to-file"
             title="find a file of the change by part of its name"
             onClick={() => setQuickOpen(true)}
           >
             Go to file…
           </button>
-          {/* Only when there is something to push: a button that does nothing is a question you
-              have to answer every time you look at it. */}
-          {unpushed > 0 && (
-            <button
-              disabled={pushing}
-              title={behind.map((s) => `${s.name}: ${s.unpushed}`).join(", ")}
-              onClick={push}
-            >
-              {pushing ? "Pushing…" : `Push ${unpushed}`}
-            </button>
-          )}
         </div>
+        {error && <div className="error-banner">{error}</div>}
+        {notice && <div className="notice">{notice}</div>}
         {quickOpen && (
           <QuickOpenDialog
             changeId={changeId}
             workspace={workspace}
             repos={repos}
-            onPick={(repo, file) => setFocus({ kind: "file", repo, file })}
+            onPick={(repo, file) => {
+              setFocus({ kind: "file", repo, file });
+              // Where the file is in the change is what the tree shows.
+              setTab("files");
+            }}
             onClose={() => setQuickOpen(false)}
           />
         )}
@@ -314,105 +400,132 @@ export function LocalPane({ change, workspace }: { change: Change; workspace?: s
             setReload((n) => n + 1);
           }}
         />
-        {repos.map((repo) => {
-          const status = statuses[repo];
-          const { text, state } = summarise(status);
-          // Staged first, then the rest: that is the order they will be committed in, and a
-          // file that is in both appears in both, which is what git means by both.
-          const rows = [
-            ...(status?.files ?? []).filter((f) => f.staged).map((f) => ({ file: f, staged: true })),
-            ...(status?.files ?? [])
-              .filter((f) => f.unstaged || f.untracked)
-              .map((f) => ({ file: f, staged: false })),
-          ];
-          return (
-            <div key={repo} className="group">
-              <div className="heading">
-                <h4>
-                  <button
-                    type="button"
-                    className={
-                      focus?.kind === "repository" && focus.repo === repo ? "repo-name selected" : "repo-name"
-                    }
-                    title="everything uncommitted in this repository"
-                    onClick={() => setFocus({ kind: "repository", repo })}
-                  >
-                    {repo.split("/").pop()}
-                  </button>
-                </h4>
-                {!finished && (status?.files.length ?? 0) > 0 && (
-                  <button
-                    type="button"
-                    className="shelve"
-                    title="put the uncommitted work aside and leave the checkout clean"
-                    onClick={() => setShelving(repo.split("/").pop() ?? repo)}
-                  >
-                    Shelve…
-                  </button>
-                )}
-              </div>
-              <p className="state">
-                <span className={`dot ${state}`} />
-                {text}
-              </p>
-              {rows.map(({ file, staged }) => (
-                <FileRow
-                  key={`${staged ? "s" : "u"}:${file.path}`}
-                  file={file}
-                  staged={staged}
-                  selected={
-                    selected?.repo === repo && selected.file === file.path && selected.staged === staged
-                  }
-                  onSelect={() =>
-                    setFocus({
-                      kind: "diff",
-                      selection: { repo, file: file.path, staged, untracked: file.untracked },
-                    })
-                  }
-                />
-              ))}
+        {tab === "git" ? (
+          <div role="tabpanel" id="files-tab-panel" aria-labelledby="files-tab-git">
+            <div className="toolbar">
+              <button
+                className="create"
+                disabled={candidates.length === 0}
+                title={candidates.length === 0 ? "nothing to commit" : "commit across the change"}
+                onClick={() => setCommitting(true)}
+              >
+                Commit…
+              </button>
+              {/* Only when there is something to push: a button that does nothing is a question you
+              have to answer every time you look at it. */}
+              {unpushed > 0 && (
+                <button
+                  disabled={pushing}
+                  title={behind.map((s) => `${s.name}: ${s.unpushed}`).join(", ")}
+                  onClick={push}
+                >
+                  {pushing ? "Pushing…" : `Push ${unpushed}`}
+                </button>
+              )}
             </div>
-          );
-        })}
-        {/* The change's own folder — its plan, its workflow, its record — and each checkout, one
-            root each: the checkouts inside the folder are browsed as their own roots, through git. */}
-        <div className="group change-files">
-          <div className="heading">
-            <h4>Files</h4>
+            {repos.map((repo) => {
+              const status = statuses[repo];
+              const { text, state } = summarise(status);
+              // Staged first, then the rest: that is the order they will be committed in, and a
+              // file that is in both appears in both, which is what git means by both.
+              const rows = [
+                ...(status?.files ?? []).filter((f) => f.staged).map((f) => ({ file: f, staged: true })),
+                ...(status?.files ?? [])
+                  .filter((f) => f.unstaged || f.untracked)
+                  .map((f) => ({ file: f, staged: false })),
+              ];
+              return (
+                <div key={repo} className="group">
+                  <div className="heading">
+                    <h4>
+                      <button
+                        type="button"
+                        className={
+                          focus?.kind === "repository" && focus.repo === repo
+                            ? "repo-name selected"
+                            : "repo-name"
+                        }
+                        title="everything uncommitted in this repository"
+                        onClick={() => setFocus({ kind: "repository", repo })}
+                      >
+                        {repo.split("/").pop()}
+                      </button>
+                    </h4>
+                    {!finished && (status?.files.length ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        className="shelve"
+                        title="put the uncommitted work aside and leave the checkout clean"
+                        onClick={() => setShelving(repo.split("/").pop() ?? repo)}
+                      >
+                        Shelve…
+                      </button>
+                    )}
+                  </div>
+                  <p className="state">
+                    <span className={`dot ${state}`} />
+                    {text}
+                  </p>
+                  {rows.map(({ file, staged }) => (
+                    <FileRow
+                      key={`${staged ? "s" : "u"}:${file.path}`}
+                      file={file}
+                      staged={staged}
+                      selected={
+                        selected?.repo === repo && selected.file === file.path && selected.staged === staged
+                      }
+                      onSelect={() =>
+                        setFocus({
+                          kind: "diff",
+                          selection: { repo, file: file.path, staged, untracked: file.untracked },
+                        })
+                      }
+                    />
+                  ))}
+                </div>
+              );
+            })}
+            <ShelvesList
+              shelves={shelves}
+              viewing={viewing}
+              finished={finished}
+              busy={busyShelf !== null}
+              onView={(shelf) => setFocus({ kind: "shelf", id: shelf.id })}
+              onApply={applyShelf}
+              onDelete={deleteShelf}
+            />
           </div>
-          <ChangeFiles
-            key={thisChange}
-            api={api}
-            {...(workspace === undefined ? {} : { workspace })}
-            changeId={changeId}
-            repos={repos}
-            statuses={statuses}
-            generationOf={(repo) => `${repo === undefined ? polls : fingerprint(repo)}#${placements}`}
-            finished={finished}
-            shown={
-              focus?.kind === "file"
-                ? { repo: focus.repo, file: focus.file }
-                : focus?.kind === "diff"
-                  ? { repo: focus.selection.repo, file: focus.selection.file }
-                  : null
-            }
-            shownBy={focus}
-            onOpen={(repo, file) => setFocus({ kind: "file", repo, file })}
-            onPlaced={(repo, placed, kind) => placedIn(repo, placed, kind)}
-            onMoved={(repo, from, to, placed) => folderRenamed(repo, from, to, placed)}
-            onDeleted={(repo, path) => deletedIn(repo, path)}
-          />
-        </div>
-        <ShelvesList
-          shelves={shelves}
-          viewing={viewing}
-          finished={finished}
-          busy={busyShelf !== null}
-          onView={(shelf) => setFocus({ kind: "shelf", id: shelf.id })}
-          onApply={applyShelf}
-          onDelete={deleteShelf}
-        />
+        ) : (
+          <div
+            className="change-files"
+            role="tabpanel"
+            id="files-tab-panel"
+            aria-labelledby="files-tab-files"
+          >
+            <ChangeFiles
+              api={api}
+              {...(workspace === undefined ? {} : { workspace })}
+              changeId={changeId}
+              repos={repos}
+              statuses={statuses}
+              generationOf={(repo) => `${repo === undefined ? polls : fingerprint(repo)}#${placements}`}
+              finished={finished}
+              shown={
+                focus?.kind === "file"
+                  ? { repo: focus.repo, file: focus.file }
+                  : focus?.kind === "diff"
+                    ? { repo: focus.selection.repo, file: focus.selection.file }
+                    : null
+              }
+              onOpen={(repo, file) => setFocus({ kind: "file", repo, file })}
+              onPlaced={placedIn}
+              onMoved={movedIn}
+              onDeleted={deletedIn}
+            />
+          </div>
+        )}
       </div>
+      <ResizeHandle edge={edge} label="Resize the file list" />
       <FocusPane
         focus={focus}
         statuses={statuses}

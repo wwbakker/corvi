@@ -123,4 +123,7 @@ export type NewWindowOptions = {
   readonly agentSession?: { readonly harness: string; readonly sessionId: string };
   /** Extra environment for the window's panes, merged over the change's own. */
   readonly env?: Record<string, string>;
+  /** Set on a run of a script that sets a new worktree up (`onCreate`), so a change's agent can be
+   * told where its setup is. `key` names the script's file, `label` is what it is called. */
+  readonly setup?: { readonly key: string; readonly label: string };
 };

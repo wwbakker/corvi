@@ -19,7 +19,7 @@ its controls and open menu over through `FileBrowserHandle`, and Corvi's `FileBr
 tokens by name (`--text`, `--line`, `--accent`, …) and defines none.
 
 A `Decoration` that is `readOnly` locks the entry and, for a folder, everything in it; one that is
-`fixed` locks only the entry itself (not renamed, moved, cut or deleted) while what is in it
+`fixed` locks only the entry itself (not renamed, moved, copied, cut or deleted) while what is in it
 changes as anywhere else — the Configuration view's place folders.
 
 ## Public entrypoints

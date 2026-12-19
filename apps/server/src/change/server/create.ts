@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises";
 import { basename } from "node:path";
 import { Effect } from "effect";
 import {
@@ -8,10 +9,11 @@ import {
   type Change,
   type ChangeDraft,
 } from "@corvi/changes/record";
-import { DecodeError } from "@corvi/contracts/errors";
+import { DecodeError, InternalError } from "@corvi/contracts/errors";
 import { ChangeFormatTooNew } from "@corvi/changes/errors";
+import { messageOf } from "../../capabilities/effect/support.ts";
 import { ChangeAlreadyExists, InvalidChangeDraft } from "../errors.ts";
-import { readChange, writeChange } from "./store.ts";
+import { currentDirOf, readChange, writeChange } from "./store.ts";
 
 /** The core's creation input: the plain draft the wizard collected and the `change:creating`
  * hooks transformed. */
@@ -84,4 +86,18 @@ export const createChange = (
     };
     // The record that was written, with the revision the write gave it, not the draft.
     return yield* writeChange(change);
+  });
+
+/** Remove a change this caller has only just created, directory and all, because what had to follow
+ * failed. Only before its checkouts are made: from then on it may hold work, and cancelling it is the
+ * way out. */
+export const discardNewChange = (id: string): Effect.Effect<void, InternalError> =>
+  Effect.gen(function* () {
+    const directory = yield* currentDirOf(id);
+    if (directory === null) return;
+    yield* Effect.tryPromise({
+      try: () => rm(directory, { recursive: true, force: true }),
+      catch: (cause) =>
+        new InternalError({ message: `could not remove the change ${id}: ${messageOf(cause)}` }),
+    });
   });

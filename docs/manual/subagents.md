@@ -101,8 +101,12 @@ to spawn another. Where the harness runs a shell in the background and wakes the
 is cut off sooner. A client may move a long `await` tool call to the background itself: it is still
 running, so do not issue it again.
 
-A server that is out of reach for a moment does not end the wait. Only one still out of reach at the end
+A server that is out of reach for a moment does not end the wait: the await looks for it again, also on
+another port after a restart, unless you named an address with `--server` or `CORVI_URL`. Only one still out of reach at the end
 does, with exit 3: the subagents may still be working, so await again once it answers.
+
+Read the exit code from `await` itself: in a pipe (`corvi subagent await … | tail -1`) the shell reports
+the last command's, so a timeout reads as 0.
 
 ### Reading the answer
 
@@ -153,3 +157,7 @@ as **detached**, or as **interrupted** when a turn was in flight. `open`, **Cont
 it back; for an interrupted one, the new message takes the place of the lost turn. An `await` on a
 detached subagent with an undelivered message answers `lost` at once. Nothing else restarts a subagent
 behind your back.
+
+While the terminal host cannot be read, a subagent's window is **unknown** rather than detached: a turn in
+flight is not called interrupted, an `await` settles only on a reply already on disk, and `open` is refused
+with the host's reason instead of starting a second window.

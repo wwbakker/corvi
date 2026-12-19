@@ -57,6 +57,9 @@
         "@corvi/contracts": "workspace:*",
         "effect": "catalog:",
       },
+      "devDependencies": {
+        "@corvi/test-support": "workspace:*",
+      },
     },
     "apps/desktop": {
       "name": "@corvi/desktop",

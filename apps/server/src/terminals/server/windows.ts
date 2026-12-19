@@ -51,6 +51,9 @@ import {
   listWindowsAsync,
   endedRunsAsync,
   ENDED_RUN_METADATA,
+  SETUP_METADATA,
+  setupRunsAsync,
+  type SetupRun,
   type EndedRun,
   type RecordExtra,
 } from "./window-reads.ts";
@@ -324,9 +327,14 @@ export const newWindowRunningAsync = (
         // A window that always stays says how it ended itself; one that may go leaves its name with
         // the session, which is what is left to announce. A run that calls you only on failure has
         // no success to announce: its failure keeps the window.
-        ...(options.announce?.notify === true && options.keepOpen !== true
-          ? { metadata: { [ENDED_RUN_METADATA]: options.announce.label } }
-          : {}),
+        metadata: {
+          ...(options.announce?.notify === true && options.keepOpen !== true
+            ? { [ENDED_RUN_METADATA]: options.announce.label }
+            : {}),
+          ...(options.setup === undefined
+            ? {}
+            : { [SETUP_METADATA.label]: options.setup.label, [SETUP_METADATA.key]: options.setup.key }),
+        },
       },
     ),
   );
@@ -775,6 +783,10 @@ export const stopHostTerminals = (owner: TerminalOwner): Promise<void> =>
 
 export const listWindows = (owner: TerminalOwner): Effect.Effect<PresentedWindow[], CommandFailure> =>
   Effect.tryPromise({ try: () => listWindowsAsync(owner), catch: asFailure });
+
+/** Where the change's `onCreate` scripts are: the latest run of each. */
+export const setupRuns = (owner: TerminalOwner): Effect.Effect<readonly SetupRun[], CommandFailure> =>
+  Effect.tryPromise({ try: () => setupRunsAsync(owner), catch: asFailure });
 
 /** The runs that ended well and closed their window, for the watcher to announce. */
 export const endedRuns = (): Effect.Effect<EndedRun[], CommandFailure> =>

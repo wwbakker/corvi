@@ -63,8 +63,10 @@ A UI package tests its components in a browser on a test page of its own, withou
 
 - Call `usePageHarness(label)` once (`harness.ts`), then open a path with the answers the test needs
   on top of the defaults in `answers.ts`, which are typed against the contracts.
-- Shared fakes keep state under the server's rules: `files.ts`, `changes.ts`, `plan.ts`,
-  `workflow.ts`.
+- Shared fakes keep state under the server's rules: `configFiles.ts`, `changes.ts`, `notes.ts`,
+  `plan.ts`, `workflow.ts`.
+- A handler may return a promise, which holds the request until it settles: use it to catch a read in
+  flight.
 - A test fails when its page asked the fake for something it had no answer to. Give a new endpoint a
   default in `answers.ts`. A test that means a failure answers it with its own `handle`.
 - The page renders in React's `StrictMode`, so a read made on mount reaches the fake twice: do not
@@ -72,7 +74,8 @@ A UI package tests its components in a browser on a test page of its own, withou
 - Playwright waits for an `aria-disabled` button to be enabled. To check that clicking one does
   nothing, use `click({ force: true })`.
 
-Page tests serve the built bundle and refuse a stale one (`requireFreshWebBundle`); `bun run build:web`
+Page tests serve the built bundle and refuse one that is not what the sources make
+(`requireFreshWebBundle`); `bun run build:web`
 fixes it, and `bun run test` builds by itself when it runs browser files.
 
 ## Running only the affected tests
@@ -108,13 +111,26 @@ Each script's header (`scripts/screens/`) documents its flags. For `shot`, start
 bun run sandbox:server                              # one change; prints its URL and how to stop it
 bun run sandbox:server --agents working,done,input  # and a window per agent state
 bun run sandbox:server --seed docs                  # and the default workspace holding docs/'s files
-bun run sandbox:server --stop <root>                # stop one started in the background
+bun run sandbox:server --json                       # for a script: one line, {"url":"…","root":"…"}
+bun run sandbox:server --stop <root>                # end it, from anywhere
 ```
+
+A server serves the page bundle it was given. After a page edit, run the `rebuild:` command the sandbox
+printed; `shot` notes `stale-bundle` when the instance still serves the old page.
 
 Use these rather than a Playwright script of your own: bun resolves `playwright` from a script's
 directory, so one outside the repository cannot import it. A window that other windows cover stops
-painting and then gives a stale picture: check the live DOM, or use `CORVI_HEADED=1`. Nothing keeps a
-baseline or gates a merge: a person reads the pictures.
+painting and then gives a stale picture: check the live DOM, or use `CORVI_HEADED=1`. No picture gates a
+merge: a person reads them.
+
+What CI does check is that every surface of the catalog still arrives on the fixture: `bun run screens
+--check`, run by `tests/integration/e2e/screenCatalog.page.test.ts`. When it fails after a change to the
+interface, update the entry in `scripts/screens/screen-catalog.ts`, or the fixture in
+`scripts/screens/screens.ts`, in that change.
+
+The manual's pictures (`docs/images/`) are `bun run shot overview change-dashboard change-terminal
+settings-appearance` against a `bun run sandbox:server --empty` given two ideas and one change with
+example names. Retake them when a change to the interface makes them wrong.
 
 Neither captures the native macOS title bar. `bun run app:run`, `app:drive` and `app:sandbox` work on
 the desktop app. **Never test against the installed app.** A desktop sandbox must have its own
@@ -157,7 +173,8 @@ says which of the two it means.
 
 ## Writing tests that do not flake
 
-CI runs the browser jobs without `--retry`: a test that passes on a later attempt hides the defect. Do
+CI runs the browser jobs without `--retry`: a test that passes on a later attempt hides the defect. Only
+the install of Chromium's system packages is tried again. Do
 not make a job green with a retry or a longer sleep. `bun run flakes` says which tests failed, or
 passed only on a later attempt, in the last CI runs.
 
@@ -196,6 +213,9 @@ overflowed, which element had focus, and what the page logged.
 - node-pty is pinned for working prebuilds, including the macOS spawn helper's executable permission.
   An install alone is no proof: `tests/integration/app/node-runtime.test.ts` runs a terminal under
   Node and under Electron's Node, in CI on Linux x64 and Apple silicon. Intel Macs are not supported.
+- CI's macOS job also runs what only macOS proves: `apps/server/test/fileApiCase.test.ts`, whose renames by
+  case alone need a case-insensitive file system, and the Claude plugin's process lookups, which ask `ps`
+  there and read `/proc` on Linux.
 - Before moving to another Electron version, run `bun run electron:check` with the candidate's binary.
   It checks the canvas font xterm's WebGL renderer builds, which no headless test sees.
 - The terminals under test run `/bin/bash`; `CORVI_TEST_SHELL=/bin/zsh` tries another.

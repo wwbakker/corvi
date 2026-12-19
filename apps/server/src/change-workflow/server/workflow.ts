@@ -30,7 +30,11 @@ import {
   mergeWorkflowFiles,
   type WorkflowDiscovery,
 } from "@corvi/change-workflow/discovery";
-import { renderWorkflowOverview, renderWorkflowStep } from "@corvi/change-workflow/guide";
+import {
+  renderWorkflowOverview,
+  renderWorkflowStep,
+  type UnfinishedSetup,
+} from "@corvi/change-workflow/guide";
 import {
   parseChangeWorkflow,
   serializeChangeWorkflow,
@@ -59,8 +63,10 @@ import {
   workspaceConfigSources,
   type ConfigSources,
 } from "../../capabilities/configFiles.ts";
+import { agentWaits } from "./held-start.ts";
 import { textRevision } from "../../capabilities/files.ts";
 import { factsFor, readSidecar, writeSidecar } from "../../change/server/index.ts";
+import { changeOwner, setupRuns } from "../../terminals/server/index.ts";
 import { settingsOf, workspaceOf } from "../../workspace/server/index.ts";
 import { placeIn, writableRoot, writeConfigFile } from "../../config-files/server/write.ts";
 import { nameOf, parseReference } from "@corvi/markdown/scoped";
@@ -131,6 +137,7 @@ export const libraryFor = (change: Change): Effect.Effect<WorkflowLibraryDto> =>
         source: found.source,
         ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
       })),
+    nameable: discovery.nameableTemplates,
     workspace: workspaceOf(change).id,
   }));
 
@@ -155,12 +162,13 @@ const readWorkflowFile = (change: Change): Effect.Effect<Read> =>
     };
   });
 
-const responseOf = (read: Read): ChangeWorkflowResponseDto => ({
+const responseOf = (change: Change, read: Read): ChangeWorkflowResponseDto => ({
   workflow: read.workflow ?? null,
   text: read.text,
   revision: textRevision(read.text),
   ...(read.problems === undefined ? {} : { problems: read.problems }),
   ...(read.warnings === undefined ? {} : { warnings: read.warnings }),
+  ...(agentWaits(change.id) ? { agentWaits: true } : {}),
 });
 
 /** The id of the shipped prompt that tells an agent to follow its change's workflow. */
@@ -172,7 +180,7 @@ export const hasWorkflow = (change: Change): Effect.Effect<boolean> =>
 
 /** The change's workflow as the page and the CLI read it. */
 export const workflowOf = (change: Change): Effect.Effect<ChangeWorkflowResponseDto> =>
-  Effect.map(readWorkflowFile(change), responseOf);
+  Effect.map(readWorkflowFile(change), (read) => responseOf(change, read));
 
 /** Where the change's workflow stands, for the sidebar badge; none without one, or while it is
  * off — nobody is following it then. */
@@ -208,7 +216,7 @@ const store = (
       // A change written by a newer Corvi: the file is not this server's to change.
       Effect.mapError((error) => new ConflictError({ message: error.message })),
     );
-    return responseOf({ text, workflow, ...warningsOf(workflow) });
+    return responseOf(change, { text, workflow, ...warningsOf(workflow) });
   });
 
 const warningsOf = (workflow: ChangeWorkflow): { warnings?: readonly string[] } => {
@@ -388,7 +396,7 @@ export const detachWorkflow = (
         // A change written by a newer Corvi: the file is not this server's to change.
         Effect.mapError((error) => new ConflictError({ message: error.message })),
       );
-      return responseOf({ text: "", workflow: undefined });
+      return responseOf(change, { text: "", workflow: undefined });
     }),
   );
 
@@ -489,10 +497,21 @@ const NO_WORKFLOW_GUIDE =
   "This change has no workflow. If you were told to follow one, it may not be attached yet: " +
   "read it again in a moment. If there is still none, ask the user to attach one rather than pick a template yourself.";
 
+/** The change's setup scripts that have not ended well. A host that cannot be asked says nothing:
+ * the step is still the agent's to read. */
+const unfinishedSetup = (change: Change): Effect.Effect<readonly UnfinishedSetup[]> =>
+  setupRuns(changeOwner(change.id)).pipe(
+    Effect.map((runs) =>
+      runs.flatMap(({ state, ...run }) => (state._tag === "Done" ? [] : [{ ...run, state }])),
+    ),
+    Effect.orElseSucceed(() => []),
+  );
+
 /** What an agent reads: the whole workflow once, or the current step. Placeholders are filled
  * with the change's facts, as a prompt's text is. */
 export const guideFor = (change: Change, part: "overview" | "step"): Effect.Effect<WorkflowGuideDto> =>
-  Effect.map(readWorkflowFile(change), (read) => {
+  Effect.gen(function* () {
+    const read = yield* readWorkflowFile(change);
     if (read.problems !== undefined) {
       return {
         text: `This change's workflow.yaml does not read:\n- ${read.problems.join("\n- ")}`,
@@ -505,7 +524,7 @@ export const guideFor = (change: Change, part: "overview" | "step"): Effect.Effe
       text:
         part === "overview"
           ? renderWorkflowOverview(read.workflow, fill)
-          : renderWorkflowStep(read.workflow, fill),
+          : renderWorkflowStep(read.workflow, fill, yield* unfinishedSetup(change)),
       workflow: read.workflow,
     };
   });

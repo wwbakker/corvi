@@ -6,26 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { modalOpen } from "../../app-root/keyboard/confirmShortcut.ts";
-
-/** The `input` types that are pressed or dragged rather than typed in. */
-const PRESSED_INPUTS: ReadonlySet<string> = new Set([
-  "button",
-  "checkbox",
-  "color",
-  "file",
-  "image",
-  "radio",
-  "range",
-  "reset",
-  "submit",
-]);
-
-/** Whether an element takes what is typed: a field, an editor, or a web page in a frame. */
-const takesTyping = (element: Element): boolean => {
-  if (element instanceof HTMLInputElement) return !PRESSED_INPUTS.has(element.type);
-  if (element instanceof HTMLElement && element.isContentEditable) return true;
-  return element.matches("textarea, select, iframe, webview");
-};
+import { takesTyping } from "../../app-root/keyboard/takesTyping.ts";
 
 const focusIsNowhere = (): boolean => {
   const active = document.activeElement;

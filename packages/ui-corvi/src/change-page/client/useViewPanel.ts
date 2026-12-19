@@ -4,9 +4,10 @@
  * session remembers of it (`remember.ts`), and holds the panel's width and whether the view is
  * maximized. The rules themselves are `changeTabs.ts`.
  */
-import { type MouseEvent as ReactMouseEvent, type RefObject, useEffect, useState } from "react";
+import { type RefObject, useEffect, useState } from "react";
 import type { Page } from "../../app-root/Sidebar.tsx";
 import { lastOpenedViewOf, maximizedOf, seeMaximized, seeView } from "../../app-root/remember.ts";
+import type { ResizeEdge } from "../../app-root/ui/ResizeEdge.tsx";
 import { usePanelWidth } from "./ChangePanel.tsx";
 import {
   type ChangeNavItem,
@@ -28,8 +29,8 @@ export type ViewPanel = {
   readonly activeId: string;
   readonly activeTitle: string;
   readonly layout: PanelLayout;
-  readonly width: number;
-  readonly startResize: (event: ReactMouseEvent) => void;
+  /** The panel's width, and the edge that changes it. */
+  readonly edge: ResizeEdge;
   readonly maximized: boolean;
   /** Maximize the view or put it back beside the terminal; undefined where it has the whole page
    * either way. */
@@ -96,7 +97,7 @@ export const useViewPanel = ({
   const active = resolveChangePage(shownPage, tabs ?? [], { finished });
   const activeId = active.kind === "tab" ? active.tab.id : active.kind;
 
-  const { width, narrow, startResize } = usePanelWidth(body);
+  const { edge, narrow } = usePanelWidth(body);
   // How the view would sit beside an open terminal, were it not maximized.
   const ownLayout = panelLayout(active, nav, { narrow });
 
@@ -106,8 +107,7 @@ export const useViewPanel = ({
     activeId,
     activeTitle: nav.find((item) => item.id === activeId)?.title ?? "",
     layout: panelLayout(active, nav, { narrow, maximized, nothingOpen }),
-    width,
-    startResize,
+    edge,
     maximized,
     toggleMaximized: nothingOpen || ownLayout === "full" ? undefined : () => setMaximized(!maximized),
     hide: nothingOpen ? undefined : () => onOpenPage(NO_VIEW),

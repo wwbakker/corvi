@@ -6,11 +6,11 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { ClientError, makeCorviClient } from "@corvi/client";
+import { ClientError } from "@corvi/client";
 import { boolFlag, isKnownFlag, parseArgs, stringFlag } from "./args.ts";
 import { resolveRole } from "./change-context.ts";
 import { CLI_SURFACE, commandFor, textCheck, TEXT_FLAG, unknownFlag, withText } from "./command.ts";
-import { clientProbe, resolveServer, serverCandidates } from "./discovery.ts";
+import { connect } from "./connection.ts";
 import { CliFailure, EXIT } from "./errors.ts";
 import { COMMANDS, GROUP_HELP, USAGE, needsChange } from "./help.ts";
 import { runMcpServer } from "./mcp/server.ts";
@@ -125,20 +125,14 @@ export const run = async (
       env,
       cwd: options.cwd ?? process.cwd(),
     });
-    const candidates = await serverCandidates({
+    const { client, rediscover } = await connect({
       url: stringFlag(args, "server"),
-      envUrl: env.CORVI_URL,
       env,
-    });
-    const server = await resolveServer({
-      candidates,
       changeId: needsChange(args.positionals) && role.role === "change" ? role.changeId : undefined,
-      probe: clientProbe(),
     });
-    const client = makeCorviClient({ baseUrl: server.url });
     const outcome = await perform(
       command.operation,
-      { client, role, env, cwd: options.cwd ?? process.cwd(), surface: CLI_SURFACE },
+      { client, rediscover, role, env, cwd: options.cwd ?? process.cwd(), surface: CLI_SURFACE },
       params,
     );
     // JSON output is one value for a program to parse: the notice is for a reader.

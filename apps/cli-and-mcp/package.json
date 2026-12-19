@@ -12,5 +12,8 @@
     "@corvi/configuration": "workspace:*",
     "@corvi/contracts": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@corvi/test-support": "workspace:*"
   }
 }

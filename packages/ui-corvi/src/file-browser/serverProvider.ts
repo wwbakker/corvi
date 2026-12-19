@@ -43,6 +43,16 @@ const call = <A>(
  * here, and the delete it said yes to sends it, so a file that changed since is not deleted. */
 export type DeletionRevisions = Map<string, string>;
 
+/** A file or folder put in another root of the same change: the server moves or copies it, with its
+ * mode and whatever it holds, and says where it landed. */
+export const putInRoot = (
+  api: FileApi,
+  verb: "move" | "copy",
+  from: { readonly root: FileRootRef; readonly file: string },
+  to: { readonly root: FileRootRef; readonly file: string },
+): Effect.Effect<FilePlaced, FileBrowserError> =>
+  call(() => api[verb](from.root, from.file, to.file, { toRoot: to.root }), to.file, true);
+
 /**
  * One root of the file API as the browser's `FileProvider`. A text file read through it is saved
  * against the revision it was read at; a delete names the revision of the question the host asked

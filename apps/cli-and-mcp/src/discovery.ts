@@ -217,3 +217,28 @@ export const resolveServer = async (input: ResolveInput): Promise<Candidate> => 
     EXIT.noServer,
   );
 };
+
+/** Whether the caller named this address (`--server`, `CORVI_URL`), rather than discovery finding it. */
+export const isNamed = (candidate: Candidate): boolean => candidate.priority <= FROM_ENV;
+
+/** The server a call already under way moves to when its own stopped answering, or undefined when
+ * that is not certain. Stricter than `resolveServer`, whose lone server that does not know the change
+ * may answer 404: here another server (a dev server, while the app restarts) would end a good wait.
+ * For a change, exactly one answering server owns it; for none, exactly one server answers, the dev
+ * default not counting. */
+export const restartedServer = async (input: ResolveInput): Promise<Candidate | undefined> => {
+  const { changeId } = input;
+  const asked = input.candidates.filter(
+    (candidate) => changeId !== undefined || candidate.priority !== FALLBACK,
+  );
+  const answers = await Promise.all(
+    asked.map(async (candidate) => {
+      const changeIds = await input.probe(candidate).catch(() => undefined);
+      return changeIds !== undefined && (changeId === undefined || changeIds.includes(changeId))
+        ? [candidate]
+        : [];
+    }),
+  );
+  const [only, ...others] = answers.flat();
+  return others.length === 0 ? only : undefined;
+};

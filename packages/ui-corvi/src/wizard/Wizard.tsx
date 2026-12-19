@@ -40,7 +40,7 @@ export function Wizard({
   onDiscard,
 }: {
   /** The contexts there are to choose from. */
-  workspaces: Workspace[];
+  workspaces: readonly Workspace[];
   /** The context the switcher is on. A specific one is prefilled and fixed — the switcher
    * decides, and changing it changes this wizard with it. Undefined, which is what "All work"
    * means, leaves the choice to the wizard. */

@@ -18,7 +18,6 @@ import {
 import type { OpenHarnessWindow } from "../../../apps/server/src/harnesses/server/env.ts";
 import { awaitStatusChange } from "../../../apps/server/src/orchestrator/server/await.ts";
 import {
-  RESTART_GRACE_MS,
   START_GRACE_MS,
   queueOf,
   standingOf,
@@ -27,6 +26,7 @@ import {
   type ChangeObservation,
 } from "../../../apps/server/src/orchestrator/server/model.ts";
 import { problems } from "../../../apps/server/src/settings/server/settings.ts";
+import { RESTART_GRACE_MS } from "../../../apps/server/src/terminals/server/restart-grace.ts";
 import { submitOrchestratorPrompt } from "../../../apps/server/src/orchestrator/server/pane.ts";
 import { startEntry } from "../../../apps/server/src/orchestrator/server/start.ts";
 import { startRequestedAgent } from "../../../apps/server/src/change-workflow/server/agent.ts";

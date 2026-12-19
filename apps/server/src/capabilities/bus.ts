@@ -1,9 +1,9 @@
 import { Effect, Fiber } from "effect";
 import type { RemoteAvailabilitySnapshotDto } from "@corvi/contracts/availability";
-import type { SourceEventDto } from "@corvi/contracts/events";
+import type { EventNameDto, SourceEventDto, StreamEventDto } from "@corvi/contracts/events";
 import { runRoute } from "./effect/run.ts";
 import { guard, json } from "./web.ts";
-import { forgetWatchedNews, watch, type EventName } from "./watch.ts";
+import { forgetWatchedNews, watch } from "./watch.ts";
 
 /**
  * One connection that says when something changed, instead of every page asking whether it has.
@@ -61,11 +61,7 @@ export function closeEvents(): void {
   stopWatcher();
 }
 
-/** Everything the local stream carries: the watched events, and the `source` envelope a remote
- * workspace's events arrive under. */
-export type BusEvent = EventName | "source" | "availability";
-
-function broadcast(event: BusEvent, data = ""): void {
+function broadcast(event: StreamEventDto, data = ""): void {
   for (const client of clients) {
     try {
       client.send(event, data);
@@ -93,7 +89,7 @@ function forget(client: Client): void {
  * `power`, `notify`) call it from the route that made them, so the page that asked does not wait
  * for the next look.
  */
-export function announce(event: EventName): void {
+export function announce(event: EventNameDto): void {
   forgetWatchedNews(event);
   broadcast(event);
 }
@@ -103,7 +99,7 @@ export function announce(event: EventName): void {
  * The fan-in (`remote-events/`) is the only caller. Unlike `announce`, this does not touch the
  * local watcher's dedup state: the event describes another server's state, and saying it again on
  * the local watch would be a false local `changes`. */
-export function announceFromSource(source: string, event: EventName, data = ""): void {
+export function announceFromSource(source: string, event: EventNameDto, data = ""): void {
   const envelope: SourceEventDto = { source, event, data };
   broadcast("source", JSON.stringify(envelope));
 }

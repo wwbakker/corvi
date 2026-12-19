@@ -1,5 +1,17 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { chmod, link, lstat, mkdir, readlink, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  copyFile,
+  link,
+  lstat,
+  mkdir,
+  readlink,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { createChange } from "../src/change/server/index.ts";
@@ -10,7 +22,8 @@ import { Bus, Changes } from "../src/integrations/api/capabilities.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
 import { filesRoutes } from "../src/files/routes.ts";
 import { relativeInside } from "../src/files/server/confine.ts";
-import { createPath, movePath, type HardLink } from "../src/files/server/place.ts";
+import { movePath, type Renaming } from "../src/files/server/move.ts";
+import { createPath } from "../src/files/server/place.ts";
 import { levelOf, listAllFiles, saveFile, TEXT_LIMIT } from "../src/files/server/read.ts";
 import { deletePath, LOST_LIMIT } from "../src/files/server/remove.ts";
 import type { Change } from "@corvi/changes/record";
@@ -421,9 +434,9 @@ test("a file is renamed within its root, never over another, and only a file", a
 });
 
 /** A rename where hard-linking goes as `hardLink` says: the new path, or the error's tag. */
-const moveLinking = (from: string, to: string, hardLink: HardLink): Promise<string> =>
+const moveLinking = (from: string, to: string, hardLink: Renaming["link"]): Promise<string> =>
   runEffect(
-    movePath(rootOf(change.id, repo), { from, to }, hardLink).pipe(
+    movePath(rootOf(change.id, repo), { from, to }, { link: hardLink, rename, copyFile }).pipe(
       Effect.map((placed) => placed.file),
       Effect.catch((error) => Effect.succeed(error._tag)),
     ),
@@ -438,7 +451,7 @@ test.each(["EPERM", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EMLINK"])(
     await writeFile(join(folder, "old.sh"), "echo hi\n");
     await chmod(join(folder, "old.sh"), 0o755);
     await symlink("new.sh", join(folder, "old-alias"));
-    const cannot: HardLink = () => Promise.reject(errno(code));
+    const cannot: Renaming["link"] = () => Promise.reject(errno(code));
 
     const inside = `unlinkable/${code}`;
     expect(await moveLinking(`${inside}/old.sh`, `${inside}/new.sh`, cannot)).toBe(`${inside}/new.sh`);
@@ -456,7 +469,7 @@ test("without hard links, a name taken since it was first checked is still not w
   const source = join(worktree, "raced-from.txt");
   const target = join(worktree, "raced-to.txt");
   await writeFile(source, "mine\n");
-  const takenMeanwhile: HardLink = async () => {
+  const takenMeanwhile: Renaming["link"] = async () => {
     await writeFile(target, "theirs\n");
     throw errno("EPERM");
   };
@@ -467,10 +480,41 @@ test("without hard links, a name taken since it was first checked is still not w
 
 test("a hard link that fails for another reason fails the rename, and moves nothing", async () => {
   await writeFile(join(worktree, "stays.txt"), "mine\n");
-  const broken: HardLink = () => Promise.reject(errno("EIO"));
+  const broken: Renaming["link"] = () => Promise.reject(errno("EIO"));
   expect(await moveLinking("stays.txt", "gone.txt", broken)).toBe("InternalError");
   expect(await Bun.file(join(worktree, "stays.txt")).text()).toBe("mine\n");
   expect(await exists(join(worktree, "gone.txt"))).toBe(false);
+});
+
+// Root may remove anything, so nothing would fail.
+test.skipIf(process.getuid?.() === 0)(
+  "a file whose old name cannot be removed keeps only that name, and moves once it can",
+  async () => {
+    const locked = join(worktree, "locked-source");
+    await mkdir(locked);
+    await writeFile(join(locked, "mine.txt"), "mine\n");
+    await chmod(locked, 0o555);
+    try {
+      expect((await move("locked-source/mine.txt", "moved/away/mine.txt")).status).toBe(400);
+      expect(await Bun.file(join(locked, "mine.txt")).text()).toBe("mine\n");
+      // Neither the new name nor the folders made for it stay.
+      expect(await exists(join(worktree, "moved"))).toBe(false);
+    } finally {
+      await chmod(locked, 0o755);
+    }
+    expect((await move("locked-source/mine.txt", "moved/away/mine.txt")).status).toBe(200);
+    expect(await exists(join(locked, "mine.txt"))).toBe(false);
+  },
+);
+
+test("an old name that is gone once the new one is linked leaves the file under the new name", async () => {
+  await writeFile(join(worktree, "vanishing.txt"), "mine\n");
+  const thenGone: Renaming["link"] = async (existing, created) => {
+    await link(existing, created);
+    await rm(existing);
+  };
+  expect(await moveLinking("vanishing.txt", "kept.txt", thenGone)).toBe("kept.txt");
+  expect(await Bun.file(join(worktree, "kept.txt")).text()).toBe("mine\n");
 });
 
 test("a finished change makes and renames nothing", async () => {
@@ -483,7 +527,13 @@ test("a finished change makes and renames nothing", async () => {
     );
   expect(await outcome(createPath(rootOf(change.id, repo), { file: "late.ts" }))).toMatch(/finished/);
   expect(
-    await outcome(movePath(rootOf(change.id, repo), { from: "src/main.ts", to: "src/late.ts" }, link)),
+    await outcome(
+      movePath(
+        rootOf(change.id, repo),
+        { from: "src/main.ts", to: "src/late.ts" },
+        { link, rename, copyFile },
+      ),
+    ),
   ).toMatch(/finished/);
   expect(await exists(join(worktree, "late.ts"))).toBe(false);
   expect(await exists(join(worktree, "src", "main.ts"))).toBe(true);

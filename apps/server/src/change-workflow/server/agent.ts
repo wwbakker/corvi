@@ -4,7 +4,8 @@
  *
  * Shared by the orchestrator's start (in the background, its agent made to report) and by the
  * user's own create and convert when they ask for an agent (in front, checking nothing: theirs to
- * watch). The workflow must already be attached: without one there is nothing to follow.
+ * watch). The workflow must already be attached: without one there is nothing to follow. While the
+ * change's new worktrees are being set up, the window waits (`./held-start.ts`).
  */
 import { Effect } from "effect";
 
@@ -18,6 +19,8 @@ import { promptDiscoveryFor } from "../../scripts-and-prompts/server/run.ts";
 import { factsFor } from "../../change/server/index.ts";
 import { openHarnessWindow, type OpenHarnessWindow } from "../../harnesses/server/env.ts";
 import { selectedHarnessProfileKey } from "../../harnesses/server/selection.ts";
+import { newWindowRunningAsync } from "../../terminals/server/windows.ts";
+import { openOnceSetUp } from "./held-start.ts";
 import { hasWorkflow, WORKFLOW_PROMPT_ID } from "./workflow.ts";
 
 /** The prompt the change's agent starts on: the `workflow` prompt's text, as this change would
@@ -45,14 +48,17 @@ export type WorkflowAgentStart = {
   readonly open?: OpenHarnessWindow;
   /** Where the global extensions are linked, when the agent must report its state to Corvi. */
   readonly reporterDirs?: ExtensionDirs;
+  /** Called once the agent's window is open, which is later than the start while setup runs. */
+  readonly onOpened?: () => void;
 };
 
 /** Start an agent in `change` on its workflow. Refused, with the step that failed, when the change
- * has no workflow, the prompt cannot be read, or the window cannot be opened. */
+ * has no workflow, the prompt cannot be read, or the window cannot be opened. A change still being
+ * set up has its agent's window held back until that ends; what refuses the start refuses it now. */
 export const startWorkflowAgent = (
   change: Change,
   start: WorkflowAgentStart,
-): Effect.Effect<{ readonly window: string }, BadRequestError> =>
+): Effect.Effect<void, BadRequestError> =>
   Effect.gen(function* () {
     if (!(yield* hasWorkflow(change))) {
       return yield* new BadRequestError({
@@ -64,10 +70,12 @@ export const startWorkflowAgent = (
         (error) => new BadRequestError({ message: `reading the agent's prompt: ${error.message}` }),
       ),
     );
-    return yield* openHarnessWindow(
+    yield* openHarnessWindow(
       change,
       { harnessProfile: selectedHarnessProfileKey(change, "user"), directory: "change" },
-      start.open,
+      openOnceSetUp(change, start.open ?? newWindowRunningAsync, {
+        ...(start.onOpened === undefined ? {} : { onOpened: start.onOpened }),
+      }),
       {
         intent: start.intent,
         prompt,

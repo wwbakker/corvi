@@ -5,7 +5,10 @@ import type { PowerAgent } from "@corvi/contracts/power";
 import { CliError } from "@corvi/contracts/errors";
 import { SubagentStoreError } from "@corvi/agents/node";
 import type { PowerShape } from "../src/capabilities/power.ts";
+import { agentStates } from "../src/power/rule.ts";
 import { makeMonitor, type Monitor } from "../src/power/server/monitor.ts";
+import type { PresentedWindow } from "../src/terminals/server/index.ts";
+import { inRestartGrace, RESTART_GRACE_MS } from "../src/terminals/server/restart-grace.ts";
 
 const COUNTDOWN = 1_000;
 
@@ -273,4 +276,27 @@ test("arm, disarm and a transition each fire the change hook", async () => {
 
   await Effect.runPromise(monitor.disarm());
   expect(changes.length).toBe(3);
+});
+
+test("an agent not heard from since a restart holds the countdown back until the grace is over", async () => {
+  const power = counting();
+  const h = harness(power);
+  const silent = {
+    label: "pi",
+    agent: true,
+    working: false,
+    silent: true,
+  } as PresentedWindow;
+  const at = async (now: number): Promise<string> => {
+    h.setNow(now);
+    h.setAgents(agentStates([silent], [], { restarting: inRestartGrace(now, 0) }));
+    await Effect.runPromise(h.monitor.tick());
+    return (await Effect.runPromise(h.monitor.state())).phase;
+  };
+  await Effect.runPromise(h.monitor.arm());
+  expect(await at(0)).toBe("armed");
+  // Longer than the countdown: without the grace the machine would be off by now.
+  expect(await at(COUNTDOWN * 2)).toBe("armed");
+  expect(await at(RESTART_GRACE_MS)).toBe("counting-down");
+  expect(power.calls.length).toBe(0);
 });

@@ -31,6 +31,7 @@ const run = async (
     role: { role: "change", changeId: "c-1" } as const,
     env: {},
     cwd: "/",
+    rediscover: async () => {},
     surface: MCP_SURFACE,
   };
   const { human } = await perform(op, context, prepare(op, raw, MCP_SURFACE));

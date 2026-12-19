@@ -70,6 +70,18 @@ describe("the listing store", () => {
     expect(store.snapshot()).toBe(store.snapshot());
   });
 
+  test("a reload told which folders may have changed reads only those", () => {
+    const { store, names, add } = setup();
+    store.want(["", "src", "docs"]);
+    add("src/new.ts");
+    add("docs/new.md");
+    store.reload(new Set(["src"]));
+    expect(names("src")).toEqual(["lib", "app.ts", "new.ts"]);
+    expect(names("docs")).toEqual(["guide.md"]);
+    store.reload();
+    expect(names("docs")).toEqual(["guide.md", "new.md"]);
+  });
+
   test("a folder folded during its first read stops reading and is dropped", async () => {
     const { store, gate, names, ended } = setup();
     gate.hold("list", "src");

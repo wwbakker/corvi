@@ -22,7 +22,7 @@ export type Decoration = {
    * made, pasted, dropped or moved into it. A host's record it shows but the provider refuses to
    * change, rather than an offer that ends in a refusal. */
   readonly readOnly?: boolean;
-  /** Stays where it is: not renamed, moved, cut or deleted. Unlike `readOnly`, what is in a folder
+  /** Stays where it is, once: not renamed, moved, copied, cut or deleted. Unlike `readOnly`, what is in a folder
    * that is fixed is made, changed and moved as anywhere else. */
   readonly fixed?: boolean;
   /** The row's tooltip, in place of its path. */
@@ -83,6 +83,11 @@ export type FileBrowserHandle = {
   readonly focusTree: () => void;
 };
 
+/** What changes when files may have changed: one value for the whole root, or one per folder, for a
+ * host whose root is made of parts that change apart. Only folders whose value moved are read
+ * again. */
+export type Generation = string | number | ((dir: string) => string | number);
+
 export type FileBrowserProps = {
   readonly roots: readonly FileRoot[];
   /** The root shown, when the host holds it; otherwise the browser does, starting at the first. */
@@ -103,7 +108,7 @@ export type FileBrowserProps = {
   /** The folders open now, each time that changes: for the host to remember. */
   readonly onExpandedChange?: (open: ReadonlySet<string>) => void;
   /** Changes when the files may have changed (the host's polling): open folders are read again. */
-  readonly generation?: string | number;
+  readonly generation?: Generation;
   readonly onOpen?: (entry: FileEntry) => void;
   /** The cursor moved: the entry it is on (or none), and the folder the tree starts from. */
   readonly onCursorChange?: (entry: FileEntry | null, top: string) => void;

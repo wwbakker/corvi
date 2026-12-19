@@ -53,6 +53,8 @@ so a control that is not there takes no key.
   | `F`, `G`, `H` | The workflow step, the state, and the **Actions** menu |
   | `J` | **Maximize** or **Restore** the open view |
 
+- In the **Files** view, `N` numbers the **Git** and **Files** tabs and `M` is **Go to file…**. With
+  **Files** open, `K` numbers the browser's controls.
 - `[` and `]` are Back and Forward. `Escape` puts away one layer at a time; `Ctrl+Space` leaves the
   mode outright. The mode does not open while a dialog is open: a dialog has its own keys.
 

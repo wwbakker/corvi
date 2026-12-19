@@ -73,6 +73,7 @@ const contextFor = (
   role: { role: "change", changeId },
   env,
   cwd: tmp,
+  rediscover: async () => {},
   surface: MCP_SURFACE,
 });
 

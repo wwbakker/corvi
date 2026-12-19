@@ -58,6 +58,9 @@ export type Audience =
  * one, so an operation never discovers anything itself. */
 export type OperationContext = {
   readonly client: CorviClient;
+  /** Look for the server again after a request reached none: the app takes a new port when it
+   * restarts. The client then asks the server found, or stays where it is. Never throws. */
+  readonly rediscover: () => Promise<void>;
   /** What the command acts as: a change, a workspace's orchestrator, or neither
    * (`../change-context.ts`). An operation that needs a change takes it with `inChange`. */
   readonly role: Role;

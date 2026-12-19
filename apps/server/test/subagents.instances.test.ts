@@ -42,6 +42,7 @@ import {
 import { pendingInbound, type SubagentRecord } from "@corvi/agents/instance";
 import { typedTurn } from "@corvi/agents/harness";
 import { BadRequestError } from "@corvi/contracts/errors";
+import { SubagentPresenceLive, type SubagentPresence } from "../src/subagents/server/presence.ts";
 import { waiterCount } from "../src/subagents/server/waiters.ts";
 import { subagentsRoutes } from "../src/subagents/routes.ts";
 import {
@@ -54,16 +55,16 @@ import { AWAIT_INSTRUCTIONS } from "../src/subagents/server/prompt.ts";
 import { changeDir, writeChange } from "../src/change/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import { budget, captureErrors, testTempDir, until, waitFor, withEnv, withRuntime } from "./helpers.ts";
+import {
+  deliveredThrough,
+  fakeLauncher,
+  installReviewer,
+  isolatedChange,
+  workspaceDir,
+} from "./subagentFixtures.ts";
 import { configPath, reloadConfigSync } from "../src/workspace/server/index.ts";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
 import { changeOwner } from "../src/terminals/server/owner.ts";
-
-/** A launcher that returns a fake window id, so create/open work without a host or a harness. The
- * caller persists the id and the `opened` entry under the lock. */
-/** The change's workspace's folder (the default workspace's): where these tests' profiles live. */
-const workspaceDir = (): string => join(dirname(configPath()), "workspaces", "default");
-
-const fakeLauncher: SubagentLauncher = () => Effect.succeed("@fake");
 
 /** A launcher that opens a real host session running `sleep` in the subagent's directory, with
  * the metadata and env the server's own subagent launcher sets. */
@@ -99,16 +100,7 @@ beforeAll(async () => {
     createdAt: "2026-01-01T00:00:00.000Z",
   } as Change;
   await mkdir(changeDir(change), { recursive: true });
-  // The shipped reviewer is turned off; these tests run a workspace copy of it switched on, as a
-  // user does before an agent may use it.
-  await mkdir(join(workspaceDir(), "subagents"), { recursive: true });
-  await writeFile(
-    join(workspaceDir(), "subagents", "reviewer.subagent.md"),
-    (await readFile(join(builtinSubagentProfilesDir(), "reviewer.subagent.md"), "utf8")).replace(
-      "enabled: false\n",
-      "",
-    ),
-  );
+  await installReviewer();
 });
 
 afterAll(async () => {
@@ -119,8 +111,9 @@ afterAll(async () => {
   await rm(tmp, { recursive: true, force: true });
 });
 
-const run = <A>(effect: Effect.Effect<A, unknown>): Promise<A> =>
-  Effect.runPromise(effect as Effect.Effect<A>);
+/** Run with the terminal host's own presence: a window is live when the host has it. */
+const run = <A>(effect: Effect.Effect<A, unknown, SubagentPresence>): Promise<A> =>
+  Effect.runPromise(Effect.provide(effect, SubagentPresenceLive));
 
 /** A fresh instance with the (switched on) shipped reviewer profile and one orchestrator message. */
 const fresh = async (): Promise<string> => {
@@ -130,20 +123,14 @@ const fresh = async (): Promise<string> => {
   return created.id;
 };
 
-/** A subagent with a live window — a host session running `sleep` — whose first message no relay
- * picks up: busy, with nothing to settle it. A window the host does not have (`fakeLauncher`) is
- * gone, as after a reboot, and its pending message answers lost. Close it with `closeAndWait`. */
-const liveBusy = async (own: Change, prompt = "Review it"): Promise<string> =>
-  (await run(createSubagent(own, { profile: "workspace:subagents/reviewer", prompt }, hostLauncher))).id;
-
-/** Mark an instance's inbound messages through `through` as delivered without claiming a turn:
- * the durable state a settled run leaves behind, so a reply can be attributed to a turn the relay
- * handed over without an open `inFlight` or a live window. */
-const deliveredThrough = async (own: Change, id: string, through: number): Promise<void> => {
-  const record = (await run(readInstance(changeDir(own), id)))!;
-  const next: SubagentRecord & { readonly messages?: unknown } = { ...record, deliveredThrough: through };
-  await run(writeRecord(changeDir(own), next));
-};
+/** A subagent whose window is a real host session running `sleep`, its first message not picked up.
+ * Close it with `closeAndWait`. */
+const liveBusy = async (own: Change): Promise<string> =>
+  (
+    await run(
+      createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, hostLauncher),
+    )
+  ).id;
 
 /** Close a host-backed subagent and wait for its session to disappear. */
 const closeAndWait = async (own: Change, id: string): Promise<void> => {
@@ -154,14 +141,6 @@ const closeAndWait = async (own: Change, id: string): Promise<void> => {
     budget(15_000),
   );
 };
-
-/** Run `event` once `count` waiters are registered. An await registers before it reads the state, so
- * from then on it sees the event either way: as a wake, or in that read. */
-const onceParked = <A, E>(count: number, event: Effect.Effect<A, E>): Effect.Effect<A, E> =>
-  Effect.andThen(
-    Effect.promise(() => until(async () => waiterCount(), count, budget(5_000), 10)),
-    event,
-  );
 
 test("create writes the record and the initial message, closed by a fake launcher", async () => {
   const created = await run(
@@ -349,33 +328,6 @@ test("a settled turn is appended, clears the open turn, and becomes the result",
   });
 });
 
-test("await wakes on a relayed reply and reports it parked", async () => {
-  const own = await isolatedChange();
-  const created = await run(
-    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, hostLauncher),
-  );
-  try {
-    // The live turn is working, so the await is not ready until its reply lands; the relayed
-    // reply names turn 1 and is what wakes the await.
-    await run(nextForSubagent(own, created.id));
-    const [awaited] = await Effect.runPromise(
-      Effect.all(
-        [
-          awaitReady(own, { ids: [created.id], mode: "any" }),
-          onceParked(1, recordTurn(own, created.id, { text: "Here is my answer", inReplyTo: 1 })),
-        ],
-        { concurrency: "unbounded" },
-      ),
-    );
-    expect(awaited.status).toBe("ready");
-    expect(awaited.outcomes).toEqual([
-      { id: created.id, status: "ready", reason: "replied", turn: 1, reply: 2 },
-    ]);
-  } finally {
-    await closeAndWait(own, created.id);
-  }
-}, 30_000);
-
 test("await reports an in-flight turn with no live window as interrupted", async () => {
   const id = await fresh();
   await run(nextForSubagent(change, id)); // claims #1, leaves inFlight with no live window
@@ -433,73 +385,6 @@ test("an await with no wait answers from state at once, with how the subagent st
   );
 });
 
-test("a check-in answers timeout with how a busy target stands, and all waits for every target", async () => {
-  const own = await isolatedChange();
-  // Its first message is not picked up while its window lives: nothing settles it.
-  const busy = await liveBusy(own);
-  const settled = (
-    await run(createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "b" }, fakeLauncher))
-  ).id;
-  await run(nextForSubagent(own, settled)); // claimed with no live window: interrupted
-  try {
-    const checked = await run(awaitReady(own, { ids: [busy], mode: "any", waitMs: 0 }));
-    expect(checked.status).toBe("timeout");
-    expect(checked.subagents).toEqual([
-      expect.objectContaining({
-        id: busy,
-        presence: "attached",
-        interrupted: false,
-        turn: 1,
-      }),
-    ]);
-    // `all` with one of two settled is still a timeout; `any` answers for the settled one.
-    const all = await run(awaitReady(own, { ids: [busy, settled], mode: "all", waitMs: 0 }));
-    expect(all.status).toBe("timeout");
-    expect(all.subagents?.map((one) => one.id)).toEqual([busy, settled]);
-    const any = await run(awaitReady(own, { ids: [busy, settled], mode: "any", waitMs: 0 }));
-    expect(any.status).toBe("interrupted");
-    expect(any.outcomes).toEqual([{ id: settled, status: "interrupted", turn: 1 }]);
-  } finally {
-    await closeAndWait(own, busy);
-  }
-}, 30_000);
-
-test("a wait is cut to the long poll's park, and a shorter one is honoured", async () => {
-  const own = await isolatedChange();
-  const busy = await liveBusy(own);
-  try {
-    await withEnv({ CORVI_SUBAGENT_POLL_MS: "60" }, async () => {
-      let started = performance.now();
-      const cut = await run(awaitReady(own, { ids: [busy], mode: "any", waitMs: 60_000 }));
-      expect(cut.status).toBe("timeout");
-      expect(performance.now() - started).toBeLessThan(5_000);
-      process.env.CORVI_SUBAGENT_POLL_MS = "60000";
-      started = performance.now();
-      const short = await run(awaitReady(own, { ids: [busy], mode: "any", waitMs: 100 }));
-      expect(short.status).toBe("timeout");
-      expect(performance.now() - started).toBeLessThan(5_000);
-    });
-  } finally {
-    await closeAndWait(own, busy);
-  }
-}, 30_000);
-
-test("await on a closed subagent resolves lost rather than blocking", async () => {
-  const own = await isolatedChange();
-  const id = await liveBusy(own);
-  try {
-    const [awaited] = await Effect.runPromise(
-      Effect.all([awaitReady(own, { ids: [id], mode: "any" }), onceParked(1, closeSubagent(own, id))], {
-        concurrency: "unbounded",
-      }),
-    );
-    expect(awaited.status).toBe("lost");
-    expect(awaited.outcomes).toEqual([{ id, status: "lost", turn: 1 }]);
-  } finally {
-    await closeAndWait(own, id);
-  }
-}, 30_000);
-
 test("await answers lost from the state when the window closed before the call", async () => {
   await withEnv({ CORVI_SUBAGENT_POLL_MS: "60" }, async () => {
     const id = await fresh();
@@ -521,56 +406,6 @@ test("await answers idle, naming the turn, for a delivered turn with no window a
   const awaited = await run(awaitReady(own, { ids: [id], mode: "any", waitMs: 0 }));
   expect(awaited.outcomes).toEqual([{ id, status: "ready", reason: "idle", turn: 1 }]);
 });
-
-test("await --all reports a lost subagent even though another becomes ready", async () => {
-  const own = await isolatedChange();
-  const a = await run(
-    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "a" }, fakeLauncher),
-  );
-  const b = { id: await liveBusy(own, "b") };
-  try {
-    await run(closeSubagent(own, a.id));
-    await run(nextForSubagent(own, b.id));
-    // a is lost from the start, so only b parks, until its reply.
-    const [awaited] = await Effect.runPromise(
-      Effect.all(
-        [
-          awaitReady(own, { ids: [a.id, b.id], mode: "all" }),
-          onceParked(1, recordTurn(own, b.id, { text: "b", inReplyTo: 1 })),
-        ],
-        { concurrency: "unbounded" },
-      ),
-    );
-    expect(awaited.status).toBe("lost");
-    expect(awaited.outcomes).toEqual([
-      { id: a.id, status: "lost", turn: 1 },
-      { id: b.id, status: "ready", reason: "replied", turn: 1, reply: 2 },
-    ]);
-  } finally {
-    await closeAndWait(own, b.id);
-  }
-}, 30_000);
-
-test("a parked reply is held back while a newer message of yours is queued", async () => {
-  const own = await isolatedChange();
-  const id = await liveBusy(own);
-  try {
-    // Turn 1 is settled by an attributed reply; the queued message is a newer turn, so the parked
-    // reply is not the current completion and the await is held to the horizon.
-    await deliveredThrough(own, id, 1);
-    await run(recordTurn(own, id, { text: "the answer", inReplyTo: 1 }));
-    await run(sendToSubagent(own, id, "More work", "orchestrator", undefined, fakeLauncher));
-    const record = (await run(readInstance(changeDir(own), id)))!;
-    expect(pendingInbound(record)).toBeDefined();
-    await withEnv({ CORVI_SUBAGENT_POLL_MS: "60" }, async () => {
-      const awaited = await run(awaitReady(own, { ids: [id], mode: "any" }));
-      expect(awaited.status).toBe("timeout");
-      expect(awaited.outcomes).toEqual([]);
-    });
-  } finally {
-    await closeAndWait(own, id);
-  }
-}, 30_000);
 
 test("recordTurn persists the inbound number a reply answers", async () => {
   const id = await fresh();
@@ -598,24 +433,6 @@ test("a reply for a superseded turn does not clear a newer claim", async () => {
   expect(awaited.status).toBe("interrupted");
   expect(awaited.outcomes).toEqual([{ id, status: "interrupted", turn: 2 }]);
 });
-
-test("await holds back while a message is still undelivered, and answers timeout", async () => {
-  await withEnv({ CORVI_SUBAGENT_POLL_MS: "60" }, async () => {
-    const own = await isolatedChange();
-    const id = await liveBusy(own);
-    try {
-      // The prompt was appended but the relay has not picked it up: not "idle with nothing
-      // pending", so the answer is the horizon — never a false ready on the pre-claim gap.
-      const awaited = await run(awaitReady(own, { ids: [id], mode: "any" }));
-      expect(awaited.status).toBe("timeout");
-      expect(awaited.outcomes).toEqual([]);
-    } finally {
-      await closeAndWait(own, id);
-    }
-  });
-  // The parked requests were cleaned up when they timed out.
-  expect(waiterCount()).toBe(0);
-}, 30_000);
 
 test("await answers lost at once when the host no longer has the window the record names (a reboot)", async () => {
   // The record still names a window (`@fake`), as one does after a reboot or a host restart, but
@@ -721,7 +538,7 @@ test("list answers every instance with its conversation", async () => {
 
 test("two concurrent next calls claim the pending message once", async () => {
   const id = await fresh();
-  const [a, b] = await Effect.runPromise(
+  const [a, b] = await run(
     Effect.all([nextForSubagent(change, id), nextForSubagent(change, id)], { concurrency: "unbounded" }),
   );
   expect([a.status, b.status].sort()).toEqual(["interrupted", "message"]);
@@ -759,16 +576,6 @@ test("a create with the same idempotency key returns the same instance", async (
   expect(b.id).toBe(a.id);
 });
 
-/** A change of its own, so `--any`/`--all` do not see every other test's instances. */
-const isolatedChange = async (): Promise<Change> => {
-  const isolated = {
-    ...change,
-    id: `PROJ-${Math.random().toString(36).slice(2, 8)}`,
-  } as Change;
-  await mkdir(changeDir(isolated), { recursive: true });
-  return isolated;
-};
-
 test("await returns immediately when a reply is already parked", async () => {
   const id = await fresh();
   await deliveredThrough(change, id, 1);
@@ -799,131 +606,6 @@ test("await returns immediately when a subagent is already idle", async () => {
   expect(awaited.status).toBe("ready");
   expect(awaited.outcomes).toEqual([{ id, status: "ready", reason: "idle" }]);
 });
-
-test("await --any resolves on whichever subagent becomes ready first", async () => {
-  const own = await isolatedChange();
-  const a = await run(
-    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "a" }, hostLauncher),
-  );
-  const b = await run(
-    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "b" }, hostLauncher),
-  );
-  try {
-    await run(nextForSubagent(own, a.id));
-    await run(nextForSubagent(own, b.id));
-    const [awaited] = await Effect.runPromise(
-      Effect.all(
-        [
-          awaitReady(own, { ids: [a.id, b.id], mode: "any" }),
-          onceParked(2, recordTurn(own, b.id, { text: "from b", inReplyTo: 1 })),
-        ],
-        { concurrency: "unbounded" },
-      ),
-    );
-    expect(awaited.status).toBe("ready");
-    expect(awaited.outcomes).toHaveLength(1);
-    expect(awaited.outcomes[0]).toMatchObject({
-      id: b.id,
-      status: "ready",
-      reason: "replied",
-      turn: 1,
-      reply: 2,
-    });
-    expect(a.id).not.toBe(b.id);
-  } finally {
-    await closeAndWait(own, a.id);
-    await closeAndWait(own, b.id);
-  }
-}, 30_000);
-
-test("await --all waits for every subagent to be ready", async () => {
-  const own = await isolatedChange();
-  const a = await run(
-    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "a" }, hostLauncher),
-  );
-  const b = await run(
-    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "b" }, hostLauncher),
-  );
-  try {
-    await run(nextForSubagent(own, a.id));
-    await run(nextForSubagent(own, b.id));
-    const [awaited] = await Effect.runPromise(
-      Effect.all(
-        [
-          awaitReady(own, { ids: [a.id, b.id], mode: "all" }),
-          // b replies only after a has settled, when b is the one target still waited for.
-          onceParked(2, recordTurn(own, a.id, { text: "a", inReplyTo: 1 })).pipe(
-            Effect.andThen(onceParked(1, recordTurn(own, b.id, { text: "b", inReplyTo: 1 }))),
-          ),
-        ],
-        { concurrency: "unbounded" },
-      ),
-    );
-    expect(awaited.status).toBe("ready");
-    expect(awaited.outcomes.map((outcome) => outcome.id)).toEqual([a.id, b.id]);
-    expect(awaited.outcomes.every((outcome) => outcome.status === "ready")).toBe(true);
-  } finally {
-    await closeAndWait(own, a.id);
-    await closeAndWait(own, b.id);
-  }
-}, 30_000);
-
-test("await --turn returns an earlier reply while a newer turn is in flight", async () => {
-  const own = await isolatedChange();
-  const created = await run(
-    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, hostLauncher),
-  );
-  try {
-    await run(nextForSubagent(own, created.id)); // claim #1
-    await run(recordTurn(own, created.id, { text: "first answer", inReplyTo: 1 })); // reply #2
-    await run(sendToSubagent(own, created.id, "More detail", "orchestrator", undefined, fakeLauncher)); // inbound #3
-    await run(nextForSubagent(own, created.id)); // claim #3, live window attached
-    const awaited = await run(awaitReady(own, { ids: [created.id], mode: "any", turn: 1 }));
-    expect(awaited.status).toBe("ready");
-    expect(awaited.outcomes).toEqual([
-      { id: created.id, status: "ready", reason: "replied", turn: 1, reply: 2 },
-    ]);
-  } finally {
-    await closeAndWait(own, created.id);
-  }
-}, 30_000);
-
-test("await --turn waits for an unsettled turn and wakes on its reply", async () => {
-  const own = await isolatedChange();
-  const created = await run(
-    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, hostLauncher),
-  );
-  try {
-    await run(nextForSubagent(own, created.id)); // claim #1
-    await run(recordTurn(own, created.id, { text: "first answer", inReplyTo: 1 })); // reply #2
-    await run(sendToSubagent(own, created.id, "More detail", "orchestrator", undefined, fakeLauncher)); // inbound #3
-    await run(nextForSubagent(own, created.id)); // claim #3, live window attached
-    // The horizon has to outlast the write below by a wide margin, not by a factor of two: both
-    // tests using it park an await while a concurrent append is in flight, and a loaded machine
-    // can take a hundred milliseconds to get to it.
-    await withEnv({ CORVI_SUBAGENT_POLL_MS: String(budget(1_000)) }, async () => {
-      // Turn 3 has not settled: the explicit target waits to the horizon, then wakes on its reply.
-      const held = await run(awaitReady(own, { ids: [created.id], mode: "any", turn: 3 }));
-      expect(held.status).toBe("timeout");
-      expect(held.outcomes).toEqual([]);
-      const [awaited] = await Effect.runPromise(
-        Effect.all(
-          [
-            awaitReady(own, { ids: [created.id], mode: "any", turn: 3 }),
-            onceParked(1, recordTurn(own, created.id, { text: "second answer", inReplyTo: 3 })),
-          ],
-          { concurrency: "unbounded" },
-        ),
-      );
-      expect(awaited.status).toBe("ready");
-      expect(awaited.outcomes).toEqual([
-        { id: created.id, status: "ready", reason: "replied", turn: 3, reply: 4 },
-      ]);
-    });
-  } finally {
-    await closeAndWait(own, created.id);
-  }
-}, 30_000);
 
 test("await --turn refuses several targets or an unknown inbound", async () => {
   const own = await isolatedChange();
@@ -1004,25 +686,6 @@ test("an interrupted wait names the in-flight turn, never a newer pending messag
   expect(awaited.outcomes).toEqual([{ id, status: "interrupted", turn: 3 }]);
 });
 
-test("a reply cannot credit a turn the relay never delivered", async () => {
-  const own = await isolatedChange();
-  const id = await liveBusy(own); // #1 orchestrator
-  try {
-    await run(sendToSubagent(own, id, "More work", "orchestrator", undefined, fakeLauncher)); // inbound #2
-    await deliveredThrough(own, id, 1); // but the relay delivered only turn 1
-    await run(recordTurn(own, id, { text: "stray", inReplyTo: 2 })); // reply #3 names turn 2
-    // The gated reply is invisible to both reads.
-    expect(await run(resultOfSubagent(own, id, 2))).toBeNull();
-    await withEnv({ CORVI_SUBAGENT_POLL_MS: "60" }, async () => {
-      const awaited = await run(awaitReady(own, { ids: [id], mode: "any", turn: 2 }));
-      expect(awaited.status).toBe("timeout");
-      expect(awaited.outcomes).toEqual([]);
-    });
-  } finally {
-    await closeAndWait(own, id);
-  }
-}, 30_000);
-
 test("await --all returns one outcome per target with lost over interrupted over ready", async () => {
   const own = await isolatedChange();
   const a = await run(
@@ -1049,54 +712,6 @@ test("await --all returns one outcome per target with lost over interrupted over
   expect(withoutLost.status).toBe("interrupted");
   expect(withoutLost.outcomes.map((outcome) => outcome.status)).toEqual(["interrupted", "ready"]);
 });
-
-test("await --all discards a settled sibling when the horizon expires", async () => {
-  const own = await isolatedChange();
-  const settled = await run(
-    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "a" }, fakeLauncher),
-  );
-  const waiting = { id: await liveBusy(own, "b") };
-  try {
-    await deliveredThrough(own, settled.id, 1);
-    await run(recordTurn(own, settled.id, { text: "a", inReplyTo: 1 })); // ready
-    await withEnv({ CORVI_SUBAGENT_POLL_MS: "60" }, async () => {
-      // One target is ready, the other still holds: `--all` times out and discards the settled one.
-      const awaited = await run(awaitReady(own, { ids: [settled.id, waiting.id], mode: "all" }));
-      expect(awaited.status).toBe("timeout");
-      expect(awaited.outcomes).toEqual([]);
-      // Re-issuing for the settled target re-derives its answer at once.
-      const reissued = await run(awaitReady(own, { ids: [settled.id], mode: "any" }));
-      expect(reissued.outcomes).toEqual([
-        { id: settled.id, status: "ready", reason: "replied", turn: 1, reply: 2 },
-      ]);
-    });
-  } finally {
-    await closeAndWait(own, waiting.id);
-  }
-}, 30_000);
-
-test("await --all parks every target concurrently", async () => {
-  const own = await isolatedChange();
-  const a = { id: await liveBusy(own, "a") };
-  const b = { id: await liveBusy(own, "b") };
-  try {
-    // A horizon with room to sample: both targets are far from settled, so both must park.
-    await withEnv({ CORVI_SUBAGENT_POLL_MS: String(budget(2_000)) }, async () => {
-      const awaited = Effect.runPromise(awaitReady(own, { ids: [a.id, b.id], mode: "all" }));
-      // Reading the waiter registry while they wait shows two registrations: `all` started every
-      // target rather than running them in sequence (which would have only the first parked).
-      await waitFor("both targets to park", async () => waiterCount() === 2, budget(1_000));
-      const settled = await awaited;
-      expect(settled.status).toBe("timeout");
-      expect(settled.outcomes).toEqual([]);
-      // The interrupt path closed every registration.
-      expect(waiterCount()).toBe(0);
-    });
-  } finally {
-    await closeAndWait(own, a.id);
-    await closeAndWait(own, b.id);
-  }
-}, 30_000);
 
 test("result names the reply for an explicit turn, or null when none has landed", async () => {
   const id = await fresh(); // #1 orchestrator
@@ -1253,41 +868,6 @@ test("a subagent on a host session is discovered, presented, relays, and closes"
 
   // Close kills the host session and drops it from discovery.
   await closeAndWait(own, created.id);
-}, 30_000);
-
-test("an attributed reply for turn 1 does not settle the claimed turn 3", async () => {
-  const own = await isolatedChange();
-  const created = await run(
-    createSubagent(own, { profile: "workspace:subagents/reviewer", prompt: "Review it" }, hostLauncher),
-  );
-  try {
-    await run(nextForSubagent(own, created.id)); // claim #1
-    await run(recordTurn(own, created.id, { text: "first answer", inReplyTo: 1 })); // reply #2
-    await run(sendToSubagent(own, created.id, "More detail", "orchestrator", undefined, fakeLauncher)); // inbound #3
-    await run(nextForSubagent(own, created.id)); // claim #3, live window attached
-    await withEnv({ CORVI_SUBAGENT_POLL_MS: String(budget(1_000)) }, async () => {
-      // Turn 1's reply is older than the claimed turn 3: the await holds to the horizon.
-      const held = await run(awaitReady(own, { ids: [created.id], mode: "any" }));
-      expect(held.status).toBe("timeout");
-      expect(held.outcomes).toEqual([]);
-      // Turn 3's own reply is what settles it, and the waiter wakes on that reply.
-      const [awaited] = await Effect.runPromise(
-        Effect.all(
-          [
-            awaitReady(own, { ids: [created.id], mode: "any" }),
-            onceParked(1, recordTurn(own, created.id, { text: "second answer", inReplyTo: 3 })),
-          ],
-          { concurrency: "unbounded" },
-        ),
-      );
-      expect(awaited.status).toBe("ready");
-      expect(awaited.outcomes).toEqual([
-        { id: created.id, status: "ready", reason: "replied", turn: 3, reply: 4 },
-      ]);
-    });
-  } finally {
-    await closeAndWait(own, created.id);
-  }
 }, 30_000);
 
 test("await times out, never ready, while a claimed turn's reporter is still waiting", async () => {
@@ -1566,7 +1146,9 @@ const sessionOf = async (
 test("a message held back by the reporter's lag after a settle goes in when the reporter says waiting", async () => {
   // The app's watcher, for this test's length, as the server's scope holds it.
   const watching = await Effect.runPromise(Scope.make());
-  await Effect.runPromise(Scope.provide(watching)(watchWaitingSubagents));
+  await Effect.runPromise(
+    Scope.provide(watching)(Effect.provide(watchWaitingSubagents, SubagentPresenceLive)),
+  );
   try {
     await heldBackThenDelivered();
   } finally {
@@ -1606,7 +1188,9 @@ const heldBackThenDelivered = async (): Promise<void> => {
 
 test("a message is not typed into a pane that waits on a prompt of its own, and goes in once it waits at its own prompt", async () => {
   const watching = await Effect.runPromise(Scope.make());
-  await Effect.runPromise(Scope.provide(watching)(watchWaitingSubagents));
+  await Effect.runPromise(
+    Scope.provide(watching)(Effect.provide(watchWaitingSubagents, SubagentPresenceLive)),
+  );
   try {
     const { own, id, typed } = await typedSubagent();
     await run(recordTurn(own, id, { text: "One.", key: "agy-c-1-2" }));

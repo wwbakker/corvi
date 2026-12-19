@@ -930,6 +930,19 @@ test("the shipped review step is one that delegates to a Corvi subagent", async 
   expect(usesCorviSubagents(Result.getOrThrow(parseWorkflowStepFile(text)))).toBe(true);
 });
 
+test("the shipped review step has the reviewer told not to stash, nor to repeat the whole suite", async () => {
+  const text = await Bun.file(join(builtinWorkflowStepsDir(), "agent-review.step.md")).text();
+  expect(text).toContain("never to run `git stash`");
+  expect(text).toContain("not the whole suite again");
+});
+
+test("the shipped review step asks for calibrated ratings, and nits alone do not send the work back", async () => {
+  const text = await Bun.file(join(builtinWorkflowStepsDir(), "agent-review.step.md")).text();
+  expect(text).toContain("`must-fix` only for a real bug in normal use");
+  expect(text).toContain("`nit` for everything else");
+  expect(text).toContain("nits alone do not send the work");
+});
+
 test("a template is turned off by `enabled: false` at its top, and still shadows its identity", () => {
   const off = `enabled: false\n${FEATURE}`;
   expect(templateTurnedOff(off)).toBe(true);
@@ -943,4 +956,29 @@ test("a template is turned off by `enabled: false` at its top, and still shadows
     steps: [],
   });
   expect(discovery.templates.map((one) => [one.key, one.enabled])).toEqual([["workspace:feature", false]]);
+});
+
+test("the step says which worktree setup still runs or failed, and nothing when there is none", () => {
+  const fill = (text: string): string => text;
+  const quiet = renderWorkflowStep(started(), fill);
+  expect(quiet).not.toContain("worktrees");
+  expect(renderWorkflowStep(started(), fill, [])).toBe(quiet);
+
+  const running = renderWorkflowStep(started(), fill, [
+    { label: "Set up the checkout", window: "w-1", state: { _tag: "Running" } },
+  ]);
+  expect(running).toContain('"Set up the checkout" is running in window w-1');
+  expect(running).not.toContain("did not succeed");
+  // Read before the step's own instructions, which it bears on.
+  expect(running.indexOf("w-1")).toBeLessThan(running.indexOf("Instructions:"));
+
+  const failed = renderWorkflowStep(started(), fill, [
+    { label: "Install", window: "w-2", state: { _tag: "Failed", exitCode: 3 } },
+    { label: "Build", window: "w-3", state: { _tag: "Failed" } },
+  ]);
+  expect(failed).toContain('"Install" failed with exit code 3 (window w-2)');
+  expect(failed).toContain('"Build" was stopped');
+  // Its window went with it: nothing to look at.
+  expect(failed).not.toContain("w-3");
+  expect(failed).not.toContain("still being set up");
 });

@@ -141,8 +141,8 @@ export type { CorviError as RouteError } from "./errors.ts";
  * the same mapping the core's routes use — fail with the taxonomy and the status is right.
  *
  * The declared `path` may contain `:name` segments, each capturing one path segment of the
- * request into `params["name"]`. Matching tries the integration's patterns in registration
- * order, then the next integration in load order — the first pattern whose shape fits wins.
+ * request into `params["name"]`, decoded. They are matched as the core's routes are: the pattern
+ * with the most literal segments wins, and a path that lacks the method answers 405.
  * Handlers that only take `req` stay assignable as they are: a function with fewer parameters
  * is one with more. */
 export type RouteHandler = (
