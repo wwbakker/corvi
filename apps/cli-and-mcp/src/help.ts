@@ -95,7 +95,8 @@ machine's loopback (localhost, 127.0.0.1, [::1]) or a private network address (1
 (exit 6) with how each subagent stands: one still working is normal, so await again. A harness
 cuts a foreground shell command off long before 1800 seconds (some after 600). Where yours
 runs a shell in the background and wakes you when it exits, run the await there with
---wait-seconds 1800; otherwise keep each wait under your shell's limit and await again.
+--wait-seconds 1800; otherwise keep each wait under your shell's limit and await again. Run it
+unpiped: \`| tail\` ends with its own exit code, so a timeout would read as an answer.
 
 To delegate work:
 

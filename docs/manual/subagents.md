@@ -151,9 +151,14 @@ reviewer: working on turn 3 (sent 2026-12-05T21:03:12.000Z, 12m ago)
 ```
 
 A server that cannot be reached for a moment (a restart, a busy machine) does not end the wait: the
-await asks again every few seconds until its time is up. Only a server still out of reach at the
-end ends it, with exit 3 and a line saying so — the subagents may still be working, so await again
+await asks again every few seconds until its time is up, and looks for the server again each time: an
+app that restarted is on another port. (An address you named with `--server` or `CORVI_URL` is kept.)
+Only a server still out of reach at the end ends it, with exit 3 and a line saying so — the subagents may still be working, so await again
 once the server answers. As a tool it reads `… could not reach the server`, never `was refused`.
+
+Read await's exit code from await itself: in a pipe (`corvi subagent await … | tail -1`) the shell
+reports the last command's, so a timeout reads as 0, and its first line, the one that says `timeout`,
+is cut.
 
 A reviewer still working after half an hour is normal, not a reason to spawn another. A wait of 0
 answers at once: a check-in without waiting. Where the harness runs a shell in the background and

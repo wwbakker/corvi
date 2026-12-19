@@ -71,6 +71,7 @@ const scripted = (
       role: { role: "change", changeId: "c-1" },
       env: {},
       cwd: "/",
+      rediscover: async () => {},
       surface,
       ...(signal === undefined ? {} : { signal }),
     },
@@ -307,6 +308,7 @@ const flaky = (
       role: { role: "change", changeId: "c-1" },
       env: {},
       cwd: "/",
+      rediscover: async () => {},
       surface: options.surface ?? MCP_SURFACE,
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     },
@@ -391,6 +393,7 @@ test("send and create answer with the await for their message, in the tool's spe
     role: { role: "change", changeId: "c-1" },
     env: {},
     cwd: "/",
+    rediscover: async () => {},
     surface: MCP_SURFACE,
   };
   expect((await subagentSend.run(context, { id: "rev-1", text: "Look again" })).human).toBe(
@@ -426,6 +429,7 @@ test("awaiting a named turn that replied prints the reply after its line", async
     role: { role: "change", changeId: "c-1" },
     env: {},
     cwd: "/",
+    rediscover: async () => {},
     surface: CLI_SURFACE,
   };
   const outcome = await subagentAwait.run(context, { ids: ["rev-1"], turn: 3 });

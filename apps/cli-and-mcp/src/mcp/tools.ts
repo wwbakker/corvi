@@ -9,12 +9,12 @@
  * Plain functions over the table and a client: the Effect server (`./server.ts`) only registers
  * them, so what a tool says and does is testable without a transport.
  */
-import { ClientError, makeCorviClient } from "@corvi/client";
+import { ClientError } from "@corvi/client";
 import type { WorkflowSubagents } from "@corvi/contracts/change-workflow";
 import { SUBAGENT_AWAIT_MAX_WAIT_SECONDS } from "@corvi/contracts/subagents";
 
 import { resolveRole, type Role } from "../change-context.ts";
-import { clientProbe, resolveServer, serverCandidates } from "../discovery.ts";
+import { connect } from "../connection.ts";
 import { CliFailure } from "../errors.ts";
 import {
   OPERATIONS,
@@ -408,30 +408,17 @@ export const callTool = async (
       env: context.env,
       cwd: context.cwd,
     });
-    const candidates = await serverCandidates({ envUrl: context.env.CORVI_URL, env: context.env });
-    const server = await resolveServer({
-      candidates,
-      changeId: op.scope === "change" && role.role === "change" ? role.changeId : undefined,
-      probe: clientProbe(),
-    });
     const signal = context.signal;
-    const client = makeCorviClient({
-      baseUrl: server.url,
-      ...(signal === undefined
-        ? {}
-        : {
-            // Cancelled by the harness, or by the client's own signal: whichever comes first.
-            fetch: (input, init) =>
-              fetch(input, {
-                ...init,
-                signal: init?.signal == null ? signal : AbortSignal.any([init.signal, signal]),
-              }),
-          }),
+    const { client, rediscover } = await connect({
+      env: context.env,
+      changeId: op.scope === "change" && role.role === "change" ? role.changeId : undefined,
+      signal,
     });
     const outcome = await perform(
       op,
       {
         client,
+        rediscover,
         role,
         env: context.env,
         cwd: context.cwd,

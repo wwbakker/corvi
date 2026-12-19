@@ -49,6 +49,7 @@ const paneWith = (
   role: { role: "change", changeId: "c-1" },
   env,
   cwd: "/",
+  rediscover: async () => {},
   surface: MCP_SURFACE,
 });
 
