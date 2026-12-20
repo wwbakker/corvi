@@ -57,8 +57,12 @@ defaults, has each implementation generate its pane's environment (pi's agent di
 plan the page previews), serves the harness catalog, the harness-profile file/view API and the
 harness-window route, and removes a change's generated tree when it is
 archived. One resolver answers both a create and a reopen, so a subagent cannot be created under
-one profile and started under another. The Pi extension
-is no longer installed globally; `extension:install:pi` retires an old link.
+one profile and started under another.
+
+A change's phase is written by `PATCH /api/changes/:id` (`src/change/routes.ts`) in one conditional
+write, onto the revision the server read for that request: a write that lands in between gives a 409
+and no side effects. The first departure from `Ideation` records `startedAt` in that write, and moves
+the linked ticket only after the write won. `startedAt` is what makes the ticket move happen once.
 
 `src/files` is the one file API (`/api/files/{list,all,read,deletion,save,create,move,copy}` and
 `DELETE /api/files`) over named roots (`@corvi/contracts/files`): a change's folder, one of its
@@ -70,11 +74,6 @@ change's records and shelves, `.git`, links to checkouts); `server/read.ts` list
 what they changed (`server/common.ts` holds what they share). Answers: 404 nothing there, 409 taken or stale, 400 any other refusal.
 The Files tab and the configuration pages read files only through it.
 
-Public entrypoint: `src/server.ts` (`bun run dev`, `bun run start`).
-
-The server serves the built browser application from `apps/web/dist` (or `CORVI_WEB_DIST`) and
-does not import `@corvi/web`; `bun run build:web` builds it ahead of time.
-
 ## Does not own
 
 The browser application (that is `@corvi/web`), the desktop host, or the domain packages under
@@ -82,16 +81,7 @@ The browser application (that is `@corvi/web`), the desktop host, or the domain 
 the failure/status mapping for every route lives at this boundary
 (`src/capabilities/effect/http.ts`).
 
-## Dependencies
-
-`@corvi/contracts`, `@corvi/configuration`, `@corvi/changes`, `@corvi/repositories`,
-`@corvi/terminals`, `@corvi/agents`, `@corvi/shell`, `@corvi/workflows`, `@corvi/client`, plus
-`effect`, `node-pty` and `ws`. Browser dependencies (`react`, `@xterm/*`) belong to `@corvi/web`.
-
 ## Verification
 
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`. The server's tests
-are `test/`, with their fixtures in `test/helpers.ts`: the isolated roots set as it loads, the
-runtime and configuration seams, the Effect-to-Promise seam, the scripted Shell, and the helpers
-that start a real server process. `test/runtime-preload.ts` installs the test process's server
-runtime before any test file loads (wired in the root `bunfig.toml`).
+`test/runtime-preload.ts` installs the test process's server runtime before any test file loads
+(wired in the root `bunfig.toml`). Fixtures are in `test/helpers.ts`.

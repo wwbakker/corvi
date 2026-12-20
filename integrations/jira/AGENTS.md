@@ -7,10 +7,7 @@ Jira as a Corvi integration: the issue vocabulary and HTTP client (`src/jiraHttp
 settings reads for its site and account, and the contributions the app composes
 (issue card, wizard step, title source, description section, completion start step).
 
-Settings are read from the `Settings` capability (the resolved config) plus the settings
-precedence helpers in `@corvi/configuration/settings`; workspace selection uses
-`@corvi/configuration/workspaces` with the workspaces the capability carries. The site builders
-are pure over those values.
+Settings arrive through the `Settings` capability. The site builders are pure over those values.
 
 ## Does not own
 
@@ -19,19 +16,5 @@ the wizard/page lives in `@corvi/ui-corvi` (`packages/ui-corvi/src/integrations/
 
 ## Public entrypoints
 
-- `@corvi/jira`: the integration and its app-facing contributions (`moveIssueOnStart`,
-  `moveIssueOnComplete`, `planIssueCompletion`, `jiraLooseEnds`, `jiraTitleSource`,
-  `jiraDescriptionSection`, …)
-- `@corvi/jira/jira`: the flows and site vocabulary (`siteOf`, `siteFor`, `siteOfWorkspace`,
-  `globalOf`, `boardIssues`, `createIssue`, `issueByKey`, `moveIssue`, …)
-- `@corvi/jira/jiraHttp`: `jiraFetch`, `siteBaseUrl`, `siteCheck`
-- `@corvi/jira/account`
-
-## Dependencies
-
-`@corvi/contracts`, `@corvi/configuration` and `@corvi/shell`. No Node built-ins outside
-`@corvi/configuration/node`'s helpers, and no application imports.
-
-## Verification
-
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`.
+- `@corvi/jira`: the integration and the contributions the app composes
+- `./jira`: the flows and site vocabulary; `./jiraHttp`: the HTTP client; `./account`

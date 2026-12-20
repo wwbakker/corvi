@@ -30,13 +30,6 @@ routes stay in the application (`apps/server/src/terminals`). The bridge takes t
 arguments (`openSession(sessionId, size, keptOpen)`, with `keptOpen` already bound to the
 session), so it never imports them and never knows who owns a session.
 
-## Dependencies
-
-`@corvi/contracts` (the presenter and raw-window types) and `@corvi/configuration` (the state
-directory). `node-pty` for the host; `@xterm/headless` and `@xterm/addon-serialize` for the server
-screens. Node built-ins only under `src/node/`.
-
 ## Verification
 
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, and `bun test` in this directory: the
-host and hub tests run a real host under Node, in their own temp state directory.
+The host and hub tests run a real host under Node, in their own temp state directory.

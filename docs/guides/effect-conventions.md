@@ -1,7 +1,6 @@
 # Effect conventions
 
-Status: accepted target. Use the installed Effect **4** APIs. OpenCode is an architectural
-reference only; do not copy its implementation or package layout.
+Use the installed Effect **4** APIs.
 
 ## Purity and execution
 
@@ -9,8 +8,6 @@ reference only; do not copy its implementation or package layout.
   another explicit result for expected validation failures.
 - Effectful operations return descriptions of work. Constructing an Effect must not already
   start I/O; suspend eager Promise/native calls inside the appropriate Effect constructor.
-- Importing a module does not read files/environment configuration, start timers, install
-  integrations, run Effects, or allocate mutable application registries.
 - `Effect.run*` and `ManagedRuntime` belong at application entrypoints, test harnesses, or explicit
   foreign-callback adapters. Domain code composes Effects instead of executing them.
 - Promise adapters are legitimate at browser/native/library boundaries, not duplicate backend
@@ -29,8 +26,7 @@ Acquire stable dependencies while constructing a service and capture them in its
 Operations then require only genuine per-call context; construction requirements remain visible in
 the Layer type. Use parameters for operation-specific values such as a workspace or repository ref.
 
-Missing required services must not fall back to real processes, the filesystem, or a default
-workspace. `Effect.serviceOption` is only for genuinely optional behavior. Supply defaults explicitly
+`Effect.serviceOption` is only for genuinely optional behavior. Supply defaults explicitly
 at composition. Tests replace services through Layers, never ambient lookup tricks.
 
 Use ordinary Layers and a small number of runtime roots. Shared instances are explicit in the
@@ -67,7 +63,7 @@ listeners on cleanup. Do not restore ambient request context with undocumented g
 ## Failure and interruption
 
 - Expected failures use domain-specific `Schema.TaggedError` values. Prefer `catchTag` and
-explicit error mapping.
+  explicit error mapping.
 - `never` in the E channel does not mean a computation cannot defect or be interrupted.
 - Do not use `orDie` to hide ordinary I/O failures a caller needs to handle. Unexpected invariant
   failures may remain defects; diagnose them at the application boundary.

@@ -68,8 +68,5 @@ does. Browser-only (`"browser": true` in
 
 ## Verification
 
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, and `bun run test` from the repository root
-(`bun run test --affected` picks this package's tests when it changed). `test/*.test.ts` are unit tests of the model, the keymap and the operations;
-`test/browser.page.test.ts` drives the browser in Chromium on its own test page (`test/page/`),
-built by `Bun.build` and served from memory, against memory providers. The sandbox page
+`test/browser.page.test.ts` drives the browser in Chromium on its own test page. The sandbox page
 (`/sandbox/file-browser`) shows it in the app: `bun run shot file-browser`.

@@ -27,11 +27,8 @@ icons and fonts (`apps/web`); xterm's own stylesheet. The server, its routes or 
 
 ## Dependencies
 
-`@corvi/client`, `@corvi/contracts`, `@corvi/changes`, the browser entrypoints of `@corvi/terminals`,
-`@corvi/scripts-and-prompts`, `@corvi/change-workflow`, `@corvi/agents` and `@corvi/markdown`; React,
-CodeMirror, `@xyflow/react` and `effect`. Never `@corvi/ui-terminal` or an application.
-Browser-only: `"browser": true` in `architecture.json` forbids Node built-ins and other workspaces'
-Node entrypoints anywhere in `src/`.
+Never `@corvi/ui-terminal` or an application. Browser-only (`"browser": true` in
+`architecture.json`).
 
 ## Invariants
 
@@ -41,8 +38,4 @@ Node entrypoints anywhere in `src/`.
 
 ## Verification
 
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, and `bun run test` (or `bun test` in this
-directory). `test/*.test.ts` are the UI's unit tests; `test/page.test.ts` drives the UI in a browser
-on its own test page (`test/page/`): `Bun.build` bundles it with a stub terminal, and an in-process
-`Bun.serve` (`test/page/server.ts`) serves it with a small fake API, without the Corvi server. The page tests
-against the real server are the application's (`tests/integration/e2e/`).
+`test/page.test.ts` drives the UI in a browser on its own test page ([page tests](../../docs/guides/testing.md#page-tests)).

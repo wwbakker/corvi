@@ -7,14 +7,17 @@ Why this repository is built the way it is: root principles first (where they tr
 Each line: name — summary; principles are in bold, and `also:` names a decision's other parents.
 
 - **[simplicity](simplicity.principle.md)** — Simpler systems are easier to understand, have fewer bugs, compose better, and are a joy to work on — this wins when principles trade off.
-  - [modular-application](decisions/modular-application.decision.md) — Corvi is a modular application with good internal APIs and explicit dependencies, not an extension platform. (also: innovation)
+  - [functional-style-programming](decisions/functional-style-programming.decision.md) — Prefer functional style programming (prefer pure functions and immutable data) (also: local-reasoning)
+    - [react](decisions/react.decision.md) — Use react
+  - [modular-application](decisions/modular-application.decision.md) — Modularize the code, be explicit with internal dependencies. (also: innovation)
     - [workspace-packages](decisions/workspace-packages.decision.md) — Packages are Bun workspaces organized by capability, integrations are ordinary packages, and `bun run boundaries` enforces the declared graph. (also: local-reasoning)
-  - [plain-files-on-disk](decisions/plain-files-on-disk.decision.md) — Corvi's configuration, changes and plans are inspectable Markdown and YAML files on disk, not rows in a database. (also: native-agent-based-development, local-reasoning)
+  - [node-pty-xterm](decisions/node-pty-xterm.decision.md) — Use node-pty/xterm.js
+  - [plain-files-on-disk](decisions/plain-files-on-disk.decision.md) — Corvi's configuration, changes and plans are inspectable Markdown and YAML files on disk, not rows in a database. (also: native-agent-based-development, local-reasoning, support-human-only-work)
     - [event-log](decisions/event-log.decision.md) — What happens in Corvi is recorded by the server where it happens, as one JSON line per event in a file per day, kept for 30 days. (also: native-agent-based-development)
     - [typed-configuration-files](decisions/typed-configuration-files.decision.md) — A configuration file's type is its double extension (`.script.md`, `.subagent.md`, `.workflow.yaml`, …) and nothing else; no folder name has meaning. (also: simplicity, joy-and-craft)
   - [remote-access-tailscale](decisions/remote-access-tailscale.decision.md) — Another machine reaches Corvi through Tailscale and a paired device token; the server never binds a network interface itself. (also: local-reasoning)
   - [screens-checked-on-the-fixture](decisions/screens-checked-on-the-fixture.decision.md) — CI walks the screenshot catalog against the real server and the comparison's own fixture, and fails on a surface that does not arrive, never on how it looks. (also: native-agent-based-development)
-  - [technology-baseline](decisions/technology-baseline.decision.md) — Corvi stays on React, Node/Electron, Git, node-pty/xterm.js and file-backed storage; a major upgrade or a storage change is a decision of its own.
+  - [typescript-electron](decisions/typescript-electron.decision.md) — Use typescript/node/bun/electron
 - **[local-reasoning](local-reasoning.principle.md)** — You can read a function's or module's signature and know what it does, without reading its implementation.
   - [boundary-contracts](decisions/boundary-contracts.decision.md) — Boundaries use canonical, executable schemas whose types are derived, and recoverable errors stay domain-specific until the transport translates them. (also: simplicity)
   - [browser-by-feature](decisions/browser-by-feature.decision.md) — The browser code is organized by feature and reaches the server only through typed network operations, never backend internals. (also: workspace-packages)
@@ -22,12 +25,13 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
 - **[joy-and-craft](joy-and-craft.principle.md)** — Corvi is an environment people live in for hours a day, so it must be fast, good-looking, keyboard-complete, and free of needless clicks.
   - [change-files-one-tree](decisions/change-files-one-tree.decision.md) — The Files tab shows a change as one tree with its repositories as folders, composed in the browser; the server keeps a root per checkout. (also: local-reasoning)
   - [messages-over-the-canvas](decisions/messages-over-the-canvas.decision.md) — What a graph editor says about its graph is drawn over the canvas and lets the pointer through, so it never moves or shrinks it. (also: simplicity)
-  - [terminal-host](decisions/terminal-host.decision.md) — A separate terminal host process owns every pty and outlives server restarts; every terminal — shell, script run or subagent — is a host session. (also: simplicity)
+  - [terminal-host](decisions/terminal-host.decision.md) — A separate terminal host process owns every pty and outlives server restarts; every terminal — shell, script run or subagent — is a host session. (also: simplicity, innovation)
     - [server-owned-screen](decisions/server-owned-screen.decision.md) — A headless xterm per session on the server owns the screen; the page is only a renderer that receives a snapshot and then the live bytes. (also: joy-and-craft)
   - [unsaved-changes](decisions/unsaved-changes.decision.md) — Leaving a page with unsaved edits asks Save and leave, Discard and leave, or Stay; there is no auto-save. (also: local-reasoning)
   - [xterm-beta](decisions/xterm-beta.decision.md) — The page's xterm.js packages are pinned to the 6.1 beta, with a local patch to the image addon, for kitty graphics. (also: native-agent-based-development)
 - **[innovation](innovation.principle.md)** — Corvi exists partly to explore what software development becomes, so trying new ideas and making sweeping changes must stay easy.
+  - [migrations-not-shims](decisions/migrations-not-shims.decision.md) — Migrations, not shims. (also: simplicity)
 - **[native-agent-based-development](native-agent-based-development.principle.md)** — Corvi is designed from the ground up for agent-assisted development, and still works cleanly for a user working alone.
-  - [agent-status-channel](decisions/agent-status-channel.decision.md) — A reporter inside an agent publishes its status through the `corvi status` CLI to a typed server endpoint, with an OSC sequence as the fallback. (also: terminal-host)
   - [agent-waits-for-setup](decisions/agent-waits-for-setup.decision.md) — The agent started with a change opens only once the change's setup scripts have ended, or after a time limit, and is told what is not done. (also: simplicity)
-  - [design-principles-tree](decisions/design-principles-tree.decision.md) — Design choices trace back to a few root principles in `*.principle.md` and `*.decision.md` files, each saying what it follows from, why, and, where it matters, what was true when it was made. (also: local-reasoning, typed-configuration-files)
+  - [design-principles-tree](decisions/design-principles-tree.decision.md) — Design choices trace back to a few root principles in `*.principle.md` and `*.decision.md` files, each saying what it follows from, why, and, where it matters, what was true when it was made. (also: simplicity)
+- **[support-human-only-work](support-human-only-work.principle.md)** — Also support human-only development

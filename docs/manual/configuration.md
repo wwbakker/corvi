@@ -1,8 +1,7 @@
 # Configuration
 
 Corvi reads `~/.config/corvi/config.json`; `CORVI_CONFIG` overrides its location. The settings page
-at `/settings` edits the same file. This page describes current configuration names, including
-`extensions` and `extensionSettings`; it does not define an extension development interface.
+at `/settings` edits the same file.
 
 ```json
 {
@@ -70,22 +69,17 @@ workspace's `settings`, where it overrides the global one key by key. The settin
   It is not a confinement boundary: the browser can navigate to `/`.
 - `worktreeCopy`: directory names to copy into new worktrees; see
   [what a new worktree inherits](changes.md#what-a-new-worktree-inherits).
-- `ideationPrompt` is retired: the **Send PLAN.md instructions** text is the `brief` prompt's
-  own file (`brief.prompt.md`). A value left in the config file is moved into a
-  `brief.prompt.md` of yours the next time Corvi starts — the workspace's own for a workspace's
-  value, every workspace's for the global one — and the key is removed.
 - `planTemplate`: the starting text of a new idea's `PLAN.md`, seeded into the wizard's plan
-  editor. Literal Markdown, nothing substituted — the scaffold you edit away. The shipped default
-  is a lone `# `: a heading with no title, which the keyboard opens on. An empty value leaves new
-  plans empty.
+  editor. Literal Markdown, nothing substituted. The shipped default is a lone `# `, a heading with no
+  title. An empty value leaves new plans empty.
 - `notificationSound`: whether a notification plays the system sound. Absent means yes. `false`
   silences every kind of event, whatever `notifications` says.
 - `notifications`: how each kind of [event](interface.md#events) tells you, by its name, as in
   `{"agent.done": "toast", "change.completed": "silent"}`. A level is `off`, `toast` (a message
   inside Corvi only), `silent` (a desktop notification without sound) or `sound` (one with sound).
   Absent, `agent.input`, `agent.done` and `script.ended` are `sound` and every other kind is `off`. A
-  workspace overrides the kinds it names and inherits the rest. A level Corvi does not know reads as
-  not set. The names are the ones `corvi events list` prints.
+  workspace overrides the kinds it names and inherits the rest. The names are the ones
+  `corvi events list` prints.
 - `contextMenu`: whether right-clicking shows the browser's own menu. Absent means yes. The
   terminal's own menu and a window tab's menu follow this setting too.
 - `terminalLinkClick`, `pageLinkClick`: what a left click on a web link does in a terminal, and in
@@ -172,67 +166,36 @@ form each used; **Move only** leaves them pointing to the old name, marked until
 **Copy to** another place, in a file's menu, copies it there under the same path. A file that
 does not read is marked with why, as is one whose references do not resolve.
 
-Editing one opens the file in the Markdown editor the plan uses, with the fields' documentation
-beside it — each field, what it is for, and the values it takes. The panel opens and closes from
-its button and stays where it was left; the field you are editing is lit. In the text, typing a
-field name or a value offers completions, and a key the kind does not read, a value outside its
-set or a missing required field is underlined. A workflow template opens on the graph editor
-instead, with its YAML a click away.
+A file opens in an editor with its fields' documentation beside it; completions and underlined
+mistakes help while you type. **Form** and **Text** switch between two views of the same draft. The form
+rewrites only the field you change: your comments, the order of the keys and any key Corvi does not
+read stay as written, and choosing a field's default removes it from the file. A workflow template opens
+on the graph editor, with its YAML a click away.
 
-**Form** and **Text** switch between two views of the same file: the form has one control per
-field (a menu for a closed set, a box per list entry, a checkbox for `true`/`false`) and the body
-below; the text is the file itself. Both edit the same draft, so switching loses nothing. The form
-rewrites only the field you change — your comments, the order of the keys and any key Corvi does
-not read stay as written — and choosing a field's default removes it from the file. When the
-frontmatter is not valid YAML the form steps aside until it is fixed in Text. The editor opens on
-the view you used last. The same editor, form and documentation serve scripts, prompts, workflow steps,
-harness profiles and subagent profiles; each kind declares its fields once (its package's
-`fields.ts`) and every one of these surfaces reads that declaration.
+**Save** writes against the version the file was opened at, so a file changed on disk since is not
+overwritten. Leaving a file with unsaved edits asks first. **Cancel** drops the draft.
 
-**Save** writes the file as it is, against the version it was opened at: a file changed on disk
-since is not overwritten. Leaving a file with unsaved edits — another file, another page —
-asks first, as the settings page does. **Cancel** drops the draft.
+The files Corvi ships are the **Built-in** folder: read-only, and a later version's text is the one you
+get. **Copy to** a workspace gives you a copy of the same name, which hides the built-in there and is
+yours to edit or turn off (`builtin:<name>` still names the shipped one). A harness profile is copied as
+`<name>-custom`, based on the built-in, because a file named like a built-in harness profile is not read:
+select the copy, or make it the base of what names it.
 
-Files Corvi read before typed names (`actions/review.md`, `harnesses/pi-env.md`, …) are renamed
-once when Corvi starts: a file in `actions/` by its `kind` (a script or a prompt), the others by their folder. A file whose new name
-is taken, or whose kind does not read, keeps its name and is reported; a plain `.md` made in those
-folders later stays a plain file.
+A workspace file that hides a built-in is marked **copy** while its text is still the shipped one and
+**edited** once changed. A later version's text never reaches your copy. Its menu has **Open the
+built-in**, to compare, and **Reset to built-in**, which deletes your copy; a choice that stored the
+file's own `workspace:` key then names nothing, and the question says so.
 
-The files Corvi ships — its prompts, workflow steps and templates, harness profiles and the
-`reviewer` subagent — are the **Built-in** folder, read where they are installed: a later version's
-text is the one you get. They are read-only. Opening one shows it with **Copy to** a workspace;
-the copy has the same name, so it hides the built-in in that workspace and is yours to edit or turn
-off (`builtin:<name>` still names the shipped one). A harness profile is copied as
-`<name>-custom`, since a file named like a built-in harness profile is not read; the copy is based
-on the built-in (`basedOnHarnessProfile: <name>`). Make it the base of what names it, or select
-it. Deleting your copy brings the built-in back.
-
-A workspace file that hides a built-in is marked in the tree: **copy** while its text is still
-the shipped one, **edited** once changed (the tooltip and its editor say `hides builtin:<name>`). Its menu has
-**Open the built-in**, to compare, and **Reset to built-in**, which deletes it so the built-in is
-read again; a choice that stored the file's own `workspace:` key then names nothing, and the
-question says so. A later version's text never reaches your copy: reset it, or copy the built-in
-again, to take it. The built-in, in turn, is drawn faint where a workspace hides it, and its view
-links to the file that does.
-
-Before this, Corvi kept a **Global** folder of files beside the config file (`actions/`,
-`harnesses/`, `subagents/`, `workflow-steps/`, `workflow-templates/`). The first start of this
-version moves it: each file you made or edited is copied, at the same path, into every local
-workspace that does not have its own; the copies of shipped files you never edited are dropped for
-the built-ins, and one you edited goes at the built-in's name (`workflow-steps/plan.step.md`
-becomes `plan.step.md`), where it hides the built-in as it hid it before — so does a workspace's own
-file at such a place; every setting, change and subagent record that named a Global file is rewritten to
-name the same one (`workspace:…` or `builtin:…`, each rewrite logged); and the folders go to
-`global-retired/` beside the config file, which Corvi no longer reads. It runs once
-(`globalFilesRetired` in the config file).
+Older versions kept files for every workspace beside the config file. Corvi moved them into each
+workspace once; the originals are in `global-retired/` there, which it no longer reads. Files from before
+typed names (`actions/review.md`) are renamed when Corvi starts; one whose new name is taken, or in
+`actions/` one whose `kind:` is not `command` or `prompt`, keeps its name and is reported. A `kind:` line in a script or prompt is ignored.
 
 ## Scripts and prompts
 
 A **script** is a shell command Corvi runs (`<name>.script.md`); a **prompt** is text Corvi sends to
 an agent (`<name>.prompt.md`). Each is one file: YAML frontmatter for where it goes and the body for
-the command or the text. The extension says which it is. They are edited in the
-[Configuration view](#the-configuration-view), and the change's menu in the title row lists them —
-the scripts, then the prompts — under the change's own entries; `corvi script list|run` and
+the command or the text. The extension says which it is. The change's **Actions** menu lists them; `corvi script list|run` and
 `corvi prompt list|run` (and the agent tools `script` and `prompt`) do the same.
 
 A script's fields:
@@ -259,68 +222,50 @@ A prompt's fields:
 | `enabled` | `false` turns it off |
 
 A script for the window you are on runs only in a plain shell, and a prompt for it only into an
-agent: elsewhere the menu shows it disabled, saying why, and the CLI's run is refused. A `kind:`
-line, which older files had, is ignored.
+agent: elsewhere the menu shows it disabled, saying why, and the CLI's run is refused.
 
 Corvi ships two prompts. `brief` (**Send PLAN.md instructions**) is offered in Ideation. `workflow`
 (**Follow the workflow**) is the prompt the workflow step button's first entry pastes, and the
 first prompt of an agent a change starts on its workflow: it tells the agent to read the workflow
 and its current step through Corvi's tools and go on. Sent from the menu (or `corvi prompt run`) on
-a change with no workflow, it is refused: attach one on the **Workflow** tab first. An agent that
-reads the workflow before it is attached is told none is attached yet, to read it again in a
-moment, and to ask you rather than pick a template itself.
+a change with no workflow, it is refused: attach one on the **Workflow** tab first.
 
 The body is filled with the change's facts when it runs: `{id}`, `{title}`, `{branch}`, `{plan}`
 (the plan file's path), `{state}`, `{dir}` (the change's directory), `{repos}` (the names of its
 checkouts) and `{checkout}`: for a repository's own script or prompt the directory of the checkout
 it came from, and the change's directory for any other. A script gets them shell-quoted.
 
-A script into a new window closes its window when it ends. `keepOpen: true` keeps the window with
-its output, and `notify: true` tells you when the command ends and keeps the window too. With
-`notify: true` and `keepOpen: false` the window closes when the command succeeds, and you are still
-told; when it fails, the window stays so you can read what went wrong. `notify: on-failure` tells
-you only about a failure: a command that succeeds closes its window without a word, and one that
-fails keeps it and tells you.
+A script into a new window closes its window when it ends, unless a field says otherwise:
 
-A script into a new window (`target: new`) can also say `onCreate: true`: Corvi then runs it by
-itself, once, whenever a change gets a fresh worktree — when it is created (in the wizard or from
-feedback), when a repository is added to it, when a checkout's **Create worktree** retry makes one,
-and when it is reopened — to set that worktree up. It runs only when at least one new worktree was
-made, and a repository's own `onCreate` script only when that repository's worktree is one of them:
-a checkout used in place is yours, already set up, and a worktree that was already there is not set
-up again. When one checkout fails, the worktrees made beside it are still set up, and the failed one
-is when its retry makes its worktree; a workspace script runs both times. A worktree that is there
-but whose checkout is reported as failed (it is on another branch, say) has no such retry: run the
-script from the change's menu. It runs from the change's directory, like any script, in a window of
-its own, so creating the change does not wait for it, but an agent started with the change does
-([worktrees](changes.md#what-a-new-worktree-inherits)); a repository's own script reaches its
-checkout with `{checkout}` (`cd {checkout} && …`), whatever the clone is called; `notify:
-on-failure` tells you only when it fails, as Corvi's own setup script does (`notify: true` tells you
-either way). One that is turned off, or not offered in the new change's phase, does not run, and one
-that cannot start is reported with the change's other provisioning problems without undoing the
-change. A checkout used in place never runs it: run it from the change's menu there.
+| Fields | Window | You are told |
+| --- | --- | --- |
+| `keepOpen: true` | stays | no |
+| `notify: true` | stays | when it ends |
+| `notify: true`, `keepOpen: false` | closes on success, stays on failure | when it ends |
+| `notify: on-failure` | closes on success, stays on failure | only when it fails |
 
-A script's or a prompt's key is its file's ([names, paths and keys](#the-configuration-view)). The
-same path in a more specific place hides the less specific one (repository, then workspace, then
+With `onCreate: true` (and `target: new`) Corvi also runs the script by itself to set up new worktrees:
+when a change is created, gets a repository, is reopened, or a checkout's **Create worktree** retry makes
+one. It runs once for the worktrees made then, from the change's directory, in a window of its own, so
+the change does not wait for it, but an agent started with the change does
+([worktrees](changes.md#what-a-new-worktree-inherits)). A repository's own script runs only for a new worktree of that
+repository, and reaches it with `{checkout}` (`cd {checkout} && …`).
+
+- A checkout used in place, or a worktree that was already there, is not set up: run the script from the
+  menu.
+- A checkout that fails does not hold back the others.
+- A script that is turned off, or not offered in the new change's phase, does not run. One that cannot
+  start is reported with the change's other setup problems.
+
+The same path in a more specific place hides the less specific one (repository, then workspace, then
 built-in): a checkout's `.corvi/scripts/test.script.md` replaces the workspace's
-`scripts/test.script.md`, and a workspace's `brief.prompt.md` the shipped briefing. Files at
-different paths are different files, whatever their names, and a script and a prompt never hide
-each other. A file that does not parse is marked with its reasons rather than hidden: the
-Configuration view is where it gets fixed. `corvi script files` and `corvi prompt files` show each
-file as written.
+`scripts/test.script.md`. Files at different paths are different files, and a script and a prompt never
+hide each other. `corvi script files` and `corvi prompt files` show each file as written.
 
-Scripts and prompts are Corvi's own: they are not handed to a harness as slash commands.
+Scripts and prompts are not handed to a harness as slash commands.
 
-Corvi used to call both **actions**, kept in a workspace's `actions/` folder with a `kind:` field
-(`command` or `prompt`). The first start of this version moves each workspace's
-`actions/**/*.script.md` to `scripts/` and `actions/**/*.prompt.md` to `prompts/`, at the same path
-below it, and takes the `kind:` line out of every script and prompt of the workspace. A file whose
-new place is taken stays where it is and is reported; other files in `actions/` stay. It runs once
-(`scriptsAndPromptsSplit` in the config file). A checkout's `.corvi/` is a repository's, so it is
-not changed on its own: while it still has an `actions/` folder, the change's Files tab says so
-above the tree while that repository's folder is open, and **Move them** splits it under the same rules, saying what moved
-and what stayed. Its files work where they are until then; the move is a change to the checkout
-like any other, to commit with the rest.
+A checkout whose `.corvi/` still has an `actions/` folder, from before scripts and prompts were separate,
+keeps working; **Move them**, in the change's Files tab, splits it, as a change to commit.
 
 ### Turning a file off
 
@@ -392,37 +337,22 @@ attaches says where questions go and where work is delegated. Blocks can contain
 template cannot contain itself. The inner template is found as a step file is, the most specific scope first, and a template whose inner one is
 missing or cannot be used is not offered either.
 
-On the graph editor a step that points to a file is tagged with that file and read-only, with
-**Edit step file** and **Make a copy** (which writes it out in full in this template). A step
-written out in full is tagged **copy**; **Save to catalogue…** on it writes the step file and makes
-the template point to it.
-The toolbox's **Workflows** are the other templates: drag one onto the canvas to add it as a block,
-drawn as one step with its number of steps. The inspector lists the steps in it and the outcomes it
-ends with, and offers **Open template**, which opens the inner template in the same editor (asking
-first to save unsaved edits) with **Back to** the one it came from — Save and Cancel go back there
-too — and **Write out here**, which replaces the block with the inner template's steps, framed as a
-block (`feature.plan`, and an entry under `blocks`) and edited in this template without touching the
-other one.
+On the graph editor:
 
-The other way round, Ctrl-, ⌘- or Shift-click steps of a workspace template (or draw a box
-around them with Shift held) and choose **Make a template of these steps…** in the inspector or on a
-right-click: the steps and the connections between them are saved as a new template, in the place
-the dialog says, and a block pointing to it takes their place. The connections into them become the
-block's way in, so they must all lead to one step; the ones out of them become its ways out, so each
-outcome must lead one way. Steps that cannot be one block are refused with why, before anything is
-saved. Steps that point to a file keep pointing to it in the new template. **Delete** removes all the
-chosen steps, after asking once.
+- A step that points to a file is read-only, with **Edit step file** and **Make a copy**, which writes it
+  out in this template. A step written out is tagged **copy**; **Save to catalogue…** writes the step file
+  and points to it.
+- Drag one of the toolbox's **Workflows** onto the canvas to add it as a block. **Open template** opens
+  the inner one, and **Write out here** replaces the block with its steps.
+- To turn steps into a block, select them in a workspace template (Ctrl-, ⌘- or Shift-click, or a box
+  drawn with Shift held) and choose **Make a template of these steps…**. The connections into them must
+  all lead to one step, and each outcome out of them must lead one way; otherwise it is refused with why.
+  **Delete** removes all the chosen steps, after asking once.
 
-Attaching a template copies every step into the change's workflow, so editing the change's
-workflow, or a step file later, never changes the other. The copy remembers its step file, and
-saving the workflow as a template points to that file again while the step still matches it and
-the template's scope can see it; otherwise the step is written out in full. Saving one of a
-change's steps to the catalogue makes that file the one it remembers.
-
-A block is copied as its steps, their ids starting with the block's (`feature.plan`), and the copy
-remembers the block (`block` on the steps, and an entry under `blocks` with its name, template and
-instructions). Saving the workflow as a template writes the block again while its steps and
-connections are still that template's; otherwise its steps are written out.
+Attaching a template copies every step into the change's workflow, so editing the change's workflow, or
+a step file later, never changes the other. The copy remembers its step file or block (block steps get
+ids such as `feature.plan`). Saving the workflow as a template points to that file or block again while
+it still matches and the template's place can see it; otherwise the steps are written out in full.
 
 Both are files in the [Configuration view](#the-configuration-view) (`.workflow.yaml` and
 `.step.md`). A template's `step:` and `workflow:` name a file by its name, its path or its key, and
@@ -496,27 +426,14 @@ and when a profile file is saved. The resolved view beside the editor shows the 
 item's effective state and origin, and any warnings; the same plan writes the directory the pane
 starts with.
 
-Only pi generates an environment from a profile. opencode takes only `model`, written
-`provider/model` or `provider/model#variant` (in the pane's `OPENCODE_CONFIG_CONTENT`, and on the session
-of a subagent or of a window that starts on a prompt, which is made with the model before opencode
-opens it, and whose prompt Corvi's opencode plugin submits when it is installed; the provider is
-required: a session whose model has none runs on opencode's default), and
-`claude` takes `model` and `effort` (`--model`, `--effort`, for the levels Claude Code accepts:
-`low`, `medium`, `high`, `xhigh`, `max`); every other field or level set on one of those profiles
-is shown as a warning and not passed (the skills section, which both act on, is the exception:
-[skills](#which-skills-a-pane-gets)). Claude Code keeps everything from `~/.claude` — your login,
-settings, `CLAUDE.md`, skills, plugins and MCP servers — and every Corvi pane adds Corvi's own
-plugin through `CLAUDE_CODE_PLUGIN_DIRS` ([terminals](terminals.md#agent-status-and-the-reporter-protocol)).
-A `claude` profile runs a subagent like any other; its messages are typed into the window
-([subagents](subagents.md)).
+Only pi generates an environment from a profile. The others keep everything from their own
+configuration (`~/.claude`, `~/.gemini`, opencode's) and take these fields; any other is shown as a
+warning and not passed, except the [skills section](#which-skills-a-pane-gets).
 
-`antigravity` takes `model` and `effort` the same way (`agy --model`, `--effort`, the same five
-levels), and every other field is a warning. agy keeps everything from `~/.gemini` — your login,
-settings, skills, plugins and MCP servers. agy asks whether you trust a directory it has not been
-trusted in, and every change is a new directory, so an agy window Corvi opens trusts its own
-directory for that session only (`--settings '{"trustedWorkspaces":[…]}'`, never saved); an `agy`
-you type into a pane yourself still asks. Corvi's reporter and tools come from its plugin, which
-is installed once ([terminals](terminals.md#agent-status-and-the-reporter-protocol)).
+| Harness | Fields |
+| --- | --- |
+| `opencode` | `model`, as `provider/model` or `provider/model#variant`. The provider is required: without one the session runs on opencode's default |
+| `claude`, `antigravity` | `model`, and `effort` (`low`, `medium`, `high`, `xhigh`, `max`) |
 
 **Settings → Workspace → Harness profile defaults** chooses the shell-pane and subagent defaults
 globally and per workspace; a change overrides both from **Actions → Harness profiles…**, and a
@@ -578,16 +495,11 @@ A workspace's principles and decisions live anywhere in its folder; a repository
 repository's decision may follow from a workspace's principle, but is marked: others working on the
 repository do not have it.
 
-Either opens beside a tree of every principle and decision the file sees: principles first, each
-decision under the first thing it follows from, the open one's ancestors lit. A decision takes two lines:
-its name, and under it everything it follows from, each a click away. Drag the edge between the tree and
-the editor to size them, or focus it and use the arrow keys; the button beside the filter hides the
-tree, and the rail it leaves shows it again. Both are kept for every file. Where there is no room for
-the tree beside the editor it is above it, with no edge to drag; hiding the docs makes room.
-Type to filter, or `/`; ↑ and ↓ move, ← and → fold and unfold, Enter opens. The card edits the
-fields, each `from` with its reason; **Add child decision…** makes a decision that follows from
-the open one. A `from` that names nothing or several, a missing reason, and a cycle are marked on
-the file. Renaming a file rewrites every `from` that names it, when you say so.
+Either opens beside a tree of every principle and decision the file sees, each decision under the first
+thing it follows from, with everything it follows from under its name. Drag the edge between the tree
+and the editor to size them; the button beside the filter hides the tree. The card edits the fields;
+**Add child decision…** makes a decision that follows from the open one. A `from` that names nothing or
+several, a missing reason, and a cycle are marked on the file.
 
 A repository can check its tree and write a one-line-per-node map of it for agents to read first:
 Corvi's own does this with `bun run principles` (`docs/principles/README.md`), which also notes the
@@ -611,20 +523,11 @@ Read the pull requests merged since the last tag, …
 
 `name` is the folder's name: lowercase letters, digits and single hyphens, at most 64 characters.
 `description` is required, at most 1024 characters. A skill that breaks either is marked in the
-tree with why, and no pane gets it. A `SKILL.md` opens in an editor of its own: its fields are
-documented beside it and can be edited in a form, and what is wrong with it (a `name` that is not
-the folder's among it) is said while you type. Renaming a skill's folder in the tree rewrites its
-`name` to match.
-
-A pane's skills are links to the skill folders, so an edit needs nothing regenerated: the agent
-reads the skill as it is when it next reads it (one already running may have read its description
-at start). A skill added or removed changes which skills a pane is given, from its next start.
+tree with why, and no pane gets it. Renaming a skill's folder in the tree rewrites its `name`.
 
 A workspace's skills are in its configuration folder, in any folder you like
 (`skills/release-notes/`, `team/review/`); a repository's are in its checkout's `.corvi/`, edited in
-the change's **Files** tab. In the tree a skill's folder is one item with the skill's icon, and
-opening it opens its `SKILL.md`; the folder still opens to show the skill's own files, which are
-not configuration (a `.prompt.md` in a skill's folder is the skill's, not a prompt). **New → skill**
+the change's **Files** tab. The other files in a skill's folder are the skill's own, not configuration (a `.prompt.md` there is not a prompt). **New → skill**
 in a folder's menu makes a folder of the name you type with a starting `SKILL.md`.
 
 Two skills of one name in one place are both marked, and neither is given to a pane. A repository's
@@ -640,10 +543,7 @@ program keeps on the machine that serves the workspace — `~/.claude/skills` (o
 `$CLAUDE_CONFIG_DIR/skills`), pi's `~/.pi/agent/skills` and `~/.agents/skills` — and those in a
 repository's `.claude/skills`: for a workspace, the repositories its changes use; in the Files tab,
 the change's checkouts. A name the folder has already is shown and not offered. The ones you pick
-are copied, a linked skill as the files it leads to, and the first copy opens.
-
-A copy is the workspace's own from then on: Corvi does not remember where it came from, and an
-update to the original does not reach it.
+are copied, and an update to the original does not reach the copy.
 
 ### Which skills a pane gets
 
@@ -696,7 +596,8 @@ asks for `harness: opencode` while the default runs `pi` gets `builtin:opencode`
 error. `model` and `effort` are passed to the resolved profile and are checked loosely, because a
 model catalog changes with the harness. The rest of a profile's harness fields overlay the profile
 it is based on. `phases` limits when the profile is offered: a profile that names its phases is
-only offered in them, and `enabled: false` turns it off ([turning a file off](#turning-a-file-off)). The body is the initial prompt; `create` sends it rendered, with the same
+only offered in them, and `enabled: false`
+[turns it off](#turning-a-file-off). The body is the initial prompt; `create` sends it rendered, with the same
 facts as a prompt (`{id}`, `{title}`, `{branch}`, `{plan}`, `{state}`, `{dir}`, `{repos}`) plus
 `{prompt}`, which the delegating task text fills in — or, without it, the task is appended as a
 final `## Task` section. An absent or empty task fills `{prompt}` with "Please await your initial
@@ -729,9 +630,8 @@ that variable. A workspace's own decision offers **use Global's**, which drops i
 again. Each save keeps the file it replaces as `config.json.bak` beside it — one generation,
 owner-only — so a save that went wrong is a copy away from undone.
 
-Leaving the settings page with unsaved edits asks first — **Save and leave**, **Discard and
-leave**, or **Stay**. Browser Back is held by the same question as clicking away. Reloading the
-page is not: the draft lives only in the page.
+Leaving the settings page with unsaved edits asks first: **Save and leave**, **Discard and leave**, or
+**Stay**. Reloading the page does not ask, and loses them.
 
 The server validates paths, workspace names/IDs, environment names, and worktree-copy names at
 both scopes. Relative location paths and entries such as `../.ssh` in `worktreeCopy` are refused.
@@ -742,20 +642,14 @@ Saving preserves unrecognized file keys rather than discarding content from anot
 GitHub and Azure DevOps use your CLI credentials (`gh auth login`, `az login`). Jira uses its
 configured email and API token over HTTP basic authentication.
 
-A remote workspace's device token is a credential too. It lives in `config.json`, owner-only.
-Every **read** of it is masked — the settings view and `GET /api/workspaces` carry a mask, and the
-page is never handed the stored value. It is handed over exactly once, when it is obtained: the
-settings editor's **Pair** calls the pairing helper (`POST /api/workspaces/pair-remote`), which
-redeems a code on the remote and returns the raw token for the editor to store, and the
-gateway/CLI obtain one through `POST /api/devices/pairing-codes/redeem`. A mask (or an omitted
-token) keeps the stored one only while `remote.url` and `remote.workspace` are unchanged; changing
-the target drops it, and the workspace has to be paired again. Treat `config.json` as a secret
-when a remote workspace is configured, exactly as with a Jira token.
+`config.json` can hold secrets: a Jira token, and the device token of each remote workspace. It is saved
+with owner-only permissions (`0600`), and the page only ever receives a mask. Never share the file or an
+unredacted log as a bug report.
 
-A Jira `token` in settings takes precedence over the variable named by `tokenEnv` (default
-`JIRA_API_TOKEN`). The client receives a mask, not the stored token. Leaving the mask unchanged
-preserves it; clearing the field returns to the environment-variable fallback. Config saves use
-owner-only permissions (`0600`). Never share this file or an unredacted log as a bug report.
+- A Jira `token` in settings takes precedence over the variable named by `tokenEnv` (default
+  `JIRA_API_TOKEN`). Leaving the mask unchanged keeps it; clearing the field returns to the variable.
+- A device token is kept only while `remote.url` and `remote.workspace` are unchanged. Changing either
+  drops it, and the workspace has to be paired again.
 
 The root `extensionSettings.jira` is the default site. Workspace settings override it field by
 field: `server`, `email`, `project`, `board`, `token`, and `tokenEnv`. A workspace with its own
@@ -800,45 +694,27 @@ single workspace (the common case) is unaffected.
 
 ### Remote workspaces that are unavailable
 
-An unreachable remote workspace is not hidden and does not empty the page. The workspace menu and
-the selected workspace's label suffix it **(Unavailable)**; the retained changes stay in the
-navigation column without a suffix of their own. Choosing it keeps
-the last answer that arrived. A banner across the top of the content names it — `<name> is
-unavailable: <reason>` — with two controls: **Retry now** asks for an immediate check of that
-workspace, and **Local settings** opens Settings, which is local and reaches no remote.
+An unreachable remote workspace stays in the workspace menu, marked **(Unavailable)**, and its last
+successfully read data stays readable, marked stale and read-only. A banner names it and the reason,
+with **Retry now** (check this workspace immediately) and **Local settings** (which reaches no remote).
 
-While a remote is unavailable, Corvi keeps the last successfully read data in memory and marks it
-stale: the overview cards and the change header carry the stale marker, and the banner names the
-source; every other retained surface — the change list, plan and notes documents, dashboard
-cards, windows and subagent sessions — stays readable and read-only under that banner. Nothing is
-emptied and nothing is invented — the retained data is the last answer, not a current one.
+Nothing is sent to the remote meanwhile, and nothing is queued or replayed when it returns:
 
-Every call to the remote goes through a gate that refuses while the workspace is away, so no
-request is made: no mutation is queued for the unavailable workspace and nothing is replayed when
-it returns. Editors (the plan, notes and a change's rename field) hold their text and their
-saves; the phase selector and the action menus are disabled; a remote terminal closes its browser
-connection instead of feeding input to a shell it cannot reach. Local work — the local server, its
-terminals, and Settings — is untouched.
+- Editors hold their text without saving it, and the phase selector and action menus are disabled.
+- A terminal disconnects instead of taking input for a shell it cannot reach.
+- A save that never left the browser is reported as unsent. A write that may have reached the remote is
+  reported as an unknown outcome: check before repeating it.
 
-Recovery is automatic: the background health check keeps trying, and when the workspace answers
-again the retained data is re-read in place, without a reload and without changing which page you
-are on. **Retry now** just asks for that check immediately. A save that never left the browser is
-reported as unsent rather than sent later, and a write that may have reached the remote before the
-target changed is reported as an unknown outcome rather than replayed.
+Corvi keeps checking, and when the workspace answers the data is re-read in place. A draft is saved when
+you go on editing or save it yourself. Local work is not affected.
 
-A remote capability is bound to the exact target it was acquired for: the workspace's `url`,
-`remote.workspace` and token, together with the target's generation — an opaque random value the
-server mints whenever the target changes, never derived from the credential. Changing the target
-does not carry anything across — the old target's cached data, in-flight reads and queued writes
-are retired, and a request or a save still holding the old capability is refused as belonging to a
-changed target rather than reaching the new one. Each target has its own cache, so the same change
-id on two targets is two different changes.
+Changing a workspace's `url`, `workspace` or token starts over: cached data, reads and unsaved writes for
+the old target are dropped rather than sent to the new one.
 
 #### What the reason means
 
 The banner's sentence is the diagnosis, and which sentence it is tells you where to look. The health
-check opens `<remote.url>/api/events` with the workspace's token, so the reachability it tests is
-available from any machine on the tailnet — without a token, which is why `401` here is the good
+check opens `<remote.url>/api/events` with the workspace's token. You can run the same check from any machine on the tailnet; without a token, `401` is the good
 answer:
 
 ```bash
@@ -854,9 +730,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://other-machine.tailnet.ts.net/a
 | `the remote refused this device token` (curl: `401`) | Something is serving. With a token, the remote does not accept it: it was revoked, or the remote was re-paired. | The remote's **Settings → Remote → Devices**, then re-pair this workspace. |
 | `the remote stopped sending events` | The stream opened and then went quiet past the stall bound. | The remote's network, then the remote itself. |
 
-Two of these are the same publication seen from both sides, and are worth reading together: a
-published server whose app is closed answers 502, while a server nobody published refuses the
-connection. Neither is Corvi guessing — each is what the socket or the proxy said.
+A published server whose app is closed answers 502; a server nobody published refuses the connection.
 
 The workspace switcher filters changes and available features. **All work** is a filter, not a
 workspace. With no configured workspace, Corvi supplies a default. Changes without a recorded
@@ -870,8 +744,7 @@ provides switches, so manual editing is optional.
 
 `env` values are applied to the scope's CLI operations, with `~` expanded for paths. This allows
 separate GitHub accounts or Azure logins in simultaneous workspaces. Requests about a change use
-that change's workspace; other views use the selected workspace. Cached answers must remain
-separate for different contexts and credentials.
+that change's workspace; other views use the selected workspace.
 
 ## Environment overrides
 
@@ -909,11 +782,9 @@ There are two loopback listeners, and the difference between them is trust:
   port `4110`), that `tailscale serve` publishes on the tailnet as
   `https://<machine>.<tailnet>.ts.net`. Every request to it must present a paired device token,
   as an `Authorization: Bearer` header (the gateway and CLI) or an `HttpOnly`, `Secure`,
-  `SameSite=Strict` cookie (the remote page). Two routes are the exception —
-  `POST /api/devices/pairing-codes/redeem` and `POST /api/devices/pair` — because pairing happens
-  before a token exists.
+  `SameSite=Strict` cookie (the remote page). Only the two pairing routes
+  work without one.
 
-Trust is therefore a property of the listener, not of the peer address: through `tailscale serve`
-the server sees every connection from `127.0.0.1`. A paired device acts as you — full access,
+A paired device acts as you — full access,
 the same trust the local listener already has — so pair only devices you control, and revoke one
 under Settings → Remote → Devices when it is lost. See [install](install.md#remote-access) for the setup.

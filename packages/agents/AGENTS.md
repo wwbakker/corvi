@@ -15,29 +15,14 @@ profile's fields are the contract; a harness's generator writes the files, the s
 
 ## Public entrypoints
 
-- `./subagent-profile`, `./fields`, `./subagent-profile-discovery`: subagent profiles, and both
-  profile kinds' field specs (`subagentProfileFields`, `harnessProfileFields`) that the docs panel,
-  the form and the text editor's completion read
-- `./harness-profile`, `./harness-profile-fields`, `./harness-profile-discovery`: harness-profile
-  vocabulary, discovery, chains and warnings
-- `./harness`, `./instance`, `./presenter`, `./transcripts`: what every harness shares (the bytes
-  that type a turn into a pane, a pasted prompt), instances and their derived state, and the
-  transcripts service with its pure helpers
-- `./harnesses`: the harness contract (`HarnessImplementation`), `harnessRegistry` (which builds
-  a registry from a list of implementations, the default first) and the shell helpers the
-  implementations share. This package knows no harness: each one's implementation lives in its own
-  integration (`integrations/<harness>/harness`, `@corvi/<harness>-harness`), and the server's
-  registry (`apps/server/src/harnesses/registry.ts`) lists them
-- `./skills`: Corvi's skills — what a `SKILL.md` must say, which skill of a name is given, and
-  which a pane gets for each mode of a profile's skills section (`selectCorviSkills`,
-  `ownSkillsOf`)
-- `./environment-generation`, `./paths`: what a harness with a generated environment shares —
-  scope roots, the generated and state directories, the resolved view's types, path entries and
-  their resolution
-- `./node`: profile readers, the instance store, the transcripts layer over the harnesses' stores
-  (`transcriptsLayer`), Corvi's MCP server for a pane, the global extension links, and the file
-  helpers the implementations share (atomic writes, transcript files), and the folder a pane's
-  Corvi skills are handed over in (`writeSkillsDelivery`)
+- `./subagent-profile`, `./harness-profile`, their `-discovery` modules, `./fields` and
+  `./harness-profile-fields`: the two profile kinds, finding their files, and their field specs
+- `./harness`, `./instance`, `./presenter`, `./transcripts`: what every harness shares
+- `./harnesses`: the harness contract (`HarnessImplementation`) and the registry built from a list of
+  implementations
+- `./skills`: what a `SKILL.md` must say, and which skills a pane gets
+- `./environment-generation`, `./paths`: what a harness with a generated environment shares
+- `./node`: profile readers, the instance store, transcripts, skills delivery and file helpers
 
 ## Adding a harness
 
@@ -60,8 +45,11 @@ generated environment from `GenerateOptions.corviSkills`; `skills.ownFolders` sa
 skills are, for "Import skill…".
 The test harness in `test/support/echoHarness.ts` is the smallest complete one.
 
+The server's registry is the only application source that imports a harness package (tests may).
+
 ## Invariants
 
+- A built-in harness profile (`profiles/*.harness.md`) is a chain end.
 - Parsing is pure and total; discovery skips a malformed file with its reasons.
 - The shipped subagent profiles, and each harness's built-in profiles, are read where they ship, as the built-in source, by
   file name (`builtin:reviewer`).
@@ -77,7 +65,3 @@ The test harness in `test/support/echoHarness.ts` is the smallest complete one.
 - Writes are atomic per file and symlinks are swapped by rename.
 - A harness's copied transcripts read without its store (`transcripts.copies`), so an archive
   stays readable on a machine where that harness is no longer used.
-
-## Verification
-
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`.

@@ -42,7 +42,7 @@
  *
  * Against an isolated instance, never the installed app: a change page opens a terminal, and a
  * change's checkout is where the typed commands run. Chromium because that is what the app is —
- * the window is Electron, and Electron is Chromium (docs/manual/interface.md). A window that other
+ * the window is Electron, and Electron is Chromium (docs/guides/testing.md). A window that other
  * windows cover stops painting, and the capture then serves a stale frame; the launch flags keep it
  * compositing, and `CORVI_HEADED=1` opens it as a real window for the cases that still come out
  * stale. Read a shot against what you expect to see before trusting it.

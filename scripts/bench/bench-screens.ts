@@ -10,7 +10,7 @@
  * `--attach` keeps that many pages open for a viewed/unviewed comparison; the default measures
  * unviewed screens only.
  *
- * Run: `bun scripts/bench-screens.ts [--sessions 8] [--attach 0] [--seconds 8] [--cadence 1000]
+ * Run: `bun scripts/bench/bench-screens.ts [--sessions 8] [--attach 0] [--seconds 8] [--cadence 1000]
  * [--trace-ms 1000] [--profile]`.
  * Everything lives in a temp dir and is removed at the end; the host is stopped with it. The
  * cadence/trace intervals are shortened from production (5 s) so one run observes several

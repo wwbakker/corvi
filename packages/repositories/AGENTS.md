@@ -16,14 +16,8 @@ presentation, or safety assessment for deletion.
 
 ## Public entrypoints
 
-- `@corvi/repositories`: the `Repositories` capability, `CheckoutInspection`, and its errors.
-- `@corvi/repositories/git`: the Git adapter port (`Service`, value types, `OperationError`).
-- `@corvi/repositories/node`: the real Git and process layers, with nothing left to provide.
-
-## Dependencies
-
-`@corvi/contracts` and `effect`. `node:*` imports live only under `src/node/`; the capability
-entrypoint stays platform-free.
+- `@corvi/repositories`: the `Repositories` capability, platform-free
+- `./git`: the Git adapter port; `./node`: the real Git and process layers
 
 ## Invariants
 
@@ -52,7 +46,3 @@ entrypoint stays platform-free.
 - `fastForwardBranch` is the only way a checkout moves forward: fast-forward exactly, `LeftAlone`
   with git's own reason otherwise — never a reset, never a rebase. A dirty checkout git refuses
   to clobber is `LeftAlone`; a clean one that could have moved and did not is an error.
-
-## Verification
-
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`.

@@ -883,3 +883,57 @@ test("what a comment or a guide names in backticks is there: a moved file or an 
     "docs/guides/x.md:1: `@corvi/contracts/old` is not an entry @corvi/contracts exports",
   ]);
 });
+
+test("a relative link in a guide names a file that exists, and a heading in it", async () => {
+  const guide = [
+    "# Guide",
+    "[a file](other.md), [a folder](../guides/), [a heading](other.md#what-it-is-2-parts),",
+    '[a repeated one](other.md#again-1), [here](#guide), [titled](other.md "Other"), [a URL](https://x.test/#y)',
+    "and [a route](/settings).",
+    "[gone](gone.md)",
+    "[no heading](other.md#nowhere) and [none here](#nor-here)",
+    "[too many](other.md#again-2) and ![a picture](../images/gone.png)",
+    "Shown as code: `[x](code.md)` and ``[y](`code`.md)``.",
+    "```md",
+    "[x](fenced.md)",
+    "## Not a heading",
+    "```",
+    "[a heading in code](#not-a-heading)",
+    "- A list:",
+    "    ```md",
+    "    [x](nested.md)",
+    "    ```",
+    "[escaped](a%20b.md), [not an escape](50%.md), [with a picture](other.md#-pictured)",
+    "[gone too](60%.md)",
+    "",
+  ].join("\n");
+  const root = await writeFixture(
+    "links",
+    { packages: { "@corvi/contracts": { dependsOn: [] } } },
+    [
+      {
+        ...contractsPackage({ "changes.ts": "// [not read](gone.md)\nexport const x = 1;\n" }),
+        elsewhere: { "AGENTS.md": "[moved](../../docs/guides/moved.md)\n" },
+      },
+    ],
+    {
+      "AGENTS.md": "[the guide](docs/guides/x.md#guide)\n",
+      "docs/guides/x.md": guide,
+      "docs/guides/other.md":
+        "# What `it` is: 2 parts\n\n## Again\n\n## [Again](x.md)\n\n## ![icon](x.png) Pictured\n",
+      "docs/guides/a b.md": "",
+      "docs/guides/50%.md": "",
+      "docs/guides/x.png": "",
+    },
+  );
+  expect(checkArchitecture(root)).toEqual([
+    "packages/contracts/AGENTS.md:1: the link `../../docs/guides/moved.md` names no file",
+    "docs/guides/x.md:5: the link `gone.md` names no file",
+    "docs/guides/x.md:6: the link `other.md#nowhere` names no heading of other.md",
+    "docs/guides/x.md:6: the link `#nor-here` names no heading of this file",
+    "docs/guides/x.md:7: the link `other.md#again-2` names no heading of other.md",
+    "docs/guides/x.md:7: the link `../images/gone.png` names no file",
+    "docs/guides/x.md:13: the link `#not-a-heading` names no heading of this file",
+    "docs/guides/x.md:19: the link `60%.md` names no file",
+  ]);
+});

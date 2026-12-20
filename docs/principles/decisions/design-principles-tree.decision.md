@@ -3,10 +3,8 @@ summary: "Design choices trace back to a few root principles in `*.principle.md`
 from:
   - id: native-agent-based-development
     because: "Agents reason from the map and the relevant cards instead of guessing or asking the user each time."
-  - id: local-reasoning
-    because: "A card says why a choice was made and, where it matters, in what context, so a reader can judge it without its history."
-  - id: typed-configuration-files
-    because: "Principles and decisions are two more typed files: discovered, referenced, renamed and edited like the others."
+  - id: simplicity
+    because: "Frontmatter is a simple way for both agents and users to read, and it's consistent with the other configuration files."
 context: >
   Guidance had been spread over AGENTS.md, guides, decision records, review prompts and unwritten
   conventions, mostly saying what the rules are without why.
@@ -17,6 +15,3 @@ Three levels: the generated [map](../README.md) (one line per node), the cards (
 
 `context` is optional: a choice that follows from its parents alone has none, and a required one would be filled with words that say nothing. Only a node with a context is due a review.
 
-## Trade-off
-
-A rule's reason now has a home of its own, beside the guide that states the rule: a guide change may need its card updated too.
