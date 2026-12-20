@@ -544,6 +544,7 @@ bun run sandbox:server --stop <root>  # end it, from anywhere
 bun run shot                      # the same surfaces on a running instance
 bun run shot settings --click '.settings-tree .node:text-is("Ideation")'  # one, in a state
 bun run shot:fake <route> --click <selector>  # one surface against the page tests' fake
+bun run shot:manual               # retake this manual's pictures
 bun run app:permissions
 bun run app:run
 bun run app:drive
@@ -627,9 +628,13 @@ fake had no answer for is named on stderr. `--theme <id>` (`dusk`, `ultramarine`
 `shots/fake/`) round it out. It is stub data with the page tests' stub terminal and fallback fonts:
 a picture of a component, not of the app.
 
-The pictures in this manual (`docs/images/`) are `bun run shot overview change-dashboard
-change-terminal settings-appearance` against a `bun run sandbox:server --empty` given two ideas and
-one change with example names. Retake them when a change to the interface makes them wrong.
+`bun run shot:manual` retakes the pictures in this manual (`docs/images/`). Run it when a change to
+the interface makes them wrong, and look at them before you commit them. It starts a sandbox of its
+own, gives it two ideas and one change with example names, captures four surfaces, and stops the
+sandbox. The GitHub and Azure DevOps extensions are off, because their cards fail without a login, and
+the terminal has a plain prompt instead of yours. `--out <dir>` writes the pictures somewhere else. When a
+surface does not arrive, the command fails and names it, and the old pictures stay as they were. The
+browser tests run it, so a change that breaks it fails its own checks.
 
 No command keeps a baseline, and no picture gates a merge: a person reads them and decides. What CI
 checks (`screens --check`) is that each surface arrives, not how it looks. They

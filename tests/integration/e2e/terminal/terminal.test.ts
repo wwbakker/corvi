@@ -147,6 +147,15 @@ type TerminalLayout = {
   readonly gridWidth: number;
   readonly gridRight: number;
   readonly hostRight: number;
+  readonly paddingRight: number;
+  /** How far the grid's nearest edges are from the host's, and how round the host's corner is. */
+  readonly inset: {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  };
+  readonly cornerRadius: number;
   readonly scrollbar: {
     readonly classes: string;
     readonly position: string;
@@ -191,6 +200,14 @@ const terminalLayout = (page: Page): Promise<TerminalLayout | null> =>
       gridWidth: gridRect.width,
       gridRight: gridRect.right,
       hostRight: hostRect.right,
+      paddingRight: parseFloat(elementStyle.paddingRight) || 0,
+      inset: {
+        left: gridRect.left - hostRect.left,
+        top: gridRect.top - hostRect.top,
+        right: hostRect.right - gridRect.right,
+        bottom: hostRect.bottom - gridRect.bottom,
+      },
+      cornerRadius: parseFloat(hostStyle.borderTopLeftRadius) || 0,
       scrollbar:
         bar && barStyle && barRect
           ? {
@@ -1342,7 +1359,16 @@ test.skipIf(!usable)(
     // scrollbar strip (~14px) was reserved, so the leftover was the strip plus the remainder.
     expect(layout!.cols * layout!.cellWidth).toBeLessThanOrEqual(layout!.contentWidth);
     // Measure the leftover on the rendered rects, not by re-deriving the fit's own arithmetic.
-    expect(layout!.hostRight - layout!.gridRight).toBeLessThan(layout!.cellWidth + 1);
+    expect(layout!.hostRight - layout!.paddingRight - layout!.gridRight).toBeLessThan(layout!.cellWidth + 1);
+    // The host's corners are round and clip what reaches into them: each corner of the grid is
+    // within the radius of the rounding's centre, or the first character would be cut.
+    const { inset, cornerRadius } = layout!;
+    expect(cornerRadius).toBeGreaterThan(0);
+    for (const across of [inset.left, inset.right])
+      for (const down of [inset.top, inset.bottom])
+        expect(
+          Math.hypot(Math.max(0, cornerRadius - across), Math.max(0, cornerRadius - down)),
+        ).toBeLessThanOrEqual(cornerRadius);
     // The scrollbar is an absolute overlay, its left edge over the grid rather than in a strip
     // beside it, and its box inside the host's right edge.
     expect(layout!.scrollbar).not.toBeNull();
