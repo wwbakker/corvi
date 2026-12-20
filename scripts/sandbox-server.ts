@@ -48,6 +48,7 @@ import type { TerminalStatusDto, TerminalWindowDto } from "@corvi/contracts/api"
 import { followServerUrl, serverEnv } from "@corvi/test-support/server";
 import { pidAlive, testTempBase } from "@corvi/test-support/temp";
 import { HostClient } from "@corvi/terminals/node/host-client";
+import { createChange } from "./create-change.ts";
 import { cleanupOnce, installSignalCleanup } from "./run-lifecycle.ts";
 
 const USAGE =
@@ -280,25 +281,13 @@ const seed = async (url: string, root: string): Promise<void> => {
   await run(["git", "add", "."], repo, identity);
   // A kept root whose seeding failed after this has the commit already: nothing is left to add.
   await run(["git", "commit", "-q", "--allow-empty", "-m", "init"], repo, identity);
-  const response = await fetch(`${url}/api/changes`, {
-    method: "POST",
-    body: JSON.stringify({
-      id: SEEDED,
-      title: "A change to look at",
-      branch: SEEDED,
-      checkouts: [{ path: repo, location: "new", branch: { kind: "change" } }],
-      workflow: "feature",
-    }),
+  await createChange(url, {
+    id: SEEDED,
+    title: "A change to look at",
+    branch: SEEDED,
+    checkouts: [{ path: repo, location: "new", branch: { kind: "change" } }],
+    workflow: "feature",
   });
-  if (!response.ok) throw new Error(`seeding ${SEEDED} failed: ${response.status} ${await response.text()}`);
-  // Created is not provisioned: a checkout that could not be made is reported in the answer.
-  const answer = (await response.json()) as {
-    provision?: { integration: string; ok: boolean; error?: string }[];
-  };
-  for (const step of answer.provision ?? []) {
-    if (!step.ok)
-      throw new Error(`provisioning ${SEEDED} failed in ${step.integration}: ${step.error ?? ""}`);
-  }
 };
 
 /** One window on the seeded change per state, reported through the routes an agent's window and its

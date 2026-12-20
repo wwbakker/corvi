@@ -59,7 +59,7 @@ const WINDOW = {
   activePane: "s-1",
 } as const satisfies TerminalWindow;
 
-const NOTICE: Notice = { change: "PROJ-1681", window: "w-1", label: "Build", sound: true };
+const NOTICE = { change: "PROJ-1681", window: "w-1", label: "Build", sound: true } as const satisfies Notice;
 
 test("a change's identity for suppression is its source as well as its id", () => {
   const onScreen = {
@@ -134,4 +134,19 @@ test("hyphens in ids do not collide two notices' banner keys", () => {
   expect(key(first)).not.toBe(key(second));
   // The same notice repeats its own key: a repeat replaces its banner rather than stacking one.
   expect(key(first)).toBe(key({ ...first }));
+});
+
+test("an event that is not about a window is its own sentence, with a place only when it has one", () => {
+  const created: Notice = { kind: "change.created", level: "silent", label: "A was created", sound: false };
+  expect(noticeText(created)).toEqual({ title: "A was created", body: "" });
+  expect(hostNotice(created, noticeText(created))).toMatchObject({ subtitle: "", change: "", window: "" });
+  const remote: Notice = { ...created, change: "A", source: "remote-client", note: "why" };
+  expect(noticeText(remote).body).toBe("why");
+  expect(hostNotice(remote, noticeText(remote)).subtitle).toBe("remote-client · A");
+  // Two kinds of one change do not replace each other's banner; the same kind does.
+  const key = (notice: Notice): string => hostNotice(notice, noticeText(notice)).id;
+  expect(key({ ...created, kind: "change.completed" })).not.toBe(key(created));
+  expect(key({ ...created, label: "again" })).toBe(key(created));
+  // A window's own kinds keep the words they had.
+  expect(noticeText({ ...NOTICE, kind: "agent.done", reason: "done" }).body).toBe("done");
 });

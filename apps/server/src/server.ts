@@ -11,6 +11,9 @@ import {
 } from "./capabilities/runtime.ts";
 import { installRouteRuntime } from "./capabilities/effect/run.ts";
 import { closeEvents, eventsRoutes } from "./capabilities/bus.ts";
+import { eventLogRoutes } from "./event-log/routes.ts";
+import { keepEventLog } from "./event-log/server/ended.ts";
+import { eventsWritten } from "./event-log/server/record.ts";
 import { dropHeldStarts } from "./change-workflow/server/held-start.ts";
 import { serve, type ServerWebSocket } from "./capabilities/serve.ts";
 import { installLogStamps, logAnswered } from "./capabilities/serverLog.ts";
@@ -143,6 +146,7 @@ const routes: Record<string, unknown> = {
   ...devicesRoutes,
   ...gatewayRoutes,
   ...eventsRoutes,
+  ...eventLogRoutes,
   ...availabilityRoutes,
   ...integrationRoutes,
   ...powerRoutes,
@@ -288,6 +292,9 @@ await inAppScope(
     // them: no request is accepted while the services behind it are being torn down.
     yield* Effect.addFinalizer(() => Effect.sync(() => server.stop()));
     yield* Effect.addFinalizer(() => Effect.sync(() => remoteAccess.stop()));
+    // What is recorded on the way down is still written.
+    yield* Effect.addFinalizer(() => Effect.promise(eventsWritten));
+    yield* Effect.forkScoped(keepEventLog);
     yield* remoteAccess.reconcile();
     yield* Effect.addFinalizer(() => Effect.sync(() => remoteEvents.stop()));
     yield* remoteEvents.reconcile();

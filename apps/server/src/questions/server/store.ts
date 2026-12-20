@@ -33,6 +33,7 @@ import {
   type QuestionsRefusal,
   type Ruled,
 } from "../model.ts";
+import { recordEvent } from "../../event-log/server/record.ts";
 
 /** The name the questions file has in a change's directory. */
 export const QUESTIONS_FILE = "questions.json";
@@ -103,6 +104,8 @@ export const viewOf = (file: QuestionsFile): ChangeQuestionsDto => ({
 export const questionsOf = (change: Change): Effect.Effect<ChangeQuestionsDto, InternalError> =>
   Effect.map(readQuestionsFile(change), viewOf);
 
+const counted = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
 export const ask = (
   change: Change,
   asks: readonly QuestionAskDto[],
@@ -112,7 +115,15 @@ export const ask = (
     update(change, (file) =>
       askQuestions(file, asks, { ...(session === undefined ? {} : { session }), at: now() }),
     ),
-    (applied) => applied.asked,
+    (applied) => {
+      recordEvent({
+        kind: "question.asked",
+        change: change.id,
+        title: counted(applied.asked.length, "question") + " asked",
+        detail: applied.asked.map((one) => one.header).join(", "),
+      });
+      return applied.asked;
+    },
   );
 
 /** The user's answers, together. Answers how the questions stand, and whether any answer is
@@ -123,7 +134,16 @@ export const answer = (
 ): Effect.Effect<{ readonly view: ChangeQuestionsDto; readonly changed: boolean }, QuestionsFailure> =>
   Effect.map(
     update(change, (file) => answerQuestions(file, answers, now())),
-    (applied) => ({ view: viewOf(applied.file), changed: applied.changed.length > 0 }),
+    (applied) => {
+      const changed = applied.changed.length;
+      if (changed > 0)
+        recordEvent({
+          kind: "question.answered",
+          change: change.id,
+          title: counted(changed, "question") + " answered",
+        });
+      return { view: viewOf(applied.file), changed: changed > 0 };
+    },
   );
 
 export const withdraw = (change: Change, id: number): Effect.Effect<QuestionDto, QuestionsFailure> =>

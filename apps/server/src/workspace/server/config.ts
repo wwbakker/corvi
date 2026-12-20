@@ -252,6 +252,7 @@ export function readConfig(): Config {
       }),
     ),
     notificationSound: resolveSetting({ global: file.notificationSound, fallback: true }),
+    notifications: file.notifications ?? {},
     contextMenu: resolveSetting({ global: file.contextMenu, fallback: true }),
     terminalLinkClick: linkClickOf(file.terminalLinkClick),
     pageLinkClick: linkClickOf(file.pageLinkClick),

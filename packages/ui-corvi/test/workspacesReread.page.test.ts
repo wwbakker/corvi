@@ -1,13 +1,16 @@
 import { expect, test } from "bun:test";
+import type { Locator, Page } from "playwright";
 import type { WorkspacesResponseDto } from "@corvi/contracts/api";
 import type { RemoteAvailabilitySnapshotDto } from "@corvi/contracts/availability";
 import { until } from "@corvi/test-support/wait";
+import { answers, change, settings } from "./page/answers.ts";
 import { usePageHarness } from "./page/harness.ts";
 
 /**
  * A failed read of the workspace list is read again: the page's sources (which remote workspaces
  * it reads changes from) and the workspace switcher both recover without a settings save or a
- * page reload. The wait between reads is `reread.test.ts`'s.
+ * page reload. So is a failed read of one source's changes, while the source stays reachable. The
+ * wait between reads is `reread.test.ts`'s.
  */
 const { usable, open, fake } = await usePageHarness("workspaces-reread");
 
@@ -87,6 +90,124 @@ test.skipIf(!usable)(
     // Its tree names the workspaces, from the same answer.
     await page.locator(".configuration-tree").getByText("Local", { exact: true }).waitFor();
     expect(workspaceReads()).toBe(mounted);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a remote's changes that could not be read are read again, with no event asking for it",
+  async () => {
+    // More reads fail than the page makes by itself as it mounts. The remote stays available and
+    // nothing is pushed, so only repeats of the read get past them.
+    const FAILING_READS = 3;
+    let reads = 0;
+    const page = await open("/", {
+      answers: {
+        "/api/workspaces": workspaces,
+        "/api/remotes/availability": availability,
+        "/remote/remote/api/terminals": {},
+        "/remote/remote/api/power": { phase: "disarmed", agents: [] },
+        "/remote/remote/api/workflow-pointers": answers["/api/workflow-pointers"],
+        "/remote/remote/api/changes/FAR-1/summary": answers[`/api/changes/${change.id}/summary`],
+      },
+      handle: (request) => {
+        if (request.path !== "/remote/remote/api/changes") return undefined;
+        reads += 1;
+        return reads <= FAILING_READS
+          ? Response.json({ error: "the remote did not answer" }, { status: 500 })
+          : [{ ...change, id: "FAR-1", branch: "far-1", title: "Far change", workspace: "remote" }];
+      },
+    });
+    await page.getByRole("button", { name: "Far change" }).waitFor();
+    expect(reads).toBeGreaterThan(FAILING_READS);
+  },
+  60_000,
+);
+
+/** The page with a remote whose changes always fail, once the waits between its reads are the
+ * repeat's. `leave` takes the remote out of the workspace list, and `expectNoMoreReads` looks past the
+ * moment the next repeat was due. */
+const withFailingRemote = async (
+  path: string,
+): Promise<{
+  readonly page: Page;
+  readonly leave: () => void;
+  readonly expectNoMoreReads: () => Promise<void>;
+}> => {
+  let listed: WorkspacesResponseDto = workspaces;
+  const readAt: number[] = [];
+  const page = await open(path, {
+    answers: {
+      "/api/remotes/availability": availability,
+      "/remote/remote/api/terminals": {},
+      "/remote/remote/api/power": { phase: "disarmed", agents: [] },
+      "/remote/remote/api/pages": answers["/api/pages"],
+      "/remote/remote/api/questions": answers["/api/questions"],
+    },
+    handle: (request) => {
+      if (request.path === "/api/workspaces") return listed;
+      if (request.path === "/api/settings") return settings;
+      if (request.path !== "/remote/remote/api/changes") return undefined;
+      readAt.push(performance.now());
+      return Response.json({ error: "the remote did not answer" }, { status: 500 });
+    },
+  });
+  const lastWait = (): number => (readAt.at(-1) ?? 0) - (readAt.at(-2) ?? Infinity);
+  // The page's own reads as it mounts come together; a second apart is the second repeat or later.
+  await until(async () => lastWait() > 900, true);
+  return {
+    page,
+    leave: () => (listed = { ...workspaces, workspaces: workspaces.workspaces.slice(0, 1) }),
+    expectNoMoreReads: async () => {
+      const before = readAt.length;
+      // Each wait is twice the one before it, so the next read was due then, and a second is room for it.
+      const due = (readAt.at(-1) ?? 0) + 2 * lastWait();
+      await page.waitForTimeout(Math.max(0, due - performance.now()) + 1_000);
+      expect(readAt).toHaveLength(before);
+    },
+  };
+};
+
+const switcher = (page: Page): Locator => page.locator(".sidebar .workspace-row");
+
+test.skipIf(!usable)(
+  "a remote that goes away is not asked again for the changes it failed to give",
+  async () => {
+    const { page, expectNoMoreReads } = await withFailingRemote("/");
+    await switcher(page).locator("button.workspace").click();
+    await switcher(page).locator(".menu-items button", { hasText: "Remote" }).click();
+    const away: RemoteAvailabilitySnapshotDto = {
+      ...availability,
+      revision: 2,
+      availability: [
+        {
+          source: "remote",
+          status: { _tag: "unavailable", reason: { _tag: "unreachable", message: "it is away" } },
+          generation: "g1",
+          revision: 2,
+        },
+      ],
+    };
+    fake().push("availability", JSON.stringify(away));
+    await page.getByTitle("this workspace is unavailable").first().waitFor();
+    await expectNoMoreReads();
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a remote that is removed is not asked again for the changes it failed to give",
+  async () => {
+    const { page, leave, expectNoMoreReads } = await withFailingRemote("/settings");
+    leave();
+    await page.locator(".settings-tree").getByRole("button", { name: "Jira", exact: true }).click();
+    await page.getByLabel("Transition on completing one").fill("Done");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    // The page has the new list once its switcher offers the remote no more.
+    await switcher(page).locator("button.workspace").click();
+    await switcher(page).locator(".menu-items button", { hasText: "Local" }).waitFor();
+    await until(() => switcher(page).locator(".menu-items button", { hasText: "Remote" }).count(), 0);
+    await expectNoMoreReads();
   },
   60_000,
 );

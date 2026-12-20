@@ -1,14 +1,15 @@
 import { test, expect } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { testTempDir, withEnv } from "../helpers.ts";
+import { testTempDir, waitFor, withEnv } from "../helpers.ts";
 import {
   affectedBaseOf,
   bunVersionProblem,
   ELECTRON_RUNTIME_TEST,
   ELECTRON_TESTS,
   classify,
+  countsOf,
   webBuildNeeded,
   discoverGroups,
   discoverTestFiles,
@@ -21,6 +22,8 @@ import {
   recordTimingsOf,
   pinnedToolchain,
   repeatOf,
+  RESULT_FILE,
+  resultLine,
   runEvery,
   runPasses,
   selectAffected,
@@ -656,6 +659,8 @@ const affectedRepo = async (): Promise<{ readonly root: string; readonly base: s
     await Bun.write(join(root, "packages", name, "test", `${name}.test.ts`), 'test("t", () => {});\n');
   }
   await Bun.write(join(root, "test", "app.test.ts"), 'test("t", () => {});\n');
+  // As the repository's own: a run's result file is no change.
+  await Bun.write(join(root, ".gitignore"), `${RESULT_FILE}\nnode_modules\n`);
   gitIn(root, "init", "-q");
   gitIn(root, "add", "-A");
   gitIn(root, "commit", "-q", "-m", "base");
@@ -768,6 +773,99 @@ test("an empty selection passes without building or starting bun test", async ()
   expect(result.stdout + result.stderr).not.toContain("bun test v");
   // The last line is the result here too: a CI shard that selects nothing ends like any other.
   expect(lines(result.stdout).at(-1)).toBe("scripts/test-run.ts: passed (no test files selected)");
+  expect(resultIn(root)).toBe("passed (no test files selected)");
+});
+
+/** The result file's line in `root`, without the run's token. */
+const resultIn = (root: string): string =>
+  readFileSync(join(root, RESULT_FILE), "utf8").trimEnd().replace(/^\S+ /, "");
+
+/** A repository the runner can run whole: set up, with a web bundle so it builds none. */
+const runnableRepo = async (
+  testFile: string,
+): Promise<{ readonly root: string; readonly env: Readonly<Record<string, string>> }> => {
+  const { root } = await affectedRepo();
+  mkdirSync(join(root, "node_modules"), { recursive: true });
+  await Bun.write(join(root, "dist", "index.html"), "<!doctype html>");
+  await Bun.write(join(root, "test", "app.test.ts"), testFile);
+  return { root, env: { CORVI_WEB_DIST: join(root, "dist") } };
+};
+
+test("a run leaves its result in a file: passed or failed, with each pass's counts", async () => {
+  const { root, env } = await runnableRepo(
+    'import { expect, test } from "bun:test";\ntest("one", () => {});\n' +
+      'test.skip("two", () => {});\ntest("three", () => expect(process.env.BREAK).toBeUndefined());\n',
+  );
+  // Three workspaces with a test each, and the two here that run.
+  expect(runner(root, ["unit"], env).code).toBe(0);
+  expect(resultIn(root)).toBe("passed: unit 5 passed, 1 skipped");
+  expect(runner(root, ["unit"], { ...env, BREAK: "1" }).code).toBe(1);
+  expect(resultIn(root)).toBe("FAILED (exit 1): unit 1 failed, 4 passed, 1 skipped");
+  // A pattern that names no test is a failed run with nothing counted as failed.
+  expect(runner(root, ["unit", "-t", "no such test"], env).code).toBe(1);
+  expect(resultIn(root)).toStartWith("FAILED (exit 1): unit ");
+  expect(resultIn(root)).toEndWith("exit 1");
+}, 60_000);
+
+test("a run says it is running from the start, and that it did not finish when it is interrupted", async () => {
+  const { root, env } = await runnableRepo(
+    'import { test } from "bun:test";\nimport { writeFileSync } from "node:fs";\n' +
+      'test("hangs", async () => { writeFileSync("started", ""); await new Promise(() => setInterval(() => {}, 1000)); });\n',
+  );
+  await Bun.write(join(root, RESULT_FILE), "0.0 passed: unit 5 passed\n");
+  const inner: Record<string, string | undefined> = { ...process.env, ...env };
+  delete inner.CORVI_TEST_RUN;
+  const run = Bun.spawn(["bun", RUNNER, "unit"], {
+    cwd: root,
+    env: inner,
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  await waitFor("the hanging test to start", async () => existsSync(join(root, "started")));
+  expect(resultIn(root)).toBe("running");
+  run.kill("SIGINT");
+  await run.exited;
+  expect(resultIn(root)).toBe("did not finish");
+}, 60_000);
+
+test("a run that stops before its tests says so, and --list leaves the last result alone", async () => {
+  const { root, env } = await runnableRepo('import { test } from "bun:test";\ntest("one", () => {});\n');
+  const before = "0.0 passed: unit 5 passed\n";
+  await Bun.write(join(root, RESULT_FILE), before);
+  expect(runner(root, ["--list", "unit"], env).code).toBe(0);
+  expect(readFileSync(join(root, RESULT_FILE), "utf8")).toBe(before);
+  // Refused for its arguments, before anything is set up for the run.
+  expect(runner(root, ["unit", "--repeat=none"], env).code).toBe(2);
+  expect(resultIn(root)).toBe("did not start (exit 2)");
+  // Stopped later, with the run's cleanup in place: this repository has no e2e files.
+  await Bun.write(join(root, RESULT_FILE), before);
+  expect(runner(root, ["e2e"], env).code).toBe(3);
+  expect(resultIn(root)).toBe("did not start (exit 3)");
+}, 60_000);
+
+test("a runner started by a run's own test leaves that run's result alone", async () => {
+  const { root, env } = await runnableRepo('import { test } from "bun:test";\ntest("one", () => {});\n');
+  await Bun.write(join(root, RESULT_FILE), "1.1 running\n");
+  expect(runner(root, ["unit"], { ...env, CORVI_TEST_RESULT_ROOT: root }).code).toBe(0);
+  expect(readFileSync(join(root, RESULT_FILE), "utf8")).toBe("1.1 running\n");
+}, 60_000);
+
+test("a result line names each pass, with its counts or the exit code that says more", () => {
+  expect(
+    countsOf('<testsuites name="bun test" tests="9" assertions="2" failures="2" skipped="3" time="1">'),
+  ).toEqual({ passed: 4, failed: 2, skipped: 3 });
+  expect(countsOf("")).toBeUndefined();
+  const unit = { name: "unit", code: 0, counts: { passed: 4, failed: 0, skipped: 0 } } as const;
+  expect(resultLine("passed", [unit])).toBe("passed: unit 4 passed");
+  expect(
+    resultLine("FAILED (exit 1)", [
+      unit,
+      { name: "browser", code: 1, counts: { passed: 4, failed: 2, skipped: 3 } },
+    ]),
+  ).toBe("FAILED (exit 1): unit 4 passed; browser 2 failed, 4 passed, 3 skipped");
+  expect(resultLine("FAILED (exit 3)", [{ name: "unit", code: 3, counts: undefined }])).toBe(
+    "FAILED (exit 3): unit exit 3",
+  );
 });
 
 test("--affected refuses a file filter, and a base git cannot resolve is an error", async () => {

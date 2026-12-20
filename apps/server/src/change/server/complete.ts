@@ -38,6 +38,7 @@ import { errorDetail } from "../../capabilities/effect/support.ts";
 import { messageOf } from "@corvi/shell/cli";
 import { lifecycleLayer } from "../lifecycle-layer.ts";
 import { preserveChangeExtensionLinks } from "./extensions.ts";
+import { recordEvent } from "../../event-log/server/record.ts";
 
 // The page reads the same completion types; they live in the domain so both halves agree.
 export type { Completion, CompletionReason, CompletionRefusal };
@@ -357,6 +358,11 @@ const runCompletion = (
           message: "the completed change could not be read back",
         });
       yield* removeEnvironmentState(change.id);
+      recordEvent({
+        kind: "change.completed",
+        change: change.id,
+        title: `${change.title ?? change.id} was completed`,
+      });
       const notes = [
         ...(overridden.length > 0 ? [`completed with overrides: ${overridden.join("; ")}`] : []),
         ...outcome.notes,

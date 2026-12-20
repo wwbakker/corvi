@@ -23,6 +23,7 @@ const globalConfig: Config = {
   archiveRoot: "/global/archive",
   repositoriesDirectory: "/global/repos",
   notificationSound: true,
+  notifications: {},
   contextMenu: true,
   terminalLinkClick: "tab",
   pageLinkClick: "external",

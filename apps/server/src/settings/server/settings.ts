@@ -38,6 +38,9 @@ import {
 } from "../../capabilities/runtime.ts";
 import { TOOLING } from "../../capabilities/os.ts";
 
+/** Any kind and any level is kept: a newer Corvi may know them, and an unknown one reads as not set. */
+const NotificationLevels = Schema.Record(Schema.String, Schema.String);
+
 /**
  * Reading and writing the settings file from the page.
  *
@@ -109,6 +112,9 @@ export function problems(next: Settings): string[] {
       if (!name.trim() || !Schema.is(DirectoryName)(name)) {
         at(`"${name}" is not a directory name next to the code`);
       }
+    }
+    if (scope.notifications !== undefined && !Schema.is(NotificationLevels)(scope.notifications)) {
+      at("notifications must be an object that names a level for each kind of event");
     }
     const names = scope.extensions ?? [];
     for (const name of names) {

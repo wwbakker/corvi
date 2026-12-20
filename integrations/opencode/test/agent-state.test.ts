@@ -100,7 +100,7 @@ const reporting = (
   const logs: string[] = [];
   const exec = async (args: readonly string[]): Promise<ExecResult> => {
     calls.push(args.join(" "));
-    await Bun.sleep(1);
+    await Bun.sleep(1); // a call takes a moment, so a status can overtake the one being sent
     return { code: code(args), stdout: "", stderr: "no" };
   };
   return { reporter: startReporter(sessions, exec, (line) => logs.push(line)), calls, logs };
@@ -124,14 +124,14 @@ test("a working reporter publishes again on the heartbeat, and stops when the ru
     expect(calls).toEqual(["status waiting --name opencode"]);
     for (const event of running) sessions.see(event);
     reporter.update();
-    await Bun.sleep(150);
-    expect(calls.filter((call) => call.startsWith("status working")).length).toBeGreaterThanOrEqual(3);
+    const working = (): number => calls.filter((call) => call.startsWith("status working")).length;
+    await until(async () => working() >= 3, true, budget(5_000), 5);
     sessions.see(ended("ses_1"));
     reporter.update();
-    await Bun.sleep(30);
-    expect(calls.at(-1)).toBe("status waiting --reason done --name opencode --agent-session ses_1");
+    const done = "status waiting --reason done --name opencode --agent-session ses_1";
+    await until(async () => calls.at(-1), done, budget(5_000), 5);
     const settled = calls.length;
-    await Bun.sleep(80);
+    await Bun.sleep(80); // four heartbeats: none may come
     expect(calls).toHaveLength(settled);
     await reporter.stop();
     expect(calls.at(-1)).toBe("status clear");
@@ -145,7 +145,7 @@ test("an unchanged status is published once, and statuses that pile up land as t
     sessions.see(event);
     reporter.update();
   }
-  await Bun.sleep(30);
+  await until(async () => calls.length >= 2, true, budget(5_000), 5);
   // The first call was still running: `working` was overtaken before it could go.
   expect(calls).toEqual([
     "status waiting --name opencode",

@@ -330,7 +330,8 @@ const relayed = async (options: {
     signal: controller.signal,
     log: () => {},
   });
-  if (options.silent === true) await Bun.sleep(500);
+  if (options.silent === true)
+    await Bun.sleep(500); // see `silent`
   else await waitFor("the reply", async () => reply !== undefined);
   controller.abort();
   return { prompted, reply, failed: failedOption };

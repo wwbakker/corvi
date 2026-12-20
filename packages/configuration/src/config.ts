@@ -40,6 +40,9 @@ export type SettingsOverrides = {
   /** Whether a notification plays the system sound; the settings page's one notification
    * decision so far. */
   notificationSound?: boolean;
+  /** How each kind of event tells you: `off`, `toast`, `silent` or `sound`, by kind. Entries resolve
+   * per kind, as `env` does. */
+  notifications?: Record<string, string>;
   /** Whether right-clicking shows the browser's own menu — Chromium's, which the host draws in the
    * app window because Electron has none of its own. A page that handles its own right-click (the
    * terminal, whose menu is the page's own) is untouched either way. See docs/manual/interface.md. */

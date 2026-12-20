@@ -23,6 +23,8 @@ import {
 import { configPath, reloadConfigSync, runtimeConfig, type Config } from "../src/workspace/server/index.ts";
 import { capabilitiesLayer } from "../src/integrations/services.ts";
 import type { Capabilities } from "../src/integrations/api/capabilities.ts";
+import { eventsWritten } from "../src/event-log/server/record.ts";
+import { eventsDirectory, readEvents } from "../src/event-log/server/store.ts";
 import { setRepos } from "../src/change/provisioning.ts";
 import { sh, type ShellResult } from "../src/capabilities/shell.ts";
 import { hostBuildId } from "@corvi/terminals/node/host-identity";
@@ -78,6 +80,16 @@ export const useOwnConfig = async (label: string, config: object = {}): Promise<
   writeFileSync(configPath(), JSON.stringify(config));
   reloadConfigSync();
   return own;
+};
+
+/** The kinds of event logged for a change in this process, oldest first. */
+export const loggedKinds = async (change: string): Promise<readonly string[]> => {
+  await eventsWritten();
+  const { events } = await readEvents(eventsDirectory(), {
+    matches: (event) => event.change === change,
+    limit: 500,
+  });
+  return events.toReversed().map((event) => event.kind);
 };
 
 /** One commit in a test repository, with a fixed identity so git never asks. */

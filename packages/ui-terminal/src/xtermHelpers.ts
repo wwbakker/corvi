@@ -60,17 +60,15 @@ type RenderService = {
 const renderService = (term: Terminal): RenderService | undefined =>
   (term as unknown as { readonly _core?: { readonly _renderService?: RenderService } })._core?._renderService;
 
-/** Fit the grid to the host's full width without subtracting xterm v6's overlay scrollbar gutter. */
+/** Fit the grid to the host's room inside its border, at its full width: xterm v6's scrollbar overlays
+ * the grid, so no gutter is subtracted. A hidden host has no room to fit: the grid keeps its size. */
 export const fitTerminal = (term: Terminal): void => {
   const element = term.element;
   const parent = element?.parentElement;
-  if (!element || !parent) return;
+  if (!element || !parent || parent.clientWidth === 0 || parent.clientHeight === 0) return;
   const renderer = renderService(term);
   const cell = renderer?.dimensions.css.cell;
   if (renderer === undefined || cell === undefined || cell.width === 0 || cell.height === 0) return;
-  const parentStyle = window.getComputedStyle(parent);
-  const parentWidth = Math.max(0, parseInt(parentStyle.getPropertyValue("width"), 10));
-  const parentHeight = parseInt(parentStyle.getPropertyValue("height"), 10);
   const style = window.getComputedStyle(element);
   const paddingWidth =
     parseInt(style.getPropertyValue("padding-left"), 10) +
@@ -78,8 +76,8 @@ export const fitTerminal = (term: Terminal): void => {
   const paddingHeight =
     parseInt(style.getPropertyValue("padding-top"), 10) +
     parseInt(style.getPropertyValue("padding-bottom"), 10);
-  const cols = Math.max(2, Math.floor((parentWidth - paddingWidth) / cell.width));
-  const rows = Math.max(1, Math.floor((parentHeight - paddingHeight) / cell.height));
+  const cols = Math.max(2, Math.floor((parent.clientWidth - paddingWidth) / cell.width));
+  const rows = Math.max(1, Math.floor((parent.clientHeight - paddingHeight) / cell.height));
   if (!Number.isFinite(cols) || !Number.isFinite(rows)) return;
   if (term.cols === cols && term.rows === rows) return;
   renderer.clear();

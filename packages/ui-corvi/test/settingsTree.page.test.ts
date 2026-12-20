@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { budget, until } from "@corvi/test-support/wait";
 import type { Locator, Page } from "playwright";
 import type { WorkspacesResponseDto } from "@corvi/contracts/api";
 import type { SettingsView } from "@corvi/contracts/settings-view";
@@ -303,6 +304,44 @@ test.skipIf(!usable)(
       await settingsNode(page, "Locations").click();
       expect(await currentScope(page)).toBe("Beta");
     }
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "each kind of event has a level; a workspace overrides the kinds it names and can inherit again",
+  async () => {
+    const saved: unknown[] = [];
+    const page = await open("/settings", {
+      answers: { "/api/settings": view, "/api/workspaces": workspaces },
+      handle: (request) => {
+        if (request.method !== "PUT" || request.path !== "/api/settings") return undefined;
+        saved.push(request.body);
+        return { ...view, file: request.body };
+      },
+    });
+    await page.waitForSelector(".settings-tree");
+    await settingsNode(page, "Notifications").click();
+    const done = page.getByRole("combobox", { name: "Agent is done" });
+    const chosen = (): Promise<string> => done.locator("option:checked").innerText();
+    expect((await chosen()).trim()).toBe("Default (desktop notification with sound)");
+    await done.selectOption("toast");
+
+    await scopeTab(page, "Alpha").click();
+    expect((await chosen()).trim()).toBe("Global's (message inside Corvi)");
+    await done.selectOption("off");
+    expect((await chosen()).trim()).toBe("Off");
+    await done.selectOption("");
+    expect((await chosen()).trim()).toBe("Global's (message inside Corvi)");
+
+    await scopeTab(page, "Global").click();
+    expect(await done.inputValue()).toBe("toast");
+
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await until(async () => saved.length, 1, budget(5_000), 50);
+    // Alpha took its own choice back, so only the global one is written.
+    expect(saved[0]).toMatchObject({ notifications: { "agent.done": "toast" } });
+    expect(JSON.stringify(saved[0]).match(/"notifications"/g)).toHaveLength(1);
   },
   60_000,
 );

@@ -9,6 +9,8 @@ import { requestLine, stamped, type AnsweredRequest } from "../src/capabilities/
 
 /** The reset test's server, run on Node (`./fixtures/refused-reset.mts`). */
 const refusedReset = fileURLToPath(new URL("./fixtures/refused-reset.mts", import.meta.url));
+/** The upgraded socket's failures, run on Node too (`./fixtures/socket-failures.mts`). */
+const socketFailures = fileURLToPath(new URL("./fixtures/socket-failures.mts", import.meta.url));
 
 /**
  * The route matching `serve` owns now that Bun's router is gone.
@@ -111,20 +113,32 @@ test("request bodies stream through", async () => {
   expect(await response.text()).toBe("hello body");
 });
 
-test("a refused upgrade survives the client resetting before the answer is written", async () => {
-  // A route that answers an upgrade request with a plain refusal (the terminal route's shape when
-  // a named pane is gone), and a client that resets before it is written. On Node, the runtime the
-  // app serves on, that write fails with `write ECONNRESET`, and without an error handler on the
-  // socket it would end the server. Bun's write fails silently, so the fixture runs on Node.
-  const child = Bun.spawn(["node", "--no-warnings", refusedReset], { stdout: "pipe", stderr: "pipe" });
+/** Run a fixture on Node (`./fixtures/on-node.mts`): what it reports, once it has ended well. */
+const onNode = async (...args: readonly string[]): Promise<unknown> => {
+  const child = Bun.spawn(["node", "--no-warnings", ...args], { stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
     child.exited,
   ]);
-  expect({ code, err }).toEqual({ code: 0, err: "" });
-  expect(JSON.parse(out)).toEqual({ uncaught: [], ping: "pong" });
+  expect({ args, code, err }).toEqual({ args, code: 0, err: "" });
+  return JSON.parse(out) as unknown;
+};
+
+test("a refused upgrade survives the client resetting before the answer is written", async () => {
+  // A route that answers an upgrade request with a plain refusal (the terminal route's shape when
+  // a named pane is gone), and a client that resets before it is written.
+  expect(await onNode(refusedReset)).toEqual({ uncaught: [], ping: "pong" });
 }, 30_000);
+
+// A frame that breaks the protocol, and the gateway's bridge losing either side or its handshake.
+test.each(["malformed-frame", "client-reset", "remote-reset", "bad-handshake"])(
+  "the server survives an upgraded socket's failure: %s",
+  async (scenario) => {
+    expect(await onNode(socketFailures, scenario)).toEqual({ uncaught: [], ping: "pong" });
+  },
+  30_000,
+);
 
 test("an upgrade whose handshake never completes calls onAbort", async () => {
   // A client that sends `Upgrade` without valid WebSocket headers: `handleUpgrade` never calls

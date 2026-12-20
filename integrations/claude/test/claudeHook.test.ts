@@ -654,7 +654,7 @@ test("a reporter whose pid file another reporter took steps aside, leaving the f
   expect(await reportersOf(run)).toEqual([reporter]);
 
   // A pid file briefly gone (a takeover between its remove and its link) is not a takeover: the
-  // reporter keeps running past several ticks.
+  // reporter keeps running past several ticks (250 ms each).
   await rm(pidFile);
   await Bun.sleep(1_000);
   expect(await reportersOf(run)).toEqual([reporter]);

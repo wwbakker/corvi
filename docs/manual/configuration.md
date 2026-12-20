@@ -74,7 +74,14 @@ workspace's `settings`, where it overrides the global one key by key. The settin
   editor. Literal Markdown, nothing substituted — the scaffold you edit away. The shipped default
   is a lone `# `: a heading with no title, which the keyboard opens on. An empty value leaves new
   plans empty.
-- `notificationSound`: whether a notification plays the system sound. Absent means yes.
+- `notificationSound`: whether a notification plays the system sound. Absent means yes. `false`
+  silences every kind of event, whatever `notifications` says.
+- `notifications`: how each kind of [event](interface.md#events) tells you, by its name, as in
+  `{"agent.done": "toast", "change.completed": "silent"}`. A level is `off`, `toast` (a message
+  inside Corvi only), `silent` (a desktop notification without sound) or `sound` (one with sound).
+  Absent, `agent.input`, `agent.done` and `script.ended` are `sound` and every other kind is `off`. A
+  workspace overrides the kinds it names and inherits the rest. A level Corvi does not know reads as
+  not set. The names are the ones `corvi events list` prints.
 - `contextMenu`: whether right-clicking shows the browser's own menu. Absent means yes. The
   terminal's own menu and a window tab's menu follow this setting too.
 - `terminalLinkClick`, `pageLinkClick`: what a left click on a web link does in a terminal, and in

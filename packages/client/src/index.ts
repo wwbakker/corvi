@@ -9,6 +9,7 @@ import { makeBrowserApi, type BrowserApi } from "./browser.ts";
 import { makeChangesApi, type ChangesApi } from "./changes.ts";
 import { makeDashboardApi, type DashboardApi } from "./dashboard.ts";
 import { makeDevicesApi, type DevicesApi } from "./devices.ts";
+import { makeEventLogApi, type EventLogApi } from "./eventLog.ts";
 import { makeFeedbackApi, type FeedbackApi } from "./feedback.ts";
 import { makeHarnessProfilesApi, type HarnessProfilesApi } from "./harnessProfiles.ts";
 import { makeOrchestratorApi, type OrchestratorApi } from "./orchestrator.ts";
@@ -35,6 +36,7 @@ export interface CorviClient {
   readonly changes: ChangesApi;
   readonly dashboard: DashboardApi;
   readonly devices: DevicesApi;
+  readonly eventLog: EventLogApi;
   readonly feedback: FeedbackApi;
   readonly files: FilesApi;
   /** The configuration API: indexes, references, moves that rewrite them, writes by reference. */
@@ -65,6 +67,7 @@ export const makeCorviClient = (options: ClientOptions): CorviClient => {
     changes: makeChangesApi(send),
     dashboard: makeDashboardApi(send),
     devices: makeDevicesApi(send),
+    eventLog: makeEventLogApi(send),
     feedback: makeFeedbackApi(send),
     files: makeFilesApi(send),
     config: makeConfigFilesApi(send),
@@ -91,6 +94,7 @@ export const makeCorviClient = (options: ClientOptions): CorviClient => {
 export { ClientError, directoryListingQuery, makeWireClient } from "./transport.ts";
 export type { ClientOptions, FetchLike, RequestOptions, WireClient } from "./transport.ts";
 export type { DirectoryListingSpec, WidgetItemDto } from "@corvi/contracts/api";
+export type { EventLogFilter } from "./eventLog.ts";
 export type { FeedbackTarget } from "./feedback.ts";
 export type { FileApi, FilesApi } from "./fileApi.ts";
 export type { ConfigApi, ConfigFilesApi } from "./configApi.ts";

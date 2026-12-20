@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { hookOwner } from "../src/node/processes.ts";
+import { hookOwner, ps, rowsOf } from "../src/node/processes.ts";
 
 /**
  * Who a hook runs for (`integrations/*\/src/node/processes.ts`, pinned identical by
@@ -57,10 +57,32 @@ test("more wrappers than the walk climbs have no owner, rather than the last one
   expect(hookOwner(await nested(10))).toBeUndefined();
 });
 
+/** What `ps` says of these processes, for a failure to show which one was taken for the owner. */
+const listed = (...pids: readonly number[]): string | undefined =>
+  ps(["-o", "pid=,ppid=,stat=,comm=", "-p", pids.join(",")]);
+
 test("an orphaned wrapper has no owner: not itself, and not the process that adopted it", async () => {
-  const { pid, exited } = await start(ORPHANING);
-  await exited;
-  expect(hookOwner(pid)).toBeUndefined();
+  // Many times: on macOS this found an owner in about one CI run of six.
+  for (let round = 0; round < 50; round += 1) {
+    const { pid, exited } = await start(ORPHANING);
+    await exited;
+    const owner = hookOwner(pid);
+    expect({ round, pid, owner, rows: owner === undefined ? undefined : listed(pid, owner) }).toEqual({
+      round,
+      pid,
+      owner: undefined,
+      rows: undefined,
+    });
+  }
+}, 60_000);
+
+test("a name ps puts in parentheses is the name, and a process that has ended has no row", () => {
+  const listing = "  10     1 (sh)\n  11    10 /bin/zsh\n  12     1 (claude)\n  13    10 <defunct>\n";
+  expect(rowsOf(listing)).toEqual([
+    { pid: 10, ppid: 1, name: "sh" },
+    { pid: 11, ppid: 10, name: "zsh" },
+    { pid: 12, ppid: 1, name: "claude" },
+  ]);
 });
 
 test("init is never a hook's owner", () => {
