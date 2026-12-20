@@ -205,10 +205,12 @@ lines you want, or reset it to take them all. The built-in, in turn, is drawn fa
 links to the file that does.
 
 **Compare with the built-in** (also a link above the file's editor) shows your file with the
-built-in's lines struck out above the ones you changed, and the unchanged stretches folded. You edit
-your file there as in its editor. **Use the built-in's** at a difference puts the built-in's lines in
-place of yours; nothing is written until **Save**, and **Back to the editor** keeps the draft. The
-comparison is with the built-in of the Corvi that runs now: Corvi does not record which version a
+built-in's lines struck out above the ones you changed, and the unchanged stretches folded.
+**Side by side** shows the two texts next to each other instead, the built-in on the left;
+**Unified** goes back, and Corvi remembers which you chose. Either way you edit your file there as in
+its editor. **Use the built-in's** at a difference (the arrow between the texts, side by side) puts the
+built-in's lines in place of yours; nothing is written until **Save**, and **Back to the editor**
+keeps the draft. The comparison is with the built-in of the Corvi that runs now: Corvi does not record which version a
 copy came from, so it cannot say which of the two changed a line.
 
 An older Corvi kept a **Global** folder of files beside the config file (`actions/`, `harnesses/`,

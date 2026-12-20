@@ -77,6 +77,9 @@ const openConfiguration = async (
 
 const editor = (page: Page): Locator => page.locator(".configuration-editor .md-editor");
 
+/** The comparison's Unified | Side by side switch. */
+const compareLayout = (page: Page): Locator => page.getByRole("group", { name: "comparison layout" });
+
 const openReview = async (page: Page): Promise<void> => {
   await openConfigFile(page, REVIEW);
   await editorLoaded(editor(page));
@@ -325,6 +328,77 @@ test.skipIf(!usable)(
     await openConfigFile(page, PLAN);
     await page.getByRole("button", { name: "Compare with the built-in" }).waitFor();
     expect(await compare.count()).toBe(0);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a copy is compared side by side with its built-in, on the same draft, and the layout is remembered",
+  async () => {
+    const { page, files } = await openConfiguration();
+    const PLAN = "team/plan.step.md";
+    const shipped = files.text("builtin", "plan.step.md") ?? "";
+    const edited = `${shipped.replace("---\n", "---\n# Ours.\n")}One more line.\n`;
+    files.write(TEAM, "plan.step.md", edited);
+    await page.reload();
+    await configRow(page, "team").click();
+    await menu(page, PLAN, "Compare with the built-in");
+    const compare = page.locator(".configuration-editor .compare-view");
+    const layout = (name: string): Locator => compareLayout(page).getByRole("button", { name });
+    const take = compare.getByRole("button", { name: "Use the built-in's" });
+    await until(() => take.count(), 2, budget(10_000));
+    expect(await layout("Unified").getAttribute("aria-pressed")).toBe("true");
+    await layout("Side by side").click();
+
+    // The built-in's on the left, not to be edited; the file's on the right.
+    const left = compare.locator(".cm-merge-a");
+    const right = compare.locator(".cm-merge-b");
+    await right.locator(".cm-changedLine", { hasText: "# Ours." }).waitFor();
+    expect(await left.locator(".cm-content").getAttribute("contenteditable")).toBe("false");
+    expect(await left.getByText("# Ours.").count()).toBe(0);
+    await until(() => take.count(), 2, budget(10_000));
+    // Only the main button takes the lines; a key on the button does too.
+    await take.first().click({ button: "right" });
+    expect(await take.count()).toBe(2);
+    await take.first().press("Enter");
+    await until(() => take.count(), 1, budget(10_000));
+    expect(files.text(TEAM, "plan.step.md")).toBe(edited);
+    // What is typed here is the draft the other layout shows, and the one Save writes.
+    await right.locator(".cm-line", { hasText: "One more line." }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" And this.");
+    await layout("Unified").click();
+    await compare.locator(".cm-changedLine", { hasText: "One more line. And this." }).waitFor();
+    await layout("Side by side").click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await until(
+      async () => files.text(TEAM, "plan.step.md"),
+      `${shipped}One more line. And this.\n`,
+      budget(10_000),
+    );
+    // Typed in the unified text, it is in this one; Cancel drops it here too.
+    await layout("Unified").click();
+    await compare.locator(".cm-line", { hasText: "And this." }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" Not kept.");
+    await layout("Side by side").click();
+    await right.locator(".cm-line", { hasText: "Not kept." }).waitFor();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await right.locator(".cm-line", { hasText: "Not kept." }).waitFor({ state: "detached" });
+    await right.locator(".cm-line", { hasText: "One more line. And this." }).waitFor();
+    await take.first().click();
+    await page.getByText("No differences").waitFor();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await until(async () => files.text(TEAM, "plan.step.md"), shipped, budget(10_000));
+
+    // The next comparison opens the way this one was left.
+    await page.getByRole("button", { name: "Back to the editor" }).click();
+    files.write(TEAM, "plan.step.md", edited);
+    await page.reload();
+    await configRow(page, "team").click();
+    await menu(page, PLAN, "Compare with the built-in");
+    await right.waitFor();
+    expect(await layout("Side by side").getAttribute("aria-pressed")).toBe("true");
   },
   60_000,
 );

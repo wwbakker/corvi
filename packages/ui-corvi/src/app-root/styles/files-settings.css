@@ -175,6 +175,69 @@
     color: var(--muted);
   }
 }
+/* Side by side: two texts as tall as their lines, scrolled together by the frame around them, with
+   the buttons between them and each text's name above it. The file's colours are the rules above;
+   the built-in's lines are the removed ones. */
+.compare-sides {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--well);
+}
+.compare-sides-names {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
+  border-bottom: 1px solid var(--line);
+  background: var(--raise);
+  color: var(--muted);
+}
+.compare-sides-names > span {
+  padding: 2px 8px;
+}
+.compare-sides-names > span:last-child {
+  grid-column: 3;
+}
+.compare-sides .cm-mergeViewEditors {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
+}
+.compare-sides .cm-editor {
+  border: none;
+  border-radius: 0;
+}
+.compare-sides .cm-merge-a {
+  & .cm-changedLine {
+    background: var(--error-wash);
+  }
+  & .cm-changedText {
+    background: color-mix(in srgb, var(--diff-del) 25%, transparent);
+  }
+  & .cm-changedLineGutter {
+    background: var(--diff-del);
+  }
+}
+.compare-sides .cm-merge-revert {
+  position: relative;
+  width: auto;
+  border-inline: 1px solid var(--line);
+}
+.compare-sides .cm-merge-revert button {
+  position: absolute;
+  inset-inline: 2px;
+  width: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raise);
+  color: var(--text);
+  line-height: 1.4;
+}
 /* A typed `.corvi/` file in the Files tab: its type's editor fills the viewer. */
 .viewer-config-editor {
   flex: 1;
