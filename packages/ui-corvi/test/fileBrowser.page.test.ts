@@ -1230,6 +1230,8 @@ test.skipIf(!usable)(
       // The tree, with the decision under its principle, beside its card.
       const tree = page.locator(".principles-tree");
       await tree.locator(".principles-row.open", { hasText: "files" }).waitFor({ timeout: budget(10_000) });
+      // Until the other files are read, the open one stands alone.
+      await tree.locator(".principles-name", { hasText: "simplicity" }).waitFor({ timeout: budget(10_000) });
       expect(await tree.locator(".principles-row .principles-name").allInnerTexts()).toEqual([
         "simplicity",
         "files",
