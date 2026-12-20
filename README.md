@@ -26,7 +26,7 @@ the page. The terminal host Corvi starts needs Node, which the application alrea
 ```bash
 git clone https://github.com/wwbakker/corvi.git
 cd corvi
-bun install
+bun run setup
 bun run app:install
 ```
 
@@ -50,26 +50,20 @@ client reach this server; and a workspace can be *remote*, so one Corvi shows it
 another machine's side by side. See [remote access](docs/manual/install.md#remote-access) and
 [workspaces](docs/manual/configuration.md#workspaces).
 
-### Agent extensions for pi, opencode, Claude Code and agy
+### Agent extensions
 
 The terminals show what an agent is doing — working or waiting, its session name, its last
-answer — when pi, opencode, Claude Code or agy (the Antigravity CLI) runs a small bundled reporter
-inside it. Install pi's, opencode's and agy's into the agents (one symlink per agent; they install
-nothing into Corvi) from the checkout:
+answer — through a small reporter inside it. pi and Claude Code get theirs in every Corvi terminal
+with nothing to install. opencode and agy (the Antigravity CLI) need a link in their own plugin
+folder:
 
 ```bash
-bun run extension:install:pi            # into pi's extensions directory
-bun run extension:install:opencode      # into opencode's plugin directory
-bun run extension:install:antigravity   # into agy's plugins directory (~/.gemini/config/plugins)
+bun run extension:install:opencode
+bun run extension:install:antigravity
 ```
 
-Each has a matching `bun run extension:uninstall:<agent>`. pi picks a changed reporter up with
-`/reload` or a new session; opencode takes a restart, agy a new session. agy's plugin also carries
-Corvi's tools and relays a subagent's turns. Claude Code needs no install: every Corvi
-pane names the bundled plugin (`integrations/claude`) in `CLAUDE_CODE_PLUGIN_DIRS`, so any `claude`
-started in a Corvi terminal reports (and relays a subagent's turns), and one started elsewhere is
-untouched.
-[The terminals manual](docs/manual/terminals.md) documents the protocol the reporters speak.
+Each has a matching `bun run extension:uninstall:<agent>`. See
+[the terminals manual](docs/manual/terminals.md#agent-status-and-the-reporter-protocol).
 
 ## Documentation
 
@@ -78,14 +72,10 @@ untouched.
   settings, workspaces.
 - [Changes](docs/manual/changes.md) — ideas, repositories, worktrees, states, completing.
 - [The interface](docs/manual/interface.md) and [terminals](docs/manual/terminals.md).
+- [Subagents](docs/manual/subagents.md) — delegating work to another agent.
 - [Integrations](docs/manual/integrations.md) — Jira, Azure DevOps, GitHub, review.
 - [Architecture](docs/guides/architecture.md), [API design](docs/guides/api-design.md), and the
   other [contributor guides](docs/README.md).
-
-The architecture guides define the accepted layout, and the implementation matches it: the
-application is `apps/server`, `apps/web` and `apps/desktop`, shared capabilities are `packages/*`,
-provider integrations are `integrations/*`, and `bun run boundaries` enforces the graph. There is
-no third-party extension platform.
 
 ## Development
 
@@ -95,9 +85,6 @@ bun run dev:web      # watch the page and rebuild as you edit
 bun run test         # the full suite with isolated data and owned-resource cleanup
 bun run typecheck && bun run lint
 ```
-
-The page is built ahead of time: `bun run build:web` writes `apps/web/dist`, and the server
-serves it (`bun run dev` builds first).
 
 [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.md`](AGENTS.md) hold the working rules;
 [`docs/`](docs/README.md) explains how the documentation is split.

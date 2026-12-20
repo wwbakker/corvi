@@ -9,6 +9,3 @@ reviewed: 2026-12-18
 
 Move fast; occasionally breaking something is acceptable.
 
-## Migrations, not shims
-
-Migrating existing user and configuration files is good when reasonable. But [simplicity](simplicity.principle.md) wins: the main code does not fill with legacy fields, compatibility shims and exceptions to keep old shapes working.

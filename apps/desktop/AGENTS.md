@@ -17,18 +17,6 @@ The server (`@corvi/server`) or the browser application (`@corvi/web`). Desktop 
 server as a process boundary — it spawns `apps/server/src/server.ts` and never imports it — and
 builds/serves the already-built web assets through the checkout.
 
-## Public entrypoints
-
-- `@corvi/desktop/build`: `buildApp(outDir, root)` — bundles the main process and preload
-- `@corvi/desktop/binary`: `electronBinary()`, `installedElectron()`
-- `@corvi/desktop/run`: `devAppDir()`, `run()` — run the app from the checkout
-
 ## Dependencies
 
-`@corvi/web` (the host contract), `@corvi/configuration` (product identity, paths and platform
-facts), `electron`, `@electron/packager` and `esbuild`. Node built-ins are allowed
-(`"node": true`); the app's own commands go through `src/exec.ts`.
-
-## Verification
-
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`.
+The app's own commands go through `src/exec.ts`.

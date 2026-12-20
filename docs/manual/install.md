@@ -12,20 +12,14 @@
   (`agy` 1.5 or later).
 
 ```sh
-bun install --frozen-lockfile
+bun run setup
 bun run dev
 ```
 
-Development serves `http://127.0.0.1:4000`. The page is built ahead of time: `bun run dev`
-builds it first (`bun run build:web`, into `apps/web/dist`), and `bun run dev:web` watches the
-page's sources and rebuilds as you edit. The server itself only serves the built files.
+Development serves `http://127.0.0.1:4000`. The server serves the page as it was built when
+`bun run dev` started; `bun run dev:web` rebuilds it as you edit.
 
-Electron and node-pty are installed with the project, and `bun install` fetches the Nerd Fonts
-symbols the terminals draw icons with ([Monospace font](interface.md#monospace-font)). The pinned node-pty version includes
-prebuilds for the supported platforms: Apple silicon macOS and Linux x64/arm64. Intel Macs are not
-supported: nothing tests node-pty's Intel macOS prebuild. Do not assume unsupported platforms can
-build it without additional tools. An installed Electron app runs its server on Electron's Node,
-not Bun.
+Supported platforms are Apple silicon macOS and Linux x64/arm64. Intel Macs are not supported.
 
 ## Desktop application
 
@@ -46,11 +40,8 @@ started development server. The terminal host sessions survive application/serve
 | Source changes | Server watches; rebuild the page with `bun run dev:web` | Picked up on next launch |
 | Logs | Starting terminal | Platform log file |
 
-Every line the server writes starts with its time (`[2026-12-07T16:41:17.000Z] …`), as the lines
-of the agents' extensions do. A request that may have changed something leaves one line: its
-method, its path and the status it was answered with (`POST /api/changes/PROJ-12/subagents 200`),
-without its query or body. Requests that only read are not logged, and neither are the agents'
-status reports.
+The log has one line for each request that may have changed something, with its time, method, path and
+status. Requests that only read are not logged.
 
 The installed app records the checkout it runs from. Reinstall after moving the checkout or
 changing the desktop host/installer; server and page edits are read on the next launch.
@@ -58,10 +49,6 @@ changing the desktop host/installer; server and page edits are read on the next 
 not open, quitting and replacing a running installed app first — so do not use it as a test command.
 It quits the app and the server it started, and leaves the terminal host running, so the shells in
 its windows survive the reinstall.
-
-The update's own last step adds `--in-place <bundle>`: it replaces that bundle and leaves the app
-running, because the app asking for its own reinstall is the app the terminal form would quit. The
-new build is loaded by **Restart now**, or by the next launch.
 
 The application starts through an interactive login shell so tools and exported credentials can
 be found. If an integration works in a terminal but not the app, check the environment provided by
@@ -131,8 +118,7 @@ step that went wrong — nothing published, nothing listening behind it, asleep,
 
 ## The command line
 
-The launcher is also the CLI. `corvi start` opens the app window (what bare `corvi` used to do);
-`corvi stop` stops the servers recorded in the state directory; anything else is a control
+The launcher is also the CLI. `corvi start` opens the app window; `corvi stop` stops the servers recorded in the state directory; anything else is a control
 command over the running server:
 
 ```sh
@@ -148,7 +134,7 @@ corvi prompt run review --change PROJ-1
 
 Every command takes `--json` and then prints one JSON value on success or a JSON error envelope
 on failure. The exit code says what happened without reading the text: `0` success, `1` failure,
-`2` usage, `3` no server answered (or none owned the change), `4` the server refused the request,
+`2` usage (also with no server running), `3` no server answered (or none owned the change), `4` the server refused the request,
 `5` an await ended because a window was lost, or a turn was interrupted or failed, `6` an await waited its
 whole `--wait-seconds` with nothing settled — it lists how each subagent stands; await again.
 `--change` defaults to `CORVI_CHANGE_ID` — which the app sets in every pane of a change's
@@ -165,15 +151,10 @@ repository` gives a change its checkouts: `repository list` shows them and the n
 takes; `add <path>` takes `--location new|original`, `--branch change|current|existing` (an
 `existing` branch needs `--branch-name <name>`, and a name goes only with `existing`), `--base`,
 `--target` and `--force`, and re-sets a path already listed; `remove <name> [--force]` drops one.
-Both `create` and `repository` check their arguments before discovery, so a bad flag or missing
-argument is `2` whether or not a server is running — as is `--location new` with `--branch
-current`, since a new worktree cannot take the branch a source checkout has checked out.
+`--location new` cannot go with `--branch current`, since a new worktree cannot take the branch a source
+checkout has checked out.
 
-Each group prints its own usage — bare `corvi change`, `corvi script`, `corvi prompt` or `corvi subagent` — and
-the subagent one carries the delegation recipe an orchestrating agent follows. SubagentProfile keys are
-discoverable (`corvi subagent profile list` answers with what `create` accepts); the profile, script and
-prompt files themselves are made and edited in the Configuration view, or with your own tools. An agent running in a Corvi terminal gets the same operations as tools
-(see [agent tools](#agent-tools)).
+Each group prints its own usage: bare `corvi change`, `corvi script`, `corvi prompt` or `corvi subagent`.
 
 The CLI talks to the running server, so with the app closed a control command fails loudly rather
 than editing files behind the server's back. It finds the server through `CORVI_URL`, then the
@@ -186,48 +167,29 @@ another port; it moves only to the one server that owns the change (for `orchest
 names no change, the only one that answers besides the 4000 default), and never away from an explicit
 address that answered.
 
-This dispatch is Linux's: no `corvi` is installed on macOS at all. Inside Corvi's own terminals
-the CLI is available on both platforms — the server puts its checkout's `apps/cli-and-mcp/bin/corvi` shim
-in front of every shell it starts, and it never shadows anything: where a `corvi` already resolves
-— the Linux launcher, or another checkout's shim on PATH — that one keeps winning (of several
-checkouts' shims, the one already on PATH is the one Corvi terminals use). Anywhere else it is
-`bun run cli` in the checkout. A
-pane's shell keeps the entry while its startup only prepends to PATH; a shell that replaces PATH
-outright loses it, and `corvi` then needs the checkout. `corvi start` and `corvi stop` remain the
-Linux launcher's commands; every other command the launcher hands to the checkout's shim. A
-launcher installed before the CLI moved to `apps/cli-and-mcp` still names the old path: run
-`bun run app:install` once to write the current one. `corvi stop` stops the servers the desktop window recorded in its
-pid-files; a dev server (`bun run dev`) records itself for discovery but has no pid-file, so stop
-it where it was started.
+No `corvi` is installed on macOS. Inside Corvi's own terminals the CLI is available on both platforms;
+where a `corvi` already resolves on your `PATH`, that one wins, and a shell whose startup replaces `PATH`
+outright loses it. Anywhere else it is `bun run cli` in the checkout. `corvi start` and `corvi stop` are
+the Linux launcher's only. `corvi stop` does not stop a dev server: stop it where it was started.
 
 ## Agent tools
 
-An agent running in a Corvi terminal — pi, opencode, Claude Code or agy — has the change's operations
-as tools, served by `corvi mcp`: an MCP server over stdio that the harness starts as a child
-process and that ends with it. Eight tools, each with an `operation` field (seven in a pane whose
-workflow [delegates elsewhere](changes.md#subagents)), and one more in a pane whose questions go
-through Corvi:
+An agent running in a Corvi terminal (pi, opencode, Claude Code or agy) has the change's operations as
+tools, served by `corvi mcp`, an MCP server over stdio. They are the command line's operations with the
+same checks, each tool with an `operation` field:
 
 - `change`: the change's record, phase and repositories.
-- `workflow`: the change's workflow — `show` once for the whole of it, `step` for the step it is
-  at, `done` (with an outcome and a note) when that step is finished, `proceed` after the user
-  says continue at a halt, and the edits (`add`, `remove`, `connect`, `halt`, …). Its description
-  tells the agent how to follow it ([workflows](changes.md#workflows)).
-- `subagent`: create, send, await, read the result or the pane's `screen`, open and close; its description carries the
-  delegation recipe — await the turn you sent rather than polling. Not offered in a pane of a change
-  whose workflow said `subagents: harness` or `subagents: none` when the pane opened
-  ([workflows](changes.md#subagents)), which the pane's environment records as `CORVI_SUBAGENTS`.
+- `workflow`: reading and following the change's workflow, and editing it
+  ([workflows](changes.md#workflows)).
+- `subagent`: delegating to [subagents](subagents.md). Not offered in a pane of a change whose workflow
+  said `subagents: harness` or `none` when the pane opened ([workflows](changes.md#subagents)).
 - `script`: list the change's scripts and run one.
 - `prompt`: list the change's prompts and send one.
 - `terminal`: the change's terminal windows, to read — `list` them, and `screen` for what one shows as
   text ([reading a pane](terminals.md#reading-a-pane-as-text)). It types nothing. Also
   `corvi terminal <list|screen>` on the command line.
-- `browser`: the change's [browser tabs](interface.md#browser-tabs) — `open` a web page as a tab for
-  the user to see (its dev server, a pull request), `list` them with their ids, and `close` one. A
-  tab an agent opens lands at the end of the tab row without taking the screen. It can read a tab
-  back — `screenshot` saves a PNG and prints its path, `text` prints the page's text — through a
-  desktop app window that has the change open, and only for a page on the machine's loopback or a
-  private network address ([browser tabs](interface.md#browser-tabs)); it cannot drive the page. Also
+- `browser`: the change's [browser tabs](interface.md#browser-tabs): open, list and close them, and read one back
+  (`screenshot`, `text`) under the limits described there. It cannot drive the page. Also
   `corvi browser <open|list|close|screenshot|text>` on the command line.
 - `setup`: the script, prompt, subagent and harness profile files, the workflow template and workflow step
   files, the harnesses and the workspaces.
@@ -237,21 +199,14 @@ through Corvi:
   Requires a change context (`CORVI_CHANGE_ID`, `--change` or a `change.json`); context metadata
   (workspace, machine, change, repositories, harness, agent, session) is filled in by the server,
   and local image paths are copied into the entry.
-- `inbox`: only in a pane of a change whose workflow said `questions: corvi` when the pane opened
-  ([workflows](changes.md#questions)), which the pane's environment records as
-  `CORVI_QUESTIONS=corvi`. `ask` posts one to four questions, each with a short `header` (at most 12 characters), two to
-  four `options` (`label`, `description`) and `recommended: true` on exactly one of them, and
-  returns at once: the agent goes on working on its recommendations. A question with `wait: true`
-  is one the agent cannot go on without, such as permission to go past a limit its step sets:
-  `ask` then tells it to stop until the user answers. `read` returns the user's
-  answers that differ from what the agent was working on, and the first answer to a question it
-  waits for, and marks them read, and ends with how the
-  questions stand (how many are still open, waited for, answered as recommended, or answered
-  differently): any other answer that confirms the recommendation is never unread. `questions` lists
-  every question with what to work on, and `withdraw` takes one back. While there are unread
-  answers, every other tool result (and every `corvi` command's output in that pane) ends with a
-  line saying so. On the command line the questions are JSON: `corvi inbox ask --from <file>`, or
-  on stdin.
+- `inbox`: the questions for you, only in a pane of a change whose workflow said `questions: corvi` when
+  the pane opened ([workflows](changes.md#questions)). `ask` posts one to four questions, each with a
+  `header` of at most 12 characters, two to four `options` and `recommended: true` on exactly one, and
+  returns at once: the agent works on with its recommendations. `wait: true` marks one it must stop for.
+  `read` returns the answers that differ from what the agent was working on, and the first answer to a
+  question it waits for. `questions` lists them all, and `withdraw` takes one back. While there are unread
+  answers, every other tool result says so. On the command line the questions are JSON:
+  `corvi inbox ask --from <file>`, or on stdin.
 
 The [feedback orchestrator](interface.md#automated-pickup-and-the-orchestrator)'s pane is not a
 change's, and is offered a different, smaller set: `orchestrator` (`queue`, `status`, `start`,
@@ -261,36 +216,24 @@ change's, and is offered a different, smaller set: `orchestrator` (`queue`, `sta
 `corvi orchestrator <queue|status|start|await|screen>` works from any shell (`--workspace <id>` names the
 workspace); `start` exits `4` when no slot is free, and `await` exits `6` at its five-minute horizon.
 
-They are the command line's operations, generated from the same table, with the same checks: a
-mistake or a refusal comes back as an error result saying what went wrong, in the tools' own
-names (`branchName`, `force: true`). An operation acts on the pane's change unless the call names
-another as `change` — the next steps `change create` answers do, since the creating session
-usually belongs to a different change.
-The extensions' own protocol (`corvi status`, `subagent next` and `turn`, `inbox next`) stays on the command
-line and is not offered as a tool. Each call finds the server the way the CLI does, so a pane
-outlives a restarted app; with the app closed, the tools still list and a call answers that no
-server answered. A call that takes long (an `await` waits up to 30 minutes as a tool) sends
-progress to harnesses that ask for it, and every harness registers the server with a tool-call
-timeout past those 30 minutes (Claude Code's `timeout` in `.mcp.json`, agy's `timeoutSeconds`,
-pi's and opencode's `timeout`). For Claude Code (2.1.337) and agy (1.5.25) that was checked with a
-real 30-minute call (`scripts/mcp-timeout-probe.ts`): each answers it, holds a call for exactly the
-timeout it is given (progress does not extend it), and without the field lets a 2-minute call finish.
+An operation acts on the pane's change unless the call names another as `change`. With the app closed, the
+tools still list and a call answers that no server answered.
 
-Every pane registers the server, and outside Corvi only agy sees it. Claude Code gets it from
-Corvi's plugin (`integrations/claude/.mcp.json`); agy from its installed plugin
-(`integrations/antigravity/plugin/mcp_config.json`), where agy names the server `corvi_corvi` (plugin,
-then server). That plugin is installed for every `agy`, so one outside Corvi lists the tools too;
-there they act on the change a call names or the nearest `change.json`, as the command line does
-outside a pane. opencode gets it from the pane's
-`OPENCODE_CONFIG_CONTENT`, merged into a value you set yourself, offered directly rather than in
-opencode's code mode and with a 31-minute timeout (opencode does not extend a call on progress).
-opencode 2 otherwise attaches to its shared background service, which never sees a pane's
-environment, so the opencode Corvi starts runs with `--standalone` (a private server per window);
-an `opencode` you type into a pane yourself needs that flag too to get Corvi's tools. pi gets it
-from Corvi's extension, which
-registers it with its tools declared directly to the model. pi runs MCP servers through its
-`builtin:mcp` extension, so a Corvi pane keeps that on even when the base settings or a harness
-profile exclude it, and the profile view warns that it did.
+A call that takes long (an `await` waits up to 30 minutes as a tool) sends progress to harnesses that ask
+for it, and every harness registers the server with a tool-call timeout past those 30 minutes (Claude
+Code's `timeout` in `.mcp.json`, agy's `timeoutSeconds`, pi's and opencode's `timeout`). For Claude Code
+(2.1.337) and agy (1.5.25) that was checked with a real 30-minute call (`scripts/mcp-timeout-probe.ts`):
+each answers it, holds a call for exactly the timeout it is given (progress does not extend it), and
+without the field lets a 2-minute call finish. opencode does not extend a call on progress either.
+
+Every pane registers the server by itself. Three things to know:
+
+- agy's plugin is installed for every `agy`, so one outside Corvi lists the tools too, under the name
+  `corvi_corvi`. There they act on the change a call names, or the nearest `change.json`.
+- An `opencode` you type into a pane yourself needs `--standalone` to get Corvi's tools: its shared
+  background service never sees a pane's environment.
+- A Corvi pane keeps pi's `builtin:mcp` extension on even when the base settings or a harness profile
+  exclude it, and the profile view warns that it did.
 
 ## Updates
 
@@ -302,19 +245,15 @@ the navigation column turns yellow and a **New version available** notice appear
 the update dialog, or click it away — the same version never asks twice.
 
 The dialog lists the commits since the current version, each linking to its page on GitHub, and
-**Update now** runs the update — `git pull --ff-only`, `bun install`, and the reinstall, which
-rebuilds the page and replaces the installed app bundle with the app still running — with a step
-plan while it runs. Uncommitted changes or unpushed commits in the checkout refuse
+**Update now** runs the update with a step plan: pull, install, and replace the app
+bundle while the app runs on. Uncommitted changes or unpushed commits in the checkout refuse
 the update with the reason in place of the button: Corvi never merges or rebases its own
 checkout. A run that stops half way says where it stopped, and **Try again** picks up what is left;
 the update icon stays yellow until then. When the steps are done, **Restart now** restarts the app
 to use the new version — the terminals (host sessions) survive the restart. Until then the server
 runs the old code, also for the changes it creates, so the update icon stays yellow and opens the
-dialog with **Restart now** again. The host itself keeps running the code it started with; when that
-is no longer what the server runs, the restart icon in the bottom row offers to replace it, and asks
-first (see [terminals](terminals.md#sessions-and-attachment)). The pi and opencode extensions are
-symlinks into the checkout and follow the update; see [the manual](terminals.md) for their
-protocols.
+dialog with **Restart now** again. The terminal host keeps running the code it
+started with, and is [yours to restart](terminals.md#sessions-and-attachment).
 
 ### Installing from another worktree
 
@@ -328,8 +267,7 @@ worktree in the same step plan.
 
 While running from a non-default branch or worktree, automatic update checks are disabled, but the
 update icon stays visible in the bottom row so you can always open the dialog and switch back to
-the main checkout. On Linux, upgrading from a Corvi install created before worktree switching was
-added requires one manual quit and relaunch so the updated launcher and restart handler take effect.
+the main checkout.
 
 ## Browser use
 
@@ -341,13 +279,9 @@ Any browser can open the development server. The page includes a web manifest an
 A standalone window uses the full width; a browser tab keeps a readable content column. Localhost
 is a secure context for browser APIs and does not require TLS.
 
-## Troubleshooting and development tools
+## Troubleshooting
 
 A server that cannot find a built page should report a startup failure. Check the log and run
 `bun run build:web` in the correct checkout (the installers and `bun run dev` do it first). A
 non-JSON API response can indicate an outdated server; confirm which instance you are using
 rather than stopping a process by port.
-
-For screenshots, browser checks, and isolated desktop testing, see [the interface](interface.md#checking-the-interface)
-and the contributor [testing guide](../guides/testing.md). Never automate the installed app as a
-test fixture.

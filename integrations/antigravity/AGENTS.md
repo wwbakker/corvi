@@ -3,56 +3,23 @@
 ## Owns
 
 The Antigravity CLI's (`agy`) agent-state reporter, a subagent's turn relay back to Corvi, and
-Corvi's MCP server registration, as an agy plugin: `plugin/` holds exactly what agy loads — `plugin.json`, `hooks.json`,
-`mcp_config.json` (Corvi's tools: `corvi mcp`, from the pane's `PATH`) and the hook shim
-`bin/hook` — and `src/` the TypeScript behind it. Nothing else may sit in `plugin/`: agy's validator
-warns about any file its loader ignores (this file, for one). It runs inside agy, not inside Corvi. agy loads plugins only from its own folder and
-cannot be given one per session, so `bun run extension:install:antigravity` links `plugin/` as
-`~/.gemini/config/plugins/corvi` (`scripts/extension.ts` owns the mechanics); the hook answers at
-once outside a Corvi terminal.
+Corvi's MCP server registration, as an agy plugin. It runs inside agy, not inside Corvi.
 
-agy has hooks, not an in-process API. Each hook gets its event as JSON on stdin and answers JSON on
-stdout; `{}` changes nothing for the events used here. The reporter is two halves, the same shape
-as `integrations/claude`'s:
+- `plugin/` holds exactly what agy loads, and `src/` the TypeScript behind it. Nothing else may sit in
+  `plugin/`: agy's validator warns about any file its loader ignores.
+- agy loads plugins only from its own folder and cannot be given one per session, so
+  `bun run extension:install:antigravity` links `plugin/` there. The hook answers at once outside a
+  Corvi terminal.
+- agy has hooks, not an in-process API. Each hook writes the state its event implies to a file
+  (`src/node/hook.ts`), and one detached process per agy process publishes them in order
+  (`src/node/reporter.ts`). Neither ever fails agy: errors go to the Corvi log.
+- In a subagent's pane, `Stop` relays the answer through an outbox that survives an unreachable server
+  (`src/node/turn-outbox.ts`). Its retry budget must stay under the hook's timeout;
+  `test/antigravityPlugin.test.ts` pins that.
 
-- `src/node/hook.ts` (run by `plugin/bin/hook <HookEvent>`): answers `{}` first, turns the event into the
-  state it implies (`src/agent-state.ts`'s `stateAfter`), writes it to the session's state file
-  under its lock, and starts the reporter when none is known to be running. On `Stop` it reads the transcript
-  (`transcriptPath`) for the title (the first request's first sentence) and the answer. In a
-  subagent's pane (`CORVI_SUBAGENT_ID`), a `Stop` with nothing left in flight relays the whole
-  answer with `corvi subagent turn`, keyed by the conversation and its last step (or, when the
-  transcript names no step, by a nonce made up for that stop). A run that ended on an error is relayed
-  as a failed turn (`--failed=<reason>`). The turn goes to the subagent's
-  outbox first and is retried inside the hook's budget (`src/node/turn-outbox.ts`); one Corvi
-  did not take by then stays there for the reporter. `test/antigravityPlugin.test.ts` pins
-  the `Stop` timeout above the budget. It never fails agy: errors go to the Corvi log.
-- `src/node/reporter.ts`: one detached process per agy process — the only publisher, so states go
-  out in the order they were written — publishing each new state and the heartbeat while working
-  through `corvi status … --name antigravity`, and trying a state Corvi did not take again after a
-  backoff. In a subagent's pane it also delivers what waits in the outbox, oldest first, until
-  Corvi takes it. It lives as long as its agy process, then publishes `clear`, removes its files,
-  keeps delivering queued turns for a grace period and exits; on start it sweeps leftovers of
-  reporters that died, and turns nobody delivered for a day. A reporter whose pid file another
-  reporter has taken exits at once, publishing nothing and leaving the files (and the outbox) to
-  it. A run of failed publishes is logged once, and once more when one lands.
-- `src/node/turn-outbox.ts`: the turn outbox (`$XDG_STATE_HOME/corvi/antigravity-reporter/outbox/
-  <subagent>/<key>.json`), byte-for-byte the same as `integrations/claude`'s
-  (`tests/integration/app/relayParity.test.ts`).
-- `src/node/reporter-files.ts`: the shared files
-  (`$XDG_STATE_HOME/corvi/antigravity-reporter/<session>-<pid>.{json,lock,pid}`) and the rule for a
-  pid file's holder, byte-for-byte the same as `integrations/claude`'s
-  (`tests/integration/app/relayParity.test.ts`).
-- `src/node/state.ts`: what is agy's own about those files: their directory, and reading a state.
-- `src/node/processes.ts`: the process lookups (the hook's owner, a pid's command line), byte-for-byte
-  the same as `integrations/claude`'s (`tests/integration/app/relayParity.test.ts`). An owner that
-  cannot be found is not guessed, and the hook then reports nothing for that event.
-- `firstSentence` and `./node/log` are deliberately duplicated from the other integrations and
-  pinned equal by `tests/integration/app/reporterProtocol.test.ts` and `tests/integration/app/integrationLog.test.ts`.
-
-The other half of a subagent's relay is the server's: agy has no way to submit a turn from inside,
-so `apps/server` delivers each inbound message — the first on agy's command line (`-i`, from
-`launchPrompt`), the rest typed into the pane (`subagents/server/typed.ts`). The plugin only relays
-the settled reply.
+`src/node/turn-outbox.ts`, `reporter-files.ts` and `processes.ts` are byte-for-byte the same as
+`integrations/claude`'s, and `firstSentence` and `src/node/log.ts` equal to the other integrations',
+pinned by `tests/integration/app/`: a fix goes into every copy in the same commit.
 
 ## The Corvi side
 
@@ -89,13 +56,6 @@ Verified against `agy` 1.5.22 unless a bullet names a later version:
 Corvi's reader for the protocol (`@corvi/agents/presenter`), the vocabulary (docs/manual/
 terminals.md), the launch flags and session-only trust (`@corvi/antigravity-harness`), or the typing of
 inbound messages (apps/server).
-
-## Public entrypoints
-
-- `@corvi/antigravity/agent-state`: the pure event semantics and publish decisions (`stateAfter`,
-  `numbered`, `shouldPublish`, `statusArgs`, `turnArgs`, `firstSentence`, `lastAnswerText`,
-  `sessionTitle`).
-- `plugin/bin/hook`: what `plugin/hooks.json` runs.
 
 ## Dependencies
 

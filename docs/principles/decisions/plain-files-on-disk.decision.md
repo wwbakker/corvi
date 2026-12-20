@@ -7,6 +7,8 @@ from:
     because: "Agents read and edit plain files natively, with the tools they already have."
   - id: local-reasoning
     because: "What Corvi will do is in a file a person can open, read and diff."
+  - id: support-human-only-work
+    because: humans can also read md files.
 context: >
   Corvi runs on a developer's machine next to git checkouts; agents in its terminals work on files
   all day.

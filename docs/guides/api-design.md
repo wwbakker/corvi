@@ -1,7 +1,5 @@
 # API design
 
-Status: accepted target. Examples describe intended contracts, not existing exports.
-
 ## Design capabilities, then compose use cases
 
 A capability owns a coherent subject and exposes its meaningful operations. A workflow composes
@@ -36,14 +34,8 @@ to be a useful boundary.
 - Keep DTOs, interfaces, constructors, and adapter Layers identifiable. Importing the public
   service definition must not acquire its implementation's resources.
 
-The [repository/change design](../design/repositories-and-changes.md) provides concrete,
-typechecked interfaces and callers. It distinguishes discovering a worktree from verifying an
-established reference and inspecting its files. A required worktree that disappeared is a typed
-failure; a revision that has no commit can be expected absence.
-
-The layer captures required I/O services. Names and types are not sufficient alone: a future
-`removeWorktree` contract must specify which safety facts it rechecks, what acknowledgement permits,
-and what happens to an unmerged branch. An earlier assessment is not authorization to delete
+Names and types are not sufficient alone: a destructive operation's contract says which safety facts
+it rechecks and what an acknowledgement permits. An earlier assessment is not authorization to delete
 against stale state. Make those guarantees short contract comments and test them.
 
 ## Schemas and representations
@@ -85,11 +77,11 @@ encode. Business orchestration belongs in workflows and is callable without HTTP
 
 The client exposes named, typed operations such as `client.changes.complete(input)`. Input and
 response types come from the endpoint contract, not `api<T>(arbitraryPath)`. Test that the server
-and client agree on encoding and failure shapes. A generator is optional; a parallel handwritten
-schema model is not. Do not build a custom generator before its value is demonstrated.
+and client agree on encoding and failure shapes. Do not keep a parallel
+handwritten schema model.
 
-Use a Promise-facing network client for React initially. Effect belongs behind the backend service
-interfaces; shared schemas may still validate browser data. Promise failures need typed narrowing
+The network client is Promise-facing for React; Effect stays behind the backend service
+interfaces. Promise failures need typed narrowing
 and consistent classification. Document whether streams are live or replayable, their cancellation,
 buffering, and reconnection semantics. A live invalidation event is not durable history.
 

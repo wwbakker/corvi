@@ -12,7 +12,7 @@
  *
  * Run from the repository root:
  *
- *   bun scripts/probe-sigwinch.ts
+ *   bun scripts/bench/probe-sigwinch.ts
  *
  * The output is one JSON object per state. A missing agent is reported as skipped.
  */

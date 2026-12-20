@@ -28,25 +28,7 @@ of the cards/issue UI live in `@corvi/ui-corvi` (`packages/ui-corvi/src/integrat
 
 ## Public entrypoints
 
-- `@corvi/github`: the PR/checks integration (`IncludedIntegration`) and its contributors
-  (`githubSummaryContributor`, `prLooseEnds`)
-- `@corvi/github/issues`: the issues integration and its contributors
-  (`githubIssuesTitleSource`, `githubIssuesDescriptionSection`, `planIssueClose`,
-  `closeIssueOnComplete`, `repoFromRemote`)
-- `@corvi/github/client`: the `gh` client (`prItem`, `prSummary`, `createPr`, `mergeReadiness`,
-  `cachedReadiness`, `refreshReadiness`, `mergePr`, `forgetPrs`, `prNumberOf`, `readiness`, `headRef`,
-  `waitingOnYou`, `reviewState`, `repoFromUrl`, `MergeReadiness`, `PrSummary`, `Stack`,
-  `REPOSITORY_CONCURRENCY`)
-- `@corvi/github/checks`: `checkItems`, `groupChecks`, `Check`
-- `@corvi/github/rate-limit`: the seam every `gh` call runs through (`gh`, `ghOrThrow`,
-  `ghSoft`), the gate, its reset and its cheap question (`GitHubRateLimited`, `refusalNow`,
-  `forgetRateLimit`)
-
-## Dependencies
-
-`@corvi/contracts` (schemas, capability tags, display helpers) and `@corvi/shell` (the CLI
-helpers and the `Shell` capability). No Node built-ins, no application imports.
-
-## Verification
-
-`bun run typecheck`, `bun run lint`, `bun run boundaries`, `bun run test`.
+- `@corvi/github`: the pull-request and checks integration; `./issues`: the issues integration
+- `./client`: the `gh` client the rest of the app uses for merge readiness and merging
+- `./checks`, `./widget`: the checks and the card's rows
+- `./rate-limit`: the seam every `gh` call runs through
