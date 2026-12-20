@@ -53,8 +53,9 @@ The server's registry is the only application source that imports a harness pack
 - Parsing is pure and total; discovery skips a malformed file with its reasons.
 - The shipped subagent profiles, and each harness's built-in profiles, are read where they ship, as the built-in source, by
   file name (`builtin:reviewer`).
-- Built-in harness-profile ids are chain ends and cannot be replaced by a user file. A file without
-  a base is based on the default harness's built-in profile.
+- A harness profile's chain ends at a built-in. A workspace's file of a built-in's id hides it and,
+  without a base, is based on it; a repository's file of one is refused. Any other file without a base
+  is based on the default harness's built-in profile.
 - A harness id parses as any non-empty string: which harnesses there are is the registry's, and
   discovery reports a chain on a harness it does not have (`unknown-harness`).
 - `harness:` names the program; `basedOnHarnessProfile:` names the profile. One key, one meaning.

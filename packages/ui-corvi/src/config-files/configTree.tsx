@@ -1,6 +1,6 @@
 /** The Configuration view's tree as data: how its paths split into a place and a path inside it,
- * how a row is drawn and decorated from the indexes, what a new file may be, and what a copy of a
- * built-in is called and says. No state: the page and its actions read these. */
+ * how a row is drawn and decorated from the indexes, and what a new file may be. No state: the
+ * page and its actions read these. */
 import { readSkillMarkdown, SKILL_FILE } from "@corvi/agents/skills";
 import type { JSX } from "react";
 import { Effect } from "effect";
@@ -8,8 +8,6 @@ import { Effect } from "effect";
 import {
   CONFIG_FILE_LABELS,
   configPathProblem,
-  identityOf,
-  nameOfIdentity,
   typeOf,
   type ConfigFileType,
   type ConfigIndex,
@@ -63,18 +61,6 @@ export const inSkill = (skills: readonly ConfigSkillEntry[] | undefined, rest: s
 
 /** The file a skill opens as: its `SKILL.md`. */
 export { SKILL_FILE };
-
-/** The built-in harness profiles' names are theirs alone (a workspace file of one is refused): a
- * copy of one gets a name of its own. */
-export const copyNameOf = (rest: string): string =>
-  typeOf(rest) === "harness" ? rest.replace(/\.harness\.md$/, "-custom.harness.md") : rest;
-
-/** A built-in harness profile's copy is a profile of its own, based on the built-in: without
- * `basedOnHarnessProfile:` a profile is based on `pi`, which another harness's cannot be. */
-export const copyTextOf = (rest: string, text: string): string =>
-  typeOf(rest) === "harness"
-    ? (writeField(text, "basedOnHarnessProfile", nameOfIdentity(identityOf(rest) ?? rest)) ?? text)
-    : text;
 
 /** A workspace file that hides a built-in. */
 export type Hider = { readonly place: ConfigPlace; readonly path: string };

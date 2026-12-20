@@ -27,7 +27,10 @@ import {
 const setValue = <T>(value: T | null | undefined): T | undefined => value ?? undefined;
 
 /** The orchestrator's settings as `workspace` has them now. */
-export const orchestratorSettings = (workspace: Workspace): OrchestratorSettingsDto => {
+export const orchestratorSettings = (workspace: Workspace): Effect.Effect<OrchestratorSettingsDto> =>
+  Effect.map(orchestratorHarnessProfileKey(workspace), (key) => settingsWith(workspace, key));
+
+const settingsWith = (workspace: Workspace, harnessProfileKey: string): OrchestratorSettingsDto => {
   const own = workspace.settings ?? {};
   const effective = settingsOf(workspace);
   const maxActive = setValue(own.orchestratorMaxActive);
@@ -46,7 +49,7 @@ export const orchestratorSettings = (workspace: Workspace): OrchestratorSettings
       maxActive: effective.orchestratorMaxActive,
       ...(effective.orchestratorMaxOpen === undefined ? {} : { maxOpen: effective.orchestratorMaxOpen }),
       cooldownSeconds: effective.orchestratorCooldownSeconds,
-      harnessProfile: orchestratorHarnessProfileKey(workspace),
+      harnessProfile: harnessProfileKey,
     },
   };
 };
@@ -119,5 +122,5 @@ export const writeOrchestratorSettings = (
       return { ...stored, workspaces };
     });
     yield* reloadConfig;
-    return orchestratorSettings(workspaceById(workspace.id));
+    return yield* orchestratorSettings(workspaceById(workspace.id));
   });

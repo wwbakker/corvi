@@ -239,7 +239,7 @@ resumes its own. agy cannot resume a session by id, so its sessions are not offe
 **New session**, the default, starts the harness as above. Picking a session switches to
 **Harness profile**, opens the window in the directory the session ran in, and picks a profile of
 the session's program: yours when it runs that program, else the change's default when it does,
-else the program's built-in profile. Profiles of other programs are disabled while a session is
+else the program's own profile (the workspace's copy of its built-in, or the built-in). Profiles of other programs are disabled while a session is
 picked. **Resume session** (or a double-click on the session) opens the window with
 `pi --session`, `claude --resume` or `opencode --session`. The list's arrow keys move the pick.
 

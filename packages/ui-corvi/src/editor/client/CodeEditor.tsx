@@ -1,28 +1,7 @@
 import { type JSX, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
-import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
-import { defaultKeymap, history, historyKeymap, indentLess, insertTab } from "@codemirror/commands";
-import {
-  bracketMatching,
-  codeFolding,
-  foldGutter,
-  foldKeymap,
-  indentUnit,
-  syntaxHighlighting,
-} from "@codemirror/language";
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
-import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import {
-  EditorView,
-  crosshairCursor,
-  highlightActiveLine,
-  highlightSpecialChars,
-  highlightTrailingWhitespace,
-  keymap,
-  placeholder as placeholderExtension,
-  rectangularSelection,
-  scrollPastEnd,
-} from "@codemirror/view";
-import { editorChrome, markdownHighlighting } from "./theme.ts";
+import { EditorView, placeholder as placeholderExtension, scrollPastEnd } from "@codemirror/view";
+import { sourceEditing } from "./sourceEditing.ts";
 import { markdownSource } from "./languages.ts";
 import { takesTyping } from "../../app-root/keyboard/takesTyping.ts";
 import { scrollOf, seeScroll, type DocumentKey } from "../../app-root/remember.ts";
@@ -41,14 +20,6 @@ const extensionsCompartment = new Compartment();
 
 /** No extensions, one value for every render, so the reconfiguring effect runs only on a change. */
 const NO_EXTENSIONS: readonly Extension[] = [];
-
-/** Tab inserts a tab and Shift-Tab takes one out, consuming the keystroke instead of moving to
- * the next control. Read-only text has nothing to insert, so the keystroke falls through to the
- * browser — the record is still left by keyboard. The way out of an editable editor is the
- * platform's own: Escape arms tab-focus mode for two seconds (`@codemirror/view`), in which the
- * next Tab moves on instead of indenting. */
-const tabKeys = (view: EditorView): boolean => (view.state.readOnly ? false : insertTab(view));
-const shiftTabKeys = (view: EditorView): boolean => (view.state.readOnly ? false : indentLess(view));
 
 /** A caller's grip on the editor's keyboard, filled while the editor is on the page: a page that
  * opens on the document takes the keyboard with it. */
@@ -244,42 +215,12 @@ export function CodeEditor({
       state: EditorState.create({
         doc: "",
         extensions: [
-          history(),
-          // The affordances a source editor has, none of them new weight: a heading's section or
-          // a table folds at its gutter mark; Ctrl-F finds and replaces and Ctrl-D selects the
-          // next occurrence (the panel opens at the bottom, under the plan's floating toolbar);
-          // brackets close and match; the caret's line is lit and the characters you cannot see
-          // — tabs, control characters, trailing spaces — are drawn.
-          codeFolding(),
-          foldGutter(),
-          search(),
-          highlightSelectionMatches(),
-          bracketMatching(),
-          closeBrackets(),
-          highlightActiveLine(),
-          highlightSpecialChars(),
-          highlightTrailingWhitespace(),
-          rectangularSelection(),
-          crosshairCursor(),
+          ...sourceEditing(),
           // Padding as tall as the editor under the last line, so any line can scroll to the top.
           // Not in a box sized to its text: the padding would grow the box, and the box the
           // padding, up to the cap (@codemirror/view's own note on `scrollPastEnd`).
           ...(grows ? [] : [scrollPastEnd()]),
-          // Tab inserts a literal tab character (a selection indents by the same unit), and the
-          // keystroke is consumed — Escape-then-Tab is what moves focus out.
-          indentUnit.of("\t"),
-          keymap.of([
-            { key: "Tab", run: tabKeys, shift: shiftTabKeys },
-            ...closeBracketsKeymap,
-            ...searchKeymap,
-            ...foldKeymap,
-            ...defaultKeymap,
-            ...historyKeymap,
-          ]),
-          EditorView.lineWrapping,
           languageCompartment.of(language ?? markdownSource),
-          syntaxHighlighting(markdownHighlighting),
-          editorChrome,
           extensionsCompartment.of([...extensions]),
           placeholder === undefined ? [] : placeholderExtension(placeholder),
           readOnlyCompartment.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),

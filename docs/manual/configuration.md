@@ -173,23 +173,29 @@ read stay as written, and choosing a field's default removes it from the file. A
 on the graph editor, with its YAML a click away.
 
 **Save** writes against the version the file was opened at, so a file changed on disk since is not
-overwritten. Leaving a file with unsaved edits asks first. **Cancel** drops the draft.
+overwritten. Leaving a file with unsaved edits asks first. **Cancel** drops the draft. What you
+type while a save is on its way (**Saving…**) stays, unsaved.
 
 The files Corvi ships are the **Built-in** folder: read-only, and a later version's text is the one you
 get. **Copy to** a workspace gives you a copy of the same name, which hides the built-in there and is
-yours to edit or turn off (`builtin:<name>` still names the shipped one). A harness profile is copied as
-`<name>-custom`, based on the built-in, because a file named like a built-in harness profile is not read:
-select the copy, or make it the base of what names it.
+yours to edit or turn off (`builtin:<name>` still names the shipped one).
 
 A workspace file that hides a built-in is marked **copy** while its text is still the shipped one and
-**edited** once changed. A later version's text never reaches your copy. Its menu has **Open the
-built-in**, to compare, and **Reset to built-in**, which deletes your copy; a choice that stored the
-file's own `workspace:` key then names nothing, and the question says so.
+**edited** once changed. A later version's text never reaches your copy. Its menu has **Compare with the
+built-in**, **Open the built-in**, and **Reset to built-in**, which deletes your copy; a choice that stored
+the file's own `workspace:` key then names nothing, and the question says so.
 
-Older versions kept files for every workspace beside the config file. Corvi moved them into each
-workspace once; the originals are in `global-retired/` there, which it no longer reads. Files from before
-typed names (`actions/review.md`) are renamed when Corvi starts; one whose new name is taken, or in
-`actions/` one whose `kind:` is not `command` or `prompt`, keeps its name and is reported. A `kind:` line in a script or prompt is ignored.
+**Compare with the built-in** (also a link above the file's editor) has two layouts, and Corvi remembers
+which you chose: **Unified** shows your file with the built-in's lines struck out above the ones you
+changed, **Side by side** shows the built-in on the left and your file on the right. You edit your file in
+either. **Use the built-in's** at a difference (the arrow between the texts, side by side) puts the
+built-in's lines in place of yours; nothing is written until **Save**. Corvi does not record which version
+a copy came from, so it cannot say which of the two changed a line.
+
+An older Corvi kept a **Global** folder of files beside the config file (`actions/`, `harnesses/`,
+`subagents/`, `workflow-steps/`, `workflow-templates/`). Corvi no longer reads or converts them, and
+says so when it starts and finds one. To convert them, start Corvi once at commit `7583bd51`: it
+copies your files into each workspace and gives them their typed names. Then start this version.
 
 ## Scripts and prompts
 
@@ -285,8 +291,9 @@ not offered:
 
 A file that is off still hides the same path in the less specific places: turning off a
 workspace's copy of `brief` means the change has no such prompt, not that the built-in comes back.
-That is how a built-in is turned off: copy it to the workspace and turn the copy off. The built-in
-harness profiles cannot be turned off; make a profile of yours based on one instead.
+That is how a built-in is turned off: copy it to the workspace and turn the copy off. A harness
+profile's copy turned off leaves the selectors as any profile does, and with no default chosen the
+harness runs its built-in; to stop offering a harness at all, turn it off in Settings › Harnesses.
 
 ## Workflow templates and workflow steps
 
@@ -396,8 +403,13 @@ place under the `builtin:` key.
 `harness:` names the program; `basedOnHarnessProfile:` names the profile a file is layered on, by
 name (`pi-bare`), path or key (`builtin:pi`). One key, one meaning: `harness:` never names a profile.
 Only a built-in chain end declares the program (a file that switches it is an error); every other
-file inherits it. A user file without a base inherits the default harness's built-in profile
-(`pi`'s). A `harness:` that names no harness Corvi has is an error naming it, usually a profile's
+file inherits it. A workspace file named like a built-in (`claude.harness.md`) hides it: a name
+means the workspace's file, and a pane or subagent with no profile chosen runs it, as long as it is
+on, reads and runs that harness. A choice stored as `builtin:claude` stays the shipped one, which
+selectors then show only where it is chosen. Such a file without a base is based on the built-in it
+hides (naming the base takes its key, `builtin:claude`: its own name would be itself); any other
+file without a base inherits the default harness's built-in profile (`pi`'s). A repository's file
+cannot take a built-in's name: it is not read, with that reason. A `harness:` that names no harness Corvi has is an error naming it, usually a profile's
 id written where `basedOnHarnessProfile:` belongs.
 
 Scalars are the child's when set and inherited otherwise; a section `mode: all|none` replaces the
@@ -448,7 +460,8 @@ not offered: its profiles leave the selectors (one already selected stays, marke
 harness cannot run, so it can be changed), and starting a window, a subagent or the orchestrator on a
 harness that is off is refused, naming this setting. A shell pane always opens.
 
-When nothing names a profile, a pane runs the default harness's built-in profile. If that harness
+When nothing names a profile, a pane runs the default harness's own profile: the workspace's copy of its
+built-in when there is one that works, else the built-in. If that harness
 is off or not installed, the first harness in Corvi's order that can run takes its place, and the
 Harnesses section and `corvi harness list` say so. A default profile you chose yourself is never
 replaced: if its harness cannot run, it is marked where it is chosen.

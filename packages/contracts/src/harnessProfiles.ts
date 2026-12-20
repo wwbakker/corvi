@@ -133,6 +133,10 @@ export const HarnessProfileSummarySchema = Schema.Struct({
    * Settings › Harnesses), when it cannot: selectors leave it out unless it is the one already
    * selected, as they do a profile turned off. */
   unavailable: Schema.optional(Schema.String),
+  /** Present, and `true`, only for a built-in a workspace's file of the same name hides: it runs
+   * only where it is named by its `builtin:` key, so selectors leave it out unless it is the one
+   * already selected. */
+  hidden: Schema.optional(Schema.Literal(true)),
   view: Schema.optional(HarnessProfileViewSchema),
   problem: Schema.optional(Schema.String),
 });

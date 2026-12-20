@@ -105,7 +105,7 @@ const documented = {
       "The harness profile this subagent is layered on, by id (`subagents-base`) or key (`workspace:subagents-base`). Its environment comes from that profile; this file's fields overlay it.",
     input: { kind: "text", note: "a harness profile id or key, e.g. subagents-base" },
     defaultValue:
-      "the change's subagent selector, then the settings default, then the default harness's built-in profile",
+      "the change's subagent selector, then the settings default, then the default harness's own profile (the workspace's copy of its built-in, or the built-in)",
   },
   ...shared,
   phases: {
@@ -154,7 +154,8 @@ const documentedHarness = {
     about:
       "The harness profile this file inherits from, by id or key (`builtin:<id>`). The chain ends at one of the built-in profiles; a user file may name one by id or key.",
     input: { kind: "text", note: "a harness profile id or key" },
-    defaultValue: "the default harness's built-in profile",
+    defaultValue:
+      "the built-in of this file's name, when a workspace's file hides one; else the default harness's built-in profile",
   },
   ...shared,
   enabled: {

@@ -268,14 +268,49 @@ test("a pinned key that disappeared is an unknown harness, and an unreadable fil
   expect(discovery.skipped[0]?.reasons.join("; ")).toContain("cannot read");
 });
 
-test("a user file cannot replace a built-in harness id", () => {
-  const discovery = mergeHarnessProfileFiles(
-    [...BUILTINS, fileOf("pi", "workspace", { label: "Mine", harness: "pi" })],
-    TEST_CATALOG,
+test("a workspace's copy of a built-in hides it, based on it without saying so", () => {
+  const discovery = discoveryOf([
+    fileOf("claude", "workspace", { label: "Our Claude", harness: "claude", effort: "high" }),
+    fileOf("mine", "workspace", { label: "Mine", basedOnHarnessProfile: "claude" }),
+  ]);
+  const keys = discovery.profiles.map((found) => found.key);
+  expect(keys).toContain("workspace:claude");
+  expect(keys).not.toContain("builtin:claude");
+  const copy = resolved(discovery, "claude");
+  expect(copy.harness).toBe("claude");
+  expect(copy.chain.map((link) => link.key)).toEqual(["workspace:claude", "builtin:claude"]);
+  // What names it by name is based on the copy; its key still names the shipped one.
+  expect(resolved(discovery, "mine").fields.effort).toBe("high");
+  expect(resolved(discovery, "builtin:claude").chain.map((link) => link.key)).toEqual(["builtin:claude"]);
+});
+
+test("a copy of the default base leaves every other chain ending at the shipped one", () => {
+  const discovery = discoveryOf([
+    fileOf("pi", "workspace", { label: "Our Pi", basedOnHarnessProfile: "pi-bare" }),
+    fileOf("plain", "workspace", { label: "Plain" }),
+  ]);
+  // A built-in's own base is a built-in, so the copy can be based on one that is based on `pi`.
+  expect(resolved(discovery, "pi").chain.map((link) => link.key)).toEqual([
+    "workspace:pi",
+    "builtin:pi-bare",
+    "builtin:pi",
+  ]);
+  expect(resolved(discovery, "plain").chain.map((link) => link.key)).toEqual([
+    "workspace:plain",
+    "builtin:pi",
+  ]);
+  // One that names itself is a loop, and said.
+  const itself = resolveHarnessProfile(
+    discoveryOf([fileOf("pi", "workspace", { label: "Ours", basedOnHarnessProfile: "pi" })]),
+    "pi",
   );
-  expect(discovery.profiles.some((found) => found.key === "builtin:pi")).toBe(true);
-  expect(discovery.profiles.some((found) => found.key === "workspace:pi")).toBe(false);
-  expect(discovery.skipped[0]?.reasons.join("; ")).toContain("built-in");
+  expect(failureOf(itself).kind).toBe("cycle");
+});
+
+test("a repository's file cannot take a built-in's name", () => {
+  const discovery = discoveryOf([fileOf("pi", "repository", { label: "Theirs", harness: "pi" }, "api")]);
+  expect(discovery.all.some((found) => found.source === "repository")).toBe(false);
+  expect(discovery.skipped[0]?.reasons.join("; ")).toContain("built-in harness profile's name");
   expect(resolved(discovery, "pi").chain.map((link) => link.key)).toEqual(["builtin:pi"]);
 });
 

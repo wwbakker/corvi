@@ -401,6 +401,7 @@ export function HarnessProfileDefaultsSection({
             .map((harness) => ({
               key: harness.key,
               ...(harness.enabled === false ? { enabled: false as const } : {}),
+              ...(harness.hidden === true ? { hidden: true as const } : {}),
               label: `${harness.label} (${harness.source === "workspace" ? "workspace" : harness.source})`,
               ...(harness.problem === undefined ? {} : { problem: harness.problem }),
               ...(harness.harness === undefined ? {} : { harness: harness.harness }),

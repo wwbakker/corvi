@@ -7,8 +7,8 @@ import { configIndexOf } from "../src/config-files/server/configIndex.ts";
 import { workspaceConfigRoot, workspaceConfigSources } from "../src/capabilities/configFiles.ts";
 import { listPromptsFor, listScriptsFor, runPromptFor } from "../src/scripts-and-prompts/server/run.ts";
 import type { Change } from "@corvi/changes/record";
-import { configPath, DEFAULT_WORKSPACE } from "../src/workspace/server/index.ts";
-import { checkoutsOf, runEffect, testTempDir, gitRepo } from "./helpers.ts";
+import { DEFAULT_WORKSPACE } from "../src/workspace/server/index.ts";
+import { checkoutsOf, runEffect, useOwnConfig, gitRepo } from "./helpers.ts";
 
 /** The change the listing is asked about: its phase is what the filter reads. */
 const changeWith = (over: Partial<Change> = {}): Change => ({
@@ -24,9 +24,7 @@ const changeWith = (over: Partial<Change> = {}): Change => ({
  * ambient `CORVI_CONFIG`, and outside the wrapper (a focused `bun test`) that is the user's own
  * `~/.config/corvi/config.json`. So the env is pointed at this run's own directory first, before
  * anything reads it: config tests never touch the real config. */
-const own = await testTempDir("scripts-prompts");
-process.env.CORVI_CONFIG = join(own, "config.json");
-await writeFile(configPath(), "{}");
+const own = await useOwnConfig("scripts-prompts");
 /** The change's workspace (the default one) and its folder. */
 const workspace = DEFAULT_WORKSPACE;
 const folder = join(own, "workspaces", workspace.id);

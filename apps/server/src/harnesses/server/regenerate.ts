@@ -56,8 +56,8 @@ export const regenerateAffected = (
       const roots = yield* Effect.map(harnessProfileRootsFor(change), (found) => found.bases);
       const corviSkills = yield* corviSkillsFor(change);
       const selected = new Set([
-        selectedHarnessProfileKey(change, "user"),
-        selectedHarnessProfileKey(change, "subagents"),
+        selectedHarnessProfileKey(change, discovery, "user"),
+        selectedHarnessProfileKey(change, discovery, "subagents"),
       ]);
       // Every profile that reads, a shadowed one too: a selection or a chain can name it by its key.
       for (const found of discovery.all) {

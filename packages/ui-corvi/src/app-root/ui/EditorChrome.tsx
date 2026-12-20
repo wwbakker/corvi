@@ -11,6 +11,7 @@ import { PageChrome } from "./PageChrome.tsx";
 export function EditorChrome({
   title,
   notice,
+  saving = false,
   children,
   onCancel,
   onSave,
@@ -20,6 +21,8 @@ export function EditorChrome({
   readonly title: string;
   /** What the last save or delete said, while it lasts. */
   readonly notice: string | null;
+  /** A save is on its way: nothing that would race it can be pressed. */
+  readonly saving?: boolean;
   /** The editor's view controls (Form/Text, Graph/YAML, the documentation toggle), before Cancel. */
   readonly children?: ReactNode;
   readonly onCancel: () => void;
@@ -32,11 +35,17 @@ export function EditorChrome({
       <span className="spacer" />
       {notice && <span className="summary">{notice}</span>}
       {children}
-      <button onClick={onCancel}>Cancel</button>
-      <button className="create" onClick={onSave}>
-        Save
+      <button onClick={onCancel} disabled={saving}>
+        Cancel
       </button>
-      {onDelete && <button onClick={onDelete}>Delete</button>}
+      <button className="create" onClick={onSave} disabled={saving}>
+        {saving ? "Saving…" : "Save"}
+      </button>
+      {onDelete && (
+        <button onClick={onDelete} disabled={saving}>
+          Delete
+        </button>
+      )}
     </PageChrome>
   );
 }

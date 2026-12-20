@@ -99,7 +99,7 @@ export const orchestratorRoutes = guard({
 
   // The caps, the cooldown and the harness profile, at the workspace's own level.
   "/api/orchestrator/settings": {
-    GET: (req) => inWorkspace(req, (workspace) => Effect.succeed(json(orchestratorSettings(workspace)))),
+    GET: (req) => inWorkspace(req, (workspace) => Effect.map(orchestratorSettings(workspace), json)),
     PATCH: (req) =>
       inWorkspace(req, (workspace) =>
         Effect.gen(function* () {

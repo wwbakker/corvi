@@ -18,7 +18,7 @@ import { BadRequestError } from "@corvi/contracts/errors";
 import { promptDiscoveryFor } from "../../scripts-and-prompts/server/run.ts";
 import { factsFor } from "../../change/server/index.ts";
 import { openHarnessWindow, type OpenHarnessWindow } from "../../harnesses/server/env.ts";
-import { selectedHarnessProfileKey } from "../../harnesses/server/selection.ts";
+import { harnessProfileDiscoveryFor, selectedHarnessProfileKey } from "../../harnesses/server/index.ts";
 import { newWindowRunningAsync } from "../../terminals/server/windows.ts";
 import { openOnceSetUp } from "./held-start.ts";
 import { hasWorkflow, WORKFLOW_PROMPT_ID } from "./workflow.ts";
@@ -70,9 +70,10 @@ export const startWorkflowAgent = (
         (error) => new BadRequestError({ message: `reading the agent's prompt: ${error.message}` }),
       ),
     );
+    const discovery = yield* harnessProfileDiscoveryFor(change);
     yield* openHarnessWindow(
       change,
-      { harnessProfile: selectedHarnessProfileKey(change, "user"), directory: "change" },
+      { harnessProfile: selectedHarnessProfileKey(change, discovery, "user"), directory: "change" },
       openOnceSetUp(change, start.open ?? newWindowRunningAsync, {
         ...(start.onOpened === undefined ? {} : { onOpened: start.onOpened }),
       }),

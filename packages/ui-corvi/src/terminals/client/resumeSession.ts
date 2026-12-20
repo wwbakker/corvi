@@ -15,7 +15,7 @@ export type OfferedHarnessProfile = {
 
 /** The dialog's harness selector value that resumes a session of `harness`: the current selection
  * when its program is that harness (`""` is the change default), else the change default when it
- * runs it, else that harness's built-in profile, else the first usable profile that runs it.
+ * runs it, else that harness's own profile (the workspace's copy, or the built-in), else the first usable profile that runs it.
  * Undefined when no offered profile can. */
 export const profileForSession = (input: {
   readonly harness: string;
@@ -30,8 +30,8 @@ export const profileForSession = (input: {
   const selected = input.selected === "" ? input.userDefault : input.selected;
   if (runs(selected)) return input.selected;
   if (runs(input.userDefault)) return "";
-  const builtin = `builtin:${input.harness}`;
-  if (runs(builtin)) return builtin;
+  const own = [`workspace:${input.harness}`, `builtin:${input.harness}`].find(runs);
+  if (own !== undefined) return own;
   return input.profiles.find((profile) => profile.harness === input.harness && profile.problem === undefined)
     ?.key;
 };

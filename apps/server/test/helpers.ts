@@ -71,6 +71,17 @@ export const useOwnChangeRoot = async (label: string): Promise<string> => {
   return tmp;
 };
 
+/** A file's own configuration: a temp folder whose `config.json` holds `config`, named by
+ * `CORVI_CONFIG` and loaded. Answers the folder. The load is the point: bun runs the test files in one
+ * process, and the config an earlier file loaded stays in effect until it is read again. */
+export const useOwnConfig = async (label: string, config: object = {}): Promise<string> => {
+  const own = await testTempDir(label);
+  process.env.CORVI_CONFIG = join(own, "config.json");
+  writeFileSync(configPath(), JSON.stringify(config));
+  reloadConfigSync();
+  return own;
+};
+
 /** The kinds of event logged for a change in this process, oldest first. */
 export const loggedKinds = async (change: string): Promise<readonly string[]> => {
   await eventsWritten();

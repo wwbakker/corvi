@@ -9,6 +9,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
 - **[simplicity](simplicity.principle.md)** — Simpler systems are easier to understand, have fewer bugs, compose better, and are a joy to work on — this wins when principles trade off.
   - [functional-style-programming](decisions/functional-style-programming.decision.md) — Prefer functional style programming (prefer pure functions and immutable data) (also: local-reasoning)
     - [react](decisions/react.decision.md) — Use react
+  - [harness-copies-hide-the-built-in](decisions/harness-copies-hide-the-built-in.decision.md) — A workspace's harness profile named like a built-in hides it, as for every other kind of file, and runs where no profile is chosen; a repository's cannot take the name. (also: typed-configuration-files)
   - [modular-application](decisions/modular-application.decision.md) — Modularize the code, be explicit with internal dependencies. (also: innovation)
     - [workspace-packages](decisions/workspace-packages.decision.md) — Packages are Bun workspaces organized by capability, integrations are ordinary packages, and `bun run boundaries` enforces the declared graph. (also: local-reasoning)
   - [node-pty-xterm](decisions/node-pty-xterm.decision.md) — Use node-pty/xterm.js
@@ -24,6 +25,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
   - [effect-for-io](decisions/effect-for-io.decision.md) — Side effects live in Effect services built by Layers, with scopes owning cleanup; pure logic stays plain functions. (also: simplicity)
 - **[joy-and-craft](joy-and-craft.principle.md)** — Corvi is an environment people live in for hours a day, so it must be fast, good-looking, keyboard-complete, and free of needless clicks.
   - [change-files-one-tree](decisions/change-files-one-tree.decision.md) — The Files tab shows a change as one tree with its repositories as folders, composed in the browser; the server keeps a root per checkout. (also: local-reasoning)
+  - [compare-in-the-editor](decisions/compare-in-the-editor.decision.md) — A copy is compared with its built-in in the editor, unified or side by side as the user chooses, with a button at each difference that takes the built-in's lines. (also: simplicity)
   - [messages-over-the-canvas](decisions/messages-over-the-canvas.decision.md) — What a graph editor says about its graph is drawn over the canvas and lets the pointer through, so it never moves or shrinks it. (also: simplicity)
   - [terminal-host](decisions/terminal-host.decision.md) — A separate terminal host process owns every pty and outlives server restarts; every terminal — shell, script run or subagent — is a host session. (also: simplicity, innovation)
     - [server-owned-screen](decisions/server-owned-screen.decision.md) — A headless xterm per session on the server owns the screen; the page is only a renderer that receives a snapshot and then the live bytes. (also: joy-and-craft)

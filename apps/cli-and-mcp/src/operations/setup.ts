@@ -86,7 +86,7 @@ export const harnessProfileList = operation({
           (harness) =>
             `${harness.key}\t${harness.harness ?? "?"}\t${harness.label}${
               harness.enabled === false ? "\t(off)" : ""
-            }${harness.unavailable === undefined ? "" : `\t(${harness.unavailable})`}${
+            }${harness.hidden === true ? "\t(hidden by the workspace's copy)" : ""}${harness.unavailable === undefined ? "" : `\t(${harness.unavailable})`}${
               harness.problem === undefined ? "" : `\t(${harness.problem})`
             }`,
         )

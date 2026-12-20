@@ -1,5 +1,6 @@
 /** What the Configuration view does to its files beyond opening and saving one: a row's menu (turn
- * it on or off, copy it to another place, open the built-in it hides or reset to it), and the open
+ * it on or off, copy it to another place, compare it with the built-in it hides, open that or reset
+ * to it), and the open
  * built-in's "Copy to". Each says what happened in the page's notice and has the tree read again. */
 import { Effect } from "effect";
 
@@ -10,8 +11,6 @@ import { errorMessage, type FileBrowserError, type FileProvider } from "@corvi/u
 import { builtinOf, copyPathIn, type ConfigPlace } from "./configFiles.ts";
 import {
   BUILTIN,
-  copyNameOf,
-  copyTextOf,
   indexEntryOf,
   inSkill,
   renamedSkillText,
@@ -28,6 +27,8 @@ export type ConfigActions = {
   readonly menuItems: (entries: readonly FileEntry[]) => readonly HostMenuItem[];
   /** Copy the open built-in to a workspace, and open the copy. */
   readonly copyOpen: (to: ConfigPlace) => void;
+  /** Compare the open file with the built-in it hides. */
+  readonly compareOpen: () => void;
   /** After a move in the tree: a skill's folder renamed gets its `name` rewritten to match, then
    * `follow` moves the open file, with the notice to show. */
   readonly afterMove: (from: string, to: string, follow: (said?: string) => void) => void;
@@ -56,17 +57,6 @@ export const configActions = ({
     Effect.runPromise(
       Effect.match(effect, { onFailure: (error) => say(errorMessage(error)), onSuccess: done }),
     ).catch(() => undefined);
-  };
-
-  /** Copy a file (`<place id>/<path>`) to `to`; a built-in harness profile as `copyTextOf` says. */
-  const copyOut = (from: string, to: string): Effect.Effect<void, FileBrowserError> => {
-    const { place, rest } = splitPath(from);
-    const builtin = places
-      .concat(places.map(builtinOf))
-      .some((one) => one.id === place && one.source === "builtin");
-    return builtin && typeOf(rest) === "harness"
-      ? Effect.flatMap(provider.read(from), (text) => provider.create(to, "file", copyTextOf(rest, text)))
-      : provider.copy(from, to);
   };
 
   /** Turn a typed file on or off: its `enabled` rewritten in place (removed when on). */
@@ -140,6 +130,11 @@ export const configActions = ({
     ];
   };
 
+  /** The built-in a workspace's file hides: the tree's Built-in when it is the same server's (its
+   * row is there), else the workspace's own server's. */
+  const shippedFor = (own: ConfigPlace): ConfigPlace =>
+    places.find((one) => one.source === "builtin" && one.client === own.client) ?? builtinOf(own);
+
   const menuItems = (entries: readonly FileEntry[]): readonly HostMenuItem[] => {
     if (entries.length !== 1) return [];
     const [entry] = entries;
@@ -151,14 +146,14 @@ export const configActions = ({
     const copies = places
       .filter((other) => other.id !== place && other.source !== "builtin")
       .flatMap((other) => {
-        const to = copyPathIn(place === BUILTIN ? copyNameOf(rest) : rest);
+        const to = copyPathIn(rest);
         return to === undefined ? [] : [{ other, to }];
       })
       .map(({ other, to }, index): HostMenuItem => ({
         label: `Copy to ${other.label}`,
         separatorBefore: index === 0,
         run: () =>
-          run(copyOut(entry.path, `${other.id}/${to}`), () => {
+          run(provider.copy(entry.path, `${other.id}/${to}`), () => {
             say(`Copied to ${other.label} as ${to}`);
             refresh();
           }),
@@ -174,16 +169,13 @@ export const configActions = ({
         ? []
         : [
             {
-              label: "Open the built-in",
+              label: "Compare with the built-in",
               separatorBefore: true,
-              run: () => {
-                // The tree's Built-in when it is the same server's (its row is there), else the
-                // workspace's own server's.
-                const shipped =
-                  places.find((one) => one.source === "builtin" && one.client === own.client) ??
-                  builtinOf(own);
-                opened.showFrom(shipped, rest, { place: own, rest });
-              },
+              run: () => opened.compare(own, rest, shippedFor(own)),
+            },
+            {
+              label: "Open the built-in",
+              run: () => opened.showFrom(shippedFor(own), rest, { place: own, rest }),
             },
             { label: "Reset to built-in", run: () => resetToBuiltin(entry.path, shadows.key, found.key) },
           ];
@@ -197,9 +189,9 @@ export const configActions = ({
   const copyOpen = (to: ConfigPlace): void => {
     const { open } = opened;
     if (open === null) return;
-    const target = copyPathIn(copyNameOf(open.file.path));
+    const target = copyPathIn(open.file.path);
     if (target === undefined) return;
-    run(copyOut(`${open.file.place.id}/${open.file.path}`, `${to.id}/${target}`), () => {
+    run(provider.copy(`${open.file.place.id}/${open.file.path}`, `${to.id}/${target}`), () => {
       refresh();
       // The copy opens, and then says where it came from: opening clears the notice.
       opened
@@ -250,5 +242,11 @@ export const configActions = ({
       .catch(() => undefined);
   };
 
-  return { menuItems, copyOpen, afterMove };
+  const compareOpen = (): void => {
+    if (opened.open === null) return;
+    const { place, path } = opened.open.file;
+    opened.compare(place, path, shippedFor(place));
+  };
+
+  return { menuItems, copyOpen, compareOpen, afterMove };
 };

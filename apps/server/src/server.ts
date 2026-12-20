@@ -68,7 +68,7 @@ import { loadSnapshots } from "@corvi/terminals/node/snapshots";
 import { putCliOnPath } from "./capabilities/env.ts";
 import { commandAvailable } from "./capabilities/os.ts";
 import { ID, env } from "@corvi/configuration/node";
-import { retireGlobalFiles } from "./config-files/server/retireGlobal.ts";
+import { reportGlobalFolders } from "./config-files/server/globalFolders.ts";
 import { splitScriptsAndPrompts } from "./config-files/server/scriptAndPromptFolders.ts";
 import { watchConfigFile } from "./settings/server/configWatch.ts";
 import { configFileSignature, reloadConfig } from "./workspace/server/index.ts";
@@ -237,10 +237,9 @@ await inAppScope(
         } satisfies GatewayTimeouts,
       }),
     );
-    // Global's configuration files become each workspace's, once; then each workspace's old
-    // `actions/` folder splits into `scripts/` and `prompts/`, once. The config reloads with the
-    // record of both and the references the first rewrote.
-    yield* retireGlobalFiles;
+    yield* reportGlobalFolders;
+    // Each workspace's old `actions/` folder splits into `scripts/` and `prompts/`, once. The config
+    // reloads with the record of it.
     yield* splitScriptsAndPrompts;
     yield* reloadConfig;
     // Closed before the runtime is uninstalled: the last save still reads it.

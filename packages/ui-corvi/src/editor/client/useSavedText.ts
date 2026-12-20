@@ -83,6 +83,8 @@ export function useSavedText({
   // they never close over a stale render's value.
   const mayWrite = useRef(canSave);
   mayWrite.current = canSave;
+  // The write on its way: the next waits for it, and is based on the revision it lands.
+  const writing = useRef<Promise<void> | undefined>(undefined);
   // Read by the unmount effect, which must not re-run on every keystroke.
   const pending = useRef<string | null>(null);
   // The debounced save, while one is waiting: a write or a reload supersedes it, so it must be
@@ -147,13 +149,22 @@ export function useSavedText({
     };
   }, [refresh]);
 
-  /** Write one text out and take the revision it lands as the buffer's own. A conflict writes
-   * nothing: the buffer keeps its edits and the banner asks. Any debounced write is superseded
-   * by this one — whoever asked for the write answers for it now. */
-  const writeOut = (value: string, base: string | undefined): Promise<void> => {
+  /** Write what is unsaved and take the revision it lands as the buffer's own: against the
+   * revision the buffer is on, or (`over`) over whatever is on disk. One write at a time: two on
+   * their way would share a revision, and the second be refused as a change on disk. A conflict
+   * writes nothing: the buffer keeps its edits and the banner asks. Any debounced write is
+   * superseded by this one — whoever asked for the write answers for it now. */
+  const writeOut = async (over?: { readonly text: string }): Promise<void> => {
     cancelScheduled();
-    return calls.current
-      .write(value, base)
+    const { write: send } = calls.current;
+    while (writing.current !== undefined) {
+      await writing.current;
+      // The write waited for had it all, the edits were dropped, or the workspace went away.
+      if ((pending.current === null && over === undefined) || !mayWrite.current) return;
+    }
+    const value = pending.current ?? over?.text;
+    if (value === undefined) return;
+    writing.current = send(value, over === undefined ? revision.current : undefined)
       .then((outcome) => {
         if (outcome === "conflict") {
           setStale(true);
@@ -169,7 +180,11 @@ export function useSavedText({
         }
         setStale(false);
       })
-      .catch(() => setSaved(false));
+      .catch(() => setSaved(false))
+      .finally(() => {
+        writing.current = undefined;
+      });
+    await writing.current;
   };
 
   const change = (value: string): void => {
@@ -187,7 +202,7 @@ export function useSavedText({
     cancelScheduled();
     scheduled.current = setTimeout(() => {
       scheduled.current = undefined;
-      if (pending.current !== null) void writeOut(pending.current, revision.current);
+      if (pending.current !== null) void writeOut();
     }, 800);
     return cancelScheduled;
   }, [text]);
@@ -204,7 +219,7 @@ export function useSavedText({
       // The unmount flush is an automatic write like the others: while the workspace is
       // unavailable, the draft is dropped rather than sent to a gate that refuses it.
       if (pending.current !== null && mayWrite.current) {
-        void writeOut(pending.current, revision.current);
+        void writeOut();
       }
     },
     [],
@@ -212,7 +227,7 @@ export function useSavedText({
 
   const flush = (): void => {
     if (pending.current === null || !mayWrite.current) return;
-    void writeOut(text, revision.current);
+    void writeOut();
   };
 
   // Drop the local edits and take the disk's text. The banner answers first and closes when
@@ -228,7 +243,7 @@ export function useSavedText({
   // the workspace is unavailable there is nowhere for it to land, so it is held like the rest.
   const keepMine = (): void => {
     if (!mayWrite.current) return;
-    void writeOut(text, undefined);
+    void writeOut({ text });
   };
 
   return { text, change, saved, flush, stale, reload, keepMine };

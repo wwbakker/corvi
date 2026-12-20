@@ -5,11 +5,13 @@ import { lstat, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:f
 import { dirname, join } from "node:path";
 
 import type { Change } from "@corvi/changes/record";
+import type { HarnessProfileSummaryDto } from "@corvi/contracts/harness-profiles";
 import { HARNESSES } from "../src/harnesses/registry.ts";
 import { corviExtensionDir, pi as piHarness } from "@corvi/pi-harness/node";
 import {
   describeHarnessProfileError,
   mergeHarnessProfileFiles,
+  type HarnessProfileDiscovery,
 } from "@corvi/agents/harness-profile-discovery";
 import {
   harnessProfileFieldsOf,
@@ -27,14 +29,16 @@ import {
   subagentHarnessProfileLaunch,
   userHarnessProfileLaunch,
 } from "../src/harnesses/server/env.ts";
+import { currentAvailabilityInputs, defaultHarness } from "../src/harnesses/server/availability.ts";
 import { harnessProfileChoices } from "../src/harnesses/server/choices.ts";
 import { regenerateAffected } from "../src/harnesses/server/regenerate.ts";
 import {
   harnessProfileDiscoveryFor,
   resolveSubagentHarnessProfile,
+  programProfileKey,
   selectedHarnessProfileKey,
 } from "../src/harnesses/server/selection.ts";
-import { harnessProfilesFor } from "../src/harnesses/server/views.ts";
+import { harnessProfileSummaryFor, harnessProfilesFor } from "../src/harnesses/server/views.ts";
 
 const harnessProfilesListWithViews = (
   change: Change,
@@ -51,7 +55,16 @@ import { readChange, writeChange } from "../src/change/server/store.ts";
 import { createInstance, readInstance, type SubagentRecord } from "@corvi/agents/node";
 import { listSubagents, showSubagent } from "../src/subagents/server/instances.ts";
 import { SubagentPresenceLive, type SubagentPresence } from "../src/subagents/server/presence.ts";
-import { captureErrors, runEffect, runSh, testTempDir, withEnv, commitIn } from "./helpers.ts";
+import {
+  captureErrors,
+  checkoutsOf,
+  gitRepo,
+  runEffect,
+  runSh,
+  testTempDir,
+  withEnv,
+  commitIn,
+} from "./helpers.ts";
 
 /** These tests set the process's config and agent directories: the file that runs after this one
  * must see whatever it had before, not a removed temp dir. */
@@ -189,7 +202,9 @@ test("saving a harness profile file regenerates the environment the change selec
       text: reviewHarness("extensions: { mode: none }"),
     }),
   );
-  expect(selectedHarnessProfileKey(change, "user")).toBe("workspace:harnesses/review-env");
+  expect(selectedHarnessProfileKey(change, await runEffect(harnessProfileDiscoveryFor(change)), "user")).toBe(
+    "workspace:harnesses/review-env",
+  );
   const first = await runEffect(userHarnessProfileLaunch(change));
   if (first.dir === undefined) throw new Error("expected a generated Pi environment");
   expect((await readSettings(first.dir))["extensions"]).toEqual([corviExtensionDir()]);
@@ -212,7 +227,9 @@ test("a shell pane still starts when its user harness is turned off: only a harn
   await writeFile(configPath(), JSON.stringify({ ...JSON.parse(before), disabledHarnesses: ["pi"] }));
   reloadConfigSync();
   try {
-    expect(selectedHarnessProfileKey(change, "user")).toBe("workspace:harnesses/review-env");
+    expect(
+      selectedHarnessProfileKey(change, await runEffect(harnessProfileDiscoveryFor(change)), "user"),
+    ).toBe("workspace:harnesses/review-env");
     const launched = await runEffect(userHarnessProfileLaunch(change));
     expect(launched.key).toBe("workspace:harnesses/review-env");
   } finally {
@@ -308,6 +325,44 @@ test("a checkout's subagent profile reads its base from its own checkout, not an
   // Read from nowhere in particular, the name is two checkouts' and names neither.
   const fromNowhere = decide();
   expect(Result.isFailure(fromNowhere) && fromNowhere.failure.kind).toBe("ambiguous-harness-profile");
+});
+
+test("with no default configured, a program runs the workspace's copy of its built-in while that works", async () => {
+  const shipped = (id: string): string => `---\nlabel: ${id}\nharness: ${id}\n---\n`;
+  const withCopy = (...copies: readonly (readonly [string, string])[]): HarnessProfileDiscovery =>
+    mergeHarnessProfileFiles(
+      [
+        ...["pi", "claude"].map((id) => ({ id, source: "builtin" as const, text: shipped(id) })),
+        ...copies.map(([id, text]) => ({ id, source: "workspace" as const, origin: "default", text })),
+      ],
+      HARNESSES.catalog,
+    );
+  expect(programProfileKey(withCopy(), "claude")).toBe("builtin:claude");
+  const copied = withCopy(["claude", shipped("claude")], ["pi", shipped("pi")]);
+  expect(programProfileKey(copied, "claude")).toBe("workspace:claude");
+  // A change with nothing chosen starts it, and so does a subagent that names only the program.
+  const before = await readFile(configPath(), "utf8");
+  await writeFile(configPath(), JSON.stringify({ changesRoot }));
+  reloadConfigSync();
+  try {
+    const program = defaultHarness(currentAvailabilityInputs(workspaceOf(change))).harness.id;
+    const copies = withCopy([program, shipped(program)]);
+    expect(selectedHarnessProfileKey(change, copies, "user")).toBe(`workspace:${program}`);
+    const profile = profileOf("---\nlabel: C\nharness: claude\n---\nDo it.");
+    const decided = resolveSubagentHarnessProfile({ change, discovery: copied, profile });
+    expect(Result.isSuccess(decided) && decided.success.resolved.key).toBe("workspace:claude");
+  } finally {
+    await writeFile(configPath(), before);
+    reloadConfigSync();
+  }
+  // Turned off, of another harness, or not reading, it is no stand-in: the built-in answers.
+  for (const text of [
+    "---\nlabel: Off\nenabled: false\n---\n",
+    "---\nlabel: Other\nbasedOnHarnessProfile: builtin:pi\n---\n",
+    "---\nlabel: Broken\nbasedOnHarnessProfile: gone\n---\n",
+    "no frontmatter",
+  ])
+    expect(programProfileKey(withCopy(["claude", text]), "claude")).toBe("builtin:claude");
 });
 
 test("a profile that asks for opencode in a pi default gets opencode's built-in, with a note", async () => {
@@ -533,9 +588,13 @@ test("a workspace default applies only to changes in that workspace", async () =
   reloadConfigSync();
   try {
     const elsewhere = { ...change, workspace: "default" } as Change;
-    expect(selectedHarnessProfileKey(elsewhere, "user")).toBe("builtin:pi");
+    expect(
+      selectedHarnessProfileKey(elsewhere, await runEffect(harnessProfileDiscoveryFor(elsewhere)), "user"),
+    ).toBe("builtin:pi");
     const there = { ...change, workspace: "other" } as Change;
-    expect(selectedHarnessProfileKey(there, "user")).toBe("workspace:harnesses/review-env");
+    expect(selectedHarnessProfileKey(there, await runEffect(harnessProfileDiscoveryFor(there)), "user")).toBe(
+      "workspace:harnesses/review-env",
+    );
   } finally {
     await writeFile(configPath(), before);
     reloadConfigSync();
@@ -637,6 +696,39 @@ test("the wizard's choices include a chosen repository's harnesses, and summarie
   reloadConfigSync();
   const listed = await runEffect(harnessProfilesListWithViews(change, false));
   expect(listed.harnessProfiles.every((harness) => harness.view === undefined)).toBe(true);
+});
+
+test("every list marks a built-in the workspace's copy hides, and only that", async () => {
+  // On the change's branch: that is the checkout a change reads.
+  const repo = await gitRepo(own, "shadowing", { branch: CHANGE_ID });
+  const shared = join("harnesses", "shared-env.harness.md");
+  const text = "---\nlabel: Shared\nbasedOnHarnessProfile: builtin:pi\n---\n";
+  const copy = join(ownerDir(), "claude.harness.md");
+  await mkdir(join(repo, ".corvi", "harnesses"), { recursive: true });
+  await writeFile(join(repo, ".corvi", shared), text);
+  await writeFile(join(ownerDir(), shared), text);
+  await writeFile(copy, "---\nlabel: Our Claude\nharness: claude\n---\n");
+  try {
+    const within = { ...change, checkouts: checkoutsOf([repo], [repo]) } as Change;
+    const choices = await runEffect(harnessProfileChoices({ repositories: [repo], workspace: "default" }));
+    const listed = await runEffect(harnessProfilesListWithViews(within, false));
+    for (const { harnessProfiles } of [choices, listed]) {
+      const hidden = harnessProfiles.filter((one) => one.hidden === true).map((one) => one.key);
+      expect(hidden).toEqual(["builtin:claude"]);
+      expect(harnessProfiles.map((one) => one.key)).toContain("workspace:claude");
+    }
+    // Asked for by key, each says so; a workspace's profile a repository's hides is no built-in.
+    const one = async (key: string): Promise<HarnessProfileSummaryDto | undefined> =>
+      (await runEffect(harnessProfileSummaryFor(within, key, { views: false }))).harnessProfiles[0];
+    expect((await one("builtin:claude"))?.hidden).toBe(true);
+    const workspaces = await one("workspace:harnesses/shared-env");
+    expect(workspaces?.label).toBe("Shared");
+    expect(workspaces?.hidden).toBeUndefined();
+    expect(listed.harnessProfiles.map((found) => found.key)).not.toContain("workspace:harnesses/shared-env");
+  } finally {
+    await rm(copy);
+    await rm(join(ownerDir(), shared));
+  }
 });
 
 test("a harness profile turned off is marked off in every list, and still resolves as a base", async () => {

@@ -1,10 +1,9 @@
 /** A shipped file, opened in the Configuration view: read where it ships, never edited. Its text
  * is shown read-only, with "Copy to" each workspace: the copy is the workspace's own file, which
- * shadows the built-in (a harness profile's copy takes a name of its own, since the built-in
- * harness profiles' names are reserved). */
+ * shadows the built-in. */
 import type { JSX } from "react";
 
-import { CONFIG_FILE_LABELS, identityOf, nameOfIdentity } from "@corvi/contracts/config-files";
+import { CONFIG_FILE_LABELS } from "@corvi/contracts/config-files";
 import { PageChrome } from "../app-root/ui/PageChrome.tsx";
 import { documentKey } from "../app-root/remember.ts";
 import { CodeEditor } from "../editor/client/CodeEditor.tsx";
@@ -30,11 +29,6 @@ export function BuiltinView({
   readonly back: { readonly label: string; readonly onBack: () => void } | undefined;
 }): JSX.Element {
   const what = file.type === undefined ? "file" : CONFIG_FILE_LABELS[file.type];
-  // A harness profile's copy takes a name of its own, based on this one: it does not replace it.
-  const copied =
-    file.type === "harness"
-      ? `the copy is a ${what} of its own, ${nameOfIdentity(identityOf(file.path) ?? file.id)}-custom, based on this one`
-      : "the copy is used in its place";
   return (
     <>
       <PageChrome title={file.label ?? file.id} className="editor-chrome">
@@ -52,7 +46,7 @@ export function BuiltinView({
       </PageChrome>
       <p className="hint">
         <code>{file.key}</code> — a {what} shipped with Corvi, read-only. Copy it to a workspace to change it
-        {file.enabled === false ? " or turn it on" : ""}: {copied}.
+        {file.enabled === false ? " or turn it on" : ""}: the copy is used in its place.
       </p>
       {hiddenBy.length > 0 && (
         <p className="hint builtin-hidden">

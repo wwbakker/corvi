@@ -85,7 +85,7 @@ export const WINDOWS: readonly TerminalWindowDto[] = [window];
  * extension there is to enable with the settings it declares. */
 export const settings: SettingsView = {
   path: "/home/me/.config/corvi/config.json",
-  file: { typedFilesConverted: true, globalFilesRetired: true, scriptsAndPromptsSplit: true },
+  file: { scriptsAndPromptsSplit: true },
   effective: {
     changesRoot: "/home/me/corvi/changes",
     archiveRoot: "/home/me/corvi/changes-archive",

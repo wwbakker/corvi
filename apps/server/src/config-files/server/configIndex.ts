@@ -375,11 +375,10 @@ export const configIndexOf = (
       availabilityFor(config.reach),
     );
     const references = new Map(config.parts.map((part) => [part, referenceProblems(part.root, read)]));
-    // A workspace's file hides the built-in of its type and identity (a harness profile cannot: the
-    // built-ins' names are reserved, and such a file is not read).
+    // A workspace's file hides the built-in of its type and identity.
     const shipped = new Map(
       read.files
-        .filter((file) => file.source === "builtin" && file.type !== "harness")
+        .filter((file) => file.source === "builtin")
         .map((file) => [`${file.type}\n${file.id}`, file]),
     );
     const shadowsOf = (file: (typeof read.files)[number]): ConfigIndexEntry["shadows"] => {

@@ -130,6 +130,114 @@
   flex: none;
   overflow-wrap: anywhere;
 }
+/* A file compared with its built-in: the package's own colours give way to the theme's. */
+.compare-view .cm-editor {
+  & .cm-changedLine {
+    background: var(--ok-wash);
+  }
+  & .cm-changedText {
+    background: color-mix(in srgb, var(--diff-add) 25%, transparent);
+  }
+  & .cm-changedLineGutter {
+    background: var(--diff-add);
+  }
+  & .cm-deletedLineGutter {
+    background: var(--diff-del);
+  }
+  & .cm-deletedChunk {
+    /* Holds its button, also where only the file has lines and there is none of the built-in's. */
+    display: flow-root;
+    background: var(--error-wash);
+  }
+  & .cm-deletedLine del {
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in srgb, var(--diff-del) 60%, transparent);
+  }
+  & .cm-deletedText {
+    background: color-mix(in srgb, var(--diff-del) 25%, transparent);
+  }
+  /* Beside the lines, which wrap around it, not over them. */
+  & .cm-chunkButtons {
+    position: static;
+    float: right;
+    margin-left: 8px;
+  }
+  & .cm-chunkButtons button {
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--raise);
+    color: var(--text);
+    font-family: inherit;
+  }
+  & .cm-collapsedLines {
+    background: none;
+    color: var(--muted);
+  }
+}
+/* Side by side: two texts as tall as their lines, scrolled together by the frame around them, with
+   the buttons between them and each text's name above it. The file's colours are the rules above;
+   the built-in's lines are the removed ones. */
+.compare-sides {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--well);
+}
+.compare-sides-names {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
+  border-bottom: 1px solid var(--line);
+  background: var(--raise);
+  color: var(--muted);
+}
+.compare-sides-names > span {
+  padding: 2px 8px;
+}
+.compare-sides-names > span:last-child {
+  grid-column: 3;
+}
+.compare-sides .cm-mergeViewEditors {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
+}
+.compare-sides .cm-editor {
+  border: none;
+  border-radius: 0;
+}
+.compare-sides .cm-merge-a {
+  & .cm-changedLine {
+    background: var(--error-wash);
+  }
+  & .cm-changedText {
+    background: color-mix(in srgb, var(--diff-del) 25%, transparent);
+  }
+  & .cm-changedLineGutter {
+    background: var(--diff-del);
+  }
+}
+.compare-sides .cm-merge-revert {
+  position: relative;
+  width: auto;
+  border-inline: 1px solid var(--line);
+}
+.compare-sides .cm-merge-revert button {
+  position: absolute;
+  inset-inline: 2px;
+  width: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raise);
+  color: var(--text);
+  line-height: 1.4;
+}
 /* A typed `.corvi/` file in the Files tab: its type's editor fills the viewer. */
 .viewer-config-editor {
   flex: 1;
@@ -809,8 +917,12 @@
   white-space: nowrap;
 }
 
-.settings button.add,
 .settings button.link {
+  justify-self: start;
+  padding: 4px 10px 4px 0;
+}
+
+.settings button.add {
   justify-self: start;
   background: none;
   border: 1px dashed var(--line);
@@ -818,14 +930,7 @@
   padding: 4px 10px;
 }
 
-.settings button.link {
-  border: none;
-  text-decoration: underline;
-  padding-left: 0;
-}
-
-.settings button.add:hover,
-.settings button.link:hover {
+.settings button.add:hover {
   color: var(--text);
 }
 

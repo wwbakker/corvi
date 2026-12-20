@@ -30,6 +30,8 @@ export type ConfigEditorProps = {
   readonly file: ConfigEditorFile;
   readonly draft: string;
   readonly notice: string | null;
+  /** A save is on its way. Absent where the host saves as it is typed (the Files tab). */
+  readonly saving?: boolean;
   readonly onDraft: (text: string) => void;
   readonly onSave: () => void;
   readonly onCancel: () => void;
@@ -100,6 +102,7 @@ export function TextEditor({
   file,
   draft,
   notice,
+  saving = false,
   onDraft,
   onSave,
   onCancel,
@@ -111,6 +114,7 @@ export function TextEditor({
       <EditorChrome
         title={file.path.slice(file.path.lastIndexOf("/") + 1)}
         notice={notice}
+        saving={saving}
         onCancel={onCancel}
         onSave={onSave}
         {...(onDelete === undefined ? {} : { onDelete })}

@@ -45,6 +45,7 @@ export function TemplateEditor({
   file,
   draft,
   notice,
+  saving = false,
   onDraft,
   onSave,
   onCancel,
@@ -224,6 +225,7 @@ export function TemplateEditor({
         // What this editor just did comes first; the page's standing notice (the built-in this
         // template hides) otherwise.
         notice={note ?? notice}
+        saving={saving}
         onCancel={onCancel}
         onSave={onSave}
         {...(onDelete === undefined ? {} : { onDelete })}

@@ -220,6 +220,46 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "an edit saved while another save is on its way waits for it, and is not taken for a change on disk",
+  async () => {
+    const landing = Promise.withResolvers<void>();
+    let revision = "main-1";
+    let saves = 0;
+    const page = await openTab(withCheckout, async (request) => {
+      if (request.path !== "/api/files/save") return answer(request);
+      const base = (request.body as { readonly baseRevision?: string }).baseRevision;
+      saves += 1;
+      if (saves === 1) await landing.promise;
+      if (base !== revision) return Response.json({ error: "src/main.ts changed" }, { status: 409 });
+      revision = `saved-${saves}`;
+      return { revision };
+    });
+    await openRepo(page);
+    await row(page, "api/src").click();
+    await row(page, "api/src/main.ts").click();
+    const content = page.locator(".local .viewer.text .cm-content");
+    await content.filter({ hasText: "export const a" }).click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.type("// one");
+    // Leaving the editor saves at once; back in it, more is typed and left again.
+    await content.blur();
+    await until(async () => saves, 1, budget(10_000));
+    await content.click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.type(" two");
+    await content.blur();
+    landing.resolve();
+    await until(async () => saves, 2, budget(10_000));
+    const summary = page.locator(".local .viewer-heading-row .summary");
+    await until(async () => (await summary.innerText()).trim(), "", budget(10_000));
+    expect(requests("/save").at(-1)?.body).toMatchObject({ baseRevision: "saved-1" });
+    expect((requests("/save").at(-1)?.body as { readonly text: string }).text).toContain("// one two");
+    expect(await page.locator(".stale-banner").count()).toBe(0);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
   "a checkout's uncommitted files carry git's letter, and their folders a mark",
   async () => {
     status = {
@@ -1190,6 +1230,8 @@ test.skipIf(!usable)(
       // The tree, with the decision under its principle, beside its card.
       const tree = page.locator(".principles-tree");
       await tree.locator(".principles-row.open", { hasText: "files" }).waitFor({ timeout: budget(10_000) });
+      // Until the other files are read, the open one stands alone.
+      await tree.locator(".principles-name", { hasText: "simplicity" }).waitFor({ timeout: budget(10_000) });
       expect(await tree.locator(".principles-row .principles-name").allInnerTexts()).toEqual([
         "simplicity",
         "files",

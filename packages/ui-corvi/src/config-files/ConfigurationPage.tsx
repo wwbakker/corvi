@@ -3,7 +3,8 @@
  * server); no folder name has meaning, and a file's type is its double extension. A typed file is
  * marked with what is wrong with it, drawn faint when it is turned off, and opens in its type's
  * editor (`editors.tsx`); any other file opens as text. A built-in opens read-only, with "Copy to"
- * a workspace, where the copy shadows it; the copy and the built-in each say so.
+ * a workspace, where the copy shadows it; the copy and the built-in each say so, and the copy is
+ * compared with it (`CompareView.tsx`).
  *
  * The tree's rows are drawn by `configTree.tsx`, the open file is `useOpenConfigFile.ts`'s, and
  * what the menus do is `configActions.ts`'s. A move within a place that other files, settings or
@@ -21,6 +22,7 @@ import { useAvailability, useSourceOwner } from "../app-root/sources/sources.ts"
 import { FileBrowserPane } from "../file-browser/FileBrowserPane.tsx";
 import { useWorkspaces } from "../workspace/client/workspaces.ts";
 import { BuiltinView } from "./BuiltinView.tsx";
+import { CompareView } from "./CompareView.tsx";
 import { compositeProvider } from "./compositeProvider.ts";
 import { configActions } from "./configActions.ts";
 import { builtinOf, editorFileOf, type ConfigPlace } from "./configFiles.ts";
@@ -155,7 +157,7 @@ export function ConfigurationPage({
   }, [target, places]);
   const say = (text: string): void => setNotice(text);
   const [importing, setImporting] = useState<SkillImportTarget | null>(null);
-  const { menuItems, copyOpen, afterMove } = configActions({
+  const { menuItems, copyOpen, compareOpen, afterMove } = configActions({
     places,
     indexes,
     provider,
@@ -301,30 +303,49 @@ export function ConfigurationPage({
                     }
               }
             />
-          ) : (
-            <Editor
-              key={`${open.file.place.id}/${open.file.path}`}
+          ) : file.comparing !== undefined ? (
+            <CompareView
+              key={`${open.file.place.id}/${open.file.path}\n${file.comparing}`}
               file={shown ?? open.file}
               draft={open.draft}
-              notice={
-                openEntry?.shadows === undefined
-                  ? null
-                  : `This file ${hidesText(openEntry.shadows)}: its menu opens the built-in, or resets to it.`
-              }
+              builtin={file.comparing}
+              saving={file.saving}
               onDraft={file.setDraft}
               onSave={() => void file.save()}
               onCancel={file.cancel}
-              onDelete={file.remove}
-              onOpen={(next) => void file.follow(next, "open", [...trail, open.file])}
-              back={
-                back === undefined
-                  ? undefined
-                  : {
-                      label: back.label ?? back.id,
-                      onBack: () => void file.follow(back, "go back to", trail.slice(0, -1)),
-                    }
-              }
+              onBack={file.stopComparing}
             />
+          ) : (
+            <>
+              {openEntry?.shadows !== undefined && (
+                <p className="hint">
+                  This file {hidesText(openEntry.shadows)}.{" "}
+                  <button type="button" className="link" onClick={compareOpen}>
+                    Compare with the built-in
+                  </button>
+                </p>
+              )}
+              <Editor
+                key={`${open.file.place.id}/${open.file.path}`}
+                file={shown ?? open.file}
+                draft={open.draft}
+                notice={null}
+                saving={file.saving}
+                onDraft={file.setDraft}
+                onSave={() => void file.save()}
+                onCancel={file.cancel}
+                onDelete={file.remove}
+                onOpen={(next) => void file.follow(next, "open", [...trail, open.file])}
+                back={
+                  back === undefined
+                    ? undefined
+                    : {
+                        label: back.label ?? back.id,
+                        onBack: () => void file.follow(back, "go back to", trail.slice(0, -1)),
+                      }
+                }
+              />
+            </>
           )}
         </div>
       </div>

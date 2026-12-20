@@ -84,6 +84,19 @@ button:disabled {
   cursor: default;
 }
 
+/* A button that reads as a link in running text. */
+button.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--muted);
+  text-decoration: underline;
+}
+button.link:hover:not(:disabled) {
+  background: none;
+  color: var(--text);
+}
+
 /* A control never sizes itself from what it shows. What it holds — a path, a branch, a change's
    title — is text we did not write, and it can be longer than the row, the card or the dialog the
    control sits in: a select that took its width from its longest option would widen all three

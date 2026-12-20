@@ -84,10 +84,6 @@ const settingsFields = {
   terminalLinkClick: Schema.optional(Schema.String),
   /** What a left click on a web link in Corvi's own pages does, the same way. */
   pageLinkClick: Schema.optional(Schema.String),
-  /** Retired: the text that used to replace the `brief` prompt's body. The server moves it into
-   * a `brief.prompt.md` of the user's on its next start (`config-files/server/retireGlobal.ts`) and
-   * drops the key. */
-  ideationPrompt: Schema.optional(Schema.String),
   /** The starting text of a new idea's PLAN.md, seeded into the wizard's plan editor. Literal
    * Markdown with nothing filled in — the scaffold the user edits away. An empty or absent
    * value means no template: the plan starts empty. */
@@ -210,17 +206,9 @@ export const ConfigFile = Schema.Struct({
   /** The external listener's settings. Decoded loosely and validated by `remoteAccessFrom`, so
    * a hand-mangled port falls back to the default instead of emptying the config. */
   remoteAccess: Schema.optional(Schema.Any),
-  /** Whether the configuration files beside the config file were given their type extensions
-   * (`brief.md` → `brief.prompt.md`). Done once: a plain file made in those folders later is just
-   * a file. Bookkeeping, not a setting: Corvi writes it, a settings-page save leaves it alone. */
-  typedFilesConverted: Schema.optional(Schema.Boolean),
-  /** Whether Global's configuration folders (`actions/`, `harnesses/`, … beside the config file)
-   * were retired: the user's files copied into each workspace, the stored references to them
-   * rewritten. Done once. Bookkeeping, like `typedFilesConverted`. */
-  globalFilesRetired: Schema.optional(Schema.Boolean),
   /** Whether each workspace's `actions/` folder was split into `scripts/` and `prompts/`, and the
-   * `kind:` line its files no longer need taken out. Done once. Bookkeeping, like
-   * `typedFilesConverted`. */
+   * `kind:` line its files no longer need taken out. Done once. Bookkeeping, not a
+   * setting: Corvi writes it, a settings-page save leaves it alone. */
   scriptsAndPromptsSplit: Schema.optional(Schema.Boolean),
   workspaces: Schema.optional(Schema.mutable(Schema.Array(Schema.Any))),
 });
