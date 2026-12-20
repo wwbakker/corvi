@@ -5,7 +5,7 @@ import {
   cardsFor,
   changeTabsFor,
   dispatchIntegrationRoute,
-  pagesFor,
+  pageInfosFor,
   repoStatusOf,
   runCard,
   statusOne,
@@ -50,10 +50,14 @@ export const integrationRoutes = guard({
 
   // The pages a context's sidebar offers, the same question one surface over: what is
   // deployed where is the azure-devops extension's page here, another extension's page
-  // elsewhere. A context without the extension has no entry, not an empty one.
+  // elsewhere. A context without the extension has no entry, not an empty one; a page that has
+  // nothing to show is listed as `empty`, so its URL still resolves while the sidebar leaves it out.
   "/api/pages": {
     GET: (req) =>
-      withWorkspaceParam(req, Effect.succeed(json({ pages: pagesFor(workspaceById(workspaceParam(req))) }))),
+      withWorkspaceParam(
+        req,
+        Effect.map(pageInfosFor(workspaceById(workspaceParam(req))), (pages) => json({ pages })),
+      ),
   },
 
   // The tabs this change's page offers: the core's own plus the extensions' for its workspace.

@@ -10,7 +10,8 @@ bar, an activity icon (a robot when it has an agent window, green while one is w
 open that window), its builds (▶) and its [workflow](changes.md#workflows) step, marked when the
 workflow is halted waiting for you. A waiting agent shows as a dot on its change and on its terminal
 tab. **Questions** counts the [questions](#questions) you have not answered, and **Events** lists
-[what happened](#events).
+[what happened](#events). **Leftovers**, the directories finished or abandoned changes left in the
+changes root, is listed only while there are any; `/leftovers` opens it either way.
 
 The bottom row holds Settings, **New feedback** ([Feedback](#feedback)), the power control
 ([Power down when done](terminals.md#power-down-when-done)), the update icon
@@ -213,8 +214,8 @@ private address can also be a router's or a NAS's admin page; a tab showing one 
 
 ## Feedback
 
-Below Leftovers in the workspace section sits **Feedback** (`/feedback`), a built-in page always
-present for every workspace. It records issues, improvements and ideas — whether the fix belongs in
+In the workspace section sits **Feedback** (`/feedback`), a built-in page always present for every
+workspace. It records issues, improvements and ideas — whether the fix belongs in
 a repository, a tool, the process, a harness or Corvi itself — so they can be triaged later.
 
 Write an entry with the feedback icon in the column's bottom row, or with **New** on the page. Only a short description is required; kind (defaulting to `idea` for people and

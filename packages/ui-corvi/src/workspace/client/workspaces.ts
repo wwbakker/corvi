@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { CorviClient } from "@corvi/client";
-import { apiClient } from "../../app-root/api.ts";
+import type { PageInfoDto } from "@corvi/contracts/api";
+import type { EventNameDto } from "@corvi/contracts/events";
+import { useSourceEvents } from "../../app-root/events.ts";
 import { getPref, setPref } from "../../app-root/prefs.ts";
 import { useSources } from "../../app-root/sources/sources.ts";
 import type { Platform } from "@corvi/terminals/model";
@@ -67,72 +69,67 @@ export function useWorkspaces(): {
   };
 }
 
-/** One page the sidebar offers, as the server names it: the extension it belongs to travels
- * with it, because that is who renders it. */
-export type PageInfo = { id: string; title: string; extension: string };
+/** What can change whether a page has anything to show. */
+const PAGES_EVENTS: readonly EventNameDto[] = ["changes"];
 
-/** The pages a context's sidebar offers, asked of the server (`/api/pages`) — that is where
- * the extensions and their enablement are known, so this is the same question the wizard asks
- * of `/api/wizard`. Asked again whenever the context changes, and on demand through `reload`
- * (a settings save toggles enablement without changing the context, which is why the settings
- * page calls it). A fetch that fails keeps the last good pages rather than clearing them — no
- * answer yet is the previous answer still; the next fetch or event tick recovers. */
-/** The extension pages a context offers, from that context's own server: which extensions exist
- * and what they contribute is not the page's to know. `client` is the workspace's source (the
- * local `apiClient` here, a gateway client for a remote workspace), and `workspaceId` is the id
- * to send THAT server — the remote's own id for a remote workspace. */
-export function usePages(
-  workspaceId?: string,
-  client: CorviClient = apiClient,
-  /** The owning source's target generation: a retarget clears the list rather than showing the
-   * old target's pages. */
-  generation = "",
+/** The extension pages a context offers, asked of that context's own server (`/api/pages`): which
+ * extensions exist, what they contribute and whether there is anything on it is not the page's to
+ * know. Asked again when the context changes, when its changes do, and on demand through `reload` (a
+ * settings save toggles enablement without changing the context). A read that fails keeps the last
+ * good pages. */
+export function usePages(input: {
+  readonly client: CorviClient;
+  /** The workspace's source: `""` for the local server, a remote workspace's id otherwise. */
+  readonly source: string;
+  /** The id to send that server: the remote's own id for a remote workspace. */
+  readonly workspace: string | undefined;
+  /** The source's target generation: a retarget clears the list rather than showing the old
+   * target's pages. */
+  readonly generation: string;
   /** Whether the source may be asked now. A checking/unavailable source keeps its pages (same
    * generation) and is re-read on recovery. */
-  available = true,
-): { pages: PageInfo[]; settled: boolean; reload: () => void } {
-  const [pages, setPages] = useState<PageInfo[]>([]);
+  readonly available: boolean;
+}): { pages: readonly PageInfoDto[]; settled: boolean; reload: () => void } {
+  const { client, source, workspace, generation, available } = input;
+  const [pages, setPages] = useState<readonly PageInfoDto[]>([]);
   // Whether the list has answered for the current (source, workspace, generation). A retarget
   // clears the list while it re-reads; a caller that keeps the open page across that clear needs
   // to tell "clearing" from "the new target offers no pages".
   const [settled, setSettled] = useState(false);
-  // The list belongs to one (source, workspace, generation): a change to any of them must not
-  // keep showing another context's pages.
-  useEffect(() => {
-    setPages([]);
-    setSettled(false);
-  }, [workspaceId, client, generation]);
-  useEffect(() => {
-    if (!available) return; // retained: the same generation's last good list stands
-    // Alive guards the context-change race: only the latest fetch may answer.
-    let alive = true;
+  // The newest read wins: one for another context, or an older one answering late, is dropped.
+  const loadSeq = useRef(0);
+  const reload = useCallback((): void => {
+    if (!available) return;
+    const seq = ++loadSeq.current;
     client.workspaces
-      .pages(workspaceId)
-      .then((pages) => {
-        if (!alive) return;
-        setPages(pages);
+      .pages(workspace)
+      .then((found) => {
+        if (seq !== loadSeq.current) return;
+        setPages(found);
         setSettled(true);
       })
       .catch(() => {
-        // No answer: the list stays empty rather than another context's, and a later fetch or
-        // reload settles it. The open page is still kept until something says otherwise.
-        if (alive) setSettled(true);
+        if (seq === loadSeq.current) setSettled(true);
       });
-    return () => {
-      alive = false;
-    };
-  }, [workspaceId, client, generation, available]);
-  const reload = useCallback(() => {
-    client.workspaces
-      .pages(workspaceId)
-      .then((pages) => {
-        setPages(pages);
-        setSettled(true);
-      })
-      .catch(() => {}); // no answer yet: the last good pages stand, the next fetch recovers
-  }, [workspaceId, client]);
+  }, [client, source, workspace, generation, available]);
+  // The list belongs to one (source, workspace, generation): a change to any of them must not
+  // keep showing another context's pages.
+  useEffect(() => {
+    loadSeq.current += 1;
+    setPages([]);
+    setSettled(false);
+  }, [source, workspace, client, generation]);
+  useEffect(reload, [reload]);
+  useSourceEvents(source, PAGES_EVENTS, reload);
   return { pages, settled, reload };
 }
+
+/** The pages the sidebar lists: those with something on them, and the one that is open, so that
+ * emptying a page does not take away the entry you are on. */
+export const listedPages = (
+  pages: readonly PageInfoDto[],
+  open: string | undefined,
+): readonly PageInfoDto[] => pages.filter((page) => page.empty !== true || page.id === open);
 
 /**
  * Which context a change belongs to. A change that names none belongs to the first context,

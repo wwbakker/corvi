@@ -1,5 +1,5 @@
-import { StreamEventSchema, type StreamEventDto } from "@corvi/contracts/events";
-import { useEffect } from "react";
+import { StreamEventSchema, type EventNameDto, type StreamEventDto } from "@corvi/contracts/events";
+import { useCallback, useEffect } from "react";
 
 /**
  * The page's end of `/api/events`: one connection for the whole tab.
@@ -56,13 +56,45 @@ function connect(): EventSource {
  * identity that changes each render would resubscribe each render.
  */
 export function useServerEvent(event: StreamEventDto, onChange: Listener): void {
+  useEffect(() => subscribe(event, onChange), [event, onChange]);
+}
+
+function subscribe(event: StreamEventDto, listener: Listener): () => void {
+  connect();
+  const set = listeners.get(event) ?? new Set<Listener>();
+  set.add(listener);
+  listeners.set(event, set);
+  return () => {
+    set.delete(listener);
+  };
+}
+
+/**
+ * Run `load` whenever one source says one of these changed: the local server (`""`) says it itself,
+ * and a remote workspace's server says it inside a `source` envelope.
+ *
+ * `events` and `load` are expected to be stable, as `onChange` is above.
+ */
+export function useSourceEvents(source: string, events: readonly EventNameDto[], load: () => void): void {
   useEffect(() => {
-    connect();
-    const set = listeners.get(event) ?? new Set<Listener>();
-    set.add(onChange);
-    listeners.set(event, set);
-    return () => {
-      set.delete(onChange);
-    };
-  }, [event, onChange]);
+    if (source !== "") return;
+    const stops = events.map((event) => subscribe(event, load));
+    return () => stops.forEach((stop) => stop());
+  }, [source, events, load]);
+  useServerEvent(
+    "source",
+    useCallback(
+      (raw: string) => {
+        if (source === "") return;
+        try {
+          const envelope = JSON.parse(raw) as { source?: string; event?: EventNameDto };
+          if (envelope.source === source && envelope.event !== undefined && events.includes(envelope.event))
+            load();
+        } catch {
+          // An envelope that does not parse names no source: nothing to reload.
+        }
+      },
+      [source, events, load],
+    ),
+  );
 }

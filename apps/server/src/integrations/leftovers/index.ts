@@ -1,5 +1,6 @@
 import { Effect } from "effect";
-import { listLeftovers, removeLeftover } from "./server.ts";
+import { Bus } from "@corvi/contracts/capabilities";
+import { hasNoLeftovers, listLeftovers, removeLeftover } from "./server.ts";
 import type { IncludedIntegration } from "../types.ts";
 
 /**
@@ -15,8 +16,9 @@ export default {
   name: "leftovers",
   title: "Leftovers",
 
-  // The page URL is the id: /leftovers.
-  pages: [{ id: "leftovers", title: "Leftovers" }],
+  // The page URL is the id: /leftovers. Nothing left behind is the normal state, so the sidebar
+  // offers the page only when there is something on it.
+  pages: [{ id: "leftovers", title: "Leftovers", isEmpty: hasNoLeftovers }],
 
   routes: [
     {
@@ -32,7 +34,10 @@ export default {
       path: "/list/:name",
       handler: (_req, params) =>
         Effect.gen(function* () {
+          const bus = yield* Bus;
           yield* removeLeftover(params.name!);
+          // Every open window's sidebar reads again whether there is anything left.
+          yield* bus.announce("changes");
           return Response.json(yield* listLeftovers);
         }),
     },
