@@ -42,7 +42,8 @@ test.skipIf(!usable)(
   async () => {
     const { passed, failed, output } = await runFixture("plain");
     expect({ passed, failed }).toEqual({ passed: 1, failed: ["hangs", "after", "last"] });
-    expect(output.match(/BrowserGoneError: the browser has ended/g)?.length).toBe(2);
+    // The errors' own lines: on GitHub Actions, Bun repeats each error in an annotation.
+    expect(output.match(/^BrowserGoneError: the browser has ended/gm)?.length).toBe(2);
   },
   90_000,
 );
