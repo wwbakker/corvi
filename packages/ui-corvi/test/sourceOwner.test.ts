@@ -7,6 +7,7 @@ import type {
   RemoteAvailabilitySnapshotDto,
   RemoteAvailabilityStatusDto,
 } from "@corvi/contracts/availability";
+import { until } from "@corvi/test-support/wait";
 import { gateFailureOf, makeSourceOwner, type SourceOwner } from "../src/app-root/sources/sourceOwner.ts";
 
 /**
@@ -15,16 +16,6 @@ import { gateFailureOf, makeSourceOwner, type SourceOwner } from "../src/app-roo
  * and outcomes. Only the repeat of a failed snapshot read waits on the clock. Two owners are
  * constructed independently, which is the point of not keeping a module-level registry.
  */
-
-const until = async <T>(read: () => T | Promise<T>, want: T, ms = 1000): Promise<T> => {
-  const deadline = Date.now() + ms;
-  let value = await read();
-  while (value !== want && Date.now() < deadline) {
-    await Bun.sleep(5);
-    value = await read();
-  }
-  return value;
-};
 
 const available: RemoteAvailabilityStatusDto = { _tag: "available" };
 const unavailable: RemoteAvailabilityStatusDto = {
@@ -191,7 +182,7 @@ test("a checking remote is not sent, and the refusal is machine-readable", async
 test("an unavailable remote is not sent, and carries the server's fixed reason", async () => {
   const h = harness({ snapshots: [snapshot({ availability: [entry("r", unavailable)] })] });
   h.owner.refresh();
-  await until(() => h.owner.availability().entries.r?.status._tag, "unavailable");
+  await until(async () => h.owner.availability().entries.r?.status._tag, "unavailable");
   const failure = await refusal(h.owner.clientFor("r").terminals.list());
   expect(failure).toEqual({
     kind: "unavailable",
@@ -204,7 +195,7 @@ test("an unavailable remote is not sent, and carries the server's fixed reason",
 test("an available remote is sent, and the local source is never gated", async () => {
   const h = harness({ snapshots: [snapshot({ availability: [entry("r")] })] });
   h.owner.refresh();
-  await until(() => h.owner.availability().entries.r?.status._tag, "available");
+  await until(async () => h.owner.availability().entries.r?.status._tag, "available");
   expect(h.owner.maySend("r")).toBe(true);
   expect(await h.owner.clientFor("r").terminals.list()).toEqual({});
   expect(h.fetches()).toBe(1);
@@ -220,7 +211,7 @@ test("an event for an unknown instance is not adopted; it re-establishes the sna
   h.owner.applyEvent(JSON.stringify(snapshot({ instance: "i1" })));
   expect(h.owner.availability().instance).toBeNull();
   expect(h.owner.availability().entries.r).toBeUndefined();
-  await until(() => h.owner.availability().instance, "i2");
+  await until(async () => h.owner.availability().instance, "i2");
   expect(h.owner.availability().entries.r?.status._tag).toBe("available");
   expect(h.availabilityCalls()).toBeGreaterThanOrEqual(1);
 });
@@ -228,7 +219,7 @@ test("an event for an unknown instance is not adopted; it re-establishes the sna
 test("an older same-instance event cannot roll back a newer revision", async () => {
   const h = harness({ snapshots: [snapshot()] });
   h.owner.refresh();
-  await until(() => h.owner.availability().instance, "i1");
+  await until(async () => h.owner.availability().instance, "i1");
   h.owner.applyEvent(
     JSON.stringify(
       snapshot({ instance: "i1", revision: 5, availability: [entry("r", unavailable, "g1", 5)] }),
@@ -247,7 +238,7 @@ test("a generation change retires an in-flight read as stale and an in-flight wr
     origin: "body",
   });
   h.owner.refresh();
-  await until(() => h.owner.availability().entries.r?.status._tag, "available");
+  await until(async () => h.owner.availability().entries.r?.status._tag, "available");
 
   const read = h.owner.clientFor("r").terminals.list();
   expect(h.owner.inflightCount("r")).toBe(1);
@@ -272,7 +263,7 @@ test("a target change between headers and body also retires the read", async () 
     origin: "body",
   });
   h.owner.refresh();
-  await until(() => h.owner.availability().entries.r?.status._tag, "available");
+  await until(async () => h.owner.availability().entries.r?.status._tag, "available");
 
   const read = h.owner.clientFor("r").terminals.list();
   // The response headers are already in hand; only the body is pending.
@@ -288,19 +279,19 @@ test("an event-stream reconnection retires in-flight work and re-establishes the
     origin: "body",
   });
   h.owner.refresh();
-  await until(() => h.owner.availability().entries.r?.status._tag, "available");
+  await until(async () => h.owner.availability().entries.r?.status._tag, "available");
   const read = h.owner.clientFor("r").terminals.list();
   expect(h.owner.inflightCount("r")).toBe(1);
 
   h.owner.applyEvent("");
   expect((await refusal(read))?.kind).toBe("cancelled");
-  await until(() => h.availabilityCalls(), 2);
+  await until(async () => h.availabilityCalls(), 2);
 });
 
 test("a non-cooperative silent body is unstuck by retirement, and a disposed owner refuses", async () => {
   const h = harness({ snapshots: [snapshot({ availability: [entry("r")] })], origin: "silent" });
   h.owner.refresh();
-  await until(() => h.owner.availability().entries.r?.status._tag, "available");
+  await until(async () => h.owner.availability().entries.r?.status._tag, "available");
   const read = h.owner.clientFor("r").terminals.list();
   // No byte will ever arrive; the retarget must unstick the pending read.
   h.owner.applyEvent(
@@ -322,8 +313,8 @@ test("disposal aborts the owner's work and two owners do not share state", async
   const b = harness({ snapshots: [snapshot({ availability: [entry("r", available, "g1")] })] });
   a.owner.refresh();
   b.owner.refresh();
-  await until(() => a.owner.availability().entries.r?.status._tag, "available");
-  await until(() => b.owner.availability().entries.r?.status._tag, "available");
+  await until(async () => a.owner.availability().entries.r?.status._tag, "available");
+  await until(async () => b.owner.availability().entries.r?.status._tag, "available");
 
   const read = a.owner.clientFor("r").terminals.list();
   a.owner.dispose();
@@ -334,7 +325,6 @@ test("disposal aborts the owner's work and two owners do not share state", async
 
   const before = a.availabilityCalls();
   a.owner.refresh();
-  await Bun.sleep(20);
   expect(a.availabilityCalls()).toBe(before);
 });
 
@@ -343,39 +333,39 @@ test("a multi-chunk body completes once, and retiring mid-body cancels the rest"
   // not cancelled — a normal read leaves nothing attached.
   const done = harness({ snapshots: [snapshot({ availability: [entry("r")] })], origin: "chunks" });
   done.owner.refresh();
-  await until(() => done.owner.availability().entries.r?.status._tag, "available");
+  await until(async () => done.owner.availability().entries.r?.status._tag, "available");
   expect(await done.owner.clientFor("r").terminals.list()).toEqual({});
-  await until(() => done.owner.inflightCount("r"), 0);
+  await until(async () => done.owner.inflightCount("r"), 0);
   expect(done.cancelled()).toBe(false);
 
   // One chunk then silence: the retirement unsticks the read and cancels the underlying stream,
   // so no later chunk can be handed to a read that belongs to the old target.
   const hang = harness({ snapshots: [snapshot({ availability: [entry("r")] })], origin: "hang" });
   hang.owner.refresh();
-  await until(() => hang.owner.availability().entries.r?.status._tag, "available");
+  await until(async () => hang.owner.availability().entries.r?.status._tag, "available");
   const read = refusal(hang.owner.clientFor("r").terminals.list());
-  await until(() => hang.owner.inflightCount("r"), 1);
+  await until(async () => hang.owner.inflightCount("r"), 1);
   hang.owner.applyEvent(""); // the event stream reconnected: retire in-flight reads
   expect((await read)?.kind).toBe("cancelled");
-  await until(() => hang.cancelled(), true);
-  await until(() => hang.owner.inflightCount("r"), 0);
+  await until(async () => hang.cancelled(), true);
+  await until(async () => hang.owner.inflightCount("r"), 0);
 });
 
 test("a retry in flight is aborted by disposal, and its failure never escapes", async () => {
   const h = harness({ retryHang: true });
   const pending = h.owner.retry("r");
-  await until(() => h.retries.length, 1);
+  await until(async () => h.retries.length, 1);
   h.owner.dispose();
   // The aborted retry resolves, not rejects: a disposal must not surface a failed request.
   await pending;
-  await until(() => h.retryAborted(), true);
+  await until(async () => h.retryAborted(), true);
   expect(h.owner.availability().instance).toBeNull();
 });
 
 test("a capability acquired before a retarget is spent: old sends never reach the new target", async () => {
   const h = harness({ snapshots: [snapshot({ availability: [entry("r", available, "g1", 1)] })] });
   h.owner.refresh();
-  await until(() => h.owner.availability().entries.r?.generation, "g1");
+  await until(async () => h.owner.availability().entries.r?.generation, "g1");
   const oldClient = h.owner.clientFor("r");
   const oldWire = h.owner.wireFor("r");
   const before = h.fetches();
@@ -384,7 +374,7 @@ test("a capability acquired before a retarget is spent: old sends never reach th
   h.owner.applyEvent(
     JSON.stringify(snapshot({ instance: "i1", revision: 2, availability: [entry("r", available, "g2", 2)] })),
   );
-  await until(() => h.owner.availability().entries.r?.generation, "g2");
+  await until(async () => h.owner.availability().entries.r?.generation, "g2");
 
   // The old capability belongs to g1: a read, a write and a wire request are all refused as
   // stale, and none of them leaves the browser as a request.
@@ -409,7 +399,7 @@ test("a capability acquired before a retarget is spent: old sends never reach th
 test("a capability outlives a same-generation outage and sends again on recovery", async () => {
   const h = harness({ snapshots: [snapshot({ availability: [entry("r", available, "g1", 1)] })] });
   h.owner.refresh();
-  await until(() => h.owner.availability().entries.r?.status._tag, "available");
+  await until(async () => h.owner.availability().entries.r?.status._tag, "available");
   const client = h.owner.clientFor("r");
   const before = h.fetches();
   // Same target, reachability lost: the capability is not spent, only held back.
@@ -418,14 +408,14 @@ test("a capability outlives a same-generation outage and sends again on recovery
       snapshot({ instance: "i1", revision: 2, availability: [entry("r", unavailable, "g1", 2)] }),
     ),
   );
-  await until(() => h.owner.availability().entries.r?.status._tag, "unavailable");
+  await until(async () => h.owner.availability().entries.r?.status._tag, "unavailable");
   expect((await refusal(client.terminals.list()))?.kind).toBe("unavailable");
   expect(h.fetches()).toBe(before);
   // Recovery: the same capability sends, because the target did not change.
   h.owner.applyEvent(
     JSON.stringify(snapshot({ instance: "i1", revision: 3, availability: [entry("r", available, "g1", 3)] })),
   );
-  await until(() => h.owner.availability().entries.r?.status._tag, "available");
+  await until(async () => h.owner.availability().entries.r?.status._tag, "available");
   expect(await client.terminals.list()).toEqual({});
   expect(h.fetches()).toBe(before + 1);
 });
@@ -433,24 +423,20 @@ test("a capability outlives a same-generation outage and sends again on recovery
 test("a failed snapshot read is repeated without waiting for an event", async () => {
   const h = harness({ failedReads: 1, snapshots: [snapshot({ availability: [entry("r")] })] });
   h.owner.refresh();
-  expect(await until(() => h.owner.availability().entries.r?.status._tag, "available", 5000)).toBe(
-    "available",
-  );
+  await until(async () => h.owner.availability().entries.r?.status._tag, "available");
   expect(h.availabilityCalls()).toBe(2);
 });
 
 test("a newer refresh replaces the pending repeat, and disposal cancels it", async () => {
   const replaced = harness({ failedReads: 1, snapshots: [snapshot({ availability: [entry("r")] })] });
   replaced.owner.refresh();
-  await Bun.sleep(20); // the read has failed, and its repeat is waiting
+  await Bun.sleep(0); // a turn of the event loop: the read has failed, and its repeat is waiting
   replaced.owner.refresh();
-  expect(await until(() => replaced.owner.availability().entries.r?.status._tag, "available")).toBe(
-    "available",
-  );
+  await until(async () => replaced.owner.availability().entries.r?.status._tag, "available");
 
   const disposed = harness({ failedReads: 1 });
   disposed.owner.refresh();
-  await Bun.sleep(20);
+  await Bun.sleep(0); // as above: its repeat is waiting
   disposed.owner.dispose();
 
   // Past the first repeat's delay: neither owner has read again.
@@ -467,7 +453,7 @@ test("a retry cancels the pending repeat, so its own answer is the one kept", as
     snapshots: [snapshot({ availability: [entry("r")] })],
   });
   h.owner.refresh();
-  await Bun.sleep(20); // the read has failed, and its repeat is waiting
+  await Bun.sleep(0); // a turn of the event loop: the read has failed, and its repeat is waiting
   await h.owner.retry("r");
   expect(h.owner.availability().entries.r?.status._tag).toBe("available");
   expect(h.availabilityCalls()).toBe(1);
@@ -478,6 +464,6 @@ test("a failed retry reads the snapshot it superseded", async () => {
   // The refresh is in flight when the retry takes over the sequence, so its answer is dropped.
   h.owner.refresh();
   await h.owner.retry("r");
-  expect(await until(() => h.owner.availability().entries.r?.status._tag, "available")).toBe("available");
+  await until(async () => h.owner.availability().entries.r?.status._tag, "available");
   expect(h.availabilityCalls()).toBe(2);
 });

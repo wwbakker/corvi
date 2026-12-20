@@ -61,8 +61,8 @@ let remoteLeftovers: string[];
 /** The workspace ids the remote's change-create route was asked for, and what it created. */
 let remoteCreates: string[];
 let createdChange: typeof REMOTE_CHANGE | undefined;
-/** How long the remote's terminal URL answer is held, for the obsolete-answer test. */
-let remoteTerminalDelayMs = 0;
+/** What the remote's terminal URL answer waits for, for the obsolete-answer test. */
+let heldTerminalUrl: Promise<void> | undefined;
 
 beforeAll(async () => {
   if (!usable) return;
@@ -135,7 +135,7 @@ beforeAll(async () => {
       "/api/changes/:id/terminal": {
         GET: async (req) => {
           record(req);
-          if (remoteTerminalDelayMs > 0) await Bun.sleep(remoteTerminalDelayMs);
+          await heldTerminalUrl;
           return json({ url: `/api/changes/${REMOTE_CHANGE.id}/terminal/socket` });
         },
       },
@@ -590,7 +590,8 @@ test.skipIf(!usable)(
 test.skipIf(!usable)(
   "a late terminal URL from a change you left cannot take over the current one",
   async () => {
-    remoteTerminalDelayMs = 4000;
+    const held = Promise.withResolvers<void>();
+    heldTerminalUrl = held.promise;
     const page = await browser.newPage({ viewport: VIEWPORT });
     const sockets: string[] = [];
     page.on("websocket", (socket) => sockets.push(socket.url()));
@@ -618,12 +619,14 @@ test.skipIf(!usable)(
 
       // The held answer belongs to the source/change the page left; it must not attach its
       // socket or blank the terminal that is now showing.
-      await Bun.sleep(4500);
+      held.resolve();
+      await Bun.sleep(1_000); // room for it to arrive and to open a socket, which it must not
       expect(sockets.some((socket) => socket.includes("/remote/remote-client/"))).toBe(false);
       expect(await page.locator(".terminal-gone").count()).toBe(0);
       expect(await page.locator(".error-banner").count()).toBe(0);
     } finally {
-      remoteTerminalDelayMs = 0;
+      held.resolve();
+      heldTerminalUrl = undefined;
       await page.close();
     }
   },

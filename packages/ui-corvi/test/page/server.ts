@@ -80,6 +80,10 @@ export const startFakeCorvi = (bundle: string): FakeCorvi => {
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
+    // Bun closes a connection that is quiet for ten seconds, the event stream too. The page reads
+    // everything again when its stream reconnects, which would hide a read it should have repeated;
+    // the real server's heartbeat keeps its stream open.
+    idleTimeout: 0,
     async fetch(request) {
       const url = new URL(request.url);
       if (url.pathname === "/page.js" || url.pathname === "/page.css") {

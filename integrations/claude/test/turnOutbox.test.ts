@@ -164,7 +164,7 @@ test("a refusal no retry changes is not retried, and does not hold back the turn
   // Queued while the server was down, refused once it answers: dropped, and the next one goes.
   await writeFile(mode, "down");
   await deliverTurn(dir, turn("a-stale"), 0);
-  await Bun.sleep(5);
+  await Bun.sleep(5); // so the two turns' times differ
   await deliverTurn(dir, turn("b-fine"), 0);
   await writeFile(mode, "refuse");
   const drain = createOutboxDrain(dir, "test reporter");

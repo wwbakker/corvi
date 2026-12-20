@@ -430,7 +430,7 @@ test.skipIf(!usable)(
     const rested = async (): Promise<number> => {
       let top = await scroller.evaluate((el) => el.scrollTop);
       for (let i = 0; i < 30; i++) {
-        await Bun.sleep(150);
+        await Bun.sleep(150); // the sampling interval
         const now = await scroller.evaluate((el) => el.scrollTop);
         if (Math.abs(now - top) < 2) return now;
         top = now;

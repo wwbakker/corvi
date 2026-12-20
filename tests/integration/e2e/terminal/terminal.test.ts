@@ -416,6 +416,7 @@ test.skipIf(!usable)(
       );
     });
     socket.on("error", () => undefined);
+    // Nothing outside the server says that the request arrived, nor that the reset did: time for each.
     await Bun.sleep(250);
     socket.resetAndDestroy();
     await Bun.sleep(250);
@@ -837,7 +838,7 @@ test.skipIf(!usable)(
 
     // "new" is the strip's fixed end, not a window: it has no menu.
     await page.locator(".window-tab.new").click({ button: "right" });
-    await Bun.sleep(300);
+    await Bun.sleep(300); // room for a menu to open, which must not
     expect(await menu.count()).toBe(0);
     await page.close();
   },
@@ -1085,7 +1086,7 @@ test.skipIf(!usable)(
     expect(await windowsOf(exits)).toEqual([]);
     // And no shell was started in its place. The list already said so; this is the pty count, which
     // a window the page never attached to would have shown up in.
-    await Bun.sleep(2000);
+    await Bun.sleep(2000); // room for a shell to be started, which must not be
     expect(await hostSessionsOf(exits)).toEqual([]);
     await page.close();
   },
@@ -1118,7 +1119,7 @@ test.skipIf(!usable)(
     const after = join(tmp, "changes", exitsTwo, "after-exit.txt");
     await runCommand(page, `pwd > ${after}`, after, `${join(tmp, "changes", exitsTwo)}\n`);
     // One pty left, and no second one started for the window that went.
-    await Bun.sleep(2000);
+    await Bun.sleep(2000); // room for a shell to be started, which must not be
     expect(await hostSessionsOf(exitsTwo)).toHaveLength(1);
     await page.close();
   },
@@ -1183,7 +1184,7 @@ test.skipIf(!usable)(
     expect(new URL(page.url()).pathname).toBe(`/changes/${dialogOnly}`);
     expect(await windowsOf(dialogOnly)).toEqual([]);
     expect(await page.locator(".terminal-screen").count()).toBe(0);
-    await Bun.sleep(1500);
+    await Bun.sleep(1500); // room for a shell to be started, which must not be
     expect(await hostSessionsOf(dialogOnly)).toEqual([]);
 
     // Cancel creates nothing either.
@@ -1265,7 +1266,7 @@ test.skipIf(!usable)(
     const firstDeadline = Date.now() + budget(30_000);
     while (!/^\d+ \d+$/.test(firstReported) && Date.now() < firstDeadline) {
       await page.keyboard.type(`stty size > ${firstFile}\n`);
-      await Bun.sleep(200);
+      await Bun.sleep(200); // the retry's step
       firstReported = (await fileText(firstFile)).trim();
     }
     expect(firstReported).toMatch(/^\d+ \d+$/);
@@ -1302,7 +1303,7 @@ test.skipIf(!usable)(
     const deadline = Date.now() + budget(30_000);
     while (!/^\d+ \d+$/.test(reported) && Date.now() < deadline) {
       await page.keyboard.type(`[ -z "$GEO_MARK" ] && stty size > ${file} || true\n`);
-      await Bun.sleep(200);
+      await Bun.sleep(200); // the retry's step
       reported = (await fileText(file)).trim();
     }
     expect(reported).toMatch(/^\d+ \d+$/);
@@ -1461,14 +1462,14 @@ test.skipIf(!usable)(
       const box = await page.locator(".terminal-screen").boundingBox();
       expect(box).not.toBeNull();
       await page.mouse.click(box!.x + 40, box!.y + 40, { button: "right" });
-      await Bun.sleep(300);
+      await Bun.sleep(300); // room for a menu to open, which must not
       // The terminal's menu is the page's, and the page swallows the click before the handler runs.
       expect(await page.locator(".terminal-menu").count()).toBe(0);
       // The window tab's own menu follows the same setting, from the same capture-phase stopper.
       const tab = page.locator(".window-tab:not(.new)").first();
       await tab.waitFor({ timeout: 20_000 });
       await tab.click({ button: "right" });
-      await Bun.sleep(300);
+      await Bun.sleep(300); // as above
       expect(await page.locator(".window-menu").count()).toBe(0);
       await page.close();
     } finally {
@@ -1589,7 +1590,7 @@ test.skipIf(!usable)(
     expect(await offers.count()).toBe(2);
     expect(await offers.first().innerText()).toContain("nothing was pasted");
     expect(await attachmentsOf(dir)).toEqual(expect.arrayContaining(["late-one.txt", "late-two.txt"]));
-    await Bun.sleep(300);
+    await Bun.sleep(300); // room for a late paste, which must not come
     const screen = await terminalText(page);
     expect(screen).not.toContain("late-");
     expect(screen).not.toContain("LATE_CLIPBOARD_TEXT");
@@ -1684,7 +1685,7 @@ test.skipIf(!usable)(
     await show(first);
     await until(() => redPainted(page), true, budget(15_000));
     await show(counting);
-    await Bun.sleep(1000);
+    await Bun.sleep(1000); // room for a resize to reach the program, which must not
     expect(await fileText(winches)).toBe("");
     await page.keyboard.press("Control+C");
 

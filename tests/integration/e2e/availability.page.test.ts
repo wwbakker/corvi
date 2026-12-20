@@ -122,7 +122,7 @@ test.skipIf(!usable)(
         expect(await banner.getByRole("button", { name: "Local settings" }).count()).toBe(1);
         expect(remoteRequests).toEqual([]);
         await retry.click();
-        await page.waitForTimeout(500);
+        await page.waitForTimeout(500); // room for the retry to fail: the banner must still stand
         await banner.waitFor();
         await page.goto(`${url}/changes/${LOCAL}/terminals`, { waitUntil: "domcontentloaded" });
         // The change starts with no window: opening one is what attaches a pane.
