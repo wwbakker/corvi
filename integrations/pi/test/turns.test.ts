@@ -493,7 +493,7 @@ test("a run pi retried is relayed as the retry ended, and a failure does not out
   /** One turn: the runs that end in it, then the settle. */
   const turn = async (number: number, ...runs: readonly unknown[]): Promise<void> => {
     await waitFor(`message ${number} submitted`, async () => submitted >= number);
-    await Bun.sleep(0);
+    await Bun.sleep(0); // a turn of the event loop, for what the submit's promise queued
     for (const message of runs) await emit("agent_end", { messages: [message] });
     await emit("agent_settled");
     await waitFor(`turn ${number} relayed`, async () => relayed.length >= number);

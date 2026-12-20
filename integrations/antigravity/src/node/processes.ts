@@ -38,12 +38,20 @@ export const ps = (args: readonly string[]): string | undefined => {
   return undefined;
 };
 
-/** The rows of a `ps` listing of `pid=,ppid=,comm=`. */
+/** What macOS's `ps` prints for a process that has ended and is not reaped yet. */
+const ENDED = "<defunct>";
+
+/** The rows of a `ps` listing of `pid=,ppid=,comm=`. macOS's `ps` prints `(sh)` for a process whose
+ * arguments it could not read, which is still `sh`; a process that has ended has no row, as one
+ * that is gone has none. */
 export const rowsOf = (text: string): readonly ProcessRow[] =>
   text.split("\n").flatMap((line) => {
     const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
     if (match === null) return [];
-    return [{ pid: Number(match[1]), ppid: Number(match[2]), name: basename((match[3] ?? "").trim()) }];
+    const command = (match[3] ?? "").trim();
+    if (command === ENDED) return [];
+    const name = basename(/^\((.+)\)$/.exec(command)?.[1] ?? command);
+    return [{ pid: Number(match[1]), ppid: Number(match[2]), name }];
   });
 
 /** Whether processes can be read from `/proc` (Linux). */

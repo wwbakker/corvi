@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import type { FetchLike } from "@corvi/client";
 import { ChangeId } from "@corvi/contracts/changes";
 import type { RemoteAvailabilitySnapshotDto } from "@corvi/contracts/availability";
+import { until } from "@corvi/test-support/wait";
 import { makeSourceOwner } from "../src/app-root/sources/sourceOwner.ts";
 import { makeWindowsStore } from "../src/app-root/sources/windowState.ts";
 
@@ -12,16 +13,6 @@ import { makeWindowsStore } from "../src/app-root/sources/windowState.ts";
  * be refused by the owner itself (the capability it acquires is bound to that target), not by the
  * store's bookkeeping and not by waiting for a render.
  */
-const until = async <T>(read: () => T | Promise<T>, want: T, ms = 1000): Promise<T> => {
-  const deadline = Date.now() + ms;
-  let value = await read();
-  while (value !== want && Date.now() < deadline) {
-    await Bun.sleep(5);
-    value = await read();
-  }
-  return value;
-};
-
 const snapshot = (generation: string, revision: number): RemoteAvailabilitySnapshotDto => ({
   instance: "i1",
   revision,
@@ -43,7 +34,7 @@ test("a window action queued before a retarget is refused by the owner, not sent
     fetch: fetchImpl,
   });
   owner.refresh();
-  await until(() => owner.availability().entries.r?.generation, "g1");
+  await until(async () => owner.availability().entries.r?.generation, "g1");
 
   const store = makeWindowsStore({
     list: (sourceId, generation) => owner.clientForGeneration(sourceId, generation).terminals.list(),
@@ -52,16 +43,15 @@ test("a window action queued before a retarget is refused by the owner, not sent
   });
   store.setSources(["r"]);
   store.reconfigure("r", "g1", true);
-  await until(() => store.snapshot().bySource.r?.fresh, true);
+  await until(async () => store.snapshot().bySource.r?.fresh, true);
 
   // The owner retargets. The store has not been reconfigured yet — its facts object still looks
   // current, which is exactly the window this guards.
   owner.applyEvent(JSON.stringify(snapshot("g2", 2)));
-  await until(() => owner.availability().entries.r?.generation, "g2");
+  await until(async () => owner.availability().entries.r?.generation, "g2");
 
   const before = fetches;
   await store.select("r", "C1", "w1");
-  await Bun.sleep(10);
 
   // The queued action acquired the g1 capability: the owner refuses it as stale and no request to
   // the new target leaves the browser. The store records the refusal rather than a selection.
@@ -70,10 +60,10 @@ test("a window action queued before a retarget is refused by the owner, not sent
   expect(store.snapshot().errors.r?.["C1"] ?? "").toContain("changed");
 
   // Once the page's own reconfigure catches up, an action for the new target does send.
+  const caughtUp = fetches;
   store.reconfigure("r", "g2", true);
-  await Bun.sleep(10);
+  await until(async () => fetches > caughtUp, true); // the new target's list is read first
   const after = fetches;
   await store.select("r", "C1", "w1");
-  await Bun.sleep(10);
   expect(fetches).toBeGreaterThan(after);
 });

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { budget, until } from "@corvi/test-support/wait";
 
 import { trackSessions } from "../src/sessions.ts";
 import {
@@ -60,7 +61,7 @@ test("a session is busy while a subagent it started runs, and until that wakes i
   expect(sessions.busy("root")).toBe(true);
   for (const event of [queued("root", "m", "synthetic"), started("root"), delivered("root", "m")])
     sessions.see(event);
-  await Bun.sleep(40);
+  await Bun.sleep(40); // twice the wake-up's wait (`wakeMs`), which must not run out
   expect(sessions.expired()).toBe(0);
   sessions.see(ended("root"));
   expect(sessions.busy("root")).toBe(false);
@@ -73,8 +74,7 @@ test("a background shell keeps its session busy, and a wake-up that never comes 
   expect(sessions.busy("root")).toBe(true);
   sessions.see(shellExited("sh_1"));
   expect(sessions.busy("root")).toBe(true);
-  await Bun.sleep(60);
-  expect(sessions.expired()).toBe(1);
+  await until(async () => sessions.expired(), 1, budget(5_000), 5);
   expect(sessions.busy("root")).toBe(false);
 });
 

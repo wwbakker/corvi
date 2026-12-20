@@ -12,6 +12,7 @@ import {
   stopRunHost,
   testTempDir,
   until,
+  waitFor,
   startTestServer,
   VIEWPORT,
   withPage,
@@ -129,14 +130,15 @@ test.skipIf(!usable)(
           sound: false,
         };
         const frame = `event: notify\ndata: ${JSON.stringify(notice)}\n\n`;
-        // The page's own EventSource may connect a moment after the sidebar first paints, and a
-        // broadcast reaches only listeners already attached: push until the toast is seen rather
-        // than assume one delivery.
-        for (let i = 0; i < 25; i++) {
-          pushRemote?.(frame);
-          if ((await page.locator(".toast").count()) > 0) break;
-          await Bun.sleep(300);
-        }
+        // A broadcast reaches only the listeners already attached, and the page's own stream may
+        // connect a moment after the sidebar first paints.
+        await waitFor("the page's event stream", async () => {
+          const { listeners } = (await (await fetch(`${url}/api/events/listeners`)).json()) as {
+            listeners: number;
+          };
+          return listeners > 0;
+        });
+        pushRemote?.(frame);
         const toast = page.locator(".toast");
         await toast.waitFor();
         // It says what the window is called, and names the server it came from.

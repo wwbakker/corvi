@@ -31,7 +31,8 @@ A workspace's own fixtures (the server's are `apps/server/test/helpers.ts`), and
   the test to assert; restored by `using`)
 - `@corvi/test-support/timeouts`: `scaleTestTimeouts` (the `bun:test` functions with every
   timeout scaled by `budget`; `scripts/test-timeouts.ts` installs it as a preload)
-- `@corvi/test-support/browser`: `browserAvailable`, `launchBrowser`, `headlessFor`, `watchPage`,
+- `@corvi/test-support/browser`: `browserAvailable`, `launchBrowser`, `launchFileBrowser` (one file's browser, started
+  again after a test's timeout ended it), `BrowserGoneError`, `headlessFor`, `watchPage`,
   `capturePageFailure`, `closePages`, `VIEWPORT`, `withPage`, `settleLayout`
 
 ## Verification

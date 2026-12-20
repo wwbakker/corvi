@@ -187,7 +187,8 @@ test("a reporter inside the pty updates the window and fires the notify edge onc
       async () => (await windowsOf())[id]?.find((entry) => entry.id === sessionId)?.label === "Fix login",
       20_000,
     );
-    // Let the watcher observe the working state (attention false) before the edge to waiting.
+    // Let the watcher observe the working state (attention false) before the edge to waiting:
+    // it looks by the clock, and nothing says that it has.
     await Bun.sleep(2500);
     client.write(sessionId, "corvi status waiting --name pi --session-name 'Fix login'\n");
     await waitFor(
@@ -195,16 +196,15 @@ test("a reporter inside the pty updates the window and fires the notify edge onc
       async () => (await windowsOf())[id]?.find((entry) => entry.id === sessionId)?.attention === true,
       20_000,
     );
-    await Bun.sleep(2500);
-    const notifies = events.filter((event) => event["label"] === "Fix login");
-    expect(notifies).toHaveLength(1);
+    const notices = (): number => events.filter((event) => event["label"] === "Fix login").length;
+    await waitFor("the notice", async () => notices() > 0, 20_000);
     // A repeated waiting is not a new edge: still exactly one notification.
     client.write(sessionId, "corvi status waiting --name pi --session-name 'Fix login'\n");
-    await Bun.sleep(3000);
+    await Bun.sleep(3000); // past several looks of the watcher, which would tell it
     expect(events.filter((event) => event["label"] === "Fix login")).toHaveLength(1);
     // Saying it is done is no new edge; a question opening after it is, and says why.
     client.write(sessionId, "corvi status waiting --reason done --name pi --session-name 'Fix login'\n");
-    await Bun.sleep(3000);
+    await Bun.sleep(3000); // past several looks of the watcher, which would tell it
     expect(events.filter((event) => event["label"] === "Fix login")).toHaveLength(1);
     client.write(sessionId, "corvi status waiting --reason input --name pi --session-name 'Fix login'\n");
     await waitFor(

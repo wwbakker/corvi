@@ -904,7 +904,7 @@ test.skipIf(!usable)(
     let reported = "";
     for (let attempt = 0; attempt < 40 && reported !== `${shown.rows} ${shown.cols}`; attempt++) {
       await page.keyboard.type(`stty size > ${file}\n`);
-      await Bun.sleep(200);
+      await Bun.sleep(200); // the retry's step
       reported = (await fileText(file)).trim();
     }
     expect(reported).toBe(`${shown.rows} ${shown.cols}`);
@@ -1535,7 +1535,7 @@ test.skipIf(!usable)(
     expect(await question.innerText()).toContain("201 MB");
     await question.getByRole("button", { name: "Don't upload" }).click();
     await question.waitFor({ state: "detached", timeout: budget(10_000) });
-    await Bun.sleep(500);
+    await Bun.sleep(500); // room for an upload to start, which must not
     expect(await attachmentsOf(dir)).not.toContain("huge.bin");
     expect(await page.locator(".terminal-transfer").count()).toBe(0);
 
@@ -1677,7 +1677,7 @@ test.skipIf(!usable)(
     await typeUntilText(page, `${kitty("a=d,d=I,i=7,q=2")}; echo KITTY-DELETED`, "KITTY-DELETED");
     await until(() => redPainted(page), false, budget(15_000));
     await typeUntilText(page, `${kitty("a=p,q=2,i=7,c=4,r=2,C=1")}; echo KITTY-GONE`, "KITTY-GONE");
-    await Bun.sleep(500);
+    await Bun.sleep(500); // room for the deleted image to be painted, which must not be
     expect(await redPainted(page)).toBe(false);
     await page.close();
   },
@@ -1695,7 +1695,7 @@ test.skipIf(!usable)(
     await pasteText(page, "touch paste-one.txt\ntouch paste-two.txt\n");
     // Both lines sit in the shell's edit buffer — a bracketed paste — so nothing has run yet.
     await until(async () => (await terminalText(page)).includes("paste-two.txt"), true, budget(10_000));
-    await Bun.sleep(500);
+    await Bun.sleep(500); // room for the shell to run a line, which it must not
     expect(await Bun.file(one).exists()).toBe(false);
     expect(await Bun.file(two).exists()).toBe(false);
     // Submitting runs both.
@@ -1717,10 +1717,8 @@ test.skipIf(!usable)(
   async () => {
     const { page, dir } = await openTerminal(MAIN);
     await typeUntilText(page, "echo PASTE-RELOAD-READY", "PASTE-RELOAD-READY");
-    // Store a snapshot and come back to it: the restored screen must still carry bracketed paste,
-    // or the paste that follows would submit every line.
-    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
-    await Bun.sleep(400);
+    // The screen the server restores must still carry bracketed paste, or the paste that follows
+    // would submit every line.
     await page.reload();
     await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
     await page.locator(".terminal-screen").click();
@@ -1734,7 +1732,7 @@ test.skipIf(!usable)(
       true,
       budget(10_000),
     );
-    await Bun.sleep(500);
+    await Bun.sleep(500); // room for the shell to run a line, which it must not
     expect(await Bun.file(one).exists()).toBe(false);
     expect(await Bun.file(two).exists()).toBe(false);
     await page.keyboard.press("Enter");
@@ -1879,7 +1877,7 @@ test.skipIf(!usable)(
       if (attempt % 2 === 1) await Bun.sleep(20);
       raw.resetAndDestroy();
     }
-    await Bun.sleep(500);
+    await Bun.sleep(500); // room for the last reset to reach the server, and to end it if it can
     expect(server.exitCode).toBeNull();
     expect((await fetch(`${url}/`)).ok).toBe(true);
     const { page } = await openTerminal(MAIN);
