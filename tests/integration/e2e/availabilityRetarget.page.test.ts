@@ -259,7 +259,7 @@ test.skipIf(!usable)(
           budget(30_000),
         );
         expect(await editor.getAttribute("contenteditable")).toBe("true");
-        await Bun.sleep(1500);
+        await Bun.sleep(1500); // past the debounce, as above
         expect(saves.length).toBe(before);
         expect((await editor.textContent()) ?? "").toContain("draft");
 
@@ -318,7 +318,7 @@ test.skipIf(!usable)(
       const restarted = await startServer(tmp, localPort);
       try {
         await until(async () => await page.locator(".remote-unavailable").count(), 0, budget(60_000));
-        await Bun.sleep(1500);
+        await Bun.sleep(1500); // past the debounce, were the old draft's save scheduled
         // The new target never received a write, and its own document is what the editor shows.
         expect(b.paths().some((path) => path.startsWith("PUT "))).toBe(false);
         expect((await editor.textContent()) ?? "").not.toContain("OLD-DRAFT");
@@ -515,7 +515,7 @@ test.skipIf(!usable)(
       expect(await page.locator(".terminal-screen[data-attached]").count()).toBe(0);
       const before = a.received.length;
       await page.keyboard.type("AFTER\n");
-      await Bun.sleep(1500);
+      await Bun.sleep(1500); // room for the keys to reach the remote, which they must not
       expect(a.received.length).toBe(before);
       expect(a.received.join("")).not.toContain("AFTER");
     } finally {

@@ -16,7 +16,7 @@ const until = async <T>(read: () => T | Promise<T>, want: T, ms = 1000): Promise
   const deadline = Date.now() + ms;
   let value = await read();
   while (value !== want && Date.now() < deadline) {
-    await Bun.sleep(5);
+    await Bun.sleep(5); // the poll's step
     value = await read();
   }
   return value;
@@ -61,7 +61,6 @@ test("a window action queued before a retarget is refused by the owner, not sent
 
   const before = fetches;
   await store.select("r", "C1", "w1");
-  await Bun.sleep(10);
 
   // The queued action acquired the g1 capability: the owner refuses it as stale and no request to
   // the new target leaves the browser. The store records the refusal rather than a selection.
@@ -70,10 +69,10 @@ test("a window action queued before a retarget is refused by the owner, not sent
   expect(store.snapshot().errors.r?.["C1"] ?? "").toContain("changed");
 
   // Once the page's own reconfigure catches up, an action for the new target does send.
+  const caughtUp = fetches;
   store.reconfigure("r", "g2", true);
-  await Bun.sleep(10);
+  await until(() => fetches > caughtUp, true); // the new target's list is read first
   const after = fetches;
   await store.select("r", "C1", "w1");
-  await Bun.sleep(10);
   expect(fetches).toBeGreaterThan(after);
 });

@@ -14,6 +14,7 @@ import {
   testTempDir,
   poll,
   until,
+  waitFor,
   startTestServer,
   stopTestServer,
 } from "../../helpers.ts";
@@ -219,7 +220,7 @@ const ptySize = async (page: Page, file: string, guard = ""): Promise<{ rows: nu
     // guard and leave the shell at a `>` continuation, where the next retry would only pile on.
     await page.keyboard.press("Control+C");
     await page.keyboard.type(`${command}\n`);
-    await Bun.sleep(200);
+    await Bun.sleep(200); // the retry's step
     reported = (await fileText(file)).trim();
   }
   if (!/^\d+ \d+$/.test(reported)) {
@@ -239,10 +240,14 @@ test.skipIf(!usable)(
     const page = await openTerminal(id);
     // Readiness: the prompt is printed and the cursor sits still at it.
     await typeUntilText(page, "echo WRAP-READY", "WRAP-READY");
-    await Bun.sleep(400);
+    let before = await terminalCursor(page);
+    await waitFor("the cursor to rest at the prompt", async () => {
+      const last = before;
+      before = await terminalCursor(page);
+      return last.x === before.x && last.y === before.y;
+    });
 
     const { cols } = await terminalSize(page);
-    const before = await terminalCursor(page);
     const x0 = before.x;
     const y0 = before.y;
     // Exactly to the end of the row and five characters past it: the tail must land on the next row
@@ -302,10 +307,8 @@ test.skipIf(!usable)(
     expect(second).toContain("W2-DEEP-80");
     expect(second).not.toContain("W1-DEEP-80");
 
-    // Snapshot the visible window and reload: the active window (2) restores its own screen, and
+    // Reload: the active window (2) restores its own screen, and
     // window 1 restores its own when selected again.
-    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
-    await Bun.sleep(400);
     await page.reload();
     await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
     await page.locator(".terminal-screen").click();
@@ -409,7 +412,7 @@ test.skipIf(!usable)(
     await page.waitForURL(`**/changes/${id}/terminals`, { timeout: budget(20_000) });
     await awaitAttached(page);
     await until(async () => (await terminalText(page)).includes("HIDDEN_MARK"), true, budget(20_000));
-    await Bun.sleep(300);
+    await Bun.sleep(300); // room for another request, which must not go out
     expect(terminalRequests).toHaveLength(before);
     await page.close();
   },
@@ -557,7 +560,7 @@ test.skipIf(!usable)(
         actions.push(request.postData() ?? "");
     });
     await toast.click();
-    await Bun.sleep(1_000);
+    await Bun.sleep(1_000); // room for a window action, which must not go out
     expect(actions).toEqual([]);
     await until(() => tab.count(), 0, budget(10_000));
     expect(await page.locator(".error-banner").count()).toBe(0);

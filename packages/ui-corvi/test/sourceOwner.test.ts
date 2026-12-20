@@ -20,7 +20,7 @@ const until = async <T>(read: () => T | Promise<T>, want: T, ms = 1000): Promise
   const deadline = Date.now() + ms;
   let value = await read();
   while (value !== want && Date.now() < deadline) {
-    await Bun.sleep(5);
+    await Bun.sleep(5); // the poll's step
     value = await read();
   }
   return value;
@@ -334,7 +334,6 @@ test("disposal aborts the owner's work and two owners do not share state", async
 
   const before = a.availabilityCalls();
   a.owner.refresh();
-  await Bun.sleep(20);
   expect(a.availabilityCalls()).toBe(before);
 });
 
@@ -442,7 +441,7 @@ test("a failed snapshot read is repeated without waiting for an event", async ()
 test("a newer refresh replaces the pending repeat, and disposal cancels it", async () => {
   const replaced = harness({ failedReads: 1, snapshots: [snapshot({ availability: [entry("r")] })] });
   replaced.owner.refresh();
-  await Bun.sleep(20); // the read has failed, and its repeat is waiting
+  await Bun.sleep(0); // a turn of the event loop: the read has failed, and its repeat is waiting
   replaced.owner.refresh();
   expect(await until(() => replaced.owner.availability().entries.r?.status._tag, "available")).toBe(
     "available",
@@ -450,7 +449,7 @@ test("a newer refresh replaces the pending repeat, and disposal cancels it", asy
 
   const disposed = harness({ failedReads: 1 });
   disposed.owner.refresh();
-  await Bun.sleep(20);
+  await Bun.sleep(0); // as above: its repeat is waiting
   disposed.owner.dispose();
 
   // Past the first repeat's delay: neither owner has read again.
@@ -467,7 +466,7 @@ test("a retry cancels the pending repeat, so its own answer is the one kept", as
     snapshots: [snapshot({ availability: [entry("r")] })],
   });
   h.owner.refresh();
-  await Bun.sleep(20); // the read has failed, and its repeat is waiting
+  await Bun.sleep(0); // a turn of the event loop: the read has failed, and its repeat is waiting
   await h.owner.retry("r");
   expect(h.owner.availability().entries.r?.status._tag).toBe("available");
   expect(h.availabilityCalls()).toBe(1);

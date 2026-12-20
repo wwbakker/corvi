@@ -168,7 +168,7 @@ test("the screen is fed with no page attached", async () => {
   expect(hubStats().subscribers).toBe(1);
   reattached.write("echo ONE_$(( 0 + 1 ))_MARK\n");
   await waitFor("the new subscriber to see the output", async () => saw(second, "ONE_1_MARK"), 25_000);
-  await Bun.sleep(200);
+  // The hub hands each chunk to all its subscribers at once, so the first page would have it too.
   expect(saw(first, "ONE_1_MARK")).toBe(false);
 }, 60_000);
 
@@ -219,7 +219,7 @@ test("an attach retried on a new connection moves the hub there whole, unpaused"
   // The connection is lost during the attach, and the retry comes before the sweep notices.
   first.attach = async () => {
     first.close();
-    while (!first.isClosed()) await Bun.sleep(1);
+    while (!first.isClosed()) await Bun.sleep(1); // the poll's step
     throw new Error("the host connection closed");
   };
   await expect(openHostSession(id, size, () => false)).rejects.toThrow("the host connection closed");
@@ -251,6 +251,7 @@ test("an attach retried on a new connection moves the hub there whole, unpaused"
 
   // The hub moved to the new connection whole: the sweep finds it live, and it hears the exit there.
   hub.attachingPage = false;
+  // Time that must pass: the sweep looks by the clock, and has to have looked.
   await Bun.sleep(3 * SWEEP_TICK_MS);
   expect(hubs.get(hub.key)).toBe(hub);
   expect(hub.attachment?.client).toBe(second);
@@ -309,7 +310,7 @@ test("a second openSession over one session supersedes the first page, not fans 
 
   first.write("echo MORE_$(( 0 + 1 ))_MARK\n");
   await waitFor("the new client to keep receiving", async () => saw(two, "MORE_1_MARK"), 25_000);
-  await Bun.sleep(200);
+  // Handed to every subscriber at once: the old page would have it by now.
   expect(saw(one, "MORE_1_MARK")).toBe(false);
 }, 60_000);
 
@@ -357,8 +358,12 @@ test("two concurrent attaches: the newcomer is queued, and the screen keeps ever
   // No byte was orphaned: the screen applied every byte the host had emitted. Let the shell's
   // prompt settle, then measure the host's last offset. The probe's snapshot reports the offset it
   // serialized, which must be at least that — a byte left behind the attach would be lost.
-  await Bun.sleep(300);
-  const total = (await (await hostClient()).list()).find((entry) => entry.id === a.sessionId)?.lastSeq ?? 0;
+  let total = -1;
+  await waitFor("the shell's prompt to settle", async () => {
+    const before = total;
+    total = await lastSeq(a.sessionId);
+    return total === before;
+  });
   a.kill();
   const c = await openSession("HUB-5", { cols: 80, rows: 24 });
   const probe = collector();
@@ -384,7 +389,9 @@ test("attach/detach does not leak host listeners", async () => {
   session.attach(last.send, last.snapshot, last.onStop);
   session.write("echo LEAK_$(( 0 + 1 ))_PROBE\n");
   await waitFor("the probe", async () => saw(last, "LEAK_1_PROBE"), 25_000);
-  await Bun.sleep(200);
+  // A second delivery of the probe would come before the output of the next command.
+  session.write("echo AFTER_$(( 0 + 1 ))_PROBE\n");
+  await waitFor("the output after it", async () => saw(last, "AFTER_1_PROBE"), 25_000);
   expect(live(last).split("LEAK_1_PROBE").length - 1).toBe(1);
 }, 60_000);
 

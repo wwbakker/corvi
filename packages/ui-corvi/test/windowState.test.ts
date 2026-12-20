@@ -37,7 +37,7 @@ const deferred = <T>(): Deferred<T> => {
   return { promise, resolve, reject };
 };
 
-/** Let every microtask a settled transport promise queued run. */
+/** A turn of the event loop: every microtask a settled transport promise queued has run. */
 const flush = (): Promise<void> => Bun.sleep(0);
 
 const transport = (over: Partial<WindowsTransport> = {}): WindowsTransport => ({

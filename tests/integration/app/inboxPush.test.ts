@@ -87,6 +87,7 @@ const fileUntil = async (path: string, done: (text: string) => boolean, ms = 15_
   }
 };
 
+/** Time for a notice that must not be typed to be typed: the pane says nothing when none is. */
 const settle = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 const workflow = (questions: "corvi" | undefined): string =>
@@ -228,7 +229,7 @@ test("a plain shell of the change carries the settings too", async () => {
       shell,
       `printf '%s\\n' "\${CORVI_QUESTIONS:-unset} \${CORVI_SUBAGENTS:-unset}" > '${out}'\r`,
     );
-    await settle(2_000);
+    await settle(2_000); // the retry's step
   }
   expect((await textOf(out)).trim()).toBe("corvi none");
 }, 60_000);

@@ -6,7 +6,13 @@
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium, type Browser, type Page } from "playwright";
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type BrowserContextOptions,
+  type Page,
+} from "playwright";
 import { budget } from "./wait.ts";
 
 /** The console and page errors of each watched page. A failure is often explained by what the
@@ -162,7 +168,10 @@ export const capturePageFailure = async (page: Page, error: unknown): Promise<vo
  * often skips its own `page.close()`: the pages still open at this moment are exactly the ones
  * worth keeping and closing, because a page left open keeps its pty attached and the next
  * test's client-count gates could never be satisfied. */
-export const closePages = async (browser: Browser | undefined, label: string): Promise<void> => {
+export const closePages = async (
+  browser: { readonly contexts: () => readonly BrowserContext[] } | undefined,
+  label: string,
+): Promise<void> => {
   const directory = process.env.CORVI_TEST_ARTIFACTS;
   const pages = (browser?.contexts() ?? []).flatMap((context) => context.pages());
   if (directory !== undefined && pages.length > 0) {
@@ -194,7 +203,7 @@ export const headlessFor = (environ: Readonly<Record<string, string | undefined>
 /** The browser a page test drives: Chromium, because the app's window is Electron and Electron is
  * Chromium. The flags keep a window that other windows cover compositing, so a watched run shows
  * the page the test reads rather than a frame from whenever it last painted. */
-export const launchBrowser = (
+export const launchBrowser = async (
   options: {
     /** Set by a script that traps SIGINT itself and closes the browser in its own cleanup.
      * Playwright otherwise installs a SIGINT handler of its own that closes every browser and
@@ -202,12 +211,81 @@ export const launchBrowser = (
      * `browser.close()` has removed anything else. A test leaves it unset: `bun test` owns Ctrl+C. */
     readonly ownsSigint?: boolean;
   } = {},
-): Promise<Browser> =>
-  chromium.launch({
+): Promise<Browser> => {
+  const browser = await chromium.launch({
     headless: headlessFor(process.env),
     args: ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"],
     ...(options.ownsSigint ? { handleSIGINT: false } : {}),
   });
+  const newPage = browser.newPage.bind(browser);
+  browser.newPage = async (pageOptions) => {
+    try {
+      return await newPage(pageOptions);
+    } catch (error) {
+      throw (await isGone(browser)) ? new BrowserGoneError({ cause: error }) : error;
+    }
+  };
+  return browser;
+};
+
+/** A page asked of a browser whose process has ended. In a test run that is what an earlier test's
+ * timeout does: Bun then ends every process the file started, the browser and a test server alike.
+ * The message says so, because each later test of the file fails with it. */
+export class BrowserGoneError extends Error {
+  constructor(options?: ErrorOptions) {
+    super(
+      "the browser has ended: an earlier test in this file timed out, and Bun then ended every process " +
+        "the file had started. Look at that test; this one did not run.",
+      options,
+    );
+    this.name = "BrowserGoneError";
+  }
+}
+
+/** Whether a browser that could not open a page has ended. Its connection closes a moment after the
+ * process does, so `isConnected()` alone still says it is there. */
+const isGone = async (browser: Browser): Promise<boolean> => {
+  if (!browser.isConnected()) return true;
+  const closed = Promise.withResolvers<boolean>();
+  const onClosed = (): void => closed.resolve(true);
+  browser.once("disconnected", onClosed);
+  const timer = setTimeout(() => closed.resolve(false), budget(2_000));
+  try {
+    return await closed.promise;
+  } finally {
+    clearTimeout(timer);
+    browser.off("disconnected", onClosed);
+  }
+};
+
+/** One test file's browser, started again when a test's timeout ended it. */
+export type FileBrowser = {
+  readonly newPage: (options?: BrowserContextOptions) => Promise<Page>;
+  readonly contexts: () => readonly BrowserContext[];
+  readonly close: () => Promise<void>;
+};
+
+/** The browser of a file whose tests need nothing else that a timeout ends: the page harnesses, whose
+ * servers run in the test's own process. After a timeout the next page starts a new browser, so one
+ * stuck test is one failure. A file with a test server of its own has lost that too, and uses
+ * `launchBrowser`, whose next page says what happened. */
+export const launchFileBrowser = async (): Promise<FileBrowser> => {
+  let browser = await launchBrowser();
+  return {
+    newPage: async (options) => {
+      try {
+        return await browser.newPage(options);
+      } catch (error) {
+        if (!(error instanceof BrowserGoneError)) throw error;
+        process.stderr.write("the browser ended with a test that timed out: starting another\n");
+        browser = await launchBrowser();
+        return browser.newPage(options);
+      }
+    },
+    contexts: () => browser.contexts(),
+    close: () => browser.close(),
+  };
+};
 
 /** The viewport the page tests drive, and the numbers a layout assertion reads. */
 export const VIEWPORT = { width: 1280, height: 900 } as const;

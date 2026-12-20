@@ -10,8 +10,14 @@ import { afterAll, afterEach, beforeAll } from "bun:test";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Browser, Page } from "playwright";
-import { browserAvailable, closePages, launchBrowser, watchPage } from "@corvi/test-support/browser";
+import type { Page } from "playwright";
+import {
+  browserAvailable,
+  closePages,
+  launchFileBrowser,
+  watchPage,
+  type FileBrowser,
+} from "@corvi/test-support/browser";
 import { testTempDir } from "@corvi/test-support/temp";
 
 export type PageHarness = {
@@ -45,7 +51,7 @@ const buildPage = async (out: string): Promise<void> => {
 /** Register the file's setup and teardown. Call it once, at the top of a test file. */
 export const usePageHarness = async (label: string): Promise<PageHarness> => {
   const usable = await browserAvailable();
-  let browser: Browser | undefined;
+  let browser: FileBrowser | undefined;
   let server: ReturnType<typeof Bun.serve> | undefined;
   let tmp: string | undefined;
 
@@ -68,7 +74,7 @@ export const usePageHarness = async (label: string): Promise<PageHarness> => {
         return new Response("not found", { status: 404 });
       },
     });
-    browser = await launchBrowser();
+    browser = await launchFileBrowser();
   }, 120_000);
 
   afterEach(async () => {

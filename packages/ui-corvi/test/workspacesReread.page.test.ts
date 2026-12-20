@@ -2,12 +2,14 @@ import { expect, test } from "bun:test";
 import type { WorkspacesResponseDto } from "@corvi/contracts/api";
 import type { RemoteAvailabilitySnapshotDto } from "@corvi/contracts/availability";
 import { until } from "@corvi/test-support/wait";
+import { answers, change } from "./page/answers.ts";
 import { usePageHarness } from "./page/harness.ts";
 
 /**
  * A failed read of the workspace list is read again: the page's sources (which remote workspaces
  * it reads changes from) and the workspace switcher both recover without a settings save or a
- * page reload. The wait between reads is `reread.test.ts`'s.
+ * page reload. So is a failed read of one source's changes, while the source stays reachable. The
+ * wait between reads is `reread.test.ts`'s.
  */
 const { usable, open, fake } = await usePageHarness("workspaces-reread");
 
@@ -87,6 +89,36 @@ test.skipIf(!usable)(
     // Its tree names the workspaces, from the same answer.
     await page.locator(".configuration-tree").getByText("Local", { exact: true }).waitFor();
     expect(workspaceReads()).toBe(mounted);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a remote's changes that could not be read are read again, with no event asking for it",
+  async () => {
+    // More reads fail than the page makes by itself as it mounts. The remote stays available and
+    // nothing is pushed, so only repeats of the read get past them.
+    const FAILING_READS = 3;
+    let reads = 0;
+    const page = await open("/", {
+      answers: {
+        "/api/workspaces": workspaces,
+        "/api/remotes/availability": availability,
+        "/remote/remote/api/terminals": {},
+        "/remote/remote/api/power": { phase: "disarmed", agents: [] },
+        "/remote/remote/api/workflow-pointers": answers["/api/workflow-pointers"],
+        "/remote/remote/api/changes/FAR-1/summary": answers[`/api/changes/${change.id}/summary`],
+      },
+      handle: (request) => {
+        if (request.path !== "/remote/remote/api/changes") return undefined;
+        reads += 1;
+        return reads <= FAILING_READS
+          ? Response.json({ error: "the remote did not answer" }, { status: 500 })
+          : [{ ...change, id: "FAR-1", branch: "far-1", title: "Far change", workspace: "remote" }];
+      },
+    });
+    await page.getByRole("button", { name: "Far change" }).waitFor();
+    expect(reads).toBeGreaterThan(FAILING_READS);
   },
   60_000,
 );

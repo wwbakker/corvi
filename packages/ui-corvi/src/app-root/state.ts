@@ -12,6 +12,7 @@ import {
   useSources,
   type Source,
 } from "./sources/sources.ts";
+import { rereadMs } from "./sources/reread.ts";
 import { gateFailureOf, statusOf, type OwnerAvailability } from "./sources/sourceOwner.ts";
 import { useServerEvent } from "./events.ts";
 import type { TerminalWindow } from "../domain/terminal.ts";
@@ -271,7 +272,8 @@ export const changeReadStillCurrent = (
 /** Every change, local and remote: the navigation column lists the active ones and the overview
  * lists them all. Published per source: an unavailable remote keeps its last known list marked
  * stale rather than emptying the page, and a removed source is pruned so a late answer cannot
- * republish it. Recovery reads only the source that recovered. */
+ * republish it. Recovery reads only the source that recovered. A read that fails while its source
+ * stays reachable is repeated with `rereadMs`'s backoff: no event would ask for it again. */
 export function useChanges(): {
   changes: Change[] | undefined;
   error: string | null;
@@ -289,9 +291,14 @@ export function useChanges(): {
   const availabilityRef = useRef(availability);
   availabilityRef.current = availability;
   const reads = useRef(new Map<string, number>());
+  /** The repeat each source's failed read waits for, until a newer read takes its place. */
+  const rereads = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const mounted = useRef(false);
 
   const readSource = useCallback(
-    async (source: Source): Promise<void> => {
+    async (source: Source, failures = 0): Promise<void> => {
+      clearTimeout(rereads.current.get(source.id));
+      rereads.current.delete(source.id);
       // Only `available` remotes (and always the local server) are asked; a checking or
       // unavailable source keeps its last known list.
       if (source.id !== "" && statusOf(availabilityRef.current, source.id)._tag !== "available") return;
@@ -332,11 +339,27 @@ export function useChanges(): {
         const gate = gateFailureOf(failure);
         if (gate === undefined || gate.kind === "uncertain") {
           setError(failure instanceof Error ? failure.message : String(failure));
+          if (!mounted.current) return;
+          const again = setTimeout(() => {
+            const known = sourcesRef.current.find((each) => each.id === source.id);
+            if (known !== undefined) void readSource(known, failures + 1);
+          }, rereadMs(failures));
+          rereads.current.set(source.id, again);
         }
       }
     },
     [owner],
   );
+  // Before the effects that read: a read's failure is repeated only while the page is mounted.
+  useEffect(() => {
+    mounted.current = true;
+    const waiting = rereads.current;
+    return () => {
+      mounted.current = false;
+      for (const timer of waiting.values()) clearTimeout(timer);
+      waiting.clear();
+    };
+  }, []);
 
   const reload = useCallback(async (): Promise<void> => {
     await Promise.all(sourcesRef.current.map((source) => readSource(source)));
@@ -383,6 +406,11 @@ export function useChanges(): {
       return changed ? kept : all;
     });
     for (const id of [...reads.current.keys()]) if (!ids.has(id)) reads.current.delete(id);
+    for (const [id, timer] of [...rereads.current]) {
+      if (ids.has(id)) continue;
+      clearTimeout(timer);
+      rereads.current.delete(id);
+    }
   }, [sources]);
 
   const reloadChanges = useCallback((): void => void reload(), [reload]);

@@ -218,7 +218,7 @@ test.skipIf(!usable)(
       await page.mouse.move(600 + attempt, 300);
       const moved = await page.evaluate(() => document.documentElement.style.getPropertyValue("--sky-x"));
       if (moved !== "") break;
-      await Bun.sleep(50);
+      await Bun.sleep(50); // the retry's step
     }
     await page.waitForFunction(() => document.documentElement.style.getPropertyValue("--sky-x") !== "");
   },

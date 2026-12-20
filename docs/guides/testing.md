@@ -21,12 +21,23 @@ bun run test
 is the CI form. Markdown is content and is not formatted (`*.md` is in `.prettierignore`).
 
 `bun run test` is the complete suite and runs in two passes: the non-browser files across workers
-(a few seconds), then the browser end-to-end files one at a time, server-and-browser each (about
-two minutes). Allow five minutes for `bun run test`. Both passes run whatever the first one did, so
+(under a minute), then the browser end-to-end files one at a time, server-and-browser each. The whole
+takes about ten minutes, and so does `--affected` after a change to a package much of the UI needs:
+past an agent shell's foreground limit, so run it in the background. Both passes run whatever the first one did, so
 a failing unit test does not hide the browser results; the run exits non-zero when either failed.
 Its last line is the result (`scripts/test-run.ts: passed`, or `FAILED (exit <code>)`), after the
-cleanup's summary, so the end of the output is the answer even through `| tail`. A pipeline's exit
-code is its last command's: read the line, or the code of the run itself.
+cleanup's summary, so the end of the output is the answer even through `| tail`. The run also leaves
+it in `.test-run-result` at the repository root, on one line with each pass's counts:
+
+```
+1797724457.3414024 FAILED (exit 1): unit 2781 passed, 3 skipped; browser 2 failed, 448 passed
+```
+
+Read that rather than the exit code of a command around the run: a pipeline's is its last command's, and
+`bun run test > log; echo done` ends well whatever the tests did. The line starts with the run's token,
+which the run prints first, and says `running` until the run ends. A run that stopped before its tests (refused arguments, a checkout
+that is not set up, a failed web build) says `did not start (exit <code>)`; an interrupted one says
+`did not finish`.
 The runner refuses to start outside the repository root (exit 2): from a subdirectory it would find
 and select the wrong files.
 
@@ -128,6 +139,11 @@ instead of re-running by hand:
 ```sh
 bun scripts/test-run.ts e2e-terminal tests/integration/e2e/terminal/terminal.test.ts -t "the tab menu closes" --repeat=10
 ```
+
+To check that a test of a race or a regression tests its fix, revert the fix, run that test alone, expect
+it to fail, and put the fix back. A test that still passes checks something else, however well it reads.
+`-t` takes a regular expression, so escape a `+` or a parenthesis in a name; a run that says
+`matched 0 tests` has checked nothing.
 
 `bun run boundaries` checks the workspace dependency graph declared in `architecture.json`:
 decoded imports, declared dependencies, deep imports, relative escapes, and cycles for extracted
@@ -256,6 +272,14 @@ green by adding a retry or a longer sleep. Wait for the condition instead — `b
 `settleLayout()` waits for fonts and for the page's boxes to stop moving before a layout
 measurement, and a gate (the new session exists, the tooltip is visible) beats a guessed pause.
 
+A fixed sleep (`Bun.sleep`, `waitForTimeout`) is right in three places, and says beside it which one it is:
+the step of a poll or a retry, time that must really pass (an idle limit, a heartbeat), and room for
+something that must not happen, when nothing that happens later would prove it. Prefer that later event:
+a second delivery of one line would come before the next line.
+
+A predicate for `page.waitForFunction` must not return a promise: a promise is truthy, so the wait ends at
+once and checks nothing. Read the value with `page.evaluate` inside `until` or `poll` instead.
+
 `until(read, want)` fails when its deadline passes
 (`until: gave up after …ms at <file:line>: wanted …, last read …`), and so does
 `waitFor(what, read)`, which names the fact that never arrived. Neither result needs an assert: a
@@ -283,8 +307,9 @@ iteration it was.
 A test's own timeout must be longer than the default wait, which is 30s for Playwright's waits and
 for `until`, `waitFor` and `poll` alike. When they are equal, a stuck wait is cut off by Bun's test
 timeout instead of failing inside the test: the wait's own report is lost, no failure capture is
-written, and Bun kills the processes the file started — its test server — so every later test in
-the file fails with `ERR_CONNECTION_REFUSED`. The runner gives every mode a 45s default test
+written, and Bun kills the processes the file started: its browser, and its test server if it has one.
+The page harnesses start another browser for the next test (`launchFileBrowser`). A file with a server of its own
+cannot go on, and each later test fails saying that an earlier one timed out: look at that one. The runner gives every mode a 45s default test
 timeout for this reason; a test that sets its own keeps it above 30s.
 
 A test's own timeout is a plain number literal: `test("…", async () => {…}, 45_000)`, never
@@ -410,6 +435,10 @@ resource isolation. Verify new packages are included in that command and in CI.
   disconnection, origin checks, and cancellation.
 - **UI:** preserve current user flows in a real browser; do not substitute implementation snapshots
   for interaction assertions.
+
+A test of what a server does when a socket fails runs that server on Node, the app's runtime, in a
+fixture like `apps/server/test/fixtures/socket-failures.mts`. Under Bun, which runs the tests, a write to a
+reset socket fails silently, so the test passes without the handler it is there for.
 
 Use Layers to supply fakes. An unscripted fake operation fails visibly instead of returning empty
 success or falling back to live infrastructure. Prefer Effect test clocks and readiness signals

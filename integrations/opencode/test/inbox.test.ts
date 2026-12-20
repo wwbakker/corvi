@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { waitFor } from "@corvi/test-support/wait";
 
 import { startInbox } from "../src/inbox.ts";
 import { trackSessions } from "../src/sessions.ts";
@@ -34,7 +35,8 @@ const submitted = async (
     signal: controller.signal,
     log: (line) => logs.push(line),
   });
-  await Bun.sleep(20);
+  // The notice goes one way or the other: prompted into the session, or said in the log.
+  await waitFor("the notice to go somewhere", async () => prompts.length + logs.length > 0);
   controller.abort();
   return { prompts, logs };
 };

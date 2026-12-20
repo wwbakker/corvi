@@ -11,7 +11,7 @@ const until = async (ready: () => boolean, ms = 1000): Promise<void> => {
   const deadline = Date.now() + ms;
   while (!ready()) {
     if (Date.now() > deadline) throw new Error("timed out");
-    await Bun.sleep(1);
+    await Bun.sleep(1); // the poll's step
   }
 };
 
@@ -61,7 +61,7 @@ test("a failed read is read again until it answers, waiting by the failure count
   expect(answers).toEqual(["listed"]);
   expect(waits).toEqual([0, 1]);
   expect(settled).toBe(1);
-  // An answer ends the rereads.
+  // An answer ends the rereads: none comes past the wait of 1 ms.
   await Bun.sleep(10);
   expect(reads.calls()).toBe(3);
   rereader.dispose();
@@ -96,7 +96,7 @@ test("a start while a reread waits leaves one loop, from no failures", async () 
   // does not also run.
   rereader.start();
   expect(reads.calls()).toBe(2);
-  await Bun.sleep(40);
+  await Bun.sleep(40); // twice the wait it was scheduled with
   expect(reads.calls()).toBe(2);
   reads.fail(1);
   await until(() => reads.calls() === 3);
@@ -118,14 +118,14 @@ test("a superseded read's answer and failure are dropped", async () => {
   reads.answer(1, "new");
   await until(() => answers.length === 1);
   reads.answer(0, "old");
-  await Bun.sleep(10);
+  await Bun.sleep(0); // a turn of the event loop: the dropped answer has been through its promise
   expect(answers).toEqual(["new"]);
 
   // A superseded read's failure schedules nothing.
   rereader.start();
   rereader.start();
   reads.fail(2);
-  await Bun.sleep(10);
+  await Bun.sleep(10); // past the wait of 1 ms
   expect(reads.calls()).toBe(4);
   rereader.dispose();
 });
@@ -163,7 +163,7 @@ test("nothing is read or applied after dispose", async () => {
   await until(() => settled === 1);
   // Disposed while the reread waits: it never runs.
   rereader.dispose();
-  await Bun.sleep(20);
+  await Bun.sleep(20); // past the wait of 5 ms
   expect(reads.calls()).toBe(1);
 
   // Disposed with a read in flight: its answer is not applied, and start does nothing.
@@ -173,7 +173,7 @@ test("nothing is read or applied after dispose", async () => {
   second.dispose();
   inFlight.answer(0, "late");
   second.start();
-  await Bun.sleep(10);
+  await Bun.sleep(0); // a turn of the event loop: the late answer has been through its promise
   expect(answers).toEqual([]);
   expect(inFlight.calls()).toBe(1);
 });
