@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { TerminalWindow } from "@corvi/contracts/terminal";
+import { budget, until } from "@corvi/test-support/wait";
 import { makeWindowsStore, type WindowsTransport } from "../src/app-root/sources/windowState.ts";
 
 /**
@@ -596,4 +597,105 @@ test("a queued write of the same target still reports that nothing was sent afte
   expect(store.snapshot().errors.r?.["C1"]).toBe(
     "the workspace became unavailable before saving; nothing was sent",
   );
+});
+
+/** The wait before a repeat in the tests below, and time enough for one that must not come. */
+const REPEAT_MS = 10;
+const pastRepeats = (): Promise<void> => Bun.sleep(4 * REPEAT_MS);
+
+/** A store with a subscriber whose reads fail while `failing`, counted by the target they were for. */
+const failingStore = (): {
+  readonly store: ReturnType<typeof makeWindowsStore>;
+  readonly reads: () => readonly string[];
+  readonly answer: () => void;
+  readonly leave: () => void;
+} => {
+  let failing = true;
+  const reads: string[] = [];
+  const store = makeWindowsStore(
+    transport({
+      list: async (_sourceId, generation) => {
+        reads.push(generation);
+        if (failing) throw new Error("the remote did not answer");
+        return { C: [terminalWindow("w0", true)] };
+      },
+    }),
+    () => REPEAT_MS,
+  );
+  const leave = store.subscribe(() => {});
+  store.reconfigure("r", "g1", true);
+  store.setSources(["r"]);
+  return { store, reads: () => reads, answer: () => (failing = false), leave };
+};
+
+test("a failed read is read again until it answers, with no event asking for it", async () => {
+  const { store, reads, answer } = failingStore();
+  await until(async () => reads().length >= 3, true, budget(5_000), 1);
+  expect(store.snapshot().bySource.r?.fresh).toBe(false);
+  answer();
+  await until(async () => store.snapshot().bySource.r?.fresh, true, budget(5_000), 1);
+  expect(store.snapshot().bySource.r?.byChange["C"]?.[0]?.id).toBe("w0");
+  const answered = reads().length;
+  await pastRepeats();
+  expect(reads()).toHaveLength(answered);
+});
+
+test("a read asked for while a repeat waits takes its place", async () => {
+  const { store, reads, answer } = failingStore();
+  await flush();
+  expect(reads()).toHaveLength(1);
+  answer();
+  store.refresh();
+  await pastRepeats();
+  expect(reads()).toHaveLength(2);
+});
+
+test("a source that is removed, away or retargeted is not read again for its failed read", async () => {
+  const removed = failingStore();
+  await flush();
+  removed.store.setSources([]);
+  const away = failingStore();
+  await flush();
+  away.store.reconfigure("r", "g1", false);
+  const retargeted = failingStore();
+  await flush();
+  retargeted.answer();
+  retargeted.store.reconfigure("r", "g2", true);
+
+  await pastRepeats();
+  expect(removed.reads()).toEqual(["g1"]);
+  expect(away.reads()).toEqual(["g1"]);
+  // The new target's own read, and none for the old one's failure.
+  expect(retargeted.reads()).toEqual(["g1", "g2"]);
+});
+
+test("a source that comes back while a repeat waits is read once, not again for the old failure", async () => {
+  const readded = failingStore();
+  await flush();
+  readded.answer();
+  readded.store.setSources([]);
+  readded.store.setSources(["r"]);
+  readded.store.reconfigure("r", "g1", true);
+  const recovered = failingStore();
+  await flush();
+  recovered.answer();
+  recovered.store.reconfigure("r", "g1", false);
+  recovered.store.reconfigure("r", "g1", true);
+
+  await pastRepeats();
+  expect(readded.reads()).toEqual(["g1", "g1"]);
+  expect(recovered.reads()).toEqual(["g1", "g1"]);
+});
+
+test("a store nobody looks at any more repeats nothing", async () => {
+  // The repeat waits when the last subscriber leaves, or the read itself is still out.
+  const waiting = failingStore();
+  await flush();
+  waiting.leave();
+  const out = failingStore();
+  out.leave();
+
+  await pastRepeats();
+  expect(waiting.reads()).toHaveLength(1);
+  expect(out.reads()).toHaveLength(1);
 });

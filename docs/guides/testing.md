@@ -145,6 +145,11 @@ it to fail, and put the fix back. A test that still passes checks something else
 `-t` takes a regular expression, so escape a `+` or a parenthesis in a name; a run that says
 `matched 0 tests` has checked nothing.
 
+A test that reads what `bun test` prints sees other output elsewhere. On GitHub Actions Bun repeats each
+error in an annotation, and in an agent's shell it leaves out the annotations and the `(pass)` lines. Count from
+the summary and from lines that start with what you look for, and run the test once as CI does:
+`env -u CLAUDECODE GITHUB_ACTIONS=true bun run test <file>`.
+
 `bun run boundaries` checks the workspace dependency graph declared in `architecture.json`:
 decoded imports, declared dependencies, deep imports, relative escapes, and cycles for extracted
 packages. It also checks that only a harness's integration names it (`scripts/harness-names.ts`),
