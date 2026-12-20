@@ -140,7 +140,9 @@ A workspace's files can be arranged in folders of your own: `review/strict.step.
 workflow step as one at the top. A file for every workspace is a file in each: there is no place
 above them. A repository's files are the checkout's own, edited in the change's **Files** tab (the
 line under the tree links the active changes' tabs); they do not appear here. A remote
-workspace's folder is read through its own server, the first time it is opened.
+workspace's folder is read through its own server, the first time it is opened. The button at the end of
+the tree's address bar hides the tree to give the editor its room, and the rail it leaves shows it
+again. Drag the edge between the two to size them, or focus it and use the arrow keys. Both are remembered.
 
 A file is named three ways wherever another file or a setting points to it: by its **name**
 (`strict`) when that names one file, by its **path** in its place without the extension
@@ -486,7 +488,9 @@ A workspace's principles and decisions live anywhere in its folder; a repository
 repository's decision may follow from a workspace's principle, but is marked: others working on the
 repository do not have it.
 
-Either opens beside a tree of every principle and decision the file sees. The card edits the fields;
+Either opens beside a tree of every principle and decision the file sees, each decision under the first
+thing it follows from, with everything it follows from under its name. Drag the edge between the tree
+and the editor to size them; the button beside the filter hides the tree. The card edits the fields;
 **Add child decision…** makes a decision that follows from the open one. A `from` that names nothing or
 several, a missing reason, and a cycle are marked on the file.
 

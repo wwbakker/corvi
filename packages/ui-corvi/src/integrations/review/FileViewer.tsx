@@ -432,6 +432,7 @@ function TypedEditor({
           open(next.path);
         }}
         back={undefined}
+        pathShown
       />
     </div>
   );

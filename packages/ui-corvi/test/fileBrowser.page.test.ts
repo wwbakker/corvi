@@ -377,6 +377,73 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
+  "the list is put away and brought back as it was, by mouse and by key, and what it would say is still said",
+  async () => {
+    let failing = false;
+    const page = await openTab(withCheckout, (request) =>
+      failing && request.path === `/api/ext/review/changes/${CHANGE.id}/shelves`
+        ? Response.json({ error: "the shelves could not be read" }, { status: 500 })
+        : answer(request),
+    );
+    await openRepo(page);
+    await row(page, "api/src").click();
+    await row(page, "api/src/main.ts").waitFor();
+    const list = page.locator(".local .files");
+    const viewerWidth = async (): Promise<number> =>
+      (await page.locator(".local .diff-pane").boundingBox())?.width ?? 0;
+    const beside = await viewerWidth();
+    const focusedLabel = (): Promise<string | null> =>
+      page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? null);
+
+    await page.getByRole("button", { name: "Hide the file list" }).click();
+    await list.waitFor({ state: "hidden", timeout: budget(5_000) });
+    expect(await viewerWidth()).toBeGreaterThan(beside + 250);
+    expect(await page.locator(".local > .resize-edge").count()).toBe(0);
+    expect(await focusedLabel()).toBe("Show the file list");
+
+    // The list's error is over the viewer meanwhile.
+    failing = true;
+    const error = page.locator(".local-messages .error-banner", { hasText: "the shelves could not be read" });
+    await error.waitFor({ timeout: budget(15_000) });
+    failing = false;
+
+    // Back, with its folders still open.
+    await page.getByRole("button", { name: "Show the file list" }).click();
+    await row(page, "api/src/main.ts").waitFor({ timeout: budget(5_000) });
+    expect(await focusedLabel()).toBe("Hide the file list");
+
+    // By the leader's key, and kept over a reload.
+    await page.keyboard.press("Control+Space");
+    await page.keyboard.press("l");
+    await list.waitFor({ state: "hidden", timeout: budget(5_000) });
+    // The hidden browser's key numbers nothing, so the next one still brings the list back.
+    await page.keyboard.press("Control+Space");
+    await page.keyboard.press("k");
+    await page.keyboard.press("l");
+    await list.waitFor({ timeout: budget(5_000) });
+    await page.getByRole("button", { name: "Hide the file list" }).click();
+    await page.reload();
+    await page.getByRole("button", { name: "Show the file list" }).waitFor({ timeout: budget(15_000) });
+    expect(await list.isVisible()).toBe(false);
+
+    // On a narrow page the rail is a row over the viewer.
+    await page.setViewportSize({ width: 600, height: 700 });
+    await until(
+      async () => {
+        const rail = await page.locator(".local > .pane-rail").boundingBox();
+        const viewer = await page.locator(".local .diff-pane").boundingBox();
+        const tab = await page.locator(".local").boundingBox();
+        if (rail === null || viewer === null || tab === null) return false;
+        return viewer.y >= rail.y + rail.height && Math.round(viewer.width) === Math.round(tab.width);
+      },
+      true,
+      budget(5_000),
+    );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
   "the change folder's polling reads no folder of a checkout again",
   async () => {
     const page = await openTab();
@@ -1003,7 +1070,8 @@ test.skipIf(!usable)(
   async () => {
     checkoutTop = foldersAt(".corvi");
     try {
-      const skillText = "---\nname: review\ndescription: Reviews.\n---\n";
+      // Its name is not its folder's, which is a problem.
+      const skillText = "---\nname: another\ndescription: Reviews.\n---\n";
       const page = await openTab(withCheckout, (request) => {
         const dir = request.search.get("dir");
         if (request.path === "/api/files/list" && dir === ".corvi")
@@ -1044,6 +1112,10 @@ test.skipIf(!usable)(
         true,
         budget(10_000),
       );
+      // What is wrong with it is said, without the path the heading has.
+      const hint = page.locator(".viewer-config-editor > .hint");
+      await hint.waitFor({ timeout: budget(10_000) });
+      expect(await hint.innerText()).toBe('SKILL.md: name "another" is not the folder\'s name "review"');
 
       // Inside a skill: neither a new file of the configuration nor an import.
       await skill.click({ button: "right" });
@@ -1122,6 +1194,9 @@ test.skipIf(!usable)(
         "simplicity",
         "files",
       ]);
+      // The heading has the path, and the editor does not repeat it.
+      expect(await page.locator(".viewer-path").innerText()).toBe("docs/principles/files.decision.md");
+      expect(await page.locator(".viewer-config-editor > .hint").count()).toBe(0);
 
       // Out of docs/: asked what names it (nothing here), then moved by the file API, not the
       // configuration's, which could not follow it.

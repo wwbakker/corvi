@@ -1193,7 +1193,8 @@ test.skipIf(!usable)(
     await openTemplate.click();
     await page.waitForURL(`**/changes/${CHANGE}/review`);
     await page.locator('.viewer-config-editor .workflow-node[data-step="ship"]').waitFor();
-    expect(await page.locator(".viewer-config-editor .hint code").first().textContent()).toBe(path);
+    expect(await page.locator(".viewer-path").textContent()).toBe(path);
+    expect(await page.locator(".viewer-config-editor .hint code").count()).toBe(0);
     await shot(page, "change-block-repository");
   },
   60_000,

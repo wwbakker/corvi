@@ -17,6 +17,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { BrowserContext, Route } from "playwright";
+import { createChange } from "../create-change.ts";
 import { CHANGE, IDEA } from "./screen-catalog.ts";
 
 /** The instant every relative time on the page is measured from: a settled Friday afternoon, so
@@ -306,22 +307,7 @@ export const makeFixture = async (fixture: Fixture, url: string): Promise<void> 
   await writeFixtureFile(join(fixture.changes, "example-api-2f4c", "target", "build.log"), "built\n");
   await writeFixtureFile(join(fixture.changes, "example-api-2f4c", "notes.txt"), "a scratch note\n");
 
-  const create = async (body: Record<string, unknown>): Promise<void> => {
-    const response = await fetch(`${url}/api/changes`, { method: "POST", body: JSON.stringify(body) });
-    if (!response.ok) {
-      throw new Error(`creating ${String(body["id"])} failed: ${response.status} ${await response.text()}`);
-    }
-    const answer = (await response.json()) as {
-      provision?: { integration: string; ok: boolean; error?: string }[];
-    };
-    for (const step of answer.provision ?? []) {
-      if (step.ok) continue;
-      throw new Error(
-        `provisioning ${String(body["id"])} failed in ${step.integration}: ${step.error ?? ""}`,
-      );
-    }
-  };
-  await create({
+  await createChange(url, {
     id: CHANGE,
     title: "Screenshot every page",
     branch: `${CHANGE}-x`,
@@ -330,7 +316,7 @@ export const makeFixture = async (fixture: Fixture, url: string): Promise<void> 
     // something to show.
     workflow: "feature",
   });
-  await create({ id: IDEA, title: "A visual check for the whole interface", state: "Ideation" });
+  await createChange(url, { id: IDEA, title: "A visual check for the whole interface", state: "Ideation" });
 
   // A GitHub-looking origin, added once the change exists: provisioning would otherwise reach for
   // the network to fetch it, and the fixture has to work offline. The worktrees share it.

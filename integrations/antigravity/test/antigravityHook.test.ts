@@ -263,7 +263,7 @@ test("a subagent's settled turn is relayed with its whole answer, once agy is fu
   expect((await lines(run.published)).some((line) => line.startsWith("subagent"))).toBe(false);
   await run.step(2);
   expect((await run.answer(2)).trim()).toBe("{}");
-  await Bun.sleep(600);
+  await Bun.sleep(600); // past two of the reporter's ticks (250 ms), which would publish it
   // The child's idle stop neither reports the session waiting nor relays a turn.
   expect(await lines(run.published)).toEqual([
     "status working --name antigravity",
@@ -357,7 +357,7 @@ test("a reporter whose pid file another reporter took steps aside, leaving the f
   expect(await reportersOf(run)).toEqual([reporter]);
 
   // A pid file briefly gone (a takeover between its remove and its link) is not a takeover: the
-  // reporter keeps running past several ticks.
+  // reporter keeps running past several ticks (250 ms each).
   await rm(pidFile);
   await Bun.sleep(1_000);
   expect(await reportersOf(run)).toEqual([reporter]);

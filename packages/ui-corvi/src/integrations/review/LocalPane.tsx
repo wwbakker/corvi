@@ -34,6 +34,7 @@ import { reviewUrl } from "./reviewUrl.ts";
 import { ShelvesList } from "./ShelvesList.tsx";
 import { goneWith, movedPath } from "./treePaths.ts";
 import { filesTabOf, seeFilesTab, type ListTab } from "./filesTabMemory.ts";
+import { CollapseButton, CollapsedRail, useCollapsiblePane } from "../../app-root/ui/CollapsiblePane.tsx";
 import { ResizeHandle, useResizeEdge } from "../../app-root/ui/ResizeEdge.tsx";
 import { useLeaderGroup } from "../../app-root/keyboard/leader.tsx";
 
@@ -57,6 +58,10 @@ export const summarise = (status?: LocalStatus): { text: string; state: string }
 const LIST_WIDTH_KEY = "corvi:files-list-width";
 const LIST_DEFAULT = 340;
 export const FILES_LIST_MIN = 220;
+
+/** Whether the list is put away, one for every change too. */
+const LIST_PANE_KEY = "corvi:files-list";
+const LIST_NAME = "the file list";
 
 /** What the viewer keeps beside a list dragged as wide as it goes. */
 export const FILES_VIEWER_MIN = 280;
@@ -304,6 +309,8 @@ function ChangeFilesTab({
     },
   });
 
+  const list = useCollapsiblePane(LIST_PANE_KEY);
+
   const tabButtons = useRef(new Map<ListTab, HTMLButtonElement | null>());
   const goToFile = useRef<HTMLButtonElement>(null);
   /** The arrow keys move between the tabs, opening the one they reach. */
@@ -315,17 +322,39 @@ function ChangeFilesTab({
     tabButtons.current.get(next)?.focus();
   };
   // The letters the page's other groups leave free.
-  useLeaderGroup("files-tab", "nm", () => [
-    {
-      kind: "selector",
-      items: () => LIST_TABS.map(({ id }) => ({ element: tabButtons.current.get(id) ?? null })),
-    },
-    { kind: "target", element: goToFile.current },
+  useLeaderGroup("files-tab", "nml", () => [
+    list.collapsed
+      ? null
+      : {
+          kind: "selector",
+          items: () => LIST_TABS.map(({ id }) => ({ element: tabButtons.current.get(id) ?? null })),
+        },
+    list.collapsed ? null : { kind: "target", element: goToFile.current },
+    { kind: "target", element: list.button.current },
   ]);
 
+  const messages = (
+    <>
+      {error && <div className="error-banner">{error}</div>}
+      {notice && <div className="notice">{notice}</div>}
+    </>
+  );
+
   return (
-    <div className="local" ref={body} style={{ "--files-list-width": `${edge.width}px` } as CSSProperties}>
-      <div className={tab === "files" ? "files browsing" : "files"}>
+    <div
+      className={list.collapsed ? "local collapsed" : "local"}
+      ref={body}
+      style={{ "--files-list-width": `${edge.width}px` } as CSSProperties}
+    >
+      {list.collapsed && (
+        <>
+          <CollapsedRail pane={list} name={LIST_NAME} />
+          {/* The list says these; put away, they are said over the viewer. */}
+          <div className="local-messages">{messages}</div>
+        </>
+      )}
+      {/* Hidden, not unmounted, so the tree comes back with its folders and filter as they were. */}
+      <div className={tab === "files" ? "files browsing" : "files"} hidden={list.collapsed}>
         <div className="subtabs">
           <div role="tablist" aria-label="Git or files" onKeyDown={onTabKey}>
             {LIST_TABS.map(({ id, label }) => (
@@ -354,9 +383,9 @@ function ChangeFilesTab({
           >
             Go to file…
           </button>
+          {!list.collapsed && <CollapseButton pane={list} name={LIST_NAME} />}
         </div>
-        {error && <div className="error-banner">{error}</div>}
-        {notice && <div className="notice">{notice}</div>}
+        {!list.collapsed && messages}
         {quickOpen && (
           <QuickOpenDialog
             changeId={changeId}
@@ -525,7 +554,7 @@ function ChangeFilesTab({
           </div>
         )}
       </div>
-      <ResizeHandle edge={edge} label="Resize the file list" />
+      {!list.collapsed && <ResizeHandle edge={edge} label="Resize the file list" />}
       <FocusPane
         focus={focus}
         statuses={statuses}

@@ -57,6 +57,7 @@
     "effect:lint": "effect-language-service diagnostics --project tsconfig.json --format text",
     "shot": "bun scripts/screens/shot.ts",
     "shot:fake": "bun scripts/screens/shot-fake.ts",
+    "shot:manual": "bun scripts/screens/shot-manual.ts",
     "sandbox:server": "bun scripts/sandbox-server.ts",
     "screens": "bun scripts/screens/screens.ts",
     "icons": "bun scripts/icons.ts",

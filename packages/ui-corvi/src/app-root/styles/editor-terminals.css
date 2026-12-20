@@ -317,6 +317,18 @@
     grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
     gap: 12px;
   }
+
+  /* The list put away leaves a row with its button. */
+  .change-panel .local.collapsed {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .change-panel .local.collapsed > :is(.pane-rail, .local-messages, .diff-pane) {
+    grid-column: 1;
+    grid-row: auto;
+  }
 }
 
 /* A view that needs the width, is maximized or has nothing to sit beside has the page: the terminal is hidden and the panel takes its place. */
@@ -392,6 +404,29 @@
 .resize-edge:hover,
 .resize-edge:focus-visible {
   background: var(--accent);
+}
+
+/* A side pane's button, and what stays of a pane put away (CollapsiblePane.tsx). */
+.pane-toggle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+}
+
+.pane-toggle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.pane-rail {
+  flex: none;
 }
 
 /* The change's views down the page's right edge, each its icon over its name written downwards:
@@ -759,9 +794,17 @@
   overflow: hidden;
 }
 
-/* xterm draws its own layers; the container only has to keep them inside the frame. */
+/* xterm draws its own layers; the container only has to keep them inside the frame. The padding
+   keeps the text clear of the frame's rounded corners, which would cut the first character. It is on
+   xterm's own element because the fit and xterm's pointer positions subtract it there. */
 .terminal-screen .xterm {
   height: 100%;
+  padding: 6px;
+}
+
+/* An empty layer xterm's sheet paints black over the padding too: the theme's well is under it. */
+.terminal-screen .xterm .xterm-viewport {
+  background-color: transparent;
 }
 
 /* The page's own menu: positioned at the click, above xterm's layers. The window tab's menu is the

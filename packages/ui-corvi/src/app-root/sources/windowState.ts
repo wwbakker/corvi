@@ -1,5 +1,6 @@
 import type { TerminalWindow } from "@corvi/contracts/terminal";
 import type { WindowActionBodyDto } from "@corvi/contracts/api";
+import { makeRepeat, type Repeat } from "./reread.ts";
 
 /**
  * The page's window lists, per source, with the ordering rules that keep a slow or failed source
@@ -28,10 +29,10 @@ import type { WindowActionBodyDto } from "@corvi/contracts/api";
  * source). A failed mutation is kept per change so the page can say what failed instead of
  * silently leaving the old selection on screen.
  *
- * One in-flight request per source is deliberately untimed here: a remote that accepts the
- * connection and never answers keeps its writes pending and its reads dropped until it does. The
- * bounded deadline and reconnect loop for that belong to the availability chunk; this store must
- * not grow an automatic retry before it.
+ * A failed read is read again (`makeRepeat`) while the store has a subscriber, since no event may ask
+ * for it. A newer read, a removed or retargeted source and an outage take the repeat's place. A
+ * write is never repeated. One in-flight request per source is deliberately untimed here: the
+ * gateway ends a remote read whose headers do not come in time, and nothing ends one whose body stalls.
  */
 export type SourceWindows = {
   readonly byChange: Readonly<Record<string, readonly TerminalWindow[]>>;
@@ -88,13 +89,15 @@ export type WindowsStore = {
  * a read carries the epoch it started in and is dropped when it no longer matches. `pending` is how
  * many mutations of the source are queued or running. `reconcile` remembers that a read was dropped
  * so a fresh one runs once the writes settle. The object's identity is the source's generation: a
- * removed/re-added source replaces it, and any in-flight work holding the old object is discarded. */
+ * removed/re-added source replaces it, and any in-flight work holding the old object is discarded.
+ * `repeat` is the wait after a failed read. */
 type SourceFacts = {
   epoch: number;
   pending: number;
   reading: boolean;
   reread: boolean;
   reconcile: boolean;
+  readonly repeat: Repeat;
 };
 
 /** One write for the change's queue: a window action to send, or a list a create already brought
@@ -111,7 +114,11 @@ type ChangeFacts = {
 
 const emptySnapshot: WindowsSnapshot = { bySource: {}, errors: {} };
 
-export const makeWindowsStore = (transport: WindowsTransport): WindowsStore => {
+export const makeWindowsStore = (
+  transport: WindowsTransport,
+  /** The wait after `failures` failed reads in a row (from 0). Defaults to `rereadMs`. */
+  delayMs?: (failures: number) => number,
+): WindowsStore => {
   let snapshot: WindowsSnapshot = emptySnapshot;
   const listeners = new Set<() => void>();
   const configured = new Set<string>();
@@ -132,10 +139,23 @@ export const makeWindowsStore = (transport: WindowsTransport): WindowsStore => {
   const factsOf = (sourceId: string): SourceFacts => {
     let facts = sourceFacts.get(sourceId);
     if (facts === undefined) {
-      facts = { epoch: 0, pending: 0, reading: false, reread: false, reconcile: false };
+      facts = {
+        epoch: 0,
+        pending: 0,
+        reading: false,
+        reread: false,
+        reconcile: false,
+        repeat: makeRepeat(delayMs),
+      };
       sourceFacts.set(sourceId, facts);
     }
     return facts;
+  };
+
+  /** Let a source's facts go: what is in flight for them is discarded, and no repeat follows. */
+  const dropFacts = (sourceId: string): void => {
+    sourceFacts.get(sourceId)?.repeat.stop();
+    sourceFacts.delete(sourceId);
   };
 
   const changeOf = (key: string): ChangeFacts => {
@@ -152,7 +172,13 @@ export const makeWindowsStore = (transport: WindowsTransport): WindowsStore => {
   const isCurrent = (sourceId: string, facts: SourceFacts): boolean =>
     configured.has(sourceId) && sourceFacts.get(sourceId) === facts;
 
-  const readSource = async (sourceId: string): Promise<void> => {
+  /** Read a source now, in place of a repeat that waits. */
+  const readSource = (sourceId: string): Promise<void> => {
+    sourceFacts.get(sourceId)?.repeat.stop();
+    return attemptRead(sourceId);
+  };
+
+  const attemptRead = async (sourceId: string): Promise<void> => {
     if (!configured.has(sourceId)) return;
     // Only `available` remotes (and always the local server) may send; a checking or unavailable
     // source keeps what it has rather than asking through a gate that would only refuse it.
@@ -196,6 +222,8 @@ export const makeWindowsStore = (transport: WindowsTransport): WindowsStore => {
         },
         errors: snapshot.errors,
       });
+      // Only for a page that looks: the last one to leave (`subscribe`) stops a repeat that waits.
+      if (listeners.size > 0) facts.repeat.failed(() => void attemptRead(sourceId));
     } finally {
       facts.reading = false;
       // Only the facts object that still owns the source may start another read: an old finally
@@ -231,7 +259,7 @@ export const makeWindowsStore = (transport: WindowsTransport): WindowsStore => {
    * distinguishes a same-target outage (keep the last known list, marked stale) from a retarget
    * (the old target's data was never this one's). In-flight writes are reported uncertain now. */
   const retireSource = (sourceId: string, clearData: boolean): void => {
-    sourceFacts.delete(sourceId);
+    dropFacts(sourceId);
     for (const key of [...changeFacts.keys()]) {
       if (key.startsWith(`${sourceId}\u0000`)) changeFacts.delete(key);
     }
@@ -367,6 +395,8 @@ export const makeWindowsStore = (transport: WindowsTransport): WindowsStore => {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+        // Nobody looks any more: the page is gone, and a new one reads for itself.
+        if (listeners.size === 0) for (const facts of sourceFacts.values()) facts.repeat.stop();
       };
     },
     snapshot: () => snapshot,
@@ -378,7 +408,7 @@ export const makeWindowsStore = (transport: WindowsTransport): WindowsStore => {
       for (const id of removed) {
         // Dropping the facts object is the generation bump: in-flight work holds the old object and
         // will neither publish nor schedule reads. A re-add creates a fresh one.
-        sourceFacts.delete(id);
+        dropFacts(id);
         generations.delete(id);
         sendable.delete(id);
         for (const key of [...changeFacts.keys()]) {

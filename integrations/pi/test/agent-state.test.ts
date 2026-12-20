@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
 
+import { budget, until } from "@corvi/test-support/wait";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import reporter, { firstSentence, textOf } from "../src/agent-state.ts";
@@ -69,12 +70,12 @@ test("a working reporter re-publishes on the heartbeat and stops when it settles
     reporter(pi);
     await emit("agent_start");
     expect(statuses).toEqual(["working"]);
-    await Bun.sleep(120); // several heartbeats
-    expect(statuses.filter((status) => status === "working").length).toBeGreaterThanOrEqual(3);
+    const working = (): number => statuses.filter((status) => status === "working").length;
+    await until(async () => working() >= 3, true, budget(5_000), 5);
     await emit("agent_settled");
     expect(statuses.at(-1)).toBe("waiting");
     const after = statuses.length;
-    await Bun.sleep(120);
+    await Bun.sleep(120); // four heartbeats: none may come
     expect(statuses.length).toBe(after); // the heartbeat stopped
   });
 }, 10_000);
@@ -125,7 +126,8 @@ test("a corvi older than the extension still hears the wait, without why", async
     reporter(pi);
     await emit("agent_start");
     await emit("agent_settled");
-    await Bun.sleep(20); // the refusal, then the plain wait
+    // The refusal, then the plain wait.
+    await until(async () => statuses.at(-1), "waiting", budget(5_000), 5);
     expect(calls).toEqual([
       "status working --name pi",
       "status waiting --reason done --name pi",
@@ -157,7 +159,7 @@ test("a corvi that does not know the session's id still hears the rest", async (
     const { pi, emit, calls } = fakePi({ refuses: "--agent-session", session: () => "p-1" });
     reporter(pi);
     await emit("agent_settled");
-    await Bun.sleep(20);
+    await until(async () => calls.length >= 2, true, budget(5_000), 5);
     expect(calls).toEqual([
       "status waiting --reason done --name pi --agent-session p-1",
       "status waiting --reason done --name pi",
@@ -170,10 +172,11 @@ test("session shutdown stops the heartbeat", async () => {
     const { pi, emit, statuses } = fakePi();
     reporter(pi);
     await emit("agent_start");
-    await Bun.sleep(80);
+    // The heartbeat runs before the shutdown stops it.
+    await until(async () => statuses.length >= 2, true, budget(5_000), 5);
     await emit("session_shutdown");
     const after = statuses.length;
-    await Bun.sleep(120);
+    await Bun.sleep(120); // four heartbeats: none may come
     expect(statuses.length).toBe(after);
   });
 }, 10_000);

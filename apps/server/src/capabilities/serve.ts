@@ -267,6 +267,9 @@ export const serve = async <Data>(options: ServeOptions<Data>): Promise<Serving>
             ws.on("message", (data: RawData, isBinary: boolean) =>
               options.websocket?.message?.(connection, frameOf(data, isBinary)),
             );
+            // A frame that breaks the protocol is an 'error' here, which nobody hearing would end
+            // the server. `ws` closes the socket itself, so `close` below still follows.
+            ws.on("error", () => undefined);
             ws.on("close", () => options.websocket?.close?.(connection));
             options.websocket?.open?.(connection);
           });

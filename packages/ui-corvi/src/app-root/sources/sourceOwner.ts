@@ -13,7 +13,7 @@ import {
   type RemoteAvailabilitySnapshotDto,
   type RemoteAvailabilityStatusDto,
 } from "@corvi/contracts/availability";
-import { rereadMs } from "./reread.ts";
+import { makeRepeat } from "./reread.ts";
 
 /**
  * The page's owner of remote availability, its client gate, and the clients themselves.
@@ -150,7 +150,7 @@ export const makeSourceOwner = (deps: SourceOwnerDeps): SourceOwner => {
   let snapshotController: AbortController | undefined;
   let retryController: AbortController | undefined;
   let snapshotSeq = 0;
-  let rereadTimer: ReturnType<typeof setTimeout> | undefined;
+  const repeat = makeRepeat();
   let requestSeq = 0;
   let disposed = false;
 
@@ -230,9 +230,8 @@ export const makeSourceOwner = (deps: SourceOwnerDeps): SourceOwner => {
   /** Read the snapshot, and read it again after a failure. No event can be relied on to ask for it:
    * a remote whose stream stays healthy publishes nothing more, and its source would stay
    * `checking` here until the page's own stream reconnects. */
-  const readSnapshot = (failures: number): void => {
+  const readSnapshot = (): void => {
     if (disposed) return;
-    clearTimeout(rereadTimer);
     snapshotController?.abort();
     const controller = new AbortController();
     snapshotController = controller;
@@ -246,11 +245,14 @@ export const makeSourceOwner = (deps: SourceOwnerDeps): SourceOwner => {
       .catch(() => {
         // Superseded by a newer read or retry, which now owns the epoch.
         if (disposed || seq !== snapshotSeq) return;
-        rereadTimer = setTimeout(() => readSnapshot(failures + 1), rereadMs(failures));
+        repeat.failed(readSnapshot);
       });
   };
 
-  const refresh = (): void => readSnapshot(0);
+  const refresh = (): void => {
+    repeat.stop();
+    readSnapshot();
+  };
 
   /** A disposed owner refuses every call, local included: its lifetime is over. */
   const refused = (sourceId: string): Response =>
@@ -458,7 +460,7 @@ export const makeSourceOwner = (deps: SourceOwnerDeps): SourceOwner => {
     // Retry shares the authoritative epoch's request sequence: a late retry answer must not
     // replace a snapshot a newer refresh or open has already established.
     const seq = ++snapshotSeq;
-    clearTimeout(rereadTimer);
+    repeat.stop();
     // The local request is owned by this page too: a disposal (or a newer retry) aborts it rather
     // than leaving it to land on an owner that is gone.
     retryController?.abort();
@@ -529,7 +531,7 @@ export const makeSourceOwner = (deps: SourceOwnerDeps): SourceOwner => {
     },
     dispose: () => {
       disposed = true;
-      clearTimeout(rereadTimer);
+      repeat.stop();
       snapshotController?.abort();
       snapshotController = undefined;
       retryController?.abort();

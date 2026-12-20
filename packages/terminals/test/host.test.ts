@@ -565,7 +565,7 @@ const closeHost = async (fixture: HostFixture): Promise<void> => {
   const deadline = Date.now() + 3000;
   while (Date.now() < deadline) {
     if (!alive(fixture.pid)) break;
-    await Bun.sleep(20);
+    await Bun.sleep(20); // the poll's step
   }
   try {
     process.kill(fixture.pid, "SIGKILL");
@@ -587,10 +587,25 @@ const alive = (pid: number): boolean => {
 const session = (sessions: readonly SessionInfo[], id: string): SessionInfo | undefined =>
   sessions.find((entry) => entry.id === id);
 
+/** Wait until a flood stands still, and say how far it came. */
+const heldUp = async (emitted: () => Promise<number>): Promise<number> => {
+  let held = -1;
+  await waitFor("the flood to be held up", async () => {
+    const before = held;
+    // The sampling interval: a program that still runs prints in far less.
+    await Bun.sleep(300);
+    held = await emitted();
+    return held === before;
+  });
+  return held;
+};
+
 /** Speak the raw protocol on a fresh connection: handshake, send lines, collect replies. */
 const rawExchange = async (
   socketPath: string,
   rawLines: readonly string[],
+  /** How many replies the lines get. */
+  expected: number,
 ): Promise<Record<string, unknown>[]> => {
   const token = readFileSync(`${socketPath}.token`, "utf8").trim();
   const socket: Socket = connect(socketPath);
@@ -613,8 +628,9 @@ const rawExchange = async (
   });
   socket.write(`${JSON.stringify({ type: "hello", token, requestId: 1 })}\n`);
   await waitFor("the welcome", async () => replies.some((reply) => reply.type === "welcome"));
+  const welcomed = replies.length;
   for (const line of rawLines) socket.write(line.endsWith("\n") ? line : `${line}\n`);
-  await Bun.sleep(200);
+  await waitFor("the replies", async () => replies.length >= welcomed + expected);
   socket.destroy();
   return replies;
 };
@@ -647,13 +663,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
 
       // The program is held up far short of its end, and stays there.
       await waitFor("the flood to start", async () => (await emitted()) > 500_000);
-      let held = -1;
-      await waitFor("the flood to be held up", async () => {
-        const before = held;
-        await Bun.sleep(300);
-        held = await emitted();
-        return held === before;
-      });
+      const held = await heldUp(emitted);
       expect(held).toBeLessThan(total / 4);
 
       // A session nobody is slow on is not held up with it.
@@ -700,13 +710,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
       await fast.write("flood", "go\n");
 
       await waitFor("the flood to start", async () => (await emitted()) > 500_000);
-      let held = -1;
-      await waitFor("the flood to be held up", async () => {
-        const before = held;
-        await Bun.sleep(300);
-        held = await emitted();
-        return held === before;
-      });
+      const held = await heldUp(emitted);
       expect(held).toBeLessThan(total / 4);
       // The client that reads has everything the program printed so far.
       await waitFor("the fast client to catch up", async () => fastReader.received() >= held);
@@ -759,7 +763,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
         slow.pauseReading("test");
         await other.write("flood", "go\n");
         await waitFor("the flood to start", async () => ((await entry())?.lastSeq ?? 0) > 500_000);
-        await Bun.sleep(300);
+        await heldUp(async () => (await entry())?.lastSeq ?? 0);
         expect((await entry())?.alive).toBe(true);
         // The detach's reply waits behind the output this client does not read.
         if (leave === "detach") void slow.detach("flood").catch(() => undefined);
@@ -789,7 +793,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
         metadata: { change: "C1", window: "W1" },
       });
       await fixture.client.attach("s1");
-      await Bun.sleep(200);
+      // Typed at once: the pty keeps it until the shell reads.
       await fixture.client.write("s1", "echo MARK_$(( 0 + 1 ))_HERE\n");
       await waitFor("the marker to arrive", async () => seen.join("").includes("MARK_1_HERE"));
       expect(session(await fixture.client.list(), "s1")?.metadata).toEqual({ change: "C1", window: "W1" });
@@ -1072,7 +1076,11 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     try {
       await fixture.client.open("s", { cwd: fixture.dir, command: ["/bin/sh"], cols: 80, rows: 24 });
       await fixture.client.attach("s");
-      await Bun.sleep(300);
+      // Its prompt: the shell is up, so the signal ends the shell and not what starts it.
+      await waitFor(
+        "the shell's prompt",
+        async () => (session(await fixture.client.list(), "s")?.lastSeq ?? 0) > 0,
+      );
       let exitSignal = 0;
       fixture.client.onExit("s", (_code, signal) => {
         exitSignal = signal;
@@ -1101,7 +1109,6 @@ describe.skipIf(!usable)("terminal host under Node", () => {
       fixture.client.onData("r", (data) => seen.push(data.toString("utf8")));
       await fixture.client.open("r", { cwd: fixture.dir, command: ["/bin/sh"], cols: 80, rows: 24 });
       await fixture.client.attach("r");
-      await Bun.sleep(200);
       await fixture.client.write("r", "echo OLD_$(( 0 + 1 ))_MARK\n");
       await waitFor("the old marker", async () => seen.join("").includes("OLD_1_MARK"));
       const firstIncarnation = session(await fixture.client.list(), "r")?.incarnation ?? 0;
@@ -1122,14 +1129,15 @@ describe.skipIf(!usable)("terminal host under Node", () => {
       });
       expect(reopened.opened).toBe(true);
       expect(reopened.incarnation).toBe(firstIncarnation + 1);
-      await Bun.sleep(300);
-      expect(oldExits).toBe(1);
+      await waitFor("the old session's exit", async () => oldExits > 0);
       seen.length = 0;
       const attached = await fixture.client.attach("r", 0);
       expect(attached.incarnation).toBe(firstIncarnation + 1);
       await fixture.client.write("r", "echo NEW_$(( 0 + 1 ))_MARK\n");
       await waitFor("the new marker", async () => seen.join("").includes("NEW_1_MARK"));
       expect(seen.join("").includes("OLD_1_MARK")).toBe(false);
+      // Once: a second one would have come before the new session's output.
+      expect(oldExits).toBe(1);
     } finally {
       await closeHost(fixture);
     }
@@ -1153,7 +1161,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
         "the output to settle past the buffer",
         async () => {
           const before = session(await fixture.client.list(), "big")?.lastSeq ?? 0;
-          await Bun.sleep(150);
+          await Bun.sleep(150); // the sampling interval
           const after = session(await fixture.client.list(), "big")?.lastSeq ?? 0;
           return before === after && before > 300_000;
         },
@@ -1303,9 +1311,11 @@ describe.skipIf(!usable)("terminal host under Node", () => {
         cols: 80,
         rows: 24,
       });
-      const replies = await rawExchange(fixture.options.socket, [
-        JSON.stringify({ type: "session.write", id: "alive", requestId: 42 }),
-      ]);
+      const replies = await rawExchange(
+        fixture.options.socket,
+        [JSON.stringify({ type: "session.write", id: "alive", requestId: 42 })],
+        1,
+      );
       expect(replies.find((reply) => reply.requestId === 42)?.applied).toBe(false);
     } finally {
       await closeHost(fixture);
@@ -1315,10 +1325,11 @@ describe.skipIf(!usable)("terminal host under Node", () => {
   test("error replies echo requestId, and the client surfaces id-less protocol errors", async () => {
     const fixture = await openHost();
     try {
-      const replies = await rawExchange(fixture.options.socket, [
-        JSON.stringify({ type: "bogus", requestId: 5 }),
-        "this is not json",
-      ]);
+      const replies = await rawExchange(
+        fixture.options.socket,
+        [JSON.stringify({ type: "bogus", requestId: 5 }), "this is not json"],
+        2,
+      );
       const unknown = replies.find((reply) => reply.requestId === 5);
       expect(unknown?.type).toBe("error");
       expect(unknown?.request).toBe("bogus");
@@ -1433,6 +1444,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
         cols: 80,
         rows: 24,
       });
+      // Past twice the idle time (500 ms) it was started with.
       await Bun.sleep(1200);
       expect(alive(live.pid)).toBe(true);
       await live.client.kill("keep");

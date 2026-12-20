@@ -42,6 +42,15 @@
  * run's last line is its result (`scripts/test-run.ts: passed`, or `FAILED (exit <code>)`), after
  * the cleanup's one line, so the end of the output is the answer.
  *
+ * The result is also one line in `.test-run-result` at the repository root (git ignores it), for a
+ * reader who has only a wrapped command's exit code: `<token> running` from the start, then
+ * `<token> passed: unit 2781 passed, 3 skipped` or `<token> FAILED (exit 1): …`, each pass with its
+ * counts. A run that stopped before its tests says `did not start (exit <code>)`, and one that was
+ * interrupted `did not finish`. The counts are Bun's (`--reporter=junit`, beside its console output), and left out when
+ * the caller names a reporter. Two runs at once in one checkout share the file; the token, which the
+ * run prints first, says whose line it is. A runner that a run's own test starts in the same checkout
+ * writes nothing: the line is the outer run's.
+ *
  * It runs from the repository root only, and exits 2 anywhere else: discovery and git's answers are
  * relative to the current directory, so a subdirectory would select the wrong files. It does not
  * change directory itself, because the paths among its arguments are the caller's.
@@ -67,7 +76,7 @@
  * tests/integration/scripts/test-run.test.ts, so the rule
  * has one home and the test pins the partition rather than restating it.
  */
-import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { env } from "@corvi/configuration/node";
 import { PANE_VARIABLES, isolateGit, isolatedEnv } from "@corvi/test-support/isolation";
@@ -764,6 +773,71 @@ export const testArgs = (
   ...passthrough,
 ];
 
+/** Where a run leaves its result, relative to the repository root. */
+export const RESULT_FILE = ".test-run-result";
+
+/** One pass's counts as Bun's JUnit report gives them. */
+export interface Counts {
+  readonly passed: number;
+  readonly failed: number;
+  readonly skipped: number;
+}
+
+/** The counts of a JUnit report, from its `<testsuites>` element; undefined when it has none (the run
+ * was cut off before Bun wrote it). */
+export const countsOf = (report: string): Counts | undefined => {
+  const total = /<testsuites\b[^>]*>/.exec(report)?.[0];
+  if (total === undefined) return undefined;
+  const count = (name: string): number => Number(new RegExp(`\\b${name}="(\\d+)"`).exec(total)?.[1] ?? 0);
+  const failed = count("failures");
+  const skipped = count("skipped");
+  return { passed: count("tests") - failed - skipped, failed, skipped };
+};
+
+/** How one pass ended, for the result line. */
+export interface PassResult {
+  readonly name: Pass["name"];
+  readonly code: number;
+  readonly counts: Counts | undefined;
+}
+
+/** A run's result on one line: the verdict, then each pass with its counts. A pass that failed with no
+ * failed test to count (an error between tests, a crash) says its exit code. */
+export const resultLine = (verdict: string, passes: readonly PassResult[]): string => {
+  const said = passes.map(({ name, code, counts }) => {
+    const parts = [
+      ...(counts === undefined || counts.failed === 0 ? [] : [`${counts.failed} failed`]),
+      ...(counts === undefined ? [] : [`${counts.passed} passed`]),
+      ...(counts === undefined || counts.skipped === 0 ? [] : [`${counts.skipped} skipped`]),
+      ...(code !== 0 && (counts?.failed ?? 0) === 0 ? [`exit ${code}`] : []),
+    ];
+    return parts.length === 0 ? name : `${name} ${parts.join(", ")}`;
+  });
+  return said.length === 0 ? verdict : `${verdict}: ${said.join("; ")}`;
+};
+
+/** Names, to everything a run starts, the directory whose result file that run writes. */
+const RESULT_OWNED = "CORVI_TEST_RESULT_ROOT";
+
+/** Whether this runner was started inside a run that writes the same file. */
+let resultIsAnothers = false;
+
+/** Take the result file of this directory, unless the run this one is part of has it. */
+const claimResult = (): void => {
+  resultIsAnothers = process.env[RESULT_OWNED] === process.cwd();
+  process.env[RESULT_OWNED] = process.cwd();
+};
+
+/** Write the run's line. A file that cannot be written is no reason to fail the run. */
+const writeResult = (line: string): void => {
+  if (resultIsAnothers) return;
+  try {
+    writeFileSync(RESULT_FILE, `${process.env.CORVI_TEST_RUN} ${line}\n`);
+  } catch (error) {
+    console.error(`scripts/test-run.ts: ${RESULT_FILE} not written: ${String(error)}`);
+  }
+};
+
 /** The child currently running, for the signal handler to forward to and reap. */
 let runningChild: ReturnType<typeof Bun.spawn> | undefined;
 
@@ -829,6 +903,13 @@ const withTimeout = async (promise: Promise<number | undefined>, ms: number): Pr
  * interrupted, which have said so themselves. A run that selected no test files passed. */
 let verdict: string | undefined;
 
+/** What the result file says of a run that stopped before its tests: refused for its arguments, a
+ * checkout that is not set up, a web build that failed. */
+let notStarted: string | undefined;
+
+/** How each pass of the last repeat ended, for the result file. */
+let passResults: PassResult[] = [];
+
 /** Cleanup is synchronous (`Bun.spawnSync`), so it still runs from the `exit` handler however the
  * process ends. The flag keeps it exactly once. A cleanup failure is swallowed: it must not
  * replace the run's own exit code. */
@@ -848,6 +929,7 @@ const installCleanup = (token: string): void => {
       // A cleanup failure must not replace the run's own exit code.
     }
     // The run's last line is its result, whatever was printed above it.
+    writeResult(resultLine(verdict ?? notStarted ?? "did not finish", passResults));
     if (verdict !== undefined) console.log(`scripts/test-run.ts: ${verdict}`);
   };
   process.on("exit", cleanup);
@@ -930,10 +1012,25 @@ export const runEvery = async (
 };
 
 /** The run's passes through `bun test`. A run of more than one pass says which failed. */
-const runAll = async (passes: readonly Pass[], passthrough: readonly string[]): Promise<number> => {
+const runAll = async (
+  passes: readonly Pass[],
+  passthrough: readonly string[],
+  /** The directory the passes' reports go to: the run's own root. */
+  reports: string,
+): Promise<number> => {
+  passResults = [];
+  const named = passthrough.some((arg) => arg === "--reporter" || arg.startsWith("--reporter="));
   const { code, failed } = await runEvery(passes, async (pass) => {
-    const passCode = await runTests(pass.listed ? pass.files : [], passthrough, pass.parallel);
+    const report = join(reports, `${pass.name}.xml`);
+    rmSync(report, { force: true });
+    const passCode = await runTests(
+      pass.listed ? pass.files : [],
+      named ? passthrough : [...passthrough, "--reporter=junit", `--reporter-outfile=${report}`],
+      pass.parallel,
+    );
     await stopIfTerminating();
+    const counts = existsSync(report) ? countsOf(readFileSync(report, "utf8")) : undefined;
+    passResults.push({ name: pass.name, code: passCode, counts });
     return passCode;
   });
   if (passes.length > 1 && failed.length > 0) {
@@ -953,6 +1050,19 @@ const main = async (): Promise<number> => {
 
   if (args[0] === "--list") return list(args[1], args.slice(2));
 
+  process.env.CORVI_TEST_RUN ||= `${Math.floor(Date.now() / 1000)}.${process.pid}`;
+  claimResult();
+  const code = await run(args, process.env.CORVI_TEST_RUN);
+  if (code !== 0 && verdict === undefined) {
+    // Written here too: a run refused for its arguments has no cleanup that would write it.
+    notStarted = `did not start (exit ${code})`;
+    writeResult(notStarted);
+  }
+  return code;
+};
+
+/** One run of the tests, from its arguments to its exit code. `token` names what it leaves behind. */
+const run = async (args: readonly string[], token: string): Promise<number> => {
   const mode = args[0] ?? "all";
   if (!isMode(mode)) {
     console.error(USAGE);
@@ -1001,8 +1111,6 @@ const main = async (): Promise<number> => {
   // another's prompt or directory reports fails here rather than there.
   process.env.SHELL = process.env.CORVI_TEST_SHELL || "/bin/bash";
 
-  const token = process.env.CORVI_TEST_RUN || `${Math.floor(Date.now() / 1000)}.${process.pid}`;
-  process.env.CORVI_TEST_RUN = token;
   const tmp = testTempBase();
   // Claimed through the shared rule (`claimRunPidFile`, @corvi/test-support/temp): a stale file naming a dead pid is
   // taken over — a caller may export a token a crashed run used — while a live run's file and any
@@ -1014,6 +1122,8 @@ const main = async (): Promise<number> => {
   Object.assign(process.env, isolatedEnv(root), isolateGit(root));
 
   installCleanup(token);
+  writeResult("running");
+  if (!resultIsAnothers) console.error(`scripts/test-run.ts: run ${token}, its result in ${RESULT_FILE}`);
 
   const discovered = discoverGroups();
 
@@ -1060,9 +1170,9 @@ const main = async (): Promise<number> => {
   }
 
   let code = 0;
-  for (let run = 1; run <= repeat; run++) {
-    if (repeat > 1) console.log(`repeat ${run}/${repeat}`);
-    code = await runAll(passes, passthrough);
+  for (let round = 1; round <= repeat; round++) {
+    if (repeat > 1) console.log(`repeat ${round}/${repeat}`);
+    code = await runAll(passes, passthrough, root);
     if (code !== 0) break;
   }
   verdict = code === 0 ? "passed" : `FAILED (exit ${code})`;

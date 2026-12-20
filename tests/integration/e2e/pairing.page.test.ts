@@ -13,6 +13,7 @@ import {
   startTestServer,
   stopTestServer,
   VIEWPORT,
+  waitFor,
   withPage,
 } from "../helpers.ts";
 
@@ -40,7 +41,7 @@ const waitForRemoteUrl = async (): Promise<string> => {
   for (let i = 0; i < 200; i++) {
     const record = (await instanceRecords(dir)).find((candidate) => candidate.remoteUrl);
     if (record?.remoteUrl) return record.remoteUrl.replace(/\/$/, "");
-    await Bun.sleep(50);
+    await Bun.sleep(50); // the poll's step
   }
   throw new Error("the server never recorded a remote URL");
 };
@@ -109,7 +110,7 @@ test.skipIf(!usable)(
           timeout: budget(20_000),
         });
         await page.getByRole("button", { name: "Pair" }).click();
-        for (let i = 0; i < 100 && paired === undefined; i++) await Bun.sleep(50);
+        await waitFor("the pairing's answer", async () => paired !== undefined);
         expect(paired?.status).toBe(201);
         await appReload;
         await page.waitForLoadState("domcontentloaded");

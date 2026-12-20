@@ -18,9 +18,12 @@ bun run test:e2e:rest     # every other browser end-to-end file
 ```
 
 `bun run test` is the complete suite: the unit files, then the browser files one at a time. It takes
-about ten minutes. Both passes run whatever the first one did. Its last line is the result
-(`scripts/test-run.ts: passed`, or `FAILED (exit <code>)`): read that line, since a pipeline's exit
-code is its last command's. The header of `scripts/test-run.ts` documents every mode, flag and exit
+about ten minutes, and so does `--affected` after a change to a package much of the UI needs. Both
+passes run whatever the first one did. Its last line is the result (`scripts/test-run.ts: passed`, or
+`FAILED (exit <code>)`), and `.test-run-result` at the repository root holds it with each pass's counts:
+read that, since a pipeline's exit code is its last command's. The line there starts with the token the
+run prints first. It says `running` until the run ends, `did not start` when the run stopped before its
+tests, and `did not finish` when it was interrupted. The header of `scripts/test-run.ts` documents every mode, flag and exit
 code.
 
 Run tests through the wrapper. A bare `bun test` is still kept away from your own configuration,
@@ -34,6 +37,9 @@ To reproduce a flake, repeat one test; a single green run says little:
 ```sh
 bun scripts/test-run.ts e2e-terminal tests/integration/e2e/terminal/terminal.test.ts -t "the tab menu closes" --repeat=10
 ```
+
+`-t` takes a regular expression: escape a `+` or a parenthesis in a name. A run that says
+`matched 0 tests` has checked nothing.
 
 `bun run boundaries` checks the graph declared in `architecture.json`: imports, declared dependencies,
 deep imports, relative escapes and cycles. It also checks that only a harness's integration names it,
@@ -129,9 +135,9 @@ What CI does check is that every surface of the catalog still arrives on the fix
 interface, update the entry in `scripts/screens/screen-catalog.ts`, or the fixture in
 `scripts/screens/screens.ts`, in that change.
 
-The manual's pictures (`docs/images/`) are `bun run shot overview change-dashboard change-terminal
-settings-appearance` against a `bun run sandbox:server --empty` given two ideas and one change with
-example names. Retake them when a change to the interface makes them wrong.
+`bun run shot:manual` retakes the manual's pictures (`docs/images/`) in a sandbox of its own. Run it when
+a change to the interface makes them wrong, and look at them before you commit them. The browser tests
+run it, so a change that breaks it fails its own checks.
 
 Neither captures the native macOS title bar. `bun run app:run`, `app:drive` and `app:sandbox` work on
 the desktop app. **Never test against the installed app.** A desktop sandbox must have its own
@@ -186,16 +192,29 @@ passed only on a later attempt, in the last CI runs.
   `settleLayout()` waits for fonts and boxes before a layout measurement.
 - **A test's timeout is a plain number literal above 30s** (`45_000`), never `budget(…)`: the preload
   already scales it, and lint rejects the rest. Default waits are 30s; a test timeout at or below that
-  cuts off the wait's own report, and Bun then kills the file's server.
+  cuts off the wait's own report, and Bun then kills the file's browser and server. The page harnesses
+  start another browser (`launchFileBrowser`); a file with a server of its own cannot go on, and each
+  later test says that an earlier one timed out: look at that one.
+- **A fixed sleep says beside it why it is right**: the step of a poll or a retry, time that must really
+  pass, or room for something that must not happen when no later event would prove it.
+- A predicate for `page.waitForFunction` must not return a promise: a promise is truthy, so the wait
+  ends at once. Read the value with `page.evaluate` inside `until` or `poll`.
 - `expect(value, message)` never prints the message. Put what identifies the case in the compared
   value: `expect({ tool, version }).toEqual({ tool, version: pinned })`.
 - A passing run prints no expected failure. Take `console.error` with `using errors =
   captureErrors()` and assert `errors.lines`.
-- **A test written for a fix must fail without the fix.** Check it once by hand. A fake that lets
+- **A test written for a fix must fail without the fix.** Revert the fix, run that test alone, see it
+  fail, and put the fix back. A fake that lets
   through what the real server refuses is the usual cause of one that does not.
 - An unscripted fake operation fails visibly; it never returns empty success or falls back to live
   infrastructure. Prefer test clocks and readiness signals to sleeps. Live network tests need explicit
   opt-in and credentials.
+- A test that reads what `bun test` prints sees other output on GitHub Actions (annotations) and in an
+  agent's shell (no `(pass)` lines). Run it once as CI does:
+  `env -u CLAUDECODE GITHUB_ACTIONS=true bun run test <file>`.
+- A test of what a server does when a socket fails runs that server on Node, in a fixture like
+  `apps/server/test/fixtures/socket-failures.mts`: under Bun a write to a reset socket fails silently,
+  so the test passes without the handler.
 - Git in a test has no identity, as in CI: commit with `commitIn`, or set one in the test's repository.
 
 A failed browser test writes a screenshot, the DOM and a JSON record of the layout to

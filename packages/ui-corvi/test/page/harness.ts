@@ -12,13 +12,14 @@ import { afterAll, afterEach, beforeAll } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Browser, Page } from "playwright";
+import type { Page } from "playwright";
 import {
   browserAvailable,
   closePages,
-  launchBrowser,
+  launchFileBrowser,
   VIEWPORT,
   watchPage,
+  type FileBrowser,
 } from "@corvi/test-support/browser";
 import { testTempDir } from "@corvi/test-support/temp";
 import { startFakeCorvi, type FakeCorvi, type FakeOverrides } from "./server.ts";
@@ -62,7 +63,7 @@ export const buildPage = async (out: string): Promise<void> => {
  * top of a test file. `label` names the file's temp dir and its failure records. */
 export const usePageHarness = async (label: string): Promise<PageHarness> => {
   const usable = await browserAvailable();
-  let browser: Browser | undefined;
+  let browser: FileBrowser | undefined;
   let fake: FakeCorvi | undefined;
   let tmp: string | undefined;
 
@@ -72,7 +73,7 @@ export const usePageHarness = async (label: string): Promise<PageHarness> => {
     const bundle = join(tmp, "page");
     await buildPage(bundle);
     fake = startFakeCorvi(bundle);
-    browser = await launchBrowser();
+    browser = await launchFileBrowser();
   }, 120_000);
 
   afterEach(async () => {

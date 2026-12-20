@@ -29,6 +29,9 @@ export type ViewPanel = {
   readonly activeId: string;
   readonly activeTitle: string;
   readonly layout: PanelLayout;
+  /** Whether the view has a header. One that always has the whole page has none: it has nothing to
+   * maximize, and its button in the strip names and hides it. */
+  readonly headed: boolean;
   /** The panel's width, and the edge that changes it. */
   readonly edge: ResizeEdge;
   readonly maximized: boolean;
@@ -107,6 +110,7 @@ export const useViewPanel = ({
     activeId,
     activeTitle: nav.find((item) => item.id === activeId)?.title ?? "",
     layout: panelLayout(active, nav, { narrow, maximized, nothingOpen }),
+    headed: panelLayout(active, nav) !== "full",
     edge,
     maximized,
     toggleMaximized: nothingOpen || ownLayout === "full" ? undefined : () => setMaximized(!maximized),

@@ -37,6 +37,10 @@ through.
    - clearly unrelated (the runner, the network, a test known to be flaky): re-run it once, and
      record it as a flake in its pull request. If it fails again, treat it as caused by the
      change.
+
+   When the checks have passed, ask once more whether the pull request merges: the default branch can
+   move while they run. When it conflicts now, merge the default branch, resolve, push, and watch
+   the new commit's checks.
 5. Do not merge a pull request.
 
 This step is done when every pull request is open, can be merged, and every check of the

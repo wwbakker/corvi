@@ -621,7 +621,6 @@ export function TerminalPane({
     const observer = new ResizeObserver(() => {
       const term = terminal.current;
       if (!term) return;
-      if (element.clientWidth === 0 || element.clientHeight === 0) return; // hidden: nothing to fit
       const before = { cols: term.cols, rows: term.rows };
       fitTerminal(term);
       if (term.cols === before.cols && term.rows === before.rows) return;

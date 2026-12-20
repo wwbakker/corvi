@@ -92,6 +92,9 @@ const typeTo = async (page: Page, name: string): Promise<void> => {
   await page.keyboard.type(name);
   await page.waitForTimeout(750); // past the typeahead window, so the next keys are not appended
 };
+/** Time for what must not happen to show itself: nothing on the page says that a key, a drop or a late
+ * listing did nothing. The page's files are in memory, so what it does takes a few frames. */
+const roomToShow = (page: Page): Promise<void> => page.waitForTimeout(200);
 const menuItems = (page: Page): Promise<readonly string[]> =>
   page.$$eval('[role="menu"] [role="menuitem"]', (items) =>
     items.map(
@@ -774,7 +777,7 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     await page.click('button.fb-root:has-text("Workspace")');
     await page.click('[role="menuitem"]:has-text("Built-in")');
     expect(await rowsSettle(page, ["skills", "setup.script.md"])).toEqual(["skills", "setup.script.md"]);
-    await page.waitForTimeout(200);
+    await roomToShow(page);
     expect(await page.$('[role="alert"]')).toBeNull();
 
     // The same from a top below the root.
@@ -788,7 +791,7 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     await page.click('button.fb-root:has-text("Workspace")');
     await page.click('[role="menuitem"]:has-text("Built-in")');
     expect(await rowsSettle(page, ["skills", "setup.script.md"])).toEqual(["skills", "setup.script.md"]);
-    await page.waitForTimeout(200);
+    await roomToShow(page);
     expect(await page.$('[role="alert"]')).toBeNull();
   });
 
@@ -809,7 +812,7 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     expect(await page.isDisabled('button[aria-label="Actions for the folder"]')).toBe(true);
     await page.focus('[role="tree"]');
     await page.keyboard.press("Shift+F10");
-    await page.waitForTimeout(200);
+    await roomToShow(page);
     expect(await page.$(".fb-menu")).toBeNull();
     // A chosen row has its actions.
     await page.keyboard.press("ArrowDown");
@@ -826,7 +829,7 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     await dialog.locator(".fb-move-target:has-text('into src/')").waitFor();
     await dialog.locator(".fb-filter").fill("docs");
     await dialog.locator('[data-path="docs"]').waitFor();
-    await page.waitForTimeout(200);
+    await roomToShow(page);
     expect(await dialog.locator(".fb-move-target").textContent()).toContain("into src/");
   });
 
@@ -837,7 +840,7 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     expect(await cursor(page)).toBe("agents");
     await page.keyboard.press("F2");
     await page.keyboard.press("Delete");
-    await page.waitForTimeout(200);
+    await roomToShow(page);
     expect(await page.$(".fb-name-field")).toBeNull();
     expect(await page.$("dialog")).toBeNull();
     expect(await files(page)).toContain("agents/reviewer.subagent.md");
@@ -936,12 +939,12 @@ describe.skipIf(!harness.usable)("the file browser", () => {
     await page.click('button.fb-root:has-text("Workspace")');
     await page.waitForSelector(".fb-menu");
     await page.click('button.fb-root:has-text("Workspace")');
-    await page.waitForTimeout(200);
+    await roomToShow(page);
     expect(await page.$(".fb-menu")).toBeNull();
     await page.click('button[aria-label="Actions for the folder"]');
     await page.waitForSelector(".fb-menu");
     await page.click('button[aria-label="Actions for the folder"]');
-    await page.waitForTimeout(200);
+    await roomToShow(page);
     expect(await page.$(".fb-menu")).toBeNull();
   });
 
@@ -1367,7 +1370,7 @@ describe.skipIf(!harness.usable)("the file browser", () => {
       const page = await harness.open();
       const before = await files(page);
       await page.dragAndDrop('[data-path="notes.txt"]', '[data-path="README.md"]');
-      await page.waitForTimeout(300);
+      await roomToShow(page);
       expect(await files(page)).toEqual(before);
       expect(await page.$(".fb-notice")).toBeNull();
       expect(await seam(page, (s) => s.changes)).toEqual([]);
@@ -1415,7 +1418,7 @@ describe.skipIf(!harness.usable)("the file browser", () => {
       await page.waitForSelector('[data-path="src/lib"]');
       const before = await files(page);
       await page.dragAndDrop('[data-path="src"]', '[data-path="src/lib"]');
-      await page.waitForTimeout(300);
+      await roomToShow(page);
       expect(await files(page)).toEqual(before);
       // Refused before it runs: no move is tried, so none fails.
       expect(await page.$(".fb-notice")).toBeNull();
@@ -1447,7 +1450,7 @@ describe.skipIf(!harness.usable)("the file browser", () => {
           row?.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
       });
       expect(await page.$(".fb-drop-target")).toBeNull();
-      await page.waitForTimeout(200);
+      await roomToShow(page);
       expect(await files(page)).toEqual(before);
     });
 

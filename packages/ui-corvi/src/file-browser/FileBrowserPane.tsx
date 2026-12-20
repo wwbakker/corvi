@@ -31,8 +31,13 @@ export function FileBrowserPane({
   }, []);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const controls = (): readonly LeaderTarget[] =>
-    (handle.current?.controls() ?? []).map(({ element, run, keep }) => ({ element, run, keep }));
+  /** None while the host hides the pane: its keys then have nothing to reach. */
+  const controls = (): readonly LeaderTarget[] => {
+    const all = handle.current?.controls() ?? [];
+    return all.some(({ element }) => element?.checkVisibility() === true)
+      ? all.map(({ element, run, keep }) => ({ element, run, keep }))
+      : [];
+  };
   useLeaderGroup(leaderGroup, leaderKey ?? "asdfghjkl", () =>
     leaderKey === undefined
       ? controls().map((control) => ({ kind: "target" as const, ...control }))

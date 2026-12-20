@@ -221,6 +221,29 @@ const mouseState = (page: Page): Promise<string> =>
     const service = term?._core?.mouseStateService ?? term?._core?.coreMouseService;
     return `${term?.modes?.mouseTrackingMode ?? "none"}:${service?.activeEncoding ?? "unknown"}`;
   });
+/** The grid and the room it has in its host, inside the host's border; null while the grid drawn is
+ * not yet the one the terminal was given. */
+const verticalFit = (
+  page: Page,
+): Promise<{ readonly gridHeight: number; readonly room: number; readonly cellHeight: number } | null> =>
+  page.evaluate(() => {
+    type Internals = {
+      rows: number;
+      _core?: {
+        screenElement?: HTMLElement;
+        _renderService?: { dimensions?: { css?: { cell?: { height?: number } } } };
+      };
+    };
+    const host = document.querySelector(".terminal-screen") as
+      (HTMLElement & { corviTerminal?: Internals }) | null;
+    const term = host?.corviTerminal;
+    const gridHeight = term?._core?.screenElement?.getBoundingClientRect().height;
+    const cellHeight = term?._core?._renderService?.dimensions?.css?.cell?.height;
+    if (!host || !term || gridHeight === undefined || cellHeight === undefined || cellHeight === 0)
+      return null;
+    if (Math.abs(gridHeight - term.rows * cellHeight) > 0.5) return null;
+    return { gridHeight, room: host.clientHeight, cellHeight };
+  });
 /** The viewport point at the right edge of the rendered grid, once the fit has settled (the grid
  * width matches the terminal's own column count). Wheeling there lands on the last column, whose
  * X10 byte is `32 + col >= 0x80` on any grid wider than 96 columns; a stale or not-yet-fitted grid
@@ -904,7 +927,7 @@ test.skipIf(!usable)(
     let reported = "";
     for (let attempt = 0; attempt < 40 && reported !== `${shown.rows} ${shown.cols}`; attempt++) {
       await page.keyboard.type(`stty size > ${file}\n`);
-      await Bun.sleep(200);
+      await Bun.sleep(200); // the retry's step
       reported = (await fileText(file)).trim();
     }
     expect(reported).toBe(`${shown.rows} ${shown.cols}`);
@@ -1535,7 +1558,7 @@ test.skipIf(!usable)(
     expect(await question.innerText()).toContain("201 MB");
     await question.getByRole("button", { name: "Don't upload" }).click();
     await question.waitFor({ state: "detached", timeout: budget(10_000) });
-    await Bun.sleep(500);
+    await Bun.sleep(500); // room for an upload to start, which must not
     expect(await attachmentsOf(dir)).not.toContain("huge.bin");
     expect(await page.locator(".terminal-transfer").count()).toBe(0);
 
@@ -1677,7 +1700,7 @@ test.skipIf(!usable)(
     await typeUntilText(page, `${kitty("a=d,d=I,i=7,q=2")}; echo KITTY-DELETED`, "KITTY-DELETED");
     await until(() => redPainted(page), false, budget(15_000));
     await typeUntilText(page, `${kitty("a=p,q=2,i=7,c=4,r=2,C=1")}; echo KITTY-GONE`, "KITTY-GONE");
-    await Bun.sleep(500);
+    await Bun.sleep(500); // room for the deleted image to be painted, which must not be
     expect(await redPainted(page)).toBe(false);
     await page.close();
   },
@@ -1695,7 +1718,7 @@ test.skipIf(!usable)(
     await pasteText(page, "touch paste-one.txt\ntouch paste-two.txt\n");
     // Both lines sit in the shell's edit buffer — a bracketed paste — so nothing has run yet.
     await until(async () => (await terminalText(page)).includes("paste-two.txt"), true, budget(10_000));
-    await Bun.sleep(500);
+    await Bun.sleep(500); // room for the shell to run a line, which it must not
     expect(await Bun.file(one).exists()).toBe(false);
     expect(await Bun.file(two).exists()).toBe(false);
     // Submitting runs both.
@@ -1717,10 +1740,8 @@ test.skipIf(!usable)(
   async () => {
     const { page, dir } = await openTerminal(MAIN);
     await typeUntilText(page, "echo PASTE-RELOAD-READY", "PASTE-RELOAD-READY");
-    // Store a snapshot and come back to it: the restored screen must still carry bracketed paste,
-    // or the paste that follows would submit every line.
-    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
-    await Bun.sleep(400);
+    // The screen the server restores must still carry bracketed paste, or the paste that follows
+    // would submit every line.
     await page.reload();
     await page.waitForSelector(".terminal-screen .xterm-screen", { timeout: 15_000 });
     await page.locator(".terminal-screen").click();
@@ -1734,7 +1755,7 @@ test.skipIf(!usable)(
       true,
       budget(10_000),
     );
-    await Bun.sleep(500);
+    await Bun.sleep(500); // room for the shell to run a line, which it must not
     expect(await Bun.file(one).exists()).toBe(false);
     expect(await Bun.file(two).exists()).toBe(false);
     await page.keyboard.press("Enter");
@@ -1762,6 +1783,8 @@ test.skipIf(!usable)(
     await pressControl(page, "Hide pane");
     for (let step = 0; step < 4; step++) await pressControl(page, "Larger elsewhere");
     await until(() => terminalFontSize(page), 18, budget(5_000));
+    // Hidden, there is no room to measure: the shell is not resized to a grid nobody sees.
+    expect(await terminalSize(page)).toEqual(visible);
     await pressControl(page, "Show pane");
     await until(async () => (await terminalSize(page)).cols < visible.cols, true, budget(5_000));
 
@@ -1879,7 +1902,7 @@ test.skipIf(!usable)(
       if (attempt % 2 === 1) await Bun.sleep(20);
       raw.resetAndDestroy();
     }
-    await Bun.sleep(500);
+    await Bun.sleep(500); // room for the last reset to reach the server, and to end it if it can
     expect(server.exitCode).toBeNull();
     expect((await fetch(`${url}/`)).ok).toBe(true);
     const { page } = await openTerminal(MAIN);
@@ -1913,4 +1936,41 @@ test.skipIf(!usable)(
     expect(await promptRuns()).toBe(true);
   },
   45_000,
+);
+
+test.skipIf(!usable)(
+  "the grid stays inside a host with a border, at every height",
+  async () => {
+    const { page } = await openTerminal(MAIN);
+    await awaitAttached(page);
+    await page.addStyleTag({
+      content: ".terminal-screen { box-sizing: border-box; border: 1px solid; }",
+    });
+    const viewport = page.viewportSize();
+    if (viewport === null) throw new Error("the page has no viewport");
+    const first = await poll(
+      () => verticalFit(page),
+      (fit) => fit !== null,
+      budget(10_000),
+    );
+    if (first === null) throw new Error("the grid never settled");
+    // Through a whole row, so that one of the heights leaves less room than the border takes.
+    for (let step = 0; step <= Math.ceil(first.cellHeight); step += 1) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height - step });
+      // The pane fits in its ResizeObserver, which runs within the frame: two frames on, it has.
+      await page.evaluate(
+        () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+      );
+      const fit = await poll(
+        () => verticalFit(page),
+        (now) => now !== null,
+        budget(10_000),
+      );
+      expect(fit).not.toBeNull();
+      expect(fit!.gridHeight).toBeLessThanOrEqual(fit!.room);
+      expect(fit!.room - fit!.gridHeight).toBeLessThan(fit!.cellHeight);
+    }
+    await page.close();
+  },
+  60_000,
 );

@@ -8,6 +8,7 @@ import type {
   ServiceDeployments,
   ServicesResponse,
 } from "@corvi/contracts/integrations/azure-devops";
+import { waitFor } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
 import type { FakeHandler } from "./page/server.ts";
 
@@ -162,7 +163,7 @@ test.skipIf(!usable)(
     // live — otherwise every tick is a live read. The settled row is not asked again.
     const watch = (): { path: string; live: boolean; first: boolean }[] =>
       asked.filter((a) => a.path === "/services/example-api/deployments" && !a.first);
-    for (let i = 0; i < 150 && watch().length === 0; i++) await page.waitForTimeout(100);
+    await waitFor("the watched row's next read", async () => watch().length > 0);
     expect(watch().length).toBeGreaterThanOrEqual(1);
     expect(watch()[0]!.live).toBe(false);
     expect(asked.filter((a) => a.path === "/services/example-service/deployments")).toHaveLength(1);
@@ -201,7 +202,7 @@ test.skipIf(!usable)(
     // A Refresh click reads every row again, live.
     const before = asked.length;
     await refresh.click();
-    for (let i = 0; i < 50 && asked.length - before < 5; i++) await page.waitForTimeout(100);
+    await waitFor("the refresh's reads", async () => asked.length - before >= 5);
     expect(
       asked
         .slice(before)
@@ -305,8 +306,8 @@ test.skipIf(!usable)(
     await page.locator("tbody tr").first().waitFor();
 
     // Every row is drawn before any of them has answered, and four reads are out — not twelve.
-    for (let i = 0; i < 50 && waiting.length < 4; i++) await page.waitForTimeout(100);
-    await page.waitForTimeout(300);
+    await waitFor("four reads to be out", async () => waiting.length >= 4);
+    await page.waitForTimeout(300); // room for a fifth, which must not go out
     expect(await page.locator("tbody tr").count()).toBe(6);
     expect(await page.locator("td.row-loading").count()).toBe(6);
     expect(waiting).toHaveLength(4);
@@ -317,10 +318,10 @@ test.skipIf(!usable)(
 
     // A Refresh asks the list, then every row's deployments and main build, each once and live.
     // Counted from a quiet page: the first reads' main builds must all have gone out first.
-    for (let i = 0; i < 50 && asked.filter((a) => a.path.endsWith("/main-build")).length < 6; i++) {
-      await page.waitForTimeout(100);
-    }
-    await page.waitForTimeout(300);
+    await waitFor(
+      "the first reads' main builds",
+      async () => asked.filter((a) => a.path.endsWith("/main-build")).length >= 6,
+    );
     await page.waitForFunction(
       () =>
         document
@@ -330,8 +331,8 @@ test.skipIf(!usable)(
     );
     const before = asked.length;
     await page.locator('button[aria-label="Refresh"]').click();
-    for (let i = 0; i < 50 && asked.length - before < 13; i++) await page.waitForTimeout(100);
-    await page.waitForTimeout(300);
+    await waitFor("the refresh's reads", async () => asked.length - before >= 13);
+    await page.waitForTimeout(300); // room for a read asked twice, which must not go out
     const refreshed = asked.slice(before);
     expect(refreshed[0]?.path).toBe("/services");
     expect(
@@ -381,7 +382,7 @@ test.skipIf(!usable)(
     await page.locator('button[aria-label="Refresh"]').click();
     await row.locator("td.row-loading").waitFor();
     expect(await row.getByText("20261109.1").count()).toBe(0);
-    for (let i = 0; i < 50 && !releaseRow; i++) await page.waitForTimeout(100);
+    await waitFor("the row's read", async () => releaseRow !== undefined);
     releaseRow?.();
     await row.getByText("20261109.7").waitFor();
   },
@@ -475,7 +476,7 @@ test.skipIf(!usable)(
     // While main is being read, every cell that holds a version says so, in the label's place;
     // the service without a build pipeline has nothing to wait for.
     await row("plain-svc").getByText("20261109.2").first().waitFor();
-    for (let i = 0; i < 50 && release.length < 3; i++) await page.waitForTimeout(100);
+    await waitFor("the main builds' reads", async () => release.length >= 3);
     expect(await page.locator(".main-mark.checking").count()).toBe(6);
     expect(await row("nobuild-svc").locator(".main-mark").count()).toBe(0);
     expect(await page.locator(".main-mark.checking").first().getAttribute("title")).toBe(
@@ -616,9 +617,7 @@ async function openDeployDialog(options: { building: boolean }): Promise<{
 
 /** Wait (in test time, which the page's fake clock does not touch) until a read has left the page. */
 async function untilReads(get: () => string[], count: number): Promise<void> {
-  for (let i = 0; i < 100 && get().length < count; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  await waitFor(`${count} reads`, async () => get().length >= count);
   expect(get()).toHaveLength(count);
 }
 
