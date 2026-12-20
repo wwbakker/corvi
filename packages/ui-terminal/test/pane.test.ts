@@ -221,6 +221,29 @@ const mouseState = (page: Page): Promise<string> =>
     const service = term?._core?.mouseStateService ?? term?._core?.coreMouseService;
     return `${term?.modes?.mouseTrackingMode ?? "none"}:${service?.activeEncoding ?? "unknown"}`;
   });
+/** The grid and the room it has in its host, inside the host's border; null while the grid drawn is
+ * not yet the one the terminal was given. */
+const verticalFit = (
+  page: Page,
+): Promise<{ readonly gridHeight: number; readonly room: number; readonly cellHeight: number } | null> =>
+  page.evaluate(() => {
+    type Internals = {
+      rows: number;
+      _core?: {
+        screenElement?: HTMLElement;
+        _renderService?: { dimensions?: { css?: { cell?: { height?: number } } } };
+      };
+    };
+    const host = document.querySelector(".terminal-screen") as
+      (HTMLElement & { corviTerminal?: Internals }) | null;
+    const term = host?.corviTerminal;
+    const gridHeight = term?._core?.screenElement?.getBoundingClientRect().height;
+    const cellHeight = term?._core?._renderService?.dimensions?.css?.cell?.height;
+    if (!host || !term || gridHeight === undefined || cellHeight === undefined || cellHeight === 0)
+      return null;
+    if (Math.abs(gridHeight - term.rows * cellHeight) > 0.5) return null;
+    return { gridHeight, room: host.clientHeight, cellHeight };
+  });
 /** The viewport point at the right edge of the rendered grid, once the fit has settled (the grid
  * width matches the terminal's own column count). Wheeling there lands on the last column, whose
  * X10 byte is `32 + col >= 0x80` on any grid wider than 96 columns; a stale or not-yet-fitted grid
@@ -1762,6 +1785,8 @@ test.skipIf(!usable)(
     await pressControl(page, "Hide pane");
     for (let step = 0; step < 4; step++) await pressControl(page, "Larger elsewhere");
     await until(() => terminalFontSize(page), 18, budget(5_000));
+    // Hidden, there is no room to measure: the shell is not resized to a grid nobody sees.
+    expect(await terminalSize(page)).toEqual(visible);
     await pressControl(page, "Show pane");
     await until(async () => (await terminalSize(page)).cols < visible.cols, true, budget(5_000));
 
@@ -1913,4 +1938,41 @@ test.skipIf(!usable)(
     expect(await promptRuns()).toBe(true);
   },
   45_000,
+);
+
+test.skipIf(!usable)(
+  "the grid stays inside a host with a border, at every height",
+  async () => {
+    const { page } = await openTerminal(MAIN);
+    await awaitAttached(page);
+    await page.addStyleTag({
+      content: ".terminal-screen { box-sizing: border-box; border: 1px solid; }",
+    });
+    const viewport = page.viewportSize();
+    if (viewport === null) throw new Error("the page has no viewport");
+    const first = await poll(
+      () => verticalFit(page),
+      (fit) => fit !== null,
+      budget(10_000),
+    );
+    if (first === null) throw new Error("the grid never settled");
+    // Through a whole row, so that one of the heights leaves less room than the border takes.
+    for (let step = 0; step <= Math.ceil(first.cellHeight); step += 1) {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height - step });
+      // The pane fits in its ResizeObserver, which runs within the frame: two frames on, it has.
+      await page.evaluate(
+        () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+      );
+      const fit = await poll(
+        () => verticalFit(page),
+        (now) => now !== null,
+        budget(10_000),
+      );
+      expect(fit).not.toBeNull();
+      expect(fit!.gridHeight).toBeLessThanOrEqual(fit!.room);
+      expect(fit!.room - fit!.gridHeight).toBeLessThan(fit!.cellHeight);
+    }
+    await page.close();
+  },
+  60_000,
 );

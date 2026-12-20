@@ -21,6 +21,7 @@ import type { Page } from "playwright";
 import { testTempBase } from "@corvi/test-support/temp";
 import { budget } from "@corvi/test-support/wait";
 import { includedIntegrationNames } from "../../apps/server/src/integrations/included.ts";
+import { createChange } from "../create-change.ts";
 import { cleanupOnce, installSignalCleanup } from "../run-lifecycle.ts";
 import { captureSurface, reportFindings, takeActiveBrowser, type Finding } from "./screen-capture.ts";
 import { SURFACES, type Surface, type SurfaceContext } from "./screen-catalog.ts";
@@ -124,7 +125,7 @@ const firstLine = (): TransformStream<Uint8Array, Uint8Array> =>
 
 /** Two ideas and one change at work, with notes and a terminal window, over the API the app uses. */
 const makeContent = async (url: string, root: string): Promise<void> => {
-  const send = async (method: "POST" | "PUT", path: string, body: unknown): Promise<unknown> => {
+  const send = async (method: "POST" | "PUT", path: string, body: unknown): Promise<void> => {
     const response = await fetch(`${url}${path}`, {
       method,
       headers: { "content-type": "application/json" },
@@ -132,17 +133,7 @@ const makeContent = async (url: string, root: string): Promise<void> => {
     });
     if (!response.ok)
       throw new Error(`${method} ${path} failed: ${response.status} ${await response.text()}`);
-    return response.json();
   };
-  const create = async (body: { readonly id: string; readonly [key: string]: unknown }): Promise<void> => {
-    const answer = (await send("POST", "/api/changes", body)) as {
-      readonly provision?: readonly { integration: string; ok: boolean; error?: string }[];
-    };
-    const failed = answer.provision?.find((step) => !step.ok);
-    if (failed !== undefined)
-      throw new Error(`provisioning ${body.id} failed in ${failed.integration}: ${failed.error ?? ""}`);
-  };
-
   const repository = join(root, "repositories", "example-api");
   await mkdir(repository, { recursive: true });
   await writeFile(join(repository, "README.md"), "example-api\n");
@@ -150,9 +141,9 @@ const makeContent = async (url: string, root: string): Promise<void> => {
   await git(repository, ["add", "."]);
   await git(repository, ["commit", "-q", "-m", "init"]);
 
-  await create({ id: "PROJ-1179", title: "Worktree copy for IDE state", state: "Ideation" });
-  await create({ id: "PROJ-1191", title: "Review threads in the navigation", state: "Ideation" });
-  await create({
+  await createChange(url, { id: "PROJ-1179", title: "Worktree copy for IDE state", state: "Ideation" });
+  await createChange(url, { id: "PROJ-1191", title: "Review threads in the navigation", state: "Ideation" });
+  await createChange(url, {
     id: CHANGE,
     title: "Terminal clipboard on Linux",
     branch: CHANGE,
