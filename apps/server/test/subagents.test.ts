@@ -13,11 +13,9 @@ import { configIndexOf } from "../src/config-files/server/configIndex.ts";
 import { configPath, DEFAULT_WORKSPACE, reloadConfigSync } from "../src/workspace/server/index.ts";
 import { profileNamed, profilesFor } from "../src/subagents/server/run.ts";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
-import { checkoutsOf, runEffect, testTempDir, gitRepo } from "./helpers.ts";
+import { checkoutsOf, runEffect, useOwnConfig, gitRepo } from "./helpers.ts";
 
-const own = await testTempDir("subagents");
-process.env.CORVI_CONFIG = join(own, "config.json");
-await writeFile(configPath(), "{}");
+const own = await useOwnConfig("subagents");
 /** The change's workspace (the default one) and its folder. */
 const workspace = DEFAULT_WORKSPACE;
 const folder = join(own, "workspaces", workspace.id);

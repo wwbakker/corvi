@@ -854,8 +854,12 @@
   white-space: nowrap;
 }
 
-.settings button.add,
 .settings button.link {
+  justify-self: start;
+  padding: 4px 10px 4px 0;
+}
+
+.settings button.add {
   justify-self: start;
   background: none;
   border: 1px dashed var(--line);
@@ -863,14 +867,7 @@
   padding: 4px 10px;
 }
 
-.settings button.link {
-  border: none;
-  text-decoration: underline;
-  padding-left: 0;
-}
-
-.settings button.add:hover,
-.settings button.link:hover {
+.settings button.add:hover {
   color: var(--text);
 }
 

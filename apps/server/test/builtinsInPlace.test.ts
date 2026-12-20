@@ -5,7 +5,6 @@
  */
 import { afterAll, expect, test } from "bun:test";
 import { readdir, rm } from "node:fs/promises";
-import { join } from "node:path";
 
 import type { Change } from "@corvi/changes/record";
 import { resolveReference, type ScopedFileInput } from "@corvi/markdown/scoped";
@@ -14,12 +13,10 @@ import { discoverFor } from "../src/change-workflow/server/workflow.ts";
 import { harnessProfileDiscoveryFor } from "../src/harnesses/server/selection.ts";
 import { discoveryFor as subagentDiscoveryFor } from "../src/subagents/server/run.ts";
 import { reloadConfigSync } from "../src/workspace/server/index.ts";
-import { rememberEnv, runEffect, testTempDir } from "./helpers.ts";
+import { rememberEnv, runEffect, useOwnConfig } from "./helpers.ts";
 
 const restoreEnv = rememberEnv("CORVI_CONFIG");
-const own = await testTempDir("builtins-in-place");
-process.env.CORVI_CONFIG = join(own, "config.json");
-reloadConfigSync();
+const own = await useOwnConfig("builtins-in-place");
 
 afterAll(async () => {
   restoreEnv();
