@@ -25,7 +25,7 @@ test("the tab's settings are the workspace's own, over the global ones, and null
     harnessProfileDefaults: { user: "workspace:everyday" },
     workspaces: [{ id: "work", name: "Work", settings: { env: { KEEP: "me" } } }],
   });
-  const before = orchestratorSettings(workspaceById("work"));
+  const before = await runEffect(orchestratorSettings(workspaceById("work")));
   expect(before).toEqual({
     workspace: "work",
     own: {},
@@ -52,7 +52,7 @@ test("the tab's settings are the workspace's own, over the global ones, and null
     cooldownSeconds: 0,
     harnessProfile: "workspace:opus",
   });
-  expect(orchestratorHarnessProfileKey(workspaceById("work"))).toBe("workspace:opus");
+  expect(await runEffect(orchestratorHarnessProfileKey(workspaceById("work")))).toBe("workspace:opus");
   // Only the orchestrator's keys moved: the workspace's other settings are as they were.
   expect(readFileSync().workspaces?.[0]?.settings).toEqual({
     env: { KEEP: "me" },

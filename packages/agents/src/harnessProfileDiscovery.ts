@@ -16,8 +16,10 @@
  *   unresolved-path and kept-by-corvi warnings.
  *
  * Which harnesses exist is the caller's (`HarnessCatalog`, from the registry): this module names
- * none. The built-in files are chain ends, so a user file may not take a built-in's id: it is
- * skipped with that reason instead of breaking every chain that ends there.
+ * none. A workspace's file of a built-in's id hides it, as for every kind, and is based on it when
+ * it names no base. `builtin:<id>` still names the shipped one, whose own chain stays among the
+ * built-ins. A repository's file may not take a built-in's name: a checkout would otherwise change
+ * the harness panes start only by being in a change.
  */
 import { Result } from "effect";
 
@@ -116,10 +118,10 @@ export const mergeHarnessProfileFiles = (
     .map((file) => nameOf(file.id));
   const merged = mergeScopedFiles<HarnessProfileFileInput, HarnessProfile>(files, (file) => {
     if (file.readable === false) return { reasons: ["cannot read this file"] };
-    if (file.source !== "builtin" && builtinIds.includes(nameOf(file.id))) {
+    if (file.source === "repository" && builtinIds.includes(nameOf(file.id))) {
       return {
         reasons: [
-          `"${nameOf(file.id)}" is a built-in harness profile's name: base a profile of your own on it instead of replacing it`,
+          `"${nameOf(file.id)}" is a built-in harness profile's name, which a repository's file cannot take: give it another, based on that one`,
         ],
       };
     }
@@ -249,7 +251,8 @@ const linkOf = (found: DiscoveredHarnessProfile): HarnessProfileChainLink => ({
 });
 
 /** The one file a reference names — a key, a path or a bare name — given the file that referred to
- * it: a checkout's own file reads its own checkout first and never another's. A bare name two files
+ * it: a checkout's own file reads its own checkout first and never another's, and a built-in only
+ * the built-ins. A bare name two files
  * in one source share is an error naming their keys rather than a silent pick. */
 const lookupHarnessProfile = (
   discovery: HarnessProfileDiscovery,
@@ -258,7 +261,9 @@ const lookupHarnessProfile = (
   referrer: ReferenceViewer | undefined,
 ): Result.Result<DiscoveredHarnessProfile, HarnessProfileResolutionError> => {
   const match = resolveReference(
-    discovery.all.map((profile) => ({ profile, file: profile })),
+    discovery.all
+      .filter((profile) => referrer?.source !== "builtin" || profile.source === "builtin")
+      .map((profile) => ({ profile, file: profile })),
     reference,
     referrer,
   );
@@ -331,6 +336,19 @@ const warningsFor = (
   return warnings;
 };
 
+/** What a file that names no base is based on: nothing for a built-in, which ends the chain; the
+ * built-in it hides for a workspace's file of that id; else the default harness's built-in. */
+const unnamedBaseOf = (
+  discovery: HarnessProfileDiscovery,
+  profile: DiscoveredHarnessProfile,
+): string | undefined => {
+  if (profile.source === "builtin") return undefined;
+  const hidden =
+    profile.source === "workspace" &&
+    discovery.all.some((other) => other.source === "builtin" && other.id === profile.id);
+  return keyOf("builtin", undefined, hidden ? profile.id : discovery.harnesses.defaultBase);
+};
+
 /** Walk one selected file's chain, merge it and derive its harness. */
 const resolveChain = (
   discovery: HarnessProfileDiscovery,
@@ -341,11 +359,8 @@ const resolveChain = (
   const seen = new Set<string>([start.key]);
   let current = start;
   for (;;) {
-    // A user file without `basedOnHarnessProfile:` is based on the default harness's built-in: a
-    // chain still has to end at a built-in.
-    const basedOn =
-      current.harnessProfile.basedOnHarnessProfile ??
-      (current.source === "builtin" ? undefined : discovery.harnesses.defaultBase);
+    // A chain has to end at a built-in.
+    const basedOn = current.harnessProfile.basedOnHarnessProfile ?? unnamedBaseOf(discovery, current);
     if (basedOn === undefined) break;
     const found = lookupHarnessProfile(discovery, basedOn, chainOf(links), current);
     if (Result.isFailure(found)) return Result.fail(found.failure);

@@ -19,7 +19,7 @@ import type {
 } from "@corvi/contracts/harness-profiles";
 import { workspaceConfigSources } from "../../capabilities/configFiles.ts";
 import { workspaces } from "../../workspace/server/index.ts";
-import { discoverHarnessProfilesIn } from "./selection.ts";
+import { discoverHarnessProfilesIn, listedHarnessProfiles } from "./selection.ts";
 
 export type HarnessProfileChoicesQuery = {
   readonly workspace?: string;
@@ -77,7 +77,7 @@ export const harnessProfileChoices = (
         { workspace: query.workspace !== undefined },
       ),
     );
-    const profiles: HarnessProfileSummaryDto[] = discovery.profiles.map((found) => {
+    const profiles: HarnessProfileSummaryDto[] = listedHarnessProfiles(discovery).map(({ found, hidden }) => {
       const resolved = resolveHarnessProfileByKey(discovery, found.key);
       const base: HarnessProfileSummaryDto = {
         key: found.key,
@@ -86,6 +86,7 @@ export const harnessProfileChoices = (
         ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
         label: found.harnessProfile.label,
         ...(found.harnessProfile.enabled ? {} : { enabled: false as const }),
+        ...(hidden ? { hidden: true as const } : {}),
         ...(found.harnessProfile.harness === undefined ? {} : { harness: found.harnessProfile.harness }),
       };
       // The program a selector cares about is the chain's: a file based on another inherits it.

@@ -15,7 +15,7 @@ import type { FakeRequest } from "./page/server.ts";
  * documented beside it, a built-in one read-only with a copy to a workspace, a file that does not
  * read marked with why, turning a file off and on from its row, a new file from its type's starter,
  * a rename that other files name asking whether to rewrite them, a copy to another workspace, a
- * delete, the question before leaving with unsaved edits, and a save answered after more was typed or
+ * delete, a copy compared with its built-in, the question before leaving with unsaved edits, and a save answered after more was typed or
  * another file opened. The routes behind it —
  * the index, the references, the move that rewrites them — are the server's
  * (`apps/server/test/configFiles.test.ts`); the fake keeps the files and reads them with each
@@ -201,11 +201,15 @@ test.skipIf(!usable)(
         hasText: "Copied to Team as reviewer.subagent.md",
       })
       .waitFor({ timeout: budget(10_000) });
-    // A harness profile is copied under a name of its own (one named like a built-in is not read),
-    // based on the built-in: a profile without a base is based on pi, which Claude's cannot be.
+    // A harness profile too: the same name, the same text, marked as a copy.
     await menu(page, "Built-in/claude.harness.md", "Copy to Default workspace");
-    await until(async () => files.text(HOME, "claude-custom.harness.md") !== undefined, true, budget(10_000));
-    expect(files.text(HOME, "claude-custom.harness.md")).toContain("basedOnHarnessProfile: claude");
+    await until(
+      async () => files.text(HOME, "claude.harness.md"),
+      files.text("builtin", "claude.harness.md"),
+      budget(10_000),
+    );
+    await configRow(page, "default").click();
+    await configRow(page, "default/claude.harness.md").locator(".fb-mark", { hasText: "copy" }).waitFor();
   },
   60_000,
 );
@@ -270,6 +274,83 @@ test.skipIf(!usable)(
       false,
       budget(10_000),
     );
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a copy is compared with its built-in in the editor, and takes back the lines chosen",
+  async () => {
+    const { page, files } = await openConfiguration();
+    const PLAN = "team/plan.step.md";
+    const shipped = files.text("builtin", "plan.step.md") ?? "";
+    await configRow(page, "Built-in").click();
+    await menu(page, "Built-in/plan.step.md", "Copy to Team");
+    await until(async () => files.text(TEAM, "plan.step.md"), shipped, budget(10_000));
+    await openConfigFile(page, PLAN);
+    await editorLoaded(editor(page));
+    // Two edits, the first line and the last, saved.
+    const edited = `${shipped.replace("---\n", "---\n# Ours.\n")}One more line.\n`;
+    await fillEditor(editor(page), edited);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await until(async () => files.text(TEAM, "plan.step.md"), edited, budget(10_000));
+
+    // From the link above the editor: the two differences, each with its button.
+    const compare = page.locator(".configuration-editor .compare-view");
+    await page.getByRole("button", { name: "Compare with the built-in" }).click();
+    const take = compare.getByRole("button", { name: "Use the built-in's" });
+    await until(() => take.count(), 2, budget(10_000));
+    await compare.locator(".cm-changedLine", { hasText: "# Ours." }).waitFor();
+    // The first taken back: that difference alone goes, and nothing is written until Save.
+    await take.first().click();
+    await until(() => take.count(), 1, budget(10_000));
+    expect(files.text(TEAM, "plan.step.md")).toBe(edited);
+    // Back to the editor, the draft is as it was left; compared again from the row's menu, too.
+    await page.getByRole("button", { name: "Back to the editor" }).click();
+    await editorLoaded(editor(page));
+    expect(await editorText(editor(page))).not.toContain("# Ours.");
+    await menu(page, PLAN, "Compare with the built-in");
+    await until(() => take.count(), 1, budget(10_000));
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await until(async () => files.text(TEAM, "plan.step.md"), `${shipped}One more line.\n`, budget(10_000));
+    // The last one: nothing differs, and it says so.
+    await take.first().click();
+    await page.getByText("No differences").waitFor();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await until(async () => files.text(TEAM, "plan.step.md"), shipped, budget(10_000));
+
+    // Another file opened ends it, and coming back opens the editor.
+    await openConfigFile(page, REVIEW);
+    await compare.waitFor({ state: "detached" });
+    await openConfigFile(page, PLAN);
+    await page.getByRole("button", { name: "Compare with the built-in" }).waitFor();
+    expect(await compare.count()).toBe(0);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a workflow template and a harness profile are compared as text, opened from the row's menu",
+  async () => {
+    const { page, files } = await openConfiguration();
+    for (const [name, from, to] of [
+      ["feature.workflow.yaml", "label: ", "label: Our "],
+      ["claude.harness.md", "harness: claude\n", "harness: claude\neffort: high\n"],
+    ] as const) {
+      const shipped = files.text("builtin", name) ?? "";
+      const ours = shipped.replace(from, to);
+      expect(ours).not.toBe(shipped);
+      files.write(TEAM, name, ours);
+      await page.reload();
+      await configRow(page, "team").click();
+      await configRow(page, `team/${name}`).locator(".fb-mark", { hasText: "edited" }).waitFor();
+      await menu(page, `team/${name}`, "Compare with the built-in");
+      const take = page.locator(".compare-view").getByRole("button", { name: "Use the built-in's" });
+      await until(() => take.count(), 1, budget(10_000));
+      await take.click();
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await until(async () => files.text(TEAM, name), shipped, budget(10_000));
+    }
   },
   60_000,
 );
@@ -385,6 +466,77 @@ test.skipIf(!usable)(
     // Against the revision the first save made, so it is not refused.
     await save.click();
     await until(async () => onDisk().includes("First. Second."), true, budget(10_000));
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a second Save while one is on its way sends nothing, and Cancel waits for it",
+  async () => {
+    const { page, files, sent, land } = await openHeldSave();
+    await openReview(page);
+    await typeAtEnd(page, "Once.");
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    // Two clicks in one turn, as a fast double click whose second arrives before the page redraws.
+    await save.evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
+    await sent;
+    const saving = page.getByRole("button", { name: "Saving…", exact: true });
+    await saving.waitFor();
+    expect(await saving.isDisabled()).toBe(true);
+    for (const name of ["Cancel", "Delete"])
+      expect(await page.getByRole("button", { name, exact: true }).isDisabled()).toBe(true);
+    land();
+    await page.getByText("Saved prompts/look-over.prompt.md").waitFor({ timeout: budget(10_000) });
+    await save.waitFor();
+    expect(requests("PUT", "/api/files/save")).toHaveLength(1);
+    expect(await page.getByText("changed on disk").count()).toBe(0);
+    expect(files.text(HOME, "prompts/look-over.prompt.md")).toContain("Once.");
+    expect(await editorText(editor(page))).toContain("Once.");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "Save and leave during a save waits for it, then writes what was typed since",
+  async () => {
+    const { page, files, sent, land } = await openHeldSave();
+    await openReview(page);
+    await typeAtEnd(page, "First.");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await sent;
+    await typeAtEnd(page, " Second.");
+    await page.getByRole("button", { name: "Changes", exact: true }).click();
+    await page.getByRole("button", { name: "Save and leave", exact: true }).click();
+    land();
+    await page.waitForFunction(() => location.pathname === "/");
+    expect(files.text(HOME, "prompts/look-over.prompt.md")).toContain("First. Second.");
+    expect(requests("PUT", "/api/files/save")).toHaveLength(2);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the same file read again during its save is read after it",
+  async () => {
+    const { page, sent, land } = await openHeldSave();
+    await openReview(page);
+    await typeAtEnd(page, "Kept.");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await sent;
+    const reads = (): number => requests("GET", "/api/files/read").length;
+    const before = reads();
+    page.once("dialog", (dialog) => void dialog.accept());
+    await configRow(page, REVIEW).click();
+    land();
+    await until(async () => reads() > before, true, budget(10_000));
+    await page.getByRole("button", { name: "Save", exact: true }).waitFor();
+    expect(await editorText(editor(page))).toContain("Kept.");
+    // Nothing left unsaved: leaving asks nothing.
+    await page.getByRole("button", { name: "Changes", exact: true }).click();
+    await page.waitForFunction(() => location.pathname === "/");
   },
   60_000,
 );

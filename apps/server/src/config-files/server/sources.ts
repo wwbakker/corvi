@@ -1,6 +1,6 @@
 /** Every typed file a context's sources hold, read once, with each kind's own discovery over them:
  * what the index says of a file and what a reference can name both come from here, so the rules for
- * which files count (a file that does not parse, a user's file named like a built-in harness) are
+ * which files count (a file that does not parse, a repository's file named like a built-in harness profile) are
  * the discoveries' and nobody else's. */
 import { HARNESSES } from "../../harnesses/registry.ts";
 import { Clock, Effect } from "effect";

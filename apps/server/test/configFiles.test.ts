@@ -4,79 +4,22 @@ import { dirname, join } from "node:path";
 
 import type { ConfigIndex, ConfigMoved, ConfigReferences } from "@corvi/contracts/config-files";
 import type { ConfigFile } from "@corvi/configuration/config";
+import { pi as piHarness } from "@corvi/pi-harness/node";
 import { builtinWorkflowStepsDir } from "@corvi/change-workflow/node";
-import { withTypedFiles } from "../src/settings/server/typedFiles.ts";
 import { Effect } from "effect";
 import { workspaceConfigRoot } from "../src/capabilities/configFiles.ts";
 import { DEFAULT_WORKSPACE } from "../src/workspace/server/index.ts";
 import { planMove, referencesLeaving } from "../src/config-files/server/references.ts";
 import { writeConfigFile } from "../src/config-files/server/write.ts";
 import { isolatedEnv } from "@corvi/test-support/isolation";
-import {
-  captureErrors,
-  runEffect,
-  startTestServer,
-  stopTestServer,
-  testTempDir,
-  withEnv,
-} from "./helpers.ts";
+import { runEffect, startTestServer, stopTestServer, testTempDir, withEnv } from "./helpers.ts";
 
 /**
  * The configuration API over a running server: the index of a workspace's typed files, what names
  * a file a move would take along, and a move that rewrites those names — in other files, in the
  * settings and in a change's own choice — or leaves them, which the index then reports. Also a
- * path with a colon refused, and a workflow template turned off. The one-time conversion to typed
- * names is tested in process, before.
+ * path with a colon refused, and a workflow template turned off.
  */
-
-test("the old folders' files are given their type extensions once; an action by its kind", async () => {
-  const dir = await testTempDir("typed-files");
-  const put = async (path: string, text: string): Promise<void> => {
-    await mkdir(dirname(join(dir, path)), { recursive: true });
-    await writeFile(join(dir, path), text);
-  };
-  await put("actions/run.md", "---\nlabel: Run\nkind: command\n---\nbun run\n");
-  await put("actions/brief.md", "---\nlabel: Brief\nkind: prompt\n---\nPlan it.\n");
-  await put("actions/unsure.md", "---\nlabel: Unsure\n---\nwhich?\n");
-  await put("actions/taken.md", "---\nlabel: Old\nkind: prompt\n---\nold\n");
-  await put("actions/taken.prompt.md", "---\nlabel: New\nkind: prompt\n---\nnew\n");
-  await put("actions/deeper/left.md", "---\nlabel: Deeper\nkind: prompt\n---\n");
-  await put("harnesses/env.md", "---\nlabel: Env\nbasedOnHarnessProfile: pi\n---\n");
-  await put("subagents/reviewer.md", "---\nlabel: Reviewer\nharness: pi\n---\nReview.\n");
-  await put("workflow-steps/plan.md", "---\nlabel: Plan\nkind: agent\n---\nPlan.\n");
-  await put("workflow-templates/feature.yaml", "label: Feature\nsteps: []\n");
-  await put("workspaces/client/harnesses/theirs.md", "---\nlabel: Theirs\nbasedOnHarnessProfile: pi\n---\n");
-
-  using errors = captureErrors();
-  const before: ConfigFile = {};
-  const after = withTypedFiles(before, dir);
-  expect(after.typedFilesConverted).toBe(true);
-  const names = async (folder: string): Promise<string[]> => (await readdir(join(dir, folder))).sort();
-  expect(await names("actions")).toEqual([
-    "brief.prompt.md",
-    "deeper",
-    "run.script.md",
-    "taken.md",
-    "taken.prompt.md",
-    "unsure.md",
-  ]);
-  // Only the files directly in the folder: a subfolder was never read as one.
-  expect(await names("actions/deeper")).toEqual(["left.md"]);
-  expect(await names("harnesses")).toEqual(["env.harness.md"]);
-  expect(await names("subagents")).toEqual(["reviewer.subagent.md"]);
-  expect(await names("workflow-steps")).toEqual(["plan.step.md"]);
-  expect(await names("workflow-templates")).toEqual(["feature.workflow.yaml"]);
-  expect(await names("workspaces/client/harnesses")).toEqual(["theirs.harness.md"]);
-  // A name already taken, and an action of no readable kind, are left and said.
-  expect(errors.lines.some((line) => line.includes("taken.md was not renamed"))).toBe(true);
-  expect(errors.lines.some((line) => line.includes("unsure.md was not renamed"))).toBe(true);
-
-  // Once: a plain file made afterwards is just a file.
-  await put("actions/later.md", "---\nlabel: Later\nkind: prompt\n---\n");
-  expect(withTypedFiles(after, dir)).toBe(after);
-  expect(await names("actions")).toContain("later.md");
-  await rm(dir, { recursive: true, force: true });
-});
 
 let tmp: string;
 let url: string;
@@ -159,8 +102,6 @@ beforeAll(async () => {
   await writeFile(
     join(tmp, "config.json"),
     JSON.stringify({
-      typedFilesConverted: true,
-      globalFilesRetired: true,
       workspaces: [
         {
           ...DEFAULT_WORKSPACE,
@@ -312,8 +253,7 @@ test("the index says which built-in a workspace file hides, and whether it is st
   const shipped = await readFile(join(builtinWorkflowStepsDir(), "human-review.step.md"), "utf8");
   await put("human-review.step.md", shipped);
   await put("notes/human-review.step.md", shipped);
-  // At a built-in harness profile's identity: its name is reserved, so it hides nothing.
-  await put("pi.harness.md", "---\nlabel: Team\nharness: pi\n---\n");
+  await put("pi.harness.md", await readFile(join(piHarness.builtinProfiles, "pi.harness.md"), "utf8"));
   try {
     const entryOf = async (path: string): Promise<ConfigIndex["files"][number] | undefined> =>
       (await index()).files.find((file) => file.path === path);
@@ -321,9 +261,11 @@ test("the index says which built-in a workspace file hides, and whether it is st
       key: "builtin:human-review",
       same: true,
     });
-    // Another identity hides nothing; neither does a harness profile.
+    // Another identity hides nothing.
     expect((await entryOf("notes/human-review.step.md"))?.shadows).toBeUndefined();
-    expect((await entryOf("pi.harness.md"))?.shadows).toBeUndefined();
+    const harness = await entryOf("pi.harness.md");
+    expect(harness?.shadows).toEqual({ key: "builtin:pi", same: true });
+    expect(harness?.problems).toBeUndefined();
     await put("human-review.step.md", shipped.replace("label: Human review", "label: Our review"));
     expect((await entryOf("human-review.step.md"))?.shadows).toEqual({
       key: "builtin:human-review",
@@ -359,15 +301,19 @@ test("a harness profile is found by the reference that names it, as a file's ref
   expect(((await none.json()) as { error: string }).error).toBe('no harness profile "nope"');
 });
 
-test("a broken base is said once, and a file named like a built-in harness is no reference's", async () => {
+test("a broken base is said once, and a file named like a built-in harness is what its name names", async () => {
   await put("harnesses/lost.harness.md", "---\nlabel: Lost\nbasedOnHarnessProfile: missing\n---\n");
   const lost = (await index()).files.find((file) => file.path === "harnesses/lost.harness.md");
   expect(lost?.problems).toHaveLength(1);
   expect(lost?.problems?.[0]).toContain("missing");
-  // `basedOnHarnessProfile: pi` names the built-in, which discovery keeps over a file named pi.
+  // `basedOnHarnessProfile: pi` names the workspace's file of that name over the built-in.
   await put("harnesses/pi.harness.md", "---\nlabel: Mine\nbasedOnHarnessProfile: pi-bare\n---\n");
+  await put("harnesses/on-pi.harness.md", "---\nlabel: On Pi\nbasedOnHarnessProfile: pi\n---\n");
   const moving = await referencesOf("harnesses/pi.harness.md", "harnesses/mine.harness.md");
-  expect(moving.references).toEqual([]);
+  expect(moving.references).toContainEqual(
+    expect.objectContaining({ where: "harnesses/on-pi.harness.md", value: "pi", rewritten: "mine" }),
+  );
+  await rm(at("harnesses/on-pi.harness.md"));
   await rm(at("harnesses/pi.harness.md"));
 });
 

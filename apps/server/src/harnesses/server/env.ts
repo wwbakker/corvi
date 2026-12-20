@@ -18,6 +18,7 @@ import {
   describeHarnessProfileError,
   resolveHarnessProfile,
   resolveHarnessProfileByKey,
+  type HarnessProfileDiscovery,
   type HarnessProfileResolutionError,
   type HarnessProfileWarning,
   type ResolvedHarnessProfile,
@@ -39,7 +40,6 @@ import {
   type ExtensionDirs,
 } from "@corvi/agents/node";
 import { harnessProfileFieldsOf } from "@corvi/agents/subagent-profile";
-import { keyOf } from "@corvi/markdown/scoped";
 import { findSubagentProfile } from "@corvi/agents/subagent-profile-discovery";
 import type { SubagentRecord } from "@corvi/agents/instance";
 import { keepsOwnSubagents } from "@corvi/contracts/change-workflow";
@@ -58,6 +58,7 @@ import { currentPaneDirectory, newWindowRunningAsync } from "../../terminals/ser
 import { discoverSubagentProfilesIn } from "../../subagents/server/run.ts";
 import {
   defaultHarnessProfile,
+  programProfileKey,
   discoverHarnessProfilesIn,
   harnessProfileDiscoveryFor,
   harnessProfileScopeBaseFor,
@@ -201,7 +202,7 @@ const generatedFor = (
 
 /** The environment a shell or command pane of this change starts with: its user harness. A program
  * typed into the pane by hand is set up too: one whose environment is generated (pi) and is not the
- * user harness's program gets the environment of its own built-in profile, so it has Corvi's
+ * user harness's program gets the environment of its own profile (`programProfileKey`), so it has Corvi's
  * extension and skills as well. The user harness's variables win. An installed program only; one
  * that cannot be generated is left to start as it would outside Corvi, with a line in the log. */
 export const userHarnessProfileLaunch = (change: Change): Effect.Effect<EnvironmentLaunch, BadRequestError> =>
@@ -215,7 +216,7 @@ export const userHarnessProfileLaunch = (change: Change): Effect.Effect<Environm
     }
     const own = yield* generated(change, selection.resolved.success, {});
     // Which skills a program in the pane gets is the pane's profile's choice, for one typed by hand
-    // too: its skills section, its paths made absolute where it lives, stands in the built-in's.
+    // too: its skills section, its paths made absolute where it lives, stands in that program's profile's.
     const paneSkills = resolveSkillsSection(
       selection.resolved.success.fields.skills,
       yield* changeSubject(change).scopeBase(selection.resolved.success),
@@ -227,17 +228,17 @@ export const userHarnessProfileLaunch = (change: Change): Effect.Effect<Environm
       if (harness.generatedEnvironment === undefined || harness.id === selection.resolved.success.harness)
         continue;
       if (availabilityOf(harness, availability).unavailable !== undefined) continue;
-      const builtin = resolveHarnessProfileByKey(discovery, keyOf("builtin", undefined, harness.id));
-      if (Result.isFailure(builtin)) continue;
+      const program = resolveHarnessProfileByKey(discovery, programProfileKey(discovery, harness.id));
+      if (Result.isFailure(program)) continue;
       const companion: ResolvedHarnessProfile = {
-        ...builtin.success,
-        fields: { ...builtin.success.fields, skills: paneSkills },
+        ...program.success,
+        fields: { ...program.success.fields, skills: paneSkills },
       };
-      // Its own directory, under the built-in's, named by the skills it was given: a shell's pi never
-      // rewrites the one a window of the built-in profile reads, nor one a shell with other skills
+      // Its own directory, under that profile's, named by the skills it was given: a shell's pi never
+      // rewrites the one a window of the profile reads, nor one a shell with other skills
       // reads. The same skills make the same skills folder (`writeSkillsDelivery`) too.
       const dir = join(
-        generatedEnvironmentDir(stateDir(), change.id, builtin.success),
+        generatedEnvironmentDir(stateDir(), change.id, program.success),
         "shells",
         createHash("sha256").update(JSON.stringify(paneSkills)).digest("hex").slice(0, 16),
       );
@@ -264,15 +265,21 @@ export type HarnessProfileLaunch = {
 };
 
 /** The harness profile key a workspace's orchestrator runs: the `orchestratorHarnessProfile`
- * setting, else the workspace's default user harness profile, else the built-in default. */
-export const orchestratorHarnessProfileKey = (workspace: Workspace): string => {
+ * setting, else the workspace's default user harness profile, else the unconfigured default. */
+const orchestratorKeyIn = (discovery: HarnessProfileDiscovery, workspace: Workspace): string => {
   const settings = settingsOf(workspace);
   return (
     (settings.orchestratorHarnessProfile || undefined) ??
     settings.harnessProfileDefaults?.user ??
-    defaultHarnessProfile(workspace).key
+    defaultHarnessProfile(discovery, workspace).key
   );
 };
+
+/** The same, read from the workspace's files now. */
+export const orchestratorHarnessProfileKey = (workspace: Workspace): Effect.Effect<string> =>
+  Effect.map(discoverHarnessProfilesIn(workspaceConfigSources(workspace)), (discovery) =>
+    orchestratorKeyIn(discovery, workspace),
+  );
 
 /** The harness a workspace's orchestrator runs (`orchestratorHarnessProfileKey`), from the global
  * and workspace scopes. No change is involved, so there is no change selector and no repository
@@ -284,7 +291,7 @@ export const orchestratorHarnessProfileLaunch = (
   Effect.gen(function* () {
     const roots = workspaceConfigSources(workspace);
     const discovery = yield* discoverHarnessProfilesIn(roots);
-    const key = orchestratorHarnessProfileKey(workspace);
+    const key = orchestratorKeyIn(discovery, workspace);
     const resolved = resolveHarnessProfileByKey(discovery, key);
     if (Result.isFailure(resolved)) {
       return yield* badHarness(`harness profile "${key}": ${describeHarnessProfileError(resolved.failure)}`);
@@ -368,7 +375,7 @@ export const subagentHarnessProfileDecisions = (
 
 /** A subagent's environment: its harness profile (`subagentHarnessProfileDecisions`). A pinned
  * profile that disappeared is a clear refusal. A default that runs another harness than the
- * profile asks for falls back to that harness's built-in profile, with a note in the Corvi log. */
+ * profile asks for falls back to that harness's own profile, with a note in the Corvi log. */
 export const subagentHarnessProfileLaunch = (
   change: Change,
   record: SubagentHarnessProfileSubject & Pick<SubagentRecord, "label">,

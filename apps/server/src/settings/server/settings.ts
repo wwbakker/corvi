@@ -262,9 +262,7 @@ export const writeSettings = (next: Settings): Effect.Effect<SettingsView, BadRe
         // Devices are managed by the device API, never by a settings-page save: a page that
         // sends the masked device list back leaves what is stored untouched.
         devices: stored.devices,
-        // The conversions' records are Corvi's own bookkeeping, never the page's.
-        typedFilesConverted: stored.typedFilesConverted,
-        globalFilesRetired: stored.globalFilesRetired,
+        // The conversion's record is Corvi's own bookkeeping, never the page's.
         scriptsAndPromptsSplit: stored.scriptsAndPromptsSplit,
       }) ?? {}) as ConfigFile;
     });

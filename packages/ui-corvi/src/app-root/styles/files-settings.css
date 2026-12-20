@@ -130,6 +130,51 @@
   flex: none;
   overflow-wrap: anywhere;
 }
+/* A file compared with its built-in: the package's own colours give way to the theme's. */
+.compare-view .cm-editor {
+  & .cm-changedLine {
+    background: var(--ok-wash);
+  }
+  & .cm-changedText {
+    background: color-mix(in srgb, var(--diff-add) 25%, transparent);
+  }
+  & .cm-changedLineGutter {
+    background: var(--diff-add);
+  }
+  & .cm-deletedLineGutter {
+    background: var(--diff-del);
+  }
+  & .cm-deletedChunk {
+    /* Holds its button, also where only the file has lines and there is none of the built-in's. */
+    display: flow-root;
+    background: var(--error-wash);
+  }
+  & .cm-deletedLine del {
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in srgb, var(--diff-del) 60%, transparent);
+  }
+  & .cm-deletedText {
+    background: color-mix(in srgb, var(--diff-del) 25%, transparent);
+  }
+  /* Beside the lines, which wrap around it, not over them. */
+  & .cm-chunkButtons {
+    position: static;
+    float: right;
+    margin-left: 8px;
+  }
+  & .cm-chunkButtons button {
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--raise);
+    color: var(--text);
+    font-family: inherit;
+  }
+  & .cm-collapsedLines {
+    background: none;
+    color: var(--muted);
+  }
+}
 /* A typed `.corvi/` file in the Files tab: its type's editor fills the viewer. */
 .viewer-config-editor {
   flex: 1;

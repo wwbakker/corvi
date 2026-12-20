@@ -7,6 +7,7 @@ Why this repository is built the way it is: root principles first (where they tr
 Each line: name — summary; principles are in bold, and `also:` names a decision's other parents.
 
 - **[simplicity](simplicity.principle.md)** — Simpler systems are easier to understand, have fewer bugs, compose better, and are a joy to work on — this wins when principles trade off.
+  - [harness-copies-hide-the-built-in](decisions/harness-copies-hide-the-built-in.decision.md) — A workspace's harness profile named like a built-in hides it, as for every other kind of file, and runs where no profile is chosen; a repository's cannot take the name. (also: typed-configuration-files)
   - [modular-application](decisions/modular-application.decision.md) — Corvi is a modular application with good internal APIs and explicit dependencies, not an extension platform. (also: innovation)
     - [workspace-packages](decisions/workspace-packages.decision.md) — Packages are Bun workspaces organized by capability, integrations are ordinary packages, and `bun run boundaries` enforces the declared graph. (also: local-reasoning)
   - [plain-files-on-disk](decisions/plain-files-on-disk.decision.md) — Corvi's configuration, changes and plans are inspectable Markdown and YAML files on disk, not rows in a database. (also: native-agent-based-development, local-reasoning)
@@ -20,6 +21,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
   - [effect-for-io](decisions/effect-for-io.decision.md) — Side effects live in Effect services built by Layers, with scopes owning cleanup; pure logic stays plain functions. (also: simplicity)
 - **[joy-and-craft](joy-and-craft.principle.md)** — Corvi is an environment people live in for hours a day, so it must be fast, good-looking, keyboard-complete, and free of needless clicks.
   - [change-files-one-tree](decisions/change-files-one-tree.decision.md) — The Files tab shows a change as one tree with its repositories as folders, composed in the browser; the server keeps a root per checkout. (also: local-reasoning)
+  - [compare-in-the-editor](decisions/compare-in-the-editor.decision.md) — A copy is compared with its built-in in the editor: one text, the copy's, with the built-in's lines above each difference and a button that takes them. (also: simplicity)
   - [messages-over-the-canvas](decisions/messages-over-the-canvas.decision.md) — What a graph editor says about its graph is drawn over the canvas and lets the pointer through, so it never moves or shrinks it. (also: simplicity)
   - [terminal-host](decisions/terminal-host.decision.md) — A separate terminal host process owns every pty and outlives server restarts; every terminal — shell, script run or subagent — is a host session. (also: simplicity)
     - [server-owned-screen](decisions/server-owned-screen.decision.md) — A headless xterm per session on the server owns the screen; the page is only a renderer that receives a snapshot and then the live bytes. (also: joy-and-craft)

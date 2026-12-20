@@ -241,8 +241,7 @@ export const fakeConfigFiles = (
           const type = typeOf(path)!;
           const id = identityOf(path)!;
           // A workspace's file of a shipped one's type and identity hides it, as the server says.
-          const shipped =
-            place === "builtin" || type === "harness" ? undefined : roots.get("builtin")?.get(path);
+          const shipped = place === "builtin" ? undefined : roots.get("builtin")?.get(path);
           return {
             path,
             type,

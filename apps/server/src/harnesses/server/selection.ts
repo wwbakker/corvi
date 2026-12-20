@@ -4,12 +4,15 @@
  * Precedence, from the plan:
  *
  * - user panes: the change's `userHarnessProfile` → its workspace default → the global default →
- *   the built-in `pi`;
+ *   the default harness's profile;
  * - subagents: the record's pin → the profile's `basedOnHarnessProfile` → the change's
- *   `subagentHarnessProfile` → the settings default → the built-in for the profile's `harness`.
+ *   `subagentHarnessProfile` → the settings default → the profile of the profile's `harness`.
+ *
+ * A harness's own profile is the workspace's copy of its built-in when there is one that works
+ * (`programProfileKey`), else the built-in. A stored `builtin:` key always names the built-in.
  *
  * A profile's `harness:` names the program, never a profile. When the ambient default runs a
- * different program than the profile asks for, the built-in profile for that program answers
+ * different program than the profile asks for, that program's own profile answers
  * instead of failing: a template that says `harness: opencode` wants opencode, not an error about
  * the person's default.
  *
@@ -21,6 +24,7 @@ import {
   describeHarnessProfileError,
   resolveHarnessProfile,
   resolveHarnessProfileByKey,
+  type DiscoveredHarnessProfile,
   type HarnessProfileDiscovery,
   type HarnessProfileResolutionError,
   type ResolvedHarnessProfile,
@@ -31,21 +35,53 @@ import { harnessProfileFieldsOf, type SubagentProfile } from "@corvi/agents/suba
 import type { Harness, HarnessProfileSelectionDto } from "@corvi/contracts/harness-profiles";
 import type { SubagentRecord } from "@corvi/agents/instance";
 import type { Change } from "@corvi/changes/record";
-import type { ReferenceViewer } from "@corvi/markdown/scoped";
+import { keyOf, type ReferenceViewer } from "@corvi/markdown/scoped";
 import { HARNESSES } from "../registry.ts";
 import { configSourcesFor, discoveryInputs, type ConfigSources } from "../../capabilities/configFiles.ts";
 import { settingsOf, workspaceOf, type Workspace } from "../../workspace/server/index.ts";
 import { currentAvailabilityInputs, defaultHarness } from "./availability.ts";
 
-/** The harness profile a workspace's panes start when nothing else says: the default harness's
- * built-in profile, or, when that harness cannot run here, the first one's that can (`note` says
- * so). */
+/** The profile a program runs when no profile is named: the workspace's file that hides the
+ * program's built-in, when it is on, resolves and still runs that program; else the built-in. */
+export const programProfileKey = (discovery: HarnessProfileDiscovery, harness: Harness): string => {
+  const copy = discovery.all.find((profile) => profile.source === "workspace" && profile.id === harness);
+  if (copy?.harnessProfile.enabled !== true) return keyOf("builtin", undefined, harness);
+  const resolved = resolveHarnessProfileByKey(discovery, copy.key);
+  return Result.isSuccess(resolved) && resolved.success.harness === harness
+    ? copy.key
+    : keyOf("builtin", undefined, harness);
+};
+
+/** The harness profile a workspace's panes start when nothing else says: the default harness's own
+ * (`programProfileKey`), or, when that harness cannot run here, the first one's that can (`note`
+ * says so). */
 export const defaultHarnessProfile = (
-  workspace?: Workspace,
+  discovery: HarnessProfileDiscovery,
+  workspace: Workspace,
 ): { readonly key: string; readonly harness: string; readonly note?: string } => {
   const { harness, note } = defaultHarness(currentAvailabilityInputs(workspace));
-  return { key: `builtin:${harness.id}`, harness: harness.id, ...(note === undefined ? {} : { note }) };
+  return {
+    key: programProfileKey(discovery, harness.id),
+    harness: harness.id,
+    ...(note === undefined ? {} : { note }),
+  };
 };
+
+/** Whether a profile is a built-in that a workspace's file hides. Only a workspace's can: a
+ * repository's file of a built-in's name is refused. */
+export const isHiddenBuiltin = (
+  discovery: HarnessProfileDiscovery,
+  profile: DiscoveredHarnessProfile,
+): boolean => profile.source === "builtin" && !discovery.profiles.includes(profile);
+
+/** The profiles a list offers: those in effect, and the built-ins a workspace's copy hides, marked,
+ * since a stored `builtin:` choice still names one. */
+export const listedHarnessProfiles = (
+  discovery: HarnessProfileDiscovery,
+): readonly { readonly found: DiscoveredHarnessProfile; readonly hidden: boolean }[] =>
+  discovery.all
+    .map((found) => ({ found, hidden: isHiddenBuiltin(discovery, found) }))
+    .filter(({ found, hidden }) => hidden || discovery.profiles.includes(found));
 
 export type HarnessProfileKind = "user" | "subagents";
 
@@ -89,10 +125,11 @@ export const configuredHarnessProfileDefaults = (
   };
 };
 
-/** The defaults in effect: the configured values, or the built-in default (`defaultHarnessProfile`),
- * each with its note when it is the built-in and that is not the default harness's. */
+/** The defaults in effect: the configured values, or the unconfigured one (`defaultHarnessProfile`),
+ * each with its note when it is that one and not the default harness's. */
 export const harnessProfileDefaultsFor = (
   change: Change,
+  discovery: HarnessProfileDiscovery,
 ): {
   readonly user: string;
   readonly subagents: string;
@@ -100,17 +137,22 @@ export const harnessProfileDefaultsFor = (
   readonly subagentNote?: string;
 } => {
   const defaults = configuredHarnessProfileDefaults(change);
-  const builtin = defaultHarnessProfile(workspaceOf(change));
+  const fallback = defaultHarnessProfile(discovery, workspaceOf(change));
   return {
-    user: defaults.user ?? builtin.key,
-    subagents: defaults.subagents ?? builtin.key,
-    ...(defaults.user === undefined && builtin.note !== undefined ? { userNote: builtin.note } : {}),
-    ...(defaults.subagents === undefined && builtin.note !== undefined ? { subagentNote: builtin.note } : {}),
+    user: defaults.user ?? fallback.key,
+    subagents: defaults.subagents ?? fallback.key,
+    ...(defaults.user === undefined && fallback.note !== undefined ? { userNote: fallback.note } : {}),
+    ...(defaults.subagents === undefined && fallback.note !== undefined
+      ? { subagentNote: fallback.note }
+      : {}),
   };
 };
 
-export const harnessProfileSelectionFor = (change: Change): HarnessProfileSelectionDto => {
-  const defaults = harnessProfileDefaultsFor(change);
+export const harnessProfileSelectionFor = (
+  change: Change,
+  discovery: HarnessProfileDiscovery,
+): HarnessProfileSelectionDto => {
+  const defaults = harnessProfileDefaultsFor(change, discovery);
   return {
     ...(change.userHarnessProfile === undefined ? {} : { userHarnessProfile: change.userHarnessProfile }),
     ...(change.subagentHarnessProfile === undefined
@@ -124,8 +166,12 @@ export const harnessProfileSelectionFor = (change: Change): HarnessProfileSelect
 };
 
 /** The key a pane of this kind starts: the change's selector, else the default. */
-export const selectedHarnessProfileKey = (change: Change, kind: HarnessProfileKind): string => {
-  const defaults = harnessProfileDefaultsFor(change);
+export const selectedHarnessProfileKey = (
+  change: Change,
+  discovery: HarnessProfileDiscovery,
+  kind: HarnessProfileKind,
+): string => {
+  const defaults = harnessProfileDefaultsFor(change, discovery);
   return kind === "user"
     ? (change.userHarnessProfile ?? defaults.user)
     : (change.subagentHarnessProfile ?? defaults.subagents);
@@ -144,7 +190,7 @@ export const resolvePaneHarnessProfile = (
   discovery: HarnessProfileDiscovery,
   kind: HarnessProfileKind,
 ): PaneHarnessProfileSelection => {
-  const key = selectedHarnessProfileKey(change, kind);
+  const key = selectedHarnessProfileKey(change, discovery, kind);
   return { key, resolved: resolveHarnessProfileByKey(discovery, key) };
 };
 
@@ -152,20 +198,18 @@ export const resolvePaneHarnessProfile = (
 export type SubagentHarnessProfileDecision = {
   readonly resolved: ResolvedHarnessProfile;
   readonly source: HarnessProfileSource;
-  /** Why the program's built-in profile answered instead of the ambient default, when it did. */
+  /** Why the program's own profile answered instead of the ambient default, when it did. */
   readonly note?: string;
 };
 
-const builtinKeyFor = (harness: Harness): string => `builtin:${harness}`;
-
-/** The built-in profile of the program a profile names, or the failure that sent us there. */
-const builtinFallback = (
+/** The program's own profile, for a profile that names one, or the failure that sent us there. */
+const programFallback = (
   discovery: HarnessProfileDiscovery,
   harness: Harness,
   overlay: ReturnType<typeof harnessProfileFieldsOf> | undefined,
   original: HarnessProfileResolutionError,
 ): Result.Result<ResolvedHarnessProfile, HarnessProfileResolutionError> => {
-  const fallback = resolveHarnessProfileByKey(discovery, builtinKeyFor(harness), overlay);
+  const fallback = resolveHarnessProfileByKey(discovery, programProfileKey(discovery, harness), overlay);
   return Result.isFailure(fallback) ? Result.fail(original) : fallback;
 };
 
@@ -175,7 +219,7 @@ const builtinFallback = (
  * - the record's pin wins, and its provenance is reported as stored;
  * - otherwise the profile's own base, then the change's selector, then the settings default;
  * - a default that runs a different program than the profile asks for is replaced by that
- *   program's built-in profile, with a note;
+ *   program's own profile, with a note;
  * - a profile whose file is gone falls back to the record's program.
  */
 export const resolveSubagentHarnessProfile = (input: {
@@ -221,48 +265,46 @@ export const resolveSubagentHarnessProfile = (input: {
     const resolved = resolveHarnessProfileByKey(discovery, configured, overlay);
     if (Result.isSuccess(resolved)) {
       // A chain that cannot take the profile's program is the default's business, not the
-      // profile's: answer with the built-in for the program it asked for.
+      // profile's: answer with the program's own.
       return Result.succeed({ resolved: resolved.success, source: "default" });
     }
     if (wanted !== undefined && resolved.failure.kind === "harness-switch") {
-      return Result.map(builtinFallback(discovery, wanted, overlay, resolved.failure), (fallback) => ({
+      return Result.map(programFallback(discovery, wanted, overlay, resolved.failure), (fallback) => ({
         resolved: fallback,
         source: "default" as const,
-        note: `default harness profile "${configured}" runs a different harness; "${builtinKeyFor(
-          wanted,
-        )}" answers instead`,
+        note: `default harness profile "${configured}" runs a different harness; "${fallback.key}" answers instead`,
       }));
     }
     return Result.fail(resolved.failure);
   }
 
-  // Nothing configured: the default harness's built-in profile, unless the profile names another
-  // program.
-  const builtin = defaultHarnessProfile(workspaceOf(change));
+  // Nothing configured: the default harness's own profile, unless the profile names another program.
+  const unconfigured = defaultHarnessProfile(discovery, workspaceOf(change));
   // A program this Corvi does not have is reported as that, with the hint that `harness:` names a
   // program, not as a missing built-in profile.
   if (wanted !== undefined && !discovery.harnesses.support.has(wanted)) {
     return Result.fail({ kind: "unknown-harness", harness: wanted, chain: [] });
   }
-  if (wanted !== undefined && wanted !== builtin.harness) {
+  if (wanted !== undefined && wanted !== unconfigured.harness) {
+    const own = programProfileKey(discovery, wanted);
     return Result.map(
-      builtinFallback(discovery, wanted, overlay, {
+      programFallback(discovery, wanted, overlay, {
         kind: "unknown-harness-profile",
-        id: builtinKeyFor(wanted),
-        chain: [builtinKeyFor(wanted)],
+        id: own,
+        chain: [own],
       }),
       (fallback) => ({
         resolved: fallback,
         source: "default" as const,
-        note: `no subagent default is configured; "${builtinKeyFor(wanted)}" answers instead`,
+        note: `no subagent default is configured; "${own}" answers instead`,
       }),
     );
   }
-  const fallback = resolveHarnessProfileByKey(discovery, builtin.key, overlay);
+  const fallback = resolveHarnessProfileByKey(discovery, unconfigured.key, overlay);
   return Result.map(fallback, (resolved) => ({
     resolved,
     source: "default" as const,
-    ...(builtin.note === undefined ? {} : { note: builtin.note }),
+    ...(unconfigured.note === undefined ? {} : { note: unconfigured.note }),
   }));
 };
 

@@ -7,6 +7,7 @@ export {
   harnessProfileDiscoveryFor,
   resolvePaneHarnessProfile,
   resolveSubagentHarnessProfile,
+  selectedHarnessProfileKey,
   type PaneHarnessProfileSelection,
   type SubagentHarnessProfileDecision,
 } from "./selection.ts";

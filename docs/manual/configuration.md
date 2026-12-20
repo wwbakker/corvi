@@ -70,10 +70,6 @@ workspace's `settings`, where it overrides the global one key by key. The settin
   It is not a confinement boundary: the browser can navigate to `/`.
 - `worktreeCopy`: directory names to copy into new worktrees; see
   [what a new worktree inherits](changes.md#what-a-new-worktree-inherits).
-- `ideationPrompt` is retired: the **Send PLAN.md instructions** text is the `brief` prompt's
-  own file (`brief.prompt.md`). A value left in the config file is moved into a
-  `brief.prompt.md` of yours the next time Corvi starts — the workspace's own for a workspace's
-  value, every workspace's for the global one — and the key is removed.
 - `planTemplate`: the starting text of a new idea's `PLAN.md`, seeded into the wizard's plan
   editor. Literal Markdown, nothing substituted — the scaffold you edit away. The shipped default
   is a lone `# `: a heading with no title, which the keyboard opens on. An empty value leaves new
@@ -184,40 +180,34 @@ harness profiles and subagent profiles; each kind declares its fields once (its 
 
 **Save** writes the file as it is, against the version it was opened at: a file changed on disk
 since is not overwritten. Leaving a file with unsaved edits — another file, another page —
-asks first, as the settings page does. **Cancel** drops the draft.
-
-Files Corvi read before typed names (`actions/review.md`, `harnesses/pi-env.md`, …) are renamed
-once when Corvi starts: a file in `actions/` by its `kind` (a script or a prompt), the others by their folder. A file whose new name
-is taken, or whose kind does not read, keeps its name and is reported; a plain `.md` made in those
-folders later stays a plain file.
+asks first, as the settings page does. **Cancel** drops the draft. While a save is on its way its
+button reads **Saving…**; what you type meanwhile stays, unsaved.
 
 The files Corvi ships — its prompts, workflow steps and templates, harness profiles and the
 `reviewer` subagent — are the **Built-in** folder, read where they are installed: a later version's
 text is the one you get. They are read-only. Opening one shows it with **Copy to** a workspace;
 the copy has the same name, so it hides the built-in in that workspace and is yours to edit or turn
-off (`builtin:<name>` still names the shipped one). A harness profile is copied as
-`<name>-custom`, since a file named like a built-in harness profile is not read; the copy is based
-on the built-in (`basedOnHarnessProfile: <name>`). Make it the base of what names it, or select
-it. Deleting your copy brings the built-in back.
+off (`builtin:<name>` still names the shipped one). Deleting your copy brings the built-in back.
 
 A workspace file that hides a built-in is marked in the tree: **copy** while its text is still
 the shipped one, **edited** once changed (the tooltip and its editor say `hides builtin:<name>`). Its menu has
-**Open the built-in**, to compare, and **Reset to built-in**, which deletes it so the built-in is
+**Compare with the built-in**, **Open the built-in**, and **Reset to built-in**, which deletes it so the built-in is
 read again; a choice that stored the file's own `workspace:` key then names nothing, and the
-question says so. A later version's text never reaches your copy: reset it, or copy the built-in
-again, to take it. The built-in, in turn, is drawn faint where a workspace hides it, and its view
+question says so. A later version's text never reaches your copy: compare the two and take the
+lines you want, or reset it to take them all. The built-in, in turn, is drawn faint where a workspace hides it, and its view
 links to the file that does.
 
-Before this, Corvi kept a **Global** folder of files beside the config file (`actions/`,
-`harnesses/`, `subagents/`, `workflow-steps/`, `workflow-templates/`). The first start of this
-version moves it: each file you made or edited is copied, at the same path, into every local
-workspace that does not have its own; the copies of shipped files you never edited are dropped for
-the built-ins, and one you edited goes at the built-in's name (`workflow-steps/plan.step.md`
-becomes `plan.step.md`), where it hides the built-in as it hid it before — so does a workspace's own
-file at such a place; every setting, change and subagent record that named a Global file is rewritten to
-name the same one (`workspace:…` or `builtin:…`, each rewrite logged); and the folders go to
-`global-retired/` beside the config file, which Corvi no longer reads. It runs once
-(`globalFilesRetired` in the config file).
+**Compare with the built-in** (also a link above the file's editor) shows your file with the
+built-in's lines struck out above the ones you changed, and the unchanged stretches folded. You edit
+your file there as in its editor. **Use the built-in's** at a difference puts the built-in's lines in
+place of yours; nothing is written until **Save**, and **Back to the editor** keeps the draft. The
+comparison is with the built-in of the Corvi that runs now: Corvi does not record which version a
+copy came from, so it cannot say which of the two changed a line.
+
+An older Corvi kept a **Global** folder of files beside the config file (`actions/`, `harnesses/`,
+`subagents/`, `workflow-steps/`, `workflow-templates/`). Corvi no longer reads or converts them, and
+says so when it starts and finds one. To convert them, start Corvi once at commit `7583bd51`: it
+copies your files into each workspace and gives them their typed names. Then start this version.
 
 ## Scripts and prompts
 
@@ -333,8 +323,9 @@ not offered:
 
 A file that is off still hides the same path in the less specific places: turning off a
 workspace's copy of `brief` means the change has no such prompt, not that the built-in comes back.
-That is how a built-in is turned off: copy it to the workspace and turn the copy off. The built-in
-harness profiles cannot be turned off; make a profile of yours based on one instead.
+That is how a built-in is turned off: copy it to the workspace and turn the copy off. A harness
+profile's copy turned off leaves the selectors as any profile does, and with no default chosen the
+harness runs its built-in; to stop offering a harness at all, turn it off in Settings › Harnesses.
 
 ## Workflow templates and workflow steps
 
@@ -459,8 +450,13 @@ place under the `builtin:` key.
 `harness:` names the program; `basedOnHarnessProfile:` names the profile a file is layered on, by
 name (`pi-bare`), path or key (`builtin:pi`). One key, one meaning: `harness:` never names a profile.
 Only a built-in chain end declares the program (a file that switches it is an error); every other
-file inherits it. A user file without a base inherits the default harness's built-in profile
-(`pi`'s). A `harness:` that names no harness Corvi has is an error naming it, usually a profile's
+file inherits it. A workspace file named like a built-in (`claude.harness.md`) hides it: a name
+means the workspace's file, and a pane or subagent with no profile chosen runs it, as long as it is
+on, reads and runs that harness. A choice stored as `builtin:claude` stays the shipped one, which
+selectors then show only where it is chosen. Such a file without a base is based on the built-in it
+hides (naming the base takes its key, `builtin:claude`: its own name would be itself); any other
+file without a base inherits the default harness's built-in profile (`pi`'s). A repository's file
+cannot take a built-in's name: it is not read, with that reason. A `harness:` that names no harness Corvi has is an error naming it, usually a profile's
 id written where `basedOnHarnessProfile:` belongs.
 
 Scalars are the child's when set and inherited otherwise; a section `mode: all|none` replaces the
@@ -524,7 +520,8 @@ not offered: its profiles leave the selectors (one already selected stays, marke
 harness cannot run, so it can be changed), and starting a window, a subagent or the orchestrator on a
 harness that is off is refused, naming this setting. A shell pane always opens.
 
-When nothing names a profile, a pane runs the default harness's built-in profile. If that harness
+When nothing names a profile, a pane runs the default harness's own profile: the workspace's copy of its
+built-in when there is one that works, else the built-in. If that harness
 is off or not installed, the first harness in Corvi's order that can run takes its place, and the
 Harnesses section and `corvi harness list` say so. A default profile you chose yourself is never
 replaced: if its harness cannot run, it is marked where it is chosen.

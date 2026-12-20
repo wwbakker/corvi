@@ -119,9 +119,7 @@ test("writing takes effect without a restart, and refuses what is wrong", async 
 test("a save clears every setting the page did not send, and keeps what Corvi does not own", async () => {
   // Every setting Corvi knows, set at the global level. Typed as all of them, so a new setting
   // fails to compile here until it is added — and then this test checks it can be cleared.
-  const everySetting: Required<
-    Omit<Settings, "devices" | "globalFilesRetired" | "scriptsAndPromptsSplit" | "typedFilesConverted">
-  > = {
+  const everySetting: Required<Omit<Settings, "devices" | "scriptsAndPromptsSplit">> = {
     changesRoot: join(tmp, "changes"),
     archiveRoot: join(tmp, "archive"),
     repositoriesDirectory: join(tmp, "repositories"),
@@ -129,7 +127,6 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
     contextMenu: false,
     terminalLinkClick: "external",
     pageLinkClick: "none",
-    ideationPrompt: "legacy",
     planTemplate: "# Plan",
     defaultWorkflow: "feature",
     harnessProfileDefaults: { user: "builtin:claude", subagents: "builtin:claude" },
@@ -147,7 +144,7 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
   };
   const device = { id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" };
   // The fixture covers the schema: no setting is left out of what is cleared.
-  const bookkeeping = ["devices", "globalFilesRetired", "scriptsAndPromptsSplit", "typedFilesConverted"];
+  const bookkeeping = ["devices", "scriptsAndPromptsSplit"];
   expect(Object.keys(everySetting).sort()).toEqual(
     Object.keys(ConfigFile.fields)
       .filter((key) => !bookkeeping.includes(key))
@@ -176,7 +173,8 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
   await runEffect(writeSettings(JSON.parse(JSON.stringify(cleared)) as Settings));
 
   const written = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
-  // Corvi's own bookkeeping and a key it does not know about survive; no setting does.
+  // Corvi's own bookkeeping survives, and so do the keys it does not know: a newer version's, and
+  // the records of conversions it no longer does. No setting does.
   expect(Object.keys(written).sort()).toEqual([
     "devices",
     "globalFilesRetired",
@@ -221,7 +219,6 @@ test("saving the page's draft unchanged loses nothing: no setting, no secret, no
     contextMenu: false,
     terminalLinkClick: "external",
     pageLinkClick: "none",
-    ideationPrompt: "legacy",
     planTemplate: "# Plan",
     defaultWorkflow: "feature",
     harnessProfileDefaults: { user: "builtin:claude", subagents: "builtin:claude" },
@@ -248,9 +245,7 @@ test("saving the page's draft unchanged loses nothing: no setting, no secret, no
       },
     ],
     devices: [{ id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" }],
-    globalFilesRetired: true,
     scriptsAndPromptsSplit: true,
-    typedFilesConverted: true,
     somethingNewer: 1,
   } satisfies Settings & { somethingNewer: number };
   // Every setting Corvi knows is in it, so a new one is covered here from the day it is added.

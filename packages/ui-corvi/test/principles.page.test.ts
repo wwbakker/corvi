@@ -441,7 +441,7 @@ test.skipIf(!usable)(
     await summary.fill("Second.");
     landing.resolve();
     await page
-      .getByText("files.decision.md stays open: it was edited while it was being saved")
+      .getByText("files.decision.md stays open: it was edited meanwhile")
       .waitFor({ timeout: budget(10_000) });
     const path = "principles/decisions/files.decision.md";
     expect(await editorPath(page).innerText()).toBe(path);

@@ -13,9 +13,8 @@
  * A checkout's `.corvi/` is split the same way (`splitActionsFolder`), when asked: its Files tab
  * offers it while the folder is there (`/api/config/actions-folder`).
  *
- * Runs at server start after Global's files are retired (`retireGlobal.ts`), so a Global file
- * copied into a workspace's `actions/` is split on the same start. A remote server does the same
- * over its own workspaces when it starts on this version.
+ * Runs at server start. A remote server does the same over its own workspaces when it starts on this
+ * version.
  */
 import {
   lstatSync,

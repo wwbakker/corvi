@@ -43,6 +43,7 @@ export function FileEditor({
   file,
   draft,
   notice,
+  saving = false,
   onDraft,
   onSave,
   onCancel,
@@ -61,6 +62,8 @@ export function FileEditor({
   draft: string;
   /** What the last save or delete said, while it lasts. */
   notice: string | null;
+  /** A save is on its way. */
+  saving?: boolean;
   onDraft: (text: string) => void;
   onSave: () => void;
   onCancel: () => void;
@@ -99,6 +102,7 @@ export function FileEditor({
       <EditorChrome
         title={file.id}
         notice={notice}
+        saving={saving}
         onCancel={onCancel}
         onSave={onSave}
         {...(onDelete === undefined ? {} : { onDelete })}

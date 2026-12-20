@@ -34,6 +34,8 @@ import {
   harnessProfileErrorText,
   harnessProfileScopeRootsFor,
   harnessProfileSelectionFor,
+  isHiddenBuiltin,
+  listedHarnessProfiles,
 } from "./selection.ts";
 
 const warningDto = (warning: HarnessProfileWarning): HarnessProfileWarningDto => ({
@@ -121,14 +123,18 @@ const summaryOf = (
 const listOf = (
   change: Change,
   discovery: Effect.Success<ReturnType<typeof harnessProfileDiscoveryFor>>,
-  profiles: typeof discovery.all,
+  profiles: ReturnType<typeof listedHarnessProfiles>,
   views: boolean,
 ): Effect.Effect<HarnessProfileListResponseDto> =>
   Effect.gen(function* () {
     const roots = yield* harnessProfileScopeRootsFor(change);
     const corviSkills = views ? yield* corviSkillsFor(change) : [];
     const summaries: HarnessProfileSummaryDto[] = [];
-    for (const found of profiles) {
+    for (const { found, hidden } of profiles) {
+      const marks = {
+        ...(found.harnessProfile.enabled ? {} : { enabled: false as const }),
+        ...(hidden ? { hidden: true as const } : {}),
+      };
       const resolved = resolveHarnessProfileByKey(discovery, found.key);
       if (Result.isFailure(resolved)) {
         summaries.push({
@@ -137,7 +143,7 @@ const listOf = (
           source: found.source,
           ...(found.sourceLabel === undefined ? {} : { sourceLabel: found.sourceLabel }),
           label: found.harnessProfile.label,
-          ...(found.harnessProfile.enabled ? {} : { enabled: false as const }),
+          ...marks,
           ...(found.harnessProfile.harness === undefined ? {} : { harness: found.harnessProfile.harness }),
           problem: harnessProfileErrorText(resolved.failure),
         });
@@ -151,23 +157,24 @@ const listOf = (
             corviSkills,
           )
         : summaryBase(resolved.success);
-      summaries.push(found.harnessProfile.enabled ? summary : { ...summary, enabled: false });
+      summaries.push({ ...summary, ...marks });
     }
     const availability = currentAvailabilityInputs(workspaceOf(change));
     return {
       harnessProfiles: summaries.map((summary) => withAvailability(summary, availability)),
       skipped: discovery.skipped.map((file) => ({ key: file.key, reasons: [...file.reasons] })),
-      selection: harnessProfileSelectionFor(change),
+      selection: harnessProfileSelectionFor(change, discovery),
     };
   });
 
-/** Every harness profile this change can use, with its resolved view and the change's selection. */
+/** Every harness profile this change can use (and, marked, the built-ins its workspace hides), with
+ * its resolved view and the change's selection. */
 export const harnessProfilesFor = (
   change: Change,
   options: { readonly views?: boolean } = {},
 ): Effect.Effect<HarnessProfileListResponseDto> =>
   Effect.flatMap(harnessProfileDiscoveryFor(change), (discovery) =>
-    listOf(change, discovery, discovery.profiles, options.views !== false),
+    listOf(change, discovery, listedHarnessProfiles(discovery), options.views !== false),
   );
 
 /** The one profile with this key, a shadowed one too (what a prefixed reference names), as the list
@@ -181,7 +188,9 @@ export const harnessProfileSummaryFor = (
     listOf(
       change,
       discovery,
-      discovery.all.filter((profile) => profile.key === key),
+      discovery.all
+        .filter((profile) => profile.key === key)
+        .map((found) => ({ found, hidden: isHiddenBuiltin(discovery, found) })),
       options.views !== false,
     ),
   );
