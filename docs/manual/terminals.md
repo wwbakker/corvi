@@ -181,8 +181,13 @@ An agent going from working to waiting notifies you, unless you are looking at t
 needs your input reads "Needs your input: …" with the usual sound; one whose turn is done shows its
 answer with a quieter sound. Claude Code, opencode and agy say which it is; pi says when its turn is
 done. A subagent never notifies: it waits for its orchestrator, not for you. A remote change's
-notification names its server. Notifications need an open page, and their sound is a
-[setting](configuration.md#settings-and-scopes).
+notification names its server. Notifications need an open page.
+
+**Settings → Notifications** says, per kind of [event](interface.md#events) and per workspace, how it
+tells you: not at all, with a message inside Corvi, or with a desktop notification, silent or with
+sound. An agent that needs your input, an agent that is done and a script that ended notify with sound
+unless you say otherwise; every other kind is off. A remote workspace's own server decides for its
+events. **Play a sound** turns all sound off at once.
 
 ## Power down when done
 

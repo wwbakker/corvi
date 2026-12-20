@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Effect, Fiber } from "effect";
 
 import { closeHostClient, hostClient } from "@corvi/terminals/node/host-connection";
+import type { SessionInfo } from "@corvi/terminals/protocol";
 import * as registry from "../src/terminals/server/registry.ts";
 import {
   closePaneAsync,
@@ -25,6 +26,7 @@ import {
   whereOf,
 } from "../src/terminals/server/windows.ts";
 import { isKeptOpen, listWindowsAsync } from "../src/terminals/server/window-reads.ts";
+import { endedEvent } from "../src/event-log/server/ended.ts";
 import { markState } from "../src/terminals/server/status.ts";
 import { agentStates, isQuiet } from "../src/power/rule.ts";
 import { stateDir } from "@corvi/configuration/node";
@@ -235,6 +237,34 @@ test("a harness window opened for the user is the active tab, not a background o
   expect(windows.find((window) => window.id === id)?.active).toBe(true);
   expect(windows.find((window) => window.id === id)?.harness).toBe("workspace:review");
   await stopHostTerminals(changeOwner(changeId));
+}, 60_000);
+
+test("closing a terminal that ended by itself keeps how it ended; one closed alive was closed", async () => {
+  const client = await hostClient();
+  const sessionOf = async (id: string): Promise<SessionInfo | undefined> =>
+    (await client.list()).find((session) => session.id === id);
+  const closings = {
+    window: closeWindowAsync,
+    change: (owner: ReturnType<typeof changeOwner>) => stopHostTerminals(owner),
+  };
+  for (const [name, close] of Object.entries(closings)) {
+    const owner = changeOwner(`REG-ENDED-${name}`);
+    const failed = await newWindowRunningAsync(owner, dir, "exit 3", {
+      keepOpen: true,
+      announce: { label: "Tests", notify: true },
+    });
+    const alive = await newWindowRunningAsync(owner, dir, "sleep 600", {
+      announce: { label: "Server", notify: false },
+    });
+    await waitFor("the command to end", async () => (await sessionOf(failed))?.alive === false);
+    await close(owner, failed);
+    await close(owner, alive);
+    await waitFor("the close to land", async () => (await sessionOf(alive))?.alive === false);
+    // A read of the windows prunes the closed ones: the answer is still there after it.
+    expect(await listWindowsAsync(owner)).toEqual([]);
+    expect(endedEvent((await sessionOf(failed))!)?.title).toBe('Script "Tests" ended with exit code 3');
+    expect(endedEvent((await sessionOf(alive))!)?.title).toBe('Script "Server" was closed');
+  }
 }, 60_000);
 
 test("a window opened to resume a session has it open before its agent reports", async () => {

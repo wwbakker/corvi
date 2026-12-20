@@ -1,12 +1,13 @@
 import { Effect, Exit, Filter, Option, Schedule, Stream } from "effect";
-import { listChanges, readSidecar } from "../change/server/store.ts";
+import { listChanges, readChange, readSidecar } from "../change/server/store.ts";
 import { isFinished, PLAN_FILE } from "@corvi/changes/record";
 import { WORKFLOW_FILE } from "@corvi/change-workflow/model";
 import { textRevision } from "./files.ts";
 import type { EventNameDto } from "@corvi/contracts/events";
-import type { AttentionReason } from "@corvi/contracts/terminal";
+import { isAttentionEdge, wantsYou, type WantsYou } from "../terminals/server/attention.ts";
+import { noticeFor } from "../event-log/server/notify.ts";
 import { allWindows, endedRuns } from "../terminals/server/index.ts";
-import { runtimeConfig } from "../workspace/server/index.ts";
+import { workspaceOf } from "../workspace/server/index.ts";
 
 /**
  * What the server watches, and what it counts as news.
@@ -106,18 +107,13 @@ type Attention = {
   ended: ReadonlySet<string> | undefined;
 };
 
-/** What a window last said about wanting you: not at all, or why (`waiting` when it did not
- * say). */
-export type WantsYou = "no" | AttentionReason | "waiting";
-
-export const wantsYou = (window: { attention: boolean; attentionReason?: AttentionReason }): WantsYou =>
-  window.attention ? (window.attentionReason ?? "waiting") : "no";
-
-/** Whether going from `was` to `now` is news: the edge into wanting you, and also a finished turn
- * that turns into a question without working in between (a prompt that opens right after a
- * stop must not be silent). A window seen for the first time (`was` undefined) is not news. */
-export const isAttentionEdge = (was: WantsYou | undefined, now: WantsYou): boolean =>
-  was !== undefined && now !== "no" && (was === "no" || (now === "input" && was !== "input"));
+/** The workspace whose settings say how a change's windows notify; none for a change that cannot be
+ * read, which leaves the global ones. */
+const workspaceOfChange = (id: string): Effect.Effect<string | undefined> =>
+  readChange(id).pipe(
+    Effect.orElseSucceed(() => null),
+    Effect.map((change) => (change === null ? undefined : workspaceOf(change).id)),
+  );
 
 const windowsNews = (state: Attention): Stream.Stream<News> =>
   Stream.fromEffectSchedule(
@@ -137,17 +133,15 @@ const windowsNews = (state: Attention): Stream.Stream<News> =>
           const now = wantsYou(window);
           state.previous.set(key, now);
           if (state.seeded && isAttentionEdge(was, now)) {
-            news.push({
-              event: "notify",
-              data: JSON.stringify({
-                change,
-                window: window.id,
-                label: window.label,
-                ...(window.note ? { note: window.note } : {}),
-                ...(window.attentionReason ? { reason: window.attentionReason } : {}),
-                sound: runtimeConfig().notificationSound,
-              }),
+            const kind = !window.agent ? "script.ended" : now === "input" ? "agent.input" : "agent.done";
+            const notice = noticeFor(kind, yield* workspaceOfChange(change), {
+              change,
+              window: window.id,
+              label: window.label,
+              ...(window.note ? { note: window.note } : {}),
+              ...(window.attentionReason ? { reason: window.attentionReason } : {}),
             });
+            if (notice !== undefined) news.push({ event: "notify", data: JSON.stringify(notice) });
           }
         }
       }
@@ -160,17 +154,14 @@ const windowsNews = (state: Attention): Stream.Stream<News> =>
       if (Exit.isSuccess(ended)) {
         for (const run of ended.value) {
           if (state.ended === undefined || state.ended.has(run.session)) continue;
-          news.push({
-            event: "notify",
-            data: JSON.stringify({
-              change: run.change,
-              window: run.window,
-              label: run.label,
-              note: "finished with exit code 0",
-              closed: true,
-              sound: runtimeConfig().notificationSound,
-            }),
+          const notice = noticeFor("script.ended", yield* workspaceOfChange(run.change), {
+            change: run.change,
+            window: run.window,
+            label: run.label,
+            note: "finished with exit code 0",
+            closed: true,
           });
+          if (notice !== undefined) news.push({ event: "notify", data: JSON.stringify(notice) });
         }
         state.ended = new Set(ended.value.map((run) => run.session));
       }

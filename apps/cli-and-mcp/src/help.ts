@@ -145,6 +145,7 @@ works by hand — it keeps its place and history — and 'workflow on' picks it 
   },
   { name: "workspace", title: "configured local and remote workspaces" },
   { name: "setup", title: "the reusable workflow template and workflow step files" },
+  { name: "events", title: "what happened: agents, terminals, changes, workflows, questions and feedback" },
   { name: "feedback", title: "issues, improvements and ideas for this workspace" },
   {
     name: "inbox",

@@ -71,9 +71,12 @@ function trailTo(nodes: readonly SettingsTreeNode[], id: string): readonly strin
 }
 
 export function SettingsPage({
+  section,
   onSaved,
   onGuard,
 }: {
+  /** The section to open on; the address's hash names one otherwise. */
+  section?: string | undefined;
   onSaved: () => void;
   /** The shell's leave guard slot: filled while this page is mounted (app-root/navigation.ts). */
   onGuard: (guard: LeaveGuard | null) => void;
@@ -87,7 +90,9 @@ export function SettingsPage({
   // change them. `selectedScope` is a workspace's index into the draft's list, or "global"; it
   // stays put while the tree is walked.
   const [selectedScope, setSelectedScope] = useState<"global" | number>("global");
-  const [selected, setSelected] = useState(() => window.location.hash.replace(/^#/, "") || "locations");
+  const [selected, setSelected] = useState(
+    () => section ?? (window.location.hash.replace(/^#/, "") || "locations"),
+  );
 
   useEffect(() => {
     apiClient.settings

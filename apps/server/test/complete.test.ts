@@ -19,6 +19,7 @@ import {
   type FakeShell,
   type ShellCall,
   useOwnChangeRoot,
+  loggedKinds,
 } from "./helpers.ts";
 import { REPOSITORY_CONCURRENCY } from "@corvi/github/client";
 import { prItem } from "@corvi/github/widget";
@@ -580,6 +581,7 @@ test("completeChange: a step that fails stops where it stands and journals it", 
   expect(byId("terminal").state).toBe("waiting");
   expect(byId("archive").state).toBe("waiting");
   expect(stopped.error).toContain("not mergeable");
+  expect(await loggedKinds(change.id)).not.toContain("change.completed");
   expect(stopped.finishedAt).toBeTruthy();
   // Still where it was, not archived: a failed completion changed nothing on disk.
   expect((await runEffect(readChange(change.id)))?.state).toBe("Implementation");
@@ -624,6 +626,7 @@ test("completeChange: every step is journaled as it runs and the change is archi
   expect(result.notes).toEqual([]);
   expect(result.change.state).toBe("Completed");
   expect(result.change.completedAt).toBeTruthy();
+  expect(await loggedKinds(change.id)).toEqual(["change.created", "change.completed"]);
   // The journal, in order, says every step ran.
   const journal = (await runEffect(progressOf(change.id)))!;
   expect(journal.steps.map((s) => [s.id, s.state])).toEqual([

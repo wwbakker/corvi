@@ -17,6 +17,7 @@
  * an override, so a stored secret beats it (`apps/server/src/settings/server/secrets.ts`).
  */
 
+import { knownLevels } from "@corvi/contracts/event-log";
 import { LINK_CLICKS, type LinkClick } from "@corvi/contracts/config";
 import type { Config, EffectiveSettings, Workspace } from "./config.ts";
 
@@ -176,6 +177,8 @@ export function settingsFor(
       global: config.notificationSound,
       fallback: config.notificationSound,
     }),
+    // A level Corvi does not know is not set: the global one stands.
+    notifications: merged<Record<string, string>>(config.notifications, knownLevels(own?.notifications)),
     contextMenu: resolveSetting({
       workspace: own?.contextMenu,
       global: config.contextMenu,

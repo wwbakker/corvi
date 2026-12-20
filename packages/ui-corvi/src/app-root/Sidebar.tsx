@@ -5,6 +5,7 @@ import { stateClass } from "./stateClass.ts";
 import {
   ChangesIcon,
   FeedbackIcon,
+  EventsIcon,
   QuestionsIcon,
   GearIcon,
   LeftoversIcon,
@@ -85,6 +86,8 @@ export function Sidebar({
   onQuestions,
   questions,
   openQuestions,
+  onEvents,
+  events,
   onNewFeedback,
   newFeedbackOpen,
   newFeedbackBlocked,
@@ -140,6 +143,10 @@ export function Sidebar({
   questions: boolean;
   /** How many questions in this workspace the user has not answered yet. */
   openQuestions: number;
+  /** The core's own Events page: what happened in this workspace. */
+  onEvents: () => void;
+  /** Whether the Events page is the one open. */
+  events: boolean;
   /** Write a feedback entry in a dialog, without leaving the screen that is open. */
   onNewFeedback: () => void;
   /** Whether that dialog is open. */
@@ -201,6 +208,7 @@ export function Sidebar({
   const configurationRef = useRef<HTMLButtonElement>(null);
   const feedbackRef = useRef<HTMLButtonElement>(null);
   const questionsRef = useRef<HTMLButtonElement>(null);
+  const eventsRef = useRef<HTMLButtonElement>(null);
   const pageRefs = useRef(new Map<string, HTMLButtonElement>());
   const settingsRef = useRef<HTMLButtonElement>(null);
   const newFeedbackRef = useRef<HTMLButtonElement>(null);
@@ -357,6 +365,7 @@ export function Sidebar({
       })),
       { kind: "target", element: feedbackRef.current, align: "rail" },
       { kind: "target", element: questionsRef.current, align: "rail" },
+      { kind: "target", element: eventsRef.current, align: "rail" },
     ],
     () => railRef.current,
   );
@@ -391,7 +400,7 @@ export function Sidebar({
       <button
         ref={changesRef}
         className={
-          current || extPage || configuration || feedback || questions || settings || wizard
+          current || extPage || configuration || feedback || questions || events || settings || wizard
             ? "entry"
             : "entry current"
         }
@@ -527,6 +536,12 @@ export function Sidebar({
             {openQuestions}
           </em>
         )}
+      </button>
+      <button ref={eventsRef} className={`entry${events ? " current" : ""}`} onClick={onEvents}>
+        <span className="ic" aria-hidden="true">
+          <EventsIcon title="events" />
+        </span>
+        <span className="label">Events</span>
       </button>
 
       {/* At the bottom of the column, not below the list: it is where you go once in a while,

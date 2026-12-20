@@ -9,7 +9,8 @@ workspace switcher sits beside the **Workspace** heading. Each change shows its 
 bar, an activity icon (a robot when it has an agent window, green while one is working; click it to
 open that window), its builds (▶) and its [workflow](changes.md#workflows) step, marked when the
 workflow is halted waiting for you. A waiting agent shows as a dot on its change and on its terminal
-tab. **Questions** counts the [questions](#questions) you have not answered.
+tab. **Questions** counts the [questions](#questions) you have not answered, and **Events** lists
+[what happened](#events).
 
 The bottom row holds Settings, **New feedback** ([Feedback](#feedback)), the power control
 ([Power down when done](terminals.md#power-down-when-done)), the update icon
@@ -348,6 +349,26 @@ change lists the agent windows opened before it, which follow the new setting on
 
 Nothing waits for your answers. To hold a change back until you have looked, use the workflow: a
 halt before a step, or a user step ([workflows](changes.md#workflows)).
+
+## Events
+
+**Events** (`/events`) lists what happened in the workspace, newest first: what agents, subagents,
+terminals, scripts, changes, workflows, questions and feedback did, and when Corvi itself started.
+Filter by group and by change. Clicking an event opens the terminal it is about, or its change once
+that terminal is gone. A terminal you closed reads "was closed", one that ended by itself keeps its
+exit code, and "was stopped" is one that a signal from outside Corvi ended.
+
+The server records the events, also while no page is open, as one line of JSON each in a file per day
+(in UTC): `~/.local/state/corvi/events/<day>.jsonl`. Only you can read them, since an event can quote an
+agent's last message, and a day is kept for 30 days. A remote workspace's events are kept by its own
+server. An agent that reports its status only through the terminal's own escape sequence, not through
+`corvi status`, has no events of its own.
+
+`corvi events list` prints the same: in a change's terminal that change's events, in an orchestrator's
+its workspace's, and elsewhere everything. `--everything` lifts that limit, `--change` names another
+change, `--kind` (repeatable) and `--limit` narrow it, and `--json` prints the events as data.
+
+Which events also notify you is a setting: see [notifications](terminals.md#attention-notifications).
 
 ## Desktop and browser
 

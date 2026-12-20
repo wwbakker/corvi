@@ -54,7 +54,16 @@ import {
 import { AWAIT_INSTRUCTIONS } from "../src/subagents/server/prompt.ts";
 import { changeDir, writeChange } from "../src/change/server/index.ts";
 import type { Change } from "@corvi/changes/record";
-import { budget, captureErrors, testTempDir, until, waitFor, withEnv, withRuntime } from "./helpers.ts";
+import {
+  loggedKinds,
+  budget,
+  captureErrors,
+  testTempDir,
+  until,
+  waitFor,
+  withEnv,
+  withRuntime,
+} from "./helpers.ts";
 import {
   deliveredThrough,
   fakeLauncher,
@@ -316,7 +325,10 @@ test("a new send sets an interrupted turn aside so next delivers the new message
 test("a settled turn is appended, clears the open turn, and becomes the result", async () => {
   const id = await fresh();
   await run(nextForSubagent(change, id));
+  const before = await loggedKinds(change.id);
+  expect(before.at(-1)).toBe("subagent.created");
   const reply = await run(recordTurn(change, id, { text: "Looks good" }));
+  expect((await loggedKinds(change.id)).slice(before.length)).toEqual(["subagent.replied"]);
   expect(reply.role).toBe("subagent");
   expect(reply.number).toBe(2);
   const result = await run(resultOfSubagent(change, id));
