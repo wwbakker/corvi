@@ -416,8 +416,8 @@ test("the window tabs are one control, with the list's key over the strip", asyn
     //
     // A window's title arrives from its shell, so the strip keeps widening after the key is drawn
     // and the layer re-renders when it does: reading the key and the tab once caught the pair
-    // between two renders, which is how the last tab's trailing edge came to be 82px off. Wait for
-    // the two to agree, then assert.
+    // between two renders, which is how the last tab's trailing edge came to be 82px off. Waiting for
+    // the two to agree is the assertion: a read after it can fall between two renders again.
     const trailingCorner = async (): Promise<{
       readonly cap: Layer["keys"][number];
       readonly last: { readonly right: number; readonly top: number };
@@ -436,9 +436,6 @@ test("the window tabs are one control, with the list's key over the strip", asyn
       async () => onCorner(await trailingCorner()),
       budget(8_000),
     );
-    const { cap, last } = await trailingCorner();
-    expect(Math.abs(cap.x + 9 - last.right)).toBeLessThanOrEqual(1);
-    expect(Math.abs(cap.y + 9 - last.top)).toBeLessThanOrEqual(1);
 
     // "+" comes first in the group: the control that opens a window sits before the windows it
     // adds to, and a window opened from it arrives at that end of the row too.

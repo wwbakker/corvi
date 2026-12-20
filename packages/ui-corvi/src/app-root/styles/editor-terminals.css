@@ -794,9 +794,17 @@
   overflow: hidden;
 }
 
-/* xterm draws its own layers; the container only has to keep them inside the frame. */
+/* xterm draws its own layers; the container only has to keep them inside the frame. The padding
+   keeps the text clear of the frame's rounded corners, which would cut the first character. It is on
+   xterm's own element because the fit and xterm's pointer positions subtract it there. */
 .terminal-screen .xterm {
   height: 100%;
+  padding: 6px;
+}
+
+/* An empty layer xterm's sheet paints black over the padding too: the theme's well is under it. */
+.terminal-screen .xterm .xterm-viewport {
+  background-color: transparent;
 }
 
 /* The page's own menu: positioned at the click, above xterm's layers. The window tab's menu is the
