@@ -22,7 +22,7 @@ import { useCallback, useEffect } from "react";
 
 type Listener = (data: string) => void;
 
-const listeners = new Map<string, Set<Listener>>();
+const listeners = new Map<StreamEventDto, Set<Listener>>();
 let source: EventSource | undefined;
 
 function emit(event: StreamEventDto, data: string): void {
@@ -38,10 +38,12 @@ function connect(): EventSource {
   // EventSource reconnects by itself, and what it missed while it was away is exactly what its
   // subscribers should now go and read. `notify` is deliberately not re-said: it is a moment,
   // and replaying it after a reconnect would announce something that has already happened.
+  // `availability` goes first: its owner aborts the remote requests in flight, which would
+  // otherwise include the reads the other subscribers start here.
   opened.addEventListener("open", () => {
-    for (const [event, set] of listeners) {
-      if (event === "notify") continue;
-      for (const listener of set) listener("");
+    emit("availability", "");
+    for (const event of listeners.keys()) {
+      if (event !== "notify" && event !== "availability") emit(event, "");
     }
   });
   source = opened;
@@ -71,7 +73,8 @@ function subscribe(event: StreamEventDto, listener: Listener): () => void {
 
 /**
  * Run `load` whenever one source says one of these changed: the local server (`""`) says it itself,
- * and a remote workspace's server says it inside a `source` envelope.
+ * and a remote workspace's server says it inside a `source` envelope. Also after the stream reconnects,
+ * since what was said meanwhile was missed.
  *
  * `events` and `load` are expected to be stable, as `onChange` is above.
  */
@@ -86,6 +89,8 @@ export function useSourceEvents(source: string, events: readonly EventNameDto[],
     useCallback(
       (raw: string) => {
         if (source === "") return;
+        // The stream reconnected: what this source said meanwhile is not said again.
+        if (raw === "") return load();
         try {
           const envelope = JSON.parse(raw) as { source?: string; event?: EventNameDto };
           if (envelope.source === source && envelope.event !== undefined && events.includes(envelope.event))

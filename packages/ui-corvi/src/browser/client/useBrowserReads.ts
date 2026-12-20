@@ -4,13 +4,16 @@
  *
  * A tab never shown here has no page yet: the read mounts it, out of sight, and is answered once its
  * page has loaded. A page in a real browser has no window to read through and never answers. */
+import type { EventNameDto } from "@corvi/contracts/events";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChangeId } from "@corvi/contracts/changes";
 import type { BrowserPendingReadDto, BrowserReadKind, BrowserReadReplyDto } from "@corvi/contracts/browser";
 import type { CorviClient } from "@corvi/client";
 
-import { useServerEvent } from "../../app-root/events.ts";
+import { useSourceEvents } from "../../app-root/events.ts";
 import { hostOf } from "../../app-root/host.ts";
+
+const READS_EVENTS: readonly EventNameDto[] = ["browser-reads"];
 
 /** What reads one mounted tab's page. */
 export type BrowserTabReader = (kind: BrowserReadKind) => Promise<BrowserReadReplyDto>;
@@ -61,27 +64,7 @@ export function useBrowserReads({
   // A read can be waiting before the page opened the change.
   useEffect(look, [look]);
 
-  useServerEvent(
-    "browser-reads",
-    useCallback(() => {
-      if (source === "") look();
-    }, [source, look]),
-  );
-  useServerEvent(
-    "source",
-    useCallback(
-      (raw: string) => {
-        if (source === "") return;
-        try {
-          const envelope = JSON.parse(raw) as { source?: string; event?: string };
-          if (envelope.source === source && envelope.event === "browser-reads") look();
-        } catch {
-          // An envelope that does not parse names no source.
-        }
-      },
-      [source, look],
-    ),
-  );
+  useSourceEvents(source, READS_EVENTS, look);
 
   const mountRef = useRef(mount);
   mountRef.current = mount;
