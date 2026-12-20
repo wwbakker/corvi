@@ -123,8 +123,8 @@ export function Sidebar({
   /** Whether the wizard is the page open: the draft row is current then, and the overview is
    * not. */
   wizard: boolean;
-  /** The pages the server says this context has, under Changes: one entry per page. */
-  pages: { id: string; title: string }[];
+  /** The extension pages to list, under Changes: one entry per page. */
+  pages: readonly { readonly id: string; readonly title: string }[];
   onPage: (id: string) => void;
   /** The id of the extension page that is open, when one is: it belongs to no change. */
   extPage?: string;

@@ -97,7 +97,10 @@ const sameView = (a: TopLevelView, b: TopLevelView): boolean => a.name === b.nam
  * change without a segment is its plan, where it opens. The pages are the server's
  * (`/api/pages`), so a top-level path resolves only once they are known — until then it is
  * home, and the resolution is redone when they arrive. */
-export function viewOf(location: string, pages: { id: string; extension: string }[] = []): View {
+export function viewOf(
+  location: string,
+  pages: readonly { readonly id: string; readonly extension: string }[] = [],
+): View {
   // The URL is a path and, for a change, a `source` query: the local server is `""`, and a
   // remote change's local workspace id disambiguates an id two servers both minted.
   const question = location.indexOf("?");

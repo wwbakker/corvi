@@ -5,6 +5,7 @@
  * turn it into an idea change, or mark it for automated pickup. Its second tab is the orchestrator that picks the marked entries up
  * (`OrchestratorPanel.tsx`).
  */
+import type { EventNameDto } from "@corvi/contracts/events";
 import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   FeedbackEntryDto,
@@ -15,7 +16,7 @@ import type {
 } from "@corvi/contracts/feedback";
 import type { Platform } from "@corvi/terminals/model";
 import type { Change, Entry, Selection } from "../app-root/api.ts";
-import { useServerEvent } from "../app-root/events.ts";
+import { useSourceEvents } from "../app-root/events.ts";
 import { moment } from "../app-root/moment.ts";
 import { sourceOf, useWorkspaceClient, useWorkspaceSource } from "../app-root/sources/sources.ts";
 import { rememberedStartAgent, rememberStartAgent } from "../app-root/startAgentPref.ts";
@@ -49,6 +50,8 @@ import { MergeFeedbackDialog } from "./MergeFeedbackDialog.tsx";
 import { NewFeedbackDialog } from "./NewFeedbackDialog.tsx";
 import { OrchestratorPanel } from "./OrchestratorPanel.tsx";
 import { PageChrome } from "../app-root/ui/PageChrome.tsx";
+
+const FEEDBACK_EVENTS: readonly EventNameDto[] = ["feedback"];
 
 /** A workflow template an entry's change can follow, as the wizard lists them. */
 type WorkflowChoice = { readonly key: string; readonly label: string };
@@ -143,27 +146,7 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
   }, [load]);
 
   // Live refresh when an agent or another tab writes feedback.
-  useServerEvent(
-    "feedback",
-    useCallback(() => {
-      if (source === "") load();
-    }, [source, load]),
-  );
-  useServerEvent(
-    "source",
-    useCallback(
-      (raw) => {
-        if (source === "") return;
-        try {
-          const envelope = JSON.parse(raw) as { source?: string; event?: string };
-          if (envelope.source === source && envelope.event === "feedback") load();
-        } catch {
-          // ignore malformed envelope
-        }
-      },
-      [source, load],
-    ),
-  );
+  useSourceEvents(source, FEEDBACK_EVENTS, load);
 
   const allTags = useMemo(() => {
     const set = new Set<string>();

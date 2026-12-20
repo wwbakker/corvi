@@ -53,49 +53,55 @@ const isChangeDir = (path: string): Effect.Effect<boolean> =>
 /** The active roots across every scope: where a leftover can be sitting. */
 const activeRoots = (): string[] => [...new Set(changePairs().map(({ root }) => root))];
 
-export const listLeftovers: Effect.Effect<Leftover[], never, Shell | Workspace> = Effect.gen(function* () {
+/** The directories in the active roots that hold no change record. A root that cannot be read has
+ * none. */
+const leftoverDirectories: Effect.Effect<{ name: string; path: string }[]> = Effect.gen(function* () {
   const perRoot = yield* Effect.forEach(
     activeRoots(),
-    (root): Effect.Effect<Leftover[], never, Shell | Workspace> =>
+    (root) =>
       Effect.gen(function* () {
-        const names = yield* Effect.promise(() => readdir(root, { withFileTypes: true }).catch(() => []));
-        const candidates = names.filter((e) => e.isDirectory());
-        const found = yield* Effect.forEach(
-          candidates,
-          (entry): Effect.Effect<Leftover | undefined, never, Shell | Workspace> =>
-            Effect.gen(function* () {
-              const path = join(root, entry.name);
-              if (yield* isChangeDir(path)) return undefined;
-              const [entries, du] = yield* Effect.all([
-                Effect.promise(() => readdir(path, { withFileTypes: true }).catch(() => [])),
-                shSoft(["du", "-sk", path]),
-              ]);
-              const inner = yield* Effect.forEach(
-                entries,
-                (e): Effect.Effect<Leftover["entries"][number]> =>
-                  e.isDirectory()
-                    ? Effect.map(gitKind(join(path, e.name)), (git) => ({
-                        name: e.name,
-                        directory: true,
-                        git,
-                      }))
-                    : Effect.succeed({ name: e.name, directory: false, git: undefined }),
-                { concurrency: "unbounded" },
-              );
-              return {
-                name: entry.name,
-                path,
-                entries: inner,
-                kilobytes: Number(du.stdout.split(/\s+/)[0] ?? 0),
-              };
-            }),
-          { concurrency: "unbounded" },
-        );
-        return found.filter((l): l is Leftover => l !== undefined);
+        const entries = yield* Effect.promise(() => readdir(root, { withFileTypes: true }).catch(() => []));
+        const directories = entries
+          .filter((entry) => entry.isDirectory())
+          .map(({ name }) => ({ name, path: join(root, name) }));
+        return yield* Effect.filter(directories, ({ path }) => Effect.map(isChangeDir(path), (is) => !is), {
+          concurrency: "unbounded",
+        });
       }),
     { concurrency: "unbounded" },
   );
-  return perRoot.flat().sort((a, b) => b.kilobytes - a.kilobytes);
+  return perRoot.flat();
+});
+
+/** Whether nothing is left behind. Measures nothing, unlike the list: `du` over a build directory
+ * is slow, and the sidebar asks this often. */
+export const hasNoLeftovers: Effect.Effect<boolean> = Effect.map(
+  leftoverDirectories,
+  (directories) => directories.length === 0,
+);
+
+export const listLeftovers: Effect.Effect<Leftover[], never, Shell | Workspace> = Effect.gen(function* () {
+  const found = yield* Effect.forEach(
+    yield* leftoverDirectories,
+    ({ name, path }): Effect.Effect<Leftover, never, Shell | Workspace> =>
+      Effect.gen(function* () {
+        const [entries, du] = yield* Effect.all([
+          Effect.promise(() => readdir(path, { withFileTypes: true }).catch(() => [])),
+          shSoft(["du", "-sk", path]),
+        ]);
+        const inner = yield* Effect.forEach(
+          entries,
+          (e): Effect.Effect<Leftover["entries"][number]> =>
+            e.isDirectory()
+              ? Effect.map(gitKind(join(path, e.name)), (git) => ({ name: e.name, directory: true, git }))
+              : Effect.succeed({ name: e.name, directory: false, git: undefined }),
+          { concurrency: "unbounded" },
+        );
+        return { name, path, entries: inner, kilobytes: Number(du.stdout.split(/\s+/)[0] ?? 0) };
+      }),
+    { concurrency: "unbounded" },
+  );
+  return found.sort((a, b) => b.kilobytes - a.kilobytes);
 });
 
 /**

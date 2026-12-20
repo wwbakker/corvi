@@ -165,6 +165,9 @@ export const PageInfoSchema = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   extension: Schema.String,
+  /** The page has nothing to show now. Absent when the page does not say, or when the server is a
+   * remote one from before it could: the page is then offered. */
+  empty: Schema.optional(Schema.Boolean),
 });
 export type PageInfoDto = typeof PageInfoSchema.Type;
 

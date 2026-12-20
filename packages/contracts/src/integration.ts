@@ -38,7 +38,14 @@ export type Card = {
 
 /** A page the sidebar offers: served at `/<id>`, rendered by the integration's client half
  * exporting `page`. The page exists for a workspace when the integration does. */
-export type Page = { id: string; title: string };
+export type Page = {
+  id: string;
+  title: string;
+  /** Whether the page has nothing to show now, for a page that is usually empty: the sidebar then
+   * leaves it out, and its URL still opens it. Asked on every read of the page list, so it must be
+   * quick; announce `changes` when the integration changes the answer. */
+  isEmpty?: Effect.Effect<boolean, never, Capabilities>;
+};
 
 /** How a change view takes the page: `split` (the default) opens it in the panel beside the
  * terminal; `full` gives it the whole page, the terminal hidden while it shows — for a view that

@@ -18,7 +18,7 @@ import {
   useSourceOwner,
   WorkspaceSourceContext,
 } from "./sources/sources.ts";
-import { inWorkspace, usePages, useWorkspaces } from "../workspace/client/workspaces.ts";
+import { inWorkspace, listedPages, usePages, useWorkspaces } from "../workspace/client/workspaces.ts";
 import { Wizard } from "../wizard/index.ts";
 import { applyPatch, EMPTY_DRAFT, type Draft, type DraftPatch } from "../wizard/draft.ts";
 import { ChangeView } from "../change-page/client/ChangeView.tsx";
@@ -229,12 +229,13 @@ function App(): JSX.Element {
     pages,
     settled: pagesSettled,
     reload: reloadPages,
-  } = usePages(
-    pageWorkspace,
-    pageClient,
-    pageAvailability.generation,
-    pageAvailability.status._tag === "available",
-  );
+  } = usePages({
+    client: pageClient,
+    source: pageSource,
+    workspace: pageWorkspace,
+    generation: pageAvailability.generation,
+    available: pageAvailability.status._tag === "available",
+  });
   // One context at a time: the lists, the overview and what a new change is made in. Undefined
   // until the contexts are known, which reads as "loading" rather than as "everything".
   const changes = everything && ready ? inWorkspace(everything, chosen, workspaces) : undefined;
@@ -634,9 +635,9 @@ function App(): JSX.Element {
         newBlocked={createBlocked}
         draft={draft}
         wizard={view.name === "new"}
-        // The server's pages, offered as they are: which extensions exist here is not the
-        // page's to know.
-        pages={pages}
+        // The server's pages: which extensions exist here, and which have nothing to show, is not
+        // the page's to know.
+        pages={listedPages(pages, view.name === "ext-page" ? view.id : undefined)}
         onPage={(id) => {
           const page = pages.find((p) => p.id === id);
           if (page) setView({ name: "ext-page", id: page.id, extension: page.extension });
