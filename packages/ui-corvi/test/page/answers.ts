@@ -8,6 +8,7 @@
  * A test answers differently for itself through the harness's overrides; these are what every page
  * reads to draw the shell, the home page and the change.
  */
+import type { EventLogPageDto } from "@corvi/contracts/event-log";
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
 import type { PromptSummaryDto, ScriptSummaryDto } from "@corvi/contracts/scripts-and-prompts";
 import type {
@@ -90,6 +91,7 @@ export const settings: SettingsView = {
     archiveRoot: "/home/me/corvi/changes-archive",
     repositoriesDirectory: "/home/me",
     notificationSound: true,
+    notifications: {},
     contextMenu: true,
     terminalLinkClick: "tab",
     pageLinkClick: "tab",
@@ -394,6 +396,7 @@ export const answers: Readonly<Record<string, unknown>> = {
   // A checkout's `.corvi/` has no old `actions/` folder.
   "/api/config/actions-folder": { present: false } satisfies ActionsFolder,
   "/api/feedback": { entries: [] } satisfies FeedbackListDto,
+  "/api/event-log": { events: [] } satisfies EventLogPageDto,
   "/api/tailscale": {
     available: false,
     running: false,

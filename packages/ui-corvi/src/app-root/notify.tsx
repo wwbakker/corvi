@@ -2,7 +2,8 @@ import { type JSX, useCallback, useRef, useState } from "react";
 import { useServerEvent } from "./events.ts";
 import { hostOf } from "./host.ts";
 import { changeKey } from "./sources/sources.ts";
-import type { AttentionReason, TerminalWindow } from "../domain/terminal.ts";
+import type { NoticeDto } from "@corvi/contracts/event-log";
+import type { TerminalWindow } from "../domain/terminal.ts";
 
 /**
  * What a window wanting you turns into: a native notification in the app's window, the browser's
@@ -19,26 +20,9 @@ import type { AttentionReason, TerminalWindow } from "../domain/terminal.ts";
  */
 import type { HostNotice } from "../domain/host.ts";
 
-/** The server's `notify` payload: one window that has started wanting the user. */
-export type Notice = {
-  /** The change the window belongs to. */
-  change: string;
-  /** The window's backing session id — stable across reordering, unlike the index. */
-  window: string;
-  /** What the window is called: the session's name when it has one. */
-  label: string;
-  /** The presenter's own words, e.g. the first sentence of the agent's last answer. */
-  note?: string;
-  /** Why it wants you, when its agent said: its turn is `done`, or it needs your `input`. */
-  reason?: AttentionReason;
-  /** The window closed with the run this is about: there is nothing left to look at or open. */
-  closed?: boolean;
-  /** Whether the host should play a sound; the settings file decides. */
-  sound: boolean;
-  /** Which source the change belongs to: the local workspace id for a remote one, absent on a
-   * local `notify`. The page sets it from the `source` envelope for a remote one. */
-  source?: string;
-};
+/** The server's `notify` payload, and the source it came from: the local workspace id for a remote
+ * one, which the page sets from the `source` envelope. */
+export type Notice = NoticeDto & { readonly source?: string };
 
 /** The suppression rule, pure so it can be pinned: notify unless you are actually looking at the
  * window that wants you — its change, its terminal on screen, that window, and a document that is
@@ -60,11 +44,17 @@ export const isViewing = (
   onScreen.terminalShown &&
   onScreen.windows.some((window) => window.active && window.id === notice.window);
 
+/** The kinds whose notice names a window and why it wants you. */
+const ABOUT_A_WINDOW: readonly string[] = ["agent.input", "agent.done", "script.ended"];
+
 /** The notification's words: the session's name, and what it said — or, when it said nothing,
  * why it stopped. A window that needs your input says so first, because that is the news: the
  * text after it is the question or the prompt. */
 export const noticeText = (notice: Notice): { title: string; body: string } => {
   const note = notice.note?.trim();
+  // An event of any kind but a window's carries its own sentence.
+  if (notice.kind !== undefined && !ABOUT_A_WINDOW.includes(notice.kind))
+    return { title: notice.label, body: note || "" };
   switch (notice.reason) {
     case "input":
       return { title: notice.label, body: note ? `Needs your input: ${note}` : "needs your input" };
@@ -99,14 +89,23 @@ export const noticeOf = (
 const pageFocused = (): boolean => document.hasFocus() || document.activeElement?.tagName === "IFRAME";
 
 /** The window a click opens: none, when it closed and only the change is left. */
-const windowToOpen = (notice: Notice): string => (notice.closed === true ? "" : notice.window);
+const windowToOpen = (notice: Notice): string => (notice.closed === true ? "" : (notice.window ?? ""));
+
+/** Where the notice comes from: the change, named by its server when it is not this one's; the
+ * server alone for an event of no change. */
+const whereOf = (notice: Notice): string =>
+  [notice.source, notice.change].filter((part) => part !== undefined && part !== "").join(" · ");
 
 /** The notification key: stable per (source, change, window), so two servers that mint the same
  * change id and window id do not replace each other's banner. The separator is the one
  * `changeKey` uses — a newline, which no id can contain — because hyphens are legal in workspace
  * and change ids and would let ("a", "b-c") and ("a-b", "c") collide. */
 const noticeKey = (notice: Notice): string =>
-  `${changeKey(notice.source ?? "", notice.change)}\n${notice.window}`;
+  [
+    changeKey(notice.source ?? "", notice.change ?? ""),
+    // Events of no window replace only their own kind's banner.
+    notice.window ?? notice.kind ?? "",
+  ].join("\n");
 
 /** The payload the host shows, and the click-back it carries. Pure, so the source a remote notice
  * carries — and the key that keeps two sources' banners apart — is pinned. */
@@ -114,13 +113,12 @@ export const hostNotice = (notice: Notice, text: { title: string; body: string }
   kind: "notify",
   id: noticeKey(notice),
   title: text.title,
-  // The change, named by its server when it is not this one's: two servers can mint the same id,
-  // so the banner has to say which one — the same `source · change` the toast shows.
-  subtitle: notice.source ? `${notice.source} · ${notice.change}` : notice.change,
+  // Two servers can mint the same id, so the banner says which one, as the toast does.
+  subtitle: whereOf(notice),
   body: text.body,
   sound: notice.sound,
   ...(notice.reason === undefined ? {} : { reason: notice.reason }),
-  change: notice.change,
+  change: notice.change ?? "",
   window: windowToOpen(notice),
   source: notice.source ?? "",
 });
@@ -171,8 +169,8 @@ export function Notifier({
   terminalShown: boolean;
   /** The on-screen change's windows, for telling the window being looked at from the others. */
   windows: TerminalWindow[];
-  /** Where a click should take you: the change's source, the change, and the window (empty when it
-   * closed). */
+  /** Where a click should take you: the change's source, the change (empty for an event of none), and
+   * the window (empty when it closed). */
   onOpen: (source: string, change: string, window: string) => void;
 }): JSX.Element | null {
   const [toast, setToast] = useState<Notice | null>(null);
@@ -198,7 +196,11 @@ export function Notifier({
     ) {
       return;
     }
-    deliver(notice, noticeText(notice), () => now.onOpen(parsed.source, notice.change, windowToOpen(notice)));
+    // A toast only: the desktop stays quiet.
+    if (notice.level !== "toast")
+      deliver(notice, noticeText(notice), () =>
+        now.onOpen(parsed.source, notice.change ?? "", windowToOpen(notice)),
+      );
     setToast(notice);
   }, []);
 
@@ -213,8 +215,7 @@ export function Notifier({
 
   if (!toast) return null;
   const text = noticeText(toast);
-  // Which change the notice is about, named by its source when it is not this server's.
-  const where = toast.source ? `${toast.source} · ${toast.change}` : toast.change;
+  const where = whereOf(toast);
   return (
     <div
       className="toast"
@@ -225,12 +226,12 @@ export function Notifier({
       // same reason as the actions menu's button (packages/ui-corvi/src/app-root/ui/Menu.tsx).
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {
-        onOpen(toast.source ?? "", toast.change, windowToOpen(toast));
+        onOpen(toast.source ?? "", toast.change ?? "", windowToOpen(toast));
         setToast(null);
       }}
       onKeyDown={(e) => {
         if (e.key !== "Enter") return;
-        onOpen(toast.source ?? "", toast.change, windowToOpen(toast));
+        onOpen(toast.source ?? "", toast.change ?? "", windowToOpen(toast));
         setToast(null);
       }}
     >
@@ -245,8 +246,8 @@ export function Notifier({
         ✕
       </button>
       <span className="toast-title">{text.title}</span>
-      <span className="toast-body">{text.body}</span>
-      <span className="toast-where">{where}</span>
+      {text.body && <span className="toast-body">{text.body}</span>}
+      {where && <span className="toast-where">{where}</span>}
     </div>
   );
 }

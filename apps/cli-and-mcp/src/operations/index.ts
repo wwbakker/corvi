@@ -11,6 +11,7 @@ import { parameterSpecs } from "./parameters.ts";
 import { SCRIPT_AND_PROMPT_OPERATIONS } from "./scriptsAndPrompts.ts";
 import { BROWSER_OPERATIONS } from "./browser.ts";
 import { CHANGE_OPERATIONS } from "./change.ts";
+import { EVENT_OPERATIONS } from "./events.ts";
 import { FEEDBACK_OPERATIONS } from "./feedback.ts";
 import { INBOX_OPERATIONS } from "./inbox.ts";
 import { ORCHESTRATOR_OPERATIONS } from "./orchestrator.ts";
@@ -49,6 +50,7 @@ export const OPERATIONS: readonly AnyOperation[] = [
   ...FEEDBACK_OPERATIONS,
   ...INBOX_OPERATIONS,
   ...ORCHESTRATOR_OPERATIONS,
+  ...EVENT_OPERATIONS,
   ...STATUS_OPERATIONS,
 ];
 

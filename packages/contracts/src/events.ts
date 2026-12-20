@@ -22,6 +22,7 @@ export const EventNameSchema = Schema.Literals([
   "questions",
   "browser",
   "browser-reads",
+  "event-log",
 ]);
 export type EventNameDto = typeof EventNameSchema.Type;
 

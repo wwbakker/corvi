@@ -578,6 +578,34 @@ test("a created change is listable afterwards", async () => {
   );
 });
 
+test("events list prints this change's events, and everything only when asked", async () => {
+  const events = async (...args: string[]): Promise<{ code: number; out: string; err: string }> => {
+    const said = capture();
+    const code = await run(["--server", baseUrl, "events", "list", ...args], said.io);
+    return { code, out: said.out.join("\n"), err: said.err.join("\n") };
+  };
+  const created = capture();
+  expect(
+    await run(["--server", baseUrl, "change", "create", "CLI-LOGGED", "--title", "Logged"], created.io),
+  ).toBe(0);
+
+  const mine = await events("--change", "CLI-LOGGED", "--json");
+  expect(mine.code).toBe(0);
+  const page = JSON.parse(mine.out) as { events: { kind: string; change?: string }[] };
+  expect(page.events.map((event) => event.kind)).toContain("change.created");
+  expect(page.events.every((event) => event.change === "CLI-LOGGED")).toBe(true);
+
+  // The server's own start belongs to no change.
+  const starts = ["--kind", "server.started"];
+  expect((await events("--change", "CLI-LOGGED", ...starts)).out).toBe("no events");
+  expect((await events("--change", "CLI-LOGGED", "--everything", ...starts)).out).toContain("Corvi started");
+
+  const unknown = await events("--kind", "nonsense");
+  expect(unknown.code).toBe(EXIT.usage);
+  expect(unknown.err).toContain('no event kind "nonsense"');
+  expect((await events("--limit", "0")).code).toBe(EXIT.usage);
+});
+
 test("change repository list shows the seeded checkout", async () => {
   const list = capture();
   expect(

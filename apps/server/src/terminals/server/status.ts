@@ -17,6 +17,8 @@ import { envNumber } from "../../capabilities/effect/support.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import { ownerKey, ownerOfKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
 import { saveAgentSession, withRegistryLock } from "./registry.ts";
+import { recordEvent } from "../../event-log/server/record.ts";
+import { isReportNews, wantsYou, type WantsYou } from "./attention.ts";
 
 export type AgentStatus = SessionStatus;
 
@@ -237,6 +239,40 @@ const noteAgentSession = async (
   );
 };
 
+const wants = (status: Pick<StatusInput, "reason"> & { readonly state: string }): WantsYou =>
+  wantsYou({
+    attention: status.state === "waiting",
+    ...(status.reason === undefined ? {} : { attentionReason: status.reason }),
+  });
+
+/** Log what a report changes: an agent that starts working, is done, or needs input. The report that
+ * says the same again (a working agent sends one every few seconds) changes nothing. A subagent's
+ * turns are logged as its replies. */
+const recordTransition = (
+  session: { readonly id: string; readonly metadata?: Readonly<Record<string, string>> },
+  previous: AgentStatus | null | undefined,
+  input: StatusInput,
+): void => {
+  const owner = sessionOwnerKey(session);
+  if (owner === undefined || session.metadata?.subagentId !== undefined) return;
+  const was = previous ? wants(previous) : undefined;
+  const now = wants({ ...input, state: input.status });
+  if (input.status === "working" ? previous?.state === "working" : !isReportNews(was, now)) return;
+  const of = ownerOfKey(owner);
+  const sessionName = capped(input.sessionName, NAME_CAP);
+  // The session's name tells one agent of a change from another, as its tab does.
+  const who = sessionName === undefined ? (capped(input.name, NAME_CAP) ?? "The agent") : `"${sessionName}"`;
+  const message = capped(input.message, MESSAGE_CAP);
+  recordEvent({
+    kind: input.status === "working" ? "agent.working" : now === "input" ? "agent.input" : "agent.done",
+    ...(of.role === "change" ? { change: of.changeId } : { workspace: of.workspace }),
+    window: session.metadata?.window ?? session.id,
+    title: `${who} ${input.status === "working" ? "is working" : now === "input" ? "needs your input" : "is done"}`,
+    // While it works, the message is still the previous turn's.
+    ...(message === undefined || input.status === "working" ? {} : { detail: message }),
+  });
+};
+
 /** Apply one endpoint report, validating it against the live sessions. Unknown or dead
  * incarnations are refused rather than stored for a window that cannot present them.
  *
@@ -260,6 +296,7 @@ export const applyStatus = async (input: StatusInput): Promise<void> => {
   if (!session.alive) throw new Error(`the session has ended: ${input.sessionId}#${input.incarnation}`);
   const at = new Date().toISOString();
   reports.set(key(input.sessionId, input.incarnation), at);
+  recordTransition(session, statusOf(input.sessionId, input.incarnation), input);
   setStatus(input.sessionId, input.incarnation, {
     state: input.status,
     ...(input.status === "waiting" && input.reason !== undefined ? { reason: input.reason } : {}),

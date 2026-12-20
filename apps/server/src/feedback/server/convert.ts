@@ -37,6 +37,7 @@ import { provisionRepositories } from "../../change/provisioning.ts";
 import { runCreateScriptsFor } from "../../scripts-and-prompts/server/run.ts";
 import { attachOnCreate } from "../../change-workflow/server/workflow.ts";
 import { imagesDirectory, markConverted, whileConverting, type ConvertedBy } from "./store.ts";
+import { recordEvent } from "../../event-log/server/record.ts";
 
 /** Where the images go, inside the new change's directory. */
 export const CHANGE_IMAGES_DIR = "feedback-images";
@@ -198,6 +199,12 @@ export const convertFeedback = (
         ),
       );
       yield* Effect.sync(() => announce("feedback"));
+      recordEvent({
+        kind: "feedback.converted",
+        workspace,
+        change: change.id,
+        title: `Feedback became the change ${title}`,
+      });
       return {
         entry: converted,
         changeId: change.id,

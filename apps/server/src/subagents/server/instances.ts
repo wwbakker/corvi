@@ -92,6 +92,7 @@ import { extensionProblems, harnessProgramProblem, harnessStartProblem, problemF
 import type { GlobalExtensionName } from "@corvi/agents/node";
 import { runtimeAgentExtensions } from "../../capabilities/runtime.ts";
 import { changeOwner } from "../../terminals/server/owner.ts";
+import { recordEvent } from "../../event-log/server/record.ts";
 
 export const now = (): string => new Date().toISOString();
 
@@ -565,6 +566,12 @@ export const createSubagent = (
           ),
         );
         yield* opened(change, id, window);
+        recordEvent({
+          kind: "subagent.created",
+          change: change.id,
+          window,
+          title: `Subagent ${id} was created`,
+        });
         return yield* refreshSubagent(change, id);
       }),
     );

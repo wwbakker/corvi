@@ -19,7 +19,7 @@ import {
 import { ClientError, makeCorviClient, type CorviClient } from "@corvi/client";
 
 import { run, type Io } from "../../../apps/cli-and-mcp/src/main.ts";
-import { rememberEnv, startTestServer, stopTestServer, testTempDir } from "../helpers.ts";
+import { rememberEnv, startTestServer, stopTestServer, testTempDir, waitFor } from "../helpers.ts";
 
 const CHANGE_ID = "WF-1";
 
@@ -564,6 +564,13 @@ test("a step's phase follows the work: not before a halt is continued, and not w
   await client.workflow.operate(id, { op: "halt", step: "implement", on: true }, "user");
   const halted = await client.workflow.operate(id, { op: "done" }, "agent");
   expect(halted.workflow?.status).toBe("waiting");
+  const moves = async (): Promise<string[]> =>
+    (await client.eventLog.list({ change: id, kinds: ["workflow.step", "workflow.halted"] })).events
+      .toReversed()
+      .map((event) => event.kind);
+  // Turning the halt on was an edit, not a move.
+  await waitFor("the halt to be logged", async () => (await moves()).at(-1) === "workflow.halted", 5_000);
+  expect((await moves()).filter((kind) => kind === "workflow.halted")).toHaveLength(1);
   expect(await phase("WF-PHASE")).toBe("Ideation");
   await client.workflow.operate(id, { op: "proceed" }, "user");
   expect(await phase("WF-PHASE")).toBe("Implementation");

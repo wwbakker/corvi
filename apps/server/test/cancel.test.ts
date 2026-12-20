@@ -14,6 +14,7 @@ import {
   commitIn,
   gitRepo,
   withRuntime,
+  loggedKinds,
 } from "./helpers.ts";
 import { reopenChange } from "../src/change/server/index.ts";
 import { byWorkOrder, isFinished, CHANGE_STATES, type Change } from "@corvi/changes/record";
@@ -131,6 +132,8 @@ test("cancelling shelves what is uncommitted, asks only about commits nobody els
   // Reopening: the change, its worktree on the kept branch, and the shelved work.
   const reopened = await runEffect(reopenChange(archived));
   expect(reopened.change.state).toBe(change.state ?? "Implementation");
+  // The refused cancel before it is not in the log.
+  expect(await loggedKinds(change.id)).toEqual(["change.created", "change.cancelled", "change.reopened"]);
   expect(reopened.change.completedAt).toBeUndefined();
   expect(reopened.restored).toEqual([{ repository: "cancel-work", outcome: { _tag: "Applied" } }]);
   const back = (await runEffect(checkoutFor(reopened.change, repo)))!;

@@ -69,8 +69,7 @@ export const hostLive = async (
   if (!hostRunning()) return { live: [], sessions: new Map() };
   const client = await hostClient();
   const sessions = await client.list();
-  const aliveIds = new Set(sessions.filter((session) => session.alive).map((session) => session.id));
-  pruneClosedSessions(aliveIds);
+  pruneClosedSessions(new Set(sessions.map((session) => session.id)));
   const grouped = new Map<string, string[]>();
   const byId = new Map<string, SessionInfo>();
   for (const session of sessions) {

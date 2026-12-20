@@ -13,6 +13,7 @@ test("the settings view decodes, and writing it names the settings route", async
       archiveRoot: "/archive",
       repositoriesDirectory: "/repos",
       notificationSound: true,
+      notifications: {},
       contextMenu: true,
       terminalLinkClick: "tab" as const,
       pageLinkClick: "tab" as const,

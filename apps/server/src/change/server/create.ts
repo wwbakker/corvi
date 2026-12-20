@@ -12,6 +12,7 @@ import {
 import { DecodeError, InternalError } from "@corvi/contracts/errors";
 import { ChangeFormatTooNew } from "@corvi/changes/errors";
 import { messageOf } from "../../capabilities/effect/support.ts";
+import { recordEvent } from "../../event-log/server/record.ts";
 import { ChangeAlreadyExists, InvalidChangeDraft } from "../errors.ts";
 import { currentDirOf, readChange, writeChange } from "./store.ts";
 
@@ -85,7 +86,13 @@ export const createChange = (
       formatVersion: FORMAT_VERSION,
     };
     // The record that was written, with the revision the write gave it, not the draft.
-    return yield* writeChange(change);
+    const written = yield* writeChange(change);
+    recordEvent({
+      kind: "change.created",
+      change: written.id,
+      title: `${written.title ?? written.id} was created`,
+    });
+    return written;
   });
 
 /** Remove a change this caller has only just created, directory and all, because what had to follow
