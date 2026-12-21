@@ -185,11 +185,12 @@ type Holder =
       readonly field: "userHarnessProfile" | "subagentHarnessProfile" | "runner";
     }
   | {
-      /** A subagent's record: the profile it runs and the harness profile it was pinned to. */
+      /** A subagent's record: the profile it runs, the harness profile it was pinned to, and the
+       * container profile it was asked to run in (`runner.container`). */
       readonly kind: "instance";
       readonly change: Change;
       readonly id: string;
-      readonly field: "profile" | "harnessProfileKey";
+      readonly field: "profile" | "harnessProfileKey" | "runnerContainer";
     };
 
 /** One reference found, read in its context. */
@@ -320,6 +321,11 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
               type: "harness" as const,
               value: record.harnessProfileKey,
             },
+            {
+              field: "runnerContainer" as const,
+              type: "container" as const,
+              value: record.runner?.container,
+            },
           ];
           for (const { field, type, value } of pins) {
             if (value === undefined || value === "") continue;
@@ -327,7 +333,13 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
               holder: { kind: "instance", change, id: record.id, field },
               types: [type],
               value,
-              where: `change ${change.id}: subagent ${record.id}${field === "profile" ? "" : " (its harness)"}`,
+              where: `change ${change.id}: subagent ${record.id}${
+                field === "profile"
+                  ? ""
+                  : field === "harnessProfileKey"
+                    ? " (its harness)"
+                    : " (its container)"
+              }`,
               viewer: undefined,
               seen,
             });
@@ -601,11 +613,19 @@ export const applyRewrites = (rewrites: readonly Rewrite[], plan: MovePlan): Eff
       if (found.holder.kind !== "instance") continue;
       const { change, id, field } = found.holder;
       const written = yield* Effect.result(
-        mutateRecord(yield* recordsDirOf(change), id, (record) =>
-          record[field] === found.value
+        mutateRecord(yield* recordsDirOf(change), id, (record) => {
+          if (field === "runnerContainer")
+            return record.runner?.container === found.value
+              ? {
+                  write: true,
+                  record: { ...record, runner: { ...record.runner, container: rewritten } },
+                  result: true,
+                }
+              : { write: false, result: false };
+          return record[field] === found.value
             ? { write: true, record: { ...record, [field]: rewritten }, result: true }
-            : { write: false, result: false },
-        ),
+            : { write: false, result: false };
+        }),
       );
       if (written._tag === "Failure") {
         console.error(

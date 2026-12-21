@@ -15,7 +15,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 
-import type { ContainerMount, SessionContainer } from "../../protocol.ts";
+import type { ContainerMount, EnvironmentImage, SessionContainer } from "../../protocol.ts";
 
 /** A container runtime's client: the program, and which family's flags it takes. */
 export type Runtime = { readonly program: string; readonly kind: "docker" | "podman" };
@@ -149,7 +149,8 @@ export type Launch = {
 
 /** What the pty runs for a container session. An image is run as it is; a Containerfile is built
  * first, in the context it names (its own directory when it names none), into an image named by
- * its content: a change only to a file the build copies is built when the Containerfile changes. */
+ * its content. What else the build reads is the opener's to put into that content (the server
+ * ends a body that copies with its context's hash). */
 export const containerLaunch = async (
   input: Omit<RunInput, "image" | "mounts" | "ports"> & { readonly container: SessionContainer },
 ): Promise<Launch> => {
@@ -189,6 +190,83 @@ const quiet = (runtime: Runtime, args: readonly string[], timeout = 20_000): Pro
       resolve(error === null ? stdout : undefined),
     );
   });
+
+/** The repository a built image is tagged under. Podman writes it as `localhost/…`. */
+const IMAGE_REPOSITORY = "corvi-environment";
+const IMAGE_FORMAT = "{{.Repository}}:{{.Tag}}\t{{.Size}}\t{{.CreatedAt}}";
+
+/** An image's name as `imageTagOf` gives it, whatever registry prefix the runtime adds. */
+const plainTag = (name: string): string => name.trim().replace(/^localhost\//, "");
+
+/** The images a runtime's `images` answer lists that `imageTagOf` named, each once, with whether
+ * a container of `ps --all` was made from it. Docker's and Podman's lines alike. */
+export const parseEnvironmentImages = (images: string, containers: string): readonly EnvironmentImage[] => {
+  const used = new Set(
+    containers
+      .split("\n")
+      .map(plainTag)
+      .filter((one) => one !== ""),
+  );
+  const seen = new Set<string>();
+  const found: EnvironmentImage[] = [];
+  for (const line of images.split("\n")) {
+    const [name = "", size = "", created = ""] = line.split("\t");
+    const tag = plainTag(name);
+    // A dangling image's tag reads `<none>`: it has no name to remove it by.
+    if (!tag.startsWith(`${IMAGE_REPOSITORY}:`) || tag.endsWith(":<none>") || seen.has(tag)) continue;
+    seen.add(tag);
+    found.push({ tag, size: size.trim(), created: created.trim(), inUse: used.has(tag) });
+  }
+  return found;
+};
+
+/** A runtime command's output, or its failure with what it said: for a question whose "nothing"
+ * must not be mistaken for a failure to answer. */
+const answer = (runtime: Runtime, args: readonly string[], timeout = 20_000): Promise<string> =>
+  new Promise((resolve, reject) => {
+    execFile(runtime.program, [...args], { timeout, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) =>
+      error === null
+        ? resolve(stdout)
+        : reject(new Error(`${runtime.program} ${args[0] ?? ""}: ${String(stderr).trim() || error.message}`)),
+    );
+  });
+
+/** The images this runtime built for Containerfiles. Fails when it cannot say, both which images
+ * there are and which a container uses: an image is never called unused for want of an answer. */
+export const listEnvironmentImages = async (runtime: Runtime): Promise<readonly EnvironmentImage[]> => {
+  const [images, containers] = await Promise.all([
+    answer(runtime, ["images", "--format", IMAGE_FORMAT]),
+    answer(runtime, ["ps", "--all", "--format", "{{.Image}}"]),
+  ]);
+  return parseEnvironmentImages(images, containers);
+};
+
+/** Remove these built images, one at a time: what the runtime refuses (an image a container still
+ * uses) is that tag's reason. A tag that is not one of ours is refused here. */
+export const removeEnvironmentImages = async (
+  runtime: Runtime,
+  tags: readonly string[],
+): Promise<{
+  readonly removed: readonly string[];
+  readonly failed: readonly { tag: string; reason: string }[];
+}> => {
+  const removed: string[] = [];
+  const failed: { tag: string; reason: string }[] = [];
+  for (const tag of tags) {
+    if (!tag.startsWith(`${IMAGE_REPOSITORY}:`)) {
+      failed.push({ tag, reason: "not an image Corvi built" });
+      continue;
+    }
+    const reason = await new Promise<string | undefined>((resolve) => {
+      execFile(runtime.program, ["image", "rm", tag], { timeout: 60_000 }, (error, _stdout, stderr) =>
+        resolve(error === null ? undefined : String(stderr).trim() || error.message),
+      );
+    });
+    if (reason === undefined) removed.push(tag);
+    else failed.push({ tag, reason });
+  }
+  return { removed, failed };
+};
 
 /** Remove a container, running or not. Never fails: one that is already gone is the wanted end. */
 export const removeContainer = (runtime: Runtime, name: string): Promise<void> =>

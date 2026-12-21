@@ -125,12 +125,43 @@ export const ContainerProfileChoice = Schema.Struct({
   source: Schema.Literals(["builtin", "workspace", "repository"]),
   /** The workspace's or the repository's name. */
   sourceLabel: Schema.optional(Schema.String),
+  /** Every reference that names this file where it is offered (its bare name while that is its
+   * alone, its path, its key): what a stored value is matched against. */
+  names: Schema.Array(Schema.String),
 });
 export type ContainerProfileChoiceDto = typeof ContainerProfileChoice.Type;
 
 /** The container profiles a scope's settings can name: a workspace's, or every workspace's for the
  * global level. */
 export const ContainerProfileChoices = Schema.Struct({ containers: Schema.Array(ContainerProfileChoice) });
+
+/** An image this machine's worker built for a profile's Containerfile, with the profile files that
+ * build it now. One no file builds and no container uses is unused: removing it costs only a build
+ * the next time that text is asked for. */
+export const BuiltImage = Schema.Struct({
+  tag: Schema.String,
+  /** The runtime's own words. */
+  size: Schema.String,
+  created: Schema.String,
+  /** A container, running or not, was made from it. */
+  inUse: Schema.Boolean,
+  profiles: Schema.Array(Schema.Struct({ key: Schema.String, label: Schema.String })),
+});
+export type BuiltImageDto = typeof BuiltImage.Type;
+
+export const BuiltImages = Schema.Struct({
+  images: Schema.Array(BuiltImage),
+  /** Why none could be listed: the local worker is not running, or it cannot list them. */
+  problem: Schema.optional(Schema.String),
+});
+export type BuiltImagesDto = typeof BuiltImages.Type;
+
+/** What removing the unused images did: each tag removed, and each the runtime refused, with why. */
+export const RemovedImages = Schema.Struct({
+  removed: Schema.Array(Schema.String),
+  failed: Schema.Array(Schema.Struct({ tag: Schema.String, reason: Schema.String })),
+});
+export type RemovedImagesDto = typeof RemovedImages.Type;
 
 /** What a new window of a change can be asked to run on: where it runs when nothing is asked (the
  * change's word over the settings'), the container profiles there are, and the workers. */

@@ -3,7 +3,9 @@ import type { PairingCodeResponseDto } from "@corvi/contracts/devices";
 import {
   BackendKind,
   DEFAULT_CONTAINER_PROFILE,
+  type BuiltImagesDto,
   type ContainerProfileChoiceDto,
+  type RemovedImagesDto,
   type RunnerTargetDto,
   type WorkerInfoDto,
 } from "@corvi/contracts/runners";
@@ -16,7 +18,8 @@ import type { SettingsScope } from "./settingsScope.ts";
  * one on this machine is always there. Each says which backends it has: `host` runs a session on
  * the worker itself, `container` in a container there, which needs a container runtime.
  *
- * Three things are on this page. The workers, read from the server on each visit. Where this
+ * Four things are on this page. The workers, read from the server on each visit, and the images
+ * this machine's worker built for profiles' Containerfiles, the unused of which it can remove. Where this
  * scope's terminals run when nothing nearer says (a change, a script, a subagent profile or the
  * new-terminal dialog can each say), with the container profiles there are: those are files
  * (`.container.md`), made and edited in the Configuration view. And the values of the variables
@@ -108,6 +111,89 @@ const changesOn = (worker: WorkerInfoDto): string => {
   const changes = worker.changes ?? [];
   return changes.length === 0 ? "" : changes.join(", ");
 };
+
+/** The images this machine's worker built for profiles' Containerfiles: which profile files build
+ * each now, and removing the ones none does and no container uses. */
+function BuiltImages(): JSX.Element {
+  const [listed, setListed] = useState<BuiltImagesDto>();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<RemovedImagesDto>();
+  const refresh = useCallback(async (signal?: AbortSignal): Promise<void> => {
+    try {
+      const found = await apiClient.terminals.builtImages(signal === undefined ? undefined : { signal });
+      if (signal?.aborted === true) return;
+      setListed(found);
+      setError(undefined);
+    } catch (e) {
+      if (signal?.aborted !== true) setError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+  useEffect(() => {
+    const asking = new AbortController();
+    void refresh(asking.signal);
+    return () => asking.abort();
+  }, [refresh]);
+  const unused = (listed?.images ?? []).filter((image) => !image.inUse && image.profiles.length === 0);
+  const remove = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      setResult(await apiClient.terminals.removeUnusedImages());
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Group
+      label="Built images"
+      hint="Each profile whose body is a Containerfile is built into an image named by its text, so an edited profile leaves its old image behind. One no profile file builds now and no container uses can go: it is built again if that text is asked for."
+    >
+      {error !== undefined && <div className="error-banner">{error}</div>}
+      {listed === undefined && error === undefined && <p className="hint">Asking the worker…</p>}
+      {listed?.problem !== undefined && <p className="hint">{listed.problem}</p>}
+      {listed !== undefined && listed.problem === undefined && listed.images.length === 0 && (
+        <p className="hint">None built yet.</p>
+      )}
+      {listed !== undefined && listed.images.length > 0 && (
+        <ul className="worker-list" aria-label="built images">
+          {listed.images.map((image) => (
+            <li key={image.tag} className="worker">
+              <span className="worker-name">
+                {image.profiles.length > 0 ? (
+                  image.profiles.map((profile) => profile.label).join(", ")
+                ) : (
+                  <span className="hint">no profile builds it now</span>
+                )}
+              </span>
+              <span className="worker-state">{image.size}</span>
+              <small>
+                {image.tag} · built {image.created}
+                {image.inUse ? " · a container was made from it" : ""}
+              </small>
+            </li>
+          ))}
+        </ul>
+      )}
+      {listed !== undefined && listed.images.length > 0 && (
+        <div className="row">
+          <button type="button" disabled={busy || unused.length === 0} onClick={() => void remove()}>
+            {busy ? "Removing…" : `Remove unused (${unused.length})`}
+          </button>
+        </div>
+      )}
+      {result !== undefined && (
+        <p className="hint" role="status">
+          {result.removed.length === 1 ? "Removed 1 image." : `Removed ${result.removed.length} images.`}
+          {result.failed.map((one) => ` ${one.tag}: ${one.reason}.`).join("")}
+        </p>
+      )}
+    </Group>
+  );
+}
 
 function WorkerList(): JSX.Element {
   const [workers, setWorkers] = useState<readonly WorkerInfoDto[]>();
@@ -239,20 +325,11 @@ function DefaultRunner({
   };
   const fallback = inherited.backend ?? (inherited.container !== undefined ? "container" : "host");
   const backend = own.backend ?? (own.container !== undefined ? "container" : undefined);
-  // A stored reference is shown as the file it names, whichever form it takes (name, path or key);
-  // one no file answers is still shown, as what it says, and the save keeps it. While the files are
-  // asked for, it is shown as it is written.
-  const stored =
-    own.container === undefined
-      ? undefined
-      : profiles?.find(
-          (one) =>
-            one.reference === own.container ||
-            one.key === own.container ||
-            // A path names the file it ends in; a bare name is only the one its reference is, so a
-            // name that is off or ambiguous here is not shown as some other file of that name.
-            (own.container?.includes("/") === true && one.key.endsWith(`:${own.container}`)),
-        );
+  // A stored reference is shown as the file it names, in whichever form it is written: the server
+  // says which names name each file. One no file answers is still shown, as what it says, and the
+  // save keeps it; while the files are asked for, it is shown as it is written.
+  const container = own.container;
+  const stored = container === undefined ? undefined : profiles?.find((one) => one.names.includes(container));
   const choices = [
     ...(profiles ?? []).map((one) =>
       one === stored ? { ...one, reference: own.container ?? one.reference } : one,
@@ -444,6 +521,7 @@ export function WorkersSection({
         your home directory and this machine&apos;s programs out of the way; it does not confine an agent.
       </p>
       <WorkerList />
+      <BuiltImages />
       <DefaultRunner scope={scope} profiles={profiles} />
       <p className="hint">
         Container profiles are files (<code>node.container.md</code>, the Containerfile as its body): make and

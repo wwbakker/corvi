@@ -583,6 +583,36 @@ test("a move rewrites a subagent record's harness pin and profile, under the rec
   await rm(at("subagents/pinned-worker-moved.subagent.md"));
 });
 
+test("a move rewrites the container profile a subagent's record was asked to run in", async () => {
+  await put("containers/tools.container.md", "---\nlabel: Tools\nimage: example/tools\n---\n");
+  const session = join(tmp, "changes", CHANGE, "subagents", "boxed-1", "session.json");
+  await mkdir(dirname(session), { recursive: true });
+  await writeFile(
+    session,
+    JSON.stringify({
+      id: "boxed-1",
+      changeId: CHANGE,
+      profile: "builtin:reviewer",
+      label: "Boxed",
+      harness: "pi",
+      runner: { backend: "container", container: "tools" },
+      createdBy: "orchestrator",
+      createdAt: "2026-12-15T00:00:00.000Z",
+      log: [],
+    }),
+  );
+  const asked = await referencesOf("containers/tools.container.md", "containers/tools-2.container.md");
+  expect(asked.references).toContainEqual(
+    expect.objectContaining({ holder: "instance", value: "tools", rewritten: "tools-2" }),
+  );
+  await move("containers/tools.container.md", "containers/tools-2.container.md", true);
+  const record = JSON.parse(await readFile(session, "utf8")) as { runner: unknown };
+  // What else it was asked stays as it was.
+  expect(record.runner).toEqual({ backend: "container", container: "tools-2" });
+  await rm(dirname(session), { recursive: true, force: true });
+  await rm(at("containers/tools-2.container.md"));
+});
+
 test("save-as does not write through a link to nowhere either", async () => {
   const base = await testTempDir("save-as-dangling");
   const folder = join(base, "workspace");

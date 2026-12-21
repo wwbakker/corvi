@@ -27,6 +27,7 @@ import {
   PROTOCOL,
   PROTOCOL_WITH_ENV,
   type Backend,
+  type EnvironmentImage,
   type Owner,
   type SessionContainer,
   type SessionEnvironment,
@@ -95,6 +96,12 @@ const expectOk = (reply: Record<string, unknown>, what: string): Record<string, 
   return reply;
 };
 
+/** The reply, or the host's own words for why it could not: for a reason a person reads as it is. */
+const hostSaid = (reply: Record<string, unknown>): Record<string, unknown> => {
+  if (reply.type === "error") throw new Error(String(reply.message));
+  return reply;
+};
+
 /** The host answered that it does not have the session: it ended long ago, or this is another
  * host than the one that ran it. */
 export class SessionNotFoundError extends Error {
@@ -124,6 +131,11 @@ const FACTS_BEFORE_WORKERS: WorkerFacts = {
   labels: { os: process.platform, arch: process.arch },
   backends: ["host"],
 };
+
+/** How long the host may take to find its runtime and list its images (`images.list`), and to
+ * remove one image: what `container.ts` gives those programs, and a margin. */
+const IMAGES_LIST_TIMEOUT_MS = 45_000;
+const IMAGE_REMOVE_TIMEOUT_MS = 65_000;
 
 export class HostClient {
   private readonly socket: Duplex;
@@ -242,7 +254,9 @@ export class HostClient {
     }
   }
 
-  private call(message: Record<string, unknown>): Promise<Record<string, unknown>> {
+  /** `timeout` is how long the host may take to answer: a request the host answers by running a
+   * slow program says so. */
+  private call(message: Record<string, unknown>, timeout = 5000): Promise<Record<string, unknown>> {
     // A detached client has no host to answer, so a late call fails at once instead of waiting
     // out the timeout (the close handler rejects calls already in flight).
     if (this.socket.destroyed) return Promise.reject(new Error("the host connection is closed"));
@@ -251,7 +265,7 @@ export class HostClient {
       const timer = setTimeout(() => {
         this.pending.delete(requestId);
         reject(new Error(`host request timed out: ${String(message.type)}`));
-      }, 5000);
+      }, timeout);
       this.pending.set(requestId, {
         resolve: (value) => {
           clearTimeout(timer);
@@ -361,6 +375,32 @@ export class HostClient {
     return (
       (expectOk(await this.call({ type: "session.list" }), "session.list").sessions as SessionInfo[]) ?? []
     );
+  }
+
+  /** The images the worker's runtime built for Containerfiles. */
+  async images(): Promise<readonly EnvironmentImage[]> {
+    return (
+      (hostSaid(await this.call({ type: "images.list" }, IMAGES_LIST_TIMEOUT_MS))
+        .images as EnvironmentImage[]) ?? []
+    );
+  }
+
+  /** Remove these built images; what the runtime refuses is said per tag. */
+  async removeImages(tags: readonly string[]): Promise<{
+    readonly removed: readonly string[];
+    readonly failed: readonly { tag: string; reason: string }[];
+  }> {
+    // The host removes them one at a time, each given a minute.
+    const reply = hostSaid(
+      await this.call(
+        { type: "images.remove", tags },
+        IMAGES_LIST_TIMEOUT_MS + tags.length * IMAGE_REMOVE_TIMEOUT_MS,
+      ),
+    );
+    return {
+      removed: (reply.removed as string[] | undefined) ?? [],
+      failed: (reply.failed as { tag: string; reason: string }[] | undefined) ?? [],
+    };
   }
 
   async detach(id: string): Promise<void> {

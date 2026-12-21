@@ -10,6 +10,7 @@
  */
 import {
   WorkerId,
+  type BuiltImagesDto,
   type ContainerProfileChoiceDto,
   type RunnerChoicesDto,
   type WorkerInfoDto,
@@ -92,6 +93,7 @@ export const DEFAULT_CONTAINER_CHOICE: ContainerProfileChoiceDto = {
   key: "builtin:default",
   label: "Corvi's own (Node, git, a shell)",
   source: "builtin",
+  names: ["default", "builtin:default"],
 };
 
 export const LOCAL_WORKER_INFO: WorkerInfoDto = {
@@ -414,6 +416,7 @@ export const answers: Readonly<Record<string, unknown>> = {
   "/api/terminals": { [CHANGE.id]: [window] } satisfies TerminalsResponseDto,
   "/api/terminals/host": { running: false, identity: null, stale: [] } satisfies HostStatusDto,
   "/api/workers": { workers: [LOCAL_WORKER_INFO] } satisfies WorkersResponseDto,
+  "/api/workers/images": { images: [] } satisfies BuiltImagesDto,
   [`/api/changes/${CHANGE.id}/runner`]: {
     target: {},
     containers: [DEFAULT_CONTAINER_CHOICE],

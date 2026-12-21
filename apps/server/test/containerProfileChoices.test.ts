@@ -28,6 +28,8 @@ test("the global picker always offers the built-ins, and then each local workspa
     ["default", "builtin:default", "Corvi's own (Node, git, a shell)"],
     ["node", "workspace:containers/node", "Node"],
   ]);
+  // At the global level the built-in's bare name names it.
+  expect(global[0]?.names).toEqual(["default", "builtin:default"]);
 });
 
 test("a workspace's picker offers what it has; a remote one's, the built-ins", async () => {
@@ -36,6 +38,12 @@ test("a workspace's picker offers what it has; a remote one's, the built-ins", a
   expect(own.map((one) => [one.reference, one.key])).toEqual([
     ["builtin:default", "builtin:default"],
     ["node", "workspace:containers/node"],
+  ]);
+  // What a stored reference may say of each: the built-in's bare name answers the workspace's own
+  // file there; the workspace's is named by its name, path and key, each with or without a source.
+  expect(own.map((one) => one.names)).toEqual([
+    ["builtin:default"],
+    ["node", "containers/node", "workspace:node", "workspace:containers/node"],
   ]);
   const remote = await runEffect(settingsContainerProfileChoices("far"));
   expect(remote.map((one) => one.key)).toEqual(["builtin:default"]);

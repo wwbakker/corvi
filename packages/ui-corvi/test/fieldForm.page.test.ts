@@ -179,7 +179,7 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a container profile's ports are numbers in the form, and its mounts are left to the text",
+  "a container profile's ports are numbers in the form, and its mounts a row each, with their fields",
   async () => {
     const profiles = fakeConfigFiles({
       workspaces: {
@@ -187,6 +187,10 @@ test.skipIf(!usable)(
           [
             "containers/node.container.md",
             "---\nlabel: Node\nports: [3000]\nmounts:\n  - { source: ~/.cache/npm, target: /cache }\n---\nFROM node:24\n",
+          ],
+          [
+            "containers/odd.container.md",
+            "---\nlabel: Odd\nimage: x\nmounts:\n  - { source: /a, cache: true }\n---\n",
           ],
         ],
       },
@@ -196,9 +200,17 @@ test.skipIf(!usable)(
     await page.getByRole("button", { name: "Form", exact: true }).click();
     const form = page.locator(".field-form");
 
-    // A mount is shown as it is, never as a row of text that would write it back as a string.
-    expect(await form.getByLabel("mounts").innerText()).toContain("~/.cache/npm");
-    expect(await form.getByRole("textbox", { name: "mounts 1", exact: true }).count()).toBe(0);
+    // A mount is a row with a control per field.
+    expect(await form.getByRole("textbox", { name: "mounts 1 source", exact: true }).inputValue()).toBe(
+      "~/.cache/npm",
+    );
+    expect(await form.getByRole("textbox", { name: "mounts 1 target", exact: true }).inputValue()).toBe(
+      "/cache",
+    );
+    const mounts = form.locator(".form-field.list", { hasText: "mounts" });
+    await mounts.getByRole("button", { name: "+ add" }).click();
+    await form.getByRole("textbox", { name: "mounts 2 source", exact: true }).fill("~/.npmrc");
+    await form.getByRole("checkbox", { name: "mounts 2 readOnly", exact: true }).check();
     // A port added in the form is written as a number, beside the one there was.
     const ports = form.locator(".form-field.list", { hasText: "ports" });
     await ports.getByRole("button", { name: "+ add" }).click();
@@ -207,7 +219,18 @@ test.skipIf(!usable)(
     await page.getByRole("button", { name: "Text", exact: true }).click();
     const text = await editorText(page.locator(".file-editor-body > .md-editor"));
     expect(text).toContain("ports: [ 3000, 5173 ]\n");
-    expect(text).toContain("mounts:\n  - { source: ~/.cache/npm, target: /cache }\n");
+    // The list is written again whole: the mount that was there keeps its fields.
+    expect(text).toContain(
+      "mounts:\n  - source: ~/.cache/npm\n    target: /cache\n  - source: ~/.npmrc\n    readOnly: true\n",
+    );
+
+    // A mount with a key the form has no control for is shown, and left to the Text view.
+    const odd = await open("/configuration", { handle: profiles.handle });
+    await openConfigFile(odd, "default/containers/odd.container.md");
+    await odd.getByRole("button", { name: "Form", exact: true }).click();
+    const oddForm = odd.locator(".field-form");
+    expect(await oddForm.getByLabel("mounts").innerText()).toContain("cache");
+    expect(await oddForm.getByRole("textbox", { name: "mounts 1 source", exact: true }).count()).toBe(0);
   },
   60_000,
 );

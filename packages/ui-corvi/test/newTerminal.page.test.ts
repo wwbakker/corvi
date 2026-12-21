@@ -290,7 +290,13 @@ test.skipIf(!usable)(
           target: {},
           containers: [
             DEFAULT_CONTAINER_CHOICE,
-            { reference: "node", key: "workspace:containers/node", label: "Node", source: "workspace" },
+            {
+              reference: "node",
+              key: "workspace:containers/node",
+              label: "Node",
+              source: "workspace",
+              names: ["node", "containers/node", "workspace:containers/node"],
+            },
           ],
           workers: [{ ...LOCAL_WORKER_INFO, backends: ["host", "container"] }],
         },

@@ -27,14 +27,26 @@ export type FieldInput =
   | { readonly kind: "choice"; readonly choices: readonly string[] }
   /** A list drawn from a closed set of literals. */
   | { readonly kind: "choices"; readonly choices: readonly string[] }
-  /** A list; `note` says what one item is. Its items are free strings, or `number`s (written as
-   * numbers), or `object`s, which a form shows and leaves to the text to edit. */
-  | { readonly kind: "list"; readonly note: string; readonly of?: "number" | "object" }
+  /** A list; `note` says what one item is. Its items are free strings, or what `item` says. */
+  | { readonly kind: "list"; readonly note: string; readonly item?: ListItem }
   /** `{ mode?, include?: [..], exclude?: [..] }`: `modes` are the modes it takes, `note` says what
    * the names name. */
   | { readonly kind: "section"; readonly modes: readonly string[]; readonly note: string }
   /** The Markdown below the frontmatter; `note` says what it holds. */
   | { readonly kind: "body"; readonly note: string };
+
+/** What one item of a list is when it is not a free string: a number (written as a number), or a
+ * record of a few named fields, each a string or a boolean (a mount's `source`, `target`,
+ * `readOnly`). */
+export type ListItem =
+  { readonly kind: "number" } | { readonly kind: "record"; readonly fields: readonly RecordField[] };
+
+export type RecordField = {
+  readonly name: string;
+  readonly kind: "text" | "toggle";
+  /** What to type, or what the toggle says. */
+  readonly note: string;
+};
 
 /** What a kind says about one of its fields. */
 export type FieldEntry = {

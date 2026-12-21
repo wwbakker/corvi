@@ -12,6 +12,8 @@ import {
   containerName,
   foregroundOf,
   imageTagOf,
+  listEnvironmentImages,
+  parseEnvironmentImages,
   runArguments,
   workerLabelOf,
 } from "../src/node/host/container.ts";
@@ -152,6 +154,57 @@ describe("what a container runtime is asked for", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  test("the images Corvi built are read from Docker's and Podman's answers, with what uses them", () => {
+    const docker = [
+      "corvi-environment:aaaa\t1.2GB\t2026-12-20 10:00:00 +0100 CET",
+      "node:24\t1.1GB\t2026-12-01 10:00:00 +0100 CET",
+      "corvi-environment:bbbb\t300MB\t2026-12-21 10:00:00 +0100 CET",
+    ].join("\n");
+    expect(parseEnvironmentImages(docker, "corvi-environment:bbbb\nnode:24\n")).toEqual([
+      {
+        tag: "corvi-environment:aaaa",
+        size: "1.2GB",
+        created: "2026-12-20 10:00:00 +0100 CET",
+        inUse: false,
+      },
+      { tag: "corvi-environment:bbbb", size: "300MB", created: "2026-12-21 10:00:00 +0100 CET", inUse: true },
+    ]);
+    // Podman names a local image under `localhost/`, and may list one twice.
+    const podman =
+      "localhost/corvi-environment:cccc\t12 MB\tnow\nlocalhost/corvi-environment:cccc\t12 MB\tnow\n";
+    expect(parseEnvironmentImages(podman, "localhost/corvi-environment:cccc\n")).toEqual([
+      { tag: "corvi-environment:cccc", size: "12 MB", created: "now", inUse: true },
+    ]);
+    expect(parseEnvironmentImages("", "")).toEqual([]);
+    // A dangling image has no tag to remove it by.
+    expect(parseEnvironmentImages("corvi-environment:<none>\t1MB\tnow\n", "")).toEqual([]);
+  });
+
+  test("a runtime that cannot answer fails the listing: no image is called unused for want of one", async () => {
+    const dir = await testTempDir("images-unanswered");
+    try {
+      // It lists images, but cannot say which containers there are.
+      const program = join(dir, "runtime");
+      writeFileSync(
+        program,
+        '#!/bin/sh\ncase "$1" in images) printf "corvi-environment:aaaa\\t1MB\\tnow\\n" ;; *) echo "daemon gone" >&2; exit 1 ;; esac\n',
+        { mode: 0o755 },
+      );
+      await expect(listEnvironmentImages({ program, kind: "docker" })).rejects.toThrow(/daemon gone/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a request to remove images names its tags, every one a string", () => {
+    const base = { type: "images.remove", id: "x" } as const;
+    expect(parseRequest({ ...base, tags: ["corvi-environment:aaaa"] })).toMatchObject({
+      tags: ["corvi-environment:aaaa"],
+    });
+    expect(parseRequest({ ...base, tags: [1] })).toBeUndefined();
+    expect(parseRequest({ ...base })).toBeUndefined();
   });
 
   test("a container is named for its worker, session and incarnation", () => {
@@ -380,6 +433,16 @@ describe("a host with a container runtime", () => {
       ]);
       // The build's own output reached the terminal.
       expect(output).toContain("built");
+
+      // The worker lists the image it built, and removes it when asked; another name it refuses.
+      expect(await fixture.client.images()).toEqual([
+        { tag, size: "12MB", created: "2026-12-21 10:00:00", inUse: false },
+      ]);
+      expect(await fixture.client.removeImages([tag, "node:24"])).toEqual({
+        removed: [tag],
+        failed: [{ tag: "node:24", reason: "not an image Corvi built" }],
+      });
+      expect(await fixture.client.images()).toEqual([]);
     } finally {
       await closeHost(fixture);
     }

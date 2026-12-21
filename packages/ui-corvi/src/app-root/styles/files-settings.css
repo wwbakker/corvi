@@ -421,6 +421,17 @@
 .field-form .list-rows .row input {
   flex: 1;
 }
+/* A row of a record list: a text input per field, and a toggle that keeps its own width. */
+.field-form .list-rows.records .row {
+  max-width: 720px;
+}
+.field-form .list-rows.records .row .check {
+  flex: none;
+  white-space: nowrap;
+}
+.field-form .list-rows.records .row .check input {
+  flex: none;
+}
 .field-form .section {
   display: grid;
   gap: 4px;
@@ -920,6 +931,10 @@
 .settings button.link {
   justify-self: start;
   padding: 4px 10px 4px 0;
+}
+/* A link inside a sentence takes no room of its own: the words around it are its spacing. */
+.settings .hint button.link {
+  padding: 0;
 }
 
 .settings button.add {

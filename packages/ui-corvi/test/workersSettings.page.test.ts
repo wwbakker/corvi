@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import type { Settings, SettingsView } from "@corvi/contracts/settings-view";
-import type { ContainerProfileChoiceDto, WorkerInfoDto } from "@corvi/contracts/runners";
+import type { BuiltImageDto, ContainerProfileChoiceDto, WorkerInfoDto } from "@corvi/contracts/runners";
 import { budget, until } from "@corvi/test-support/wait";
 import { DEFAULT_CONTAINER_CHOICE, LOCAL_WORKER_INFO, settings } from "./page/answers.ts";
 import { usePageHarness } from "./page/harness.ts";
@@ -22,6 +22,7 @@ const NODE_CHOICE: ContainerProfileChoiceDto = {
   key: "workspace:node",
   label: "Node with Bun",
   source: "workspace",
+  names: ["node", "workspace:node"],
 };
 
 const openWorkers = async (
@@ -141,7 +142,10 @@ test.skipIf(!usable)(
     const shadowed = await openWorkers(
       { ...settings.file, runner: { backend: "container", container: "default" } },
       [LOCAL_WORKER_INFO],
-      [{ ...DEFAULT_CONTAINER_CHOICE, reference: "builtin:default" }, NODE_CHOICE],
+      [
+        { ...DEFAULT_CONTAINER_CHOICE, reference: "builtin:default", names: ["builtin:default"] },
+        NODE_CHOICE,
+      ],
     );
     const shadowedPicker = shadowed.section.getByRole("combobox", { name: "container profile" });
     await until(
@@ -175,6 +179,53 @@ test.skipIf(!usable)(
     await variables.getByLabel("NODE_ENV value").fill("test");
     await page.getByRole("button", { name: "Save" }).click();
     await until(async () => file().containerVariables, { NPM_TOKEN: MASK, NODE_ENV: "test" });
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "the built images say which profile builds each, and the unused ones are removed when asked",
+  async () => {
+    let images: BuiltImageDto[] = [
+      {
+        tag: "corvi-environment:aaaa",
+        size: "1.2GB",
+        created: "2026-12-20",
+        inUse: false,
+        profiles: [{ key: "workspace:containers/node", label: "Node with Bun" }],
+      },
+      { tag: "corvi-environment:bbbb", size: "900MB", created: "2026-12-01", inUse: false, profiles: [] },
+      { tag: "corvi-environment:cccc", size: "800MB", created: "2026-11-01", inUse: true, profiles: [] },
+    ];
+    const page = await open("/settings#workers", {
+      answers: { "/api/workers": { workers: [LOCAL_WORKER_INFO] } },
+      handle: (request) => {
+        if (request.path === "/api/workers/images") return { images };
+        if (request.path === "/api/workers/images/remove-unused" && request.method === "POST") {
+          images = images.filter((image) => image.tag !== "corvi-environment:bbbb");
+          return { removed: ["corvi-environment:bbbb"], failed: [] };
+        }
+        return undefined;
+      },
+    });
+    const list = page.getByRole("list", { name: "built images" });
+    await list
+      .getByRole("listitem")
+      .first()
+      .waitFor({ timeout: budget(10_000) });
+    const rows = (await list.getByRole("listitem").allInnerTexts()).map((row) => row.replace(/\s+/g, " "));
+    expect(rows[0]).toContain("Node with Bun");
+    expect(rows[1]).toContain("no profile builds it now");
+    expect(rows[2]).toContain("a container was made from it");
+    // Only the one no profile builds and no container uses counts as unused.
+    const remove = page.getByRole("button", { name: "Remove unused (1)" });
+    await remove.click();
+    await page
+      .getByRole("status")
+      .filter({ hasText: "Removed 1 image." })
+      .waitFor({ timeout: budget(10_000) });
+    await until(async () => list.getByRole("listitem").count(), 2);
+    expect(await page.getByRole("button", { name: "Remove unused (0)" }).isDisabled()).toBe(true);
   },
   60_000,
 );

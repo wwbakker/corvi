@@ -23,7 +23,8 @@ passes run whatever the first one did. Its last line is the result (`scripts/tes
 `FAILED (exit <code>)`), and `.test-run-result` at the repository root holds it with each pass's counts:
 read that, since a pipeline's exit code is its last command's. The line there starts with the token the
 run prints first. It says `running` until the run ends, `did not start` when the run stopped before its
-tests, and `did not finish` when it was interrupted. The header of `scripts/test-run.ts` documents every mode, flag and exit
+tests, and `did not finish` when it was interrupted: a run started in the background is done when this
+line says so, whatever its shell reported. The header of `scripts/test-run.ts` documents every mode, flag and exit
 code.
 
 Run tests through the wrapper. A bare `bun test` is still kept away from your own configuration,
@@ -122,7 +123,8 @@ bun run sandbox:server --json                       # for a script: one line, {"
 bun run sandbox:server --stop <root>                # end it, from anywhere
 ```
 
-A server serves the page bundle it was given. After a page edit, run the `rebuild:` command the sandbox
+The sandbox runs until it is stopped, in the foreground: start it in the background (with `--json`
+for its URL), never in a shell with a timeout, which ends it. A server serves the page bundle it was given. After a page edit, run the `rebuild:` command the sandbox
 printed; `shot` notes `stale-bundle` when the instance still serves the old page.
 
 Use these rather than a Playwright script of your own: bun resolves `playwright` from a script's

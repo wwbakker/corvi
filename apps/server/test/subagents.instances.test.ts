@@ -226,6 +226,35 @@ test("create refuses a profile that is not offered in the change's phase", async
   ).rejects.toThrow(/not offered in Implementation/);
 });
 
+test("a profile's container: is the profile that file sees, stored by its key; one it cannot see is refused", async () => {
+  await mkdir(join(workspaceDir(), "subagents"), { recursive: true });
+  await mkdir(join(workspaceDir(), "containers"), { recursive: true });
+  await writeFile(
+    join(workspaceDir(), "containers", "node.container.md"),
+    "---\nlabel: Node\nimage: node:24\n---\n",
+  );
+  await writeFile(
+    join(workspaceDir(), "subagents", "in-node.subagent.md"),
+    "---\nlabel: In node\nharness: pi\ncontainer: node\n---\nDo it.\n",
+  );
+  await writeFile(
+    join(workspaceDir(), "subagents", "in-nowhere.subagent.md"),
+    "---\nlabel: In nowhere\nharness: pi\ncontainer: nowhere\n---\nDo it.\n",
+  );
+  const created = await run(createSubagent(change, { profile: "workspace:in-node" }, fakeLauncher));
+  expect((await run(readInstance(changeDir(change), created.id)))!.runner?.container).toBe(
+    "workspace:containers/node",
+  );
+  await expect(
+    run(createSubagent(change, { profile: "workspace:in-nowhere" }, fakeLauncher)),
+  ).rejects.toThrow(/no container profile "nowhere"/);
+  // A caller that says where it runs replaces the profile's word, which is then not read.
+  const onHost = await run(
+    createSubagent(change, { profile: "workspace:in-nowhere", runner: { backend: "host" } }, fakeLauncher),
+  );
+  expect((await run(readInstance(changeDir(change), onHost.id)))!.runner?.backend).toBe("host");
+});
+
 test("create refuses a profile that is turned off", async () => {
   await mkdir(join(workspaceDir(), "subagents"), { recursive: true });
   await writeFile(

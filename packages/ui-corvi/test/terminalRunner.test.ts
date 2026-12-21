@@ -25,6 +25,7 @@ const builtin: ContainerProfileChoiceDto = {
   key: "builtin:default",
   label: "Corvi's own",
   source: "builtin",
+  names: ["default", "builtin:default"],
 };
 const node: ContainerProfileChoiceDto = {
   reference: "node",
@@ -32,6 +33,7 @@ const node: ContainerProfileChoiceDto = {
   label: "Node with Bun",
   source: "workspace",
   sourceLabel: "Default workspace",
+  names: ["node", "workspace:node"],
 };
 
 const choices = (patch: Partial<RunnerChoicesDto> = {}): RunnerChoicesDto => ({
@@ -84,6 +86,7 @@ test("the dialog offers what the change says, this machine, and a container of e
             label: "Node",
             source: "repository",
             sourceLabel: "api",
+            names: ["repository:api:node"],
           },
         ],
       }),

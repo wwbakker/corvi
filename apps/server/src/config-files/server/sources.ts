@@ -76,11 +76,7 @@ export const readSources = (sources: ConfigSources): Effect.Effect<ReadSources> 
       const prompts = mergePromptFiles(inputs("prompt").filter((file) => file.readable));
       const subagents = mergeSubagentProfileFiles(inputs("subagent"));
       const harnesses = mergeHarnessProfileFiles(inputs("harness"), HARNESSES.catalog);
-      const containers = mergeContainerProfileFiles(
-        files
-          .filter((file) => file.type === "container")
-          .map((file) => ({ ...discoveryInputOf(file), path: file.path })),
-      );
+      const containers = mergeContainerProfileFiles(inputs("container"));
       const principles = mergePrincipleFiles(
         files
           .filter((file) => file.readable && (file.type === "principle" || file.type === "decision"))

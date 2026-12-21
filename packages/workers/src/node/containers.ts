@@ -4,6 +4,10 @@ import { fileURLToPath } from "node:url";
 
 import { detectRuntime } from "./host/container.ts";
 
+/** The tag the worker builds a Containerfile's text under: for a reader that wants to know which
+ * built image a profile's body is. */
+export { imageTagOf } from "./host/container.ts";
+
 /** The folder of the built-in container profiles (`default.container.md`: Corvi's own Containerfile,
  * Node, git and a shell), read flat as a source of configuration files. */
 export const builtinContainerProfilesDir = (): string =>

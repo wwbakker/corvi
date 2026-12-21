@@ -18,6 +18,7 @@ import {
   filterGroups,
   importsBrowserAtRuntime,
   isMode,
+  notAMode,
   isTerminalGroup,
   recordTimingsOf,
   pinnedToolchain,
@@ -97,6 +98,9 @@ test("the modes are the documented set; a typo is not a mode", () => {
   expect(isMode("e2e-all")).toBe(false);
   expect(isMode("")).toBe(false);
   expect(isMode(undefined)).toBe(false);
+  // The usual other name for the browser tests says which mode it is.
+  expect(notAMode("browser")).toContain('the browser tests are "e2e"');
+  expect(notAMode("e2e-all")).not.toContain("browser tests");
 });
 
 test("classification is the line-oriented Playwright import or a shared launch helper", () => {

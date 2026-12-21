@@ -717,8 +717,9 @@ RUN npm install -g bun && npx playwright install --with-deps chromium
 
 The body is built into an image named by its text, with the **folder the file is in** as the build
 context: `COPY` and `ADD` read what lies beside the file (`COPY setup.sh /`). It is built again when
-the body changes; a change only to a file it copies is not seen until then. Keep a profile that copies
-files in a folder of its own, since the whole folder is sent to the build. A value that is not a
+the body changes, and, for a body with a `COPY` or `ADD` line, when a file of that folder changes
+(other `.container.md` files aside). Keep a profile that copies files in a folder of its own, since the
+whole folder is sent to the build and read to tell whether it changed. A value that is not a
 secret is an `ENV` line. A variable a profile names with no value in the settings is not set, and the file is
 marked so. The values are stored in the settings file (`containerVariables`, the global one and each
 workspace's, a workspace's over Global's by name) and shown as a mask afterwards.
@@ -729,6 +730,11 @@ program**. It is what a container asked for with no profile runs in; a workspace
 it. A repository's file may not mount anything of the machine, nor take a built-in's name: checking
 out a repository does not change what a change's containers see unless someone chooses its profile.
 A name two repositories both have is refused until the target says which (`repository:api:node`).
+
+Each body is an image of its own, so an edited profile leaves its old image behind. **Settings ›
+Workers › Built images** lists the images this machine's worker built, with the profile files that
+build each now; **Remove unused** removes those no file builds and no container was made from. One
+removed is built again the next time a container asks for that text.
 
 ### A worker on another machine
 

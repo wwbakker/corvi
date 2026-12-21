@@ -43,7 +43,12 @@ import {
   typedFiles,
   type ConfigSources,
 } from "../../capabilities/configFiles.ts";
-import { ensureActiveHostWindow, listWindows, placementFor } from "../../terminals/server/index.ts";
+import {
+  containerAsSeenBy,
+  ensureActiveHostWindow,
+  listWindows,
+  placementFor,
+} from "../../terminals/server/index.ts";
 import { userHarnessProfileLaunch } from "../../harnesses/server/index.ts";
 import { runSessions } from "../../terminals/server/run-sessions.ts";
 import { changeOwner } from "../../terminals/server/owner.ts";
@@ -242,13 +247,22 @@ export const runScriptFor = (
     yield* refuseCompleted(change);
     const sources = yield* configSourcesFor(change);
     const found = yield* resolveRunnable(change, yield* discoverScriptsIn(sources), key, "script");
+    // The script's own `container:` names the profile its file sees: a repository's script, its own
+    // repository's, even where another checkout has one of that name.
+    const script =
+      found.value.container === undefined
+        ? found.value
+        : {
+            ...found.value,
+            container: yield* containerAsSeenBy(change, found.value.container, found, runner),
+          };
     return yield* runResolved(
       change,
       sources,
       found,
       "shell",
       explicitWindow,
-      (context) => deliverScript(runSessions, found.value, context),
+      (context) => deliverScript(runSessions, script, context),
       found.value.target === "active",
       runner,
     );

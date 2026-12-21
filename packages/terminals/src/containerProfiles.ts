@@ -20,6 +20,7 @@ import {
   mergeScopedFiles,
   nameOf,
   resolveReference,
+  type ReferenceViewer,
   type ScopedDiscovery,
   type ScopedEntry,
   type ScopedFileInput,
@@ -175,14 +176,25 @@ const documented = {
   ports: {
     required: false,
     about: "Ports the container publishes on its worker's loopback.",
-    input: { kind: "list", note: "a port number", of: "number" },
+    input: { kind: "list", note: "a port number", item: { kind: "number" } },
     defaultValue: "none",
   },
   mounts: {
     required: false,
     about:
       "Directories or files of the worker added to every container of this profile: source, target (absent means the same path) and readOnly. Not in a repository's file.",
-    input: { kind: "list", note: "{ source: ~/.npmrc, readOnly: true }", of: "object" },
+    input: {
+      kind: "list",
+      note: "{ source: ~/.npmrc, readOnly: true }",
+      item: {
+        kind: "record",
+        fields: [
+          { name: "source", kind: "text", note: "an absolute path, or one under ~/" },
+          { name: "target", kind: "text", note: "where it is inside; absent: the same path" },
+          { name: "readOnly", kind: "toggle", note: "read only" },
+        ],
+      },
+    },
     defaultValue: "none",
   },
   env: {
@@ -195,7 +207,7 @@ const documented = {
   body: {
     required: false,
     about:
-      "The Containerfile the image is built from, once per content. The folder the file is in is the build's context: COPY and ADD read what lies beside it. A change only to a copied file is built when the body changes.",
+      "The Containerfile the image is built from, once per content. The folder the file is in is the build's context: COPY and ADD read what lies beside it. A change to a file of that folder builds it again too.",
     input: { kind: "body", note: "a Containerfile" },
   },
 } satisfies Record<Exclude<keyof ContainerProfile, "from"> | "image" | "body", FieldEntry>;
@@ -243,8 +255,11 @@ export const mergeContainerProfileFiles = (
 export const resolveContainerProfile = (
   discovery: ContainerProfileDiscovery,
   reference: string,
+  /** The file the reference is written in, when it is one: a repository's own file sees its own
+   * repository's profiles, not another checkout's. */
+  viewer?: ReferenceViewer,
 ): { readonly entry: DiscoveredContainerProfile } | { readonly problem: string } => {
-  const match = resolveReference(discovery.parsed, reference);
+  const match = resolveReference(discovery.parsed, reference, viewer);
   if (match.kind === "one") {
     return match.entry.value.enabled
       ? { entry: match.entry }
@@ -252,11 +267,29 @@ export const resolveContainerProfile = (
   }
   if (match.kind === "none") {
     // A file that names nothing usable because it does not parse says why, rather than "no such".
-    const broken = discovery.skipped.find((one) => resolveReference([one], reference).kind === "one");
+    const broken = discovery.skipped.find((one) => resolveReference([one], reference, viewer).kind === "one");
     if (broken !== undefined)
       return { problem: `the container profile ${broken.key} cannot be used: ${broken.reasons.join("; ")}` };
   }
   return { problem: describeReferenceProblem("container profile", reference, match) ?? "" };
+};
+
+/** Every reference that names this file in this discovery, most specific last: its bare name and
+ * its path while they name it alone, either with its source in front, and its key. */
+export const namesOf = (
+  discovery: ContainerProfileDiscovery,
+  entry: DiscoveredContainerProfile,
+): readonly string[] => {
+  const name = nameOf(entry.file.id);
+  const key = keyOf(entry.file.source, entry.file.origin, entry.file.id);
+  // The bare name and path, each also with the file's source in front, which names it too.
+  const candidates = [
+    ...new Set([name, entry.file.id, keyOf(entry.file.source, entry.file.origin, name), key]),
+  ];
+  return candidates.filter((reference) => {
+    const match = resolveReference(discovery.parsed, reference);
+    return match.kind === "one" && match.entry === entry;
+  });
 };
 
 /** The reference a picker stores for a profile: its bare name while that names this file alone,

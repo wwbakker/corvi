@@ -15,7 +15,8 @@ server's end of its socket. A worker knows session ids, never windows, changes o
 - `src/node/host/container.ts`: the `container` backend. One container per session, run by `docker`
   or `podman` under the same pty; the worker is told the image, the mounts and the variables, and
   decides none of them. It also forwards a session's API socket to wherever a server last said the
-  API is (`host.api`).
+  API is (`host.api`), and lists and removes the images it built (`images.list`, `images.remove`:
+  only `corvi-environment:` tags; which of them are unused is the server's to say).
 - `containers/default.container.md`: the built-in container profile, Corvi's own Containerfile as its
   body (`builtinContainerProfilesDir`). The server reads it as a configuration file; the worker is
   only ever given a Containerfile's path.

@@ -4,11 +4,20 @@
  * Resolution is the reference rules of every typed file (`@corvi/terminals/container-profiles`); a
  * reference that names no usable file is refused by name, never answered with another profile. */
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import {
+  type Dirent,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { Effect } from "effect";
 
 import type { Change } from "@corvi/changes/record";
+import { BadRequestError } from "@corvi/contracts/errors";
 import { stateDir } from "@corvi/configuration/node";
 import {
   DEFAULT_CONTAINER_PROFILE,
@@ -17,6 +26,7 @@ import {
 } from "@corvi/contracts/runners";
 import {
   choiceReference,
+  namesOf,
   mergeContainerProfileFiles,
   resolveContainerProfile,
   type ContainerProfileDiscovery,
@@ -36,7 +46,7 @@ import { workspaceOf, workspaces } from "../../workspace/server/workspaces.ts";
  * that reason, so a target that names it says so. */
 export const containerProfilesIn = (sources: ConfigSources): Effect.Effect<ContainerProfileDiscovery> =>
   Effect.map(typedFiles(sources, "container"), (files) =>
-    mergeContainerProfileFiles(files.map((file) => ({ ...discoveryInputOf(file), path: file.path }))),
+    mergeContainerProfileFiles(files.map(discoveryInputOf)),
   );
 
 /** The profiles a change's sessions can be given. */
@@ -59,6 +69,7 @@ export const containerProfileChoices = (
     .filter((entry) => entry.value.enabled)
     .map((entry) => ({
       reference: choiceReference(discovery, entry),
+      names: namesOf(discovery, entry),
       key: entry.key,
       label: entry.value.label,
       source: entry.file.source,
@@ -66,6 +77,30 @@ export const containerProfileChoices = (
         ? {}
         : { sourceLabel: entry.file.originLabel ?? entry.file.origin ?? "" }),
     }));
+
+/** The container profile a file's own `container:` names, as that file sees it (a repository's file,
+ * its own repository's profile first), given as the profile's key: what its window is then asked
+ * to run in, so the placement resolves the same file. A reference that names no usable file as
+ * that file sees it is refused here, with its reason: resolved again without the viewer, it could
+ * name another checkout's file. A caller's target that replaces the file's word (the host, or a
+ * profile of its own) leaves it unread: it is not what runs. */
+export const containerAsSeenBy = (
+  change: Change,
+  reference: string,
+  viewer: { readonly source: "builtin" | "workspace" | "repository"; readonly origin?: string },
+  over?: RunnerTargetDto,
+): Effect.Effect<string, BadRequestError> =>
+  over !== undefined && (over.backend === "host" || over.container !== undefined)
+    ? Effect.succeed(reference)
+    : Effect.flatMap(containerProfilesOfChange(change), (discovery) => {
+        const resolved = resolveContainerProfile(discovery, reference, {
+          source: viewer.source,
+          ...(viewer.origin === undefined ? {} : { origin: viewer.origin }),
+        });
+        return "entry" in resolved
+          ? Effect.succeed(resolved.entry.key)
+          : Effect.fail(new BadRequestError({ message: `Its container: ${resolved.problem}.` }));
+      });
 
 /** What a scope's settings picker offers: a workspace's own profiles, or at the global level (whose
  * reference each workspace resolves for itself) the built-ins and then every workspace's, each name
@@ -102,14 +137,76 @@ export const containerProfilesFor = (change: Change | null): Effect.Effect<Conta
     ? containerProfilesIn(workspaceConfigSources(workspaceOf({})))
     : containerProfilesOfChange(change);
 
+/** A build that copies nothing from its context reads nothing beside its file. */
+const COPIES = /^\s*(COPY|ADD)\s/im;
+
+/** How far the hash of a context looks: a profile's folder is small, and a link or a copied tree
+ * must not make every container start slow. */
+const CONTEXT_FILES = 2000;
+const CONTEXT_DEPTH = 8;
+
+/** What a build reads beside its file, as one hash: every file of the folder, by relative path and
+ * bytes, but the profile files (an edit to a neighbour is no edit to this build) and `.git`. */
+const contextHashOf = (folder: string): string => {
+  const hash = createHash("sha256");
+  let seen = 0;
+  const walk = (dir: string, relative: string, depth: number): void => {
+    if (depth > CONTEXT_DEPTH) return;
+    // A folder or file that cannot be read counts by its name alone, as the build would then fail
+    // on it; names in code-point order, the same on every machine.
+    let names: Dirent[];
+    try {
+      names = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+        a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+      );
+    } catch {
+      hash.update(`${relative}/\0unreadable\0`);
+      return;
+    }
+    for (const entry of names) {
+      if (seen >= CONTEXT_FILES) return;
+      const path = join(dir, entry.name);
+      const name = relative === "" ? entry.name : `${relative}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name !== ".git") walk(path, name, depth + 1);
+      } else if (entry.isFile() && !entry.name.endsWith(".container.md")) {
+        seen += 1;
+        hash.update(`${name}\0`);
+        try {
+          hash.update(readFileSync(path));
+        } catch {
+          hash.update("\0unreadable");
+        }
+        hash.update("\0");
+      }
+    }
+  };
+  walk(folder, "", 0);
+  return hash.digest("hex").slice(0, 16);
+};
+
+/** The Containerfile text a profile's body is built as (the worker's image tag is this text's), or
+ * undefined for a profile that names an image. */
+export const buildTextOf = (profile: DiscoveredContainerProfile): string | undefined => {
+  if (!("containerfile" in profile.value.from)) return undefined;
+  const body = profile.value.from.containerfile;
+  const context = profile.file.path === undefined ? undefined : dirname(profile.file.path);
+  return context !== undefined && COPIES.test(body)
+    ? `${body}\n# context: ${contextHashOf(context)}\n`
+    : `${body}\n`;
+};
+
 /** What a profile's body is built from: a Containerfile of its own content, content-addressed and
  * written once (the worker tags the image by the same content), built in the profile file's own
- * folder, so `COPY` reads what lies beside the file. */
+ * folder, so `COPY` reads what lies beside the file. A body that copies from there ends with a line
+ * naming what it copies from, so a change to a file beside it is another Containerfile: another
+ * image, and a build. */
 export const buildOf = (
   profile: DiscoveredContainerProfile,
 ): { readonly containerfile: string; readonly context?: string } | undefined => {
-  if (!("containerfile" in profile.value.from)) return undefined;
-  const text = `${profile.value.from.containerfile}\n`;
+  const text = buildTextOf(profile);
+  if (text === undefined) return undefined;
+  const context = profile.file.path === undefined ? undefined : dirname(profile.file.path);
   const dir = join(
     stateDir(),
     "container-builds",
@@ -124,7 +221,5 @@ export const buildOf = (
     writeFileSync(partial, text);
     renameSync(partial, file);
   }
-  return profile.file.path === undefined
-    ? { containerfile: file }
-    : { containerfile: file, context: dirname(profile.file.path) };
+  return context === undefined ? { containerfile: file } : { containerfile: file, context };
 };

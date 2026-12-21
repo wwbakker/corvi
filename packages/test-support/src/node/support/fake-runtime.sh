@@ -7,10 +7,26 @@ log="${FAKE_RUNTIME_LOG:?}"
 printf '%s\n' "$*" >> "$log"
 case "$1" in
   info) exit 0 ;;
+  # No container outlives the call that ran it here: none is listed.
   ps) exit 0 ;;
   rm) exit 0 ;;
-  image) [ -f "$log.built" ] && exit 0 || exit 1 ;;
-  build) : > "$log.built"; echo "built $3"; exit 0 ;;
+  # An image is there once it was built under its own tag, as a real runtime keeps it; one removed
+  # is gone. `images` lists what is there, a fixed size and time beside each.
+  image)
+    case "$2" in
+      rm)
+        [ -f "$log.built" ] && grep -qxF "$3" "$log.built" || { echo "no such image: $3" >&2; exit 1; }
+        grep -vxF "$3" "$log.built" > "$log.built.next"; mv "$log.built.next" "$log.built"; exit 0 ;;
+      *) [ -f "$log.built" ] && grep -qxF "$3" "$log.built" && exit 0 || exit 1 ;;
+    esac
+    ;;
+  images)
+    if [ -f "$log.built" ]; then
+      while IFS= read -r tag; do printf '%s\t12MB\t2026-12-21 10:00:00\n' "$tag"; done < "$log.built"
+    fi
+    exit 0
+    ;;
+  build) printf '%s\n' "$3" >> "$log.built"; echo "built $3"; exit 0 ;;
   exec)
     shift 2
     exec "$@"

@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import {
   choiceReference,
   mergeContainerProfileFiles,
+  namesOf,
   parseContainerProfileFile,
   resolveContainerProfile,
   type ContainerProfileFileInput,
@@ -147,4 +148,23 @@ test("a picker stores a bare name while it names that file alone, else its key",
     "repository:api:rust",
     "repository:web:rust",
   ]);
+});
+
+test("each file is offered with every reference that names it: unique, shadowed and ambiguous", () => {
+  const discovery = mergeContainerProfileFiles([
+    BUILTIN,
+    // The workspace's `default` answers the bare name: the built-in is named by its key alone.
+    input("envs/default", "workspace", file("label: Ours", "FROM debian")),
+    input("envs/node", "workspace", file("label: Node", "FROM node:24")),
+    input("rust", "repository", file("label: Rust", "FROM rust"), "api"),
+    input("rust", "repository", file("label: Rust", "FROM rust"), "web"),
+  ]);
+  const names = Object.fromEntries(discovery.entries.map((entry) => [entry.key, namesOf(discovery, entry)]));
+  expect(names).toEqual({
+    "builtin:default": ["builtin:default"],
+    "workspace:envs/default": ["default", "envs/default", "workspace:default", "workspace:envs/default"],
+    "workspace:envs/node": ["node", "envs/node", "workspace:node", "workspace:envs/node"],
+    "repository:api:rust": ["repository:api:rust"],
+    "repository:web:rust": ["repository:web:rust"],
+  });
 });

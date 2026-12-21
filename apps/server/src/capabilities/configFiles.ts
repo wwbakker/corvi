@@ -329,6 +329,8 @@ export type DiscoveryInput = {
   readonly source: ScopedSource;
   readonly origin?: string;
   readonly originLabel?: string;
+  /** Where it is on disk: what a kind that reads beside its files (a container's build) needs. */
+  readonly path: string;
   readonly text: string;
   readonly readable: boolean;
 };
@@ -338,6 +340,7 @@ export const discoveryInputOf = (file: TypedFile): DiscoveryInput => ({
   source: file.source,
   ...(file.origin === undefined ? {} : { origin: file.origin }),
   ...(file.originLabel === undefined ? {} : { originLabel: file.originLabel }),
+  path: file.path,
   text: file.text,
   readable: file.readable,
 });

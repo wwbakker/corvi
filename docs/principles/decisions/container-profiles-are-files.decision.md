@@ -16,7 +16,7 @@ reviewed: 2026-12-21
 
 | Decision | Reason and boundary |
 | --- | --- |
-| A profile is an **`image`** or a **body**, never both; the body is built with the **file's own folder** as its context | `COPY` reads what lies beside the file, in the workspace or the checkout that holds it. The image's tag is the body's text: a change only to a copied file is built once the body changes. |
+| A profile is an **`image`** or a **body**, never both; the body is built with the **file's own folder** as its context | `COPY` reads what lies beside the file, in the workspace or the checkout that holds it. The image's tag is the body's text, and a body that copies ends with a line naming its folder's files by their hash: a copied file's change is a new image, by the same one rule. |
 | A **repository's** profile may not declare **mounts** nor take a **built-in's name** | Checking out a repository must not change what a change's containers see of the machine, nor which profile runs where none is named. A workspace's `default` hides the built-in, as every copy does. |
 | `env` holds **names**; their values are one map per scope, **`containerVariables`**, by variable name | A value is set once for every profile that needs it, and a rename or move of a file loses none. A non-secret value is an `ENV` line. |
 | A target names a profile by **reference**; a placement records the file's **key** | One that no single usable file answers is refused by name, never answered with another. The session reads the file it was placed with. |
