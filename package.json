@@ -34,6 +34,7 @@
     "dev": "bun run build:web && node --watch apps/server/src/server.ts",
     "start": "NODE_ENV=production node apps/server/src/server.ts",
     "setup": "bun scripts/setup.ts",
+    "worker": "apps/worker/bin/corvi-worker",
     "test": "bun scripts/test-run.ts all",
     "test:unit": "bun scripts/test-run.ts unit",
     "test:e2e": "bun scripts/test-run.ts e2e",
@@ -98,6 +99,7 @@
     "@corvi/scripts-and-prompts": "workspace:*",
     "@corvi/shell": "workspace:*",
     "@corvi/terminals": "workspace:*",
+    "@corvi/workers": "workspace:*",
     "@corvi/test-support": "workspace:*",
     "@corvi/ui-terminal": "workspace:*",
     "@corvi/web": "workspace:*"

@@ -1,12 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
+import { LOCAL_WORKER, WorkerId } from "@corvi/contracts/runners";
 import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Fiber } from "effect";
 
-import { closeHostClient, hostClient } from "@corvi/terminals/node/host-connection";
-import type { SessionInfo } from "@corvi/terminals/protocol";
+import { closeLocalWorker, workerClient } from "@corvi/terminals/node/workers";
+import type { SessionInfo } from "@corvi/workers/protocol";
 import * as registry from "../src/terminals/server/registry.ts";
+import { isClosedSession, markClosed, pruneClosedSessions } from "../src/terminals/server/window-env.ts";
 import {
   closePaneAsync,
   closeWindowAsync,
@@ -63,7 +65,7 @@ const ids = (): string[] => registry.records(keyOf(changeId)).map((record) => re
 
 afterAll(async () => {
   await stopHostTerminals(changeOwner(changeId));
-  await closeHostClient();
+  await closeLocalWorker();
   await rm(dir, { recursive: true, force: true });
   restoreEnv();
 });
@@ -71,7 +73,7 @@ afterAll(async () => {
 test("a new window opens where the active shell is, not where it was opened", async () => {
   const here = "REG-HERE";
   const first = await newWindowAsync(changeOwner(here), dir);
-  const client = await hostClient();
+  const client = await workerClient(LOCAL_WORKER);
   // As a prompt does after a cd. The sleep keeps the terminal busy, so no prompt comes back to
   // announce the opening directory over the new one.
   await client.write(first.activePane, "printf '\\033]7;file://host/tmp\\007'; sleep 30\n");
@@ -113,11 +115,73 @@ test("where a session is, named relative to its change", () => {
   expect(whereOf("/c/ID", undefined)).toBeUndefined();
 });
 
+test("a registry file from before workers is read as the local worker's, and written as version 2", async () => {
+  const path = join(stateDir(), "terminal-windows.json");
+  const file = Bun.file(path);
+  const before = (await file.exists()) ? await file.text() : undefined;
+  const key = ownerKey(changeOwner("REG-V1"));
+  try {
+    await mkdir(stateDir(), { recursive: true });
+    await Bun.write(
+      path,
+      JSON.stringify({
+        version: 1,
+        changes: {
+          "REG-V1": [
+            { id: "w-v1", kind: "host", panes: ["w-v1"], activePane: "w-v1", active: true, activity: false },
+          ],
+        },
+        closed: ["w-v1-closed"],
+      }),
+    );
+    const [record] = registry.records(key);
+    expect(record).toMatchObject({ id: "w-v1", worker: LOCAL_WORKER, backend: "host" });
+    expect(registry.closedSessions()).toEqual([{ id: "w-v1-closed", worker: LOCAL_WORKER }]);
+    // The next write is the new shape, whole: the closed ids with it.
+    registry.save(key, [{ ...record!, activity: true }]);
+    const written = JSON.parse(await Bun.file(path).text()) as {
+      version: number;
+      changes: Record<string, Record<string, unknown>[]>;
+      closed: unknown[];
+    };
+    expect(written.version).toBe(2);
+    expect(written.changes["REG-V1"]?.[0]).toMatchObject({ worker: "local", backend: "host" });
+    expect(written.changes["REG-V1"]?.[0]).not.toHaveProperty("kind");
+    expect(written.closed).toEqual([{ id: "w-v1-closed", worker: "local" }]);
+  } finally {
+    if (before === undefined) await rm(path, { force: true });
+    else await Bun.write(path, before);
+  }
+});
+
+test("a closed session is forgotten only when its own worker no longer lists it", () => {
+  const remote = WorkerId.make("mac-studio");
+  const onlyLocal = (worker: WorkerId): boolean => worker === LOCAL_WORKER;
+  markClosed("closed-here", LOCAL_WORKER);
+  markClosed("closed-away", remote);
+  markClosed("closed-lingering", LOCAL_WORKER);
+  try {
+    // The local worker answered, and still lists one of its two; the other worker was not asked.
+    pruneClosedSessions(new Set(["closed-lingering"]), onlyLocal);
+    expect(isClosedSession("closed-here")).toBe(false);
+    expect(isClosedSession("closed-lingering")).toBe(true);
+    expect(isClosedSession("closed-away")).toBe(true);
+    expect(registry.closedSessions()).toContainEqual({ id: "closed-away", worker: remote });
+  } finally {
+    // Every worker answers without these three: they go, and no other test's tombstone with them.
+    const others = registry.closedSessions().flatMap(({ id }) => (id.startsWith("closed-") ? [] : [id]));
+    pruneClosedSessions(new Set(others), () => true);
+  }
+  expect(isClosedSession("closed-away")).toBe(false);
+  expect(isClosedSession("closed-lingering")).toBe(false);
+});
+
 test("the file keeps owner keys under `changes`, its name from before owners existed", async () => {
   const key = ownerKey(orchestratorOwner("REG-WS"));
   const record: registry.WindowRecord = {
     id: "w-reg-orchestrator",
-    kind: "host",
+    worker: LOCAL_WORKER,
+    backend: "host",
     panes: ["w-reg-orchestrator"],
     activePane: "w-reg-orchestrator",
     active: true,
@@ -240,7 +304,7 @@ test("a harness window opened for the user is the active tab, not a background o
 }, 60_000);
 
 test("closing a terminal that ended by itself keeps how it ended; one closed alive was closed", async () => {
-  const client = await hostClient();
+  const client = await workerClient(LOCAL_WORKER);
   const sessionOf = async (id: string): Promise<SessionInfo | undefined> =>
     (await client.list()).find((session) => session.id === id);
   const closings = {
@@ -284,7 +348,8 @@ test("a report that says nothing new leaves the registry as it is, whichever spl
   registry.save(key, [
     {
       id: "a",
-      kind: "host",
+      worker: LOCAL_WORKER,
+      backend: "host",
       panes: ["p1", "p2"],
       activePane: "p1",
       active: true,
@@ -329,7 +394,9 @@ test("a session is not open in a pane that ended, nor in another incarnation of 
   // Kept open after its end: the window is still there, its agent is not.
   const kept = await newWindowRunningAsync(owner, dir, "true", { keepOpen: true, agentSession });
   await waitFor("the kept pane to end", async () =>
-    (await (await hostClient()).list()).some((session) => session.id === kept && !session.alive),
+    (await (await workerClient(LOCAL_WORKER)).list()).some(
+      (session) => session.id === kept && !session.alive,
+    ),
   );
   expect(await shown(kept)).toBeUndefined();
   await stopHostTerminals(owner);
@@ -404,7 +471,7 @@ test("a shell in a checkout keeps the change root as its context", async () => {
     undefined,
     dir,
   );
-  const client = await hostClient();
+  const client = await workerClient(LOCAL_WORKER);
   await client.write(window.activePane, `printf '%s' "$CORVI_CHANGE_DIR" > '${out}'\n`);
   await waitFor(
     "the env file",
@@ -455,7 +522,7 @@ test("a pane warning is written as an inert comment, never run", async () => {
   const alive = join(dir, "alive.txt");
   const window = await newWindowAsync(changeOwner(warningChange), dir);
   await writeToPane(window.activePane, `touch '${marker}'`);
-  const client = await hostClient();
+  const client = await workerClient(LOCAL_WORKER);
   // End the comment and let the shell report itself; the warning's text must never run. The shell
   // reads its input in order, so once it has run the line after the warning, a warning that ran
   // would already have made its file.
@@ -579,7 +646,7 @@ test("a split window is busy while any pane runs something, the focused one or n
     (await listWindowsAsync(changeOwner(changeId))).find((entry) => entry.id === window.id)?.busy;
   // Both panes at a prompt: nothing would be lost.
   await waitFor("both panes at a prompt", async () => (await busy()) === false, 15_000);
-  const client = await hostClient();
+  const client = await workerClient(LOCAL_WORKER);
   await client.write(window.id, "sleep 60\n");
   await waitFor("the background pane's command to count", async () => (await busy()) === true, 15_000);
   // An agent's turn in the background pane is the window's too: the power rule reads `working`.
@@ -616,7 +683,7 @@ test("closing a window ends every pane in it and leaves the others; closing it a
   await waitFor(
     "both panes to end",
     async () =>
-      !(await (await hostClient()).list()).some(
+      !(await (await workerClient(LOCAL_WORKER)).list()).some(
         (session) => session.alive && (session.id === window.id || session.id === pane),
       ),
     15_000,
@@ -667,9 +734,11 @@ test("closing the last pane does not resurrect the window while its pty lingers"
   await closePaneAsync(changeOwner(changeId), id, id);
   expect(registry.records(keyOf(changeId)).some((entry) => entry.id === id)).toBe(false);
   // The tombstone is persisted with the registry, so a restart does not re-adopt the lingering pty.
-  expect(registry.closedIds()).toContain(id);
+  expect(registry.closedSessions()).toContainEqual({ id, worker: LOCAL_WORKER });
   // The lingering session is alive; a rebuild must not re-adopt it and recreate the window.
-  expect((await (await hostClient()).list()).some((entry) => entry.id === id && entry.alive)).toBe(true);
+  expect(
+    (await (await workerClient(LOCAL_WORKER)).list()).some((entry) => entry.id === id && entry.alive),
+  ).toBe(true);
   const windows = await listWindowsAsync(changeOwner(changeId));
   expect(windows.some((window) => window.id === id)).toBe(false);
   expect(registry.records(keyOf(changeId)).some((entry) => entry.id === id)).toBe(false);
@@ -678,7 +747,8 @@ test("closing the last pane does not resurrect the window while its pty lingers"
   // live session for the lifecycle stop below (which cannot kill it) to race.
   await waitFor(
     "the lingering session to exit on its own",
-    async () => (await (await hostClient()).list()).every((entry) => entry.id !== id || !entry.alive),
+    async () =>
+      (await (await workerClient(LOCAL_WORKER)).list()).every((entry) => entry.id !== id || !entry.alive),
     budget(15_000),
   );
 }, 60_000);
@@ -689,7 +759,7 @@ test("adopts a live pane whose window exists, so a crash mid-split leaves no orp
   // names the window, so a rebuild adopts it instead of leaving an invisible, immortal shell.
   const orphan = randomUUID();
   await (
-    await hostClient()
+    await workerClient(LOCAL_WORKER)
   ).open(orphan, {
     cwd: dir,
     command: ["/bin/sh"],
@@ -709,7 +779,7 @@ test("keeps a window whose other panes exit while a split is in flight", async (
   // the split's record is saved. The record would otherwise drop and orphan the new shell.
   const orphan = randomUUID();
   await (
-    await hostClient()
+    await workerClient(LOCAL_WORKER)
   ).open(orphan, {
     cwd: dir,
     command: ["/bin/sh"],
@@ -717,10 +787,13 @@ test("keeps a window whose other panes exit while a split is in flight", async (
     rows: 24,
     metadata: { change: changeId, window: window.id, pane: orphan },
   });
-  await (await hostClient()).kill(window.id);
+  await (await workerClient(LOCAL_WORKER)).kill(window.id);
   await waitFor(
     "the window's first pane to exit",
-    async () => (await (await hostClient()).list()).some((entry) => entry.id === window.id && !entry.alive),
+    async () =>
+      (await (await workerClient(LOCAL_WORKER)).list()).some(
+        (entry) => entry.id === window.id && !entry.alive,
+      ),
     15_000,
   );
   await listWindowsAsync(changeOwner(changeId));
@@ -765,7 +838,7 @@ test("the socket resolves the pane it names, not the active one", async () => {
 test("a named pane that is gone is refused; no other session is attached or created", async () => {
   const staleChange = "REG-STALE";
   const window = await newWindowAsync(changeOwner(staleChange), dir);
-  const before = await (await hostClient()).list();
+  const before = await (await workerClient(LOCAL_WORKER)).list();
   const beforeIds = new Set(before.map((session) => session.id));
 
   const { closeAttachments, flushScreens } = await import("@corvi/terminals/node/session");
@@ -776,7 +849,7 @@ test("a named pane that is gone is refused; no other session is attached or crea
     /no live pane w-gone-pane/,
   );
 
-  const after = await (await hostClient()).list();
+  const after = await (await workerClient(LOCAL_WORKER)).list();
   expect(after.filter((session) => !beforeIds.has(session.id))).toEqual([]);
   expect(registry.records(keyOf(staleChange)).find((record) => record.id === window.id)?.panes).toEqual([
     window.id,
@@ -830,7 +903,7 @@ test("a run whose window closes with it is announced once, and only when it ende
       announce: { label, notify: true },
     });
   const dead = async (id: string): Promise<boolean> =>
-    (await (await hostClient()).list()).some((session) => session.id === id && !session.alive);
+    (await (await workerClient(LOCAL_WORKER)).list()).some((session) => session.id === id && !session.alive);
   const early = await run("Early", "true");
   await waitFor("the early run to end", () => dead(early), budget(15_000));
 
@@ -877,7 +950,7 @@ test("completing/cancelling a change stops its host sessions through the lifecyc
   await waitFor(
     "the change's host sessions to be gone",
     async () =>
-      (await (await hostClient()).list()).every(
+      (await (await workerClient(LOCAL_WORKER)).list()).every(
         (session) => session.metadata?.change !== changeId || !session.alive,
       ),
     budget(15_000),
@@ -901,7 +974,7 @@ test("a background shell that prints lights its window until it is selected; an 
   await newWindowAsync(owner, dir); // in front of them all
   const activityOf = async (id: string): Promise<boolean | undefined> =>
     (await listWindowsAsync(owner)).find((entry) => entry.id === id)?.activity;
-  const client = await hostClient();
+  const client = await workerClient(LOCAL_WORKER);
   const printed = async (id: string): Promise<number> =>
     (await client.list()).find((session) => session.id === id)?.lastSeq ?? 0;
   // The prompt has been drawn and read as already there.

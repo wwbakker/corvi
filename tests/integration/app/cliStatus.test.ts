@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { ensureHost, type HostClient } from "@corvi/terminals/node/host-client";
+import { ensureHost, type HostClient } from "@corvi/workers/node/host-client";
 import {
   checkoutsOf,
   runSh,

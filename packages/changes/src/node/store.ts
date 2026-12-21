@@ -1,6 +1,6 @@
 /** File-backed change store, record format 2.
  *
- * The record is `<root>/<changeId>/change.json` with `formatVersion: 2`: the change's own
+ * The record is `<root>/<changeId>/change.json` with `formatVersion: 3`: the change's own
  * fields and one `checkouts` entry per source repository (the same spec the wire carries).
  * A record without `formatVersion` is read as the current shape. A record written by a newer
  * Corvi is read best-effort and never written: a format this version does not understand must

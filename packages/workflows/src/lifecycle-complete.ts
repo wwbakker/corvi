@@ -1,9 +1,8 @@
 /** Completing a change: merge what is ready, close its issue, archive it, and remove its checkouts. */
 import { Effect } from "effect";
 
-import { checkoutLocationOf, isTerminal } from "@corvi/changes/rules";
+import { isTerminal } from "@corvi/changes/rules";
 import type { ChangeId } from "@corvi/contracts/changes";
-import { AbsolutePath } from "@corvi/contracts/paths";
 
 import {
   acknowledgementOutcome,
@@ -162,9 +161,7 @@ export const completeChangeWith = (context: LifecycleContext): Interface["comple
               return refusal;
             }
           }
-          const removal = yield* Effect.result(
-            removeCheckout(AbsolutePath.make(checkoutLocationOf(change, link))),
-          );
+          const removal = yield* Effect.result(removeCheckout(change, link));
           if (removal._tag === "Failure") {
             yield* record(change.changeId, {
               id: "worktrees",

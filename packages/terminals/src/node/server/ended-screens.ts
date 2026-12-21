@@ -8,7 +8,7 @@
 import { SCREEN_MAX_LINES } from "@corvi/contracts/terminal";
 import type { Screen, ScreenText } from "./screen.ts";
 
-/** As many as the host retains ended sessions (`MAX_DEAD_SESSIONS` in `../host/host.ts`). */
+/** As many as the host retains ended sessions (`MAX_DEAD_SESSIONS` in `@corvi/workers`' `host.ts`). */
 const MAX_ENDED_SCREENS = 64;
 
 /** By hub key, oldest end first. A promise: the screen's parser may still be applying the last

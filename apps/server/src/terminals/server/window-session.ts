@@ -23,7 +23,7 @@ export const openSession = async (
 ): Promise<TerminalSession> => {
   const unavailable = terminalUnavailable();
   if (unavailable !== undefined) throw new Error(unavailable);
-  const sessionId = await activeHostPane(owner, paneSessionId);
+  const pane = await activeHostPane(owner, paneSessionId);
   const key = ownerKey(owner);
-  return openHostSession(sessionId, size, (end) => isKeptOpen(key, sessionId, end));
+  return openHostSession(pane.worker, pane.id, size, (end) => isKeptOpen(key, pane.id, end));
 };

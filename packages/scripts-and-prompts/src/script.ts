@@ -8,6 +8,7 @@ import { Result, Schema } from "effect";
 
 import { ScriptTarget } from "@corvi/contracts/scripts-and-prompts";
 import type { ChangePhase } from "@corvi/contracts/changes";
+import { readPlacementFields, type BackendKind } from "@corvi/contracts/runners";
 import type { Notify } from "@corvi/terminals/model";
 import { booleanField, readCommon, type InvalidFile } from "./common.ts";
 
@@ -36,6 +37,11 @@ export type Script = {
   readonly onCreate: boolean;
   /** Whether it is offered at all; `enabled: false` turns it off without deleting it. */
   readonly enabled: boolean;
+  /** Into a new window only: the backend that window runs on, over what the change says. Absent
+   * means the change's. */
+  readonly backend?: BackendKind;
+  /** The container profile a `container` backend uses, by name; naming one asks for a container. */
+  readonly container?: string;
   /** The shell command. */
   readonly body: string;
 };
@@ -75,6 +81,11 @@ export const parseScriptFile = (text: string): Result.Result<Script, InvalidFile
   const onCreate = booleanField(fields["onCreate"], false);
   if (onCreate === undefined) reasons.push("onCreate: a boolean");
 
+  const placed = readPlacementFields(fields, reasons);
+  // The shell you are on already runs somewhere.
+  if ((placed.backend !== undefined || placed.container !== undefined) && target === "active")
+    reasons.push("backend, container: apply to a script with target: new");
+
   if (
     reasons.length > 0 ||
     !read.common ||
@@ -89,5 +100,15 @@ export const parseScriptFile = (text: string): Result.Result<Script, InvalidFile
   if (onCreate && target !== "new") return invalid("onCreate: applies to a script with target: new");
 
   const { label, phases, enabled, body } = read.common;
-  return Result.succeed({ label, target, phases, notify, keepOpen, onCreate, enabled, body });
+  return Result.succeed({
+    label,
+    target,
+    phases,
+    notify,
+    keepOpen,
+    onCreate,
+    enabled,
+    ...placed,
+    body,
+  });
 };

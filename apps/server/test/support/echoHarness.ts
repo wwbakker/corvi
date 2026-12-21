@@ -27,6 +27,7 @@ export const echo: HarnessImplementation = {
   profileVariables: (fields): Readonly<Record<string, string>> =>
     fields.model === undefined ? {} : { ECHO_HARNESS_MODEL: fields.model },
   turns: "typed-into-pane",
+  stateOnMachine: (_env, home) => ({ paths: [`${home}/.echo`], variables: {} }),
   transcripts: "none",
   profile: { program: "echo-harness", sections: false, instructions: false, efforts: ["loud", "quiet"] },
   takesModel: true,

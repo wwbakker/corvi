@@ -98,6 +98,13 @@ const layerFor = (script: GitScript): Layer.Layer<Repositories> =>
           pullFastForward: script.pullFastForward ?? (() => Effect.void),
           mergeFastForwardOnly: script.mergeFastForwardOnly ?? (() => Effect.void),
           switchToBranch: script.switchToBranch ?? (() => Effect.void),
+          setUpstream: () => Effect.die(new Error("setUpstream is not scripted")),
+        },
+        clone: {
+          create: () => Effect.die(new Error("clone.create is not scripted")),
+          sourceOf: () => Effect.die(new Error("clone.sourceOf is not scripted")),
+          returnBranches: () => Effect.die(new Error("clone.returnBranches is not scripted")),
+          remove: () => Effect.die(new Error("clone.remove is not scripted")),
         },
         worktree: {
           list: () => Effect.succeed([]),

@@ -117,6 +117,25 @@ export type IncomingCommit = {
   readonly subject: string;
 };
 
+/** The remote a clone has for the repository it was made from, when that repository has remotes
+ * of its own (one with none is the clone's `origin`). */
+export const CLONE_SOURCE_REMOTE = "source";
+
+/** A clone Corvi made of a source repository, and the name it knows that repository by: `source`
+ * beside the remotes copied from it, or `origin` when the source had no remote and is the clone's
+ * only one. */
+export type CloneInfo = {
+  readonly repository: Repository;
+  readonly sourceRemote: string;
+};
+
+/** A branch of a clone that was put into its source repository, and the name it has there: its
+ * own, or one under `corvi-kept/` when the source's branch of that name could not take it. */
+export type ReturnedBranch = {
+  readonly branch: string;
+  readonly as: string;
+};
+
 export type WorktreeInfo = {
   readonly path: AbsolutePath;
   readonly branch?: string;
@@ -294,6 +313,45 @@ export interface Interface {
         readonly track?: string;
       },
     ) => Effect.Effect<void, OperationError>;
+    /** `git branch --set-upstream-to`: what the branch is ahead of and behind, and pulls from. */
+    readonly setUpstream: (
+      repository: Repository,
+      input: { readonly branch: string; readonly upstream: string },
+    ) => Effect.Effect<void, OperationError>;
+  };
+  readonly clone: {
+    /** A clone of `source` at `directory` that is a whole repository on its own: its objects
+     * (hard links where the file system allows, never alternates), every remote of the source with
+     * the remote refs the source had, the source's own configuration and `info/exclude`, and the
+     * source itself as one more remote. No hooks are copied; `core.hooksPath` is. Nothing is
+     * checked out and no branch exists yet: the caller switches to the one it wants. A clone that
+     * cannot be finished is removed again. */
+    readonly create: (input: {
+      readonly source: Repository;
+      readonly directory: AbsolutePath;
+    }) => Effect.Effect<CloneInfo, OperationError>;
+    /** The source repository the clone at `directory` was made from, as `create` wrote it down.
+     * Fails unless `directory` is the top of a repository `create` made: not a directory inside
+     * one, not a worktree linked to one, not any other repository. What `remove` refuses, said
+     * before anything is done on the clone's behalf. */
+    readonly sourceOf: (input: {
+      readonly clone: Repository;
+      readonly directory: AbsolutePath;
+    }) => Effect.Effect<AbsolutePath, OperationError>;
+    /** Put every local branch of the clone into its source, so removing the clone loses no
+     * commit: under its own name when the source's branch can take it (it is new there, or only
+     * behind), else under `corvi-kept/`. The source's remote refs move forward to the clone's
+     * where the clone fetched later. */
+    readonly returnBranches: (input: {
+      readonly clone: Repository;
+      readonly source: Repository;
+    }) => Effect.Effect<readonly ReturnedBranch[], OperationError>;
+    /** Delete the clone's directory. Refused as `sourceOf` refuses: a directory inside some other
+     * repository is never deleted. */
+    readonly remove: (input: {
+      readonly clone: Repository;
+      readonly directory: AbsolutePath;
+    }) => Effect.Effect<void, OperationError>;
   };
   readonly worktree: {
     /** Every worktree attached to the repository (`git worktree list --porcelain`), main checkout first. */

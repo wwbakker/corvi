@@ -47,7 +47,7 @@ import { join, resolve } from "node:path";
 import type { TerminalStatusDto, TerminalWindowDto } from "@corvi/contracts/api";
 import { followServerUrl, serverEnv } from "@corvi/test-support/server";
 import { pidAlive, testTempBase } from "@corvi/test-support/temp";
-import { HostClient } from "@corvi/terminals/node/host-client";
+import { HostClient } from "@corvi/workers/node/host-client";
 import { createChange } from "./create-change.ts";
 import { cleanupOnce, installSignalCleanup } from "./run-lifecycle.ts";
 

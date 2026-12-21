@@ -4,8 +4,8 @@ import { existsSync, readlinkSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { electronBinaryVersion, electronPackageVersion, installedElectron } from "@corvi/desktop/binary";
-import { ensureHost, type HostClient } from "@corvi/terminals/node/host-client";
-import { hostBuildId } from "@corvi/terminals/node/host-identity";
+import { ensureHost, type HostClient } from "@corvi/workers/node/host-client";
+import { hostBuildId } from "@corvi/workers/node/host-identity";
 import { waitFor } from "@corvi/test-support/wait";
 import { testRun, testTempDir, waitForUrl } from "../helpers.ts";
 
@@ -161,7 +161,7 @@ const ptyRoundTrip = async (client: HostClient, cwd: string): Promise<void> => {
     cols: 80,
     rows: 24,
     // The whole environment, so the host's own (ELECTRON_RUN_AS_NODE included) is not the shell's.
-    env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: cwd },
+    environment: { inherit: false, set: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: cwd } },
   });
   await client.attach(id);
   const size = `printf 'SIZE=%s.\\n' "$(stty size)"\n`;

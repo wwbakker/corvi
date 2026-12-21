@@ -57,6 +57,16 @@ export const isolateGit = (
   return { GIT_CONFIG_GLOBAL: path, GIT_CONFIG_NOSYSTEM: "1" };
 };
 
+/** The variable that names a worker's container runtime (`@corvi/workers`), pointed at a program
+ * that is not there: a test run starts no container on the machine it runs on, and a worker in it
+ * reports the one backend every machine has. A test of the container backend names its own
+ * runtime, a stand-in or the machine's.
+ *
+ * Not part of `isolatedEnv` for the reason `isolateGit` is not: a sandbox server may run containers. */
+export const isolateContainers = (root: string): { readonly CORVI_CONTAINER_RUNTIME: string } => ({
+  CORVI_CONTAINER_RUNTIME: join(root, "no-container-runtime"),
+});
+
 /** What a Corvi pane exports to everything started in it: its identity, its role, its question
  * channel, its log and the server it belongs to. A suite run from a pane must behave as one run
  * from a plain shell, so a run drops them all, and each test sets the ones it needs. pi's session

@@ -8,6 +8,7 @@
 import { Schema } from "effect";
 
 import { DeviceSchema } from "./devices.ts";
+import { ContainerProfiles, RunnerTarget } from "./runners.ts";
 
 /** What a left click on a web link does: open it in a browser tab of the change, in the system's
  * browser, or nothing (the right-click menu still offers both). */
@@ -123,6 +124,12 @@ const settingsFields = {
   /** The environment added to every CLI run here. Entries resolve per key: a workspace entry
    * beats the global one for its key and leaves the others inherited. */
   env: Schema.optional(EnvMap),
+  /** Where the terminals of a change run when nothing nearer says: a worker and a backend. Fields
+   * resolve one by one, a workspace's over the global ones. Absent means this machine's host. */
+  runner: Schema.optional(RunnerTarget),
+  /** The container profiles a `container` backend can be asked for, by name. A workspace's
+   * profile of a name replaces the global one of that name. */
+  containers: Schema.optional(ContainerProfiles),
 };
 
 export const SettingsOverrides = Schema.Struct(settingsFields);
@@ -252,6 +259,10 @@ export const Resolved = Schema.Struct({
   remoteAccess: RemoteAccess,
   /** The harnesses turned off in this scope, by id; empty when none is. */
   disabledHarnesses: Schema.mutable(Schema.Array(Schema.String)),
+  /** Where a change's terminals run in this scope; empty means this machine's host. */
+  runner: RunnerTarget,
+  /** The container profiles in effect in this scope, by name. */
+  containers: ContainerProfiles,
   workspaces: Schema.mutable(Schema.Array(Workspace)),
 });
 export type ResolvedDto = typeof Resolved.Type;

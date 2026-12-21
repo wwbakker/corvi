@@ -6,6 +6,7 @@ import { changePairs } from "../../change/server/index.ts";
 
 import { BadRequestError } from "@corvi/contracts/errors";
 import { fs, shSoft } from "../../capabilities/effect/support.ts";
+import { removeCloneAt } from "../../change/repositories-layer.ts";
 import { file } from "../../capabilities/files.ts";
 import type { Leftover } from "@corvi/contracts/integrations/leftovers";
 
@@ -129,9 +130,20 @@ export const removeLeftover = (name: string): Effect.Effect<void, BadRequestErro
     // Already gone: nothing left to remove.
     if (!path) return;
 
+    const entries = yield* Effect.promise(() => readdir(path, { withFileTypes: true }).catch(() => []));
+    // A clone inside it holds its commits itself: they go into the repository it came from
+    // before anything is deleted, and a clone that cannot hand them over stops the removal.
+    for (const entry of entries.filter((e) => e.isDirectory())) {
+      const clone = join(path, entry.name);
+      if ((yield* gitKind(clone)) !== "repository") continue;
+      const source = yield* shSoft(["git", "config", "--local", "--get", "corvi.source"], clone);
+      if (source.code !== 0 || source.stdout.trim() === "") continue;
+      const returned = yield* removeCloneAt(clone).pipe(Effect.result);
+      if (returned._tag === "Failure")
+        return yield* badRequest(`${name}/${entry.name}: ${returned.failure.message}`);
+    }
     // Worktrees inside it stay registered with their repositories after the directory goes, and
     // git then refuses to reuse the name until someone prunes. Ask them first, tidy up after.
-    const entries = yield* Effect.promise(() => readdir(path, { withFileTypes: true }).catch(() => []));
     const repositories = yield* Effect.forEach(
       entries.filter((e) => e.isDirectory()),
       (e) =>

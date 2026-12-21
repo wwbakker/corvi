@@ -26,8 +26,16 @@ export type Change = ChangeWireDto;
 export type CheckoutSpec = CheckoutSpecDto;
 
 /** The record format this version writes. A record without `formatVersion` is read as the
- * current shape; a record carrying more than this is read best-effort and never written. */
-export const FORMAT_VERSION = 2;
+ * current shape; a record carrying more than this is read best-effort and never written.
+ *
+ * Version 3 added a checkout's `kind`. A version 2 record reads unchanged, since a checkout with
+ * no kind is the worktree it always was; the number moved so that a Corvi from before clones does
+ * not write a record that may hold one, and offer to add a worktree where the clone is. */
+export const FORMAT_VERSION = 3;
+
+/** What a `new` checkout is when the product makes one (the wizard, feedback, the command line):
+ * a clone. A spec that names no kind is a worktree, so this is stated, never implied. */
+export const NEW_CHECKOUT_KIND = "clone" satisfies CheckoutSpec["kind"];
 
 /**
  * Where a change stands, as you see it. Kept by hand rather than derived: the tools disagree

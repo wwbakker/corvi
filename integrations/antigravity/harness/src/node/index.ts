@@ -86,6 +86,7 @@ export const antigravity: HarnessImplementation = {
   paneEnvironment: () => ({}),
   profileVariables: () => ({}),
   turns: "typed-into-pane",
+  stateOnMachine: (_env, home) => ({ paths: [join(home, ".gemini")], variables: {} }),
   transcripts: "none",
   globalExtension: {
     name: "antigravity",

@@ -11,7 +11,13 @@ import { endedWell, type CommandFailure, type KeepOpen, type SessionEnd } from "
 import type { OpenAgentSession } from "@corvi/contracts/terminal";
 import type { RawWindow } from "../../integrations/types.ts";
 import { listChanges } from "../../change/server/index.ts";
-import { hostClient, hostRunning, type SessionInfo } from "@corvi/terminals/node/host-connection";
+import { LOCAL_WORKER, type WorkerId } from "@corvi/contracts/runners";
+import {
+  listSessions,
+  workerConnected,
+  workerRunning,
+  type SessionInfo,
+} from "@corvi/terminals/node/workers";
 import { clearStatus, presentStatus, pruneStatuses, statusOf, type AgentStatus } from "./status.ts";
 import { pruneSnapshots, snapshotKey } from "@corvi/terminals/node/snapshots";
 import {
@@ -56,21 +62,26 @@ export const asFailure = (error: unknown): CommandFailure => ({
 const keepsEnded = (keepOpen: KeepOpen | undefined, end: SessionEnd | undefined): boolean =>
   keepOpen === "on-failure" ? end === undefined || !endedWell(end) : keepOpen === true;
 
-/** The host sessions for an owner, grouped into windows. A live session is a pane; a dead one is
- * only included when its window asked to keep one that ended like it (`keep`) *and* the persisted
- * record still lists it (`known`), so a pane the user closed does not reappear as a frozen one. A
- * host that is not running has no sessions; it is not started just to be asked. */
+/** The workers' sessions for an owner, grouped into windows. A live session is a pane; a dead one
+ * is only included when its window asked to keep one that ended like it (`keep`) *and* the
+ * persisted record still lists it (`known`), so a pane the user closed does not reappear as a
+ * frozen one. A worker that is not running has no sessions; it is not started just to be asked. */
+/** The metadata field a session in a container names its container profile in: what says, for a
+ * window found with no record, that it does not run on its worker's host. */
+export const CONTAINER_METADATA = "container";
+
 export const hostLive = async (
   owner: OwnerKey,
   keep: ReadonlyMap<string, KeepOpen | undefined>,
   known: ReadonlySet<string>,
 ): Promise<{ live: LiveWindow[]; sessions: Map<string, SessionInfo> }> => {
   loadClosed();
-  if (!hostRunning()) return { live: [], sessions: new Map() };
-  const client = await hostClient();
-  const sessions = await client.list();
-  pruneClosedSessions(new Set(sessions.map((session) => session.id)));
+  const sessions = await listSessions();
+  // A worker that is not running was not asked: its tombstones wait for it.
+  pruneClosedSessions(new Set(sessions.map((session) => session.id)), workerRunning);
   const grouped = new Map<string, string[]>();
+  const workerOf = new Map<string, WorkerId>();
+  const containerOf = new Map<string, string>();
   const byId = new Map<string, SessionInfo>();
   for (const session of sessions) {
     if (sessionOwnerKey(session) !== owner) continue;
@@ -82,9 +93,17 @@ export const hostLive = async (
     const panes = grouped.get(window) ?? [];
     panes.push(session.id);
     grouped.set(window, panes);
+    workerOf.set(window, session.worker);
+    const container = session.metadata?.[CONTAINER_METADATA];
+    if (container !== undefined) containerOf.set(window, container);
     byId.set(session.id, session);
   }
-  const live: LiveWindow[] = [...grouped].map(([id, panes]) => ({ id, kind: "host" as const, panes }));
+  const live: LiveWindow[] = [...grouped].map(([id, panes]) => ({
+    id,
+    worker: workerOf.get(id)!,
+    panes,
+    ...(containerOf.has(id) ? { backend: "container" as const, container: containerOf.get(id)! } : {}),
+  }));
   return { live, sessions: byId };
 };
 
@@ -157,6 +176,16 @@ export const hostRaw = (
     panes: [...record.panes],
     activePane: record.activePane,
     subagent: (session?.metadata?.subagentId?.trim() ?? "") !== "",
+    ...(record.worker === LOCAL_WORKER && record.backend === "host"
+      ? {}
+      : {
+          runner: {
+            worker: record.worker,
+            backend: record.backend,
+            ...(record.container !== undefined ? { container: record.container } : {}),
+          },
+        }),
+    ...(workerConnected(record.worker) ? {} : { unreachable: true }),
   };
 };
 
@@ -184,7 +213,7 @@ export const listWindowsAsync = (owner: TerminalOwner): Promise<PresentedWindow[
     const key = ownerKey(owner);
     const dir = await dirOf(owner);
     const { live, host } = await liveFor(key);
-    const rebuilt = rebuild(key, live);
+    const rebuilt = rebuild(key, live, workerConnected);
     const presentedPanes = new Map<string, PresentedWindow>();
     const outputs = new Map<string, PaneOutput>();
     for (const record of rebuilt) {
@@ -245,7 +274,7 @@ export const allWindowsAsync = async (): Promise<Record<string, PresentedWindow[
   };
   pruneRegistry(ownerExists);
   pruneOutputMarks(ownerExists);
-  const sessions = hostRunning() ? await (await hostClient()).list() : [];
+  const sessions = await listSessions();
   pruneStatuses(
     new Set(
       sessions.filter((session) => session.alive).map((session) => `${session.id}#${session.incarnation}`),
@@ -323,9 +352,8 @@ export const ENDED_RUN_METADATA = "announceEnd";
  * (a bounded number, none across its own restart). A failed run keeps its window, which speaks for
  * itself; a session ended by a signal was closed, not finished. */
 export const endedRunsAsync = async (): Promise<EndedRun[]> => {
-  if (!hostRunning()) return [];
   const runs: EndedRun[] = [];
-  for (const session of await (await hostClient()).list()) {
+  for (const session of await listSessions()) {
     const label = session.metadata?.[ENDED_RUN_METADATA];
     const key = sessionOwnerKey(session);
     if (session.alive || label === undefined || key === undefined || !endedWell(session)) continue;
@@ -367,10 +395,9 @@ const setupStateOf = (session: SessionInfo): SetupRun["state"] => {
  * ones, and the ended ones it retains (a bounded number, none across its own restart). Running a
  * script again replaces how it ended before. */
 export const setupRunsAsync = async (owner: TerminalOwner): Promise<readonly SetupRun[]> => {
-  if (!hostRunning()) return [];
   const key = ownerKey(owner);
   const latest = new Map<string, SessionInfo>();
-  for (const session of await (await hostClient()).list()) {
+  for (const session of await listSessions()) {
     const script = session.metadata?.[SETUP_METADATA.key];
     if (script === undefined || sessionOwnerKey(session) !== key) continue;
     const before = latest.get(script);

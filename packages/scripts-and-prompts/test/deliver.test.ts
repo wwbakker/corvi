@@ -304,3 +304,31 @@ test("a run of an onCreate script says which setup it is; another script's does 
   );
   expect(plain.started[0]?.options.setup).toBeUndefined();
 });
+
+test("a script's window runs where the script says, and where the request says over that", async () => {
+  const inContainer: Script = { ...command, backend: "container", container: "node" };
+  const said = recording();
+  await Effect.runPromise(deliver(said.sessions, { script: inContainer }));
+  expect(said.started[0]?.options.runner).toEqual({ backend: "container", container: "node" });
+
+  const asked = recording();
+  await Effect.runPromise(deliver(asked.sessions, { script: inContainer, runner: { backend: "host" } }));
+  expect(asked.started[0]?.options.runner).toEqual({ backend: "host" });
+
+  // Nothing said by either: the window is placed by the change and the settings alone.
+  const silent = recording();
+  await Effect.runPromise(deliver(silent.sessions, { script: command }));
+  expect(silent.started[0]?.options.runner).toBeUndefined();
+});
+
+test("a script for the shell you are on refuses to be asked to run elsewhere, and types nothing", async () => {
+  const typed = recording();
+  const result = await Effect.runPromise(
+    Effect.result(
+      deliver(typed.sessions, { script: { ...command, target: "active" }, runner: { container: "node" } }),
+    ),
+  );
+  expect(result._tag).toBe("Failure");
+  expect(JSON.stringify(result)).toContain("target: active");
+  expect(typed.calls).toEqual([]);
+});

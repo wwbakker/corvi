@@ -10,7 +10,8 @@
     "./wait": "./src/node/wait.ts",
     "./timeouts": "./src/node/timeouts.ts",
     "./browser": "./src/node/browser.ts",
-    "./server": "./src/node/server.ts"
+    "./server": "./src/node/server.ts",
+    "./container-runtime": "./src/node/container-runtime.ts"
   },
   "dependencies": {
     "playwright": "^1.65.2"

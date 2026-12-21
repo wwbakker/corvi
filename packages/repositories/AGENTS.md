@@ -3,8 +3,8 @@
 ## Owns
 
 Checkout work on concrete locations: inspecting a checkout, assessing whether removing it would
-destroy anything, provisioning one (a linked worktree or the source checkout in place, with base
-selection), fast-forwarding one, removing one, capturing, discarding and applying its
+destroy anything, provisioning one (a linked worktree, a clone that is a repository of its own, or the source
+checkout in place, with base selection), fast-forwarding one, removing one, capturing, discarding and applying its
 uncommitted work as a patch, and the review tab's git work: its local changes and their diffs,
 committing exactly the chosen paths, and pushing its branch. The Git port and its real adapter, including the status,
 upstream, and integration facts the safety rules rest on.
@@ -29,6 +29,17 @@ presentation, or safety assessment for deletion.
   checks (completion menu, repository editor) read `assessRemoval` too, so there is one rule.
 - The adapter never deletes a checkout; `removeWorktree` exists for completion workflows, and the
   lifecycle workflow calls it only for Corvi-created checkouts after a fresh `assessRemoval`.
+- A clone (`provisionClone`) borrows nothing from its source: its own objects, the source's
+  remotes with the refs the source had, the source's settings and `info/exclude`, and the source
+  itself as the remote `source` (as `origin` when the source has no remote). Its branch follows the
+  rules a worktree's does, read from the source. It writes its source down (`corvi.source`).
+- A change names its base and target as the source repository has them. `checkoutRef` gives the
+  name a checkout has for one: the same in a worktree, and in a clone the source's own branch under
+  the clone's remote for the source. `fetchCloneSource` brings those up to date, from disk.
+- `removeClone` checks that it was handed the top of a repository `provisionClone` made before it
+  does anything, deletes only that, and only after every
+  local branch of it is in the source: under its own name when the source's branch can take it,
+  else under `corvi-kept/`. A clone whose source is gone is refused, not deleted.
 - `assessRemoval` refuses uncommitted changes to tracked files outright, acknowledges untracked
   files (their facts fingerprint the path list) and commits the base cannot prove landed, and names
   the paths it found; an unreadable upstream comparison is not zero ahead.

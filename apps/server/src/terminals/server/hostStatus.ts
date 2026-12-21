@@ -7,15 +7,16 @@
  */
 import type { HostStatusDto } from "@corvi/contracts/api";
 
-import { hostClient, hostOptions, hostRunning } from "@corvi/terminals/node/host-connection";
-import { identityOfOptions, liveHostOwner } from "@corvi/terminals/node/host-client";
-import { identityOf, mismatches } from "@corvi/terminals/node/host-identity";
+import { LOCAL_WORKER } from "@corvi/contracts/runners";
+import { localWorkerOptions, sessionsOf, workerRunning } from "@corvi/terminals/node/workers";
+import { identityOfOptions, liveHostOwner } from "@corvi/workers/node/host-client";
+import { identityOf, mismatches } from "@corvi/workers/node/host-identity";
 import { presentStatus, statusOf } from "./status.ts";
 
 const notRunning: HostStatusDto = { running: false, identity: null, stale: [] };
 
 export const hostStatus = async (): Promise<HostStatusDto> => {
-  const options = hostOptions();
+  const options = localWorkerOptions();
   const owner = liveHostOwner(options.socket);
   if (owner === undefined) return notRunning;
   const identity = identityOf(owner);
@@ -24,10 +25,8 @@ export const hostStatus = async (): Promise<HostStatusDto> => {
   // Asking for the client adopts the host as it is — it never replaces one — so the counts below
   // are the ones a restart would end. A host that died between the two reads is not one to start
   // from a status read, so a missing socket ends the answer here.
-  if (!hostRunning()) return notRunning;
-  const sessions = await hostClient()
-    .then((client) => client.list())
-    .catch(() => []);
+  if (!workerRunning(LOCAL_WORKER)) return notRunning;
+  const sessions = await sessionsOf(LOCAL_WORKER).catch(() => []);
   const live = sessions.filter((session) => session.alive);
   return {
     running: true,

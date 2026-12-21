@@ -167,6 +167,24 @@ export type SkillsSupport = {
 
 export type SkillsFolderFile = { readonly path: string; readonly content: string };
 
+/** A program's own state on a machine: see `HarnessImplementation.stateOnMachine`. */
+export type MachineState = {
+  readonly paths: readonly string[];
+  readonly variables: Readonly<Record<string, string>>;
+};
+
+/** The variables of `env` among `names` that are set, for `MachineState.variables`. */
+export const variablesSet = (
+  env: Readonly<Record<string, string | undefined>>,
+  names: readonly string[],
+): Record<string, string> =>
+  Object.fromEntries(
+    names.flatMap((name) => {
+      const value = env[name];
+      return value === undefined || value === "" ? [] : [[name, value]];
+    }),
+  );
+
 /** Trust for a directory, given before the program opens on it so it does not stop on its own
  * trust question. Never fails: a failure is logged, and the program then asks as it would. */
 export type TrustInput = {
@@ -237,6 +255,16 @@ export type HarnessImplementation = {
         ) => Effect.Effect<TranscriptStore | undefined>;
       }
     | "none";
+
+  // State on a machine.
+  /** Where the program keeps its own state on a machine (its login, its settings, its sessions),
+   * given the machine's own environment, before Corvi changes anything for a pane, and the home
+   * directory. `paths` are the files and directories; `variables` are the ones of that
+   * environment that told the program where they are. A pane that does not run on this machine's
+   * host (a container) is given exactly these paths of the home, at their own places, and those
+   * variables under whatever Corvi sets: the program there is the user's own, and a session it
+   * writes is resumed anywhere. */
+  readonly stateOnMachine: (env: Readonly<Record<string, string | undefined>>, home: string) => MachineState;
 
   // Install health.
   /** Corvi's extension for this program, when it is linked into the program's own plugin

@@ -8,6 +8,12 @@
  * A test answers differently for itself through the harness's overrides; these are what every page
  * reads to draw the shell, the home page and the change.
  */
+import {
+  WorkerId,
+  type RunnerChoicesDto,
+  type WorkerInfoDto,
+  type WorkersResponseDto,
+} from "@corvi/contracts/runners";
 import type { EventLogPageDto } from "@corvi/contracts/event-log";
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
 import type { PromptSummaryDto, ScriptSummaryDto } from "@corvi/contracts/scripts-and-prompts";
@@ -78,6 +84,20 @@ const window: TerminalWindowDto = {
   activePane: WINDOW.pane,
 };
 
+/** This machine's worker on a machine with no container runtime: the host backend alone. */
+export const LOCAL_WORKER_INFO: WorkerInfoDto = {
+  id: WorkerId.make("local"),
+  name: "local",
+  local: true,
+  connected: true,
+  labels: { os: "linux" },
+  backends: ["host"],
+  harnesses: ["pi"],
+  sessions: 1,
+  protocol: 2,
+  differences: [],
+};
+
 /** The windows the change's terminal answers with after a window action (choosing one). */
 export const WINDOWS: readonly TerminalWindowDto[] = [window];
 
@@ -113,6 +133,8 @@ export const settings: SettingsView = {
       port: 4110,
     },
     disabledHarnesses: [],
+    runner: {},
+    containers: {},
     env: {},
     worktreeCopy: [".idea", ".bsp", ".bloop", ".scala-build", ".metals", ".vscode"],
   },
@@ -382,6 +404,12 @@ export const answers: Readonly<Record<string, unknown>> = {
   "/api/pages": { pages: [] } satisfies PagesResponseDto,
   "/api/terminals": { [CHANGE.id]: [window] } satisfies TerminalsResponseDto,
   "/api/terminals/host": { running: false, identity: null, stale: [] } satisfies HostStatusDto,
+  "/api/workers": { workers: [LOCAL_WORKER_INFO] } satisfies WorkersResponseDto,
+  [`/api/changes/${CHANGE.id}/runner`]: {
+    target: {},
+    containers: [],
+    workers: [LOCAL_WORKER_INFO],
+  } satisfies RunnerChoicesDto,
   "/api/remotes/availability": {
     instance: "ui-corvi-test",
     revision: 0,

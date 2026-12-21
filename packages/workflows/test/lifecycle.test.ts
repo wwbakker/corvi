@@ -68,6 +68,7 @@ const link = (
   directoryName: string,
   location: Repository["location"] = "new",
   branch: Repository["branch"] = { kind: "change" },
+  kind?: Repository["kind"],
 ): Repository =>
   new Repository({
     changeId: ChangeId.make("demo"),
@@ -75,6 +76,7 @@ const link = (
     directoryName: DirectoryName.make(directoryName),
     originalLocation: `/sources/${directoryName}`,
     location,
+    ...(kind === undefined ? {} : { kind }),
     branch,
   });
 
@@ -188,6 +190,13 @@ const layerFor = (state: Script): Layer.Layer<ChangeLifecycle> =>
           removeWorktree: (input) => {
             state.calls.push(`remove ${input.worktree}`);
             return Effect.void;
+          },
+          provisionClone: () => Effect.succeed("created" as const),
+          checkoutRef: (input) => Effect.succeed(input.ref),
+          fetchCloneSource: () => Effect.void,
+          removeClone: (input) => {
+            state.calls.push(`return and remove ${input.clone}`);
+            return Effect.succeed([]);
           },
         }),
         Layer.succeed(OperationProgress, {
@@ -826,6 +835,27 @@ test("cancelling with an acknowledgement removes the checkout and lists the loos
     "keep transcripts of /workspace/demo in /workspace/demo/transcripts",
     "transition Cancelled",
   ]);
+});
+
+test("cancelling a change whose checkout is a clone returns its branches before the clone goes", async () => {
+  const state = script({
+    links: [link("created", "new", { kind: "change" }, "clone")],
+    branchCleanup: "kept",
+  });
+  const result = await run(
+    state,
+    Effect.gen(function* () {
+      const service = yield* lifecycle;
+      return yield* service.cancelChange({ changeId: ChangeId.make("demo"), acknowledgements: [] });
+    }),
+  );
+  expect(Result.isSuccess(result)).toBe(true);
+  if (Result.isSuccess(result) && result.success._tag === "Done") {
+    // The branch is in the source repository afterwards, where the cleanup found it and kept it.
+    expect(result.success.loose).toContain("the branch demo is kept in created");
+  }
+  expect(state.calls).toContain("return and remove /workspace/demo/created");
+  expect(state.calls).not.toContain("remove /workspace/demo/created");
 });
 
 test("untracked files are shelved rather than asked about, and the checkout goes", async () => {

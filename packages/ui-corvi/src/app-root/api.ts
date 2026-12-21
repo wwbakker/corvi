@@ -40,6 +40,8 @@ export type RepoState = {
   path: string;
   name: string;
   location: "new" | "original";
+  /** A `new` checkout as a clone or a worktree; none is a worktree. */
+  kind?: "worktree" | "clone";
   branch: { kind: "change" } | { kind: "current" } | { kind: "existing"; name: string };
   base?: string;
   target?: string;
@@ -51,6 +53,8 @@ export type RepoState = {
 export type Selection = {
   path: string;
   location: "new" | "original";
+  /** A `new` checkout as a clone or a worktree; none is a worktree. */
+  kind?: "worktree" | "clone";
   branch: { kind: "change" } | { kind: "current" } | { kind: "existing"; name: string };
   base?: string;
   target?: string;

@@ -7,10 +7,13 @@
  */
 import { Effect } from "effect";
 
-import { RedeemPairingCodeRequestSchema } from "@corvi/contracts/devices";
+import { CreatePairingCodeRequestSchema, RedeemPairingCodeRequestSchema } from "@corvi/contracts/devices";
 import { BadRequestError } from "@corvi/contracts/errors";
 import { deviceViewOf } from "@corvi/configuration/devices";
+import { WorkerId } from "@corvi/contracts/runners";
+import { disconnectRemoteWorker } from "@corvi/terminals/node/workers";
 import { bodyAs, guard, json } from "../capabilities/web.ts";
+import { giveUpWorker } from "../workers/server/handover.ts";
 import { runRoute } from "../capabilities/effect/run.ts";
 import {
   authenticatedDevice,
@@ -38,7 +41,21 @@ export const devicesRoutes = guard({
 
   // Mint a short-lived, single-use pairing code. The settings UI shows it (and, later, a QR).
   "/api/devices/pairing-codes": {
-    POST: () => runRoute(Effect.map(createPairingCode(), (pairing) => json(pairing, 201))),
+    POST: (req) =>
+      runRoute(
+        Effect.gen(function* () {
+          // No body is a code for a device, as it always was.
+          const text = yield* Effect.promise(() => req.text());
+          const body =
+            text.trim() === ""
+              ? {}
+              : yield* bodyAs(
+                  new Request(req.url, { method: "POST", body: text }),
+                  CreatePairingCodeRequestSchema,
+                );
+          return json(yield* createPairingCode(body.role), 201);
+        }),
+      ),
   },
 
   // Exchange a code for a device token. The token is in this response and nowhere else. On the
@@ -100,6 +117,19 @@ export const devicesRoutes = guard({
   },
 
   "/api/devices/:id": {
-    DELETE: (req) => runRoute(Effect.map(revokeDevice(req.params.id), (device) => json({ device }))),
+    // A worker that is revoked is cut off at once, and the changes whose checkouts were on it go
+    // on from the copy last handed over: it will not be let in again to hand them back.
+    DELETE: (req) =>
+      runRoute(
+        Effect.flatMap(revokeDevice(req.params.id), (device) =>
+          device.role !== "worker"
+            ? Effect.succeed(json({ device }))
+            : Effect.promise(async () => {
+                const worker = WorkerId.make(device.id);
+                disconnectRemoteWorker(worker);
+                return json({ device, changes: await giveUpWorker(worker) });
+              }),
+        ),
+      ),
   },
 });

@@ -56,7 +56,7 @@ export function ReposField({
             <li key={r.path}>
               <span className="name">{r.path.split("/").pop()}</span>
               <span className="what">
-                {r.location === "new" ? "new worktree" : "in place"} ·{" "}
+                {r.location !== "new" ? "in place" : r.kind === "clone" ? "new clone" : "new worktree"} ·{" "}
                 {r.branch.kind === "change"
                   ? branchLabel
                   : r.branch.kind === "current"
@@ -83,10 +83,11 @@ export function ReposField({
         <h3>Repositories</h3>
         <p className="hint">
           Select the repositories this change touches. Each one answers two questions: where its checkout
-          lives — a <b>new worktree</b> in the change directory, or the repository's own checkout{" "}
-          <b>in place</b> — and which branch it uses: the change&apos;s own (<code>{branchLabel}</code>), an{" "}
-          <b>existing branch</b>, or the checkout&apos;s <b>current branch</b>. A new branch starts where{" "}
-          <i>starts from</i> says, and a pull request merges into <i>merges into</i>.
+          lives — a <b>new clone</b> or a <b>new worktree</b> in the change directory, or the repository's own
+          checkout <b>in place</b> — and which branch it uses: the change&apos;s own (
+          <code>{branchLabel}</code>), an <b>existing branch</b>, or the checkout&apos;s <b>current branch</b>
+          . A new branch starts where <i>starts from</i> says, and a pull request merges into{" "}
+          <i>merges into</i>.
         </p>
         {/* Mounted only while the dialog is open, so every opening starts the browser over: the
             start directory, and the tree takes the keyboard. */}

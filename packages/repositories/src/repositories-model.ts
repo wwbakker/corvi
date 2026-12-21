@@ -235,6 +235,37 @@ export interface Interface {
     readonly base?: string;
     readonly createMissing: boolean;
   }) => Effect.Effect<void, NotARepository | CheckoutError>;
+  /** Creates the clone the change asked for, on the branch `provisionLinkedWorktree` would attach
+   * or create by the same rules, read from the source: a branch the source has locally starts
+   * where it is there, a remote-only one is tracked, and a missing one is created from `base`. A
+   * destination that is already a repository is left exactly as it is, and said so (`existing`):
+   * its remote refs are then as old as its last fetch, not the source's. */
+  readonly provisionClone: (input: {
+    readonly source: AbsolutePath;
+    readonly directory: AbsolutePath;
+    readonly branch: string;
+    readonly base?: string;
+    readonly createMissing: boolean;
+  }) => Effect.Effect<"created" | "existing", NotARepository | CheckoutError>;
+  /** Removes a clone `provisionClone` made, after putting its branches into the source
+   * repository, so every commit survives as it does when a worktree goes. Refused for anything
+   * that is not such a clone, and when its source is gone: there would be nowhere to keep them. */
+  readonly removeClone: (input: {
+    readonly clone: AbsolutePath;
+  }) => Effect.Effect<readonly Git.ReturnedBranch[], NotARepository | CheckoutError>;
+  /** A ref named as the source repository has it, as the checkout at `directory` has it. A
+   * worktree shares the source's refs, so it is the same name. A clone has it under that name
+   * when it can resolve it (a remote's branch reads the same in both), else as the source's own
+   * branch of that name under the clone's remote for the source. A ref found neither way is
+   * answered unchanged, for git to refuse. Local state only: `fetchCloneSource` first when it
+   * must be current. */
+  readonly checkoutRef: (input: {
+    readonly directory: AbsolutePath;
+    readonly ref: string;
+  }) => Effect.Effect<string, NotARepository | CheckoutError>;
+  /** Bring a clone's copy of its source's own branches up to date. Local, so it needs no network;
+   * nothing to do for a clone whose source is its `origin`, which `fetchRemote` covers. */
+  readonly fetchCloneSource: (clone: AbsolutePath) => Effect.Effect<void, NotARepository | CheckoutError>;
   /** Switches the source checkout itself to the given branch. With `createMissing`, a missing
    * branch is created from `base` (the caller fetches first when that base must be current);
    * without it the branch — local, or remote-only as a tracking branch — is only switched to. A

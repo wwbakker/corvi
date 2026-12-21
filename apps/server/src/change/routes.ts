@@ -35,6 +35,7 @@ import {
   type CorviError,
 } from "@corvi/contracts/errors";
 import { AbsolutePath } from "@corvi/contracts/paths";
+import { RunnerTarget, type RunnerTargetDto } from "@corvi/contracts/runners";
 import { AgentTranscripts, TRANSCRIPTS_DIRECTORY } from "@corvi/agents/transcripts";
 import { agentTranscriptsLayer } from "./lifecycle-layer.ts";
 import { ChangeConflict, ChangeFormatTooNew } from "@corvi/changes/errors";
@@ -97,6 +98,8 @@ const PatchBody = Schema.Struct({
   // The harness selectors: absent leaves the choice alone, null is "Default" (store nothing).
   userHarnessProfile: Schema.optional(Schema.NullOr(Schema.String)),
   subagentHarnessProfile: Schema.optional(Schema.NullOr(Schema.String)),
+  // Where the change's terminals run: absent leaves it alone, null is the workspace's again.
+  runner: Schema.optional(Schema.NullOr(RunnerTarget)),
 });
 
 export const changeRoutes = guard({
@@ -357,6 +360,7 @@ export const patchChange = (
     title?: string;
     userHarnessProfile?: string | null;
     subagentHarnessProfile?: string | null;
+    runner?: RunnerTargetDto | null;
   },
 ): Effect.Effect<Change, CorviError> =>
   Effect.gen(function* () {
@@ -365,7 +369,8 @@ export const patchChange = (
     const stateChanges = body.state !== undefined && body.state !== (observed.state ?? "Implementation");
     const harnessProfileChanges =
       body.userHarnessProfile !== undefined || body.subagentHarnessProfile !== undefined;
-    if (!stateChanges && body.title === undefined && !harnessProfileChanges) return observed;
+    if (!stateChanges && body.title === undefined && !harnessProfileChanges && body.runner === undefined)
+      return observed;
     const updated = yield* Effect.try({
       try: () =>
         applyPatch(observed, {
@@ -375,6 +380,7 @@ export const patchChange = (
           ...(body.subagentHarnessProfile === undefined
             ? {}
             : { subagentHarnessProfile: body.subagentHarnessProfile }),
+          ...(body.runner === undefined ? {} : { runner: body.runner }),
         }),
       catch: changeError,
     });

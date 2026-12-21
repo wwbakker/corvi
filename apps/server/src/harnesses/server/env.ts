@@ -617,6 +617,7 @@ export const openHarnessWindow = (
           harness: launch.key,
           agent: harnessProfile.harness,
           ...(input.resume === undefined ? {} : { agentSession: input.resume }),
+          ...(input.runner === undefined ? {} : { runner: input.runner }),
           // A harness window the user opened is their terminal: it takes the active tab. Its label
           // names it rather than asking for attention either way.
           intent: start.intent,

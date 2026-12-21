@@ -20,7 +20,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { ensureHost, type HostClient } from "@corvi/terminals/node/host-client";
+import { ensureHost, type HostClient } from "@corvi/workers/node/host-client";
 import { makeScreen, type Screen } from "@corvi/terminals/node/screen";
 import { testTempBase } from "@corvi/test-support/temp";
 
@@ -74,7 +74,7 @@ const probe = async (
       command: [...state.command],
       cols: COLS,
       rows: ROWS,
-      env,
+      environment: { inherit: false, set: env },
     });
     client.onData(state.name, listener);
     const attached = await client.attach(state.name, 0);

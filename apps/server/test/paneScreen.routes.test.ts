@@ -58,3 +58,15 @@ test("a window is read as the active one, by its id, and by its pane's", async (
   }
   expect(await statusOf(`${SCREEN}?window=w-nothing`)).toBe(404);
 }, 60_000);
+
+test("a window that cannot run where it was asked is refused with the reason, and none is opened", async () => {
+  const before = (await (await fetch(`${url}/api/changes/${CHANGE}/terminal/windows`)).json()) as unknown[];
+  const refused = await post(`/api/changes/${CHANGE}/terminal/windows`, {
+    action: "new",
+    runner: { worker: "nowhere" },
+  });
+  expect(refused.status).toBe(400);
+  expect(((await refused.json()) as { error: string }).error).toContain('there is no worker "nowhere"');
+  const after = (await (await fetch(`${url}/api/changes/${CHANGE}/terminal/windows`)).json()) as unknown[];
+  expect(after).toHaveLength(before.length);
+}, 60_000);

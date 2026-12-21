@@ -5,6 +5,7 @@ import { connect, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  BackendUnavailableError,
   ensureHost,
   HostClient,
   restartHost,
@@ -24,6 +25,7 @@ import {
   scanTerminal,
   TITLE_CAP,
 } from "../src/node/osc.ts";
+import { sessionEnvironment } from "../src/node/host/host.ts";
 import { parseJobs } from "../src/node/host/jobs.ts";
 import { PROTOCOL, parseRequest, requestIdFrom, requestTypeOf } from "../src/protocol.ts";
 import { testTempDir } from "@corvi/test-support/temp";
@@ -47,38 +49,49 @@ describe("terminal host protocol", () => {
     });
   });
 
-  test("parses session.open and drops a non-string env or metadata rather than the request", () => {
-    const parsed = parseRequest({
-      type: "session.open",
-      id: "s1",
-      command: ["sh", "-i"],
-      cols: 80,
-      env: { A: "1", B: 2 },
-      metadata: { change: "C1" },
-    });
-    expect(parsed).toEqual({
-      type: "session.open",
-      id: "s1",
-      command: ["sh", "-i"],
-      cols: 80,
-      metadata: { change: "C1" },
-    });
+  test("parses session.open, and drops non-string metadata rather than the request", () => {
     const valid = parseRequest({
       type: "session.open",
       id: "s1",
-      env: { A: "1" },
+      command: ["sh", "-i"],
+      cols: 80,
+      environment: { inherit: true, set: { A: "1" }, unset: ["B"] },
+      backend: "host",
       metadata: { change: "C1", window: "W1" },
     });
     expect(valid).toEqual({
       type: "session.open",
       id: "s1",
-      env: { A: "1" },
+      command: ["sh", "-i"],
+      cols: 80,
+      environment: { inherit: true, set: { A: "1" }, unset: ["B"] },
+      backend: "host",
       metadata: { change: "C1", window: "W1" },
     });
     expect(parseRequest({ type: "session.open", id: "s1", metadata: { change: 1 } })).toEqual({
       type: "session.open",
       id: "s1",
     });
+  });
+
+  test("refuses a session.open whose environment or backend it cannot read", () => {
+    // Opening it anyway would run the program with the worker's own environment, or on the host.
+    const open = { type: "session.open", id: "s1" };
+    expect(parseRequest({ ...open, environment: { inherit: false, set: { A: 1 } } })).toBeUndefined();
+    expect(parseRequest({ ...open, environment: { set: { A: "1" } } })).toBeUndefined();
+    expect(parseRequest({ ...open, environment: { inherit: true, set: {}, unset: [1] } })).toBeUndefined();
+    expect(parseRequest({ ...open, backend: "vm" })).toBeUndefined();
+  });
+
+  test("a stated environment is the whole one, or the worker's own with changes over it", () => {
+    const own = { PATH: "/bin", LAUNCHER: "1", KEEP: "yes" };
+    expect(sessionEnvironment(undefined, own)).toEqual(own);
+    expect(sessionEnvironment({ inherit: false, set: { PATH: "/usr/bin" } }, own)).toEqual({
+      PATH: "/usr/bin",
+    });
+    expect(
+      sessionEnvironment({ inherit: true, set: { PATH: "/usr/bin", NEW: "1" }, unset: ["LAUNCHER"] }, own),
+    ).toEqual({ PATH: "/usr/bin", KEEP: "yes", NEW: "1" });
   });
 
   test("rejects a session.open without an id", () => {
@@ -103,7 +116,7 @@ describe("terminal host protocol", () => {
   });
 
   test("carries the protocol version", () => {
-    expect(PROTOCOL).toBe(1);
+    expect(PROTOCOL).toBe(2);
   });
 });
 
@@ -419,6 +432,7 @@ describe("terminal host identity", () => {
     const root = fileURLToPath(new URL("../src/", import.meta.url));
     expect(hostModules().map((path) => path.slice(root.length))).toEqual([
       "node/env.ts",
+      "node/host/container.ts",
       "node/host/host.ts",
       "node/host/jobs.ts",
       "node/host/main.ts",
@@ -516,7 +530,7 @@ describe("terminal host identity", () => {
     const dir = await testTempDir("host-identity-workspace");
     try {
       const entry = join(dir, "main.ts");
-      writeFileSync(entry, 'import { PROTOCOL } from "@corvi/terminals/protocol";\n');
+      writeFileSync(entry, 'import { PROTOCOL } from "@corvi/workers/protocol";\n');
       const protocol = fileURLToPath(new URL("../src/protocol.ts", import.meta.url));
       expect(hostModules(entry)).toEqual([entry, protocol].sort());
     } finally {
@@ -941,6 +955,107 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     } finally {
       server.close();
       await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  test("a host from before `environment` is sent the whole environment as `env`", async () => {
+    const dir = await testTempDir("host-protocol-env");
+    const socketPath = join(dir, "host.sock");
+    writeFileSync(`${socketPath}.token`, "token", { mode: 0o600 });
+    const owner = {
+      pid: process.pid,
+      socket: socketPath,
+      checkout: dir,
+      buildId: "test",
+      protocol: 1,
+      startedAt: new Date().toISOString(),
+    };
+    const opens: Record<string, unknown>[] = [];
+    const server = createServer((socket) => {
+      socket.setEncoding("utf8");
+      let buffer = "";
+      socket.on("data", (chunk: string) => {
+        buffer += chunk;
+        for (;;) {
+          const newline = buffer.indexOf("\n");
+          if (newline === -1) break;
+          const line = buffer.slice(0, newline);
+          buffer = buffer.slice(newline + 1);
+          if (line.trim() === "") continue;
+          const request = JSON.parse(line) as { type: string; requestId?: number };
+          if (request.type === "session.open") opens.push(request);
+          const reply =
+            request.type === "hello"
+              ? { type: "welcome", requestId: request.requestId, owner }
+              : { type: "ok", request: request.type, requestId: request.requestId, owner, opened: true };
+          socket.write(`${JSON.stringify(reply)}\n`);
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+    try {
+      const client = await HostClient.connect(socketPath);
+      try {
+        // It says nothing of itself as a worker: it is this machine's, with the one backend.
+        expect((await client.describe()).worker.backends).toEqual(["host"]);
+        await client.open("s", { cwd: dir, environment: { inherit: false, set: { A: "1" } } });
+        expect(opens).toHaveLength(1);
+        expect(opens[0]?.env).toEqual({ A: "1" });
+        expect(opens[0]?.environment).toBeUndefined();
+        expect(opens[0]?.backend).toBeUndefined();
+        // What it would ignore is refused before it is asked, rather than opened wrongly.
+        await expect(client.open("t", { cwd: dir, backend: "container" })).rejects.toBeInstanceOf(
+          BackendUnavailableError,
+        );
+        await expect(client.open("u", { cwd: dir, environment: { inherit: true, set: {} } })).rejects.toThrow(
+          "too old",
+        );
+        expect(opens).toHaveLength(1);
+      } finally {
+        client.close();
+      }
+    } finally {
+      server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  test("says what it is as a worker, and refuses a backend it does not have", async () => {
+    const fixture = await openHost();
+    try {
+      const { worker } = await fixture.client.describe();
+      expect(worker.backends).toEqual(["host"]);
+      expect(worker.labels).toEqual({ os: process.platform, arch: process.arch });
+      const refused = await fixture.client
+        .open("boxed", { cwd: fixture.dir, command: ["/bin/sh"], backend: "container" })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      expect(refused).toBeInstanceOf(BackendUnavailableError);
+      expect(session(await fixture.client.list(), "boxed")).toBeUndefined();
+    } finally {
+      await closeHost(fixture);
+    }
+  }, 30_000);
+
+  test("opens a session on its own environment with the opener's changes over it", async () => {
+    const fixture = await openHost();
+    try {
+      let output = "";
+      fixture.client.onData("inherit", (data) => {
+        output += data.toString("utf8");
+      });
+      await fixture.client.open("inherit", {
+        cwd: fixture.dir,
+        // PATH is the host's own; HOME is unset; ADDED is the opener's.
+        command: ["/bin/sh", "-c", 'echo "P=${PATH:+set} H=${HOME-unset} A=$ADDED."; sleep 30'],
+        environment: { inherit: true, set: { ADDED: "yes" }, unset: ["HOME"] },
+      });
+      await fixture.client.attach("inherit");
+      await waitFor("the environment to be printed", async () => output.includes("P=set H=unset A=yes."));
+    } finally {
+      await closeHost(fixture);
     }
   }, 30_000);
 

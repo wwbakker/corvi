@@ -7,6 +7,7 @@
  * arrive here, so they cannot disagree about what a checkout is. Reads and removal live in
  * `./checkouts.ts`; this module never sits in its import chain, so nothing cycles.
  */
+import { remoteHomeOf } from "../workers/server/homes.ts";
 import { basename } from "node:path";
 import { Effect } from "effect";
 
@@ -246,6 +247,8 @@ export type ForceReason = { readonly repository: string; readonly text: string }
 const sameSpec = (a: CheckoutSpec, b: CheckoutSpec): boolean =>
   a.path === b.path &&
   a.location === b.location &&
+  // Only a checkout Corvi owns has a kind, and one that names none is a worktree.
+  (a.location !== "new" || (a.kind ?? "worktree") === (b.kind ?? "worktree")) &&
   a.branch.kind === b.branch.kind &&
   (a.branch.kind === "existing" && b.branch.kind === "existing" ? a.branch.name === b.branch.name : true) &&
   (a.base ?? "") === (b.base ?? "") &&
@@ -260,6 +263,13 @@ export const setRepos = (
   CliError | BadRequestError | ChangeConflict | DecodeError | CheckoutRunError
 > =>
   Effect.gen(function* () {
+    // Its checkouts are on another machine: adding or removing one here would act on the
+    // server's older copy.
+    if (remoteHomeOf(change.id) !== undefined)
+      return yield* new BadRequestError({
+        message:
+          "the change's checkouts are on a worker of another machine: end its sessions there (the checkouts then come back by themselves), and change the repositories after that",
+      });
     // Whitespace is nothing, and the same path twice is a double click rather than two
     // repositories: the first mention wins.
     const wanted = [

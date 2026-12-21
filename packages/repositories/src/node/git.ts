@@ -3,8 +3,8 @@
  * Ported from `opencode/packages/core/src/git.ts` and narrowed to the slice's operations.
  * Exit codes are data; only a spawn failure is a `CommandError`.
  */
-import { lstatSync, statSync } from "node:fs";
-import { appendFile, readFile, rm, stat } from "node:fs/promises";
+import { lstatSync, realpathSync, statSync } from "node:fs";
+import { appendFile, copyFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { Effect, Layer } from "effect";
 
@@ -56,6 +56,32 @@ const PATCH_OPTIONS: readonly string[] = [
   "--src-prefix=a/",
   "--dst-prefix=b/",
 ];
+
+/** The remote a clone knows its source repository by, when the source has remotes of its own. */
+const { CLONE_SOURCE_REMOTE } = Git;
+
+/** Where a clone writes down the repository it was made from. */
+const CLONE_SOURCE_KEY = "corvi.source";
+
+/** The `core` settings `git clone` decides for the new repository itself. */
+const CLONE_OWN_CORE = new Set([
+  "core.repositoryformatversion",
+  "core.bare",
+  "core.worktree",
+  "core.logallrefupdates",
+  "core.filemode",
+  "core.ignorecase",
+  "core.precomposeunicode",
+  "core.symlinks",
+]);
+
+/** Whether a setting of the source's own configuration belongs in a clone of it: who commits and
+ * how, its remotes, where its hooks are. Not what describes the source's own files and branches. */
+const copiesToClone = (key: string): boolean => {
+  const section = key.slice(0, key.indexOf("."));
+  if (["branch", "extensions", "submodule", "corvi"].includes(section)) return false;
+  return !CLONE_OWN_CORE.has(key);
+};
 
 /** How many paths one `git clean` names, so a long list stays under the argument limit. */
 const PATHS_PER_COMMAND = 200;
@@ -809,6 +835,260 @@ export const layer: Layer.Layer<Git.Service, never, Command> = Layer.effect(
       yield* expectOk(result, "checkout", repository.worktree, "git switch failed");
     });
 
+    const setUpstream = Effect.fn("Git.sync.setUpstream")(function* (
+      repository: Git.Repository,
+      input: { readonly branch: string; readonly upstream: string },
+    ) {
+      const result = yield* run("checkout", repository.worktree, [
+        "branch",
+        "--quiet",
+        `--set-upstream-to=${input.upstream}`,
+        input.branch,
+      ]);
+      yield* expectOk(result, "checkout", repository.worktree, "git branch --set-upstream-to failed");
+    });
+
+    /** The names of a repository's remotes. */
+    const remoteNames = (repository: Git.Repository): Effect.Effect<string[], Git.OperationError> =>
+      Effect.map(run("discover", repository.worktree, ["remote"]), (result) =>
+        result.stdout
+          .split("\n")
+          .map((name) => name.trim())
+          .filter(Boolean),
+      );
+
+    /** A repository's own configuration (`.git/config`), in file order. */
+    const localConfig = (
+      repository: Git.Repository,
+    ): Effect.Effect<{ key: string; value: string }[], Git.OperationError> =>
+      Effect.map(run("discover", repository.worktree, ["config", "--local", "--list", "-z"]), (result) =>
+        result.exitCode !== 0
+          ? []
+          : result.stdout
+              .split("\0")
+              .filter(Boolean)
+              .map((entry) => {
+                const at = entry.indexOf("\n");
+                // A key written with no value (`[section]\n\tflag`) is git's way to say true;
+                // written back as an empty value it would read as false.
+                return at === -1
+                  ? { key: entry, value: "true" }
+                  : { key: entry.slice(0, at), value: entry.slice(at + 1) };
+              }),
+      );
+
+    const createClone = Effect.fn("Git.clone.create")(function* (input: {
+      readonly source: Git.Repository;
+      readonly directory: AbsolutePath;
+    }) {
+      const { source, directory } = input;
+      const remotes = yield* remoteNames(source);
+      if (remotes.includes(CLONE_SOURCE_REMOTE))
+        return yield* new Git.OperationError({
+          operation: "create",
+          directory: source.worktree,
+          message:
+            `the repository has a remote named ${CLONE_SOURCE_REMOTE}, which a clone needs for ` +
+            `the repository itself: rename that remote, or use a worktree`,
+        });
+      // A source with no remote is the clone's origin: its branches are what the clone's work is
+      // measured against and where a push goes. One with remotes keeps them, and is named apart.
+      const sourceRemote = remotes.length === 0 ? "origin" : CLONE_SOURCE_REMOTE;
+      const cloned = yield* run("create", source.worktree, [
+        "clone",
+        "--quiet",
+        "--local",
+        "--no-checkout",
+        "--origin",
+        sourceRemote,
+        source.worktree,
+        directory,
+      ]);
+      yield* expectOk(cloned, "create", directory, "git clone failed");
+
+      const git = (args: readonly string[], fallback: string): Effect.Effect<void, Git.OperationError> =>
+        Effect.flatMap(run("create", directory, args), (result) =>
+          Effect.asVoid(expectOk(result, "create", directory, fallback)),
+        );
+      const finish = Effect.gen(function* () {
+        // The branch `git clone` made for the source's HEAD is nobody's: a copy of a branch that
+        // lives in the source, which would only go stale here. HEAD is left unborn for the caller.
+        const initial = yield* run("create", directory, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+        if (initial.exitCode === 0 && initial.stdout.trim() !== "")
+          yield* run("create", directory, ["update-ref", "-d", `refs/heads/${initial.stdout.trim()}`]);
+
+        for (const { key, value } of yield* localConfig(source)) {
+          if (copiesToClone(key)) yield* git(["config", "--local", "--add", key, value], "git config failed");
+        }
+        yield* git(["config", "--local", CLONE_SOURCE_KEY, source.worktree], "git config failed");
+        if (remotes.length > 0) {
+          // The remote refs as the source has them, so nothing here needs the network.
+          yield* git(
+            ["fetch", "--quiet", sourceRemote, "+refs/remotes/*:refs/remotes/*", "^refs/remotes/*/HEAD"],
+            "git fetch failed",
+          );
+          for (const remote of remotes) {
+            const head = yield* run("discover", source.worktree, [
+              "symbolic-ref",
+              "--quiet",
+              `refs/remotes/${remote}/HEAD`,
+            ]);
+            if (head.exitCode === 0 && head.stdout.trim() !== "")
+              yield* git(
+                ["symbolic-ref", `refs/remotes/${remote}/HEAD`, head.stdout.trim()],
+                "git symbolic-ref failed",
+              );
+          }
+          // With the source beside them, a branch name is on more than one remote: `origin`'s is
+          // the one a bare `git switch <name>` means.
+          if (remotes.includes("origin"))
+            yield* git(["config", "--local", "checkout.defaultRemote", "origin"], "git config failed");
+        }
+        const exclude = join(source.commonDirectory, "info", "exclude");
+        if (
+          yield* Effect.promise(() =>
+            stat(exclude).then(
+              () => true,
+              () => false,
+            ),
+          )
+        ) {
+          yield* Effect.promise(async () => {
+            await mkdir(join(directory, ".git", "info"), { recursive: true });
+            await copyFile(exclude, join(directory, ".git", "info", "exclude"));
+          });
+        }
+        const repository = yield* discover(directory);
+        if (repository === undefined)
+          return yield* new Git.OperationError({
+            operation: "create",
+            directory,
+            message: "the clone could not be opened",
+          });
+        return { repository, sourceRemote } satisfies Git.CloneInfo;
+      });
+      // `git clone` made the directory (it refuses one that holds anything), so a clone that
+      // cannot be finished is this call's to take away: a half-made one would block the retry.
+      return yield* finish.pipe(
+        Effect.onError(() => Effect.promise(() => rm(directory, { recursive: true, force: true }))),
+      );
+    });
+
+    const cloneSourceOf = Effect.fn("Git.clone.sourceOf")(function* (input: {
+      readonly clone: Git.Repository;
+      readonly directory: AbsolutePath;
+    }) {
+      const refuse = (message: string): Git.OperationError =>
+        new Git.OperationError({ operation: "remove", directory: input.directory, message });
+      // `discover` answers for a directory anywhere inside a repository; a clone is only the top
+      // of one Corvi cloned, whose `.git` is its own.
+      const top = yield* Effect.sync(() => {
+        try {
+          return realpathSync(input.directory) === realpathSync(input.clone.worktree);
+        } catch {
+          return false;
+        }
+      });
+      if (!top) return yield* refuse("not the top of a repository");
+      if (input.clone.gitDirectory !== input.clone.commonDirectory)
+        return yield* refuse("a linked worktree, not a clone");
+      const result = yield* run("discover", input.clone.worktree, [
+        "config",
+        "--local",
+        "--get",
+        CLONE_SOURCE_KEY,
+      ]);
+      const path = result.exitCode === 0 ? result.stdout.replace(/[\r\n]+$/, "") : "";
+      if (path === "") return yield* refuse("not a clone Corvi made");
+      return AbsolutePath.make(path);
+    });
+
+    const returnBranches = Effect.fn("Git.clone.returnBranches")(function* (input: {
+      readonly clone: Git.Repository;
+      readonly source: Git.Repository;
+    }) {
+      const { clone, source } = input;
+      const listed = yield* run("discover", clone.worktree, [
+        "for-each-ref",
+        "--format=%(objectname) %(refname:short)",
+        "refs/heads",
+      ]);
+      yield* expectOk(listed, "discover", clone.worktree, "git for-each-ref failed");
+      const returned: Git.ReturnedBranch[] = [];
+      for (const line of listed.stdout.split("\n").filter(Boolean)) {
+        const at = line.indexOf(" ");
+        const sha = line.slice(0, at);
+        const name = line.slice(at + 1);
+        const ref = `refs/heads/${name}`;
+        const there = yield* run("discover", source.worktree, ["rev-parse", "--verify", "--quiet", ref]);
+        // The source's branch is at the clone's commit, or already past it: nothing to hand over.
+        if (
+          there.exitCode === 0 &&
+          (there.stdout.trim() === sha ||
+            (yield* run("discover", source.worktree, ["merge-base", "--is-ancestor", sha, ref])).exitCode ===
+              0)
+        ) {
+          returned.push({ branch: name, as: name });
+          continue;
+        }
+        // Not forced: the source's branch takes the clone's only when it is new there or behind.
+        const plain = yield* run("checkout", source.worktree, [
+          "fetch",
+          "--quiet",
+          clone.worktree,
+          `${ref}:${ref}`,
+        ]);
+        if (plain.exitCode === 0) {
+          returned.push({ branch: name, as: name });
+          continue;
+        }
+        // The source's branch has commits of its own, or is checked out there: it stays as it is,
+        // and the clone's commits are kept beside it.
+        const kept = `corvi-kept/${name}-${sha.slice(0, 8)}`;
+        const forced = yield* run("checkout", source.worktree, [
+          "fetch",
+          "--quiet",
+          clone.worktree,
+          `+${ref}:refs/heads/${kept}`,
+        ]);
+        yield* expectOk(forced, "checkout", source.worktree, `could not keep ${name} in the repository`);
+        returned.push({ branch: name, as: kept });
+      }
+      // What the clone learned of the remotes since it was made, so the source can tell what
+      // landed. Never forced and never fatal: a ref the source has moved further is left alone.
+      const sourceRemote = (yield* remoteNames(clone)).includes(CLONE_SOURCE_REMOTE)
+        ? CLONE_SOURCE_REMOTE
+        : undefined;
+      if (sourceRemote !== undefined)
+        yield* run("checkout", source.worktree, [
+          "fetch",
+          "--quiet",
+          clone.worktree,
+          "refs/remotes/*:refs/remotes/*",
+          `^refs/remotes/${sourceRemote}/*`,
+          "^refs/remotes/*/HEAD",
+        ]);
+      return returned;
+    });
+
+    const removeClone = Effect.fn("Git.clone.remove")(function* (input: {
+      readonly clone: Git.Repository;
+      readonly directory: AbsolutePath;
+    }) {
+      // Asked again here, so nothing but a clone is ever deleted, whoever calls.
+      yield* cloneSourceOf(input);
+      yield* Effect.tryPromise({
+        try: () => rm(input.directory, { recursive: true, force: true }),
+        catch: (cause) =>
+          new Git.OperationError({
+            operation: "remove",
+            directory: input.directory,
+            message: `could not delete the clone: ${cause instanceof Error ? cause.message : String(cause)}`,
+            cause,
+          }),
+      });
+    });
+
     const listWorktrees = Effect.fn("Git.worktree.list")(function* (repository: Git.Repository) {
       const result = yield* run("discover", repository.worktree, ["worktree", "list", "--porcelain"]);
       yield* expectOk(result, "discover", repository.worktree, "git worktree list failed");
@@ -906,7 +1186,16 @@ export const layer: Layer.Layer<Git.Service, never, Command> = Layer.effect(
       commit: { paths: commitPaths },
       patch: { write: writePatch, applies: patchApplies, apply: applyPatch },
       integration: { proven: integrationProven },
-      sync: { deleteBranch, fetchRemote, push, pullFastForward, mergeFastForwardOnly, switchToBranch },
+      sync: {
+        deleteBranch,
+        fetchRemote,
+        push,
+        pullFastForward,
+        mergeFastForwardOnly,
+        switchToBranch,
+        setUpstream,
+      },
+      clone: { create: createClone, sourceOf: cloneSourceOf, returnBranches, remove: removeClone },
       worktree: { list: listWorktrees, remove, add: addWorktree, discardChanges },
     };
   }),

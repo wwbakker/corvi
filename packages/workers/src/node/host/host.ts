@@ -41,6 +41,9 @@
  *   - **what is in the foreground**: the pty's foreground process group, sampled from `ps` and
  *     cached for a second, so a window can say what is running in it (`gradle`, `nvim`, `pi`)
  *     rather than only the shell it was opened with;
+ *   - **containers**: a session opened on the `container` backend runs in a container of its own
+ *     (`container.ts`), under the same pty. The container goes with its session, and a starting
+ *     host removes the ones an earlier host on its socket left: it does not reattach to them;
  *   - **idle shutdown**: with `idleMs > 0`, once there are no client connections and no live
  *     sessions for that long, the host closes. A live session always keeps it up, and an accepted
  *     connection cancels a pending shutdown.
@@ -49,23 +52,37 @@
  * labels, the agent-status registry, and re-association after a restart.
  */
 import { randomBytes } from "node:crypto";
-import { chmodSync, unlinkSync, writeFileSync } from "node:fs";
-import { createServer, type Server, type Socket } from "node:net";
+import { chmodSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { connect as connectTo, createServer, type Server, type Socket } from "node:net";
 import { spawn, type IPty } from "node-pty";
 import {
   parseRequest,
   requestIdFrom,
   requestTypeOf,
   PROTOCOL,
+  BACKEND_UNAVAILABLE,
   NO_SUCH_SESSION,
   type HostRequest,
   type Owner,
+  type SessionContainer,
+  type SessionEnvironment,
   type SessionInfo,
   type SessionStatus,
+  type WorkerFacts,
 } from "../../protocol.ts";
 import { parseOsc, scanTerminal } from "../osc.ts";
 import { makeJobSampler, type JobSample } from "./jobs.ts";
 import { envNumber } from "../env.ts";
+import {
+  containerLaunch,
+  containerName,
+  detectRuntime,
+  readForeground,
+  removeContainer,
+  removeWorkerContainers,
+  workerLabelOf,
+  type Runtime,
+} from "./container.ts";
 
 const DEFAULT_MAX_BUFFER_BYTES = 4 * 1024 * 1024;
 
@@ -133,6 +150,8 @@ type Session = {
   /** The directory the shell last announced (`OSC 7`), which moves as it `cd`s. Absent until a
    * prompt announces one; `cwd` remains where the session was opened. */
   workingDirectory?: string;
+  /** The container a `container` session runs in, and what was last read from inside it. */
+  readonly container?: SessionContainerState;
   /** Bytes held because they might be the start of a split OSC sequence. */
   oscCarry: Buffer;
   /** Bytes held because a title sequence might have been split across chunks. Only the scanner
@@ -155,6 +174,88 @@ const baseEnv = (): Record<string, string> => {
   return env;
 };
 
+/** The environment a session's program starts with. Stated whole, it is exactly that: the opener
+ * scrubbed its launcher's variables, and merging this process's own back in would reinstate the
+ * keys the scrub removed. Inherited, it is this process's with the opener's changes over it. None
+ * stated is this process's own. */
+export const sessionEnvironment = (
+  environment: SessionEnvironment | undefined,
+  own: Readonly<Record<string, string>>,
+): Record<string, string> => {
+  if (environment === undefined) return { ...own };
+  if (!environment.inherit) return { ...environment.set };
+  const env = { ...own };
+  for (const name of environment.unset ?? []) delete env[name];
+  return { ...env, ...environment.set };
+};
+
+/** A backend this worker does not have, which the opener is told by its code. */
+class BackendUnavailable extends Error {}
+
+type SessionContainerState = {
+  readonly name: string;
+  readonly runtime: Runtime;
+  /** The listener that forwards the session's Corvi API calls, and its socket's path. */
+  readonly api?: { readonly server: Server; readonly socket: string };
+  job?: string;
+  jobAt: number;
+  jobReading: boolean;
+};
+
+/** What this worker is, for a placement: the machine it runs on, and the backends it has. A
+ * container runtime that answers adds `container`. */
+const workerFacts = (runtime: Runtime | undefined): WorkerFacts => ({
+  labels: { os: process.platform, arch: process.arch },
+  backends: runtime === undefined ? ["host"] : ["host", "container"],
+  ...(runtime === undefined ? {} : { runtime: runtime.program }),
+});
+
+/** How long "no runtime answers" stands before it is asked again: a daemon may be started later. */
+const RUNTIME_RECHECK_MS = 30_000;
+/** How long `host.info` waits for a runtime to answer before it describes the worker without one. */
+const INFO_RUNTIME_WAIT_MS = 2_000;
+/** How long a container's foreground program, read from inside it, serves. */
+const CONTAINER_JOB_MS = 1000;
+
+/** Forward every connection on a unix socket to `target` (`host:port`): how a session in a
+ * container, which cannot reach the worker's loopback, reaches Corvi's API. Bytes only: the
+ * requests are the session's own. */
+const forwardApi = (socket: string, targetNow: () => string): Server => {
+  try {
+    unlinkSync(socket);
+  } catch {
+    // none left from before
+  }
+  const server = createServer((client) => {
+    // Asked at each connection: the API moves when its server restarts.
+    const target = targetNow();
+    const at = target.lastIndexOf(":");
+    const host = at === -1 ? "127.0.0.1" : target.slice(0, at);
+    const port = Number(at === -1 ? target : target.slice(at + 1));
+    const upstream = connectTo({ host, port });
+    client.pipe(upstream);
+    upstream.pipe(client);
+    const end = (): void => {
+      client.destroy();
+      upstream.destroy();
+    };
+    client.on("error", end);
+    upstream.on("error", end);
+    client.on("close", end);
+    upstream.on("close", end);
+  });
+  server.on("error", (error) => console.error(`terminal host: api socket ${socket}: ${error.message}`));
+  // The worker's user alone, as its own socket is: the directory it is in is that user's too.
+  server.listen(socket, () => {
+    try {
+      chmodSync(socket, 0o600);
+    } catch {
+      // closed already
+    }
+  });
+  return server;
+};
+
 export const startHost = async (options: HostOptions): Promise<HostHandle> => {
   const socketPath = options.socketPath;
   const checkout = options.checkout ?? process.cwd();
@@ -172,6 +273,52 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
     node: process.versions.node,
     electron: process.versions.electron,
     bun: process.versions.bun,
+  };
+
+  const workerLabel = workerLabelOf(socketPath);
+  let runtime: Runtime | undefined;
+  let runtimeAskedAt = 0;
+  let runtimeAsking: Promise<Runtime | undefined> | undefined;
+  let cleared: Promise<void> | undefined;
+  /** The container runtime, asked for once it is needed. Found, it stays; missing, it is asked for
+   * again after a while. The first time one is found, an earlier host's containers are removed,
+   * which nothing but a container session waits for (`cleared`). */
+  const findRuntime = (): Promise<Runtime | undefined> => {
+    if (runtime !== undefined) return Promise.resolve(runtime);
+    if (runtimeAskedAt !== 0 && Date.now() - runtimeAskedAt < RUNTIME_RECHECK_MS)
+      return Promise.resolve(undefined);
+    runtimeAsking ??= detectRuntime(process.env)
+      .then(async (found) => {
+        runtimeAskedAt = Date.now();
+        if (found !== undefined && runtime === undefined) {
+          runtime = found;
+          cleared = removeWorkerContainers(found, workerLabel).catch(() => undefined);
+        }
+        return runtime;
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        runtimeAsking = undefined;
+      });
+    return runtimeAsking;
+  };
+
+  /** Where Corvi's API is, as a server last said (`host.api`). Until one says, a session's socket
+   * leads where the session was opened with. */
+  let apiTarget: string | undefined;
+
+  /** What goes with a container session when it ends: the container, and its API socket. */
+  const releaseContainer = (state: SessionContainerState | undefined): Promise<void> => {
+    if (state === undefined) return Promise.resolve();
+    if (state.api !== undefined) {
+      state.api.server.close();
+      try {
+        unlinkSync(state.api.socket);
+      } catch {
+        // already gone
+      }
+    }
+    return removeContainer(state.runtime, state.name);
   };
 
   const sessions = new Map<string, Session>();
@@ -266,18 +413,26 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
     }
   };
 
-  const openSession = (
-    id: string,
-    cwd: string,
-    command: readonly string[],
-    cols: number,
-    rows: number,
-    env: Record<string, string> | undefined,
-    metadata: Record<string, string> | undefined,
-  ): { opened: boolean; incarnation: number } => {
+  type OpenInput = {
+    readonly id: string;
+    readonly cwd: string;
+    readonly command: readonly string[];
+    readonly cols: number;
+    readonly rows: number;
+    readonly environment: SessionEnvironment | undefined;
+    readonly metadata: Record<string, string> | undefined;
+  };
+
+  /** The live session an id already has, which an open answers with instead of a second one. */
+  const liveSession = (id: string): { opened: false; incarnation: number } | undefined => {
     const existing = sessions.get(id);
-    if (existing?.alive) return { opened: false, incarnation: existing.incarnation };
-    // Replacing a retained dead id: retire the old session so its late callbacks cannot emit.
+    return existing?.alive ? { opened: false, incarnation: existing.incarnation } : undefined;
+  };
+
+  /** The next incarnation of an id. Replacing a retained dead id retires the old session, so its
+   * late callbacks cannot emit. */
+  const nextIncarnation = (id: string): number => {
+    const existing = sessions.get(id);
     if (existing) {
       existing.retired = true;
       existing.subscribers.clear();
@@ -285,25 +440,107 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
     }
     const incarnation = (incarnations.get(id) ?? 0) + 1;
     incarnations.set(id, incarnation);
-    const [file, ...args] = command;
-    const child = spawn(file ?? "/bin/sh", [...args], {
+    return incarnation;
+  };
+
+  /** The variables every session's program is given whatever its opener says. */
+  const sessionIdentity = (id: string, incarnation: number): Record<string, string> => ({
+    CORVI_SESSION_ID: id,
+    CORVI_SESSION_INCARNATION: String(incarnation),
+  });
+  const identity = (id: string, incarnation: number): Record<string, string> => ({
+    TERM: "xterm-256color",
+    ...sessionIdentity(id, incarnation),
+  });
+
+  const openSession = (input: OpenInput): { opened: boolean; incarnation: number } => {
+    const live = liveSession(input.id);
+    if (live !== undefined) return live;
+    const incarnation = nextIncarnation(input.id);
+    const [file, ...args] = input.command;
+    return startSession(input, incarnation, {
+      file: file ?? "/bin/sh",
+      args,
+      // What a program needs to know about the pane (the image protocol it draws) is in the
+      // environment the server sends: each harness's pane variables.
+      env: { ...sessionEnvironment(input.environment, baseEnv()), ...identity(input.id, incarnation) },
+    });
+  };
+
+  /** Open a session in a container of its own. The image's environment is the base, so only what
+   * the opener set reaches the program, whether or not it asked to inherit: the worker's own
+   * environment is the host's, and means nothing inside. */
+  const openContainerSession = async (
+    input: OpenInput,
+    container: SessionContainer | undefined,
+  ): Promise<{ opened: boolean; incarnation: number }> => {
+    const found = await findRuntime();
+    if (found === undefined) throw new BackendUnavailable("this worker has no container backend");
+    await cleared;
+    if (container === undefined) throw new Error("a container session names its container");
+    // Asked again after the wait: another open of the id may have won it.
+    const live = liveSession(input.id);
+    if (live !== undefined) return live;
+    const incarnation = nextIncarnation(input.id);
+    const name = containerName(workerLabel, input.id, incarnation);
+    const launch = await containerLaunch({
+      runtime: found,
+      name,
+      workerLabel,
+      sessionId: input.id,
+      cwd: input.cwd,
+      command: input.command,
+      user: { uid: process.getuid?.() ?? 0, gid: process.getgid?.() ?? 0 },
+      container,
+      // The opener's terminal type stands: what the image knows is its to say.
+      variables: {
+        ...identity(input.id, incarnation),
+        ...(input.environment?.set ?? {}),
+        ...sessionIdentity(input.id, incarnation),
+      },
+      ownEnvironment: baseEnv(),
+    });
+    const opened = container.api?.target ?? "";
+    const api =
+      container.api === undefined
+        ? undefined
+        : {
+            server: forwardApi(container.api.socket, () => apiTarget ?? opened),
+            socket: container.api.socket,
+          };
+    try {
+      return startSession(input, incarnation, launch, {
+        name,
+        runtime: found,
+        ...(api !== undefined ? { api } : {}),
+        jobAt: 0,
+        jobReading: false,
+      });
+    } catch (error) {
+      // A session that did not start leaves no socket for a later one to find.
+      if (api !== undefined) {
+        api.server.close();
+        rmSync(api.socket, { force: true });
+      }
+      throw error;
+    }
+  };
+
+  const startSession = (
+    input: OpenInput,
+    incarnation: number,
+    launch: { readonly file: string; readonly args: readonly string[]; readonly env: Record<string, string> },
+    container?: SessionContainerState,
+  ): { opened: boolean; incarnation: number } => {
+    const { id, cwd, metadata } = input;
+    const child = spawn(launch.file, [...launch.args], {
       name: "xterm-256color",
       cwd,
-      cols,
-      rows,
+      cols: input.cols,
+      rows: input.rows,
       // Raw bytes, not decoded strings: the pty owns the byte stream and so should we.
       encoding: null,
-      // A caller's env is the whole environment, not an extension of the host's: the server
-      // scrubs the launcher's variables before sending, and merging the host's own env back in
-      // would reinstate exactly the keys the scrub removed.
-      env: {
-        // What a program needs to know about the pane (the image protocol it draws) is in the
-        // environment the server sends: each harness's pane variables.
-        ...(env ?? baseEnv()),
-        TERM: "xterm-256color",
-        CORVI_SESSION_ID: id,
-        CORVI_SESSION_INCARNATION: String(incarnation),
-      },
+      env: launch.env,
     });
     const session: Session = {
       id,
@@ -317,6 +554,7 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
       subscribers: new Set(),
       waitingFor: new Set(),
       alive: true,
+      ...(container !== undefined ? { container } : {}),
       oscCarry: Buffer.alloc(0),
       titleCarry: Buffer.alloc(0),
       ...(metadata !== undefined ? { metadata } : {}),
@@ -361,6 +599,8 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
       session.signal = sig;
       session.exitedAt = new Date().toISOString();
       session.status = undefined;
+      // The client is gone; the container may not be (a client that was killed leaves it running).
+      void releaseContainer(session.container);
       touch();
       for (const connection of session.subscribers) {
         send(connection.socket, {
@@ -429,10 +669,29 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
   /** The last `ps` sample, and the one read in flight, shared by every session read. */
   const sampleJobs = makeJobSampler();
 
+  /** A container's foreground program is read inside it, which `ps` here cannot see: the last
+   * answer serves, and a stale one starts the next read without anything waiting for it. */
+  const containerJob = (state: SessionContainerState): string | undefined => {
+    if (!state.jobReading && Date.now() - state.jobAt >= CONTAINER_JOB_MS) {
+      state.jobReading = true;
+      void readForeground(state.runtime, state.name)
+        .then((job) => {
+          state.job = job;
+        })
+        .finally(() => {
+          state.jobAt = Date.now();
+          state.jobReading = false;
+        });
+    }
+    return state.job;
+  };
+
   /** What one session's terminal is running in the foreground. A dead session has no job: its pid
    * may already belong to someone else. */
   const jobOf = (session: Session, sample: JobSample | undefined): string | undefined => {
-    if (!session.alive || sample === undefined) return undefined;
+    if (!session.alive) return undefined;
+    if (session.container !== undefined) return containerJob(session.container);
+    if (sample === undefined) return undefined;
     const group = sample.foregroundOf.get(session.pty.pid);
     return group === undefined ? undefined : sample.nameOfGroup.get(group);
   };
@@ -490,8 +749,17 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
         send(connection.socket, { type: "welcome", requestId: request.requestId, owner });
         return;
       }
+      case "host.api":
+        apiTarget = request.target;
+        respond(connection, request, {});
+        return;
       case "host.info":
-        respond(connection, request, { owner });
+        // Bounded well under a client's patience: a runtime whose daemon is slow to answer is
+        // reported once it has, and never keeps a server from its host sessions.
+        void Promise.race([
+          findRuntime(),
+          new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), INFO_RUNTIME_WAIT_MS)),
+        ]).then((found) => respond(connection, request, { owner, worker: workerFacts(found ?? runtime) }));
         return;
       case "host.shutdown": {
         // Reply, let the write drain, then tear down: the client can read the answer first.
@@ -508,21 +776,33 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
         setTimeout(finish, 250);
         return;
       }
-      case "session.open":
-        respond(
-          connection,
-          request,
-          openSession(
-            request.id,
-            request.cwd ?? checkout,
-            request.command ?? ["/bin/sh"],
-            request.cols ?? 80,
-            request.rows ?? 24,
-            request.env,
-            request.metadata,
-          ),
+      case "session.open": {
+        const input: OpenInput = {
+          id: request.id,
+          cwd: request.cwd ?? checkout,
+          command: request.command ?? ["/bin/sh"],
+          cols: request.cols ?? 80,
+          rows: request.rows ?? 24,
+          environment: request.environment,
+          metadata: request.metadata,
+        };
+        if (request.backend !== "container") {
+          respond(connection, request, openSession(input));
+          return;
+        }
+        void openContainerSession(input, request.container).then(
+          (opened) => respond(connection, request, opened),
+          (error: unknown) =>
+            fail(
+              connection,
+              request,
+              request.type,
+              error instanceof Error ? error.message : String(error),
+              error instanceof BackendUnavailable ? BACKEND_UNAVAILABLE : undefined,
+            ),
         );
         return;
+      }
       case "session.attach": {
         if (!sessions.has(request.id)) {
           fail(connection, request, request.type, `no such session: ${request.id}`, NO_SUCH_SESSION);
@@ -576,6 +856,8 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
           } catch {
             // already gone
           }
+          // Killing the runtime's client does not stop what it started.
+          void releaseContainer(session.container);
         }
         respond(connection, request);
         return;
@@ -605,14 +887,19 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
       clearTimeout(idleTimer);
       idleTimer = undefined;
     }
+    const containers: Promise<void>[] = [];
     for (const session of sessions.values()) {
       try {
         session.pty.kill();
       } catch {
         // already gone
       }
+      if (session.alive) containers.push(releaseContainer(session.container));
     }
     sessions.clear();
+    // A container dies with its worker: waited for, because nothing removes it once this is gone
+    // but the next host on this socket.
+    await Promise.all(containers);
     for (const connection of connections) connection.socket.destroy();
     connections.clear();
     await new Promise<void>((resolve) => (server === undefined ? resolve() : server.close(() => resolve())));

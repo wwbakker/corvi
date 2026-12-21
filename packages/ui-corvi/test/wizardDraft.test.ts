@@ -27,7 +27,7 @@ test("a filled draft becomes the creation the route takes", () => {
       branch: "PROJ-1-the-thing",
       plan: "# The thing\n\nthe starting plan",
       repos: [
-        { path: "/repos/a", location: "new", branch: { kind: "change" } },
+        { path: "/repos/a", location: "new", kind: "clone", branch: { kind: "change" } },
         { path: "/repos/b", location: "original", branch: { kind: "change" }, base: "origin/main" },
       ],
       payloads: { jira: { key: "PROJ-1" } },
@@ -46,7 +46,8 @@ test("a filled draft becomes the creation the route takes", () => {
     plan: "# The thing\n\nthe starting plan",
     workspace: "workspace-a",
     checkouts: [
-      { path: "/repos/a", location: "new", branch: { kind: "change" } },
+      // The kind the picker chose goes with it: dropped, the server would make a worktree.
+      { path: "/repos/a", location: "new", kind: "clone", branch: { kind: "change" } },
       {
         path: "/repos/b",
         location: "original",

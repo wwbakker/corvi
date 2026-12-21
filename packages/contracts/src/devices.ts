@@ -9,11 +9,18 @@
  */
 import { Schema } from "effect";
 
+/** What a paired machine may do with its token. Absent is a device a person uses: the page, the
+ * command line, another Corvi's gateway. A `worker` runs sessions for this server, and its token is
+ * accepted on the worker connection and nowhere else. */
+export const DeviceRoleSchema = Schema.Literals(["worker"]);
+export type DeviceRole = typeof DeviceRoleSchema.Type;
+
 /** One paired device as it is stored in the config file. */
 export const DeviceSchema = Schema.Struct({
   id: Schema.String,
   /** What the user called this machine when pairing. */
   name: Schema.String,
+  role: Schema.optional(DeviceRoleSchema),
   /** SHA-256 of the device token. Never handed to a list or read route. */
   tokenHash: Schema.String,
   createdAt: Schema.String,
@@ -28,6 +35,7 @@ export type DeviceDto = typeof DeviceSchema.Type;
 export const DeviceViewSchema = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
+  role: Schema.optional(DeviceRoleSchema),
   createdAt: Schema.String,
   lastSeenAt: Schema.optional(Schema.String),
   revokedAt: Schema.optional(Schema.String),
@@ -46,6 +54,13 @@ export const PairingCodeResponseSchema = Schema.Struct({
   expiresAt: Schema.String,
 });
 export type PairingCodeResponseDto = typeof PairingCodeResponseSchema.Type;
+
+/** What a pairing code is made for: absent, a device; `worker`, a machine that runs sessions. The
+ * role is the code's, so whoever redeems it cannot choose another. */
+export const CreatePairingCodeRequestSchema = Schema.Struct({
+  role: Schema.optional(DeviceRoleSchema),
+});
+export type CreatePairingCodeRequestDto = typeof CreatePairingCodeRequestSchema.Type;
 
 /** What redeeming a pairing code sends back. */
 export const RedeemPairingCodeRequestSchema = Schema.Struct({
@@ -93,5 +108,8 @@ export type DevicesResponseDto = typeof DevicesResponseSchema.Type;
 /** What revoking a device answers: the device as it now stands. */
 export const RevokeDeviceResponseSchema = Schema.Struct({
   device: DeviceViewSchema,
+  /** For a worker: the changes whose checkouts were on it, which go on from the copy last handed
+   * over to the server. */
+  changes: Schema.optional(Schema.Array(Schema.String)),
 });
 export type RevokeDeviceResponseDto = typeof RevokeDeviceResponseSchema.Type;

@@ -3,6 +3,7 @@
  *
  * The client names a script or a prompt by key and never sends or receives its text: a prompt is
  * pasted and a script is run where the file said, and the words stay on the machine. */
+import { RunnerTarget } from "./runners.ts";
 import { Schema } from "effect";
 
 import { ConfigFileSourceSchema } from "./configFiles.ts";
@@ -42,6 +43,9 @@ export const RunRequestSchema = Schema.Struct({
   key: Schema.String,
   /** The window the menu was opened on (its backing session id): `target: active` means this one. */
   window: Schema.optional(Schema.String),
+  /** For a script that starts a window: where that window is asked to run, over the script's own
+   * word. */
+  runner: Schema.optional(RunnerTarget),
 });
 export type RunRequestDto = typeof RunRequestSchema.Type;
 

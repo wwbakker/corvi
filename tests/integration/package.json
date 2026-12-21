@@ -28,6 +28,8 @@
     "@corvi/test-support": "workspace:*",
     "@corvi/ui-corvi": "workspace:*",
     "@corvi/ui-terminal": "workspace:*",
-    "@corvi/web": "workspace:*"
+    "@corvi/web": "workspace:*",
+    "@corvi/worker": "workspace:*",
+    "@corvi/workers": "workspace:*"
   }
 }

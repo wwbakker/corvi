@@ -16,7 +16,8 @@ import { fs, messageOf, shSoft } from "../capabilities/effect/support.ts";
 import { changeDir } from "./server/store.ts";
 import { CheckoutRemovalFailed } from "./errors.ts";
 import { preserveCheckoutExtensionLinks } from "./server/extensions.ts";
-import { existingBranch, removalSafety } from "./repositories-layer.ts";
+import { isCloneCheckout } from "@corvi/contracts/changes";
+import { existingBranch, refInCheckout, removalSafety, removeCloneAt } from "./repositories-layer.ts";
 
 /** One worktree, as dashboard and checkout readers inspect it. */
 export type WorktreeEntry = {
@@ -60,13 +61,18 @@ const cheaplyIntegrated = (repo: string, branch: string, base: string): Effect.E
     return yield* cherryInMain(repo, branch, base);
   });
 
-/** Whether `branch` adds nothing to `base`, by the cheap proofs alone (ancestry + cherry). */
+/** Whether `branch` adds nothing to `base`, by the cheap proofs alone (ancestry + cherry). `repo`
+ * is where the branch is: a change's clone has `base` under the name `refInCheckout` gives it. */
 export const contentInMain = (
   repo: string,
   branch: string,
   base: string | undefined,
 ): Effect.Effect<boolean> =>
-  base ? Effect.map(cheaplyIntegrated(repo, branch, base), (proof) => proof === true) : Effect.succeed(false);
+  base
+    ? Effect.flatMap(refInCheckout(repo, base), (ref) =>
+        Effect.map(cheaplyIntegrated(repo, branch, ref), (proof) => proof === true),
+      )
+    : Effect.succeed(false);
 
 const mergeAddsNothing = (repo: string, branch: string, base: string): Effect.Effect<boolean> =>
   Effect.gen(function* () {
@@ -122,7 +128,7 @@ export const branchNameOf = (
 ): Effect.Effect<string | undefined> => {
   if (spec?.branch.kind === "existing")
     return Effect.map(
-      resolved ? Effect.succeed(resolved.selected) : existingBranch(repo, spec.branch.name),
+      resolved ? Effect.succeed(resolved.selected) : existingBranchFor(change, repo, spec.branch.name),
       (selected) => selected?.branch,
     );
   const effective = effectiveBranchOf(change.branch, spec?.branch ?? { kind: "change" });
@@ -232,40 +238,43 @@ const policyDefaultBranch = (repo: string): Effect.Effect<string | undefined> =>
     (found) => found !== undefined && found.startsWith("origin/"),
   );
 
+/** The ref this change's work in `repo` is measured from, as its checkout has it: the base the
+ * change chose, or the default branch where git knows the change's branch (`gitHomeFor`). */
 export const baseFor = (change: Change, repo: string): Effect.Effect<string | undefined> =>
-  Effect.suspend(() => {
-    const chosen = specFor(change, repo)?.base;
-    return chosen !== undefined ? Effect.succeed(chosen) : defaultBranch(repo);
+  Effect.gen(function* () {
+    const home = yield* gitHomeFor(change, repo);
+    const base = specFor(change, repo)?.base ?? (yield* defaultBranch(home));
+    return base !== undefined && home !== repo ? yield* refInCheckout(home, base) : base;
   });
 
+/** What the change's work in `repo` merges into, named as the change's record names it (a pull
+ * request's base is taken from it): git reads it in a clone through `refInCheckout`. */
 export const targetFor = (change: Change, repo: string): Effect.Effect<string | undefined> =>
-  Effect.suspend(() => {
+  Effect.gen(function* () {
     const spec = specFor(change, repo);
     const chosen = spec ? targetOf(spec) : undefined;
-    return chosen !== undefined ? Effect.succeed(chosen) : defaultBranch(repo);
+    return chosen ?? (yield* defaultBranch(yield* gitHomeFor(change, repo)));
   });
 
-const landingRefFor = (change: Change, repo: string): Effect.Effect<string | undefined> =>
+const landingRefIn = (home: string, spec: CheckoutSpec | undefined): Effect.Effect<string | undefined> =>
   Effect.suspend(() => {
-    const spec = specFor(change, repo);
     const chosen = spec ? targetOf(spec) : undefined;
-    return chosen !== undefined ? Effect.succeed(chosen) : policyDefaultBranch(repo);
+    return chosen !== undefined ? Effect.succeed(chosen) : policyDefaultBranch(home);
   });
 
-const refreshTargetFor = (
-  change: Change,
-  repo: string,
-  spec: CheckoutSpec | undefined = specFor(change, repo),
+const refreshTargetIn = (
+  home: string,
+  spec: CheckoutSpec | undefined,
   resolved?: ResolvedBranch,
 ): Effect.Effect<string | undefined> =>
   Effect.gen(function* () {
     if (spec === undefined) return undefined;
     const existingRemoteRef =
       spec.branch.kind === "existing"
-        ? (resolved ? resolved.selected : yield* existingBranch(repo, spec.branch.name))?.remoteRef
+        ? (resolved ? resolved.selected : yield* existingBranch(home, spec.branch.name))?.remoteRef
         : undefined;
     const def =
-      spec.branch.kind === "change" && spec.base === undefined ? yield* policyDefaultBranch(repo) : undefined;
+      spec.branch.kind === "change" && spec.base === undefined ? yield* policyDefaultBranch(home) : undefined;
     return freshnessTargetOf({
       branch: spec.branch,
       base: spec.base,
@@ -274,14 +283,41 @@ const refreshTargetFor = (
     });
   });
 
-/** The branch a change's checkout of `repo` was made on, when it is an existing one, as it resolves now. */
-const selectionFor = (
-  repo: string,
+/** The branch a change's checkout was made on, when it is an existing one, as it resolves now
+ * where git knows the change's branch (`gitHomeFor`). */
+const selectionIn = (
+  home: string,
   spec: CheckoutSpec | undefined,
 ): Effect.Effect<ResolvedBranch | undefined> =>
   spec?.branch.kind === "existing"
-    ? Effect.map(existingBranch(repo, spec.branch.name), (selected) => ({ selected }))
+    ? Effect.map(existingBranch(home, spec.branch.name), (selected) => ({ selected }))
     : Effect.succeed(undefined);
+
+/** An existing branch a change's spec names for `repo`, as it resolves where git knows the change's
+ * branch: in a clone the branch is the clone's, whatever the source has done with its own since. */
+export const existingBranchFor = (
+  change: Change,
+  repo: string,
+  name: string,
+): Effect.Effect<ExistingBranch | undefined> =>
+  Effect.flatMap(gitHomeFor(change, repo), (home) => existingBranch(home, name));
+
+/** The clone this change has of `repo`, when it is there and on a branch: a directory with a `.git`
+ * of its own at the worktree's place. The source repository knows nothing of it, so it is found
+ * where it was made. */
+const cloneAt = (path: string): Effect.Effect<ReturnType<typeof parseWorktrees>[number] | undefined> =>
+  Effect.gen(function* () {
+    const own = yield* fs(() =>
+      lstat(join(path, ".git")).then(
+        (found) => found.isDirectory(),
+        () => false,
+      ),
+    );
+    if (!own) return undefined;
+    const head = yield* shSoft(["git", "symbolic-ref", "--quiet", "--short", "HEAD"], path);
+    const branch = head.code === 0 ? head.stdout.trim() : "";
+    return branch === "" ? undefined : { path, branch };
+  });
 
 /** Where git has this change's branch in `repo` checked out, with nothing read of what is in it. */
 const worktreeFor = (
@@ -291,6 +327,13 @@ const worktreeFor = (
   selection: ResolvedBranch | undefined,
 ): Effect.Effect<ReturnType<typeof parseWorktrees>[number] | undefined> =>
   Effect.gen(function* () {
+    if (spec !== undefined && isCloneCheckout(spec)) {
+      // As with a worktree, a clone that was switched to another branch is not this change's
+      // checkout of its branch.
+      const clone = yield* cloneAt(worktreePath(change, repo));
+      const expected = yield* branchNameOf(change, repo, spec, selection);
+      return clone !== undefined && clone.branch === expected ? clone : undefined;
+    }
     const worktrees = parseWorktrees(
       (yield* shSoft(["git", "worktree", "list", "--porcelain"], repo)).stdout,
     );
@@ -307,20 +350,26 @@ export const entryFor = (
 ): Effect.Effect<WorktreeEntry | undefined> =>
   Effect.gen(function* () {
     const spec = specFor(change, repo);
+    // A clone's branch is in the clone, and so are the refs it is found by and proven against.
+    const home = yield* gitHomeFor(change, repo);
     const selection: ResolvedBranch | undefined =
-      spec?.branch.kind === "existing" && resolved ? resolved : yield* selectionFor(repo, spec);
+      spec?.branch.kind === "existing" && resolved ? resolved : yield* selectionIn(home, spec);
     const found = yield* worktreeFor(change, repo, spec, selection);
     if (!found) return undefined;
 
+    // The change names its refs as the source repository has them; a clone reads them as its own.
+    const here = (ref: string | undefined): Effect.Effect<string | undefined> =>
+      ref !== undefined && home !== repo ? refInCheckout(home, ref) : Effect.succeed(ref);
     const [status, target, freshnessTarget] = yield* Effect.all([
       shSoft(["git", "status", "--porcelain=v2", "--branch"], found.path),
-      landingRefFor(change, repo),
-      refreshTargetFor(change, repo, spec, selection),
+      landingRefIn(home, spec),
+      Effect.flatMap(refreshTargetIn(home, spec, selection), here),
     ]);
     const tree = parseStatus(status.stdout);
     const ownRefs = new Set([found.branch, `origin/${found.branch}`, selection?.selected?.remoteRef]);
     const provesSomething = target !== undefined && !ownRefs.has(target);
-    const proven = provesSomething ? yield* cheaplyIntegrated(repo, found.branch, target) : undefined;
+    const landing = provesSomething ? yield* here(target) : undefined;
+    const proven = landing !== undefined ? yield* cheaplyIntegrated(home, found.branch, landing) : undefined;
     const base_state = freshnessTarget
       ? yield* baseDivergence(found.path, freshnessTarget, found.branch)
       : undefined;
@@ -340,7 +389,12 @@ export const entryFor = (
 export const checkoutFor = (change: Change, repo: string): Effect.Effect<string | undefined> =>
   Effect.gen(function* () {
     const spec = specFor(change, repo);
-    return (yield* worktreeFor(change, repo, spec, yield* selectionFor(repo, spec)))?.path;
+    // Only a named existing branch is resolved, so only it asks where git knows the branch.
+    const selection =
+      spec?.branch.kind === "existing"
+        ? yield* selectionIn(yield* gitHomeFor(change, repo), spec)
+        : undefined;
+    return (yield* worktreeFor(change, repo, spec, selection))?.path;
   });
 
 /** Symlink an in-place repository into the change directory so the directory shows every repo. */
@@ -424,8 +478,19 @@ export const repoStates = (
     { concurrency: "unbounded" },
   );
 
-/** Drop a checkout: unlink an in-place repository, or remove a linked worktree and delete its
- * Corvi-created branch when its content is provably in the default branch. A global agent
+/** Where git knows this change's branch for `repo` and the remote refs it is measured against:
+ * the change's clone, which has its own, or the source repository, whose refs a worktree shares.
+ * A clone that is not there answers the source, where its branch is once it was returned. */
+export const gitHomeFor = (change: Change, repo: string): Effect.Effect<string> =>
+  Effect.gen(function* () {
+    const spec = specFor(change, repo);
+    if (spec === undefined || !isCloneCheckout(spec)) return repo;
+    return (yield* cloneAt(worktreePath(change, repo)))?.path ?? repo;
+  });
+
+/** Drop a checkout: unlink an in-place repository, or remove a linked worktree or a clone and
+ * delete its Corvi-created branch when its content is provably in the default branch. A clone's
+ * branches are put into the source repository before it goes. A global agent
  * extension linked into the worktree is repointed first (`preserveCheckoutExtensionLinks`); the
  * answer is what that said — a repoint, or a link a development instance leaves to dangle — one
  * sentence each, named by the checkout, for the caller's result. A removal that fails after that
@@ -446,7 +511,11 @@ export const removeWorktree = (
       return [];
     }
     const notes = (yield* preserveCheckoutExtensionLinks(path)).map((note) => `${basename(path)}: ${note}`);
-    yield* shOrThrow(["git", "worktree", "remove", "--force", path], repo).pipe(
+    const removal: Effect.Effect<unknown, { readonly message: string }> =
+      spec !== undefined && isCloneCheckout(spec)
+        ? removeCloneAt(path)
+        : shOrThrow(["git", "worktree", "remove", "--force", path], repo);
+    yield* removal.pipe(
       Effect.mapError((error) => new CheckoutRemovalFailed({ message: error.message, notes })),
     );
     if (spec?.branch.kind !== "change") return notes;

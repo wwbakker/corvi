@@ -5,6 +5,7 @@ import type {
   CardInfoDto,
   DirectoryListingDto,
   RecentRepositoriesDto,
+  RepoStateDto,
 } from "@corvi/contracts/api";
 import { budget, until } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
@@ -18,7 +19,7 @@ import { CHANGE, type FakeHandler } from "./page/server.ts";
  * the way through the dialog. The fake lists three directories, two of them repositories, and the
  * change has none yet.
  */
-const { usable, open } = await usePageHarness("repo-browser");
+const { usable, open, fake } = await usePageHarness("repo-browser");
 
 const REPOS = "/home/me/repos";
 
@@ -348,12 +349,13 @@ test.skipIf(!usable)(
     ).toEqual(["Checkout", "Branch", "Starts from", "Merges into"]);
     expect(await selection.locator(".field .info[title]").count()).toBe(4);
 
-    // The two questions, as the selects say them — and where the row starts: a worktree on the
+    // The two questions, as the selects say them — and where the row starts: a clone on the
     // change's own branch.
     const location = selection.locator("select").nth(0);
     const branchKind = selection.locator("select").nth(1);
-    expect(await location.inputValue()).toBe("new");
+    expect(await location.inputValue()).toBe("clone");
     expect((await location.locator("option").allInnerTexts()).map((s) => s.trim())).toEqual([
+      "New clone",
       "New worktree",
       "In place",
     ]);
@@ -395,8 +397,71 @@ test.skipIf(!usable)(
     expect(await selection.locator("select.target").count()).toBe(1);
 
     // Going back to a worktree cannot keep it: the row falls back to the change's own branch.
-    await location.selectOption("new");
+    await location.selectOption("worktree");
     expect(await branchKind.inputValue()).toBe("change");
   },
   60_000,
+);
+
+test.skipIf(!usable)(
+  "the editor keeps a clone a clone, and switching it to a worktree is an edit of its own",
+  async () => {
+    const repos = `/api/changes/${CHANGE.id}/repos`;
+    const alpha: RepoStateDto = {
+      path: `${REPOS}/alpha`,
+      name: "alpha",
+      location: "new",
+      kind: "clone",
+      branch: { kind: "change" },
+      base: "main",
+      target: "main",
+    };
+    const page = await open(`/changes/${CHANGE.id}/dashboard`, {
+      answers: {
+        [`/api/changes/${CHANGE.id}/cards`]: [
+          { name: "git", title: "Local changes", perRepo: true, column: "right", editable: true },
+        ] satisfies CardInfoDto[],
+        [repos]: [alpha],
+      },
+      handle: (request) =>
+        request.method === "POST" && request.path === repos
+          ? { change: CHANGE, provision: [], refresh: [], notes: [] }
+          : repositories()(request),
+    });
+    await openBrowser(page);
+    const dialog = page.locator("dialog[open]");
+    const selection = dialog.locator(".selected-pane li.selection");
+    await selection.first().waitFor();
+    // The change's checkout is shown as what it is, and nothing is an edit yet.
+    expect(await selection.locator("select").nth(0).inputValue()).toBe("clone");
+    const ok = dialog.locator(".dialog-actions button.primary");
+    expect(await ok.isDisabled()).toBe(true);
+
+    // Another kind of checkout is the repository set up again, so it is an edit — and back is none.
+    await selection.locator("select").nth(0).selectOption("worktree");
+    await until(() => ok.isDisabled(), false, budget(10_000));
+    expect(await dialog.locator("p.hint").first().innerText()).toContain("1 to add, 0 to remove");
+    await selection.locator("select").nth(0).selectOption("clone");
+    await until(() => ok.isDisabled(), true, budget(10_000));
+
+    // Adding a second repository sends the first as the clone it is: left out, the server would
+    // take the clone down and make a worktree in its place.
+    await row(page, `${REPOS}/beta`).click();
+    await page.keyboard.press("Enter");
+    await until(() => chosen(page), 2, budget(10_000));
+    await ok.click();
+    await until(
+      async () => fake().requests.some((r) => r.method === "POST" && r.path === repos),
+      true,
+      budget(10_000),
+    );
+    const sent = fake().requests.find((r) => r.method === "POST" && r.path === repos)!.body as {
+      checkouts: { path: string; location: string; kind?: string }[];
+    };
+    expect(sent.checkouts.map((c) => [c.path, c.location, c.kind])).toEqual([
+      [`${REPOS}/alpha`, "new", "clone"],
+      [`${REPOS}/beta`, "new", "clone"],
+    ]);
+  },
+  120_000,
 );

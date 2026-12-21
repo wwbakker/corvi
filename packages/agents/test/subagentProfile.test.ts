@@ -224,3 +224,17 @@ test("a name stands for a profile by its key, or by a bare id that one profile h
   expect(findSubagentProfile(discovery, "builtin:planner")).toEqual({ kind: "none" });
   expect(findSubagentProfile(discovery, "nope")).toEqual({ kind: "none" });
 });
+
+test("a profile can name the backend and the container profile its subagents run in", () => {
+  const parsed = parseSubagentProfileFile("---\nlabel: X\nbackend: container\ncontainer: node\n---\nbody");
+  if (Result.isFailure(parsed)) throw new Error(parsed.failure.reasons.join("; "));
+  expect(parsed.success.backend).toBe("container");
+  expect(parsed.success.container).toBe("node");
+  const plain = parseSubagentProfileFile("---\nlabel: X\n---\nbody");
+  expect(Result.isSuccess(plain) && "backend" in plain.success).toBe(false);
+  const bad = parseSubagentProfileFile("---\nlabel: X\nbackend: vm\ncontainer: ''\n---\nbody");
+  expect(Result.isFailure(bad) && bad.failure.reasons).toEqual([
+    "backend: host or container",
+    "container: the name of a container profile",
+  ]);
+});

@@ -4,6 +4,7 @@
  * Discovery is per request — a small directory read — so an edit or a new file needs no restart.
  * The client names a script or a prompt by key and never sends text; the file is resolved again at
  * run time, so the click always runs what is on disk now. */
+import { LOCAL_WORKER, type PlacementDto, type RunnerTargetDto } from "@corvi/contracts/runners";
 import { basename } from "node:path";
 import { Effect } from "effect";
 
@@ -34,7 +35,7 @@ import type { ConfigFileType } from "@corvi/contracts/config-files";
 import { BadRequestError } from "@corvi/contracts/errors";
 import type { Change, ProvisionResult } from "@corvi/changes/record";
 import type { ChangePhase } from "@corvi/contracts/changes";
-import { changeDir, factsFor } from "../../change/server/index.ts";
+import { changeDir, factsFor, readSidecar, writeSidecar } from "../../change/server/index.ts";
 import { hasWorkflow, WORKFLOW_PROMPT_ID } from "../../change-workflow/server/workflow.ts";
 import {
   configSourcesFor,
@@ -42,7 +43,7 @@ import {
   typedFiles,
   type ConfigSources,
 } from "../../capabilities/configFiles.ts";
-import { ensureActiveHostWindow, listWindows } from "../../terminals/server/index.ts";
+import { ensureActiveHostWindow, listWindows, placementFor } from "../../terminals/server/index.ts";
 import { userHarnessProfileLaunch } from "../../harnesses/server/index.ts";
 import { runSessions } from "../../terminals/server/run-sessions.ts";
 import { changeOwner } from "../../terminals/server/owner.ts";
@@ -159,6 +160,7 @@ const runResolved = <T extends Runnable>(
   explicitWindow: string | undefined,
   deliver: (context: DeliverContext) => Effect.Effect<Delivery, DeliveryFailure>,
   shellFirst: boolean,
+  runner?: RunnerTargetDto,
 ): Effect.Effect<RunResultDto, BadRequestError> =>
   Effect.gen(function* () {
     // A repository's own file can name the checkout it came from, whatever its clone is called;
@@ -190,7 +192,9 @@ const runResolved = <T extends Runnable>(
     // for the window you are on needs an agent there, which a fresh shell is not — delivery
     // refuses it — and any other target starts its own window or finds an agent's, so a shell
     // opened for them would be left behind unused.
-    if (shellFirst) {
+    // Not when the run asks to be somewhere else, which delivery refuses for such a script: a
+    // shell opened first would be left behind.
+    if (shellFirst && Object.keys(runner ?? {}).length === 0) {
       yield* ensureActiveHostWindow(changeOwner(change.id), dir, { cols: 100, rows: 30 }, async () =>
         harness === undefined ? {} : { env: harness.env, harness: harness.key },
       ).pipe(Effect.mapError((failure) => new BadRequestError({ message: failure.message })));
@@ -211,6 +215,7 @@ const runResolved = <T extends Runnable>(
       explicitWindow,
       ...(harness?.env === undefined ? {} : { env: harness.env }),
       ...(harness?.key === undefined ? {} : { harness: harness.key }),
+      ...(runner === undefined ? {} : { runner }),
     }).pipe(Effect.mapError((failure) => asBadRequest(failure, found.value.label)));
     return {
       submitted: delivery.submitted,
@@ -230,6 +235,8 @@ export const runScriptFor = (
   change: Change,
   key: string,
   explicitWindow?: string,
+  /** Where a window the run starts is asked to run, over the script's own word. */
+  runner?: RunnerTargetDto,
 ): Effect.Effect<RunResultDto, BadRequestError> =>
   Effect.gen(function* () {
     yield* refuseCompleted(change);
@@ -243,6 +250,7 @@ export const runScriptFor = (
       explicitWindow,
       (context) => deliverScript(runSessions, found.value, context),
       found.value.target === "active",
+      runner,
     );
   });
 
@@ -291,21 +299,118 @@ export const runCreateScriptsFor = (
   checkedOut: readonly string[],
 ): Effect.Effect<readonly ProvisionResult[]> =>
   Effect.gen(function* () {
-    const made = new Set(checkedOut);
+    const due = yield* setupScriptsDue(change, new Set(checkedOut));
+    if (due.length === 0) return [];
+    // Where the change's windows run is where these do: an environment that is not this machine
+    // itself is written down as set up, so its first agent does not set it up again.
+    const placement = yield* placementOf(change);
+    const failures = yield* runSetupScripts(change, due);
+    if (placement !== undefined && failures.length < due.length) yield* recordSetUp(change, placement);
+    return failures;
+  });
+
+/** The `onCreate` scripts that set up the new worktrees among `made`: a repository's own only when
+ * its checkout is one of them. */
+const setupScriptsDue = (
+  change: Change,
+  made: ReadonlySet<string>,
+): Effect.Effect<readonly Discovered<Script>[]> =>
+  Effect.gen(function* () {
     const newRepositories = new Set(
       (change.checkouts ?? [])
         .filter((spec) => spec.location === "new" && made.has(spec.path))
         .map((spec) => basename(spec.path)),
     );
     if (newRepositories.size === 0) return [];
-    const due = offered(yield* scriptDiscoveryFor(change), change).filter(
+    return offered(yield* scriptDiscoveryFor(change), change).filter(
       (found) =>
         found.value.onCreate &&
         (found.source !== "repository" || newRepositories.has(found.sourceLabel ?? "")),
     );
+  });
+
+/** The sidecar that names the environments a change's worktrees were set up in, other than this
+ * machine itself. A worker forgets its ended sessions when it restarts; this does not. */
+const ENVIRONMENTS_FILE = "environments.json";
+
+/** An environment's name: the worker, and the container profile when it is a container. */
+const environmentOf = (placement: PlacementDto): string =>
+  placement.backend === "host"
+    ? `${placement.worker}/host`
+    : `${placement.worker}/container:${placement.container ?? "default"}`;
+
+const isThisMachine = (placement: PlacementDto): boolean =>
+  placement.worker === LOCAL_WORKER && placement.backend === "host";
+
+/** Where the change's windows run with nothing more asked. Undefined when they cannot be placed:
+ * whatever is opened next says why. */
+const placementOf = (change: Change): Effect.Effect<PlacementDto | undefined> =>
+  Effect.promise(() => placementFor(changeOwner(change.id), undefined).catch(() => undefined));
+
+const environmentsSetUp = (change: Change): Effect.Effect<readonly string[]> =>
+  readSidecar(change.id, ENVIRONMENTS_FILE).pipe(
+    Effect.map((text) => {
+      try {
+        const read: unknown = JSON.parse(text === "" ? "{}" : text);
+        const setUp = (read as { setUp?: unknown }).setUp;
+        return Array.isArray(setUp) ? setUp.filter((name): name is string => typeof name === "string") : [];
+      } catch {
+        return [];
+      }
+    }),
+  );
+
+const recordSetUp = (change: Change, placement: PlacementDto): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    if (isThisMachine(placement)) return;
+    const before = yield* environmentsSetUp(change);
+    const name = environmentOf(placement);
+    if (before.includes(name)) return;
+    yield* writeSidecar(
+      change.id,
+      ENVIRONMENTS_FILE,
+      `${JSON.stringify({ setUp: [...before, name] }, null, 2)}\n`,
+      { atomic: true },
+    ).pipe(
+      Effect.catch((error) =>
+        Effect.sync(() =>
+          console.error(`${change.id}: its set-up environments were not written: ${error.message}`),
+        ),
+      ),
+    );
+  });
+
+/** Set up the environment the change's agent is about to start in, when that is not this machine
+ * itself and has not been set up: the change's `onCreate` scripts run there, each in a window of
+ * its own, and the agent's start then waits for them as it does for a new change's
+ * (`openOnceSetUp`). This machine itself is set up when the change is made, and never here. Answers
+ * what could not start; nothing here refuses the agent. */
+export const setUpAgentEnvironment = (change: Change): Effect.Effect<readonly ProvisionResult[]> =>
+  Effect.gen(function* () {
+    const placement = yield* placementOf(change);
+    if (placement === undefined || isThisMachine(placement)) return [];
+    if ((yield* environmentsSetUp(change)).includes(environmentOf(placement))) return [];
+    const due = yield* setupScriptsDue(change, new Set((change.checkouts ?? []).map((spec) => spec.path)));
+    if (due.length === 0) return [];
+    const failures = yield* runSetupScripts(change, due, {
+      worker: placement.worker,
+      backend: placement.backend,
+      ...(placement.container === undefined ? {} : { container: placement.container }),
+    });
+    // Written once something ran there: an environment nothing could start in is tried again.
+    if (failures.length < due.length) yield* recordSetUp(change, placement);
+    return failures;
+  });
+
+const runSetupScripts = (
+  change: Change,
+  due: readonly Discovered<Script>[],
+  runner?: RunnerTargetDto,
+): Effect.Effect<readonly ProvisionResult[]> =>
+  Effect.gen(function* () {
     const failures: ProvisionResult[] = [];
     for (const found of due) {
-      const run = yield* Effect.result(runScriptFor(change, found.key));
+      const run = yield* Effect.result(runScriptFor(change, found.key, undefined, runner));
       if (run._tag === "Failure") {
         failures.push({
           integration: "scripts",

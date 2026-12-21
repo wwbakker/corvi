@@ -16,7 +16,7 @@ import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 
 import { randomInt } from "node:crypto";
 import { basename, isAbsolute, join } from "node:path";
 import { Effect, Schema, Semaphore } from "effect";
-import { checkoutSpecProblem } from "@corvi/changes/record";
+import { checkoutSpecProblem, NEW_CHECKOUT_KIND } from "@corvi/changes/record";
 import { workspacesDataDir } from "@corvi/configuration/node";
 import type { CheckoutSpecDto } from "@corvi/contracts/api";
 import { BadRequestError, ConflictError, InternalError, NotFoundError } from "@corvi/contracts/errors";
@@ -91,7 +91,12 @@ const decodeEntry = (raw: unknown): ReturnType<typeof decodeCurrent> => {
         .filter((repository: unknown) => typeof repository !== "string" || repository.trim() !== "")
         .map((repository: unknown) =>
           typeof repository === "string"
-            ? { path: repository.trim(), location: "new", branch: { kind: "change" } }
+            ? {
+                path: repository.trim(),
+                location: "new",
+                kind: NEW_CHECKOUT_KIND,
+                branch: { kind: "change" },
+              }
             : repository,
         ),
     },

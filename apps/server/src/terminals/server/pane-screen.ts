@@ -11,7 +11,7 @@ import { Effect } from "effect";
 import type { TerminalScreenDto } from "@corvi/contracts/api";
 import { BadRequestError, InternalError, NotFoundError } from "@corvi/contracts/errors";
 import { SCREEN_MAX_LINES } from "@corvi/contracts/terminal";
-import { hostClient, hostRunning, type SessionInfo } from "@corvi/terminals/node/host-connection";
+import { listSessions, type WorkerSession as SessionInfo } from "@corvi/terminals/node/workers";
 import { readScreen, terminalUnavailable } from "@corvi/terminals/node/session";
 
 import { messageOf } from "../../capabilities/effect/support.ts";
@@ -45,12 +45,11 @@ const lastGone = (sessions: readonly SessionInfo[]): SessionInfo | undefined =>
   sessions.find((session) => session.alive) ??
   sessions.toSorted((left, right) => (right.exitedAt ?? "").localeCompare(left.exitedAt ?? ""))[0];
 
-/** The owner's own sessions: another owner's is never found. A host that is not running has none;
+/** The owner's own sessions: another owner's is never found. A worker that is not running has none;
  * it is not started just to be asked. */
 const sessionsOf = async (owner: TerminalOwner): Promise<readonly SessionInfo[]> => {
-  if (!hostRunning()) return [];
   const key = ownerKey(owner);
-  return (await (await hostClient()).list()).filter((session) => sessionOwnerKey(session) === key);
+  return (await listSessions()).filter((session) => sessionOwnerKey(session) === key);
 };
 
 /** The session a target means. */

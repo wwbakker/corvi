@@ -32,8 +32,9 @@
  * The socket protocol is `./terminal-socket.ts`'s; persistence is `./screen-persistence.ts`'s.
  */
 import type { SessionEnd } from "../../model.ts";
-import { SessionNotFoundError, type HostClient } from "../host-client.ts";
-import { hostClient } from "./host-connection.ts";
+import { SessionNotFoundError, type HostClient } from "@corvi/workers/node/host-client";
+import type { WorkerId } from "@corvi/contracts/runners";
+import { workerClient } from "./workers.ts";
 import { makeScreen, type ScreenText } from "./screen.ts";
 import {
   MAX_BATCH_BYTES,
@@ -111,6 +112,7 @@ let reprintEpoch = 0;
 
 /** Get-or-create synchronously: two concurrent opens of one incarnation cannot each make a hub. */
 const hubFor = (
+  worker: WorkerId,
   id: string,
   incarnation: number,
   size: { readonly cols: number; readonly rows: number },
@@ -121,6 +123,7 @@ const hubFor = (
   if (existing !== undefined) return existing;
   const hub: Hub = {
     key,
+    worker,
     id,
     incarnation,
     keptOpen,
@@ -278,7 +281,7 @@ const stopped = (hub: Hub): boolean => hub.disposed === true || hub.exited;
  * the pty resize in order). */
 const repaintHub = async (hub: Hub): Promise<boolean> => {
   if (stopped(hub)) return false;
-  const client = await hostClient();
+  const client = await workerClient(hub.worker);
   if (stopped(hub)) return false;
   // The hold drain writes the replay tail without awaiting it. Wait for the bytes already
   // delivered to the screen to parse before changing its grid; this is not a wait for quiet.
@@ -334,7 +337,7 @@ const ensureAttached = async (hub: Hub): Promise<void> => {
   if (hub.attachment?.onData !== undefined) return;
   if (hub.attaching !== undefined) return hub.attaching;
   const promise = (async (): Promise<void> => {
-    const client = await hostClient();
+    const client = await workerClient(hub.worker);
     watchExit(hub, client);
     const attachment = hub.attachment!;
     const listener: DataListener = (data, _incarnation, seq) => {
@@ -501,13 +504,14 @@ const subscribe = (hub: Hub, subscriber: Subscriber): void => {
  * session, so a window with no page (a subagent, a command) captures its startup before the host
  * ring can evict it, and a page attaching later gets a serialize-and-send. */
 export const ensureScreen = async (
+  worker: WorkerId,
   sessionId: string,
   incarnation: number,
   size: { readonly cols: number; readonly rows: number },
   keptOpen: KeptOpen,
 ): Promise<void> => {
-  const client = await hostClient();
-  const hub = hubFor(sessionId, incarnation, size, keptOpen);
+  const client = await workerClient(worker);
+  const hub = hubFor(worker, sessionId, incarnation, size, keptOpen);
   hub.desiredCols = size.cols;
   hub.desiredRows = size.rows;
   hub.screen.resize(size.cols, size.rows);
@@ -527,7 +531,12 @@ const UNKNOWN_GRID: Grid = { cols: 100, rows: 30 };
  * A session with no screen yet (the server restarted and no page has attached since) gets one, at
  * the grid its stored screen had, and it stays warm like any other. */
 export const readScreen = async (
-  session: { readonly id: string; readonly incarnation: number; readonly alive: boolean } & SessionEnd,
+  session: {
+    readonly worker: WorkerId;
+    readonly id: string;
+    readonly incarnation: number;
+    readonly alive: boolean;
+  } & SessionEnd,
   scrollback: number,
   keptOpen: KeptOpen,
 ): Promise<ScreenText | undefined> => {
@@ -538,9 +547,15 @@ export const readScreen = async (
     if (ended !== undefined) return ended;
     if (!session.alive && !keptOpen(session)) return undefined;
   }
-  const client = await hostClient();
+  const client = await workerClient(session.worker);
   // Not `ensureScreen`: that sets the grid, and a page may have opened this screen meanwhile.
-  const hub = hubFor(id, incarnation, snapshotOf(id, incarnation)?.grid ?? UNKNOWN_GRID, keptOpen);
+  const hub = hubFor(
+    session.worker,
+    id,
+    incarnation,
+    snapshotOf(id, incarnation)?.grid ?? UNKNOWN_GRID,
+    keptOpen,
+  );
   if (!hub.exited) {
     watchExit(hub, client);
     await ensureAttached(hub);
@@ -555,13 +570,14 @@ export const readScreen = async (
  * application's question; it resolves it, refusing a pane that is gone, before calling this. Async
  * so the host can be reached before the upgrade. */
 export const openSession = async (
+  worker: WorkerId,
   sessionId: string,
   size: { readonly cols: number; readonly rows: number },
   keptOpen: KeptOpen,
 ): Promise<TerminalSession> => {
   const unavailable = terminalUnavailable();
   if (unavailable !== undefined) throw new Error(unavailable);
-  const client = await hostClient();
+  const client = await workerClient(worker);
   // A window created before a page attached (a new tab, a subagent window) was opened at a
   // default size. Set the pty to the size the page actually has before anything is drawn into it,
   // or the shell wraps and backspaces on a grid the screen does not match.
@@ -570,8 +586,8 @@ export const openSession = async (
   const incarnation = entry?.incarnation ?? 0;
   // Idempotent: the screen already exists for a window `windows.ts` opened (and is attached); it
   // is created here only for a window this route started itself.
-  await ensureScreen(sessionId, incarnation, size, keptOpen);
-  const hub = hubFor(sessionId, incarnation, size, keptOpen);
+  await ensureScreen(worker, sessionId, incarnation, size, keptOpen);
+  const hub = hubFor(worker, sessionId, incarnation, size, keptOpen);
   let subscriber: Subscriber | undefined;
   return {
     sessionId,

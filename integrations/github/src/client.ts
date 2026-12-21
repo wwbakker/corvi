@@ -1,5 +1,5 @@
 import { baseName } from "@corvi/contracts/paths";
-import { effectiveBranchOf } from "@corvi/contracts/changes";
+import { effectiveBranchOf, isCloneCheckout } from "@corvi/contracts/changes";
 import { Effect, Option, Result, Schema } from "effect";
 import type { ChangeWireDto as Change } from "@corvi/contracts/api";
 import type { WidgetStateDto as WidgetState } from "@corvi/contracts/api";
@@ -118,14 +118,15 @@ export function headRef(branch: string, upstream?: string, remoteDefault?: strin
   return name || branch;
 }
 
-const pushedAs = (worktree: string, repo: string, branch: string): Effect.Effect<string, never, GitFacts> =>
+/** `home` is where git knows the branch (`gitHomeOf`): the default branch is read there. */
+const pushedAs = (worktree: string, home: string, branch: string): Effect.Effect<string, never, GitFacts> =>
   Effect.gen(function* () {
     const r = yield* shSoft(
       ["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", `${branch}@{upstream}`],
       worktree,
     );
     const facts = yield* GitFacts;
-    return headRef(branch, r.stdout || undefined, yield* facts.remoteDefaultBranch(repo));
+    return headRef(branch, r.stdout || undefined, yield* facts.remoteDefaultBranch(home));
   });
 
 /** The branch this change's work in `repo` follows: the change's own, the existing branch the
@@ -139,7 +140,10 @@ const effectiveBranchName = (
   const spec = (change.checkouts ?? []).find((entry) => entry.path === repo);
   if (spec?.branch.kind === "existing") {
     const name = spec.branch.name;
-    return Effect.flatMap(GitFacts, (facts) => facts.existingBranch(repo, name)).pipe(
+    // In a clone the branch is the clone's own, whatever the source has done with its since.
+    return Effect.flatMap(GitFacts, (facts) =>
+      facts.existingBranch(gitHomeOf(change, repo, worktree), name),
+    ).pipe(
       Effect.flatMap((branch) =>
         branch
           ? Effect.succeed(branch)
@@ -170,7 +174,7 @@ const prQuery = (
     const worktree = yield* Effect.flatMap(Changes, (changes) => changes.checkout(change, repo));
     if (!worktree) return undefined;
     const branch = yield* effectiveBranchName(change, repo, worktree);
-    const head = yield* pushedAs(worktree, repo, branch);
+    const head = yield* pushedAs(worktree, gitHomeOf(change, repo, worktree), branch);
     // A rate limit is not this command's failure but the token's, so `ghSoft` keeps it in the
     // error channel instead of letting it become the sentence below.
     const r = yield* ghSoft(
@@ -552,6 +556,17 @@ export type MergeReadiness =
  * two minutes of thread counts surviving a reply is what "action invalidates what it made wrong"
  * forbids, and a shared key only means another change re-reads a count it would have re-read
  * anyway. */
+/** Where git knows the change's branch for `repo`, and the remote refs that say whether it landed:
+ * the checkout itself when it is a clone, which has its own, else the repository, whose refs a
+ * worktree shares. */
+const gitHomeOf = (change: Change, repo: string, checkout: string | undefined): string =>
+  isClone(change, repo) && checkout !== undefined ? checkout : repo;
+
+const isClone = (change: Change, repo: string): boolean => {
+  const spec = (change.checkouts ?? []).find((entry) => entry.path === repo);
+  return spec !== undefined && isCloneCheckout(spec);
+};
+
 export const forgetPrs = (change: Change): Effect.Effect<void, never, Cache> =>
   Effect.gen(function* () {
     yield* invalidate(`gh:pr:${change.id}:`);
@@ -568,7 +583,10 @@ export const refreshReadiness = (
   repo: string,
 ): Effect.Effect<MergeReadiness, BadRequestError, Changes | GitFacts> =>
   Effect.gen(function* () {
-    yield* shSoft(["git", "fetch", "--quiet", "origin"], repo);
+    const checkout = isClone(change, repo)
+      ? yield* Effect.flatMap(Changes, (changes) => changes.checkout(change, repo))
+      : undefined;
+    yield* shSoft(["git", "fetch", "--quiet", "origin"], gitHomeOf(change, repo, checkout));
     return yield* mergeReadiness(change, repo);
   });
 
@@ -593,7 +611,7 @@ const verdictOf = (
       const facts = yield* GitFacts;
       const base = yield* facts.targetFor(change, repo);
       const branch = yield* effectiveBranchName(change, repo, found.worktree);
-      if (yield* facts.contentInMain(repo, branch, base)) {
+      if (yield* facts.contentInMain(gitHomeOf(change, repo, found.worktree), branch, base)) {
         return { ready: true, merged: true };
       }
       return {
@@ -725,7 +743,8 @@ export const createPr = (
     const facts = yield* GitFacts;
     const base = yield* facts.targetFor(change, repo);
     const target = base?.startsWith("origin/") ? base.slice("origin/".length) : base;
-    const against = target && (yield* facts.remoteDefaultBranch(repo)) !== base ? ["--base", target] : [];
+    const defaultBranch = yield* facts.remoteDefaultBranch(gitHomeOf(change, repo, worktree));
+    const against = target && defaultBranch !== base ? ["--base", target] : [];
     yield* ghOrThrow(["gh", "pr", "create", "--fill", ...against], worktree);
     if (against.length) {
       // The pull request exists by now: not learning its number costs the stack nicety, not the

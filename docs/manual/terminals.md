@@ -228,6 +228,13 @@ leader key it shows those keys beside the choices and in its footer; opened with
 does not, because a key hint there is a second set of instructions for a choice already being
 made. Every tab carries the harness profile it runs under.
 
+**Runs** says where the new terminal runs: as the change says (the default, never remembered), on
+this machine, or in a container of one of the [container profiles](configuration.md#workers-and-containers).
+A container is listed on a machine with no container runtime too, disabled, with the reason. A tab
+whose window does not run on this machine itself says where: `local · container`, with the profile's
+name when it is not Corvi's own. A window whose worker cannot be reached keeps its tab, dimmed: what
+it holds is unknown, not gone.
+
 ### Resuming a session
 
 Below the form, **Resume a session** lists the sessions an agent ran in this change that its harness

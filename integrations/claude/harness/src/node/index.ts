@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import { Effect } from "effect";
 
 import type { HarnessImplementation, PaneTools } from "@corvi/agents/harnesses";
-import { pastable, shellWord, firstMessageWord } from "@corvi/agents/harnesses";
+import { pastable, shellWord, firstMessageWord, variablesSet } from "@corvi/agents/harnesses";
 import { CLAUDE_PLUGIN_DIRS_ENV, claudePluginDirs, corviSkillsPluginManifest } from "./plugin.ts";
 import { claudeAccountEnvironment, trustClaudeDirectory } from "./trust.ts";
 import {
@@ -116,6 +116,13 @@ export const claude: HarnessImplementation = {
   }),
   profileVariables: () => ({}),
   turns: "typed-into-pane",
+  // Its global file is inside a configuration directory that is named, and beside the default one.
+  stateOnMachine: (env, home) => ({
+    paths: env.CLAUDE_CONFIG_DIR
+      ? [env.CLAUDE_CONFIG_DIR]
+      : [join(home, ".claude"), join(home, ".claude.json")],
+    variables: variablesSet(env, ["CLAUDE_CONFIG_DIR"]),
+  }),
   // Asked with the environment a pane's claude gets, as the trust for its directory is.
   transcripts: {
     copies: claudeTranscriptCopies,

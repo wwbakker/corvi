@@ -4,7 +4,8 @@
  * persistence is `./screen-persistence.ts`'s and the stats `./hub-stats.ts`'s.
  */
 import type { SessionEnd } from "../../model.ts";
-import type { HostClient } from "../host-client.ts";
+import type { WorkerId } from "@corvi/contracts/runners";
+import type { HostClient } from "@corvi/workers/node/host-client";
 import type { Screen } from "./screen.ts";
 
 export type Subscriber = {
@@ -38,6 +39,8 @@ export type Held = { readonly seq: number; readonly data: Buffer };
 export type Hub = {
   /** `sessionId#incarnation`: a reused session id gets a fresh hub and screen. */
   readonly key: string;
+  /** The worker that holds the session. */
+  readonly worker: WorkerId;
   readonly id: string;
   incarnation: number;
   /** Whether the window asked for the screen to stay after its session ends; see `KeptOpen` in

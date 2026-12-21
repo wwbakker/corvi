@@ -14,6 +14,7 @@
   "dependencies": {
     "@corvi/contracts": "workspace:*",
     "@corvi/terminals": "workspace:*",
+    "@corvi/workers": "workspace:*",
     "@xterm/addon-clipboard": "0.3.0-beta.338",
     "@xterm/addon-image": "0.10.0-beta.335",
     "@xterm/addon-search": "0.17.0-beta.334",

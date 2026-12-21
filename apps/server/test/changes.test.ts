@@ -1,4 +1,5 @@
 import { runtimeCache } from "../src/capabilities/runtime.ts";
+import { LOCAL_WORKER } from "@corvi/contracts/runners";
 import { runtimeConfig } from "../src/workspace/server/index.ts";
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { lstat, mkdir, readlink, rm, realpath, symlink, writeFile } from "node:fs/promises";
@@ -20,7 +21,9 @@ import { ChangeStore } from "@corvi/changes/store";
 import { storeLayer } from "@corvi/changes/node";
 import { ChangeId } from "@corvi/contracts/changes";
 import {
+  baseFor,
   checkoutFor,
+  contentInMain,
   currentBranch,
   entryFor,
   removeWorktree,
@@ -542,7 +545,8 @@ test("hostRaw carries agent only for live agent panes", async () => {
   const { hostRaw } = await import("../src/terminals/server/window-reads.ts");
   const record = {
     id: "w-1",
-    kind: "host" as const,
+    worker: LOCAL_WORKER,
+    backend: "host" as const,
     panes: ["w-1"],
     activePane: "w-1",
     label: "Antigravity",
@@ -837,7 +841,7 @@ test("a write persists the checkout specs as they stand", async () => {
     formatVersion?: number;
     checkouts?: { path: string; location: string; branch: { kind: string } }[];
   };
-  expect(record.formatVersion).toBe(2);
+  expect(record.formatVersion).toBe(3);
   expect(record.checkouts?.map((spec) => spec.path)).toEqual(
     (change.checkouts ?? []).map((spec) => spec.path),
   );
@@ -1031,6 +1035,48 @@ const pushToBase = async (origin: string, otherDirectory: string, file: string):
   await commitIn(otherDirectory, file);
   await runSh(["git", "push", "-q", "origin", "main"], otherDirectory);
 };
+
+test("a clone measures itself against the source's own branch: the card, Fast-forward and what landed", async () => {
+  // A repository that was never pushed anywhere: its `main` is the only base there is, and a
+  // clone has it as its remote's branch, not as a branch of its own.
+  const repo = await gitRepo(tmp, "clone-base");
+  const change = await runEffect(
+    createChange({
+      id: "PROJ-CLONEBASE",
+      branch: "PROJ-CLONEBASE-work",
+      checkouts: checkoutsOf([repo], [], { [repo]: "main" }).map((spec) => ({
+        ...spec,
+        kind: "clone" as const,
+      })),
+    }),
+  );
+  await Effect.runPromise(provisionRepositories(change));
+  const clone = (await runEffect(checkoutFor(change, repo)))!;
+  expect((await runSh(["git", "branch", "--format=%(refname:short)"], clone)).stdout).toBe(
+    "PROJ-CLONEBASE-work",
+  );
+  // Current against the base, read under the name the clone has for it.
+  const current = (await runEffect(entryFor(change, repo)))!;
+  expect(current.base_state).toEqual({ own: 0, behind: 0, base: "origin/main" });
+  expect(current.main_state).toBe("integrated");
+  expect(await runEffect(baseFor(change, repo))).toBe("origin/main");
+
+  // The source's branch moves on. The action reads it from the source again, and advances.
+  await Bun.write(join(repo, "later.txt"), "later\n");
+  await runSh(["git", "add", "."], repo);
+  await commitIn(repo, "later");
+  await Effect.runPromise(gitRun(change, "fast-forward", repo));
+  expect((await runSh(["git", "rev-parse", "HEAD"], clone)).stdout.trim()).toBe(
+    (await runSh(["git", "rev-parse", "main"], repo)).stdout.trim(),
+  );
+
+  // Work of its own has not landed, and the proof is asked in the clone, of the clone's name.
+  await Bun.write(join(clone, "wip.txt"), "my work\n");
+  await runSh(["git", "add", "."], clone);
+  await commitIn(clone, "mine");
+  expect((await runEffect(entryFor(change, repo)))!.main_state).toBe("diverged");
+  expect(await runEffect(contentInMain(clone, "PROJ-CLONEBASE-work", "main"))).toBe(false);
+});
 
 test("the Local changes card offers Fast-forward only for a clean checkout with no work of its own", async () => {
   const repo = await gitRepo(tmp, "ff-card", { remote: true });

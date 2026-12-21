@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { EventLogPageDto, LoggedEventDto } from "@corvi/contracts/event-log";
-import { ensureHost, type HostClient } from "@corvi/terminals/node/host-client";
+import { ensureHost, type HostClient } from "@corvi/workers/node/host-client";
 import { isStale, liveStatusOf, presentStatus, type AgentStatus } from "../src/terminals/server/status.ts";
 import {
   checkoutsOf,

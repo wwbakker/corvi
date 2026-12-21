@@ -144,6 +144,15 @@ change's own copy, never to the template it came from. 'workflow off' sets it as
 works by hand — it keeps its place and history — and 'workflow on' picks it up again.`,
   },
   { name: "workspace", title: "configured local and remote workspaces" },
+  {
+    name: "worker",
+    title: "where a change's terminals, scripts and subagents can run",
+    notes: `A worker holds sessions; the one on this machine is "local". Each has the host backend, and
+the container backend while docker or podman answers there. A script run and a subagent are placed
+with --backend host|container, --container <profile> and --worker <name>, over what the change and
+the settings say. A session that cannot run where it was asked is refused, never run elsewhere.
+A container is an environment, not a sandbox: the agent in it has the change's files and your login.`,
+  },
   { name: "setup", title: "the reusable workflow template and workflow step files" },
   { name: "events", title: "what happened: agents, terminals, changes, workflows, questions and feedback" },
   { name: "feedback", title: "issues, improvements and ideas for this workspace" },

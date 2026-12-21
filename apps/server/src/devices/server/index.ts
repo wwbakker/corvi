@@ -9,6 +9,8 @@ export {
 } from "./devices.ts";
 export {
   authenticatedDevice,
+  authenticatedWorker,
+  WORKER_CONNECT_PATH,
   authorizeExternalRequest,
   DEVICE_COOKIE,
   deviceCookie,
