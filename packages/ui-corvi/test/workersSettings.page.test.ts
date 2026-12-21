@@ -230,6 +230,43 @@ test.skipIf(!usable)(
   60_000,
 );
 
+test.skipIf(!usable)(
+  "a stopped worker's images are asked for by a click, which starts it",
+  async () => {
+    const page = await open("/settings#workers", {
+      answers: { "/api/workers": { workers: [LOCAL_WORKER_INFO] } },
+      handle: (request) => {
+        if (request.path !== "/api/workers/images") return undefined;
+        return request.method === "POST"
+          ? {
+              images: [
+                {
+                  tag: "corvi-environment:aaaa",
+                  size: "1.2GB",
+                  created: "2026-12-20",
+                  inUse: false,
+                  profiles: [{ key: "workspace:containers/node", label: "Node with Bun" }],
+                },
+              ],
+            }
+          : {
+              images: [],
+              problem: "The local worker has not started yet, so it has not been asked.",
+              stopped: true,
+            };
+      },
+    });
+    const start = page.getByRole("button", { name: "Start the worker" });
+    await start.waitFor({ timeout: budget(10_000) });
+    await start.click();
+    const rows = page.getByRole("list", { name: "built images" }).getByRole("listitem");
+    await rows.first().waitFor({ timeout: budget(10_000) });
+    expect(await rows.first().innerText()).toContain("Node with Bun");
+    expect(await start.count()).toBe(0);
+  },
+  60_000,
+);
+
 const MAC: WorkerInfoDto = {
   id: "7f0c" as WorkerInfoDto["id"],
   name: "mac",

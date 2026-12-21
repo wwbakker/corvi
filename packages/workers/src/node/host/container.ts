@@ -193,13 +193,27 @@ const quiet = (runtime: Runtime, args: readonly string[], timeout = 20_000): Pro
 
 /** The repository a built image is tagged under. Podman writes it as `localhost/…`. */
 const IMAGE_REPOSITORY = "corvi-environment";
-const IMAGE_FORMAT = "{{.Repository}}:{{.Tag}}\t{{.Size}}\t{{.CreatedAt}}";
+const IMAGE_FORMAT = "{{.Repository}}:{{.Tag}}\t{{.Size}}\t{{.CreatedAt}}\t{{.ID}}";
 
 /** An image's name as `imageTagOf` gives it, whatever registry prefix the runtime adds. */
 const plainTag = (name: string): string => name.trim().replace(/^localhost\//, "");
 
+/** An image ID as hex, whatever the runtime writes before it; empty for what is not one. */
+const hexId = (text: string): string => {
+  const id = text
+    .trim()
+    .toLowerCase()
+    .replace(/^sha256:/, "");
+  return /^[0-9a-f]{12,}$/.test(id) ? id : "";
+};
+
+/** Whether two IDs name one image: a runtime writes a short one (12 characters) or the whole. */
+const sameId = (a: string, b: string): boolean =>
+  a !== "" && b !== "" && (a.startsWith(b) || b.startsWith(a));
+
 /** The images a runtime's `images` answer lists that `imageTagOf` named, each once, with whether
- * a container of `ps --all` was made from it. Docker's and Podman's lines alike. */
+ * a container of `ps --all` was made from it: named by its tag, or by its ID once a container's
+ * image is no longer tagged so. Docker's and Podman's lines alike. */
 export const parseEnvironmentImages = (images: string, containers: string): readonly EnvironmentImage[] => {
   const used = new Set(
     containers
@@ -210,12 +224,14 @@ export const parseEnvironmentImages = (images: string, containers: string): read
   const seen = new Set<string>();
   const found: EnvironmentImage[] = [];
   for (const line of images.split("\n")) {
-    const [name = "", size = "", created = ""] = line.split("\t");
+    const [name = "", size = "", created = "", id = ""] = line.split("\t");
     const tag = plainTag(name);
     // A dangling image's tag reads `<none>`: it has no name to remove it by.
     if (!tag.startsWith(`${IMAGE_REPOSITORY}:`) || tag.endsWith(":<none>") || seen.has(tag)) continue;
     seen.add(tag);
-    found.push({ tag, size: size.trim(), created: created.trim(), inUse: used.has(tag) });
+    const own = hexId(id);
+    const inUse = used.has(tag) || [...used].some((one) => sameId(hexId(one), own));
+    found.push({ tag, size: size.trim(), created: created.trim(), inUse });
   }
   return found;
 };

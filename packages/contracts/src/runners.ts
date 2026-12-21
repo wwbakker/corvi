@@ -45,6 +45,11 @@ export const RunnerTarget = Schema.Struct({
 });
 export type RunnerTargetDto = typeof RunnerTarget.Type;
 
+/** Whether a level's word replaces the container profile of the levels before it: it says `host`,
+ * or names a profile of its own. Then theirs is not what runs, and need not be read. */
+export const replacesContainer = (level: RunnerTargetDto): boolean =>
+  level.backend === "host" || level.container !== undefined;
+
 /** A target with every level laid over the one before it, field by field: the first is the
  * outermost (the global settings), the last the request's own. A `worker` and a `selector` are one
  * choice, so naming either at a level drops the other from the levels before. A `backend` and a
@@ -63,14 +68,10 @@ export const mergeTargets = (...levels: readonly (RunnerTargetDto | undefined)[]
           : { ...(worker !== undefined ? { worker } : {}), ...(selector !== undefined ? { selector } : {}) };
     // A level that says both keeps both, so one that contradicts itself is refused by name
     // (`place`) rather than read one way.
-    const how =
-      level.backend === undefined && level.container === undefined
-        ? { backend, container }
-        : level.backend === undefined
-          ? { backend: "container" as const, container: level.container }
-          : level.container === undefined
-            ? { backend: level.backend, container: level.backend === "host" ? undefined : container }
-            : { backend: level.backend, container: level.container };
+    const how = {
+      backend: level.backend ?? (level.container !== undefined ? ("container" as const) : backend),
+      container: replacesContainer(level) ? level.container : container,
+    };
     merged = {
       ...where,
       ...(how.backend !== undefined ? { backend: how.backend } : {}),
@@ -153,6 +154,8 @@ export const BuiltImages = Schema.Struct({
   images: Schema.Array(BuiltImage),
   /** Why none could be listed: the local worker is not running, or it cannot list them. */
   problem: Schema.optional(Schema.String),
+  /** The worker has not started: asking with `start` starts it, as opening a terminal does. */
+  stopped: Schema.optional(Schema.Boolean),
 });
 export type BuiltImagesDto = typeof BuiltImages.Type;
 

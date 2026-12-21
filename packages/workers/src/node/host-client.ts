@@ -91,14 +91,21 @@ const processAlive = (pid: number): boolean => {
 /** `(id, incarnation)` keys the received-offset map so a reused id starts fresh. */
 const receivedKey = (id: string, incarnation: number): string => `${id}#${incarnation}`;
 
-const expectOk = (reply: Record<string, unknown>, what: string): Record<string, unknown> => {
-  if (reply.type === "error") throw new Error(`${what}: ${String(reply.message)}`);
-  return reply;
-};
+/** The host refused a request: `request` says which (for a log), `reason` the host's own words
+ * (for a person). Its message is both. */
+export class HostRefusal extends Error {
+  readonly request: string;
+  readonly reason: string;
+  constructor(request: string, reason: string) {
+    super(`${request}: ${reason}`);
+    this.name = "HostRefusal";
+    this.request = request;
+    this.reason = reason;
+  }
+}
 
-/** The reply, or the host's own words for why it could not: for a reason a person reads as it is. */
-const hostSaid = (reply: Record<string, unknown>): Record<string, unknown> => {
-  if (reply.type === "error") throw new Error(String(reply.message));
+const expectOk = (reply: Record<string, unknown>, what: string): Record<string, unknown> => {
+  if (reply.type === "error") throw new HostRefusal(what, String(reply.message));
   return reply;
 };
 
@@ -380,7 +387,7 @@ export class HostClient {
   /** The images the worker's runtime built for Containerfiles. */
   async images(): Promise<readonly EnvironmentImage[]> {
     return (
-      (hostSaid(await this.call({ type: "images.list" }, IMAGES_LIST_TIMEOUT_MS))
+      (expectOk(await this.call({ type: "images.list" }, IMAGES_LIST_TIMEOUT_MS), "images.list")
         .images as EnvironmentImage[]) ?? []
     );
   }
@@ -391,11 +398,12 @@ export class HostClient {
     readonly failed: readonly { tag: string; reason: string }[];
   }> {
     // The host removes them one at a time, each given a minute.
-    const reply = hostSaid(
+    const reply = expectOk(
       await this.call(
         { type: "images.remove", tags },
         IMAGES_LIST_TIMEOUT_MS + tags.length * IMAGE_REMOVE_TIMEOUT_MS,
       ),
+      "images.remove",
     );
     return {
       removed: (reply.removed as string[] | undefined) ?? [],

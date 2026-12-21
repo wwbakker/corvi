@@ -22,6 +22,7 @@ import { stateDir } from "@corvi/configuration/node";
 import {
   DEFAULT_CONTAINER_PROFILE,
   type ContainerProfileChoiceDto,
+  replacesContainer,
   type RunnerTargetDto,
 } from "@corvi/contracts/runners";
 import {
@@ -90,7 +91,7 @@ export const containerAsSeenBy = (
   viewer: { readonly source: "builtin" | "workspace" | "repository"; readonly origin?: string },
   over?: RunnerTargetDto,
 ): Effect.Effect<string, BadRequestError> =>
-  over !== undefined && (over.backend === "host" || over.container !== undefined)
+  over !== undefined && replacesContainer(over)
     ? Effect.succeed(reference)
     : Effect.flatMap(containerProfilesOfChange(change), (discovery) => {
         const resolved = resolveContainerProfile(discovery, reference, {

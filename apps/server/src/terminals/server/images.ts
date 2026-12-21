@@ -14,6 +14,7 @@ import { LOCAL_WORKER } from "@corvi/contracts/runners";
 import { stateDir } from "@corvi/configuration/node";
 import { workerClient, workerRunning } from "@corvi/terminals/node/workers";
 import { imageTagOf } from "@corvi/workers/node/containers";
+import { HostRefusal } from "@corvi/workers/node/host-client";
 import type { EnvironmentImage } from "@corvi/workers/protocol";
 
 import { builtinRoots, configSourcesFor, workspaceConfigSources } from "../../capabilities/configFiles.ts";
@@ -58,15 +59,19 @@ const withBuilders = (images: readonly EnvironmentImage[], builders: Builders): 
 
 const unused = (image: BuiltImageDto): boolean => !image.inUse && image.profiles.length === 0;
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+/** What a person reads of a failure: a host's refusal in its own words, without the request's name. */
+const messageOf = (error: unknown): string =>
+  error instanceof HostRefusal ? error.reason : error instanceof Error ? error.message : String(error);
 
-/** The local worker's built images. A read: a worker that is not running is not started for it. */
-export const builtImages = (): Effect.Effect<BuiltImagesDto> =>
+/** The local worker's built images. A read starts nothing: a worker that is not running is said
+ * to be stopped, unless the caller asks to `start` it (a person's click, not a page's load). */
+export const builtImages = (options: { readonly start?: boolean } = {}): Effect.Effect<BuiltImagesDto> =>
   Effect.gen(function* () {
-    if (!workerRunning(LOCAL_WORKER))
+    if (options.start !== true && !workerRunning(LOCAL_WORKER))
       return {
         images: [],
-        problem: "The local worker has not started yet: its images are listed once it runs a session.",
+        problem: "The local worker has not started yet, so it has not been asked.",
+        stopped: true,
       };
     const listed = yield* Effect.tryPromise(async () => (await workerClient(LOCAL_WORKER)).images()).pipe(
       Effect.map((images) => ({ images })),

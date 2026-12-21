@@ -135,6 +135,17 @@ function BuiltImages(): JSX.Element {
     return () => asking.abort();
   }, [refresh]);
   const unused = (listed?.images ?? []).filter((image) => !image.inUse && image.profiles.length === 0);
+  const start = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      setListed(await apiClient.terminals.startAndListImages());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const remove = async (): Promise<void> => {
     setBusy(true);
     setError(undefined);
@@ -155,6 +166,13 @@ function BuiltImages(): JSX.Element {
       {error !== undefined && <div className="error-banner">{error}</div>}
       {listed === undefined && error === undefined && <p className="hint">Asking the worker…</p>}
       {listed?.problem !== undefined && <p className="hint">{listed.problem}</p>}
+      {listed?.stopped === true && (
+        <div className="row">
+          <button type="button" disabled={busy} onClick={() => void start()}>
+            {busy ? "Starting…" : "Start the worker"}
+          </button>
+        </div>
+      )}
       {listed !== undefined && listed.problem === undefined && listed.images.length === 0 && (
         <p className="hint">None built yet.</p>
       )}

@@ -22,7 +22,7 @@ case "$1" in
     ;;
   images)
     if [ -f "$log.built" ]; then
-      while IFS= read -r tag; do printf '%s\t12MB\t2026-12-21 10:00:00\n' "$tag"; done < "$log.built"
+      while IFS= read -r tag; do printf '%s\t12MB\t2026-12-21 10:00:00\t\n' "$tag"; done < "$log.built"
     fi
     exit 0
     ;;

@@ -179,6 +179,8 @@ export const terminalsRoutes = guard({
   // each now; and removing the ones no file builds and no container uses.
   "/api/workers/images": {
     GET: () => runRoute(Effect.map(builtImages(), (images) => json(images))),
+    // A person asked: the worker is started for the answer, as opening a terminal starts it.
+    POST: () => runRoute(Effect.map(builtImages({ start: true }), (images) => json(images))),
   },
   "/api/workers/images/remove-unused": {
     POST: () => runRoute(Effect.map(removeUnusedImages(), (result) => json(result))),

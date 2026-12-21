@@ -178,6 +178,15 @@ describe("what a container runtime is asked for", () => {
       { tag: "corvi-environment:cccc", size: "12 MB", created: "now", inUse: true },
     ]);
     expect(parseEnvironmentImages("", "")).toEqual([]);
+    // A container whose image is named by ID: Docker's short one, Podman's whole one with a prefix.
+    const byId =
+      "corvi-environment:dddd\t1MB\tnow\t0123456789ab\ncorvi-environment:eeee\t1MB\tnow\tfedcba987654\n";
+    expect(parseEnvironmentImages(byId, "0123456789ab\n").map((one) => one.inUse)).toEqual([true, false]);
+    expect(
+      parseEnvironmentImages(byId, `sha256:fedcba987654${"0".repeat(52)}\n`).map((one) => one.inUse),
+    ).toEqual([false, true]);
+    // A name that is no ID matches no image by ID.
+    expect(parseEnvironmentImages(byId, "node:24\n").map((one) => one.inUse)).toEqual([false, false]);
     // A dangling image has no tag to remove it by.
     expect(parseEnvironmentImages("corvi-environment:<none>\t1MB\tnow\n", "")).toEqual([]);
   });
