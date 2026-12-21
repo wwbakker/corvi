@@ -418,9 +418,23 @@ test("an agent on a worker runs with this machine's login, and its conversation 
   });
   expect(await opened.text()).toContain("window");
   const there = join(box.state, "changes", id);
+  // Its last step: every file it writes before is whole by then.
   await waitFor(
     "the agent to start on the worker",
-    async () => existsSync(join(there, "sessions.out")),
+    async () =>
+      existsSync(
+        join(
+          box.state,
+          "changes",
+          ".delivered",
+          "agents",
+          id,
+          "claude",
+          "projects",
+          folderOf(there),
+          "there.jsonl",
+        ),
+      ),
     30_000,
   );
   expect(await readFile(join(there, "login.out"), "utf8")).toBe("login-from-the-server\n");
