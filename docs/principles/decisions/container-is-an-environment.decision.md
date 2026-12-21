@@ -28,9 +28,9 @@ and where it may run is not something it is kept from changing. Git still runs o
 Corvi's own reads. Isolation (a token per session, a placement a session cannot widen, git inside the
 container) is future work, and nothing here should be read as providing it.
 
-**Known limits.** No container was run on the machine this was written on: the argument list, the
-mounts and the socket are tested against a stand-in runtime, and the test against a real one is
-skipped where none answers. A unix socket in a bind mount does not work with Docker Desktop on
+**Known limits.** Tried by hand with Podman on Linux; Docker was not. The argument list, the mounts
+and the socket are tested against a stand-in runtime, and the tests against a real one are skipped
+where none answers, as in CI. A unix socket in a bind mount does not work with Docker Desktop on
 macOS. Build output ignored by git is shared between the host and a container of one worker; give a
 profile its own directory for it when the systems differ.
 

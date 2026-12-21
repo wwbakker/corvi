@@ -745,8 +745,8 @@ A name two repositories both have is refused until the target says which (`repos
 
 Each body is an image of its own, so an edited profile leaves its old image behind. **Settings ›
 Workers › Built images** lists the images this machine's worker built, with the profile files that
-build each now; **Remove unused** removes those no file builds and no container was made from. One
-removed is built again the next time a container asks for that text.
+build each now; **Remove unused** removes those no file builds and no container was made from, and **Remove** beside one removes it
+alone. One removed is built again, from the start, the next time a container asks for that text.
 
 ### A worker on another machine
 

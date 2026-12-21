@@ -202,9 +202,8 @@ test("the version of a harness is written into the line that asks for it, and in
   expect(asksHarnessVersions("ARG corvi_pi_version")).toBe(false);
   // Two names on one line are the file's own to give.
   expect(asksHarnessVersions("ARG CORVI_PI_VERSION OTHER=1")).toBe(false);
-  expect(withHarnessVersions("ARG CORVI_PI_VERSION OTHER=1", { pi: "1.2.3" })).toBe(
-    "ARG CORVI_PI_VERSION OTHER=1",
-  );
+  for (const line of ["ARG CORVI_PI_VERSION OTHER=1", "ARG CORVI_PI_VERSION=1 OTHER=2"])
+    expect(withHarnessVersions(line, { pi: "1.2.3" })).toBe(line);
   // A body that asks for none is the same text, so its image is the one it had.
   const plain = "FROM node:24\nARG VERSION=1\nRUN echo $CORVI_CLAUDE_VERSION";
   expect(asksHarnessVersions(plain)).toBe(false);

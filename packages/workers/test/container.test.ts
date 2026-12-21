@@ -146,6 +146,16 @@ describe("what a container runtime is asked for", () => {
         container: { ...input.container, containerfile: file, context: "/profiles" },
       });
       expect(inContext.args.slice(4, 7)).toEqual([tag, file, "/profiles"]);
+      // Only a tag that is to be built afresh leaves the runtime's cache aside.
+      const asked: string[] = [];
+      const afresh = await containerLaunch({
+        ...input,
+        container: { ...input.container, containerfile: file },
+        buildAfresh: async (one) => asked.push(one) > 0,
+      });
+      expect(asked).toEqual([tag]);
+      expect(afresh.args[1]).toContain('build --tag "$tag" --file "$file" --no-cache "$context"');
+      expect(built.args[1]).not.toContain("--no-cache");
 
       await expect(
         containerLaunch({ ...input, container: { ...input.container, containerfile: join(dir, "none") } }),

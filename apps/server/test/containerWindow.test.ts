@@ -20,7 +20,7 @@ import { configPath, reloadConfigSync } from "../src/workspace/server/index.ts";
 import { HARNESSES } from "../src/harnesses/registry.ts";
 import { changeDir, readChange } from "../src/change/server/index.ts";
 import { runScriptFor, setUpAgentEnvironment } from "../src/scripts-and-prompts/server/run.ts";
-import { builtImages, removeUnusedImages } from "../src/terminals/server/images.ts";
+import { builtImages, removeImage, removeUnusedImages } from "../src/terminals/server/images.ts";
 import { writeChange } from "../src/change/server/store.ts";
 import { changeOwner } from "../src/terminals/server/owner.ts";
 import { PlacementRefused, workerInfos } from "../src/terminals/server/placing.ts";
@@ -456,6 +456,27 @@ test("the built-in profile's image has this machine's agent programs, and follow
   expect(first.versions).toEqual(
     Object.fromEntries(HARNESSES.all.map((harness) => [harness.id.toUpperCase(), "=1.0.0"])),
   );
+  // One a container was made from stays.
+  const tagged = `corvi-environment:${first.tag}`;
+  await writeFile(`${log}.used`, `${tagged}\n`);
+  await expect(runEffect(removeImage(tagged))).rejects.toThrow("close its sessions first");
+  await rm(`${log}.used`);
+
+  // Removed though the profile builds it, it is built again without the runtime's cache: that is how
+  // a program that could not be installed is tried again. Once the image is there, a
+  // later build of it uses the cache.
+  expect(await runEffect(removeImage(tagged))).toEqual({ removed: [tagged], failed: [] });
+  await expect(runEffect(removeImage(tagged))).rejects.toThrow("There is no built image");
+  expect((await built()).tag).toBe(first.tag);
+  expect((await built()).tag).toBe(first.tag);
+  await rm(`${log}.built`);
+  expect((await built()).tag).toBe(first.tag);
+  const builds = (await readFile(log, "utf8")).split("\n").filter((line) => line.startsWith("build "));
+  expect(builds.filter((line) => line.includes(tagged)).map((line) => line.includes("--no-cache"))).toEqual([
+    false,
+    true,
+    false,
+  ]);
   await installAgent("claude", "1.1.0");
   const upgraded = await built();
   expect(upgraded.versions).toEqual({ ...first.versions, CLAUDE: "=1.1.0" });

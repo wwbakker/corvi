@@ -79,6 +79,7 @@ import {
   detectRuntime,
   listEnvironmentImages,
   readForeground,
+  hasImage,
   removeEnvironmentImages,
   removeContainer,
   removeWorkerContainers,
@@ -279,6 +280,16 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
 
   const workerLabel = workerLabelOf(socketPath);
   let runtime: Runtime | undefined;
+  /** The images removed on request and not seen since: a build of one uses none of the runtime's
+   * cache, which may still hold the step that made somebody remove it. A build that fails leaves it
+   * here for the next. */
+  const removedImages = new Set<string>();
+  const isRemoved = async (runtime: Runtime, tag: string): Promise<boolean> => {
+    if (!removedImages.has(tag)) return false;
+    if (!(await hasImage(runtime, tag))) return true;
+    removedImages.delete(tag);
+    return false;
+  };
   let runtimeAskedAt = 0;
   let runtimeAsking: Promise<Runtime | undefined> | undefined;
   let cleared: Promise<void> | undefined;
@@ -494,6 +505,7 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
       command: input.command,
       user: { uid: process.getuid?.() ?? 0, gid: process.getgid?.() ?? 0 },
       container,
+      buildAfresh: (tag) => isRemoved(found, tag),
       // The opener's terminal type stands: what the image knows is its to say.
       variables: {
         ...identity(input.id, incarnation),
@@ -890,6 +902,10 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
               ? { removed: [], failed: request.tags.map((tag) => ({ tag, reason: "no container runtime" })) }
               : removeEnvironmentImages(found, request.tags),
           )
+          .then((result) => {
+            for (const tag of result.removed) removedImages.add(tag);
+            return result;
+          })
           .then(
             (result) => respond(connection, request, result),
             (error: unknown) =>

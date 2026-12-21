@@ -156,7 +156,10 @@ const VERSION_LINE = /^([ \t]*[Aa][Rr][Gg][ \t]+(CORVI_[A-Z0-9_]+_VERSION))\b([^
 
 /** Whether such a line asks for a harness's version: `ARG CORVI_<ID>_VERSION`, with or without a
  * default of the file's own, and nothing else declared after it. */
-const asks = (afterName: string): boolean => afterName.startsWith("=") || afterName.trim() === "";
+const asks = (afterName: string): boolean => {
+  const said = afterName.trim();
+  return said === "" || (afterName.startsWith("=") && !/\s/.test(said));
+};
 
 const versionVariable = (harness: string): string =>
   `CORVI_${harness.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_VERSION`;
