@@ -75,12 +75,15 @@ export function SettingsPage({
   section,
   onSaved,
   onGuard,
+  onConfiguration,
 }: {
   /** The section to open on; the address's hash names one otherwise. */
   section?: string | undefined;
   onSaved: () => void;
   /** The shell's leave guard slot: filled while this page is mounted (app-root/navigation.ts). */
   onGuard: (guard: LeaveGuard | null) => void;
+  /** Go to the Configuration view, through the shell (and so its leave guard). */
+  onConfiguration: () => void;
 }): JSX.Element {
   const [view, setView] = useState<SettingsView>();
   const [draft, setDraft] = useState<Draft>({});
@@ -427,7 +430,13 @@ export function SettingsPage({
                 <HarnessesSection scope={sectionScope} savedWorkspaceId={savedWorkspaceId} revision={view} />
               )}
 
-              {selectedId === "workers" && <WorkersSection scope={sectionScope} />}
+              {selectedId === "workers" && (
+                <WorkersSection
+                  scope={sectionScope}
+                  workspaceId={savedWorkspaceId}
+                  onConfiguration={onConfiguration}
+                />
+              )}
 
               {selectedId === "remoteAccess" && (
                 <RemoteAccessSection

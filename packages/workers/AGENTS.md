@@ -16,7 +16,9 @@ server's end of its socket. A worker knows session ids, never windows, changes o
   or `podman` under the same pty; the worker is told the image, the mounts and the variables, and
   decides none of them. It also forwards a session's API socket to wherever a server last said the
   API is (`host.api`).
-- `containers/default/Containerfile`: what a container is built from when its profile names nothing.
+- `containers/default.container.md`: the built-in container profile, Corvi's own Containerfile as its
+  body (`builtinContainerProfilesDir`). The server reads it as a configuration file; the worker is
+  only ever given a Containerfile's path.
 - `./node/remote`: what a worker on another machine and its server say to each other beside the
   session protocol. `rpc.ts` is a request and answer peer over message frames, with bytes streamed
   either way; `service.ts` is what a worker answers (run a command, read and write files, pack and

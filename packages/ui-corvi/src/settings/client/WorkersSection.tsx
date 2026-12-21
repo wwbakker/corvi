@@ -3,21 +3,12 @@ import type { PairingCodeResponseDto } from "@corvi/contracts/devices";
 import {
   BackendKind,
   DEFAULT_CONTAINER_PROFILE,
-  type ContainerProfileDto,
-  type ContainerProfilesDto,
+  type ContainerProfileChoiceDto,
   type RunnerTargetDto,
   type WorkerInfoDto,
 } from "@corvi/contracts/runners";
 import { apiClient } from "../../app-root/api.ts";
-import {
-  mountLine,
-  mountOf,
-  portsOf,
-  sourceOf,
-  withSource,
-  type ProfileSource,
-} from "../containerProfiles.ts";
-import { Group, ListEditor } from "./SettingsFields.tsx";
+import { Group } from "./SettingsFields.tsx";
 import type { SettingsScope } from "./settingsScope.ts";
 
 /**
@@ -27,8 +18,10 @@ import type { SettingsScope } from "./settingsScope.ts";
  *
  * Three things are on this page. The workers, read from the server on each visit. Where this
  * scope's terminals run when nothing nearer says (a change, a script, a subagent profile or the
- * new-terminal dialog can each say). And the container profiles a container backend can be asked
- * for, by name. The last two ride the draft and are written by the page's Save.
+ * new-terminal dialog can each say), with the container profiles there are: those are files
+ * (`.container.md`), made and edited in the Configuration view. And the values of the variables
+ * those profiles name, which are secrets and so stay in the settings. The last two ride the draft
+ * and are written by the page's Save.
  */
 
 const workerLine = (worker: WorkerInfoDto): string => {
@@ -235,7 +228,8 @@ function DefaultRunner({
   profiles,
 }: {
   scope: SettingsScope;
-  profiles: readonly string[];
+  /** The profile files there are, by label; undefined while they are asked for. */
+  profiles: readonly ContainerProfileChoiceDto[] | undefined;
 }): JSX.Element {
   const own: RunnerTargetDto = scope.value("runner") ?? {};
   const inherited: RunnerTargetDto = scope.at === "global" ? {} : (scope.inherited("runner") ?? {});
@@ -245,7 +239,33 @@ function DefaultRunner({
   };
   const fallback = inherited.backend ?? (inherited.container !== undefined ? "container" : "host");
   const backend = own.backend ?? (own.container !== undefined ? "container" : undefined);
-  const names = [...new Set([DEFAULT_CONTAINER_PROFILE, ...profiles])];
+  // A stored reference is shown as the file it names, whichever form it takes (name, path or key);
+  // one no file answers is still shown, as what it says, and the save keeps it. While the files are
+  // asked for, it is shown as it is written.
+  const stored =
+    own.container === undefined
+      ? undefined
+      : profiles?.find(
+          (one) =>
+            one.reference === own.container ||
+            one.key === own.container ||
+            // A path names the file it ends in; a bare name is only the one its reference is, so a
+            // name that is off or ambiguous here is not shown as some other file of that name.
+            (own.container?.includes("/") === true && one.key.endsWith(`:${own.container}`)),
+        );
+  const choices = [
+    ...(profiles ?? []).map((one) =>
+      one === stored ? { ...one, reference: own.container ?? one.reference } : one,
+    ),
+    ...(own.container === undefined || stored !== undefined
+      ? []
+      : [
+          {
+            reference: own.container,
+            label: profiles === undefined ? own.container : `${own.container} (no such profile)`,
+          },
+        ]),
+  ];
   return (
     <Group
       label="Where terminals run"
@@ -280,9 +300,9 @@ function DefaultRunner({
             }}
           >
             <option value="">{inherited.container ?? `${DEFAULT_CONTAINER_PROFILE} (Corvi's own)`}</option>
-            {names.map((name) => (
-              <option key={name} value={name}>
-                {name}
+            {choices.map((choice) => (
+              <option key={choice.reference} value={choice.reference}>
+                {choice.label}
               </option>
             ))}
           </select>
@@ -292,13 +312,7 @@ function DefaultRunner({
   );
 }
 
-const SOURCE_LABELS: Readonly<Record<ProfileSource, string>> = {
-  corvi: "Corvi's own Containerfile",
-  image: "An image",
-  containerfile: "A Containerfile",
-};
-
-/** A name that is a key of a record: a profile's, a variable's. What is typed is the input's own
+/** A name that is a key of a record: a variable's. What is typed is the input's own
  * until it is a name no other row has, so typing through a name that exists ("node" on the way to
  * "node-20") never lays two rows on one key. A name that is taken is said, and not written. */
 function NameInput({
@@ -338,130 +352,90 @@ function NameInput({
   );
 }
 
-function ProfileEditor({
-  name,
-  taken,
-  profile,
-  onRename,
-  onChange,
-  onRemove,
-}: {
-  name: string;
-  /** The names the other profiles of this scope have. */
-  taken: readonly string[];
-  profile: ContainerProfileDto;
-  onRename: (name: string) => void;
-  onChange: (profile: ContainerProfileDto) => void;
-  onRemove: () => void;
-}): JSX.Element {
-  const source = sourceOf(profile);
-  const env = Object.entries(profile.env ?? {});
-  const writeEnv = (pairs: [string, string][]): void => {
-    const { env: _env, ...rest } = profile;
-    onChange(pairs.length === 0 ? rest : { ...rest, env: Object.fromEntries(pairs) });
+/** The values of the variables container profiles name (`env:`), for this scope. Each is a
+ * secret: the page is given a mask, and saving the mask keeps what is stored. */
+function ContainerVariables({ scope }: { scope: SettingsScope }): JSX.Element {
+  const own = Object.entries(scope.value("containerVariables") ?? {});
+  const inherited =
+    scope.at === "global"
+      ? []
+      : Object.keys(scope.inherited("containerVariables") ?? {}).filter(
+          (name) => !own.some(([key]) => key === name),
+        );
+  const write = (pairs: [string, string][]): void => {
+    if (pairs.length === 0) scope.drop("containerVariables");
+    else scope.set("containerVariables", Object.fromEntries(pairs));
   };
   return (
-    <fieldset className="container-profile" aria-label={`container profile ${name}`}>
-      <div className="row">
-        <NameInput label="profile name" name={name} placeholder="node" taken={taken} onRename={onRename} />
-        <button className="remove" title="remove this profile" onClick={onRemove}>
-          ×
-        </button>
-      </div>
-      <div className="row">
-        <select
-          aria-label="made from"
-          value={source}
-          onChange={(event) => onChange(withSource(profile, event.target.value as ProfileSource, ""))}
-        >
-          {(Object.keys(SOURCE_LABELS) as ProfileSource[]).map((one) => (
-            <option key={one} value={one}>
-              {SOURCE_LABELS[one]}
-            </option>
-          ))}
-        </select>
-        {source !== "corvi" && (
-          <input
-            aria-label={source === "image" ? "image" : "Containerfile"}
-            value={(source === "image" ? profile.image : profile.containerfile) ?? ""}
-            placeholder={source === "image" ? "node:24" : "~/containers/project/Containerfile"}
-            onChange={(event) => onChange(withSource(profile, source, event.target.value))}
-          />
-        )}
-      </div>
-      <ListEditor
-        label="Mounts"
-        hint="Beside what every container of a change gets (the change's directory, the agent programs' own state, Corvi's command line). One per row: a directory, directory:where-inside, and :ro after either for read only."
-        values={(profile.mounts ?? []).map(mountLine)}
-        placeholder="~/.cache/npm:/cache:ro"
-        onChange={(lines) => {
-          const { mounts: _mounts, ...rest } = profile;
-          onChange(lines.length === 0 ? rest : { ...rest, mounts: lines.map(mountOf) });
-        }}
-      />
-      <ListEditor
-        label="Ports"
-        hint="Published on the worker's own loopback, under the same number."
-        values={(profile.ports ?? []).map(String)}
-        placeholder="3000"
-        onChange={(values) => {
-          const { ports: _ports, ...rest } = profile;
-          const ports = portsOf(values);
-          onChange(ports.length === 0 ? rest : { ...rest, ports });
-        }}
-      />
+    <div role="group" aria-label="Container variables">
       <Group
-        label="Variables"
-        hint="Set inside the container. A value is stored in the settings file and never shown again: it reads as a mask here, and saving the mask keeps what is stored."
+        label="Container variables"
+        hint={
+          scope.at === "global"
+            ? "The values of the variables a container profile names in its env list, for every workspace. Each is stored in the settings file and never shown again: it reads as a mask here, and saving the mask keeps what is stored."
+            : "This workspace's values; one Global also has is replaced here. Each is stored in the settings file and never shown again."
+        }
       >
-        {env.map(([key, value], index) => (
+        {own.map(([key, value], index) => (
           <div className="row" key={index}>
             <NameInput
               label="variable name"
               name={key}
               placeholder="NPM_TOKEN"
-              taken={env.filter((_, i) => i !== index).map((p) => p[0])}
-              onRename={(next) => writeEnv(env.map((p, i) => (i === index ? [next, p[1]] : p)))}
+              taken={own.filter((_, i) => i !== index).map((pair) => pair[0])}
+              onRename={(next) => write(own.map((pair, i) => (i === index ? [next, pair[1]] : pair)))}
             />
             <input
               aria-label={`${key} value`}
               type="password"
               value={value}
-              onChange={(e) => writeEnv(env.map((p, i) => (i === index ? [p[0], e.target.value] : p)))}
+              onChange={(event) =>
+                write(own.map((pair, i) => (i === index ? [pair[0], event.target.value] : pair)))
+              }
             />
             <button
               className="remove"
               title="remove"
-              onClick={() => writeEnv(env.filter((_, i) => i !== index))}
+              onClick={() => write(own.filter((_, i) => i !== index))}
             >
               ×
             </button>
           </div>
         ))}
-        <button className="add" onClick={() => writeEnv([...env, ["", ""]])}>
-          + add
+        {inherited.map((name) => (
+          <div className="row" key={`inherited-${name}`}>
+            <input value={name} disabled aria-label={`${name} (inherited)`} />
+            <span className="hint">— inherited from Global</span>
+          </div>
+        ))}
+        <button className="add" onClick={() => write([...own, ["", ""]])}>
+          + add a variable
         </button>
       </Group>
-    </fieldset>
+    </div>
   );
 }
 
-export function WorkersSection({ scope }: { scope: SettingsScope }): JSX.Element {
-  const own: ContainerProfilesDto = scope.value("containers") ?? {};
-  const inherited: ContainerProfilesDto = scope.at === "global" ? {} : (scope.inherited("containers") ?? {});
-  const entries = Object.entries(own);
-  const write = (pairs: [string, ContainerProfileDto][]): void => {
-    if (pairs.length === 0) scope.drop("containers");
-    else scope.set("containers", Object.fromEntries(pairs));
-  };
-  const inheritedNames = Object.keys(inherited).filter((name) => !Object.hasOwn(own, name));
-  const freshName = (): string => {
-    const taken = new Set([...Object.keys(own), ...Object.keys(inherited)]);
-    for (let n = 1; ; n += 1) {
-      const name = n === 1 ? "profile" : `profile-${n}`;
-      if (!taken.has(name)) return name;
-    }
-  };
+export function WorkersSection({
+  scope,
+  workspaceId,
+  onConfiguration,
+}: {
+  scope: SettingsScope;
+  /** The workspace the scope is, as saved; undefined at the global level. */
+  workspaceId: string | undefined;
+  /** Go to the Configuration view, past the page's leave guard. */
+  onConfiguration: () => void;
+}): JSX.Element {
+  const [profiles, setProfiles] = useState<readonly ContainerProfileChoiceDto[]>();
+  useEffect(() => {
+    const asking = new AbortController();
+    apiClient.terminals
+      .containerProfiles(scope.at === "global" ? undefined : workspaceId, { signal: asking.signal })
+      .then((found) => !asking.signal.aborted && setProfiles(found))
+      .catch(() => !asking.signal.aborted && setProfiles([]));
+    return () => asking.abort();
+  }, [scope.at, workspaceId]);
   return (
     <div className="form" aria-label="workers">
       <p className="hint">
@@ -470,36 +444,16 @@ export function WorkersSection({ scope }: { scope: SettingsScope }): JSX.Element
         your home directory and this machine&apos;s programs out of the way; it does not confine an agent.
       </p>
       <WorkerList />
-      <DefaultRunner scope={scope} profiles={[...Object.keys(own), ...inheritedNames]} />
-      <Group
-        label="Container profiles"
-        hint={
-          scope.at === "global"
-            ? "What a container backend can be asked for, by name. A profile called default replaces Corvi's own."
-            : "This workspace's own profiles; one with a name Global also has replaces Global's here."
-        }
-      >
-        {entries.map(([name, profile], index) => (
-          <ProfileEditor
-            key={index}
-            name={name}
-            taken={entries.filter((_, i) => i !== index).map((pair) => pair[0])}
-            profile={profile}
-            onRename={(next) => write(entries.map((pair, i) => (i === index ? [next, pair[1]] : pair)))}
-            onChange={(next) => write(entries.map((pair, i) => (i === index ? [pair[0], next] : pair)))}
-            onRemove={() => write(entries.filter((_, i) => i !== index))}
-          />
-        ))}
-        {inheritedNames.map((name) => (
-          <div className="row" key={`inherited-${name}`}>
-            <input value={name} disabled aria-label={`${name} (inherited)`} />
-            <span className="hint">— inherited from Global</span>
-          </div>
-        ))}
-        <button className="add" onClick={() => write([...entries, [freshName(), {}]])}>
-          + add a profile
+      <DefaultRunner scope={scope} profiles={profiles} />
+      <p className="hint">
+        Container profiles are files (<code>node.container.md</code>, the Containerfile as its body): make and
+        edit them in the{" "}
+        <button type="button" className="link" onClick={onConfiguration}>
+          Configuration view
         </button>
-      </Group>
+        , in a workspace or in a repository&apos;s <code>.corvi/</code>.
+      </p>
+      <ContainerVariables scope={scope} />
     </div>
   );
 }

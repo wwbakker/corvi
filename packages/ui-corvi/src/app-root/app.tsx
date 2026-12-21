@@ -801,6 +801,7 @@ function App(): JSX.Element {
             <SettingsPage
               section={view.section}
               onGuard={onGuard}
+              onConfiguration={() => setView({ name: "configuration" })}
               onSaved={() => {
                 // A save may have toggled an extension's enablement, which the workspaces carry
                 // and the sidebar's pages answer to — both are asked again — and it may have

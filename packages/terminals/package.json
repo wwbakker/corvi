@@ -8,6 +8,7 @@
     "./presenter": "./src/presenter.ts",
     "./placement": "./src/placement.ts",
     "./container": "./src/container.ts",
+    "./container-profiles": "./src/containerProfiles.ts",
     "./node/session": "./src/node/server/session.ts",
     "./node/screen": "./src/node/server/screen.ts",
     "./node/snapshots": "./src/node/server/snapshots.ts",
@@ -18,6 +19,7 @@
   "dependencies": {
     "@corvi/configuration": "workspace:*",
     "@corvi/contracts": "workspace:*",
+    "@corvi/markdown": "workspace:*",
     "@corvi/workers": "workspace:*",
     "@xterm/addon-serialize": "0.14.0",
     "@xterm/headless": "6.0.0"

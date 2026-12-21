@@ -5,7 +5,7 @@ import { request } from "node:http";
 import { createServer } from "node:http";
 import { join } from "node:path";
 
-import { defaultContainerfile } from "../src/node/containers.ts";
+import { builtinContainerProfilesDir } from "../src/node/containers.ts";
 import { BackendUnavailableError, ensureHost, type HostClient } from "../src/node/host-client.ts";
 import {
   containerLaunch,
@@ -138,6 +138,12 @@ describe("what a container runtime is asked for", () => {
       expect(built.args).toContain(tag);
       // Another file is another image.
       expect(imageTagOf("FROM node:22\n")).not.toBe(tag);
+      // A context it names is what the build sees, in place of the file's own directory.
+      const inContext = await containerLaunch({
+        ...input,
+        container: { ...input.container, containerfile: file, context: "/profiles" },
+      });
+      expect(inContext.args.slice(4, 7)).toEqual([tag, file, "/profiles"]);
 
       await expect(
         containerLaunch({ ...input, container: { ...input.container, containerfile: join(dir, "none") } }),
@@ -178,6 +184,8 @@ describe("what a container runtime is asked for", () => {
       api: { socket: "/a/corvi.sock", target: "127.0.0.1:4000" },
     };
     expect(parseRequest({ ...open, container })).toEqual({ ...open, container });
+    const built = { mounts: [], containerfile: "/a/Containerfile", context: "/profiles" };
+    expect(parseRequest({ ...open, container: built })).toEqual({ ...open, container: built });
     // Anything it cannot read refuses the request: a dropped mount is another container.
     const refused = [
       { ...container, mounts: [{ source: "/a" }] },
@@ -186,6 +194,9 @@ describe("what a container runtime is asked for", () => {
       { ...container, image: undefined },
       { ...container, containerfile: "/a/Containerfile" },
       { ...container, api: { socket: "/a/corvi.sock" } },
+      // A context is a build's: never beside an image, and always a path.
+      { ...container, context: "/profiles" },
+      { ...built, context: 7 },
       { image: "node:24" },
     ];
     for (const one of refused) expect(parseRequest({ ...open, container: one })).toBeUndefined();
@@ -448,7 +459,7 @@ const machineRuntime = ["docker", "podman"].find((program) => {
 
 describe("a session in a container of the machine's own runtime", () => {
   // Skipped where no runtime answers, and reported so: the stand-in above cannot say whether a
-  // real runtime takes these arguments. It builds Corvi's own Containerfile, which pulls its base.
+  // real runtime takes these arguments. It builds the built-in profile's Containerfile, which pulls its base.
   test.skipIf(machineRuntime === undefined)(
     "writes a file the worker's user owns, and reaches the API through its socket",
     async () => {
@@ -463,6 +474,11 @@ describe("a session in a container of the machine's own runtime", () => {
         const socket = join(fixture.dir, "corvi.sock");
         const made = join(fixture.dir, "made.txt");
         const answer = join(fixture.dir, "answer.txt");
+        // The built-in profile's body, as the server writes it for a build.
+        const containerfile = join(fixture.dir, "build", "Containerfile");
+        await mkdir(join(fixture.dir, "build"));
+        const profile = readFileSync(join(builtinContainerProfilesDir(), "default.container.md"), "utf8");
+        writeFileSync(containerfile, `${profile.slice(profile.indexOf("\n---\n") + 5).trim()}\n`);
         await fixture.client.open("real", {
           cwd: fixture.dir,
           command: [
@@ -472,7 +488,7 @@ describe("a session in a container of the machine's own runtime", () => {
           ],
           backend: "container",
           container: {
-            containerfile: defaultContainerfile(),
+            containerfile,
             mounts: [{ source: fixture.dir, target: fixture.dir }],
             api: { socket, target: `127.0.0.1:${port}` },
           },

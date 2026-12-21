@@ -148,7 +148,8 @@ export type Launch = {
 };
 
 /** What the pty runs for a container session. An image is run as it is; a Containerfile is built
- * first, in its own directory, into an image named by its content. */
+ * first, in the context it names (its own directory when it names none), into an image named by
+ * its content: a change only to a file the build copies is built when the Containerfile changes. */
 export const containerLaunch = async (
   input: Omit<RunInput, "image" | "mounts" | "ports"> & { readonly container: SessionContainer },
 ): Promise<Launch> => {
@@ -168,7 +169,16 @@ export const containerLaunch = async (
   const { args, env } = run(tag);
   return {
     file: "/bin/sh",
-    args: ["-c", BUILD_THEN_RUN, "corvi-container", input.runtime.program, tag, file, dirname(file), ...args],
+    args: [
+      "-c",
+      BUILD_THEN_RUN,
+      "corvi-container",
+      input.runtime.program,
+      tag,
+      file,
+      container.context ?? dirname(file),
+      ...args,
+    ],
     env,
   };
 };

@@ -9,7 +9,7 @@
  */
 
 import type { Device } from "./devices.ts";
-import type { ContainerProfilesDto, RunnerTargetDto } from "@corvi/contracts/runners";
+import type { RunnerTargetDto } from "@corvi/contracts/runners";
 import type {
   HarnessProfileDefaultsDto,
   RemoteAccessDto,
@@ -94,8 +94,9 @@ export type SettingsOverrides = {
   env?: Record<string, string>;
   /** Where a change's terminals run when nothing nearer says. Fields resolve one by one. */
   runner?: RunnerTargetDto;
-  /** The container profiles a `container` backend can be asked for, by name. */
-  containers?: ContainerProfilesDto;
+  /** The values of the variables container profiles name (`env:` in a `.container.md` file), by
+   * variable name: secrets. Entries resolve per key, a workspace's over the global one. */
+  containerVariables?: Record<string, string>;
 };
 
 /**

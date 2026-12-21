@@ -1,8 +1,10 @@
 /** The change's terminals: the window list, the terminal page's URL and window actions. */
 import {
+  ContainerProfileChoices,
   RunnerChoices,
   GiveUpWorkerResponse,
   WorkersResponse,
+  type ContainerProfileChoiceDto,
   type RunnerChoicesDto,
   type WorkerInfoDto,
 } from "@corvi/contracts/runners";
@@ -59,6 +61,12 @@ export interface TerminalsApi {
   readonly giveUpWorker: (id: string, options?: RequestOptions) => Promise<readonly string[]>;
   /** Where a new window of the change would run, and what it can be asked to run on instead. */
   readonly runnerChoices: (changeId: ChangeId, options?: RequestOptions) => Promise<RunnerChoicesDto>;
+  /** The container profiles a scope's settings can name: a workspace's files, or with none named
+   * every workspace's. */
+  readonly containerProfiles: (
+    workspace?: string,
+    options?: RequestOptions,
+  ) => Promise<readonly ContainerProfileChoiceDto[]>;
   /** Replace the host. Ends every session it held, so the caller asks the user first. */
   readonly restartHost: () => Promise<HostStatusDto>;
 }
@@ -120,6 +128,16 @@ export const makeTerminalsApi = (send: Send): TerminalsApi => {
       ).changes,
     runnerChoices: async (changeId, options) =>
       request(send, "GET", `${changePath(changeId)}/runner`, RunnerChoices, options),
+    containerProfiles: async (workspace, options) =>
+      (
+        await request(
+          send,
+          "GET",
+          `/container-profiles${workspace === undefined ? "" : `?workspace=${encodeURIComponent(workspace)}`}`,
+          ContainerProfileChoices,
+          options,
+        )
+      ).containers,
     restartHost: async () => request(send, "POST", "/terminals/host/restart", HostStatusSchema),
   };
 };

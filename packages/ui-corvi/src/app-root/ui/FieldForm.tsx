@@ -219,16 +219,31 @@ function Control({
         </div>
       );
     }
-    case "list":
+    case "list": {
+      // Items a row of text cannot hold (a mount's fields) are shown, and left to the Text view:
+      // writing them back as strings would lose them.
+      const items = Array.isArray(value) ? value : [];
+      if (input.of === "object" || items.some((item) => typeof item === "object" && item !== null))
+        return (
+          <div className="field-list-text">
+            {items.length > 0 && (
+              <pre aria-label={spec.name}>{items.map((item) => JSON.stringify(item)).join("\n")}</pre>
+            )}
+            <p className="hint">Edited in the Text view: {input.note}</p>
+          </div>
+        );
+      const asNumber = (text: string): string | number =>
+        input.of === "number" && /^\d+$/.test(text.trim()) ? Number(text.trim()) : text;
       return (
         <ListRows
           name={spec.name}
           values={strings(value)}
           placeholder={input.note}
           onFocus={onFocus}
-          onChange={(values) => onValue(values.length === 0 ? undefined : values)}
+          onChange={(values) => onValue(values.length === 0 ? undefined : values.map(asNumber))}
         />
       );
+    }
     case "section": {
       const section = sectionOf(value);
       return (

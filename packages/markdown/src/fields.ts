@@ -27,8 +27,9 @@ export type FieldInput =
   | { readonly kind: "choice"; readonly choices: readonly string[] }
   /** A list drawn from a closed set of literals. */
   | { readonly kind: "choices"; readonly choices: readonly string[] }
-  /** A list of free strings; `note` says what one is. */
-  | { readonly kind: "list"; readonly note: string }
+  /** A list; `note` says what one item is. Its items are free strings, or `number`s (written as
+   * numbers), or `object`s, which a form shows and leaves to the text to edit. */
+  | { readonly kind: "list"; readonly note: string; readonly of?: "number" | "object" }
   /** `{ mode?, include?: [..], exclude?: [..] }`: `modes` are the modes it takes, `note` says what
    * the names name. */
   | { readonly kind: "section"; readonly modes: readonly string[]; readonly note: string }

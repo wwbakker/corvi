@@ -652,8 +652,9 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
-    // The workers this server can run a session on, where terminals run, and the container
-    // profiles: the Workers section of Settings. The fixture's local worker is not running, so it
+    // The workers this server can run a session on, where terminals run (with the container
+    // profile files there are), and the values of the variables those profiles name: the Workers
+    // section of Settings. The fixture's local worker is not running, so it
     // is described as it will be, with the host backend alone.
     name: "settings-workers",
     route: "/settings",

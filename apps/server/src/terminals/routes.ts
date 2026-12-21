@@ -1,4 +1,5 @@
 import { runnerChoices, workerInfos } from "./server/placing.ts";
+import { settingsContainerProfileChoices } from "./server/containerProfiles.ts";
 import { RunnerTarget } from "@corvi/contracts/runners";
 import { Effect, Schema } from "effect";
 import { TerminalStatusSchema, type HostStatusDto } from "@corvi/contracts/api";
@@ -164,6 +165,17 @@ export const terminalsRoutes = guard({
 
   // The workers this server can run a session on, and what each has. A read: a local worker that is
   // not running is described as it will be, never started for the question.
+  // The container profiles a scope's settings can name, for Settings › Workers' picker.
+  "/api/container-profiles": {
+    GET: (req) =>
+      runRoute(
+        Effect.map(
+          settingsContainerProfileChoices(new URL(req.url).searchParams.get("workspace") ?? undefined),
+          (containers) => json({ containers }),
+        ),
+      ),
+  },
+
   "/api/workers": {
     GET: () =>
       runRoute(

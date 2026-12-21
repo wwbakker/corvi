@@ -21,6 +21,7 @@ import { Effect } from "effect";
 
 import { builtinScriptsAndPromptsDir } from "@corvi/scripts-and-prompts/node";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
+import { builtinContainerProfilesDir } from "@corvi/workers/node/containers";
 import { HARNESSES } from "../harnesses/registry.ts";
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
 import { CHECKOUT_AREAS, identityOf, typeOf, type ConfigFileType } from "@corvi/contracts/config-files";
@@ -256,6 +257,7 @@ export const builtinFolders = (): readonly string[] => [
   builtinScriptsAndPromptsDir(),
   ...HARNESSES.all.map((harness) => harness.builtinProfiles),
   builtinSubagentProfilesDir(),
+  builtinContainerProfilesDir(),
   builtinWorkflowStepsDir(),
   builtinWorkflowTemplatesDir(),
 ];

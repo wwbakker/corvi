@@ -17,7 +17,8 @@ export const placementParameters = {
     description: "run it on the worker itself (host) or in a container there (container)",
   }),
   container: Schema.optionalKey(Schema.NonEmptyString).annotate({
-    description: "the container profile to run it in, by its name in the settings; asks for a container",
+    description:
+      "the container profile to run it in: a .container.md file, by its name, path or key; asks for a container",
   }),
   worker: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description: "the worker to run it on, by name (default: the change's, then this machine's)",

@@ -1,14 +1,15 @@
 import { expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import type { Settings, SettingsView } from "@corvi/contracts/settings-view";
-import type { WorkerInfoDto } from "@corvi/contracts/runners";
+import type { ContainerProfileChoiceDto, WorkerInfoDto } from "@corvi/contracts/runners";
 import { budget, until } from "@corvi/test-support/wait";
-import { LOCAL_WORKER_INFO, settings } from "./page/answers.ts";
+import { DEFAULT_CONTAINER_CHOICE, LOCAL_WORKER_INFO, settings } from "./page/answers.ts";
 import { usePageHarness } from "./page/harness.ts";
 
 /**
  * Settings › Workers through the page: the workers as the server lists them, where a scope's
- * terminals run, and the container profiles, whose variables the page is never shown. What a
+ * terminals run, with the container profile files there are, and the values of the variables those
+ * profiles name, which the page is never shown. What a
  * placement does with them is the server's (`packages/terminals/test/placement.test.ts`,
  * `apps/server/test/containerWindow.test.ts`); what is pinned here is what the page shows and writes.
  */
@@ -16,18 +17,35 @@ const { usable, open } = await usePageHarness("workers-settings");
 
 const MASK = "********";
 
+const NODE_CHOICE: ContainerProfileChoiceDto = {
+  reference: "node",
+  key: "workspace:node",
+  label: "Node with Bun",
+  source: "workspace",
+};
+
 const openWorkers = async (
   start: Settings,
   workers: readonly WorkerInfoDto[] = [LOCAL_WORKER_INFO],
+  containers: readonly ContainerProfileChoiceDto[] = [DEFAULT_CONTAINER_CHOICE, NODE_CHOICE],
 ): Promise<{ page: Page; file: () => Settings; section: Locator }> => {
   let file: Settings = start;
   const view = (): SettingsView => ({
     ...settings,
     file,
-    effective: { ...settings.effective, runner: file.runner ?? {}, containers: file.containers ?? {} },
+    effective: {
+      ...settings.effective,
+      runner: file.runner ?? {},
+      containerVariables: file.containerVariables ?? {},
+    },
   });
   const page = await open("/settings#workers", {
-    answers: { "/api/workers": { workers } },
+    answers: {
+      "/api/workers": { workers },
+      "/api/container-profiles": {
+        containers,
+      },
+    },
     handle: (request) => {
       if (request.path !== "/api/settings") return undefined;
       if (request.method === "PUT") file = request.body as Settings;
@@ -76,26 +94,64 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a profile is added and chosen as where terminals run, and Save writes both",
+  "a profile file is chosen by its label as where terminals run, and Save writes its reference",
   async () => {
     const { page, file, section } = await openWorkers(settings.file);
-    await section.getByRole("button", { name: "+ add a profile" }).click();
-    const profile = section.getByRole("group", { name: "container profile profile" });
-    await profile.getByRole("textbox", { name: "profile name" }).fill("node");
-    const named = section.getByRole("group", { name: "container profile node" });
-    await named.getByRole("combobox", { name: "made from" }).selectOption("image");
-    await named.getByRole("textbox", { name: "image" }).fill("node:24");
-
     await section.getByRole("combobox", { name: "backend" }).selectOption("container");
-    await section.getByRole("combobox", { name: "container profile" }).selectOption("node");
+    const picker = section.getByRole("combobox", { name: "container profile" });
+    expect(await picker.locator("option").allInnerTexts()).toEqual([
+      "default (Corvi's own)",
+      "Corvi's own (Node, git, a shell)",
+      "Node with Bun",
+    ]);
+    await picker.selectOption({ label: "Node with Bun" });
     await page.getByRole("button", { name: "Save" }).click();
-    await until(async () => file().containers, { node: { image: "node:24" } });
-    expect(file().runner).toEqual({ backend: "container", container: "node" });
+    await until(async () => file().runner, { backend: "container", container: "node" });
 
     // Back to the default: the key goes away, so the file stays a page of decisions.
     await section.getByRole("combobox", { name: "backend" }).selectOption("");
     await page.getByRole("button", { name: "Save" }).click();
     await until(async () => file().runner, undefined);
+
+    // Profiles are files: the page goes to where they are made, and asks first while an edit is
+    // unsaved, as every way out of the page does.
+    await section.getByRole("combobox", { name: "backend" }).selectOption("container");
+    await section.getByRole("button", { name: "Configuration view" }).click();
+    const asked = page.locator("dialog[open]", { hasText: "Unsaved settings" });
+    await asked.waitFor({ timeout: budget(10_000) });
+    await asked.getByRole("button", { name: "Discard and leave" }).click();
+    await until(async () => new URL(page.url()).pathname, "/configuration");
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a profile stored by its key is shown as its file, and one no file answers says so",
+  async () => {
+    const { section } = await openWorkers({
+      ...settings.file,
+      runner: { backend: "container", container: "workspace:node" },
+    });
+    const picker = section.getByRole("combobox", { name: "container profile" });
+    await until(async () => picker.locator("option:checked").innerText(), "Node with Bun");
+    expect(await picker.locator("option").allInnerTexts()).not.toContain("workspace:node (no such profile)");
+
+    // A bare name whose file is offered by key only (its name is off or ambiguous there) is not that
+    // file.
+    const shadowed = await openWorkers(
+      { ...settings.file, runner: { backend: "container", container: "default" } },
+      [LOCAL_WORKER_INFO],
+      [{ ...DEFAULT_CONTAINER_CHOICE, reference: "builtin:default" }, NODE_CHOICE],
+    );
+    const shadowedPicker = shadowed.section.getByRole("combobox", { name: "container profile" });
+    await until(
+      async () => shadowedPicker.locator("option:checked").innerText(),
+      "default (no such profile)",
+    );
+
+    const gone = await openWorkers({ ...settings.file, runner: { backend: "container", container: "rust" } });
+    const gonePicker = gone.section.getByRole("combobox", { name: "container profile" });
+    await until(async () => gonePicker.locator("option:checked").innerText(), "rust (no such profile)");
   },
   60_000,
 );
@@ -105,20 +161,20 @@ test.skipIf(!usable)(
   async () => {
     const { page, file, section } = await openWorkers({
       ...settings.file,
-      containers: { node: { image: "node:24", env: { NPM_TOKEN: MASK } } },
+      containerVariables: { NPM_TOKEN: MASK },
     });
-    const profile = section.getByRole("group", { name: "container profile node" });
-    const stored = profile.getByLabel("NPM_TOKEN value");
+    const variables = section.getByRole("group", { name: "Container variables" });
+    const stored = variables.getByLabel("NPM_TOKEN value");
     await stored.waitFor({ timeout: budget(10_000) });
     // Drawn as a password, and never anything but the mask.
     expect(await stored.getAttribute("type")).toBe("password");
     expect(await stored.inputValue()).toBe(MASK);
 
-    await profile.getByRole("button", { name: "+ add" }).last().click();
-    await profile.getByRole("textbox", { name: "variable name" }).last().fill("NODE_ENV");
-    await profile.getByLabel("NODE_ENV value").fill("test");
+    await variables.getByRole("button", { name: "+ add a variable" }).click();
+    await variables.getByRole("textbox", { name: "variable name" }).last().fill("NODE_ENV");
+    await variables.getByLabel("NODE_ENV value").fill("test");
     await page.getByRole("button", { name: "Save" }).click();
-    await until(async () => file().containers?.node?.env, { NPM_TOKEN: MASK, NODE_ENV: "test" });
+    await until(async () => file().containerVariables, { NPM_TOKEN: MASK, NODE_ENV: "test" });
   },
   60_000,
 );
@@ -216,30 +272,26 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a profile's name typed through one that exists keeps both profiles, and says the name is taken",
+  "a variable's name typed through one that exists keeps both variables, and says the name is taken",
   async () => {
     const { page, file, section } = await openWorkers({
       ...settings.file,
-      containers: { node: { image: "node:24" }, rust: { image: "rust:1" } },
+      containerVariables: { NODE_ENV: "test", RUST_LOG: "info" },
     });
+    const variables = section.getByRole("group", { name: "Container variables" });
     // By its place: its name is what changes.
-    const rust = section.getByRole("group", { name: /^container profile/ }).nth(1);
-    const name = rust.getByRole("textbox", { name: "profile name" });
-    // Typed a key at a time, as a person does: "node" is on the way to "node-20".
+    const name = variables.getByRole("textbox", { name: "variable name" }).nth(1);
+    await name.waitFor({ timeout: budget(10_000) });
+    // Typed a key at a time, as a person does: "NODE_ENV" is on the way to "NODE_ENV_2".
     await name.fill("");
-    await name.pressSequentially("node");
-    expect(await rust.innerText()).toContain("Another one is called node.");
+    await name.pressSequentially("NODE_ENV");
+    expect(await variables.innerText()).toContain("Another one is called NODE_ENV.");
     // Both are still there: the row kept the name it had.
-    expect(await section.getByRole("group", { name: /^container profile/ }).count()).toBe(2);
-    await name.pressSequentially("-20");
-    const renamed = section.getByRole("group", { name: "container profile node-20" });
-    await renamed.waitFor({ timeout: budget(10_000) });
-    expect(await renamed.innerText()).not.toContain("Another one is called");
+    expect(await variables.getByRole("textbox", { name: "variable name" }).count()).toBe(2);
+    await name.pressSequentially("_2");
+    expect(await variables.innerText()).not.toContain("Another one is called");
     await page.getByRole("button", { name: "Save" }).click();
-    await until(async () => file().containers, {
-      node: { image: "node:24" },
-      "node-20": { image: "rust:1" },
-    });
+    await until(async () => file().containerVariables, { NODE_ENV: "test", NODE_ENV_2: "info" });
   },
   60_000,
 );

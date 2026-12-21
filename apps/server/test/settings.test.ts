@@ -142,7 +142,7 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
     remoteAccess: { enabled: true, port: 4999 },
     disabledHarnesses: ["opencode"],
     runner: {},
-    containers: {},
+    containerVariables: { NPM_TOKEN: "x" },
     workspaces: [{ id: "client", name: "Client" }],
   };
   const device = { id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" };
@@ -251,7 +251,7 @@ test("saving the page's draft unchanged loses nothing: no setting, no secret, no
     devices: [{ id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" }],
     scriptsAndPromptsSplit: true,
     runner: { backend: "container", container: "node" },
-    containers: { node: { image: "node:24", ports: [3000], env: { NPM_TOKEN: "registry-secret" } } },
+    containerVariables: { NPM_TOKEN: "registry-secret" },
     somethingNewer: 1,
   } satisfies Settings & { somethingNewer: number };
   // Every setting Corvi knows is in it, so a new one is covered here from the day it is added.
@@ -263,7 +263,7 @@ test("saving the page's draft unchanged loses nothing: no setting, no secret, no
   // What the page holds is masked: the round trip is not passing because nothing was hidden.
   expect(draft.extensionSettings?.["jira"]?.["token"]).toBe(MASK);
   expect(draft.workspaces?.[1]?.remote?.token).toBe(MASK);
-  expect(draft.containers?.["node"]?.env?.["NPM_TOKEN"]).toBe(MASK);
+  expect(draft.containerVariables?.["NPM_TOKEN"]).toBe(MASK);
   expect(JSON.stringify(draft)).not.toContain("secret");
   await runEffect(writeSettings(draft));
 
@@ -272,20 +272,17 @@ test("saving the page's draft unchanged loses nothing: no setting, no secret, no
   await Bun.write(file, "{}");
   reloadConfigSync();
 });
-test("a container profile that names nothing is kept: it is Corvi's own Containerfile under that name", async () => {
-  await runEffect(
-    writeSettings({
-      containers: { plain: {}, node: { image: "node:24" } },
-      workspaces: [{ id: "client", name: "Client", settings: { containers: { node: {} } } }],
-    }),
+test("a save from the page drops the container profiles an earlier version kept, at both scopes", async () => {
+  const old = { node: { image: "node:24", env: { NPM_TOKEN: "old-secret" } } };
+  await Bun.write(
+    file,
+    JSON.stringify({ containers: old, workspaces: [{ id: "w", name: "W", settings: { containers: old } }] }),
   );
-  const written = JSON.parse(await readFile(file, "utf8")) as Settings;
-  expect(written.containers).toEqual({ plain: {}, node: { image: "node:24" } });
-  expect(written.workspaces?.[0]?.settings?.containers).toEqual({ node: {} });
-  // A write that does not mention the workspaces leaves theirs as they are.
-  await runEffect(writeSettings({ containers: { plain: {} } }));
-  const after = JSON.parse(await readFile(file, "utf8")) as Settings;
-  expect(after.workspaces?.[0]?.settings?.containers).toEqual({ node: {} });
+  reloadConfigSync();
+  const draft = JSON.parse(JSON.stringify(settingsViewSync().file)) as Settings;
+  expect(JSON.stringify(draft)).not.toContain("secret");
+  await runEffect(writeSettings(draft));
+  expect(await readFile(file, "utf8")).not.toContain("containers");
   await Bun.write(file, "{}");
   reloadConfigSync();
 });

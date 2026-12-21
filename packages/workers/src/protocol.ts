@@ -50,8 +50,10 @@ export type ContainerMount = {
 export type SessionContainer = {
   /** An image the runtime has or can pull. */
   readonly image?: string;
-  /** Or a Containerfile to build one from, in its own directory. */
+  /** Or a Containerfile to build one from. */
   readonly containerfile?: string;
+  /** The directory that build sees (what `COPY` reads from): the Containerfile's own when absent. */
+  readonly context?: string;
   readonly mounts: readonly ContainerMount[];
   /** Ports the container publishes on the worker's loopback, under their own numbers. */
   readonly ports?: readonly number[];
@@ -216,9 +218,11 @@ const asContainer = (value: unknown): SessionContainer | undefined => {
   if (mounts.some((mount) => mount === undefined)) return undefined;
   const image = asString(value.image);
   const containerfile = asString(value.containerfile);
+  const context = asString(value.context);
   if (
     (value.image !== undefined && image === undefined) ||
-    (image === undefined) === (containerfile === undefined)
+    (image === undefined) === (containerfile === undefined) ||
+    (value.context !== undefined && (context === undefined || containerfile === undefined))
   )
     return undefined;
   let ports: number[] | undefined;
@@ -241,6 +245,7 @@ const asContainer = (value: unknown): SessionContainer | undefined => {
   return {
     ...(image !== undefined ? { image } : {}),
     ...(containerfile !== undefined ? { containerfile } : {}),
+    ...(context !== undefined ? { context } : {}),
     mounts: mounts as ContainerMount[],
     ...(ports !== undefined ? { ports } : {}),
     ...(api !== undefined ? { api } : {}),

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { HarnessProfileListResponseDto } from "@corvi/contracts/harness-profiles";
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
 import type { TerminalWindowDto } from "@corvi/contracts/api";
-import { CHANGE, LOCAL_WORKER_INFO, WINDOWS } from "./page/answers.ts";
+import { CHANGE, DEFAULT_CONTAINER_CHOICE, LOCAL_WORKER_INFO, WINDOWS } from "./page/answers.ts";
 import { until } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
 import type { FakeRequest } from "./page/server.ts";
@@ -288,7 +288,10 @@ test.skipIf(!usable)(
         [`/api/changes/${CHANGE.id}/harness-profiles`]: profiles,
         [`/api/changes/${CHANGE.id}/runner`]: {
           target: {},
-          containers: ["node"],
+          containers: [
+            DEFAULT_CONTAINER_CHOICE,
+            { reference: "node", key: "workspace:containers/node", label: "Node", source: "workspace" },
+          ],
           workers: [{ ...LOCAL_WORKER_INFO, backends: ["host", "container"] }],
         },
       },
@@ -309,8 +312,8 @@ test.skipIf(!usable)(
     expect(await runs.locator("option").allInnerTexts()).toEqual([
       "As the change says (this machine)",
       "On this machine",
-      "In a container: default",
-      "In a container: node",
+      "In a container: Corvi's own (Node, git, a shell)",
+      "In a container: Node",
     ]);
     await runs.selectOption("container:node");
     await page.getByRole("radio", { name: /Shell/ }).dblclick();
@@ -331,9 +334,9 @@ test.skipIf(!usable)(
     const { page } = await openWithSessions();
     const runs = page.getByRole("combobox", { name: "where the terminal runs" });
     await runs.waitFor();
-    const container = runs.locator("option", { hasText: "In a container: default" });
+    const container = runs.locator("option", { hasText: "In a container: Corvi's own" });
     expect(await container.innerText()).toBe(
-      "In a container: default — no container runtime on this machine",
+      "In a container: Corvi's own (Node, git, a shell) — no container runtime on this machine",
     );
     expect(await container.isDisabled()).toBe(true);
   },

@@ -229,7 +229,7 @@ does not, because a key hint there is a second set of instructions for a choice 
 made. Every tab carries the harness profile it runs under.
 
 **Runs** says where the new terminal runs: as the change says (the default, never remembered), on
-this machine, or in a container of one of the [container profiles](configuration.md#workers-and-containers).
+this machine, or in a container of one of the [container profiles](configuration.md#container-profiles), each by its label.
 A container is listed on a machine with no container runtime too, disabled, with the reason. A tab
 whose window does not run on this machine itself says where: `local · container`, with the profile's
 name when it is not Corvi's own. A window whose worker cannot be reached keeps its tab, dimmed: what
