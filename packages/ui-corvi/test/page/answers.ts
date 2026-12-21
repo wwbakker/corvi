@@ -10,6 +10,8 @@
  */
 import {
   WorkerId,
+  type BuiltImagesDto,
+  type ContainerProfileChoiceDto,
   type RunnerChoicesDto,
   type WorkerInfoDto,
   type WorkersResponseDto,
@@ -85,6 +87,15 @@ const window: TerminalWindowDto = {
 };
 
 /** This machine's worker on a machine with no container runtime: the host backend alone. */
+/** The built-in container profile, as a picker lists it. */
+export const DEFAULT_CONTAINER_CHOICE: ContainerProfileChoiceDto = {
+  reference: "default",
+  key: "builtin:default",
+  label: "Corvi's own (Node, git, a shell)",
+  source: "builtin",
+  names: ["default", "builtin:default"],
+};
+
 export const LOCAL_WORKER_INFO: WorkerInfoDto = {
   id: WorkerId.make("local"),
   name: "local",
@@ -134,7 +145,7 @@ export const settings: SettingsView = {
     },
     disabledHarnesses: [],
     runner: {},
-    containers: {},
+    containerVariables: {},
     env: {},
     worktreeCopy: [".idea", ".bsp", ".bloop", ".scala-build", ".metals", ".vscode"],
   },
@@ -405,11 +416,13 @@ export const answers: Readonly<Record<string, unknown>> = {
   "/api/terminals": { [CHANGE.id]: [window] } satisfies TerminalsResponseDto,
   "/api/terminals/host": { running: false, identity: null, stale: [] } satisfies HostStatusDto,
   "/api/workers": { workers: [LOCAL_WORKER_INFO] } satisfies WorkersResponseDto,
+  "/api/workers/images": { images: [] } satisfies BuiltImagesDto,
   [`/api/changes/${CHANGE.id}/runner`]: {
     target: {},
-    containers: [],
+    containers: [DEFAULT_CONTAINER_CHOICE],
     workers: [LOCAL_WORKER_INFO],
   } satisfies RunnerChoicesDto,
+  "/api/container-profiles": { containers: [DEFAULT_CONTAINER_CHOICE] },
   "/api/remotes/availability": {
     instance: "ui-corvi-test",
     revision: 0,

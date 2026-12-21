@@ -25,7 +25,7 @@ import { redactDeviceHashes } from "./deviceSecrets.ts";
 import { keepStoredRemoteTokens, redactRemoteTokens } from "./remoteSecrets.ts";
 import { keepStoredContainerSecrets, redactContainerSecrets } from "./containerSecrets.ts";
 import { BadRequestError } from "@corvi/contracts/errors";
-import { ContainerProfiles, RunnerTarget, type ContainerProfilesDto } from "@corvi/contracts/runners";
+import { RunnerTarget } from "@corvi/contracts/runners";
 import {
   ConfigFile as ConfigFileSchema,
   OrchestratorCooldownSeconds,
@@ -74,7 +74,7 @@ export const settingsViewSync = (): SettingsView => {
     path: configPath(),
     // The page gets a copy with the extensions' secrets and the remote device tokens masked: it
     // is given the file and what is in effect, and neither may carry a credential.
-    // A container profile's variables are masked the same way.
+    // The values of the container profiles' variables are masked the same way.
     file: redactContainerSecrets(redactRemoteTokens(redactDeviceHashes(redactSecrets(viewFile, loaded)))),
     effective: redactContainerSecrets(
       redactRemoteTokens(redactDeviceHashes(redactSecrets(runtimeConfig(), loaded))),
@@ -153,30 +153,10 @@ export function problems(next: Settings): string[] {
     if (scope.runner !== undefined && !Schema.is(RunnerTarget)(scope.runner)) {
       at("runner must name a worker or a selector, a backend (host or container) and a container profile");
     }
-    if (scope.containers !== undefined) {
-      if (!Schema.is(ContainerProfiles)(scope.containers)) {
-        at("containers must be an object of container profiles, by name");
-      } else {
-        for (const [name, profile] of Object.entries(scope.containers)) {
-          if (name.trim() === "") at("a container profile needs a name");
-          if (profile.image?.trim() === "") at(`container profile "${name}" needs its image's name`);
-          if (profile.containerfile?.trim() === "")
-            at(`container profile "${name}" needs its Containerfile's path`);
-          if (profile.image !== undefined && profile.containerfile !== undefined)
-            at(`container profile "${name}" names an image and a Containerfile: it is one or the other`);
-          if (!absolute(profile.containerfile))
-            at(`container profile "${name}": containerfile must be an absolute path`);
-          for (const mount of profile.mounts ?? []) {
-            if (!absolute(mount.source) || mount.source === "")
-              at(`container profile "${name}": a mount's source must be an absolute path`);
-            if (mount.target !== undefined && !isAbsolute(mount.target))
-              at(`container profile "${name}": a mount's target must be an absolute path`);
-          }
-          for (const key of Object.keys(profile.env ?? {})) {
-            if (!Schema.is(EnvVarName)(key))
-              at(`container profile "${name}": "${key}" is not an environment variable name`);
-          }
-        }
+    if (scope.containerVariables !== undefined) {
+      for (const key of Object.keys(scope.containerVariables)) {
+        if (!Schema.is(EnvVarName)(key))
+          at(`containerVariables: "${key}" is not an environment variable name`);
       }
     }
 
@@ -259,43 +239,20 @@ function prune(value: unknown): unknown {
   return value;
 }
 
-type ScopeWithProfiles = { readonly containers?: ContainerProfilesDto | undefined };
-type FileWithProfiles = ScopeWithProfiles & {
-  readonly workspaces?:
-    | readonly ({ readonly id: string; readonly settings?: ScopeWithProfiles | undefined } | undefined)[]
-    | undefined;
-};
-
-const withProfileNames = <S extends ScopeWithProfiles>(pruned: S, sent: ScopeWithProfiles | undefined): S => {
-  const names = Object.keys(sent?.containers ?? {});
-  if (names.length === 0) return pruned;
-  return {
-    ...pruned,
-    containers: Object.fromEntries(names.map((name) => [name, pruned.containers?.[name] ?? {}])),
-  };
-};
-
-/** `pruned` with every container profile `sent` names still in it: one that names nothing is a
- * decision (Corvi's own Containerfile, under this name), not an absence. */
-const keepEmptyContainerProfiles = <T extends FileWithProfiles>(pruned: T, sent: FileWithProfiles): T => {
-  const top = withProfileNames(pruned, sent);
-  if (top.workspaces === undefined) return top;
-  return {
-    ...top,
-    workspaces: top.workspaces.map((workspace) => {
-      if (workspace === undefined) return workspace;
-      const before = sent.workspaces?.find((one) => one?.id === workspace.id)?.settings;
-      if (before?.containers === undefined) return workspace;
-      return { ...workspace, settings: withProfileNames(workspace.settings ?? {}, before) };
-    }),
-  };
-};
-
 /** The keys of the stored file Corvi does not know: not a setting, and not its own bookkeeping.
  * Own keys only, matched with `Object.hasOwn`, so a prototype-named key (`constructor`) is a key
  * like any other. */
 const unknownKeys = (stored: ConfigFile): Record<string, unknown> =>
-  Object.fromEntries(Object.entries(stored).filter(([key]) => !Object.hasOwn(ConfigFileSchema.fields, key)));
+  Object.fromEntries(
+    Object.entries(stored).filter(
+      ([key]) => !Object.hasOwn(ConfigFileSchema.fields, key) && !RETIRED_KEYS.has(key),
+    ),
+  );
+
+/** Keys an earlier version kept that a save drops rather than keeps as unknown: `containers`, the
+ * container profiles before they were files, whose variables held secrets the page never sees
+ * (`./containerSecrets.ts`). */
+const RETIRED_KEYS: ReadonlySet<string> = new Set(["containers"]);
 
 /**
  * Write the settings and put them into effect.
@@ -341,10 +298,7 @@ export const writeSettings = (next: Settings): Effect.Effect<SettingsView, BadRe
         // The conversion's record is Corvi's own bookkeeping, never the page's.
         scriptsAndPromptsSplit: stored.scriptsAndPromptsSplit,
       }) as ConfigFile | undefined;
-      return keepEmptyContainerProfiles(pruned ?? {}, {
-        ...kept,
-        workspaces: kept.workspaces ?? stored.workspaces,
-      });
+      return pruned ?? {};
     });
 
     yield* applyConfigFromDisk;

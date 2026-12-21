@@ -17,11 +17,9 @@ import { Effect } from "effect";
 
 import { env, stateDir } from "@corvi/configuration/node";
 import {
-  DEFAULT_CONTAINER_PROFILE,
   LOCAL_WORKER,
   mergeTargets,
   WorkerId,
-  type ContainerProfileDto,
   type PlacementDto,
   type PlacementRefusalDto,
   type RunnerChoicesDto,
@@ -43,14 +41,22 @@ import {
 } from "@corvi/terminals/node/workers";
 import { isDeviceActive } from "@corvi/configuration/devices";
 import { packedDirectory, type RemoteExecResult } from "@corvi/workers/node/remote";
-import { containerRuntimeHere, defaultContainerfile } from "@corvi/workers/node/containers";
+import { containerRuntimeHere } from "@corvi/workers/node/containers";
 import type { ContainerMount, SessionContainer, SessionEnvironment } from "@corvi/workers/protocol";
 
 import { runtimeConfig } from "../../capabilities/runtime.ts";
 import { readChange } from "../../change/server/index.ts";
+import type { Change } from "@corvi/changes/record";
 import { HARNESSES } from "../../harnesses/registry.ts";
 import { availabilityOf, currentAvailabilityInputs } from "../../harnesses/server/availability.ts";
 import { settingsOf, workspaceOf } from "../../workspace/server/workspaces.ts";
+import {
+  buildOf,
+  containerProfileChoices,
+  containerProfilesFor,
+  containerProfilesOfChange,
+  profileForTarget,
+} from "./containerProfiles.ts";
 import type { TerminalOwner } from "./owner.ts";
 import { ownerKey, sessionOwnerKey } from "./owner.ts";
 import { cliBinDir, machineBase, paneEnvironment, paneVariables, shell } from "./window-env.ts";
@@ -252,14 +258,11 @@ export const workerInfos = async (options: { readonly start?: boolean } = {}): P
 };
 
 /** What a new window of this change can be asked to run on. A read: no worker is started for it. */
-export const runnerChoices = async (change: {
-  readonly workspace?: string;
-  readonly runner?: RunnerTargetDto;
-}): Promise<RunnerChoicesDto> => {
+export const runnerChoices = async (change: Change): Promise<RunnerChoicesDto> => {
   const settings = settingsOf(workspaceOf(change));
   return {
     target: mergeTargets(settings.runner, change.runner),
-    containers: Object.keys(settings.containers),
+    containers: containerProfileChoices(await Effect.runPromise(containerProfilesFor(change))),
     workers: await workerInfos(),
   };
 };
@@ -290,7 +293,7 @@ export const placementFor = async (
       selfContained: spec.kind === "clone",
     })),
     workers: await workerInfos({ start: true }),
-    containerProfiles: Object.keys(settings.containers),
+    containerProfiles: target.container === undefined ? [] : [target.container],
   });
   if (result._tag === "Refused") throw new PlacementRefused(result.refusal);
   if (result.placement.worker !== LOCAL_WORKER && result.placement.backend === "container")
@@ -299,7 +302,14 @@ export const placementFor = async (
       message:
         "a container on a worker of another machine is not built yet: ask for its host, or for a container on this machine",
     });
-  return result.placement;
+  if (result.placement.backend !== "container") return result.placement;
+  // The profile is a file of the change's sources, asked about once the rest of the target holds:
+  // one that no single usable file answers is refused by the file rules' own sentence. The
+  // placement names the file's key.
+  const profile = profileForTarget(await Effect.runPromise(containerProfilesOfChange(change)), target);
+  if ("problem" in profile)
+    throw new PlacementRefused({ reason: "UnknownContainerProfile", message: profile.problem });
+  return { ...result.placement, container: profile.entry.key };
 };
 
 const refuse = (reason: PlacementRefusalDto["reason"], message: string): never => {
@@ -539,15 +549,17 @@ export const containerSession = async (input: {
   readonly command: readonly string[];
   readonly own: Readonly<Record<string, string>>;
 }): Promise<ContainerSession> => {
-  const name = input.profile ?? DEFAULT_CONTAINER_PROFILE;
   const change =
     input.owner.role === "change"
       ? await Effect.runPromise(readChange(input.owner.changeId).pipe(Effect.orElseSucceed(() => null)))
       : null;
-  const profiles = settingsOf(change === null ? undefined : workspaceOf(change)).containers;
-  const profile: ContainerProfileDto | undefined =
-    profiles[name] ?? (name === DEFAULT_CONTAINER_PROFILE ? {} : undefined);
-  if (profile === undefined) throw new Error(`there is no container profile "${name}"`);
+  const resolved = profileForTarget(
+    await Effect.runPromise(containerProfilesFor(change)),
+    input.profile === undefined ? {} : { container: input.profile },
+  );
+  if ("problem" in resolved) throw new Error(`cannot run this there: ${resolved.problem}`);
+  const profile = resolved.entry.value;
+  const variablesSet = settingsOf(change === null ? undefined : workspaceOf(change)).containerVariables;
 
   const home = homedir();
   const sessionDir = join(containersDir(), input.paneId);
@@ -585,7 +597,7 @@ export const containerSession = async (input: {
     sessionDir,
     writable,
     readOnly: [checkoutRoot(), ...namedStatePaths(set)],
-    declared: (profile.mounts ?? []).map((mount) => ({
+    declared: profile.mounts.map((mount) => ({
       source: expand(mount.source),
       target: mount.target ?? expand(mount.source),
       ...(mount.readOnly === true ? { readOnly: true } : {}),
@@ -595,7 +607,12 @@ export const containerSession = async (input: {
 
   const variables = containerVariables({
     set: { ...stateVariables, ...set },
-    profile: profile.env ?? {},
+    // Each variable the profile names, with its value from the settings; one with none is not set.
+    profile: Object.fromEntries(
+      profile.env.flatMap((name) =>
+        Object.hasOwn(variablesSet, name) ? [[name, variablesSet[name] ?? ""]] : [],
+      ),
+    ),
     home,
     ...(api === undefined ? {} : { api }),
     terminal: whole.TERM,
@@ -603,14 +620,9 @@ export const containerSession = async (input: {
   return {
     cwd,
     container: {
-      ...(profile.image !== undefined
-        ? { image: profile.image }
-        : {
-            containerfile:
-              profile.containerfile === undefined ? defaultContainerfile() : expand(profile.containerfile),
-          }),
+      ...("image" in profile.from ? { image: profile.from.image } : buildOf(resolved.entry)),
       mounts,
-      ...(profile.ports !== undefined && profile.ports.length > 0 ? { ports: [...profile.ports] } : {}),
+      ...(profile.ports.length > 0 ? { ports: [...profile.ports] } : {}),
       ...(target === undefined ? {} : { api: { socket, target } }),
     },
     environment: { inherit: false, set: variables },

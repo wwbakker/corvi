@@ -12,6 +12,9 @@ shared by the server and the page, and the session bridge a page's socket drives
   are go in; a worker and a backend come out, or a refusal by name. Pure, and it never falls back.
 - `./container`: what a session in a container is given (mounts, variables, command), from the
   paths the application found. Pure.
+- `./container-profiles`: the `.container.md` file vocabulary (parser, field docs), its discovery over
+  the three sources, and which file a target's reference names. Pure; the files are read by the
+  application.
 - `./presenter`: `commandWindowPresenter`, which reads the command option names and says what a
   run window is (finished, wanting you). Pure, over `@corvi/contracts`' presenter types.
 - `./node/workers`, `./node/session`, `./node/screen`, `./node/snapshots`,
@@ -33,4 +36,5 @@ session), so it never imports them and never knows who owns a session.
 
 The hub tests run a real host under Node, in their own temp state directory. `test/placement.test.ts`
 has a case for every refusal; `test/container.test.ts` pins that nothing of the home directory is
-mounted unless it was named.
+mounted unless it was named; `test/containerProfiles.test.ts` has a case for every reason a profile
+file is not one.

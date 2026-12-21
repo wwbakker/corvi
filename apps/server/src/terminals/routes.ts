@@ -1,4 +1,6 @@
 import { runnerChoices, workerInfos } from "./server/placing.ts";
+import { settingsContainerProfileChoices } from "./server/containerProfiles.ts";
+import { builtImages, removeUnusedImages } from "./server/images.ts";
 import { RunnerTarget } from "@corvi/contracts/runners";
 import { Effect, Schema } from "effect";
 import { TerminalStatusSchema, type HostStatusDto } from "@corvi/contracts/api";
@@ -160,6 +162,28 @@ export const terminalsRoutes = guard({
   // server taking one.
   "/api/terminals/host": {
     GET: () => runRoute(Effect.map(hostStatusEffect(), json)),
+  },
+
+  // The container profiles a scope's settings can name, for Settings › Workers' picker.
+  "/api/container-profiles": {
+    GET: (req) =>
+      runRoute(
+        Effect.map(
+          settingsContainerProfileChoices(new URL(req.url).searchParams.get("workspace") ?? undefined),
+          (containers) => json({ containers }),
+        ),
+      ),
+  },
+
+  // The images this machine's worker built for profiles' Containerfiles, with the files that build
+  // each now; and removing the ones no file builds and no container uses.
+  "/api/workers/images": {
+    GET: () => runRoute(Effect.map(builtImages(), (images) => json(images))),
+    // A person asked: the worker is started for the answer, as opening a terminal starts it.
+    POST: () => runRoute(Effect.map(builtImages({ start: true }), (images) => json(images))),
+  },
+  "/api/workers/images/remove-unused": {
+    POST: () => runRoute(Effect.map(removeUnusedImages(), (result) => json(result))),
   },
 
   // The workers this server can run a session on, and what each has. A read: a local worker that is

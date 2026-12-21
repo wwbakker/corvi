@@ -118,7 +118,8 @@ say): its environment variable is a fallback rather than an override, so a store
 
 ## The Configuration view
 
-Scripts, prompts, workflow steps and templates, harness profiles and subagent profiles are files, and the
+Scripts, prompts, workflow steps and templates, harness profiles, subagent profiles and container
+profiles are files, and the
 sidebar's **Configuration** view (`/configuration`) is a file browser over them, with the open
 file's editor beside the tree. A file's extension says what it is:
 
@@ -130,6 +131,7 @@ file's editor beside the tree. A file's extension says what it is:
 | `.workflow.yaml` | a workflow template |
 | `.harness.md` | a harness profile |
 | `.subagent.md` | a subagent profile |
+| `.container.md` | a [container profile](#container-profiles): what a session's container is made from |
 | `.principle.md` | a [design principle](#design-principles-and-decisions) |
 | `.decision.md` | a [design decision](#design-principles-and-decisions) |
 | `<name>/SKILL.md` | a [skill](#skills): the folder is the skill |
@@ -160,8 +162,8 @@ guessed: the file pointing to it is marked, with the candidates, until it says w
 **New** (the toolbar's template button, or a folder's right-click menu) makes a file of each type
 from a starting text. Rename and move are the tree's own — the menu, `F2`, a drag, Cut and Paste —
 and when files point to what moves (a template's `step:` or `workflow:`, a subagent's
-`basedOnHarnessProfile:`, a workspace setting such as `defaultWorkflow`, or a change's harness
-profile selections) Corvi lists them first: **Rewrite** updates them in the same move, keeping the
+`basedOnHarnessProfile:`, a script's or a subagent profile's `container:`, a workspace setting such as
+`defaultWorkflow` or `runner`, or a change's harness profile selections and runner) Corvi lists them first: **Rewrite** updates them in the same move, keeping the
 form each used; **Move only** leaves them pointing to the old name, marked until they are fixed.
 **Copy to** another place, in a file's menu, copies it there under the same path. A file that
 does not read is marked with why, as is one whose references do not resolve.
@@ -216,7 +218,7 @@ A script's fields:
 | `onCreate` | also run it when a change gets a fresh worktree (`target: new` only) |
 | `enabled` | `false` turns it off |
 | `backend` | `host` or `container`: where its window runs (`target: new` only); the change's when absent |
-| `container` | the [container profile](#workers-and-containers) its window runs in; naming one asks for a container |
+| `container` | the [container profile](#container-profiles) its window runs in; naming one asks for a container |
 
 A prompt's fields:
 
@@ -619,7 +621,7 @@ final `## Task` section. An absent or empty task fills `{prompt}` with "Please a
 instructions." (a body-less profile sends that text alone). A file that does not parse is marked
 with its reasons.
 
-`backend` (`host` or `container`) and `container` (a [container profile](#workers-and-containers))
+`backend` (`host` or `container`) and `container` (a [container profile](#container-profiles))
 say where the profile's subagents run, over what the change says; `corvi subagent create` takes
 `--backend`, `--container` and `--worker` over those.
 
@@ -648,24 +650,9 @@ nothing said anywhere a session runs on this machine itself, as it always did.
 ```json
 {
   "runner": { "backend": "container", "container": "node" },
-  "containers": {
-    "node": {
-      "image": "node:24",
-      "mounts": [{ "source": "~/.cache/npm", "target": "/cache" }, { "source": "~/.gitconfig", "readOnly": true }],
-      "ports": [3000],
-      "env": { "NPM_TOKEN": "…" }
-    }
-  }
+  "containerVariables": { "NPM_TOKEN": "…" }
 }
 ```
-
-A **container profile** says what a container is made from: an `image`, or a `containerfile` that is
-built once per content and reused. A profile that names neither, and a container asked for with no
-profile, use Corvi's own Containerfile: Node, git and a shell, and **no agent program**. To run an
-agent in a container, name an image that has it. `mounts` are added to what every container of a
-change gets, `ports` are published on the worker's own loopback, and `env` is set inside. The
-values of `env` are stored in the settings file and shown as a mask afterwards. A workspace's
-profile of a name replaces Global's.
 
 Every container of a change gets:
 
@@ -678,7 +665,7 @@ Every container of a change gets:
   socket (`CORVI_URL=unix:…`).
 
 It does not get the rest of your home: no SSH keys, no `gh` login, no global git configuration
-beyond your name. Add what a project needs as a mount of the profile.
+beyond your name. Add what a project needs as a mount of a workspace's profile.
 
 **A container is an environment, not a sandbox.** The agent in it writes the change's files, uses
 your login for its program and can ask Corvi for anything a pane may ask. It keeps a project's
@@ -688,7 +675,8 @@ agent.
 A container needs every checkout of the change to be a **clone**: a linked worktree and a checkout
 in place depend on a repository outside the change's directory. A session that cannot run where it
 was asked to is refused with the reason, never run somewhere else: no such worker, no container
-backend on it, a checkout that is not a clone, or no profile of that name.
+backend on it, a checkout that is not a clone, or no usable profile of that name (none, several, one
+turned off, or one that does not read).
 
 A setup (`onCreate`) script runs where the change's terminals run. A container the change's agent
 is started in for the first time is set up first, once, and the agent waits for it as it does for a
@@ -699,6 +687,54 @@ yourself (`corvi script run <key> --container <profile>`).
 Limits to know: build output git ignores (`node_modules`, `target`) is shared between the host and the containers of one
 worker, so give a profile its own directory for it when the systems differ. The socket does not
 work with Docker Desktop on macOS, where a bind-mounted unix socket cannot be connected to.
+
+### Container profiles
+
+A **container profile** says what a container is made from. It is a file, `<name>.container.md`, in
+a workspace or in a repository's `.corvi/`; the file's name is how a target names it (`node`), and
+the [Configuration view](#the-configuration-view) makes and edits it. The body is the Containerfile:
+
+```markdown
+---
+label: Node with Bun and Chromium
+ports: [3000]
+env: [NPM_TOKEN]
+mounts:
+  - { source: ~/.cache/npm, target: /cache }
+---
+FROM node:24-bookworm
+RUN npm install -g bun && npx playwright install --with-deps chromium
+```
+
+| Field | Meaning |
+| --- | --- |
+| `label` | How the pickers name it (the new-terminal dialog, Settings › Workers). Required. |
+| `image` | A ready-made image the runtime has or can pull (`node:24`), in place of a body: a profile is one or the other. |
+| `ports` | Ports published on the worker's own loopback, under the same number. |
+| `mounts` | What of the machine is added to every container of the profile: `source`, `target` (absent: the same path), `readOnly`. Not in a repository's file. |
+| `env` | The names of the variables its containers get. Their values are in **Settings › Workers › Container variables**, never in the file. |
+| `enabled` | `false` turns it off: a target that names it is refused. |
+
+The body is built into an image named by its text, with the **folder the file is in** as the build
+context: `COPY` and `ADD` read what lies beside the file (`COPY setup.sh /`). It is built again when
+the body changes, and, for a body with a `COPY` or `ADD` line, when a file of that folder changes
+(other `.container.md` files aside). Keep a profile that copies files in a folder of its own, since the
+whole folder is sent to the build and read to tell whether it changed. A value that is not a
+secret is an `ENV` line. A variable a profile names with no value in the settings is not set, and the file is
+marked so. The values are stored in the settings file (`containerVariables`, the global one and each
+workspace's, a workspace's over Global's by name) and shown as a mask afterwards.
+
+The built-in `default` profile is Corvi's own Containerfile: Node, git and a shell, and **no agent
+program**. It is what a container asked for with no profile runs in; a workspace's
+`default.container.md` hides it there. To run an agent in a container, use a profile whose image has
+it. A repository's file may not mount anything of the machine, nor take a built-in's name: checking
+out a repository does not change what a change's containers see unless someone chooses its profile.
+A name two repositories both have is refused until the target says which (`repository:api:node`).
+
+Each body is an image of its own, so an edited profile leaves its old image behind. **Settings ›
+Workers › Built images** lists the images this machine's worker built, with the profile files that
+build each now; **Remove unused** removes those no file builds and no container was made from. One
+removed is built again the next time a container asks for that text.
 
 ### A worker on another machine
 

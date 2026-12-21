@@ -26,25 +26,8 @@ export const Port = Schema.Number.pipe(
   Schema.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(65535)),
 );
 
-/** What a container is made from, by name in the settings (`containers`): an image the runtime
- * has or can pull, or a Containerfile to build one from; what to mount beside what every
- * container of a change gets; the ports it publishes on its worker's loopback; and variables of
- * its own. Neither `image` nor `containerfile` means Corvi's own Containerfile. */
-export const ContainerProfile = Schema.Struct({
-  image: Schema.optional(Schema.String),
-  containerfile: Schema.optional(Schema.String),
-  mounts: Schema.optional(Schema.mutable(Schema.Array(ContainerProfileMount))),
-  ports: Schema.optional(Schema.mutable(Schema.Array(Port))),
-  env: Schema.optional(Schema.Record(Schema.String, Schema.mutableKey(Schema.String))),
-});
-export type ContainerProfileDto = typeof ContainerProfile.Type;
-
-/** The container profiles of a scope, by name. */
-export const ContainerProfiles = Schema.Record(Schema.String, Schema.mutableKey(ContainerProfile));
-export type ContainerProfilesDto = typeof ContainerProfiles.Type;
-
-/** The name of the profile a container backend uses when none is named: Corvi's own Containerfile,
- * unless the settings define a profile of this name. */
+/** The container profile a container backend uses when none is named: the built-in
+ * `default.container.md`, Corvi's own Containerfile, unless a workspace's file of that name hides it. */
 export const DEFAULT_CONTAINER_PROFILE = "default";
 
 /** Where something is asked to run. Every field is optional: one that is absent is answered by
@@ -56,10 +39,16 @@ export const RunnerTarget = Schema.Struct({
   /** Or by what it says of itself: every label named has to match. */
   selector: Schema.optional(Schema.Record(Schema.String, Schema.mutableKey(Schema.String))),
   backend: Schema.optional(BackendKind),
-  /** The container profile a `container` backend uses, by name. */
+  /** The container profile a `container` backend uses: a reference to a `.container.md` file (its
+   * name, its path or its key). */
   container: Schema.optional(Schema.String),
 });
 export type RunnerTargetDto = typeof RunnerTarget.Type;
+
+/** Whether a level's word replaces the container profile of the levels before it: it says `host`,
+ * or names a profile of its own. Then theirs is not what runs, and need not be read. */
+export const replacesContainer = (level: RunnerTargetDto): boolean =>
+  level.backend === "host" || level.container !== undefined;
 
 /** A target with every level laid over the one before it, field by field: the first is the
  * outermost (the global settings), the last the request's own. A `worker` and a `selector` are one
@@ -79,14 +68,10 @@ export const mergeTargets = (...levels: readonly (RunnerTargetDto | undefined)[]
           : { ...(worker !== undefined ? { worker } : {}), ...(selector !== undefined ? { selector } : {}) };
     // A level that says both keeps both, so one that contradicts itself is refused by name
     // (`place`) rather than read one way.
-    const how =
-      level.backend === undefined && level.container === undefined
-        ? { backend, container }
-        : level.backend === undefined
-          ? { backend: "container" as const, container: level.container }
-          : level.container === undefined
-            ? { backend: level.backend, container: level.backend === "host" ? undefined : container }
-            : { backend: level.backend, container: level.container };
+    const how = {
+      backend: level.backend ?? (level.container !== undefined ? ("container" as const) : backend),
+      container: replacesContainer(level) ? level.container : container,
+    };
     merged = {
       ...where,
       ...(how.backend !== undefined ? { backend: how.backend } : {}),
@@ -132,11 +117,60 @@ export const WorkersResponse = Schema.Struct({ workers: Schema.Array(WorkerInfo)
 export const GiveUpWorkerResponse = Schema.Struct({ changes: Schema.Array(Schema.String) });
 export type WorkersResponseDto = typeof WorkersResponse.Type;
 
+/** A container profile a picker offers: the reference a choice stores (the bare name while it names
+ * this one file, else its key), and how it is shown. */
+export const ContainerProfileChoice = Schema.Struct({
+  reference: Schema.String,
+  key: Schema.String,
+  label: Schema.String,
+  source: Schema.Literals(["builtin", "workspace", "repository"]),
+  /** The workspace's or the repository's name. */
+  sourceLabel: Schema.optional(Schema.String),
+  /** Every reference that names this file where it is offered (its bare name while that is its
+   * alone, its path, its key): what a stored value is matched against. */
+  names: Schema.Array(Schema.String),
+});
+export type ContainerProfileChoiceDto = typeof ContainerProfileChoice.Type;
+
+/** The container profiles a scope's settings can name: a workspace's, or every workspace's for the
+ * global level. */
+export const ContainerProfileChoices = Schema.Struct({ containers: Schema.Array(ContainerProfileChoice) });
+
+/** An image this machine's worker built for a profile's Containerfile, with the profile files that
+ * build it now. One no file builds and no container uses is unused: removing it costs only a build
+ * the next time that text is asked for. */
+export const BuiltImage = Schema.Struct({
+  tag: Schema.String,
+  /** The runtime's own words. */
+  size: Schema.String,
+  created: Schema.String,
+  /** A container, running or not, was made from it. */
+  inUse: Schema.Boolean,
+  profiles: Schema.Array(Schema.Struct({ key: Schema.String, label: Schema.String })),
+});
+export type BuiltImageDto = typeof BuiltImage.Type;
+
+export const BuiltImages = Schema.Struct({
+  images: Schema.Array(BuiltImage),
+  /** Why none could be listed: the local worker is not running, or it cannot list them. */
+  problem: Schema.optional(Schema.String),
+  /** The worker has not started: asking with `start` starts it, as opening a terminal does. */
+  stopped: Schema.optional(Schema.Boolean),
+});
+export type BuiltImagesDto = typeof BuiltImages.Type;
+
+/** What removing the unused images did: each tag removed, and each the runtime refused, with why. */
+export const RemovedImages = Schema.Struct({
+  removed: Schema.Array(Schema.String),
+  failed: Schema.Array(Schema.Struct({ tag: Schema.String, reason: Schema.String })),
+});
+export type RemovedImagesDto = typeof RemovedImages.Type;
+
 /** What a new window of a change can be asked to run on: where it runs when nothing is asked (the
  * change's word over the settings'), the container profiles there are, and the workers. */
 export const RunnerChoices = Schema.Struct({
   target: RunnerTarget,
-  containers: Schema.Array(Schema.String),
+  containers: Schema.Array(ContainerProfileChoice),
   workers: Schema.Array(WorkerInfo),
 });
 export type RunnerChoicesDto = typeof RunnerChoices.Type;
@@ -145,7 +179,7 @@ export type RunnerChoicesDto = typeof RunnerChoices.Type;
 export const Placement = Schema.Struct({
   worker: WorkerId,
   backend: BackendKind,
-  /** The container profile's name, with the `container` backend. */
+  /** The container profile's key, with the `container` backend: the file it was placed with. */
   container: Schema.optional(Schema.String),
 });
 export type PlacementDto = typeof Placement.Type;
@@ -162,7 +196,8 @@ export const PlacementRefusalReason = Schema.Literals([
   /** A checkout of the change cannot be used there: one in place or a linked worktree is only on
    * the local worker's host. */
   "CheckoutIncompatibleWithRunner",
-  /** The container profile named is not defined. */
+  /** The container profile named is no usable file: none, one turned off or with problems, or a
+   * name several files answer. */
   "UnknownContainerProfile",
   /** The target contradicts itself: the host backend, and a container profile. */
   "ContradictoryTarget",

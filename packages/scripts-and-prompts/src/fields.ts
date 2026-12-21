@@ -85,7 +85,7 @@ const scriptDocumented = {
   container: {
     required: false,
     about:
-      "The container profile a container backend uses, by its name in the settings. Naming one asks for a container.",
+      "The container profile a container backend uses: a .container.md file, by its name, path or key. Naming one asks for a container.",
     input: { kind: "text", note: "a container profile's name" },
     defaultValue: "the change's, then Corvi's own Containerfile",
   },

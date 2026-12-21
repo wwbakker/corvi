@@ -5,13 +5,15 @@ import { request } from "node:http";
 import { createServer } from "node:http";
 import { join } from "node:path";
 
-import { defaultContainerfile } from "../src/node/containers.ts";
+import { builtinContainerProfilesDir } from "../src/node/containers.ts";
 import { BackendUnavailableError, ensureHost, type HostClient } from "../src/node/host-client.ts";
 import {
   containerLaunch,
   containerName,
   foregroundOf,
   imageTagOf,
+  listEnvironmentImages,
+  parseEnvironmentImages,
   runArguments,
   workerLabelOf,
 } from "../src/node/host/container.ts";
@@ -138,6 +140,12 @@ describe("what a container runtime is asked for", () => {
       expect(built.args).toContain(tag);
       // Another file is another image.
       expect(imageTagOf("FROM node:22\n")).not.toBe(tag);
+      // A context it names is what the build sees, in place of the file's own directory.
+      const inContext = await containerLaunch({
+        ...input,
+        container: { ...input.container, containerfile: file, context: "/profiles" },
+      });
+      expect(inContext.args.slice(4, 7)).toEqual([tag, file, "/profiles"]);
 
       await expect(
         containerLaunch({ ...input, container: { ...input.container, containerfile: join(dir, "none") } }),
@@ -146,6 +154,66 @@ describe("what a container runtime is asked for", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  test("the images Corvi built are read from Docker's and Podman's answers, with what uses them", () => {
+    const docker = [
+      "corvi-environment:aaaa\t1.2GB\t2026-12-20 10:00:00 +0100 CET",
+      "node:24\t1.1GB\t2026-12-01 10:00:00 +0100 CET",
+      "corvi-environment:bbbb\t300MB\t2026-12-21 10:00:00 +0100 CET",
+    ].join("\n");
+    expect(parseEnvironmentImages(docker, "corvi-environment:bbbb\nnode:24\n")).toEqual([
+      {
+        tag: "corvi-environment:aaaa",
+        size: "1.2GB",
+        created: "2026-12-20 10:00:00 +0100 CET",
+        inUse: false,
+      },
+      { tag: "corvi-environment:bbbb", size: "300MB", created: "2026-12-21 10:00:00 +0100 CET", inUse: true },
+    ]);
+    // Podman names a local image under `localhost/`, and may list one twice.
+    const podman =
+      "localhost/corvi-environment:cccc\t12 MB\tnow\nlocalhost/corvi-environment:cccc\t12 MB\tnow\n";
+    expect(parseEnvironmentImages(podman, "localhost/corvi-environment:cccc\n")).toEqual([
+      { tag: "corvi-environment:cccc", size: "12 MB", created: "now", inUse: true },
+    ]);
+    expect(parseEnvironmentImages("", "")).toEqual([]);
+    // A container whose image is named by ID: Docker's short one, Podman's whole one with a prefix.
+    const byId =
+      "corvi-environment:dddd\t1MB\tnow\t0123456789ab\ncorvi-environment:eeee\t1MB\tnow\tfedcba987654\n";
+    expect(parseEnvironmentImages(byId, "0123456789ab\n").map((one) => one.inUse)).toEqual([true, false]);
+    expect(
+      parseEnvironmentImages(byId, `sha256:fedcba987654${"0".repeat(52)}\n`).map((one) => one.inUse),
+    ).toEqual([false, true]);
+    // A name that is no ID matches no image by ID.
+    expect(parseEnvironmentImages(byId, "node:24\n").map((one) => one.inUse)).toEqual([false, false]);
+    // A dangling image has no tag to remove it by.
+    expect(parseEnvironmentImages("corvi-environment:<none>\t1MB\tnow\n", "")).toEqual([]);
+  });
+
+  test("a runtime that cannot answer fails the listing: no image is called unused for want of one", async () => {
+    const dir = await testTempDir("images-unanswered");
+    try {
+      // It lists images, but cannot say which containers there are.
+      const program = join(dir, "runtime");
+      writeFileSync(
+        program,
+        '#!/bin/sh\ncase "$1" in images) printf "corvi-environment:aaaa\\t1MB\\tnow\\n" ;; *) echo "daemon gone" >&2; exit 1 ;; esac\n',
+        { mode: 0o755 },
+      );
+      await expect(listEnvironmentImages({ program, kind: "docker" })).rejects.toThrow(/daemon gone/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a request to remove images names its tags, every one a string", () => {
+    const base = { type: "images.remove", id: "x" } as const;
+    expect(parseRequest({ ...base, tags: ["corvi-environment:aaaa"] })).toMatchObject({
+      tags: ["corvi-environment:aaaa"],
+    });
+    expect(parseRequest({ ...base, tags: [1] })).toBeUndefined();
+    expect(parseRequest({ ...base })).toBeUndefined();
   });
 
   test("a container is named for its worker, session and incarnation", () => {
@@ -178,6 +246,8 @@ describe("what a container runtime is asked for", () => {
       api: { socket: "/a/corvi.sock", target: "127.0.0.1:4000" },
     };
     expect(parseRequest({ ...open, container })).toEqual({ ...open, container });
+    const built = { mounts: [], containerfile: "/a/Containerfile", context: "/profiles" };
+    expect(parseRequest({ ...open, container: built })).toEqual({ ...open, container: built });
     // Anything it cannot read refuses the request: a dropped mount is another container.
     const refused = [
       { ...container, mounts: [{ source: "/a" }] },
@@ -186,6 +256,9 @@ describe("what a container runtime is asked for", () => {
       { ...container, image: undefined },
       { ...container, containerfile: "/a/Containerfile" },
       { ...container, api: { socket: "/a/corvi.sock" } },
+      // A context is a build's: never beside an image, and always a path.
+      { ...container, context: "/profiles" },
+      { ...built, context: 7 },
       { image: "node:24" },
     ];
     for (const one of refused) expect(parseRequest({ ...open, container: one })).toBeUndefined();
@@ -369,6 +442,16 @@ describe("a host with a container runtime", () => {
       ]);
       // The build's own output reached the terminal.
       expect(output).toContain("built");
+
+      // The worker lists the image it built, and removes it when asked; another name it refuses.
+      expect(await fixture.client.images()).toEqual([
+        { tag, size: "12MB", created: "2026-12-21 10:00:00", inUse: false },
+      ]);
+      expect(await fixture.client.removeImages([tag, "node:24"])).toEqual({
+        removed: [tag],
+        failed: [{ tag: "node:24", reason: "not an image Corvi built" }],
+      });
+      expect(await fixture.client.images()).toEqual([]);
     } finally {
       await closeHost(fixture);
     }
@@ -448,7 +531,7 @@ const machineRuntime = ["docker", "podman"].find((program) => {
 
 describe("a session in a container of the machine's own runtime", () => {
   // Skipped where no runtime answers, and reported so: the stand-in above cannot say whether a
-  // real runtime takes these arguments. It builds Corvi's own Containerfile, which pulls its base.
+  // real runtime takes these arguments. It builds the built-in profile's Containerfile, which pulls its base.
   test.skipIf(machineRuntime === undefined)(
     "writes a file the worker's user owns, and reaches the API through its socket",
     async () => {
@@ -463,6 +546,11 @@ describe("a session in a container of the machine's own runtime", () => {
         const socket = join(fixture.dir, "corvi.sock");
         const made = join(fixture.dir, "made.txt");
         const answer = join(fixture.dir, "answer.txt");
+        // The built-in profile's body, as the server writes it for a build.
+        const containerfile = join(fixture.dir, "build", "Containerfile");
+        await mkdir(join(fixture.dir, "build"));
+        const profile = readFileSync(join(builtinContainerProfilesDir(), "default.container.md"), "utf8");
+        writeFileSync(containerfile, `${profile.slice(profile.indexOf("\n---\n") + 5).trim()}\n`);
         await fixture.client.open("real", {
           cwd: fixture.dir,
           command: [
@@ -472,7 +560,7 @@ describe("a session in a container of the machine's own runtime", () => {
           ],
           backend: "container",
           container: {
-            containerfile: defaultContainerfile(),
+            containerfile,
             mounts: [{ source: fixture.dir, target: fixture.dir }],
             api: { socket, target: `127.0.0.1:${port}` },
           },

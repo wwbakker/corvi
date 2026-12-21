@@ -1,13 +1,17 @@
-/** What ships with the worker for its `container` backend, by path: the server that opens a
- * session names the file, and the worker on that machine reads it. */
+/** What ships with the worker for its `container` backend, by path: the server reads the built-in
+ * container profiles from there, and names the Containerfile a session's container is built from. */
 import { fileURLToPath } from "node:url";
 
 import { detectRuntime } from "./host/container.ts";
 
-/** Corvi's own Containerfile: what a container is built from when its profile names no image and no
- * Containerfile. Node, git and a shell. */
-export const defaultContainerfile = (): string =>
-  fileURLToPath(new URL("../../containers/default/Containerfile", import.meta.url));
+/** The tag the worker builds a Containerfile's text under: for a reader that wants to know which
+ * built image a profile's body is. */
+export { imageTagOf } from "./host/container.ts";
+
+/** The folder of the built-in container profiles (`default.container.md`: Corvi's own Containerfile,
+ * Node, git and a shell), read flat as a source of configuration files. */
+export const builtinContainerProfilesDir = (): string =>
+  fileURLToPath(new URL("../../containers", import.meta.url));
 
 /** The container runtime a worker started on this machine with `env` would find, by its program,
  * or undefined when none answers: what the local worker will say of itself, asked without starting

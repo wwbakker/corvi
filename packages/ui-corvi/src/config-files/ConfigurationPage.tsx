@@ -203,14 +203,15 @@ export function ConfigurationPage({
         {notice && <span className="summary">{notice}</span>}
       </PageChrome>
       <p className="hint">
-        Your scripts, prompts, subagent and harness profiles, workflow steps and templates, and design
-        principles and decisions, as files: each workspace's own, and the ones Corvi ships (Built-in,
+        Your scripts, prompts, subagent, harness and container profiles, workflow steps and templates, and
+        design principles and decisions, as files: each workspace's own, and the ones Corvi ships (Built-in,
         read-only: copy one to a workspace to change it). A file's type is its extension (
         <code>.script.md</code>, <code>.prompt.md</code>, <code>.subagent.md</code>, <code>.harness.md</code>,{" "}
-        <code>.step.md</code>, <code>.workflow.yaml</code>, <code>.principle.md</code>,{" "}
-        <code>.decision.md</code>); a folder with a <code>SKILL.md</code> is a skill, given to the agents of
-        the workspace's changes. Folders are yours to arrange. A repository's own <code>.corvi/</code>, and
-        the principles and decisions in its <code>docs/</code>, are edited in a change's Files tab
+        <code>.container.md</code>, <code>.step.md</code>, <code>.workflow.yaml</code>,{" "}
+        <code>.principle.md</code>, <code>.decision.md</code>); a folder with a <code>SKILL.md</code> is a
+        skill, given to the agents of the workspace's changes. Folders are yours to arrange. A repository's
+        own <code>.corvi/</code>, and the principles and decisions in its <code>docs/</code>, are edited in a
+        change's Files tab
         {activeChanges.length === 0 ? "." : ":"}
       </p>
       {activeChanges.length > 0 && (

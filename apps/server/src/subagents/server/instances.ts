@@ -64,6 +64,7 @@ import {
   subagentWindowEnv,
   selectWindowById,
   placementFor,
+  containerAsSeenBy,
 } from "../../terminals/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import { profileNamed, profileOfferedIn } from "./run.ts";
@@ -525,7 +526,12 @@ export const createSubagent = (
     const runner = mergeTargets(
       {
         ...(profile.profile.backend === undefined ? {} : { backend: profile.profile.backend }),
-        ...(profile.profile.container === undefined ? {} : { container: profile.profile.container }),
+        // The profile file's `container:` as that file sees it, stored as the profile's key.
+        ...(profile.profile.container === undefined
+          ? {}
+          : {
+              container: yield* containerAsSeenBy(change, profile.profile.container, profile, input.runner),
+            }),
       },
       input.runner,
     );

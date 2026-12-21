@@ -99,6 +99,9 @@ beforeAll(async () => {
     "workflow-templates/daily.workflow.yaml",
     "label: Daily\nsteps:\n  - { id: a, label: A, instructions: Do it., position: { x: 0, y: 0 } }\nedges: []\n",
   );
+  await put("containers/node.container.md", "---\nlabel: Node\nenv: [NPM_TOKEN, UNSET]\n---\nFROM node:24\n");
+  await put("containers/broken.container.md", "---\nlabel: Broken\nimage: node:24\n---\nFROM node:24\n");
+  await put("scripts/in-node.script.md", "---\nlabel: In node\ntarget: new\ncontainer: node\n---\ntrue\n");
   await writeFile(
     join(tmp, "config.json"),
     JSON.stringify({
@@ -106,6 +109,8 @@ beforeAll(async () => {
         {
           ...DEFAULT_WORKSPACE,
           settings: {
+            runner: { backend: "container", container: "node" },
+            containerVariables: { NPM_TOKEN: "secret" },
             harnessProfileDefaults: {
               user: "workspace:harnesses/env",
               subagents: "workspace:harnesses/group/inner",
@@ -129,6 +134,7 @@ beforeAll(async () => {
   expect(
     (await send("PATCH", `/api/changes/${CHANGE}`, { userHarnessProfile: "workspace:harnesses/env" })).status,
   ).toBe(200);
+  expect((await send("PATCH", `/api/changes/${CHANGE}`, { runner: { container: "node" } })).status).toBe(200);
 }, 60_000);
 
 afterAll(async () => {
@@ -176,6 +182,43 @@ test("a move rewrites what names the file: another file's reference, a setting, 
   // The running server reads the rewritten setting now, not after a restart.
   expect((await runningSettings()).harnessProfileDefaults?.user).toBe("workspace:harnesses/renamed");
   expect((await changeRecord())["userHarnessProfile"]).toBe("workspace:harnesses/renamed");
+});
+
+test("a container profile says what is wrong with it, and which of its variables has no value", async () => {
+  const files = (await index()).files;
+  expect(files.find((file) => file.path === "containers/node.container.md")).toMatchObject({
+    type: "container",
+    key: "workspace:containers/node",
+    label: "Node",
+    warnings: ["env: UNSET has no value in Settings › Workers › Container variables, so it is not set"],
+  });
+  expect(files.find((file) => file.path === "containers/broken.container.md")?.problems).toEqual([
+    "image: names an image, and the body is a Containerfile: it is one or the other",
+  ]);
+  // A script's container names a profile: one that names none is a problem of the script's.
+  expect(files.find((file) => file.path === "scripts/in-node.script.md")?.problems).toBeUndefined();
+});
+
+test("a container profile's move rewrites a script's container, the runner setting and a change's", async () => {
+  const references = await referencesOf("containers/node.container.md", "containers/node-24.container.md");
+  expect(references.references.map((one) => [one.holder, one.value, one.rewritten]).sort()).toEqual([
+    ["change", "node", "node-24"],
+    ["file", "node", "node-24"],
+    ["setting", "node", "node-24"],
+  ]);
+  expect(
+    (await move("containers/node.container.md", "containers/node-24.container.md", true)).rewritten,
+  ).toBe(3);
+  expect(await read("scripts/in-node.script.md")).toContain("container: node-24");
+  expect((await settings()).runner).toEqual({ backend: "container", container: "node-24" });
+  expect((await changeRecord())["runner"]).toEqual({ container: "node-24" });
+
+  // Left as they are, they name nothing, and the script says so.
+  expect(
+    (await move("containers/node-24.container.md", "containers/gone.container.md", false)).rewritten,
+  ).toBe(0);
+  const script = (await index()).files.find((file) => file.path === "scripts/in-node.script.md");
+  expect(script?.problems).toEqual(['no container profile "node-24"']);
 });
 
 test("a folder move takes every file in it along, and rewrites what names them", async () => {
@@ -538,6 +581,36 @@ test("a move rewrites a subagent record's harness pin and profile, under the rec
   await rm(dirname(session), { recursive: true, force: true });
   await rm(at("harnesses/pinned-moved.harness.md"));
   await rm(at("subagents/pinned-worker-moved.subagent.md"));
+});
+
+test("a move rewrites the container profile a subagent's record was asked to run in", async () => {
+  await put("containers/tools.container.md", "---\nlabel: Tools\nimage: example/tools\n---\n");
+  const session = join(tmp, "changes", CHANGE, "subagents", "boxed-1", "session.json");
+  await mkdir(dirname(session), { recursive: true });
+  await writeFile(
+    session,
+    JSON.stringify({
+      id: "boxed-1",
+      changeId: CHANGE,
+      profile: "builtin:reviewer",
+      label: "Boxed",
+      harness: "pi",
+      runner: { backend: "container", container: "tools" },
+      createdBy: "orchestrator",
+      createdAt: "2026-12-15T00:00:00.000Z",
+      log: [],
+    }),
+  );
+  const asked = await referencesOf("containers/tools.container.md", "containers/tools-2.container.md");
+  expect(asked.references).toContainEqual(
+    expect.objectContaining({ holder: "instance", value: "tools", rewritten: "tools-2" }),
+  );
+  await move("containers/tools.container.md", "containers/tools-2.container.md", true);
+  const record = JSON.parse(await readFile(session, "utf8")) as { runner: unknown };
+  // What else it was asked stays as it was.
+  expect(record.runner).toEqual({ backend: "container", container: "tools-2" });
+  await rm(dirname(session), { recursive: true, force: true });
+  await rm(at("containers/tools-2.container.md"));
 });
 
 test("save-as does not write through a link to nowhere either", async () => {

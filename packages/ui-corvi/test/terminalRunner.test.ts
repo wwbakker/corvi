@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { WorkerId, type RunnerChoicesDto, type WorkerInfoDto } from "@corvi/contracts/runners";
+import {
+  WorkerId,
+  type ContainerProfileChoiceDto,
+  type RunnerChoicesDto,
+  type WorkerInfoDto,
+} from "@corvi/contracts/runners";
 
 import { runnerBadge, runnerOfOption, runnerOptions } from "../src/terminals/runner.ts";
 
@@ -15,9 +20,25 @@ const local = (backends: WorkerInfoDto["backends"]): WorkerInfoDto => ({
   differences: [],
 });
 
+const builtin: ContainerProfileChoiceDto = {
+  reference: "default",
+  key: "builtin:default",
+  label: "Corvi's own",
+  source: "builtin",
+  names: ["default", "builtin:default"],
+};
+const node: ContainerProfileChoiceDto = {
+  reference: "node",
+  key: "workspace:node",
+  label: "Node with Bun",
+  source: "workspace",
+  sourceLabel: "Default workspace",
+  names: ["node", "workspace:node"],
+};
+
 const choices = (patch: Partial<RunnerChoicesDto> = {}): RunnerChoicesDto => ({
   target: {},
-  containers: ["node"],
+  containers: [builtin, node],
   workers: [local(["host", "container"])],
   ...patch,
 });
@@ -28,9 +49,16 @@ test("a tab says where its window runs only when that is not this machine itself
   expect(runnerBadge({ runner: { worker: "local", backend: "container", container: "default" } })).toBe(
     "local · container",
   );
+  expect(
+    runnerBadge({ runner: { worker: "local", backend: "container", container: "builtin:default" } }),
+  ).toBe("local · container");
   expect(runnerBadge({ runner: { worker: "local", backend: "container", container: "node" } })).toBe(
     "local · container node",
   );
+  // A placement names the profile's key: the badge says its name.
+  expect(
+    runnerBadge({ runner: { worker: "local", backend: "container", container: "repository:api:envs/node" } }),
+  ).toBe("local · container node");
   expect(runnerBadge({ runner: { worker: "mac", backend: "host" } })).toBe("mac · host");
 });
 
@@ -38,8 +66,8 @@ test("the dialog offers what the change says, this machine, and a container of e
   expect(runnerOptions(choices())).toEqual([
     { value: "", label: "As the change says (this machine)" },
     { value: "host", label: "On this machine" },
-    { value: "container:default", label: "In a container: default" },
-    { value: "container:node", label: "In a container: node" },
+    { value: "container:default", label: "In a container: Corvi's own" },
+    { value: "container:node", label: "In a container: Node with Bun" },
   ]);
   expect(runnerOptions(choices({ target: { container: "node" } }))[0]?.label).toBe(
     "As the change says (this machine, in a container (node))",
@@ -47,12 +75,23 @@ test("the dialog offers what the change says, this machine, and a container of e
   expect(runnerOptions(choices({ target: { worker: "mac", backend: "container" } }))[0]?.label).toBe(
     "As the change says (mac, in a container)",
   );
-  // A profile called default is listed once.
-  expect(runnerOptions(choices({ containers: ["default"] })).map((option) => option.value)).toEqual([
-    "",
-    "host",
-    "container:default",
-  ]);
+  // A repository's profile says whose; a reference that is a key is the choice's value.
+  expect(
+    runnerOptions(
+      choices({
+        containers: [
+          {
+            reference: "repository:api:node",
+            key: "repository:api:node",
+            label: "Node",
+            source: "repository",
+            sourceLabel: "api",
+            names: ["repository:api:node"],
+          },
+        ],
+      }),
+    ).at(-1),
+  ).toEqual({ value: "container:repository:api:node", label: "In a container: Node (api)" });
 });
 
 test("a container is listed without a runtime too, and says why it cannot be picked", () => {

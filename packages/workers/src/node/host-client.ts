@@ -27,6 +27,7 @@ import {
   PROTOCOL,
   PROTOCOL_WITH_ENV,
   type Backend,
+  type EnvironmentImage,
   type Owner,
   type SessionContainer,
   type SessionEnvironment,
@@ -90,8 +91,21 @@ const processAlive = (pid: number): boolean => {
 /** `(id, incarnation)` keys the received-offset map so a reused id starts fresh. */
 const receivedKey = (id: string, incarnation: number): string => `${id}#${incarnation}`;
 
+/** The host refused a request: `request` says which (for a log), `reason` the host's own words
+ * (for a person). Its message is both. */
+export class HostRefusal extends Error {
+  readonly request: string;
+  readonly reason: string;
+  constructor(request: string, reason: string) {
+    super(`${request}: ${reason}`);
+    this.name = "HostRefusal";
+    this.request = request;
+    this.reason = reason;
+  }
+}
+
 const expectOk = (reply: Record<string, unknown>, what: string): Record<string, unknown> => {
-  if (reply.type === "error") throw new Error(`${what}: ${String(reply.message)}`);
+  if (reply.type === "error") throw new HostRefusal(what, String(reply.message));
   return reply;
 };
 
@@ -124,6 +138,11 @@ const FACTS_BEFORE_WORKERS: WorkerFacts = {
   labels: { os: process.platform, arch: process.arch },
   backends: ["host"],
 };
+
+/** How long the host may take to find its runtime and list its images (`images.list`), and to
+ * remove one image: what `container.ts` gives those programs, and a margin. */
+const IMAGES_LIST_TIMEOUT_MS = 45_000;
+const IMAGE_REMOVE_TIMEOUT_MS = 65_000;
 
 export class HostClient {
   private readonly socket: Duplex;
@@ -242,7 +261,9 @@ export class HostClient {
     }
   }
 
-  private call(message: Record<string, unknown>): Promise<Record<string, unknown>> {
+  /** `timeout` is how long the host may take to answer: a request the host answers by running a
+   * slow program says so. */
+  private call(message: Record<string, unknown>, timeout = 5000): Promise<Record<string, unknown>> {
     // A detached client has no host to answer, so a late call fails at once instead of waiting
     // out the timeout (the close handler rejects calls already in flight).
     if (this.socket.destroyed) return Promise.reject(new Error("the host connection is closed"));
@@ -251,7 +272,7 @@ export class HostClient {
       const timer = setTimeout(() => {
         this.pending.delete(requestId);
         reject(new Error(`host request timed out: ${String(message.type)}`));
-      }, 5000);
+      }, timeout);
       this.pending.set(requestId, {
         resolve: (value) => {
           clearTimeout(timer);
@@ -361,6 +382,33 @@ export class HostClient {
     return (
       (expectOk(await this.call({ type: "session.list" }), "session.list").sessions as SessionInfo[]) ?? []
     );
+  }
+
+  /** The images the worker's runtime built for Containerfiles. */
+  async images(): Promise<readonly EnvironmentImage[]> {
+    return (
+      (expectOk(await this.call({ type: "images.list" }, IMAGES_LIST_TIMEOUT_MS), "images.list")
+        .images as EnvironmentImage[]) ?? []
+    );
+  }
+
+  /** Remove these built images; what the runtime refuses is said per tag. */
+  async removeImages(tags: readonly string[]): Promise<{
+    readonly removed: readonly string[];
+    readonly failed: readonly { tag: string; reason: string }[];
+  }> {
+    // The host removes them one at a time, each given a minute.
+    const reply = expectOk(
+      await this.call(
+        { type: "images.remove", tags },
+        IMAGES_LIST_TIMEOUT_MS + tags.length * IMAGE_REMOVE_TIMEOUT_MS,
+      ),
+      "images.remove",
+    );
+    return {
+      removed: (reply.removed as string[] | undefined) ?? [],
+      failed: (reply.failed as { tag: string; reason: string }[] | undefined) ?? [],
+    };
   }
 
   async detach(id: string): Promise<void> {

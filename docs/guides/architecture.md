@@ -62,7 +62,7 @@ contracts -> Effect schema/data utilities only
 configuration -> contracts
 changes -> contracts
 repositories -> contracts
-terminals -> contracts, configuration
+terminals -> contracts, configuration, markdown
 agents -> contracts, markdown
 scripts-and-prompts -> contracts, markdown, terminals
 change-workflow -> contracts, markdown
@@ -172,10 +172,10 @@ flowchart LR
   contracts --> test_support
   principles --> markdown
   repositories --> contracts
-  scripts_and_prompts --> markdown
   scripts_and_prompts --> terminals
   shell --> contracts
   terminals --> configuration
+  terminals --> markdown
   terminals --> workers
   ui_corvi --> agents
   ui_corvi --> change_workflow

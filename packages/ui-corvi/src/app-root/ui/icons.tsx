@@ -300,6 +300,26 @@ export function BoltIcon({ title }: { title: string }): JSX.Element {
   );
 }
 
+/** A container profile: a box, what a session's container is made from. */
+export function ContainerIcon({ title }: { title: string }): JSX.Element {
+  return (
+    <svg
+      {...size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={title}
+    >
+      <title>{title}</title>
+      <path d="M8 1.8 13.5 4.8v6.4L8 14.2 2.5 11.2V4.8z" />
+      <path d="M2.5 4.8 8 7.8l5.5-3M8 7.8v6.4" />
+    </svg>
+  );
+}
+
 /** A skill: a sparkle, what an agent can do that it was taught. */
 export function SkillIcon({ title }: { title: string }): JSX.Element {
   return (

@@ -1,8 +1,14 @@
 /** The change's terminals: the window list, the terminal page's URL and window actions. */
 import {
+  BuiltImages,
+  ContainerProfileChoices,
+  RemovedImages,
   RunnerChoices,
   GiveUpWorkerResponse,
   WorkersResponse,
+  type BuiltImagesDto,
+  type ContainerProfileChoiceDto,
+  type RemovedImagesDto,
   type RunnerChoicesDto,
   type WorkerInfoDto,
 } from "@corvi/contracts/runners";
@@ -59,6 +65,18 @@ export interface TerminalsApi {
   readonly giveUpWorker: (id: string, options?: RequestOptions) => Promise<readonly string[]>;
   /** Where a new window of the change would run, and what it can be asked to run on instead. */
   readonly runnerChoices: (changeId: ChangeId, options?: RequestOptions) => Promise<RunnerChoicesDto>;
+  /** The container profiles a scope's settings can name: a workspace's files, or with none named
+   * every workspace's. */
+  readonly containerProfiles: (
+    workspace?: string,
+    options?: RequestOptions,
+  ) => Promise<readonly ContainerProfileChoiceDto[]>;
+  /** The images this machine's worker built for profiles' Containerfiles. */
+  readonly builtImages: (options?: RequestOptions) => Promise<BuiltImagesDto>;
+  /** Start the local worker and list its built images: for a person's click, never a page's load. */
+  readonly startAndListImages: () => Promise<BuiltImagesDto>;
+  /** Remove every built image no profile file builds and no container uses. */
+  readonly removeUnusedImages: () => Promise<RemovedImagesDto>;
   /** Replace the host. Ends every session it held, so the caller asks the user first. */
   readonly restartHost: () => Promise<HostStatusDto>;
 }
@@ -120,6 +138,19 @@ export const makeTerminalsApi = (send: Send): TerminalsApi => {
       ).changes,
     runnerChoices: async (changeId, options) =>
       request(send, "GET", `${changePath(changeId)}/runner`, RunnerChoices, options),
+    containerProfiles: async (workspace, options) =>
+      (
+        await request(
+          send,
+          "GET",
+          `/container-profiles${workspace === undefined ? "" : `?workspace=${encodeURIComponent(workspace)}`}`,
+          ContainerProfileChoices,
+          options,
+        )
+      ).containers,
+    builtImages: async (options) => request(send, "GET", "/workers/images", BuiltImages, options),
+    startAndListImages: async () => request(send, "POST", "/workers/images", BuiltImages),
+    removeUnusedImages: async () => request(send, "POST", "/workers/images/remove-unused", RemovedImages),
     restartHost: async () => request(send, "POST", "/terminals/host/restart", HostStatusSchema),
   };
 };

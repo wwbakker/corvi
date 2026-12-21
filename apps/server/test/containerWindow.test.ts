@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +7,7 @@ import { join } from "node:path";
 import type { Change } from "@corvi/changes/record";
 import { stateDir } from "@corvi/configuration/node";
 import { standInContainerRuntime } from "@corvi/test-support/container-runtime";
+import { builtinContainerProfilesDir } from "@corvi/workers/node/containers";
 import { LOCAL_WORKER } from "@corvi/contracts/runners";
 import {
   announceApiAddress,
@@ -14,7 +16,8 @@ import {
   workerClient,
 } from "@corvi/terminals/node/workers";
 import { changeDir, readChange } from "../src/change/server/index.ts";
-import { setUpAgentEnvironment } from "../src/scripts-and-prompts/server/run.ts";
+import { runScriptFor, setUpAgentEnvironment } from "../src/scripts-and-prompts/server/run.ts";
+import { builtImages, removeUnusedImages } from "../src/terminals/server/images.ts";
 import { writeChange } from "../src/change/server/store.ts";
 import { changeOwner } from "../src/terminals/server/owner.ts";
 import { PlacementRefused, workerInfos } from "../src/terminals/server/placing.ts";
@@ -46,16 +49,24 @@ const restoreEnv = rememberEnv(
 const tmp = await useOwnChangeRoot("container-window");
 const cache = join(tmp, "cache");
 await mkdir(cache, { recursive: true });
+// The profiles are files of the workspace; the values of their variables are in the settings.
 const config = await useOwnConfig("container-window-config", {
-  containers: {
-    node: {
-      image: "example/node:24",
-      env: { REGISTRY_TOKEN: "not-in-the-arguments" },
-      ports: [3000],
-      mounts: [{ source: cache, target: "/cache", readOnly: true }],
-    },
-  },
+  containerVariables: { REGISTRY_TOKEN: "not-in-the-arguments" },
 });
+const profiles = join(config, "workspaces", "default", "containers");
+await mkdir(profiles, { recursive: true });
+await writeFile(
+  join(profiles, "node.container.md"),
+  `---\nlabel: Node\nimage: example/node:24\nenv: [REGISTRY_TOKEN, UNSET_TOKEN]\nports: [3000]\nmounts: [{ source: ${JSON.stringify(cache)}, target: /cache, readOnly: true }]\n---\n`,
+);
+await writeFile(
+  join(profiles, "bun.container.md"),
+  `---\nlabel: Bun\n---\nFROM oven/bun:1\nRUN echo built\n`,
+);
+await writeFile(
+  join(profiles, "off.container.md"),
+  `---\nlabel: Off\nimage: example/off\nenabled: false\n---\n`,
+);
 const log = join(tmp, "runtime.log");
 process.env.CORVI_HOST_RUNTIME = "node";
 process.env.CORVI_CONTAINER_RUNTIME = FAKE_RUNTIME;
@@ -80,11 +91,12 @@ const aChange = async (id: string, patch: Partial<Change>): Promise<{ id: string
   return { id, dir };
 };
 
-/** The `run` the runtime was last asked for, as its arguments. */
-const lastRun = async (): Promise<string> =>
+/** The last container this change's windows ran, by the stand-in's log: a change's own, as every
+ * test shares the log and a late run of another test's would otherwise read as this one's. */
+const lastRun = async (change: string): Promise<string> =>
   (await readFile(log, "utf8"))
     .split("\n")
-    .filter((line) => line.startsWith("run "))
+    .filter((line) => line.startsWith("run ") && new RegExp(`/changes/${change}[/: ]`).test(line))
     .at(-1) ?? "";
 
 const output = async (pane: string, command: string, marker: RegExp): Promise<string> => {
@@ -114,9 +126,14 @@ test("the local worker says it has a container backend when a runtime answers", 
 test("a change that asks for a container gets its windows in one, with only what was declared", async () => {
   const { id, dir } = await aChange("CONTAINED", { runner: { container: "node" } });
   const window = await newWindowAsync(changeOwner(id), dir);
-  expect(window).toMatchObject({ worker: "local", backend: "container", container: "node" });
+  // The placement names the file it was placed with, by its key.
+  expect(window).toMatchObject({
+    worker: "local",
+    backend: "container",
+    container: "workspace:containers/node",
+  });
 
-  const run = await lastRun();
+  const run = await lastRun(id);
   const home = homedir();
   const session = join(stateDir(), "containers", window.activePane);
   // The change's directory at its own path, read and write; the home is an empty one of the session's.
@@ -130,9 +147,11 @@ test("a change that asks for a container gets its windows in one, with only what
   expect(run).toContain(`--volume ${cache}:/cache:ro `);
   expect(run).toContain("--publish 127.0.0.1:3000:3000 ");
   expect(run).toContain(" example/node:24 /bin/sh -c ");
-  // A profile's variable goes by name: its value is in no argument list.
+  // A profile's variable goes by name: its value is in no argument list. One the settings give no
+  // value is not set at all.
   expect(run).toContain("--env REGISTRY_TOKEN ");
   expect(run).not.toContain("not-in-the-arguments");
+  expect(run).not.toContain("UNSET_TOKEN");
   // Never the worker's own PATH: the image's is the base inside.
   expect(run).not.toMatch(/--env PATH[= ]/);
 
@@ -150,7 +169,11 @@ test("a change that asks for a container gets its windows in one, with only what
 
   // The page is told where the window runs, and a split runs beside it.
   const [presented] = await listWindowsAsync(changeOwner(id));
-  expect(presented?.runner).toEqual({ worker: "local", backend: "container", container: "node" });
+  expect(presented?.runner).toEqual({
+    worker: "local",
+    backend: "container",
+    container: "workspace:containers/node",
+  });
   expect(presented?.unreachable).toBeUndefined();
   await splitPaneAsync(changeOwner(id), window.id, "right");
   expect((await readFile(log, "utf8")).split("\n").filter((line) => line.startsWith("run "))).toHaveLength(2);
@@ -158,26 +181,203 @@ test("a change that asks for a container gets its windows in one, with only what
 
 test("a request names where its own window runs, over the change's word", async () => {
   const { id, dir } = await aChange("ASKED", { runner: { container: "node" } });
-  const before = await lastRun();
+  const before = await lastRun(id);
   const onHost = await newWindowAsync(changeOwner(id), dir, undefined, undefined, undefined, {
     backend: "host",
   });
   expect(onHost).toMatchObject({ backend: "host" });
   expect(onHost.container).toBeUndefined();
-  expect(await lastRun()).toBe(before);
+  expect(await lastRun(id)).toBe(before);
   const [presented] = await listWindowsAsync(changeOwner(id));
   expect(presented?.runner).toBeUndefined();
 
-  // Corvi's own Containerfile is what a container with no profile named is built from.
+  // The built-in profile, Corvi's own Containerfile, is what a container with no profile named is
+  // built from: its body, in a folder of its own content, with the built-in's folder as the context.
   const plain = await aChange("PLAIN", {});
   await newWindowRunningAsync(changeOwner(plain.id), plain.dir, "true", { runner: { backend: "container" } });
   // Built first, under the pane's own terminal.
-  await waitFor("the container's run", async () => (await lastRun()) !== before);
-  const run = await lastRun();
+  await waitFor("the container's run", async () => (await lastRun(plain.id)) !== "");
+  const run = await lastRun(plain.id);
   expect(run).toMatch(/ corvi-environment:[0-9a-f]{16} \/bin\/sh -c /);
-  expect(await readFile(log, "utf8")).toMatch(
-    /^build --tag corvi-environment:\S+ --file \S+\/Containerfile /m,
+  const builds = join(stateDir(), "container-builds");
+  const built = /^build --tag corvi-environment:\S+ --file (\S+) (\S+)$/m.exec(await readFile(log, "utf8"));
+  expect(built?.[1]).toStartWith(`${builds}/`);
+  expect(built?.[2]).toBe(builtinContainerProfilesDir());
+  expect(await readFile(built?.[1] ?? "", "utf8")).toStartWith("# What a `container` session runs in");
+
+  // A workspace's profile with a Containerfile as its body is built from that body.
+  const bun = await aChange("BUN", { runner: { container: "bun" } });
+  const beforeBun = await lastRun(bun.id);
+  await newWindowRunningAsync(changeOwner(bun.id), bun.dir, "true", {});
+  await waitFor("the bun container's run", async () => (await lastRun(bun.id)) !== beforeBun);
+  // The image is tagged by the content, and so is the folder its Containerfile is in.
+  const tag = / corvi-environment:([0-9a-f]{16}) /.exec(await lastRun(bun.id))?.[1] ?? "";
+  expect(await readFile(join(builds, tag, "Containerfile"), "utf8")).toBe(
+    "FROM oven/bun:1\nRUN echo built\n",
   );
+});
+
+/** A change whose checkouts are clones holding these `.corvi/` files, each repository's own. */
+const aChangeWithRepositories = async (
+  id: string,
+  runner: Change["runner"],
+  repositories: Record<string, Record<string, string>>,
+): Promise<{ id: string; dir: string }> => {
+  const checkouts = Object.keys(repositories).map((name) => ({
+    path: join(tmp, "repos", name),
+    location: "new" as const,
+    kind: "clone" as const,
+    branch: { kind: "change" as const },
+  }));
+  const made = await aChange(id, { runner, checkouts });
+  for (const [name, files] of Object.entries(repositories)) {
+    const clone = join(made.dir, name);
+    await mkdir(clone, { recursive: true });
+    const init = Bun.spawnSync(["git", "init", "--quiet", "-b", id.toLowerCase(), clone]);
+    if (init.exitCode !== 0) throw new Error(`git init: ${init.stderr.toString()}`);
+    for (const [path, text] of Object.entries(files)) {
+      await mkdir(join(clone, ".corvi", path, ".."), { recursive: true });
+      await writeFile(join(clone, ".corvi", path), text);
+    }
+  }
+  return made;
+};
+
+test("a repository's profile runs a change's window, built beside its file, and the rules of its source hold", async () => {
+  const built = "---\nlabel: API tools\n---\nFROM node:24\nCOPY setup.sh /\n";
+  const { id, dir } = await aChangeWithRepositories(
+    "REPO-PROFILE",
+    { container: "api-tools" },
+    {
+      api: {
+        "containers/api-tools.container.md": built,
+        "containers/setup.sh": "echo set up\n",
+        "containers/shared.container.md": "---\nlabel: Shared (api)\nimage: example/api\n---\n",
+      },
+      web: {
+        "containers/shared.container.md": "---\nlabel: Shared (web)\nimage: example/web\n---\n",
+        "containers/mounting.container.md": `---\nlabel: Mounting\nimage: example/m\nmounts: [{ source: ${JSON.stringify(cache)} }]\n---\n`,
+      },
+    },
+  );
+  const before = await lastRun(id);
+  await newWindowAsync(changeOwner(id), dir);
+  await waitFor("the repository profile's run", async () => (await lastRun(id)) !== before);
+  const [presented] = await listWindowsAsync(changeOwner(id));
+  expect(presented?.runner?.container).toBe("repository:api:containers/api-tools");
+  // The image is the body's and what it copies, which is read from the folder the file is in.
+  const folder = join(dir, "api", ".corvi", "containers");
+  const buildOfTag = async (): Promise<{ tag: string; text: string; context: string }> => {
+    const tag = / corvi-environment:([0-9a-f]{16}) /.exec(await lastRun(id))?.[1] ?? "";
+    const build = new RegExp(`^build --tag corvi-environment:${tag} --file (\\S+) (\\S+)$`, "m").exec(
+      await readFile(log, "utf8"),
+    );
+    return { tag, text: await readFile(build?.[1] ?? "", "utf8"), context: build?.[2] ?? "" };
+  };
+  const first = await buildOfTag();
+  expect(first.context).toBe(folder);
+  expect(first.text).toMatch(/^FROM node:24\nCOPY setup.sh \/\n# context: [0-9a-f]{16}\n$/);
+
+  // A file it copies, changed, is another image, built again; a neighbouring profile is not.
+  const again = async (): Promise<string> => {
+    const last = await lastRun(id);
+    await newWindowAsync(changeOwner(id), dir);
+    await waitFor("the next window's run", async () => (await lastRun(id)) !== last);
+    return (await buildOfTag()).tag;
+  };
+  await writeFile(
+    join(folder, "shared.container.md"),
+    "---\nlabel: Shared (api), renamed\nimage: example/api\n---\n",
+  );
+  expect(await again()).toBe(first.tag);
+  await writeFile(join(folder, "setup.sh"), "echo set up again\n");
+  const rebuilt = await again();
+  expect(rebuilt).not.toBe(first.tag);
+  expect((await buildOfTag()).context).toBe(folder);
+
+  // The image of the old text is built by no profile now; the new one is the repository file's.
+  const { images } = await runEffect(builtImages());
+  const byTag = new Map(images.map((image) => [image.tag, image]));
+  expect(byTag.get(`corvi-environment:${first.tag}`)?.profiles).toEqual([]);
+  expect(byTag.get(`corvi-environment:${rebuilt}`)?.profiles).toEqual([
+    { key: "repository:api:containers/api-tools", label: "API tools" },
+  ]);
+  // Removing the unused ones takes it and its folder, and leaves the one a profile builds.
+  const removal = await runEffect(removeUnusedImages());
+  expect(removal.removed).toContain(`corvi-environment:${first.tag}`);
+  expect(removal.removed).not.toContain(`corvi-environment:${rebuilt}`);
+  expect(removal.failed).toEqual([]);
+  expect(existsSync(join(stateDir(), "container-builds", first.tag))).toBe(false);
+  expect(existsSync(join(stateDir(), "container-builds", rebuilt))).toBe(true);
+  // Asked to start a worker that runs, the answer is the same list.
+  const started = await runEffect(builtImages({ start: true }));
+  expect(started.stopped).toBeUndefined();
+  const after = new Set(started.images.map((image) => image.tag));
+  expect(after.has(`corvi-environment:${first.tag}`)).toBe(false);
+  expect(after.has(`corvi-environment:${rebuilt}`)).toBe(true);
+
+  // A name two repositories both have is refused, by name, until the target says which.
+  const refusal = async (container: string): Promise<unknown> => {
+    const other = await aChangeWithRepositories(
+      `REPO-${container.toUpperCase().replace(/\W/g, "-")}`,
+      { container },
+      {
+        api: { "containers/shared.container.md": "---\nlabel: Shared (api)\nimage: example/api\n---\n" },
+        web: {
+          "containers/shared.container.md": "---\nlabel: Shared (web)\nimage: example/web\n---\n",
+          "containers/mounting.container.md": `---\nlabel: Mounting\nimage: example/m\nmounts: [{ source: ${JSON.stringify(cache)} }]\n---\n`,
+        },
+      },
+    );
+    return newWindowAsync(changeOwner(other.id), other.dir).catch((error: unknown) => error);
+  };
+  const ambiguous = (await refusal("shared")) as PlacementRefused;
+  expect(ambiguous.refusal?.reason).toBe("UnknownContainerProfile");
+  expect(ambiguous.message).toContain("repository:api:");
+  expect(ambiguous.message).toContain("repository:web:");
+  // A repository's file may not mount anything of the machine: it is no profile to run in.
+  const mounting = (await refusal("mounting")) as PlacementRefused;
+  expect(mounting.refusal?.reason).toBe("UnknownContainerProfile");
+  expect(mounting.message).toContain("cannot mount anything of the machine");
+});
+
+test("a repository's script runs in its own repository's profile of the name it gives", async () => {
+  const profile = (which: string): string => `---\nlabel: Node (${which})\nimage: example/${which}\n---\n`;
+  const { id } = await aChangeWithRepositories(
+    "REPO-SCRIPT",
+    {},
+    {
+      api: {
+        "containers/node.container.md": profile("api"),
+        "scripts/in-node.script.md":
+          "---\nlabel: In node\ntarget: new\nkeepOpen: true\ncontainer: node\n---\ntrue\n",
+        "scripts/in-rust.script.md": "---\nlabel: In rust\ntarget: new\ncontainer: rust\n---\ntrue\n",
+      },
+      web: {
+        "containers/node.container.md": profile("web"),
+        "containers/rust.container.md": profile("rust"),
+      },
+    },
+  );
+  const change = await runEffect(readChange(id));
+  if (change === null) throw new Error("the change was not written");
+  // From the change, `node` is two files; from the api script, its own repository's.
+  await runEffect(runScriptFor(change, "repository:api:scripts/in-node"));
+  await waitFor("the script's run", async () => (await lastRun(id)) !== "");
+  expect(await lastRun(id)).toContain(" example/api ");
+  const [presented] = await listWindowsAsync(changeOwner(id));
+  expect(presented?.runner?.container).toBe("repository:api:containers/node");
+  // A name only another checkout has is no profile of the api's: refused, never run in web's.
+  const refused = await runEffect(runScriptFor(change, "repository:api:scripts/in-rust")).catch(
+    (error: unknown) => error,
+  );
+  expect(String((refused as { message?: string }).message)).toContain('no container profile "rust"');
+  expect(await listWindowsAsync(changeOwner(id))).toHaveLength(1);
+  // Asked to run on the host instead, the script's own word is not what runs: it is not refused.
+  const onHost = await runEffect(
+    runScriptFor(change, "repository:api:scripts/in-rust", undefined, { backend: "host" }),
+  );
+  expect(onHost).toBeDefined();
 });
 
 test("a window that cannot run where it was asked is refused, and nothing is opened", async () => {
@@ -191,11 +391,35 @@ test("a window that cannot run where it was asked is refused, and nothing is ope
   expect((refused as PlacementRefused).message).toContain("make it a clone");
   expect(await listWindowsAsync(changeOwner(tied.id))).toEqual([]);
 
+  // What the target says is checked before the profile it names: a contradiction, and a checkout
+  // no container can have, are refused as themselves.
+  const both = await aChange("BOTH", { runner: { backend: "host", container: "typo" } });
+  const contradictory = await newWindowAsync(changeOwner(both.id), both.dir).catch((error: unknown) => error);
+  expect((contradictory as PlacementRefused).refusal?.reason).toBe("ContradictoryTarget");
+  const tiedTypo = await aChange("TIED-TYPO", {
+    checkouts: [{ path: "/repos/app", location: "new", branch: { kind: "change" } }] as Change["checkouts"],
+    runner: { container: "typo" },
+  });
+  const tiedFirst = await newWindowAsync(changeOwner(tiedTypo.id), tiedTypo.dir).catch(
+    (error: unknown) => error,
+  );
+  expect((tiedFirst as PlacementRefused).refusal?.reason).toBe("CheckoutIncompatibleWithRunner");
+
   const unknown = await aChange("UNKNOWN", { runner: { container: "rust" } });
   const noProfile = await newWindowAsync(changeOwner(unknown.id), unknown.dir).catch(
     (error: unknown) => error,
   );
   expect((noProfile as PlacementRefused).refusal?.reason).toBe("UnknownContainerProfile");
+  expect((noProfile as PlacementRefused).message).toBe('cannot run this there: no container profile "rust"');
+
+  // A file turned off is named, and is no profile to run in.
+  const off = await aChange("OFF", { runner: { container: "off" } });
+  const turnedOff = await newWindowAsync(changeOwner(off.id), off.dir).catch((error: unknown) => error);
+  expect((turnedOff as PlacementRefused).refusal).toEqual({
+    reason: "UnknownContainerProfile",
+    message: "the container profile workspace:containers/off is turned off (enabled: false)",
+  });
+  expect(await listWindowsAsync(changeOwner(off.id))).toEqual([]);
 
   const elsewhere = await aChange("ELSEWHERE", { runner: { worker: "nas" } });
   const noWorker = await newWindowAsync(changeOwner(elsewhere.id), elsewhere.dir).catch(
@@ -221,7 +445,7 @@ test("the agent programs' own state on this machine is what a container gets of 
     await newWindowRunningAsync(changeOwner(id), dir, say("pi-pointed"), {
       env: { PI_CODING_AGENT_DIR: generated },
     });
-    const run = await lastRun();
+    const run = await lastRun(id);
     // The base is there, read and write: a login and a session written inside are on this machine.
     expect(run).toContain(`--volume ${base}:${base} `);
     // Where the pane was pointed is still what the program is told.
@@ -230,7 +454,7 @@ test("the agent programs' own state on this machine is what a container gets of 
 
     // A pane that points nowhere of its own is told where the machine's state is.
     await newWindowRunningAsync(changeOwner(id), dir, say("pi-plain"), {});
-    expect(await lastRun()).toContain(`--volume ${base}:${base} `);
+    expect(await lastRun(id)).toContain(`--volume ${base}:${base} `);
     await waitFor("the plain pane to say where its state is", async () => (await said("pi-plain")) !== "");
     expect((await said("pi-plain")).trim()).toBe(base);
   } finally {
@@ -264,9 +488,9 @@ test("a container is set up once before the change's first agent in it, and this
       (await readFile(stamp, "utf8").catch(() => "")).includes("set-up"),
     );
     // It ran where the agent will: in the change's container.
-    expect(await lastRun()).toContain("example/node:24");
+    expect(await lastRun(contained.id)).toContain("example/node:24");
     expect(JSON.parse(await readFile(join(contained.dir, "environments.json"), "utf8"))).toEqual({
-      setUp: ["local/container:node"],
+      setUp: ["local/container:workspace:containers/node"],
     });
 
     // The next agent finds the environment set up, whatever the worker still remembers.

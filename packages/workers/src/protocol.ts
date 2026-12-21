@@ -38,6 +38,16 @@ export type WorkerFacts = {
   readonly runtime?: string;
 };
 
+/** An image the worker's runtime built for a Containerfile (`corvi-environment:<hash>`): what
+ * `images.list` answers with. Sizes and times are the runtime's own words. */
+export type EnvironmentImage = {
+  readonly tag: string;
+  readonly size: string;
+  readonly created: string;
+  /** Whether a container, running or not, was made from it: the runtime keeps it then. */
+  readonly inUse: boolean;
+};
+
 /** A directory or file of the worker's, as a container sees it. */
 export type ContainerMount = {
   readonly source: string;
@@ -50,8 +60,10 @@ export type ContainerMount = {
 export type SessionContainer = {
   /** An image the runtime has or can pull. */
   readonly image?: string;
-  /** Or a Containerfile to build one from, in its own directory. */
+  /** Or a Containerfile to build one from. */
   readonly containerfile?: string;
+  /** The directory that build sees (what `COPY` reads from): the Containerfile's own when absent. */
+  readonly context?: string;
   readonly mounts: readonly ContainerMount[];
   /** Ports the container publishes on the worker's loopback, under their own numbers. */
   readonly ports?: readonly number[];
@@ -162,7 +174,10 @@ export type HostRequest =
       readonly rows?: number;
     } & RequestBase)
   | ({ readonly type: "session.kill"; readonly id?: string } & RequestBase)
-  | ({ readonly type: "session.list" } & RequestBase);
+  | ({ readonly type: "session.list" } & RequestBase)
+  /** The images its runtime built for Containerfiles, and removing some of them. */
+  | ({ readonly type: "images.list" } & RequestBase)
+  | ({ readonly type: "images.remove"; readonly tags: readonly string[] } & RequestBase);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -216,9 +231,11 @@ const asContainer = (value: unknown): SessionContainer | undefined => {
   if (mounts.some((mount) => mount === undefined)) return undefined;
   const image = asString(value.image);
   const containerfile = asString(value.containerfile);
+  const context = asString(value.context);
   if (
     (value.image !== undefined && image === undefined) ||
-    (image === undefined) === (containerfile === undefined)
+    (image === undefined) === (containerfile === undefined) ||
+    (value.context !== undefined && (context === undefined || containerfile === undefined))
   )
     return undefined;
   let ports: number[] | undefined;
@@ -241,6 +258,7 @@ const asContainer = (value: unknown): SessionContainer | undefined => {
   return {
     ...(image !== undefined ? { image } : {}),
     ...(containerfile !== undefined ? { containerfile } : {}),
+    ...(context !== undefined ? { context } : {}),
     mounts: mounts as ContainerMount[],
     ...(ports !== undefined ? { ports } : {}),
     ...(api !== undefined ? { api } : {}),
@@ -330,6 +348,13 @@ export const parseRequest = (value: unknown): HostRequest | undefined => {
       return { type: "session.kill", ...optional("id", asString(value.id)), ...base };
     case "session.list":
       return { type: "session.list", ...base };
+    case "images.list":
+      return { type: "images.list", ...base };
+    case "images.remove": {
+      // Every tag a string: a request that names something else names nothing to remove.
+      if (!Array.isArray(value.tags) || value.tags.some((tag) => typeof tag !== "string")) return undefined;
+      return { type: "images.remove", tags: value.tags as string[], ...base };
+    }
     default:
       return undefined;
   }

@@ -20,6 +20,10 @@ import {
   type SubagentProfileDiscovery,
 } from "@corvi/agents/subagent-profile-discovery";
 import { mergeWorkflowFiles, type WorkflowDiscovery } from "@corvi/change-workflow/discovery";
+import {
+  mergeContainerProfileFiles,
+  type ContainerProfileDiscovery,
+} from "@corvi/terminals/container-profiles";
 import type { ConfigFileType } from "@corvi/contracts/config-files";
 import { discoverSkills, type SkillDiscovery } from "@corvi/agents/skills";
 import { keyOf, type ScopedDiscovery } from "@corvi/markdown/scoped";
@@ -47,6 +51,7 @@ export type ReadSources = {
   readonly prompts: PromptDiscovery;
   readonly subagents: SubagentProfileDiscovery;
   readonly harnesses: HarnessProfileDiscovery;
+  readonly containers: ContainerProfileDiscovery;
   readonly workflows: WorkflowDiscovery;
   /** The design principles and decisions, one namespace for both types. */
   readonly principles: ScopedDiscovery<PrincipleNode, PrincipleInput>;
@@ -71,6 +76,7 @@ export const readSources = (sources: ConfigSources): Effect.Effect<ReadSources> 
       const prompts = mergePromptFiles(inputs("prompt").filter((file) => file.readable));
       const subagents = mergeSubagentProfileFiles(inputs("subagent"));
       const harnesses = mergeHarnessProfileFiles(inputs("harness"), HARNESSES.catalog);
+      const containers = mergeContainerProfileFiles(inputs("container"));
       const principles = mergePrincipleFiles(
         files
           .filter((file) => file.readable && (file.type === "principle" || file.type === "decision"))
@@ -99,6 +105,7 @@ export const readSources = (sources: ConfigSources): Effect.Effect<ReadSources> 
       for (const one of prompts.all) add("prompt", one.key);
       for (const one of subagents.all) add("subagent", one.key);
       for (const one of harnesses.all) add("harness", one.key);
+      for (const one of containers.parsed) add("container", one.key);
       // A template that parses can be named, though it is skipped: the naming block says why.
       for (const key of workflows.nameableTemplates) add("workflow", key);
       for (const one of workflows.allSteps) add("step", one.key);
@@ -111,6 +118,7 @@ export const readSources = (sources: ConfigSources): Effect.Effect<ReadSources> 
         prompts,
         subagents,
         harnesses,
+        containers,
         workflows,
         principles,
         principleGraph,

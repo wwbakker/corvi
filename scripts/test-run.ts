@@ -176,6 +176,13 @@ export const discoverGroups = (root: string = process.cwd()): Groups => {
 export const isMode = (value: string | undefined): value is Mode =>
   value !== undefined && (MODES as readonly string[]).includes(value);
 
+/** What to say for a first word that is no mode: the usage, and the mode a usual other name for one
+ * means (the browser tests are `e2e`). */
+export const notAMode = (word: string): string =>
+  word === "browser" || word === "page" || word === "playwright"
+    ? `scripts/test-run.ts: "${word}" is not a mode; the browser tests are "e2e"\n${USAGE}`
+    : USAGE;
+
 export const filesForMode = (mode: Mode, groups: Groups): readonly string[] => {
   switch (mode) {
     case "all":
@@ -1065,7 +1072,7 @@ const main = async (): Promise<number> => {
 const run = async (args: readonly string[], token: string): Promise<number> => {
   const mode = args[0] ?? "all";
   if (!isMode(mode)) {
-    console.error(USAGE);
+    console.error(notAMode(mode));
     return 2;
   }
   const bunProblem = bunVersionProblem(Bun.version, requiredBun());

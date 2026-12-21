@@ -7,16 +7,24 @@ import {
 } from "@corvi/contracts/runners";
 import type { TerminalWindow } from "@corvi/contracts/terminal";
 
+/** The name a profile's key or reference ends in: `workspace:envs/node` → `node`. */
+const profileName = (reference: string): string =>
+  reference
+    .slice(reference.lastIndexOf(":") + 1)
+    .split("/")
+    .at(-1) ?? "";
+
 /** A tab's badge for a window that does not run on this machine itself: `local · container`, with
- * the profile when it is not Corvi's own. Undefined for the local worker's host. */
+ * the profile's name when it is not Corvi's own. Undefined for the local worker's host. */
 export const runnerBadge = (window: Pick<TerminalWindow, "runner">): string | undefined => {
   const runner = window.runner;
   if (runner === undefined) return undefined;
   const backend =
     runner.backend === "container" &&
     runner.container !== undefined &&
+    runner.container !== `builtin:${DEFAULT_CONTAINER_PROFILE}` &&
     runner.container !== DEFAULT_CONTAINER_PROFILE
-      ? `container ${runner.container}`
+      ? `container ${profileName(runner.container)}`
       : runner.backend;
   return `${runner.worker} · ${backend}`;
 };
@@ -50,13 +58,13 @@ export const runnerOptions = (choices: RunnerChoicesDto): RunnerOption[] => {
     local === undefined || local.backends.includes("container")
       ? undefined
       : "no container runtime on this machine";
-  const profiles = [...new Set([DEFAULT_CONTAINER_PROFILE, ...choices.containers])];
   return [
     { value: "", label: `As the change says (${describeTarget(choices.target)})` },
     { value: "host", label: "On this machine" },
-    ...profiles.map((name) => ({
-      value: `${CONTAINER}${name}`,
-      label: `In a container: ${name}`,
+    ...choices.containers.map((profile) => ({
+      value: `${CONTAINER}${profile.reference}`,
+      // A repository's profile says whose: two checkouts can each have one of a name.
+      label: `In a container: ${profile.label}${profile.source === "repository" && profile.sourceLabel !== undefined ? ` (${profile.sourceLabel})` : ""}`,
       ...(noContainers === undefined ? {} : { unavailable: noContainers }),
     })),
   ];

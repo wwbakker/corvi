@@ -77,7 +77,9 @@ import {
   containerLaunch,
   containerName,
   detectRuntime,
+  listEnvironmentImages,
   readForeground,
+  removeEnvironmentImages,
   removeContainer,
   removeWorkerContainers,
   workerLabelOf,
@@ -868,6 +870,31 @@ export const startHost = async (options: HostOptions): Promise<HostHandle> => {
         void listSessions()
           .then((sessions) => respond(connection, request, { sessions }))
           .catch(() => undefined);
+        return;
+      case "images.list":
+        void findRuntime()
+          .then((found) => {
+            if (found === undefined) throw new Error("neither docker nor podman answers here");
+            return listEnvironmentImages(found);
+          })
+          .then(
+            (images) => respond(connection, request, { images }),
+            (error: unknown) =>
+              fail(connection, request, request.type, error instanceof Error ? error.message : String(error)),
+          );
+        return;
+      case "images.remove":
+        void findRuntime()
+          .then((found) =>
+            found === undefined
+              ? { removed: [], failed: request.tags.map((tag) => ({ tag, reason: "no container runtime" })) }
+              : removeEnvironmentImages(found, request.tags),
+          )
+          .then(
+            (result) => respond(connection, request, result),
+            (error: unknown) =>
+              fail(connection, request, request.type, error instanceof Error ? error.message : String(error)),
+          );
         return;
     }
   };

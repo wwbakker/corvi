@@ -48,11 +48,14 @@ import type { TerminalStatusDto, TerminalWindowDto } from "@corvi/contracts/api"
 import { followServerUrl, serverEnv } from "@corvi/test-support/server";
 import { pidAlive, testTempBase } from "@corvi/test-support/temp";
 import { HostClient } from "@corvi/workers/node/host-client";
+import { imageTagOf } from "@corvi/workers/node/containers";
+import { parseContainerProfileFile } from "@corvi/terminals/container-profiles";
+import { standInContainerRuntime } from "@corvi/test-support/container-runtime";
 import { createChange } from "./create-change.ts";
 import { cleanupOnce, installSignalCleanup } from "./run-lifecycle.ts";
 
 const USAGE =
-  "usage: bun run sandbox:server [--port <n>] [--root <dir>] [--empty | --agents <state,…>] [--seed <dir>] [--keep] [--json]\n" +
+  "usage: bun run sandbox:server [--port <n>] [--root <dir>] [--empty | --agents <state,…>] [--seed <dir>] [--stand-in-runtime] [--keep] [--json]\n" +
   "       bun run sandbox:server --stop <root>\n" +
   "  --port   default: one the OS picks\n" +
   "  --root   a directory to keep and start again; default: a fresh one, removed on exit unless --keep\n" +
@@ -60,6 +63,8 @@ const USAGE =
   "  --agents a window on the seeded change per state: working, done, input (needs you)\n" +
   "  --seed   copy a folder's files into the default workspace before it starts (e.g. --seed docs);\n" +
   "           refused for a --root whose default workspace already has files\n" +
+  "  --stand-in-runtime  containers run by the tests' stand-in for docker/podman, never this machine's:\n" +
+  "           a profile it builds and two built images, one of them no profile's (Settings › Workers)\n" +
   '  --json   print one line on stdout once it is up, {"url":"…","root":"…"}; the rest goes to stderr\n' +
   "  --stop   stop the sandbox running on <root> (the root it printed), as Ctrl+C would; it exits 0";
 
@@ -103,6 +108,29 @@ type Args = {
   /** A folder whose files go into the default workspace's configuration, which must have none yet:
    * a kept root's own files are never overwritten. */
   readonly seed?: string;
+  /** Run containers with the stand-in runtime, its built images seeded. */
+  readonly standInRuntime: boolean;
+};
+
+/** The profile `--stand-in-runtime` writes, a Containerfile as its body (no `COPY`, so what it
+ * is built as is the body and a newline: the server's `buildTextOf`). */
+const STAND_IN_PROFILE = "---\nlabel: Sandbox tools\n---\nFROM node:24\nRUN echo sandbox\n";
+
+/** Point the worker at the stand-in runtime, its log under the root, with two images "built":
+ * the one the sandbox's profile builds and one no profile does. A kept root keeps what it has: a
+ * profile edited and an image removed there stay so. The variables for the server. */
+const seedStandInRuntime = async (root: string): Promise<Record<string, string>> => {
+  const containers = join(root, "workspaces", "default", "containers");
+  await mkdir(containers, { recursive: true });
+  const profile = join(containers, "sandbox.container.md");
+  if (!existsSync(profile)) await writeFile(profile, STAND_IN_PROFILE);
+  const parsed = parseContainerProfileFile(STAND_IN_PROFILE, "workspace");
+  const body =
+    "profile" in parsed && "containerfile" in parsed.profile.from ? parsed.profile.from.containerfile : "";
+  const log = join(root, "stand-in-runtime.log");
+  const built = [imageTagOf(`${body}\n`), imageTagOf("FROM node:22\n# an edit since\n")];
+  if (!existsSync(`${log}.built`)) await writeFile(`${log}.built`, `${built.join("\n")}\n`);
+  return { CORVI_CONTAINER_RUNTIME: standInContainerRuntime(), FAKE_RUNTIME_LOG: log };
 };
 
 /** Where a sandbox records its own pid, for `--stop`. */
@@ -122,6 +150,7 @@ const parseArgs = (
   let empty = false;
   let keep = false;
   let json = false;
+  let standInRuntime = false;
   let agents: readonly AgentState[] = [];
   let seedFrom: string | undefined;
   for (let index = 0; index < argv.length; index++) {
@@ -129,6 +158,7 @@ const parseArgs = (
     if (argument === "--empty") empty = true;
     else if (argument === "--keep") keep = true;
     else if (argument === "--json") json = true;
+    else if (argument === "--stand-in-runtime") standInRuntime = true;
     else if (
       argument === "--port" ||
       argument === "--root" ||
@@ -164,6 +194,7 @@ const parseArgs = (
     keep,
     json,
     agents,
+    standInRuntime,
     ...(root === undefined ? {} : { root }),
     ...(seedFrom === undefined ? {} : { seed: seedFrom }),
   };
@@ -403,8 +434,12 @@ const main = async (): Promise<void> => {
       say(`sandbox:server: seeded ${workspace} from ${args.seed}`);
     }
 
+    const runtime = args.standInRuntime ? await seedStandInRuntime(root) : {};
+    if (args.standInRuntime) say("sandbox:server: containers run by the stand-in runtime");
+
     server = Bun.spawn(["node", "apps/server/src/server.ts"], {
       env: serverEnv(root, {
+        ...runtime,
         CORVI_PORT: args.port,
         CORVI_WEB_DIST: dist,
         ...(args.agents.length === 0 ? {} : { CORVI_STATUS_TTL_MS: String(SEEDED_STATUS_TTL_MS) }),

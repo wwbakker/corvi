@@ -107,6 +107,25 @@ test("--seed copies a folder's files into the default workspace before the serve
   }
 }, 120_000);
 
+test("--stand-in-runtime shows two built images, one its profile builds and one none does", async () => {
+  const { sandbox, root, url } = await startSandbox(["--empty", "--stand-in-runtime"]);
+  try {
+    // A read starts nothing; asked, the worker starts with the stand-in and lists what it "built".
+    expect((await (await fetch(`${url}/api/workers/images`)).json()).stopped).toBe(true);
+    const listed = (await (await fetch(`${url}/api/workers/images`, { method: "POST" })).json()) as {
+      images: { profiles: { label: string }[] }[];
+    };
+    expect(listed.images.map((image) => image.profiles.map((one) => one.label))).toEqual([
+      ["Sandbox tools"],
+      [],
+    ]);
+  } finally {
+    await stopSandbox(root);
+    if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
+    await sandbox.exited;
+  }
+}, 120_000);
+
 test("--seed fills a kept root whose default workspace is there but empty", async () => {
   const root = await testTempDir("sandbox-seed-empty");
   const from = await testTempDir("sandbox-seed-into-empty");
