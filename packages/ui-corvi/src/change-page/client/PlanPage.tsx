@@ -2,7 +2,11 @@ import { type JSX } from "react";
 import { ChangeId } from "@corvi/contracts/changes";
 import { ClientError } from "@corvi/client";
 import { changeKey, useChangeClient } from "../../app-root/sources/sources.ts";
-import { MarkdownEditor } from "../../editor/client/CodeEditor.tsx";
+import {
+  MarkdownDocument,
+  MarkdownModeSwitch,
+  useMarkdownMode,
+} from "../../editor/client/MarkdownDocument.tsx";
 import { documentKey } from "../../app-root/remember.ts";
 import { useSavedText } from "../../editor/client/useSavedText.ts";
 
@@ -12,7 +16,7 @@ import { useSavedText } from "../../editor/client/useSavedText.ts";
  * not a phase's, so it does not disappear when the state moves on. Its own tab, and the tab's
  * frame: the source fills it, a document of the change rather than a card beside its status.
  *
- * The Markdown source editor over the save contract the notes share (useSavedText) — load,
+ * The Markdown source editor, or the plan as it reads, over the save contract the notes share (useSavedText) — load,
  * debounce, flush on blur and on unmount, never overwrite what is being typed. It reads and
  * writes `PLAN.md` at the change root through the change's own route, so the file the agent
  * edits and the file here are one file. When that file changes outside here — the agent or an
@@ -61,11 +65,13 @@ export function PlanPage({
           throw e;
         }),
   });
+  const mode = useMarkdownMode(flush);
   return (
     <section className="plan-page">
       <div className="plan-toolbar">
         <span className="spacer" />
         <span className="summary">{saved ? "" : "unsaved"}</span>
+        <MarkdownModeSwitch {...mode} />
       </div>
       {stale && (
         <div className="stale-banner">
@@ -78,8 +84,8 @@ export function PlanPage({
           </button>
         </div>
       )}
-      <MarkdownEditor
-        fill
+      <MarkdownDocument
+        {...mode}
         value={text}
         readOnly={readOnly}
         remember={documentKey(`plan@${generation ?? ""}`, key)}

@@ -62,24 +62,16 @@
   border-radius: 0;
 }
 
-/* What the plan's heading carried besides the title — the unsaved mark, the briefing button —
-   over the editor's top-right corner rather than a row above it: the frame is all editor. The
-   button is opaque and takes the clicks; the quiet marks are painted on and let them through to
-   the editor underneath. The right margin keeps the cluster clear of the editor's scrollbar,
-   which takes the frame's edge when the plan outgrows the window. */
+/* The plan's one row above its text: whether it is saved, and the switch between its source and
+   the document as it reads. A row rather than a layer over the corner: the text under a control
+   that is always there could not be read. */
 .plan-toolbar {
-  position: absolute;
-  top: 6px;
-  right: 18px;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  z-index: 1;
-  pointer-events: none;
-}
-
-.plan-toolbar button {
-  pointer-events: auto;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
 }
 
 .plan-toolbar .summary {
@@ -87,6 +79,155 @@
   font-size: 12px;
   font-weight: 400;
   margin: 0;
+}
+
+/* A Markdown document in one of its modes (MarkdownDocument.tsx): what fills its page. */
+.markdown-document {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+
+/* The document as it reads (MarkdownView.tsx): the editor's well, in the page's own face and in a
+   column no wider than a line is comfortable to read. */
+.markdown-view {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px max(20px, calc((100% - 820px) / 2));
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  line-height: 1.6;
+  overflow-wrap: break-word;
+}
+.markdown-view:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+.plan-page .markdown-view {
+  border-width: 0;
+  border-radius: 0;
+}
+.markdown-view :is(p, ul, ol, blockquote, pre, .markdown-table, .markdown-frontmatter) {
+  margin: 0 0 12px;
+}
+.markdown-view :is(h1, h2, h3, h4, h5, h6) {
+  display: block;
+  margin: 24px 0 10px;
+  color: var(--text);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: normal;
+  text-transform: none;
+}
+/* After the headings: the build writes `:is` a second time as `:-webkit-any`, which counts as much. */
+.markdown-view > :first-child {
+  margin-top: 0;
+}
+.markdown-view h1 {
+  font-size: 1.7em;
+}
+.markdown-view h2 {
+  font-size: 1.35em;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--line);
+}
+.markdown-view h3 {
+  font-size: 1.15em;
+}
+.markdown-view :is(h4, h5, h6) {
+  font-size: 1em;
+}
+.markdown-view :is(ul, ol) {
+  padding-left: 26px;
+}
+.markdown-view li > :is(ul, ol),
+.markdown-view .tight > li > p {
+  margin-bottom: 0;
+}
+.markdown-view .tight > li {
+  margin-bottom: 3px;
+}
+/* A task's box stands where its bullet would, and its text beside it. */
+.markdown-view li.task {
+  list-style: none;
+}
+.markdown-view li.task > input {
+  float: left;
+  width: auto;
+  margin: 0.4em 0 0 -20px;
+}
+.markdown-view :is(a, button.link) {
+  color: var(--md-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.markdown-view button.link {
+  display: inline;
+  font: inherit;
+  text-align: inherit;
+  white-space: normal;
+}
+.markdown-view code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  color: var(--md-code);
+}
+.markdown-view pre {
+  padding: 10px 12px;
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  line-height: 1.5;
+}
+.markdown-view pre code {
+  color: var(--text);
+  white-space: pre;
+}
+.markdown-view .markdown-frontmatter pre {
+  border-style: dashed;
+  background: transparent;
+}
+.markdown-view blockquote {
+  padding-left: 14px;
+  border-left: 3px solid var(--line);
+  color: var(--md-quote);
+}
+.markdown-view hr {
+  height: 0;
+  margin: 20px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+/* A table wider than the column scrolls in its own box, not the document. */
+.markdown-table {
+  overflow-x: auto;
+}
+.markdown-view table {
+  width: auto;
+  border-collapse: collapse;
+}
+.markdown-view :is(th, td) {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: normal;
+}
+.markdown-view th {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+.markdown-view .markdown-empty {
+  color: var(--faint);
 }
 
 /* A block's heading inside the navigation column: Ideas, then the active changes. Quieter than

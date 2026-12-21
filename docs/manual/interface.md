@@ -143,9 +143,9 @@ keep running. **Maximize** gives the open view the whole page, and the views you
 **Restore** or hide one. A change
 with no window and no browser tab always shows a view.
 
-- **Plan** is `PLAN.md` as Markdown source. Tab indents; Escape, then Tab, moves focus on instead. The
-  text follows the file when an agent or an IDE edits it, and when you have edits in flight it asks
-  before either version goes away.
+- **Plan** is `PLAN.md`. **Edit** shows its Markdown source: Tab indents; Escape, then Tab, moves focus on
+  instead. **View** shows it [as it reads](#reading-markdown). The text follows the file when an agent or
+  an IDE edits it, and when you have edits in flight it asks before either version goes away.
 - **Workflow** is described in [workflows](changes.md#workflows).
 - **Dashboard** is the notes and the status cards. Cards load independently, so one slow integration
   does not block the rest; a card can show cached data while it refreshes. Its **Subagents** card lists
@@ -160,6 +160,19 @@ and the terminal cheat sheet. A script or prompt that does not fit the window yo
 saying why. A finished change shows how it ended and, when cancelled, **Reopen**.
 
 A change's state is yours to choose; Corvi does not infer it from pipelines, reviews or agents.
+
+## Reading Markdown
+
+A Markdown document you open has two modes, **Edit** and **View**: the plan, a `.md` file in **Files**, and
+one on the **Configuration** page, where a file with an editor of its own has **View** beside **Form** and
+**Text**. `Ctrl+E` (`Cmd+E` on macOS) in the plan or a plain document switches between the two. They show
+the same draft, and the next document opens in the mode you chose last; files with an editor of their own
+remember theirs apart from the rest. Scripts and container
+profiles have no **View**: what they hold is code.
+
+In **View**, web links open where your link setting says, and a link to a heading scrolls to it. In
+**Files**, a link to another file of the same checkout opens it. Images are shown as links, and a
+document's own HTML as text, so reading a document never loads or runs anything it names.
 
 ## Browser tabs
 

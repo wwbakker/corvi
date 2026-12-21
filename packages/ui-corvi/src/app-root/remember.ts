@@ -88,6 +88,18 @@ export const seeScroll = (key: DocumentKey, place: ScrollPlace): void => {
   scrolls.set(key, place);
 };
 
+/** Document key → how far down its rendered view (`editor/client/MarkdownView.tsx`) the reader was,
+ * in pixels. */
+const readingPlaces = new Map<DocumentKey, number>();
+
+/** Where a rendered document was left; undefined when nothing is remembered of it. */
+export const readingPlaceOf = (key: DocumentKey): number | undefined => readingPlaces.get(key);
+
+/** Note how far down a rendered document the reader is now. */
+export const seeReadingPlace = (key: DocumentKey, top: number): void => {
+  readingPlaces.set(key, top);
+};
+
 /** Document key → which folders of a file tree are open, by their root-relative paths. */
 const folders = new Map<DocumentKey, ReadonlySet<string>>();
 
@@ -125,6 +137,9 @@ export const forgetChange = (changeId: string): void => {
   forgetFilesTab(changeId);
   for (const key of [...scrolls.keys()]) {
     if (key.startsWith(`${changeId}\u0000`)) scrolls.delete(key);
+  }
+  for (const key of [...readingPlaces.keys()]) {
+    if (key.startsWith(`${changeId}\u0000`)) readingPlaces.delete(key);
   }
   for (const key of [...folders.keys()]) {
     if (key.startsWith(`${changeId}\u0000`)) folders.delete(key);

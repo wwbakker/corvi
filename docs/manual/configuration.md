@@ -169,7 +169,8 @@ form each used; **Move only** leaves them pointing to the old name, marked until
 does not read is marked with why, as is one whose references do not resolve.
 
 A file opens in an editor with its fields' documentation beside it; completions and underlined
-mistakes help while you type. **Form** and **Text** switch between two views of the same draft. The form
+mistakes help while you type. **Form**, **Text** and, for a file that is prose,
+[**View**](interface.md#reading-markdown) switch between views of the same draft. The form
 rewrites only the field you change: your comments, the order of the keys and any key Corvi does not
 read stay as written, and choosing a field's default removes it from the file. A workflow template opens
 on the graph editor, with its YAML a click away.

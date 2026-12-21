@@ -100,15 +100,25 @@ const LANGUAGE_BY_EXTENSION: Readonly<Record<string, string>> = {
   yml: "yaml",
 };
 
+/** A file's extension in lower case; a dotfile has none: `.ts` in a folder is not TypeScript. */
+const extensionOf = (name: string): string => {
+  const base = name.slice(name.lastIndexOf("/") + 1);
+  const dot = base.lastIndexOf(".");
+  return dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
+};
+
+const isMarkdownFile = (name: string): boolean => ["md", "markdown", "mdx"].includes(extensionOf(name));
+
+/** Whether a file reads as a Markdown document. A script's and a container profile's are Markdown
+ * files by name only: below their settings is a shell script or a Containerfile. */
+export const isMarkdownDocument = (name: string): boolean =>
+  isMarkdownFile(name) && !/\.(?:script|container)\.md$/i.test(name);
+
 /** The grammar the file browser opens a file with, from its name: Markdown for `.md`, a bundled
  * language for the extensions above, and none — plain text — for anything else. */
 export const languageForFile = (name: string): Extension => {
-  const base = name.slice(name.lastIndexOf("/") + 1);
-  const dot = base.lastIndexOf(".");
-  // A dotfile's name is all name: `.ts` in a folder is not TypeScript.
-  const extension = dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
-  if (extension === "md" || extension === "markdown" || extension === "mdx") return markdownSource;
-  const language = LANGUAGE_BY_EXTENSION[extension];
+  if (isMarkdownFile(name)) return markdownSource;
+  const language = LANGUAGE_BY_EXTENSION[extensionOf(name)];
   const found = language ? LanguageDescription.matchLanguageName(fencedCodeLanguages, language, false) : null;
   return found?.support ?? [];
 };

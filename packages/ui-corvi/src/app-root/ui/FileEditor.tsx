@@ -1,7 +1,7 @@
 /** One Markdown-backed file being edited, in the frame the plan's editor takes: a Form of the
  * kind's fields or its Text (the shared `MarkdownEditor`, every character visible, with the
- * kind's completion and lint), and the field documentation docked to the right. Both views edit
- * the same draft, so switching loses nothing. The page owns the save; this is the editing
+ * kind's completion and lint), or its View, as the document reads; and the field documentation docked
+ * to the right. Every view shows the same draft, so switching loses nothing. The page owns the save; this is the editing
  * experience. Which view, and whether the documentation panel is open, are furniture and live in
  * cookie prefs (`prefs.ts`). */
 import { type ComponentType, type JSX, useMemo, useState } from "react";
@@ -9,15 +9,24 @@ import type { FieldSpec } from "@corvi/markdown/fields";
 
 import { MarkdownEditor } from "../../editor/client/CodeEditor.tsx";
 import { frontmatterFields } from "../../editor/client/frontmatterFields.ts";
+import { isMarkdownDocument } from "../../editor/client/languages.ts";
+import { MarkdownView } from "../../editor/client/MarkdownView.tsx";
 import { FieldForm } from "./FieldForm.tsx";
 import { getPref, setPref } from "../prefs.ts";
 import { fieldAtLine } from "./caretField.ts";
 import { documentKey } from "../remember.ts";
 import { EditorChrome } from "./EditorChrome.tsx";
 
-/** The cookie pref that remembers the view last used, across every kind of file. Text until Form
+/** The cookie pref that remembers the view last used, across every kind of file. Text until another
  * has been chosen: the file is what the editor always opened on. */
 const VIEW_PREF = "corvi:file-editor-view";
+
+type FileView = "form" | "text" | "view";
+
+const preferredView = (): FileView => {
+  const preferred = getPref(VIEW_PREF);
+  return preferred === "form" || preferred === "view" ? preferred : "text";
+};
 
 export type EditorFile = {
   readonly id: string;
@@ -85,14 +94,17 @@ export function FileEditor({
 }): JSX.Element {
   const [caret, setCaret] = useState(1);
   const [docs, setDocs] = useState<boolean>(() => getPref(docsKey) !== "closed");
-  const [view, setView] = useState<"form" | "text">(() => (getPref(VIEW_PREF) === "form" ? "form" : "text"));
+  const [chosen, setChosen] = useState<FileView>(preferredView);
+  // A script's body is code: it has no View, and one chosen for another kind is its Text here.
+  const readable = isMarkdownDocument(file.path);
+  const view = chosen === "view" && !readable ? "text" : chosen;
   const [formField, setFormField] = useState<string | undefined>(undefined);
   const textExtensions = useMemo(() => [frontmatterFields(fields)], [fields]);
   const problems = file.problems ?? [];
   const warnings = file.warnings ?? [];
   const separator = pathShown ? "" : " — ";
-  const choose = (next: "form" | "text"): void => {
-    setView(next);
+  const choose = (next: FileView): void => {
+    setChosen(next);
     // A new text view's caret starts on line 1, and only a move is reported.
     setCaret(1);
     setPref(VIEW_PREF, next);
@@ -114,6 +126,11 @@ export function FileEditor({
           <button aria-pressed={view === "text"} onClick={() => choose("text")}>
             Text
           </button>
+          {readable && (
+            <button aria-pressed={view === "view"} onClick={() => choose("view")}>
+              View
+            </button>
+          )}
         </span>
         <button
           title={docs ? "close the field documentation" : "open the field documentation"}
@@ -150,6 +167,8 @@ export function FileEditor({
           ) : (
             <FieldForm specs={fields} text={draft} onText={onDraft} onField={setFormField} />
           )
+        ) : view === "view" ? (
+          <MarkdownView value={draft} remember={documentKey(documentName, file.path)} />
         ) : (
           <MarkdownEditor
             fill
@@ -163,7 +182,7 @@ export function FileEditor({
         )}
         {docs && (
           <Docs
-            highlight={view === "form" ? formField : fieldAtLine(draft, caret)}
+            highlight={view === "form" ? formField : view === "text" ? fieldAtLine(draft, caret) : undefined}
             file={file}
             draft={draft}
           />

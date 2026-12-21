@@ -17,7 +17,8 @@ import { EditorChrome } from "../app-root/ui/EditorChrome.tsx";
 import { FileEditor, type EditorFile } from "../app-root/ui/FileEditor.tsx";
 import { documentKey } from "../app-root/remember.ts";
 import { CodeEditor } from "../editor/client/CodeEditor.tsx";
-import { languageForFile } from "../editor/client/languages.ts";
+import { isMarkdownDocument, languageForFile } from "../editor/client/languages.ts";
+import { MarkdownDocument, MarkdownModeSwitch, useMarkdownMode } from "../editor/client/MarkdownDocument.tsx";
 import { HarnessProfileEditor } from "../harnesses/HarnessProfileEditor.tsx";
 import { ContainerProfileEditor } from "../terminals/ContainerProfileEditor.tsx";
 import { ProfileEditor } from "../subagents/ProfileEditor.tsx";
@@ -98,7 +99,7 @@ function SkillEditor(props: ConfigEditorProps): JSX.Element {
   );
 }
 
-/** Any other file: its text, in the language its name says. */
+/** Any other file: its text, in the language its name says, and a Markdown one also as it reads. */
 export function TextEditor({
   file,
   draft,
@@ -110,6 +111,8 @@ export function TextEditor({
   onDelete,
   pathShown = false,
 }: ConfigEditorProps): JSX.Element {
+  const mode = useMarkdownMode();
+  const document = isMarkdownDocument(file.path);
   return (
     <>
       <EditorChrome
@@ -119,20 +122,31 @@ export function TextEditor({
         onCancel={onCancel}
         onSave={onSave}
         {...(onDelete === undefined ? {} : { onDelete })}
-      />
+      >
+        {document && <MarkdownModeSwitch {...mode} />}
+      </EditorChrome>
       {!pathShown && (
         <p className="hint">
           <code>{file.path}</code>
         </p>
       )}
       <div className="file-editor-body">
-        <CodeEditor
-          fill
-          language={languageForFile(file.path)}
-          value={draft}
-          onChange={onDraft}
-          remember={documentKey("config-file", file.path)}
-        />
+        {document ? (
+          <MarkdownDocument
+            {...mode}
+            value={draft}
+            onChange={onDraft}
+            remember={documentKey("config-file", file.path)}
+          />
+        ) : (
+          <CodeEditor
+            fill
+            language={languageForFile(file.path)}
+            value={draft}
+            onChange={onDraft}
+            remember={documentKey("config-file", file.path)}
+          />
+        )}
       </div>
     </>
   );
