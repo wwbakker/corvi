@@ -17,11 +17,11 @@ import {
   branchNameOf,
   currentBranch,
   entryFor,
+  existingBranchFor,
   isDirty,
   type ResolvedBranch,
   type WorktreeEntry,
 } from "../../change/checkouts.ts";
-import { existingBranch } from "../../change/repositories-layer.ts";
 
 /** The Local changes card's Fast-forward action id. */
 export const FAST_FORWARD = "fast-forward";
@@ -115,7 +115,7 @@ const inPlaceItem = (change: Change, repo: string, spec: CheckoutSpec): Effect.E
     }
     const resolved: ResolvedBranch | undefined =
       spec.branch.kind === "existing"
-        ? { selected: yield* existingBranch(repo, spec.branch.name) }
+        ? { selected: yield* existingBranchFor(change, repo, spec.branch.name) }
         : undefined;
     const expected =
       spec.branch.kind === "existing" ? yield* branchNameOf(change, repo, spec, resolved) : undefined;

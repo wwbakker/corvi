@@ -5,9 +5,38 @@ import { Schema } from "effect";
 import { ClientError } from "@corvi/client";
 import type { ConfigFileType } from "@corvi/contracts/config-files";
 import { ChangeId } from "@corvi/contracts/changes";
+import { BackendKind, type RunnerTargetDto } from "@corvi/contracts/runners";
 
 import { CliFailure, EXIT } from "../errors.ts";
 import { operation, type AnyOperation, type OperationContext, type Outcome, type Surface } from "./types.ts";
+
+/** Where a window an operation starts is asked to run, over what its file, the change and the
+ * settings say. Each is optional: one left out is answered by the level above. */
+export const placementParameters = {
+  backend: Schema.optionalKey(BackendKind).annotate({
+    description: "run it on the worker itself (host) or in a container there (container)",
+  }),
+  container: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description: "the container profile to run it in, by its name in the settings; asks for a container",
+  }),
+  worker: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description: "the worker to run it on, by name (default: the change's, then this machine's)",
+  }),
+};
+
+/** The target those parameters name, or undefined when none was given. */
+export const runnerOf = (params: {
+  readonly backend?: BackendKind;
+  readonly container?: string;
+  readonly worker?: string;
+}): RunnerTargetDto | undefined => {
+  const target: RunnerTargetDto = {
+    ...(params.worker === undefined ? {} : { worker: params.worker }),
+    ...(params.backend === undefined ? {} : { backend: params.backend }),
+    ...(params.container === undefined ? {} : { container: params.container }),
+  };
+  return Object.keys(target).length === 0 ? undefined : target;
+};
 
 /** A successful outcome. */
 export const done = (value: unknown, human: string, exitCode: number = EXIT.ok): Outcome => ({

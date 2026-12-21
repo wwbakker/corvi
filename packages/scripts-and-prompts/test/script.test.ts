@@ -95,3 +95,25 @@ test("a script that calls you only when it fails parses, and does not keep a suc
   // Not written, so it follows `notify`, which is not `true`.
   expect(parsed.success.keepOpen).toBe(false);
 });
+
+test("a script into a new window can name the backend and the container profile it runs in", () => {
+  const parsed = parseScriptFile(file("label: Build\ntarget: new\nbackend: container\ncontainer: node"));
+  if (Result.isFailure(parsed)) throw new Error(parsed.failure.reasons.join("; "));
+  expect(parsed.success.backend).toBe("container");
+  expect(parsed.success.container).toBe("node");
+  // Neither written, neither there: the change's word applies.
+  const plain = parseScriptFile(file("label: Build\ntarget: new"));
+  expect(Result.isSuccess(plain) && "backend" in plain.success).toBe(false);
+
+  expect(reasonsOf(file("label: Build\ntarget: new\nbackend: vm"))).toEqual(["backend: host or container"]);
+  expect(reasonsOf(file("label: Build\ntarget: new\ncontainer: 3"))).toEqual([
+    "container: the name of a container profile",
+  ]);
+  expect(reasonsOf(file("label: Build\ntarget: new\nbackend: host\ncontainer: node"))).toEqual([
+    "container: applies to the container backend, and backend says host",
+  ]);
+  // The shell you are on already runs somewhere.
+  expect(reasonsOf(file("label: Build\ncontainer: node"))).toEqual([
+    "backend, container: apply to a script with target: new",
+  ]);
+});

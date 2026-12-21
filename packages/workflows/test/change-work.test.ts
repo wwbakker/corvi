@@ -46,6 +46,10 @@ interface Script {
   dirty?: boolean;
   /** Give the scripted provisioning a moment, where a race would show. */
   slow?: boolean;
+  /** Whether the clone a run asks for is already there. */
+  cloneExists?: boolean;
+  /** Refs a clone has under another name than the source: the source's own branches. */
+  cloneRefs?: Map<string, string>;
 }
 
 const change = (phase: Change["phase"]): Change =>
@@ -62,7 +66,7 @@ const link = (
   directoryName: string,
   location: Repository["location"] = "new",
   branch: Repository["branch"] = { kind: "change" },
-  extras: { readonly base?: string; readonly target?: string } = {},
+  extras: { readonly base?: string; readonly target?: string; readonly kind?: Repository["kind"] } = {},
 ): Repository =>
   new Repository({
     changeId: ChangeId.make("example"),
@@ -174,6 +178,20 @@ const layerFor = (state: Script): Layer.Layer<ChangeWork> =>
                   )
                 : Effect.void;
             return state.slow ? attempt.pipe(Effect.delay("20 millis")) : attempt;
+          },
+          provisionClone: (input) => {
+            state.branches.set(String(input.directory), state.selected?.branch ?? input.branch);
+            state.calls.push(
+              `clone ${input.directory} ${input.branch} ${input.createMissing ? "create" : "attach"}` +
+                (input.base ? ` from ${input.base}` : ""),
+            );
+            return Effect.succeed(state.cloneExists ? ("existing" as const) : ("created" as const));
+          },
+          removeClone: () => Effect.die(new Error("removeClone is not scripted")),
+          checkoutRef: (input) => Effect.succeed(state.cloneRefs?.get(input.ref) ?? input.ref),
+          fetchCloneSource: (clone) => {
+            state.calls.push(`fetch the source into ${clone}`);
+            return Effect.void;
           },
           provisionInPlace: (input) => {
             state.branches.set(
@@ -293,6 +311,66 @@ test("provisionChange runs the one policy for every repository", async () => {
   expect(state.calls).toEqual([
     "fetch /sources/repo",
     "worktree /workspace/example/repo example create",
+    "forward /workspace/example/repo to origin/main",
+  ]);
+});
+
+test("a clone is made from the fetched source, and reads and fetches for itself from then on", async () => {
+  const cloned = link("repo", "new", { kind: "change" }, { kind: "clone" });
+  const provision = (state: Script): Promise<unknown> =>
+    run(
+      state,
+      Effect.gen(function* () {
+        const changeWork = yield* work;
+        return yield* changeWork.provisionChange(ChangeId.make("example"));
+      }),
+    );
+
+  // A new clone copies the remote refs the source was just fetched to: one fetch.
+  const fresh = script({ links: [cloned] });
+  await provision(fresh);
+  expect(fresh.calls).toEqual([
+    "fetch /sources/repo",
+    "clone /workspace/example/repo example create",
+    "forward /workspace/example/repo to origin/main",
+  ]);
+
+  // One that is already there has refs of its own, so it fetches them before it is moved.
+  const there = script({ links: [cloned], cloneExists: true });
+  await provision(there);
+  expect(there.calls).toEqual([
+    "fetch /sources/repo",
+    "clone /workspace/example/repo example create",
+    "fetch /workspace/example/repo",
+    "fetch the source into /workspace/example/repo",
+    "forward /workspace/example/repo to origin/main",
+  ]);
+
+  // A base that is a branch of the source's own is not a branch of the clone: it is moved to
+  // the clone's copy of it.
+  const local = script({
+    links: [link("repo", "new", { kind: "change" }, { kind: "clone", base: "release" })],
+    cloneRefs: new Map([["release", "source/release"]]),
+  });
+  await provision(local);
+  expect(local.calls).toEqual([
+    "fetch /sources/repo",
+    "clone /workspace/example/repo example create from release",
+    "forward /workspace/example/repo to source/release",
+  ]);
+
+  // The Fast-forward action never touches the source: the branch and its remote are the clone's.
+  const refreshed = script({ links: [cloned], branches: new Map([["/workspace/example/repo", "example"]]) });
+  await run(
+    refreshed,
+    Effect.gen(function* () {
+      const changeWork = yield* work;
+      return yield* changeWork.refreshRepository(ChangeId.make("example"), RepositoryId.make("repo"));
+    }),
+  );
+  expect(refreshed.calls).toEqual([
+    "fetch /workspace/example/repo",
+    "fetch the source into /workspace/example/repo",
     "forward /workspace/example/repo to origin/main",
   ]);
 });

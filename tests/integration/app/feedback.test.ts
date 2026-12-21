@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { LOCAL_WORKER } from "@corvi/contracts/runners";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -224,7 +225,8 @@ test("agent submission auto-fills change, repositories, harness, agent and sessi
     saveWindows(ownerKey(changeOwner(sourceChange.id)), [
       {
         id: "win-1",
-        kind: "host",
+        worker: LOCAL_WORKER,
+        backend: "host",
         panes: ["sess-42"],
         activePane: "sess-42",
         harness: "agy-default",
@@ -259,7 +261,14 @@ test("agent submission auto-fills change, repositories, harness, agent and sessi
     expect(entry.metadata.workspace).toBe("work");
     expect(entry.metadata.changeId).toBe("PROJ-SRC");
     expect(entry.metadata.repositories).toEqual([
-      { path: repo, location: "new", branch: { kind: "change" }, base: "main", target: "main" },
+      {
+        path: repo,
+        location: "new",
+        kind: "clone",
+        branch: { kind: "change" },
+        base: "main",
+        target: "main",
+      },
     ]);
     expect(entry.metadata.harness).toBe("agy-default");
     expect(entry.metadata.agent).toBe("agy");
@@ -526,18 +535,20 @@ test("repositories are checkout specs: given at create, validated on update, rea
     const legacyId = "20250101-120000-abcd";
     const legacyFile = await writeLegacy(legacyId, "Old entry");
     const legacy = await client.feedback.get(legacyId, target);
-    expect(legacy.metadata.repositories).toEqual(checkoutsOf([repo]));
+    // A bare path from before specs becomes what a new entry would say: a clone.
+    const asClone = checkoutsOf([repo]).map((spec) => ({ ...spec, kind: "clone" as const }));
+    expect(legacy.metadata.repositories).toEqual(asClone);
     expect((await client.feedback.list(target)).entries.map((e) => e.id)).toContain(legacyId);
     await client.feedback.update(legacyId, { tags: ["old"] }, target);
     const rewritten = JSON.parse(await readFile(legacyFile, "utf8")) as FeedbackEntryDto;
-    expect(rewritten.metadata.repositories).toEqual(checkoutsOf([repo]));
+    expect(rewritten.metadata.repositories).toEqual(asClone);
 
-    // A legacy entry converts as it is on disk, never saved since: its paths are new worktrees on
+    // A legacy entry converts as it is on disk, never saved since: its paths are new clones on
     // the change's branch.
     const untouchedId = "20250101-120001-efgh";
     await writeLegacy(untouchedId, "Old entry never edited");
     const fromLegacy = await client.feedback.convert(untouchedId, {}, target);
-    expect((await runEffect(readChange(fromLegacy.changeId)))!.checkouts).toEqual(checkoutsOf([repo]));
+    expect((await runEffect(readChange(fromLegacy.changeId)))!.checkouts).toEqual(asClone);
 
     // Convert gives the change the entry's specs exactly.
     const converted = await client.feedback.convert(entry.id, {}, target);

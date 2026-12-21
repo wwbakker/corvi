@@ -115,5 +115,7 @@ export const presentWindow = (raw: RawWindow): PresentedWindow => {
     // (windows.ts), because the page does not know the change's root.
     ...(raw.where === undefined ? {} : { where: raw.where }),
     ...(raw.agentSessions === undefined ? {} : { agentSessions: raw.agentSessions }),
+    ...(raw.runner === undefined ? {} : { runner: raw.runner }),
+    ...(raw.unreachable === true ? { unreachable: true } : {}),
   };
 };

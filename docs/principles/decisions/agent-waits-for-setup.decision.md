@@ -8,13 +8,18 @@ from:
 context: >
   Setup (`onCreate`) scripts run in terminal windows of their own and may never end, the terminal host
   keeps how a session ended, and an agent reads `workflow step` on arriving at every step.
-reviewed: 2026-12-19
+reviewed: 2026-12-20
 ---
 
 `openOnceSetUp` (`apps/server/src/change-workflow/server/held-start.ts`) holds the window; a held agent
 counts as working for the power rule, and for its slot when the orchestrator started it. The title row shows the wait,
 and the user can start the agent now or drop it (`startHeldNow`, `dropHeldStart`). A server that
 stops drops the starts it holds. After a failed setup, or at the limit, `renderWorkflowStep` says so.
+
+A container is an environment of its own: the first agent started in one sets it up first
+(`setUpAgentEnvironment`), once per worker and container profile, and then waits here like any
+other. Which were set up is written beside the change's record, because a worker forgets its ended
+sessions when it restarts. This machine itself is set up when the change is made, never again.
 
 ## Rules
 

@@ -1,3 +1,5 @@
+import { runnerChoices, workerInfos } from "./server/placing.ts";
+import { RunnerTarget } from "@corvi/contracts/runners";
 import { Effect, Schema } from "effect";
 import { TerminalStatusSchema, type HostStatusDto } from "@corvi/contracts/api";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
@@ -30,7 +32,7 @@ import { openSession } from "./server/window-session.ts";
 import { type TerminalSocket, type TerminalSession } from "@corvi/terminals/node/terminal-socket";
 import { applyStatus } from "./server/status.ts";
 import { hostStatus } from "./server/hostStatus.ts";
-import { restartHostClient } from "@corvi/terminals/node/host-connection";
+import { restartLocalWorker } from "@corvi/terminals/node/workers";
 import { bodyAs, json, withChange } from "../capabilities/web.ts";
 import { changeOwner } from "./server/owner.ts";
 import { paneScreen, screenLinesOf } from "./server/pane-screen.ts";
@@ -44,6 +46,8 @@ const WindowBody = Schema.Struct({
   window: Schema.optional(Schema.String),
   pane: Schema.optional(Schema.String),
   directory: Schema.optional(Schema.String),
+  /** For `new`: where the shell is asked to run, over the change's and the settings' own. */
+  runner: Schema.optional(RunnerTarget),
   /** A window's new name; an empty string clears it back to the default. */
   title: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(WINDOW_TITLE_MAX)))),
 });
@@ -69,7 +73,7 @@ const hostStatusEffect = (): Effect.Effect<HostStatusDto, InternalError> =>
 const restartHostEffect = (): Effect.Effect<HostStatusDto, InternalError> =>
   Effect.tryPromise({
     try: async () => {
-      await restartHostClient();
+      await restartLocalWorker();
       return await hostStatus();
     },
     catch: (error) => new InternalError({ message: messageOf(error) }),
@@ -158,6 +162,22 @@ export const terminalsRoutes = guard({
     GET: () => runRoute(Effect.map(hostStatusEffect(), json)),
   },
 
+  // The workers this server can run a session on, and what each has. A read: a local worker that is
+  // not running is described as it will be, never started for the question.
+  "/api/workers": {
+    GET: () =>
+      runRoute(
+        Effect.map(
+          Effect.tryPromise({
+            try: () => workerInfos(),
+            catch: (error) =>
+              new InternalError({ message: error instanceof Error ? error.message : String(error) }),
+          }),
+          (workers) => json({ workers }),
+        ),
+      ),
+  },
+
   // Replace the host, because the user asked: this ends every pty the old host held, which is why
   // it is a POST with a caller and never a decision the server takes for itself. The answer is the
   // status after the restart, so the page needs no second read.
@@ -180,6 +200,21 @@ export const terminalsRoutes = guard({
           });
           return json({ ok: true });
         }),
+      ),
+  },
+
+  // Where a new window of the change would run, and what it can be asked to run on instead.
+  "/api/changes/:id/runner": {
+    GET: (req) =>
+      withChange(req.params.id, (c) =>
+        Effect.map(
+          Effect.tryPromise({
+            try: () => runnerChoices(c),
+            catch: (error) =>
+              new InternalError({ message: error instanceof Error ? error.message : String(error) }),
+          }),
+          json,
+        ),
       ),
   },
 
@@ -272,12 +307,14 @@ export const terminalsRoutes = guard({
           // when the change has no window yet.
           if (body.action === "new") {
             const pane = harnessPane(c);
-            const created =
+            // A window that cannot run where it was asked to is refused with the reason.
+            const created = yield* (
               body.directory === undefined || body.directory === "current"
-                ? yield* newWindowHere(changeOwner(c.id), changeDir(c), pane.provider)
+                ? newWindowHere(changeOwner(c.id), changeDir(c), pane.provider, body.runner)
                 : body.directory === "change"
-                  ? yield* newWindow(changeOwner(c.id), changeDir(c), pane.provider)
-                  : yield* newWindow(changeOwner(c.id), body.directory, pane.provider, changeDir(c));
+                  ? newWindow(changeOwner(c.id), changeDir(c), pane.provider, undefined, body.runner)
+                  : newWindow(changeOwner(c.id), body.directory, pane.provider, changeDir(c), body.runner)
+            ).pipe(Effect.mapError((failure) => new BadRequestError({ message: failure.message })));
             const warning = pane.warning();
             if (warning !== undefined) {
               yield* Effect.promise(() => writeToPane(created, warning));
@@ -313,7 +350,7 @@ export const terminalsRoutes = guard({
               windowId,
               body.direction ?? "right",
               pane.provider,
-            );
+            ).pipe(Effect.mapError((failure) => new BadRequestError({ message: failure.message })));
             const warning = pane.warning();
             if (warning !== undefined && created !== "") {
               yield* Effect.promise(() => writeToPane(created, warning));

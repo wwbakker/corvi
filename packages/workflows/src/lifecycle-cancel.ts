@@ -1,9 +1,8 @@
 /** Cancelling a change: shelve uncommitted work, remove its checkouts, and archive it, leaving what others can see. */
 import { Effect } from "effect";
 
-import { checkoutLocationOf, isTerminal } from "@corvi/changes/rules";
+import { isTerminal } from "@corvi/changes/rules";
 import type { ChangeId } from "@corvi/contracts/changes";
-import { AbsolutePath } from "@corvi/contracts/paths";
 import { CheckoutError } from "@corvi/repositories";
 
 import {
@@ -196,7 +195,7 @@ export const cancelChangeWith = (context: LifecycleContext): Interface["cancelCh
             const refusal = acknowledgementOutcome("cancel", fresh, acknowledgements);
             if (refusal) return refusal;
           }
-          yield* removeCheckout(AbsolutePath.make(checkoutLocationOf(change, link)));
+          yield* removeCheckout(change, link);
           // Only a branch Corvi created for this worktree is deleted; a borrowed one stays.
           const cleanup = createdBranch(link) ? yield* cleanupBranch(change, link) : ("absent" as const);
           // The branch survives when its content is not in the base; say so.

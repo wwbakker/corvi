@@ -7,6 +7,7 @@ import {
   ChangeId,
   DirectoryName,
   RepositoryId,
+  isCloneCheckout,
   type Change,
   type Repository,
 } from "@corvi/contracts/changes";
@@ -259,7 +260,7 @@ test("links persist as checkout specs with the record format stamped", async () 
     checkouts?: unknown[];
     state?: string;
   };
-  expect(record.formatVersion).toBe(2);
+  expect(record.formatVersion).toBe(3);
   expect(record.checkouts).toHaveLength(2);
   expect(record.checkouts).toContainEqual({
     path: "/sources/one",
@@ -328,7 +329,7 @@ test("a record from a newer Corvi reads best-effort and refuses every write", as
       branch: "newer",
       state: "Ideation",
       createdAt: "2026-01-01T00:00:00.000Z",
-      formatVersion: 3,
+      formatVersion: 4,
       checkouts: [{ path: "/sources/one", location: "new", branch: { kind: "change" } }],
     }) + "\n",
   );
@@ -356,7 +357,42 @@ test("a record from a newer Corvi reads best-effort and refuses every write", as
     expect(refused.failure.message).toContain("newer version of Corvi");
   }
   // Nothing was written: the record a newer Corvi left is exactly as it was.
-  expect(JSON.parse(await Bun.file(path).text()).formatVersion).toBe(3);
+  expect(JSON.parse(await Bun.file(path).text()).formatVersion).toBe(4);
+});
+test("a record from before clones reads as it was, its checkout a worktree, and is written as format 3", async () => {
+  const olderRoot = join(root, "older");
+  const path = join(olderRoot, "before", "change.json");
+  await Bun.write(
+    path,
+    JSON.stringify({
+      id: "before",
+      title: "Before",
+      branch: "before",
+      state: "Ideation",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      formatVersion: 2,
+      checkouts: [{ path: "/sources/one", location: "new", branch: { kind: "change" } }],
+    }) + "\n",
+  );
+  const links = await Effect.runPromise(
+    Effect.gen(function* () {
+      const repositories = yield* ChangeRepositories;
+      return yield* repositories.listRepositories(ChangeId.make("before"));
+    }).pipe(Effect.provide(services(olderRoot))),
+  );
+  // No kind is the worktree every checkout was: nothing is rewritten into a clone.
+  expect(links.map((link) => [link.location, link.kind, isCloneCheckout(link)])).toEqual([
+    ["new", undefined, false],
+  ]);
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const changes = yield* ChangeService;
+      return yield* changes.transitionTo(ChangeId.make("before"), "Implementation");
+    }).pipe(Effect.provide(services(olderRoot))),
+  );
+  const written = JSON.parse(await Bun.file(path).text()) as { formatVersion: number; checkouts: unknown[] };
+  expect(written.formatVersion).toBe(3);
+  expect(written.checkouts).toEqual([{ path: "/sources/one", location: "new", branch: { kind: "change" } }]);
 });
 const runStore = <A, E>(program: Effect.Effect<A, E, ChangeStore>): Promise<Result.Result<A, E>> =>
   Effect.runPromise(

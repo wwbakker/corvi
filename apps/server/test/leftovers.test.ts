@@ -18,6 +18,7 @@ import {
   archiveViaStore,
   callGuarded,
   checkoutsOf,
+  commitIn,
   runEffect,
   runSh,
   useOwnChangeRoot,
@@ -94,6 +95,30 @@ test("deleting a leftover with a worktree in it prunes the repository afterwards
   // git forgets the worktree as well: a stale registration would block reusing the path.
   const registered = await runSh(["git", "worktree", "list"], repo);
   expect(registered.stdout).not.toContain(worktree);
+});
+test("deleting a leftover with a clone in it puts the clone's commits into its repository first", async () => {
+  const change = await runEffect(
+    createChange({
+      id: "PROJ-CLONE-LEFT",
+      branch: "PROJ-CLONE-LEFT-x",
+      checkouts: checkoutsOf([repo]).map((spec) => ({ ...spec, kind: "clone" as const })),
+    }),
+  );
+  await Effect.runPromise(provisionRepositories(change));
+  const clone = (await runEffect(checkoutFor(change, repo)))!;
+  await Bun.write(join(clone, "work.txt"), "work\n");
+  await runSh(["git", "add", "."], clone);
+  await commitIn(clone, "work only the clone has");
+  await rm(join(changeDir(change), "change.json"));
+  const listed = (await list()).find((l) => l.name === change.id)!;
+  expect(listed.entries).toContainEqual({ name: basename(repo), directory: true, git: "repository" });
+
+  expect((await remove(change.id)).status).toBe(200);
+
+  expect(await Bun.file(join(clone, "work.txt")).exists()).toBe(false);
+  expect((await runSh(["git", "log", "-1", "--format=%s", "PROJ-CLONE-LEFT-x"], repo)).stdout).toBe(
+    "work only the clone has",
+  );
 });
 
 test("the page list says whether anything is left behind", async () => {

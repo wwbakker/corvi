@@ -14,10 +14,21 @@ import { useConfirmShortcut } from "../../app-root/keyboard/confirmShortcut.ts";
 // Pure and synchronous: nothing for an Effect to wrap.
 const sameSpec = (a: Selection, b: Selection): boolean =>
   a.location === b.location &&
+  // A new checkout that names no kind is a worktree: the two say the same.
+  (a.location !== "new" || (a.kind ?? "worktree") === (b.kind ?? "worktree")) &&
   a.branch.kind === b.branch.kind &&
   (a.branch.kind === "existing" && b.branch.kind === "existing" ? a.branch.name === b.branch.name : true) &&
   (a.base ?? "") === (b.base ?? "") &&
   (a.target ?? "") === (b.target ?? "");
+/** A repository as the change has it, as the draft holds one. */
+const selectionOf = (r: RepoState): Selection => ({
+  path: r.path,
+  location: r.location,
+  ...(r.kind !== undefined ? { kind: r.kind } : {}),
+  branch: r.branch,
+  base: r.base,
+  target: r.target,
+});
 export function EditReposDialog({
   changeId,
   workspace,
@@ -58,15 +69,7 @@ export function EditReposDialog({
       .repoStates(ChangeId.make(changeId))
       .then((repos) => {
         setCurrent(repos);
-        setDraft(
-          repos.map((r) => ({
-            path: r.path,
-            location: r.location,
-            branch: r.branch,
-            base: r.base,
-            target: r.target,
-          })),
-        );
+        setDraft(repos.map(selectionOf));
       })
       .catch((e: Error) => setError(e.message));
   }, [open, changeId]);
@@ -120,7 +123,14 @@ export function EditReposDialog({
           workspace={workspace}
           client={client}
           selected={draft}
-          onAdd={(path) => edit(addRepository(draft, path))}
+          // Putting back a repository the change has keeps it as it is: a fresh pick would be
+          // a clone, and a worktree taken out by mistake would come back as another checkout.
+          onAdd={(path) => {
+            // One the draft holds is not added a second time, whoever asks.
+            if (draft.some((r) => r.path === path)) return;
+            const had = current.find((r) => r.path === path);
+            edit(had ? [...draft, selectionOf(had)] : addRepository(draft, path));
+          }}
           onRemove={(path) => edit(removeRepository(draft, path))}
           onChange={(path, patch) => edit(patchRepository(draft, path, patch))}
         />

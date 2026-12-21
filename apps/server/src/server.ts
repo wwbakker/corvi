@@ -13,14 +13,19 @@ import { installRouteRuntime } from "./capabilities/effect/run.ts";
 import { closeEvents, eventsRoutes } from "./capabilities/bus.ts";
 import { eventLogRoutes } from "./event-log/routes.ts";
 import { keepEventLog } from "./event-log/server/ended.ts";
+import { keepHomes } from "./workers/server/handover.ts";
 import { eventsWritten } from "./event-log/server/record.ts";
 import { dropHeldStarts } from "./change-workflow/server/held-start.ts";
+import { workersRoutes } from "./workers/routes.ts";
+import { workerAnswers } from "./workers/server/answers.ts";
+import { isWorkerSocket, workerSockets, type WorkerSocket } from "./workers/server/sockets.ts";
 import { serve, type ServerWebSocket } from "./capabilities/serve.ts";
 import { installLogStamps, logAnswered } from "./capabilities/serverLog.ts";
 import { warnUnknownIntegrations } from "./integrations/index.ts";
 import { integrationRoutes } from "./integrations/routes.ts";
 import { appRootRoutes } from "./app-root/routes.ts";
 import { identityRoutes } from "./app-root/identity.ts";
+import { announceApiAddress } from "@corvi/terminals/node/workers";
 import { pruneInstanceRecords, removeInstanceRecord, writeInstanceRecord } from "./app-root/instance.ts";
 import { scriptsAndPromptsRoutes } from "./scripts-and-prompts/routes.ts";
 import { changeRoutes } from "./change/routes.ts";
@@ -161,26 +166,33 @@ const routes: Record<string, unknown> = {
   ...orchestratorRoutes,
   ...tailscaleRoutes,
   ...terminalsRoutes,
+  ...workersRoutes,
   ...workspaceRoutes,
 };
 // A socket is either a terminal session or a gateway bridge; the handlers dispatch on the
 // connection's own data, so both kinds share the one server and the one `ws` dependency.
-type ServerSocketData = TerminalSocket | GatewaySocket;
+type ServerSocketData = TerminalSocket | GatewaySocket | WorkerSocket;
+
+const workerConnections = workerSockets(workerAnswers);
 
 const websocket = {
   open: (ws: ServerWebSocket<ServerSocketData>) => {
-    if (isGatewaySocket(ws.data)) gatewaySockets.open(ws as ServerWebSocket<GatewaySocket>);
+    if (isWorkerSocket(ws.data)) workerConnections.open(ws as ServerWebSocket<WorkerSocket>);
+    else if (isGatewaySocket(ws.data)) gatewaySockets.open(ws as ServerWebSocket<GatewaySocket>);
     else terminalSockets.open(ws as ServerWebSocket<TerminalSocket>);
   },
   message: (ws: ServerWebSocket<ServerSocketData>, message: string | Uint8Array) => {
-    if (isGatewaySocket(ws.data)) {
+    if (isWorkerSocket(ws.data)) {
+      workerConnections.message(ws as ServerWebSocket<WorkerSocket>, message);
+    } else if (isGatewaySocket(ws.data)) {
       gatewaySockets.message(ws as ServerWebSocket<GatewaySocket>, message);
     } else {
       terminalSockets.message(ws as ServerWebSocket<TerminalSocket>, message);
     }
   },
   close: (ws: ServerWebSocket<ServerSocketData>) => {
-    if (isGatewaySocket(ws.data)) gatewaySockets.close(ws as ServerWebSocket<GatewaySocket>);
+    if (isWorkerSocket(ws.data)) workerConnections.close(ws as ServerWebSocket<WorkerSocket>);
+    else if (isGatewaySocket(ws.data)) gatewaySockets.close(ws as ServerWebSocket<GatewaySocket>);
     else terminalSockets.close(ws as ServerWebSocket<TerminalSocket>);
   },
 };
@@ -295,6 +307,7 @@ await inAppScope(
     // What is recorded on the way down is still written.
     yield* Effect.addFinalizer(() => Effect.promise(eventsWritten));
     yield* Effect.forkScoped(keepEventLog);
+    yield* Effect.forkScoped(keepHomes);
     yield* remoteAccess.reconcile();
     yield* Effect.addFinalizer(() => Effect.sync(() => remoteEvents.stop()));
     yield* remoteEvents.reconcile();
@@ -319,6 +332,9 @@ await pruneInstanceRecords();
 // Before the readiness line, so a client that reads the line and immediately looks for the
 // record cannot lose the race.
 await writeInstanceRecord(server.url.toString(), server.port, remoteStatus.url);
+// A session in a container reaches this API through its worker; a worker that outlived the last
+// server still leads to that one's port.
+await announceApiAddress(`127.0.0.1:${server.port}`);
 await Effect.runPromise(
   Scope.addFinalizer(
     appScope,

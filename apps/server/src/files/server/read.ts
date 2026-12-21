@@ -24,7 +24,9 @@ import {
   type FileError,
 } from "./confine.ts";
 import { builtinFiles, builtinPart, checkoutOf, resolveRoot, type ResolvedRoot } from "./roots.ts";
-import { type Needs, writable, gitError } from "./common.ts";
+import { type Needs, awayPlace, writable, gitError } from "./common.ts";
+import { workerFiles } from "@corvi/terminals/node/workers";
+import type { RemotePlace } from "../../workers/server/homes.ts";
 
 /** The largest text file a viewer is given: past it, a file is a log or generated output. */
 export const TEXT_LIMIT = 1024 * 1024;
@@ -199,23 +201,63 @@ const locate = (
     return { root: part.root, relative: part.relative };
   });
 
+/** The three things reading and saving a file ask of a disk: this machine's, or a worker's where
+ * the checkout is (`../../workers/server/homes.ts`). */
+type Disk = {
+  readonly stat: (path: string) => Promise<{ isFile: boolean; size: number; mode: number }>;
+  readonly read: (path: string) => Promise<Buffer>;
+  readonly write: (path: string, text: string, mode: number) => Promise<void>;
+};
+
+const HERE: Disk = {
+  stat: async (path) => {
+    const info = await stat(path);
+    return { isFile: info.isFile(), size: info.size, mode: info.mode };
+  },
+  read: (path) => readFile(path),
+  // Atomically, to where the path really is, with the file's own mode.
+  write: (path, text, mode) => writeAtomic(path, text, { mode: mode & 0o7777 }),
+};
+
+const notThere = (): Error => Object.assign(new Error("not there"), { code: "ENOENT" });
+
+const onWorker = (place: RemotePlace): Disk => {
+  const call = (type: string, params: Record<string, unknown>): Promise<unknown> =>
+    workerFiles(place.home.worker).call(type, params);
+  return {
+    stat: async (path) => {
+      const found = (await call("fs.stat", { path })) as { exists: boolean; kind?: string; size?: number };
+      if (!found.exists) throw notThere();
+      return { isFile: found.kind === "file", size: found.size ?? 0, mode: 0 };
+    },
+    read: async (path) =>
+      Buffer.from(((await call("fs.read", { path })) as { content: string }).content, "base64"),
+    // The worker writes over the file in place, so its mode stands.
+    write: async (path, text) => {
+      await call("fs.write", { path, content: Buffer.from(text, "utf8").toString("base64") });
+    },
+  };
+};
+
 /** One file of a root, as a viewer shows it: text with its revision, an image, or a description
  * of what it is when it is neither or too large. */
 export const readFileOf = (ref: FileRootRef, file: string): Effect.Effect<FileContent, FileError, Needs> =>
   Effect.gen(function* () {
     const { root, relative } = yield* locate(ref, file);
-    const { target } = yield* resolveInside(root, relative);
-    const info = yield* io(file, () => stat(target));
-    if (!info.isFile()) return yield* badRequest(`${file} is not a file`);
+    const away = awayPlace(root, relative);
+    const target = away === undefined ? (yield* resolveInside(root, relative)).target : away.path;
+    const disk = away === undefined ? HERE : onWorker(away);
+    const info = yield* io(file, () => disk.stat(target));
+    if (!info.isFile) return yield* badRequest(`${file} is not a file`);
     const bytes = info.size;
     const mime = IMAGE_TYPES[extname(target).toLowerCase()];
     if (mime) {
       if (bytes > IMAGE_LIMIT) return { _tag: "TooLarge", bytes, limit: IMAGE_LIMIT } as const;
-      const data = yield* io(file, () => readFile(target));
+      const data = yield* io(file, () => disk.read(target));
       return { _tag: "Image", mime, base64: data.toString("base64"), bytes } as const;
     }
     if (bytes > TEXT_LIMIT) return { _tag: "TooLarge", bytes, limit: TEXT_LIMIT } as const;
-    const text = decodeText(yield* io(file, () => readFile(target)));
+    const text = decodeText(yield* io(file, () => disk.read(target)));
     if (text === undefined) return { _tag: "Binary", bytes } as const;
     return { _tag: "Text", text, revision: textRevision(text), bytes } as const;
   });
@@ -235,26 +277,29 @@ export const saveFile = (
   body: { readonly file: string; readonly text: string; readonly baseRevision?: string | undefined },
 ): Effect.Effect<{ readonly revision: string }, FileError | ConflictError, Needs | Bus> =>
   Effect.gen(function* () {
-    const root = yield* writable(ref);
+    const root = yield* writable(ref, { away: true });
     const relative = yield* relativeInside(body.file);
-    const { target, inside } = yield* resolveInside(root, relative);
+    const away = awayPlace(root, relative);
+    const disk = away === undefined ? HERE : onWorker(away);
+    const { target, inside } =
+      away === undefined ? yield* resolveInside(root, relative) : { target: away.path, inside: relative };
     if (storeOwned(root, inside)) {
       return yield* badRequest(`${relative} is the change's own record: it is read-only here`);
     }
     if (isShelf(root, inside)) {
       return yield* badRequest(`${relative}: the change's shelves are managed from the Shelves list`);
     }
-    const info = yield* io(relative, () => stat(target));
-    if (!info.isFile()) return yield* badRequest(`${relative} is not a file`);
+    const info = yield* io(relative, () => disk.stat(target));
+    if (!info.isFile) return yield* badRequest(`${relative} is not a file`);
     if (info.size > TEXT_LIMIT || IMAGE_TYPES[extname(target).toLowerCase()]) {
       return yield* badRequest(`${relative} is not a text file the editor opens`);
     }
-    const current = decodeText(yield* io(relative, () => readFile(target)));
+    const current = decodeText(yield* io(relative, () => disk.read(target)));
     if (current === undefined) return yield* badRequest(`${relative} is not a text file the editor opens`);
     if (body.baseRevision !== undefined && textRevision(current) !== body.baseRevision) {
       return yield* new ConflictError({ message: `${relative} changed on disk: reload it before saving` });
     }
-    yield* io(relative, () => writeAtomic(target, body.text, { mode: info.mode & 0o7777 }));
+    yield* io(relative, () => disk.write(target, body.text, info.mode));
     yield* (yield* Bus).announce("changes");
     return { revision: textRevision(body.text) };
   });

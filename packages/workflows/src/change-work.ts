@@ -17,6 +17,7 @@ import {
   type RepositoryStoreError,
 } from "@corvi/changes/errors";
 import { AbsolutePath } from "@corvi/contracts/paths";
+import { isCloneCheckout } from "@corvi/contracts/changes";
 import type { Change, ChangeId, Repository, RepositoryId, RepositoryState } from "@corvi/contracts/changes";
 import {
   Repositories,
@@ -146,6 +147,14 @@ export const withCheckoutLock = <A, E, R>(
   work: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> => checkoutLockFor(changeId).withPermits(1)(work);
 
+/** The repository that holds a change's branch and the remote refs it is measured against: the
+ * source repository, whose refs a worktree shares, or the checkout itself when it is a clone,
+ * which has its own. */
+export const gitHomeOf = (change: Change, repository: Repository): AbsolutePath =>
+  AbsolutePath.make(
+    isCloneCheckout(repository) ? checkoutLocationOf(change, repository) : repository.originalLocation,
+  );
+
 export const layer = Layer.effect(
   ChangeWork,
   Effect.gen(function* () {
@@ -179,7 +188,8 @@ export const layer = Layer.effect(
     /** What a checkout's branch should be fresh against, using this workflow's reads: the base the
      * change chose for it, the repository's default for a change branch, or the remote counterpart
      * of a named existing branch — when that counterpart exists. The choice itself is the shared
-     * pure `freshnessTargetOf`, so this and the dashboard card cannot select different kinds of ref. */
+     * pure `freshnessTargetOf`, so this and the dashboard card cannot select different kinds of ref.
+     * A change names its base as the source repository has it; a clone reads that as its own ref. */
     const refreshTargetOf = (
       repository: Repository,
       source: AbsolutePath,
@@ -193,12 +203,15 @@ export const layer = Layer.effect(
           repository.branch.kind === "change" && repository.base === undefined
             ? yield* repositories.defaultBranch(source)
             : undefined;
-        return freshnessTargetOf({
+        const target = freshnessTargetOf({
           branch: repository.branch,
           base: repository.base,
           existingRemoteRef,
           defaultBranch,
         });
+        return target !== undefined && isCloneCheckout(repository)
+          ? yield* repositories.checkoutRef({ directory: source, ref: target })
+          : target;
       });
 
     // The checkout policy belongs to the application: the link's location and branch kind map
@@ -284,6 +297,33 @@ export const layer = Layer.effect(
           // expected branch, so there is nothing to refresh.
           if (attempt.success === "skipped-dirty")
             return outcome({ _tag: "LeftAlone", reason: "uncommitted changes in the checkout" });
+        } else if (isCloneCheckout(repository)) {
+          const attempt = yield* repositories
+            .provisionClone({
+              source,
+              directory: AbsolutePath.make(checkoutLocation),
+              branch: requestedBranch,
+              createMissing,
+              ...(base ? { base } : {}),
+            })
+            .pipe(Effect.result);
+          if (attempt._tag === "Failure")
+            return outcome({ _tag: "None", reason: "the checkout was not provisioned" }, attempt.failure);
+          // A clone made now holds the remote refs the source was just fetched to. One that was
+          // already there has its own, as old as its last fetch: it fetches for itself.
+          if (attempt.success === "existing") {
+            const home = AbsolutePath.make(checkoutLocation);
+            const own = yield* repositories.hasRemote(home, remoteName).pipe(Effect.result);
+            if (own._tag === "Success" && own.success) {
+              const fetched = yield* repositories.fetchRemote(home, remoteName).pipe(Effect.result);
+              if (fetched._tag === "Failure")
+                return outcome({ _tag: "FetchFailed", reason: fetched.failure.message }, fetched.failure);
+            }
+            // And the source's own branches, which a base may be: local, so it costs no network.
+            const sourced = yield* repositories.fetchCloneSource(home).pipe(Effect.result);
+            if (sourced._tag === "Failure")
+              return outcome({ _tag: "FetchFailed", reason: sourced.failure.message }, sourced.failure);
+          }
         } else {
           const attempt = yield* repositories
             .provisionLinkedWorktree({
@@ -322,7 +362,7 @@ export const layer = Layer.effect(
           );
         }
 
-        const target = yield* refreshTargetOf(repository, source).pipe(Effect.result);
+        const target = yield* refreshTargetOf(repository, gitHomeOf(change, repository)).pipe(Effect.result);
         if (target._tag === "Failure")
           return outcome({ _tag: "None", reason: "could not read the base" }, target.failure);
         if (!target.success) return outcome({ _tag: "None", reason: "nothing to fast-forward to" });
@@ -408,7 +448,8 @@ export const layer = Layer.effect(
       const change = yield* changes.getChange(changeId);
       const repository = yield* linkOf(changeId, repositoryId);
       const checkoutLocation = checkoutLocationOf(change, repository);
-      const source = AbsolutePath.make(repository.originalLocation);
+      // Every read and the fetch below are of the repository that holds the change's branch.
+      const source = gitHomeOf(change, repository);
 
       // A branch adopted as checked out is never refreshed, so there is nothing to move.
       if (repository.branch.kind === "current")
@@ -457,6 +498,12 @@ export const layer = Layer.effect(
             _tag: "FetchFailed",
             reason: fetched.failure.message,
           } satisfies RefreshReport;
+      }
+
+      if (isCloneCheckout(repository)) {
+        const sourced = yield* repositories.fetchCloneSource(source).pipe(Effect.result);
+        if (sourced._tag === "Failure")
+          return { _tag: "FetchFailed", reason: sourced.failure.message } satisfies RefreshReport;
       }
 
       // Resolved after the fetch: the target ref must be the current one, not a stale one.

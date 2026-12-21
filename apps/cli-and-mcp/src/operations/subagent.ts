@@ -16,7 +16,7 @@ import {
 } from "@corvi/contracts/subagents";
 
 import { CliFailure, EXIT } from "../errors.ts";
-import { done, endCause, inChange, pause, untilAnswered } from "./shared.ts";
+import { done, endCause, inChange, pause, placementParameters, runnerOf, untilAnswered } from "./shared.ts";
 import { LinesParameter, screenText } from "./terminal.ts";
 import { operation, type Surface } from "./types.ts";
 
@@ -313,13 +313,19 @@ export const subagentCreate = operation({
     prompt: Schema.optionalKey(Schema.String).annotate({
       description: "the first message, after the profile's own initial prompt",
     }),
+    ...placementParameters,
     idempotencyKey: IdempotencyKey,
   }),
   cli: { positionals: ["profile"] },
   run: async (context, params) => {
+    const runner = runnerOf(params);
     const instance = await context.client.subagents.create(
       inChange(context),
-      { profile: params.profile, ...(params.prompt === undefined ? {} : { prompt: params.prompt }) },
+      {
+        profile: params.profile,
+        ...(params.prompt === undefined ? {} : { prompt: params.prompt }),
+        ...(runner === undefined ? {} : { runner }),
+      },
       params.idempotencyKey,
     );
     const first = instance.messages[0]?.number;

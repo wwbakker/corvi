@@ -94,6 +94,7 @@ flowchart LR
     desktop["@corvi/desktop"]
     server["@corvi/server"]
     web["@corvi/web"]
+    worker["@corvi/worker"]
   end
   subgraph packages["Capabilities"]
     agents["@corvi/agents"]
@@ -112,6 +113,7 @@ flowchart LR
     ui_corvi["@corvi/ui-corvi"]
     ui_file_browser["@corvi/ui-file-browser"]
     ui_terminal["@corvi/ui-terminal"]
+    workers["@corvi/workers"]
     workflows["@corvi/workflows"]
   end
   subgraph integrations["Integrations"]
@@ -146,6 +148,7 @@ flowchart LR
   server --> workflows
   web --> ui_corvi
   web --> ui_terminal
+  worker --> workers
   antigravity --> agents
   antigravity_harness --> agents
   azure_devops --> configuration
@@ -173,6 +176,7 @@ flowchart LR
   scripts_and_prompts --> terminals
   shell --> contracts
   terminals --> configuration
+  terminals --> workers
   ui_corvi --> agents
   ui_corvi --> change_workflow
   ui_corvi --> changes
@@ -182,6 +186,7 @@ flowchart LR
   ui_corvi --> ui_file_browser
   ui_file_browser --> test_support
   ui_terminal --> terminals
+  workers --> test_support
   workflows --> agents
   workflows --> changes
   workflows --> repositories
@@ -192,11 +197,13 @@ flowchart LR
   integration_tests --> opencode
   integration_tests --> pi
   integration_tests --> server
+  integration_tests --> worker
   desktop -. "the Linux launcher runs bin/corvi" .-> cli_and_mcp
   desktop -. "starts the server process (apps/server/src/server.ts)" .-> server
   server -. "puts its bin on the panes' PATH" .-> cli_and_mcp
   server -. "runs its installer (install.ts) to apply an update" .-> desktop
   server -. "serves its built bundle (apps/web/dist)" .-> web
+  worker -. "names its bin as where a session on this machine finds corvi" .-> cli_and_mcp
   claude_harness -. "points Claude Code at the plugin directory" .-> claude
   pi_harness -. "adds pi's Corvi extension (src) to every generated agent directory" .-> pi
 ```

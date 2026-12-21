@@ -1,4 +1,5 @@
 /** The scripts and the prompts a change may run. */
+import type { RunnerTargetDto } from "@corvi/contracts/runners";
 import {
   PromptSummarySchema,
   RunResultSchema,
@@ -13,7 +14,13 @@ import { changePath, mutableArray, type Send, request } from "./transport.ts";
 
 export interface ScriptsApi {
   readonly list: (changeId: ChangeId) => Promise<readonly ScriptSummaryDto[]>;
-  readonly run: (changeId: ChangeId, key: string, window?: string) => Promise<RunResultDto>;
+  /** `runner`: where a window the script starts is asked to run, over the script's own word. */
+  readonly run: (
+    changeId: ChangeId,
+    key: string,
+    window?: string,
+    runner?: RunnerTargetDto,
+  ) => Promise<RunResultDto>;
 }
 
 export interface PromptsApi {
@@ -24,8 +31,10 @@ export interface PromptsApi {
 export const makeScriptsApi = (send: Send): ScriptsApi => ({
   list: async (changeId) =>
     request(send, "GET", `${changePath(changeId)}/scripts`, mutableArray(ScriptSummarySchema)),
-  run: async (changeId, key, window) =>
-    request(send, "POST", `${changePath(changeId)}/scripts`, RunResultSchema, { body: { key, window } }),
+  run: async (changeId, key, window, runner) =>
+    request(send, "POST", `${changePath(changeId)}/scripts`, RunResultSchema, {
+      body: { key, window, ...(runner === undefined ? {} : { runner }) },
+    }),
 });
 
 export const makePromptsApi = (send: Send): PromptsApi => ({

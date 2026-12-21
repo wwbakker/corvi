@@ -17,6 +17,7 @@
  * when the reply settles.
  */
 
+import { LOCAL_WORKER, mergeTargets } from "@corvi/contracts/runners";
 import { workspaceOf } from "../../workspace/server/index.ts";
 import { currentAvailabilityInputs, refuseDisabled } from "../../harnesses/server/availability.ts";
 import { Effect, Result, Semaphore } from "effect";
@@ -62,6 +63,7 @@ import {
   newSubagentWindow,
   subagentWindowEnv,
   selectWindowById,
+  placementFor,
 } from "../../terminals/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import { profileNamed, profileOfferedIn } from "./run.ts";
@@ -410,7 +412,19 @@ const startWindow: SubagentLauncher = (change, record) =>
       subagentId: record.id,
       env: harness.env,
     });
-    const missing = harnessProgramProblem(implementation, paneEnvironment.PATH);
+    // Placed before a message is claimed: a subagent that cannot run where it was asked claims
+    // nothing. In a container the program is the image's to have, so only the host's PATH is asked.
+    const placement = yield* Effect.tryPromise({
+      try: () => placementFor(changeOwner(change.id), record.runner),
+      catch: (error) =>
+        new BadRequestError({ message: error instanceof Error ? error.message : String(error) }),
+    });
+    // Nor is this machine's PATH another machine's: the worker there has the program or the pane
+    // says it does not.
+    const missing =
+      placement.backend === "host" && placement.worker === LOCAL_WORKER
+        ? harnessProgramProblem(implementation, paneEnvironment.PATH)
+        : undefined;
     if (missing !== undefined) return yield* new BadRequestError({ message: missing });
     const prompt = yield* launchPrompt(changeDirPath, record);
     const { cwd, command } = subagentLaunch(changeDirPath, record, prompt?.body);
@@ -423,6 +437,8 @@ const startWindow: SubagentLauncher = (change, record) =>
       command: withWarningsLine(command, harness.warningsLine),
       env: harness.env,
       harness: harness.key,
+      on: implementation.id,
+      placement,
     }).pipe(
       Effect.mapError((failure) => new BadRequestError({ message: failure.message })),
       // No window, no turn: hand the claimed message back, so the next start begins on it.
@@ -506,6 +522,13 @@ export const createSubagent = (
       profile.profile.effort ??
       (implementationOf(harness).subagent.pinsEffort ? resolvedHarnessProfile.fields.effort : undefined);
     const from = input.from ?? "orchestrator";
+    const runner = mergeTargets(
+      {
+        ...(profile.profile.backend === undefined ? {} : { backend: profile.profile.backend }),
+        ...(profile.profile.container === undefined ? {} : { container: profile.profile.container }),
+      },
+      input.runner,
+    );
     const dir = changeDir(change);
     return yield* withCreateLock(
       dir,
@@ -532,6 +555,8 @@ export const createSubagent = (
             ? {}
             : { model: profile.profile.model ?? resolvedHarnessProfile.fields.model }),
           ...(effort === undefined ? {} : { effort }),
+          // The profile's own word about where it runs, and the creator's over it.
+          ...(Object.keys(runner).length === 0 ? {} : { runner }),
           createdBy: from,
           createdAt: now(),
           ...(key === undefined ? {} : { createdKey: key }),

@@ -595,6 +595,23 @@
   padding-inline: 9px;
 }
 
+/* Where a window runs, when that is not this machine itself: `local · container`. */
+.window-tab .runner {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.8em;
+  white-space: nowrap;
+}
+
+/* Its worker cannot be reached: the tab stays, since what it holds is unknown, not gone. */
+.window-tab.unreachable .label {
+  color: var(--muted);
+  font-style: italic;
+}
+
 /* Output arrived in a window you were not looking at. */
 .window-tab .bell {
   flex: none;

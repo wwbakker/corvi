@@ -19,6 +19,7 @@ export function DevicesSection(): JSX.Element {
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [asking, setAsking] = useState<string>();
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
@@ -137,20 +138,49 @@ export function DevicesSection(): JSX.Element {
             <tbody>
               {devices.map((device) => (
                 <tr key={device.id}>
-                  <td>{device.name}</td>
+                  <td>
+                    {device.name}
+                    {device.role === "worker" && <span className="hint"> — a worker</span>}
+                  </td>
                   <td>{moment(device.createdAt)}</td>
                   <td>{device.lastSeenAt ? moment(device.lastSeenAt) : "never"}</td>
                   <td>{device.revokedAt ? `revoked ${moment(device.revokedAt)}` : "active"}</td>
                   <td>
-                    {!device.revokedAt && (
+                    {!device.revokedAt && asking !== device.id && (
                       <button
                         type="button"
                         className="remove"
                         disabled={busy}
-                        onClick={() => void revoke(device.id)}
+                        // A worker may hold a change's files: what revoking it loses is said first.
+                        onClick={() =>
+                          device.role === "worker" ? setAsking(device.id) : void revoke(device.id)
+                        }
                       >
                         Revoke
                       </button>
+                    )}
+                    {asking === device.id && (
+                      <span className="row" role="alert">
+                        <small className="warning">
+                          Revoke this worker? It is cut off now. Changes whose checkouts are on it go on from
+                          the copy last handed over to this server: what was done there since is not brought
+                          back.
+                        </small>
+                        <button
+                          type="button"
+                          className="remove"
+                          disabled={busy}
+                          onClick={() => {
+                            setAsking(undefined);
+                            void revoke(device.id);
+                          }}
+                        >
+                          Revoke it
+                        </button>
+                        <button type="button" className="choose" onClick={() => setAsking(undefined)}>
+                          Keep it
+                        </button>
+                      </span>
                     )}
                   </td>
                 </tr>

@@ -651,6 +651,33 @@ export const SURFACES: readonly Surface[] = [
       await page.waitForSelector(".theme-choices");
     },
   },
+  {
+    // The workers this server can run a session on, where terminals run, and the container
+    // profiles: the Workers section of Settings. The fixture's local worker is not running, so it
+    // is described as it will be, with the host backend alone.
+    name: "settings-workers",
+    route: "/settings",
+    ready: ".settings-tree",
+    setup: async (page: Page): Promise<void> => {
+      await page
+        .locator(".settings-tree .node")
+        .filter({ hasText: /^Workers$/ })
+        .click();
+      await page.waitForSelector(".worker-list .worker");
+    },
+  },
+  {
+    // The new-terminal dialog, with where the terminal runs among its choices. Opened and left
+    // open: nothing is started, so the fixture has no window after it.
+    name: "change-new-terminal",
+    route: changeRoute("terminals"),
+    ready: ".change-tabs button.window-tab.new",
+    setup: async (page: Page): Promise<void> => {
+      await page.locator(".change-tabs button.window-tab.new").click();
+      await page.waitForSelector(".new-terminal-dialog[open]");
+      await page.waitForSelector("[aria-label='where the terminal runs']");
+    },
+  },
 ];
 
 /** The file name a surface is written under: `NN-<name>.png`, numbered in catalog order. */

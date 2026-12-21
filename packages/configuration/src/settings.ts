@@ -19,6 +19,7 @@
 
 import { knownLevels } from "@corvi/contracts/event-log";
 import { LINK_CLICKS, type LinkClick } from "@corvi/contracts/config";
+import { mergeTargets } from "@corvi/contracts/runners";
 import type { Config, EffectiveSettings, Workspace } from "./config.ts";
 
 /** A written link click Corvi knows, or undefined (not set) for anything else. */
@@ -235,6 +236,9 @@ export function settingsFor(
       .filter((id) => id !== ""),
     extensionSettings: mergedBags(config.extensionSettings, own?.extensionSettings),
     env: merged(config.env, own?.env),
+    // Field by field, with a worker and a selector as one choice: the placement's own rule.
+    runner: mergeTargets(config.runner, own?.runner),
+    containers: merged(config.containers, own?.containers),
   };
 }
 

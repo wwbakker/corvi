@@ -180,6 +180,7 @@ export function toChangeDraft(
     checkouts: draft.repos.map((r) => ({
       path: r.path,
       location: r.location,
+      ...(r.kind !== undefined ? { kind: r.kind } : {}),
       branch: r.branch,
       ...(r.base !== undefined ? { base: r.base } : {}),
       ...(r.target !== undefined ? { target: r.target } : {}),

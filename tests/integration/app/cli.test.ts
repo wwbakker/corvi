@@ -879,7 +879,8 @@ test("change repository list prints name, location, branch, base and target", as
     .join("\n")
     .split("\n")
     .find((one) => one.startsWith(basename(existing)));
-  expect(line).toBe(`${basename(existing)}\tnew\texisting:feature\tmain\tmain`);
+  // Added without `--kind`: the CLI makes a clone, and the list says so.
+  expect(line).toBe(`${basename(existing)}\tclone\texisting:feature\tmain\tmain`);
 });
 
 test("change repository add supports the original/current pairing", async () => {

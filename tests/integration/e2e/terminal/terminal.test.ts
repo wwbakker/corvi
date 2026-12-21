@@ -21,8 +21,8 @@ import {
   watchPage,
 } from "../../helpers.ts";
 
-import { ensureHost } from "@corvi/terminals/node/host-client";
-import { hostBuildId } from "@corvi/terminals/node/host-identity";
+import { ensureHost } from "@corvi/workers/node/host-client";
+import { hostBuildId } from "@corvi/workers/node/host-identity";
 
 /**
  * The terminal through a real browser. The pty is owned by the terminal host: the page's xterm

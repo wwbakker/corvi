@@ -168,6 +168,29 @@ export const workspaceList = operation({
   },
 });
 
+export const workerList = operation({
+  name: "worker.list",
+  cliPath: ["worker", "list"],
+  audience: { agent: "setup" },
+  summary: "the workers a terminal, a script or a subagent can run on, and the backends each has",
+  scope: "global",
+  parameters: NoParameters,
+  run: async ({ client }) => {
+    const workers = await client.terminals.workers();
+    return done(
+      workers,
+      workers
+        .map(
+          (worker) =>
+            `${worker.name}\t${worker.connected ? "connected" : "unreachable"}\t${worker.backends.join(", ")}${
+              worker.runtime === undefined ? "" : ` (${worker.runtime})`
+            }\t${worker.sessions} session(s)`,
+        )
+        .join("\n"),
+    );
+  },
+});
+
 export const SETUP_OPERATIONS = [
   scriptFileList,
   promptFileList,
@@ -176,4 +199,5 @@ export const SETUP_OPERATIONS = [
   harnessProfileList,
   harnessProfileShow,
   workspaceList,
+  workerList,
 ] as const;

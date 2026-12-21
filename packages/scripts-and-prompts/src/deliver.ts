@@ -13,6 +13,7 @@
  * there is no window to deliver to. Which windows are agent windows is the caller's knowledge —
  * the app's presenters read `@agent_status` and agent launch metadata — so candidates arrive
  * already sorted by window index and tagged. */
+import { mergeTargets, type RunnerTargetDto } from "@corvi/contracts/runners";
 import { Effect } from "effect";
 
 import type { CommandFailure, NewWindowOptions } from "@corvi/terminals/model";
@@ -46,6 +47,8 @@ export type DeliverContext = {
   readonly env?: Record<string, string>;
   /** The harness label that environment belongs to, shown beside the window's name. */
   readonly harness?: string;
+  /** Where the run was asked to go, over what its file says: a window it starts runs there. */
+  readonly runner?: RunnerTargetDto;
 };
 
 export type Delivery = {
@@ -187,6 +190,13 @@ export const deliverScript = (
       // A notified run that is not kept still keeps a failure: a notification that something went
       // wrong needs the output behind it.
       const keepOpen = script.keepOpen || (script.notify !== false && "on-failure");
+      const runner = mergeTargets(
+        {
+          ...(script.backend === undefined ? {} : { backend: script.backend }),
+          ...(script.container === undefined ? {} : { container: script.container }),
+        },
+        context.runner,
+      );
       const options: NewWindowOptions = {
         keepOpen,
         ...(script.keepOpen || script.notify !== false
@@ -194,10 +204,20 @@ export const deliverScript = (
           : {}),
         ...(script.onCreate ? { setup: { key: context.key, label: script.label } } : {}),
         ...harnessOptions(context),
+        // The file's own word, and the request's over it; the change and the settings are under both.
+        ...(Object.keys(runner).length === 0 ? {} : { runner }),
       };
       const started = yield* sessions.newWindowRunning(changeId, changeDir, text, options);
       return { submitted: true, started: true, window: { id: started } };
     }
+    // The shell it is typed into is where it is: asking for somewhere else is not something this
+    // run can do, and doing it here anyway would be the wrong system without a word.
+    if (context.runner !== undefined && Object.keys(context.runner).length > 0)
+      return yield* Effect.fail<CommandFailure>({
+        message: `"${script.label}" runs in the shell you are on (target: active), so where it runs cannot be asked for: only a script with target: new takes a backend, a container or a worker`,
+        stderr: "",
+        exitCode: 1,
+      });
     const target = yield* activeWindowFor("plain", candidates, context.explicitWindow);
     yield* sessions.pastePromptTo(target.window, text);
     yield* sessions.submit(target.window);

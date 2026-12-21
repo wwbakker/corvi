@@ -13,6 +13,7 @@ import { Clock, Effect } from "effect";
 
 import type {
   DeviceDto,
+  DeviceRole,
   DeviceViewDto,
   PairingCodeResponseDto,
   RedeemPairingCodeRequestDto,
@@ -37,11 +38,11 @@ import { runtimeRedeemLimiter } from "../../capabilities/runtime.ts";
 /** Outstanding pairing codes, by code, with the epoch-millisecond instant each stops working.
  * In memory on purpose: a code is good for minutes and a restart forgetting it is the safe
  * direction. */
-const pairingCodes = new Map<string, number>();
+const pairingCodes = new Map<string, { readonly expiresAt: number; readonly role?: DeviceRole }>();
 
 /** Drop codes that can no longer be redeemed, so the map does not grow with spent codes. */
 const pruneExpired = (now: number): void => {
-  for (const [code, expiresAt] of pairingCodes) {
+  for (const [code, { expiresAt }] of pairingCodes) {
     if (expiresAt <= now) pairingCodes.delete(code);
   }
 };
@@ -53,13 +54,13 @@ export const listDevices = (): Effect.Effect<DeviceViewDto[]> =>
   Effect.sync(() => (runtimeConfig().devices ?? []).map(deviceViewOf));
 
 /** Create a short-lived, single-use pairing code. */
-export const createPairingCode = (): Effect.Effect<PairingCodeResponseDto> =>
+export const createPairingCode = (role?: DeviceRole): Effect.Effect<PairingCodeResponseDto> =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     pruneExpired(now);
     const code = generatePairingCode();
     const expiresAt = now + PAIRING_CODE_TTL_MS;
-    pairingCodes.set(code, expiresAt);
+    pairingCodes.set(code, { expiresAt, ...(role === undefined ? {} : { role }) });
     return { code, expiresAt: new Date(expiresAt).toISOString() };
   });
 
@@ -101,14 +102,14 @@ export const redeemPairingCode = (
     }
     // Consume the code (look up and delete) before the first yield, so two redemptions of the
     // same code cannot both succeed no matter how the scheduler interleaves them.
-    const expiresAt = pairingCodes.get(code);
-    if (expiresAt === undefined) {
+    const made = pairingCodes.get(code);
+    if (made === undefined) {
       limiter.failed(code);
       return yield* new BadRequestError({ message: "that pairing code is not valid" });
     }
     pairingCodes.delete(code);
     const now = yield* Clock.currentTimeMillis;
-    if (expiresAt <= now) {
+    if (made.expiresAt <= now) {
       limiter.failed(code);
       return yield* new BadRequestError({ message: "that pairing code has expired" });
     }
@@ -116,6 +117,7 @@ export const redeemPairingCode = (
     const device: DeviceDto = {
       id: generateDeviceId(),
       name: deviceName(request.name),
+      ...(made.role === undefined ? {} : { role: made.role }),
       tokenHash: hashDeviceToken(token),
       createdAt: new Date(now).toISOString(),
     };

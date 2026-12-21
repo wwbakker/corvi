@@ -7,6 +7,7 @@
     "./node": "./src/node/index.ts"
   },
   "dependencies": {
-    "@corvi/agents": "workspace:*"
+    "@corvi/agents": "workspace:*",
+    "effect": "catalog:"
   }
 }

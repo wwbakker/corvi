@@ -1,7 +1,7 @@
 /** The scripts and the prompts a change may run. */
 import { Schema } from "effect";
 
-import { done, inChange } from "./shared.ts";
+import { done, inChange, placementParameters, runnerOf } from "./shared.ts";
 import { operation } from "./types.ts";
 
 export const scriptList = operation({
@@ -28,10 +28,16 @@ export const scriptRun = operation({
     window: Schema.optionalKey(Schema.String).annotate({
       description: "the window to run it in (default: the script's own)",
     }),
+    ...placementParameters,
   }),
   cli: { positionals: ["key"] },
   run: async (context, params) => {
-    const result = await context.client.scripts.run(inChange(context), params.key, params.window);
+    const result = await context.client.scripts.run(
+      inChange(context),
+      params.key,
+      params.window,
+      runnerOf(params),
+    );
     return done(
       result,
       `ran ${params.key}${result.window ? ` in ${result.window.label ?? result.window.id}` : ""}`,

@@ -12,9 +12,9 @@
  * later slice's per-window token is the extension point, not this one.
  */
 import { resumesById } from "../../harnesses/server/implementation.ts";
-import type { SessionStatus, WaitingReason } from "@corvi/terminals/protocol";
+import type { SessionStatus, WaitingReason } from "@corvi/workers/protocol";
 import { envNumber } from "../../capabilities/effect/support.ts";
-import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
+import { listSessions } from "@corvi/terminals/node/workers";
 import { ownerKey, ownerOfKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
 import { saveAgentSession, withRegistryLock } from "./registry.ts";
 import { recordEvent } from "../../event-log/server/record.ts";
@@ -72,8 +72,7 @@ export const setStatus = (sessionId: string, incarnation: number, status: AgentS
  * `reports`: a mark is not a report, and counting it as one would call a pane with no reporter
  * quiet instead of silent (`liveStatusOf`). */
 export const markState = async (sessionId: string, state: "working" | "waiting"): Promise<void> => {
-  if (!hostRunning()) return;
-  const session = (await (await hostClient()).list()).find((entry) => entry.id === sessionId && entry.alive);
+  const session = (await listSessions()).find((entry) => entry.id === sessionId && entry.alive);
   if (session === undefined) return;
   // The mark is the server's own: what it saw is a turn starting or settling, never a prompt, and
   // it says nothing about why — so neither a prompt nor a reason the reporter gave for an earlier
@@ -87,8 +86,7 @@ export const markState = async (sessionId: string, state: "working" | "waiting")
  * permission prompt would take the typed return as its answer). A session that never reported,
  * or whose host cannot be asked, is not known to be idle. */
 export const idleAtPrompt = async (sessionId: string, incarnation: number): Promise<boolean> => {
-  if (!hostRunning()) return false;
-  const session = (await (await hostClient()).list()).find((entry) => entry.id === sessionId);
+  const session = (await listSessions()).find((entry) => entry.id === sessionId);
   if (session === undefined || !session.alive || session.incarnation !== incarnation) return false;
   const status = presentStatus(statusOf(sessionId, incarnation), session.status);
   return status?.state === "waiting" && status.blocked !== true;
@@ -101,12 +99,11 @@ export type LivePane = {
   readonly metadata: Readonly<Record<string, string>>;
 };
 
-/** The owner's live panes, as the host lists them; none when the host is not running (it is not
- * started just to be asked). */
+/** The owner's live panes, as the workers list them; a worker that is not running has none (it is
+ * not started just to be asked). */
 export const livePanes = async (owner: TerminalOwner): Promise<readonly LivePane[]> => {
-  if (!hostRunning()) return [];
   const key = ownerKey(owner);
-  return (await (await hostClient()).list())
+  return (await listSessions())
     .filter((session) => session.alive && sessionOwnerKey(session) === key)
     .map((session) => ({
       sessionId: session.id,
@@ -117,8 +114,7 @@ export const livePanes = async (owner: TerminalOwner): Promise<readonly LivePane
 
 /** The agent a live session was opened for (`claude`, `pi`, …), as its window recorded it. */
 export const agentOfSession = async (sessionId: string): Promise<string | undefined> => {
-  if (!hostRunning()) return undefined;
-  const session = (await (await hostClient()).list()).find((entry) => entry.id === sessionId && entry.alive);
+  const session = (await listSessions()).find((entry) => entry.id === sessionId && entry.alive);
   return session?.metadata?.agent;
 };
 
@@ -281,9 +277,7 @@ const recordTransition = (
  * session-list round trip is per report; folding it into the host's push channel is a Phase 6
  * item.) */
 export const applyStatus = async (input: StatusInput): Promise<void> => {
-  if (!hostRunning()) throw new Error("no terminal host is running");
-  const client = await hostClient();
-  const session = (await client.list()).find((entry) => entry.id === input.sessionId);
+  const session = (await listSessions()).find((entry) => entry.id === input.sessionId);
   if (session === undefined || session.incarnation !== input.incarnation) {
     throw new Error(`no such session incarnation: ${input.sessionId}#${input.incarnation}`);
   }

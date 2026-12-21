@@ -16,7 +16,20 @@ import { SUBAGENTS_ENV } from "@corvi/contracts/change-workflow";
 import { QUESTIONS_ENV } from "@corvi/contracts/questions";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
 import { announce } from "../../capabilities/bus.ts";
-import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
+import {
+  DEFAULT_CONTAINER_PROFILE,
+  LOCAL_WORKER,
+  type PlacementDto,
+  type RunnerTargetDto,
+  type WorkerId,
+} from "@corvi/contracts/runners";
+import {
+  clientOfSession,
+  listSessions,
+  rememberSession,
+  workerClient,
+  workerConnected,
+} from "@corvi/terminals/node/workers";
 import { ensureScreen } from "@corvi/terminals/node/session";
 import { paneSettingsOfId } from "../../change-workflow/server/paneSettings.ts";
 import { QUESTIONS_METADATA } from "../../questions/server/mode.ts";
@@ -25,6 +38,7 @@ import { describeOwner, ownerKey, sessionOwnerKey, type TerminalOwner } from "./
 import { type PresentedWindow } from "./presenter.ts";
 import {
   rebuild,
+  records as registryRecords,
   remove as removeRecords,
   save,
   withRegistryLock,
@@ -33,6 +47,7 @@ import {
 } from "./registry.ts";
 import {
   paneEnv,
+  paneEnvironment,
   dirOf,
   freshId,
   isClosedSession,
@@ -50,6 +65,7 @@ import {
   liveFor,
   listWindowsAsync,
   endedRunsAsync,
+  CONTAINER_METADATA,
   ENDED_RUN_METADATA,
   SETUP_METADATA,
   setupRunsAsync,
@@ -57,6 +73,10 @@ import {
   type EndedRun,
   type RecordExtra,
 } from "./window-reads.ts";
+import { HARNESSES } from "../../harnesses/registry.ts";
+import { awayStateOf } from "../../workers/server/agentState.ts";
+import { containerSession, placementFor, PlacementRefused, remoteSession, settleHome } from "./placing.ts";
+import { holdHome } from "../../workers/server/handover.ts";
 import { recordEvent } from "../../event-log/server/record.ts";
 import { SCRIPT_METADATA, terminalName } from "../../event-log/server/terminal-name.ts";
 
@@ -81,14 +101,15 @@ const persistWindow = async (
   patch: Partial<WindowRecord> = {},
 ): Promise<WindowRecord[]> => {
   const { live } = await liveFor(ownerKey(owner));
-  const base = rebuild(ownerKey(owner), live);
+  const base = rebuild(ownerKey(owner), live, workerConnected);
   const present = base.some((record) => record.id === id)
     ? base
     : [
         ...base,
         {
           id,
-          kind: "host" as const,
+          worker: LOCAL_WORKER,
+          backend: "host" as const,
           panes: [id],
           activePane: id,
           active: false,
@@ -114,6 +135,11 @@ const persistWindow = async (
  * (a subagent runs in its own directory), a change env seeded from the change's directory (not
  * the process cwd), extra environment, and extra metadata the host carries for discovery. */
 type HostWindowOptions = {
+  /** Where the window's sessions run, when the caller knows: beside a pane that already runs
+   * there. Absent, the window is placed (`placementFor`). */
+  readonly placement?: Placement;
+  /** What the request asks about where it runs, over the change's and the settings' own. */
+  readonly runner?: RunnerTargetDto;
   readonly cwd?: string;
   readonly envDir?: string;
   readonly env?: Record<string, string>;
@@ -122,9 +148,16 @@ type HostWindowOptions = {
   readonly harness?: string;
   /** The agent program this pane was launched directly as. */
   readonly agent?: string;
+  /** The harness a subagent's pane runs. */
+  readonly subagentOn?: string;
   /** The agent session the pane is opened to resume. */
   readonly agentSession?: NewWindowOptions["agentSession"];
 };
+
+/** The worker a window's sessions run on, the backend there, and the container profile. */
+type Placement = PlacementDto;
+
+const LOCAL_HOST: Placement = { worker: LOCAL_WORKER, backend: "host" };
 
 /** What a pane's shell starts with: the generated environment and harness profile key, or the reason the
  * harness could not be resolved. */
@@ -154,9 +187,13 @@ const openHostWindow = async (
   // The first pane's session id is the window id: that pane's session stays stable across a
   // restart, so the registry rebuild re-associates the window by its first pane, and a split
   // pane gets its own id.
-  const incarnation = await openPane(owner, id, id, dir, command, size, options);
+  // Placed before anything is opened: a window that cannot run where it was asked is not opened
+  // somewhere else.
+  const placement = options.placement ?? (await placementFor(owner, options.runner));
+  const incarnation = await openPane(owner, id, id, dir, command, size, { ...options, placement });
   await persistWindow(owner, id, intent, {
     ...extra,
+    ...placement,
     // Known before its reporter speaks: opencode names its session only at the first prompt.
     ...(options.agentSession === undefined
       ? {}
@@ -169,6 +206,11 @@ const openHostWindow = async (
   announce("windows");
   return id;
 };
+
+/** The harness whose program a pane is opened to run as an agent, or undefined for a shell or a
+ * script. */
+const agentHarnessOf = (options: HostWindowOptions): string | undefined =>
+  options.agent ?? options.subagentOn;
 
 /** Open one pane (a host session) of a window, create and attach its screen, and answer its
  * incarnation. The metadata
@@ -183,7 +225,41 @@ const openPane = async (
   size: { readonly cols: number; readonly rows: number },
   options: HostWindowOptions = {},
 ): Promise<number> => {
-  const client = await hostClient();
+  const placement = options.placement ?? LOCAL_HOST;
+  if (owner.role !== "change") return openPlacedPane(owner, windowId, paneId, dir, command, size, options);
+  // The change's checkouts are where the session will run before it opens: moved there when
+  // nothing runs where they are, and the session refused when something does. They are not
+  // taken back for want of a session while this one is being opened.
+  const agentOn = agentHarnessOf(options);
+  if (placement.worker !== LOCAL_WORKER && agentOn !== undefined) {
+    const harness = HARNESSES.get(agentOn);
+    if (harness === undefined || (await awayStateOf(harness)) === undefined)
+      throw new PlacementRefused({
+        reason: "AgentStateNotDelivered",
+        message: `an agent runs with the login and settings of this machine, and ${harness?.label ?? agentOn} keeps them where Corvi cannot give them to a worker of another machine yet: run it on this machine, or open a shell or run a script there`,
+      });
+  }
+  const release = holdHome(owner.changeId);
+  try {
+    await settleHome(owner, placement);
+    return await openPlacedPane(owner, windowId, paneId, dir, command, size, options);
+  } finally {
+    release();
+  }
+};
+
+const openPlacedPane = async (
+  owner: TerminalOwner,
+  windowId: string,
+  paneId: string,
+  dir: string,
+  command: readonly string[],
+  size: { readonly cols: number; readonly rows: number },
+  options: HostWindowOptions,
+): Promise<number> => {
+  const placement = options.placement ?? LOCAL_HOST;
+  const { worker, backend } = placement;
+  const client = await workerClient(worker);
   // Every pane of a change carries where its questions go and where it delegates, so a harness typed
   // into a plain shell gets the same tools and notices. A subagent's pane does not: its questions
   // are its replies to its orchestrator, and how it does its task is its own.
@@ -197,13 +273,48 @@ const openPane = async (
     ...options.env,
   };
   const metadata = options.metadata ?? {};
+  const cwd = options.cwd ?? dir;
+  // A container is given what Corvi sets for the pane, never this machine's own environment.
+  const inContainer =
+    backend !== "container"
+      ? undefined
+      : await containerSession({
+          owner,
+          paneId,
+          profile: placement.container,
+          dir: options.envDir ?? dir,
+          cwd,
+          command,
+          own,
+        });
+  // A worker on another machine has the change at a place of its own, and its own `corvi`.
+  const elsewhere =
+    worker === LOCAL_WORKER
+      ? undefined
+      : await remoteSession({
+          owner,
+          worker,
+          dir: options.envDir ?? dir,
+          cwd,
+          command,
+          own,
+          ...(agentHarnessOf(options) === undefined ? {} : { agentOn: agentHarnessOf(options) }),
+        });
   const { incarnation } = await client.open(paneId, {
-    cwd: options.cwd ?? dir,
-    command: [...command],
+    cwd: elsewhere?.cwd ?? inContainer?.cwd ?? cwd,
+    command: elsewhere?.command ?? inContainer?.command ?? [...command],
     cols: size.cols,
     rows: size.rows,
-    env: paneEnv(owner, options.envDir ?? dir, own),
+    environment:
+      elsewhere?.environment ??
+      inContainer?.environment ??
+      paneEnvironment(worker, owner, options.envDir ?? dir, own),
+    backend,
+    ...(inContainer === undefined ? {} : { container: inContainer.container }),
     metadata: {
+      ...(inContainer === undefined
+        ? {}
+        : { [CONTAINER_METADATA]: placement.container ?? DEFAULT_CONTAINER_PROFILE }),
       // The owner's key, under the field's name from before owners existed (`./owner.ts`).
       change: ownerKey(owner),
       window: windowId,
@@ -214,6 +325,7 @@ const openPane = async (
       ...options.metadata,
     },
   });
+  rememberSession(paneId, worker);
   recordEvent({
     kind: "terminal.opened",
     ...(owner.role === "change" ? { change: owner.changeId } : { workspace: owner.workspace }),
@@ -224,13 +336,15 @@ const openPane = async (
   // with no page (a subagent, a command) is fed from the start, so a page attaching later gets a
   // serialize-and-send rather than a rebuild from the ring tail.
   const key = ownerKey(owner);
-  await ensureScreen(paneId, incarnation, size, (end) => isKeptOpen(key, paneId, end)).catch(() => undefined);
+  await ensureScreen(worker, paneId, incarnation, size, (end) => isKeptOpen(key, paneId, end)).catch(
+    () => undefined,
+  );
   return incarnation;
 };
 
 const listRecords = async (owner: TerminalOwner): Promise<WindowRecord[]> => {
   const { live } = await liveFor(ownerKey(owner));
-  return rebuild(ownerKey(owner), live);
+  return rebuild(ownerKey(owner), live, workerConnected);
 };
 
 /** A new interactive shell window. Returns the new record. */
@@ -244,6 +358,7 @@ const openShellWindow = async (
   size: { readonly cols: number; readonly rows: number },
   here?: string,
   pane?: EnvironmentPaneProvider,
+  runner?: RunnerTargetDto,
 ): Promise<WindowRecord> => {
   const resolved = pane === undefined ? {} : await pane();
   const id = await openHostWindow(
@@ -257,6 +372,7 @@ const openShellWindow = async (
       ...(here === undefined ? {} : { cwd: here, envDir: changeRoot }),
       ...(resolved.env === undefined ? {} : { env: resolved.env }),
       ...(resolved.harness === undefined ? {} : { harness: resolved.harness }),
+      ...(runner === undefined ? {} : { runner }),
     },
   );
   const records = await listRecords(owner);
@@ -272,16 +388,17 @@ export const newWindowAsync = (
   size: { readonly cols: number; readonly rows: number } = { cols: 80, rows: 24 },
   pane?: EnvironmentPaneProvider,
   changeRoot?: string,
+  runner?: RunnerTargetDto,
 ): Promise<WindowRecord> =>
   withRegistryLock(() =>
-    openShellWindow(owner, changeRoot ?? dir, size, changeRoot === undefined ? undefined : dir, pane),
+    openShellWindow(owner, changeRoot ?? dir, size, changeRoot === undefined ? undefined : dir, pane, runner),
   );
 
 /** The directory the change's active pane is in: where its shell announced it is, else where that
  * pane was opened, else the change's own. The caller holds the registry lock. */
 const hereIn = async (owner: TerminalOwner, fallbackDir: string): Promise<string> => {
   const { live, host } = await liveFor(ownerKey(owner));
-  const active = rebuild(ownerKey(owner), live).find((record) => record.active);
+  const active = rebuild(ownerKey(owner), live, workerConnected).find((record) => record.active);
   if (active === undefined) return fallbackDir;
   const session = host.get(active.activePane) ?? host.get(active.panes[0] ?? "");
   return session?.workingDirectory ?? session?.cwd ?? fallbackDir;
@@ -300,9 +417,10 @@ export const newWindowHereAsync = (
   fallbackDir: string,
   size: { readonly cols: number; readonly rows: number } = { cols: 80, rows: 24 },
   pane?: EnvironmentPaneProvider,
+  runner?: RunnerTargetDto,
 ): Promise<WindowRecord> =>
   withRegistryLock(async () =>
-    openShellWindow(owner, fallbackDir, size, await hereIn(owner, fallbackDir), pane),
+    openShellWindow(owner, fallbackDir, size, await hereIn(owner, fallbackDir), pane, runner),
   );
 
 /** A host window running one command — the window a script gets. Returns its id. */
@@ -333,6 +451,7 @@ export const newWindowRunningAsync = (
         ...(options.harness === undefined ? {} : { harness: options.harness }),
         ...(options.agent === undefined ? {} : { agent: options.agent }),
         ...(options.agentSession === undefined ? {} : { agentSession: options.agentSession }),
+        ...(options.runner === undefined ? {} : { runner: options.runner }),
         // A window that always stays says how it ended itself; one that may go leaves its name with
         // the session, which is what is left to announce. A run that calls you only on failure has
         // no success to announce: its failure keeps the window.
@@ -378,6 +497,10 @@ export const newSubagentWindowAsync = (
     readonly command: readonly string[];
     readonly env?: Record<string, string>;
     readonly harness?: string;
+    /** The harness it runs, by its id: what its state on another machine is asked of. */
+    readonly on?: string;
+    /** Where it runs, as its starter placed it. */
+    readonly placement?: PlacementDto;
   },
 ): Promise<string> =>
   withRegistryLock(() =>
@@ -397,6 +520,8 @@ export const newSubagentWindowAsync = (
         envDir: args.changeDir,
         env: subagentOwnEnv(args),
         harness: args.harness,
+        ...(args.on === undefined ? {} : { subagentOn: args.on }),
+        ...(args.placement === undefined ? {} : { placement: args.placement }),
         metadata: { subagentId: args.subagentId },
       },
     ),
@@ -408,19 +533,20 @@ export const newSubagentWindow = (
 ): Effect.Effect<string, CommandFailure> =>
   Effect.tryPromise({ try: () => newSubagentWindowAsync(owner, args), catch: asFailure });
 
-/** Close a host session at the user's or Corvi's own request. One that still lives gets a tombstone
+/** Close a session at the user's or Corvi's own request. One that still lives gets a tombstone
  * first: its pty can outlive `kill` (a process that ignores SIGHUP), a rebuild must not re-adopt it in
  * the meantime, and its end is no failure. One that ended by itself keeps that end, with its exit code;
- * it needs no tombstone, being shown only while its window's record lists it. */
-const closeSession = async (sessionId: string): Promise<void> => {
-  if (!hostRunning()) return markClosed(sessionId);
-  const client = await hostClient();
-  const ended = await client.list().then(
-    (sessions) => sessions.some((session) => session.id === sessionId && !session.alive),
-    () => false,
-  );
-  if (ended) return;
-  markClosed(sessionId);
+ * it needs no tombstone, being shown only while its window's record lists it. One no worker lists
+ * gets a tombstone on the worker its window `recorded`, should that worker list it again. */
+const closeSession = async (sessionId: string, recorded?: WorkerId): Promise<void> => {
+  const session = (await listSessions().catch(() => [])).find((entry) => entry.id === sessionId);
+  if (session === undefined) {
+    if (recorded !== undefined) markClosed(sessionId, recorded);
+    return;
+  }
+  if (!session.alive) return;
+  markClosed(sessionId, session.worker);
+  const client = await workerClient(session.worker);
   await client.kill(sessionId).catch(() => undefined);
 };
 
@@ -473,8 +599,7 @@ export type LiveSubagent = {
  * store first, then the host's own OSC parse. */
 const liveSubagentsAsync = async (owner: TerminalOwner): Promise<Map<string, LiveSubagent>> => {
   const map = new Map<string, LiveSubagent>();
-  if (!hostRunning()) return map;
-  const sessions = await (await hostClient()).list();
+  const sessions = await listSessions();
   // The index is the page's own: it comes from the same locked rebuild `listWindowsAsync` gives the
   // window strip, not from the raw persisted records (which a concurrent open could leave stale).
   const windows = await listWindowsAsync(owner);
@@ -519,9 +644,8 @@ export type EndedSubagent = {
 
 const endedSubagentsAsync = async (owner: TerminalOwner): Promise<Map<string, EndedSubagent>> => {
   const map = new Map<string, EndedSubagent>();
-  if (!hostRunning()) return map;
   const key = ownerKey(owner);
-  for (const session of await (await hostClient()).list()) {
+  for (const session of await listSessions()) {
     if (session.alive || sessionOwnerKey(session) !== key) continue;
     const subagentId = session.metadata?.subagentId?.trim();
     if (!subagentId) continue;
@@ -608,7 +732,7 @@ export const splitPaneAsync = (
     const records = await listRecords(owner);
     const record = records.find((entry) => entry.id === windowId);
     if (record === undefined || record.activePane === "") return "";
-    const sessions = hostRunning() ? await (await hostClient()).list() : [];
+    const sessions = await listSessions();
     const active = sessions.find((session) => session.id === record.activePane);
     // A split opens where the shell is now, as the manual says: the announced cwd when it has one,
     // the directory the pane was opened in otherwise. The change env is seeded from the change's
@@ -627,6 +751,12 @@ export const splitPaneAsync = (
       [shell()],
       { cols: 100, rows: 30 },
       {
+        // Beside the pane it splits: the same worker and backend, and the same kind of container.
+        placement: {
+          worker: record.worker,
+          backend: record.backend,
+          ...(record.container !== undefined ? { container: record.container } : {}),
+        },
         envDir: changeRoot,
         ...(resolved.env === undefined ? {} : { env: resolved.env }),
         ...(resolved.harness === undefined ? {} : { harness: resolved.harness }),
@@ -645,7 +775,7 @@ export const splitPaneAsync = (
     } catch (error) {
       // The session is live but could not be recorded; close it rather than leave a pane nothing
       // will show. A crash cannot be caught, but the adopt rule recovers the pane on the next read.
-      await closeSession(paneId);
+      await closeSession(paneId, record.worker);
       throw error;
     }
     // A pane that appears changes the change's window list, and can be gone again before the
@@ -661,7 +791,8 @@ const closePaneUnlocked = async (
   windowId: string,
   paneSessionId: string,
 ): Promise<void> => {
-  await closeSession(paneSessionId);
+  const before = registryRecords(ownerKey(owner)).find((entry) => entry.id === windowId);
+  await closeSession(paneSessionId, before?.worker);
   const records = await listRecords(owner);
   const record = records.find((entry) => entry.id === windowId);
   if (record === undefined) return;
@@ -728,15 +859,20 @@ export class NoTerminalWindowError extends Error {}
  * keystrokes into an unrelated session. A caller that names no pane gets the active window's active
  * pane, and a change with no window at all is refused: a window is created only by an explicit
  * open, and a page arriving at a terminal is not one. */
-export const activeHostPane = (owner: TerminalOwner, sessionId?: string): Promise<string> =>
+export const activeHostPane = (
+  owner: TerminalOwner,
+  sessionId?: string,
+): Promise<{ readonly id: string; readonly worker: WorkerId }> =>
   withRegistryLock(async () => {
     const records = await listRecords(owner);
     if (sessionId !== undefined) {
-      if (records.some((record) => record.panes.includes(sessionId))) return sessionId;
+      const holder = records.find((record) => record.panes.includes(sessionId));
+      if (holder !== undefined) return { id: sessionId, worker: holder.worker };
       throw new Error(`no live pane ${sessionId} in ${describeOwner(owner)}`);
     }
     const active = records.find((record) => record.active) ?? records[0];
-    if (active !== undefined && active.activePane !== "") return active.activePane;
+    if (active !== undefined && active.activePane !== "")
+      return { id: active.activePane, worker: active.worker };
     throw new NoTerminalWindowError(`no terminal window in ${describeOwner(owner)}`);
   });
 
@@ -783,19 +919,16 @@ export const writeToPane = async (paneSessionId: string, text: string): Promise<
 
 /** Write raw bytes to a host window's pty; `false` when the window is gone. */
 export const writeToHostWindow = async (sessionId: string, data: string): Promise<boolean> => {
-  const client = await hostClient();
-  return client.write(sessionId, data);
+  const client = await clientOfSession(sessionId);
+  return client === undefined ? false : client.write(sessionId, data);
 };
 
 /** Kill every host session of a change and forget its registry entry — a completed or cancelled
  * change has no terminals. */
 export const stopHostTerminals = (owner: TerminalOwner): Promise<void> =>
   withRegistryLock(async () => {
-    if (hostRunning()) {
-      const client = await hostClient();
-      for (const session of await client.list()) {
-        if (sessionOwnerKey(session) === ownerKey(owner)) await closeSession(session.id);
-      }
+    for (const session of await listSessions()) {
+      if (sessionOwnerKey(session) === ownerKey(owner)) await closeSession(session.id);
     }
     removeRecords(ownerKey(owner));
   });
@@ -821,9 +954,10 @@ export const newWindow = (
   dir: string,
   pane?: EnvironmentPaneProvider,
   changeRoot?: string,
+  runner?: RunnerTargetDto,
 ): Effect.Effect<string, CommandFailure> =>
   Effect.tryPromise({
-    try: async () => (await newWindowAsync(owner, dir, undefined, pane, changeRoot)).activePane,
+    try: async () => (await newWindowAsync(owner, dir, undefined, pane, changeRoot, runner)).activePane,
     catch: asFailure,
   });
 
@@ -831,9 +965,10 @@ export const newWindowHere = (
   owner: TerminalOwner,
   dir: string,
   pane?: EnvironmentPaneProvider,
+  runner?: RunnerTargetDto,
 ): Effect.Effect<string, CommandFailure> =>
   Effect.tryPromise({
-    try: async () => (await newWindowHereAsync(owner, dir, undefined, pane)).activePane,
+    try: async () => (await newWindowHereAsync(owner, dir, undefined, pane, runner)).activePane,
     catch: asFailure,
   });
 

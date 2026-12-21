@@ -78,6 +78,7 @@ export const repositoryFromSpec = (
   spec: {
     readonly path: string;
     readonly location: Repository["location"];
+    readonly kind?: Repository["kind"];
     readonly branch: Repository["branch"];
     readonly base?: string;
     readonly target?: string;
@@ -90,6 +91,7 @@ export const repositoryFromSpec = (
     directoryName: DirectoryName.make(directoryName),
     originalLocation: spec.path,
     location: spec.location,
+    ...(spec.kind !== undefined ? { kind: spec.kind } : {}),
     branch: spec.branch,
     ...(spec.base !== undefined ? { base: spec.base } : {}),
     ...(spec.target !== undefined ? { target: spec.target } : {}),
@@ -102,12 +104,14 @@ export const specFromRepository = (
 ): {
   readonly path: string;
   readonly location: Repository["location"];
+  readonly kind?: Repository["kind"];
   readonly branch: Repository["branch"];
   readonly base?: string;
   readonly target?: string;
 } => ({
   path: repository.originalLocation,
   location: repository.location,
+  ...(repository.kind !== undefined ? { kind: repository.kind } : {}),
   branch: repository.branch,
   ...(repository.base !== undefined ? { base: repository.base } : {}),
   ...(repository.target !== undefined ? { target: repository.target } : {}),
@@ -117,6 +121,7 @@ export const specFromRepository = (
 export const specFromInput = (input: AddRepositoryInput): Parameters<typeof repositoryFromSpec>[1] => ({
   path: input.originalLocation,
   location: input.location,
+  ...(input.kind !== undefined ? { kind: input.kind } : {}),
   branch: input.branch,
   ...(input.base !== undefined ? { base: input.base } : {}),
   ...(input.target !== undefined ? { target: input.target } : {}),

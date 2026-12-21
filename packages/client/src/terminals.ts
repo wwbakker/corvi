@@ -1,5 +1,12 @@
 /** The change's terminals: the window list, the terminal page's URL and window actions. */
 import {
+  RunnerChoices,
+  GiveUpWorkerResponse,
+  WorkersResponse,
+  type RunnerChoicesDto,
+  type WorkerInfoDto,
+} from "@corvi/contracts/runners";
+import {
   TerminalsResponseSchema,
   TerminalWindowSchema,
   TerminalStatusResponseSchema,
@@ -46,6 +53,12 @@ export interface TerminalsApi {
   readonly setStatus: (body: TerminalStatusDto) => Promise<TerminalStatusResponseDto>;
   /** The terminal host this server is talking to, and whether it is the one it would have started. */
   readonly hostStatus: (options?: RequestOptions) => Promise<HostStatusDto>;
+  /** The workers the server can run a session on, the local one first. */
+  readonly workers: (options?: RequestOptions) => Promise<readonly WorkerInfoDto[]>;
+  /** Give up a worker that will not return; answers the changes that go on from the server's copy. */
+  readonly giveUpWorker: (id: string, options?: RequestOptions) => Promise<readonly string[]>;
+  /** Where a new window of the change would run, and what it can be asked to run on instead. */
+  readonly runnerChoices: (changeId: ChangeId, options?: RequestOptions) => Promise<RunnerChoicesDto>;
   /** Replace the host. Ends every session it held, so the caller asks the user first. */
   readonly restartHost: () => Promise<HostStatusDto>;
 }
@@ -94,6 +107,19 @@ export const makeTerminalsApi = (send: Send): TerminalsApi => {
     setStatus: async (body) =>
       request(send, "POST", "/terminals/status", TerminalStatusResponseSchema, { body }),
     hostStatus: async (options) => request(send, "GET", "/terminals/host", HostStatusSchema, options),
+    workers: async (options) => (await request(send, "GET", "/workers", WorkersResponse, options)).workers,
+    giveUpWorker: async (id, options) =>
+      (
+        await request(
+          send,
+          "POST",
+          `/workers/${encodeURIComponent(id)}/give-up`,
+          GiveUpWorkerResponse,
+          options,
+        )
+      ).changes,
+    runnerChoices: async (changeId, options) =>
+      request(send, "GET", `${changePath(changeId)}/runner`, RunnerChoices, options),
     restartHost: async () => request(send, "POST", "/terminals/host/restart", HostStatusSchema),
   };
 };

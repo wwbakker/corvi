@@ -15,7 +15,7 @@ import type { ExtensionDirs } from "@corvi/agents/node";
 import type { Change } from "@corvi/changes/record";
 import { BadRequestError } from "@corvi/contracts/errors";
 
-import { promptDiscoveryFor } from "../../scripts-and-prompts/server/run.ts";
+import { promptDiscoveryFor, setUpAgentEnvironment } from "../../scripts-and-prompts/server/run.ts";
 import { factsFor } from "../../change/server/index.ts";
 import { openHarnessWindow, type OpenHarnessWindow } from "../../harnesses/server/env.ts";
 import { harnessProfileDiscoveryFor, selectedHarnessProfileKey } from "../../harnesses/server/index.ts";
@@ -71,6 +71,11 @@ export const startWorkflowAgent = (
       ),
     );
     const discovery = yield* harnessProfileDiscoveryFor(change);
+    // A container the change's agent runs in is set up before its first agent, once: the start
+    // below then waits for those scripts as it does for a new change's.
+    for (const failure of yield* setUpAgentEnvironment(change)) {
+      console.error(`${change.id}: setting up where its agent runs: ${failure.error ?? "failed"}`);
+    }
     yield* openHarnessWindow(
       change,
       { harnessProfile: selectedHarnessProfileKey(change, discovery, "user"), directory: "change" },

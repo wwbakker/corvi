@@ -40,6 +40,8 @@ const globalConfig: Config = {
   devices: [],
   remoteAccess: { enabled: false, port: 4110 },
   disabledHarnesses: [],
+  runner: {},
+  containers: {},
   workspaces: [],
 };
 

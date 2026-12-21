@@ -18,6 +18,9 @@ import { RecentRepositories, useRecentRepositories } from "./RecentRepositories.
  * one worked on last week is a click away rather than a walk through the tree. Each chip is
  * numbered, and Alt with its number adds it from anywhere in the browser, so the strip is as
  * keyboard-driven as the tree under it. */
+/** The kind the checkout picker's option names. */
+const kindOf = (option: string): "clone" | "worktree" => (option === "worktree" ? "worktree" : "clone");
+
 export function RepoBrowser({
   selected,
   onAdd,
@@ -109,7 +112,7 @@ export function RepoBrowser({
         <div className="pane selected-pane">
           <div className="breadcrumb">Selected ({selected.length})</div>
           <ul className="entries">
-            {selected.map(({ path, location, branch, base, target }) => {
+            {selected.map(({ path, location, kind, branch, base, target }) => {
               const known = branches[path];
               const names = known?.branches.length ? known.branches : [base ?? known?.default ?? "loading…"];
               const startFrom = base ?? known?.default ?? "";
@@ -127,17 +130,19 @@ export function RepoBrowser({
                         Checkout
                         <span
                           className="info"
-                          title="where this repository's checkout lives: a new worktree in the change directory, or the repository's own checkout, used in place"
+                          title="where this repository's checkout lives: a new clone in the change directory, which is a whole repository of its own; a new worktree there, which shares the repository's branches; or the repository's own checkout, used in place"
                         >
                           ⓘ
                         </span>
                       </span>
                       <select
-                        value={location}
+                        value={location === "original" ? "original" : (kind ?? "worktree")}
                         onChange={(e) =>
                           onChange(path, {
                             location: e.target.value === "original" ? "original" : "new",
-                            // A new worktree cannot adopt the branch a source checkout has
+                            // Only a checkout Corvi makes has a kind; one used in place has none.
+                            kind: e.target.value === "original" ? undefined : kindOf(e.target.value),
+                            // A new checkout cannot adopt the branch a source checkout has
                             // checked out: that branch is already live there.
                             ...(e.target.value !== "original" && branch.kind === "current"
                               ? { branch: { kind: "change" as const } }
@@ -145,7 +150,8 @@ export function RepoBrowser({
                           })
                         }
                       >
-                        <option value="new">New worktree</option>
+                        <option value="clone">New clone</option>
+                        <option value="worktree">New worktree</option>
                         <option value="original">In place</option>
                       </select>
                     </label>

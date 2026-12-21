@@ -4,6 +4,7 @@
  * prompt. Like a script or a prompt, it is one Markdown file with YAML frontmatter; the page edits the file
  * itself, so what it sends is the file's text. The profile's own parsed shape is
  * `@corvi/agents/subagent-profile`'s; this file is what the browser and the server share. */
+import { RunnerTarget } from "./runners.ts";
 import { Schema } from "effect";
 
 import { Harness } from "./harnessProfiles.ts";
@@ -104,6 +105,9 @@ export const SubagentRecordSchema = Schema.Struct({
   harness: Harness,
   model: Schema.optional(Schema.String),
   effort: Schema.optional(Schema.String),
+  /** Where its window is asked to run, over the change's and the settings' own: what its profile
+   * says, and what its creator asked over that. Absent means where the change's terminals run. */
+  runner: Schema.optional(RunnerTarget),
   createdBy: Schema.Literals(["orchestrator", "user"]),
   createdAt: Schema.String,
   window: Schema.optional(Schema.String),
@@ -218,6 +222,9 @@ export const SubagentInstanceSchema = Schema.Struct({
   harness: Harness,
   model: Schema.optional(Schema.String),
   effort: Schema.optional(Schema.String),
+  /** Where its window is asked to run, over the change's and the settings' own: what its profile
+   * says, and what its creator asked over that. Absent means where the change's terminals run. */
+  runner: Schema.optional(RunnerTarget),
   createdBy: Schema.Literals(["orchestrator", "user"]),
   createdAt: Schema.String,
   presence: SubagentPresenceSchema,
@@ -256,6 +263,8 @@ export const SubagentCreateRequestSchema = Schema.Struct({
   profile: Schema.String,
   prompt: Schema.optional(Schema.String),
   from: Schema.optional(Schema.Literals(["orchestrator", "user"])),
+  /** Where the subagent is asked to run, over what its profile says. */
+  runner: Schema.optional(RunnerTarget),
 });
 export type SubagentCreateRequestDto = typeof SubagentCreateRequestSchema.Type;
 

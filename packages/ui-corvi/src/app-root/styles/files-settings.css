@@ -1014,3 +1014,44 @@
   width: 16px;
   height: 16px;
 }
+
+/* Settings › Workers: one row per worker, with what it has under its name. */
+.form .worker-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.form .worker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.15rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.form .worker small {
+  grid-column: 1 / -1;
+}
+
+.form .worker-state {
+  color: var(--ok);
+}
+
+.form .worker-state.unreachable,
+.form .worker small.warning {
+  color: var(--warn);
+}
+
+/* A container profile: its fields as one block, so two profiles do not read as one list. */
+.form .container-profile {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}

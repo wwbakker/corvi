@@ -3,7 +3,8 @@ import { type Change, specFor } from "@corvi/changes/record";
 import { ChangeId } from "@corvi/contracts/changes";
 import { Shell, Workspace } from "@corvi/contracts/capabilities";
 import { withCheckoutLock } from "@corvi/workflows";
-import { existingBranch } from "../../change/repositories-layer.ts";
+import { gitHomeFor } from "../../change/checkouts.ts";
+import { existingBranch, fetchCloneSourceAt } from "../../change/repositories-layer.ts";
 import { envNumber, shSoft } from "../../capabilities/effect/support.ts";
 import { repoItem } from "./card.ts";
 import { gitRun } from "../../change/provisioning.ts";
@@ -54,25 +55,33 @@ const refreshInBackground = (change: Change, repo: string): Effect.Effect<void, 
     // fetch, and the action for it would be refused anyway.
     const spec = specFor(change, repo);
     if (spec === undefined) return;
-    if (fetching.has(repo)) return;
+    // A clone fetches for itself: its remote refs are its own, not the source repository's.
+    const home = yield* gitHomeFor(change, repo);
+    if (fetching.has(home)) return;
     const now = Date.now();
-    if (now - (fetchedAt.get(repo) ?? 0) < CARD_FETCH_MS()) return;
+    if (now - (fetchedAt.get(home) ?? 0) < CARD_FETCH_MS()) return;
     // Resolved here, in the request's own context, so the selection reads with the same shell the
     // rest of the card does.
     const remote =
       spec.branch.kind === "existing"
-        ? ((yield* existingBranch(repo, spec.branch.name))?.remote ?? "origin")
+        ? ((yield* existingBranch(home, spec.branch.name))?.remote ?? "origin")
         : "origin";
     const workspace = yield* Workspace;
     const shell = yield* Shell;
-    fetchedAt.set(repo, now);
-    fetching.add(repo);
+    fetchedAt.set(home, now);
+    fetching.add(home);
     yield* Effect.forkDetach(
-      withCheckoutLock(ChangeId.make(change.id), fetchRemote(repo, remote)).pipe(
+      withCheckoutLock(
+        ChangeId.make(change.id),
+        // A clone also has the source's own branches, which a base may be: read from disk.
+        home === repo
+          ? fetchRemote(home, remote)
+          : Effect.andThen(fetchRemote(home, remote), fetchCloneSourceAt(home)),
+      ).pipe(
         Effect.timeoutOption(CARD_FETCH_TIMEOUT),
         Effect.provideService(Shell, shell),
         Effect.provideService(Workspace, workspace),
-        Effect.ensuring(Effect.sync(() => fetching.delete(repo))),
+        Effect.ensuring(Effect.sync(() => fetching.delete(home))),
       ),
     );
   });

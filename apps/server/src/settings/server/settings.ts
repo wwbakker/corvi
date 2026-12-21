@@ -23,7 +23,9 @@ import { loaded } from "../../integrations/index.ts";
 import { keepStoredSecrets, redactSecrets } from "./secrets.ts";
 import { redactDeviceHashes } from "./deviceSecrets.ts";
 import { keepStoredRemoteTokens, redactRemoteTokens } from "./remoteSecrets.ts";
+import { keepStoredContainerSecrets, redactContainerSecrets } from "./containerSecrets.ts";
 import { BadRequestError } from "@corvi/contracts/errors";
+import { ContainerProfiles, RunnerTarget, type ContainerProfilesDto } from "@corvi/contracts/runners";
 import {
   ConfigFile as ConfigFileSchema,
   OrchestratorCooldownSeconds,
@@ -72,8 +74,11 @@ export const settingsViewSync = (): SettingsView => {
     path: configPath(),
     // The page gets a copy with the extensions' secrets and the remote device tokens masked: it
     // is given the file and what is in effect, and neither may carry a credential.
-    file: redactRemoteTokens(redactDeviceHashes(redactSecrets(viewFile, loaded))),
-    effective: redactRemoteTokens(redactDeviceHashes(redactSecrets(runtimeConfig(), loaded))),
+    // A container profile's variables are masked the same way.
+    file: redactContainerSecrets(redactRemoteTokens(redactDeviceHashes(redactSecrets(viewFile, loaded)))),
+    effective: redactContainerSecrets(
+      redactRemoteTokens(redactDeviceHashes(redactSecrets(runtimeConfig(), loaded))),
+    ),
     // Runtime, not file: whether the external listener the file asks for actually bound.
     remoteAccessStatus: runtimeRemoteAccessStatus(),
     overridden: overriddenSettings(ENV_OVERRIDES),
@@ -143,6 +148,36 @@ export function problems(next: Settings): string[] {
       typeof (scope.orchestratorHarnessProfile as unknown) !== "string"
     ) {
       at("orchestratorHarnessProfile must be a harness profile key");
+    }
+
+    if (scope.runner !== undefined && !Schema.is(RunnerTarget)(scope.runner)) {
+      at("runner must name a worker or a selector, a backend (host or container) and a container profile");
+    }
+    if (scope.containers !== undefined) {
+      if (!Schema.is(ContainerProfiles)(scope.containers)) {
+        at("containers must be an object of container profiles, by name");
+      } else {
+        for (const [name, profile] of Object.entries(scope.containers)) {
+          if (name.trim() === "") at("a container profile needs a name");
+          if (profile.image?.trim() === "") at(`container profile "${name}" needs its image's name`);
+          if (profile.containerfile?.trim() === "")
+            at(`container profile "${name}" needs its Containerfile's path`);
+          if (profile.image !== undefined && profile.containerfile !== undefined)
+            at(`container profile "${name}" names an image and a Containerfile: it is one or the other`);
+          if (!absolute(profile.containerfile))
+            at(`container profile "${name}": containerfile must be an absolute path`);
+          for (const mount of profile.mounts ?? []) {
+            if (!absolute(mount.source) || mount.source === "")
+              at(`container profile "${name}": a mount's source must be an absolute path`);
+            if (mount.target !== undefined && !isAbsolute(mount.target))
+              at(`container profile "${name}": a mount's target must be an absolute path`);
+          }
+          for (const key of Object.keys(profile.env ?? {})) {
+            if (!Schema.is(EnvVarName)(key))
+              at(`container profile "${name}": "${key}" is not an environment variable name`);
+          }
+        }
+      }
     }
 
     // Hand-edited defaults: each kind is a discovery key (`workspace:review-env`), or absent.
@@ -224,6 +259,38 @@ function prune(value: unknown): unknown {
   return value;
 }
 
+type ScopeWithProfiles = { readonly containers?: ContainerProfilesDto | undefined };
+type FileWithProfiles = ScopeWithProfiles & {
+  readonly workspaces?:
+    | readonly ({ readonly id: string; readonly settings?: ScopeWithProfiles | undefined } | undefined)[]
+    | undefined;
+};
+
+const withProfileNames = <S extends ScopeWithProfiles>(pruned: S, sent: ScopeWithProfiles | undefined): S => {
+  const names = Object.keys(sent?.containers ?? {});
+  if (names.length === 0) return pruned;
+  return {
+    ...pruned,
+    containers: Object.fromEntries(names.map((name) => [name, pruned.containers?.[name] ?? {}])),
+  };
+};
+
+/** `pruned` with every container profile `sent` names still in it: one that names nothing is a
+ * decision (Corvi's own Containerfile, under this name), not an absence. */
+const keepEmptyContainerProfiles = <T extends FileWithProfiles>(pruned: T, sent: FileWithProfiles): T => {
+  const top = withProfileNames(pruned, sent);
+  if (top.workspaces === undefined) return top;
+  return {
+    ...top,
+    workspaces: top.workspaces.map((workspace) => {
+      if (workspace === undefined) return workspace;
+      const before = sent.workspaces?.find((one) => one?.id === workspace.id)?.settings;
+      if (before?.containers === undefined) return workspace;
+      return { ...workspace, settings: withProfileNames(workspace.settings ?? {}, before) };
+    }),
+  };
+};
+
 /** The keys of the stored file Corvi does not know: not a setting, and not its own bookkeeping.
  * Own keys only, matched with `Object.hasOwn`, so a prototype-named key (`constructor`) is a key
  * like any other. */
@@ -255,10 +322,13 @@ export const writeSettings = (next: Settings): Effect.Effect<SettingsView, BadRe
     // the file holds, and one it left alone stays cleared. The same rule restores a remote
     // workspace's device token.
     yield* updateConfigFile((stored) => {
-      const kept = keepStoredRemoteTokens(keepStoredSecrets(next, stored, loaded), stored);
+      const kept = keepStoredContainerSecrets(
+        keepStoredRemoteTokens(keepStoredSecrets(next, stored, loaded), stored),
+        stored,
+      );
       // Everything cleared prunes to nothing, and the file is then an empty object, not the
       // text `undefined`.
-      return (prune({
+      const pruned = prune({
         ...unknownKeys(stored),
         ...kept,
         // The one known key a write leaves alone when it does not send it: the workspaces hold
@@ -270,7 +340,11 @@ export const writeSettings = (next: Settings): Effect.Effect<SettingsView, BadRe
         devices: stored.devices,
         // The conversion's record is Corvi's own bookkeeping, never the page's.
         scriptsAndPromptsSplit: stored.scriptsAndPromptsSplit,
-      }) ?? {}) as ConfigFile;
+      }) as ConfigFile | undefined;
+      return keepEmptyContainerProfiles(pruned ?? {}, {
+        ...kept,
+        workspaces: kept.workspaces ?? stored.workspaces,
+      });
     });
 
     yield* applyConfigFromDisk;

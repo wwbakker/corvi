@@ -2,11 +2,16 @@
  * program a pane runs, and which programs there are. */
 export {
   harnessRegistry,
+  variablesSet,
+  type AwayEntry,
+  type AwaySessions,
+  type AwayState,
   type GenerateOptions,
   type GeneratedEnvironmentSupport,
   type HarnessImplementation,
   type HarnessLaunch,
   type HarnessRegistry,
+  type MachineState,
   type PaneContext,
   type OwnSkillFolders,
   type PaneTools,

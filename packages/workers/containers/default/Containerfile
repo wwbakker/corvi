@@ -1,0 +1,14 @@
+# What a `container` session runs in when its profile names no image and no Containerfile of its
+# own: Node (which runs the `corvi` command line from the mounted checkout), git and a shell.
+#
+# No agent program is in it: a profile that runs one names an image, or a Containerfile, that has
+# it. A session runs as the worker's user, whatever that user is called here, so nothing below
+# belongs to a user of the image.
+FROM node:24-bookworm-slim
+
+RUN apt-get update \
+ && apt-get install --yes --no-install-recommends \
+      bash ca-certificates curl git less openssh-client procps \
+ && rm -rf /var/lib/apt/lists/*
+
+CMD ["bash"]

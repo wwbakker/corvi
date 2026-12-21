@@ -38,9 +38,14 @@ const script: Kind<Script> = {
     keepOpen: "label: A\nkeepOpen: 3",
     onCreate: "label: A\ntarget: new\nonCreate: 3",
     enabled: "label: A\nenabled: 3",
+    backend: "label: A\ntarget: new\nbackend: 3",
+    container: "label: A\ntarget: new\ncontainer: 3",
   },
-  // onCreate needs a new window.
-  context: (field) => (field === "onCreate" ? ["label: A", "target: new"] : ["label: A"]),
+  // onCreate and where a window runs need a new window.
+  context: (field) =>
+    field === "onCreate" || field === "backend" || field === "container"
+      ? ["label: A", "target: new"]
+      : ["label: A"],
 };
 
 const prompt: Kind<Prompt> = {

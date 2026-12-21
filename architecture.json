@@ -13,8 +13,11 @@
     "@corvi/repositories": {
       "dependsOn": ["@corvi/contracts"]
     },
+    "@corvi/workers": {
+      "dependsOn": []
+    },
     "@corvi/terminals": {
-      "dependsOn": ["@corvi/contracts", "@corvi/configuration"]
+      "dependsOn": ["@corvi/contracts", "@corvi/configuration", "@corvi/workers"]
     },
     "@corvi/agents": {
       "dependsOn": ["@corvi/contracts", "@corvi/markdown"]
@@ -45,6 +48,14 @@
     },
     "@corvi/client": {
       "dependsOn": ["@corvi/contracts"]
+    },
+    "@corvi/worker": {
+      "dependsOn": ["@corvi/workers"],
+      "external": ["ws"],
+      "node": true,
+      "runtime": {
+        "@corvi/cli-and-mcp": "names its bin as where a session on this machine finds corvi"
+      }
     },
     "@corvi/cli-and-mcp": {
       "dependsOn": ["@corvi/client", "@corvi/configuration", "@corvi/contracts"],
@@ -83,6 +94,7 @@
         "@corvi/changes",
         "@corvi/repositories",
         "@corvi/terminals",
+        "@corvi/workers",
         "@corvi/scripts-and-prompts",
         "@corvi/change-workflow",
         "@corvi/markdown",

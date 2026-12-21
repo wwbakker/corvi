@@ -10,12 +10,12 @@ header comment says how it works.
 | --- | --- | --- |
 | Page | Electron/Chromium renderer | The rendering: xterm buffer, scrollback, selection, context menu, find, links, reconnect |
 | Server | `apps/server/src/server.ts` (Node) | The product: change ↔ window ↔ session registry, the screen per session, labels, agent status, notifications, HTTP/WS |
-| Host | `packages/terminals/src/node/host/main.ts` (Node, detached) | The ptys: session lifetime, byte replay, exit state, idle shutdown |
+| Host | `packages/workers/src/node/host/main.ts` (Node, detached) | The ptys: session lifetime, byte replay, exit state, idle shutdown |
 
 ```
   page                                    server                                terminal host
   ────                                    ──────                                ─────────────
-  TerminalPane ──WS──► routes.ts ──► session.ts hub ──► host-connection ──unix──► host.ts ──► node-pty
+  TerminalPane ──WS──► routes.ts ──► session.ts hub ──► workers (pool) ──unix──► host.ts ──► node-pty
   WindowTabs   ◄──── windows.ts + registry.ts (window ↔ session ↔ change)         sessions + replay
   renderer     ◄──── session.ts hub ◄── screen.ts (headless xterm)               incarnation + seq
                                           └────► snapshots.ts (persisted store)
@@ -25,7 +25,7 @@ header comment says how it works.
 
 | Where | What |
 | --- | --- |
-| `packages/terminals/src/node/host/` | The host process. The server's end of its socket is beside the folder (`host-client.ts`), because the host never imports it. |
+| `packages/workers/src/node/host/` | The host process. The server's end of its socket is beside the folder (`host-client.ts`), because the host never imports it. |
 | `packages/terminals/src/node/server/` | The session bridge: what a page's socket needs from a host session. It knows sessions by id, not windows or changes; the application passes those answers in. |
 | `apps/server/src/terminals/` | Windows, owners, agent status, presentation and the routes (`routes.ts`) |
 | `packages/ui-terminal/src/` | The pane. What it needs from the page comes in as props. |

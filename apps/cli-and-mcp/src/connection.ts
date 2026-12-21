@@ -7,6 +7,7 @@
  */
 import { makeCorviClient, type CorviClient } from "@corvi/client";
 
+import { fetchAt } from "./address.ts";
 import { clientProbe, isNamed, resolveServer, restartedServer, serverCandidates } from "./discovery.ts";
 
 export type Connection = {
@@ -42,12 +43,13 @@ export const connect = async (input: ConnectInput): Promise<Connection> => {
     probe: clientProbe(),
   });
   let address = found.url;
+  const request = fetchAt(() => address);
   return {
     // With no base URL the client asks for a bare path, which goes to the address of the moment.
     client: makeCorviClient({
       baseUrl: "",
       fetch: (path, init) =>
-        fetch(`${address}${path}`, {
+        request(path, {
           ...init,
           // Cancelled by the caller, or by the request's own signal: whichever comes first.
           ...(signal === undefined

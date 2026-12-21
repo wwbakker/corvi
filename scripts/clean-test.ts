@@ -151,10 +151,12 @@ export const leftoversOf = async (token: string): Promise<RunLeftovers> => {
 
 /** The only processes this tool is ever allowed to end: the runtimes a test server can be. */
 /** A terminal host process: Node or Bun running the host's entry, which lives at
- * `packages/terminals/src/node/host/main.ts` (and, for a host started before the move, at the
- * server's `src/terminals/host/main.ts`). Its run is read from the socket path in its arguments. */
+ * `packages/workers/src/node/host/main.ts` (and, for a host started before the moves, in
+ * `packages/terminals` or at the server's `src/terminals/host/main.ts`). Its run is read from the socket path in its arguments. */
 export const isHostCommand = (command: string): boolean =>
-  /(?:^|\/)(?:bun|node)(?: |$).*terminals\/(?:src\/node\/)?host\/main\.ts/.test(command);
+  /(?:^|\/)(?:bun|node)(?: |$).*(?:workers\/src\/node|terminals\/src\/node|terminals)\/host\/main\.ts/.test(
+    command,
+  );
 
 const isKillable = (command: string): boolean => /(?:^|\/)(?:bun|node)(?: |$).*src\/server\.ts/.test(command);
 

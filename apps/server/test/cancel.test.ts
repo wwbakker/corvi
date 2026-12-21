@@ -1,8 +1,8 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { mkdir, readFile, readdir, rm, symlink } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { createChange, readChange, changeDir } from "../src/change/server/index.ts";
-import { checkoutFor } from "../src/change/checkouts.ts";
+import { checkoutFor, entryFor } from "../src/change/checkouts.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
 import { Effect } from "effect";
 import {
@@ -143,6 +143,69 @@ test("cancelling shelves what is uncommitted, asks only about commits nobody els
   expect((await runSh(["git", "log", "-1", "--format=%s"], back)).stdout).toBe("work nobody else has");
   // A clean application removes the shelf: the work lives in the checkout again.
   expect(await readdir(join(tmp, "changes", "PROJ-WORK", "shelves", "cancel-work"))).toHaveLength(0);
+});
+test("a clone keeps its commits through cancel and reopen, and pushes to the repository's real remote", async () => {
+  const repo = await gitRepo(tmp, "cancel-clone", { remote: true });
+  const change = await runEffect(
+    createChange({
+      id: "PROJ-CLONE",
+      branch: "PROJ-CLONE-x",
+      checkouts: checkoutsOf([repo]).map((spec) => ({ ...spec, kind: "clone" as const })),
+    }),
+  );
+  await Effect.runPromise(provisionRepositories(change));
+  const clone = (await runEffect(checkoutFor(change, repo)))!;
+  // Where a worktree would be, and a repository of its own: the source has no worktree for it.
+  expect(clone).toBe(join(changeDir(change), "cancel-clone"));
+  expect((await lstat(join(clone, ".git"))).isDirectory()).toBe(true);
+  expect((await runSh(["git", "worktree", "list", "--porcelain"], repo)).stdout).not.toContain(clone);
+  expect((await runSh(["git", "branch", "--list", "PROJ-CLONE-x"], repo)).stdout).toBe("");
+  // The card reads it as the change's checkout, on its branch with nothing of its own yet.
+  const entry = (await runEffect(entryFor(change, repo)))!;
+  expect([entry.branch, entry.path, entry.is_main]).toEqual(["PROJ-CLONE-x", clone, false]);
+  expect(entry.base_state).toEqual({ own: 0, behind: 0, base: "origin/main" });
+  // Its origin is the repository's own remote, so a push from the review tab reaches it.
+  const origin = (await runSh(["git", "remote", "get-url", "origin"], repo)).stdout;
+  expect((await runSh(["git", "remote", "get-url", "origin"], clone)).stdout).toBe(origin);
+
+  await Bun.write(join(clone, "pushed.txt"), "pushed\n");
+  await runSh(["git", "add", "."], clone);
+  await commitIn(clone, "work that was pushed");
+  await runSh(["git", "push", "--quiet", "-u", "origin", "PROJ-CLONE-x"], clone);
+  expect((await runSh(["git", "log", "-1", "--format=%s", "PROJ-CLONE-x"], origin)).stdout).toBe(
+    "work that was pushed",
+  );
+  await Bun.write(join(clone, "wip.txt"), "work\n");
+  await runSh(["git", "add", "."], clone);
+  await commitIn(clone, "work nobody else has");
+  await Bun.write(join(clone, "README.md"), "edited, not committed\n");
+
+  // The same question a worktree asks: the commit that was never pushed.
+  const asked = await runCancel(change);
+  expect(asked).toEqual({
+    needsForce: ["cancel-clone"],
+    reasons: [{ repository: "cancel-clone", text: "1 unpushed commit(s)" }],
+  });
+  const forced = await runCancel(change, true);
+  expect("change" in forced).toBe(true);
+  expect(await Bun.file(join(clone, "README.md")).exists()).toBe(false);
+  // The clone is gone and its branch is in the repository it came from, the commit with it.
+  expect((await runSh(["git", "log", "-1", "--format=%s", "PROJ-CLONE-x"], repo)).stdout).toBe(
+    "work nobody else has",
+  );
+  expect((forced as { loose: string[] }).loose).toContain("the branch PROJ-CLONE-x is kept in cancel-clone");
+
+  // Reopening makes the clone again, on the kept branch, with the shelved work applied.
+  const archived = (await runEffect(readChange("PROJ-CLONE")))!;
+  const reopened = await runEffect(reopenChange(archived));
+  expect(reopened.restored).toEqual([{ repository: "cancel-clone", outcome: { _tag: "Applied" } }]);
+  const back = (await runEffect(checkoutFor(reopened.change, repo)))!;
+  expect(back).toBe(clone);
+  expect((await lstat(join(back, ".git"))).isDirectory()).toBe(true);
+  expect((await runSh(["git", "log", "-1", "--format=%s"], back)).stdout).toBe("work nobody else has");
+  expect(await readFile(join(back, "README.md"), "utf8")).toBe("edited, not committed\n");
+  // It is measured against the remote's branch again, one commit ahead of what was pushed.
+  expect((await runSh(["git", "rev-list", "--count", "@{upstream}..HEAD"], back)).stdout).toBe("1");
 });
 test("a change cannot be declared finished by hand", async () => {
   // The select offers the states you are in; this is where that is true rather than merely

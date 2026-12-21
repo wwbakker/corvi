@@ -38,6 +38,7 @@ export {
   headOf,
   isMissing,
   modifiedAt,
+  relocateSessionFiles,
   sessionsFromFiles,
   type FoundSession,
 } from "./transcriptFiles.ts";

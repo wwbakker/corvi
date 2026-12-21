@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { HarnessProfileListResponseDto } from "@corvi/contracts/harness-profiles";
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
 import type { TerminalWindowDto } from "@corvi/contracts/api";
-import { CHANGE, WINDOWS } from "./page/answers.ts";
+import { CHANGE, LOCAL_WORKER_INFO, WINDOWS } from "./page/answers.ts";
 import { until } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
 import type { FakeRequest } from "./page/server.ts";
@@ -272,3 +272,69 @@ test.skipIf(!usable)("a session no profile runs can be switched to once a window
   await page.getByRole("button", { name: "Switch to window" }).waitFor();
   await problem.waitFor({ state: "hidden" });
 });
+
+test.skipIf(!usable)(
+  "a shell asked to run in a container says so in its request, and its tab says where it runs",
+  async () => {
+    const posted: FakeRequest[] = [];
+    const contained: TerminalWindowDto = {
+      ...shell,
+      runner: { worker: "local", backend: "container", container: "node" },
+    };
+    let windows: readonly TerminalWindowDto[] = [shell];
+    const page = await open(`/changes/${CHANGE.id}`, {
+      answers: {
+        [`/api/changes/${CHANGE.id}/harness-sessions`]: [],
+        [`/api/changes/${CHANGE.id}/harness-profiles`]: profiles,
+        [`/api/changes/${CHANGE.id}/runner`]: {
+          target: {},
+          containers: ["node"],
+          workers: [{ ...LOCAL_WORKER_INFO, backends: ["host", "container"] }],
+        },
+      },
+      handle: (request) => {
+        if (request.method === "GET" && request.path === "/api/terminals") return { [CHANGE.id]: windows };
+        if (request.method !== "POST" || request.path !== `/api/changes/${CHANGE.id}/terminal/windows`)
+          return undefined;
+        posted.push(request);
+        windows = [contained];
+        return windows;
+      },
+    });
+    // On this machine's host, a tab says nothing about where it runs.
+    expect(await page.locator(".window-tab .runner").count()).toBe(0);
+    await page.getByRole("button", { name: "new terminal" }).click();
+    const runs = page.getByRole("combobox", { name: "where the terminal runs" });
+    await runs.waitFor();
+    expect(await runs.locator("option").allInnerTexts()).toEqual([
+      "As the change says (this machine)",
+      "On this machine",
+      "In a container: default",
+      "In a container: node",
+    ]);
+    await runs.selectOption("container:node");
+    await page.getByRole("radio", { name: /Shell/ }).dblclick();
+    await until(async () => posted.length, 1);
+    expect(posted[0]?.body).toMatchObject({
+      action: "new",
+      runner: { backend: "container", container: "node" },
+    });
+    const badge = page.locator(".window-tab .runner");
+    await badge.waitFor();
+    expect(await badge.innerText()).toBe("local · container node");
+  },
+);
+
+test.skipIf(!usable)(
+  "a container is offered without a runtime too, and says why it cannot be picked",
+  async () => {
+    const { page } = await openWithSessions();
+    const runs = page.getByRole("combobox", { name: "where the terminal runs" });
+    await runs.waitFor();
+    const container = runs.locator("option", { hasText: "In a container: default" });
+    expect(await container.innerText()).toBe(
+      "In a container: default — no container runtime on this machine",
+    );
+    expect(await container.isDisabled()).toBe(true);
+  },
+);

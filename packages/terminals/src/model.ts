@@ -6,6 +6,7 @@
  * these are facts about keyboards rather than about either half, and keeping them here is what
  * lets the page and the tests speak the same language.
  */
+import type { RunnerTargetDto } from "@corvi/contracts/runners";
 
 /** Which desktop the server runs on, as one word. "other" gets the macOS bindings: it is an
  * unsupported platform, and macOS is the UI's fallback. */
@@ -123,6 +124,8 @@ export type NewWindowOptions = {
   readonly agentSession?: { readonly harness: string; readonly sessionId: string };
   /** Extra environment for the window's panes, merged over the change's own. */
   readonly env?: Record<string, string>;
+  /** Where the window is asked to run, over what the change and the settings say. */
+  readonly runner?: RunnerTargetDto;
   /** Set on a run of a script that sets a new worktree up (`onCreate`), so a change's agent can be
    * told where its setup is. `key` names the script's file, `label` is what it is called. */
   readonly setup?: { readonly key: string; readonly label: string };

@@ -27,6 +27,7 @@
     "@corvi/scripts-and-prompts": "workspace:*",
     "@corvi/shell": "workspace:*",
     "@corvi/terminals": "workspace:*",
+    "@corvi/workers": "workspace:*",
     "@corvi/workflows": "workspace:*",
     "effect": "catalog:",
     "ws": "^8.23.1"

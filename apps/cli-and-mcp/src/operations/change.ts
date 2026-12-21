@@ -181,7 +181,9 @@ export const changePhase = operation({
 
 const repositoryLine = (state: RepoStateDto): string => {
   const branch = state.branch.kind === "existing" ? `existing:${state.branch.name}` : state.branch.kind;
-  return [state.name, state.location, branch, state.base ?? "-", state.target ?? "-"].join("\t");
+  // A new checkout says which kind it is; one that names none is a worktree.
+  const checkout = state.location === "new" ? (state.kind ?? "worktree") : state.location;
+  return [state.name, checkout, branch, state.base ?? "-", state.target ?? "-"].join("\t");
 };
 
 export const changeRepositoryList = operation({
@@ -202,6 +204,7 @@ const currentSpecs = (states: readonly RepoStateDto[]): CheckoutSpecDto[] =>
   states.map((state) => ({
     path: state.path,
     location: state.location,
+    ...(state.kind === undefined ? {} : { kind: state.kind }),
     branch: state.branch,
     ...(state.base === undefined ? {} : { base: state.base }),
     ...(state.target === undefined ? {} : { target: state.target }),
@@ -242,7 +245,11 @@ export const changeRepositoryAdd = operation({
       description: "the repository's path (relative to the working directory)",
     }),
     location: Schema.optionalKey(Schema.Literals(["new", "original"])).annotate({
-      description: "new: a worktree Corvi owns (the default); original: the repository's own checkout",
+      description: "new: a checkout Corvi owns (the default); original: the repository's own checkout",
+    }),
+    kind: Schema.optionalKey(Schema.Literals(["clone", "worktree"])).annotate({
+      description:
+        "with location new. clone: a whole repository of its own (the default); worktree: one linked to the repository, sharing its branches",
     }),
     branch: Schema.optionalKey(Schema.Literals(["change", "current", "existing"])).annotate({
       description:
@@ -270,6 +277,9 @@ export const changeRepositoryAdd = operation({
     if ((params.location ?? "new") === "new" && branchKind === "current") {
       return "a new worktree cannot use the branch a source checkout has checked out";
     }
+    if (params.location === "original" && params.kind !== undefined) {
+      return `${name("kind")} only goes with ${name("location")} new`;
+    }
     return undefined;
   },
   run: async (context, params) => {
@@ -281,6 +291,7 @@ export const changeRepositoryAdd = operation({
     const spec: CheckoutSpecDto = {
       path,
       location,
+      ...(location === "new" ? { kind: params.kind ?? "clone" } : {}),
       branch:
         branchKind === "existing"
           ? { kind: "existing", name: (params.branchName ?? "").trim() }

@@ -55,6 +55,7 @@ export default tseslint.config(
       "apps/web/**/*.{ts,tsx}",
       "apps/desktop/**/*.{ts,tsx}",
       "apps/cli-and-mcp/**/*.{ts,tsx}",
+      "apps/worker/**/*.{ts,tsx}",
       "integrations/**/*.{ts,tsx}",
       "scripts/**/*.ts",
       "tests/**/*.{ts,tsx}",

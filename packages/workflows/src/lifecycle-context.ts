@@ -11,6 +11,7 @@ import { ChangeRepositories } from "@corvi/changes/repositories";
 import type { ChangeFormatTooNew, ChangeStoreError } from "@corvi/changes/errors";
 import { OperationProgress, type OperationStep } from "@corvi/changes/progress";
 import { checkoutLocationOf } from "@corvi/changes/rules";
+import { isCloneCheckout } from "@corvi/contracts/changes";
 import type { Change, ChangeId, Repository, RepositoryRef } from "@corvi/contracts/changes";
 import { AbsolutePath, trimTrailingSeparators } from "@corvi/contracts/paths";
 import { CheckoutError, Repositories, type BranchCleanup } from "@corvi/repositories";
@@ -84,8 +85,14 @@ export const makeLifecycleContext = Effect.gen(function* () {
       }),
     );
 
-  const removeCheckout = (worktree: AbsolutePath): Effect.Effect<void, CheckoutError> =>
-    repositories.removeWorktree({ worktree, force: true }).pipe(
+  /** Take a change's checkout away: a worktree is removed from its repository; a clone first puts
+   * its branches into the repository it came from, so the commits survive either way. */
+  const removeCheckout = (change: Change, link: Repository): Effect.Effect<void, CheckoutError> => {
+    const worktree = AbsolutePath.make(checkoutLocationOf(change, link));
+    const removal = isCloneCheckout(link)
+      ? Effect.asVoid(repositories.removeClone({ clone: worktree }))
+      : repositories.removeWorktree({ worktree, force: true });
+    return removal.pipe(
       Effect.mapError((error) =>
         error._tag === "NotARepository"
           ? new CheckoutError({
@@ -96,6 +103,7 @@ export const makeLifecycleContext = Effect.gen(function* () {
           : error,
       ),
     );
+  };
 
   const cleanupBranch = (change: Change, link: Repository): Effect.Effect<BranchCleanup, CheckoutError> =>
     repositories

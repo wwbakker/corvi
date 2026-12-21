@@ -2,6 +2,7 @@
  * that prints what it is given. It is the proof that adding a harness is adding its implementation
  * to a registry, and nothing else. */
 import type { HarnessImplementation } from "../../src/harnesses/index.ts";
+import { Effect } from "effect";
 import { shellWord } from "../../src/harnesses/index.ts";
 
 export const echo: HarnessImplementation = {
@@ -27,6 +28,8 @@ export const echo: HarnessImplementation = {
   profileVariables: (fields): Readonly<Record<string, string>> =>
     fields.model === undefined ? {} : { ECHO_HARNESS_MODEL: fields.model },
   turns: "typed-into-pane",
+  stateOnMachine: (_env, home) => ({ paths: [`${home}/.echo`], variables: {} }),
+  stateAway: () => Effect.succeed("none"),
   transcripts: "none",
   profile: { program: "echo-harness", sections: false, instructions: false, efforts: ["loud", "quiet"] },
   takesModel: true,

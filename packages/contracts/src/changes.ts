@@ -51,6 +51,20 @@ export type DirectoryName = typeof DirectoryName.Type;
 export const CheckoutLocation = Schema.Literals(["new", "original"]);
 export type CheckoutLocation = typeof CheckoutLocation.Type;
 
+/** What a checkout Corvi owns (`new`) is: a worktree linked to the source repository, sharing its
+ * refs and objects, or a clone of it that is a whole repository on its own and so can live on
+ * another machine. Absent is a worktree, which is all there was before clones. It says nothing
+ * about an `original` checkout. */
+export const CheckoutKind = Schema.Literals(["worktree", "clone"]);
+export type CheckoutKind = typeof CheckoutKind.Type;
+
+/** Whether a checkout is a clone: the change's branch, its remote refs and its history are then
+ * the checkout's own, and the source repository knows nothing of them until they are returned. */
+export const isCloneCheckout = (spec: {
+  readonly location: CheckoutLocation;
+  readonly kind?: CheckoutKind | undefined;
+}): boolean => spec.location === "new" && spec.kind === "clone";
+
 /** Which branch a checkout uses: the change's own (created from `base` when missing, attached
  * when present), the branch the checkout has right now (adopted untouched), or an existing
  * branch by name (attached or switched to; never created). */
@@ -67,6 +81,7 @@ export class Repository extends Schema.Class<Repository>("Repository")({
   directoryName: DirectoryName,
   originalLocation: Schema.String,
   location: CheckoutLocation,
+  kind: Schema.optional(CheckoutKind),
   branch: BranchPlan,
   /** Where a `change` branch starts; only meaningful for that branch kind. */
   base: Schema.optional(Schema.String),
@@ -99,6 +114,7 @@ export type AddRepositoryInput = {
    * component, so re-reading a record yields the same links every time. */
   readonly originalLocation: string;
   readonly location: CheckoutLocation;
+  readonly kind?: CheckoutKind;
   readonly branch: BranchPlan;
   readonly base?: string;
   readonly target?: string;

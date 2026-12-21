@@ -18,14 +18,26 @@
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { connect, type Socket } from "node:net";
+import type { Duplex } from "node:stream";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { NO_SUCH_SESSION, PROTOCOL, type Owner, type SessionInfo } from "../protocol.ts";
+import {
+  BACKEND_UNAVAILABLE,
+  NO_SUCH_SESSION,
+  PROTOCOL,
+  PROTOCOL_WITH_ENV,
+  type Backend,
+  type Owner,
+  type SessionContainer,
+  type SessionEnvironment,
+  type SessionInfo,
+  type WorkerFacts,
+} from "../protocol.ts";
 import { identityOf, mismatches, type HostIdentity, type HostMismatch } from "./host-identity.ts";
 
 export { PROTOCOL };
 export type HostOwner = Owner;
-export type { SessionInfo };
+export type { Backend, SessionEnvironment, SessionInfo, WorkerFacts };
 
 export type EnsureOptions = {
   readonly socket: string;
@@ -95,8 +107,26 @@ export class SessionNotFoundError extends Error {
   }
 }
 
+/** The host cannot run a session on the backend it was asked for. */
+export class BackendUnavailableError extends Error {
+  readonly backend: Backend;
+
+  constructor(backend: Backend, message: string) {
+    super(message);
+    this.backend = backend;
+    this.name = "BackendUnavailableError";
+  }
+}
+
+/** What a host from before workers said about themselves is: the machine this client runs on,
+ * since such a host is only ever this machine's, and the one backend there was. */
+const FACTS_BEFORE_WORKERS: WorkerFacts = {
+  labels: { os: process.platform, arch: process.arch },
+  backends: ["host"],
+};
+
 export class HostClient {
-  private readonly socket: Socket;
+  private readonly socket: Duplex;
   private nextId = 0;
   private readonly pending = new Map<
     number,
@@ -118,10 +148,12 @@ export class HostClient {
   private readonly activeIncarnation = new Map<string, number>();
   private buffer = "";
   private closed = false;
+  /** The protocol the host speaks, as its welcome said. */
+  private protocol = PROTOCOL;
   /** Who is behind on what this connection delivered; it is not read while anyone is. */
   private readonly readingPausedBy = new Set<string>();
 
-  private constructor(socket: Socket) {
+  private constructor(socket: Duplex) {
     this.socket = socket;
     socket.setEncoding("utf8");
     socket.on("data", (chunk: string) => this.receive(chunk));
@@ -132,6 +164,20 @@ export class HostClient {
       this.closed = true;
       this.rejectPending(new Error("the host connection closed"));
     });
+  }
+
+  /** A client over a connection that is already the host's and already let in: a worker on
+   * another machine dials the server and says hello to its own host before it joins the two. The
+   * host is asked what it is, so the client speaks its protocol. */
+  static async over(stream: Duplex): Promise<HostClient> {
+    const client = new HostClient(stream);
+    try {
+      await client.describe();
+      return client;
+    } catch (error) {
+      client.close();
+      throw error;
+    }
   }
 
   /** Whether the connection has closed. A cached client is discarded when this is true. */
@@ -220,8 +266,21 @@ export class HostClient {
     });
   }
 
+  /** Say where Corvi's API is now, for the API sockets of the worker's sessions. */
+  async api(target: string): Promise<void> {
+    expectOk(await this.call({ type: "host.api", target }), "host.api");
+  }
+
   async info(): Promise<HostOwner> {
-    return expectOk(await this.call({ type: "host.info" }), "host.info").owner as HostOwner;
+    return (await this.describe()).owner;
+  }
+
+  /** The host's ownership record and what it is as a worker. */
+  async describe(): Promise<{ readonly owner: HostOwner; readonly worker: WorkerFacts }> {
+    const reply = expectOk(await this.call({ type: "host.info" }), "host.info");
+    const owner = reply.owner as HostOwner;
+    this.protocol = owner.protocol;
+    return { owner, worker: (reply.worker as WorkerFacts | undefined) ?? FACTS_BEFORE_WORKERS };
   }
 
   async open(
@@ -231,26 +290,48 @@ export class HostClient {
       command?: string[];
       cols?: number;
       rows?: number;
-      env?: Record<string, string>;
+      environment?: SessionEnvironment;
+      backend?: Backend;
+      /** What a `container` session runs in. */
+      container?: SessionContainer;
       metadata?: Record<string, string>;
     },
   ): Promise<{ opened: boolean; incarnation: number }> {
-    const reply = expectOk(
-      await this.call({
-        type: "session.open",
-        id,
-        cwd: options.cwd,
-        command: options.command,
-        cols: options.cols ?? 80,
-        rows: options.rows ?? 24,
-        env: options.env,
-        metadata: options.metadata,
-      }),
-      `open ${id}`,
-    );
+    const backend = options.backend ?? "host";
+    const answer = await this.call({
+      type: "session.open",
+      id,
+      cwd: options.cwd,
+      command: options.command,
+      cols: options.cols ?? 80,
+      rows: options.rows ?? 24,
+      ...this.environmentFields(options.environment, backend),
+      ...(options.container !== undefined ? { container: options.container } : {}),
+      metadata: options.metadata,
+    });
+    if (answer.type === "error" && answer.code === BACKEND_UNAVAILABLE)
+      throw new BackendUnavailableError(backend, String(answer.message));
+    const reply = expectOk(answer, `open ${id}`);
     const incarnation = typeof reply.incarnation === "number" ? reply.incarnation : 0;
     this.activeIncarnation.set(id, incarnation);
     return { opened: Boolean(reply.opened), incarnation };
+  }
+
+  /** The environment and backend as the host's protocol states them. A host from before
+   * `environment` takes the whole environment as `env` and knows one backend; what it cannot be
+   * asked for is refused here, since it would ignore the field and open the session anyway. This
+   * is a migration: remove it with `PROTOCOL_WITH_ENV` once no such host can still be running. */
+  private environmentFields(
+    environment: SessionEnvironment | undefined,
+    backend: Backend,
+  ): Record<string, unknown> {
+    if (this.protocol > PROTOCOL_WITH_ENV) return { environment, backend };
+    if (backend !== "host")
+      throw new BackendUnavailableError(backend, `this terminal host is too old for a ${backend} backend`);
+    if (environment === undefined) return {};
+    if (environment.inherit)
+      throw new Error("this terminal host is too old to open a session on its own environment");
+    return { env: environment.set };
   }
 
   /** Attach, resuming from `since` (default: the highest offset this connection has seen for the
@@ -381,6 +462,9 @@ export class HostClient {
       const token = readFileSync(`${socketPath}.token`, "utf8").trim();
       const reply = await client.call({ type: "hello", token });
       if (reply.type === "error") throw new Error(`host refused the handshake: ${String(reply.message)}`);
+      // The welcome names the host, so a client that never asks for `info` still speaks its protocol.
+      const owner = reply.owner as Partial<HostOwner> | undefined;
+      if (typeof owner?.protocol === "number") client.protocol = owner.protocol;
       return client;
     } catch (error) {
       // A failed handshake must not leave the socket open (the retry loop would leak one per try).
@@ -405,14 +489,18 @@ const connectAndInfo = async (socketPath: string): Promise<{ client: HostClient;
 const hostScript = fileURLToPath(new URL("./host/main.ts", import.meta.url));
 
 /** The host entry as a command line names it: this package's `host/main.ts`, from whichever
- * checkout started it, and the server's `src/terminals/host/main.ts` from before the host moved
- * into this package. A host started from either is a host: it speaks the same protocol and the
- * server adopts it through its socket. The proof that a pid is *our* host is the socket path in
+ * checkout started it, and the two places it was before: `@corvi/terminals` and, earlier, the
+ * server's `src/terminals/host/main.ts`. A host started from any of them is a host: it speaks the
+ * same protocol and the server adopts it through its socket. The proof that a pid is *our* host is the socket path in
  * the same command line; the entry only says the process is a host at all. Accepting any of them
  * keeps a host that is briefly unresponsive from reading as unverified, having its records
- * removed, and being orphaned beside a second host. The second entry is a migration: remove it
- * once no host started before the move can still be running. */
-const HOST_ENTRIES = ["/terminals/src/node/host/main.ts", "/src/terminals/host/main.ts"] as const;
+ * removed, and being orphaned beside a second host. The older entries are a migration: remove
+ * them once no host started before the moves can still be running. */
+const HOST_ENTRIES = [
+  "/workers/src/node/host/main.ts",
+  "/terminals/src/node/host/main.ts",
+  "/src/terminals/host/main.ts",
+] as const;
 
 /** Read the owner record, whether or not the process is still there. */
 const readOwner = (socketPath: string): HostOwner | undefined => {
