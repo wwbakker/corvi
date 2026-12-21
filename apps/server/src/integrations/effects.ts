@@ -1,11 +1,13 @@
 import { Effect, Result } from "effect";
 import { isFinished, type Change } from "@corvi/changes/record";
-import type { WidgetDto as Widget, WidgetItemDto as WidgetItem } from "@corvi/contracts/api";
+import type { PageInfoDto, WidgetDto as Widget, WidgetItemDto as WidgetItem } from "@corvi/contracts/api";
+import type { Workspace } from "@corvi/configuration/config";
 import { workspaceOf } from "../workspace/server/index.ts";
 import { messageOf } from "../capabilities/effect/support.ts";
 import { BadRequestError } from "@corvi/contracts/errors";
 import { capabilitiesLayer } from "./services.ts";
 import type { Capabilities } from "./api/capabilities.ts";
+import { pagesFor } from "./selectors.ts";
 import type { Card } from "../integrations/types.ts";
 
 /**
@@ -101,6 +103,23 @@ export const runCard = (
       ? card.run(change, action, arg)
       : Effect.fail(new BadRequestError({ message: `${card.title} has no actions` })),
     name,
+  );
+
+/** The pages of a workspace as the browser is told of them: each that can say whether it is empty
+ * is asked. */
+export const pageInfosFor = (workspace: Workspace): Effect.Effect<PageInfoDto[]> =>
+  Effect.forEach(
+    pagesFor(workspace),
+    ({ id, title, extension, isEmpty }): Effect.Effect<PageInfoDto> =>
+      isEmpty === undefined
+        ? Effect.succeed({ id, title, extension })
+        : Effect.map(Effect.provide(isEmpty, capabilitiesLayer(workspace, extension)), (empty) => ({
+            id,
+            title,
+            extension,
+            empty,
+          })),
+    { concurrency: "unbounded" },
   );
 
 /** The widget's `integration` field is the identity the browser knows the card by — the

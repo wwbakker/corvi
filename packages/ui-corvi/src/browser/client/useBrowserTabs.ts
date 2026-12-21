@@ -1,12 +1,15 @@
 /** A change's browser tabs as the page holds them: read when the change opens, read again whenever
  * its server says `browser` (an agent opened one, another device renamed one), and replaced by the
  * answer of every change this page makes itself, so nothing waits for the event to come round. */
+import type { EventNameDto } from "@corvi/contracts/events";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChangeId } from "@corvi/contracts/changes";
 import type { BrowserTabDto } from "@corvi/contracts/browser";
 import type { CorviClient } from "@corvi/client";
 
-import { useServerEvent } from "../../app-root/events.ts";
+import { useSourceEvents } from "../../app-root/events.ts";
+
+const TABS_EVENTS: readonly EventNameDto[] = ["browser"];
 
 export type BrowserTabs = {
   readonly tabs: readonly BrowserTabDto[];
@@ -72,27 +75,7 @@ export function useBrowserTabs({
     setTabs((now) => now.map((one) => (one.id === tab.id ? tab : one)));
   }, []);
 
-  useServerEvent(
-    "browser",
-    useCallback(() => {
-      if (source === "") reload();
-    }, [source, reload]),
-  );
-  useServerEvent(
-    "source",
-    useCallback(
-      (raw: string) => {
-        if (source === "") return;
-        try {
-          const envelope = JSON.parse(raw) as { source?: string; event?: string };
-          if (envelope.source === source && envelope.event === "browser") reload();
-        } catch {
-          // An envelope that does not parse names no source: nothing to reload.
-        }
-      },
-      [source, reload],
-    ),
-  );
+  useSourceEvents(source, TABS_EVENTS, reload);
 
   return { tabs, known, apply, replace, reload };
 }

@@ -1,5 +1,5 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { rm, realpath } from "node:fs/promises";
+import { mkdir, rm, realpath } from "node:fs/promises";
 import { join, basename } from "node:path";
 import { Effect } from "effect";
 import { createChange, changeDir, readChange } from "../src/change/server/index.ts";
@@ -7,9 +7,16 @@ import { checkoutFor } from "../src/change/checkouts.ts";
 import { provisionRepositories } from "../src/change/provisioning.ts";
 import { dispatchIntegrationRoute } from "../src/integrations/index.ts";
 import { serverRequest } from "../src/capabilities/request.ts";
+import { integrationRoutes } from "../src/integrations/routes.ts";
+import { capabilitiesLayer } from "../src/integrations/services.ts";
+import leftoversIntegration from "../src/integrations/leftovers/index.ts";
+import { workspaceById } from "../src/workspace/server/index.ts";
+import { Bus } from "@corvi/contracts/capabilities";
+import type { PagesResponseDto } from "@corvi/contracts/api";
 import type { Leftover } from "@corvi/contracts/integrations/leftovers";
 import {
   archiveViaStore,
+  callGuarded,
   checkoutsOf,
   commitIn,
   runEffect,
@@ -112,4 +119,44 @@ test("deleting a leftover with a clone in it puts the clone's commits into its r
   expect((await runSh(["git", "log", "-1", "--format=%s", "PROJ-CLONE-LEFT-x"], repo)).stdout).toBe(
     "work only the clone has",
   );
+});
+
+test("the page list says whether anything is left behind", async () => {
+  const pages = async (): Promise<PagesResponseDto["pages"]> =>
+    ((await (await callGuarded(integrationRoutes, "GET", "/api/pages")).json()) as PagesResponseDto).pages;
+  const leftoversPage = async (): Promise<unknown> => (await pages()).find(({ id }) => id === "leftovers");
+  const page = { id: "leftovers", title: "Leftovers", extension: "leftovers" };
+  // An active change's directory is not a leftover.
+  const active = await runEffect(createChange({ id: "PROJ-PAGES", checkouts: checkoutsOf([repo]) }));
+  expect(await leftoversPage()).toEqual({ ...page, empty: true });
+  // A page that says nothing about itself is passed on as it is.
+  expect((await pages()).find(({ id }) => id === "azure-devops")).not.toHaveProperty("empty");
+
+  const abandoned = join(changeDir(active), "..", "PROJ-ABANDONED");
+  await mkdir(abandoned);
+  expect(await leftoversPage()).toEqual({ ...page, empty: false });
+
+  expect((await remove("PROJ-ABANDONED")).status).toBe(200);
+  expect(await leftoversPage()).toEqual({ ...page, empty: true });
+});
+test("deleting a leftover tells every open page, and a refused delete does not", async () => {
+  const change = await runEffect(createChange({ id: "PROJ-NEWS", checkouts: checkoutsOf([repo]) }));
+  await mkdir(join(changeDir(change), "..", "PROJ-NEWS-LEFT"));
+  const { handler } = leftoversIntegration.routes.find(({ method }) => method === "DELETE")!;
+  const announcedBy = async (name: string): Promise<string[]> => {
+    const announced: string[] = [];
+    await Effect.runPromise(
+      Effect.exit(
+        handler(new Request("http://localhost"), { name }).pipe(
+          Effect.provideService(Bus, {
+            announce: (event) => Effect.sync(() => void announced.push(event)),
+          }),
+          Effect.provide(capabilitiesLayer(workspaceById(), "leftovers")),
+        ),
+      ),
+    );
+    return announced;
+  };
+  expect(await announcedBy(change.id)).toEqual([]);
+  expect(await announcedBy("PROJ-NEWS-LEFT")).toEqual(["changes"]);
 });

@@ -1,10 +1,15 @@
-import { type JSX, useEffect, useState } from "react";
+import { type JSX, useCallback, useEffect, useRef, useState } from "react";
 import { Schema } from "effect";
-import { useWorkspaceWireClient } from "../../app-root/sources/sources.ts";
+import type { EventNameDto } from "@corvi/contracts/events";
+import { useSourceEvents } from "../../app-root/events.ts";
+import { useWorkspaceSource, useWorkspaceWireClient } from "../../app-root/sources/sources.ts";
 import type { PageComponent, PageProps } from "../client.tsx";
 import { LeftoverSchema, type Leftover } from "@corvi/contracts/integrations/leftovers";
 
 const leftoversSchema = Schema.mutable(Schema.Array(LeftoverSchema));
+
+/** What can change what is left behind: a change that ends, or a delete in any window. */
+const LEFTOVERS_EVENTS: readonly EventNameDto[] = ["changes"];
 
 const size = (kb: number): string =>
   kb >= 1024 * 1024
@@ -26,20 +31,34 @@ export function LeftoversPage({ workspace }: PageProps): JSX.Element {
   // The page's routes live on the server that hosts the workspace: the local origin, or the
   // selected remote workspace's server through the gateway.
   const wire = useWorkspaceWireClient();
+  const source = useWorkspaceSource();
   const [leftovers, setLeftovers] = useState<Leftover[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const error = removeError ?? loadError;
+  // The newest answer wins: a read asked before a delete must not put the deleted one back.
+  const loadSeq = useRef(0);
 
   // The page exists per workspace, so the request says which one it is being read as.
   const query = workspace ? `?workspace=${encodeURIComponent(workspace)}` : "";
 
-  useEffect(() => {
+  const load = useCallback((): void => {
+    const seq = ++loadSeq.current;
     wire
       .request("GET", `/ext/leftovers/list${query}`, leftoversSchema)
-      .then(setLeftovers)
-      .catch((e: Error) => setError(e.message));
+      .then((found) => {
+        if (seq !== loadSeq.current) return;
+        setLeftovers(found);
+        setLoadError(null);
+      })
+      .catch((e: Error) => {
+        if (seq === loadSeq.current) setLoadError(e.message);
+      });
   }, [query, wire]);
+  useEffect(load, [load]);
+  useSourceEvents(source, LEFTOVERS_EVENTS, load);
 
   const remove = (leftover: Leftover): void => {
     const name = leftover.name;
@@ -52,10 +71,15 @@ export function LeftoversPage({ workspace }: PageProps): JSX.Element {
       return;
     }
     setBusy(name);
+    setRemoveError(null);
     wire
       .request("DELETE", `/ext/leftovers/list/${encodeURIComponent(name)}${query}`, leftoversSchema)
-      .then(setLeftovers)
-      .catch((e: Error) => setError(e.message))
+      .then((left) => {
+        loadSeq.current += 1;
+        setLeftovers(left);
+        setLoadError(null);
+      })
+      .catch((e: Error) => setRemoveError(e.message))
       .finally(() => setBusy(null));
   };
 

@@ -50,5 +50,5 @@ export {
   type PageInfo,
   type WizardStepInfo,
 } from "./selectors.ts";
-export { repoStatusOf, runCard, statusOne } from "./effects.ts";
+export { pageInfosFor, repoStatusOf, runCard, statusOne } from "./effects.ts";
 export { dispatchIntegrationRoute } from "./dispatch.ts";

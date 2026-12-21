@@ -55,6 +55,8 @@ export type FakeCorvi = {
   /** Send a server event to every page listening on `/api/events`. A remote workspace's event
    * arrives as the local server relays it: `source`, with a `SourceEventDto` as its data. */
   readonly push: (event: string, data?: string) => void;
+  /** End every open event stream, as a lost connection does: the page reconnects by itself. */
+  readonly dropStreams: () => void;
   /** Back to the defaults, with no requests recorded. */
   readonly reset: () => void;
   readonly stop: () => Promise<void>;
@@ -152,6 +154,16 @@ export const startFakeCorvi = (bundle: string): FakeCorvi => {
           stream.enqueue(frame);
         } catch {
           streams.delete(stream);
+        }
+      }
+    },
+    dropStreams: () => {
+      for (const stream of streams) {
+        streams.delete(stream);
+        try {
+          stream.close();
+        } catch {
+          // Already closed by the page.
         }
       }
     },
