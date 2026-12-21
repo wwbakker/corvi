@@ -26,6 +26,9 @@ export type RemoteHome = {
   readonly clones: readonly string[];
   /** What `PLAN.md` was when it was sent, to tell which side changed it since. */
   readonly planSent?: string;
+  /** The harnesses whose state is there with it (`./agentState.ts`), and for each the files both
+   * machines may write, by their place in that state, as they were when last the same on both. */
+  readonly agents?: Readonly<Record<string, { readonly followed: Readonly<Record<string, string>> }>>;
 };
 
 const homesFile = (): string => join(stateDir(), "worker-homes.json");

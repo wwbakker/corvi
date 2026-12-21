@@ -789,11 +789,23 @@ server, and what was done on the worker since is lost. **Revoke** cuts a worker 
 does the same for its changes. Sessions still running on a revoked worker are not stopped by this:
 stop them on that machine.
 
+**An agent there runs as it does here.** A Claude Code agent or subagent opened on a worker of
+another machine gets the server machine's login, its global file, and your own `settings.json`,
+`CLAUDE.md`, agents, commands, skills and rules, copied into a directory under the worker's root;
+the worker machine's own login is never used. The change's earlier conversations go with it and
+what is said there comes back with the checkouts, so a session is resumed on whichever machine
+the change is on. Plugins installed in Claude Code on the server's machine do not go, and a hook
+in your settings that names a file of this machine will not find it there. When Claude Code
+renews its login on either machine, the other gets the renewed one within half a minute; if both
+renew at once, log in again on the server's machine. The copy on the worker is removed when the
+checkouts return. A server on macOS keeps the login in the keychain, which is not carried: the
+agent there asks you to log in.
+
 What a worker on another machine does not do yet:
 
-- **Agents and subagents.** An agent runs with the login and profile of the change's workspace, and
-  those are not delivered to another machine yet. An agent asked for there is refused; the worker's
-  own login is never used instead. Shells and scripts run there.
+- **Agents other than Claude Code.** pi, opencode and Antigravity keep their state where Corvi
+  cannot give it to another machine yet: an agent or subagent on one of them is refused there.
+  Shells and scripts run there.
 - **Containers.** A container on a worker of another machine is refused.
 - **Paths in a script's text.** `{checkout}` and the other paths a script or prompt is rendered
   with name the server's directories. In a session there, use `$CORVI_CHANGE_DIR`, which is the

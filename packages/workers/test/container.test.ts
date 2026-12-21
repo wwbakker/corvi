@@ -453,7 +453,9 @@ describe("a session in a container of the machine's own runtime", () => {
     "writes a file the worker's user owns, and reaches the API through its socket",
     async () => {
       const fixture = await openHost(machineRuntime);
-      const api = createServer((incoming, response) => response.end(`asked ${incoming.url ?? ""}`));
+      const api = createServer((incoming, response) =>
+        response.writeHead(200, { "content-type": "text/plain" }).end(`asked ${incoming.url ?? ""}`),
+      );
       await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
       try {
         const address = api.address();

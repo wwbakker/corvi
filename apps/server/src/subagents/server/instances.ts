@@ -17,7 +17,7 @@
  * when the reply settles.
  */
 
-import { mergeTargets } from "@corvi/contracts/runners";
+import { LOCAL_WORKER, mergeTargets } from "@corvi/contracts/runners";
 import { workspaceOf } from "../../workspace/server/index.ts";
 import { currentAvailabilityInputs, refuseDisabled } from "../../harnesses/server/availability.ts";
 import { Effect, Result, Semaphore } from "effect";
@@ -419,8 +419,12 @@ const startWindow: SubagentLauncher = (change, record) =>
       catch: (error) =>
         new BadRequestError({ message: error instanceof Error ? error.message : String(error) }),
     });
+    // Nor is this machine's PATH another machine's: the worker there has the program or the pane
+    // says it does not.
     const missing =
-      placement.backend === "host" ? harnessProgramProblem(implementation, paneEnvironment.PATH) : undefined;
+      placement.backend === "host" && placement.worker === LOCAL_WORKER
+        ? harnessProgramProblem(implementation, paneEnvironment.PATH)
+        : undefined;
     if (missing !== undefined) return yield* new BadRequestError({ message: missing });
     const prompt = yield* launchPrompt(changeDirPath, record);
     const { cwd, command } = subagentLaunch(changeDirPath, record, prompt?.body);
@@ -433,6 +437,7 @@ const startWindow: SubagentLauncher = (change, record) =>
       command: withWarningsLine(command, harness.warningsLine),
       env: harness.env,
       harness: harness.key,
+      on: implementation.id,
       placement,
     }).pipe(
       Effect.mapError((failure) => new BadRequestError({ message: failure.message })),

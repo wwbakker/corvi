@@ -10,7 +10,8 @@
  *
  * What travels is each clone as git sees it (tracked and untracked files and `.git`, never what
  * git ignores), and the change's own top-level files (its plan, its record) for the session to
- * read. Of those only `PLAN.md` comes back.
+ * read. Of those only `PLAN.md` comes back. An agent's state goes when one is opened there, and
+ * comes back with the checkouts (`./agentState.ts`).
  *
  * Which changes are away is in `./homes.ts`, and on each checkout's spec in the change's record
  * (`home`).
@@ -35,6 +36,7 @@ import { packedDirectory, unpackDirectory, type RemoteEntry, type RpcPeer } from
 import { announce } from "../../capabilities/bus.ts";
 import { changeDir, readChange, writeChange } from "../../change/server/index.ts";
 import { changeOwner, ownerKey, sessionOwnerKey } from "../../terminals/server/owner.ts";
+import { followLogins, removeAgentState, returnAgentState } from "./agentState.ts";
 import { setHomeBringer } from "./homes.ts";
 import { readHomes, remoteHomeOf, writeHomes, type RemoteHome } from "./homes.ts";
 
@@ -193,6 +195,10 @@ const toServer = async (change: Change, home: RemoteHome): Promise<void> => {
   const peer = workerFiles(home.worker);
   const step = (text: string): void =>
     say({ change: change.id, from: home.worker, to: LOCAL_WORKER, step: text });
+  if (home.agents !== undefined) {
+    step("the agents' conversations");
+    await returnAgentState(peer, change.id, home);
+  }
   for (const name of home.clones) {
     step(name);
     const incoming = received();
@@ -224,6 +230,7 @@ const toServer = async (change: Change, home: RemoteHome): Promise<void> => {
   await writeHomeInRecord(change.id, undefined);
   // What is left there is a copy nobody will write: removed, so the next handover starts clean.
   await peer.call("fs.remove", { path: home.remoteDir }).catch(() => undefined);
+  await removeAgentState(change.id, home);
 };
 
 const queued = new Map<string, Promise<unknown>>();
@@ -286,7 +293,9 @@ export const giveUpWorker = async (worker: WorkerId): Promise<readonly string[]>
   for (const changeId of new Set([...Object.keys(readHomes()), ...moving.keys()])) {
     await inTurn(changeId, async () => {
       const all = readHomes();
-      if (all[changeId]?.worker !== worker) return;
+      const home = all[changeId];
+      if (home?.worker !== worker) return;
+      if (workerConnected(worker)) await removeAgentState(changeId, home);
       const { [changeId]: _gone, ...rest } = all;
       writeHomes(rest);
       await writeHomeInRecord(changeId, undefined);
@@ -336,8 +345,32 @@ export const returnIdleHomes = async (): Promise<void> => {
   }
 };
 
+/** One look at the logins of the changes that are away with an agent: see `followLogins`. */
+const followLoginsAway = async (): Promise<void> => {
+  for (const [changeId, listed] of Object.entries(readHomes())) {
+    if (listed.agents === undefined) continue;
+    await inTurn(changeId, async () => {
+      const home = remoteHomeOf(changeId);
+      if (home?.agents === undefined || !workerConnected(home.worker)) return;
+      await followLogins(changeId, home);
+    }).catch((error: unknown) =>
+      console.error(`${changeId}: its agents' logins could not be compared with the worker's:`, error),
+    );
+  }
+};
+
+/** A login is looked at every this many looks: a program renews one hours apart. */
+const LOGIN_EVERY = 10;
+let looks = 0;
+
+const look = async (): Promise<void> => {
+  looks += 1;
+  if (looks % LOGIN_EVERY === 0) await followLoginsAway();
+  await returnIdleHomes();
+};
+
 /** The look, every few seconds for as long as the server runs. */
-export const keepHomes: Effect.Effect<void> = Effect.tryPromise(returnIdleHomes).pipe(
+export const keepHomes: Effect.Effect<void> = Effect.tryPromise(look).pipe(
   Effect.ignore,
   Effect.repeat(Schedule.spaced("3 seconds")),
   Effect.asVoid,

@@ -17,6 +17,13 @@ import { Effect } from "effect";
 
 import type { HarnessImplementation, PaneTools } from "@corvi/agents/harnesses";
 import { pastable, shellWord, firstMessageWord, variablesSet } from "@corvi/agents/harnesses";
+import { relocateSessionFiles } from "@corvi/agents/node";
+import { claudeGlobalConfigFile } from "../trustModel.ts";
+import {
+  claudeProjectDirectoryName,
+  claudeProjectDirectoryPrefix,
+  claudeSessionCwd,
+} from "../transcriptFormat.ts";
 import { CLAUDE_PLUGIN_DIRS_ENV, claudePluginDirs, corviSkillsPluginManifest } from "./plugin.ts";
 import { claudeAccountEnvironment, trustClaudeDirectory } from "./trust.ts";
 import {
@@ -123,6 +130,47 @@ export const claude: HarnessImplementation = {
       : [join(home, ".claude"), join(home, ".claude.json")],
     variables: variablesSet(env, ["CLAUDE_CONFIG_DIR"]),
   }),
+  // The configuration of the account claude runs as here, in one directory there: its login, its
+  // global file (which holds the account and what is trusted), the user's own settings, memory,
+  // agents, commands, skills and rules. Its plugins stay: their records name this machine's paths.
+  stateAway: (env, home) =>
+    Effect.map(
+      claudeAccountEnvironment(env).pipe(
+        Effect.catchTag("ClaudeAccountError", (error) =>
+          Effect.sync(() => {
+            console.error(`could not look up claude's account for its state: ${error.message}`);
+            return env;
+          }),
+        ),
+      ),
+      (account) => {
+        const config = account.CLAUDE_CONFIG_DIR || join(home, ".claude");
+        return {
+          carried: [
+            { from: claudeGlobalConfigFile(account, home), as: ".claude.json" },
+            { from: join(config, ".credentials.json"), as: ".credentials.json", follows: true },
+            ...["settings.json", "CLAUDE.md", "agents", "commands", "skills", "rules"].map((name) => ({
+              from: join(config, name),
+              as: name,
+            })),
+          ],
+          variables: (dir) => ({ CLAUDE_CONFIG_DIR: dir }),
+          sessions: {
+            root: join(config, "projects"),
+            as: "projects",
+            copy: ({ from, to }) =>
+              relocateSessionFiles({
+                from,
+                to,
+                prefixOf: claudeProjectDirectoryPrefix,
+                folderOf: claudeProjectDirectoryName,
+                cwdOf: claudeSessionCwd,
+                extension: ".jsonl",
+              }),
+          },
+        };
+      },
+    ),
   // Asked with the environment a pane's claude gets, as the trust for its directory is.
   transcripts: {
     copies: claudeTranscriptCopies,

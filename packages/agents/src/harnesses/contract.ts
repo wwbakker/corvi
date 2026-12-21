@@ -185,6 +185,44 @@ export const variablesSet = (
     }),
   );
 
+/** A program's state as a directory on another machine holds it: see
+ * `HarnessImplementation.stateAway`. */
+export type AwayState = {
+  /** What of this machine's state goes with the program: its login and its settings, never every
+   * session it ever had. One that is not there is left out. */
+  readonly carried: readonly AwayEntry[];
+  /** The variables that make the program keep its state in `dir`. */
+  readonly variables: (dir: string) => Readonly<Record<string, string>>;
+  /** Its sessions, which go with a change and come back with it; `"stay"` for a program whose
+   * sessions cannot be told apart by where they ran: one begun on another machine stays there. */
+  readonly sessions: AwaySessions | "stay";
+};
+
+/** A file or a directory of the program's state on this machine, and its place in the directory
+ * that holds its state on another. */
+export type AwayEntry = {
+  readonly from: string;
+  /** Relative to the directory, `/`-separated. */
+  readonly as: string;
+  /** A file the program rewrites as it runs (a login it renews): whichever machine wrote it last
+   * is copied to the other, so neither is left with a login the other has used up. */
+  readonly follows?: boolean;
+};
+
+export type AwaySessions = {
+  /** Where this machine keeps them. */
+  readonly root: string;
+  /** Where the directory keeps them, relative to it. */
+  readonly as: string;
+  /** Copy the sessions under `from.root` that ran in one of `from.directories`, or below, to
+   * `to.root` as sessions that ran in `to.directory`: every place a session is filed under and
+   * every path it records says the new directory. Answers how many were copied. */
+  readonly copy: (input: {
+    readonly from: { readonly root: string; readonly directories: readonly string[] };
+    readonly to: { readonly root: string; readonly directory: string };
+  }) => Effect.Effect<number, TranscriptError>;
+};
+
 /** Trust for a directory, given before the program opens on it so it does not stop on its own
  * trust question. Never fails: a failure is logged, and the program then asks as it would. */
 export type TrustInput = {
@@ -265,6 +303,17 @@ export type HarnessImplementation = {
    * variables under whatever Corvi sets: the program there is the user's own, and a session it
    * writes is resumed anywhere. */
   readonly stateOnMachine: (env: Readonly<Record<string, string | undefined>>, home: string) => MachineState;
+
+  // State on another machine.
+  /** How the program's state is laid out in a directory of its own, for a pane on a worker of
+   * another machine: there the program runs with this machine's login and settings, never with
+   * that machine's own (`docs/principles/decisions/agent-state-from-the-server.decision.md`).
+   * Given what `stateOnMachine` is. `"none"` for a program that cannot be pointed at a directory:
+   * it is refused there. */
+  readonly stateAway: (
+    env: Readonly<Record<string, string | undefined>>,
+    home: string,
+  ) => Effect.Effect<AwayState | "none">;
 
   // Install health.
   /** Corvi's extension for this program, when it is linked into the program's own plugin

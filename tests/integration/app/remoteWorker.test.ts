@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { WorkersResponseDto } from "@corvi/contracts/runners";
@@ -61,6 +61,13 @@ const dial = (worker: Paired, ...labels: string[]): ReturnType<typeof Bun.spawn>
   const proc = Bun.spawn(
     workerCommand(worker.state, "start", ...labels.flatMap((label) => ["--label", label])),
     {
+      // Its own programs first, as that machine would have them, and a shell with no start-up
+      // files of whoever runs the suite.
+      env: {
+        ...process.env,
+        PATH: `${join(worker.state, "bin")}:${process.env.PATH ?? ""}`,
+        ZDOTDIR: join(worker.state, "zdotdir"),
+      },
       stdout: process.env.CORVI_TEST_LOUD ? "inherit" : "ignore",
       stderr: process.env.CORVI_TEST_LOUD ? "inherit" : "ignore",
     },
@@ -222,13 +229,13 @@ test("a change's sessions run on the worker a label picks, and its checkouts go 
   );
   expect((await readFile(join(there, "spelled.out"), "utf8")).trim()).toBe("403 403 403 502");
 
-  // An agent is not opened there: its login and profile are the server's, and are not delivered.
+  // An agent whose program cannot be pointed at a state of its own is not opened there.
   const agent = await post(`/api/changes/${id}/harness-window`, {
-    harnessProfile: "builtin:claude",
+    harnessProfile: "builtin:pi",
     runner: { selector: { os: "darwin" } },
   });
   expect(agent.ok).toBe(false);
-  expect(await agent.text()).toContain("open a shell or run a script there");
+  expect(await agent.text()).toContain("keeps them where Corvi cannot give them");
 
   // While a session runs there, the checkouts do not go to another worker.
   const refused = await open({ os: "windows" });
@@ -352,3 +359,105 @@ test("a worker's token opens the worker connection and nothing else, and a devic
   expect((await connect(undefined)).status).toBe(401);
   expect((await connect("not-a-token")).status).toBe(401);
 }, 60_000);
+
+test("an agent on a worker runs with this machine's login, and its conversation comes back with the checkouts", async () => {
+  const id = "PROJ-AGENT";
+  const repo = join(tmp, "agent-repo");
+  await runSh(["git", "init", "-b", "main", repo]);
+  await writeFile(join(repo, "README.md"), "hello\n");
+  await runSh(["git", "add", "."], repo);
+  await commitIn(repo, "first");
+  expect(
+    (
+      await post("/api/changes", {
+        id,
+        checkouts: checkoutsOf([repo]).map((spec) => ({ ...spec, kind: "clone" })),
+      })
+    ).ok,
+  ).toBe(true);
+
+  // Claude Code's state on the server's machine: a login, and a session that ran in the change.
+  const config = join(tmp, "claude");
+  const here = await realpath(join(tmp, "changes", id));
+  const folderOf = (cwd: string): string => cwd.replace(/[^A-Za-z0-9]/g, "-");
+  await mkdir(join(config, "projects", folderOf(here)), { recursive: true });
+  await writeFile(join(config, ".credentials.json"), "login-from-the-server\n", { mode: 0o600 });
+  // The user's own skills go too; a link among them that leads nowhere does not stand in the way.
+  await mkdir(join(config, "skills", "mine"), { recursive: true });
+  await writeFile(join(config, "skills", "mine", "SKILL.md"), "mine\n");
+  await symlink(join(tmp, "nowhere"), join(config, "skills", "stale"));
+  await writeFile(
+    join(config, "projects", folderOf(here), "before.jsonl"),
+    `${JSON.stringify({ type: "user", cwd: here, message: { role: "user", content: "begun here" } })}\n`,
+  );
+
+  // The worker's machine has the program, and no login of its own that Corvi would use: the
+  // stand-in says which login it was given, renews it, and writes a session as claude does.
+  const box = await pair("box");
+  await mkdir(join(box.state, "bin"), { recursive: true });
+  await writeFile(
+    join(box.state, "bin", "claude"),
+    [
+      "#!/bin/sh",
+      'cat "$CLAUDE_CONFIG_DIR/.credentials.json" > "$PWD/login.out"',
+      'ls "$CLAUDE_CONFIG_DIR/projects/$(pwd | sed "s/[^A-Za-z0-9]/-/g")" > "$PWD/sessions.out"',
+      'echo renewed-on-the-worker > "$CLAUDE_CONFIG_DIR/.credentials.json"',
+      'dir="$CLAUDE_CONFIG_DIR/projects/$(pwd | sed "s/[^A-Za-z0-9]/-/g")"',
+      'printf \'{"type":"user","cwd":"%s","message":{"role":"user","content":"made in %s"}}\\n\' "$PWD" "$PWD" > "$dir/there.jsonl"',
+      "read line",
+      "",
+    ].join("\n"),
+  );
+  await chmod(join(box.state, "bin", "claude"), 0o755);
+  dial(box, "os=box");
+  await connected("box");
+
+  const opened = await post(`/api/changes/${id}/harness-window`, {
+    harnessProfile: "builtin:claude",
+    runner: { selector: { os: "box" } },
+  });
+  expect(await opened.text()).toContain("window");
+  const there = join(box.state, "changes", id);
+  await waitFor(
+    "the agent to start on the worker",
+    async () => existsSync(join(there, "sessions.out")),
+    30_000,
+  );
+  expect(await readFile(join(there, "login.out"), "utf8")).toBe("login-from-the-server\n");
+  // The change's earlier session is there to resume, as a session of the directory there.
+  expect(await readFile(join(there, "sessions.out"), "utf8")).toContain("before.jsonl");
+  const state = join(box.state, "changes", ".delivered", "agents", id, "claude");
+  expect(
+    JSON.parse(await readFile(join(state, "projects", folderOf(there), "before.jsonl"), "utf8")),
+  ).toMatchObject({ cwd: there });
+  expect(await readFile(join(state, "skills", "mine", "SKILL.md"), "utf8")).toBe("mine\n");
+  expect(existsSync(join(state, "skills", "stale"))).toBe(false);
+  // Trusted there before it opened, so it does not stop on its own question.
+  expect(await readFile(join(state, ".claude.json"), "utf8")).toContain(join(box.state, "changes"));
+
+  // The login it renewed there becomes this machine's too, while the change is still away.
+  await waitFor(
+    "the renewed login to arrive",
+    async () => (await readFile(join(config, ".credentials.json"), "utf8")) === "renewed-on-the-worker\n",
+    60_000,
+  );
+  expect(existsSync(state)).toBe(true);
+
+  // The agent ends: its conversation is this machine's, as one of the change's directory here.
+  const host = await hostOf(box);
+  const session = (await host.list()).find((entry) => entry.alive && entry.cwd === there)!.id;
+  await host.write(session, "\n");
+  await waitFor(
+    "the checkouts to come back",
+    async () =>
+      ((await (await fetch(`${url}/api/changes/${id}`)).json()) as { checkouts: { home?: string }[] })
+        .checkouts[0]?.home === undefined,
+    30_000,
+  );
+  host.close();
+  expect(
+    JSON.parse(await readFile(join(config, "projects", folderOf(here), "there.jsonl"), "utf8")),
+  ).toMatchObject({ cwd: here, message: { content: `made in ${here}` } });
+  // And nothing of the login is left on the worker.
+  await waitFor("the worker's copy to go", async () => !existsSync(state));
+}, 180_000);

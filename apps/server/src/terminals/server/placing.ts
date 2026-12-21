@@ -55,6 +55,7 @@ import type { TerminalOwner } from "./owner.ts";
 import { ownerKey, sessionOwnerKey } from "./owner.ts";
 import { cliBinDir, machineBase, paneEnvironment, paneVariables, shell } from "./window-env.ts";
 import { handoversNow, inTurn, moveHome } from "../../workers/server/handover.ts";
+import { carryAgentState } from "../../workers/server/agentState.ts";
 import {
   homeWorkerOf,
   onHomeWorker,
@@ -349,8 +350,8 @@ const settleInTurn = async (changeId: string, key: string, placement: PlacementD
 
 /** The directories of this server's state that a pane's variables name, as a worker on another
  * machine gets them: copied under its root, links as links. A harness's generated directory is
- * links into the user's own agent directory here, which is not there: a session on another machine
- * logs in with what the workspace's settings give it. */
+ * links into the user's own agent directory here, which is not there: an agent's own state goes
+ * as its harness says (`carryAgentState`). */
 const DELIVERED = ".delivered";
 
 /** What a session on a worker of another machine is opened with: the pane's variables with every
@@ -362,6 +363,8 @@ export const remoteSession = async (input: {
   readonly cwd: string;
   readonly command: readonly string[];
   readonly own: Readonly<Record<string, string>>;
+  /** The harness the pane's agent runs on, when it is an agent's: its state goes with it. */
+  readonly agentOn?: string;
 }): Promise<{
   readonly cwd: string;
   readonly environment: SessionEnvironment;
@@ -393,12 +396,36 @@ export const remoteSession = async (input: {
       checkoutRoot(),
       dirname(dirname(dirname(facts.cliDir))),
     );
-  const within = relative(input.dir, input.cwd);
+  // Inside the change however its directory is spelled: as the pane names it, as it really is,
+  // and as the settings name it.
+  const inside = [input.dir, home.serverDir, ...(home.namedDir === undefined ? [] : [home.namedDir])].some(
+    (base) => {
+      const within = relative(base, input.cwd);
+      return !within.startsWith("..") && !isAbsolute(within);
+    },
+  );
+  const cwd = inside ? there(input.cwd) : home.remoteDir;
+  // A directory of the change's own that is not a checkout's (a subagent's) is made there.
+  await peer.call("fs.mkdir", { path: cwd });
+  const { agentOn } = input;
+  const changeId = input.owner.role === "change" ? input.owner.changeId : undefined;
+  const agentState =
+    agentOn === undefined || changeId === undefined
+      ? {}
+      : await inTurn(changeId, async () => {
+          const now = remoteHomeOf(changeId);
+          if (now === undefined || now.worker !== input.worker)
+            throw new Error("the change's checkouts are not on that worker any more");
+          return carryAgentState({ changeId, home: now, harness: agentOn });
+        });
   return {
-    cwd: within.startsWith("..") || isAbsolute(within) ? home.remoteDir : there(input.cwd),
+    cwd,
     environment: {
       inherit: true,
-      set: Object.fromEntries(Object.entries(environment.set).map(([name, value]) => [name, there(value)])),
+      set: {
+        ...Object.fromEntries(Object.entries(environment.set).map(([name, value]) => [name, there(value)])),
+        ...agentState,
+      },
       ...(environment.unset === undefined ? {} : { unset: environment.unset }),
     },
     command: containerCommand({

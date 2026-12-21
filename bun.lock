@@ -146,6 +146,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@corvi/agents": "workspace:*",
+        "effect": "catalog:",
       },
     },
     "integrations/azure-devops": {

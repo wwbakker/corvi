@@ -129,6 +129,9 @@ export const opencode: HarnessImplementation = {
     ],
     variables: variablesSet(env, ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "OPENCODE_DB"]),
   }),
+  // Found through XDG's variables, which every program of the pane reads, and its sessions are one
+  // database for every directory.
+  stateAway: () => Effect.succeed("none"),
   transcripts: {
     copies: opencodeTranscriptCopies,
     store: (env, home) =>

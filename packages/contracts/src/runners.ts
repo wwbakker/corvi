@@ -166,8 +166,8 @@ export const PlacementRefusalReason = Schema.Literals([
   "UnknownContainerProfile",
   /** The target contradicts itself: the host backend, and a container profile. */
   "ContradictoryTarget",
-  /** An agent was asked for on a worker of another machine. Its state (its login, its profile,
-   * its conversations) is the server's and is not delivered there yet, and it never runs on the
+  /** An agent was asked for on a worker of another machine, on a harness whose state (its login,
+   * its settings, its conversations) cannot be given to another machine. It never runs on the
    * worker machine's own. */
   "AgentStateNotDelivered",
 ]);

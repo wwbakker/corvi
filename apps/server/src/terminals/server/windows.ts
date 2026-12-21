@@ -73,6 +73,8 @@ import {
   type EndedRun,
   type RecordExtra,
 } from "./window-reads.ts";
+import { HARNESSES } from "../../harnesses/registry.ts";
+import { awayStateOf } from "../../workers/server/agentState.ts";
 import { containerSession, placementFor, PlacementRefused, remoteSession, settleHome } from "./placing.ts";
 import { holdHome } from "../../workers/server/handover.ts";
 import { recordEvent } from "../../event-log/server/record.ts";
@@ -146,6 +148,8 @@ type HostWindowOptions = {
   readonly harness?: string;
   /** The agent program this pane was launched directly as. */
   readonly agent?: string;
+  /** The harness a subagent's pane runs. */
+  readonly subagentOn?: string;
   /** The agent session the pane is opened to resume. */
   readonly agentSession?: NewWindowOptions["agentSession"];
 };
@@ -203,6 +207,11 @@ const openHostWindow = async (
   return id;
 };
 
+/** The harness whose program a pane is opened to run as an agent, or undefined for a shell or a
+ * script. */
+const agentHarnessOf = (options: HostWindowOptions): string | undefined =>
+  options.agent ?? options.subagentOn;
+
 /** Open one pane (a host session) of a window, create and attach its screen, and answer its
  * incarnation. The metadata
  * names both the window and the pane, so the registry rebuild re-associates it and a split's
@@ -221,15 +230,15 @@ const openPane = async (
   // The change's checkouts are where the session will run before it opens: moved there when
   // nothing runs where they are, and the session refused when something does. They are not
   // taken back for want of a session while this one is being opened.
-  if (
-    placement.worker !== LOCAL_WORKER &&
-    (options.agent !== undefined || options.metadata?.subagentId !== undefined)
-  )
-    throw new PlacementRefused({
-      reason: "AgentStateNotDelivered",
-      message:
-        "an agent runs with the login and profile of the change's workspace, which are not delivered to a worker of another machine yet: open a shell or run a script there, or run the agent on this machine",
-    });
+  const agentOn = agentHarnessOf(options);
+  if (placement.worker !== LOCAL_WORKER && agentOn !== undefined) {
+    const harness = HARNESSES.get(agentOn);
+    if (harness === undefined || (await awayStateOf(harness)) === undefined)
+      throw new PlacementRefused({
+        reason: "AgentStateNotDelivered",
+        message: `an agent runs with the login and settings of this machine, and ${harness?.label ?? agentOn} keeps them where Corvi cannot give them to a worker of another machine yet: run it on this machine, or open a shell or run a script there`,
+      });
+  }
   const release = holdHome(owner.changeId);
   try {
     await settleHome(owner, placement);
@@ -282,7 +291,15 @@ const openPlacedPane = async (
   const elsewhere =
     worker === LOCAL_WORKER
       ? undefined
-      : await remoteSession({ owner, worker, dir: options.envDir ?? dir, cwd, command, own });
+      : await remoteSession({
+          owner,
+          worker,
+          dir: options.envDir ?? dir,
+          cwd,
+          command,
+          own,
+          ...(agentHarnessOf(options) === undefined ? {} : { agentOn: agentHarnessOf(options) }),
+        });
   const { incarnation } = await client.open(paneId, {
     cwd: elsewhere?.cwd ?? inContainer?.cwd ?? cwd,
     command: elsewhere?.command ?? inContainer?.command ?? [...command],
@@ -480,6 +497,8 @@ export const newSubagentWindowAsync = (
     readonly command: readonly string[];
     readonly env?: Record<string, string>;
     readonly harness?: string;
+    /** The harness it runs, by its id: what its state on another machine is asked of. */
+    readonly on?: string;
     /** Where it runs, as its starter placed it. */
     readonly placement?: PlacementDto;
   },
@@ -501,6 +520,7 @@ export const newSubagentWindowAsync = (
         envDir: args.changeDir,
         env: subagentOwnEnv(args),
         harness: args.harness,
+        ...(args.on === undefined ? {} : { subagentOn: args.on }),
         ...(args.placement === undefined ? {} : { placement: args.placement }),
         metadata: { subagentId: args.subagentId },
       },

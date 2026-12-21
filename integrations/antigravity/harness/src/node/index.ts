@@ -15,6 +15,8 @@
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
+import { Effect } from "effect";
+
 import type { HarnessImplementation } from "@corvi/agents/harnesses";
 import { firstMessageWord, pastable, shellWord } from "@corvi/agents/harnesses";
 
@@ -87,6 +89,8 @@ export const antigravity: HarnessImplementation = {
   profileVariables: () => ({}),
   turns: "typed-into-pane",
   stateOnMachine: (_env, home) => ({ paths: [join(home, ".gemini")], variables: {} }),
+  // Its state is found from the home directory alone: no variable points it elsewhere.
+  stateAway: () => Effect.succeed("none"),
   transcripts: "none",
   globalExtension: {
     name: "antigravity",
