@@ -159,7 +159,8 @@ test("a change that asks for a container gets its windows in one, with only what
   const said = await output(
     window.activePane,
     'echo "dir=$CORVI_CHANGE_DIR url=$CORVI_URL token=$REGISTRY_TOKEN end"\n',
-    /token=\S+ end/,
+    // The value, not the terminal's echo of the line that asks for it.
+    /token=[^$\s]\S* end/,
   );
   expect(said).toContain(`dir=${dir} `);
   expect(said).toContain(`url=unix:${join(session, "api.sock")} `);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { linkTarget, readMarkdown, type Block, type Inline } from "../src/editor/client/markdownTree.ts";
+import { linkTarget, readMarkdown as read, type Inline } from "../src/editor/client/markdownTree.ts";
 
 /**
  * What the rendered view shows of a document, as the tree it draws. How that looks, and what a link
@@ -7,7 +7,14 @@ import { linkTarget, readMarkdown, type Block, type Inline } from "../src/editor
  */
 
 const text = (value: string): Inline => ({ kind: "text", text: value });
-const paragraph = (...children: readonly Inline[]): Block => ({ kind: "paragraph", children });
+const paragraph = (...children: readonly Inline[]): Record<string, unknown> => ({
+  kind: "paragraph",
+  children,
+});
+
+/** A document's blocks without the lines they start on, which one test of their own pins. */
+const readMarkdown = (document: string): readonly Record<string, unknown>[] =>
+  JSON.parse(JSON.stringify(read(document), (key, value: unknown) => (key === "line" ? undefined : value)));
 
 test("headings of both forms, without their marks, each with a name of its own", () => {
   expect(readMarkdown("# Files, and *more* #\n\n## Same\n\nSame\n---\n")).toEqual([
@@ -167,7 +174,7 @@ test("a link leads where it says, whatever address its label holds, and holds no
   const link = (href: string, label: string): Inline => ({ kind: "link", href, children: [text(label)] });
   const only = (document: string): unknown => {
     const [first] = readMarkdown(document);
-    return first?.kind === "paragraph" ? first.children : first;
+    return first?.["kind"] === "paragraph" ? first["children"] : first;
   };
   expect(only("[visit https://b.test](https://a.test)")).toEqual([
     link("https://a.test", "visit https://b.test"),
@@ -203,5 +210,28 @@ test("headings in quotes and lists read like any other, with names of their own"
 test("a pipe escaped in a cell's code is a pipe, inside other markup too", () => {
   expect(readMarkdown("| a |\n|--|\n| **`x\\|y`** |")).toMatchObject([
     { rows: [[[{ kind: "strong", children: [{ kind: "code", text: "x|y" }] }]]] },
+  ]);
+});
+
+test("a block says which line of the document it starts on, below frontmatter and in lists too", () => {
+  const lines: string[] = [];
+  JSON.stringify(
+    read("---\r\na: 1\r\n---\r\n# A\r\n\r\nb\r\nb\r\n\r\n- c\r\n- d\r\n\r\n  e\r\n> f"),
+    (_key, value) => {
+      const block = value as { readonly kind?: string; readonly line?: number } | null;
+      if (typeof block?.line === "number") lines.push(`${block.kind} ${block.line}`);
+      return value as unknown;
+    },
+  );
+  expect(lines).toEqual([
+    "frontmatter 1",
+    "heading 4",
+    "paragraph 6",
+    "list 9",
+    "paragraph 9",
+    "paragraph 10",
+    "paragraph 12",
+    "quote 13",
+    "paragraph 13",
   ]);
 });

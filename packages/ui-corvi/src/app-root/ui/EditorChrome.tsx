@@ -8,10 +8,14 @@ import type { JSX, ReactNode } from "react";
 
 import { PageChrome } from "./PageChrome.tsx";
 
+/** The way back to the file this one was opened from, when it was. */
+export type WayBack = { readonly label: string; readonly onBack: () => void };
+
 export function EditorChrome({
   title,
   notice,
   saving = false,
+  back,
   children,
   onCancel,
   onSave,
@@ -23,6 +27,7 @@ export function EditorChrome({
   readonly notice: string | null;
   /** A save is on its way: nothing that would race it can be pressed. */
   readonly saving?: boolean;
+  readonly back?: WayBack | undefined;
   /** The editor's view controls (Form/Text, Graph/YAML, the documentation toggle), before Cancel. */
   readonly children?: ReactNode;
   readonly onCancel: () => void;
@@ -34,6 +39,15 @@ export function EditorChrome({
     <PageChrome title={title} className="editor-chrome">
       <span className="spacer" />
       {notice && <span className="summary">{notice}</span>}
+      {back && (
+        <button
+          type="button"
+          title="save or keep these changes first, then open it again"
+          onClick={back.onBack}
+        >
+          Back to {back.label}
+        </button>
+      )}
       {children}
       <button onClick={onCancel} disabled={saving}>
         Cancel

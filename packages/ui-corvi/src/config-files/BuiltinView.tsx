@@ -17,6 +17,7 @@ export function BuiltinView({
   file,
   workspaces,
   onCopy,
+  onOpenPath,
   hiddenBy,
   back,
 }: {
@@ -24,6 +25,8 @@ export function BuiltinView({
   /** The places a copy can go. */
   readonly workspaces: readonly ConfigPlace[];
   readonly onCopy: (to: ConfigPlace) => void;
+  /** Open another shipped file: where a link in this one leads. */
+  readonly onOpenPath: (path: string) => void;
   /** The workspace files that hide it, each opened by its link. */
   readonly hiddenBy: readonly { readonly label: string; readonly onOpen: () => void }[];
   /** The file it was opened from (a template whose block points to it). */
@@ -74,6 +77,7 @@ export function BuiltinView({
             value={file.text}
             onChange={ignore}
             remember={documentKey("config-file", `builtin/${file.path}`)}
+            files={{ from: file.path, onOpen: onOpenPath }}
           />
         ) : (
           <CodeEditor

@@ -3,10 +3,19 @@
  * the document as it reads (`MarkdownView.tsx`), by the Edit | View switch its page puts in its
  * own chrome. Both show one draft the page holds, so switching loses nothing.
  */
-import { type ComponentProps, type JSX, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type JSX,
+  type KeyboardEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { getPref, setPref } from "../../app-root/prefs.ts";
 import { MarkdownEditor, type MarkdownEditorKeyboard } from "./CodeEditor.tsx";
-import { type LinkedFiles, MarkdownView } from "./MarkdownView.tsx";
+import type { DocumentKey } from "../../app-root/remember.ts";
+import { type LinkedFiles, MarkdownView, topLineOfView } from "./MarkdownView.tsx";
 
 export type MarkdownMode = "edit" | "view";
 
@@ -14,19 +23,43 @@ export type MarkdownMode = "edit" | "view";
  * been chosen. */
 const MODE_PREF = "corvi:markdown-mode";
 
+/** The line a document is at. */
+type Place = { readonly document: DocumentKey | undefined; readonly line: number };
+
+/** What carries the reader's place from one mode to the other. It is read as the mode is chosen:
+ * by the time the next one is there, the last is off the page. */
+export type CarriedPlace = {
+  /** Where the document on the page is now; it fills this while it is there. */
+  current: (() => Place) | undefined;
+  /** Where it was when the mode was last chosen. */
+  left: Place | undefined;
+};
+
+export const useCarriedPlace = (): CarriedPlace =>
+  useRef<CarriedPlace>({ current: undefined, left: undefined }).current;
+
+/** Note where the document is, before another mode takes its place. */
+export const leavePlace = (place: CarriedPlace): void => {
+  place.left = place.current?.();
+};
+
 export type MarkdownModeChoice = {
   readonly mode: MarkdownMode;
   readonly choose: (mode: MarkdownMode) => void;
+  readonly place: CarriedPlace;
 };
 
 /** The mode a page's document is in. `onLeaveEdit` is the page's save, for one that saves as it is
  * typed: the editor that goes does not report losing the focus. */
 export const useMarkdownMode = (onLeaveEdit?: () => void): MarkdownModeChoice => {
   const [mode, setMode] = useState<MarkdownMode>(() => (getPref(MODE_PREF) === "view" ? "view" : "edit"));
+  const place = useCarriedPlace();
   return {
     mode,
+    place,
     choose: (next) => {
       if (next === mode) return;
+      leavePlace(place);
       if (mode === "edit") onLeaveEdit?.();
       setMode(next);
       setPref(MODE_PREF, next);
@@ -35,7 +68,7 @@ export const useMarkdownMode = (onLeaveEdit?: () => void): MarkdownModeChoice =>
 };
 
 /** The switch between the two, for the page's own chrome. */
-export function MarkdownModeSwitch({ mode, choose }: MarkdownModeChoice): JSX.Element {
+export function MarkdownModeSwitch({ mode, choose }: Omit<MarkdownModeChoice, "place">): JSX.Element {
   return (
     <span className="view-switch" role="group" aria-label="document mode">
       <button
@@ -79,11 +112,12 @@ function FollowKeyboard({ follow }: { readonly follow: () => void }): null {
 export function MarkdownDocument({
   mode,
   choose,
+  place,
   files,
   ...editor
 }: MarkdownModeChoice & { readonly files?: LinkedFiles } & Omit<
     ComponentProps<typeof MarkdownEditor>,
-    "fill" | "rows" | "minRows" | "keyboardRef"
+    "fill" | "rows" | "minRows" | "keyboardRef" | "startLine"
   >): JSX.Element {
   const frame = useRef<HTMLDivElement | null>(null);
   const keyboard = useRef<MarkdownEditorKeyboard | null>(null);
@@ -96,10 +130,27 @@ export function MarkdownDocument({
       return;
     }
     if (mode === "edit") keyboard.current?.focus();
-    else frame.current?.querySelector<HTMLElement>(".markdown-view")?.focus();
+    else viewed()?.focus();
     // A read-only editor takes no focus, and the chord back needs it somewhere in here.
     if (!frame.current?.contains(document.activeElement)) frame.current?.focus();
   };
+  const { remember } = editor;
+  const viewed = (): HTMLElement | null => frame.current?.querySelector(".markdown-view") ?? null;
+  useLayoutEffect(() => {
+    const current = (): Place => {
+      const view = viewed();
+      return {
+        document: remember,
+        line: view === null ? (keyboard.current?.topLine() ?? 1) : topLineOfView(view),
+      };
+    };
+    place.current = current;
+    return () => {
+      if (place.current === current) place.current = undefined;
+    };
+  }, [place, remember]);
+  const came = place.left;
+  const start = came === undefined || came.document !== remember ? {} : { startLine: came.line };
   return (
     <div
       className="markdown-document"
@@ -114,9 +165,10 @@ export function MarkdownDocument({
       }}
     >
       {mode === "edit" ? (
-        <MarkdownEditor {...editor} fill keyboardRef={keyboard} />
+        <MarkdownEditor {...editor} {...start} fill keyboardRef={keyboard} />
       ) : (
         <MarkdownView
+          {...start}
           value={editor.value}
           {...(editor.placeholder === undefined ? {} : { placeholder: editor.placeholder })}
           {...(editor.remember === undefined ? {} : { remember: editor.remember })}

@@ -79,7 +79,7 @@ test.skipIf(!usable)(
 
       // The Text view shows the same draft: only the edited fields changed.
       await page.getByRole("button", { name: "Text", exact: true }).click();
-      expect(await editorText(page.locator(".file-editor-body > .md-editor"))).toBe(
+      expect(await editorText(page.locator(".file-editor-body .md-editor"))).toBe(
         [
           "---",
           "# shown in the terminal menu",
@@ -114,7 +114,7 @@ test.skipIf(!usable)(
       const { page } = await openList();
       await editCheck(page);
       await page.getByRole("button", { name: "Text", exact: true }).click();
-      await fillEditor(page.locator(".file-editor-body > .md-editor"), "---\nlabel: [unclosed\n---\nbody");
+      await fillEditor(page.locator(".file-editor-body .md-editor"), "---\nlabel: [unclosed\n---\nbody");
       await page.getByRole("button", { name: "Form", exact: true }).click();
       expect(await page.locator(".field-form .hint").textContent()).toContain("not valid YAML");
       await page.getByRole("button", { name: "Cancel" }).click();
@@ -158,7 +158,7 @@ test.skipIf(!usable)(
     await page.keyboard.type(" More.");
 
     await page.getByRole("button", { name: "Text", exact: true }).click();
-    expect(await editorText(page.locator(".file-editor-body > .md-editor"))).toBe(
+    expect(await editorText(page.locator(".file-editor-body .md-editor"))).toBe(
       [
         "---",
         "label: Lean",
@@ -217,7 +217,7 @@ test.skipIf(!usable)(
     await form.getByRole("textbox", { name: "ports 2", exact: true }).fill("5173");
 
     await page.getByRole("button", { name: "Text", exact: true }).click();
-    const text = await editorText(page.locator(".file-editor-body > .md-editor"));
+    const text = await editorText(page.locator(".file-editor-body .md-editor"));
     expect(text).toContain("ports: [ 3000, 5173 ]\n");
     // The list is written again whole: the mount that was there keeps its fields.
     expect(text).toContain(
@@ -271,15 +271,13 @@ test.skipIf(!usable)(
     await notify.selectOption("on-failure");
     expect(await keepOpen.isChecked()).toBe(false);
     await page.getByRole("button", { name: "Text", exact: true }).click();
-    expect(await editorText(page.locator(".file-editor-body > .md-editor"))).toContain(
-      "notify: on-failure\n",
-    );
+    expect(await editorText(page.locator(".file-editor-body .md-editor"))).toContain("notify: on-failure\n");
     await page.getByRole("button", { name: "Form", exact: true }).click();
 
     // `false` picked (rather than the default entry) is written, as the YAML boolean.
     await notify.selectOption("false");
     await page.getByRole("button", { name: "Text", exact: true }).click();
-    expect(await editorText(page.locator(".file-editor-body > .md-editor"))).toContain("notify: false\n");
+    expect(await editorText(page.locator(".file-editor-body .md-editor"))).toContain("notify: false\n");
     await page.getByRole("button", { name: "Form", exact: true }).click();
 
     // `true` is the YAML boolean, not a quoted string, and keepOpen follows it.
@@ -288,7 +286,7 @@ test.skipIf(!usable)(
     await keepOpen.uncheck();
 
     await page.getByRole("button", { name: "Text", exact: true }).click();
-    expect(await editorText(page.locator(".file-editor-body > .md-editor"))).toContain(
+    expect(await editorText(page.locator(".file-editor-body .md-editor"))).toContain(
       "notify: true\nkeepOpen: false\n",
     );
   },

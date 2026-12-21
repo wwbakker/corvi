@@ -13,7 +13,7 @@ import { workflowStepFields } from "@corvi/change-workflow/fields";
 import type { ConfigFileType } from "@corvi/contracts/config-files";
 import { PromptEditor, ScriptEditor } from "../scripts-and-prompts/editors.tsx";
 import { FieldDocs } from "../app-root/ui/FieldDocs.tsx";
-import { EditorChrome } from "../app-root/ui/EditorChrome.tsx";
+import { EditorChrome, type WayBack } from "../app-root/ui/EditorChrome.tsx";
 import { FileEditor, type EditorFile } from "../app-root/ui/FileEditor.tsx";
 import { documentKey } from "../app-root/remember.ts";
 import { CodeEditor } from "../editor/client/CodeEditor.tsx";
@@ -40,7 +40,9 @@ export type ConfigEditorProps = {
   /** Absent where the host deletes the file itself. */
   readonly onDelete?: () => void;
   readonly onOpen: (file: ConfigEditorFile) => void;
-  readonly back: { readonly label: string; readonly onBack: () => void } | undefined;
+  /** Open the file at a path of the same place: where a link in the document leads. */
+  readonly onOpenPath: (path: string) => void;
+  readonly back: WayBack | undefined;
   /** The host shows the file's path already (the Files tab's heading): the editor does not repeat it. */
   readonly pathShown?: boolean;
 };
@@ -109,6 +111,8 @@ export function TextEditor({
   onSave,
   onCancel,
   onDelete,
+  onOpenPath,
+  back,
   pathShown = false,
 }: ConfigEditorProps): JSX.Element {
   const mode = useMarkdownMode();
@@ -119,6 +123,7 @@ export function TextEditor({
         title={file.path.slice(file.path.lastIndexOf("/") + 1)}
         notice={notice}
         saving={saving}
+        back={back}
         onCancel={onCancel}
         onSave={onSave}
         {...(onDelete === undefined ? {} : { onDelete })}
@@ -137,6 +142,7 @@ export function TextEditor({
             value={draft}
             onChange={onDraft}
             remember={documentKey("config-file", file.path)}
+            files={{ from: file.path, onOpen: onOpenPath }}
           />
         ) : (
           <CodeEditor

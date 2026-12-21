@@ -165,14 +165,15 @@ A change's state is yours to choose; Corvi does not infer it from pipelines, rev
 
 A Markdown document you open has two modes, **Edit** and **View**: the plan, a `.md` file in **Files**, and
 one on the **Configuration** page, where a file with an editor of its own has **View** beside **Form** and
-**Text**. `Ctrl+E` (`Cmd+E` on macOS) in the plan or a plain document switches between the two. They show
-the same draft, and the next document opens in the mode you chose last; files with an editor of their own
-remember theirs apart from the rest. Scripts and container
-profiles have no **View**: what they hold is code.
+**Text**. `Ctrl+E` (`Cmd+E` on macOS) in the document switches between its source and **View**. They show the
+same draft at the same place, and the next document opens in the mode you chose last; files with an editor
+of their own remember theirs apart from the rest. Scripts and container profiles have no **View**: what they
+hold is code.
 
 In **View**, web links open where your link setting says, and a link to a heading scrolls to it. In
-**Files**, a link to another file of the same checkout opens it. Images are shown as links, and a
-document's own HTML as text, so reading a document never loads or runs anything it names.
+**Files** and on the **Configuration** page, a link to another file of the same checkout or workspace opens
+it. Images are shown as links, and a document's own HTML as text, so reading a document never loads or runs
+anything it names.
 
 ## Browser tabs
 

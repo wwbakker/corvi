@@ -452,6 +452,10 @@ function TypedEditor({
           flush();
           open(next.path);
         }}
+        onOpenPath={(path) => {
+          flush();
+          open(path);
+        }}
         back={undefined}
         pathShown
       />

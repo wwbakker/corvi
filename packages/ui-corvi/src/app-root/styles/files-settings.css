@@ -118,7 +118,7 @@
   .file-editor-body {
     flex-direction: column;
   }
-  .file-editor-body > :is(.md-editor, .markdown-document, .markdown-view) {
+  .file-editor-body > :is(.md-editor, .markdown-document) {
     min-height: 160px;
   }
   .file-editor-body > .field-docs {
@@ -314,7 +314,7 @@
   gap: 16px;
 }
 
-.file-editor-body > :is(.md-editor, .markdown-document, .markdown-view) {
+.file-editor-body > :is(.md-editor, .markdown-document) {
   flex: 1;
   min-width: 0;
 }

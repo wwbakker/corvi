@@ -31,7 +31,10 @@ export type ListItem = {
   readonly children: readonly Block[];
 };
 
-export type Block =
+/** A part of a document, and the line of its source it starts on, counted from 1. */
+export type Block = BlockContent & { readonly line: number };
+
+type BlockContent =
   | {
       readonly kind: "heading";
       readonly level: number;
@@ -121,8 +124,13 @@ const referenceName = (label: string): string => label.trim().replace(/\s+/g, " 
 
 type Reference = { readonly href: string; readonly title?: string };
 
-/** What reading a node takes: the text its positions are in, and the document's references. */
-type Source = { readonly text: string; readonly references: ReadonlyMap<string, Reference> };
+/** What reading a node takes: the text its positions are in, the document's references, and the
+ * line of the document a position is on. */
+type Source = {
+  readonly text: string;
+  readonly references: ReadonlyMap<string, Reference>;
+  readonly lineAt: (position: number) => number;
+};
 
 const sliceOf = (source: { readonly text: string }, node: SyntaxNode): string =>
   source.text.slice(node.from, node.to);
@@ -312,7 +320,7 @@ const trimmed = (inlines: readonly Inline[]): readonly Inline[] =>
     }),
   );
 
-const paragraphOf = (source: Source, node: SyntaxNode, from = node.from): Block => ({
+const paragraphOf = (source: Source, node: SyntaxNode, from = node.from): BlockContent => ({
   kind: "paragraph",
   children: trimmed(inlinesIn(source, node, from, node.to)),
 });
@@ -351,7 +359,7 @@ const alignmentOf = (cell: string): ColumnAlignment => {
   return left && right ? "center" : right ? "right" : left ? "left" : undefined;
 };
 
-const tableOf = (source: Source, node: SyntaxNode): Block => {
+const tableOf = (source: Source, node: SyntaxNode): BlockContent => {
   const delimiter = node.getChild("TableDelimiter");
   const align =
     delimiter === null
@@ -376,7 +384,7 @@ const itemOf = (source: Source, node: SyntaxNode): ListItem => {
   return marker === null ? { children } : { done: /x/i.test(sliceOf(source, marker)), children };
 };
 
-const listOf = (source: Source, node: SyntaxNode): Block => {
+const listOf = (source: Source, node: SyntaxNode): BlockContent => {
   const items = node.getChildren("ListItem");
   // A blank line between two items, or between two blocks of one.
   const parts = items.flatMap((item) => childrenOf(item));
@@ -394,7 +402,7 @@ const listOf = (source: Source, node: SyntaxNode): Block => {
   };
 };
 
-const blockOf = (source: Source, node: SyntaxNode): readonly Block[] => {
+const blockOf = (source: Source, node: SyntaxNode): readonly BlockContent[] => {
   const heading = /^(?:ATX|Setext)Heading([1-6])$/.exec(node.name);
   if (heading !== null) {
     // The line under a heading is not its text, nor is a quote's mark before that line.
@@ -435,7 +443,9 @@ const blockOf = (source: Source, node: SyntaxNode): readonly Block[] => {
 };
 
 const blocksIn = (source: Source, node: SyntaxNode): readonly Block[] =>
-  childrenOf(node).flatMap((child) => blockOf(source, child));
+  childrenOf(node).flatMap((child) =>
+    blockOf(source, child).map((block) => ({ ...block, line: source.lineAt(child.from) })),
+  );
 
 /** A heading's name in a link, as GitHub makes it: `## Files, and more` is `#files-and-more`. */
 const slugOf = (heading: string): string =>
@@ -471,6 +481,20 @@ const withUniqueSlugs = (document: readonly Block[]): readonly Block[] => {
   return told(document);
 };
 
+/** Which line a position of a text is on, when the text's first line is the document's `first`. */
+const linesOf = (text: string, first: number): ((position: number) => number) => {
+  const starts = [0, ...Array.from(text.matchAll(/\n/g), (end) => end.index + 1)];
+  return (position) => {
+    let [low, high] = [0, starts.length];
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if ((starts[middle] ?? 0) <= position) low = middle;
+      else high = middle;
+    }
+    return first + low;
+  };
+};
+
 /** The settings above a document, as written: shown also when they are not valid YAML. */
 const FRONTMATTER = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
 
@@ -479,9 +503,10 @@ export const readMarkdown = (document: string): readonly Block[] => {
   const settings = FRONTMATTER.exec(document);
   const text = (settings === null ? document : document.slice(settings[0].length)).replace(/\r\n?/g, "\n");
   const top = markdownLanguage.parser.parse(text).topNode;
-  const blocks = withUniqueSlugs(blocksIn({ text, references: referencesOf(text, top) }, top));
+  const lineAt = linesOf(text, 1 + (settings?.[0].match(/\n/g)?.length ?? 0));
+  const blocks = withUniqueSlugs(blocksIn({ text, references: referencesOf(text, top), lineAt }, top));
   const above = settings?.[1] ?? "";
-  return above.trim() === "" ? blocks : [{ kind: "frontmatter", text: above }, ...blocks];
+  return above.trim() === "" ? blocks : [{ kind: "frontmatter", text: above, line: 1 }, ...blocks];
 };
 
 /** Where a link in a document leads: out to the web, to a heading of the document, to a file

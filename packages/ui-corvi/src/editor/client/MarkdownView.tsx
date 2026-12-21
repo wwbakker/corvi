@@ -44,7 +44,7 @@ const styleOf = (roles: string): CSSProperties =>
     .reduce<CSSProperties>((style, role) => ({ ...style, ...roleStyles[role as TokenRole] }), {});
 
 /** Code in the colors the editor gives its language, or plain in one the page does not carry. */
-function Code({ language, text }: { language: string; text: string }): JSX.Element {
+function Code({ language, text, line }: { language: string; text: string; line: number }): JSX.Element {
   const drawn = useMemo((): ReactNode => {
     const support =
       language === ""
@@ -71,7 +71,7 @@ function Code({ language, text }: { language: string; text: string }): JSX.Eleme
     return pieces;
   }, [language, text]);
   return (
-    <pre tabIndex={0}>
+    <pre tabIndex={0} data-line={line}>
       <code>{drawn}</code>
     </pre>
   );
@@ -193,27 +193,27 @@ function BlockView({ block, links }: { block: Block; links: Links }): JSX.Elemen
     case "heading": {
       const Heading = `h${block.level}` as "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
       return (
-        <Heading data-slug={block.slug}>
+        <Heading data-slug={block.slug} data-line={block.line}>
           <Inlines of={block.children} links={links} />
         </Heading>
       );
     }
     case "paragraph":
       return (
-        <p>
+        <p data-line={block.line}>
           <Inlines of={block.children} links={links} />
         </p>
       );
     case "code":
-      return <Code language={block.language} text={block.text} />;
+      return <Code language={block.language} text={block.text} line={block.line} />;
     case "frontmatter":
       return (
         <div className="markdown-frontmatter">
-          <Code language="yaml" text={block.text} />
+          <Code language="yaml" text={block.text} line={block.line} />
         </div>
       );
     case "html":
-      return <Code language="html" text={block.text} />;
+      return <Code language="html" text={block.text} line={block.line} />;
     case "quote":
       return (
         <blockquote>
@@ -240,7 +240,7 @@ function BlockView({ block, links }: { block: Block; links: Links }): JSX.Elemen
     }
     case "table":
       return (
-        <div className="markdown-table">
+        <div className="markdown-table" data-line={block.line}>
           <table>
             <thead>
               <tr>
@@ -266,23 +266,50 @@ function BlockView({ block, links }: { block: Block; links: Links }): JSX.Elemen
         </div>
       );
     case "rule":
-      return <hr />;
+      return <hr data-line={block.line} />;
   }
 }
 
+type DrawnBlock = { readonly line: number; readonly top: number; readonly bottom: number };
+
+/** The drawn blocks that say which line of the source they start on, in the document's order, each
+ * by where it is from the view's top edge. */
+const drawnBlocks = (view: HTMLElement): readonly DrawnBlock[] => {
+  const edge = view.getBoundingClientRect().top;
+  return [...view.querySelectorAll<HTMLElement>("[data-line]")].map((block) => {
+    const { top, bottom } = block.getBoundingClientRect();
+    return { line: Number(block.dataset["line"]), top: top - edge, bottom: bottom - edge };
+  });
+};
+
+/** The line of the source at the top of a rendered document: the start of the first block in sight.
+ * One whose last pixel is, by rounding, is not. */
+export const topLineOfView = (view: HTMLElement): number =>
+  drawnBlocks(view).find((block) => block.bottom > 2)?.line ?? 1;
+
+/** How far down a rendered document the block that holds a line of its source is; the first block's
+ * is the very top. */
+const placeOfLine = (view: HTMLElement, line: number): number => {
+  const blocks = drawnBlocks(view);
+  const holds = blocks.findLast((block) => block.line <= line);
+  return holds === undefined || holds === blocks[0] ? 0 : view.scrollTop + holds.top;
+};
+
 /** Keeps how far down a remembered document its reader was, and brings them back to it once its
- * text is there. */
+ * text is there, or to the line they come from (`startLine`). */
 const useReadingPlace = (
   view: RefObject<HTMLElement | null>,
   remember: DocumentKey | undefined,
   value: string,
+  startLine: number | undefined,
 ): void => {
   const restored = useRef<DocumentKey | undefined>(undefined);
   useLayoutEffect(() => {
     const element = view.current;
     if (element === null || remember === undefined || value === "" || restored.current === remember) return;
     restored.current = remember;
-    element.scrollTop = readingPlaceOf(remember) ?? 0;
+    element.scrollTop =
+      startLine === undefined ? (readingPlaceOf(remember) ?? 0) : placeOfLine(element, startLine);
   }, [remember, value]);
   // Once more as the view goes, while it is still on the page: its last scroll may not have been
   // announced yet.
@@ -312,6 +339,7 @@ export function MarkdownView({
   value,
   placeholder,
   remember,
+  startLine,
   files,
 }: {
   /** The document. */
@@ -320,12 +348,15 @@ export function MarkdownView({
   readonly placeholder?: string;
   /** Come back to this document where you left it, as the editor does. */
   readonly remember?: DocumentKey;
+  /** Start a remembered document (`remember`) at this line of the source instead: the reader comes
+   * from it. */
+  readonly startLine?: number;
   /** Opens the files the document links to; without it such a link is only text. */
   readonly files?: LinkedFiles;
 }): JSX.Element {
   const view = useRef<HTMLElement | null>(null);
   const blocks = useMemo(() => readMarkdown(value), [value]);
-  useReadingPlace(view, remember, value);
+  useReadingPlace(view, remember, value, startLine);
   const links: Links = {
     files,
     toHeading: (slug) =>

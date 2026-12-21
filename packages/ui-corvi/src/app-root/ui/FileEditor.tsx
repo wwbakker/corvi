@@ -10,12 +10,12 @@ import type { FieldSpec } from "@corvi/markdown/fields";
 import { MarkdownEditor } from "../../editor/client/CodeEditor.tsx";
 import { frontmatterFields } from "../../editor/client/frontmatterFields.ts";
 import { isMarkdownDocument } from "../../editor/client/languages.ts";
-import { MarkdownView } from "../../editor/client/MarkdownView.tsx";
+import { leavePlace, MarkdownDocument, useCarriedPlace } from "../../editor/client/MarkdownDocument.tsx";
 import { FieldForm } from "./FieldForm.tsx";
 import { getPref, setPref } from "../prefs.ts";
 import { fieldAtLine } from "./caretField.ts";
 import { documentKey } from "../remember.ts";
-import { EditorChrome } from "./EditorChrome.tsx";
+import { EditorChrome, type WayBack } from "./EditorChrome.tsx";
 
 /** The cookie pref that remembers the view last used, across every kind of file. Text until another
  * has been chosen: the file is what the editor always opened on. */
@@ -57,6 +57,8 @@ export function FileEditor({
   onSave,
   onCancel,
   onDelete,
+  onOpenPath,
+  back,
   documentName,
   placeholder,
   docsKey,
@@ -77,6 +79,9 @@ export function FileEditor({
   onSave: () => void;
   onCancel: () => void;
   onDelete?: () => void;
+  /** Open the file at a path beside this one's: where a link in the document leads. */
+  onOpenPath: (path: string) => void;
+  back: WayBack | undefined;
   /** The remembered-document name, so two kinds of file keep separate scroll positions. */
   documentName: string;
   placeholder: string;
@@ -103,11 +108,22 @@ export function FileEditor({
   const problems = file.problems ?? [];
   const warnings = file.warnings ?? [];
   const separator = pathShown ? "" : " — ";
+  const place = useCarriedPlace();
   const choose = (next: FileView): void => {
+    if (next === view) return;
+    leavePlace(place);
     setChosen(next);
-    // A new text view's caret starts on line 1, and only a move is reported.
+    // A new text view's caret starts on line 1, or says where else it is put.
     setCaret(1);
     setPref(VIEW_PREF, next);
+  };
+  const source = {
+    value: draft,
+    onChange: onDraft,
+    onCaret: setCaret,
+    remember: documentKey(documentName, file.path),
+    placeholder,
+    extensions: textExtensions,
   };
   return (
     <>
@@ -115,6 +131,7 @@ export function FileEditor({
         title={file.id}
         notice={notice}
         saving={saving}
+        back={back}
         onCancel={onCancel}
         onSave={onSave}
         {...(onDelete === undefined ? {} : { onDelete })}
@@ -167,18 +184,16 @@ export function FileEditor({
           ) : (
             <FieldForm specs={fields} text={draft} onText={onDraft} onField={setFormField} />
           )
-        ) : view === "view" ? (
-          <MarkdownView value={draft} remember={documentKey(documentName, file.path)} />
-        ) : (
-          <MarkdownEditor
-            fill
-            value={draft}
-            onChange={onDraft}
-            onCaret={setCaret}
-            remember={documentKey(documentName, file.path)}
-            placeholder={placeholder}
-            extensions={textExtensions}
+        ) : readable ? (
+          <MarkdownDocument
+            mode={view === "view" ? "view" : "edit"}
+            choose={(mode) => choose(mode === "view" ? "view" : "text")}
+            place={place}
+            files={{ from: file.path, onOpen: onOpenPath }}
+            {...source}
           />
+        ) : (
+          <MarkdownEditor fill {...source} />
         )}
         {docs && (
           <Docs

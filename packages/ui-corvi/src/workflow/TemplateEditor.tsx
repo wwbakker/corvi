@@ -226,19 +226,11 @@ export function TemplateEditor({
         // template hides) otherwise.
         notice={note ?? notice}
         saving={saving}
+        back={back}
         onCancel={onCancel}
         onSave={onSave}
         {...(onDelete === undefined ? {} : { onDelete })}
       >
-        {back && (
-          <button
-            type="button"
-            title="save or keep these changes first, then open it again"
-            onClick={back.onBack}
-          >
-            Back to {back.label}
-          </button>
-        )}
         <button
           type="button"
           disabled={definition === undefined}

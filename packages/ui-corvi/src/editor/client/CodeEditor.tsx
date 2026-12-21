@@ -21,11 +21,13 @@ const extensionsCompartment = new Compartment();
 /** No extensions, one value for every render, so the reconfiguring effect runs only on a change. */
 const NO_EXTENSIONS: readonly Extension[] = [];
 
-/** A caller's grip on the editor's keyboard, filled while the editor is on the page: a page that
- * opens on the document takes the keyboard with it. */
+/** A caller's grip on the editor, filled while it is on the page: a page that opens on the document
+ * takes the keyboard with it, and one that shows the document another way goes on at its line. */
 export type MarkdownEditorKeyboard = {
   /** Take the keyboard, leaving the caret where it is. */
   readonly focus: () => void;
+  /** The line at the top of what is shown, counted from 1. */
+  readonly topLine: () => number;
 };
 
 /**
@@ -39,6 +41,8 @@ const useRememberedScroll = (
   remember: DocumentKey | undefined,
   /** The document's text: one that arrives late is restored into then. */
   value: string,
+  /** Start at this line instead of the remembered place: the reader comes from it. */
+  startLine: number | undefined,
 ): void => {
   const memory = useRef(remember);
   memory.current = remember;
@@ -97,8 +101,18 @@ const useRememberedScroll = (
     )
       return;
     restored.current = { view, key };
-    const place = scrollOf(key);
-    if (place !== undefined) view.dispatch({ effects: place });
+    const { doc } = view.state;
+    if (startLine === undefined) {
+      const place = scrollOf(key);
+      if (place !== undefined) view.dispatch({ effects: place });
+    } else {
+      // The caret too: left on line 1, the first key typed would scroll back up to it.
+      const anchor = doc.line(Math.max(1, Math.min(startLine, doc.lines))).from;
+      view.dispatch({
+        selection: { anchor },
+        effects: EditorView.scrollIntoView(anchor, { y: "start", yMargin: 0 }),
+      });
+    }
     view.requestMeasure({
       read: () => undefined,
       write: () => {
@@ -146,6 +160,7 @@ export function CodeEditor({
   onBlur,
   onCaret,
   remember,
+  startLine,
   keyboardRef,
   initialFocus,
   extensions = NO_EXTENSIONS,
@@ -178,6 +193,8 @@ export function CodeEditor({
   /** Come back to this document where you left it: the key its scroll position is remembered
    * under (app-root/remember.ts — remembered while the page lives, forgotten by a restart). */
   remember?: DocumentKey;
+  /** Come to a remembered document (`remember`) at this line instead, counted from 1, the caret on it. */
+  startLine?: number;
   /** Filled while the editor is mounted, for a page that opens on it (the wizard's new idea). */
   keyboardRef?: RefObject<MarkdownEditorKeyboard | null>;
   /** Where the keyboard goes when the editor arrives: that selection, and the keyboard with it.
@@ -272,7 +289,7 @@ export function CodeEditor({
       applying.current = false;
     }
   }, [value, remember]);
-  useRememberedScroll(editor, remember, value);
+  useRememberedScroll(editor, remember, value, startLine);
 
   useEffect(() => {
     editor.current?.dispatch({ effects: languageCompartment.reconfigure(language ?? markdownSource) });
@@ -296,7 +313,14 @@ export function CodeEditor({
   useEffect(() => {
     const view = editor.current;
     if (view === null || keyboardRef === undefined) return;
-    const keyboard: MarkdownEditorKeyboard = { focus: () => view.focus() };
+    const keyboard: MarkdownEditorKeyboard = {
+      focus: () => view.focus(),
+      topLine: () => {
+        // Past the top by a pixel: a line that ends there is not the one shown.
+        const top = view.scrollDOM.getBoundingClientRect().top - view.documentTop + 1;
+        return view.state.doc.lineAt(view.lineBlockAtHeight(top).from).number;
+      },
+    };
     keyboardRef.current = keyboard;
     return () => {
       if (keyboardRef.current === keyboard) keyboardRef.current = null;
