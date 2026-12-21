@@ -19,29 +19,45 @@ import type { EnvironmentImage } from "@corvi/workers/protocol";
 
 import { builtinRoots, configSourcesFor, workspaceConfigSources } from "../../capabilities/configFiles.ts";
 import { listChanges } from "../../change/server/store.ts";
-import { workspaces } from "../../workspace/server/workspaces.ts";
-import { buildTextOf, containerProfilesIn } from "./containerProfiles.ts";
+import { workspaceOf, workspaces } from "../../workspace/server/workspaces.ts";
+import { programVersion } from "../../harnesses/server/versions.ts";
+import { buildTextOf, containerProfilesIn, versionsFor } from "./containerProfiles.ts";
 
 type Builders = ReadonlyMap<string, readonly { readonly key: string; readonly label: string }[]>;
 
 /** Which profile files build which tag now: every body profile of every source this server reads
- * profiles from. A file two sources share (a built-in, seen from each workspace) is named once. */
+ * profiles from, with the versions of the agent programs its workspace has. A file two sources
+ * share (a built-in, seen from each workspace) is named once for each image it builds. */
 const buildersNow = (): Effect.Effect<Builders> =>
   Effect.gen(function* () {
+    const local = workspaces().filter((one) => one.remote === undefined);
     const sources = [
-      { roots: builtinRoots(), bases: { workspaces: [], repositories: [] } },
-      ...workspaces()
-        .filter((one) => one.remote === undefined)
-        .map((one) => workspaceConfigSources(one)),
+      // Each workspace's sources have the built-ins, with its own harnesses: on their own they would
+      // name an image that no workspace builds.
+      ...(local.length > 0
+        ? local.map((one) => ({ workspace: one, files: workspaceConfigSources(one) }))
+        : [
+            {
+              workspace: undefined,
+              files: { roots: builtinRoots(), bases: { workspaces: [], repositories: [] } },
+            },
+          ]),
       ...(yield* Effect.forEach(
         (yield* listChanges()).filter((change) => change.completedAt === undefined),
-        configSourcesFor,
+        (change) =>
+          Effect.map(configSourcesFor(change), (files) => ({ workspace: workspaceOf(change), files })),
       )),
     ];
+    // Each program is asked once for the whole list, however many workspaces have it.
+    const asked = new Map<string, string | undefined>();
+    const versionOnce = (path: string): Effect.Effect<string | undefined> =>
+      asked.has(path)
+        ? Effect.succeed(asked.get(path))
+        : Effect.tap(programVersion(path), (version) => Effect.sync(() => asked.set(path, version)));
     const builders = new Map<string, { key: string; label: string }[]>();
     for (const source of sources) {
-      for (const entry of (yield* containerProfilesIn(source)).parsed) {
-        const text = buildTextOf(entry);
+      for (const entry of (yield* containerProfilesIn(source.files)).parsed) {
+        const text = buildTextOf(entry, yield* versionsFor(entry, source.workspace, versionOnce));
         if (text === undefined) continue;
         const tag = imageTagOf(text);
         const named = builders.get(tag) ?? [];

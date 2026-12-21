@@ -26,10 +26,12 @@ import {
   type RunnerTargetDto,
 } from "@corvi/contracts/runners";
 import {
+  asksHarnessVersions,
   choiceReference,
   namesOf,
   mergeContainerProfileFiles,
   resolveContainerProfile,
+  withHarnessVersions,
   type ContainerProfileDiscovery,
   type DiscoveredContainerProfile,
 } from "@corvi/terminals/container-profiles";
@@ -41,6 +43,9 @@ import {
   workspaceConfigSources,
   type ConfigSources,
 } from "../../capabilities/configFiles.ts";
+import { currentAvailabilityInputs } from "../../harnesses/server/availability.ts";
+import { harnessVersions } from "../../harnesses/server/versions.ts";
+import type { Workspace } from "../../workspace/server/index.ts";
 import { workspaceOf, workspaces } from "../../workspace/server/workspaces.ts";
 
 /** Every container profile file the sources hold, merged: one that cannot be read is skipped with
@@ -186,11 +191,25 @@ const contextHashOf = (folder: string): string => {
   return hash.digest("hex").slice(0, 16);
 };
 
-/** The Containerfile text a profile's body is built as (the worker's image tag is this text's), or
- * undefined for a profile that names an image. */
-export const buildTextOf = (profile: DiscoveredContainerProfile): string | undefined => {
+/** The versions of the agent programs a profile's image is to have, by harness: this machine's, of
+ * the harnesses its workspace has turned on. No program is run for a body that asks for none. */
+export const versionsFor = (
+  profile: DiscoveredContainerProfile,
+  workspace: Workspace | undefined,
+  read?: Parameters<typeof harnessVersions>[1],
+): ReturnType<typeof harnessVersions> =>
+  "containerfile" in profile.value.from && asksHarnessVersions(profile.value.from.containerfile)
+    ? harnessVersions(currentAvailabilityInputs(workspace), read)
+    : Effect.succeed({});
+
+/** The Containerfile text a profile's body is built as with these `versions` (the worker's image tag
+ * is this text's), or undefined for a profile that names an image. */
+export const buildTextOf = (
+  profile: DiscoveredContainerProfile,
+  versions: Readonly<Record<string, string>>,
+): string | undefined => {
   if (!("containerfile" in profile.value.from)) return undefined;
-  const body = profile.value.from.containerfile;
+  const body = withHarnessVersions(profile.value.from.containerfile, versions);
   const context = profile.file.path === undefined ? undefined : dirname(profile.file.path);
   return context !== undefined && COPIES.test(body)
     ? `${body}\n# context: ${contextHashOf(context)}\n`
@@ -204,8 +223,9 @@ export const buildTextOf = (profile: DiscoveredContainerProfile): string | undef
  * image, and a build. */
 export const buildOf = (
   profile: DiscoveredContainerProfile,
+  versions: Readonly<Record<string, string>>,
 ): { readonly containerfile: string; readonly context?: string } | undefined => {
-  const text = buildTextOf(profile);
+  const text = buildTextOf(profile, versions);
   if (text === undefined) return undefined;
   const context = profile.file.path === undefined ? undefined : dirname(profile.file.path);
   const dir = join(

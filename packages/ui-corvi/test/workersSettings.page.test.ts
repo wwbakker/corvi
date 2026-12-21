@@ -102,7 +102,7 @@ test.skipIf(!usable)(
     const picker = section.getByRole("combobox", { name: "container profile" });
     expect(await picker.locator("option").allInnerTexts()).toEqual([
       "default (Corvi's own)",
-      "Corvi's own (Node, git, a shell)",
+      "Corvi's own (Node, git, the agent programs)",
       "Node with Bun",
     ]);
     await picker.selectOption({ label: "Node with Bun" });
