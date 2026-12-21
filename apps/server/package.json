@@ -1,0 +1,38 @@
+{
+  "name": "@corvi/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "module": "src/server.ts",
+  "exports": {
+    ".": "./src/server.ts"
+  },
+  "dependencies": {
+    "@corvi/agents": "workspace:*",
+    "@corvi/antigravity-harness": "workspace:*",
+    "@corvi/azure-devops": "workspace:*",
+    "@corvi/change-workflow": "workspace:*",
+    "@corvi/changes": "workspace:*",
+    "@corvi/claude-harness": "workspace:*",
+    "@corvi/client": "workspace:*",
+    "@corvi/configuration": "workspace:*",
+    "@corvi/contracts": "workspace:*",
+    "@corvi/github": "workspace:*",
+    "@corvi/jira": "workspace:*",
+    "@corvi/markdown": "workspace:*",
+    "@corvi/principles": "workspace:*",
+    "@corvi/opencode-harness": "workspace:*",
+    "@corvi/pi-harness": "workspace:*",
+    "@corvi/repositories": "workspace:*",
+    "@corvi/scripts-and-prompts": "workspace:*",
+    "@corvi/shell": "workspace:*",
+    "@corvi/terminals": "workspace:*",
+    "@corvi/workers": "workspace:*",
+    "@corvi/workflows": "workspace:*",
+    "effect": "catalog:",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@corvi/test-support": "workspace:*"
+  }
+}

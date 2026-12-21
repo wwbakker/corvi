@@ -1,0 +1,547 @@
+/* The file browser's own sheet. Colours are the host's tokens, named by convention (a host that
+   defines --text, --muted, --faint, --line, --surface, --surface-blur, --well, --hover, --selection,
+   --accent, --info, --ok, --warn, --error, --diff-add, --diff-del, --purple and --font-mono themes
+   it); this sheet writes none of its own. Every rule is under `.fb`, or `.fb-menu` for a menu, which
+   is drawn outside the browser, so nothing leaks into the host. */
+
+.fb {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* The address bar: the root, then the folder the tree starts from as breadcrumbs, which become a
+   path field on a click into the bar's empty space. */
+.fb-address {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--well);
+}
+
+.fb .fb-root {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 45%;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--hover);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fb .fb-root-single {
+  background: transparent;
+}
+
+.fb-root-caret {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.fb-read-only {
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.fb-crumbs {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  cursor: text;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.fb-crumb-part {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.fb .fb-crumb,
+.fb .fb-crumb-edit {
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fb .fb-crumb:hover,
+.fb .fb-crumb-edit:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.fb .fb-crumb[aria-current="location"] {
+  color: var(--text);
+}
+
+.fb .fb-crumb-edit {
+  margin-left: auto;
+}
+
+.fb-crumb-sep {
+  color: var(--faint);
+}
+
+.fb-path-edit {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.fb .fb-path-input {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* The toolbar: icon buttons with their names as tooltips, then the filter, then the keys. */
+.fb-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 0;
+  min-width: 0;
+}
+
+.fb .fb-tool {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.fb .fb-tool:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.fb .fb-tool[aria-expanded="true"] {
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.fb .fb-filter {
+  flex: 1 1 80px;
+  box-sizing: border-box;
+  min-width: 60px;
+  height: 26px;
+  margin-left: 6px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+.fb-keys {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 10px;
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.fb-key-line {
+  display: contents;
+}
+
+.fb-keys dt,
+.fb-keys dd {
+  margin: 0;
+}
+
+.fb-keys dd {
+  color: var(--muted);
+}
+
+.fb kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.fb-clip {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.fb-clip code {
+  font-family: var(--font-mono);
+}
+
+/* The tree: one row per entry, indented by depth. The tree holds the focus and the cursor row is
+   its active descendant, so the ring is drawn on the row. */
+.fb-tree {
+  flex: 1;
+  min-height: 60px;
+  overflow: auto;
+  padding: 2px 0;
+  outline: none;
+}
+
+.fb-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding-right: 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.fb-row:hover {
+  background: var(--hover);
+}
+
+.fb-row.fb-open {
+  background: var(--selection);
+}
+
+/* The selected rows share the cursor's background; the cursor among them wears the ring. */
+.fb-row.fb-cursor,
+.fb-row.fb-selected {
+  background: var(--selection);
+}
+
+.fb-tree:focus-visible .fb-row.fb-cursor,
+.fb-tree:focus .fb-row.fb-cursor {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.fb-row.fb-dimmed .fb-name,
+.fb-row.fb-cut {
+  opacity: 0.55;
+}
+
+.fb-row.fb-disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.fb-row.fb-disabled .fb-name {
+  text-decoration: line-through;
+  text-decoration-color: var(--faint);
+}
+
+.fb-chevron {
+  display: inline-flex;
+  flex: 0 0 16px;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.fb-chevron > span {
+  display: inline-flex;
+  transition: transform 0.12s ease;
+}
+
+.fb-chevron-open {
+  transform: rotate(90deg);
+}
+
+.fb-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fb-match {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.fb-mark {
+  flex: none;
+  margin-left: auto;
+  padding-left: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.fb-tone-add {
+  color: var(--diff-add);
+}
+
+.fb-tone-mod {
+  color: var(--warn);
+}
+
+.fb-tone-del {
+  color: var(--diff-del);
+}
+
+.fb-tone-move {
+  color: var(--info);
+}
+
+.fb-tone-conflict,
+.fb-tone-error {
+  color: var(--error);
+}
+
+.fb-tone-warn {
+  color: var(--warn);
+}
+
+.fb-tone-info {
+  color: var(--info);
+}
+
+.fb-tone-muted {
+  color: var(--muted);
+}
+
+.fb-placeholder {
+  min-height: 22px;
+  line-height: 22px;
+  color: var(--faint);
+  font-size: 12px;
+  font-style: italic;
+}
+
+/* The file-type icons, coloured per kind. */
+.fb-icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.fb-icon-folder,
+.fb-icon-folder-open {
+  color: var(--accent);
+}
+
+.fb-icon-code {
+  color: var(--info);
+}
+
+.fb-icon-markdown {
+  color: var(--text);
+}
+
+.fb-icon-data {
+  color: var(--warn);
+}
+
+.fb-icon-shell {
+  color: var(--ok);
+}
+
+.fb-icon-image {
+  color: var(--purple);
+}
+
+.fb-icon-archive {
+  color: var(--faint);
+}
+
+/* A name being typed: the field takes the rest of the row, and a refusal wraps under it. */
+.fb-row-naming {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+}
+
+.fb-name-field {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+}
+
+.fb .fb-name-field input {
+  flex: 1 1 120px;
+  min-width: 0;
+  padding: 1px 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.fb-name-error {
+  flex-basis: 100%;
+  color: var(--error);
+  font-size: 12px;
+  white-space: normal;
+}
+
+.fb-notice {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+.fb-notice-error {
+  color: var(--error);
+}
+
+/* The menus: a list of buttons at a point, over everything. A menu is drawn outside the browser
+   (in its dialog, or the body), so these rules do not sit under `.fb`. */
+.fb-menu {
+  position: fixed;
+  z-index: 80;
+  min-width: 180px;
+  max-width: min(320px, calc(100vw - 8px));
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow, 0 6px 24px rgb(0 0 0 / 0.35));
+  /* The host's surface may be translucent: its blur goes with it, as on the host's own menus. */
+  -webkit-backdrop-filter: var(--surface-blur, none);
+  backdrop-filter: var(--surface-blur, none);
+}
+
+.fb-menu .fb-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+}
+
+.fb-menu .fb-menu-item:hover:not(:disabled),
+.fb-menu .fb-menu-item:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.fb-menu-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fb-menu-hint {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.fb-menu-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}
+
+/* The dialogs keep the host's dialog frame; these are only their insides. */
+.fb-dialog-title {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.fb-dialog-list {
+  margin: 0 0 8px;
+  padding-inline-start: 18px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.fb-dialog-text {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+
+.fb-dialog-error {
+  margin: 8px 0 0;
+  color: var(--error);
+  font-size: 12px;
+}
+
+.fb-dialog-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.fb-move-target {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fb-move-target code {
+  font-family: var(--font-mono);
+}
+
+.fb-move-picker {
+  display: flex;
+  height: min(360px, 50vh);
+}
+
+.fb-move-picker > .fb {
+  flex: 1;
+}
+
+.fb .fb-danger {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.fb .fb-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent, #fff);
+}
+
+/* A drag over the tree: the folder it would drop into, and the rows below it. */
+.fb-row.fb-drop-target {
+  background: color-mix(in srgb, var(--selection) 60%, transparent);
+}
+
+.fb-tree.fb-drop-top {
+  outline: 1px dashed var(--selection);
+  outline-offset: -1px;
+}

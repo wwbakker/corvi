@@ -1,0 +1,174 @@
+/** One Markdown-backed file being edited, in the frame the plan's editor takes: a Form of the
+ * kind's fields or its Text (the shared `MarkdownEditor`, every character visible, with the
+ * kind's completion and lint), and the field documentation docked to the right. Both views edit
+ * the same draft, so switching loses nothing. The page owns the save; this is the editing
+ * experience. Which view, and whether the documentation panel is open, are furniture and live in
+ * cookie prefs (`prefs.ts`). */
+import { type ComponentType, type JSX, useMemo, useState } from "react";
+import type { FieldSpec } from "@corvi/markdown/fields";
+
+import { MarkdownEditor } from "../../editor/client/CodeEditor.tsx";
+import { frontmatterFields } from "../../editor/client/frontmatterFields.ts";
+import { FieldForm } from "./FieldForm.tsx";
+import { getPref, setPref } from "../prefs.ts";
+import { fieldAtLine } from "./caretField.ts";
+import { documentKey } from "../remember.ts";
+import { EditorChrome } from "./EditorChrome.tsx";
+
+/** The cookie pref that remembers the view last used, across every kind of file. Text until Form
+ * has been chosen: the file is what the editor always opened on. */
+const VIEW_PREF = "corvi:file-editor-view";
+
+export type EditorFile = {
+  readonly id: string;
+  readonly path: string;
+  readonly problems?: readonly string[];
+  /** Worth a look, never a reason it is not usable: what its harness does not act on. */
+  readonly warnings?: readonly string[];
+  /** Where the file came from; a harness editor uses it to find the matching resolved view. */
+  readonly scope?: "builtin" | "workspace" | "repository";
+  readonly workspace?: string;
+  readonly repository?: string;
+};
+
+/** What a kind's own form is given: the draft, its change, and the field being edited (for the
+ * documentation panel to light). */
+export type FormProps = {
+  readonly text: string;
+  readonly onText: (text: string) => void;
+  readonly onField: (name: string) => void;
+};
+
+export function FileEditor({
+  file,
+  draft,
+  notice,
+  saving = false,
+  onDraft,
+  onSave,
+  onCancel,
+  onDelete,
+  documentName,
+  placeholder,
+  docsKey,
+  Docs,
+  fields,
+  form,
+  aside,
+  pathShown = false,
+}: {
+  file: EditorFile;
+  /** The text as written so far. */
+  draft: string;
+  /** What the last save or delete said, while it lasts. */
+  notice: string | null;
+  /** A save is on its way. */
+  saving?: boolean;
+  onDraft: (text: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+  onDelete?: () => void;
+  /** The remembered-document name, so two kinds of file keep separate scroll positions. */
+  documentName: string;
+  placeholder: string;
+  /** The cookie pref that remembers whether the panel is open. */
+  docsKey: string;
+  Docs: ComponentType<{ highlight?: string; file: EditorFile; draft: string }>;
+  /** The kind's fields: the form's controls and the text editor's completion and lint. */
+  fields: readonly FieldSpec[];
+  /** The kind's own form, in place of one control per field. */
+  form?: (props: FormProps) => JSX.Element;
+  /** Beside the form or text, on the left: a kind's navigator. */
+  aside?: JSX.Element;
+  /** The host shows the file's path already: it is not said again here. */
+  pathShown?: boolean;
+}): JSX.Element {
+  const [caret, setCaret] = useState(1);
+  const [docs, setDocs] = useState<boolean>(() => getPref(docsKey) !== "closed");
+  const [view, setView] = useState<"form" | "text">(() => (getPref(VIEW_PREF) === "form" ? "form" : "text"));
+  const [formField, setFormField] = useState<string | undefined>(undefined);
+  const textExtensions = useMemo(() => [frontmatterFields(fields)], [fields]);
+  const problems = file.problems ?? [];
+  const warnings = file.warnings ?? [];
+  const separator = pathShown ? "" : " — ";
+  const choose = (next: "form" | "text"): void => {
+    setView(next);
+    // A new text view's caret starts on line 1, and only a move is reported.
+    setCaret(1);
+    setPref(VIEW_PREF, next);
+  };
+  return (
+    <>
+      <EditorChrome
+        title={file.id}
+        notice={notice}
+        saving={saving}
+        onCancel={onCancel}
+        onSave={onSave}
+        {...(onDelete === undefined ? {} : { onDelete })}
+      >
+        <span className="view-switch" role="group" aria-label="editor view">
+          <button aria-pressed={view === "form"} onClick={() => choose("form")}>
+            Form
+          </button>
+          <button aria-pressed={view === "text"} onClick={() => choose("text")}>
+            Text
+          </button>
+        </span>
+        <button
+          title={docs ? "close the field documentation" : "open the field documentation"}
+          onClick={() => {
+            setDocs(!docs);
+            setPref(docsKey, docs ? "closed" : "open");
+          }}
+        >
+          {docs ? "Hide docs" : "Show docs"}
+        </button>
+      </EditorChrome>
+      {(!pathShown || problems.length > 0 || warnings.length > 0) && (
+        <p className="hint">
+          {!pathShown && <code>{file.path}</code>}
+          {problems.length > 0 && (
+            <>
+              {separator}
+              {problems.join("; ")}
+            </>
+          )}
+          {warnings.length > 0 && (
+            <span className="file-editor-warnings">
+              {problems.length > 0 ? " — " : separator}
+              {warnings.join("; ")}
+            </span>
+          )}
+        </p>
+      )}
+      <div className="file-editor-body">
+        {aside}
+        {view === "form" ? (
+          form !== undefined ? (
+            form({ text: draft, onText: onDraft, onField: setFormField })
+          ) : (
+            <FieldForm specs={fields} text={draft} onText={onDraft} onField={setFormField} />
+          )
+        ) : (
+          <MarkdownEditor
+            fill
+            value={draft}
+            onChange={onDraft}
+            onCaret={setCaret}
+            remember={documentKey(documentName, file.path)}
+            placeholder={placeholder}
+            extensions={textExtensions}
+          />
+        )}
+        {docs && (
+          <Docs
+            highlight={view === "form" ? formField : fieldAtLine(draft, caret)}
+            file={file}
+            draft={draft}
+          />
+        )}
+      </div>
+    </>
+  );
+}

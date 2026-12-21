@@ -1,0 +1,49 @@
+{
+  "name": "@corvi/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./paths": "./src/paths.ts",
+    "./changes": "./src/changes.ts",
+    "./api": "./src/api.ts",
+    "./config": "./src/config.ts",
+    "./devices": "./src/devices.ts",
+    "./events": "./src/events.ts",
+    "./event-log": "./src/eventLog.ts",
+    "./availability": "./src/availability.ts",
+    "./tailscale": "./src/tailscale.ts",
+    "./terminal": "./src/terminal.ts",
+    "./browser": "./src/browser.ts",
+    "./power": "./src/power.ts",
+    "./scripts-and-prompts": "./src/scriptsAndPrompts.ts",
+    "./change-workflow": "./src/changeWorkflow.ts",
+    "./subagents": "./src/subagents.ts",
+    "./feedback": "./src/feedback.ts",
+    "./files": "./src/files.ts",
+    "./config-files": "./src/configFiles.ts",
+    "./orchestrator": "./src/orchestrator.ts",
+    "./questions": "./src/questions.ts",
+    "./shelves": "./src/shelves.ts",
+    "./transcripts": "./src/transcripts.ts",
+    "./errors": "./src/errors.ts",
+    "./workspace": "./src/workspace.ts",
+    "./instance": "./src/instance.ts",
+    "./capabilities": "./src/capabilities.ts",
+    "./integration": "./src/integration.ts",
+    "./display": "./src/display.ts",
+    "./integrations/*": "./src/integrations/*.ts",
+    "./settings-view": "./src/settings-view.ts",
+    "./body": "./src/body.ts",
+    "./harness-profiles": "./src/harnessProfiles.ts",
+    "./pane-role": "./src/paneRole.ts",
+    "./mcp-environment": "./src/mcpEnvironment.ts",
+    "./runners": "./src/runners.ts"
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@corvi/test-support": "workspace:*"
+  }
+}

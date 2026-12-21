@@ -1,0 +1,4 @@
+/* The page's stylesheet: xterm's own sheet first, as the terminal's base, then the Corvi UI's,
+   whose terminal rules sit on top of it. */
+@import "@corvi/ui-terminal/xterm.css";
+@import "@corvi/ui-corvi/styles.css";

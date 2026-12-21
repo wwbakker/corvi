@@ -1,0 +1,291 @@
+/* The design principles and decisions editor: the tree on the left, the card or the text beside it
+   (`principles/PrinciplesEditor.tsx`). */
+/* Beside the text or card and the docs, the tree needs room for three columns; where there is
+   less, it goes above them. With the docs closed, two columns fit in less. The Files tab's editor
+   is measured as the Configuration view's is (`files-settings.css`). */
+.viewer-config-editor:has(.principles-tree) {
+  container: configuration-editor / inline-size;
+}
+.principles-tree {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--principles-tree-width, 300px);
+  /* The editor keeps 280px beside it, and the gap (`EDITOR_MIN`, PrinciplesEditor.tsx). */
+  max-width: max(220px, calc(100% - 296px));
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-right: 1px solid var(--line);
+  padding-right: 8px;
+}
+/* With the docs open, their 320px and gap too. */
+.file-editor-body:has(> .field-docs) > .principles-tree {
+  max-width: max(220px, calc(100% - 632px));
+}
+.principles-tree.collapsed {
+  width: auto;
+  border-right: none;
+  padding-right: 0;
+}
+/* In the gap between the tree and the editor, adding nothing to it. */
+.principles-tree + .resize-edge {
+  margin-inline: -11px;
+}
+.principles-filter {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.principles-tree-head {
+  display: grid;
+  gap: 6px;
+}
+.principles-tree-head input {
+  width: 100%;
+  min-width: 0;
+}
+.principles-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.principles-add input {
+  flex: 1;
+  min-width: 0;
+}
+.principles-add .error {
+  color: var(--error);
+  font-size: 12px;
+}
+.principles-rows {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.principles-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+  min-width: 0;
+}
+.principles-row.ancestor {
+  background: var(--raise);
+}
+.principles-row.open {
+  background: var(--selection);
+}
+/* Over the node's button, which covers the row. */
+:is(.principles-twisty, .principles-parent) {
+  position: relative;
+  z-index: 1;
+}
+span.principles-twisty {
+  z-index: auto;
+}
+.principles-icon {
+  flex: none;
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+}
+/* A decision's two lines: its name, then what it follows from. */
+.principles-lines {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 4px;
+}
+.principles-twisty {
+  flex: none;
+  width: 16px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--faint);
+  font-size: 11px;
+  text-align: center;
+}
+.principles-node {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+/* The whole row opens the node, and is lit while it has the keyboard. */
+.principles-node::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+}
+.principles-node:focus-visible {
+  outline: none;
+}
+.principles-node:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.principles-row.principle .principles-name {
+  font-weight: 600;
+}
+.principles-name {
+  flex: 0 1 auto;
+  min-width: 3em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* What room the name leaves. */
+.principles-summary {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 12px;
+}
+.principles-problem {
+  flex: none;
+  color: var(--error);
+  font-weight: 700;
+}
+.principles-warning {
+  flex: none;
+  color: var(--warn);
+  font-weight: 700;
+}
+.principles-parents {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  margin-top: 2px;
+}
+.principles-parent {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.principles-parent:hover {
+  color: var(--text);
+}
+.principles-card-problems {
+  margin: 0;
+  padding: 8px 12px 8px 28px;
+  border-radius: 6px;
+  background: var(--error-wash);
+}
+.principles-card-warnings {
+  margin: 0;
+  padding: 8px 12px 8px 28px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+.principles-card .form-field {
+  max-width: none;
+}
+.field-form.principles-card :is(input:not([type="checkbox"]), textarea) {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+}
+.principles-from {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.principles-link {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.principles-link-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.principles-link-head input {
+  flex: 1;
+  min-width: 0;
+}
+.principles-unresolved {
+  color: var(--warn);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.principles-add-link {
+  justify-self: start;
+}
+@container configuration-editor (max-width: 1100px) {
+  .file-editor-body:has(> .field-docs):has(> .principles-tree:not(.collapsed)) {
+    flex-direction: column;
+  }
+  .file-editor-body:has(> .field-docs):has(> .principles-tree:not(.collapsed))
+    > :is(.md-editor, .field-form) {
+    min-height: 200px;
+  }
+  .file-editor-body:has(> .field-docs) > .principles-tree:not(.collapsed) {
+    width: auto;
+    max-width: none;
+    max-height: 32%;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    padding: 0 0 8px;
+  }
+  .file-editor-body:has(> .field-docs) > .principles-tree + .resize-edge {
+    display: none;
+  }
+  .file-editor-body:has(> .field-docs):has(> .principles-tree:not(.collapsed)) > .field-docs {
+    width: auto;
+    max-height: 30%;
+  }
+}
+/* Where every kind's editor stacks (`files-settings.css`), so does the tree. */
+@container configuration-editor (max-width: 640px) {
+  .file-editor-body:has(> .principles-tree:not(.collapsed)) {
+    flex-direction: column;
+  }
+  .file-editor-body:has(> .principles-tree:not(.collapsed)) > :is(.md-editor, .field-form) {
+    min-height: 200px;
+  }
+  .file-editor-body > .principles-tree:not(.collapsed) {
+    width: auto;
+    max-width: none;
+    max-height: 32%;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    padding: 0 0 8px;
+  }
+  .file-editor-body > .principles-tree + .resize-edge {
+    display: none;
+  }
+}
+.principles-reviewed-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.principles-reviewed-date {
+  font-family: var(--font-mono);
+}

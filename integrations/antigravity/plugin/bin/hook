@@ -1,0 +1,31 @@
+#!/bin/sh
+# The command every Corvi hook runs inside agy (hooks.json): `hook <HookEvent>`, with agy's hook
+# input on stdin. agy reads a hook's answer from stdout as JSON, and `{}` is "nothing to change" for
+# every event this plugin subscribes to.
+#
+# Outside a Corvi terminal (no CORVI_SESSION_ID) it answers `{}` at once, before any runtime starts,
+# so an agy session elsewhere pays nothing for the plugin. Inside one it replaces itself with the
+# runtime that runs src/node/hook.ts — Node with type stripping where it exists, Bun otherwise,
+# resolved exactly like the `corvi` CLI's shim (apps/cli-and-mcp/bin/corvi). Replacing itself keeps
+# agy the parent of the hook, which is how the hook finds the agy process it reports for.
+set -eu
+
+if [ -z "${CORVI_SESSION_ID:-}" ]; then
+    printf '{}\n'
+    exit 0
+fi
+
+# The physical directory: the plugin is installed as a symlink, and `..` must climb the checkout.
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+MAIN="$DIR/../../src/node/hook.ts"
+
+if command -v node >/dev/null 2>&1 && node --experimental-strip-types -e "process.exit(0)" >/dev/null 2>&1; then
+    exec node --experimental-strip-types --no-warnings "$MAIN" "$@"
+fi
+if command -v bun >/dev/null 2>&1; then
+    exec bun "$MAIN" "$@"
+fi
+# No runtime: say so in the Corvi log rather than in agy's pane.
+[ -n "${CORVI_LOG:-}" ] && printf '%s\n' "[antigravity hook] needs node (22.6+, with type stripping) or bun on PATH" >> "$CORVI_LOG"
+printf '{}\n'
+exit 0

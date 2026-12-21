@@ -1,0 +1,18 @@
+{
+  "name": "@corvi/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "module": "src/main.ts",
+  "exports": {
+    ".": "./src/main.ts",
+    "./worker": "./src/worker.ts"
+  },
+  "dependencies": {
+    "@corvi/workers": "workspace:*",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@corvi/test-support": "workspace:*"
+  }
+}

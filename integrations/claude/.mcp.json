@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "corvi": {
+      "command": "corvi",
+      "args": ["mcp"],
+      "timeout": 1860000
+    }
+  }
+}

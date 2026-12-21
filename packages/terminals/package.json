@@ -1,0 +1,28 @@
+{
+  "name": "@corvi/terminals",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./model": "./src/model.ts",
+    "./presenter": "./src/presenter.ts",
+    "./placement": "./src/placement.ts",
+    "./container": "./src/container.ts",
+    "./node/session": "./src/node/server/session.ts",
+    "./node/screen": "./src/node/server/screen.ts",
+    "./node/snapshots": "./src/node/server/snapshots.ts",
+    "./node/terminal-socket": "./src/node/server/terminal-socket.ts",
+    "./node/workers": "./src/node/server/workers.ts",
+    "./node/hub-stats": "./src/node/server/hub-stats.ts"
+  },
+  "dependencies": {
+    "@corvi/configuration": "workspace:*",
+    "@corvi/contracts": "workspace:*",
+    "@corvi/workers": "workspace:*",
+    "@xterm/addon-serialize": "0.14.0",
+    "@xterm/headless": "6.0.0"
+  },
+  "devDependencies": {
+    "@corvi/test-support": "workspace:*"
+  }
+}

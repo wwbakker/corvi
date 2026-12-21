@@ -1,0 +1,370 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A pull request runs only the tests its changes need (`scripts/test-run.ts --affected`, against
+# the base it merges into: a changed workspace selects itself and everything that depends on it;
+# a change outside every workspace selects everything). A push to main runs the whole suite, so a
+# selection that missed something is caught at merge at the latest.
+#
+# A push to main also records how long each test file took (`--record-timings`, in the `RECORD`
+# step env of each test run) and the `timings` job keeps the merge in the Actions cache. The e2e
+# shards balance by that cache (see `e2e-plan`), so their split follows main without a commit;
+# `bun run timings:pull` brings the same file into scripts/timings.json, the fallback.
+env:
+  AFFECTED: ${{ github.event_name == 'pull_request' && format('--affected={0}', github.event.pull_request.base.sha) || '' }}
+
+# Every action is pinned to a commit, with the release it is in a comment: a major tag (`@v7`) can
+# be moved to other code without a commit here, and the setup actions' reading of .tool-versions
+# is something this workflow depends on. Dependabot (.github/dependabot.yml) proposes the updates.
+#
+# A newer push to a branch makes an older run's answer irrelevant; main's own runs are allowed
+# to finish, so its status never describes a commit someone has replaced.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    # Fast, and separate from the tests on purpose: a flaky test must not hide a type error, and
+    # a rerun of this job costs a minute rather than the whole suite.
+    runs-on: ubuntu-latest
+    # The job takes two and a half to four minutes, effect:lint alone up to three and a half on a
+    # slow runner; ten is the budget before a hang is a failure. Five once cancelled a clean run
+    # in format:check.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The versions the suite is verified in, from .tool-versions: the file the development
+      # checkout's mise (or asdf) reads too, so the two cannot drift. An unpinned toolchain makes a
+      # CI-only failure look like a code failure.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .tool-versions
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run effect:lint
+      - run: bun run format:check
+      - run: bun run boundaries
+      - run: bun run graph --check
+      - run: bun run principles --check
+
+  test:
+    # Everything that needs no browser: unit and integration tests.
+    runs-on: ubuntu-latest
+    # The suite takes a couple of minutes, and the Electron binary it needs is downloaded first;
+    # ten is the budget before a hang is a failure.
+    timeout-minutes: 10
+    env:
+      # One test process: a worker whose teardown stalls has hung this job, and a hang here is the
+      # job timeout, so the files run one at a time instead. Each file still gets its own module
+      # registry, as in a local run (`testArgs` in scripts/test-run.ts).
+      CORVI_TEST_SERIAL: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The selection diffs against the base commit, so its history must be here.
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .tool-versions
+      - run: bun install --frozen-lockfile
+      - id: select
+        # Listed to a file first: a failing list must fail the job, not read as "nothing selected".
+        run: |
+          bun scripts/test-run.ts --list unit $AFFECTED > "$RUNNER_TEMP/selected.txt"
+          echo "files=$(wc -l < "$RUNNER_TEMP/selected.txt")" >> "$GITHUB_OUTPUT"
+      - if: steps.select.outputs.files != '0'
+        run: bun run electron:install
+      - if: steps.select.outputs.files != '0'
+        env:
+          RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}
+        run: bun scripts/test-run.ts unit $AFFECTED $RECORD
+      # A failed run's times include the timeouts that failed it, so only a green run's are kept.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: success() && github.event_name == 'push'
+        with:
+          name: timings-unit
+          path: ${{ runner.temp }}/timings.json
+          if-no-files-found: ignore
+          retention-days: 7
+          # A rerun of a green job uploads again under the same name.
+          overwrite: true
+
+  test-macos:
+    # The check node-pty's pin rests on (docs/guides/testing.md), on macOS: the server and a terminal on
+    # Electron's Node, and a terminal on Node (tests/integration/app/node-runtime.test.ts). node-pty
+    # starts a shell through a spawn helper there, whose executable bit its version is pinned for, and
+    # Linux has no such helper. It runs on every change: the test boots the whole server, so almost any
+    # change selects it. It records no timings: the shards balance by Linux's.
+    # With it run fileApiCase.test.ts, renames by case alone, on a case-insensitive file system; and the
+    # Claude plugin's process lookups, which read `/proc` on Linux and ask `ps` here.
+    runs-on: macos-latest
+    # The Electron binary is downloaded first, as in `test`; ten is the budget before a hang is a
+    # failure.
+    timeout-minutes: 10
+    env:
+      CORVI_TEST_SERIAL: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .tool-versions
+      - run: bun install --frozen-lockfile
+      - run: bun run electron:install
+      - run: >-
+          bun scripts/test-run.ts unit
+          tests/integration/app/node-runtime.test.ts
+          apps/server/test/fileApiCase.test.ts
+          integrations/claude/test/processes.test.ts
+          integrations/claude/test/children.test.ts
+
+  e2e-plan:
+    # The timings both e2e shards split by, read once: CI's newest merged copy from the cache (a
+    # pull request reads main's), or the committed scripts/timings.json when there is none. Read
+    # by each shard on its own, a cache main saved between the two would split them differently,
+    # running some files twice and others never.
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      timings: ${{ steps.timings.outputs.timings }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/timings.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ci-timings.json
+          # Never saved under this key: it always falls through to the newest `timings-` cache.
+          key: timings-plan-${{ github.run_id }}
+          restore-keys: timings-
+      - id: timings
+        run: |
+          file=ci-timings.json
+          [ -s "$file" ] || file=scripts/timings.json
+          echo "timings from $file"
+          # The newline before the delimiter: a file without a final one would end on its line.
+          { echo 'timings<<TIMINGS_EOF'; cat "$file"; printf '\nTIMINGS_EOF\n'; } >> "$GITHUB_OUTPUT"
+
+  e2e-shard:
+    # The non-terminal browser end-to-end files, one file at a time, split across two jobs
+    # (`--shard`, balanced by the timings from `e2e-plan`) so the group's wall clock is half its
+    # length.
+    # They are the most timing-sensitive part of the suite, so they get generous wait budgets
+    # (CORVI_TEST_WAIT_SCALE scales every wait deadline and test timeout) and no retry. A retry
+    # would let a flake pass, which is how the same defect survives for months; a red test is the
+    # signal to fix it. What a failed test saw is left in test-artifacts/ and uploaded below. The
+    # `e2e` job after this one is the required status check for every shard; `e2e-terminal` below
+    # runs the terminal files and must be a required check too, or a terminal-only failure will
+    # not block a merge.
+    name: e2e (shard ${{ matrix.shard }}/2)
+    needs: e2e-plan
+    runs-on: ubuntu-latest
+    # More than the jobs above — scaled waits — but still a budget before a hang is a failure: one
+    # pass of a shard takes a few minutes.
+    timeout-minutes: 20
+    strategy:
+      # Every shard reports, so one red shard does not hide the other's failures.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      CORVI_TEST_WAIT_SCALE: "3"
+      CORVI_TEST_ARTIFACTS: test-artifacts
+      # Outside the checkout: a changed scripts/timings.json would make `--affected` select everything.
+      CORVI_TEST_TIMINGS: ${{ github.workspace }}/../shard-timings.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .tool-versions
+      - run: bun install --frozen-lockfile
+      - env:
+          TIMINGS: ${{ needs.e2e-plan.outputs.timings }}
+        run: printf '%s\n' "$TIMINGS" > "$CORVI_TEST_TIMINGS"
+      - id: select
+        # Listed to a file first: a failing list must fail the job, not read as "nothing selected".
+        run: |
+          bun scripts/test-run.ts --list e2e-rest $AFFECTED --shard=${{ matrix.shard }}/2 > "$RUNNER_TEMP/selected.txt"
+          echo "files=$(wc -l < "$RUNNER_TEMP/selected.txt")" >> "$GITHUB_OUTPUT"
+      # Playwright's Chromium is cached by Playwright's version; the system libraries it needs are
+      # not in the cache, so a hit still installs those.
+      - if: steps.select.outputs.files != '0'
+        id: playwright
+        run: echo "version=$(bun -e 'console.log(require("playwright/package.json").version)')" >> "$GITHUB_OUTPUT"
+      - if: steps.select.outputs.files != '0'
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - if: steps.select.outputs.files != '0' && steps.playwright-cache.outputs.cache-hit != 'true'
+        run: scripts/ci-chromium.sh install --with-deps chromium
+      - if: steps.select.outputs.files != '0' && steps.playwright-cache.outputs.cache-hit == 'true'
+        run: scripts/ci-chromium.sh install-deps chromium
+      # The app's own window is one of these files (desktopBrowserTabs.page.test.ts, under the Xvfb the
+      # runner image has): its Electron binary, which the runner checks for when the file is selected.
+      - if: steps.select.outputs.files != '0'
+        run: bun run electron:install
+      - if: steps.select.outputs.files != '0'
+        env:
+          RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}
+        run: bun scripts/test-run.ts e2e-rest $AFFECTED --shard=${{ matrix.shard }}/2 $RECORD
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: success() && github.event_name == 'push'
+        with:
+          name: timings-e2e-rest-${{ matrix.shard }}
+          path: ${{ runner.temp }}/timings.json
+          if-no-files-found: ignore
+          retention-days: 7
+          # A rerun of a green job uploads again under the same name.
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          # upload-artifact rejects a duplicate name within a run, so each shard has its own.
+          name: e2e-failure-artifacts-${{ matrix.shard }}
+          path: test-artifacts/
+          if-no-files-found: ignore
+
+  e2e:
+    # The required status check for the sharded e2e-rest group (the ruleset on main names `e2e`):
+    # green only when every shard is, so adding or removing a shard never needs a ruleset change.
+    # `always()` makes it report a failed or cancelled shard as a failure instead of being skipped,
+    # which a required check would read as passing.
+    if: always()
+    needs: e2e-shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: test "${{ needs.e2e-shard.result }}" = success
+
+  e2e-terminal:
+    # The terminal browser end-to-end files (tests/integration/e2e/terminal/) on their own. Same setup,
+    # waits and no retry as `e2e`, and its own artifact name — upload-artifact rejects a
+    # duplicate name within a single run. It must be a required status check alongside `e2e` in
+    # branch protection, or a terminal-only failure will not block a merge.
+    runs-on: ubuntu-latest
+    # More than the jobs above — scaled waits — but still a budget before a hang is a failure: one
+    # pass of the terminal group takes a couple of minutes.
+    timeout-minutes: 20
+    env:
+      CORVI_TEST_WAIT_SCALE: "3"
+      CORVI_TEST_ARTIFACTS: test-artifacts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .tool-versions
+      - run: bun install --frozen-lockfile
+      - id: select
+        # Listed to a file first: a failing list must fail the job, not read as "nothing selected".
+        run: |
+          bun scripts/test-run.ts --list e2e-terminal $AFFECTED > "$RUNNER_TEMP/selected.txt"
+          echo "files=$(wc -l < "$RUNNER_TEMP/selected.txt")" >> "$GITHUB_OUTPUT"
+      # Playwright's Chromium is cached by Playwright's version; the system libraries it needs are
+      # not in the cache, so a hit still installs those.
+      - if: steps.select.outputs.files != '0'
+        id: playwright
+        run: echo "version=$(bun -e 'console.log(require("playwright/package.json").version)')" >> "$GITHUB_OUTPUT"
+      - if: steps.select.outputs.files != '0'
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - if: steps.select.outputs.files != '0' && steps.playwright-cache.outputs.cache-hit != 'true'
+        run: scripts/ci-chromium.sh install --with-deps chromium
+      - if: steps.select.outputs.files != '0' && steps.playwright-cache.outputs.cache-hit == 'true'
+        run: scripts/ci-chromium.sh install-deps chromium
+      - if: steps.select.outputs.files != '0'
+        env:
+          RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}
+        run: bun scripts/test-run.ts e2e-terminal $AFFECTED $RECORD
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: success() && github.event_name == 'push'
+        with:
+          name: timings-e2e-terminal
+          path: ${{ runner.temp }}/timings.json
+          if-no-files-found: ignore
+          retention-days: 7
+          # A rerun of a green job uploads again under the same name.
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-terminal-failure-artifacts
+          path: test-artifacts/
+          if-no-files-found: ignore
+
+  timings:
+    # On a push to main: merge what the test jobs measured onto the previous merge (the newest
+    # `timings-` cache, or the committed scripts/timings.json) and save it as the next cache, which
+    # `e2e-plan` reads. A job that failed recorded nothing, so its files keep their old times. The
+    # result is also uploaded as `timings`, for `bun run timings:pull`. Not a required check: a
+    # failure here only leaves the shards on the previous timings.
+    if: ${{ !cancelled() && github.event_name == 'push' }}
+    needs: [test, e2e-shard, e2e-terminal]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: bun install --frozen-lockfile
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ci-timings.json
+          key: timings-plan-${{ github.run_id }}
+          restore-keys: timings-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: timings-*
+          path: ${{ runner.temp }}/recorded
+      - id: merge
+        run: |
+          [ -s ci-timings.json ] || cp scripts/timings.json ci-timings.json
+          shopt -s nullglob
+          recorded=("$RUNNER_TEMP"/recorded/*/timings.json)
+          echo "recorded=${#recorded[@]}" >> "$GITHUB_OUTPUT"
+          if [ "${#recorded[@]}" -gt 0 ]; then bun scripts/timings.ts merge ci-timings.json "${recorded[@]}"; fi
+      # A cache key is written once, so each run (and each rerun) saves its own; the newest wins.
+      - if: steps.merge.outputs.recorded != '0'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ci-timings.json
+          key: timings-${{ github.run_id }}-${{ github.run_attempt }}
+      - if: steps.merge.outputs.recorded != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: timings
+          path: ci-timings.json
+          overwrite: true

@@ -1,0 +1,196 @@
+{
+  "packages": {
+    "@corvi/contracts": {
+      "dependsOn": [],
+      "external": ["effect"]
+    },
+    "@corvi/configuration": {
+      "dependsOn": ["@corvi/contracts"]
+    },
+    "@corvi/changes": {
+      "dependsOn": ["@corvi/contracts"]
+    },
+    "@corvi/repositories": {
+      "dependsOn": ["@corvi/contracts"]
+    },
+    "@corvi/workers": {
+      "dependsOn": []
+    },
+    "@corvi/terminals": {
+      "dependsOn": ["@corvi/contracts", "@corvi/configuration", "@corvi/workers"]
+    },
+    "@corvi/agents": {
+      "dependsOn": ["@corvi/contracts", "@corvi/markdown"]
+    },
+    "@corvi/scripts-and-prompts": {
+      "dependsOn": ["@corvi/contracts", "@corvi/markdown", "@corvi/terminals"],
+      "external": ["effect", "node:fs", "node:fs/promises", "node:path", "node:url"]
+    },
+    "@corvi/principles": {
+      "dependsOn": ["@corvi/markdown"]
+    },
+    "@corvi/change-workflow": {
+      "dependsOn": ["@corvi/contracts", "@corvi/markdown"],
+      "external": ["effect", "yaml", "node:fs/promises", "node:path", "node:url"]
+    },
+    "@corvi/shell": {
+      "dependsOn": ["@corvi/contracts"]
+    },
+    "@corvi/workflows": {
+      "dependsOn": [
+        "@corvi/contracts",
+        "@corvi/configuration",
+        "@corvi/changes",
+        "@corvi/repositories",
+        "@corvi/terminals",
+        "@corvi/agents"
+      ]
+    },
+    "@corvi/client": {
+      "dependsOn": ["@corvi/contracts"]
+    },
+    "@corvi/worker": {
+      "dependsOn": ["@corvi/workers"],
+      "external": ["ws"],
+      "node": true,
+      "runtime": {
+        "@corvi/cli-and-mcp": "names its bin as where a session on this machine finds corvi"
+      }
+    },
+    "@corvi/cli-and-mcp": {
+      "dependsOn": ["@corvi/client", "@corvi/configuration", "@corvi/contracts"],
+      "external": ["effect"],
+      "node": true
+    },
+    "@corvi/github": {
+      "dependsOn": ["@corvi/contracts", "@corvi/shell"]
+    },
+    "@corvi/jira": {
+      "dependsOn": ["@corvi/contracts", "@corvi/configuration", "@corvi/shell"]
+    },
+    "@corvi/azure-devops": {
+      "dependsOn": ["@corvi/contracts", "@corvi/configuration", "@corvi/github", "@corvi/shell"]
+    },
+    "@corvi/pi": {
+      "dependsOn": [],
+      "external": ["@earendil-works/pi-coding-agent", "node:fs"]
+    },
+    "@corvi/opencode": {
+      "dependsOn": [],
+      "external": ["node:child_process", "node:fs"]
+    },
+    "@corvi/antigravity": {
+      "dependsOn": [],
+      "external": ["node:child_process", "node:fs", "node:os", "node:path", "node:url"]
+    },
+    "@corvi/claude": {
+      "dependsOn": [],
+      "external": ["node:child_process", "node:fs", "node:os", "node:path", "node:url"]
+    },
+    "@corvi/server": {
+      "dependsOn": [
+        "@corvi/contracts",
+        "@corvi/configuration",
+        "@corvi/changes",
+        "@corvi/repositories",
+        "@corvi/terminals",
+        "@corvi/workers",
+        "@corvi/scripts-and-prompts",
+        "@corvi/change-workflow",
+        "@corvi/markdown",
+        "@corvi/principles",
+        "@corvi/agents",
+        "@corvi/workflows",
+        "@corvi/client",
+        "@corvi/github",
+        "@corvi/jira",
+        "@corvi/azure-devops",
+        "@corvi/shell",
+        "@corvi/pi-harness",
+        "@corvi/claude-harness",
+        "@corvi/opencode-harness",
+        "@corvi/antigravity-harness"
+      ],
+      "node": true,
+      "runtime": {
+        "@corvi/web": "serves its built bundle (apps/web/dist)",
+        "@corvi/cli-and-mcp": "puts its bin on the panes' PATH",
+        "@corvi/desktop": "runs its installer (install.ts) to apply an update"
+      }
+    },
+    "@corvi/ui-terminal": {
+      "dependsOn": ["@corvi/contracts", "@corvi/terminals"],
+      "browser": true,
+      "external": [
+        "react",
+        "@xterm/xterm",
+        "@xterm/addon-clipboard",
+        "@xterm/addon-image",
+        "@xterm/addon-search",
+        "@xterm/addon-web-links",
+        "@xterm/addon-webgl"
+      ]
+    },
+    "@corvi/ui-file-browser": {
+      "dependsOn": [],
+      "browser": true,
+      "external": ["react", "react-dom", "effect"]
+    },
+    "@corvi/ui-corvi": {
+      "dependsOn": [
+        "@corvi/client",
+        "@corvi/contracts",
+        "@corvi/changes",
+        "@corvi/terminals",
+        "@corvi/scripts-and-prompts",
+        "@corvi/change-workflow",
+        "@corvi/agents",
+        "@corvi/markdown",
+        "@corvi/principles",
+        "@corvi/ui-file-browser"
+      ],
+      "browser": true
+    },
+    "@corvi/web": {
+      "dependsOn": ["@corvi/ui-corvi", "@corvi/ui-terminal"]
+    },
+    "@corvi/desktop": {
+      "dependsOn": ["@corvi/web", "@corvi/contracts", "@corvi/configuration"],
+      "node": true,
+      "runtime": {
+        "@corvi/server": "starts the server process (apps/server/src/server.ts)",
+        "@corvi/cli-and-mcp": "the Linux launcher runs bin/corvi"
+      }
+    },
+    "@corvi/markdown": {
+      "dependsOn": [],
+      "external": ["yaml"]
+    },
+    "@corvi/test-support": {
+      "dependsOn": [],
+      "external": ["node:fs", "node:fs/promises", "node:os", "node:path", "playwright"]
+    },
+    "@corvi/integration-tests": {
+      "dependsOn": [],
+      "integration": true
+    },
+    "@corvi/pi-harness": {
+      "dependsOn": ["@corvi/agents", "@corvi/contracts"],
+      "runtime": {
+        "@corvi/pi": "adds pi's Corvi extension (src) to every generated agent directory"
+      }
+    },
+    "@corvi/claude-harness": {
+      "dependsOn": ["@corvi/agents", "@corvi/contracts"],
+      "runtime": {
+        "@corvi/claude": "points Claude Code at the plugin directory"
+      }
+    },
+    "@corvi/opencode-harness": {
+      "dependsOn": ["@corvi/agents", "@corvi/contracts"]
+    },
+    "@corvi/antigravity-harness": {
+      "dependsOn": ["@corvi/agents"]
+    }
+  }
+}

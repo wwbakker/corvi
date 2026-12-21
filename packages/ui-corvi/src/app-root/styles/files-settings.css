@@ -1,0 +1,1057 @@
+/* The Configuration view (packages/ui-corvi/src/config-files/ConfigurationPage.tsx): the tree on the
+   left, the open file's editor on the right, both as tall as the window leaves them, as the
+   Settings split is. Each column scrolls on its own. */
+.content:has(> .page.configuration-page) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.page.configuration-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.page.configuration-page > .page-chrome {
+  flex: none;
+}
+.configuration-page > :is(.hint, .configuration-changes) {
+  flex: none;
+  overflow-wrap: anywhere;
+}
+/* A flex column keeps margins apart: the chrome's own space is the only space above the hint. */
+.configuration-page > .hint {
+  margin-top: 0;
+}
+.configuration-changes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.configuration-panes {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  /* The width the edge was dragged to, as far as the editor's minimum allows (`EDITOR_MIN`,
+     ConfigurationPage.tsx). The edge and the gaps beside it are 16px. */
+  grid-template-columns:
+    max(200px, min(var(--configuration-tree-width, 280px), calc(100% - 416px))) 6px
+    minmax(0, 1fr);
+  gap: 5px;
+}
+.configuration-panes.collapsed {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 16px;
+}
+.configuration-tree {
+  position: relative;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.configuration-tree[hidden] {
+  display: none;
+}
+/* The button that hides the tree, at the end of the address bar's row. */
+.configuration-tree .fb-address {
+  margin-right: 30px;
+}
+.configuration-tree > .pane-toggle {
+  position: absolute;
+  top: 4px;
+  right: 0;
+}
+.configuration-editor {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* The page's notice stays on its title row: one line, cut short. */
+.configuration-page > .page-chrome .summary {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* The open file's title row wraps its buttons rather than running past the pane. */
+.configuration-editor .page-chrome > header {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: var(--titlebar-height);
+}
+/* A narrow window: the tree above at a height of its own, the editor under it at the height it
+   needs, and the page scrolls. */
+@media (max-width: 720px) {
+  .content:has(> .page.configuration-page) {
+    overflow-y: auto;
+  }
+  .page.configuration-page {
+    flex: none;
+  }
+  .configuration-panes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(120px, 30vh) auto;
+    gap: 16px;
+  }
+  .configuration-panes > .resize-edge {
+    display: none;
+  }
+  .configuration-panes.collapsed {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    gap: 4px;
+  }
+  /* The template editor, stacked, scrolls inside itself at the window's height. */
+  .configuration-editor .workflow-editor {
+    max-height: 90vh;
+  }
+}
+/* An editor pane too narrow for the docs beside the text: they go under it. */
+.configuration-editor {
+  container: configuration-editor / inline-size;
+}
+@container configuration-editor (max-width: 640px) {
+  .file-editor-body {
+    flex-direction: column;
+  }
+  .file-editor-body > .md-editor {
+    min-height: 160px;
+  }
+  .file-editor-body > .field-docs {
+    width: auto;
+    max-height: 40%;
+  }
+}
+.configuration-editor > :is(.hint, .error-banner) {
+  flex: none;
+  overflow-wrap: anywhere;
+}
+/* A file compared with its built-in: the package's own colours give way to the theme's. */
+.compare-view .cm-editor {
+  & .cm-changedLine {
+    background: var(--ok-wash);
+  }
+  & .cm-changedText {
+    background: color-mix(in srgb, var(--diff-add) 25%, transparent);
+  }
+  & .cm-changedLineGutter {
+    background: var(--diff-add);
+  }
+  & .cm-deletedLineGutter {
+    background: var(--diff-del);
+  }
+  & .cm-deletedChunk {
+    /* Holds its button, also where only the file has lines and there is none of the built-in's. */
+    display: flow-root;
+    background: var(--error-wash);
+  }
+  & .cm-deletedLine del {
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in srgb, var(--diff-del) 60%, transparent);
+  }
+  & .cm-deletedText {
+    background: color-mix(in srgb, var(--diff-del) 25%, transparent);
+  }
+  /* Beside the lines, which wrap around it, not over them. */
+  & .cm-chunkButtons {
+    position: static;
+    float: right;
+    margin-left: 8px;
+  }
+  & .cm-chunkButtons button {
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--raise);
+    color: var(--text);
+    font-family: inherit;
+  }
+  & .cm-collapsedLines {
+    background: none;
+    color: var(--muted);
+  }
+}
+/* Side by side: two texts as tall as their lines, scrolled together by the frame around them, with
+   the buttons between them and each text's name above it. The file's colours are the rules above;
+   the built-in's lines are the removed ones. */
+.compare-sides {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--well);
+}
+.compare-sides-names {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
+  border-bottom: 1px solid var(--line);
+  background: var(--raise);
+  color: var(--muted);
+}
+.compare-sides-names > span {
+  padding: 2px 8px;
+}
+.compare-sides-names > span:last-child {
+  grid-column: 3;
+}
+.compare-sides .cm-mergeViewEditors {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
+}
+.compare-sides .cm-editor {
+  border: none;
+  border-radius: 0;
+}
+.compare-sides .cm-merge-a {
+  & .cm-changedLine {
+    background: var(--error-wash);
+  }
+  & .cm-changedText {
+    background: color-mix(in srgb, var(--diff-del) 25%, transparent);
+  }
+  & .cm-changedLineGutter {
+    background: var(--diff-del);
+  }
+}
+.compare-sides .cm-merge-revert {
+  position: relative;
+  width: auto;
+  border-inline: 1px solid var(--line);
+}
+.compare-sides .cm-merge-revert button {
+  position: absolute;
+  inset-inline: 2px;
+  width: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raise);
+  color: var(--text);
+  line-height: 1.4;
+}
+/* A typed `.corvi/` file in the Files tab: its type's editor fills the viewer. */
+.viewer-config-editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.move-references-dialog ul {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+/* "Import skill…": the skills by the folder they are in, one line each — a box, the name, and what
+   it is for (or that the folder has one of that name already). */
+.import-skills-dialog {
+  width: min(40rem, 90vw);
+}
+.import-skills-dialog .import-skills-list {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.import-skills-dialog fieldset {
+  margin: 0 0 0.6rem;
+  padding: 0.3rem 0.6rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.import-skills-dialog ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.import-skills-dialog li label {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.15rem 0;
+  cursor: pointer;
+}
+.import-skills-dialog li input {
+  flex: none;
+  margin: 0;
+}
+.import-skills-dialog li .name {
+  flex: none;
+  font-weight: 600;
+}
+.import-skills-dialog li .hint,
+.import-skills-dialog li .warn {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.import-skills-dialog li input:disabled + .name {
+  opacity: 0.6;
+}
+
+/* A file editor's title (`EditorChrome`) is the file's id, a name we did not write, and the row
+   above the editor is one title bar: it truncates rather than pushing Save and Delete off the frame. */
+.page-chrome.editor-chrome h2 {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.file-editor-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 16px;
+}
+
+.file-editor-body > .md-editor {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The editor's Form | Text switch: two buttons that read as one control, the view in use lit. */
+.view-switch {
+  display: inline-flex;
+}
+.view-switch button {
+  border-radius: 0;
+}
+.view-switch button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.view-switch button:last-child {
+  border-radius: 0 6px 6px 0;
+  margin-left: -1px;
+}
+.view-switch button[aria-pressed="true"] {
+  background: var(--raise);
+  color: var(--text);
+  border-color: var(--accent);
+  position: relative;
+}
+
+/* The Form view: one field per row, its name and default above the control and what it is for
+   below, in a column as tall as the frame and scrolling inside itself. */
+.field-form {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.field-form .form-field {
+  display: grid;
+  gap: 4px;
+  max-width: 720px;
+}
+.field-form .form-field.body {
+  max-width: none;
+}
+.field-form .name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+}
+.field-form .name code {
+  color: var(--text);
+}
+.field-form .name .summary {
+  font-size: 11px;
+  color: var(--faint);
+}
+.field-form small {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.field-form input:not([type="checkbox"]),
+.field-form select,
+.field-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+}
+/* A multi-line field (a harness profile's instructions): as wide as the form, in the mono font. */
+.field-form textarea {
+  max-width: none;
+  font-family: var(--font-mono);
+}
+.field-form .form-field.toggle input {
+  justify-self: start;
+}
+.field-form .choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.field-form label.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.field-form .list-rows {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+.field-form .list-rows .row {
+  display: flex;
+  gap: 4px;
+  width: 100%;
+  max-width: 480px;
+}
+.field-form .list-rows .row input {
+  flex: 1;
+}
+.field-form .section {
+  display: grid;
+  gap: 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--line);
+}
+.field-form .section label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.field-form .section label select {
+  width: auto;
+}
+.field-form .section .label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* The documentation panel: one card per field in a column of its own, as tall as the editor
+   beside it and scrolling inside itself when the fields do not all fit. */
+.field-docs {
+  flex: none;
+  box-sizing: border-box;
+  width: 320px;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.field-docs h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.field-docs > .hint {
+  margin: -8px 0 0;
+  font-size: 11px;
+}
+
+/* One field's card: its name and what it is for, quietly — until the caret comes to it. */
+.field-docs .field {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-left: 2px solid transparent;
+  border-radius: 8px;
+}
+
+.field-docs .field.at {
+  background: var(--raise);
+  border-left-color: var(--accent);
+}
+
+.field-docs .field h4 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.field-docs .field h4 code {
+  color: var(--text);
+}
+
+/* Required, or what an absent one means: a fact at the entry's end, not its subject. */
+.field-docs .field h4 .summary {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--faint);
+}
+
+.field-docs .field p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* The values as chips — exactly what may be typed — and the words that say what to type when
+   there is no list to pick from. */
+.field-docs .values code {
+  display: inline-block;
+  margin: 0 4px 2px 0;
+  padding: 1px 5px;
+  font-size: 11px;
+  color: var(--text);
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.field-docs .values .note {
+  font-style: italic;
+}
+
+/* Settings: a fixed header and one compact line over a split body — the tree of sections on the
+   left, the chosen section's fields on the right. Each column scrolls on its own, so a long form
+   never takes the tree off screen. The page takes the height the window gives it rather than the
+   height of its content. */
+.content:has(> .page.settings) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.page.settings {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The header is the page's own first row and bleeds to the window's edges as everywhere else; in
+   the split it keeps its height and gives the rest to the two columns. */
+.page.settings > .page-chrome {
+  flex: none;
+}
+
+/* A note about the file rather than a section: the size of the field hints inside the forms it
+   introduces, and no larger. It names the config's own path, which is a path we did not write, so
+   a deep one wraps instead of running past the page. */
+.page.settings > .hint.intro {
+  flex: none;
+  margin: 0 0 12px;
+  font-size: smaller;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.page.settings .settings-body {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+/* The tree column: the filter stays at its top, and the tree below it scrolls on its own. */
+.page.settings .settings-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 0 14px 0 0;
+  border-right: 1px solid var(--line);
+}
+
+.page.settings .settings-filter {
+  flex: none;
+  padding: 5px 8px;
+  font-size: 12.5px;
+}
+
+/* The tree is the scroll container, not the column: a long tree must not take the filter with
+   it. */
+.page.settings .tree-scroll {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 24px;
+  overflow-y: auto;
+}
+
+.page.settings .tree,
+.page.settings .tree .children {
+  display: grid;
+  gap: 1px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Indentation is the nesting: a section sits under its group without a rule of its own. */
+.page.settings .tree .children {
+  padding-left: 16px;
+}
+
+.page.settings .tree .row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+}
+
+.page.settings .tree .row:hover {
+  background: var(--raise);
+}
+
+/* The expand/collapse control: a square just big enough to hit, its symbol drawn in the
+   monospace stack so it centres in the square. */
+.page.settings .tree .toggle,
+.page.settings .tree .toggle-space {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.page.settings .tree .toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.page.settings .tree .toggle:hover:not(:disabled) {
+  background: none;
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.page.settings .tree .node {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page.settings .tree .node:hover:not(:disabled) {
+  background: none;
+}
+
+.page.settings .tree .group > .row > .node {
+  color: var(--muted);
+}
+
+.page.settings .tree .node.current,
+.page.settings .tree .group > .row > .node.current {
+  background: var(--selection);
+  color: var(--text);
+}
+
+/* The detail pane: the breadcrumb, the scope tabs and the form scroll together. */
+.page.settings .settings-detail {
+  min-height: 0;
+  padding: 0 0 48px 24px;
+  overflow-y: auto;
+}
+
+.page.settings .breadcrumb {
+  margin: 0 0 4px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.page.settings .settings-detail .tabs.scopes {
+  margin: 8px 0 14px;
+}
+
+.page.settings .settings-detail .tabs.scopes .add {
+  min-height: var(--tab-row-height, 40px);
+  padding: 0 10px;
+  border-color: transparent;
+}
+
+.page.settings .settings-detail .tabs.scopes .add:hover {
+  border-color: var(--line);
+}
+
+.page.settings .detail-note {
+  max-width: 680px;
+  margin: 16px 0 0;
+}
+
+/* One long form, in the same sections the config file has. */
+.page.settings .form {
+  max-width: 680px;
+}
+
+.page.settings .hint code {
+  color: var(--text);
+}
+
+/* An environment variable is overriding this one: the box is dead, and says why. */
+.settings .locked {
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.settings input:disabled {
+  opacity: 0.55;
+}
+
+.settings .saved {
+  margin-right: 10px;
+}
+
+/* The theme picker: one row per look, each with a swatch of the backdrop it puts behind the
+   page. Every swatch carries its own `data-theme`, so it is painted from that theme's tokens
+   rather than from a second copy of its colours. */
+.theme-choices {
+  display: grid;
+  gap: 8px;
+}
+
+/* Under `.form`, so it outranks `.form label`, whose one column would put the text on the preview. */
+.form .theme-choice {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  grid-template-areas:
+    "preview name"
+    "preview blurb";
+  gap: 2px 14px;
+  align-items: start;
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.theme-choice:hover {
+  background: var(--raise);
+}
+
+.theme-choice.current {
+  border-color: var(--accent);
+}
+
+/* The radio is the choice, but the whole row is its label: it stays focusable and is drawn by
+   the row's border instead. */
+.theme-choice input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.theme-choice:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.theme-choice .preview {
+  grid-area: preview;
+  width: 120px;
+  height: 56px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--preview);
+}
+
+.theme-choice .name {
+  grid-area: name;
+  font-weight: 600;
+}
+
+.theme-choice .blurb {
+  grid-area: blurb;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.theme-choice .name .badge {
+  margin-left: 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 5px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+/* The monospace font: its name with an info button beside it, whose tip says where a system lists
+   its fonts. The tip shows on hover and on keyboard focus alike. */
+.mono-font .label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mono-font input {
+  font-family: var(--font-mono);
+}
+
+.info-tip {
+  position: relative;
+  display: inline-flex;
+  padding: 2px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  cursor: help;
+}
+
+.info-tip:hover:not(:disabled),
+.info-tip:focus-visible {
+  background: none;
+  color: var(--text);
+}
+
+/* Above the icon: below it, the tip would cover the field it is about. */
+.info-tip .tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: -8px;
+  z-index: 35;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 8px 10px;
+  background: var(--terminal-chrome);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: default;
+  visibility: hidden;
+}
+
+.info-tip:hover .tip,
+.info-tip:focus-visible .tip {
+  visibility: visible;
+}
+
+.mono-font small.warn {
+  color: var(--warn);
+}
+
+/* A text size: smaller, the value, larger, and back to the default. */
+.size-stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.size-stepper output {
+  min-width: 52px;
+  text-align: center;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.terminal-size-sample {
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--well);
+  color: var(--text);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+/* Several controls under one heading. A <label> would name only the first of them — and would
+   name the buttons among them instead of letting them name themselves. */
+.settings .field {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.settings .field .row input {
+  flex: 1;
+}
+
+/* Small, square, and next to the field it removes: nothing here is destructive enough to shout. */
+.settings .row .remove {
+  padding: 0 10px;
+  color: var(--muted);
+}
+
+/* The browse button beside a directory field: an aid to the input, so it reads as one. */
+.settings .row .choose {
+  padding: 0 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.settings button.link {
+  justify-self: start;
+  padding: 4px 10px 4px 0;
+}
+
+.settings button.add {
+  justify-self: start;
+  background: none;
+  border: 1px dashed var(--line);
+  color: var(--muted);
+  padding: 4px 10px;
+}
+
+.settings button.add:hover {
+  color: var(--text);
+}
+
+/* One context per card, because a workspace is a thing with parts rather than a row of fields. */
+.settings .workspace-card {
+  display: grid;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.settings .workspace-card .head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings .workspace-card .head input.name {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.settings .workspace-card .head .remove {
+  color: var(--error);
+  border-color: transparent;
+}
+
+.settings .workspace-card .head .remove:hover {
+  border-color: var(--error);
+}
+
+/* What an integration's settings hang off: indented under the switch that turns it on. */
+.settings .nested {
+  display: grid;
+  gap: 12px;
+  margin-left: 14px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+}
+
+.settings label.switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+
+.settings label.switch input {
+  width: auto;
+}
+
+/* A checkbox whose explanation sits under it, unlike the extensions' one-line switches. */
+.settings label.check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 8px;
+  align-items: start;
+  color: var(--text);
+}
+
+.settings label.check input {
+  width: auto;
+  margin-top: 2px;
+}
+
+.settings label.check small {
+  display: block;
+  color: var(--muted);
+}
+
+/* A typed file's own icon in the Configuration tree, in the browser's icon box. */
+.configuration-tree .config-type-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+/* Settings › Workers: one row per worker, with what it has under its name. */
+.form .worker-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.form .worker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.15rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.form .worker small {
+  grid-column: 1 / -1;
+}
+
+.form .worker-state {
+  color: var(--ok);
+}
+
+.form .worker-state.unreachable,
+.form .worker small.warning {
+  color: var(--warn);
+}
+
+/* A container profile: its fields as one block, so two profiles do not read as one list. */
+.form .container-profile {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}

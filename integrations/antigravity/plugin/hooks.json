@@ -1,0 +1,7 @@
+{
+  "corvi-reporter": {
+    "SessionStart": [{ "type": "command", "command": "./bin/hook SessionStart", "timeout": 10 }],
+    "PreInvocation": [{ "type": "command", "command": "./bin/hook PreInvocation", "timeout": 10 }],
+    "Stop": [{ "type": "command", "command": "./bin/hook Stop", "timeout": 30 }]
+  }
+}

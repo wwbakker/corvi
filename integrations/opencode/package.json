@@ -1,0 +1,13 @@
+{
+  "name": "@corvi/opencode",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./agent-state": "./src/agent-state.ts",
+    "./turns": "./src/turns.ts"
+  },
+  "devDependencies": {
+    "@corvi/test-support": "workspace:*"
+  }
+}

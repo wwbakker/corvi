@@ -1,0 +1,314 @@
+import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { withoutPaneVariables } from "@corvi/test-support/isolation";
+import { pidAlive, testTempDir } from "@corvi/test-support/temp";
+
+const REPO = join(import.meta.dir, "..", "..", "..");
+const SCRIPT = join(REPO, "scripts", "sandbox-server.ts");
+
+const stopSandbox = async (
+  root: string,
+  env: Readonly<Record<string, string>> = {},
+): Promise<{ code: number; output: string }> => {
+  const stop = Bun.spawn(["bun", SCRIPT, "--stop", root], {
+    cwd: REPO,
+    env: { ...process.env, ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [code, out, err] = await Promise.all([
+    stop.exited,
+    new Response(stop.stdout).text(),
+    new Response(stop.stderr).text(),
+  ]);
+  return { code, output: out + err };
+};
+
+/** Start a sandbox and resolve once it is up, with what it printed, and the root and URL in it. */
+const startSandbox = async (
+  args: readonly string[],
+  env: Readonly<Record<string, string>> = {},
+  command: readonly string[] = ["bun", SCRIPT],
+): Promise<{
+  sandbox: Bun.Subprocess<"ignore", "pipe", "pipe">;
+  root: string;
+  url: string;
+  output: string;
+}> => {
+  const sandbox = Bun.spawn([...command, ...args], {
+    cwd: REPO,
+    env: { ...withoutPaneVariables(process.env), ...env },
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  let output = "";
+  const decoder = new TextDecoder();
+  for await (const chunk of sandbox.stdout) {
+    output += decoder.decode(chunk, { stream: true });
+    // The stop line is the last the sandbox prints once it is up, and it names the root.
+    const root = /--stop (\S+)/.exec(output)?.[1];
+    const url = /sandbox:server: (http:\S+)/.exec(output)?.[1];
+    if (root !== undefined && url !== undefined) return { sandbox, root, url, output };
+  }
+  throw new Error(`the sandbox never came up:\n${output}\n${await new Response(sandbox.stderr).text()}`);
+};
+
+/** An agent starts a sandbox in the background and must be able to stop it without finding its
+ * process by name or port: `--stop <root>` signals the pid the sandbox recorded, and the sandbox's
+ * own cleanup then takes its server, its terminal host and its root. The shell that stops it need
+ * not have the time zone or locale of the one that started it. */
+test("a sandbox started in the background is stopped by --stop <root>, and cleans up", async () => {
+  // Through `bun run`, as an agent starts it: the exit code it reports is the wrapper's.
+  const { sandbox, root } = await startSandbox(["--empty"], { TZ: "Asia/Tokyo", LC_ALL: "en_US.UTF-8" }, [
+    "bun",
+    "run",
+    "sandbox:server",
+  ]);
+  try {
+    const stopped = await stopSandbox(root, { TZ: "America/New_York", LC_ALL: "de_DE.UTF-8" });
+    expect(stopped).toEqual({ code: 0, output: expect.stringContaining("stopped the sandbox") });
+    // `--stop` returns once the sandbox has exited, its cleanup done: and a sandbox asked to stop has not
+    // failed.
+    expect(await sandbox.exited).toBe(0);
+    expect(existsSync(root)).toBe(false);
+
+    // Nothing is recorded there any more, and nothing is signalled.
+    const again = await stopSandbox(root);
+    expect(again).toEqual({ code: 1, output: expect.stringContaining("no sandbox is recorded") });
+  } finally {
+    if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
+    await sandbox.exited;
+  }
+}, 120_000);
+
+test("Ctrl+C still ends a sandbox as an interruption, and cleans up", async () => {
+  const { sandbox, root } = await startSandbox(["--empty"]);
+  const [recordedPid] = (await Bun.file(join(root, "sandbox.pid")).text()).split("\n");
+  expect(Number(recordedPid)).toBe(sandbox.pid);
+  sandbox.kill("SIGINT");
+  expect(await sandbox.exited).toBe(130);
+  expect(existsSync(root)).toBe(false);
+}, 120_000);
+
+test("--seed copies a folder's files into the default workspace before the server reads it", async () => {
+  const from = await testTempDir("sandbox-seed");
+  await Bun.write(join(from, "principles", "simple.principle.md"), "---\nsummary: S\ncontext: C\n---\n");
+  const { sandbox, root } = await startSandbox(["--empty", "--seed", from]);
+  try {
+    expect(existsSync(join(root, "workspaces", "default", "principles", "simple.principle.md"))).toBe(true);
+  } finally {
+    await stopSandbox(root);
+    if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
+    await sandbox.exited;
+    await rm(from, { recursive: true, force: true });
+  }
+}, 120_000);
+
+test("--seed fills a kept root whose default workspace is there but empty", async () => {
+  const root = await testTempDir("sandbox-seed-empty");
+  const from = await testTempDir("sandbox-seed-into-empty");
+  await mkdir(join(root, "workspaces", "default"), { recursive: true });
+  await Bun.write(join(from, "simple.principle.md"), "---\nsummary: S\ncontext: C\n---\n");
+  const { sandbox } = await startSandbox(["--root", root, "--empty", "--seed", from]);
+  try {
+    expect(existsSync(join(root, "workspaces", "default", "simple.principle.md"))).toBe(true);
+  } finally {
+    await stopSandbox(root);
+    if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
+    await sandbox.exited;
+    await rm(root, { recursive: true, force: true });
+    await rm(from, { recursive: true, force: true });
+  }
+}, 120_000);
+
+test("--seed is refused for a kept root whose default workspace already has files", async () => {
+  const root = await testTempDir("sandbox-seed-kept");
+  const from = await testTempDir("sandbox-seed-from");
+  await Bun.write(join(root, "workspaces", "default", "mine.principle.md"), "edited\n");
+  await Bun.write(join(from, "mine.principle.md"), "seed\n");
+  try {
+    const refused = Bun.spawn(["bun", SCRIPT, "--root", root, "--seed", from], {
+      cwd: REPO,
+      stdout: "ignore",
+      stderr: "pipe",
+    });
+    const [code, error] = await Promise.all([refused.exited, new Response(refused.stderr).text()]);
+    expect(code).toBe(2);
+    expect(error).toContain("--seed would overwrite");
+    expect(await Bun.file(join(root, "workspaces", "default", "mine.principle.md")).text()).toBe("edited\n");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(from, { recursive: true, force: true });
+  }
+});
+
+/** A live agent trial logs its agents in to a root once and starts that root again later. */
+test("a kept --root starts again with its change and what was written to it", async () => {
+  const root = await testTempDir("sandbox-kept");
+  const title = "Renamed in the first run";
+  try {
+    const first = await startSandbox(["--root", root]);
+    try {
+      const renamed = await fetch(`${first.url}/api/changes/sandbox`, {
+        method: "PATCH",
+        body: JSON.stringify({ title }),
+      });
+      expect(renamed.status).toBe(200);
+      // Where claude keeps its login in a sandbox.
+      await Bun.write(join(root, "claude", "kept"), "kept");
+      expect((await stopSandbox(root)).code).toBe(0);
+    } finally {
+      if (pidAlive(first.sandbox.pid)) first.sandbox.kill("SIGINT");
+      await first.sandbox.exited;
+    }
+
+    // `--empty` seeds nothing, and does not hide or deny the change the root has.
+    const second = await startSandbox(["--root", root, "--empty"]);
+    try {
+      expect(second.output).toContain("change: sandbox (kept from an earlier run)");
+      expect((await stopSandbox(root)).code).toBe(0);
+    } finally {
+      if (pidAlive(second.sandbox.pid)) second.sandbox.kill("SIGINT");
+      await second.sandbox.exited;
+    }
+
+    const third = await startSandbox(["--root", root]);
+    try {
+      const change: unknown = await (await fetch(`${third.url}/api/changes/sandbox`)).json();
+      expect(change).toMatchObject({ id: "sandbox", title });
+      expect(await Bun.file(join(root, "claude", "kept")).text()).toBe("kept");
+    } finally {
+      if (pidAlive(third.sandbox.pid)) third.sandbox.kill("SIGINT");
+      await third.sandbox.exited;
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 180_000);
+
+test("a kept --root whose seeding stopped after the repository's commit is seeded on the next start", async () => {
+  const root = await testTempDir("sandbox-half-seeded");
+  try {
+    const repo = join(root, "repositories", "example");
+    // What the seed commits, so that its own commit finds nothing to add.
+    await Bun.write(join(repo, "README.md"), "example\n\nA repository for the sandbox's change.\n");
+    for (const args of [
+      ["init", "-q", "-b", "main"],
+      ["add", "."],
+      ["-c", "user.name=test", "-c", "user.email=test@corvi.test", "commit", "-q", "-m", "init"],
+    ])
+      expect(Bun.spawnSync(["git", ...args], { cwd: repo }).exitCode).toBe(0);
+
+    const { sandbox, url } = await startSandbox(["--root", root]);
+    try {
+      expect((await fetch(`${url}/api/changes/sandbox`)).status).toBe(200);
+    } finally {
+      if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
+      await sandbox.exited;
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 120_000);
+
+test("--agents opens a window per state on the seeded change, in the order named, as its agent would report it", async () => {
+  const { sandbox, url } = await startSandbox(["--agents", "working,done,input"]);
+  try {
+    const windows = (await (await fetch(`${url}/api/terminals`)).json()) as Record<string, unknown[]>;
+    expect(windows["sandbox"]).toEqual([
+      expect.objectContaining({
+        icon: "agent",
+        state: "ok",
+        attention: false,
+        label: "Add the login form",
+        note: "Running the tests",
+      }),
+      expect.objectContaining({
+        icon: "agent",
+        state: "idle",
+        attention: true,
+        attentionReason: "done",
+        label: "Fix the date parser",
+        note: "The parser is fixed",
+      }),
+      expect.objectContaining({
+        icon: "agent",
+        state: "idle",
+        attention: true,
+        attentionReason: "input",
+        label: "Update the dependencies",
+        note: "May I run the installer?",
+      }),
+    ]);
+  } finally {
+    if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
+    await sandbox.exited;
+  }
+}, 120_000);
+
+test.each([
+  [["--agents"], "--agents needs a value"],
+  [["--agents", "working,asleep"], 'not "asleep"'],
+  [["--agents", ""], 'not ""'],
+  [["--agents", "working", "--empty"], "--agents needs the seeded change"],
+  [["--json", "--stop", "somewhere"], "unknown argument --stop"],
+  [["--stop", "somewhere", "--json"], "--stop takes the root and nothing else"],
+  [["--seed"], "--seed needs a value"],
+  [["--seed", "no/such/folder"], "--seed takes a folder that is there"],
+])("%j is refused before anything starts", async (args, reason) => {
+  const refused = Bun.spawn(["bun", SCRIPT, ...args], { cwd: REPO, stdout: "ignore", stderr: "pipe" });
+  const [code, error] = await Promise.all([refused.exited, new Response(refused.stderr).text()]);
+  expect(code).toBe(2);
+  expect(error).toContain(reason);
+});
+
+/** The start time as the script records it. */
+const startedAt = (pid: number): string =>
+  Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], {
+    env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+  })
+    .stdout.toString()
+    .trim();
+
+test("--stop leaves a pid alone that is not a sandbox", async () => {
+  const root = await testTempDir("sandbox-stop");
+  // This test's own process: alive, started when the record says, and not scripts/sandbox-server.ts.
+  await Bun.write(join(root, "sandbox.pid"), `${process.pid}\n${startedAt(process.pid)}\n`);
+  try {
+    const refused = await stopSandbox(root);
+    expect(refused).toEqual({ code: 1, output: expect.stringContaining("is not a sandbox any more") });
+    expect(refused.output).toContain("nothing was stopped");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+/** A sandbox that was killed leaves its record behind, and the system hands its pid out again —
+ * possibly to another checkout's sandbox, whose command line names the same script. The record's
+ * start time is what tells the two apart. */
+test("--stop leaves a pid alone that another process took over, even one that names the script", async () => {
+  const root = await testTempDir("sandbox-stale");
+  const other = Bun.spawn(["bun", "-e", "setInterval(() => {}, 1000)", "scripts/sandbox-server.ts"], {
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  try {
+    await Bun.write(join(root, "sandbox.pid"), `${other.pid}\nMon Jan  1 00:00:00 2001\n`);
+    const refused = await stopSandbox(root);
+    expect(refused).toEqual({ code: 1, output: expect.stringContaining("nothing was stopped") });
+    expect(pidAlive(other.pid)).toBe(true);
+
+    // A record without a start time proves nothing either.
+    await Bun.write(join(root, "sandbox.pid"), `${other.pid}\n`);
+    const unproven = await stopSandbox(root);
+    expect(unproven).toEqual({ code: 1, output: expect.stringContaining("does not record a sandbox") });
+    expect(pidAlive(other.pid)).toBe(true);
+  } finally {
+    other.kill();
+    await other.exited;
+    await rm(root, { recursive: true, force: true });
+  }
+});

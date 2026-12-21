@@ -1,0 +1,21 @@
+{
+  "name": "@corvi/scripts-and-prompts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./script": "./src/script.ts",
+    "./prompt": "./src/prompt.ts",
+    "./fields": "./src/fields.ts",
+    "./render": "./src/render.ts",
+    "./discovery": "./src/discovery.ts",
+    "./deliver": "./src/deliver.ts",
+    "./node": "./src/node/index.ts"
+  },
+  "dependencies": {
+    "@corvi/contracts": "workspace:*",
+    "@corvi/markdown": "workspace:*",
+    "@corvi/terminals": "workspace:*",
+    "effect": "catalog:"
+  }
+}

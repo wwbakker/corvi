@@ -1,0 +1,31 @@
+{
+  "name": "@corvi/agents",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./presenter": "./src/presenter.ts",
+    "./fields": "./src/fields.ts",
+    "./instance": "./src/instance.ts",
+    "./harness": "./src/harness.ts",
+    "./transcripts": "./src/transcripts.ts",
+    "./node": "./src/node/index.ts",
+    "./subagent-profile": "./src/subagentProfile.ts",
+    "./harness-profile-fields": "./src/harnessProfileFields.ts",
+    "./harness-profile": "./src/harnessProfileFile.ts",
+    "./environment-generation": "./src/environmentGeneration.ts",
+    "./harness-profile-discovery": "./src/harnessProfileDiscovery.ts",
+    "./subagent-profile-discovery": "./src/subagentProfileDiscovery.ts",
+    "./harnesses": "./src/harnesses/index.ts",
+    "./paths": "./src/paths.ts",
+    "./skills": "./src/skills.ts"
+  },
+  "dependencies": {
+    "@corvi/contracts": "workspace:*",
+    "@corvi/markdown": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@corvi/test-support": "workspace:*"
+  }
+}

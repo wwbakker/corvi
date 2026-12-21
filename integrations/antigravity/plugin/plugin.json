@@ -1,0 +1,6 @@
+{
+  "name": "corvi",
+  "displayName": "Corvi",
+  "description": "Reports an agy session's state to the Corvi terminal it runs in, relays a Corvi subagent's turns, and adds Corvi's tools (corvi mcp).",
+  "version": "0.0.0"
+}

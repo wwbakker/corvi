@@ -1,0 +1,715 @@
+/* Feedback page: a filterable list with "New" at its top right and an inline detail panel beside
+   it; a new entry is written in the new-feedback dialog. */
+
+.feedback-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.feedback-dialog {
+  width: min(720px, 92vw);
+  border: 1px solid var(--line);
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.feedback-dialog.drag-over,
+.feedback-detail.drag-over {
+  border-color: var(--accent);
+  background: var(--selection);
+}
+
+.feedback-dialog-fields .feedback-field-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.feedback-dialog-fields .feedback-field-row:first-child {
+  grid-template-columns: minmax(0, 1fr) 9rem;
+}
+
+.feedback-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.feedback-body.with-detail {
+  grid-template-columns: minmax(0, 1.1fr) minmax(20rem, 1fr);
+}
+
+@media (max-width: 960px) {
+  .feedback-body.with-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.feedback-list-head {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin-bottom: 0.75rem;
+}
+
+.feedback-filters {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.feedback-list-head-end {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.feedback-filter-group {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.feedback-filter-group button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.feedback-filter-group button + button {
+  border-left: 1px solid var(--line);
+}
+
+.feedback-filter-group button.active {
+  background: var(--selection);
+  color: var(--text);
+}
+
+.feedback-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  /* The list scrolls in its card, under the filters, rather than taking the page with it. */
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.feedback-list-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+.feedback-list-head {
+  flex: none;
+}
+
+/* Side by side, the entries tab fills the window below the page's own rows: the list card and the
+   detail each scroll on their own, so a long list never moves the detail out of view. */
+@media (min-width: 961px) {
+  /* The page sits in the shell's fieldset: the content, the fieldset and the page each pass the
+     height on, and none of them scrolls. */
+  .content:has(> .widgets-fieldset > .feedback-page > .feedback-body:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding-bottom: 16px;
+  }
+
+  .widgets-fieldset:has(> .feedback-page > .feedback-body:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .feedback-page:has(> .feedback-body:not([hidden])) {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .feedback-page > :not(.feedback-body) {
+    flex: none;
+  }
+
+  .feedback-body {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .feedback-list-card,
+  .feedback-detail {
+    max-height: 100%;
+  }
+
+  .feedback-detail {
+    box-sizing: border-box;
+    overflow-y: auto;
+  }
+}
+
+/* Stacked, the page scrolls as a whole, and the list keeps a scroll of its own so the detail
+   below it is never far away. */
+@media (max-width: 960px) {
+  .feedback-list {
+    max-height: 60vh;
+  }
+}
+
+.feedback-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.55rem 0.7rem;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--raise);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.feedback-row:hover {
+  background: var(--hover);
+}
+
+.feedback-row.current {
+  border-color: var(--accent);
+  background: var(--selection);
+}
+
+.feedback-row-desc {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feedback-row-tags {
+  display: flex;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.feedback-kind-issue {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.feedback-kind-improvement {
+  border-color: var(--info);
+  color: var(--info);
+}
+
+.feedback-kind-idea {
+  border-color: var(--ideation);
+  color: var(--ideation);
+}
+
+.feedback-converted-tag {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.feedback-source {
+  font-size: 0.75rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.feedback-time {
+  font-size: 0.75rem;
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.feedback-empty {
+  padding: 0.75rem 0;
+}
+
+.feedback-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.feedback-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.feedback-detail-head h3 {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+}
+
+.feedback-detail-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* The convert's own option stays beside its button when the row wraps. */
+.feedback-convert {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.feedback-start-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.feedback-detail-fields,
+.feedback-dialog-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.feedback-detail-fields > label,
+.feedback-detail-fields > .feedback-field-row > label,
+.feedback-metadata-grid > label,
+.feedback-dialog-fields > label,
+.feedback-dialog-fields > .feedback-field-row > label {
+  display: flex;
+  margin: 0;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.feedback-detail-fields > label > input,
+.feedback-detail-fields > label > select,
+.feedback-detail-fields > label > textarea,
+.feedback-detail-fields > .feedback-field-row > label > input,
+.feedback-detail-fields > .feedback-field-row > label > select,
+.feedback-detail-fields > .feedback-field-row > label > textarea,
+.feedback-metadata-grid > label > input,
+.feedback-metadata-grid > label > select,
+.feedback-metadata-grid > label > textarea,
+.feedback-dialog-fields > label > input,
+.feedback-dialog-fields > label > select,
+.feedback-dialog-fields > label > textarea,
+.feedback-dialog-fields > .feedback-field-row > label > input,
+.feedback-dialog-fields > .feedback-field-row > label > select,
+.feedback-dialog-fields > .feedback-field-row > label > textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.feedback-detail-fields > label > textarea,
+.feedback-detail-fields > .feedback-field-row > label > textarea,
+.feedback-metadata-grid > label > textarea,
+.feedback-dialog-fields > label > textarea,
+.feedback-dialog-fields > .feedback-field-row > label > textarea {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  padding: 0.45rem 0.6rem;
+}
+
+.feedback-field-row {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: 0.6rem;
+}
+
+.feedback-images-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.feedback-images-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.feedback-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.feedback-thumb {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  width: 7.5rem;
+  padding: 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raise);
+}
+
+.feedback-thumb img {
+  width: 100%;
+  height: 4.5rem;
+  object-fit: cover;
+  border-radius: 4px;
+  display: block;
+}
+
+.feedback-thumb-name {
+  font-size: 0.7rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feedback-thumb-remove {
+  position: absolute;
+  top: 0.15rem;
+  right: 0.15rem;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  line-height: 1;
+  border-radius: 999px;
+}
+
+.feedback-metadata {
+  border-top: 1px solid var(--line);
+  padding-top: 0.6rem;
+}
+
+.feedback-metadata summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-bottom: 0.5rem;
+}
+
+.feedback-metadata-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+/* The repositories, as the wizard shows them: what is picked, and "Edit…" for the editor. */
+.feedback-repos .field {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.feedback-repos .field .row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.feedback-repos .field .row input {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+}
+
+.feedback-repos .field .row .choose {
+  width: auto;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+.feedback-repos input.none {
+  color: var(--faint);
+}
+
+.feedback-repos .picked-repos {
+  font-size: 0.85rem;
+}
+
+/* The recent repositories stand apart from the field's own "Edit…". */
+.feedback-repos .field > .recent-repositories {
+  margin-top: 0.35rem;
+}
+
+/* Both sides changed a field: said beside the save that would replace the other one. */
+.feedback-conflict {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: color-mix(in srgb, var(--warn) 14%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+
+.feedback-conflict button {
+  flex: none;
+}
+
+.feedback-save-row {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 0.25rem;
+}
+
+.feedback-dialog .dialog-actions {
+  margin-top: 1rem;
+}
+
+.feedback-pickup-filter,
+.feedback-pickup-switch {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.feedback-pickup-tag {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.feedback-pickup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.feedback-pickup .hint {
+  margin: 0;
+}
+
+.feedback-orchestrator {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.feedback-orchestrator-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.feedback-orchestrator-head .spacer {
+  flex: 1;
+}
+
+.feedback-orchestrator-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.6rem 1rem;
+}
+
+.feedback-orchestrator-setting {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.85em;
+  color: var(--muted);
+}
+
+.feedback-orchestrator-setting input {
+  width: 7rem;
+}
+
+.feedback-orchestrator-setting select {
+  min-width: 14rem;
+  height: 100%;
+}
+
+.feedback-orchestrator-setting input,
+.feedback-orchestrator-setting select {
+  box-sizing: border-box;
+  min-height: 2rem;
+}
+
+.feedback-orchestrated {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.feedback-orchestrated-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.4rem 0.7rem;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--raise);
+  color: var(--text);
+}
+
+.feedback-orchestrated-working {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.feedback-orchestrated-waiting {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+/* The orchestrator's terminal: the pane sizes itself against the window for a change's page, so
+   here it is given the room that is left under the page's own rows. */
+.feedback-orchestrator-terminal .terminal {
+  height: calc(100vh - var(--titlebar-height) - 260px);
+  min-height: 320px;
+}
+
+/* `hidden` loses to the grid's own display, so it is said again. */
+.feedback-body[hidden] {
+  display: none;
+}
+
+.feedback-pickup label:not(.feedback-pickup-switch) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+/* Text inputs fill their field everywhere else; this one shares its row with the filters. */
+.feedback-filters input.feedback-search {
+  flex: 0 1 14rem;
+  width: auto;
+  min-width: 8rem;
+}
+
+.feedback-merged-note {
+  margin: 0;
+}
+
+.feedback-merged-tag {
+  color: var(--muted);
+}
+
+.feedback-comments-tag {
+  color: var(--muted);
+}
+
+.feedback-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.feedback-comment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.feedback-comment {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.45rem 0.6rem;
+}
+
+.feedback-comment-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.feedback-comment-remove {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 0 0.3rem;
+}
+
+.feedback-comment-text {
+  margin: 0.3rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.feedback-comments > textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.feedback-comment-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.feedback-merge-dialog input[type="search"] {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.feedback-merge-list {
+  list-style: none;
+  margin: 0.75rem 0;
+  padding: 0;
+  max-height: 50vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.feedback-merge-list label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.feedback-merge-list label:hover {
+  background: var(--selection);
+}
+
+.feedback-merge-id {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
