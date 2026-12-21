@@ -3,18 +3,19 @@
  * imitates (the lines `images` and `ps` print). Opt-in, as it touches a machine's runtime:
  * `CORVI_REAL_RUNTIME_TEST=podman bun run test unit packages/workers/test/realRuntime.test.ts`.
  *
- * Every name it uses is its own: an image built from a Containerfile that says a fresh id (`FROM
- * scratch`, so nothing is pulled), a container made of it and never started. Both are removed
- * whatever happens; no other image or container is touched.
+ * Every name it uses is its own: images built from Containerfiles that say a fresh id, containers
+ * made of them. They are removed whatever happens; no other image or container is touched. The
+ * built-in profile's build needs the network, and leaves the base image it pulled.
  */
 import { describe, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { rm, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { testTempDir } from "@corvi/test-support/temp";
 
+import { builtinContainerProfilesDir } from "../src/node/containers.ts";
 import { imageTagOf, listEnvironmentImages, removeEnvironmentImages } from "../src/node/host/container.ts";
 
 const program = process.env.CORVI_REAL_RUNTIME_TEST;
@@ -72,6 +73,34 @@ describe.skipIf(kind === undefined)(`built images on a real ${kind ?? "runtime"}
       expect(after.some((image) => image.tag === tag)).toBe(false);
     } finally {
       await removed(["rm", "--force", container]);
+      await removed(["image", "rm", "--force", tag]);
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 300_000);
+
+  test("the built-in image is built without a program whose version cannot be installed, which says so", async () => {
+    const dir = await testTempDir("real-runtime-agents");
+    const profile = await readFile(join(builtinContainerProfilesDir(), "default.container.md"), "utf8");
+    // As the server writes it: one version nobody published, and the others left out.
+    const text = `${profile.slice(profile.indexOf("\n---\n") + 5)}\nLABEL corvi.test=${randomUUID()}\n`
+      .replace(/^ARG CORVI_\w+_VERSION$/gm, "$&=")
+      .replace("ARG CORVI_PI_VERSION=", "ARG CORVI_PI_VERSION=9999.0.0");
+    const tag = imageTagOf(text);
+    try {
+      const file = join(dir, "Containerfile");
+      await writeFile(file, text);
+      await runtime(["build", "--tag", tag, "--file", file, dir]);
+      const said = await runtime([
+        "run",
+        "--rm",
+        tag,
+        "sh",
+        "-c",
+        'pi 2>&1; echo "exit $?"; command -v claude opencode agy; true',
+      ]);
+      expect(said).toContain("pi 9999.0.0 could not be installed");
+      expect(said.trim().split("\n").at(-1)).toBe("exit 127");
+    } finally {
       await removed(["image", "rm", "--force", tag]);
       await rm(dir, { recursive: true, force: true });
     }

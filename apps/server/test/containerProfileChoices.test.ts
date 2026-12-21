@@ -25,7 +25,7 @@ await writeFile(join(profiles, "node.container.md"), "---\nlabel: Node\nimage: n
 test("the global picker always offers the built-ins, and then each local workspace's own", async () => {
   const global = await runEffect(settingsContainerProfileChoices(undefined));
   expect(global.map((one) => [one.reference, one.key, one.label])).toEqual([
-    ["default", "builtin:default", "Corvi's own (Node, git, a shell)"],
+    ["default", "builtin:default", "Corvi's own (Node, git, the agent programs)"],
     ["node", "workspace:containers/node", "Node"],
   ]);
   // At the global level the built-in's bare name names it.

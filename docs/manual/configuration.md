@@ -724,17 +724,29 @@ secret is an `ENV` line. A variable a profile names with no value in the setting
 marked so. The values are stored in the settings file (`containerVariables`, the global one and each
 workspace's, a workspace's over Global's by name) and shown as a mask afterwards.
 
-The built-in `default` profile is Corvi's own Containerfile: Node, git and a shell, and **no agent
-program**. It is what a container asked for with no profile runs in; a workspace's
-`default.container.md` hides it there. To run an agent in a container, use a profile whose image has
-it. A repository's file may not mount anything of the machine, nor take a built-in's name: checking
+The built-in `default` profile is Corvi's own Containerfile: Node, git, a shell and the **agent
+programs** this machine has, at the same versions, but for the ones turned off in Settings ›
+Harnesses. It is what a container asked for with no profile runs in; a workspace's
+`default.container.md` hides it there. To choose which programs are in the image, copy it to the
+workspace and delete the `ARG CORVI_…_VERSION` line of each one to leave out: the harness itself
+stays on, and runs on the machine as before.
+
+Any profile can have the programs: Corvi writes the machine's version into a line
+`ARG CORVI_CLAUDE_VERSION` (or `CORVI_PI_VERSION`, `CORVI_OPENCODE_VERSION`,
+`CORVI_ANTIGRAVITY_VERSION`) before it builds the body, and leaves it empty for a program that is off
+or not installed. After an upgrade of the program the next container builds the image again; a
+session that is open keeps the version it has. A program that could not be installed says so when it
+is run: remove the image under **Built images** to try again. With all four programs the image is
+about 1.8 GB, and 0.3 GB with none.
+
+A repository's file may not mount anything of the machine, nor take a built-in's name: checking
 out a repository does not change what a change's containers see unless someone chooses its profile.
 A name two repositories both have is refused until the target says which (`repository:api:node`).
 
 Each body is an image of its own, so an edited profile leaves its old image behind. **Settings ›
 Workers › Built images** lists the images this machine's worker built, with the profile files that
-build each now; **Remove unused** removes those no file builds and no container was made from. One
-removed is built again the next time a container asks for that text.
+build each now; **Remove unused** removes those no file builds and no container was made from, and **Remove** beside one removes it
+alone. One removed is built again, from the start, the next time a container asks for that text.
 
 ### A worker on another machine
 

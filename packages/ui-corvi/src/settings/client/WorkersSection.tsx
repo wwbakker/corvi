@@ -112,8 +112,11 @@ const changesOn = (worker: WorkerInfoDto): string => {
   return changes.length === 0 ? "" : changes.join(", ");
 };
 
+/** What is being removed when no one image is: no tag reads so. */
+const ALL_UNUSED = "unused";
+
 /** The images this machine's worker built for profiles' Containerfiles: which profile files build
- * each now, and removing the ones none does and no container uses. */
+ * each now, and removing one, or all that none does and no container uses. */
 function BuiltImages(): JSX.Element {
   const [listed, setListed] = useState<BuiltImagesDto>();
   const [error, setError] = useState<string>();
@@ -146,22 +149,33 @@ function BuiltImages(): JSX.Element {
       setBusy(false);
     }
   };
-  const remove = async (): Promise<void> => {
+  const [removing, setRemoving] = useState<string>();
+  /** Remove one image by its tag, or with none given every unused one. */
+  const remove = async (tag?: string): Promise<void> => {
     setBusy(true);
+    setRemoving(tag ?? ALL_UNUSED);
     setError(undefined);
+    setResult(undefined);
     try {
-      setResult(await apiClient.terminals.removeUnusedImages());
+      setResult(
+        tag === undefined
+          ? await apiClient.terminals.removeUnusedImages()
+          : await apiClient.terminals.removeImage(tag),
+      );
       await refresh();
     } catch (e) {
+      // What was refused is not as the page had it: show how it is, and then why.
+      await refresh();
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      setRemoving(undefined);
       setBusy(false);
     }
   };
   return (
     <Group
       label="Built images"
-      hint="Each profile whose body is a Containerfile is built into an image named by its text, so an edited profile leaves its old image behind. One no profile file builds now and no container uses can go: it is built again if that text is asked for."
+      hint="Each profile whose body is a Containerfile is built into an image named by its text, so an edited profile leaves its old image behind. One no profile file builds now and no container uses can go: it is built again if that text is asked for. Remove one a profile builds to have the next container build it from the start, for example when a program could not be installed."
     >
       {error !== undefined && <div className="error-banner">{error}</div>}
       {listed === undefined && error === undefined && <p className="hint">Asking the worker…</p>}
@@ -192,6 +206,19 @@ function BuiltImages(): JSX.Element {
                 {image.tag} · built {image.created}
                 {image.inUse ? " · a container was made from it" : ""}
               </small>
+              {!image.inUse && (
+                <span className="row">
+                  <button
+                    type="button"
+                    className="remove"
+                    aria-label={`Remove ${image.tag}`}
+                    disabled={busy}
+                    onClick={() => void remove(image.tag)}
+                  >
+                    {removing === image.tag ? "Removing…" : "Remove"}
+                  </button>
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -199,7 +226,7 @@ function BuiltImages(): JSX.Element {
       {listed !== undefined && listed.images.length > 0 && (
         <div className="row">
           <button type="button" disabled={busy || unused.length === 0} onClick={() => void remove()}>
-            {busy ? "Removing…" : `Remove unused (${unused.length})`}
+            {removing === ALL_UNUSED ? "Removing…" : `Remove unused (${unused.length})`}
           </button>
         </div>
       )}

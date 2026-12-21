@@ -9,7 +9,7 @@ import { detectRuntime } from "./host/container.ts";
 export { imageTagOf } from "./host/container.ts";
 
 /** The folder of the built-in container profiles (`default.container.md`: Corvi's own Containerfile,
- * Node, git and a shell), read flat as a source of configuration files. */
+ * Node, git, a shell and the agent programs), read flat as a source of configuration files. */
 export const builtinContainerProfilesDir = (): string =>
   fileURLToPath(new URL("../../containers", import.meta.url));
 

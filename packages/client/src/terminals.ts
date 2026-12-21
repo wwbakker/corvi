@@ -75,6 +75,9 @@ export interface TerminalsApi {
   readonly builtImages: (options?: RequestOptions) => Promise<BuiltImagesDto>;
   /** Start the local worker and list its built images: for a person's click, never a page's load. */
   readonly startAndListImages: () => Promise<BuiltImagesDto>;
+  /** Remove one built image that no container was made from: a profile that builds it builds it
+   * again, from the start. */
+  readonly removeImage: (tag: string) => Promise<RemovedImagesDto>;
   /** Remove every built image no profile file builds and no container uses. */
   readonly removeUnusedImages: () => Promise<RemovedImagesDto>;
   /** Replace the host. Ends every session it held, so the caller asks the user first. */
@@ -150,6 +153,8 @@ export const makeTerminalsApi = (send: Send): TerminalsApi => {
       ).containers,
     builtImages: async (options) => request(send, "GET", "/workers/images", BuiltImages, options),
     startAndListImages: async () => request(send, "POST", "/workers/images", BuiltImages),
+    removeImage: async (tag) =>
+      request(send, "POST", "/workers/images/remove", RemovedImages, { body: { tag } }),
     removeUnusedImages: async () => request(send, "POST", "/workers/images/remove-unused", RemovedImages),
     restartHost: async () => request(send, "POST", "/terminals/host/restart", HostStatusSchema),
   };

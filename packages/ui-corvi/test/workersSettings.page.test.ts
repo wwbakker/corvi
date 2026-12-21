@@ -102,7 +102,7 @@ test.skipIf(!usable)(
     const picker = section.getByRole("combobox", { name: "container profile" });
     expect(await picker.locator("option").allInnerTexts()).toEqual([
       "default (Corvi's own)",
-      "Corvi's own (Node, git, a shell)",
+      "Corvi's own (Node, git, the agent programs)",
       "Node with Bun",
     ]);
     await picker.selectOption({ label: "Node with Bun" });
@@ -201,6 +201,13 @@ test.skipIf(!usable)(
       answers: { "/api/workers": { workers: [LOCAL_WORKER_INFO] } },
       handle: (request) => {
         if (request.path === "/api/workers/images") return { images };
+        if (request.path === "/api/workers/images/remove" && request.method === "POST") {
+          const { tag } = request.body as { tag: string };
+          if (images.find((image) => image.tag === tag)?.inUse === true)
+            return Response.json({ error: "close its sessions first" }, { status: 400 });
+          images = images.filter((image) => image.tag !== tag);
+          return { removed: [tag], failed: [] };
+        }
         if (request.path === "/api/workers/images/remove-unused" && request.method === "POST") {
           images = images.filter((image) => image.tag !== "corvi-environment:bbbb");
           return { removed: ["corvi-environment:bbbb"], failed: [] };
@@ -226,6 +233,22 @@ test.skipIf(!usable)(
       .waitFor({ timeout: budget(10_000) });
     await until(async () => list.getByRole("listitem").count(), 2);
     expect(await page.getByRole("button", { name: "Remove unused (0)" }).isDisabled()).toBe(true);
+    // One a profile builds can go too, to be built again; one a container was made from cannot.
+    expect(await page.getByRole("button", { name: "Remove corvi-environment:cccc" }).count()).toBe(0);
+    // Unless a container was started since the page read the list: the refusal is said, and the list
+    // is as it is now.
+    const removeNode = page.getByRole("button", { name: "Remove corvi-environment:aaaa" });
+    images = images.map((image) => ({ ...image, inUse: true }));
+    await removeNode.click();
+    await page
+      .getByText("close its sessions first")
+      .first()
+      .waitFor({ timeout: budget(10_000) });
+    await until(async () => removeNode.count(), 0);
+    images = images.map((image) => ({ ...image, inUse: image.tag !== "corvi-environment:aaaa" }));
+    await page.reload();
+    await removeNode.click();
+    await until(async () => list.getByRole("listitem").count(), 1);
   },
   60_000,
 );

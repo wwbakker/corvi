@@ -159,7 +159,10 @@ export const BuiltImages = Schema.Struct({
 });
 export type BuiltImagesDto = typeof BuiltImages.Type;
 
-/** What removing the unused images did: each tag removed, and each the runtime refused, with why. */
+/** Which built image to remove. */
+export const RemoveImage = Schema.Struct({ tag: Schema.String });
+
+/** What removing images did: each tag removed, and each the runtime refused, with why. */
 export const RemovedImages = Schema.Struct({
   removed: Schema.Array(Schema.String),
   failed: Schema.Array(Schema.Struct({ tag: Schema.String, reason: Schema.String })),
