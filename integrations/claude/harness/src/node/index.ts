@@ -153,6 +153,8 @@ export const claude: HarnessImplementation = {
           folderOf: claudeProjectDirectoryName,
           cwdOf: claudeSessionCwd,
           extension: ".jsonl",
+          // What claude learned in the directory, which it reads at the start of a session there.
+          beside: "memory",
         });
       return {
         carried: [

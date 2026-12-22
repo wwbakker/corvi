@@ -129,6 +129,13 @@ export const sessionsFromFiles = (
     return sessions;
   });
 
+/** A file's bytes with every path in one of `directories` (the longest first) under `to`. An image
+ * or another binary file is not text to rewrite. */
+const movedBytes = (bytes: Buffer, directories: readonly string[], to: string): string | Buffer =>
+  isUtf8(bytes) && !bytes.includes(0)
+    ? directories.reduce((text, from) => withDirectoryInJson(text, from, to), bytes.toString("utf8"))
+    : bytes;
+
 /** Copy session files found in a store into `to/<harness>/<where>/`, each one that ran in the change
  * and is not itself among the copies. */
 export const copySessionFiles = (
@@ -177,14 +184,7 @@ export const relocateFoundSessions = (input: {
   Effect.gen(function* () {
     // The longest first: a directory inside another is not taken for it.
     const directories = [...input.from].sort((a, b) => b.length - a.length);
-    const moved = (bytes: Buffer): string | Buffer =>
-      // An image or another binary file beside a session is not text to rewrite.
-      isUtf8(bytes) && !bytes.includes(0)
-        ? directories.reduce(
-            (result, from) => withDirectoryInJson(result, from, input.to),
-            bytes.toString("utf8"),
-          )
-        : bytes;
+    const moved = (bytes: Buffer): string | Buffer => movedBytes(bytes, directories, input.to);
     const copyTree = (from: string, to: string): Effect.Effect<void, TranscriptError> =>
       Effect.gen(function* () {
         yield* attempt(`could not make ${to}`, () => mkdir(to, { recursive: true }));
@@ -220,6 +220,50 @@ export const relocateFoundSessions = (input: {
     return copied;
   });
 
+/** Copy what a store keeps for a directory beside its sessions, in a folder called `name`: for each
+ * of `from`, each directory a session ran in, and those between. A file the other store holds a
+ * newer one of is left as it is there. */
+const relocateBeside = (input: {
+  readonly name: string;
+  readonly ran: readonly string[];
+  readonly from: { readonly root: string; readonly directories: readonly string[] };
+  readonly to: { readonly root: string; readonly directory: string };
+  readonly folderOf: (cwd: string) => string;
+}): Effect.Effect<void, TranscriptError> =>
+  Effect.gen(function* () {
+    const bases = [...input.from.directories].sort((a, b) => b.length - a.length);
+    const places = new Map(bases.map((base) => [base, input.to.directory]));
+    for (const cwd of input.ran) {
+      const base = bases.find((one) => isWithin(one, cwd));
+      if (base === undefined) continue;
+      for (let at = cwd; at !== base; at = dirname(at))
+        places.set(at, input.to.directory + at.slice(base.length));
+    }
+    const copyNewer = (from: string, to: string): Effect.Effect<void, TranscriptError> =>
+      Effect.gen(function* () {
+        for (const entry of yield* entriesOf(from)) {
+          const [ours, theirs] = [join(from, entry.name), join(to, entry.name)];
+          if (entry.directory) yield* copyNewer(ours, theirs);
+          else
+            yield* attempt(`could not copy ${ours}`, async () => {
+              const written = await stat(ours).catch(() => undefined);
+              // A link to a folder, or to nothing, must not keep the sessions from going.
+              if (written?.isFile() !== true) return;
+              const present = await stat(theirs).catch(() => undefined);
+              if (present !== undefined && present.mtimeMs > written.mtimeMs) return;
+              await mkdir(to, { recursive: true });
+              await writeFile(theirs, movedBytes(await readFile(ours), bases, input.to.directory));
+              await utimes(theirs, written.atime, written.mtime);
+            });
+        }
+      });
+    for (const [here, there] of places)
+      yield* copyNewer(
+        join(input.from.root, input.folderOf(here), input.name),
+        join(input.to.root, input.folderOf(there), input.name),
+      );
+  });
+
 /** `relocateFoundSessions` for a store that files each session in a folder named after where it
  * ran, and says where that was in the session's own text. */
 export const relocateSessionFiles = (input: {
@@ -233,6 +277,8 @@ export const relocateSessionFiles = (input: {
   readonly cwdOf: (text: string) => string | undefined;
   /** What a session's file name ends with. */
   readonly extension: string;
+  /** A folder the store keeps for a directory beside its sessions, which goes with them. */
+  readonly beside?: string;
 }): Effect.Effect<number, TranscriptError> =>
   Effect.gen(function* () {
     const prefixes = input.from.directories.map(input.prefixOf);
@@ -246,6 +292,14 @@ export const relocateSessionFiles = (input: {
         if (cwd !== undefined) found.push({ path, cwd });
       }
     }
+    if (input.beside !== undefined)
+      yield* relocateBeside({
+        name: input.beside,
+        ran: found.map(({ cwd }) => cwd),
+        from: input.from,
+        to: input.to,
+        folderOf: input.folderOf,
+      });
     return yield* relocateFoundSessions({
       found,
       from: input.from.directories,

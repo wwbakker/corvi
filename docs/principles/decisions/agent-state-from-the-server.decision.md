@@ -32,10 +32,15 @@ change. The pane says that the earlier ones stayed, and one made on a worker com
 opened by its id. The flag that moves Antigravity's state (`--gemini_dir`) is not in its help; a
 test with the installed program fails if an update drops it.
 
-**Not verified.** No second machine was used, and no signed-in agent on a worker: the tests run a worker
-as a separate process with stand-ins for the agents, and ask the installed opencode (with a made-up
-key) and agy (with none). So it was not seen that a real agent answers on a worker, that a real
-login renewed there works here, or anything on macOS.
+**Verified** with a signed-in Claude Code 2.1.354, on a second worker of the same machine that had an
+empty home and a made-up key in its environment: it opened without a question, answered on the
+carried login, did not see that key, and used and added to its memory. The conversation was gone on
+with here afterwards, and the worker kept no login.
+
+**Not verified.** No second machine was used, and no signed-in pi, opencode or Antigravity on a worker: the tests run a
+worker as a separate process with stand-ins for the agents, and ask the installed opencode (with a
+made-up key) and agy (with none). So it was not seen that a real login renewed there works here, or
+anything on macOS.
 
 ## Rules
 

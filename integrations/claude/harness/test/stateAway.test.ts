@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 
@@ -197,4 +197,40 @@ test("what the user's settings need of this machine is named", async () => {
 test("on macOS, where the login is in the keychain, one made on a worker is kept apart", () => {
   expect(claudeLogin("/c", "darwin")).toMatchObject({ follows: true, keptApart: true });
   expect(claudeLogin("/c", "linux").keptApart).toBeUndefined();
+});
+
+test("what claude learned in the change goes with its sessions, and the newer of two stands", async () => {
+  const state = await away(join(tmp, "learned"));
+  if (state.sessions.kind !== "files") throw new Error("claude's sessions go");
+  const { root, go, back } = state.sessions;
+  const [here, there, out] = ["/srv/changes/P-1", "/w/P-1", join(tmp, "learned-out")];
+  const memory = (store: string, cwd: string): string =>
+    join(store, claudeProjectDirectoryName(cwd), "memory");
+  const learn = async (store: string, cwd: string, text: string, at: number): Promise<void> => {
+    await mkdir(memory(store, cwd), { recursive: true });
+    await writeFile(join(memory(store, cwd), "MEMORY.md"), text);
+    await utimes(join(memory(store, cwd), "MEMORY.md"), at, at);
+  };
+  const read = (store: string, cwd: string): Promise<string> =>
+    readFile(join(memory(store, cwd), "MEMORY.md"), "utf8");
+  // A session below the repository: what was learned is the repository's.
+  await session(root, `${here}/app/src`, "one", "hello");
+  await learn(root, `${here}/app`, `see ${here}/app/a.ts`, 1000);
+  await symlink(tmp, join(memory(root, `${here}/app`), "elsewhere"));
+  // The change's own, where no session is left.
+  await learn(root, here, "of the change", 1000);
+  // Filed under a name that begins the same.
+  await learn(root, `${here}-2`, "another change's", 1000);
+  await Effect.runPromise(go!({ from: { root, directories: [here] }, to: { root: out, directory: there } }));
+  expect(await read(out, there)).toBe("of the change");
+  expect(await read(out, `${there}/app`)).toBe(`see ${there}/app/a.ts`);
+  expect(await readdir(out)).not.toContain(claudeProjectDirectoryName(`${there}-2`));
+
+  await learn(out, `${there}/app`, `also ${there}/app/b.ts`, 2000);
+  const bring = back({ from: { root: out, directories: [there] }, to: { root, directory: here } });
+  await Effect.runPromise(bring);
+  expect(await read(root, `${here}/app`)).toBe(`also ${here}/app/b.ts`);
+  await learn(root, `${here}/app`, "newer here", 3000);
+  await Effect.runPromise(bring);
+  expect(await read(root, `${here}/app`)).toBe("newer here");
 });

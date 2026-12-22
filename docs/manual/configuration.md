@@ -893,7 +893,7 @@ the checkouts return.
 
 | Agent | What goes, beside the login and the change's conversations | What does not |
 | --- | --- | --- |
-| Claude Code | its global file, `settings.json`, `CLAUDE.md`, agents, commands, skills and rules | plugins, and files a hook or the status line runs |
+| Claude Code | what it remembers of the change's directories, its global file, `settings.json`, `CLAUDE.md`, agents, commands, skills and rules | plugins, and files a hook or the status line runs |
 | pi | models, key bindings, prompts, themes, extensions, skills (`~/.agents/skills` too), and what the profile generates; npm and git packages are installed again there | packages and extensions at another local path; pi there also finds skills in that machine's own `~/.agents/skills` |
 | opencode | its configuration directory, with commands, agents and plugins | its installed `node_modules`: it installs them again |
 | Antigravity | its settings, `GEMINI.md`, `config` and skills | its conversations: it would go on working in the directory they began in. One made there comes back as history (`agy --conversation <id>`) |
