@@ -225,7 +225,7 @@ export const refuseAgentAway = async (placement: PlacementDto, agentOn: string):
   if (placement.worker !== LOCAL_WORKER && !(await agentRunsAway(agentOn)))
     throw new PlacementRefused({
       reason: "AgentStateNotDelivered",
-      message: `an agent runs with the login and settings of this machine, and ${HARNESSES.get(agentOn)?.label ?? agentOn} keeps them where Corvi cannot give them to a worker of another machine yet: run it on this machine, or open a shell or run a script there`,
+      message: `an agent runs with the login and settings of this machine, and ${HARNESSES.get(agentOn)?.label ?? agentOn} keeps them where Corvi cannot give them to a worker of another machine: run it on this machine, or open a shell or run a script there`,
     });
 };
 

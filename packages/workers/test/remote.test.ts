@@ -1,11 +1,13 @@
 import { afterAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -13,7 +15,7 @@ import { join } from "node:path";
 
 import { rpcPeer, type FrameTransport, type RpcPeer } from "../src/node/remote/rpc.ts";
 import { workerService, type RemoteExecResult } from "../src/node/remote/service.ts";
-import { packDirectory, unpackDirectory } from "../src/node/remote/archive.ts";
+import { packDirectory, receiveDirectory, unpackDirectory } from "../src/node/remote/archive.ts";
 import { testTempDir } from "@corvi/test-support/temp";
 
 /**
@@ -188,6 +190,46 @@ test("a worker runs a command and reads and writes files, under its root only", 
       { send: (async function* () {})() },
     ),
   ).rejects.toThrow("outside this worker's root");
+});
+
+test("a file written with a mode has it whatever the umask is, and replaces the old one whole", async () => {
+  const root = join(tmp, "modes");
+  mkdirSync(root, { recursive: true });
+  const { server } = serverAndWorker(root);
+  const file = join(root, "agents", "login.json");
+  const write = (content: string): Promise<unknown> =>
+    server.call("fs.write", { path: file, content: Buffer.from(content).toString("base64"), mode: 0o600 });
+  const before = process.umask(0o022);
+  try {
+    await write("first");
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    // One that others could read is narrowed, not written into as it is.
+    chmodSync(file, 0o644);
+    await write("second");
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+  } finally {
+    process.umask(before);
+  }
+  expect(readFileSync(file, "utf8")).toBe("second");
+  expect(readdirSync(join(root, "agents"))).toEqual(["login.json"]);
+});
+
+test("a directory is received as it is packed, and one cut short fails with the reason", async () => {
+  const root = join(tmp, "received-from");
+  mkdirSync(join(root, "sessions"), { recursive: true });
+  writeFileSync(join(root, "sessions", "one.jsonl"), "x".repeat(300_000));
+  const { server } = serverAndWorker(root);
+  const to = join(tmp, "received-to");
+  await receiveDirectory(to, { kind: "files" }, (take) =>
+    server.call("archive.pack", { dir: root, content: { kind: "files" } }, { receive: take }),
+  );
+  expect(readFileSync(join(to, "sessions", "one.jsonl"), "utf8")).toHaveLength(300_000);
+  await expect(
+    receiveDirectory(join(tmp, "received-cut"), { kind: "files" }, async (take) => {
+      take(new Uint8Array(10));
+      throw new Error("the worker went away");
+    }),
+  ).rejects.toThrow("the worker went away");
 });
 
 test("a checkout travels as git sees it: tracked, untracked and .git, never what is ignored", async () => {

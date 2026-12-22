@@ -12,36 +12,39 @@
  * the conversation is resumed on any machine.
  *
  * A login the program renews is written on one machine and used up on the other. While a change
- * is away, whichever machine wrote the login last is copied to the other (`followLogins`).
+ * is away, whichever machine wrote the login last is copied to the other (`followLogins`). One
+ * the program here keeps in a keyring cannot be carried: the login made on a worker instead is
+ * kept in this server's state, for later stays.
  */
-import { createHash } from "node:crypto";
-import { cp, mkdir, readFile, rm, stat } from "node:fs/promises";
+import { chmod, cp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { Effect } from "effect";
 
-import type { AwayState, HarnessImplementation } from "@corvi/agents/harnesses";
-import { writeFileAtomic } from "@corvi/agents/node";
+import type { AwayEntry, AwayState, HarnessImplementation } from "@corvi/agents/harnesses";
 import { stateDir } from "@corvi/configuration/node";
-import { workerFiles } from "@corvi/terminals/node/workers";
-import { packedDirectory, unpackDirectory, type RpcPeer } from "@corvi/workers/node/remote";
+import { remoteWorkerFacts, workerFiles } from "@corvi/terminals/node/workers";
+import { agentStateRoot, packedDirectory, receiveDirectory, type RpcPeer } from "@corvi/workers/node/remote";
 
 import { HARNESSES } from "../../harnesses/registry.ts";
 import { machineBase } from "../../terminals/server/window-env.ts";
+import { environmentThere, programHere, programThere } from "./askedPrograms.ts";
+import { askedLogin, digest, followOne, loginFileHere, loginFileThere } from "./logins.ts";
 import { readHomes, writeHomes, type RemoteHome } from "./homes.ts";
-
-const digest = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 /** Where the state of a change's agents is on the worker the change is on, and one harness's. */
 const allThere = (home: RemoteHome, changeId: string): string =>
-  join(dirname(home.remoteDir), ".delivered", "agents", changeId);
+  join(agentStateRoot(dirname(home.remoteDir)), changeId);
 const placeThere = (home: RemoteHome, changeId: string, harness: string): string =>
   join(allThere(home, changeId), harness);
 
 /** Where a copy is made up before it goes, or laid down as it comes back: this server's own, and
  * gone again once the copy is. */
-const staging = (changeId: string, harness: string, which: "out" | "back"): string =>
+const staging = (changeId: string, harness: string, which: "out" | "back" | "generated"): string =>
   join(stateDir(), "away", changeId, harness, which);
+
+/** The checkout a worker runs Corvi from, given where its `corvi` is. */
+export const checkoutThere = (cliDir: string): string => dirname(dirname(dirname(cliDir)));
 
 /** How a harness's state goes to another machine, as this machine has it now; undefined for one
  * that cannot be pointed at a directory. */
@@ -50,7 +53,19 @@ export const awayStateOf = async (harness: HarnessImplementation): Promise<AwayS
   return state === "none" ? undefined : state;
 };
 
-const bytesOf = (path: string): Promise<Buffer | undefined> => readFile(path).catch(() => undefined);
+const isThere = (path: string): Promise<boolean> =>
+  stat(path).then(
+    () => true,
+    () => false,
+  );
+
+/** The file here that stands for an entry: the program's own, or, for a login it keeps in a
+ * keyring, the one Corvi keeps of what was made on a worker. By the place of the program's own, so
+ * two accounts never share one. */
+const fileHere = async (harness: string, entry: AwayEntry): Promise<string> =>
+  entry.keptApart !== true || (await isThere(entry.from))
+    ? entry.from
+    : join(stateDir(), "away-logins", harness, digest(entry.from).slice(0, 16), basename(entry.as));
 
 const remember = (changeId: string, harness: string, followed: Readonly<Record<string, string>>): void => {
   const all = readHomes();
@@ -59,135 +74,243 @@ const remember = (changeId: string, harness: string, followed: Readonly<Record<s
   writeHomes({ ...all, [changeId]: { ...home, agents: { ...home.agents, [harness]: { followed } } } });
 };
 
-/** Have a harness's state on the worker the change is on, and answer the variables that point the
- * program at it. The state goes the first time an agent of that harness is opened during a stay;
- * later ones find it as the earlier ones left it. **Called inside the change's turn.** */
+/** The places of an asked login among what is followed: no file is called this. One that does not
+ * renew is compared only as the change comes back, for one made on the worker meanwhile: each
+ * question starts the program on both machines. */
+const ASKED_LOGIN = "asked:login";
+const ASKED_LOGIN_KEPT = "asked:login-kept";
+
+const directoriesHere = (home: RemoteHome): readonly string[] => [
+  home.serverDir,
+  ...(home.namedDir === undefined ? [] : [home.namedDir]),
+];
+
+/** Lay out in `staged` what goes, and answer what was followed as it went. */
+const layOut = async (
+  implementation: HarnessImplementation,
+  state: AwayState,
+  home: RemoteHome,
+  staged: string,
+  there: string,
+): Promise<{ readonly followed: Record<string, string>; readonly notCarried: readonly string[] }> => {
+  const followed: Record<string, string> = {};
+  const notCarried: string[] = [];
+  for (const entry of state.carried) {
+    const from = await fileHere(implementation.id, entry);
+    const found = await stat(from).catch(() => undefined);
+    if (found === undefined) {
+      if (entry.keptApart === true)
+        notCarried.push(
+          "its login, which is not in a file here (sign in once there, and Corvi keeps that one)",
+        );
+      continue;
+    }
+    const stays = new Set(entry.except ?? []);
+    await mkdir(dirname(join(staged, entry.as)), { recursive: true });
+    // What a link names goes, not the link: its target is not on the other machine.
+    // A link that leads nowhere is left out: one stale link must not keep an agent from opening.
+    await cp(from, join(staged, entry.as), {
+      recursive: true,
+      dereference: true,
+      filter: async (source) => !stays.has(relative(from, source)) && (await isThere(source)),
+    });
+    if (entry.rewrite !== undefined) {
+      const path = join(staged, entry.as);
+      const change = { from: directoriesHere(home), to: home.remoteDir };
+      await writeFile(path, entry.rewrite(await readFile(path, "utf8"), change));
+    }
+    // What went, exactly: the file may be written again while it is read.
+    if (entry.follows === true && found.isFile())
+      followed[entry.as] = digest(await readFile(join(staged, entry.as)));
+  }
+  for (const name of state.made ?? []) await mkdir(join(staged, name), { recursive: true });
+  const cliDir = remoteWorkerFacts(home.worker)?.cliDir;
+  if (state.extension !== undefined && cliDir !== undefined) {
+    const link = join(staged, state.extension.as);
+    await rm(link, { recursive: true, force: true });
+    await mkdir(dirname(link), { recursive: true });
+    await symlink(join(checkoutThere(cliDir), state.extension.source), link);
+  }
+  for (const [name, script] of Object.entries(state.programs?.(there) ?? {})) {
+    const path = join(staged, PROGRAMS, name);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, script);
+    await chmod(path, 0o755);
+  }
+  if (state.sessions.kind === "files" && state.sessions.go !== undefined)
+    await Effect.runPromise(
+      state.sessions.go({
+        from: { root: state.sessions.root, directories: directoriesHere(home) },
+        to: { root: join(staged, state.sessions.as), directory: home.remoteDir },
+      }),
+    );
+  // Trusted for where it will run, in the copy: the program there opens without its question.
+  if (implementation.trust !== undefined)
+    await Effect.runPromise(
+      implementation.trust({
+        root: dirname(home.remoteDir),
+        directory: home.remoteDir,
+        env: { ...machineBase(), ...state.variables(staged) },
+        home: homedir(),
+        repositoriesThere: home.clones.map((name) => join(home.remoteDir, name)),
+      }),
+    );
+  return { followed, notCarried };
+};
+
+const PROGRAMS = "programs";
+
+/** What a pane on the worker is opened with, for its agent to run on the state that was carried. */
+export type CarriedAgentState = {
+  readonly variables: Readonly<Record<string, string>>;
+  /** Variables of the worker's own environment the pane does not get. */
+  readonly unset: readonly string[];
+  /** A directory that goes first on the pane's `PATH`. */
+  readonly programs?: string;
+  /** What of the user's setup is not there, as a person reads it. */
+  readonly notCarried: readonly string[];
+};
+
+/** Have a harness's state on the worker the change is on, and answer what points the program at
+ * it. The state goes the first time an agent of that harness is opened during a stay; later ones
+ * find it as the earlier ones left it. A generated environment is made for each pane, as here.
+ * **Called inside the change's turn.** */
 export const carryAgentState = async (input: {
   readonly changeId: string;
   readonly home: RemoteHome;
   readonly harness: string;
-}): Promise<Readonly<Record<string, string>>> => {
+  /** The pane's generated environment, here and there. */
+  readonly generated?: {
+    readonly from: string;
+    readonly to: string;
+    readonly delivered: (path: string) => string | undefined;
+  };
+}): Promise<CarriedAgentState> => {
   const implementation = HARNESSES.get(input.harness);
   const state = implementation === undefined ? undefined : await awayStateOf(implementation);
   if (implementation === undefined || state === undefined)
     throw new Error(`${input.harness} cannot be given its state on another machine`);
-  const { home, changeId } = input;
+  const { home, changeId, generated } = input;
   const there = placeThere(home, changeId, input.harness);
-  if (home.agents?.[input.harness] !== undefined) return state.variables(there);
-
   const peer = workerFiles(home.worker);
-  const staged = staging(changeId, input.harness, "out");
-  await rm(staged, { recursive: true, force: true });
-  await mkdir(staged, { recursive: true, mode: 0o700 });
-  try {
-    const followed: Record<string, string> = {};
-    for (const entry of state.carried) {
-      const found = await stat(entry.from).catch(() => undefined);
-      if (found === undefined) continue;
-      await mkdir(dirname(join(staged, entry.as)), { recursive: true });
-      // What a link names goes, not the link: its target is not on the other machine.
-      // A link that leads nowhere is left out: one stale link must not keep an agent from opening.
-      await cp(entry.from, join(staged, entry.as), {
-        recursive: true,
-        dereference: true,
-        filter: (source) =>
-          stat(source).then(
-            () => true,
-            () => false,
-          ),
-      });
-      // What went, exactly: the file may be written again while it is read.
-      if (entry.follows === true && found.isFile())
-        followed[entry.as] = digest(await readFile(join(staged, entry.as)));
-    }
-    if (state.sessions !== "stay")
-      await Effect.runPromise(
-        state.sessions.copy({
-          from: {
-            root: state.sessions.root,
-            directories: [home.serverDir, ...(home.namedDir === undefined ? [] : [home.namedDir])],
-          },
-          to: { root: join(staged, state.sessions.as), directory: home.remoteDir },
-        }),
-      );
-    // Trusted for where it will run, in the copy: the program there opens without its question.
-    if (implementation.trust !== undefined)
-      await Effect.runPromise(
-        implementation.trust({
-          root: dirname(home.remoteDir),
-          directory: home.remoteDir,
-          env: { ...machineBase(), ...state.variables(staged) },
-          home: homedir(),
-        }),
-      );
-    await peer.call("fs.remove", { path: there });
+  const notCarried = [...state.notCarried];
+
+  if (home.agents?.[input.harness] === undefined) {
+    const staged = staging(changeId, input.harness, "out");
+    await rm(staged, { recursive: true, force: true });
+    await mkdir(staged, { recursive: true, mode: 0o700 });
     try {
+      const laid = await layOut(implementation, state, home, staged, there);
+      const { followed } = laid;
+      notCarried.push(...laid.notCarried);
+      await peer.call("fs.remove", { path: there });
+      try {
+        await peer.call(
+          "archive.unpack",
+          { dir: there, content: { kind: "files" } },
+          { send: packedDirectory(staged, { kind: "files" }) },
+        );
+        if (state.sessions.kind === "asked") {
+          const asked = state.sessions;
+          const [ours, theirs] = [
+            programHere(implementation.program),
+            programThere(peer, implementation.program, state, there),
+          ];
+          const login = await Effect.runPromise(asked.readLogin(ours));
+          if (login !== undefined) {
+            await Effect.runPromise(asked.writeLogin(theirs, login));
+            followed[asked.renews(login) ? ASKED_LOGIN : ASKED_LOGIN_KEPT] = digest(login);
+          }
+          // An agent without its earlier conversations is still one that can work.
+          await Effect.runPromise(
+            asked.copySessions({
+              from: { program: ours, directories: directoriesHere(home) },
+              to: { program: theirs, directory: home.remoteDir },
+            }),
+          ).catch((error: unknown) => {
+            console.error(`${changeId}: ${input.harness}'s conversations did not go to the worker:`, error);
+            notCarried.push("its earlier conversations of this change");
+          });
+        }
+      } catch (error) {
+        // Half a copy may hold the login: not left there. What cannot be removed now goes when the
+        // change returns or the worker is given up, which remove every harness's.
+        await peer.call("fs.remove", { path: there }).catch(() => undefined);
+        throw error;
+      }
+      remember(changeId, input.harness, followed);
+    } finally {
+      // It holds a login: not left lying in the server's state.
+      await rm(staged, { recursive: true, force: true });
+    }
+  }
+
+  if (generated !== undefined && state.generatedEnvironment !== undefined) {
+    const made = staging(changeId, input.harness, "generated");
+    await rm(made, { recursive: true, force: true });
+    await mkdir(made, { recursive: true, mode: 0o700 });
+    try {
+      notCarried.push(
+        ...(await Effect.runPromise(
+          state.generatedEnvironment({
+            from: generated.from,
+            to: made,
+            state: there,
+            delivered: generated.delivered,
+          }),
+        )),
+      );
       await peer.call(
         "archive.unpack",
-        { dir: there, content: { kind: "files" } },
-        { send: packedDirectory(staged, { kind: "files" }) },
+        { dir: generated.to, content: { kind: "files" } },
+        { send: packedDirectory(made, { kind: "files" }) },
       );
-    } catch (error) {
-      // Half a copy may hold the login: not left there. What cannot be removed now goes when the
-      // change returns or the worker is given up, which remove every harness's.
-      await peer.call("fs.remove", { path: there }).catch(() => undefined);
-      throw error;
+    } finally {
+      await rm(made, { recursive: true, force: true });
     }
-    remember(changeId, input.harness, followed);
-  } finally {
-    // It holds a login: not left lying in the server's state.
-    await rm(staged, { recursive: true, force: true });
   }
-  return state.variables(there);
-};
-
-/** One file both machines may write: the one written since it was last the same on both is copied
- * to the other, this machine's when both were. Answers what is now on both. */
-const followOne = async (
-  peer: RpcPeer,
-  here: string,
-  there: string,
-  last: string | undefined,
-): Promise<string | undefined> => {
-  const ours = await bytesOf(here);
-  const read = (await peer.call("fs.read", { path: there }).catch(() => undefined)) as
-    { content: string } | undefined;
-  const theirs = read === undefined ? undefined : Buffer.from(read.content, "base64");
-  if (ours !== undefined && digest(ours) !== last) {
-    if (theirs === undefined || digest(theirs) !== digest(ours))
-      await peer.call("fs.write", { path: there, content: ours.toString("base64") });
-    return digest(ours);
-  }
-  if (theirs !== undefined && digest(theirs) !== last) {
-    const mode = await stat(here).then(
-      (found) => found.mode & 0o777,
-      () => 0o600,
-    );
-    await mkdir(dirname(here), { recursive: true });
-    await Effect.runPromise(writeFileAtomic(here, theirs.toString("utf8"), { mode }));
-    return digest(theirs);
-  }
-  return last;
+  return {
+    ...environmentThere(state, there),
+    ...(state.programs === undefined ? {} : { programs: join(there, PROGRAMS) }),
+    notCarried,
+  };
 };
 
 /** Keep the logins of a change that is away the same on both machines. **Called inside the
  * change's turn**, with a worker that is connected. */
-export const followLogins = async (changeId: string, home: RemoteHome): Promise<void> => {
+export const followLogins = async (
+  changeId: string,
+  home: RemoteHome,
+  options: { readonly returning?: boolean } = {},
+): Promise<void> => {
   const peer = workerFiles(home.worker);
   for (const [harness, sent] of Object.entries(home.agents ?? {})) {
     const implementation = HARNESSES.get(harness);
     const state = implementation === undefined ? undefined : await awayStateOf(implementation);
-    if (state === undefined) continue;
+    if (implementation === undefined || state === undefined) continue;
+    const there = placeThere(home, changeId, harness);
     const followed: Record<string, string> = {};
     for (const entry of state.carried) {
       if (entry.follows !== true) continue;
       const now = await followOne(
-        peer,
-        entry.from,
-        join(placeThere(home, changeId, harness), entry.as),
+        loginFileHere(await fileHere(harness, entry)),
+        loginFileThere(peer, join(there, entry.as)),
         sent.followed[entry.as],
       );
       if (now !== undefined) followed[entry.as] = now;
+    }
+    const { sessions } = state;
+    const place = sent.followed[ASKED_LOGIN] === undefined ? ASKED_LOGIN_KEPT : ASKED_LOGIN;
+    if (sessions.kind !== "asked" || (place === ASKED_LOGIN_KEPT && options.returning !== true)) {
+      const kept = sent.followed[place];
+      if (kept !== undefined) followed[place] = kept;
+    } else {
+      const now = await followOne(
+        askedLogin(sessions, programHere(implementation.program)),
+        askedLogin(sessions, programThere(peer, implementation.program, state, there)),
+        sent.followed[place],
+      );
+      if (now !== undefined) followed[place] = now;
     }
     if (JSON.stringify(followed) !== JSON.stringify(sent.followed)) remember(changeId, harness, followed);
   }
@@ -199,42 +322,42 @@ export const followLogins = async (changeId: string, home: RemoteHome): Promise<
  * opened meanwhile finds its state. **Called inside the change's turn.** */
 export const returnAgentState = async (peer: RpcPeer, changeId: string, home: RemoteHome): Promise<void> => {
   if (home.agents === undefined) return;
-  await followLogins(changeId, home);
+  await followLogins(changeId, home, { returning: true });
   for (const harness of Object.keys(home.agents)) {
     const implementation = HARNESSES.get(harness);
     const state = implementation === undefined ? undefined : await awayStateOf(implementation);
+    if (implementation === undefined || state === undefined) continue;
     const there = placeThere(home, changeId, harness);
-    if (state !== undefined && state.sessions !== "stay") {
-      const sessionsThere = join(there, state.sessions.as);
-      const found = (await peer.call("fs.stat", { path: sessionsThere })) as { exists: boolean };
-      if (found.exists) {
-        const staged = staging(changeId, harness, "back");
-        await rm(staged, { recursive: true, force: true });
-        await mkdir(staged, { recursive: true, mode: 0o700 });
-        try {
-          const held: Uint8Array[] = [];
-          await peer.call(
-            "archive.pack",
-            { dir: sessionsThere, content: { kind: "files" } },
-            { receive: (chunk: Uint8Array) => void held.push(chunk) },
-          );
-          await unpackDirectory(
-            staged,
-            { kind: "files" },
-            (async function* () {
-              yield* held;
-            })(),
-          );
-          await Effect.runPromise(
-            state.sessions.copy({
-              from: { root: staged, directories: [home.remoteDir] },
-              to: { root: state.sessions.root, directory: home.serverDir },
-            }),
-          );
-        } finally {
-          await rm(staged, { recursive: true, force: true });
-        }
-      }
+    if (state.sessions.kind === "asked") {
+      await Effect.runPromise(
+        state.sessions.copySessions({
+          from: {
+            program: programThere(peer, implementation.program, state, there),
+            directories: [home.remoteDir],
+          },
+          to: { program: programHere(implementation.program), directory: home.serverDir },
+        }),
+      );
+      continue;
+    }
+    const sessionsThere = join(there, state.sessions.as);
+    const found = (await peer.call("fs.stat", { path: sessionsThere })) as { exists: boolean };
+    if (!found.exists) continue;
+    const staged = staging(changeId, harness, "back");
+    await rm(staged, { recursive: true, force: true });
+    await mkdir(staged, { recursive: true, mode: 0o700 });
+    try {
+      await receiveDirectory(staged, { kind: "files" }, (take) =>
+        peer.call("archive.pack", { dir: sessionsThere, content: { kind: "files" } }, { receive: take }),
+      );
+      await Effect.runPromise(
+        state.sessions.back({
+          from: { root: staged, directories: [home.remoteDir] },
+          to: { root: state.sessions.root, directory: home.serverDir },
+        }),
+      );
+    } finally {
+      await rm(staged, { recursive: true, force: true });
     }
   }
   await rm(join(stateDir(), "away", changeId), { recursive: true, force: true });

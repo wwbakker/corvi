@@ -56,7 +56,7 @@ export const piSessionRoots = (
 
 /** pi's session files that ran in one of `bases` or below: the session directories named after
  * them, each session confirmed by the working directory its header records. */
-const piSessionsUnder = (
+export const piSessionsUnder = (
   roots: readonly string[],
   bases: readonly string[],
 ): Effect.Effect<readonly FoundSession[], TranscriptError> =>

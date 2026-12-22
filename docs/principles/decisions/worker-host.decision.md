@@ -30,7 +30,7 @@ Corvi's API through a socket of its worker, which forwards over the connection: 
 credential of the server, and is given the API a pane on the server's machine has, but for the
 devices and the workers. A worker is not a boundary either. The connection may drop: the sessions live on in the worker and the
 server reads on from where it was. A change's files move with its sessions
-([one home per checkout](./one-home-per-checkout.decision.md)), and its agents do not run there yet
+([one home per checkout](./one-home-per-checkout.decision.md)), and so does the state of its agents
 ([agent state](./agent-state-from-the-server.decision.md)).
 
 **Boundary.** A window whose worker cannot be reached is kept and shown as unreachable. A container

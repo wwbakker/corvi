@@ -35,6 +35,7 @@ import {
   opencodeSkillRules,
   opencodeSkillsEnvironment,
 } from "./config.ts";
+import { opencodeStateAway } from "./away.ts";
 import { ownSkillsOf } from "@corvi/agents/skills";
 import { opencodeIfUsed, opencodeTranscriptCopies, opencodeTranscriptStore } from "./transcripts.ts";
 
@@ -129,9 +130,7 @@ export const opencode: HarnessImplementation = {
     ],
     variables: variablesSet(env, ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "OPENCODE_DB"]),
   }),
-  // Found through XDG's variables, which every program of the pane reads, and its sessions are one
-  // database for every directory.
-  stateAway: () => Effect.succeed("none"),
+  stateAway: (env, home) => opencodeStateAway(env, home),
   transcripts: {
     copies: opencodeTranscriptCopies,
     store: (env, home) =>

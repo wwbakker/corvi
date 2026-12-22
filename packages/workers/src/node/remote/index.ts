@@ -10,4 +10,11 @@ export {
   type RpcStreams,
 } from "./rpc.ts";
 export { workerService, type RemoteEntry, type RemoteExecResult } from "./service.ts";
-export { packDirectory, packedDirectory, unpackDirectory, type ArchiveContent } from "./archive.ts";
+export {
+  packDirectory,
+  packedDirectory,
+  receiveDirectory,
+  unpackDirectory,
+  type ArchiveContent,
+} from "./archive.ts";
+export { agentStateRoot, deliveredRoot } from "./layout.ts";

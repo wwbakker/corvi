@@ -796,7 +796,7 @@ alone. One removed is built again, from the start, the next time a container ask
 
 ### A worker on another machine
 
-Another machine can run a change's shells and scripts: a Mac for an iOS build, a bigger machine for
+Another machine can run a change's agents, shells and scripts: a Mac for an iOS build, a bigger machine for
 a long test run. It needs a checkout of Corvi (the same commit as the server's), Node 24, git and
 `tar`, and it must be able to reach the server's address. It opens no port of its own.
 
@@ -884,23 +884,42 @@ server, and what was done on the worker since is lost. **Revoke** cuts a worker 
 does the same for its changes. Sessions still running on a revoked worker are not stopped by this:
 stop them on that machine.
 
-**An agent there runs as it does here.** A Claude Code agent or subagent opened on a worker of
-another machine gets the server machine's login, its global file, and your own `settings.json`,
-`CLAUDE.md`, agents, commands, skills and rules, copied into a directory under the worker's root;
-the worker machine's own login is never used. The change's earlier conversations go with it and
-what is said there comes back with the checkouts, so a session is resumed on whichever machine
-the change is on. Plugins installed in Claude Code on the server's machine do not go, and a hook
-in your settings that names a file of this machine will not find it there. When Claude Code
-renews its login on either machine, the other gets the renewed one within half a minute; if both
-renew at once, log in again on the server's machine. The copy on the worker is removed when the
-checkouts return. A server on macOS keeps the login in the keychain, which is not carried: the
-agent there asks you to log in.
+**An agent there runs as it does here.** An agent or subagent opened on a worker of another machine
+gets the server machine's login and your own settings, copied into a directory under the worker's
+root; the worker machine's own login is never used. The program itself must be installed there. The
+change's earlier conversations go with it and what is said there comes back with the checkouts, so
+a session is resumed on whichever machine the change is on (Antigravity's are not, see below). The copy on the worker is removed when
+the checkouts return.
+
+| Agent | What goes, beside the login and the change's conversations | What does not |
+| --- | --- | --- |
+| Claude Code | what it remembers of the change's directories, its global file, `settings.json`, `CLAUDE.md`, agents, commands, skills and rules | plugins, and files a hook or the status line runs |
+| pi | models, key bindings, prompts, themes, extensions, skills (`~/.agents/skills` too), and what the profile generates; npm and git packages are installed again there | packages and extensions at another local path; pi there also finds skills in that machine's own `~/.agents/skills` |
+| opencode | its configuration directory, with commands, agents and plugins | its installed `node_modules`: it installs them again |
+| Antigravity | its settings, `GEMINI.md`, `config` and skills | its conversations: it would go on working in the directory they began in. One made there comes back as history (`agy --conversation <id>`) |
+
+**Keys in that machine's environment** (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` and
+the like) are not used: an agent's pane gets the server machine's value, or none, and so does what
+the agent runs. A plain shell there keeps them. Cloud sign-ins such as `AWS_PROFILE` are left as they
+are on that machine.
+
+What Corvi finds missing there, such as a plugin, a package or an MCP server that runs a file of your home directory, is named in a line at the top of the
+agent's pane ("not on this machine: …").
+
+When an agent renews its login on either machine, the other gets the renewed one within half a
+minute; if both renew at once, log in again on the server's machine. **A login that is only in a
+keyring** (Claude Code on macOS, Antigravity on most desktops) is not carried: the agent there asks
+you to log in once, and Corvi keeps that login, readable by your user alone, for later stays.
+
+A worker that is given up or revoked removes the logins it was given, at once or when it next
+reaches the server. A machine that never runs the worker again keeps them: revoke the login with
+its provider if the machine is lost.
+
+An `agy` you type in a plain shell there uses that machine's own login; in an agent's pane it uses
+the carried one.
 
 What a worker on another machine does not do yet:
 
-- **Agents other than Claude Code.** pi, opencode and Antigravity keep their state where Corvi
-  cannot give it to another machine yet: an agent or subagent on one of them is refused there.
-  Shells and scripts run there.
 - **Containers.** A container on a worker of another machine is refused.
 - **Paths in a script's text.** `{checkout}` and the other paths a script or prompt is rendered
   with name the server's directories. In a session there, use `$CORVI_CHANGE_DIR`, which is the

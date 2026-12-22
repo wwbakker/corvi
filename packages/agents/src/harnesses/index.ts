@@ -1,11 +1,16 @@
 /** The harness contract and its registry (`@corvi/agents/harnesses`): what Corvi does with each
  * program a pane runs, and which programs there are. */
 export {
+  PROVIDER_CREDENTIALS,
+  type CopySessions,
   harnessRegistry,
   variablesSet,
+  type AskedProgram,
+  type AskedState,
   type AwayEntry,
   type AwaySessions,
   type AwayState,
+  type GeneratedAway,
   type GenerateOptions,
   type GeneratedEnvironmentSupport,
   type HarnessImplementation,

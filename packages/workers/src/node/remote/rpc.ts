@@ -9,6 +9,8 @@
  * frames: this file knows no WebSocket.
  */
 
+import { chunkQueue, type ChunkQueue } from "./chunks.ts";
+
 /** What carries frames: a WebSocket on either side, or a pair of these in a test. */
 export type FrameTransport = {
   readonly send: (frame: string | Uint8Array) => void;
@@ -38,44 +40,6 @@ export class RpcError extends Error {
 
 const TO_HANDLER = 0;
 const TO_CALLER = 1;
-
-/** A queue of chunks read as an async iterable, ended or failed from outside. */
-const chunkQueue = (): {
-  readonly push: (chunk: Uint8Array) => void;
-  readonly end: (error?: Error) => void;
-  readonly chunks: AsyncIterable<Uint8Array>;
-} => {
-  const held: Uint8Array[] = [];
-  let done = false;
-  let failure: Error | undefined;
-  let wake: (() => void) | undefined;
-  const signal = (): void => {
-    wake?.();
-    wake = undefined;
-  };
-  return {
-    push: (chunk) => {
-      held.push(chunk);
-      signal();
-    },
-    end: (error) => {
-      done = true;
-      failure = error;
-      signal();
-    },
-    chunks: {
-      async *[Symbol.asyncIterator]() {
-        for (;;) {
-          const next = held.shift();
-          if (next !== undefined) yield next;
-          else if (failure !== undefined) throw failure;
-          else if (done) return;
-          else await new Promise<void>((resolve) => (wake = resolve));
-        }
-      },
-    },
-  };
-};
 
 const binaryFrame = (direction: number, id: number, chunk: Uint8Array): Uint8Array => {
   const frame = new Uint8Array(5 + chunk.length);
@@ -117,7 +81,7 @@ export const rpcPeer = (
       receiving: Promise<void>;
     }
   >();
-  const serving = new Map<number, ReturnType<typeof chunkQueue>>();
+  const serving = new Map<number, ChunkQueue>();
 
   const sendJson = (message: Record<string, unknown>): void => transport.send(JSON.stringify(message));
 

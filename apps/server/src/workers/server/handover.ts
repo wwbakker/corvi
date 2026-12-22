@@ -28,10 +28,17 @@ import { LOCAL_WORKER, type WorkerId } from "@corvi/contracts/runners";
 import {
   livingSessions,
   remoteWorkerFacts,
+  remoteWorkers,
   workerConnected,
   workerFiles,
 } from "@corvi/terminals/node/workers";
-import { packedDirectory, unpackDirectory, type RemoteEntry, type RpcPeer } from "@corvi/workers/node/remote";
+import {
+  agentStateRoot,
+  packedDirectory,
+  receiveDirectory,
+  type RemoteEntry,
+  type RpcPeer,
+} from "@corvi/workers/node/remote";
 
 import { announce } from "../../capabilities/bus.ts";
 import { changeDir, readChange, writeChange } from "../../change/server/index.ts";
@@ -127,40 +134,6 @@ const toWorker = async (change: Change, worker: WorkerId): Promise<void> => {
   await writeHomeInRecord(change.id, worker);
 };
 
-/** A stream fed by an answer's bytes as they come, for the unpacking that reads them. */
-const received = (): {
-  readonly take: (chunk: Uint8Array) => void;
-  readonly end: (error?: unknown) => void;
-  readonly chunks: AsyncIterable<Uint8Array>;
-} => {
-  const held: Uint8Array[] = [];
-  let done = false;
-  let failure: unknown;
-  let wake: (() => void) | undefined;
-  return {
-    take: (chunk) => {
-      held.push(chunk);
-      wake?.();
-    },
-    end: (error) => {
-      done = true;
-      failure = error;
-      wake?.();
-    },
-    chunks: {
-      async *[Symbol.asyncIterator]() {
-        for (;;) {
-          const next = held.shift();
-          if (next !== undefined) yield next;
-          else if (failure !== undefined) throw failure;
-          else if (done) return;
-          else await new Promise<void>((resolve) => (wake = resolve));
-        }
-      },
-    },
-  };
-};
-
 /** Take the plan back. When both sides changed it since it was sent, the newer stays and the other
  * is kept beside it as `PLAN.conflict.md`. */
 const returnPlan = async (peer: RpcPeer, home: RemoteHome): Promise<void> => {
@@ -201,27 +174,15 @@ const toServer = async (change: Change, home: RemoteHome): Promise<void> => {
   }
   for (const name of home.clones) {
     step(name);
-    const incoming = received();
     const dir = join(home.serverDir, name);
     await mkdir(dir, { recursive: true });
-    const unpacked = unpackDirectory(dir, { kind: "checkout" }, incoming.chunks);
-    // Both are waited for: an archive cut short fails the unpacking, not only the request.
-    await Promise.all([
-      peer
-        .call(
-          "archive.pack",
-          { dir: join(home.remoteDir, name), content: { kind: "checkout" } },
-          { receive: incoming.take },
-        )
-        .then(
-          () => incoming.end(),
-          (error: unknown) => {
-            incoming.end(error);
-            throw error;
-          },
-        ),
-      unpacked,
-    ]);
+    await receiveDirectory(dir, { kind: "checkout" }, (take) =>
+      peer.call(
+        "archive.pack",
+        { dir: join(home.remoteDir, name), content: { kind: "checkout" } },
+        { receive: take },
+      ),
+    );
   }
   step("the plan");
   await returnPlan(peer, home);
@@ -359,6 +320,33 @@ const followLoginsAway = async (): Promise<void> => {
   }
 };
 
+/** The connection of each worker whose leftovers were looked for: once per connection. */
+const swept = new Map<WorkerId, RpcPeer>();
+
+/** Remove the agents' state a worker holds for changes that are not there any more: what stayed
+ * when it was given up, or a copy could not be removed, while it could not be asked. Each in the
+ * change's own turn, where nothing is being taken there. */
+const removeLeftAgentState = async (): Promise<void> => {
+  for (const { id: worker, facts } of remoteWorkers()) {
+    if (!workerConnected(worker)) continue;
+    const peer = workerFiles(worker);
+    if (swept.get(worker) === peer) continue;
+    const root = agentStateRoot(facts.root);
+    try {
+      const there = (await peer.call("fs.stat", { path: root })) as { exists: boolean };
+      const held = there.exists ? ((await peer.call("fs.list", { path: root })) as RemoteEntry[]) : [];
+      for (const { name: changeId } of held)
+        await inTurn(changeId, async () => {
+          if (remoteHomeOf(changeId)?.worker !== worker)
+            await peer.call("fs.remove", { path: join(root, changeId) });
+        });
+      swept.set(worker, peer);
+    } catch (error) {
+      console.error(`${facts.name}: what it still holds of agents' logins could not be removed:`, error);
+    }
+  }
+};
+
 /** A login is looked at every this many looks: a program renews one hours apart. */
 const LOGIN_EVERY = 10;
 let looks = 0;
@@ -366,6 +354,7 @@ let looks = 0;
 const look = async (): Promise<void> => {
   looks += 1;
   if (looks % LOGIN_EVERY === 0) await followLoginsAway();
+  await removeLeftAgentState();
   await returnIdleHomes();
 };
 

@@ -148,6 +148,9 @@
         "@corvi/agents": "workspace:*",
         "effect": "catalog:",
       },
+      "devDependencies": {
+        "@corvi/test-support": "workspace:*",
+      },
     },
     "integrations/azure-devops": {
       "name": "@corvi/azure-devops",
