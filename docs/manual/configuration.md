@@ -727,7 +727,9 @@ it go on.
 The queue is kept with the change and survives a restart of Corvi. Completing or cancelling a change drops
 what it had waiting. A queued script is read again when it starts; one that then cannot open is an
 [event](interface.md#events). An agent waiting in `corvi subagent await` is not working, but it is open: keep
-`total` above the number of agents that delegate, or their subagents have no slot to start in.
+`total` above the number of agents that delegate, or their subagents have no slot to start in. Corvi says when a
+pool cannot move by itself: on the Workers page, in the answer of `corvi subagent await`, and as a
+notification.
 
 `corvi worker pools` prints the pools with their queues. The orchestrator's own limits are separate: they
 count changes, not sessions.

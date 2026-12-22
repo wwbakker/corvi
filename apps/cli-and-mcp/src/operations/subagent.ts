@@ -119,7 +119,9 @@ const statusLine = (surface: Surface, status: SubagentAwaitStatusDto): string =>
   const turn = status.turn === undefined ? "" : ` on turn ${status.turn}${sentAt(status.turnAt)}`;
   const state =
     status.queuedAt !== undefined
-      ? `waits for a slot of its worker pool since ${status.queuedAt}`
+      ? status.queued === undefined
+        ? `waits for a slot of its worker pool since ${status.queuedAt}`
+        : `${queuedText(status.queued)} (asked ${status.queuedAt})`
       : status.interrupted
         ? `interrupted${turn}: ${
             status.windowEnded === undefined

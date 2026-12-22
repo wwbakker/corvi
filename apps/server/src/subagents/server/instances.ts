@@ -103,7 +103,7 @@ import type { GlobalExtensionName } from "@corvi/agents/node";
 import { runtimeAgentExtensions } from "../../capabilities/runtime.ts";
 import { changeOwner } from "../../terminals/server/owner.ts";
 import { recordEvent } from "../../event-log/server/record.ts";
-import { admit, placeInQueue } from "../../pools/server/admit.ts";
+import { admit, placesInQueue } from "../../pools/server/admit.ts";
 
 export const now = (): string => new Date().toISOString();
 
@@ -729,9 +729,10 @@ const stillWaiting = (
 ): Effect.Effect<{ readonly queued: QueuedInDto } | undefined> =>
   record.queuedAt === undefined
     ? Effect.succeed(undefined)
-    : placeInQueue(workspaceOf(change), { kind: "subagent", change: change.id, id: record.id }).pipe(
-        Effect.map((queued) => (queued === undefined ? undefined : { queued })),
-      );
+    : Effect.map(placesInQueue(workspaceOf(change)), (placeOf) => {
+        const queued = placeOf({ kind: "subagent", change: change.id, id: record.id });
+        return queued === undefined ? undefined : { queued };
+      });
 
 /** What a message to a subagent did about its window. */
 export type Reopened = "opened" | "nothing" | { readonly queued: QueuedInDto };

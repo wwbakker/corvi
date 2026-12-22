@@ -1,4 +1,5 @@
-import { runnerChoices, workerInfos } from "./server/placing.ts";
+import { runnerChoices } from "./server/placing.ts";
+import { workerInfos } from "./server/workerInfos.ts";
 import { settingsContainerProfileChoices } from "./server/containerProfiles.ts";
 import { builtImages, removeImage, removeUnusedImages } from "./server/images.ts";
 import { RemoveImage, RunnerTarget } from "@corvi/contracts/runners";

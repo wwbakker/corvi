@@ -119,6 +119,11 @@ button.pool-row:hover {
   overflow-wrap: anywhere;
 }
 
+.pool p.warning {
+  margin: 0.5rem 0 0;
+  color: var(--warn);
+}
+
 .pool-label .warning {
   display: block;
   color: var(--warn);

@@ -9,7 +9,7 @@ import type { Change } from "@corvi/changes/record";
 import { BadRequestError, ConflictError } from "@corvi/contracts/errors";
 import type { QueuedInDto, QueuedWorkRefDto } from "@corvi/contracts/pools";
 import type { PlacementDto, RunnerTargetDto } from "@corvi/contracts/runners";
-import { hasRoom, poolOf, type ResolvedPool } from "@corvi/terminals/pools";
+import { hasRoom, isStuck, poolOf, type ResolvedPool } from "@corvi/terminals/pools";
 
 import { announce } from "../../capabilities/bus.ts";
 import { messageOf } from "../../capabilities/effect/support.ts";
@@ -116,20 +116,32 @@ export const assess = (workspace: Workspace): Effect.Effect<Assessment, BadReque
     return { load, coming, waiting };
   });
 
-/** Where something stands in its queue; undefined when it waits in none. */
-export const placeInQueue = (
+/** Whether a pool cannot move by itself, with what is being opened in it counted. */
+export const stuckIn = (
+  { load, waiting }: Pick<Assessment, "load" | "waiting">,
+  pool: ResolvedPool,
+  coming: readonly PlacementDto[],
+): boolean => isStuck(pool, poolLoad(load, pool, coming), waiting.filter((one) => one.pool === pool).length);
+
+/** Where things stand in a workspace's queue, from one read of it: undefined for what waits in none,
+ * and for everything when it cannot be read. */
+export const placesInQueue = (
   workspace: Workspace,
-  ref: QueuedWorkRefDto,
-): Effect.Effect<QueuedInDto | undefined> =>
+): Effect.Effect<(ref: QueuedWorkRefDto) => QueuedInDto | undefined> =>
   assess(workspace).pipe(
-    Effect.map(({ waiting }) => {
+    Effect.map((assessment) => (ref: QueuedWorkRefDto): QueuedInDto | undefined => {
+      const { waiting, coming } = assessment;
       const mine = waiting.find(({ item }) => refKey(item) === refKey(ref));
       if (mine?.pool === undefined) return undefined;
       const { name } = mine.pool;
       const ahead = waiting.slice(0, waiting.indexOf(mine)).filter(({ pool }) => pool?.name === name);
-      return { pool: name, position: ahead.length + 1 };
+      return {
+        pool: name,
+        position: ahead.length + 1,
+        ...(stuckIn(assessment, mine.pool, coming) ? { stuck: true } : {}),
+      };
     }),
-    Effect.orElseSucceed(() => undefined),
+    Effect.orElseSucceed(() => () => undefined),
   );
 
 /**
@@ -163,7 +175,11 @@ export const admit = <A, E, R, E2, R2>(
         openingIn(workspace).add(held);
         return { on: held };
       }
-      const waits = yield* wait({ pool: pool.name, position: ahead + 1 }, targetOf(placement));
+      const stuck = isStuck(pool, poolLoad(load, pool, coming), ahead + 1);
+      const waits = yield* wait(
+        { pool: pool.name, position: ahead + 1, ...(stuck ? { stuck } : {}) },
+        targetOf(placement),
+      );
       yield* Effect.sync(() => announce("pools"));
       return { waits };
     });
@@ -189,6 +205,8 @@ export const letIn = (
   {
     readonly started: readonly { readonly item: Waiting; readonly placement: PlacementDto }[];
     readonly waiting: readonly Assessed[];
+    /** The pools that cannot move by themselves, each with what is next in it. */
+    readonly stuck: readonly { readonly pool: string; readonly next: Waiting }[];
   },
   BadRequestError
 > =>
@@ -207,7 +225,13 @@ export const letIn = (
         starting.add(refKey(item));
         started.push({ item, placement: own });
       }
-      return { started, waiting };
+      const stuck = load.pools.flatMap((pool) => {
+        const next = waiting.find((one) => one.pool === pool);
+        return next !== undefined && stuckIn({ load, waiting }, pool, now)
+          ? [{ pool: pool.name, next: next.item }]
+          : [];
+      });
+      return { started, waiting, stuck };
     }),
   );
 

@@ -428,3 +428,46 @@ test("what is being started cannot be dropped, and a close meanwhile closes it o
   expect(record?.log.map(({ kind }) => kind).slice(-2)).toEqual(["opened", "closed"]);
   expect(record?.window).toBeUndefined();
 });
+
+test("a pool that only holds agents waiting for what it queues says so, once", async () => {
+  limits(1, 1);
+  const change = await aChange();
+  await newWindowRunningAsync(changeOwner(change.id), changeDir(change), "sleep 600", {
+    keepOpen: false,
+    agent: "claude",
+  });
+  const session = (await listSessions()).find((one) => one.alive && one.metadata?.change === change.id)!;
+  setStatus(session.id, session.incarnation, { state: "working", at: new Date().toISOString() });
+  const { id } = await run(createSubagent(change, { profile: REVIEWER, queue: true }, presence.launcher));
+  // Its agent works, so it may still end something.
+  await look();
+  expect(await pool()).toMatchObject({ active: 1, stuck: false });
+
+  const awaited = await run(
+    whileAwaiting(
+      session.id,
+      Effect.gen(function* () {
+        expect((yield* poolsOf(workspaceById())).pools[0]).toMatchObject({
+          active: 0,
+          total: 1,
+          stuck: true,
+        });
+        yield* Effect.flatten(dispatchIn(workspaceById(), starters));
+        yield* Effect.flatten(dispatchIn(workspaceById(), starters));
+        // Asked for while it is stuck, the first answer says so already.
+        const next = yield* createSubagent(change, { profile: REVIEWER, queue: true }, presence.launcher);
+        expect(next.queued).toEqual({ pool: "host", position: 2, stuck: true });
+        return yield* awaitReady(change, { ids: [id], mode: "any", waitMs: 0 });
+      }),
+    ),
+  );
+  expect(awaited).toMatchObject({
+    status: "timeout",
+    subagents: [{ queued: { pool: "host", position: 1, stuck: true } }],
+  });
+  // Between two awaits the agent works for a moment: that is not another time.
+  await look();
+  await run(whileAwaiting(session.id, Effect.flatten(dispatchIn(workspaceById(), starters))));
+  expect((await loggedKinds(change.id)).filter((kind) => kind === "pool.stuck")).toHaveLength(1);
+  expect(presence.launches(change)).toBe(0);
+});

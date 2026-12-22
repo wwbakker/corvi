@@ -40,7 +40,8 @@ export {
   type LiveSubagent,
 } from "./windows.ts";
 export type { SetupRun } from "./window-reads.ts";
-export { PlacementRefused, placementFor, workerInfos } from "./placing.ts";
+export { PlacementRefused, placementFor } from "./placing.ts";
+export { workerInfos } from "./workerInfos.ts";
 export { containerAsSeenBy } from "./containerProfiles.ts";
 export { inRestartGrace } from "./restart-grace.ts";
 export { changeOwner, orchestratorOwner, type TerminalOwner } from "./owner.ts";

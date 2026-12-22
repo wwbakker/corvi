@@ -213,6 +213,20 @@ function WorkspacePools({
       {pool.queue.length > 0 && (
         <>
           <h5>Waiting, next first</h5>
+          {pool.stuck && (
+            <p className="warning">
+              Every place is taken and nothing in this pool works, so it cannot move by itself. Start
+              something now, close a session, or{" "}
+              {source === "" ? (
+                <button className="link" onClick={onSettings}>
+                  raise its limit
+                </button>
+              ) : (
+                "raise its limit on its own server"
+              )}
+              .
+            </p>
+          )}
           <ol className="pool-rows" aria-label={`queue of ${pool.name}`}>
             {pool.queue.map(queued)}
           </ol>

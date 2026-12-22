@@ -117,6 +117,7 @@ test("the pools of the change's own workspace, with what holds them and what can
               active: true,
             },
           ],
+          stuck: false,
           queue: [
             {
               kind: "subagent",
@@ -139,4 +140,46 @@ test("the pools of the change's own workspace, with what holds them and what can
     "  working\trun\tc-1\tchecks",
     "  waiting\tsubagent\tc-1\tReviewer\tsince 2026-01-01T00:00:00Z\tcannot start: its worker is away",
   ]);
+});
+
+test("a pool that cannot move by itself is said to the agent that waits, with what it can do", async () => {
+  const { context } = contextAnswering({
+    "/subagents/await": {
+      status: "timeout",
+      outcomes: [],
+      subagents: [
+        {
+          id: "rev-1",
+          presence: "detached",
+          activity: "idle",
+          interrupted: false,
+          awaitingReply: false,
+          queuedAt: "2026-01-01T00:00:00Z",
+          queued: { pool: "host", position: 1, stuck: true },
+        },
+      ],
+    },
+    "/pools": {
+      workspace: "client",
+      pools: [
+        {
+          name: "host",
+          target: {},
+          activeLimit: 1,
+          totalLimit: 1,
+          active: 0,
+          total: 1,
+          sessions: [],
+          queue: [],
+          stuck: true,
+        },
+      ],
+      unplaced: [],
+    },
+  });
+  const { human } = await subagentAwait.run(context, { waitSeconds: 0 });
+  expect(human).toContain('rev-1: waits for a slot of the pool "host" (next in its queue)');
+  expect(human).toContain("does not start by itself: close a subagent that is done");
+  const pools = await workerPools.run(context, { workspace: "client" });
+  expect(pools.human).toContain("cannot move by itself");
 });

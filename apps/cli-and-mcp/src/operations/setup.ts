@@ -198,7 +198,7 @@ export const workerList = operation({
 const poolLines = (pool: PoolStatusDto): string[] => [
   `${pool.name}\t${pool.active} of ${pool.activeLimit} working, ${pool.total} of ${pool.totalLimit} open${
     pool.queue.length === 0 ? "" : `, ${pool.queue.length} waiting`
-  }`,
+  }${pool.stuck ? "; cannot move by itself: nothing in it works" : ""}`,
   ...pool.sessions.map(
     (session) =>
       `  ${session.active ? "working" : "open"}\t${session.kind}\t${session.change}\t${session.label}${

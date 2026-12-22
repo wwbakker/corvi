@@ -48,6 +48,7 @@ const poolsWith = (queue: readonly QueuedWorkDto[], workspace = "default"): Pool
       total: 2,
       sessions: [session(), session({ id: "@2", window: "@2", kind: "run", label: "build", active: false })],
       queue,
+      stuck: false,
     },
   ],
   unplaced: [],
@@ -295,3 +296,19 @@ test.skipIf(!usable)(
   },
   60_000,
 );
+
+test.skipIf(!usable)("a pool that cannot move by itself says so, with the way to its limit", async () => {
+  const { pools, ...rest } = poolsWith([waiting("a")]);
+  const page = await open("/workers", {
+    answers: { "/api/pools": { ...rest, pools: pools.map((pool) => ({ ...pool, stuck: true })) } },
+  });
+  const pool = page.getByRole("region", { name: "pool host" });
+  await pool.getByText("cannot move by itself").waitFor({ timeout: budget(10_000) });
+  await pool.getByRole("button", { name: "raise its limit" }).click();
+  await page
+    .locator(".form[aria-label='workers']")
+    .getByRole("group", { name: "Pools" })
+    .waitFor({
+      timeout: budget(10_000),
+    });
+});

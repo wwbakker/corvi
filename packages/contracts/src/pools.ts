@@ -82,6 +82,9 @@ export const PoolStatus = Schema.Struct({
   sessions: Schema.Array(PoolSession),
   /** What waits, in the order it will start. */
   queue: Schema.Array(QueuedWork),
+  /** Something waits, every place is taken and nothing in the pool works: it moves when a person
+   * starts something now, closes a session or raises the limit. */
+  stuck: Schema.Boolean,
 });
 export type PoolStatusDto = typeof PoolStatus.Type;
 
@@ -104,5 +107,10 @@ export const QueuedWorkRef = Schema.Struct({
 export type QueuedWorkRefDto = typeof QueuedWorkRef.Type;
 
 /** What a request is told when its work waits: the pool, and its place in the queue (1 is next). */
-export const QueuedIn = Schema.Struct({ pool: Schema.String, position: Schema.Number });
+export const QueuedIn = Schema.Struct({
+  pool: Schema.String,
+  position: Schema.Number,
+  /** The pool cannot move by itself (`PoolStatus.stuck`); absent when it can. */
+  stuck: Schema.optional(Schema.Boolean),
+});
 export type QueuedInDto = typeof QueuedIn.Type;

@@ -42,6 +42,8 @@ import {
   type SubagentLauncher,
 } from "./instances.ts";
 import { recordEvent } from "../../event-log/server/record.ts";
+import { placesInQueue } from "../../pools/server/admit.ts";
+import { workspaceOf } from "../../workspace/server/index.ts";
 
 /** The longest an `await`/`next` parks before answering "nothing yet": the caller re-issues.
  * `SUBAGENT_LONG_POLL_SECONDS` keeps it under the client's own wait for a response.
@@ -424,6 +426,18 @@ export const awaitReady = (
         subagents: statusesIn(snap),
       };
     };
+    /** A timeout's answer with where each one that waits for a slot stands. Asked only then: it reads
+     * the workspace's sessions, and an agent that hears its pool cannot move need not wait again. */
+    const withPlaces = (answer: SubagentAwaitResponseDto): Effect.Effect<SubagentAwaitResponseDto> =>
+      answer.status !== "timeout" || answer.subagents?.some((one) => one.queuedAt !== undefined) !== true
+        ? Effect.succeed(answer)
+        : Effect.map(placesInQueue(workspaceOf(change)), (placeOf) => ({
+            ...answer,
+            subagents: answer.subagents?.map((status) => {
+              const queued = placeOf({ kind: "subagent", change: change.id, id: status.id });
+              return queued === undefined ? status : { ...status, queued };
+            }),
+          }));
     /** A settled answer, with how every target stands once it settled. */
     const withStatus = (
       response: SubagentAwaitResponseDto,
@@ -516,7 +530,7 @@ export const awaitReady = (
         };
       }
       return timedOutIn(snap);
-    });
+    }).pipe(Effect.flatMap(withPlaces));
     if (horizonMs === 0) return yield* asItStands;
 
     const waits = targets.map(settleOne);

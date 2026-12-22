@@ -21,7 +21,7 @@ import { dispatchIn, poolsOf } from "../src/pools/server/dispatch.ts";
 import { queueRun } from "../src/pools/server/waiting.ts";
 import { SubagentPresenceLive } from "../src/subagents/server/presence.ts";
 import { changeOwner } from "../src/terminals/server/owner.ts";
-import { workerInfos } from "../src/terminals/server/placing.ts";
+import { workerInfos } from "../src/terminals/server/workerInfos.ts";
 import { stopHostTerminals } from "../src/terminals/server/windows.ts";
 import { workspaceById } from "../src/workspace/server/index.ts";
 import { rememberEnv, runEffect, useOwnChangeRoot, useOwnConfig, writeTestConfig } from "./helpers.ts";

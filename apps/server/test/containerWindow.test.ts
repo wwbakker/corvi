@@ -23,7 +23,8 @@ import { runScriptFor, setUpAgentEnvironment } from "../src/scripts-and-prompts/
 import { builtImages, removeImage, removeUnusedImages } from "../src/terminals/server/images.ts";
 import { writeChange } from "../src/change/server/store.ts";
 import { changeOwner } from "../src/terminals/server/owner.ts";
-import { PlacementRefused, workerInfos } from "../src/terminals/server/placing.ts";
+import { PlacementRefused } from "../src/terminals/server/placing.ts";
+import { workerInfos } from "../src/terminals/server/workerInfos.ts";
 import { listWindowsAsync } from "../src/terminals/server/window-reads.ts";
 import {
   newWindowAsync,

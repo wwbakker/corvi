@@ -14,7 +14,7 @@ import { runScriptFor } from "../../scripts-and-prompts/server/run.ts";
 import { closeSubagent, openSubagent, startQueuedSubagent } from "../../subagents/server/instances.ts";
 import { SubagentPresence, SubagentPresenceLive } from "../../subagents/server/presence.ts";
 import { workspaces, type Workspace } from "../../workspace/server/index.ts";
-import { assess, letIn, startLetIn, targetOf, withWaiting, type Assessed } from "./admit.ts";
+import { assess, letIn, startLetIn, stuckIn, targetOf, withWaiting, type Assessed } from "./admit.ts";
 import { poolLoad } from "./load.ts";
 import { putRunBack, refKey, takeRun, waitingIn, type Waiting } from "./waiting.ts";
 
@@ -82,6 +82,30 @@ const problemsSeen = new Map<string, string>();
 
 const problemOf = ({ item, problem }: Assessed): string | undefined => problem ?? failureOf(item)?.message;
 
+/** What was next in each pool when it was said to be stuck, by workspace. An agent that awaits again
+ * works for a moment in between, so a pool is said to be stuck once for each thing that is next. */
+const stuckSaid = new Map<string, Map<string, string>>();
+
+const sayStuck = (
+  workspace: Workspace,
+  stuck: readonly { readonly pool: string; readonly next: Waiting }[],
+): void => {
+  const said = stuckSaid.get(workspace.id) ?? new Map<string, string>();
+  stuckSaid.set(workspace.id, said);
+  for (const { pool, next } of stuck) {
+    const key = `${refKey(next)}\u0000${next.queuedAt}`;
+    if (said.get(pool) === key) continue;
+    said.set(pool, key);
+    recordEvent({
+      kind: "pool.stuck",
+      change: next.change,
+      title: `The worker pool "${pool}" cannot move by itself`,
+      detail: `Every place in it is taken and nothing in it works, while "${next.label}" waits. Start it now on the Workers page, close a session, or raise the limit.`,
+    });
+    announce("pools");
+  }
+};
+
 /** One look at a workspace's queue. Lets in all that may start, and answers the starting of them, for
  * the caller to wait for or not. */
 export const dispatchIn = (
@@ -91,9 +115,11 @@ export const dispatchIn = (
   Effect.gen(function* () {
     if ((yield* waitingIn(workspace)).length === 0) {
       problemsSeen.delete(workspace.id);
+      stuckSaid.delete(workspace.id);
       return Effect.void;
     }
-    const { started, waiting } = yield* letIn(workspace, failedLately);
+    const { started, waiting, stuck } = yield* letIn(workspace, failedLately);
+    yield* Effect.sync(() => sayStuck(workspace, stuck));
     const problems = JSON.stringify(waiting.map((one) => [refKey(one.item), problemOf(one)]));
     if (problemsSeen.get(workspace.id) !== problems) {
       problemsSeen.set(workspace.id, problems);
@@ -147,7 +173,8 @@ const shown = (one: Assessed): QueuedWorkDto => {
 /** A workspace's pools: what holds their slots, and what waits. */
 export const poolsOf = (workspace: Workspace): Effect.Effect<PoolsResponseDto, BadRequestError> =>
   Effect.gen(function* () {
-    const { load, coming, waiting } = yield* assess(workspace);
+    const assessment = yield* assess(workspace);
+    const { load, coming, waiting } = assessment;
     return {
       workspace: workspace.id,
       pools: load.pools.map((pool) => {
@@ -161,6 +188,7 @@ export const poolsOf = (workspace: Workspace): Effect.Effect<PoolsResponseDto, B
           total,
           sessions: load.holders.flatMap((holder) => (holder.pool === pool.name ? [holder.dto] : [])),
           queue: waiting.filter((one) => one.pool === pool).map(shown),
+          stuck: stuckIn(assessment, pool, coming),
         };
       }),
       unplaced: waiting.filter((one) => one.pool === undefined).map(shown),

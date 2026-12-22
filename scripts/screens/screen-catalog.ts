@@ -383,7 +383,7 @@ export const SURFACES: readonly Surface[] = [
     ready: ".workers-page",
     setup: async (page: Page): Promise<void> => {
       await page.waitForSelector(".workers-page .worker");
-      await page.waitForSelector(".workspace-pools .hint button.link");
+      await page.waitForSelector(".workspace-pools .pool, .workspace-pools .hint button.link");
     },
   },
   {

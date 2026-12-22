@@ -27,7 +27,7 @@ import { changeDir, readChange } from "../../change/server/store.ts";
 import { SCRIPT_METADATA } from "../../event-log/server/terminal-name.ts";
 import { containerProfilesIn, profileForTarget } from "../../terminals/server/containerProfiles.ts";
 import { ownerOfKey, sessionOwnerKey } from "../../terminals/server/owner.ts";
-import { workerInfos } from "../../terminals/server/placing.ts";
+import { workerInfos } from "../../terminals/server/workerInfos.ts";
 import { SHELLS } from "../../terminals/server/presenter.ts";
 import { inRestartGrace } from "../../terminals/server/restart-grace.ts";
 import { presentStatus, reportedAtOf, statusOf, stoppedWorkingAtOf } from "../../terminals/server/status.ts";

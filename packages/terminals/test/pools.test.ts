@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import type { WorkerPoolDto } from "@corvi/contracts/pools";
 import { WorkerId, type RunnerTargetDto, type WorkerInfoDto } from "@corvi/contracts/runners";
-import { hasRoom, loadOf, poolOf, slotsOf, type SessionFacts } from "../src/pools.ts";
+import { hasRoom, isStuck, loadOf, poolOf, slotsOf, type SessionFacts } from "../src/pools.ts";
 
 const worker = (id: string, labels: Record<string, string>, isLocal = false): WorkerInfoDto => ({
   id: WorkerId.make(id),
@@ -108,4 +108,14 @@ test("more starts only under both limits, and a pool can be over them", () => {
       { total: false, active: false },
     ]),
   ).toEqual({ active: 1, total: 2 });
+});
+
+test("a full pool in which something waits and nothing works cannot move by itself", () => {
+  const two = pool("host", {}, 1, 2);
+  expect(isStuck(two, { active: 0, total: 2 }, 1)).toBe(true);
+  expect(isStuck(two, { active: 0, total: 3 }, 1)).toBe(true);
+  // Nothing waits; one still works; there is a place, so the next look starts something.
+  expect(isStuck(two, { active: 0, total: 2 }, 0)).toBe(false);
+  expect(isStuck(two, { active: 1, total: 2 }, 1)).toBe(false);
+  expect(isStuck(two, { active: 0, total: 1 }, 1)).toBe(false);
 });

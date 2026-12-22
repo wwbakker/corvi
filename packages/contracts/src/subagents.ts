@@ -367,6 +367,8 @@ export const SubagentAwaitStatusSchema = Schema.Struct({
   windowEnded: Schema.optional(SubagentWindowEndedSchema),
   /** Since when its start waits for a slot of its worker pool. */
   queuedAt: Schema.optional(Schema.String),
+  /** On a `timeout`: where in its pool's queue it stands, when that can be told. */
+  queued: Schema.optional(QueuedIn),
 });
 export type SubagentAwaitStatusDto = typeof SubagentAwaitStatusSchema.Type;
 

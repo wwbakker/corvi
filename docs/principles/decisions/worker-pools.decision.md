@@ -25,8 +25,9 @@ reviewed: 2026-12-22
 ## Trade-off
 
 An agent parked in `subagent await` gives its working slot free but stays open, so a pool filled with
-such agents cannot start what they wait for. The Workers page shows who holds the slots, and **Start
-now** goes past the limits.
+such agents cannot start what they wait for. Corvi does not go past the limit by itself, since it is
+the user's: it says the pool cannot move, to them and to the agent that waits, and **Start now** goes past
+the limits.
 
 ## Rules
 

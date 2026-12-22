@@ -96,3 +96,8 @@ export const loadOf = (held: readonly SlotsHeld[]): PoolLoad => ({
  * of each. */
 export const hasRoom = (pool: Pick<WorkerPoolDto, "active" | "total">, load: PoolLoad): boolean =>
   load.active < pool.active && load.total < pool.total;
+
+/** Whether a pool cannot move by itself: something waits, every place is taken, and nothing in it
+ * works. Agents that wait for their own queued subagents fill it like this, and so do idle ones. */
+export const isStuck = (pool: Pick<WorkerPoolDto, "total">, load: PoolLoad, waiting: number): boolean =>
+  waiting > 0 && load.active === 0 && load.total >= pool.total;
