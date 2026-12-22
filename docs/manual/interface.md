@@ -368,7 +368,8 @@ halt before a step, or a user step ([workflows](changes.md#workflows)).
 ## Events
 
 **Events** (`/events`) lists what happened in the workspace, newest first: what agents, subagents,
-terminals, scripts, changes, workflows, questions and feedback did, and when Corvi itself started.
+terminals, scripts, changes, workflows, questions and feedback did, when Corvi itself started, and when it could
+not convert what an older version stored.
 Filter by group and by change. Clicking an event opens the terminal it is about, or its change once
 that terminal is gone. A terminal you closed reads "was closed", one that ended by itself keeps its
 exit code, and "was stopped" is one that a signal from outside Corvi ended.

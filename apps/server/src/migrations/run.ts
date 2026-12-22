@@ -3,6 +3,7 @@ import { Effect } from "effect";
 
 import type { ConfigFile } from "@corvi/configuration/config";
 import { workspacesDataDir } from "@corvi/configuration/node";
+import { errorDetail } from "../capabilities/effect/support.ts";
 import { changePairs } from "../change/server/index.ts";
 import { configFileIntact, configPath, mutateConfigFile } from "../workspace/server/index.ts";
 import type { Migration, Places } from "./migration.ts";
@@ -27,6 +28,9 @@ type Outcome = {
   readonly done: readonly string[];
   readonly failed?: { readonly id: string; readonly error: unknown };
 };
+
+/** What went wrong, as a sentence each for a title and its detail. */
+export type MigrationFailure = { readonly title: string; readonly detail: string };
 
 /** Run what is pending on `config`, each on what the one before it answered, up to the first that
  * fails. The config that comes back records the ones that were done. */
@@ -60,26 +64,29 @@ export const installedPlaces = (): Places => ({
  * file is written one time for all of them, so `config.json.bak` is the file from before.
  *
  * Never fails: a server that does not start helps nobody convert anything. A migration that failed is
- * said on stderr with the ones after it left for the next start, and a config file that does not read
- * is left alone until it is fixed. */
-export const runMigrations = (migrations: readonly Migration[], places: () => Places): Effect.Effect<void> =>
+ * said on stderr and answered, with the ones after it left for the next start. A config file that does
+ * not read is left alone until it is fixed. */
+export const runMigrations = (
+  migrations: readonly Migration[],
+  places: () => Places,
+): Effect.Effect<MigrationFailure | undefined> =>
   Effect.gen(function* () {
     if (!(yield* configFileIntact())) {
       console.error(`${configPath()} cannot be read as a config file: no migration was run.`);
-      return;
+      return undefined;
     }
     const { done, failed } = yield* mutateConfigFile((config) => migrate(config, migrations, places()));
     if (done.length > 0) console.log(`migrated: ${done.join(", ")}`);
-    if (failed !== undefined) {
-      console.error(
-        `the migration ${failed.id} failed and is tried again at the next start, with any after it:`,
-        failed.error,
-      );
-    }
+    if (failed === undefined) return undefined;
+    const title = `The migration ${failed.id} failed and is tried again at the next start`;
+    console.error(`${title}, with any after it:`, failed.error);
+    return { title, detail: errorDetail(failed.error, "no reason given") };
   }).pipe(
     Effect.catchDefect((defect) =>
-      Effect.sync(() =>
-        console.error("the migrations could not be recorded, and are tried again at the next start:", defect),
-      ),
+      Effect.sync(() => {
+        const title = "The migrations could not be recorded and are tried again at the next start";
+        console.error(`${title}:`, defect);
+        return { title, detail: errorDetail(defect, "no reason given") };
+      }),
     ),
   );

@@ -579,10 +579,7 @@ test("the writer refuses anything that is not an object, and leaves the file as 
       () => undefined,
       (error: unknown) => error,
     );
-    // The file boundary wraps what the writer threw; the reason is its cause.
-    expect(String((failure as { readonly cause?: unknown } | undefined)?.cause)).toContain(
-      "refusing to write a config file that is not an object",
-    );
+    expect(String(failure)).toContain("refusing to write a config file that is not an object");
   }
   expect(await readFile(file, "utf8")).toBe(before);
   // The writer still works after a refusal.

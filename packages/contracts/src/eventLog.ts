@@ -48,6 +48,7 @@ export const EventKindSchema = Schema.Literals([
   "feedback.created",
   "feedback.converted",
   "server.started",
+  "migration.failed",
 ]);
 export type EventKind = typeof EventKindSchema.Type;
 export const EVENT_KINDS: readonly EventKind[] = EventKindSchema.literals;
@@ -84,6 +85,8 @@ export const EVENT_KIND_INFO: Readonly<Record<EventKind, EventKindInfo>> = {
   "feedback.created": { group: "feedback", label: "Feedback created", level: "off" },
   "feedback.converted": { group: "feedback", label: "Feedback became a change", level: "off" },
   "server.started": { group: "corvi", label: "Corvi started", level: "off" },
+  // Recorded while Corvi starts, before a page is there to be told.
+  "migration.failed": { group: "corvi", label: "Old data could not be converted", level: "off" },
 };
 
 export const kindsOfGroup = (group: EventGroup): readonly EventKind[] =>

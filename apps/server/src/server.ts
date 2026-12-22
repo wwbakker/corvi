@@ -225,7 +225,7 @@ const remoteEvents: RemoteEvents = makeRemoteEvents({
     stallMs: envMs("REMOTE_STALL_MS", DEFAULT_AVAILABILITY_DEADLINES.stallMs),
   } satisfies RemoteAvailabilityDeadlines,
 });
-await inAppScope(
+const migrationFailure = await inAppScope(
   Effect.gen(function* () {
     yield* installRuntime(
       createRuntime({
@@ -256,7 +256,7 @@ await inAppScope(
     yield* reportGlobalFolders;
     // What an earlier version left is converted before anything reads it, and the config reloads
     // with what that made of it.
-    yield* runMigrations(MIGRATIONS, installedPlaces);
+    const failure = yield* runMigrations(MIGRATIONS, installedPlaces);
     yield* reloadConfig;
     // Closed before the runtime is uninstalled: the last save still reads it.
     yield* Effect.addFinalizer(() => cache.save().pipe(Effect.ignore));
@@ -279,6 +279,7 @@ await inAppScope(
         closeAttachments();
       }),
     );
+    return failure;
   }),
 );
 warnUnknownIntegrations(runtimeConfig());
@@ -310,7 +311,9 @@ await inAppScope(
     yield* Effect.addFinalizer(() => Effect.sync(() => remoteAccess.stop()));
     // What is recorded on the way down is still written.
     yield* Effect.addFinalizer(() => Effect.promise(eventsWritten));
-    yield* Effect.forkScoped(keepEventLog);
+    yield* Effect.forkScoped(
+      keepEventLog(migrationFailure === undefined ? [] : [{ kind: "migration.failed", ...migrationFailure }]),
+    );
     yield* Effect.forkScoped(keepHomes);
     yield* remoteAccess.reconcile();
     yield* Effect.addFinalizer(() => Effect.sync(() => remoteEvents.stop()));

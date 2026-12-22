@@ -8,13 +8,14 @@ import { dirname, join } from "node:path";
 import type { ConfigFile } from "@corvi/configuration/config";
 import { MIGRATIONS } from "../src/migrations/list.ts";
 import type { Migration, Places } from "../src/migrations/migration.ts";
-import { runMigrations } from "../src/migrations/run.ts";
+import { runMigrations, type MigrationFailure } from "../src/migrations/run.ts";
 import { changeHarnessProfiles } from "../src/migrations/2026-12-22-change-harness-profiles.ts";
 import { feedbackRepositories } from "../src/migrations/2026-12-22-feedback-repositories.ts";
 import { harnessProfileDefaults } from "../src/migrations/2026-12-22-harness-profile-defaults.ts";
 import { notesIntoExtension } from "../src/migrations/2026-12-22-notes-into-extension.ts";
 import {
   captureErrors,
+  poll,
   rememberEnv,
   runEffect,
   startTestServer,
@@ -60,7 +61,7 @@ const fake = (id: string, ran: string[], broken: () => boolean = () => false): M
     return { ...config, planTemplate: `${config.planTemplate ?? ""}${id} ` };
   },
 });
-const run = (migrations: readonly Migration[]): Promise<void> =>
+const run = (migrations: readonly Migration[]): Promise<MigrationFailure | undefined> =>
   runEffect(runMigrations(migrations, () => places));
 
 test("the list is in the order of its ids, each once, and each in the file of its name", () => {
@@ -99,13 +100,16 @@ test("a failure stops the ones after it, keeps the ones before, and is tried aga
   let broken = true;
   const list = [fake("a", ran), fake("b", ran, () => broken), fake("c", ran)];
   using errors = captureErrors();
-  await run(list);
+  expect(await run(list)).toEqual({
+    title: "The migration b failed and is tried again at the next start",
+    detail: "b broke",
+  });
   expect(ran).toEqual(["a", "b"]);
   expect(await json("config.json")).toEqual({ planTemplate: "a ", migrations: ["a"] });
-  expect(errors.lines.join("\n")).toContain("the migration b failed");
+  expect(errors.lines.join("\n")).toContain("The migration b failed");
 
   broken = false;
-  await run(list);
+  expect(await run(list)).toBeUndefined();
   expect(ran).toEqual(["a", "b", "b", "c"]);
   expect(await json("config.json")).toEqual({ planTemplate: "a b c ", migrations: ["a", "b", "c"] });
 });
@@ -114,7 +118,7 @@ test("a config file that does not read is left alone, and a mangled record costs
   using errors = captureErrors();
   await put("config.json", "{ not json");
   const ran: string[] = [];
-  await run([fake("a", ran)]);
+  expect(await run([fake("a", ran)])).toBeUndefined();
   expect(ran).toEqual([]);
   expect(await text("config.json")).toBe("{ not json");
   expect(errors.lines.join("\n")).toContain("no migration was run");
@@ -123,6 +127,25 @@ test("a config file that does not read is left alone, and a mangled record costs
   await run([fake("a", ran)]);
   expect(await json("config.json")).toEqual({ planTemplate: "mine a ", migrations: ["a"] });
 });
+
+test.skipIf(process.getuid?.() === 0)(
+  "a config file that cannot be written is a failure with its own reason",
+  async () => {
+    await put("config.json", {});
+    await chmod(dir, 0o500);
+    using errors = captureErrors();
+    try {
+      expect(await run([fake("a", [])])).toEqual({
+        title: "The migrations could not be recorded and are tried again at the next start",
+        detail: expect.stringContaining("EACCES"),
+      });
+    } finally {
+      await chmod(dir, 0o700);
+    }
+    expect(errors.lines.join("\n")).toContain("could not be recorded");
+    expect(await json("config.json")).toEqual({});
+  },
+);
 
 test("the settings' harnessDefaults become harnessProfileDefaults, unless those are there", () => {
   const convert = (config: object): ConfigFile => harnessProfileDefaults.run(config as ConfigFile, places);
@@ -240,6 +263,38 @@ test("a feedback entry's plain paths become new clones, and its other fields sta
   expect(await text(current)).toBe('{"metadata":{"repositories":[]}}');
   expect(await text("workspaces-data/home/feedback/other.json")).toContain('["/x"]');
 });
+
+test.skipIf(process.getuid?.() === 0)(
+  "a server whose migration fails starts, and its event log says so",
+  async () => {
+    await put("config.json", {});
+    const locked = dirname(await put("changes/locked/change.json", { id: "locked" }));
+    await chmod(locked, 0o000);
+    let started: Awaited<ReturnType<typeof startTestServer>> | undefined;
+    try {
+      started = await startTestServer(dir);
+      const log = new URL("/api/event-log?kind=migration.failed&kind=server.started", started.url);
+      const events = await poll(
+        async () => ((await (await fetch(log)).json()) as { readonly events: readonly unknown[] }).events,
+        (found) => found.length > 1,
+      );
+      expect(events).toMatchObject([
+        {
+          title:
+            "The migration 2026-12-22-change-harness-profiles failed and is tried again at the next start",
+          detail: expect.stringContaining("EACCES"),
+        },
+        // Newest first: the start is recorded before what went wrong in it.
+        { kind: "server.started" },
+      ]);
+      expect(await json("config.json")).toMatchObject({ migrations: ["2026-12-18-scripts-and-prompts"] });
+    } finally {
+      await chmod(locked, 0o700);
+      await stopTestServer(started?.server, dir);
+    }
+  },
+  120_000,
+);
 
 test("a server that starts on what an earlier Corvi left serves it converted, and a second start changes nothing", async () => {
   await put("config.json", {
