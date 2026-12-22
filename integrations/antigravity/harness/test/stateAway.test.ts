@@ -20,7 +20,7 @@ const away = async (home: string): Promise<AwayState> => {
 };
 const sessionsOf = async (home: string): Promise<AwaySessions> => {
   const { sessions } = await away(home);
-  if (sessions === "stay") throw new Error("agy's conversations go");
+  if (sessions.kind !== "files") throw new Error("agy's conversations go");
   return sessions;
 };
 
@@ -81,15 +81,13 @@ const conversation = async (root: string, cwd: string, id: string, said: string)
 
 test("no conversation goes, and one made there comes back as history alone", async () => {
   const home = join(tmp, "home");
-  const { root, copy } = await sessionsOf(home);
+  const { root, go, back: bring } = await sessionsOf(home);
   // agy would go on with a moved one in the directory it began in.
   expect((await away(home)).notCarried.join()).toContain("its earlier conversations");
+  const out = join(tmp, "out");
   const [here, there] = ["/srv/changes/P-1", "/w/P-1"];
   await conversation(root, `${here}/subagents/r`, "aaa-1", "begun here");
-  const out = join(tmp, "out");
-  const go = { from: { root, directories: [here] }, to: { root: out, directory: there } };
-  expect(await Effect.runPromise(copy(go))).toBe(0);
-  expect(await readdir(tmp)).not.toContain("out");
+  expect(go).toBeUndefined();
 
   await conversation(out, `${there}/subagents/r`, "ccc-3", "made there");
   await writeFile(join(out, "conversations", "ccc-3.db-wal"), "not yet in it");
@@ -98,7 +96,7 @@ test("no conversation goes, and one made there comes back as history alone", asy
   // Not an id: taken for one, it would bring the whole state, the login and the map with it.
   await writeFile(join(out, "conversations", "...db"), "stray");
   const back = { from: { root: out, directories: [there] }, to: { root, directory: here } };
-  expect(await Effect.runPromise(copy(back))).toBe(2);
+  expect(await Effect.runPromise(bring(back))).toBe(2);
   expect((await readdir(join(root, "conversations"))).sort()).toEqual([
     "aaa-1.db",
     "ccc-3.db",
@@ -110,6 +108,17 @@ test("no conversation goes, and one made there comes back as history alone", asy
   expect(JSON.parse(await readFile(join(root, "cache", "last_conversations.json"), "utf8"))).toEqual({
     [`${here}/subagents/r`]: "aaa-1",
   });
+});
+
+test("an MCP server that runs a file of this machine is named", async () => {
+  await mkdir(join(tmp, ".gemini", "config"), { recursive: true });
+  await writeFile(
+    join(tmp, ".gemini", "config", "mcp_config.json"),
+    JSON.stringify({
+      mcpServers: { notes: { command: "~/notes/run" }, docs: { command: "npx", args: ["docs"] } },
+    }),
+  );
+  expect((await away(tmp)).notCarried.slice(1)).toEqual(["the MCP server notes, which runs ~/notes/run"]);
 });
 
 /** The installed agy, with no home, bus or login of the user's: a flag its help does not list may

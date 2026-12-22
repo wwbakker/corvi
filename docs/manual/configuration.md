@@ -898,7 +898,12 @@ the checkouts return.
 | opencode | its configuration directory, with commands, agents and plugins | its installed `node_modules`: it installs them again |
 | Antigravity | its settings, `GEMINI.md`, `config` and skills | its conversations: it would go on working in the directory they began in. One made there comes back as history (`agy --conversation <id>`) |
 
-What Corvi finds missing there, such as a plugin or a package, is named in a line at the top of the
+**Keys in that machine's environment** (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` and
+the like) are not used: an agent's pane gets the server machine's value, or none, and so does what
+the agent runs. A plain shell there keeps them. Cloud sign-ins such as `AWS_PROFILE` are left as they
+are on that machine.
+
+What Corvi finds missing there, such as a plugin, a package or an MCP server that runs a file of your home directory, is named in a line at the top of the
 agent's pane ("not on this machine: …").
 
 When an agent renews its login on either machine, the other gets the renewed one within half a

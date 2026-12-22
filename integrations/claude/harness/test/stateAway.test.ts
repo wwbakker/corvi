@@ -55,7 +55,7 @@ test("without a named configuration directory the global file is the one beside 
 
 test("the sessions of a directory are copied as sessions of another, there and back", async () => {
   const state = await away(join(tmp, "config"));
-  if (state.sessions === "stay") throw new Error("claude's sessions go");
+  if (state.sessions.kind !== "files") throw new Error("claude's sessions go");
   const here = "/srv/changes/PROJ-1";
   const there = "/Users/me/worker/changes/PROJ-1";
   const root = state.sessions.root;
@@ -75,7 +75,7 @@ test("the sessions of a directory are copied as sessions of another, there and b
 
   const out = join(tmp, "out");
   const copied = await Effect.runPromise(
-    state.sessions.copy({ from: { root, directories: [here] }, to: { root: out, directory: there } }),
+    state.sessions.go!({ from: { root, directories: [here] }, to: { root: out, directory: there } }),
   );
   expect(copied).toBe(2);
   expect((await readdir(out)).sort()).toEqual(
@@ -101,7 +101,7 @@ test("the sessions of a directory are copied as sessions of another, there and b
   const back = join(tmp, "back");
   expect(
     await Effect.runPromise(
-      state.sessions.copy({ from: { root: out, directories: [there] }, to: { root: back, directory: here } }),
+      state.sessions.back({ from: { root: out, directories: [there] }, to: { root: back, directory: here } }),
     ),
   ).toBe(3);
   expect(
@@ -114,7 +114,7 @@ test("the sessions of a directory are copied as sessions of another, there and b
 
 test("a session filed under two spellings of one directory goes as the one written last", async () => {
   const state = await away(join(tmp, "config"));
-  if (state.sessions === "stay") throw new Error("claude's sessions go");
+  if (state.sessions.kind !== "files") throw new Error("claude's sessions go");
   const root = state.sessions.root;
   const [real, named, there] = ["/data/changes/PROJ-1", "/home/me/changes/PROJ-1", "/w/PROJ-1"];
   const stale = await session(root, named, "same", "before the first stay");
@@ -123,9 +123,9 @@ test("a session filed under two spellings of one directory goes as the one writt
   await utimes(current, new Date(2_000_000), new Date(2_000_000));
   const copy = (directories: string[], out: string): Promise<number> =>
     Effect.runPromise(
-      state.sessions === "stay"
+      state.sessions.kind !== "files"
         ? Effect.succeed(0)
-        : state.sessions.copy({ from: { root, directories }, to: { root: out, directory: there } }),
+        : state.sessions.go!({ from: { root, directories }, to: { root: out, directory: there } }),
     );
   // Whichever is read first.
   for (const [directories, out] of [
@@ -178,10 +178,17 @@ test("what the user's settings need of this machine is named", async () => {
       statusLine: { type: "command", command: "~/bin/line" },
     }),
   );
+  await writeFile(
+    join(config, ".claude.json"),
+    JSON.stringify({
+      mcpServers: { notes: { command: "node", args: [`${home}/notes.js`] }, docs: { command: "npx" } },
+    }),
+  );
   expect((await away(config)).notCarried).toEqual([
     "the plugin tidy@market",
     `${home}/hooks/stop.py, which a hook or the status line runs`,
     "~/bin/line, which a hook or the status line runs",
+    `the MCP server notes, which runs ${home}/notes.js`,
   ]);
   // Nothing to say of settings that need nothing, or that are not there.
   expect((await away(join(tmp, "none"))).notCarried).toEqual([]);

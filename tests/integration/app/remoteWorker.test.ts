@@ -61,6 +61,10 @@ const pair = async (name: string): Promise<Paired> => {
 const dial = (worker: Paired, ...labels: string[]): ReturnType<typeof Bun.spawn> =>
   dialWith(worker, {}, ...labels);
 
+/** Keys in the worker machine's own environment, which are not its agents' to use. */
+const THEIR_KEYS = { ANTHROPIC_API_KEY: "the-worker-s", MISTRAL_API_KEY: "the-worker-s" };
+const KEYS = '"${ANTHROPIC_API_KEY-unset} ${MISTRAL_API_KEY-unset}"';
+
 const dialWith = (
   worker: Paired,
   env: Readonly<Record<string, string>>,
@@ -112,7 +116,9 @@ beforeAll(async () => {
   await mkdir(join(tmp, "home"));
   // And a directory of programs of its own, first on its PATH, for a test to put a stand-in in.
   const path = `${join(tmp, "server-bin")}:${withHarnessStandIns(tmp, process.env.PATH ?? "")}`;
-  ({ server, url } = await startTestServer(tmp, { env: { HOME: join(tmp, "home"), PATH: path } }));
+  ({ server, url } = await startTestServer(tmp, {
+    env: { HOME: join(tmp, "home"), PATH: path, ANTHROPIC_API_KEY: "", MISTRAL_API_KEY: "the-server-s" },
+  }));
 }, 60_000);
 
 afterAll(async () => {
@@ -557,6 +563,7 @@ test("pi on a worker writes its login through its generated directory, and its s
     "#!/bin/sh",
     'cd "$PWD"',
     'cp "$PI_CODING_AGENT_DIR/auth.json" login.out',
+    `echo ${KEYS} > keys.out`,
     'echo "${PI_CODING_AGENT_SESSION_DIR-unset}" > sessions.out',
     'cp "$PI_CODING_AGENT_DIR/settings.json" settings.out',
     'cp "$PI_CODING_AGENT_DIR/trust.json" trust.out',
@@ -569,7 +576,7 @@ test("pi on a worker writes its login through its generated directory, and its s
     "read line",
   ]);
   // That machine's own user keeps their sessions elsewhere, which would win.
-  const own = { PI_CODING_AGENT_SESSION_DIR: join(tmp, "their-sessions") };
+  const own = { ...THEIR_KEYS, PI_CODING_AGENT_SESSION_DIR: join(tmp, "their-sessions") };
   dialWith(pibox, own, "os=pibox");
   await connected("pibox");
   await openAgent(id, "pi", "pibox");
@@ -586,6 +593,8 @@ test("pi on a worker writes its login through its generated directory, and its s
   expect(settings).toContain(join(state, "extensions"));
   expect(await readFile(join(there, "sessions.out"), "utf8")).toBe("unset\n");
 
+  expect(await readFile(join(there, "keys.out"), "utf8")).toBe("unset the-server-s\n");
+
   // A shell opened beside it leaves what the running pi reads as it was made for this machine.
   const generated = await waitForLink(join(pibox.state, "changes", ".delivered"), "auth.json");
   const shell = await post(`/api/changes/${id}/terminal/windows`, {
@@ -595,7 +604,14 @@ test("pi on a worker writes its login through its generated directory, and its s
   const windows = (await shell.json()) as { id: string; active: boolean }[];
   expect(await readlink(generated)).toBe(join(state, "auth.json"));
   const host = await hostOf(pibox);
-  await host.write(windows.find((window) => window.active)!.id, "exit\n");
+  // That machine's own keys are a plain shell's to use.
+  await host.write(windows.find((window) => window.active)!.id, `echo ${KEYS} > shell.out; exit\n`);
+  await waitFor(
+    "the shell's answer",
+    async () =>
+      (await readFile(join(there, "shell.out"), "utf8").catch(() => "")) === "the-worker-s the-worker-s\n",
+    30_000,
+  );
   host.close();
 
   await endAgent(id, pibox);
@@ -643,11 +659,18 @@ test("a worker that is revoked removes the logins it was given", async () => {
   await changeOf(id);
   const lost = await pair("lost");
   const there = join(lost.state, "changes", id);
-  await program(join(lost.state, "bin"), "claude", ["#!/bin/sh", "touch ready", "read line"]);
-  const proc = dial(lost, "os=lost");
+  await program(join(lost.state, "bin"), "claude", [
+    "#!/bin/sh",
+    `echo ${KEYS} > keys.out`,
+    "touch ready",
+    "read line",
+  ]);
+  const proc = dialWith(lost, THEIR_KEYS, "os=lost");
   await connected("lost");
   await openAgent(id, "claude", "lost");
   await waitFor("claude to start on the worker", async () => existsSync(join(there, "ready")), 30_000);
+  // Claude Code takes no login from the second one, so that machine's stays.
+  expect(await readFile(join(there, "keys.out"), "utf8")).toBe("unset the-worker-s\n");
   const agents = join(lost.state, "changes", ".delivered", "agents");
   expect(existsSync(join(agents, id, "claude"))).toBe(true);
   await fetch(`${url}/api/devices/${lost.id}`, { method: "DELETE" });
@@ -749,6 +772,7 @@ test.skipIf(realOpencode === null)(
  * names. What starts it without a command it knows is the agent. */
 const opencodeStandIn = (agent: readonly string[]): readonly string[] => [
   "#!/bin/sh",
+  `echo ${KEYS} 2>/dev/null >> "$OPENCODE_DB.keys"`,
   'case "$1" in auth|api|session) ;; *)',
   ...agent,
   "exit;; esac",
@@ -807,6 +831,7 @@ test("a program that is asked for its login has it followed while away, and one 
       "opencode",
       opencodeStandIn([
         'cp "$OPENCODE_DB" login.out 2>/dev/null || echo none > login.out',
+        'sort -u "$OPENCODE_DB.keys" > keys.out',
         setLogin(login),
         "touch ready",
         "read line",
@@ -814,7 +839,7 @@ test("a program that is asked for its login has it followed while away, and one 
       ]),
     );
   try {
-    dial(askbox, "os=askbox");
+    dialWith(askbox, THEIR_KEYS, "os=askbox");
     await connected("askbox");
     const ready = (): Promise<void> =>
       waitFor("opencode to start on the worker", async () => existsSync(join(there, "ready")), 30_000);
@@ -824,6 +849,8 @@ test("a program that is asked for its login has it followed while away, and one 
     await openAgent(id, "opencode", "askbox");
     await ready();
     expect(await readFile(join(there, "login.out"), "utf8")).toBe("none\n");
+    // As the agent, and before that each time it was asked.
+    expect(await readFile(join(there, "keys.out"), "utf8")).toBe("unset the-server-s\n");
     await endAgent(id, askbox);
     expect(await accessHere()).toEqual(["made-there"]);
 

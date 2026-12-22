@@ -130,7 +130,7 @@ export const opencode: HarnessImplementation = {
     ],
     variables: variablesSet(env, ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "OPENCODE_DB"]),
   }),
-  stateAway: (env, home) => Effect.succeed(opencodeStateAway(env, home)),
+  stateAway: (env, home) => opencodeStateAway(env, home),
   transcripts: {
     copies: opencodeTranscriptCopies,
     store: (env, home) =>

@@ -44,3 +44,4 @@ export {
   withDirectoryInJson,
   type FoundSession,
 } from "./transcriptFiles.ts";
+export { homeFilesIn, localMcpServers } from "./localFiles.ts";

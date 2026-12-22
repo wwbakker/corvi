@@ -174,7 +174,11 @@ bun run sandbox:server --root ~/corvi-trial
   `claude auth logout` and `pi auth logout <provider>` (the same variables set), and delete the root.
 - API keys exported in the shell that starts the sandbox reach its agents too.
 - Only claude and pi are covered. `agy` uses your own `~/.gemini`, login and settings included, in
-  a sandbox too.
+  a sandbox too. An empty `HOME` does not keep it from your login: it finds the keyring over the
+  session bus, also with `DBUS_SESSION_BUS_ADDRESS` unset. A test that runs the installed agy gives it an
+  `XDG_RUNTIME_DIR` of its own and a bus address that leads nowhere.
+- A program that Node starts cannot open `/dev/stdin`: its input is a socket. Give a file, or let it
+  read its standard input.
 
 Without a login, test what Corvi does with a stub agent on `PATH` in an integration test, and try
 what the agent itself does (a hook, a flag) with the real agent outside Corvi. Report that as what

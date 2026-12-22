@@ -90,6 +90,10 @@ test("a pane's generated directory names nothing of this machine once it is made
       packages: ["npm:@example/tools@1.0.0", "/srv/pi-footer", { source: "/srv/pi-header", skills: [] }],
     }),
   );
+  await writeFile(
+    join(from, "mcp.json"),
+    JSON.stringify({ mcpServers: { notes: { command: `${home}/notes` }, docs: { command: "npx" } } }),
+  );
   const state = await away();
   const left = await Effect.runPromise(
     state.generatedEnvironment!({
@@ -111,7 +115,12 @@ test("a pane's generated directory names nothing of this machine once it is made
     packages: ["npm:@example/tools@1.0.0"],
   });
   expect(text).not.toContain(home);
-  expect(left).toEqual(["/opt/mine/extension.ts", "/srv/pi-footer", "/srv/pi-header"]);
+  expect([...left].sort()).toEqual([
+    "/opt/mine/extension.ts",
+    "/srv/pi-footer",
+    "/srv/pi-header",
+    `the MCP server notes, which runs ${home}/notes`,
+  ]);
 });
 
 test("a profile that turns the shared skills off has them off there too", async () => {
@@ -137,14 +146,14 @@ const there = "/Users/me/worker/PROJ-1";
 
 test("the change's sessions go and come back as sessions of the directory they are on", async () => {
   const { sessions } = await away();
-  if (sessions === "stay") throw new Error("pi's sessions go");
+  if (sessions.kind !== "files") throw new Error("pi's sessions go");
   const folder = (root: string, cwd: string): string => join(root, piSessionDirectoryName(cwd));
   await session(folder(sessions.root, `${here}/app`), `${here}/app`, "one", `look at ${here}/app/a.ts`);
   await session(folder(sessions.root, `${here}-2`), `${here}-2`, "neighbour", "not ours");
   const out = join(tmp, "out");
   expect(
     await Effect.runPromise(
-      sessions.copy({
+      sessions.go!({
         from: { root: sessions.root, directories: [here] },
         to: { root: out, directory: there },
       }),
@@ -157,7 +166,7 @@ test("the change's sessions go and come back as sessions of the directory they a
 
   await session(folder(out, there), there, "two", "made there");
   await Effect.runPromise(
-    sessions.copy({
+    sessions.back({
       from: { root: out, directories: [there] },
       to: { root: sessions.root, directory: here },
     }),
@@ -168,19 +177,19 @@ test("the change's sessions go and come back as sessions of the directory they a
 test("sessions kept in a directory the user chose are found there, and come back to it", async () => {
   const chosen = join(tmp, "chosen");
   const { sessions } = await away({ PI_CODING_AGENT_SESSION_DIR: chosen });
-  if (sessions === "stay") throw new Error("pi's sessions go");
+  if (sessions.kind !== "files") throw new Error("pi's sessions go");
   await session(chosen, here, "flat", "kept flat");
   // One from before the directory was chosen.
   await session(join(agentDir, "sessions", piSessionDirectoryName(here)), here, "older", "kept by directory");
   const out = join(tmp, "out");
   expect(
     await Effect.runPromise(
-      sessions.copy({ from: { root: chosen, directories: [here] }, to: { root: out, directory: there } }),
+      sessions.go!({ from: { root: chosen, directories: [here] }, to: { root: out, directory: there } }),
     ),
   ).toBe(2);
   await rm(chosen, { recursive: true });
   await Effect.runPromise(
-    sessions.copy({ from: { root: out, directories: [there] }, to: { root: chosen, directory: here } }),
+    sessions.back({ from: { root: out, directories: [there] }, to: { root: chosen, directory: here } }),
   );
   expect((await readdir(chosen)).sort()).toEqual(["flat.jsonl", "older.jsonl"]);
 });

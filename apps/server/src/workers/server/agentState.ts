@@ -16,30 +16,21 @@
  * the program here keeps in a keyring cannot be carried: the login made on a worker instead is
  * kept in this server's state, for later stays.
  */
-import { createHash, randomUUID } from "node:crypto";
-import { execFile } from "node:child_process";
 import { chmod, cp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { Effect } from "effect";
 
-import type { AskedProgram, AwayEntry, AwayState, HarnessImplementation } from "@corvi/agents/harnesses";
-import { attempt, writeFileAtomic } from "@corvi/agents/node";
+import type { AwayEntry, AwayState, HarnessImplementation } from "@corvi/agents/harnesses";
 import { stateDir } from "@corvi/configuration/node";
 import { remoteWorkerFacts, workerFiles } from "@corvi/terminals/node/workers";
-import {
-  agentStateRoot,
-  packedDirectory,
-  receiveDirectory,
-  type RemoteExecResult,
-  type RpcPeer,
-} from "@corvi/workers/node/remote";
+import { agentStateRoot, packedDirectory, receiveDirectory, type RpcPeer } from "@corvi/workers/node/remote";
 
 import { HARNESSES } from "../../harnesses/registry.ts";
 import { machineBase } from "../../terminals/server/window-env.ts";
+import { environmentThere, programHere, programThere } from "./askedPrograms.ts";
+import { askedLogin, digest, followOne, loginFileHere, loginFileThere } from "./logins.ts";
 import { readHomes, writeHomes, type RemoteHome } from "./homes.ts";
-
-const digest = (bytes: Uint8Array | string): string => createHash("sha256").update(bytes).digest("hex");
 
 /** Where the state of a change's agents is on the worker the change is on, and one harness's. */
 const allThere = (home: RemoteHome, changeId: string): string =>
@@ -62,8 +53,6 @@ export const awayStateOf = async (harness: HarnessImplementation): Promise<AwayS
   return state === "none" ? undefined : state;
 };
 
-const bytesOf = (path: string): Promise<Buffer | undefined> => readFile(path).catch(() => undefined);
-
 const isThere = (path: string): Promise<boolean> =>
   stat(path).then(
     () => true,
@@ -84,86 +73,6 @@ const remember = (changeId: string, harness: string, followed: Readonly<Record<s
   if (home === undefined) return;
   writeHomes({ ...all, [changeId]: { ...home, agents: { ...home.agents, [harness]: { followed } } } });
 };
-
-/** No answer of a program takes longer: one that hangs must not hold the change's turn. */
-const ASKED_TIMEOUT_MS = 60_000;
-
-/** The program on this machine, with its state where it always is. */
-const programHere = (program: string): AskedProgram => ({
-  run: (args, options = {}) =>
-    attempt(
-      `could not ask ${program} here`,
-      () =>
-        new Promise<string>((resolve, reject) => {
-          const child = execFile(
-            program,
-            [...args],
-            {
-              cwd: homedir(),
-              env: machineBase(),
-              maxBuffer: 256 * 1024 * 1024,
-              timeout: ASKED_TIMEOUT_MS,
-            },
-            // Not its message: that repeats the arguments and what the program printed.
-            (error, stdout) =>
-              error === null
-                ? resolve(stdout)
-                : reject(
-                    new Error(`${program} ${args.slice(0, 2).join(" ")} failed (${error.code ?? "stopped"})`),
-                  ),
-          );
-          child.stdin?.on("error", () => undefined);
-          child.stdin?.end(options.stdin ?? "");
-        }),
-    ),
-  makeDirectory: (path) =>
-    Effect.asVoid(attempt(`could not make ${path}`, () => mkdir(path, { recursive: true }))),
-  withFile: (content, use) => {
-    const path = join(stateDir(), "away", `${randomUUID()}.json`);
-    return Effect.ensuring(
-      Effect.andThen(
-        attempt(`could not write ${path}`, async () => {
-          await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-          await writeFile(path, content, { mode: 0o600 });
-        }),
-        use(path),
-      ),
-      Effect.promise(() => rm(path, { force: true }).catch(() => undefined)),
-    );
-  },
-});
-
-/** The program on the worker, with its state in the directory that was made for it there. */
-const programThere = (peer: RpcPeer, program: string, state: AwayState, there: string): AskedProgram => ({
-  run: (args, options = {}) =>
-    attempt(`could not ask ${program} on the worker`, async () => {
-      const ran = (await peer.call("exec", {
-        file: program,
-        args,
-        cwd: there,
-        env: state.variables(there),
-        timeoutMs: ASKED_TIMEOUT_MS,
-        ...(options.stdin === undefined ? {} : { stdin: Buffer.from(options.stdin).toString("base64") }),
-      })) as RemoteExecResult;
-      if (ran.exitCode !== 0)
-        throw new Error(`${program} ${args.slice(0, 2).join(" ")} failed (${ran.exitCode})`);
-      return Buffer.from(ran.stdout, "base64").toString("utf8");
-    }),
-  makeDirectory: (path) =>
-    Effect.asVoid(attempt(`could not make ${path}`, () => peer.call("fs.mkdir", { path }))),
-  withFile: (content, use) => {
-    const path = join(there, `${randomUUID()}.json`);
-    return Effect.ensuring(
-      Effect.andThen(
-        attempt(`could not write ${path} on the worker`, () =>
-          peer.call("fs.write", { path, content: Buffer.from(content).toString("base64"), mode: 0o600 }),
-        ),
-        use(path),
-      ),
-      Effect.promise(() => peer.call("fs.remove", { path }).catch(() => undefined)),
-    );
-  },
-});
 
 /** The places of an asked login among what is followed: no file is called this. One that does not
  * renew is compared only as the change comes back, for one made on the worker meanwhile: each
@@ -228,9 +137,9 @@ const layOut = async (
     await writeFile(path, script);
     await chmod(path, 0o755);
   }
-  if (state.sessions !== "stay")
+  if (state.sessions.kind === "files" && state.sessions.go !== undefined)
     await Effect.runPromise(
-      state.sessions.copy({
+      state.sessions.go({
         from: { root: state.sessions.root, directories: directoriesHere(home) },
         to: { root: join(staged, state.sessions.as), directory: home.remoteDir },
       }),
@@ -301,19 +210,20 @@ export const carryAgentState = async (input: {
           { dir: there, content: { kind: "files" } },
           { send: packedDirectory(staged, { kind: "files" }) },
         );
-        if (state.asked !== undefined) {
+        if (state.sessions.kind === "asked") {
+          const asked = state.sessions;
           const [ours, theirs] = [
             programHere(implementation.program),
             programThere(peer, implementation.program, state, there),
           ];
-          const login = await Effect.runPromise(state.asked.readLogin(ours));
+          const login = await Effect.runPromise(asked.readLogin(ours));
           if (login !== undefined) {
-            await Effect.runPromise(state.asked.writeLogin(theirs, login));
-            followed[state.asked.renews(login) ? ASKED_LOGIN : ASKED_LOGIN_KEPT] = digest(login);
+            await Effect.runPromise(asked.writeLogin(theirs, login));
+            followed[asked.renews(login) ? ASKED_LOGIN : ASKED_LOGIN_KEPT] = digest(login);
           }
           // An agent without its earlier conversations is still one that can work.
           await Effect.runPromise(
-            state.asked.copySessions({
+            asked.copySessions({
               from: { program: ours, directories: directoriesHere(home) },
               to: { program: theirs, directory: home.remoteDir },
             }),
@@ -360,69 +270,11 @@ export const carryAgentState = async (input: {
     }
   }
   return {
-    variables: state.variables(there),
-    unset: state.unset ?? [],
+    ...environmentThere(state, there),
     ...(state.programs === undefined ? {} : { programs: join(there, PROGRAMS) }),
     notCarried,
   };
 };
-
-/** One side of a login both machines may write. */
-type LoginSide = {
-  readonly read: () => Promise<Buffer | undefined>;
-  readonly write: (login: Buffer) => Promise<void>;
-};
-
-/** A login both machines may write: the one written since it was last the same on both is copied
- * to the other, this machine's when both were. Answers what is now on both. */
-const followOne = async (
-  here: LoginSide,
-  there: LoginSide,
-  last: string | undefined,
-): Promise<string | undefined> => {
-  const ours = await here.read();
-  const theirs = await there.read();
-  if (ours !== undefined && digest(ours) !== last) {
-    if (theirs === undefined || digest(theirs) !== digest(ours)) await there.write(ours);
-    return digest(ours);
-  }
-  if (theirs !== undefined && digest(theirs) !== last) {
-    await here.write(theirs);
-    return digest(theirs);
-  }
-  return last;
-};
-
-const loginFileHere = (path: string): LoginSide => ({
-  read: () => bytesOf(path),
-  write: async (login) => {
-    const mode = await stat(path).then(
-      (found) => found.mode & 0o777,
-      () => 0o600,
-    );
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-    await Effect.runPromise(writeFileAtomic(path, login.toString("utf8"), { mode }));
-  },
-});
-
-const loginFileThere = (peer: RpcPeer, path: string): LoginSide => ({
-  read: async () => {
-    const found = (await peer.call("fs.read", { path }).catch(() => undefined)) as
-      { content: string } | undefined;
-    return found === undefined ? undefined : Buffer.from(found.content, "base64");
-  },
-  write: async (login) => {
-    await peer.call("fs.write", { path, content: login.toString("base64"), mode: 0o600 });
-  },
-});
-
-const askedLogin = (asked: NonNullable<AwayState["asked"]>, program: AskedProgram): LoginSide => ({
-  read: async () => {
-    const login = await Effect.runPromise(asked.readLogin(program));
-    return login === undefined ? undefined : Buffer.from(login, "utf8");
-  },
-  write: (login) => Effect.runPromise(asked.writeLogin(program, login.toString("utf8"))),
-});
 
 /** Keep the logins of a change that is away the same on both machines. **Called inside the
  * change's turn**, with a worker that is connected. */
@@ -447,17 +299,18 @@ export const followLogins = async (
       );
       if (now !== undefined) followed[entry.as] = now;
     }
-    const asked = sent.followed[ASKED_LOGIN] === undefined ? ASKED_LOGIN_KEPT : ASKED_LOGIN;
-    if (state.asked === undefined || (asked === ASKED_LOGIN_KEPT && options.returning !== true)) {
-      const kept = sent.followed[asked];
-      if (kept !== undefined) followed[asked] = kept;
+    const { sessions } = state;
+    const place = sent.followed[ASKED_LOGIN] === undefined ? ASKED_LOGIN_KEPT : ASKED_LOGIN;
+    if (sessions.kind !== "asked" || (place === ASKED_LOGIN_KEPT && options.returning !== true)) {
+      const kept = sent.followed[place];
+      if (kept !== undefined) followed[place] = kept;
     } else {
       const now = await followOne(
-        askedLogin(state.asked, programHere(implementation.program)),
-        askedLogin(state.asked, programThere(peer, implementation.program, state, there)),
-        sent.followed[asked],
+        askedLogin(sessions, programHere(implementation.program)),
+        askedLogin(sessions, programThere(peer, implementation.program, state, there)),
+        sent.followed[place],
       );
-      if (now !== undefined) followed[asked] = now;
+      if (now !== undefined) followed[place] = now;
     }
     if (JSON.stringify(followed) !== JSON.stringify(sent.followed)) remember(changeId, harness, followed);
   }
@@ -475,9 +328,9 @@ export const returnAgentState = async (peer: RpcPeer, changeId: string, home: Re
     const state = implementation === undefined ? undefined : await awayStateOf(implementation);
     if (implementation === undefined || state === undefined) continue;
     const there = placeThere(home, changeId, harness);
-    if (state.asked !== undefined)
+    if (state.sessions.kind === "asked") {
       await Effect.runPromise(
-        state.asked.copySessions({
+        state.sessions.copySessions({
           from: {
             program: programThere(peer, implementation.program, state, there),
             directories: [home.remoteDir],
@@ -485,7 +338,8 @@ export const returnAgentState = async (peer: RpcPeer, changeId: string, home: Re
           to: { program: programHere(implementation.program), directory: home.serverDir },
         }),
       );
-    if (state.sessions === "stay") continue;
+      continue;
+    }
     const sessionsThere = join(there, state.sessions.as);
     const found = (await peer.call("fs.stat", { path: sessionsThere })) as { exists: boolean };
     if (!found.exists) continue;
@@ -497,7 +351,7 @@ export const returnAgentState = async (peer: RpcPeer, changeId: string, home: Re
         peer.call("archive.pack", { dir: sessionsThere, content: { kind: "files" } }, { receive: take }),
       );
       await Effect.runPromise(
-        state.sessions.copy({
+        state.sessions.back({
           from: { root: staged, directories: [home.remoteDir] },
           to: { root: state.sessions.root, directory: home.serverDir },
         }),

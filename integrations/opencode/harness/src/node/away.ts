@@ -3,11 +3,17 @@
  * open one file. Checked against opencode 2.6.6: `auth import` and `session import` leave alone
  * what is already there, an import needs its directory and the session's parent to be there, and
  * deleting a session deletes its children. */
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 
-import type { AskedProgram, AskedState, AwayState } from "@corvi/agents/harnesses";
-import { withDirectoryInJson } from "@corvi/agents/node";
+import {
+  PROVIDER_CREDENTIALS,
+  type AskedProgram,
+  type AskedState,
+  type AwayState,
+} from "@corvi/agents/harnesses";
+import { localMcpServers, withDirectoryInJson } from "@corvi/agents/node";
 import { isWithin } from "@corvi/agents/paths";
 import { TranscriptError, asRecord, asString } from "@corvi/agents/transcripts";
 
@@ -187,6 +193,7 @@ const copySessions: AskedState["copySessions"] = ({ from, to }) =>
   });
 
 const asked: AskedState = {
+  kind: "asked",
   readLogin: (program) =>
     Effect.map(readCredentials(program), (credentials) =>
       credentials.length === 0 ? undefined : JSON.stringify(credentials),
@@ -197,13 +204,46 @@ const asked: AskedState = {
   copySessions,
 };
 
+/** The configuration without the comments and trailing commas opencode allows in it. */
+const plainJson = (text: string): string =>
+  text
+    // A string is matched first, and kept: an address in one has two slashes too.
+    .replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "$1")
+    .replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, "$1");
+
+/** The MCP servers of the configuration that run a file of this home directory. One that cannot be
+ * read names none: opencode says itself what is wrong with it. */
+const localServers = async (config: string, home: string): Promise<readonly string[]> => {
+  const found: string[] = [];
+  for (const name of ["config.json", "opencode.json", "opencode.jsonc"])
+    try {
+      const text = await readFile(join(config, name), "utf8");
+      const value: unknown = await Promise.resolve(text)
+        .then(JSON.parse)
+        .catch(() => JSON.parse(plainJson(text)));
+      found.push(...localMcpServers(asRecord(value)?.mcp, home));
+    } catch {
+      continue;
+    }
+  return [...new Set(found)];
+};
+
+const configDirectory = (env: Readonly<Record<string, string | undefined>>, home: string): string =>
+  env.OPENCODE_CONFIG_DIR || join(env.XDG_CONFIG_HOME || join(home, ".config"), "opencode");
+
 export const opencodeStateAway = (
   env: Readonly<Record<string, string | undefined>>,
   home: string,
-): AwayState => ({
+): Effect.Effect<AwayState> =>
+  Effect.map(
+    Effect.promise(() => localServers(configDirectory(env, home), home)),
+    (notCarried) => stateOf(configDirectory(env, home), notCarried),
+  );
+
+const stateOf = (config: string, notCarried: readonly string[]): AwayState => ({
   carried: [
     {
-      from: env.OPENCODE_CONFIG_DIR || join(env.XDG_CONFIG_HOME || join(home, ".config"), "opencode"),
+      from: config,
       as: "config",
       // What opencode installs again there, and its background service on this machine.
       except: ["node_modules", "service.json", join("plugin", "corvi.ts")],
@@ -215,7 +255,7 @@ export const opencodeStateAway = (
     OPENCODE_DB: join(dir, "opencode.db"),
   }),
   extension: { as: "config/plugin/corvi.ts", source: "integrations/opencode/src/index.ts" },
-  sessions: "stay",
-  asked,
-  notCarried: [],
+  credentials: [...PROVIDER_CREDENTIALS, "OPENCODE_API_KEY"],
+  sessions: asked,
+  notCarried,
 });

@@ -92,7 +92,10 @@ export const workerService = (root: string): Readonly<Record<string, RpcHandler>
       const cwd = await within(params.cwd, "cwd");
       return new Promise<RemoteExecResult>((done, fail) => {
         const args = Array.isArray(params.args) ? params.args.map((arg) => String(arg)) : [];
-        const env = params.env as Record<string, string> | undefined;
+        const env: NodeJS.ProcessEnv = { ...process.env };
+        // Taken out before `env` is laid over it, as for a session.
+        if (Array.isArray(params.unset)) for (const name of params.unset) delete env[String(name)];
+        Object.assign(env, params.env);
         const child = execFile(
           text(params.file, "file"),
           args,
@@ -101,7 +104,7 @@ export const workerService = (root: string): Readonly<Record<string, RpcHandler>
             encoding: "buffer",
             maxBuffer: 256 * 1024 * 1024,
             ...(typeof params.timeoutMs === "number" ? { timeout: params.timeoutMs } : {}),
-            ...(env === undefined ? {} : { env: { ...process.env, ...env } }),
+            env,
           },
           (error, stdout, stderr) => {
             const code = error === null ? 0 : typeof error.code === "number" ? error.code : undefined;

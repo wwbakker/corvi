@@ -185,6 +185,49 @@ export const variablesSet = (
     }),
   );
 
+/** The variables programs that work with many providers take a key from, or where to send one.
+ * What cloud platforms are signed in with (`AWS_…`, `GOOGLE_APPLICATION_CREDENTIALS`) is not among
+ * them: the project's own programs need it. */
+export const PROVIDER_CREDENTIALS: readonly string[] = [
+  "AI_GATEWAY_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_OAUTH_TOKEN",
+  "BASETEN_API_KEY",
+  "CEREBRAS_API_KEY",
+  "COPILOT_GITHUB_TOKEN",
+  "FIREWORKS_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "GOOGLE_GENERATIVE_AI_API_KEY",
+  "GROQ_API_KEY",
+  "HF_TOKEN",
+  "KIMI_API_KEY",
+  "META_API_KEY",
+  "MINIMAX_API_KEY",
+  "MINIMAX_CN_API_KEY",
+  "MISTRAL_API_KEY",
+  "MOONSHOT_API_KEY",
+  "OPENAI_API_KEY",
+  "OPENAI_BASE_URL",
+  "OPENROUTER_API_KEY",
+  "QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY",
+  "QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY",
+  "QWEN_TOKEN_PLAN_TEAM_API_KEY",
+  "QWEN_TOKEN_PLAN_TEAM_CN_API_KEY",
+  "RADIUS_API_KEY",
+  "TOGETHER_API_KEY",
+  "TYPESAFE_API_KEY",
+  "XAI_API_KEY",
+  "XIAOMI_API_KEY",
+  "XIAOMI_TOKEN_PLAN_AMS_API_KEY",
+  "XIAOMI_TOKEN_PLAN_CN_API_KEY",
+  "XIAOMI_TOKEN_PLAN_SGP_API_KEY",
+  "ZAI_API_KEY",
+  "ZAI_CODING_CN_API_KEY",
+];
+
 /** A program's state as a directory on another machine holds it: see
  * `HarnessImplementation.stateAway`. */
 export type AwayState = {
@@ -205,12 +248,12 @@ export type AwayState = {
   readonly extension?: { readonly as: string; readonly source: string };
   /** For a generated environment: make the copy of it that a pane there gets. */
   readonly generatedEnvironment?: (input: GeneratedAway) => Effect.Effect<readonly string[], TranscriptError>;
-  /** Its sessions, which go with a change and come back with it; `"stay"` for a program whose
-   * sessions cannot be told apart by where they ran: one begun on another machine stays there. */
-  readonly sessions: AwaySessions | "stay";
-  /** For a program that gives out its login and its sessions itself, keeping them where no copy
-   * of a file would do: asked on both machines, instead of `follows` and `sessions`. */
-  readonly asked?: AskedState;
+  /** The variables the program takes a login from, or where to use one. The worker machine's own
+   * are never seen by it: it gets this machine's value, or none. */
+  readonly credentials: readonly string[];
+  /** Its sessions, which go with a change and come back with it: files to copy, or, for a program
+   * that keeps them and its login where no copy of a file would do, what it is asked for. */
+  readonly sessions: AwaySessions | AskedState;
   /** What of the user's own setup does not go, each as a person reads it ("the plugin x"). */
   readonly notCarried: readonly string[];
 };
@@ -250,18 +293,25 @@ export type GeneratedAway = {
   readonly delivered: (path: string) => string | undefined;
 };
 
+/** Copy the sessions under `from.root` that ran in one of `from.directories`, or below, to
+ * `to.root` as sessions that ran in `to.directory`: every place a session is filed under and every
+ * path it records says the new directory. Answers how many were copied. */
+export type CopySessions = (input: {
+  readonly from: { readonly root: string; readonly directories: readonly string[] };
+  readonly to: { readonly root: string; readonly directory: string };
+}) => Effect.Effect<number, TranscriptError>;
+
 export type AwaySessions = {
+  readonly kind: "files";
   /** Where this machine keeps them. */
   readonly root: string;
   /** Where the directory keeps them, relative to it. */
   readonly as: string;
-  /** Copy the sessions under `from.root` that ran in one of `from.directories`, or below, to
-   * `to.root` as sessions that ran in `to.directory`: every place a session is filed under and
-   * every path it records says the new directory. Answers how many were copied. */
-  readonly copy: (input: {
-    readonly from: { readonly root: string; readonly directories: readonly string[] };
-    readonly to: { readonly root: string; readonly directory: string };
-  }) => Effect.Effect<number, TranscriptError>;
+  /** Take the change's sessions there; left out for a program that cannot go on with one in
+   * another directory. */
+  readonly go?: CopySessions;
+  /** Bring back what the directory has. */
+  readonly back: CopySessions;
 };
 
 /** The program on one of the two machines, with its state where it is there. */
@@ -280,13 +330,14 @@ export type AskedProgram = {
 };
 
 export type AskedState = {
+  readonly kind: "asked";
   /** The login as text that is the same while the login is; undefined when there is none. */
   readonly readLogin: (program: AskedProgram) => Effect.Effect<string | undefined, TranscriptError>;
   /** Make it the program's login, in place of what it has. */
   readonly writeLogin: (program: AskedProgram, login: string) => Effect.Effect<void, TranscriptError>;
   /** Whether the program renews this login by itself, so that it has to be followed. */
   readonly renews: (login: string) => boolean;
-  /** As `AwaySessions.copy`, between two programs. A session the other has and that differs is
+  /** As `CopySessions`, between two programs. A session the other has and that differs is
    * replaced, and left as it was when that fails. */
   readonly copySessions: (input: {
     readonly from: { readonly program: AskedProgram; readonly directories: readonly string[] };

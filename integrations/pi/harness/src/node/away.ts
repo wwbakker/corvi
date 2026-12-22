@@ -4,8 +4,13 @@ import { cp, lstat, readFile, readdir, readlink, stat, symlink, writeFile } from
 import { dirname, join, relative, resolve } from "node:path";
 import { Effect } from "effect";
 
-import type { AwayEntry, AwayState, GeneratedAway } from "@corvi/agents/harnesses";
-import { attempt, relocateFoundSessions } from "@corvi/agents/node";
+import {
+  PROVIDER_CREDENTIALS,
+  type AwayEntry,
+  type AwayState,
+  type GeneratedAway,
+} from "@corvi/agents/harnesses";
+import { attempt, localMcpServers, relocateFoundSessions } from "@corvi/agents/node";
 import { isWithin } from "@corvi/agents/paths";
 import { asRecord, type TranscriptError } from "@corvi/agents/transcripts";
 
@@ -52,6 +57,7 @@ const trustThere: NonNullable<AwayEntry["rewrite"]> = (text, { from, to }) => {
 };
 
 type Places = {
+  readonly home: string;
   readonly agentDir: string;
   readonly sharedSkills: string;
   /** Whether there are shared skills to carry. */
@@ -141,10 +147,31 @@ const generatedThere = (
         );
         left.push(...there.left);
         await writeFile(to, `${JSON.stringify(there.settings, null, 2)}\n`);
-      } else await cp(from, to, { recursive: true });
+      } else {
+        if (name === "mcp.json") {
+          const mcp = asRecord(JSON.parse(await readFile(from, "utf8")));
+          left.push(...localMcpServers(mcp?.mcpServers, places.home));
+        }
+        await cp(from, to, { recursive: true });
+      }
     }
     return left;
   });
+
+const byDirectory =
+  (root: string) =>
+  (cwd: string): string =>
+    join(root, piSessionDirectoryName(cwd));
+
+const move = (
+  roots: readonly string[],
+  from: readonly string[],
+  to: string,
+  folderOf: (cwd: string) => string,
+): Effect.Effect<number, TranscriptError> =>
+  Effect.flatMap(piSessionsUnder(roots, from), (found) =>
+    relocateFoundSessions({ found, from, to, folderOf, extension: ".jsonl" }),
+  );
 
 export const piStateAway = (
   env: Readonly<Record<string, string | undefined>>,
@@ -157,6 +184,7 @@ export const piStateAway = (
     const grouped = join(agentDir, "sessions");
     const root = roots[0] ?? grouped;
     const places: Places = {
+      home,
       agentDir,
       sharedSkills,
       hasSharedSkills: yield* Effect.promise(() =>
@@ -179,23 +207,20 @@ export const piStateAway = (
       // Where that machine's user keeps their own sessions.
       unset: ["PI_CODING_AGENT_SESSION_DIR"],
       generatedEnvironment: (input) => generatedThere(places, input),
+      credentials: [...PROVIDER_CREDENTIALS, "OPENCODE_API_KEY"],
       sessions: {
+        kind: "files",
         root,
         as: "sessions",
-        copy: ({ from, to }) =>
-          Effect.flatMap(
-            // Every place this machine's configuration has kept them, not only today's.
-            piSessionsUnder(from.root === root ? roots : [from.root], from.directories),
-            (found) =>
-              relocateFoundSessions({
-                found,
-                from: from.directories,
-                to: to.directory,
-                // A directory the user chose holds the files themselves, not a folder per directory.
-                folderOf: (cwd) =>
-                  to.root === root && root !== grouped ? root : join(to.root, piSessionDirectoryName(cwd)),
-                extension: ".jsonl",
-              }),
+        // From every place this machine's configuration has kept them, not only today's.
+        go: ({ from, to }) => move(roots, from.directories, to.directory, byDirectory(to.root)),
+        // A directory the user chose holds the files themselves, not a folder per directory.
+        back: ({ from, to }) =>
+          move(
+            [from.root],
+            from.directories,
+            to.directory,
+            root === grouped ? byDirectory(to.root) : () => to.root,
           ),
       },
       notCarried: [],

@@ -23,7 +23,30 @@ const state = async (): Promise<AwayState> => {
   if (away === "none") throw new Error("opencode has a state to take");
   return away;
 };
-const asked = async (): Promise<AskedState> => (await state()).asked!;
+const asked = async (): Promise<AskedState> => {
+  const { sessions } = await state();
+  if (sessions.kind !== "asked") throw new Error("opencode is asked for its sessions");
+  return sessions;
+};
+
+test("an MCP server that runs a file of this machine is named", async () => {
+  const config = join(tmp, ".config", "opencode");
+  await mkdir(config, { recursive: true });
+  await writeFile(
+    join(config, "opencode.jsonc"),
+    `{
+      // Mine.
+      "mcp": {
+        "notes": { "type": "local", "command": ["node", "${tmp}/notes/server.js"] }, // At the end of a line.
+        "docs": { "type": "local", "command": ["npx", "-y", "https://example.test/docs"], },
+      },
+    }`,
+  );
+  const away = await Effect.runPromise(opencode.stateAway({}, tmp));
+  expect(away === "none" ? away : away.notCarried).toEqual([
+    `the MCP server notes, which runs ${tmp}/notes/server.js`,
+  ]);
+});
 
 const machine = (name: string, refuse: (args: readonly string[]) => boolean = () => false): AskedProgram => ({
   run: (args, options = {}) =>

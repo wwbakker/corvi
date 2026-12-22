@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { Effect } from "effect";
 
-import type { HarnessImplementation, PaneTools } from "@corvi/agents/harnesses";
+import type { CopySessions, HarnessImplementation, PaneTools } from "@corvi/agents/harnesses";
 import { pastable, shellWord, firstMessageWord, variablesSet } from "@corvi/agents/harnesses";
 import { relocateSessionFiles } from "@corvi/agents/node";
 import { claudeGlobalConfigFile } from "../trustModel.ts";
@@ -24,7 +24,7 @@ import {
   claudeProjectDirectoryPrefix,
   claudeSessionCwd,
 } from "../transcriptFormat.ts";
-import { claudeLogin, claudeNotCarried } from "./away.ts";
+import { CLAUDE_CREDENTIALS, claudeLogin, claudeNotCarried } from "./away.ts";
 import { CLAUDE_PLUGIN_DIRS_ENV, claudePluginDirs, corviSkillsPluginManifest } from "./plugin.ts";
 import { claudeAccountEnvironment, trustClaudeDirectory } from "./trust.ts";
 import {
@@ -145,6 +145,15 @@ export const claude: HarnessImplementation = {
         ),
       );
       const config = account.CLAUDE_CONFIG_DIR || join(home, ".claude");
+      const move: CopySessions = ({ from, to }) =>
+        relocateSessionFiles({
+          from,
+          to,
+          prefixOf: claudeProjectDirectoryPrefix,
+          folderOf: claudeProjectDirectoryName,
+          cwdOf: claudeSessionCwd,
+          extension: ".jsonl",
+        });
       return {
         carried: [
           { from: claudeGlobalConfigFile(account, home), as: ".claude.json" },
@@ -155,20 +164,11 @@ export const claude: HarnessImplementation = {
           })),
         ],
         variables: (dir) => ({ CLAUDE_CONFIG_DIR: dir }),
-        sessions: {
-          root: join(config, "projects"),
-          as: "projects",
-          copy: ({ from, to }) =>
-            relocateSessionFiles({
-              from,
-              to,
-              prefixOf: claudeProjectDirectoryPrefix,
-              folderOf: claudeProjectDirectoryName,
-              cwdOf: claudeSessionCwd,
-              extension: ".jsonl",
-            }),
-        },
-        notCarried: yield* Effect.promise(() => claudeNotCarried(config, home)),
+        credentials: CLAUDE_CREDENTIALS,
+        sessions: { kind: "files", root: join(config, "projects"), as: "projects", go: move, back: move },
+        notCarried: yield* Effect.promise(() =>
+          claudeNotCarried(config, claudeGlobalConfigFile(account, home), home),
+        ),
       };
     }),
   // Asked with the environment a pane's claude gets, as the trust for its directory is.
