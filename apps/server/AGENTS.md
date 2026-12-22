@@ -74,6 +74,20 @@ change's records and shelves, `.git`, links to checkouts); `server/read.ts` list
 what they changed (`server/common.ts` holds what they share). Answers: 404 nothing there, 409 taken or stale, 400 any other refusal.
 The Files tab and the configuration pages read files only through it.
 
+`src/migrations` converts what an earlier Corvi left on disk, so the rest of the code reads the
+current shape only. `src/server.ts` runs the list (`list.ts`) before anything reads the data; the ids of
+the ones done are `migrations` in the config file, and taking an id out runs that one again. To add one,
+write `<date>-<name>.ts` and put it in the list. A migration:
+
+- is safe to run twice, since a crash before the record is written repeats it;
+- states the old shape and the new one itself, not through domain code that will change after it;
+- leaves an item it cannot convert as it is and says so on stderr, and throws only on what is worth
+  another try (a file that cannot be read or written);
+- discards nothing the user wrote, and is not edited once it is on main: add another.
+
+A development server on your own config runs a branch's migrations on your own data; use
+`bun run sandbox:server`.
+
 ## Does not own
 
 The browser application (that is `@corvi/web`), the desktop host, or the domain packages under

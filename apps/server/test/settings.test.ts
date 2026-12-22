@@ -119,7 +119,7 @@ test("writing takes effect without a restart, and refuses what is wrong", async 
 test("a save clears every setting the page did not send, and keeps what Corvi does not own", async () => {
   // Every setting Corvi knows, set at the global level. Typed as all of them, so a new setting
   // fails to compile here until it is added — and then this test checks it can be cleared.
-  const everySetting: Required<Omit<Settings, "devices" | "scriptsAndPromptsSplit">> = {
+  const everySetting: Required<Omit<Settings, "devices" | "migrations">> = {
     changesRoot: join(tmp, "changes"),
     archiveRoot: join(tmp, "archive"),
     repositoriesDirectory: join(tmp, "repositories"),
@@ -149,7 +149,7 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
   };
   const device = { id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" };
   // The fixture covers the schema: no setting is left out of what is cleared.
-  const bookkeeping = ["devices", "scriptsAndPromptsSplit"];
+  const bookkeeping = ["devices", "migrations"];
   expect(Object.keys(everySetting).sort()).toEqual(
     Object.keys(ConfigFile.fields)
       .filter((key) => !bookkeeping.includes(key))
@@ -160,9 +160,7 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
     JSON.stringify({
       ...everySetting,
       devices: [device],
-      globalFilesRetired: true,
-      scriptsAndPromptsSplit: true,
-      typedFilesConverted: true,
+      migrations: ["2026-01-01-done"],
       somethingNewer: 1,
     }),
   );
@@ -178,19 +176,11 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
   await runEffect(writeSettings(JSON.parse(JSON.stringify(cleared)) as Settings));
 
   const written = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
-  // Corvi's own bookkeeping survives, and so do the keys it does not know: a newer version's, and
-  // the records of conversions it no longer does. No setting does.
-  expect(Object.keys(written).sort()).toEqual([
-    "devices",
-    "globalFilesRetired",
-    "scriptsAndPromptsSplit",
-    "somethingNewer",
-    "typedFilesConverted",
-    "workspaces",
-  ]);
+  // Corvi's own bookkeeping survives, and so do the keys it does not know. No setting does.
+  expect(Object.keys(written).sort()).toEqual(["devices", "migrations", "somethingNewer", "workspaces"]);
   expect(written.workspaces).toEqual([]);
   expect(written.devices).toEqual([device]);
-  expect(written.globalFilesRetired).toBe(true);
+  expect(written.migrations).toEqual(["2026-01-01-done"]);
   // And the settings in effect are the defaults again, without a restart.
   expect(runtimeConfig().orchestratorMaxActive).toBe(DEFAULT_ORCHESTRATOR_MAX_ACTIVE);
   expect(runtimeConfig().notificationSound).toBe(true);
@@ -253,7 +243,7 @@ test("saving the page's draft unchanged loses nothing: no setting, no secret, no
       },
     ],
     devices: [{ id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" }],
-    scriptsAndPromptsSplit: true,
+    migrations: ["2026-01-01-done"],
     runner: { backend: "container", container: "node" },
     pools: [{ name: "host", target: { backend: "host" }, active: 2, total: 6 }],
     poolCooldownSeconds: 30,
@@ -589,10 +579,7 @@ test("the writer refuses anything that is not an object, and leaves the file as 
       () => undefined,
       (error: unknown) => error,
     );
-    // The file boundary wraps what the writer threw; the reason is its cause.
-    expect(String((failure as { readonly cause?: unknown } | undefined)?.cause)).toContain(
-      "refusing to write a config file that is not an object",
-    );
+    expect(String(failure)).toContain("refusing to write a config file that is not an object");
   }
   expect(await readFile(file, "utf8")).toBe(before);
   // The writer still works after a refusal.

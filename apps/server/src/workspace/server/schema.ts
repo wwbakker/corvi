@@ -92,8 +92,9 @@ export const ConfigFile = ConfigFileSchema;
  * the file may hold entries load() will filter out, and that passthrough is deliberate. */
 export type ConfigFile = Omit<
   Schema.Schema.Type<typeof ConfigFile>,
-  "workspaces" | "devices" | "remoteAccess"
+  "workspaces" | "devices" | "remoteAccess" | "migrations"
 > & {
+  migrations?: readonly string[];
   devices?: DeviceDto[];
   remoteAccess?: RemoteAccessDto;
   workspaces?: WorkspaceShape[];

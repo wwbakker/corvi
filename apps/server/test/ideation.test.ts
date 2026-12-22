@@ -3,7 +3,6 @@ import { Effect, Result } from "effect";
 import { rm, lstat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import {
-  CORE_SIDECARS,
   PLAN_FILE,
   archiveDir,
   changeDir,
@@ -61,9 +60,7 @@ test("an idea is created without repositories and carries a plan", async () => {
   // Typed, not taken from a ticket: no title source may overwrite it later.
   expect(idea.titleEdited).toBe(true);
   expect(isIdeation(idea)).toBe(true);
-  // PLAN.md is a core sidecar: it archives with the change, and the capability's migration read
-  // cannot be turned on it.
-  expect(CORE_SIDECARS.has(PLAN_FILE)).toBe(true);
+  // PLAN.md is a core sidecar: it archives with the change.
   await runEffect(writeSidecar(idea.id, PLAN_FILE, "# Plan\n\nSomething.\n"));
   expect(await runEffect(readSidecar(idea.id, PLAN_FILE))).toBe("# Plan\n\nSomething.\n");
 });

@@ -40,6 +40,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
   - [xterm-beta](decisions/xterm-beta.decision.md) — The page's xterm.js packages are pinned to the 6.1 beta, with a local patch to the image addon, for kitty graphics. (also: native-agent-based-development)
 - **[innovation](innovation.principle.md)** — Corvi exists partly to explore what software development becomes, so trying new ideas and making sweeping changes must stay easy.
   - [migrations-not-shims](decisions/migrations-not-shims.decision.md) — Migrations, not shims. (also: simplicity)
+    - [migrations-in-one-list](decisions/migrations-in-one-list.decision.md) — What an earlier Corvi left on a machine is converted once, at server start, by an ordered list of migrations; the config file records which are done. (also: plain-files-on-disk)
 - **[native-agent-based-development](native-agent-based-development.principle.md)** — Corvi is designed from the ground up for agent-assisted development, and still works cleanly for a user working alone.
   - [agent-state-from-the-server](decisions/agent-state-from-the-server.decision.md) — An agent runs with the login, profile and conversations of the change's workspace, wherever its session runs; a worker machine's own are never used. (also: local-reasoning)
   - [agent-waits-for-setup](decisions/agent-waits-for-setup.decision.md) — The agent started with a change opens only once the change's setup scripts have ended, or after a time limit, and is told what is not done. (also: simplicity)

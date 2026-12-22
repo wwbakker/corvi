@@ -116,10 +116,9 @@ export class ExtensionStore extends Context.Service<ExtensionStore, ExtensionSto
   "corvi/ExtensionStore",
 ) {}
 
-/** Read access to the change store: the change module's own read, the git checkout lookup, and
- * the one read a migration needs. An integration can find a change and where its worktree is
- * without importing a module's server half. Deliberately read-only: there is no write, complete
- * or cancel. */
+/** Read access to the change store: the change module's own read and the git checkout lookup. An
+ * integration can find a change and where its worktree is without importing a module's server half.
+ * Deliberately read-only: there is no write, complete or cancel. */
 
 /** The repository facts an integration may ask the host for: what a pull request merges into,
  * the repository's default branch, and whether a branch's content already landed in a base. The
@@ -148,12 +147,6 @@ export class Changes extends Context.Service<
      * default branch — the remote's (`origin/HEAD`, then `origin/main`), or its own `main`/`master`
      * when there is no remote. Undefined only when there is neither. */
     base(change: ChangeWireDto, repo: string): Effect.Effect<string | undefined>;
-    /** Read a legacy change-root file, by bare filename, for migrating data written before
-     * `ExtensionStore` existed. The name carries no path separators and is not one of the core's
-     * own change-root files (`change.json`, `completion.json`); a name that is refused,
-     * absent or unreadable reads as "". This is migration access, not a general escape hatch: an
-     * integration's new data goes to `ExtensionStore`. */
-    readSidecar(change: ChangeWireDto, name: string): Effect.Effect<string>;
     /** Where the change's own directory is now — under its changes root, or in the archive once
      * it is finished — or undefined when it has none. Its checkouts may live inside it; the
      * plan, the workflow and the record do. For browsing it, not for writing the store's files

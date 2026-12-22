@@ -7,7 +7,6 @@
 import { join } from "node:path";
 import type { Effect } from "effect";
 import {
-  CORE_SIDECARS,
   listChangeExtensionFiles,
   listChangeRecords,
   listChangeRecordsStrict,
@@ -26,8 +25,6 @@ import type { Change } from "@corvi/changes/record";
 import type { ChangeConflict, ChangeFormatTooNew } from "@corvi/changes/errors";
 import type { BadRequestError, DecodeError, InternalError, NotFoundError } from "@corvi/contracts/errors";
 import { runtimeConfig, workspaceById, settingsOf } from "../../workspace/server/index.ts";
-
-export { CORE_SIDECARS };
 
 /** One scope's changes root and archive root. */
 export type ChangeRoots = RootPair;

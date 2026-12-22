@@ -19,12 +19,10 @@ import { announce } from "../capabilities/bus.ts";
 import { BadRequestError, ConflictError, type CorviError } from "@corvi/contracts/errors";
 import { ChangeFormatTooNew } from "@corvi/changes/errors";
 import {
-  CORE_SIDECARS,
   currentDirOf,
   listExtensionFiles,
   readChange,
   readExtensionFile,
-  readSidecar,
   setExtensionData,
   writeExtensionFile,
 } from "../change/server/store.ts";
@@ -74,28 +72,14 @@ export const BusLive = Layer.succeed(Bus, {
 });
 
 /** The read-only `Changes` store: the change module's own read, the git checkout and
- * base-branch lookups, and the legacy sidecar read a migration uses. Provided statically like
- * the other services. It is a leaf delegation — nothing here needs a workspace at the type
- * level, and the git lookups reach the request's `Shell` at run time — and
- * `../change/checkouts.ts` is imported directly so the host's module
+ * base-branch lookups. Provided statically like the other services. It is a leaf delegation —
+ * nothing here needs a workspace at the type level, and the git lookups reach the request's
+ * `Shell` at run time — and `../change/checkouts.ts` is imported directly so the host's module
  * graph stays acyclic. */
 export const ChangesLive = Layer.succeed(Changes, {
   read: readChange,
   checkout: checkoutFor,
   base: baseFor,
-  // A legacy sidecar is a bare filename: the capability is migration access, so a name with a
-  // separator — or a directory component like ".." — is not a change-root file and reads as "".
-  // The store's own files (change.json, completion.json) are refused too, so the read cannot be
-  // turned on the change record or the completion journal.
-  readSidecar: (change: Change, name: string) =>
-    name === "" ||
-    name === "." ||
-    name === ".." ||
-    name.includes("/") ||
-    name.includes("\\") ||
-    CORE_SIDECARS.has(name)
-      ? Effect.succeed("")
-      : readSidecar(change.id, name),
   directory: (change: Change) => Effect.map(currentDirOf(change.id), (dir) => dir ?? undefined),
 });
 

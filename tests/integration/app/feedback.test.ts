@@ -510,46 +510,6 @@ test("repositories are checkout specs: given at create, validated on update, rea
       { path: repo, location: "original", branch: { kind: "current" } },
     ]);
 
-    // An entry written before repositories were specs holds plain paths: it reads as new worktrees
-    // on the change's own branch, and takes the new shape on its next save.
-    const directory = await runEffect(feedbackDirectory("specs"));
-    const writeLegacy = async (id: string, description: string): Promise<string> => {
-      const file = join(directory, `${id}.json`);
-      await writeFile(
-        file,
-        JSON.stringify({
-          id,
-          kind: "idea",
-          status: "open",
-          source: "user",
-          description,
-          tags: [],
-          images: [],
-          metadata: { workspace: "specs", repositories: [` ${repo} `, " "] },
-          createdAt: "2025-01-01T12:00:00.000Z",
-          updatedAt: "2025-01-01T12:00:00.000Z",
-        }),
-      );
-      return file;
-    };
-    const legacyId = "20250101-120000-abcd";
-    const legacyFile = await writeLegacy(legacyId, "Old entry");
-    const legacy = await client.feedback.get(legacyId, target);
-    // A bare path from before specs becomes what a new entry would say: a clone.
-    const asClone = checkoutsOf([repo]).map((spec) => ({ ...spec, kind: "clone" as const }));
-    expect(legacy.metadata.repositories).toEqual(asClone);
-    expect((await client.feedback.list(target)).entries.map((e) => e.id)).toContain(legacyId);
-    await client.feedback.update(legacyId, { tags: ["old"] }, target);
-    const rewritten = JSON.parse(await readFile(legacyFile, "utf8")) as FeedbackEntryDto;
-    expect(rewritten.metadata.repositories).toEqual(asClone);
-
-    // A legacy entry converts as it is on disk, never saved since: its paths are new clones on
-    // the change's branch.
-    const untouchedId = "20250101-120001-efgh";
-    await writeLegacy(untouchedId, "Old entry never edited");
-    const fromLegacy = await client.feedback.convert(untouchedId, {}, target);
-    expect((await runEffect(readChange(fromLegacy.changeId)))!.checkouts).toEqual(asClone);
-
     // Convert gives the change the entry's specs exactly.
     const converted = await client.feedback.convert(entry.id, {}, target);
     const change = await runEffect(readChange(converted.changeId));

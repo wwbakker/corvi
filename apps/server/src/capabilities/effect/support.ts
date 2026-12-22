@@ -17,8 +17,10 @@ export const shSoft = (cmd: string[], cwd?: string): Effect.Effect<ShellResult> 
 export { cliJson, messageOf } from "@corvi/shell/cli";
 
 /** Filesystem failures are defects, not domain errors — the directories we read and write are
- * ours, so the raw rejection escapes as a defect. */
-export const fs = <A>(work: () => Promise<A>): Effect.Effect<A> => Effect.orDie(Effect.tryPromise(work));
+ * ours, so the raw rejection escapes as a defect: `catch` keeps `tryPromise` from wrapping it in an
+ * error whose message says nothing. */
+export const fs = <A>(work: () => Promise<A>): Effect.Effect<A> =>
+  Effect.orDie(Effect.tryPromise({ try: work, catch: (error) => error }));
 
 /** A failure's sentence for a journal: its own message, else its string form, else the caller's
  * fallback — never empty, because the page renders the detail as the reason. */

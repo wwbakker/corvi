@@ -948,6 +948,11 @@ that variable. A workspace's own decision offers **use Global's**, which drops i
 again. Each save keeps the file it replaces as `config.json.bak` beside it — one generation,
 owner-only — so a save that went wrong is a copy away from undone.
 
+When a new version stores something differently, Corvi converts what is on disk once, as it starts,
+and lists what it has done under `migrations` in the config file. What could not be converted stays
+where it was, and the server's log names it; a conversion that failed is tried again at the next
+start, and is on the **Events** page.
+
 Leaving the settings page with unsaved edits asks first: **Save and leave**, **Discard and leave**, or
 **Stay**. Reloading the page does not ask, and loses them.
 

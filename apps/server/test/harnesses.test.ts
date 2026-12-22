@@ -51,7 +51,6 @@ import {
   workspaceOf,
 } from "../src/workspace/server/index.ts";
 import { changeDir } from "../src/change/server/index.ts";
-import { readChange, writeChange } from "../src/change/server/store.ts";
 import { createInstance, readInstance, type SubagentRecord } from "@corvi/agents/node";
 import { listSubagents, showSubagent } from "../src/subagents/server/instances.ts";
 import { SubagentPresenceLive, type SubagentPresence } from "../src/subagents/server/presence.ts";
@@ -599,45 +598,6 @@ test("a workspace default applies only to changes in that workspace", async () =
     await writeFile(configPath(), before);
     reloadConfigSync();
   }
-});
-
-test("settings stored as harnessDefaults are read as harness profile defaults", async () => {
-  const before = await readFile(configPath(), "utf8");
-  await writeFile(
-    configPath(),
-    `${JSON.stringify({ changesRoot, harnessDefaults: { user: "workspace:harnesses/legacy-env" } }, null, 2)}\n`,
-  );
-  reloadConfigSync();
-  try {
-    expect(readEffective(workspaceOf(change)).harnessProfileDefaults).toEqual({
-      user: "workspace:harnesses/legacy-env",
-    });
-  } finally {
-    await writeFile(configPath(), before);
-    reloadConfigSync();
-  }
-});
-
-test("a change.json written before the split is read into the new selectors, and rewritten on save", async () => {
-  await writeChangeRecord();
-  const path = join(changeDir(change), "change.json");
-  const current = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
-  await writeFile(
-    path,
-    `${JSON.stringify(
-      { ...current, userHarness: "workspace:harnesses/legacy-env", subagentHarness: "builtin:pi-bare" },
-      null,
-      2,
-    )}\n`,
-  );
-  const read = await runEffect(readChange(CHANGE_ID));
-  if (read === null) throw new Error("expected the record to read");
-  expect(read.userHarnessProfile).toBe("workspace:harnesses/legacy-env");
-  expect(read.subagentHarnessProfile).toBe("builtin:pi-bare");
-  await runEffect(writeChange(read));
-  const stored = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
-  expect(stored["userHarnessProfile"]).toBe("workspace:harnesses/legacy-env");
-  expect(stored["userHarness"]).toBeUndefined();
 });
 
 test("saving a harness regenerates a harness a dialog window opened but the change did not select", async () => {

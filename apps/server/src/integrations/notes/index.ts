@@ -12,8 +12,7 @@ import { readNotes, writeNotes } from "./server.ts";
  *
  * It contributes a dashboard widget (rendered by its client half) and the two routes that
  * widget reads and writes, under `/api/ext/notes/`. The notes themselves live in the
- * extension's own `ExtensionStore`, and a change whose notes predate the store still shows its
- * old sidecar through the `Changes.readSidecar` migration access — see ./server.ts.
+ * extension's own `ExtensionStore` — see ./server.ts.
  */
 
 /** Find the change a route is about through the `Changes` capability, or answer 404. */
@@ -39,16 +38,13 @@ export default {
 
   routes: [
     {
-      // The notes of a change: the extension's own file, or the legacy sidecar it was moved
-      // from. The value is plain text, so it travels as JSON.
+      // The value is plain text, so it travels as JSON.
       method: "GET",
       path: "/changes/:id/notes",
       handler: (req, params) =>
         withChange(params.id!, (change) => Effect.map(readNotes(change), (text) => Response.json({ text }))),
     },
     {
-      // Saving the notes. The write is always the extension's own file; the legacy sidecar is
-      // read-only migration access and is never rewritten.
       method: "PUT",
       path: "/changes/:id/notes",
       handler: (req, params) =>

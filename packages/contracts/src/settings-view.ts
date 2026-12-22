@@ -10,7 +10,9 @@ import type { ExtensionSetting } from "./integration.ts";
  * workspace's `settings` overrides of them. Everything is optional — an absent value means "the
  * default", which is what an empty file means. The workspaces are typed as they are edited (the
  * wire carries them loosely; `workspacesFrom` applies the tolerance). */
-export type Settings = Omit<ConfigFileDto, "workspaces" | "devices" | "remoteAccess"> & {
+export type Settings = Omit<ConfigFileDto, "workspaces" | "devices" | "remoteAccess" | "migrations"> & {
+  /** The server's own record; what a page sends back for it is ignored. */
+  migrations?: readonly string[];
   /** Typed as consumed (after the per-item tolerance), while the schema sees the array loosely. */
   devices?: DeviceDto[];
   /** Validated when present: the write path refuses a port outside 1..65535. */

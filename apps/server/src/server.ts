@@ -76,7 +76,8 @@ import { putCliOnPath } from "./capabilities/env.ts";
 import { commandAvailable } from "./capabilities/os.ts";
 import { ID, env } from "@corvi/configuration/node";
 import { reportGlobalFolders } from "./config-files/server/globalFolders.ts";
-import { splitScriptsAndPrompts } from "./config-files/server/scriptAndPromptFolders.ts";
+import { MIGRATIONS } from "./migrations/list.ts";
+import { installedPlaces, runMigrations } from "./migrations/run.ts";
 import { watchConfigFile } from "./settings/server/configWatch.ts";
 import { configFileSignature, reloadConfig } from "./workspace/server/index.ts";
 
@@ -224,7 +225,7 @@ const remoteEvents: RemoteEvents = makeRemoteEvents({
     stallMs: envMs("REMOTE_STALL_MS", DEFAULT_AVAILABILITY_DEADLINES.stallMs),
   } satisfies RemoteAvailabilityDeadlines,
 });
-await inAppScope(
+const migrationFailure = await inAppScope(
   Effect.gen(function* () {
     yield* installRuntime(
       createRuntime({
@@ -253,9 +254,9 @@ await inAppScope(
       }),
     );
     yield* reportGlobalFolders;
-    // Each workspace's old `actions/` folder splits into `scripts/` and `prompts/`, once. The config
-    // reloads with the record of it.
-    yield* splitScriptsAndPrompts;
+    // What an earlier version left is converted before anything reads it, and the config reloads
+    // with what that made of it.
+    const failure = yield* runMigrations(MIGRATIONS, installedPlaces);
     yield* reloadConfig;
     // Closed before the runtime is uninstalled: the last save still reads it.
     yield* Effect.addFinalizer(() => cache.save().pipe(Effect.ignore));
@@ -278,6 +279,7 @@ await inAppScope(
         closeAttachments();
       }),
     );
+    return failure;
   }),
 );
 warnUnknownIntegrations(runtimeConfig());
@@ -309,7 +311,9 @@ await inAppScope(
     yield* Effect.addFinalizer(() => Effect.sync(() => remoteAccess.stop()));
     // What is recorded on the way down is still written.
     yield* Effect.addFinalizer(() => Effect.promise(eventsWritten));
-    yield* Effect.forkScoped(keepEventLog);
+    yield* Effect.forkScoped(
+      keepEventLog(migrationFailure === undefined ? [] : [{ kind: "migration.failed", ...migrationFailure }]),
+    );
     yield* Effect.forkScoped(keepHomes);
     yield* remoteAccess.reconcile();
     yield* Effect.addFinalizer(() => Effect.sync(() => remoteEvents.stop()));

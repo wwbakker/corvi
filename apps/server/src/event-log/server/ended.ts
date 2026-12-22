@@ -66,21 +66,26 @@ export const alreadyRecorded = async (
 };
 
 /** The log for as long as the server runs: old days removed, the start recorded, and the ended
- * terminals looked for every few seconds. A look that fails is tried again at the next. */
-export const keepEventLog: Effect.Effect<void> = Effect.gen(function* () {
-  const directory = eventsDirectory();
-  const prune = Effect.tryPromise(() => pruneEvents(directory)).pipe(
-    Effect.catch((error) => Effect.sync(() => console.error("could not remove old events:", error))),
-  );
-  // Read before anything is recorded.
-  const known = yield* Effect.tryPromise(() => alreadyRecorded(directory, listSessions)).pipe(
-    Effect.orElseSucceed(() => new Set<string>()),
-  );
-  recordEvent({ kind: "server.started", title: "Corvi started" });
-  yield* Effect.forkChild(Effect.repeat(prune, Schedule.spaced("1 hour")));
-  yield* Effect.tryPromise(listSessions).pipe(
-    Effect.map((sessions) => recordEnded(sessions, known)),
-    Effect.ignore,
-    Effect.repeat(Schedule.spaced("5 seconds")),
-  );
-});
+ * terminals looked for every few seconds. A look that fails is tried again at the next.
+ *
+ * `starting` is what happened while the server started. It is recorded here, not where it happened,
+ * because the log is read first: one that holds nothing yet is a first run (`alreadyRecorded`). */
+export const keepEventLog = (starting: readonly EventToRecord[]): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const directory = eventsDirectory();
+    const prune = Effect.tryPromise(() => pruneEvents(directory)).pipe(
+      Effect.catch((error) => Effect.sync(() => console.error("could not remove old events:", error))),
+    );
+    // Read before anything is recorded.
+    const known = yield* Effect.tryPromise(() => alreadyRecorded(directory, listSessions)).pipe(
+      Effect.orElseSucceed(() => new Set<string>()),
+    );
+    recordEvent({ kind: "server.started", title: "Corvi started" });
+    for (const event of starting) recordEvent(event);
+    yield* Effect.forkChild(Effect.repeat(prune, Schedule.spaced("1 hour")));
+    yield* Effect.tryPromise(listSessions).pipe(
+      Effect.map((sessions) => recordEnded(sessions, known)),
+      Effect.ignore,
+      Effect.repeat(Schedule.spaced("5 seconds")),
+    );
+  });

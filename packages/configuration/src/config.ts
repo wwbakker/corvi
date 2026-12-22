@@ -159,8 +159,8 @@ export type ConfigFile = SettingsOverrides & {
   devices?: Device[];
   /** The external listener, as the file holds it; absent means off on the default port. */
   remoteAccess?: RemoteAccessDto;
-  /** Whether each workspace's `actions/` folder was split into `scripts/` and `prompts/`, once. */
-  scriptsAndPromptsSplit?: boolean;
+  /** The ids of the migrations done on this installation (the server's `src/migrations`). */
+  migrations?: readonly string[];
   /** The contexts you switch between, as the file holds them. Decoded with the per-item
    * tolerance in `workspacesFrom`, so the schema sees them more loosely than this. */
   workspaces?: Workspace[];
