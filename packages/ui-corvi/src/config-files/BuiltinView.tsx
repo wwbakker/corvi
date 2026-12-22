@@ -7,7 +7,8 @@ import { CONFIG_FILE_LABELS } from "@corvi/contracts/config-files";
 import { PageChrome } from "../app-root/ui/PageChrome.tsx";
 import { documentKey } from "../app-root/remember.ts";
 import { CodeEditor } from "../editor/client/CodeEditor.tsx";
-import { languageForFile } from "../editor/client/languages.ts";
+import { isMarkdownDocument, languageForFile } from "../editor/client/languages.ts";
+import { MarkdownDocument, MarkdownModeSwitch, useMarkdownMode } from "../editor/client/MarkdownDocument.tsx";
 import type { ConfigEditorFile, ConfigPlace } from "./configFiles.ts";
 
 const ignore = (): void => undefined;
@@ -16,6 +17,7 @@ export function BuiltinView({
   file,
   workspaces,
   onCopy,
+  onOpenPath,
   hiddenBy,
   back,
 }: {
@@ -23,16 +25,21 @@ export function BuiltinView({
   /** The places a copy can go. */
   readonly workspaces: readonly ConfigPlace[];
   readonly onCopy: (to: ConfigPlace) => void;
+  /** Open another shipped file: where a link in this one leads. */
+  readonly onOpenPath: (path: string) => void;
   /** The workspace files that hide it, each opened by its link. */
   readonly hiddenBy: readonly { readonly label: string; readonly onOpen: () => void }[];
   /** The file it was opened from (a template whose block points to it). */
   readonly back: { readonly label: string; readonly onBack: () => void } | undefined;
 }): JSX.Element {
+  const mode = useMarkdownMode();
+  const document = isMarkdownDocument(file.path);
   const what = file.type === undefined ? "file" : CONFIG_FILE_LABELS[file.type];
   return (
     <>
       <PageChrome title={file.label ?? file.id} className="editor-chrome">
         <span className="spacer" />
+        {document && <MarkdownModeSwitch {...mode} />}
         {back && (
           <button type="button" onClick={back.onBack}>
             Back to {back.label}
@@ -63,14 +70,25 @@ export function BuiltinView({
         </p>
       )}
       <div className="file-editor-body">
-        <CodeEditor
-          fill
-          readOnly
-          language={languageForFile(file.path)}
-          value={file.text}
-          onChange={ignore}
-          remember={documentKey("config-file", `builtin/${file.path}`)}
-        />
+        {document ? (
+          <MarkdownDocument
+            {...mode}
+            readOnly
+            value={file.text}
+            onChange={ignore}
+            remember={documentKey("config-file", `builtin/${file.path}`)}
+            files={{ from: file.path, onOpen: onOpenPath }}
+          />
+        ) : (
+          <CodeEditor
+            fill
+            readOnly
+            language={languageForFile(file.path)}
+            value={file.text}
+            onChange={ignore}
+            remember={documentKey("config-file", `builtin/${file.path}`)}
+          />
+        )}
       </div>
     </>
   );

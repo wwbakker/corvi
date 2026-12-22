@@ -13,11 +13,12 @@ import { workflowStepFields } from "@corvi/change-workflow/fields";
 import type { ConfigFileType } from "@corvi/contracts/config-files";
 import { PromptEditor, ScriptEditor } from "../scripts-and-prompts/editors.tsx";
 import { FieldDocs } from "../app-root/ui/FieldDocs.tsx";
-import { EditorChrome } from "../app-root/ui/EditorChrome.tsx";
+import { EditorChrome, type WayBack } from "../app-root/ui/EditorChrome.tsx";
 import { FileEditor, type EditorFile } from "../app-root/ui/FileEditor.tsx";
 import { documentKey } from "../app-root/remember.ts";
 import { CodeEditor } from "../editor/client/CodeEditor.tsx";
-import { languageForFile } from "../editor/client/languages.ts";
+import { isMarkdownDocument, languageForFile } from "../editor/client/languages.ts";
+import { MarkdownDocument, MarkdownModeSwitch, useMarkdownMode } from "../editor/client/MarkdownDocument.tsx";
 import { HarnessProfileEditor } from "../harnesses/HarnessProfileEditor.tsx";
 import { ContainerProfileEditor } from "../terminals/ContainerProfileEditor.tsx";
 import { ProfileEditor } from "../subagents/ProfileEditor.tsx";
@@ -39,7 +40,9 @@ export type ConfigEditorProps = {
   /** Absent where the host deletes the file itself. */
   readonly onDelete?: () => void;
   readonly onOpen: (file: ConfigEditorFile) => void;
-  readonly back: { readonly label: string; readonly onBack: () => void } | undefined;
+  /** Open the file at a path of the same place: where a link in the document leads. */
+  readonly onOpenPath: (path: string) => void;
+  readonly back: WayBack | undefined;
   /** The host shows the file's path already (the Files tab's heading): the editor does not repeat it. */
   readonly pathShown?: boolean;
 };
@@ -98,7 +101,7 @@ function SkillEditor(props: ConfigEditorProps): JSX.Element {
   );
 }
 
-/** Any other file: its text, in the language its name says. */
+/** Any other file: its text, in the language its name says, and a Markdown one also as it reads. */
 export function TextEditor({
   file,
   draft,
@@ -108,31 +111,48 @@ export function TextEditor({
   onSave,
   onCancel,
   onDelete,
+  onOpenPath,
+  back,
   pathShown = false,
 }: ConfigEditorProps): JSX.Element {
+  const mode = useMarkdownMode();
+  const document = isMarkdownDocument(file.path);
   return (
     <>
       <EditorChrome
         title={file.path.slice(file.path.lastIndexOf("/") + 1)}
         notice={notice}
         saving={saving}
+        back={back}
         onCancel={onCancel}
         onSave={onSave}
         {...(onDelete === undefined ? {} : { onDelete })}
-      />
+      >
+        {document && <MarkdownModeSwitch {...mode} />}
+      </EditorChrome>
       {!pathShown && (
         <p className="hint">
           <code>{file.path}</code>
         </p>
       )}
       <div className="file-editor-body">
-        <CodeEditor
-          fill
-          language={languageForFile(file.path)}
-          value={draft}
-          onChange={onDraft}
-          remember={documentKey("config-file", file.path)}
-        />
+        {document ? (
+          <MarkdownDocument
+            {...mode}
+            value={draft}
+            onChange={onDraft}
+            remember={documentKey("config-file", file.path)}
+            files={{ from: file.path, onOpen: onOpenPath }}
+          />
+        ) : (
+          <CodeEditor
+            fill
+            language={languageForFile(file.path)}
+            value={draft}
+            onChange={onDraft}
+            remember={documentKey("config-file", file.path)}
+          />
+        )}
       </div>
     </>
   );

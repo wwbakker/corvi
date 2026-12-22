@@ -515,6 +515,18 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
+    // The plan as it reads: the switch above its editor. The choice is a cookie, and each surface
+    // has a page context of its own.
+    name: "change-plan-view",
+    route: changeRoute("plan"),
+    ready: ".plan-page .plan-toolbar .view-switch",
+    scroll: [".markdown-view"],
+    setup: async (page: Page): Promise<void> => {
+      await page.locator(".plan-toolbar .view-switch button", { hasText: "View" }).click();
+      await page.waitForSelector(".plan-page .markdown-view > *");
+    },
+  },
+  {
     // The change's workflow: the fixture attaches the built-in feature template, so the canvas
     // shows its three steps, the pointer on the first, and the history's start.
     name: "change-workflow",

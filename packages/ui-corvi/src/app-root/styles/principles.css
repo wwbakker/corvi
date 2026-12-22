@@ -242,7 +242,7 @@ span.principles-twisty {
     flex-direction: column;
   }
   .file-editor-body:has(> .field-docs):has(> .principles-tree:not(.collapsed))
-    > :is(.md-editor, .field-form) {
+    > :is(.markdown-document, .field-form) {
     min-height: 200px;
   }
   .file-editor-body:has(> .field-docs) > .principles-tree:not(.collapsed) {
@@ -266,7 +266,7 @@ span.principles-twisty {
   .file-editor-body:has(> .principles-tree:not(.collapsed)) {
     flex-direction: column;
   }
-  .file-editor-body:has(> .principles-tree:not(.collapsed)) > :is(.md-editor, .field-form) {
+  .file-editor-body:has(> .principles-tree:not(.collapsed)) > :is(.markdown-document, .field-form) {
     min-height: 200px;
   }
   .file-editor-body > .principles-tree:not(.collapsed) {

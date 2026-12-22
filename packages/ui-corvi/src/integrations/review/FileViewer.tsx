@@ -16,7 +16,12 @@ import {
 } from "../../app-root/sources/sources.ts";
 import { documentKey } from "../../app-root/remember.ts";
 import { CodeEditor } from "../../editor/client/CodeEditor.tsx";
-import { languageForFile } from "../../editor/client/languages.ts";
+import { isMarkdownDocument, languageForFile } from "../../editor/client/languages.ts";
+import {
+  MarkdownDocument,
+  MarkdownModeSwitch,
+  useMarkdownMode,
+} from "../../editor/client/MarkdownDocument.tsx";
 import { useSavedText } from "../../editor/client/useSavedText.ts";
 import { DeleteDialog } from "./DeleteDialog.tsx";
 import { NameField } from "./NameField.tsx";
@@ -345,6 +350,11 @@ function TextFile({
           throw e;
         }),
   });
+  const mode = useMarkdownMode(flush);
+  const remember = documentKey(`file@${availability.generation}:${repo ?? ""}:${file}`, key);
+  // A typed file's editor has its own views, unless the file is only a record here.
+  const typed = place !== undefined && !locked ? place : undefined;
+  const document = typed === undefined && isMarkdownDocument(file);
   return (
     <div className="viewer text">
       <div className="viewer-heading-row">
@@ -353,6 +363,7 @@ function TextFile({
         <span className="summary">
           {readOnly ? "read-only" : blocked ? "unavailable" : saved ? "" : "unsaved"}
         </span>
+        {document && <MarkdownModeSwitch {...mode} />}
       </div>
       {stale && (
         <div className="stale-banner">
@@ -365,9 +376,9 @@ function TextFile({
           </button>
         </div>
       )}
-      {place !== undefined && !locked ? (
+      {typed !== undefined ? (
         <TypedEditor
-          place={place}
+          place={typed}
           file={file}
           text={text}
           change={change}
@@ -375,13 +386,23 @@ function TextFile({
           reload={reload}
           open={onOpen}
         />
+      ) : document ? (
+        <MarkdownDocument
+          {...mode}
+          value={text}
+          readOnly={locked}
+          remember={remember}
+          files={{ from: file, onOpen }}
+          onChange={change}
+          onBlur={flush}
+        />
       ) : (
         <CodeEditor
           fill
           language={language}
           value={text}
           readOnly={locked}
-          remember={documentKey(`file@${availability.generation}:${repo ?? ""}:${file}`, key)}
+          remember={remember}
           onChange={change}
           onBlur={flush}
         />
@@ -430,6 +451,10 @@ function TypedEditor({
           }
           flush();
           open(next.path);
+        }}
+        onOpenPath={(path) => {
+          flush();
+          open(path);
         }}
         back={undefined}
         pathShown

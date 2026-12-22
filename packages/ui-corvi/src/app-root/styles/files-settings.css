@@ -118,7 +118,7 @@
   .file-editor-body {
     flex-direction: column;
   }
-  .file-editor-body > .md-editor {
+  .file-editor-body > :is(.md-editor, .markdown-document) {
     min-height: 160px;
   }
   .file-editor-body > .field-docs {
@@ -314,12 +314,12 @@
   gap: 16px;
 }
 
-.file-editor-body > .md-editor {
+.file-editor-body > :is(.md-editor, .markdown-document) {
   flex: 1;
   min-width: 0;
 }
 
-/* The editor's Form | Text switch: two buttons that read as one control, the view in use lit. */
+/* A document's switch between its views (Form | Text | View, Edit | View): buttons that read as one control, the view in use lit. */
 .view-switch {
   display: inline-flex;
 }
@@ -331,6 +331,8 @@
 }
 .view-switch button:last-child {
   border-radius: 0 6px 6px 0;
+}
+.view-switch button + button {
   margin-left: -1px;
 }
 .view-switch button[aria-pressed="true"] {

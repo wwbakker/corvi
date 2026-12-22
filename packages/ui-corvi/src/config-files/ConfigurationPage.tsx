@@ -178,6 +178,11 @@ export function ConfigurationPage({
     [openFile, openEntry],
   );
   const back = trail.at(-1);
+  // A link in the open document: beside it, in its own place, with the way back to it.
+  const openPath = (path: string): void => {
+    if (open === null) return;
+    void file.follow(editorFileOf(open.file.place, path, ""), "open", [...trail, open.file]);
+  };
   const tree = useCollapsiblePane(TREE_PANE_KEY);
   const panes = useRef<HTMLDivElement>(null);
   const edge = useResizeEdge({
@@ -291,6 +296,7 @@ export function ConfigurationPage({
               file={shown ?? open.file}
               workspaces={places.filter((one) => one.source === "workspace")}
               onCopy={copyOpen}
+              onOpenPath={openPath}
               hiddenBy={hidersOf(places, indexes, (shown ?? open.file).key).map((one) => ({
                 label: `${one.place.label}: ${one.path}`,
                 onOpen: () => file.show(one.place, one.path),
@@ -337,6 +343,7 @@ export function ConfigurationPage({
                 onCancel={file.cancel}
                 onDelete={file.remove}
                 onOpen={(next) => void file.follow(next, "open", [...trail, open.file])}
+                onOpenPath={openPath}
                 back={
                   back === undefined
                     ? undefined
