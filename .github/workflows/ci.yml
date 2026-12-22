@@ -111,13 +111,16 @@ jobs:
     # Linux has no such helper. It runs on every change: the test boots the whole server, so almost any
     # change selects it. It records no timings: the shards balance by Linux's.
     # With it run fileApiCase.test.ts, renames by case alone, on a case-insensitive file system; and the
-    # Claude plugin's process lookups, which read `/proc` on Linux and ask `ps` here.
+    # Claude plugin's process lookups, which read `/proc` on Linux and ask `ps` here; and a remote
+    # worker, whose checkouts are packed by macOS's own `tar` and whose temp directory is a link.
     runs-on: macos-latest
     # The Electron binary is downloaded first, as in `test`; ten is the budget before a hang is a
     # failure.
     timeout-minutes: 10
     env:
       CORVI_TEST_SERIAL: "1"
+      # macOS's own bash is 3.2, which takes the marks around a pasted script as text.
+      CORVI_TEST_SHELL: /bin/zsh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -134,6 +137,8 @@ jobs:
           apps/server/test/fileApiCase.test.ts
           integrations/claude/test/processes.test.ts
           integrations/claude/test/children.test.ts
+          packages/workers/test/remote.test.ts
+          tests/integration/app/remoteWorker.test.ts
 
   e2e-plan:
     # The timings both e2e shards split by, read once: CI's newest merged copy from the cache (a

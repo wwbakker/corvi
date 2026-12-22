@@ -67,7 +67,13 @@ export const packDirectory = async (
         ? ["."]
         : content.names.filter((name) => existsSync(join(dir, name)));
   // Named on its input, NUL-separated: a file's name is whatever git allows.
-  const tar = spawn("tar", ["-cf", "-", "--null", "-T", "-"], { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
+  const tar = spawn("tar", ["-cf", "-", "--null", "-T", "-"], {
+    cwd: dir,
+    stdio: ["pipe", "pipe", "pipe"],
+    // On macOS `tar` packs a file's extended attributes as a file beside it (`._name`), which any other
+    // machine unpacks as a file of the checkout. This tells it not to; no other `tar` reads it.
+    env: { ...process.env, COPYFILE_DISABLE: "1" },
+  });
   let stderr = "";
   tar.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
   const ended = new Promise<void>((resolve, reject) => {

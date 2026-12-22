@@ -13,9 +13,19 @@ test("a directory is rewritten where it is named whole, never as the start of an
   expect(rewrite("/bin:/changes/fix/bin:/usr/bin")).toBe("/bin:/w/fix/bin:/usr/bin");
   expect(rewrite('{"dir":"/changes/fix"}')).toBe('{"dir":"/w/fix"}');
   expect(rewrite("--git-dir=/changes/fix/.git")).toBe("--git-dir=/w/fix/.git");
+  // In prose, as a prompt or a workflow step says it.
+  expect(rewrite("Work in /changes/fix. The plan is `/changes/fix/PLAN.md`, in `/changes/fix`.")).toBe(
+    "Work in /w/fix. The plan is `/w/fix/PLAN.md`, in `/w/fix`.",
+  );
   // Another change whose name starts the same is another directory.
   expect(rewrite("/changes/fix-2/app")).toBe("/changes/fix-2/app");
   expect(rewrite("/changes/fix.bak")).toBe("/changes/fix.bak");
+  // And so is one that ends the same; a flag or a scheme in front is not part of the path.
+  expect(rewrite("/backup/changes/fix/app")).toBe("/backup/changes/fix/app");
+  expect(rewrite("https://example.com/changes/fix")).toBe("https://example.com/changes/fix");
+  expect(rewrite("http://localhost:8080/changes/fix")).toBe("http://localhost:8080/changes/fix");
+  expect(rewrite("cc -I/changes/fix/include")).toBe("cc -I/w/fix/include");
+  expect(rewrite("file:///changes/fix/a.html")).toBe("file:///w/fix/a.html");
   // The directory's own characters are not a pattern, and neither is what replaces it.
   expect(withDirectory("/a/b+c (1)/x", "/a/b+c (1)", "/w/$&")).toBe("/w/$&/x");
 });

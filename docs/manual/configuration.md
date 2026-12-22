@@ -798,10 +798,13 @@ alone. One removed is built again, from the start, the next time a container ask
 
 Another machine can run a change's agents, shells and scripts: a Mac for an iOS build, a bigger machine for
 a long test run. It needs a checkout of Corvi (the same commit as the server's), Node 24, git and
-`tar`, and it must be able to reach the server's address. It opens no port of its own.
+`tar` (it does not start without them), and it must be able to reach the server's address. It opens
+no port of its own.
 
 1. On **Settings › Workers**, choose **Add a worker**. The page shows two commands with a code in
-   them; the code works once and expires after a few minutes.
+   them; the code works once and expires after a few minutes. In the app, the address in them is the
+   one [published to your tailnet](install.md#remote-access); with none published, put in one that the
+   other machine can reach.
 2. On the other machine, in the checkout, run them:
 
    ```sh
@@ -821,25 +824,32 @@ workers a selector matches, one that can run the session comes first, then the o
 are on, then one whose [pool](#worker-pools) has room, then this machine, then the others by name.
 
 To keep a worker running, start it from the service manager of its machine. With systemd
-(`~/.config/systemd/user/corvi-worker.service`, then `systemctl --user enable --now corvi-worker`):
+(`~/.config/systemd/user/corvi-worker.service`, then `systemctl --user enable --now corvi-worker`;
+`loginctl enable-linger` keeps it running while you are not logged in):
 
 ```ini
 [Unit]
 Description=Corvi worker
-After=network-online.target
 
 [Service]
 WorkingDirectory=%h/corvi
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=%h/corvi/apps/worker/bin/corvi-worker start --label os=linux
 Restart=always
 RestartSec=5
+KillMode=process
 
 [Install]
 WantedBy=default.target
 ```
 
+`KillMode=process` leaves the sessions running when the service stops or restarts; without it systemd
+ends them too. systemd then logs that it found left-over processes: those are the sessions.
+
 With launchd (`~/Library/LaunchAgents/dev.corvi.worker.plist`, then
-`launchctl load ~/Library/LaunchAgents/dev.corvi.worker.plist`):
+`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.corvi.worker.plist`; `launchctl bootout
+gui/$(id -u)/dev.corvi.worker` stops it; `AbandonProcessGroup` is there for the sessions, as
+`KillMode` is above):
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -848,6 +858,10 @@ With launchd (`~/Library/LaunchAgents/dev.corvi.worker.plist`, then
 <dict>
   <key>Label</key><string>dev.corvi.worker</string>
   <key>WorkingDirectory</key><string>/Users/you/corvi</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
   <key>ProgramArguments</key>
   <array>
     <string>/Users/you/corvi/apps/worker/bin/corvi-worker</string>
@@ -855,9 +869,13 @@ With launchd (`~/Library/LaunchAgents/dev.corvi.worker.plist`, then
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>AbandonProcessGroup</key><true/>
 </dict>
 </plist>
 ```
+
+A service does not read your shell's start-up files: its `PATH` is the one in the unit. It has to have
+the directories of Node, git and the agent programs, and the sessions there start with it.
 
 **Where the files are.** A change's checkouts live on one machine at a time, their *home*. When a
 session is opened on another worker, the checkouts are copied there first (as git sees them:
@@ -865,7 +883,8 @@ tracked and untracked files and `.git`, never what git ignores), and every later
 change runs there. While they are away, the review, the file tree, and reading and saving a file
 in the page show the files on the worker; creating, moving and deleting files from the page are
 refused. When the last session there ends, the checkouts come back to the server by themselves, and
-another worker can go on from them. A session asked for on another machine while one still runs on
+another worker can go on from them. A return that fails is tried again, at first after a few seconds
+and then up to a minute apart. A session asked for on another machine while one still runs on
 the home is refused: end it first. Only **clone** checkouts can move. Dependencies and build output
 do not travel, and no setup script runs there by itself: run the change's own
 (`corvi script run <key> --worker mac`) when the worker needs it.
@@ -886,7 +905,8 @@ stop them on that machine.
 
 **An agent there runs as it does here.** An agent or subagent opened on a worker of another machine
 gets the server machine's login and your own settings, copied into a directory under the worker's
-root; the worker machine's own login is never used. The program itself must be installed there. The
+root; the worker machine's own login is never used. The program itself must be installed there: a subagent
+whose program is not on the worker's `PATH` is refused. The
 change's earlier conversations go with it and what is said there comes back with the checkouts, so
 a session is resumed on whichever machine the change is on (Antigravity's are not, see below). The copy on the worker is removed when
 the checkouts return.
@@ -921,9 +941,6 @@ the carried one.
 What a worker on another machine does not do yet:
 
 - **Containers.** A container on a worker of another machine is refused.
-- **Paths in a script's text.** `{checkout}` and the other paths a script or prompt is rendered
-  with name the server's directories. In a session there, use `$CORVI_CHANGE_DIR`, which is the
-  worker's.
 - **Ports.** A port a session listens on there is not forwarded to the server's machine.
 - A worker is trusted like a pane on the server's machine: a session there can ask Corvi's API for
   what any pane may ask (not who is paired, and not the workers), and the machine reads every file

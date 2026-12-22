@@ -111,7 +111,8 @@ const listed = async (): Promise<WorkersResponseDto["workers"]> =>
   ((await (await fetch(`${url}/api/workers`)).json()) as WorkersResponseDto).workers;
 
 beforeAll(async () => {
-  tmp = await testTempDir("remote-worker");
+  // As it really is, which is how a worker names its own: the temp base is a link on macOS.
+  tmp = await realpath(await testTempDir("remote-worker"));
   // A home of its own: some programs' state is found from it alone, and the user's is never carried.
   await mkdir(join(tmp, "home"));
   // And a directory of programs of its own, first on its PATH, for a test to put a stand-in in.
@@ -877,3 +878,278 @@ test("a program that is asked for its login has it followed while away, and one 
     await rm(database, { force: true });
   }
 }, 300_000);
+
+test("a worker does not start without the programs a checkout is moved with", async () => {
+  const state = join(tmp, "worker-unfit");
+  await mkdir(join(state, "bin"), { recursive: true });
+  await writeFile(join(state, "worker.json"), JSON.stringify({ url, token: "none" }));
+  await symlink(Bun.which("tar")!, join(state, "bin", "tar"));
+  const [node, ...args] = workerCommand(state, "start");
+  const started = Bun.spawnSync([Bun.which(node!)!, ...args], { env: { PATH: join(state, "bin") } });
+  expect(started.exitCode).toBe(1);
+  expect(started.stderr.toString()).toContain("this worker needs git, not found on its PATH");
+}, 60_000);
+
+/** Where a change's checkouts are, by the change's record: a worker's id, or undefined for here. */
+const homeOf = async (id: string): Promise<string | undefined> =>
+  ((await (await fetch(`${url}/api/changes/${id}`)).json()) as { checkouts: { home?: string }[] })
+    .checkouts[0]?.home;
+
+const openShell = (id: string, worker: string): Promise<Response> =>
+  post(`/api/changes/${id}/terminal/windows`, { action: "new", runner: { worker } });
+
+const activeOf = async (opened: Response): Promise<string> => {
+  const said = await opened.text();
+  expect({ ok: opened.ok, said }).toMatchObject({ ok: true });
+  return (JSON.parse(said) as { id: string; active: boolean }[]).find((window) => window.active)!.id;
+};
+
+/** What runs in a change's directory on a worker, as its own host says. */
+const aliveIn = async (id: string, worker: Paired): Promise<number> => {
+  const host = await hostOf(worker);
+  const there = join(worker.state, "changes", id);
+  const alive = (await host.list()).filter((entry) => entry.alive && entry.cwd.startsWith(there));
+  host.close();
+  return alive.length;
+};
+
+/** A worker whose `tar`, which every copy there goes through, a test can stop in the middle of one
+ * copy or make fail: the order two things happen in is then the test's, without a sleep. */
+const gatedTar = async (
+  worker: Paired,
+): Promise<{
+  /** Stop the next copy in a directory that has `where` in it: `-cf` leaves the worker, `-xf`
+   * arrives. Answers when it is stopped; `release` lets it go on. */
+  readonly hold: (direction: "-cf" | "-xf", where: string) => Promise<void>;
+  readonly held: () => Promise<void>;
+  readonly release: () => Promise<void>;
+  /** Have every copy that leaves fail, or none. */
+  readonly fail: (failing: boolean) => Promise<void>;
+  readonly failures: () => Promise<number>;
+}> => {
+  const at = (name: string): string => join(worker.state, `tar-${name}`);
+  await program(join(worker.state, "bin"), "tar", [
+    "#!/bin/sh",
+    `if [ "$1" = -cf ] && [ -f '${at("fail")}' ]; then echo failed >> '${at("failed")}'; echo "no copy today" >&2; exit 1; fi`,
+    `if [ -f '${at("hold")}' ]; then`,
+    `  read -r direction where < '${at("hold")}'`,
+    '  if [ "$1" = "$direction" ]; then case "$PWD" in *"$where"*)',
+    `    : > '${at("held")}'`,
+    `    while [ -f '${at("hold")}' ]; do sleep 0.05; done ;;`,
+    "  esac; fi",
+    "fi",
+    `exec '${Bun.which("tar")}' "$@"`,
+  ]);
+  return {
+    hold: async (direction, where) => {
+      await rm(at("held"), { force: true });
+      await writeFile(at("hold"), `${direction} ${where}\n`);
+    },
+    held: () => waitFor("a copy to be stopped", async () => existsSync(at("held")), 30_000),
+    release: () => rm(at("hold"), { force: true }),
+    fail: async (failing) => {
+      if (failing) await writeFile(at("fail"), "");
+      else await rm(at("fail"), { force: true });
+    },
+    failures: async () =>
+      (await readFile(at("failed"), "utf8").catch(() => "")).split("\n").filter(Boolean).length,
+  };
+};
+
+test("a session asked for while the checkouts are being taken back waits for them, and loses nothing", async () => {
+  const id = "PROJ-RETURNING";
+  await changeOf(id);
+  const slow = await pair("slow");
+  const tar = await gatedTar(slow);
+  dial(slow, "os=slow");
+  await connected("slow");
+  const there = join(slow.state, "changes", id);
+  const work = join(`${id}-repo`, "work.txt");
+
+  const first = await activeOf(await openShell(id, "slow"));
+  const host = await hostOf(slow);
+  await tar.hold("-cf", id);
+  await host.write(first, `echo done-there > ${work}; exit\n`);
+  // The first session ended, and its files are on their way back.
+  await tar.held();
+  let answered = false;
+  const second = openShell(id, "slow").finally(() => (answered = true));
+  // Room for the session to open in the copy that is being taken away, which it must not.
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  expect(answered).toBe(false);
+  await tar.release();
+
+  const session = await activeOf(await second);
+  expect(await homeOf(id)).toBe(slow.id);
+  expect(await readFile(join(there, work), "utf8")).toBe("done-there\n");
+  await host.write(session, `cat ${work} > seen.out; exit\n`);
+  await waitFor("the checkouts to come back", async () => (await homeOf(id)) === undefined, 30_000);
+  host.close();
+  expect(await readFile(join(tmp, "changes", id, work), "utf8")).toBe("done-there\n");
+}, 120_000);
+
+test("two sessions asked for at once on two workers: one opens, and the files are in one place", async () => {
+  const id = "PROJ-BOTH";
+  await changeOf(id);
+  const names = ["one", "two"] as const;
+  const pairs = [await pair("one"), await pair("two")];
+  for (const worker of pairs) {
+    dial(worker);
+    await connected(worker.name);
+  }
+  const answers = await Promise.all(names.map((name) => openShell(id, name)));
+  expect(answers.map((answer) => answer.ok).sort()).toEqual([false, true]);
+  const won = answers.findIndex((answer) => answer.ok);
+  expect(await answers[1 - won]!.text()).toContain("still runs");
+  expect(await homeOf(id)).toBe(pairs[won]!.id);
+  expect(existsSync(join(pairs[won]!.state, "changes", id))).toBe(true);
+  expect(existsSync(join(pairs[1 - won]!.state, "changes", id))).toBe(false);
+  expect(await aliveIn(id, pairs[1 - won]!)).toBe(0);
+}, 120_000);
+
+test("an agent being opened on a worker is refused when the change leaves it meanwhile", async () => {
+  const going = await pair("going");
+  const tar = await gatedTar(going);
+  await program(join(going.state, "bin"), "claude", ["#!/bin/sh", "read line"]);
+  dial(going, "os=going");
+  await connected("going");
+  const ways: readonly (readonly [string, (id: string) => Promise<Response>])[] = [
+    ["PROJ-GIVEN-UP", () => post(`/api/workers/${going.id}/give-up`, {})],
+    ["PROJ-CANCELLED", (id) => post(`/api/changes/${id}/cancel`, { force: true })],
+  ];
+  for (const [id, leave] of ways) {
+    await changeOf(id);
+    // The checkouts are there by the time the agent's own state is copied.
+    await tar.hold("-xf", ".delivered/agents");
+    const opening = post(`/api/changes/${id}/harness-window`, {
+      harnessProfile: "builtin:claude",
+      runner: { worker: "going" },
+    });
+    await tar.held();
+    expect(await homeOf(id)).toBe(going.id);
+    const left = leave(id);
+    // Room for the request to arrive and take the next turn: nothing says that it waits.
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await tar.release();
+    const opened = await opening;
+    expect((await left).ok).toBe(true);
+    expect({ id, ok: opened.ok, alive: await aliveIn(id, going) }).toEqual({ id, ok: false, alive: 0 });
+  }
+}, 180_000);
+
+test("a worker whose state is behind a link names its directories as they really are", async () => {
+  const id = "PROJ-LINKED";
+  await changeOf(id);
+  await mkdir(join(tmp, "really"));
+  await symlink(join(tmp, "really"), join(tmp, "worker-linked"));
+  const linked = await pair("linked");
+  dial(linked, "os=linked");
+  await connected("linked");
+  const session = await activeOf(await openShell(id, "linked"));
+  const host = await hostOf(linked);
+  expect((await host.list()).find((entry) => entry.id === session)?.cwd).toBe(
+    join(tmp, "really", "changes", id),
+  );
+  // What git says there is said here as this machine's.
+  await host.write(session, `cd ${id}-repo && echo changed > README.md && touch ../changed\n`);
+  await waitFor("the edit", async () => existsSync(join(tmp, "really", "changes", id, "changed")));
+  const repo = encodeURIComponent(join(tmp, `${id}-repo`));
+  const local = await fetch(`${url}/api/ext/review/changes/${id}/local?path=${repo}`);
+  const said = JSON.stringify(await local.json());
+  expect(said).toContain("README.md");
+  expect(said).not.toContain(join(tmp, "really"));
+  await host.write(session, "exit\n");
+  host.close();
+  await waitFor("the checkouts to come back", async () => (await homeOf(id)) === undefined, 30_000);
+}, 120_000);
+
+test("a return that fails is tried again until it succeeds, with what was done there", async () => {
+  const id = "PROJ-STUCK";
+  await changeOf(id);
+  const stuck = await pair("stuck");
+  const tar = await gatedTar(stuck);
+  dial(stuck, "os=stuck");
+  await connected("stuck");
+  const work = join(`${id}-repo`, "work.txt");
+  const session = await activeOf(await openShell(id, "stuck"));
+  await tar.fail(true);
+  const host = await hostOf(stuck);
+  await host.write(session, `echo kept > ${work}; exit\n`);
+  host.close();
+  await waitFor("two tries to fail", async () => (await tar.failures()) >= 2, 45_000);
+  expect(await homeOf(id)).toBe(stuck.id);
+  await tar.fail(false);
+  await waitFor("the checkouts to come back", async () => (await homeOf(id)) === undefined, 45_000);
+  expect(await readFile(join(tmp, "changes", id, work), "utf8")).toBe("kept\n");
+}, 150_000);
+
+test("a subagent is refused on a worker without its program, and what it reads there names that machine's paths", async () => {
+  const id = "PROJ-PATHS";
+  const { here } = await changeOf(id);
+  const bare = await pair("bare");
+  // Only the programs named here are on its PATH: an agent of whoever runs the suite may be installed
+  // anywhere, beside their node or among the system's.
+  await mkdir(join(bare.state, "bin"), { recursive: true });
+  for (const name of ["node", "git", "tar", "sh", "bash", "ps", "touch", "cat"])
+    await symlink(Bun.which(name)!, join(bare.state, "bin", name));
+  dialWith(bare, { PATH: join(bare.state, "bin") }, "os=bare");
+  await connected("bare");
+  const there = join(bare.state, "changes", id);
+  const repo = `${id}-repo`;
+  const workspaceFile = async (file: string, content: string): Promise<void> => {
+    const written = await post("/api/files/create", {
+      root: { _tag: "workspace", workspace: "default" },
+      file,
+      content,
+    });
+    expect({ file, status: written.status }).toEqual({ file, status: 200 });
+  };
+  await workspaceFile(
+    "subagents/reader.subagent.md",
+    "---\nlabel: Reader\nharness: pi\n---\nRead {plan} in {dir}.\n",
+  );
+  await workspaceFile(
+    "scripts/where.script.md",
+    `---\nlabel: Where\ntarget: active\n---\ncd {checkout}/${repo} && pwd > where.out\n`,
+  );
+  const create = (): Promise<Response> =>
+    post(`/api/changes/${id}/subagents`, { profile: "workspace:reader", runner: { worker: "bare" } });
+
+  // Refused by name, before anything moves; nothing of it is left.
+  const refused = await create();
+  expect(refused.ok).toBe(false);
+  expect(((await refused.json()) as { error: string }).error).toContain(
+    '`pi` is not on the PATH of the worker "bare"',
+  );
+  const left = (await (await fetch(`${url}/api/changes/${id}/subagents`)).json()) as { instances: unknown[] };
+  expect(left.instances).toEqual([]);
+  expect(await homeOf(id)).toBeUndefined();
+
+  // With the program there it opens, and the message it asks for is about its own machine.
+  await program(join(bare.state, "bin"), "pi", ["#!/bin/sh", "touch ready", "read line"]);
+  const made = await create();
+  const said = await made.text();
+  expect({ ok: made.ok, said }).toMatchObject({ ok: true });
+  const subagent = (JSON.parse(said) as { id: string }).id;
+  const next = await fetch(`${url}/api/changes/${id}/subagents/${subagent}/next`);
+  expect(((await next.json()) as { message: { body: string } }).message.body).toBe(
+    `Read ${there}/PLAN.md in ${there}.`,
+  );
+  // Kept as it was written: the record is this machine's.
+  const kept = await (await fetch(`${url}/api/changes/${id}/subagents/${subagent}`)).text();
+  expect(kept).toContain(`Read ${join(tmp, "changes", id)}/PLAN.md`);
+
+  // A script typed into a shell there goes to that machine's clone.
+  const shell = await activeOf(await openShell(id, "bare"));
+  const ran = await post(`/api/changes/${id}/scripts`, { key: "workspace:where", window: shell });
+  expect({ ok: ran.ok, said: await ran.text() }).toMatchObject({ ok: true });
+  await waitFor("the script to run there", async () => existsSync(join(there, repo, "where.out")), 30_000);
+  expect((await readFile(join(there, repo, "where.out"), "utf8")).trim()).toBe(join(there, repo));
+
+  // And so does a step of the change's workflow.
+  const attached = await post(`/api/changes/${id}/workflow/attach`, { template: "feature" });
+  expect({ ok: attached.ok, said: await attached.text() }).toMatchObject({ ok: true });
+  const step = await (await fetch(`${url}/api/changes/${id}/workflow/guide?part=step`)).text();
+  expect(step).toContain(`${there}/PLAN.md`);
+  expect(step).not.toContain(here);
+}, 150_000);

@@ -7,6 +7,7 @@
  * `--state <dir>` names where the worker keeps its pairing, its host's socket and the changes
  * placed on it (default `$XDG_STATE_HOME/corvi-worker`, or `~/.local/state/corvi-worker`).
  */
+import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
@@ -35,6 +36,13 @@ const stateDir =
   optionOf("--state") ??
   join(process.env.XDG_STATE_HOME ?? join(homedir(), ".local", "state"), "corvi-worker");
 const pairingFile = join(stateDir, "worker.json");
+
+/** What every move of a checkout needs here: without one of them a change's files could be brought to
+ * this machine and never leave it. Asked by running it: macOS has a `git` that only offers to
+ * install one. */
+const NEEDED = ["git", "tar"];
+const missing = (): readonly string[] =>
+  NEEDED.filter((program) => spawnSync(program, ["--version"], { stdio: "ignore" }).status !== 0);
 
 const fail = (message: string): never => {
   console.error(message);
@@ -71,6 +79,11 @@ if (command === "pair") {
 } else if (command === "start") {
   if (!existsSync(pairingFile))
     fail(`this worker is not paired yet: corvi-worker pair <url> <code>\n(${pairingFile})`);
+  const without = missing();
+  if (without.length > 0)
+    fail(
+      `this worker needs ${without.join(" and ")}, not found on its PATH (${process.env.PATH ?? "unset"}): install it, or start the worker with a PATH that has it`,
+    );
   const pairing = JSON.parse(readFileSync(pairingFile, "utf8")) as {
     url: string;
     token: string;

@@ -105,7 +105,13 @@ export type RunSessions = {
     command: string,
     options: NewWindowOptions,
   ) => Effect.Effect<string, CommandFailure>;
-  readonly pastePromptTo: (window: string, text: string) => Effect.Effect<void, CommandFailure>;
+  /** Paste into a window of the change. The text names this server's paths; where the window runs
+   * on another machine, they are that machine's by the time it is pasted. */
+  readonly pastePromptTo: (
+    changeId: string,
+    window: string,
+    text: string,
+  ) => Effect.Effect<void, CommandFailure>;
   readonly submit: (window: string) => Effect.Effect<void, CommandFailure>;
 };
 
@@ -144,7 +150,7 @@ export const deliverPrompt = (
           agent: "agent",
           ...harnessOptions(context),
         });
-        yield* sessions.pastePromptTo(started, text);
+        yield* sessions.pastePromptTo(changeId, started, text);
         if (prompt.submit) yield* sessions.submit(started);
         return { submitted: prompt.submit, started: true, window: { id: started } };
       });
@@ -160,7 +166,7 @@ export const deliverPrompt = (
         ? yield* activeWindowFor("agent", candidates, context.explicitWindow)
         : selectTargetWindow(candidates, "agent", context.explicitWindow);
     if (target) {
-      yield* sessions.pastePromptTo(target.window, text);
+      yield* sessions.pastePromptTo(changeId, target.window, text);
       if (prompt.submit) yield* sessions.submit(target.window);
       return {
         submitted: prompt.submit,
@@ -219,7 +225,7 @@ export const deliverScript = (
         exitCode: 1,
       });
     const target = yield* activeWindowFor("plain", candidates, context.explicitWindow);
-    yield* sessions.pastePromptTo(target.window, text);
+    yield* sessions.pastePromptTo(changeId, target.window, text);
     yield* sessions.submit(target.window);
     return {
       submitted: true,

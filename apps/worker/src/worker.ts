@@ -12,7 +12,7 @@
  *   copies) and carries the calls this machine's sessions make to Corvi's API: `corvi` in a session
  *   reaches a socket of this process, and no session holds a credential of the server.
  */
-import { chmodSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
 import { join } from "node:path";
@@ -67,11 +67,13 @@ export const startWorker = async (options: WorkerOptions): Promise<WorkerHandle>
   const log = options.log ?? ((line: string) => console.log(line));
   const hostSocket = join(options.stateDir, "host.sock");
   const apiSocket = join(options.stateDir, "api.sock");
-  const root = join(options.stateDir, "changes");
   // The state is this user's alone: the token's file, and a socket that reaches the server's API.
   mkdirSync(options.stateDir, { recursive: true, mode: 0o700 });
   chmodSync(options.stateDir, 0o700);
-  mkdirSync(root, { recursive: true });
+  mkdirSync(join(options.stateDir, "changes"), { recursive: true });
+  // Where it really is, as git and the agents there name it: the server tells the two machines'
+  // paths apart by this one, and a link in the way (`/tmp` on macOS) would make it another.
+  const root = realpathSync(join(options.stateDir, "changes"));
 
   const buildId = hostBuildId();
   const started = await ensureHost({ socket: hostSocket, checkout: checkoutRoot, buildId });

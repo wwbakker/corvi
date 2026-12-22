@@ -65,10 +65,14 @@ const dirsOf = (home: RemoteHome): readonly string[] =>
   home.namedDir === undefined ? [home.serverDir] : [home.serverDir, home.namedDir];
 
 /** `text` with the directory `from`, wherever it is named whole, as `to`: `/changes/fix` in
- * `/changes/fix/app` and in a `PATH`, never in `/changes/fix-2`. */
+ * `/changes/fix/app`, in a `PATH` and at the end of a sentence, never in `/changes/fix-2`,
+ * `/changes/fix.bak` or `/backup/changes/fix`. */
 export const withDirectory = (text: string, from: string, to: string): string =>
   text.replace(
-    new RegExp(`${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[/:;,"'\\s=)\\]}])`, "g"),
+    new RegExp(
+      `(?<!/[\\w.-]+(?::\\d+)?)${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[/:;,"'\`\\s=)\\]}<>|&*]|\\.(?:\\s|$))`,
+      "g",
+    ),
     () => to,
   );
 
@@ -76,6 +80,14 @@ export const withDirectory = (text: string, from: string, to: string): string =>
  * its names here, is the worker's. */
 export const onHomeWorker = (home: RemoteHome, text: string): string =>
   dirsOf(home).reduce((said, dir) => withDirectory(said, dir, home.remoteDir), text);
+
+/** Text made here for a session of the change to read, as that session has to read it: every
+ * session runs where the checkouts are, so a path into the change is the worker's while they are
+ * away. Said as the text is handed over, not as it is made: opening a window may move them. */
+export const asOnHome = (changeId: string, text: string): string => {
+  const home = remoteHomeOf(changeId);
+  return home === undefined ? text : onHomeWorker(home, text);
+};
 
 /** A place in a clone that is away. */
 export type RemotePlace = {

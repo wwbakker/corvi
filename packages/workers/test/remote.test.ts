@@ -283,6 +283,23 @@ test("a checkout travels as git sees it: tracked, untracked and .git, never what
   expect(git(source, "log", "--format=%s", "-1")).toBe("on the worker\n");
 });
 
+test.skipIf(process.platform !== "darwin")(
+  "a file's extended attributes on macOS do not travel as a file of their own",
+  async () => {
+    const source = aCheckout("attributes");
+    execFileSync("xattr", ["-w", "com.example.note", "x", join(source, "src", "kept.txt")]);
+    const there = join(tmp, "attributes-there");
+    await receiveDirectory(there, { kind: "checkout" }, (take) =>
+      packDirectory(source, { kind: "checkout" }, async (chunk) => take(chunk)),
+    );
+    // Read as the archive's own names: `tar` on macOS folds the extra file back in as it unpacks.
+    const chunks: Uint8Array[] = [];
+    await packDirectory(source, { kind: "checkout" }, async (chunk) => void chunks.push(chunk));
+    expect(Buffer.concat(chunks).includes("._kept.txt")).toBe(false);
+    expect(readFileSync(join(there, "src", "kept.txt"), "utf8")).toBe("tracked\n");
+  },
+);
+
 test("an archive that does not arrive whole fails the unpacking, and says why", async () => {
   const root = join(tmp, "broken-root");
   mkdirSync(root, { recursive: true });

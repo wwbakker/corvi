@@ -128,6 +128,11 @@ test("the command puts Corvi's command line before the image's PATH and runs the
   // The worker's shell is not in the image: the image's own runs the same command.
   const said = await run(command);
   expect(said).toMatch(/^\S*(bash|sh) \/opt\/corvi\/apps\/cli-and-mcp\/bin:\/usr\/bin:\/bin$/);
+  // One by another path than this machine's (`/bin/zsh` on a Mac) is still the user's shell.
+  const elsewhere = await run(
+    containerCommand({ cliDir: "/opt/x", shell: "/no/such/sh", command: ["/no/such/sh", "-c", "echo $0"] }),
+  );
+  expect(elsewhere).toMatch(/\/sh$/);
   // Any other program is run as it was named, missing or not: nothing is swapped for an agent.
   const other = await run(
     containerCommand({ cliDir: "/opt/x", shell: "/no/such/shell", command: ["/bin/echo", "as", "named"] }),

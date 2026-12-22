@@ -46,6 +46,7 @@ import { changeOwner, ownerKey, sessionOwnerKey } from "../../terminals/server/o
 import { followLogins, removeAgentState, returnAgentState } from "./agentState.ts";
 import { setHomeBringer } from "./homes.ts";
 import { readHomes, remoteHomeOf, writeHomes, type RemoteHome } from "./homes.ts";
+import { returnTries } from "./returnTries.ts";
 
 /** How a move stands, for whoever watches it. */
 export type HandoverProgress = {
@@ -194,6 +195,9 @@ const toServer = async (change: Change, home: RemoteHome): Promise<void> => {
   await removeAgentState(change.id, home);
 };
 
+/** The returns that failed, and when each is tried again. */
+const returns = returnTries();
+
 const queued = new Map<string, Promise<unknown>>();
 
 /** One thing at a time for a change's home: deciding where it is, moving it, giving it up. What
@@ -218,6 +222,7 @@ export const moveHome = async (change: Change, worker: WorkerId): Promise<void> 
   if ((home?.worker ?? LOCAL_WORKER) === worker) return;
   try {
     if (home !== undefined) await toServer(change, home);
+    returns.forget(change.id);
     if (worker !== LOCAL_WORKER) await toWorker(change, worker);
   } finally {
     moving.delete(change.id);
@@ -259,6 +264,7 @@ export const giveUpWorker = async (worker: WorkerId): Promise<readonly string[]>
       if (workerConnected(worker)) await removeAgentState(changeId, home);
       const { [changeId]: _gone, ...rest } = all;
       writeHomes(rest);
+      returns.forget(changeId);
       await writeHomeInRecord(changeId, undefined);
       lost.push(changeId);
     });
@@ -270,8 +276,9 @@ export const giveUpWorker = async (worker: WorkerId): Promise<readonly string[]>
 const held = new Map<string, number>();
 
 /** Keep a change's checkouts where they are while a session is being opened for it; the answer
- * lets go. */
+ * lets go. What the session leaves is new to bring back, so a return that failed before starts over. */
 export const holdHome = (changeId: string): (() => void) => {
+  returns.forget(changeId);
   held.set(changeId, (held.get(changeId) ?? 0) + 1);
   let released = false;
   return () => {
@@ -286,7 +293,8 @@ export const holdHome = (changeId: string): (() => void) => {
 /** One look: every change whose checkouts are on a worker where no session of it runs any more
  * has them handed back to the server, so the server's copy is the current one again and any
  * worker can go on from it. A worker that is not connected is left: its sessions may live.
- * Whether one is idle is decided inside the change's turn, where no session can be opening. */
+ * Whether one is idle is decided inside the change's turn, where no session can be opening. One
+ * whose return failed is tried again after a pause that grows (`./returnTries.ts`). */
 export const returnIdleHomes = async (): Promise<void> => {
   for (const changeId of Object.keys(readHomes())) {
     if (held.has(changeId) || queued.has(changeId)) continue;
@@ -296,10 +304,15 @@ export const returnIdleHomes = async (): Promise<void> => {
       const key = ownerKey(changeOwner(changeId));
       // A worker that does not answer is left: "no session" is only ever its own word.
       const running = await livingSessions(home.worker, (s) => sessionOwnerKey(s) === key).catch(() => 1);
-      if (running > 0 || held.has(changeId)) return;
+      if (running > 0 || held.has(changeId)) return returns.forget(changeId);
+      const connection = workerFiles(home.worker);
+      if (!returns.due(changeId, connection)) return;
       const change = await Effect.runPromise(readChange(changeId).pipe(Effect.orElseSucceed(() => null)));
       if (change === null) return;
-      await moveHome(change, LOCAL_WORKER);
+      await moveHome(change, LOCAL_WORKER).catch((error: unknown) => {
+        returns.failed(changeId, connection);
+        throw error;
+      });
     }).catch((error: unknown) =>
       console.error(`${changeId}: its checkouts could not be taken back from the worker:`, error),
     );

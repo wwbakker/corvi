@@ -49,4 +49,4 @@ windows, placement, agent status (`apps/server/src/terminals`).
 
 `test/host.test.ts` runs a real host under Node, in its own temp state directory.
 `test/container.test.ts` runs one against a stand-in runtime (`@corvi/test-support/container-runtime`): a test
-run never finds the machine's own (`isolateContainers`).
+run never finds the machine's own (`isolateContainers`), but for its last test, which names it.

@@ -77,7 +77,8 @@ import {
 import { HARNESSES } from "../../harnesses/registry.ts";
 import { awayStateOf } from "../../workers/server/agentState.ts";
 import { containerSession, placementFor, PlacementRefused, remoteSession, settleHome } from "./placing.ts";
-import { holdHome } from "../../workers/server/handover.ts";
+import { holdHome, inTurn } from "../../workers/server/handover.ts";
+import { homeWorkerOf } from "../../workers/server/homes.ts";
 import { recordEvent } from "../../event-log/server/record.ts";
 import { SCRIPT_METADATA, terminalName } from "../../event-log/server/terminal-name.ts";
 
@@ -252,11 +253,30 @@ const openPane = async (
   const release = holdHome(owner.changeId);
   try {
     await settleHome(owner, placement);
-    return await openPlacedPane(owner, windowId, paneId, dir, command, size, options);
+    const incarnation = await openPlacedPane(owner, windowId, paneId, dir, command, size, options);
+    if (placement.worker !== LOCAL_WORKER) await refuseIfLeft(owner.changeId, placement.worker, paneId);
+    return incarnation;
   } finally {
     release();
   }
 };
+
+/** End a session that opened on a worker the change's checkouts have left meanwhile: the worker was
+ * given up, or the change completed, and neither waits for an opening. Looked at in the change's
+ * turn, after whatever was deciding that. Throws `PlacementRefused`. */
+const refuseIfLeft = (changeId: string, worker: WorkerId, paneId: string): Promise<void> =>
+  inTurn(changeId, async () => {
+    if (homeWorkerOf(changeId) === worker) return;
+    // On that worker, without looking for it: a look asks every worker, and one that fails finds none.
+    markClosed(paneId, worker);
+    await workerClient(worker)
+      .then((client) => client.kill(paneId))
+      .catch(() => undefined);
+    throw new PlacementRefused({
+      reason: "NoMatchingWorker",
+      message: "the change's checkouts are not on that worker any more: it was given up, or the change ended",
+    });
+  });
 
 const openPlacedPane = async (
   owner: TerminalOwner,
