@@ -19,6 +19,7 @@ import {
   type SubagentAwaitStatusDto,
   type SubagentNextResponseDto,
   type SubagentAwaitResponseDto,
+  type SubagentSentDto,
 } from "@corvi/contracts/subagents";
 import { BadRequestError, NotFoundError } from "@corvi/contracts/errors";
 import { announce } from "../../capabilities/bus.ts";
@@ -37,6 +38,7 @@ import {
   currentExtensionProblems,
   reopenDetached,
   requireInstance,
+  type Reopened,
   type SubagentLauncher,
 } from "./instances.ts";
 import { recordEvent } from "../../event-log/server/record.ts";
@@ -51,7 +53,8 @@ const longPollMs = (): number =>
  * aside first, with a `continued` entry, so the new message is what the extension receives; this
  * is what the one-click Continue sends. A subagent whose window is gone (a reboot, a host restart)
  * is reopened to deliver it (`reopenDetached`); a reopen that fails leaves the message stored and
- * the send answered, and `await` then answers lost. */
+ * the send answered, and `await` then answers lost. With `queue`, a window whose pool is full is waited
+ * for, and the answer says where. */
 export const sendToSubagent = (
   change: Change,
   id: string,
@@ -59,7 +62,8 @@ export const sendToSubagent = (
   from: "orchestrator" | "user",
   key?: string,
   launcher?: SubagentLauncher,
-): Effect.Effect<SubagentMessage, NotFoundError | BadRequestError, SubagentPresence> =>
+  queue = false,
+): Effect.Effect<SubagentSentDto, NotFoundError | BadRequestError, SubagentPresence> =>
   Effect.gen(function* () {
     const presence = yield* SubagentPresence;
     const instance = yield* requireInstance(change, id);
@@ -100,9 +104,9 @@ export const sendToSubagent = (
     ).pipe(Effect.mapError((error) => new BadRequestError({ message: error.message })));
     // A retried send changed nothing: it wakes, opens and delivers nothing either.
     if (replayed) return message;
-    const reopened = !seen.read
-      ? false
-      : yield* reopenDetached(change, id, launcher).pipe(
+    const reopened: Reopened = !seen.read
+      ? "nothing"
+      : yield* reopenDetached(change, id, launcher, queue).pipe(
           Effect.catch((failure) =>
             Effect.as(
               Effect.sync(() =>
@@ -110,7 +114,7 @@ export const sendToSubagent = (
                   `subagent ${id}: reopening to deliver message ${message.number} failed: ${failure.message}`,
                 ),
               ),
-              false,
+              "nothing" as const,
             ),
           ),
         );
@@ -119,8 +123,8 @@ export const sendToSubagent = (
     yield* notify(change.id, id, { kind: "inbound", id, message });
     yield* Effect.sync(() => announce("changes"));
     // A reopened typed harness starts on the message (`launchPrompt`); any other window is told.
-    if (!reopened) yield* deliverTyped(change, id);
-    return message;
+    if (reopened === "nothing") yield* deliverTyped(change, id);
+    return typeof reopened === "string" ? message : { ...message, queued: reopened.queued };
   });
 
 /** A settled subagent turn, relayed by the harness extension. Appends the reply — with `inReplyTo`
@@ -327,6 +331,7 @@ const statusOf = (
     ...(turnAt === undefined ? {} : { turnAt }),
     ...(pane === undefined ? {} : { pane }),
     ...(view.interrupted && ended !== undefined ? { windowEnded: ended } : {}),
+    ...(record.queuedAt === undefined || window.live !== undefined ? {} : { queuedAt: record.queuedAt }),
   };
 };
 

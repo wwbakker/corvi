@@ -176,6 +176,12 @@ export const deliverPrompt = (
     return yield* startAndPaste(prompt.start);
   });
 
+/** Where a script's own file says a window it starts runs. */
+export const scriptTarget = (script: Script): RunnerTargetDto => ({
+  ...(script.backend === undefined ? {} : { backend: script.backend }),
+  ...(script.container === undefined ? {} : { container: script.container }),
+});
+
 /** Run one script over the terminal operations: in a window of its own, or pasted into the shell
  * you are on and submitted. The caller lists the change's windows; a `target: active` script in a
  * change with none gets a shell from the route first. */
@@ -190,13 +196,7 @@ export const deliverScript = (
       // A notified run that is not kept still keeps a failure: a notification that something went
       // wrong needs the output behind it.
       const keepOpen = script.keepOpen || (script.notify !== false && "on-failure");
-      const runner = mergeTargets(
-        {
-          ...(script.backend === undefined ? {} : { backend: script.backend }),
-          ...(script.container === undefined ? {} : { container: script.container }),
-        },
-        context.runner,
-      );
+      const runner = mergeTargets(scriptTarget(script), context.runner);
       const options: NewWindowOptions = {
         keepOpen,
         ...(script.keepOpen || script.notify !== false

@@ -3,6 +3,7 @@
  *
  * The client names a script or a prompt by key and never sends or receives its text: a prompt is
  * pasted and a script is run where the file said, and the words stay on the machine. */
+import { QueuedIn } from "./pools.ts";
 import { RunnerTarget } from "./runners.ts";
 import { Schema } from "effect";
 
@@ -46,6 +47,9 @@ export const RunRequestSchema = Schema.Struct({
   /** For a script that starts a window: where that window is asked to run, over the script's own
    * word. */
   runner: Schema.optional(RunnerTarget),
+  /** For a script that starts a window: wait for a slot when its pool is full, as work an agent asks
+   * for does. Absent, it runs now, as what a person asks for does. */
+  queue: Schema.optional(Schema.Boolean),
 });
 export type RunRequestDto = typeof RunRequestSchema.Type;
 
@@ -63,5 +67,7 @@ export const RunResultSchema = Schema.Struct({
       label: Schema.optional(Schema.String),
     }),
   ),
+  /** It waits for a slot: nothing was submitted or started yet. */
+  queued: Schema.optional(QueuedIn),
 });
 export type RunResultDto = typeof RunResultSchema.Type;

@@ -13,6 +13,7 @@ import { makeEventLogApi, type EventLogApi } from "./eventLog.ts";
 import { makeFeedbackApi, type FeedbackApi } from "./feedback.ts";
 import { makeHarnessProfilesApi, type HarnessProfilesApi } from "./harnessProfiles.ts";
 import { makeOrchestratorApi, type OrchestratorApi } from "./orchestrator.ts";
+import { makePoolsApi, type PoolsApi } from "./pools.ts";
 import { makePowerApi, type PowerApi } from "./power.ts";
 import { makeQuestionsApi, type QuestionsApi } from "./questions.ts";
 import { makeRemotesApi, type RemotesApi } from "./remotes.ts";
@@ -42,6 +43,7 @@ export interface CorviClient {
   /** The configuration API: indexes, references, moves that rewrite them, writes by reference. */
   readonly config: ConfigFilesApi;
   readonly orchestrator: OrchestratorApi;
+  readonly pools: PoolsApi;
   readonly power: PowerApi;
   readonly questions: QuestionsApi;
   readonly remotes: RemotesApi;
@@ -72,6 +74,7 @@ export const makeCorviClient = (options: ClientOptions): CorviClient => {
     files: makeFilesApi(send),
     config: makeConfigFilesApi(send),
     orchestrator: makeOrchestratorApi(send),
+    pools: makePoolsApi(send),
     power: makePowerApi(send),
     questions: makeQuestionsApi(send),
     remotes: makeRemotesApi(send),

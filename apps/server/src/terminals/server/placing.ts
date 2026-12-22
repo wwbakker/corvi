@@ -27,7 +27,7 @@ import {
   type WorkerInfoDto,
 } from "@corvi/contracts/runners";
 import { containerCommand, containerMounts, containerVariables } from "@corvi/terminals/container";
-import { place } from "@corvi/terminals/placement";
+import { backendOf, place } from "@corvi/terminals/placement";
 import {
   apiAddress,
   livingSessions,
@@ -116,7 +116,8 @@ const localWorker = async (start: boolean): Promise<WorkerInfoDto> => {
     const runtime = await runtimeHere();
     return {
       ...base,
-      labels: {},
+      // What it will say of itself: a pool of workers with a label counts its work before it runs.
+      labels: { os: process.platform, arch: process.arch },
       backends: runtime === undefined ? ["host"] : ["host", "container"],
       ...(runtime === undefined ? {} : { runtime }),
       sessions: 0,
@@ -176,6 +177,27 @@ const harnessesOn = (worker: WorkerId): Promise<readonly string[]> => {
   return answer;
 };
 
+/** The labels each paired worker last gave. Its sessions can still be listed while it cannot be
+ * described, and they are in the pools they were in. */
+const lastLabels = new Map<string, WorkerInfoDto["labels"]>();
+
+/** A paired worker that is not there to be asked. */
+const awayWorker = (device: { readonly id: string; readonly name: string }): WorkerInfoDto => {
+  const id = WorkerId.make(device.id);
+  const facts = remoteWorkerFacts(id);
+  return {
+    id,
+    name: facts?.name ?? device.name,
+    local: false,
+    connected: false,
+    labels: { ...lastLabels.get(id), ...facts?.labels },
+    backends: [],
+    harnesses: [],
+    sessions: 0,
+    differences: [],
+  };
+};
+
 /** A paired worker on another machine: what it said when it connected, or that it is not there. */
 const remoteWorker = async (device: {
   readonly id: string;
@@ -183,18 +205,7 @@ const remoteWorker = async (device: {
 }): Promise<WorkerInfoDto> => {
   const id = WorkerId.make(device.id);
   const facts = remoteWorkerFacts(id);
-  if (facts === undefined || !workerConnected(id))
-    return {
-      id,
-      name: facts?.name ?? device.name,
-      local: false,
-      connected: false,
-      labels: {},
-      backends: [],
-      harnesses: [],
-      sessions: 0,
-      differences: [],
-    };
+  if (facts === undefined || !workerConnected(id)) return awayWorker(device);
   const wanted = localWorkerOptions();
   const client = await workerClient(id);
   const [{ worker }, sessions, harnesses] = await Promise.all([
@@ -202,13 +213,15 @@ const remoteWorker = async (device: {
     client.list(),
     harnessesOn(id),
   ]);
+  // What the machine is, and what it was started with over that.
+  const labels = { ...worker.labels, ...facts.labels };
+  lastLabels.set(id, labels);
   return {
     id,
     name: facts.name,
     local: false,
     connected: true,
-    // What the machine is, and what it was started with over that.
-    labels: { ...worker.labels, ...facts.labels },
+    labels,
     backends: [...worker.backends],
     ...(worker.runtime !== undefined ? { runtime: worker.runtime } : {}),
     harnesses: [...harnesses],
@@ -229,19 +242,7 @@ export const workerInfos = async (options: { readonly start?: boolean } = {}): P
     (device) => device.role === "worker" && isDeviceActive(device),
   );
   const remote = await Promise.all(
-    paired.map((device) =>
-      remoteWorker(device).catch((): WorkerInfoDto => ({
-        id: WorkerId.make(device.id),
-        name: device.name,
-        local: false,
-        connected: false,
-        labels: {},
-        backends: [],
-        harnesses: [],
-        sessions: 0,
-        differences: [],
-      })),
-    ),
+    paired.map((device) => remoteWorker(device).catch(() => awayWorker(device))),
   );
   const away = Object.entries(readHomes());
   return [
@@ -273,7 +274,17 @@ export const runnerChoices = async (change: Change): Promise<RunnerChoicesDto> =
 export const placementFor = async (
   owner: TerminalOwner,
   requested: RunnerTargetDto | undefined,
+  /** What a selector that several workers match goes by. */
+  prefer: {
+    /** Whether a session placed there would find a free slot. */
+    readonly roomAt?: (placement: PlacementDto) => boolean;
+    /** Something of the change runs where its checkouts are, so they cannot move now. */
+    readonly staysHome?: boolean;
+    /** Whether it can run on another machine at all; an agent of some harnesses cannot. */
+    readonly runsAway?: boolean;
+  } = {},
 ): Promise<PlacementDto> => {
+  const { roomAt } = prefer;
   // The orchestrator's pane is nobody's change: it has no checkout to bring along.
   if (owner.role !== "change") return LOCAL_HOST;
   const change = await Effect.runPromise(readChange(owner.changeId).pipe(Effect.orElseSucceed(() => null)));
@@ -295,6 +306,19 @@ export const placementFor = async (
     })),
     workers: await workerInfos({ start: true }),
     containerProfiles: target.container === undefined ? [] : [target.container],
+    ...(home !== undefined ? { home: home.worker } : prefer.staysHome === true ? { home: LOCAL_WORKER } : {}),
+    // Containers on another machine are not built yet, so a selector does not go there for one.
+    runsOn: (worker) => worker.local || (backendOf(target) === "host" && prefer.runsAway !== false),
+    ...(roomAt === undefined
+      ? {}
+      : {
+          roomOn: (worker) =>
+            roomAt({
+              worker: worker.id,
+              backend: backendOf(target),
+              ...(target.container === undefined ? {} : { container: target.container }),
+            }),
+        }),
   });
   if (result._tag === "Refused") throw new PlacementRefused(result.refusal);
   if (result.placement.worker !== LOCAL_WORKER && result.placement.backend === "container")
@@ -330,10 +354,27 @@ export const settleHome = async (owner: TerminalOwner, placement: PlacementDto):
 };
 
 const settleInTurn = async (changeId: string, key: string, placement: PlacementDto): Promise<void> => {
-  const home = homeWorkerOf(changeId);
-  if (home === placement.worker) return;
+  if (homeWorkerOf(changeId) === placement.worker) return;
   const change = await Effect.runPromise(readChange(changeId).pipe(Effect.orElseSucceed(() => null)));
   if (change === null) return;
+  await refuseBusyHome(changeId, key, placement);
+  await moveHome(change, placement.worker).catch((error: unknown) =>
+    refuse(
+      "NoMatchingWorker",
+      `the change's checkouts could not be moved to ${nameOf(placement.worker)}: ${error instanceof Error ? error.message : String(error)}`,
+    ),
+  );
+};
+
+/** Refuse a placement the change's checkouts cannot follow now: something runs where they are, or
+ * that worker is away. Moves nothing. Throws `PlacementRefused`. */
+export const refuseBusyHome = async (
+  changeId: string,
+  key: string,
+  placement: PlacementDto,
+): Promise<void> => {
+  const home = homeWorkerOf(changeId);
+  if (home === placement.worker) return;
   if (home !== LOCAL_WORKER && !workerConnected(home))
     refuse(
       "NoMatchingWorker",
@@ -351,12 +392,6 @@ const settleInTurn = async (changeId: string, key: string, placement: PlacementD
       "CheckoutBusyOnWorker",
       `the change's checkouts are on ${nameOf(home)}, where ${running === 1 ? "a session still runs" : `${running} sessions still run`}: end ${running === 1 ? "it" : "them"} first, or run this there`,
     );
-  await moveHome(change, placement.worker).catch((error: unknown) =>
-    refuse(
-      "NoMatchingWorker",
-      `the change's checkouts could not be moved to ${nameOf(placement.worker)}: ${error instanceof Error ? error.message : String(error)}`,
-    ),
-  );
 };
 
 /** The directories of this server's state that a pane's variables name, as a worker on another

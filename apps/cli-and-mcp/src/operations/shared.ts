@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import { ClientError } from "@corvi/client";
 import type { ConfigFileType } from "@corvi/contracts/config-files";
 import { ChangeId } from "@corvi/contracts/changes";
+import type { QueuedInDto } from "@corvi/contracts/pools";
 import { BackendKind, type RunnerTargetDto } from "@corvi/contracts/runners";
 
 import { CliFailure, EXIT } from "../errors.ts";
@@ -38,6 +39,10 @@ export const runnerOf = (params: {
   };
   return Object.keys(target).length === 0 ? undefined : target;
 };
+
+/** What a caller is told when its work waits: `waits for a slot of the pool "host" (number 2 in its queue)`. */
+export const queuedText = (queued: QueuedInDto): string =>
+  `waits for a slot of the pool "${queued.pool}" (${queued.position === 1 ? "next" : `number ${queued.position}`} in its queue); it starts by itself`;
 
 /** A successful outcome. */
 export const done = (value: unknown, human: string, exitCode: number = EXIT.ok): Outcome => ({

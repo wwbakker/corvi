@@ -30,6 +30,7 @@ export type View =
   | { name: "feedback" }
   | { name: "questions" }
   | { name: "events" }
+  | { name: "workers" }
   | { name: "ext-page"; id: string; extension: string }
   | { name: "settings"; /** The section to open on. */ section?: string }
   /** The file browser on its own, over files in memory: reached by its URL only. */
@@ -70,6 +71,7 @@ export const TOP_LEVEL_ROUTES = [
   { view: { name: "feedback" }, path: "/feedback" },
   { view: { name: "questions" }, path: "/questions" },
   { view: { name: "events" }, path: "/events" },
+  { view: { name: "workers" }, path: "/workers" },
   { view: { name: "settings" }, path: "/settings" },
   { view: { name: "sandbox-file-browser" }, path: "/sandbox/file-browser" },
 ] as const satisfies readonly TopLevelRoute[];

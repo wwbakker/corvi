@@ -8,6 +8,7 @@ import {
   DEFAULT_ORCHESTRATOR_COOLDOWN_SECONDS,
   DEFAULT_ORCHESTRATOR_MAX_ACTIVE,
 } from "@corvi/contracts/config";
+import { DEFAULT_POOL_COOLDOWN_SECONDS } from "@corvi/contracts/pools";
 import { writeAtomic } from "../../capabilities/files.ts";
 import { fs } from "../../capabilities/effect/support.ts";
 import {
@@ -291,6 +292,8 @@ export function readConfig(): Config {
     // off on the default port, not a decode failure.
     remoteAccess: remoteAccessFrom(file.remoteAccess),
     runner: file.runner ?? {},
+    pools: file.pools ?? [],
+    poolCooldownSeconds: file.poolCooldownSeconds ?? DEFAULT_POOL_COOLDOWN_SECONDS,
     containerVariables: { ...(file.containerVariables ?? {}) },
     // The harnesses turned off globally: always a list, empty when none is.
     disabledHarnesses: (file.disabledHarnesses ?? []).map((id) => id.trim()).filter((id) => id !== ""),

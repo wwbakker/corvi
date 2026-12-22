@@ -68,6 +68,12 @@ without starting a turn; only a message already waiting goes in. A message sent 
 is gone reopens it the same way. Starting any subagent is refused when its program is not on the `PATH`
 its pane gets.
 
+When the [worker pool](configuration.md#worker-pools) it would run in is full, `create`, `open` and a `send`
+that reopens a window answer **queued**, with the pool and the place in its queue. The subagent starts by
+itself when there is room, with the messages sent meanwhile. Await it as usual: a queued turn is not
+lost, and a `timeout` says it is still queued. The dashboard marks it **queued**, and its **Open** starts it
+at once.
+
 There is no `ask`/`done` protocol: a turn is just the subagent's reply, and deciding whether it is a
 question or a result is the orchestrator's job. `create` and `send` print the number of the message they
 sent (`created <id> (message 1)`, `sent to <id> (message n)`): await that number. The reply has a later number of its own.
@@ -156,7 +162,7 @@ reboot, or a restart of the terminal host, everything but the session is still o
 as **detached**, or as **interrupted** when a turn was in flight. `open`, **Continue** or a `send` brings
 it back; for an interrupted one, the new message takes the place of the lost turn. An `await` on a
 detached subagent with an undelivered message answers `lost` at once. Nothing else restarts a subagent
-behind your back.
+behind your back, except that one still **queued** starts when its pool has room.
 
 While the terminal host cannot be read, a subagent's window is **unknown** rather than detached: a turn in
 flight is not called interrupted, an `await` settles only on a reply already on disk, and `open` is refused

@@ -446,6 +446,27 @@ export function EventsIcon({ title }: { title: string }): JSX.Element {
   );
 }
 
+/** Workers: machines in a rack, each with its light. */
+export function WorkersIcon({ title }: { title: string }): JSX.Element {
+  return (
+    <svg
+      {...size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={title}
+    >
+      <title>{title}</title>
+      <rect x="2" y="2.5" width="12" height="4.5" rx="1" />
+      <rect x="2" y="9" width="12" height="4.5" rx="1" />
+      <path d="M4.8 4.75h.01M4.8 11.25h.01" strokeWidth="2.2" />
+    </svg>
+  );
+}
+
 /** Feedback: issues, improvements and ideas logged for this workspace. */
 export function FeedbackIcon({ title }: { title: string }): JSX.Element {
   return (

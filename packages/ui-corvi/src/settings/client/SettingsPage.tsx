@@ -76,6 +76,7 @@ export function SettingsPage({
   onSaved,
   onGuard,
   onConfiguration,
+  onWorkers,
 }: {
   /** The section to open on; the address's hash names one otherwise. */
   section?: string | undefined;
@@ -84,6 +85,8 @@ export function SettingsPage({
   onGuard: (guard: LeaveGuard | null) => void;
   /** Go to the Configuration view, through the shell (and so its leave guard). */
   onConfiguration: () => void;
+  /** Go to the Workers page, past the page's leave guard. */
+  onWorkers: () => void;
 }): JSX.Element {
   const [view, setView] = useState<SettingsView>();
   const [draft, setDraft] = useState<Draft>({});
@@ -435,6 +438,7 @@ export function SettingsPage({
                   scope={sectionScope}
                   workspaceId={savedWorkspaceId}
                   onConfiguration={onConfiguration}
+                  onWorkers={onWorkers}
                 />
               )}
 

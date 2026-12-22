@@ -118,3 +118,23 @@ test("a runner and a variable that cannot be read are refused at save, by name",
     problems({ workspaces: [{ id: "w", name: "W", settings: { runner: { backend: "vm" } as never } }] })[0],
   ).toContain("runner must name");
 });
+
+test("a pool that cannot hold is refused at save, by name", () => {
+  const pool = { name: "host", target: { backend: "host" as const }, active: 1, total: 2 };
+  expect(problems({ pools: [pool, { ...pool, name: "mac", target: { worker: "mac" } }] })).toEqual([]);
+  expect(problems({ pools: [pool, pool] })).toEqual(['the pool "host" is named twice']);
+  expect(problems({ pools: [{ ...pool, name: " " }] })).toEqual(["pool 1 needs a name"]);
+  expect(problems({ pools: [{ ...pool, active: 3 }] })).toEqual([
+    'the pool "host" lets more sessions work (3) than live (2)',
+  ]);
+  expect(problems({ pools: [{ ...pool, active: 0 }] })[0]).toContain("whole numbers, at least 1");
+  expect(problems({ pools: [{ ...pool, target: { worker: "mac", selector: { os: "darwin" } } }] })).toEqual([
+    'the pool "host" names both a worker and labels: choose one',
+  ]);
+  expect(problems({ pools: [{ ...pool, target: { backend: "host", container: "node" } }] })).toEqual([
+    'the pool "host" names a container profile, and its backend says host',
+  ]);
+  expect(problems({ poolCooldownSeconds: -1 })).toEqual([
+    "poolCooldownSeconds must be a whole number, 0 or more",
+  ]);
+});

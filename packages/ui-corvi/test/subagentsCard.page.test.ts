@@ -32,7 +32,11 @@ const listPath = `/api/changes/${CHANGE.id}/subagents`;
 const instance = (
   id: string,
   label: string,
-  fields: { readonly presence: SubagentInstanceDto["presence"]; readonly interrupted?: boolean },
+  fields: {
+    readonly presence: SubagentInstanceDto["presence"];
+    readonly interrupted?: boolean;
+    readonly queuedAt?: string;
+  },
 ): SubagentInstanceDto => ({
   id,
   changeId: CHANGE.id,
@@ -44,6 +48,7 @@ const instance = (
   presence: fields.presence,
   activity: "idle",
   interrupted: fields.interrupted === true,
+  ...(fields.queuedAt === undefined ? {} : { queuedAt: fields.queuedAt }),
   awaitingReply: false,
   log: [],
   messages: [],
@@ -240,4 +245,22 @@ test.skipIf(!usable)(
     expect(request!.headers.get("idempotency-key")).toMatch(/^[0-9a-f-]{36}$/);
   },
   60_000,
+);
+
+test.skipIf(!usable)(
+  "a subagent that waits for a slot says it is queued, until the pools change",
+  async () => {
+    let queuedAt: string | undefined = "2026-01-01T00:00:00.000Z";
+    const page = await openDashboard(() => [
+      instance("waits", "Reviewer", {
+        presence: "detached",
+        ...(queuedAt === undefined ? {} : { queuedAt }),
+      }),
+    ]);
+    const badge = page.getByTestId("subagents").getByText("queued", { exact: true });
+    await badge.waitFor({ timeout: budget(10_000) });
+    queuedAt = undefined;
+    fake().push("pools");
+    await until(async () => badge.count(), 0);
+  },
 );

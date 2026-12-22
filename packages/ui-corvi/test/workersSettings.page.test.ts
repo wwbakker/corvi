@@ -7,9 +7,9 @@ import { DEFAULT_CONTAINER_CHOICE, LOCAL_WORKER_INFO, settings } from "./page/an
 import { usePageHarness } from "./page/harness.ts";
 
 /**
- * Settings › Workers through the page: the workers as the server lists them, where a scope's
- * terminals run, with the container profile files there are, and the values of the variables those
- * profiles name, which the page is never shown. What a
+ * Settings › Workers through the page: the pools of a scope, where its terminals run, with the
+ * container profile files there are, and the values of the variables those profiles name, which the
+ * page is never shown. The workers themselves are on the Workers page (`workers.page.test.ts`). What a
  * placement does with them is the server's (`packages/terminals/test/placement.test.ts`,
  * `apps/server/test/containerWindow.test.ts`); what is pinned here is what the page shows and writes.
  */
@@ -37,6 +37,7 @@ const openWorkers = async (
     effective: {
       ...settings.effective,
       runner: file.runner ?? {},
+      pools: file.pools ?? [],
       containerVariables: file.containerVariables ?? {},
     },
   });
@@ -53,46 +54,10 @@ const openWorkers = async (
       return view();
     },
   });
-  const section = page.locator("[aria-label='workers']");
+  const section = page.locator(".form[aria-label='workers']");
   await section.waitFor({ timeout: budget(10_000) });
   return { page, file: () => file, section };
 };
-
-test.skipIf(!usable)(
-  "the workers are listed with what each has, and a machine without a runtime says what that means",
-  async () => {
-    const { section } = await openWorkers(settings.file);
-    const worker = section.getByRole("list", { name: "worker list" }).getByRole("listitem");
-    await worker.first().waitFor({ timeout: budget(10_000) });
-    const said = (await worker.first().innerText()).replace(/\s+/g, " ");
-    expect(said).toContain("local — this machine");
-    expect(said).toContain("connected");
-    expect(said).toContain("backends: host · harnesses: pi · labels: os=linux · 1 session");
-    expect(said).toContain("No container backend: neither docker nor podman answered here.");
-  },
-  60_000,
-);
-
-test.skipIf(!usable)(
-  "a worker with a runtime names it, and one that differs from this server's says how",
-  async () => {
-    const { section } = await openWorkers(settings.file, [
-      {
-        ...LOCAL_WORKER_INFO,
-        backends: ["host", "container"],
-        runtime: "podman",
-        differences: ["It runs an older build than this server; restart it to run this one's."],
-      },
-    ]);
-    const worker = section.getByRole("list", { name: "worker list" }).getByRole("listitem").first();
-    await worker.waitFor({ timeout: budget(10_000) });
-    const said = (await worker.innerText()).replace(/\s+/g, " ");
-    expect(said).toContain("backends: host, container · container runtime: podman");
-    expect(said).toContain("It runs an older build than this server");
-    expect(said).not.toContain("No container backend");
-  },
-  60_000,
-);
 
 test.skipIf(!usable)(
   "a profile file is chosen by its label as where terminals run, and Save writes its reference",
@@ -290,19 +255,6 @@ test.skipIf(!usable)(
   60_000,
 );
 
-const MAC: WorkerInfoDto = {
-  id: "7f0c" as WorkerInfoDto["id"],
-  name: "mac",
-  local: false,
-  connected: false,
-  labels: {},
-  backends: [],
-  harnesses: [],
-  sessions: 0,
-  differences: [],
-  changes: ["PROJ-1"],
-};
-
 test.skipIf(!usable)(
   "adding a worker shows the commands for the other machine, with a code made for a worker",
   async () => {
@@ -315,7 +267,7 @@ test.skipIf(!usable)(
         return { code: "ABCD-EFGH", expiresAt: new Date(Date.now() + 300_000).toISOString() };
       },
     });
-    const section = page.locator("[aria-label='workers']");
+    const section = page.locator(".form[aria-label='workers']");
     await section.getByRole("button", { name: "Add a worker" }).click();
     const commands = section.locator("[aria-label='add a worker'] pre");
     await commands.waitFor({ timeout: budget(10_000) });
@@ -325,59 +277,6 @@ test.skipIf(!usable)(
     expect(said).toContain("bun run worker start");
     // The code is one for a worker: it pairs nothing that may use the rest of the API.
     expect(asked).toEqual([{ role: "worker" }]);
-  },
-  60_000,
-);
-
-test.skipIf(!usable)(
-  "a worker that is away with a change's checkouts can be given up or revoked, each after saying what is lost",
-  async () => {
-    const calls: string[] = [];
-    const page = await open("/settings#workers", {
-      answers: { "/api/workers": { workers: [LOCAL_WORKER_INFO, MAC] }, "/api/settings": settings },
-      handle: (request) => {
-        if (request.method === "POST" && request.path === "/api/workers/7f0c/give-up") {
-          calls.push("give up");
-          return { changes: ["PROJ-1"] };
-        }
-        if (request.method === "DELETE" && request.path === "/api/devices/7f0c") {
-          calls.push("revoke");
-          return {
-            device: { id: "7f0c", name: "mac", role: "worker", createdAt: new Date().toISOString() },
-            changes: ["PROJ-1"],
-          };
-        }
-        return undefined;
-      },
-    });
-    const mac = page
-      .locator("[aria-label='workers']")
-      .getByRole("list", { name: "worker list" })
-      .getByRole("listitem")
-      .nth(1);
-    await mac.waitFor({ timeout: budget(10_000) });
-    expect((await mac.innerText()).replace(/\s+/g, " ")).toContain("Holds the checkouts of: PROJ-1.");
-    // This machine's worker is neither.
-    const local = page.getByRole("list", { name: "worker list" }).getByRole("listitem").first();
-    expect(await local.getByRole("button").count()).toBe(0);
-
-    await mac.getByRole("button", { name: "Give up" }).click();
-    const warning = mac.getByRole("alert");
-    expect((await warning.innerText()).replace(/\s+/g, " ")).toContain(
-      "The changes PROJ-1 go on from the copy last handed over to this server: what was done on the worker since is not brought back.",
-    );
-    // Nothing is done until it is confirmed, and it can be kept.
-    await warning.getByRole("button", { name: "Keep it" }).click();
-    expect(calls).toEqual([]);
-    await mac.getByRole("button", { name: "Give up" }).click();
-    await mac.getByRole("button", { name: "Give it up" }).click();
-    await until(async () => calls, ["give up"]);
-
-    await mac.getByRole("button", { name: "Revoke", exact: true }).click();
-    expect((await mac.getByRole("alert").innerText()).replace(/\s+/g, " ")).toContain("Revoke this worker?");
-    await mac.getByRole("button", { name: "Revoke it" }).click();
-    await until(async () => calls, ["give up", "revoke"]);
-    expect(calls).toEqual(["give up", "revoke"]);
   },
   60_000,
 );
@@ -403,6 +302,81 @@ test.skipIf(!usable)(
     expect(await variables.innerText()).not.toContain("Another one is called");
     await page.getByRole("button", { name: "Save" }).click();
     await until(async () => file().containerVariables, { NODE_ENV: "test", NODE_ENV_2: "info" });
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a pool is made, limited and pointed at a place, and Save writes the list",
+  async () => {
+    const { page, file, section } = await openWorkers(settings.file, [
+      LOCAL_WORKER_INFO,
+      { ...LOCAL_WORKER_INFO, id: "7f0c" as WorkerInfoDto["id"], name: "mac", local: false },
+    ]);
+    const pools = section.getByRole("group", { name: "Pools" });
+    await pools.getByRole("button", { name: "+ add a pool" }).click();
+    await pools.getByRole("textbox", { name: "name of the new pool" }).fill("heavy");
+    // More working than may be open cannot be asked for: the one follows the other.
+    await pools.getByRole("spinbutton", { name: "working at once in heavy" }).fill("8");
+    expect(await pools.getByRole("spinbutton", { name: "open at once in heavy" }).inputValue()).toBe("8");
+    await pools.getByRole("combobox", { name: "worker of heavy" }).selectOption("mac");
+    await pools.getByRole("combobox", { name: "backend of heavy" }).selectOption("container");
+    await pools.getByRole("combobox", { name: "container profile of heavy" }).selectOption("node");
+    await pools.getByRole("button", { name: "+ add a pool" }).click();
+    await pools.getByRole("textbox", { name: "name of the new pool" }).fill("macs");
+    await pools
+      .getByRole("combobox", { name: "worker of macs" })
+      .selectOption({ label: "Workers with labels…" });
+    await pools.getByRole("textbox", { name: "labels of macs" }).fill("os=darwin, gpu=yes");
+    // The first that fits is a session's pool, so the order is the user's to set.
+    await pools.getByRole("listitem", { name: "pool macs" }).getByRole("button", { name: "Move up" }).click();
+    await section.getByRole("textbox", { name: "Pools: cooldown, in seconds" }).fill("30");
+    await page.getByRole("button", { name: "Save" }).click();
+    await until(
+      async () => file().pools,
+      [
+        { name: "macs", target: { selector: { os: "darwin", gpu: "yes" } }, active: 2, total: 6 },
+        {
+          name: "heavy",
+          target: { worker: "mac", backend: "container", container: "node" },
+          active: 8,
+          total: 8,
+        },
+      ],
+    );
+    expect(file().poolCooldownSeconds).toBe(30);
+
+    await pools.getByRole("button", { name: "remove heavy" }).click();
+    await pools.getByRole("button", { name: "remove macs" }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await until(async () => file().pools, undefined);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a workspace inherits Global's pools whole, starts its own list from them, or has no limits",
+  async () => {
+    const global = [{ name: "host", target: { backend: "host" as const }, active: 2, total: 4 }];
+    const { page, file, section } = await openWorkers({
+      ...settings.file,
+      pools: global,
+      workspaces: [{ id: "client", name: "Client" }],
+    });
+    await page.locator(".tabs.scopes").getByRole("button", { name: "Client", exact: true }).click();
+    const pools = section.getByRole("group", { name: "Pools" });
+    await pools.getByText("Global's: host (2 working, 4 open).").waitFor({ timeout: budget(10_000) });
+    await pools.getByRole("button", { name: "Start from Global's" }).click();
+    await pools.getByRole("spinbutton", { name: "open at once in host" }).fill("9");
+    await page.getByRole("button", { name: "Save" }).click();
+    await until(async () => file().workspaces?.[0]?.settings?.pools, [{ ...global[0]!, total: 9 }]);
+    expect(file().pools).toEqual(global);
+
+    await pools.getByRole("button", { name: "Use Global's" }).click();
+    await pools.getByRole("button", { name: "No limits here" }).click();
+    await pools.getByText("No pools here").waitFor({ timeout: budget(10_000) });
+    await page.getByRole("button", { name: "Save" }).click();
+    await until(async () => file().workspaces?.[0]?.settings?.pools, []);
   },
   60_000,
 );

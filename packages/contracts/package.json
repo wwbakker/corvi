@@ -38,7 +38,8 @@
     "./harness-profiles": "./src/harnessProfiles.ts",
     "./pane-role": "./src/paneRole.ts",
     "./mcp-environment": "./src/mcpEnvironment.ts",
-    "./runners": "./src/runners.ts"
+    "./runners": "./src/runners.ts",
+    "./pools": "./src/pools.ts"
   },
   "dependencies": {
     "effect": "catalog:"

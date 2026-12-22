@@ -115,6 +115,7 @@ export function SubagentsCard({
   }, [generation]);
   useServerEvent("changes", load);
   useServerEvent("windows", load);
+  useServerEvent("pools", load);
 
   /** Run one row's action, keeping its buttons held until it settles and re-reading the list:
    * presence and interruption are the server's answer, not something to guess. */
@@ -170,6 +171,14 @@ export function SubagentsCard({
           <span className="detail" title={harnessOf(instance).full}>
             {instance.presence} · {instance.activity} · {harnessOf(instance).short}
           </span>
+          {instance.queuedAt !== undefined && (
+            <span
+              className="badge"
+              title="its worker pool is full: it starts by itself when there is room, and Open starts it now"
+            >
+              queued
+            </span>
+          )}
           {instance.interrupted && <span className="badge warn">interrupted</span>}
           {instance.failed !== undefined && (
             <span className="badge warn" title={instance.failed}>

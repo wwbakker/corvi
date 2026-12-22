@@ -10,7 +10,7 @@ bar, an activity icon (a robot when it has an agent window, green while one is w
 open that window), its builds (▶) and its [workflow](changes.md#workflows) step, marked when the
 workflow is halted waiting for you. A waiting agent shows as a dot on its change and on its terminal
 tab. **Questions** counts the [questions](#questions) you have not answered, and **Events** lists
-[what happened](#events). **Leftovers**, the directories finished or abandoned changes left in the
+[what happened](#events), and **Workers** [what runs now](#workers). **Leftovers**, the directories finished or abandoned changes left in the
 changes root, is listed only while there are any; `/leftovers` opens it either way.
 
 The bottom row holds Settings, **New feedback** ([Feedback](#feedback)), the power control
@@ -40,7 +40,7 @@ last known data ([unavailable workspaces](configuration.md#remote-workspaces-tha
 Press `Ctrl+Space` and every control you can reach grows a keycap: the column's entries along
 `Q W E R T Y U I O P`, the current view's controls along `A S D F G H J K L`, and the column's bottom
 row on `Z X C V B`. Press one and it does what the control does. The keys follow where controls are,
-so a control that is not there takes no key.
+so a control that is not there takes no key; the eleventh entry of the column has none.
 
 - `E` picks from **Ideas** and `R` from **Changes**. A group with several items is numbered `1`–`9` and
   `0`; the arrows and `Enter` work too. Picking a change leaves the keys up, so the next key is the
@@ -384,6 +384,19 @@ its workspace's, and elsewhere everything. `--everything` lifts that limit, `--c
 change, `--kind` (repeatable) and `--limit` narrow it, and `--json` prints the events as data.
 
 Which events also notify you is a setting: see [notifications](terminals.md#attention-notifications).
+
+## Workers
+
+**Workers** (`/workers`) shows what runs now. For each [pool](configuration.md#worker-pools) of the
+workspace it gives how many sessions are working and open, against their limits; the sessions, each of
+which opens its terminal; and what waits, next first. **Start now** starts a waiting script or subagent
+over the limits. **Drop** takes it out of the queue: a script is forgotten, a subagent stays closed with its
+message, and **Open** on the dashboard starts it later. With all work chosen each workspace has its own part.
+
+Below are the [workers](configuration.md#workers-and-containers) with what each has and the changes that
+live on it, and **Give up** and **Revoke** for
+[another machine](configuration.md#a-worker-on-another-machine). A remote workspace's pools and workers are read
+from its own server; its workers are managed there.
 
 ## Desktop and browser
 

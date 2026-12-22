@@ -636,7 +636,7 @@ profile runs and why: an unpinned subagent names the profile its next start runs
 ## Workers and containers
 
 A **worker** is the process that holds a change's terminals, script windows and subagents. The one
-on this machine is always there and is called `local`. **Settings › Workers** lists the workers with
+on this machine is always there and is called `local`. The [Workers page](interface.md#workers) lists the workers with
 what each has (`corvi worker list` prints the same): its backends, the agent programs found on it,
 and how many sessions it holds. A worker has the `host` backend, which runs a session on the
 machine itself, and the `container` backend while `docker` or `podman` answers there
@@ -688,6 +688,49 @@ yourself (`corvi script run <key> --container <profile>`).
 Limits to know: build output git ignores (`node_modules`, `target`) is shared between the host and the containers of one
 worker, so give a profile its own directory for it when the systems differ. The socket does not
 work with Docker Desktop on macOS, where a bind-mounted unix socket cannot be connected to.
+
+### Worker pools
+
+A **pool** limits how many sessions of a workspace run at once in one place. Without pools nothing is
+limited. Make them on **Settings › Workers › Pools**, or in the settings file:
+
+```json
+{
+  "pools": [
+    { "name": "node", "target": { "backend": "container", "container": "node" }, "active": 2, "total": 6 },
+    { "name": "host", "target": { "backend": "host" }, "active": 3, "total": 10 }
+  ],
+  "poolCooldownSeconds": 60
+}
+```
+
+- `target` says which sessions the pool is for, with the fields of a `runner`: a worker or labels, a
+  backend, a container profile. No worker means this machine. A session is in the **first** pool of the
+  list it fits; one that fits none has no limit.
+- `active` is how many may be **working**, `total` how many may be **open**. An agent works while it is on a
+  turn, and for `poolCooldownSeconds` after it, so an answer you type straight away finds its slot
+  still there. A script works while it runs, and a shell while a command runs in it. An idle shell on
+  the machine itself takes no slot at all; one in a container is open.
+- A workspace's own list replaces the global one whole, and an empty list means no limits there. Each
+  workspace counts only its own sessions.
+
+**What waits.** A script run or a subagent that is asked for with `corvi` or an agent's tools waits when its
+pool is at either limit, and starts by itself, oldest first, when there is room. The answer names the pool
+and the place in the queue. What you open yourself (a terminal, an agent, a script from the page), a
+change's own agent and its setup scripts never wait, but they count, so a pool can be over its limits. An
+agent that goes on working after a pause is never held back either.
+
+What cannot run at all (no such worker, no such profile) is refused at once instead of queued. When
+something can no longer be placed at its turn, it stays in the queue with the reason, and those behind
+it go on.
+
+The queue is kept with the change and survives a restart of Corvi. Completing or cancelling a change drops
+what it had waiting. A queued script is read again when it starts; one that then cannot open is an
+[event](interface.md#events). An agent waiting in `corvi subagent await` is not working, but it is open: keep
+`total` above the number of agents that delegate, or their subagents have no slot to start in.
+
+`corvi worker pools` prints the pools with their queues. The orchestrator's own limits are separate: they
+count changes, not sessions.
 
 ### Container profiles
 
@@ -769,10 +812,11 @@ a long test run. It needs a checkout of Corvi (the same commit as the server's),
    alone (`--state <dir>` names another directory, for both commands). `start` keeps running and
    reconnects by itself. `--label` adds labels to the two every worker has (`os`, `arch`).
 
-The worker then appears in the list with its labels. Ask for it by name or by label wherever a
+The worker then appears on the [Workers page](interface.md#workers) with its labels. Ask for it by name or by label wherever a
 runner is given: `{ "runner": { "worker": "mac" } }` or `{ "runner": { "selector": { "os": "darwin" } } }`
-in the settings, on a change, on a script, or `--worker mac` on the command line. A selector picks
-this machine first when it matches, then the other workers by name.
+in the settings, on a change, on a script, or `--worker mac` on the command line. Of the
+workers a selector matches, one that can run the session comes first, then the one the change's checkouts
+are on, then one whose [pool](#worker-pools) has room, then this machine, then the others by name.
 
 To keep a worker running, start it from the service manager of its machine. With systemd
 (`~/.config/systemd/user/corvi-worker.service`, then `systemctl --user enable --now corvi-worker`):

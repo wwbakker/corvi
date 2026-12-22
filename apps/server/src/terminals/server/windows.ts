@@ -67,6 +67,7 @@ import {
   endedRunsAsync,
   CONTAINER_METADATA,
   ENDED_RUN_METADATA,
+  RUN_METADATA,
   SETUP_METADATA,
   setupRunsAsync,
   type SetupRun,
@@ -212,6 +213,22 @@ const openHostWindow = async (
 const agentHarnessOf = (options: HostWindowOptions): string | undefined =>
   options.agent ?? options.subagentOn;
 
+/** Whether a harness's agent can run on another machine: its state can be given to a worker there. */
+export const agentRunsAway = async (agentOn: string): Promise<boolean> => {
+  const harness = HARNESSES.get(agentOn);
+  return harness !== undefined && (await awayStateOf(harness)) !== undefined;
+};
+
+/** Refuse an agent on a worker of another machine whose harness's state cannot be given to it. Throws
+ * `PlacementRefused`. */
+export const refuseAgentAway = async (placement: PlacementDto, agentOn: string): Promise<void> => {
+  if (placement.worker !== LOCAL_WORKER && !(await agentRunsAway(agentOn)))
+    throw new PlacementRefused({
+      reason: "AgentStateNotDelivered",
+      message: `an agent runs with the login and settings of this machine, and ${HARNESSES.get(agentOn)?.label ?? agentOn} keeps them where Corvi cannot give them to a worker of another machine yet: run it on this machine, or open a shell or run a script there`,
+    });
+};
+
 /** Open one pane (a host session) of a window, create and attach its screen, and answer its
  * incarnation. The metadata
  * names both the window and the pane, so the registry rebuild re-associates it and a split's
@@ -231,14 +248,7 @@ const openPane = async (
   // nothing runs where they are, and the session refused when something does. They are not
   // taken back for want of a session while this one is being opened.
   const agentOn = agentHarnessOf(options);
-  if (placement.worker !== LOCAL_WORKER && agentOn !== undefined) {
-    const harness = HARNESSES.get(agentOn);
-    if (harness === undefined || (await awayStateOf(harness)) === undefined)
-      throw new PlacementRefused({
-        reason: "AgentStateNotDelivered",
-        message: `an agent runs with the login and settings of this machine, and ${harness?.label ?? agentOn} keeps them where Corvi cannot give them to a worker of another machine yet: run it on this machine, or open a shell or run a script there`,
-      });
-  }
+  if (agentOn !== undefined) await refuseAgentAway(placement, agentOn);
   const release = holdHome(owner.changeId);
   try {
     await settleHome(owner, placement);
@@ -456,6 +466,7 @@ export const newWindowRunningAsync = (
         // the session, which is what is left to announce. A run that calls you only on failure has
         // no success to announce: its failure keeps the window.
         metadata: {
+          ...(options.agent === undefined ? { [RUN_METADATA]: "1" } : {}),
           ...(options.announce?.notify === true && options.keepOpen !== true
             ? { [ENDED_RUN_METADATA]: options.announce.label }
             : {}),

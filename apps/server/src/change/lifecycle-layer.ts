@@ -45,6 +45,7 @@ import { capabilitiesLayer, cacheLive, ChangesLive, GitFactsLive } from "../inte
 import { prLooseEnds } from "@corvi/github";
 import { closeIssueOnComplete, planIssueClose } from "@corvi/github/issues";
 import { jiraLooseEnds, moveIssueOnComplete, planIssueCompletion } from "@corvi/jira";
+import { forgetWaiting } from "../pools/server/waiting.ts";
 import { stopHostTerminals } from "../terminals/server/index.ts";
 import { cachedReadiness, forgetPrs, mergePr, refreshReadiness } from "@corvi/github/client";
 import type { Cache, Changes, GitFacts } from "@corvi/contracts/capabilities";
@@ -240,10 +241,14 @@ export const terminalSessionsLayer: Layer.Layer<TerminalSessions> = Layer.succee
   stop: (changeId) =>
     // Every terminal is a host session now (interactive shells, script runs and subagents), so
     // one stop ends them all; a completed change keeps no shell running.
-    Effect.tryPromise({
-      try: () => stopHostTerminals(changeOwner(changeId)),
-      catch: (error) => new TerminalError({ changeId, message: messageOf(error), cause: error }),
-    }),
+    // What waited for a slot goes first, so nothing of it starts behind the stop.
+    Effect.andThen(
+      forgetWaiting(changeId),
+      Effect.tryPromise({
+        try: () => stopHostTerminals(changeOwner(changeId)),
+        catch: (error) => new TerminalError({ changeId, message: messageOf(error), cause: error }),
+      }),
+    ),
 });
 
 /** The repositories capability over the native link store, without the lifecycle services. */

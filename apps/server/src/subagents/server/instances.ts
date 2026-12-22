@@ -17,7 +17,12 @@
  * when the reply settles.
  */
 
-import { LOCAL_WORKER, mergeTargets } from "@corvi/contracts/runners";
+import {
+  LOCAL_WORKER,
+  mergeTargets,
+  type PlacementDto,
+  type RunnerTargetDto,
+} from "@corvi/contracts/runners";
 import { workspaceOf } from "../../workspace/server/index.ts";
 import { currentAvailabilityInputs, refuseDisabled } from "../../harnesses/server/availability.ts";
 import { Effect, Result, Semaphore } from "effect";
@@ -54,6 +59,7 @@ import type {
   SubagentPaneStatusDto,
 } from "@corvi/contracts/subagents";
 import { BadRequestError, ConflictError, NotFoundError } from "@corvi/contracts/errors";
+import type { QueuedInDto } from "@corvi/contracts/pools";
 import type { CommandFailure } from "@corvi/terminals/model";
 import { announce } from "../../capabilities/bus.ts";
 import { envNumber } from "../../capabilities/effect/support.ts";
@@ -92,10 +98,12 @@ import { renderSubagentBody } from "./prompt.ts";
 import { LAUNCHING } from "./typed.ts";
 import { notify } from "./waiters.ts";
 import { extensionProblems, harnessProgramProblem, harnessStartProblem, problemFor } from "./readiness.ts";
+import type { HarnessImplementation } from "@corvi/agents/harnesses";
 import type { GlobalExtensionName } from "@corvi/agents/node";
 import { runtimeAgentExtensions } from "../../capabilities/runtime.ts";
 import { changeOwner } from "../../terminals/server/owner.ts";
 import { recordEvent } from "../../event-log/server/record.ts";
+import { admit, placeInQueue } from "../../pools/server/admit.ts";
 
 export const now = (): string => new Date().toISOString();
 
@@ -215,6 +223,7 @@ export const toDto = (
     ...(replyOverdue === undefined ? {} : { replyOverdue }),
     ...(pane === undefined ? {} : { pane }),
     ...(view.interrupted && ended !== undefined ? { windowEnded: ended } : {}),
+    ...(record.queuedAt === undefined || live !== undefined ? {} : { queuedAt: record.queuedAt }),
     // Stable identities for the pane to render and the window to focus; `windowIndex` is a
     // positional fallback only, and is omitted when the rebuild did not contain the window.
     ...(live === undefined
@@ -344,10 +353,12 @@ const uniqueId = (change: Change, label: string): Effect.Effect<string> =>
 /** How an instance's window is opened. The default creates the host session and returns its id;
  * a test can supply one that returns a fake id, which is the only part of create/open that
  * touches the terminal substrate. The caller persists the id under the lock. */
-export type SubagentLauncher = (
-  change: Change,
-  record: SubagentRecord,
-) => Effect.Effect<string, BadRequestError>;
+export type SubagentLauncher = {
+  (change: Change, record: SubagentRecord): Effect.Effect<string, BadRequestError>;
+  /** What would refuse this start, asked before it waits for a slot: something that can never start is
+   * refused when it is asked for, not at its turn. */
+  readonly check?: (change: Change, record: SubagentRecord) => Effect.Effect<unknown, BadRequestError>;
+};
 
 /** The argv and working directory a subagent's host window runs: the program's session pinned to
  * an id made from the subagent's (`subagent.sessionId` on its harness's implementation), or what
@@ -390,10 +401,18 @@ export const launchPrompt = (
       )
     : Effect.succeed(undefined);
 
-/** The launcher a real subagent gets: its own host session, running the program in the harness
- * profile pinned to the subagent. Reopening the same id runs the same argv in the same directory,
- * which is what resumes the program's own session. */
-const startWindow: SubagentLauncher = (change, record) =>
+/** What a start needs, or why it is refused. Claims and opens nothing. */
+const readyToStart = (
+  change: Change,
+  record: SubagentRecord,
+): Effect.Effect<
+  {
+    readonly implementation: HarnessImplementation;
+    readonly harness: Effect.Success<ReturnType<typeof subagentHarnessProfileLaunch>>;
+    readonly placement: PlacementDto;
+  },
+  BadRequestError
+> =>
   Effect.gen(function* () {
     const changeDirPath = changeDir(change);
     // The subagent's own generated environment (its harness profile plus the profile's overlay);
@@ -427,6 +446,13 @@ const startWindow: SubagentLauncher = (change, record) =>
         ? harnessProgramProblem(implementation, paneEnvironment.PATH)
         : undefined;
     if (missing !== undefined) return yield* new BadRequestError({ message: missing });
+    return { implementation, harness, placement };
+  });
+
+const openWindow = (change: Change, record: SubagentRecord): Effect.Effect<string, BadRequestError> =>
+  Effect.gen(function* () {
+    const changeDirPath = changeDir(change);
+    const { implementation, harness, placement } = yield* readyToStart(change, record);
     const prompt = yield* launchPrompt(changeDirPath, record);
     const { cwd, command } = subagentLaunch(changeDirPath, record, prompt?.body);
     yield* trustLaunch(implementation, change, cwd, harness.env);
@@ -457,12 +483,53 @@ const startWindow: SubagentLauncher = (change, record) =>
     return window;
   });
 
+/** The launcher a real subagent gets: its own host session, running the program in the harness
+ * profile pinned to the subagent. Reopening the same id runs the same argv in the same directory,
+ * which is what resumes the program's own session. */
+const startWindow: SubagentLauncher = Object.assign(openWindow, { check: readyToStart });
+
+/** Launch a subagent's window when it may start now, and have it wait for a slot of its pool when not
+ * and `queue` says it may. Answers its window, or where it waits. */
+const launchOrQueue = (
+  change: Change,
+  record: SubagentRecord,
+  launcher: SubagentLauncher,
+  queue: boolean,
+): Effect.Effect<{ readonly window: string } | { readonly queued: QueuedInDto }, BadRequestError> => {
+  const launch = (
+    on: RunnerTargetDto | undefined,
+  ): Effect.Effect<{ readonly window: string } | { readonly queued: QueuedInDto }, BadRequestError> =>
+    Effect.gen(function* () {
+      const window = yield* launcher(change, on === undefined ? record : { ...record, runner: on });
+      yield* opened(change, record.id, window);
+      return { window };
+    });
+  if (!queue) return launch(undefined);
+  return admit(change, { runner: record.runner, agentOn: record.harness }, launch, (queued, on) =>
+    Effect.gen(function* () {
+      yield* launcher.check?.(change, { ...record, runner: on }) ?? Effect.void;
+      yield* mutateRecord(changeDir(change), record.id, (current) => ({
+        write: true,
+        record: {
+          ...current,
+          // Asked again while it waits, it keeps its place.
+          queuedAt: current.queuedAt ?? now(),
+          log: [...current.log, { kind: "queued", at: now(), note: `waits for a slot of "${queued.pool}"` }],
+        },
+        result: undefined,
+      })).pipe(Effect.mapError((error) => new BadRequestError({ message: error.message })));
+      return { queued };
+    }),
+  );
+};
+
 export const opened = (change: Change, id: string, window: string): Effect.Effect<void, BadRequestError> =>
   mutateRecord(changeDir(change), id, (record) => ({
     write: true,
     record: {
       ...record,
       window,
+      queuedAt: undefined,
       // A claim made for this launch now has its window.
       ...(record.inFlight !== undefined && record.inFlightWindow === LAUNCHING
         ? { inFlightWindow: window }
@@ -475,7 +542,8 @@ export const opened = (change: Change, id: string, window: string): Effect.Effec
 /** Create a subagent from a profile, open its window, and append the rendered profile body as
  * the first inbound message. Create, open and the first message are bound on purpose. The render
  * always yields a message (a task, the await instruction, or the body plus one), so create always
- * sends a first message. A failed launcher rolls the whole instance back, and a retried create
+ * sends a first message. With `queue`, one whose pool is full is made all the same and waits for its
+ * window. A failed launcher rolls the whole instance back, and a retried create
  * with the same idempotency key returns the instance it already made. */
 export const createSubagent = (
   change: Change,
@@ -584,7 +652,7 @@ export const createSubagent = (
         // The launcher can still fail after the files exist: roll back so a failed create leaves
         // nothing behind, and a retry starts clean. A cleanup failure is logged, not surfaced:
         // the launcher's refusal is what the caller must see, not the rollback's.
-        const window = yield* launcher(change, record).pipe(
+        const start = yield* launchOrQueue(change, record, launcher, input.queue === true).pipe(
           Effect.catch((failure) =>
             Effect.andThen(
               removeInstance(dir, id).pipe(
@@ -596,25 +664,28 @@ export const createSubagent = (
             ),
           ),
         );
-        yield* opened(change, id, window);
         recordEvent({
           kind: "subagent.created",
           change: change.id,
-          window,
           title: `Subagent ${id} was created`,
+          ...("window" in start
+            ? { window: start.window }
+            : { detail: `It waits for a slot of the pool "${start.queued.pool}".` }),
         });
-        return yield* refreshSubagent(change, id);
+        const view = yield* refreshSubagent(change, id);
+        return "queued" in start ? { ...view, queued: start.queued } : view;
       }),
     );
   });
 
 /** Open a subagent's window, or bring the one it has to the front. Presence is read strictly: over a
  * host that cannot be read, an open could start a second window for the same subagent, so it is
- * refused with the host's reason. */
+ * refused with the host's reason. With `queue`, one whose pool is full waits for its window. */
 export const openSubagent = (
   change: Change,
   id: string,
   launcher: SubagentLauncher = startWindow,
+  queue = false,
 ): Effect.Effect<SubagentInstanceDto, NotFoundError | BadRequestError, SubagentPresence> =>
   openLock(`${change.id}\u0000${id}`).withPermits(1)(
     Effect.gen(function* () {
@@ -634,8 +705,10 @@ export const openSubagent = (
         );
         return yield* viewDto(change, record, { presence: "attached", live: existing });
       }
-      const window = yield* launcher(change, record);
-      yield* opened(change, id, window);
+      const waits = queue ? yield* stillWaiting(change, record) : undefined;
+      const start = waits ?? (yield* launchOrQueue(change, record, launcher, queue));
+      if ("queued" in start) return { ...(yield* refreshSubagent(change, id)), queued: start.queued };
+      const { window } = start;
       // The launcher returned the window's registration id; select exactly it.
       yield* selectWindowById(changeOwner(change.id), window).pipe(
         Effect.mapError((failure) => new BadRequestError({ message: failure.message })),
@@ -649,51 +722,96 @@ export const openSubagent = (
     }),
   );
 
+/** Where a subagent that waits for a slot already stands, so that asking again keeps its place. */
+const stillWaiting = (
+  change: Change,
+  record: SubagentRecord,
+): Effect.Effect<{ readonly queued: QueuedInDto } | undefined> =>
+  record.queuedAt === undefined
+    ? Effect.succeed(undefined)
+    : placeInQueue(workspaceOf(change), { kind: "subagent", change: change.id, id: record.id }).pipe(
+        Effect.map((queued) => (queued === undefined ? undefined : { queued })),
+      );
+
+/** What a message to a subagent did about its window. */
+export type Reopened = "opened" | "nothing" | { readonly queued: QueuedInDto };
+
 /** Open a detached subagent's window in the background, for a message sent to it: after a reboot
  * or a terminal-host restart its session is gone, and nothing else would deliver the message. The
  * launch resumes the harness session and starts on the pending message as any open does. Unlike
  * `openSubagent` it leaves the current terminal selected, as a create does. Presence is read
- * strictly: a host that cannot be read says nothing, and opens nothing. Answers whether it opened
- * a window. A finished change opens none. */
+ * strictly: a host that cannot be read says nothing, and opens nothing. With `queue`, one whose pool
+ * is full waits for its window. A finished change opens none. */
 export const reopenDetached = (
   change: Change,
   id: string,
   launcher: SubagentLauncher = startWindow,
-): Effect.Effect<boolean, NotFoundError | BadRequestError | CommandFailure, SubagentPresence> =>
+  queue = false,
+): Effect.Effect<Reopened, NotFoundError | BadRequestError | CommandFailure, SubagentPresence> =>
   change.completedAt
-    ? Effect.succeed(false)
+    ? Effect.succeed("nothing")
     : openLock(`${change.id}\u0000${id}`).withPermits(1)(
-        Effect.gen(function* () {
+        Effect.gen(function* (): Effect.fn.Return<
+          Reopened,
+          NotFoundError | BadRequestError | CommandFailure,
+          SubagentPresence
+        > {
           const presence = yield* SubagentPresence;
           const live = yield* presence.live(change.id);
-          if (live.has(id)) return false;
+          if (live.has(id)) return "nothing";
           const record = yield* requireInstance(change, id);
-          const window = yield* launcher(change, record);
-          yield* opened(change, id, window);
+          const waits = queue ? yield* stillWaiting(change, record) : undefined;
+          const start = waits ?? (yield* launchOrQueue(change, record, launcher, queue));
+          if ("queued" in start) return start;
           yield* Effect.sync(() => announce("windows"));
-          return true;
+          return "opened";
         }),
       );
 
+/** Open the window of a subagent whose turn in the queue has come, on the placement it was let in on.
+ * One that is no longer waiting (opened, closed or dropped meanwhile) is left as it is. */
+export const startQueuedSubagent = (
+  change: Change,
+  id: string,
+  on: RunnerTargetDto,
+  launcher: SubagentLauncher = startWindow,
+): Effect.Effect<void, NotFoundError | BadRequestError | CommandFailure, SubagentPresence> =>
+  openLock(`${change.id}\u0000${id}`).withPermits(1)(
+    Effect.gen(function* () {
+      const record = yield* requireInstance(change, id);
+      if (record.queuedAt === undefined) return;
+      const presence = yield* SubagentPresence;
+      const live = (yield* presence.live(change.id)).get(id);
+      if (live !== undefined) return yield* opened(change, id, live.windowId);
+      const window = yield* launcher(change, { ...record, runner: on });
+      yield* opened(change, id, window);
+      yield* Effect.sync(() => announce("windows"));
+    }),
+  );
+
+/** End a subagent's window, or its wait for one. One that is being opened is closed once it is open. */
 export const closeSubagent = (
   change: Change,
   id: string,
 ): Effect.Effect<SubagentInstanceDto, NotFoundError, SubagentPresence> =>
-  Effect.gen(function* () {
-    const record = yield* requireInstance(change, id);
-    if (record.window !== undefined) {
-      yield* killHostWindow(changeOwner(change.id), record.window).pipe(Effect.catch(() => Effect.void));
-    }
-    yield* mutateRecord(changeDir(change), id, (current) => ({
-      write: true,
-      record: {
-        ...current,
-        window: undefined,
-        log: [...current.log, { kind: "closed", at: now() }],
-      },
-      result: undefined,
-    })).pipe(Effect.catch(() => Effect.void));
-    yield* notify(change.id, id, { kind: "lost", id });
-    yield* Effect.sync(() => announce("windows"));
-    return yield* refreshSubagent(change, id);
-  });
+  openLock(`${change.id}\u0000${id}`).withPermits(1)(
+    Effect.gen(function* () {
+      const record = yield* requireInstance(change, id);
+      if (record.window !== undefined) {
+        yield* killHostWindow(changeOwner(change.id), record.window).pipe(Effect.catch(() => Effect.void));
+      }
+      yield* mutateRecord(changeDir(change), id, (current) => ({
+        write: true,
+        record: {
+          ...current,
+          window: undefined,
+          queuedAt: undefined,
+          log: [...current.log, { kind: "closed", at: now() }],
+        },
+        result: undefined,
+      })).pipe(Effect.catch(() => Effect.void));
+      yield* notify(change.id, id, { kind: "lost", id });
+      yield* Effect.sync(() => announce("windows"));
+      return yield* refreshSubagent(change, id);
+    }),
+  );
