@@ -183,8 +183,12 @@ test("a change's sessions run on the worker a label picks, and its checkouts go 
   const read = async (file: string): Promise<{ _tag?: string; text?: string; revision?: string }> =>
     (await (await fetch(`${url}/api/files/read?${root}&file=${file}`)).json()) as never;
 
-  // Opened by label: the session is on the worker, in its own copy of the change.
-  const windows = (await (await open({ os: "darwin" })).json()) as { id: string; active: boolean }[];
+  // Opened by label: the session is on the worker, in its own copy of the change. By one that this
+  // machine does not have either when it is a Mac.
+  const windows = (await (await open({ os: "darwin", gpu: "yes" })).json()) as {
+    id: string;
+    active: boolean;
+  }[];
   const session = windows.find((window) => window.active)!.id;
   const there = join(mac.state, "changes", id);
   const host = await hostOf(mac);
@@ -1033,7 +1037,10 @@ test("an agent being opened on a worker is refused when the change leaves it mea
     await tar.release();
     const opened = await opening;
     expect((await left).ok).toBe(true);
-    expect({ id, ok: opened.ok, alive: await aliveIn(id, going) }).toEqual({ id, ok: false, alive: 0 });
+    expect({ id, alive: await aliveIn(id, going) }).toEqual({ id, alive: 0 });
+    // Giving up takes the next turn at once. A cancellation looks at the checkouts first, so on a slow
+    // machine the agent may have opened before it, and is then ended by it.
+    if (id === "PROJ-GIVEN-UP") expect(opened.ok).toBe(false);
   }
 }, 180_000);
 
