@@ -7,7 +7,19 @@
  * it placed here, never about the rest of the machine.
  */
 import { execFile } from "node:child_process";
-import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { packDirectory, unpackDirectory, type ArchiveContent } from "./archive.ts";
@@ -88,6 +100,7 @@ export const workerService = (root: string): Readonly<Record<string, RpcHandler>
             cwd,
             encoding: "buffer",
             maxBuffer: 256 * 1024 * 1024,
+            ...(typeof params.timeoutMs === "number" ? { timeout: params.timeoutMs } : {}),
             ...(env === undefined ? {} : { env: { ...process.env, ...env } }),
           },
           (error, stdout, stderr) => {
@@ -96,6 +109,8 @@ export const workerService = (root: string): Readonly<Record<string, RpcHandler>
             done({ exitCode: code, stdout: stdout.toString("base64"), stderr: stderr.toString("utf8") });
           },
         );
+        // A program that ends without reading what it was given is judged by its exit code.
+        child.stdin?.on("error", () => undefined);
         if (typeof params.stdin === "string") child.stdin?.end(Buffer.from(params.stdin, "base64"));
         else child.stdin?.end();
       });
@@ -118,10 +133,26 @@ export const workerService = (root: string): Readonly<Record<string, RpcHandler>
     "fs.read": async (params) => ({
       content: (await readFile(await within(params.path, "path"))).toString("base64"),
     }),
+    /** With `mode`, the file has exactly that mode from its first byte, and a reader sees the old
+     * file or the new one whole: a login is written this way. */
     "fs.write": async (params) => {
       const path = await within(params.path, "path");
+      const content = Buffer.from(text(params.content, "content"), "base64");
       await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, Buffer.from(text(params.content, "content"), "base64"));
+      if (typeof params.mode !== "number") {
+        await writeFile(path, content);
+        return {};
+      }
+      const target = await really(path);
+      const temporary = `${target}.${randomUUID()}.tmp`;
+      try {
+        await writeFile(temporary, content, { mode: 0o600, flag: "wx" });
+        await chmod(temporary, params.mode & 0o777);
+        await rename(temporary, target);
+      } catch (error) {
+        await rm(temporary, { force: true });
+        throw error;
+      }
       return {};
     },
     "fs.mkdir": async (params) => {

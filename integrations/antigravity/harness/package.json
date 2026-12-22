@@ -9,5 +9,8 @@
   "dependencies": {
     "@corvi/agents": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@corvi/test-support": "workspace:*"
   }
 }

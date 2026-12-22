@@ -3,9 +3,12 @@
 export {
   harnessRegistry,
   variablesSet,
+  type AskedProgram,
+  type AskedState,
   type AwayEntry,
   type AwaySessions,
   type AwayState,
+  type GeneratedAway,
   type GenerateOptions,
   type GeneratedEnvironmentSupport,
   type HarnessImplementation,

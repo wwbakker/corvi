@@ -12,6 +12,8 @@ import { existsSync } from "node:fs";
 import { lstat, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
+import { chunkQueue } from "./chunks.ts";
+
 /** What is packed: a checkout as git sees it, or the files named (every file when none is). */
 export type ArchiveContent =
   { readonly kind: "checkout" } | { readonly kind: "files"; readonly names?: readonly string[] };
@@ -181,3 +183,23 @@ export const packedDirectory = (dir: string, content: ArchiveContent): AsyncIter
     }
   },
 });
+
+/** Unpack into `dir` the archive that `pack` writes, as it arrives: never held whole. Both are
+ * waited for: an archive cut short fails the unpacking, not only what was sending it. */
+export const receiveDirectory = async (
+  dir: string,
+  content: ArchiveContent,
+  pack: (take: (chunk: Uint8Array) => void) => Promise<unknown>,
+): Promise<void> => {
+  const incoming = chunkQueue();
+  await Promise.all([
+    pack(incoming.push).then(
+      () => incoming.end(),
+      (error: unknown) => {
+        incoming.end(error instanceof Error ? error : new Error(String(error)));
+        throw error;
+      },
+    ),
+    unpackDirectory(dir, content, incoming.chunks),
+  ]);
+};

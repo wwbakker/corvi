@@ -21,7 +21,13 @@ import WebSocket from "ws";
 
 import { ensureHost } from "@corvi/workers/node/host-client";
 import { hostBuildId } from "@corvi/workers/node/host-identity";
-import { rpcPeer, workerService, type FrameTransport, type RpcPeer } from "@corvi/workers/node/remote";
+import {
+  agentStateRoot,
+  rpcPeer,
+  workerService,
+  type FrameTransport,
+  type RpcPeer,
+} from "@corvi/workers/node/remote";
 import { PROTOCOL } from "@corvi/workers/protocol";
 
 export type WorkerOptions = {
@@ -116,6 +122,8 @@ export const startWorker = async (options: WorkerOptions): Promise<WorkerHandle>
           const said = `the server answered ${status}${body.trim() === "" ? "" : `: ${body.trim()}`}`;
           if (FINAL.has(status)) {
             final = true;
+            // Not this server's worker any more: the logins it was given are not kept.
+            if (status !== 409) rmSync(agentStateRoot(root), { recursive: true, force: true });
             refuse(
               status === 409
                 ? said

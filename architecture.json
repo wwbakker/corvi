@@ -187,10 +187,16 @@
       }
     },
     "@corvi/opencode-harness": {
-      "dependsOn": ["@corvi/agents", "@corvi/contracts"]
+      "dependsOn": ["@corvi/agents", "@corvi/contracts"],
+      "runtime": {
+        "@corvi/opencode": "names opencode's Corvi extension (src/index.ts) for its state on another machine"
+      }
     },
     "@corvi/antigravity-harness": {
-      "dependsOn": ["@corvi/agents"]
+      "dependsOn": ["@corvi/agents"],
+      "runtime": {
+        "@corvi/antigravity": "names agy's Corvi plugin (plugin) for its state on another machine"
+      }
     }
   }
 }

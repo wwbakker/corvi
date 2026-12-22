@@ -36,7 +36,7 @@ import {
   workerFiles,
   workerRunning,
 } from "@corvi/terminals/node/workers";
-import { packedDirectory } from "@corvi/workers/node/remote";
+import { deliveredRoot, packedDirectory } from "@corvi/workers/node/remote";
 import type { ContainerMount, SessionContainer, SessionEnvironment } from "@corvi/workers/protocol";
 
 import { readChange } from "../../change/server/index.ts";
@@ -56,7 +56,7 @@ import type { TerminalOwner } from "./owner.ts";
 import { ownerKey, sessionOwnerKey } from "./owner.ts";
 import { cliBinDir, machineBase, paneEnvironment, paneVariables, shell } from "./window-env.ts";
 import { inTurn, moveHome } from "../../workers/server/handover.ts";
-import { carryAgentState } from "../../workers/server/agentState.ts";
+import { carryAgentState, checkoutThere, type CarriedAgentState } from "../../workers/server/agentState.ts";
 import { homeWorkerOf, onHomeWorker, remoteHomeOf, withDirectory } from "../../workers/server/homes.ts";
 
 const LOCAL_HOST: PlacementDto = { worker: LOCAL_WORKER, backend: "host" };
@@ -207,14 +207,10 @@ export const refuseBusyHome = async (
     );
 };
 
-/** The directories of this server's state that a pane's variables name, as a worker on another
- * machine gets them: copied under its root, links as links. A harness's generated directory is
- * links into the user's own agent directory here, which is not there: an agent's own state goes
- * as its harness says (`carryAgentState`). */
-const DELIVERED = ".delivered";
-
 /** What a session on a worker of another machine is opened with: the pane's variables with every
- * path the worker's own, and the command with that machine's `corvi` first on its `PATH`. */
+ * path the worker's own, and the command with that machine's `corvi` first on its `PATH`. The
+ * directories of this server's state those variables name are copied under the worker's root; an
+ * agent's own state goes as its harness says (`carryAgentState`). */
 export const remoteSession = async (input: {
   readonly owner: TerminalOwner;
   readonly worker: WorkerId;
@@ -238,9 +234,16 @@ export const remoteSession = async (input: {
     ...input.own,
     [env("URL")]: `unix:${facts.api}`,
   });
-  const delivered = join(facts.root, DELIVERED);
+  const delivered = deliveredRoot(facts.root);
   await peer.call("fs.mkdir", { path: delivered });
-  for (const path of namedStatePaths(environment.set)) {
+  // An agent's generated environment is made for that machine rather than copied as it is.
+  const { agentOn } = input;
+  const generatedAt = agentOn === undefined ? undefined : generatedDirectory(agentOn, environment.set);
+  // One of a program that is not this pane's agent does not go: it leads into state that is not
+  // there, and a running agent may be reading the one that was made for it.
+  const set = withoutGenerated(environment.set, agentOn);
+  for (const path of namedStatePaths(set)) {
+    if (path === generatedAt) continue;
     // A file among them (Corvi's log) is the worker's own to write there.
     if (!statSync(path).isDirectory()) continue;
     await peer.call(
@@ -253,7 +256,7 @@ export const remoteSession = async (input: {
     withDirectory(
       withDirectory(onHomeWorker(home, value), stateDir(), delivered),
       checkoutRoot(),
-      dirname(dirname(dirname(facts.cliDir))),
+      checkoutThere(facts.cliDir),
     );
   // Inside the change however its directory is spelled: as the pane names it, as it really is,
   // and as the settings name it.
@@ -266,34 +269,83 @@ export const remoteSession = async (input: {
   const cwd = inside ? there(input.cwd) : home.remoteDir;
   // A directory of the change's own that is not a checkout's (a subagent's) is made there.
   await peer.call("fs.mkdir", { path: cwd });
-  const { agentOn } = input;
   const changeId = input.owner.role === "change" ? input.owner.changeId : undefined;
-  const agentState =
+  const agentState: CarriedAgentState =
     agentOn === undefined || changeId === undefined
-      ? {}
+      ? { variables: {}, unset: [], notCarried: [] }
       : await inTurn(changeId, async () => {
           const now = remoteHomeOf(changeId);
           if (now === undefined || now.worker !== input.worker)
             throw new Error("the change's checkouts are not on that worker any more");
-          return carryAgentState({ changeId, home: now, harness: agentOn });
+          return carryAgentState({
+            changeId,
+            home: now,
+            harness: agentOn,
+            ...(generatedAt === undefined
+              ? {}
+              : {
+                  generated: {
+                    from: generatedAt,
+                    to: there(generatedAt),
+                    delivered: (path) => (there(path) === path ? undefined : there(path)),
+                  },
+                }),
+          });
         });
+  const command = containerCommand({
+    cliDir: agentState.programs === undefined ? facts.cliDir : `${agentState.programs}:${facts.cliDir}`,
+    shell: shell(),
+    command: input.command.map((word) => there(word)),
+  });
   return {
     cwd,
     environment: {
       inherit: true,
       set: {
-        ...Object.fromEntries(Object.entries(environment.set).map(([name, value]) => [name, there(value)])),
-        ...agentState,
+        ...Object.fromEntries(Object.entries(set).map(([name, value]) => [name, there(value)])),
+        ...agentState.variables,
       },
-      ...(environment.unset === undefined ? {} : { unset: environment.unset }),
+      unset: [...(environment.unset ?? []), ...agentState.unset],
     },
-    command: containerCommand({
-      cliDir: facts.cliDir,
-      shell: shell(),
-      command: input.command.map((word) => there(word)),
-    }),
+    command:
+      agentState.notCarried.length === 0
+        ? command
+        : sayingFirst(`not on this machine: ${agentState.notCarried.join(", ")}`, command),
   };
 };
+
+/** The generated environment a pane's variables point its agent at, when its harness has one. */
+const generatedDirectory = (agentOn: string, set: Readonly<Record<string, string>>): string | undefined => {
+  const support = HARNESSES.get(agentOn)?.generatedEnvironment;
+  const [name] = support === undefined ? [] : Object.keys(support.variables(""));
+  const dir = name === undefined ? undefined : set[name];
+  return dir !== undefined && namedStatePaths({ dir }).includes(dir) ? dir : undefined;
+};
+
+/** The variables without those that point a program other than `agentOn` at a generated environment. */
+const withoutGenerated = (
+  set: Readonly<Record<string, string>>,
+  agentOn: string | undefined,
+): Readonly<Record<string, string>> => {
+  const others = new Set(
+    HARNESSES.all.flatMap((harness) =>
+      harness.id === agentOn || harness.generatedEnvironment === undefined
+        ? []
+        : Object.keys(harness.generatedEnvironment.variables("")),
+    ),
+  );
+  return Object.fromEntries(Object.entries(set).filter(([name]) => !others.has(name)));
+};
+
+/** The command, with a line printed in the pane before it. */
+const sayingFirst = (line: string, command: readonly string[]): string[] => [
+  "/bin/sh",
+  "-c",
+  'printf "%s\\n" "$1"; shift; exec "$@"',
+  "corvi-session",
+  line,
+  ...command,
+];
 
 const checkoutRoot = (): string =>
   fileURLToPath(new URL("../../../../../", import.meta.url)).replace(/\/$/, "");

@@ -204,7 +204,9 @@ flowchart LR
   server -. "runs its installer (install.ts) to apply an update" .-> desktop
   server -. "serves its built bundle (apps/web/dist)" .-> web
   worker -. "names its bin as where a session on this machine finds corvi" .-> cli_and_mcp
+  antigravity_harness -. "names agy's Corvi plugin (plugin) for its state on another machine" .-> antigravity
   claude_harness -. "points Claude Code at the plugin directory" .-> claude
+  opencode_harness -. "names opencode's Corvi extension (src/index.ts) for its state on another machine" .-> opencode
   pi_harness -. "adds pi's Corvi extension (src) to every generated agent directory" .-> pi
 ```
 

@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readlink, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { withHarnessStandIns } from "@corvi/test-support/server";
 import type { WorkersResponseDto } from "@corvi/contracts/runners";
 import { ensureHost, type HostClient } from "@corvi/workers/node/host-client";
 import { hostBuildId } from "@corvi/workers/node/host-identity";
@@ -57,7 +58,14 @@ const pair = async (name: string): Promise<Paired> => {
 };
 
 /** Start a paired worker's process: the one that dials the server. Its host outlives it. */
-const dial = (worker: Paired, ...labels: string[]): ReturnType<typeof Bun.spawn> => {
+const dial = (worker: Paired, ...labels: string[]): ReturnType<typeof Bun.spawn> =>
+  dialWith(worker, {}, ...labels);
+
+const dialWith = (
+  worker: Paired,
+  env: Readonly<Record<string, string>>,
+  ...labels: string[]
+): ReturnType<typeof Bun.spawn> => {
   const proc = Bun.spawn(
     workerCommand(worker.state, "start", ...labels.flatMap((label) => ["--label", label])),
     {
@@ -67,6 +75,7 @@ const dial = (worker: Paired, ...labels: string[]): ReturnType<typeof Bun.spawn>
         ...process.env,
         PATH: `${join(worker.state, "bin")}:${process.env.PATH ?? ""}`,
         ZDOTDIR: join(worker.state, "zdotdir"),
+        ...env,
       },
       stdout: process.env.CORVI_TEST_LOUD ? "inherit" : "ignore",
       stderr: process.env.CORVI_TEST_LOUD ? "inherit" : "ignore",
@@ -99,7 +108,11 @@ const listed = async (): Promise<WorkersResponseDto["workers"]> =>
 
 beforeAll(async () => {
   tmp = await testTempDir("remote-worker");
-  ({ server, url } = await startTestServer(tmp));
+  // A home of its own: some programs' state is found from it alone, and the user's is never carried.
+  await mkdir(join(tmp, "home"));
+  // And a directory of programs of its own, first on its PATH, for a test to put a stand-in in.
+  const path = `${join(tmp, "server-bin")}:${withHarnessStandIns(tmp, process.env.PATH ?? "")}`;
+  ({ server, url } = await startTestServer(tmp, { env: { HOME: join(tmp, "home"), PATH: path } }));
 }, 60_000);
 
 afterAll(async () => {
@@ -228,14 +241,6 @@ test("a change's sessions run on the worker a label picks, and its checkouts go 
     (await readFile(join(there, "spelled.out"), "utf8").catch(() => "")).endsWith("\n"),
   );
   expect((await readFile(join(there, "spelled.out"), "utf8")).trim()).toBe("403 403 403 502");
-
-  // An agent whose program cannot be pointed at a state of its own is not opened there.
-  const agent = await post(`/api/changes/${id}/harness-window`, {
-    harnessProfile: "builtin:pi",
-    runner: { selector: { os: "darwin" } },
-  });
-  expect(agent.ok).toBe(false);
-  expect(await agent.text()).toContain("keeps them where Corvi cannot give them");
 
   // While a session runs there, the checkouts do not go to another worker.
   const refused = await open({ os: "windows" });
@@ -447,7 +452,10 @@ test("an agent on a worker runs with this machine's login, and its conversation 
   expect(await readFile(join(state, "skills", "mine", "SKILL.md"), "utf8")).toBe("mine\n");
   expect(existsSync(join(state, "skills", "stale"))).toBe(false);
   // Trusted there before it opened, so it does not stop on its own question.
-  expect(await readFile(join(state, ".claude.json"), "utf8")).toContain(join(box.state, "changes"));
+  const trusted = await readFile(join(state, ".claude.json"), "utf8");
+  expect(trusted).toContain(join(box.state, "changes"));
+  // Its clones too: claude asks about each repository by itself.
+  expect(trusted).toContain(JSON.stringify(join(there, "agent-repo")));
 
   // The login it renewed there becomes this machine's too, while the change is still away.
   await waitFor(
@@ -475,3 +483,370 @@ test("an agent on a worker runs with this machine's login, and its conversation 
   // And nothing of the login is left on the worker.
   await waitFor("the worker's copy to go", async () => !existsSync(state));
 }, 180_000);
+
+/** A change with one clone, for an agent on a worker. */
+const changeOf = async (id: string): Promise<{ readonly here: string }> => {
+  const repo = join(tmp, `${id}-repo`);
+  await runSh(["git", "init", "-b", "main", repo]);
+  await writeFile(join(repo, "README.md"), "hello\n");
+  await runSh(["git", "add", "."], repo);
+  await commitIn(repo, "first");
+  const made = await post("/api/changes", {
+    id,
+    checkouts: checkoutsOf([repo]).map((spec) => ({ ...spec, kind: "clone" })),
+  });
+  expect(made.ok).toBe(true);
+  return { here: await realpath(join(tmp, "changes", id)) };
+};
+
+const program = async (dir: string, name: string, lines: readonly string[]): Promise<void> => {
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, name), [...lines, ""].join("\n"));
+  await chmod(join(dir, name), 0o755);
+};
+
+const openAgent = async (id: string, harness: string, worker: string): Promise<void> => {
+  const opened = await post(`/api/changes/${id}/harness-window`, {
+    harnessProfile: `builtin:${harness}`,
+    runner: { selector: { os: worker } },
+  });
+  expect(await opened.text()).toContain("window");
+};
+
+/** End what runs in the change on the worker, and wait for its checkouts to be back. */
+const endAgent = async (id: string, worker: Paired): Promise<void> => {
+  const there = join(worker.state, "changes", id);
+  const host = await hostOf(worker);
+  for (const session of (await host.list()).filter((entry) => entry.alive && entry.cwd === there))
+    await host.write(session.id, "\n");
+  await waitFor(
+    "the checkouts to come back",
+    async () =>
+      ((await (await fetch(`${url}/api/changes/${id}`)).json()) as { checkouts: { home?: string }[] })
+        .checkouts[0]?.home === undefined,
+    60_000,
+  );
+  host.close();
+};
+
+/** The one link of this name below a directory. */
+const waitForLink = async (root: string, name: string): Promise<string> => {
+  const found = [
+    ...new Bun.Glob(`harnesses/**/${name}`).scanSync({ cwd: root, dot: true, onlyFiles: false }),
+  ];
+  expect(found).toHaveLength(1);
+  return join(root, found[0]!);
+};
+
+test("pi on a worker writes its login through its generated directory, and its session comes back", async () => {
+  const id = "PROJ-PI";
+  const { here } = await changeOf(id);
+  const agentDir = join(tmp, "pi-agent");
+  await mkdir(join(agentDir, "extensions"), { recursive: true });
+  await writeFile(join(agentDir, "auth.json"), "pi-login\n", { mode: 0o600 });
+  await writeFile(join(agentDir, "extensions", "mine.ts"), "export default () => {};\n");
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({ packages: ["npm:@example/tools@1.0.0", "/srv/only-here"] }),
+  );
+  await writeFile(join(agentDir, "trust.json"), JSON.stringify({ [here]: true, "/srv/private": true }));
+  const pibox = await pair("pibox");
+  const there = join(pibox.state, "changes", id);
+  const name = (cwd: string): string => `--${cwd.replace(/^\//, "").replace(/[/:]/g, "-")}--`;
+  await program(join(pibox.state, "bin"), "pi", [
+    "#!/bin/sh",
+    'cd "$PWD"',
+    'cp "$PI_CODING_AGENT_DIR/auth.json" login.out',
+    'echo "${PI_CODING_AGENT_SESSION_DIR-unset}" > sessions.out',
+    'cp "$PI_CODING_AGENT_DIR/settings.json" settings.out',
+    'cp "$PI_CODING_AGENT_DIR/trust.json" trust.out',
+    'mkdir -p "$PI_CODING_AGENT_DIR/npm/node_modules" && echo made > npm.out',
+    'echo pi-renewed > "$PI_CODING_AGENT_DIR/auth.json"',
+    `dir="$PI_CODING_AGENT_DIR/sessions/${name(there)}"`,
+    'mkdir -p "$dir"',
+    'printf \'{"type":"session","id":"p1","cwd":"%s"}\\n\' "$PWD" > "$dir/p1.jsonl"',
+    "touch ready",
+    "read line",
+  ]);
+  // That machine's own user keeps their sessions elsewhere, which would win.
+  const own = { PI_CODING_AGENT_SESSION_DIR: join(tmp, "their-sessions") };
+  dialWith(pibox, own, "os=pibox");
+  await connected("pibox");
+  await openAgent(id, "pi", "pibox");
+  await waitFor("pi to start on the worker", async () => existsSync(join(there, "ready")), 30_000);
+  expect(await readFile(join(there, "login.out"), "utf8")).toBe("pi-login\n");
+  expect(existsSync(join(there, "npm.out"))).toBe(true);
+  expect(JSON.parse(await readFile(join(there, "trust.out"), "utf8"))).toEqual({ [there]: true });
+  // Nothing it was pointed at is this machine's.
+  const settings = await readFile(join(there, "settings.out"), "utf8");
+  expect(settings).toContain("npm:@example/tools@1.0.0");
+  expect(settings).not.toContain("/srv/only-here");
+  expect(settings).not.toContain(agentDir);
+  const state = join(pibox.state, "changes", ".delivered", "agents", id, "pi");
+  expect(settings).toContain(join(state, "extensions"));
+  expect(await readFile(join(there, "sessions.out"), "utf8")).toBe("unset\n");
+
+  // A shell opened beside it leaves what the running pi reads as it was made for this machine.
+  const generated = await waitForLink(join(pibox.state, "changes", ".delivered"), "auth.json");
+  const shell = await post(`/api/changes/${id}/terminal/windows`, {
+    action: "new",
+    runner: { selector: { os: "pibox" } },
+  });
+  const windows = (await shell.json()) as { id: string; active: boolean }[];
+  expect(await readlink(generated)).toBe(join(state, "auth.json"));
+  const host = await hostOf(pibox);
+  await host.write(windows.find((window) => window.active)!.id, "exit\n");
+  host.close();
+
+  await endAgent(id, pibox);
+  expect(await readFile(join(agentDir, "auth.json"), "utf8")).toBe("pi-renewed\n");
+  expect(
+    JSON.parse(await readFile(join(agentDir, "sessions", name(here), "p1.jsonl"), "utf8")),
+  ).toMatchObject({ cwd: here });
+  await waitFor("the worker's copy to go", async () => !existsSync(state));
+}, 180_000);
+
+test("a login made on a worker, for a program that keeps its own in a keyring, is given to the next stay", async () => {
+  const id = "PROJ-AGY";
+  await changeOf(id);
+  const agybox = await pair("agybox");
+  const there = join(agybox.state, "changes", id);
+  await program(join(agybox.state, "bin"), "agy", [
+    "#!/bin/sh",
+    'state="${1#--gemini_dir=}/antigravity-cli"',
+    'mkdir -p "$state"',
+    'cat "$state/antigravity-oauth-token" > login.out 2>/dev/null || echo none > login.out',
+    'echo made-there > "$state/antigravity-oauth-token"',
+    "touch ready",
+    "read line",
+    "rm ready",
+  ]);
+  dial(agybox, "os=agybox");
+  await connected("agybox");
+  for (const login of ["none\n", "made-there\n"]) {
+    await openAgent(id, "antigravity", "agybox");
+    await waitFor("agy to start on the worker", async () => existsSync(join(there, "ready")), 30_000);
+    expect(await readFile(join(there, "login.out"), "utf8")).toBe(login);
+    await endAgent(id, agybox);
+  }
+  // Kept by Corvi, for this user alone; the program here is not given a login it did not make.
+  expect(existsSync(join(tmp, "home", ".gemini"))).toBe(false);
+  const kept = [...new Bun.Glob("**/antigravity-oauth-token").scanSync({ cwd: tmp, dot: true })].filter(
+    (path) => path.includes("away-logins"),
+  );
+  expect(kept).toHaveLength(1);
+  expect((await stat(join(tmp, kept[0]!))).mode & 0o777).toBe(0o600);
+}, 240_000);
+
+test("a worker that is revoked removes the logins it was given", async () => {
+  const id = "PROJ-REVOKED";
+  await changeOf(id);
+  const lost = await pair("lost");
+  const there = join(lost.state, "changes", id);
+  await program(join(lost.state, "bin"), "claude", ["#!/bin/sh", "touch ready", "read line"]);
+  const proc = dial(lost, "os=lost");
+  await connected("lost");
+  await openAgent(id, "claude", "lost");
+  await waitFor("claude to start on the worker", async () => existsSync(join(there, "ready")), 30_000);
+  const agents = join(lost.state, "changes", ".delivered", "agents");
+  expect(existsSync(join(agents, id, "claude"))).toBe(true);
+  await fetch(`${url}/api/devices/${lost.id}`, { method: "DELETE" });
+  expect(await proc.exited).toBe(1);
+  expect(existsSync(agents)).toBe(false);
+}, 120_000);
+
+test("a worker given up while it was away loses the logins it holds when it is back", async () => {
+  const id = "PROJ-LEFT";
+  await changeOf(id);
+  const left = await pair("left");
+  const there = join(left.state, "changes", id);
+  await program(join(left.state, "bin"), "claude", ["#!/bin/sh", "touch ready", "read line"]);
+  const proc = dial(left, "os=left");
+  await connected("left");
+  await openAgent(id, "claude", "left");
+  await waitFor("claude to start on the worker", async () => existsSync(join(there, "ready")), 30_000);
+  proc.kill();
+  await connected("left", false);
+  await post(`/api/workers/${left.id}/give-up`, {});
+  const state = join(left.state, "changes", ".delivered", "agents", id);
+  expect(existsSync(state)).toBe(true);
+  dial(left, "os=left");
+  await connected("left");
+  await waitFor("what it held to go", async () => !existsSync(state), 30_000);
+}, 120_000);
+
+/** The installed opencode on both machines, each on the database it is pointed at, with a made-up
+ * key; only the agent itself is a stand-in, so no model is asked. */
+const realOpencode = Bun.which("opencode");
+test.skipIf(realOpencode === null)(
+  "opencode on a worker is asked for its login and its sessions, there and back",
+  async () => {
+    const id = "PROJ-OC";
+    const { here } = await changeOf(id);
+    const ask = (args: readonly string[], stdin = ""): string => {
+      const ran = Bun.spawnSync([realOpencode!, ...args], {
+        cwd: join(tmp, "home"),
+        env: {
+          PATH: process.env.PATH ?? "",
+          HOME: join(tmp, "home"),
+          OPENCODE_DB: join(tmp, "opencode", "opencode.db"),
+        },
+        stdin: Buffer.from(stdin),
+      });
+      if (ran.exitCode !== 0) throw new Error(ran.stderr.toString());
+      return ran.stdout.toString();
+    };
+    const create = (title: string, directory: string): string[] => [
+      "api",
+      "--standalone",
+      "session.create",
+      "--data",
+      JSON.stringify({ title, location: { directory } }),
+    ];
+    await mkdir(join(tmp, "opencode"), { recursive: true });
+    const key = { type: "key", key: "made-up-key" };
+    ask(
+      ["auth", "import", "--standalone"],
+      JSON.stringify([
+        { id: "cred_made_up", integrationID: "anthropic", label: "made up", active: true, value: key },
+      ]),
+    );
+    ask(create("from here", here));
+
+    const ocbox = await pair("ocbox");
+    const there = join(ocbox.state, "changes", id);
+    await program(join(ocbox.state, "bin"), "opencode", [
+      "#!/bin/sh",
+      `case "$1" in auth|api|session) exec "${realOpencode}" "$@";; esac`,
+      `"${realOpencode}" auth export --standalone > login.out`,
+      `"${realOpencode}" api --standalone GET "/api/session?limit=100" > sessions.out`,
+      `"${realOpencode}" ${create("from there", there)
+        .map((word) => `'${word}'`)
+        .join(" ")} > made.out`,
+      "touch ready",
+      "read line",
+    ]);
+    dial(ocbox, "os=ocbox");
+    await connected("ocbox");
+    await openAgent(id, "opencode", "ocbox");
+    await waitFor("opencode to start on the worker", async () => existsSync(join(there, "ready")), 60_000);
+    expect(await readFile(join(there, "login.out"), "utf8")).toContain("made-up-key");
+    type Sessions = { data: { title: string; location: { directory: string } }[] };
+    const went = JSON.parse(await readFile(join(there, "sessions.out"), "utf8")) as Sessions;
+    expect(went.data.map((one) => [one.title, one.location.directory])).toEqual([["from here", there]]);
+
+    await endAgent(id, ocbox);
+    const back = JSON.parse(ask(["api", "--standalone", "GET", "/api/session?limit=100"])) as Sessions;
+    expect(back.data.map((one) => [one.title, one.location.directory]).sort()).toEqual([
+      ["from here", here],
+      ["from there", here],
+    ]);
+  },
+  240_000,
+);
+
+/** A stand-in opencode, as far as Corvi asks it: a login and sessions in the file `OPENCODE_DB`
+ * names. What starts it without a command it knows is the agent. */
+const opencodeStandIn = (agent: readonly string[]): readonly string[] => [
+  "#!/bin/sh",
+  'case "$1" in auth|api|session) ;; *)',
+  ...agent,
+  "exit;; esac",
+  `exec node -e '
+const fs = require("node:fs");
+const path = require("node:path");
+const file = process.env.OPENCODE_DB;
+const read = () => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return { auth: [], sessions: [] }; } };
+const write = (db) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(db)); };
+const args = process.argv.slice(1).filter((one) => one !== "--standalone");
+const db = read();
+const said = args.slice(0, 2).join(" ");
+if (said === "auth export") console.log(JSON.stringify(db.auth));
+else if (said === "auth import") {
+  const given = JSON.parse(fs.readFileSync(0, "utf8"));
+  write({ ...db, auth: [...db.auth, ...given.filter((one) => !db.auth.some((other) => other.id === one.id))] });
+} else if (said === "api DELETE") write({ ...db, auth: db.auth.filter((one) => !args[2].endsWith("/" + one.id)) });
+else if (said === "api GET") console.log(JSON.stringify({ data: db.sessions.map((one) => ({ id: one.info.id, location: { directory: one.info.directory } })) }));
+else if (said === "session export") console.log(JSON.stringify(db.sessions.find((one) => one.info.id === args[2])));
+else if (said === "session delete") write({ ...db, sessions: db.sessions.filter((one) => one.info.id !== args[2]) });
+else if (said === "session import") {
+  const one = JSON.parse(fs.readFileSync(args[2], "utf8"));
+  one.info.directory = args[4];
+  write({ ...db, sessions: [...db.sessions, one] });
+} else process.exit(2);
+' -- "$@"`,
+];
+
+const oauth = (access: string): object => ({
+  id: "cred_1",
+  integrationID: "anthropic",
+  label: "made up",
+  active: true,
+  value: { type: "oauth", access },
+});
+
+test("a program that is asked for its login has it followed while away, and one made there kept", async () => {
+  const id = "PROJ-ASK";
+  await changeOf(id);
+  const database = join(tmp, "opencode", "opencode.db");
+  const accessHere = async (): Promise<string[]> =>
+    (
+      JSON.parse(await readFile(database, "utf8").catch(() => '{"auth":[]}')) as {
+        auth: { value: { access?: string; key?: string } }[];
+      }
+    ).auth.map((one) => one.value.access ?? one.value.key ?? "");
+  const askbox = await pair("askbox");
+  const there = join(askbox.state, "changes", id);
+  const setLogin = (login: object): string =>
+    `echo '${JSON.stringify({ auth: [login], sessions: [] })}' > "$OPENCODE_DB"`;
+  await rm(database, { force: true });
+  await program(join(tmp, "server-bin"), "opencode", opencodeStandIn(["exit 0"]));
+  const onWorker = (login: object): Promise<void> =>
+    program(
+      join(askbox.state, "bin"),
+      "opencode",
+      opencodeStandIn([
+        'cp "$OPENCODE_DB" login.out 2>/dev/null || echo none > login.out',
+        setLogin(login),
+        "touch ready",
+        "read line",
+        "rm ready",
+      ]),
+    );
+  try {
+    dial(askbox, "os=askbox");
+    await connected("askbox");
+    const ready = (): Promise<void> =>
+      waitFor("opencode to start on the worker", async () => existsSync(join(there, "ready")), 30_000);
+
+    // None here, and a key made there: this machine has it once the change is back.
+    await onWorker({ ...oauth(""), value: { type: "key", key: "made-there" } });
+    await openAgent(id, "opencode", "askbox");
+    await ready();
+    expect(await readFile(join(there, "login.out"), "utf8")).toBe("none\n");
+    await endAgent(id, askbox);
+    expect(await accessHere()).toEqual(["made-there"]);
+
+    // A key here that is replaced there comes back too, though a key is not followed meanwhile.
+    await onWorker(oauth("granted-there"));
+    await openAgent(id, "opencode", "askbox");
+    await ready();
+    expect(await readFile(join(there, "login.out"), "utf8")).toContain("made-there");
+    await endAgent(id, askbox);
+    expect(await accessHere()).toEqual(["granted-there"]);
+
+    // One that renews is here while the agent still runs there.
+    await onWorker(oauth("renewed-there"));
+    await openAgent(id, "opencode", "askbox");
+    await ready();
+    await waitFor(
+      "the renewed login to be here",
+      async () => (await accessHere()).includes("renewed-there"),
+      60_000,
+    );
+    await endAgent(id, askbox);
+  } finally {
+    await rm(join(tmp, "server-bin", "opencode"), { force: true });
+    await rm(database, { force: true });
+  }
+}, 300_000);

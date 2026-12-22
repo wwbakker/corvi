@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 
 import { testTempDir } from "@corvi/test-support/temp";
+import { claudeLogin } from "../src/node/away.ts";
 import { claude } from "../src/node/index.ts";
 import { claudeProjectDirectoryName } from "../src/transcriptFormat.ts";
 
@@ -68,6 +69,10 @@ test("the sessions of a directory are copied as sessions of another, there and b
   await mkdir(beside, { recursive: true });
   await writeFile(join(beside, "side.jsonl"), line(here, "a side chain"));
 
+  // An image is no text to rewrite, whatever bytes it has.
+  const image = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x00, 0xc3]);
+  await writeFile(join(beside, "shot.png"), image);
+
   const out = join(tmp, "out");
   const copied = await Effect.runPromise(
     state.sessions.copy({ from: { root, directories: [here] }, to: { root: out, directory: there } }),
@@ -86,6 +91,10 @@ test("the sessions of a directory are copied as sessions of another, there and b
       await readFile(join(out, claudeProjectDirectoryName(there), "top", "subagents", "side.jsonl"), "utf8"),
     ),
   ).toMatchObject({ cwd: there });
+
+  expect(
+    await readFile(join(out, claudeProjectDirectoryName(there), "top", "subagents", "shot.png")),
+  ).toEqual(image);
 
   // And back: what was written there is a session of the directory here.
   await session(out, there, "made-there", `wrote ${there}/repo/new.ts`);
@@ -128,4 +137,57 @@ test("a session filed under two spellings of one directory goes as the one writt
       JSON.parse(await readFile(join(out, claudeProjectDirectoryName(there), "same.jsonl"), "utf8")),
     ).toMatchObject({ message: { content: "after the first stay" } });
   }
+});
+
+test("a directory of another machine is trusted with each repository in it, though nothing of it is here", async () => {
+  const config = join(tmp, "trusted");
+  await mkdir(config, { recursive: true });
+  const kept = "/w/changes/PROJ-0";
+  await writeFile(
+    join(config, ".claude.json"),
+    JSON.stringify({ projects: { [kept]: { hasTrustDialogAccepted: true } } }),
+  );
+  await Effect.runPromise(
+    claude.trust!({
+      root: "/w/changes",
+      directory: "/w/changes/PROJ-1",
+      env: { CLAUDE_CONFIG_DIR: config },
+      home: join(tmp, "home"),
+      repositoriesThere: ["/w/changes/PROJ-1/app", "/w/changes/PROJ-1/lib"],
+    }),
+  );
+  const { projects } = JSON.parse(await readFile(join(config, ".claude.json"), "utf8")) as {
+    projects: Record<string, { hasTrustDialogAccepted?: boolean }>;
+  };
+  for (const directory of ["/w/changes", "/w/changes/PROJ-1/app", "/w/changes/PROJ-1/lib", kept])
+    expect(projects[directory]?.hasTrustDialogAccepted).toBe(true);
+});
+
+test("what the user's settings need of this machine is named", async () => {
+  const config = join(tmp, "settings");
+  await mkdir(config, { recursive: true });
+  const home = join(tmp, "home");
+  await writeFile(
+    join(config, "settings.json"),
+    JSON.stringify({
+      enabledPlugins: { "tidy@market": true, "off@market": false },
+      hooks: {
+        Stop: [{ hooks: [{ type: "command", command: `python3 "${home}/hooks/stop.py" --quiet` }] }],
+        PreToolUse: [{ hooks: [{ type: "command", command: "jq -r .tool" }] }],
+      },
+      statusLine: { type: "command", command: "~/bin/line" },
+    }),
+  );
+  expect((await away(config)).notCarried).toEqual([
+    "the plugin tidy@market",
+    `${home}/hooks/stop.py, which a hook or the status line runs`,
+    "~/bin/line, which a hook or the status line runs",
+  ]);
+  // Nothing to say of settings that need nothing, or that are not there.
+  expect((await away(join(tmp, "none"))).notCarried).toEqual([]);
+});
+
+test("on macOS, where the login is in the keychain, one made on a worker is kept apart", () => {
+  expect(claudeLogin("/c", "darwin")).toMatchObject({ follows: true, keptApart: true });
+  expect(claudeLogin("/c", "linux").keptApart).toBeUndefined();
 });

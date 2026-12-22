@@ -191,11 +191,28 @@ export type AwayState = {
   /** What of this machine's state goes with the program: its login and its settings, never every
    * session it ever had. One that is not there is left out. */
   readonly carried: readonly AwayEntry[];
+  /** Directories made there, empty, for what the program fills itself (packages it installs). */
+  readonly made?: readonly string[];
   /** The variables that make the program keep its state in `dir`. */
   readonly variables: (dir: string) => Readonly<Record<string, string>>;
+  /** Variables of that machine's own environment that would lead the program out of `dir`. */
+  readonly unset?: readonly string[];
+  /** For a program no variable points anywhere: scripts by the program's name, first on the
+   * pane's `PATH`, each of which starts the real one on `dir`. */
+  readonly programs?: (dir: string) => Readonly<Record<string, string>>;
+  /** Corvi's own extension, for a program that finds it in its state: a link at `as` to `source`
+   * of the checkout that machine runs Corvi from, never a copy of this one's. */
+  readonly extension?: { readonly as: string; readonly source: string };
+  /** For a generated environment: make the copy of it that a pane there gets. */
+  readonly generatedEnvironment?: (input: GeneratedAway) => Effect.Effect<readonly string[], TranscriptError>;
   /** Its sessions, which go with a change and come back with it; `"stay"` for a program whose
    * sessions cannot be told apart by where they ran: one begun on another machine stays there. */
   readonly sessions: AwaySessions | "stay";
+  /** For a program that gives out its login and its sessions itself, keeping them where no copy
+   * of a file would do: asked on both machines, instead of `follows` and `sessions`. */
+  readonly asked?: AskedState;
+  /** What of the user's own setup does not go, each as a person reads it ("the plugin x"). */
+  readonly notCarried: readonly string[];
 };
 
 /** A file or a directory of the program's state on this machine, and its place in the directory
@@ -204,9 +221,33 @@ export type AwayEntry = {
   readonly from: string;
   /** Relative to the directory, `/`-separated. */
   readonly as: string;
+  /** What of a directory stays, relative to it. */
+  readonly except?: readonly string[];
   /** A file the program rewrites as it runs (a login it renews): whichever machine wrote it last
    * is copied to the other, so neither is left with a login the other has used up. */
   readonly follows?: boolean;
+  /** For a login the program keeps in this machine's keyring rather than at `from`: one that is
+   * made on another machine is kept by Corvi, and goes there the next time, while `from` is not
+   * there. `from` is never made: the program here would take it for its own. */
+  readonly keptApart?: boolean;
+  /** For a file about this machine's directories: its text for the other machine, with only what
+   * is about the change, whose directories (however spelled) are `from` here and `to` there. */
+  readonly rewrite?: (
+    text: string,
+    change: { readonly from: readonly string[]; readonly to: string },
+  ) => string;
+};
+
+/** A generated environment's directory, and where the copy for another machine is made. */
+export type GeneratedAway = {
+  /** The directory as it was generated here, and the empty one to make the copy in. */
+  readonly from: string;
+  readonly to: string;
+  /** Where the program's carried state is on that machine. */
+  readonly state: string;
+  /** A path of this machine that Corvi puts there itself (its checkout, the change, the pane's
+   * skills) as it is there; undefined for any other. */
+  readonly delivered: (path: string) => string | undefined;
 };
 
 export type AwaySessions = {
@@ -223,6 +264,36 @@ export type AwaySessions = {
   }) => Effect.Effect<number, TranscriptError>;
 };
 
+/** The program on one of the two machines, with its state where it is there. */
+export type AskedProgram = {
+  /** Run it and answer what it printed; fails when it does. What is secret goes over `stdin`. */
+  readonly run: (
+    args: readonly string[],
+    options?: { readonly stdin?: string },
+  ) => Effect.Effect<string, TranscriptError>;
+  readonly makeDirectory: (path: string) => Effect.Effect<void, TranscriptError>;
+  /** Give it `content` as a file only this user reads, gone again once `use` ends. */
+  readonly withFile: <A>(
+    content: string,
+    use: (path: string) => Effect.Effect<A, TranscriptError>,
+  ) => Effect.Effect<A, TranscriptError>;
+};
+
+export type AskedState = {
+  /** The login as text that is the same while the login is; undefined when there is none. */
+  readonly readLogin: (program: AskedProgram) => Effect.Effect<string | undefined, TranscriptError>;
+  /** Make it the program's login, in place of what it has. */
+  readonly writeLogin: (program: AskedProgram, login: string) => Effect.Effect<void, TranscriptError>;
+  /** Whether the program renews this login by itself, so that it has to be followed. */
+  readonly renews: (login: string) => boolean;
+  /** As `AwaySessions.copy`, between two programs. A session the other has and that differs is
+   * replaced, and left as it was when that fails. */
+  readonly copySessions: (input: {
+    readonly from: { readonly program: AskedProgram; readonly directories: readonly string[] };
+    readonly to: { readonly program: AskedProgram; readonly directory: string };
+  }) => Effect.Effect<number, TranscriptError>;
+};
+
 /** Trust for a directory, given before the program opens on it so it does not stop on its own
  * trust question. Never fails: a failure is logged, and the program then asks as it would. */
 export type TrustInput = {
@@ -232,6 +303,9 @@ export type TrustInput = {
   /** The environment the pane's program gets. */
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly home: string;
+  /** For a directory on another machine, which cannot be looked at here: the repositories in it,
+   * each trusted beside `root`. */
+  readonly repositoriesThere?: readonly string[];
 };
 
 export type HarnessImplementation = {

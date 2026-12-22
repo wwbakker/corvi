@@ -38,7 +38,9 @@ export {
   headOf,
   isMissing,
   modifiedAt,
+  relocateFoundSessions,
   relocateSessionFiles,
   sessionsFromFiles,
+  withDirectoryInJson,
   type FoundSession,
 } from "./transcriptFiles.ts";

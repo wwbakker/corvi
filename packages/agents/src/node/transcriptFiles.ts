@@ -1,7 +1,8 @@
 /** The file reads every harness's transcript store shares: a directory's entries, a file's first
  * line or its head, when it last changed, and a session file turned into a session to resume. */
+import { isUtf8 } from "node:buffer";
 import { copyFile, mkdir, open, readFile, readdir, stat, utimes, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Effect } from "effect";
 
 import type { HarnessSessionDto, TranscriptDto } from "@corvi/contracts/transcripts";
@@ -152,20 +153,75 @@ export const copySessionFiles = (
 
 /** `text` with every mention of the directory `from`, as JSON writes it, saying `to`: `from` itself
  * and anything below it, never a neighbour whose name only starts the same. */
-const withDirectoryInJson = (text: string, from: string, to: string): string => {
+export const withDirectoryInJson = (text: string, from: string, to: string): string => {
   const written = (path: string): string => JSON.stringify(path).slice(1, -1);
   const pattern = written(from).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return text.replace(new RegExp(`(?<![A-Za-z0-9._~-])${pattern}(?![A-Za-z0-9._-])`, "g"), () => written(to));
 };
 
-/** Copy a store's sessions to another store as sessions of another directory, for a store that
- * files each session (a text file of JSON) in a folder named after where it ran: the sessions that
- * ran in one of `from.directories` or below go to the folder of the same place under
- * `to.directory`, with every path they record moved the same way. What a session keeps beside its
- * file, in a folder of its own name, goes with it. A copy keeps its file's time, and a session
- * the other store holds a newer file of is left as it is there: the same session can be filed
- * under two spellings of one directory, and the one written last is the conversation. Answers how
- * many sessions were copied. */
+/** Copy session files found in a store (text files of JSON) as sessions of another directory: those
+ * that ran in one of `from` or below go to the folder of the same place under `to`, with every path
+ * they record moved the same way. What a session keeps beside its file, in a folder of its own
+ * name, goes with it. A copy keeps its file's time, and a session the other store holds a newer
+ * file of is left as it is there: the same session can be filed under two spellings of one
+ * directory, and the one written last is the conversation. Answers how many were copied. */
+export const relocateFoundSessions = (input: {
+  readonly found: readonly FoundSession[];
+  readonly from: readonly string[];
+  readonly to: string;
+  /** The folder, in the other store, of the sessions that ran in `cwd`. */
+  readonly folderOf: (cwd: string) => string;
+  /** What a session's file name ends with. */
+  readonly extension: string;
+}): Effect.Effect<number, TranscriptError> =>
+  Effect.gen(function* () {
+    // The longest first: a directory inside another is not taken for it.
+    const directories = [...input.from].sort((a, b) => b.length - a.length);
+    const moved = (bytes: Buffer): string | Buffer =>
+      // An image or another binary file beside a session is not text to rewrite.
+      isUtf8(bytes) && !bytes.includes(0)
+        ? directories.reduce(
+            (result, from) => withDirectoryInJson(result, from, input.to),
+            bytes.toString("utf8"),
+          )
+        : bytes;
+    const copyTree = (from: string, to: string): Effect.Effect<void, TranscriptError> =>
+      Effect.gen(function* () {
+        yield* attempt(`could not make ${to}`, () => mkdir(to, { recursive: true }));
+        for (const entry of yield* entriesOf(from)) {
+          if (entry.directory) yield* copyTree(join(from, entry.name), join(to, entry.name));
+          else
+            yield* attempt(`could not copy ${join(from, entry.name)}`, async () =>
+              writeFile(join(to, entry.name), moved(await readFile(join(from, entry.name)))),
+            );
+        }
+      });
+    let copied = 0;
+    for (const { path, cwd } of input.found) {
+      const base = directories.find((one) => isWithin(one, cwd));
+      if (base === undefined) continue;
+      const name = basename(path);
+      const target = input.folderOf(input.to + cwd.slice(base.length));
+      const written = yield* attempt(`could not copy ${path}`, async () => {
+        const ours = await stat(path);
+        const theirs = await stat(join(target, name)).catch(() => undefined);
+        if (theirs !== undefined && theirs.mtimeMs > ours.mtimeMs) return false;
+        await mkdir(target, { recursive: true });
+        await writeFile(join(target, name), moved(await readFile(path)));
+        await utimes(join(target, name), ours.atime, ours.mtime);
+        return true;
+      });
+      if (!written) continue;
+      const beside = name.slice(0, -input.extension.length);
+      if ((yield* entriesOf(join(dirname(path), beside))).length > 0)
+        yield* copyTree(join(dirname(path), beside), join(target, beside));
+      copied += 1;
+    }
+    return copied;
+  });
+
+/** `relocateFoundSessions` for a store that files each session in a folder named after where it
+ * ran, and says where that was in the session's own text. */
 export const relocateSessionFiles = (input: {
   readonly from: { readonly root: string; readonly directories: readonly string[] };
   readonly to: { readonly root: string; readonly directory: string };
@@ -179,48 +235,22 @@ export const relocateSessionFiles = (input: {
   readonly extension: string;
 }): Effect.Effect<number, TranscriptError> =>
   Effect.gen(function* () {
-    // The longest first: a directory inside another is not taken for it.
-    const directories = [...input.from.directories].sort((a, b) => b.length - a.length);
-    const prefixes = directories.map(input.prefixOf);
-    const moved = (text: string): string =>
-      directories.reduce((result, from) => withDirectoryInJson(result, from, input.to.directory), text);
-    const copyTree = (from: string, to: string): Effect.Effect<void, TranscriptError> =>
-      Effect.gen(function* () {
-        yield* attempt(`could not make ${to}`, () => mkdir(to, { recursive: true }));
-        for (const entry of yield* entriesOf(from)) {
-          if (entry.directory) yield* copyTree(join(from, entry.name), join(to, entry.name));
-          else
-            yield* attempt(`could not copy ${join(from, entry.name)}`, async () =>
-              writeFile(join(to, entry.name), moved(await readFile(join(from, entry.name), "utf8"))),
-            );
-        }
-      });
-    let copied = 0;
+    const prefixes = input.from.directories.map(input.prefixOf);
+    const found: FoundSession[] = [];
     for (const folder of yield* entriesOf(input.from.root)) {
       if (!folder.directory || !prefixes.some((prefix) => folder.name.startsWith(prefix))) continue;
       for (const file of yield* entriesOf(join(input.from.root, folder.name))) {
         if (file.directory || !file.name.endsWith(input.extension)) continue;
         const path = join(input.from.root, folder.name, file.name);
-        const text = yield* attempt(`could not read ${path}`, () => readFile(path, "utf8"));
-        const cwd = input.cwdOf(text);
-        const base = cwd === undefined ? undefined : directories.find((one) => isWithin(one, cwd));
-        if (cwd === undefined || base === undefined) continue;
-        const target = join(input.to.root, input.folderOf(input.to.directory + cwd.slice(base.length)));
-        const written = yield* attempt(`could not copy ${path}`, async () => {
-          const ours = await stat(path);
-          const theirs = await stat(join(target, file.name)).catch(() => undefined);
-          if (theirs !== undefined && theirs.mtimeMs > ours.mtimeMs) return false;
-          await mkdir(target, { recursive: true });
-          await writeFile(join(target, file.name), moved(text));
-          await utimes(join(target, file.name), ours.atime, ours.mtime);
-          return true;
-        });
-        if (!written) continue;
-        const beside = file.name.slice(0, -input.extension.length);
-        if ((yield* entriesOf(join(input.from.root, folder.name, beside))).length > 0)
-          yield* copyTree(join(input.from.root, folder.name, beside), join(target, beside));
-        copied += 1;
+        const cwd = input.cwdOf(yield* attempt(`could not read ${path}`, () => readFile(path, "utf8")));
+        if (cwd !== undefined) found.push({ path, cwd });
       }
     }
-    return copied;
+    return yield* relocateFoundSessions({
+      found,
+      from: input.from.directories,
+      to: input.to.directory,
+      folderOf: (cwd) => join(input.to.root, input.folderOf(cwd)),
+      extension: input.extension,
+    });
   });
