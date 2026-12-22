@@ -30,6 +30,8 @@ test("the settings view decodes, and writing it names the settings route", async
       remoteAccess: { enabled: false, port: 4110 },
       disabledHarnesses: [],
       runner: {},
+      pools: [],
+      poolCooldownSeconds: 60,
       containerVariables: {},
     },
     remoteAccessStatus: { enabled: false, listening: false },

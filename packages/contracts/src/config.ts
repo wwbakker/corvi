@@ -8,6 +8,7 @@
 import { Schema } from "effect";
 
 import { DeviceSchema } from "./devices.ts";
+import { PoolCooldownSeconds, WorkerPools } from "./pools.ts";
 import { RunnerTarget } from "./runners.ts";
 
 /** What a left click on a web link does: open it in a browser tab of the change, in the system's
@@ -127,6 +128,13 @@ const settingsFields = {
   /** Where the terminals of a change run when nothing nearer says: a worker and a backend. Fields
    * resolve one by one, a workspace's over the global ones. Absent means this machine's host. */
   runner: Schema.optional(RunnerTarget),
+  /** The worker pools: how many sessions may work, and live, at once on a target. A workspace's list
+   * replaces the global one, and each workspace counts its own sessions. Absent means the level
+   * above's; an empty list means no limits. */
+  pools: Schema.optional(WorkerPools),
+  /** How long an agent that stops working keeps its active slot in its pool, in seconds. Absent means
+   * sixty. */
+  poolCooldownSeconds: Schema.optional(Schema.NullOr(PoolCooldownSeconds)),
   /** The values of the variables container profiles name (`env:` in a `.container.md` file), by
    * variable name: secrets, masked on the page. Entries resolve per key, a workspace's over the
    * global one. */
@@ -262,6 +270,10 @@ export const Resolved = Schema.Struct({
   disabledHarnesses: Schema.mutable(Schema.Array(Schema.String)),
   /** Where a change's terminals run in this scope; empty means this machine's host. */
   runner: RunnerTarget,
+  /** The worker pools in effect in this scope; empty means no limits. */
+  pools: WorkerPools,
+  /** The pools' cooldown in effect, in seconds. */
+  poolCooldownSeconds: Schema.Number,
   /** The values of the variables container profiles name, in this scope. */
   containerVariables: EnvMap,
   workspaces: Schema.mutable(Schema.Array(Workspace)),

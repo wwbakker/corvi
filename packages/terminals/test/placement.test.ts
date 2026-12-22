@@ -149,3 +149,37 @@ test("the host together with a container profile is refused, not read one way", 
   });
   expect(placed({ backend: "host", container: "node" })).toBe("ContradictoryTarget");
 });
+
+test("of several workers with the labels, the change's home comes first, then one with a free slot", () => {
+  const linux = worker({ id: "aaa", labels: { os: "linux" } });
+  const nas = worker({ id: "nas", labels: { os: "linux" } });
+  const target = { selector: { os: "linux" } };
+  const workers = [nas, linux, local];
+  const on = (patch: Partial<PlacementInput>): unknown =>
+    (placed(target, { workers, ...patch }) as { worker: string }).worker;
+  expect(on({})).toBe("local");
+  expect(on({ roomOn: (one) => one.id !== "local" })).toBe("aaa");
+  expect(on({ roomOn: (one) => one.id === "nas" })).toBe("nas");
+  // Full everywhere is not a refusal: what waits, waits for the one it would have had.
+  expect(on({ roomOn: () => false })).toBe("local");
+  expect(on({ home: WorkerId.make("nas"), roomOn: (one) => one.id === "aaa" })).toBe("nas");
+  // A home that does not match, or is away, is not preferred.
+  expect(on({ home: WorkerId.make("mac") })).toBe("local");
+});
+
+test("a selector passes over a worker that cannot run it, however free it is", () => {
+  const nas = worker({ id: "nas", labels: { os: "linux" } });
+  const full = { workers: [nas, local], roomOn: (one: WorkerInfoDto): boolean => one.id === "nas" };
+  const linux = { selector: { os: "linux" } };
+  expect(placed(linux, full)).toMatchObject({ worker: "nas" });
+  // No container runtime there.
+  expect(placed({ ...linux, backend: "container" }, full)).toMatchObject({ worker: "local" });
+  // A linked worktree stays on this machine.
+  expect(placed(linux, { ...full, checkouts: [{ name: "repo", selfContained: false }] })).toMatchObject({
+    worker: "local",
+  });
+  // What only the server knows, such as an agent whose login cannot go there.
+  expect(placed(linux, { ...full, runsOn: (one) => one.local })).toMatchObject({ worker: "local" });
+  // With none that can, the refusal still says why.
+  expect(placed({ ...linux, backend: "container" }, { workers: [nas] })).toBe("BackendUnavailable");
+});

@@ -16,6 +16,7 @@ import {
   type WorkerInfoDto,
   type WorkersResponseDto,
 } from "@corvi/contracts/runners";
+import type { PoolsResponseDto } from "@corvi/contracts/pools";
 import type { EventLogPageDto } from "@corvi/contracts/event-log";
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
 import type { PromptSummaryDto, ScriptSummaryDto } from "@corvi/contracts/scripts-and-prompts";
@@ -145,6 +146,8 @@ export const settings: SettingsView = {
     },
     disabledHarnesses: [],
     runner: {},
+    pools: [],
+    poolCooldownSeconds: 60,
     containerVariables: {},
     env: {},
     worktreeCopy: [".idea", ".bsp", ".bloop", ".scala-build", ".metals", ".vscode"],
@@ -415,6 +418,7 @@ export const answers: Readonly<Record<string, unknown>> = {
   "/api/pages": { pages: [] } satisfies PagesResponseDto,
   "/api/terminals": { [CHANGE.id]: [window] } satisfies TerminalsResponseDto,
   "/api/terminals/host": { running: false, identity: null, stale: [] } satisfies HostStatusDto,
+  "/api/pools": { workspace: "default", pools: [], unplaced: [] } satisfies PoolsResponseDto,
   "/api/workers": { workers: [LOCAL_WORKER_INFO] } satisfies WorkersResponseDto,
   "/api/workers/images": { images: [] } satisfies BuiltImagesDto,
   [`/api/changes/${CHANGE.id}/runner`]: {

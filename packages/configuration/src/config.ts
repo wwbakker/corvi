@@ -9,6 +9,7 @@
  */
 
 import type { Device } from "./devices.ts";
+import type { WorkerPoolDto } from "@corvi/contracts/pools";
 import type { RunnerTargetDto } from "@corvi/contracts/runners";
 import type {
   HarnessProfileDefaultsDto,
@@ -94,6 +95,10 @@ export type SettingsOverrides = {
   env?: Record<string, string>;
   /** Where a change's terminals run when nothing nearer says. Fields resolve one by one. */
   runner?: RunnerTargetDto;
+  /** The worker pools. A workspace's list replaces the global one. */
+  pools?: WorkerPoolDto[];
+  /** How long, in seconds, an agent that stops working keeps its active slot in its pool. */
+  poolCooldownSeconds?: number | null;
   /** The values of the variables container profiles name (`env:` in a `.container.md` file), by
    * variable name: secrets. Entries resolve per key, a workspace's over the global one. */
   containerVariables?: Record<string, string>;

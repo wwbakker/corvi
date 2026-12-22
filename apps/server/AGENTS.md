@@ -4,7 +4,7 @@
 
 HTTP, SSE and WebSocket hosting, and the backend composition: the capability layer
 (`src/capabilities/**`), the feature modules (`src/change`, `src/dashboard`, `src/devices`,
-`src/harnesses`, `src/settings`, `src/terminals`, `src/workspace`, `src/wizard` server halves), and
+`src/harnesses`, `src/pools`, `src/settings`, `src/terminals`, `src/workspace`, `src/wizard` server halves), and
 the included integrations (`src/integrations/**`: their server halves and the contract dispatch that exposes
 them).
 

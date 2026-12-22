@@ -3,6 +3,9 @@
  * they are gathered under `setup`. */
 import { Schema } from "effect";
 
+import { ChangeId } from "@corvi/contracts/changes";
+import type { PoolStatusDto, QueuedWorkDto } from "@corvi/contracts/pools";
+
 import { CliFailure, EXIT } from "../errors.ts";
 import { configFileList, done, inChange } from "./shared.ts";
 import { operation } from "./types.ts";
@@ -191,6 +194,58 @@ export const workerList = operation({
   },
 });
 
+/** One pool: how full it is, what holds its slots, and what waits. */
+const poolLines = (pool: PoolStatusDto): string[] => [
+  `${pool.name}\t${pool.active} of ${pool.activeLimit} working, ${pool.total} of ${pool.totalLimit} open${
+    pool.queue.length === 0 ? "" : `, ${pool.queue.length} waiting`
+  }${pool.stuck ? "; cannot move by itself: nothing in it works" : ""}`,
+  ...pool.sessions.map(
+    (session) =>
+      `  ${session.active ? "working" : "open"}\t${session.kind}\t${session.change}\t${session.label}${
+        session.coolingUntil === undefined ? "" : `\t(holds its slot until ${session.coolingUntil})`
+      }`,
+  ),
+  ...pool.queue.map(queuedLine),
+];
+
+const queuedLine = (item: QueuedWorkDto): string =>
+  `  waiting\t${item.kind}\t${item.change}\t${item.label}\tsince ${item.queuedAt}${
+    item.problem === undefined ? "" : `\tcannot start: ${item.problem}`
+  }`;
+
+export const workerPools = operation({
+  name: "worker.pools",
+  cliPath: ["worker", "pools"],
+  audience: { agent: "setup" },
+  summary: "the workspace's worker pools: how many work and are open in each, and what waits for a slot",
+  scope: "global",
+  parameters: Schema.Struct({
+    workspace: Schema.optionalKey(Schema.String).annotate({
+      description: "the workspace's id (default: the change's own, else the default workspace)",
+    }),
+  }),
+  run: async (context, params) => {
+    const { client, role } = context;
+    const workspace =
+      params.workspace ??
+      (role.role === "change"
+        ? (await client.changes.read(ChangeId.make(role.changeId))).workspace
+        : role.role === "orchestrator"
+          ? role.workspace
+          : undefined);
+    const { pools, unplaced } = await client.pools.read(workspace);
+    return done(
+      { pools, unplaced },
+      pools.length + unplaced.length === 0
+        ? "no pools: nothing limits how many sessions run (Settings › Workers sets them)"
+        : [
+            ...pools.flatMap(poolLines),
+            ...(unplaced.length === 0 ? [] : ["in no pool", ...unplaced.map(queuedLine)]),
+          ].join("\n"),
+    );
+  },
+});
+
 export const SETUP_OPERATIONS = [
   scriptFileList,
   promptFileList,
@@ -200,4 +255,5 @@ export const SETUP_OPERATIONS = [
   harnessProfileShow,
   workspaceList,
   workerList,
+  workerPools,
 ] as const;

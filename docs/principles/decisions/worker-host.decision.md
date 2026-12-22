@@ -17,6 +17,7 @@ reviewed: 2026-12-20
 | A worker says its **backends**: `host` always, `container` only while a container runtime answers | What a worker can do is a fact about its machine, asked there. A runtime that is installed later is found without a restart. |
 | Where a session runs is a **target** laid together level by level: the global settings, the workspace, the change, a script's or a subagent profile's own word, the request | Each level states only what it cares about (a container for one script, a worker for one change), field by field. A worker and a selector are one choice, so naming either replaces the other; a backend and a container profile are one choice too, so a level that names a profile gets a container whatever a level above said. |
 | The **scheduler is pure** and **never falls back** (`@corvi/terminals/placement`) | A session that asked for a container and quietly ran on the host would be working on the wrong system without anybody knowing. Every refusal has a name the page and the command line can say: no such worker, no such backend, a checkout that cannot go there, no such container profile, a target that names the host and a container profile at once. |
+| What is **impossible is refused**, and what is only full waits | A [pool](./worker-pools.decision.md) limits how much runs in one place. Waiting would not make a missing worker or profile appear. |
 | A checkout that is **not a clone** runs only on the local worker's host | A linked worktree and a checkout in place depend on a repository outside the change's directory, which a container and another machine do not have. |
 | The server states a session's **environment**; a worker's own environment is never the base for a container | The local worker may be older than the server, and an image has its own `PATH`. What Corvi sets for a pane is the same wherever it runs. |
 
@@ -38,6 +39,7 @@ on a worker of another machine is refused. Ports of a session on another machine
 ## Rules
 
 - [Terminal host](./terminal-host.decision.md)
+- [Worker pools](./worker-pools.decision.md)
 - [A container is an environment](./container-is-an-environment.decision.md)
 - [One home per checkout](./one-home-per-checkout.decision.md)
 - [Agent state comes from the server](./agent-state-from-the-server.decision.md)

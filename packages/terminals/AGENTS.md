@@ -10,6 +10,8 @@ shared by the server and the page, and the session bridge a page's socket drives
   types the delivery path shares. No imports.
 - `./placement`: the scheduler. A target, what the change's checkouts allow and the workers there
   are go in; a worker and a backend come out, or a refusal by name. Pure, and it never falls back.
+- `./pools`: which worker pool a session is in, the slots it holds there, and whether more may start.
+  Pure; the server reads the sessions.
 - `./container`: what a session in a container is given (mounts, variables, command), from the
   paths the application found. Pure.
 - `./container-profiles`: the `.container.md` file vocabulary (parser, field docs), its discovery over

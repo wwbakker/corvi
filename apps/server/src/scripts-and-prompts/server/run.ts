@@ -4,7 +4,12 @@
  * Discovery is per request — a small directory read — so an edit or a new file needs no restart.
  * The client names a script or a prompt by key and never sends text; the file is resolved again at
  * run time, so the click always runs what is on disk now. */
-import { LOCAL_WORKER, type PlacementDto, type RunnerTargetDto } from "@corvi/contracts/runners";
+import {
+  LOCAL_WORKER,
+  mergeTargets,
+  type PlacementDto,
+  type RunnerTargetDto,
+} from "@corvi/contracts/runners";
 import { basename } from "node:path";
 import { Effect } from "effect";
 
@@ -21,6 +26,7 @@ import {
 import {
   deliverPrompt,
   deliverScript,
+  scriptTarget,
   type CandidateWindow,
   type DeliverContext,
   type Delivery,
@@ -52,6 +58,8 @@ import {
 import { userHarnessProfileLaunch } from "../../harnesses/server/index.ts";
 import { runSessions } from "../../terminals/server/run-sessions.ts";
 import { changeOwner } from "../../terminals/server/owner.ts";
+import { admit } from "../../pools/server/admit.ts";
+import { queueRun } from "../../pools/server/waiting.ts";
 
 /** The files of one type in some sources that read and are not empty, in source order. */
 const inputsOf = (sources: ConfigSources, type: ConfigFileType): Effect.Effect<RunnableFileInput[]> =>
@@ -235,13 +243,15 @@ const refuseCompleted = (change: Change): Effect.Effect<void, BadRequestError> =
     : Effect.void;
 
 /** Run one script of this change, without opening the terminal first: a script for the window you
- * are on gets a shell when the change has none, and one into a new window starts its own. */
+ * are on gets a shell when the change has none, and one into a new window starts its own. With `queue`,
+ * one into a new window waits when its pool is full, and is read again when it starts. */
 export const runScriptFor = (
   change: Change,
   key: string,
   explicitWindow?: string,
   /** Where a window the run starts is asked to run, over the script's own word. */
   runner?: RunnerTargetDto,
+  queue = false,
 ): Effect.Effect<RunResultDto, BadRequestError> =>
   Effect.gen(function* () {
     yield* refuseCompleted(change);
@@ -256,15 +266,30 @@ export const runScriptFor = (
             ...found.value,
             container: yield* containerAsSeenBy(change, found.value.container, found, runner),
           };
-    return yield* runResolved(
+    const run = (on: RunnerTargetDto | undefined): Effect.Effect<RunResultDto, BadRequestError> =>
+      runResolved(
+        change,
+        sources,
+        found,
+        "shell",
+        explicitWindow,
+        (context) => deliverScript(runSessions, script, context),
+        found.value.target === "active",
+        on,
+      );
+    // A script typed into the shell you are on starts no session, so it takes no slot.
+    if (!queue || script.target !== "new") return yield* run(runner);
+    const wanted = mergeTargets(scriptTarget(script), runner);
+    return yield* admit(
       change,
-      sources,
-      found,
-      "shell",
-      explicitWindow,
-      (context) => deliverScript(runSessions, script, context),
-      found.value.target === "active",
-      runner,
+      { runner: wanted },
+      (on) => run(on ?? runner),
+      (queued) =>
+        Effect.as(queueRun(change, { key: found.key, label: script.label, runner: wanted }), {
+          submitted: false,
+          started: false,
+          queued,
+        }),
     );
   });
 

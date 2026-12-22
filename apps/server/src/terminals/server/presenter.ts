@@ -14,7 +14,7 @@ import { commandWindowPresenter } from "@corvi/terminals/presenter";
  */
 
 /** Shells: a window sitting at a prompt is idle, whatever the shell is called. */
-const SHELLS = ["zsh", "bash", "sh", "fish", "-zsh", "-bash"];
+export const SHELLS: readonly string[] = ["zsh", "bash", "sh", "fish", "-zsh", "-bash"];
 
 /** One window as the page sees it, plus the accounting the overview and the power control read:
  * `busy` (is anything running), which the page also reads to ask before Close, and the

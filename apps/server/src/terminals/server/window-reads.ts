@@ -369,6 +369,10 @@ export const endedRunsAsync = async (): Promise<EndedRun[]> => {
   return runs;
 };
 
+/** The session metadata that marks the run of one command (a script), which works for as long as it
+ * lives. */
+export const RUN_METADATA = "run";
+
 /** The session metadata that marks a run of an `onCreate` script, which sets a new worktree up: its
  * label, and its key, which tells two repositories' scripts with one label apart. */
 export const SETUP_METADATA = { label: "setup", key: "setupKey" } as const;

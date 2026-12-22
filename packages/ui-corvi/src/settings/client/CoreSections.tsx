@@ -113,9 +113,10 @@ export function WorktreesSection({
 /** A whole-number setting typed into a field: empty is "not set here" (the workspace inherits,
  * the global level takes the default); anything else is kept only when it is a whole number of
  * at least `min`. */
-const wholeNumberSetting = (
+export const wholeNumberSetting = (
   scope: SettingsScope,
-  key: "orchestratorMaxActive" | "orchestratorMaxOpen" | "orchestratorCooldownSeconds",
+  key:
+    "orchestratorMaxActive" | "orchestratorMaxOpen" | "orchestratorCooldownSeconds" | "poolCooldownSeconds",
   raw: string,
   min: number,
 ): void => {

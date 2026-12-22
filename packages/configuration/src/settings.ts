@@ -238,6 +238,8 @@ export function settingsFor(
     env: merged(config.env, own?.env),
     // Field by field, with a worker and a selector as one choice: the placement's own rule.
     runner: mergeTargets(config.runner, own?.runner),
+    pools: own?.pools ?? config.pools,
+    poolCooldownSeconds: own?.poolCooldownSeconds ?? config.poolCooldownSeconds,
     containerVariables: merged(config.containerVariables, own?.containerVariables),
   };
 }

@@ -376,6 +376,17 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
+    // The Workers page: the workspace's pools (the fixture has none, so what that means) and the
+    // workers, of which the fixture's own is not running and is described as it will be.
+    name: "workers",
+    route: "/workers",
+    ready: ".workers-page",
+    setup: async (page: Page): Promise<void> => {
+      await page.waitForSelector(".workers-page .worker");
+      await page.waitForSelector(".workspace-pools .pool, .workspace-pools .hint button.link");
+    },
+  },
+  {
     // The new-feedback dialog the page's "New" (and the sidebar's feedback icon) opens: the
     // entry's fields, the repositories behind "Edit…", and Cancel beside Add.
     name: "feedback-new",
@@ -664,10 +675,8 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
-    // The workers this server can run a session on, where terminals run (with the container
-    // profile files there are), and the values of the variables those profiles name: the Workers
-    // section of Settings. The fixture's local worker is not running, so it
-    // is described as it will be, with the host backend alone.
+    // The pools, where terminals run (with the container profile files there are), and the values of
+    // the variables those profiles name: the Workers section of Settings.
     name: "settings-workers",
     route: "/settings",
     ready: ".settings-tree",
@@ -676,7 +685,7 @@ export const SURFACES: readonly Surface[] = [
         .locator(".settings-tree .node")
         .filter({ hasText: /^Workers$/ })
         .click();
-      await page.waitForSelector(".worker-list .worker");
+      await page.waitForSelector(".form [aria-label='Pools']");
     },
   },
   {

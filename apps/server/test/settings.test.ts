@@ -142,6 +142,8 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
     remoteAccess: { enabled: true, port: 4999 },
     disabledHarnesses: ["opencode"],
     runner: {},
+    pools: [{ name: "host", target: { backend: "host" }, active: 1, total: 2 }],
+    poolCooldownSeconds: 10,
     containerVariables: { NPM_TOKEN: "x" },
     workspaces: [{ id: "client", name: "Client" }],
   };
@@ -205,6 +207,8 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
   expect(runtimeConfig().orchestratorMaxOpen).toBeUndefined();
   expect(runtimeConfig().orchestratorCooldownSeconds).toBe(DEFAULT_ORCHESTRATOR_COOLDOWN_SECONDS);
   expect(runtimeConfig().orchestratorHarnessProfile).toBe("");
+  expect(runtimeConfig().pools).toEqual([]);
+  expect(runtimeConfig().poolCooldownSeconds).toBe(60);
   expect(runtimeConfig().extensionSettings?.jira?.project).toBeUndefined();
   expect(runtimeConfig().changesRoot).not.toBe(join(tmp, "changes"));
   expect(runtimeConfig().archiveRoot).not.toBe(join(tmp, "archive"));
@@ -251,6 +255,8 @@ test("saving the page's draft unchanged loses nothing: no setting, no secret, no
     devices: [{ id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" }],
     scriptsAndPromptsSplit: true,
     runner: { backend: "container", container: "node" },
+    pools: [{ name: "host", target: { backend: "host" }, active: 2, total: 6 }],
+    poolCooldownSeconds: 30,
     containerVariables: { NPM_TOKEN: "registry-secret" },
     somethingNewer: 1,
   } satisfies Settings & { somethingNewer: number };

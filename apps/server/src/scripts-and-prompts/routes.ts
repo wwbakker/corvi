@@ -16,7 +16,7 @@ export const scriptsAndPromptsRoutes = guard({
       withChange(req.params.id, (c) =>
         Effect.gen(function* () {
           const body = yield* bodyAs(req, RunRequestSchema);
-          return json(yield* runScriptFor(c, body.key, body.window, body.runner));
+          return json(yield* runScriptFor(c, body.key, body.window, body.runner, body.queue === true));
         }),
       ),
   },

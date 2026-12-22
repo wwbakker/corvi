@@ -60,7 +60,21 @@ const MESSAGE_CAP = 400;
 const capped = (value: string | undefined, max: number): string | undefined =>
   value === undefined || value.length === 0 ? undefined : value.slice(0, max);
 
+/** When each session's agent was last working, by the same key: noted as it stops, so it holds without
+ * anyone having looked meanwhile. */
+const stoppedWorkingAt = new Map<string, number>();
+
+const noteStop = (id: string, next: AgentStatus | null): void => {
+  if (statuses.get(id)?.state === "working" && next?.state !== "working")
+    stoppedWorkingAt.set(id, Date.now());
+};
+
+/** When the session's agent last stopped working, if it has since this server started. */
+export const stoppedWorkingAtOf = (sessionId: string, incarnation: number): number | undefined =>
+  stoppedWorkingAt.get(key(sessionId, incarnation));
+
 export const setStatus = (sessionId: string, incarnation: number, status: AgentStatus): void => {
+  noteStop(key(sessionId, incarnation), status);
   statuses.set(key(sessionId, incarnation), status);
 };
 
@@ -140,6 +154,7 @@ export const onWaiting = (listener: (report: WaitingReport) => void): (() => voi
 /** Clear the status. Stored as a tombstone rather than deleted: the presenter must not fall back
  * to an older OSC status for a session the CLI explicitly cleared. */
 export const clearStatus = (sessionId: string, incarnation: number): void => {
+  noteStop(key(sessionId, incarnation), null);
   statuses.set(key(sessionId, incarnation), null);
 };
 
@@ -213,6 +228,7 @@ export const liveStatusOf = (
 export const pruneStatuses = (live: ReadonlySet<string>): void => {
   for (const existing of statuses.keys()) if (!live.has(existing)) statuses.delete(existing);
   for (const existing of reports.keys()) if (!live.has(existing)) reports.delete(existing);
+  for (const existing of stoppedWorkingAt.keys()) if (!live.has(existing)) stoppedWorkingAt.delete(existing);
 };
 
 /** Keep the agent session a report names with the pane's window, and forget it on a clear. A report

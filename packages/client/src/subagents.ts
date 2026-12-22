@@ -6,6 +6,7 @@ import {
   SubagentInstanceSchema,
   SubagentListResponseSchema,
   SubagentMessageSchema,
+  SubagentSentSchema,
   SubagentNextResponseSchema,
   SubagentProfilesResponseSchema,
   SubagentAwaitResponseSchema,
@@ -15,7 +16,9 @@ import {
   type SubagentNextResponseDto,
   type SubagentAwaitResponseDto,
   type SubagentProfilesResponseDto,
+  type SubagentOpenRequestDto,
   type SubagentSendRequestDto,
+  type SubagentSentDto,
   type SubagentTurnRequestDto,
 } from "@corvi/contracts/subagents";
 import { TerminalScreenSchema, type TerminalScreenDto } from "@corvi/contracts/api";
@@ -34,14 +37,18 @@ export interface SubagentsApi {
     body: SubagentCreateRequestDto,
     idempotencyKey?: string,
   ) => Promise<SubagentInstanceDto>;
-  readonly open: (changeId: ChangeId, id: string) => Promise<SubagentInstanceDto>;
+  readonly open: (
+    changeId: ChangeId,
+    id: string,
+    body?: SubagentOpenRequestDto,
+  ) => Promise<SubagentInstanceDto>;
   readonly close: (changeId: ChangeId, id: string) => Promise<SubagentInstanceDto>;
   readonly send: (
     changeId: ChangeId,
     id: string,
     body: SubagentSendRequestDto,
     idempotencyKey?: string,
-  ) => Promise<SubagentMessageDto>;
+  ) => Promise<SubagentSentDto>;
   /** The latest reply, or with `turn` the reply that answers that explicit inbound turn (null
    * when none has landed). Read-only: neither form consumes the reply. */
   readonly result: (
@@ -72,6 +79,8 @@ export interface SubagentsApi {
       readonly all?: boolean;
       readonly turn?: number;
       readonly waitSeconds?: number;
+      /** The session of the pane whose agent waits: while it does, it holds no active slot of its pool. */
+      readonly session?: string;
     },
     options?: RequestOptions,
   ) => Promise<SubagentAwaitResponseDto>;
@@ -112,12 +121,14 @@ export const makeSubagentsApi = (send: Send): SubagentsApi => {
         body,
         ...keyed(idempotencyKey),
       }),
-    open: async (changeId, id) =>
-      request(send, "POST", `${instance(changeId, id)}/open`, SubagentInstanceSchema),
+    open: async (changeId, id, body) =>
+      request(send, "POST", `${instance(changeId, id)}/open`, SubagentInstanceSchema, {
+        ...(body === undefined ? {} : { body }),
+      }),
     close: async (changeId, id) =>
       request(send, "POST", `${instance(changeId, id)}/close`, SubagentInstanceSchema),
     send: async (changeId, id, body, idempotencyKey) =>
-      request(send, "POST", `${instance(changeId, id)}/messages`, SubagentMessageSchema, {
+      request(send, "POST", `${instance(changeId, id)}/messages`, SubagentSentSchema, {
         body,
         ...keyed(idempotencyKey),
       }),
@@ -149,7 +160,10 @@ export const makeSubagentsApi = (send: Send): SubagentsApi => {
         "GET",
         `${change(changeId)}/subagents/await${suffix}`,
         SubagentAwaitResponseSchema,
-        options,
+        {
+          ...options,
+          ...(query.session === undefined ? {} : { headers: { "x-corvi-session": query.session } }),
+        },
       );
     },
     next: async (changeId, id, after, options) =>

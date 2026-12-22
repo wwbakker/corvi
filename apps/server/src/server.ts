@@ -48,6 +48,8 @@ import { makeRemoteEvents, type RemoteEvents } from "./remote-events/server.ts";
 import { tailscaleRoutes } from "./tailscale/routes.ts";
 import { readPublishedPort } from "./tailscale/server/index.ts";
 import { settingsRoutes } from "./settings/routes.ts";
+import { poolsRoutes } from "./pools/routes.ts";
+import { queueLoop } from "./pools/server/dispatch.ts";
 import { powerRoutes } from "./power/routes.ts";
 import { powerMonitorLoop } from "./power/server/index.ts";
 import { harnessProfileRoutes } from "./harnesses/routes.ts";
@@ -154,6 +156,7 @@ const routes: Record<string, unknown> = {
   ...eventLogRoutes,
   ...availabilityRoutes,
   ...integrationRoutes,
+  ...poolsRoutes,
   ...powerRoutes,
   ...settingsRoutes,
   ...harnessProfileRoutes,
@@ -315,6 +318,8 @@ await inAppScope(
     // The ticker is always on — while disarmed a tick reads nothing — so arming is the only thing
     // that makes it do work.
     yield* Effect.forkScoped(powerMonitorLoop);
+    // Starts what waits for a slot of its pool, whether or not a page is open.
+    yield* Effect.forkScoped(queueLoop);
     yield* Effect.forkScoped(updateChecksLoop(appUpdate));
     // A typed subagent's (agy's) message held back while it worked goes in when it says it waits.
     yield* watchWaitingSubagents.pipe(Effect.provide(SubagentPresenceLive));

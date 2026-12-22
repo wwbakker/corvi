@@ -25,6 +25,7 @@ import { redactDeviceHashes } from "./deviceSecrets.ts";
 import { keepStoredRemoteTokens, redactRemoteTokens } from "./remoteSecrets.ts";
 import { keepStoredContainerSecrets, redactContainerSecrets } from "./containerSecrets.ts";
 import { BadRequestError } from "@corvi/contracts/errors";
+import { PoolCooldownSeconds, WorkerPool } from "@corvi/contracts/pools";
 import { RunnerTarget } from "@corvi/contracts/runners";
 import {
   ConfigFile as ConfigFileSchema,
@@ -94,6 +95,34 @@ export const settingsViewSync = (): SettingsView => {
 
 const absolute = (value: string | undefined): boolean => !value || isAbsolute(expandTilde(value));
 
+/** What is wrong with a list of worker pools, a sentence each. */
+const poolProblems = (pools: readonly unknown[]): readonly string[] => {
+  const names = new Set<string>();
+  return pools.flatMap((pool, index) => {
+    if (!Schema.is(WorkerPool)(pool))
+      return [
+        `pool ${index + 1} must have a name, a target (a worker or a selector, a backend, a container profile), ` +
+          "and active and total as whole numbers, at least 1",
+      ];
+    const name = pool.name.trim();
+    if (name === "") return [`pool ${index + 1} needs a name`];
+    const twice = names.has(name);
+    names.add(name);
+    return [
+      ...(twice ? [`the pool "${name}" is named twice`] : []),
+      ...(pool.active > pool.total
+        ? [`the pool "${name}" lets more sessions work (${pool.active}) than live (${pool.total})`]
+        : []),
+      ...(pool.target.worker !== undefined && pool.target.selector !== undefined
+        ? [`the pool "${name}" names both a worker and labels: choose one`]
+        : []),
+      ...(pool.target.backend === "host" && pool.target.container !== undefined
+        ? [`the pool "${name}" names a container profile, and its backend says host`]
+        : []),
+    ];
+  });
+};
+
 /** Everything wrong with these settings, in the order it appears on the page. Empty means they
  * can be written. The rules that are plain shapes (a word-shaped id, a directory name, an
  * environment variable name) are the same Schemas the config layer decodes with — one
@@ -152,6 +181,12 @@ export function problems(next: Settings): string[] {
 
     if (scope.runner !== undefined && !Schema.is(RunnerTarget)(scope.runner)) {
       at("runner must name a worker or a selector, a backend (host or container) and a container profile");
+    }
+    if (scope.pools !== undefined) {
+      for (const problem of poolProblems(scope.pools)) at(problem);
+    }
+    if (scope.poolCooldownSeconds != null && !Schema.is(PoolCooldownSeconds)(scope.poolCooldownSeconds)) {
+      at("poolCooldownSeconds must be a whole number, 0 or more");
     }
     if (scope.containerVariables !== undefined) {
       for (const key of Object.keys(scope.containerVariables)) {

@@ -11,6 +11,7 @@ import {
   type PlacementDto,
   type PlacementRefusalDto,
   type RunnerTargetDto,
+  type WorkerId,
   type WorkerInfoDto,
 } from "@corvi/contracts/runners";
 
@@ -27,6 +28,15 @@ export type PlacementInput = {
   readonly containerProfiles: readonly string[];
   /** A pane that is nobody's change (the orchestrator's): it stays on the local worker's host. */
   readonly pinned?: boolean;
+  /** The worker the change's checkouts are on, which a selector prefers when it matches: they then
+   * need not move. */
+  readonly home?: WorkerId;
+  /** Whether what is asked for could start on this worker now (its pool has a free slot). A selector
+   * prefers one where it could; it never refuses for want of one. Absent: everywhere. */
+  readonly roomOn?: (worker: WorkerInfoDto) => boolean;
+  /** Whether the server could run what is asked for on this worker, for what only it knows (an agent
+   * whose login cannot go there). A selector passes over one where it could not. Absent: everywhere. */
+  readonly runsOn?: (worker: WorkerInfoDto) => boolean;
 };
 
 export type PlacementResult =
@@ -38,7 +48,8 @@ const refused = (reason: PlacementRefusalDto["reason"], message: string): Placem
   refusal: { reason, message },
 });
 
-const matches = (worker: WorkerInfoDto, selector: Readonly<Record<string, string>>): boolean =>
+/** Whether a worker has every label a selector names. */
+export const matchesSelector = (worker: WorkerInfoDto, selector: Readonly<Record<string, string>>): boolean =>
   Object.entries(selector).every(([label, value]) => worker.labels[label] === value);
 
 /** Why no worker answers a target, in the target's own words. */
@@ -51,16 +62,57 @@ const noWorker = (target: RunnerTargetDto): string => {
   return "this server has no local worker";
 };
 
-/** The worker a target names: by name, by labels (the local one first, then by name, so the
- * answer does not depend on the order workers connected in), or the local one. */
-const workerOf = (target: RunnerTargetDto, workers: readonly WorkerInfoDto[]): WorkerInfoDto | undefined => {
+/** The backend a target asks for. Naming a container profile is asking for a container. */
+export const backendOf = (target: RunnerTargetDto): PlacementDto["backend"] =>
+  target.backend ?? (target.container !== undefined ? "container" : "host");
+
+/** Why a worker cannot run what is asked for, whatever else it is doing. */
+const refusalOn = (
+  worker: WorkerInfoDto,
+  { target, checkouts }: PlacementInput,
+): PlacementResult | undefined => {
+  const backend = backendOf(target);
+  if (!worker.backends.includes(backend))
+    return refused(
+      "BackendUnavailable",
+      backend === "container"
+        ? `the worker "${worker.name}" has no container runtime that answers`
+        : `the worker "${worker.name}" has no ${backend} backend`,
+    );
+  // A checkout in place, and a worktree linked to its repository, are only where that repository
+  // is and is read from: the local worker's host.
+  if (worker.local && backend === "host") return undefined;
+  const tied = checkouts.find((one) => !one.selfContained);
+  if (tied === undefined) return undefined;
+  return refused(
+    "CheckoutIncompatibleWithRunner",
+    `${tied.name} is a worktree or a checkout in place, which runs only on this machine's host: ` +
+      `make it a clone to run it ${worker.local ? "in a container" : `on "${worker.name}"`}`,
+  );
+};
+
+/** The worker a target names: by name, by labels, or the local one. Of several with the labels, one
+ * that can run it at all comes first, then the change's home, then one with a free slot, then the
+ * local one, then by name, so the answer does not depend on the order workers connected in. */
+const workerOf = (input: PlacementInput): WorkerInfoDto | undefined => {
+  const { target, workers, home } = input;
   if (target.worker !== undefined)
     return workers.find((one) => one.id === target.worker || one.name === target.worker);
   if (target.selector !== undefined) {
     const selector = target.selector;
-    return [...workers]
-      .sort((a, b) => Number(b.local) - Number(a.local) || a.name.localeCompare(b.name))
-      .find((one) => one.connected && matches(one, selector));
+    const canRun = (one: WorkerInfoDto): boolean =>
+      refusalOn(one, input) === undefined && (input.runsOn?.(one) ?? true);
+    const hasRoom = (one: WorkerInfoDto): boolean => input.roomOn?.(one) ?? true;
+    return workers
+      .filter((one) => one.connected && matchesSelector(one, selector))
+      .sort(
+        (a, b) =>
+          Number(canRun(b)) - Number(canRun(a)) ||
+          Number(b.id === home) - Number(a.id === home) ||
+          Number(hasRoom(b)) - Number(hasRoom(a)) ||
+          Number(b.local) - Number(a.local) ||
+          a.name.localeCompare(b.name),
+      )[0];
   }
   return workers.find((one) => one.local);
 };
@@ -74,7 +126,7 @@ export const place = (input: PlacementInput): PlacementResult => {
     return { _tag: "Placed", placement: { worker: local.id, backend: "host" } };
   }
 
-  const worker = workerOf(target, workers);
+  const worker = workerOf(input);
   if (worker === undefined) return refused("NoMatchingWorker", noWorker(target));
   if (!worker.connected)
     return refused("NoMatchingWorker", `the worker "${worker.name}" cannot be reached now`);
@@ -84,28 +136,10 @@ export const place = (input: PlacementInput): PlacementResult => {
       "ContradictoryTarget",
       `the host backend was asked for together with the container profile "${target.container}": name one`,
     );
-  // Naming a container profile is asking for a container.
-  const backend = target.backend ?? (target.container !== undefined ? "container" : "host");
-  if (!worker.backends.includes(backend))
-    return refused(
-      "BackendUnavailable",
-      backend === "container"
-        ? `the worker "${worker.name}" has no container runtime that answers`
-        : `the worker "${worker.name}" has no ${backend} backend`,
-    );
+  const refusal = refusalOn(worker, input);
+  if (refusal !== undefined) return refusal;
 
-  // A checkout in place, and a worktree linked to its repository, are only where that repository
-  // is and is read from: the local worker's host.
-  if (!worker.local || backend !== "host") {
-    const tied = input.checkouts.find((one) => !one.selfContained);
-    if (tied !== undefined)
-      return refused(
-        "CheckoutIncompatibleWithRunner",
-        `${tied.name} is a worktree or a checkout in place, which runs only on this machine's host: ` +
-          `make it a clone to run it ${worker.local ? "in a container" : `on "${worker.name}"`}`,
-      );
-  }
-
+  const backend = backendOf(target);
   if (backend !== "container") return { _tag: "Placed", placement: { worker: worker.id, backend } };
   const container = target.container ?? DEFAULT_CONTAINER_PROFILE;
   // The default profile needs no definition: it is Corvi's own Containerfile.
