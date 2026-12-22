@@ -84,7 +84,10 @@ const SHIPPED_HARNESS_PROFILES: readonly [string, string][] = [
 /** The built-in container profile the fake ships. The real one ships with the workers package,
  * which the page never imports: this stands for it, in its shape. */
 const SHIPPED_CONTAINER_PROFILES: readonly [string, string][] = [
-  ["default.container.md", "---\nlabel: Corvi's own (Node, git, a shell)\n---\nFROM node:24-bookworm-slim\n"],
+  [
+    "default.container.md",
+    "---\nlabel: Corvi's own (Node, git, the agent programs)\n---\nFROM node:24-bookworm-slim\n",
+  ],
 ];
 
 /** The shipped files, flat by name, as the server reads them where they ship. */

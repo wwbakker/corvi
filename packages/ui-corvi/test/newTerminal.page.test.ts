@@ -318,7 +318,7 @@ test.skipIf(!usable)(
     expect(await runs.locator("option").allInnerTexts()).toEqual([
       "As the change says (this machine)",
       "On this machine",
-      "In a container: Corvi's own (Node, git, a shell)",
+      "In a container: Corvi's own (Node, git, the agent programs)",
       "In a container: Node",
     ]);
     await runs.selectOption("container:node");
@@ -342,7 +342,7 @@ test.skipIf(!usable)(
     await runs.waitFor();
     const container = runs.locator("option", { hasText: "In a container: Corvi's own" });
     expect(await container.innerText()).toBe(
-      "In a container: Corvi's own (Node, git, a shell) — no container runtime on this machine",
+      "In a container: Corvi's own (Node, git, the agent programs) — no container runtime on this machine",
     );
     expect(await container.isDisabled()).toBe(true);
   },

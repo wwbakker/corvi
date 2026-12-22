@@ -149,6 +149,36 @@ export const parseContainerProfileFile = (
   };
 };
 
+// --- Harness versions ------------------------------------------------------------------------
+
+/** A line of a Containerfile that declares `CORVI_<ID>_VERSION`, and what follows the name on it. */
+const VERSION_LINE = /^([ \t]*[Aa][Rr][Gg][ \t]+(CORVI_[A-Z0-9_]+_VERSION))\b([^\r\n]*)/gm;
+
+/** Whether such a line asks for a harness's version: `ARG CORVI_<ID>_VERSION`, with or without a
+ * default of the file's own, and nothing else declared after it. */
+const asks = (afterName: string): boolean => {
+  const said = afterName.trim();
+  return said === "" || (afterName.startsWith("=") && !/\s/.test(said));
+};
+
+const versionVariable = (harness: string): string =>
+  `CORVI_${harness.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_VERSION`;
+
+/** Whether a body asks for any harness's version: one that does not is built as it is written. */
+export const asksHarnessVersions = (body: string): boolean =>
+  [...body.matchAll(VERSION_LINE)].some(([, , , afterName = ""]) => asks(afterName));
+
+/** The body with the version of each harness (by its id) written into the line that asks for it, in
+ * place of the file's default: empty for one to leave out. A line that names none of them is left
+ * as it is. The versions are part of the text, so another version is another image. */
+export const withHarnessVersions = (body: string, versions: Readonly<Record<string, string>>): string => {
+  const values = new Map(Object.entries(versions).map(([id, version]) => [versionVariable(id), version]));
+  return body.replace(VERSION_LINE, (line: string, declared: string, name: string, afterName: string) => {
+    const version = asks(afterName) ? values.get(name) : undefined;
+    return version === undefined ? line : `${declared}=${version}`;
+  });
+};
+
 // --- Fields ----------------------------------------------------------------------------------
 
 /** The fields, documented for the editor (its panel, its completion and its lint), keyed by the

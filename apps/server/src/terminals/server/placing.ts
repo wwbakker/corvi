@@ -56,6 +56,7 @@ import {
   containerProfilesFor,
   containerProfilesOfChange,
   profileForTarget,
+  versionsFor,
 } from "./containerProfiles.ts";
 import type { TerminalOwner } from "./owner.ts";
 import { ownerKey, sessionOwnerKey } from "./owner.ts";
@@ -560,6 +561,7 @@ export const containerSession = async (input: {
   if ("problem" in resolved) throw new Error(`cannot run this there: ${resolved.problem}`);
   const profile = resolved.entry.value;
   const variablesSet = settingsOf(change === null ? undefined : workspaceOf(change)).containerVariables;
+  const versions = await Effect.runPromise(versionsFor(resolved.entry, workspaceOf(change ?? {})));
 
   const home = homedir();
   const sessionDir = join(containersDir(), input.paneId);
@@ -620,7 +622,7 @@ export const containerSession = async (input: {
   return {
     cwd,
     container: {
-      ...("image" in profile.from ? { image: profile.from.image } : buildOf(resolved.entry)),
+      ...("image" in profile.from ? { image: profile.from.image } : buildOf(resolved.entry, versions)),
       mounts,
       ...(profile.ports.length > 0 ? { ports: [...profile.ports] } : {}),
       ...(target === undefined ? {} : { api: { socket, target } }),

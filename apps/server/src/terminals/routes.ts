@@ -1,7 +1,7 @@
 import { runnerChoices, workerInfos } from "./server/placing.ts";
 import { settingsContainerProfileChoices } from "./server/containerProfiles.ts";
-import { builtImages, removeUnusedImages } from "./server/images.ts";
-import { RunnerTarget } from "@corvi/contracts/runners";
+import { builtImages, removeImage, removeUnusedImages } from "./server/images.ts";
+import { RemoveImage, RunnerTarget } from "@corvi/contracts/runners";
 import { Effect, Schema } from "effect";
 import { TerminalStatusSchema, type HostStatusDto } from "@corvi/contracts/api";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
@@ -176,11 +176,20 @@ export const terminalsRoutes = guard({
   },
 
   // The images this machine's worker built for profiles' Containerfiles, with the files that build
-  // each now; and removing the ones no file builds and no container uses.
+  // each now; and removing one, or all that no file builds and no container uses.
   "/api/workers/images": {
     GET: () => runRoute(Effect.map(builtImages(), (images) => json(images))),
     // A person asked: the worker is started for the answer, as opening a terminal starts it.
     POST: () => runRoute(Effect.map(builtImages({ start: true }), (images) => json(images))),
+  },
+  "/api/workers/images/remove": {
+    POST: (req) =>
+      runRoute(
+        Effect.gen(function* () {
+          const { tag } = yield* bodyAs(req, RemoveImage);
+          return json(yield* removeImage(tag));
+        }),
+      ),
   },
   "/api/workers/images/remove-unused": {
     POST: () => runRoute(Effect.map(removeUnusedImages(), (result) => json(result))),

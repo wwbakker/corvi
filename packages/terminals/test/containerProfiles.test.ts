@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
 
 import {
+  asksHarnessVersions,
   choiceReference,
   mergeContainerProfileFiles,
   namesOf,
   parseContainerProfileFile,
   resolveContainerProfile,
+  withHarnessVersions,
   type ContainerProfileFileInput,
 } from "../src/containerProfiles.ts";
 
@@ -167,4 +169,43 @@ test("each file is offered with every reference that names it: unique, shadowed 
     "repository:api:rust": ["repository:api:rust"],
     "repository:web:rust": ["repository:web:rust"],
   });
+});
+
+test("the version of a harness is written into the line that asks for it, and into no other", () => {
+  const body = [
+    "ARG BASE=24",
+    "FROM node:$BASE",
+    "ARG CORVI_CLAUDE_VERSION",
+    "ARG CORVI_PI_VERSION=latest",
+    "  ARG CORVI_MY_TOOL_VERSION ",
+    "ARG CORVI_OTHER_VERSION=1",
+    'RUN install "$CORVI_CLAUDE_VERSION"',
+  ].join("\n");
+  expect(asksHarnessVersions(body)).toBe(true);
+  expect(withHarnessVersions(body, { claude: "2.1.0", pi: "", "my-tool": "3.0.0-rc.1" }).split("\n")).toEqual(
+    [
+      "ARG BASE=24",
+      "FROM node:$BASE",
+      "ARG CORVI_CLAUDE_VERSION=2.1.0",
+      // Left out: the file's own default is not another version in its place.
+      "ARG CORVI_PI_VERSION=",
+      "  ARG CORVI_MY_TOOL_VERSION=3.0.0-rc.1",
+      // No harness has that name.
+      "ARG CORVI_OTHER_VERSION=1",
+      'RUN install "$CORVI_CLAUDE_VERSION"',
+    ],
+  );
+  // Line ends stay as the file has them; the name is written as Corvi writes it.
+  expect(withHarnessVersions("ARG CORVI_PI_VERSION\r\narg CORVI_PI_VERSION=1\r\n", { pi: "1.2.3" })).toBe(
+    "ARG CORVI_PI_VERSION=1.2.3\r\narg CORVI_PI_VERSION=1.2.3\r\n",
+  );
+  expect(asksHarnessVersions("ARG corvi_pi_version")).toBe(false);
+  // Two names on one line are the file's own to give.
+  expect(asksHarnessVersions("ARG CORVI_PI_VERSION OTHER=1")).toBe(false);
+  for (const line of ["ARG CORVI_PI_VERSION OTHER=1", "ARG CORVI_PI_VERSION=1 OTHER=2"])
+    expect(withHarnessVersions(line, { pi: "1.2.3" })).toBe(line);
+  // A body that asks for none is the same text, so its image is the one it had.
+  const plain = "FROM node:24\nARG VERSION=1\nRUN echo $CORVI_CLAUDE_VERSION";
+  expect(asksHarnessVersions(plain)).toBe(false);
+  expect(withHarnessVersions(plain, { claude: "2.1.0" })).toBe(plain);
 });

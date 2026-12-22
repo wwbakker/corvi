@@ -18,7 +18,8 @@ server's end of its socket. A worker knows session ids, never windows, changes o
   API is (`host.api`), and lists and removes the images it built (`images.list`, `images.remove`:
   only `corvi-environment:` tags; which of them are unused is the server's to say).
 - `containers/default.container.md`: the built-in container profile, Corvi's own Containerfile as its
-  body (`builtinContainerProfilesDir`). The server reads it as a configuration file; the worker is
+  body (`builtinContainerProfilesDir`), with an install line for each harness program: the server
+  writes the machine's versions into its `ARG CORVI_<HARNESS>_VERSION` lines. The server reads it as a configuration file; the worker is
   only ever given a Containerfile's path.
 - `./node/remote`: what a worker on another machine and its server say to each other beside the
   session protocol. `rpc.ts` is a request and answer peer over message frames, with bytes streamed

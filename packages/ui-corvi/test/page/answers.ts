@@ -91,7 +91,7 @@ const window: TerminalWindowDto = {
 export const DEFAULT_CONTAINER_CHOICE: ContainerProfileChoiceDto = {
   reference: "default",
   key: "builtin:default",
-  label: "Corvi's own (Node, git, a shell)",
+  label: "Corvi's own (Node, git, the agent programs)",
   source: "builtin",
   names: ["default", "builtin:default"],
 };

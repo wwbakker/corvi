@@ -135,10 +135,11 @@ export const runArguments = (
 
 /** Build the image when the runtime does not have it, then become the run. Under the pty, so a
  * build's progress and its failure are in the terminal that asked for it. 125 is what a runtime
- * itself exits with when it could not start a container. */
-const BUILD_THEN_RUN =
+ * itself exits with when it could not start a container. `afresh` builds every step again, none
+ * from the runtime's cache. */
+const buildThenRun = (afresh: boolean): string =>
   'rt="$1"; tag="$2"; file="$3"; context="$4"; shift 4; ' +
-  '"$rt" image inspect "$tag" >/dev/null 2>&1 || "$rt" build --tag "$tag" --file "$file" "$context" || exit 125; ' +
+  `"$rt" image inspect "$tag" >/dev/null 2>&1 || "$rt" build --tag "$tag" --file "$file" ${afresh ? "--no-cache " : ""}"$context" || exit 125; ` +
   'exec "$rt" "$@"';
 
 export type Launch = {
@@ -150,9 +151,13 @@ export type Launch = {
 /** What the pty runs for a container session. An image is run as it is; a Containerfile is built
  * first, in the context it names (its own directory when it names none), into an image named by
  * its content. What else the build reads is the opener's to put into that content (the server
- * ends a body that copies with its context's hash). */
+ * ends a body that copies with its context's hash). `buildAfresh` says whether a build of a tag may
+ * not use the runtime's cache. */
 export const containerLaunch = async (
-  input: Omit<RunInput, "image" | "mounts" | "ports"> & { readonly container: SessionContainer },
+  input: Omit<RunInput, "image" | "mounts" | "ports"> & {
+    readonly container: SessionContainer;
+    readonly buildAfresh?: (tag: string) => Promise<boolean>;
+  },
 ): Promise<Launch> => {
   const { container } = input;
   const run = (image: string): ReturnType<typeof runArguments> =>
@@ -172,7 +177,7 @@ export const containerLaunch = async (
     file: "/bin/sh",
     args: [
       "-c",
-      BUILD_THEN_RUN,
+      buildThenRun((await input.buildAfresh?.(tag)) ?? false),
       "corvi-container",
       input.runtime.program,
       tag,
@@ -190,6 +195,10 @@ const quiet = (runtime: Runtime, args: readonly string[], timeout = 20_000): Pro
       resolve(error === null ? stdout : undefined),
     );
   });
+
+/** Whether the runtime has this image. */
+export const hasImage = (runtime: Runtime, tag: string): Promise<boolean> =>
+  quiet(runtime, ["image", "inspect", tag]).then((found) => found !== undefined);
 
 /** The repository a built image is tagged under. Podman writes it as `localhost/…`. */
 const IMAGE_REPOSITORY = "corvi-environment";

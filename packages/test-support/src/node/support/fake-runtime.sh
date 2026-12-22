@@ -7,8 +7,12 @@ log="${FAKE_RUNTIME_LOG:?}"
 printf '%s\n' "$*" >> "$log"
 case "$1" in
   info) exit 0 ;;
-  # No container outlives the call that ran it here: none is listed.
-  ps) exit 0 ;;
+  # No container outlives the call that ran it here: none is listed, but for the images a test says
+  # have one, a line each in `$log.used`.
+  ps)
+    case "$*" in *--format*) [ ! -f "$log.used" ] || cat "$log.used" ;; esac
+    exit 0
+    ;;
   rm) exit 0 ;;
   # An image is there once it was built under its own tag, as a real runtime keeps it; one removed
   # is gone. `images` lists what is there, a fixed size and time beside each.

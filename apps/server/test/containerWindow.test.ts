@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { Change } from "@corvi/changes/record";
 import { stateDir } from "@corvi/configuration/node";
 import { standInContainerRuntime } from "@corvi/test-support/container-runtime";
+import { HARNESS_PROGRAMS } from "@corvi/test-support/server";
 import { builtinContainerProfilesDir } from "@corvi/workers/node/containers";
 import { LOCAL_WORKER } from "@corvi/contracts/runners";
 import {
@@ -15,9 +16,11 @@ import {
   restartLocalWorker,
   workerClient,
 } from "@corvi/terminals/node/workers";
+import { configPath, reloadConfigSync } from "../src/workspace/server/index.ts";
+import { HARNESSES } from "../src/harnesses/registry.ts";
 import { changeDir, readChange } from "../src/change/server/index.ts";
 import { runScriptFor, setUpAgentEnvironment } from "../src/scripts-and-prompts/server/run.ts";
-import { builtImages, removeUnusedImages } from "../src/terminals/server/images.ts";
+import { builtImages, removeImage, removeUnusedImages } from "../src/terminals/server/images.ts";
 import { writeChange } from "../src/change/server/store.ts";
 import { changeOwner } from "../src/terminals/server/owner.ts";
 import { PlacementRefused, workerInfos } from "../src/terminals/server/placing.ts";
@@ -42,6 +45,7 @@ const restoreEnv = rememberEnv(
   "CORVI_HOST_RUNTIME",
   "CORVI_CONTAINER_RUNTIME",
   "FAKE_RUNTIME_LOG",
+  "PATH",
   "CORVI_ROOT",
   "CORVI_ARCHIVE_ROOT",
   "CORVI_CONFIG",
@@ -71,6 +75,13 @@ const log = join(tmp, "runtime.log");
 process.env.CORVI_HOST_RUNTIME = "node";
 process.env.CORVI_CONTAINER_RUNTIME = FAKE_RUNTIME;
 process.env.FAKE_RUNTIME_LOG = log;
+// The agent programs a container's image gets the version of: stand-ins, never this machine's own.
+const agents = join(tmp, "agents");
+await mkdir(agents, { recursive: true });
+const installAgent = (program: string, version: string): Promise<void> =>
+  writeFile(join(agents, program), `#!/bin/sh\necho "${program} v${version}"\n`, { mode: 0o755 });
+for (const program of HARNESS_PROGRAMS) await installAgent(program, "1.0.0");
+process.env.PATH = `${agents}:${process.env.PATH ?? ""}`;
 // Whatever worker an earlier file left is another environment's: this file's finds the stand-in.
 await restartLocalWorker();
 await announceApiAddress("127.0.0.1:9");
@@ -159,8 +170,8 @@ test("a change that asks for a container gets its windows in one, with only what
   const said = await output(
     window.activePane,
     'echo "dir=$CORVI_CHANGE_DIR url=$CORVI_URL token=$REGISTRY_TOKEN end"\n',
-    // The value, not the terminal's echo of the line that asks for it.
-    /token=[^$\s]\S* end/,
+    // Not the command itself, which the terminal echoes as it is typed.
+    /token=[^$\s]+ end/,
   );
   expect(said).toContain(`dir=${dir} `);
   expect(said).toContain(`url=unix:${join(session, "api.sock")} `);
@@ -427,6 +438,79 @@ test("a window that cannot run where it was asked is refused, and nothing is ope
     (error: unknown) => error,
   );
   expect((noWorker as PlacementRefused).refusal?.reason).toBe("NoMatchingWorker");
+});
+
+test("the built-in profile's image has this machine's agent programs, and follows an upgrade", async () => {
+  const { id, dir } = await aChange("AGENTS-IN-IT", { runner: { container: "default" } });
+  const built = async (): Promise<{ tag: string; versions: Record<string, string> }> => {
+    const last = await lastRun(id);
+    await newWindowAsync(changeOwner(id), dir);
+    await waitFor("the window's run", async () => (await lastRun(id)) !== last);
+    const tag = / corvi-environment:([0-9a-f]{16}) /.exec(await lastRun(id))?.[1] ?? "";
+    const text = await readFile(join(stateDir(), "container-builds", tag, "Containerfile"), "utf8");
+    const lines = [...text.matchAll(/^ARG CORVI_(\w+)_VERSION(.*)$/gm)];
+    return { tag, versions: Object.fromEntries(lines.map(([, name = "", value = ""]) => [name, value])) };
+  };
+  const first = await built();
+  // Every harness has its line in the built-in: one added to the registry needs one there.
+  expect(first.versions).toEqual(
+    Object.fromEntries(HARNESSES.all.map((harness) => [harness.id.toUpperCase(), "=1.0.0"])),
+  );
+  // One a container was made from stays.
+  const tagged = `corvi-environment:${first.tag}`;
+  await writeFile(`${log}.used`, `${tagged}\n`);
+  await expect(runEffect(removeImage(tagged))).rejects.toThrow("close its sessions first");
+  await rm(`${log}.used`);
+
+  // Removed though the profile builds it, it is built again without the runtime's cache: that is how
+  // a program that could not be installed is tried again. Once the image is there, a
+  // later build of it uses the cache.
+  expect(await runEffect(removeImage(tagged))).toEqual({ removed: [tagged], failed: [] });
+  await expect(runEffect(removeImage(tagged))).rejects.toThrow("There is no built image");
+  expect((await built()).tag).toBe(first.tag);
+  expect((await built()).tag).toBe(first.tag);
+  await rm(`${log}.built`);
+  expect((await built()).tag).toBe(first.tag);
+  const builds = (await readFile(log, "utf8")).split("\n").filter((line) => line.startsWith("build "));
+  expect(builds.filter((line) => line.includes(tagged)).map((line) => line.includes("--no-cache"))).toEqual([
+    false,
+    true,
+    false,
+  ]);
+  await installAgent("claude", "1.1.0");
+  const upgraded = await built();
+  expect(upgraded.versions).toEqual({ ...first.versions, CLAUDE: "=1.1.0" });
+  expect(upgraded.tag).not.toBe(first.tag);
+
+  // The page knows the image of the versions there are now, and that nothing builds the old one.
+  const { images } = await runEffect(builtImages());
+  const builders = (tag: string): unknown =>
+    images.find((image) => image.tag === `corvi-environment:${tag}`)?.profiles;
+  expect(builders(upgraded.tag)).toMatchObject([{ key: "builtin:default" }]);
+  expect(builders(first.tag)).toEqual([]);
+
+  // One turned off is left out, here in the workspace alone; no workspace then builds the image
+  // that has it.
+  const settings = await readFile(configPath(), "utf8");
+  const useSettings = async (text: string): Promise<void> => {
+    await writeFile(configPath(), text);
+    reloadConfigSync();
+  };
+  await useSettings(
+    JSON.stringify({
+      ...(JSON.parse(settings) as object),
+      workspaces: [{ id: "default", name: "Default", settings: { disabledHarnesses: ["claude"] } }],
+    }),
+  );
+  try {
+    const without = await built();
+    expect(without.versions).toEqual({ ...first.versions, CLAUDE: "=" });
+    const now = new Map((await runEffect(builtImages())).images.map((image) => [image.tag, image.profiles]));
+    expect(now.get(`corvi-environment:${without.tag}`)).toMatchObject([{ key: "builtin:default" }]);
+    expect(now.get(`corvi-environment:${upgraded.tag}`)).toEqual([]);
+  } finally {
+    await useSettings(settings);
+  }
 });
 
 test("the agent programs' own state on this machine is what a container gets of the home", async () => {
