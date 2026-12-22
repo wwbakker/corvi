@@ -222,10 +222,10 @@ export const ConfigFile = Schema.Struct({
   /** The external listener's settings. Decoded loosely and validated by `remoteAccessFrom`, so
    * a hand-mangled port falls back to the default instead of emptying the config. */
   remoteAccess: Schema.optional(Schema.Any),
-  /** Whether each workspace's `actions/` folder was split into `scripts/` and `prompts/`, and the
-   * `kind:` line its files no longer need taken out. Done once. Bookkeeping, not a
-   * setting: Corvi writes it, a settings-page save leaves it alone. */
-  scriptsAndPromptsSplit: Schema.optional(Schema.Boolean),
+  /** The ids of the migrations done on this installation, each once. Bookkeeping, not a setting:
+   * Corvi writes it, a settings-page save leaves it alone. Decoded loosely, like `devices`: a
+   * hand-mangled record must not empty the rest of the config. */
+  migrations: Schema.optional(Schema.Any),
   workspaces: Schema.optional(Schema.mutable(Schema.Array(Schema.Any))),
 });
 export type ConfigFileDto = typeof ConfigFile.Type;

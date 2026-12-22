@@ -45,22 +45,8 @@ const defaults: Pick<Config, "changesRoot" | "archiveRoot" | "repositoriesDirect
  * local file, and an async dance here would only move the await into the server's first request.
  * Everything async (the settings page's write path) composes the same Effect.
  */
-/** The harness defaults were stored as `harnessDefaults` before the vocabulary split the program
- * from the profile it configures. Read that into the current name and drop it, so the next save
- * writes the new shape. */
-const withHarnessProfileDefaults = (raw: unknown): unknown => {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
-  const record = raw as Record<string, unknown>;
-  if (record["harnessProfileDefaults"] !== undefined) return record;
-  const legacy = record["harnessDefaults"];
-  if (typeof legacy !== "object" || legacy === null || Array.isArray(legacy)) return record;
-  const { harnessDefaults: _legacy, ...rest } = record;
-  return { ...rest, harnessProfileDefaults: legacy };
-};
-
 const decodeConfigFile = (text: string): Effect.Effect<ConfigFile> =>
   Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(text).pipe(
-    Effect.map(withHarnessProfileDefaults),
     Effect.flatMap((raw) => decodePreserving(ConfigFile, raw)),
     // Tolerance the manual documents: an invalid config file reads as "nothing configured".
     Effect.orElseSucceed(() => ({})),
@@ -75,7 +61,6 @@ export const configFileIntact = (path: string = configPath()): Effect.Effect<boo
     ? Effect.gen(function* () {
         const text = yield* Effect.try(() => readFileNodeSync(path, "utf8"));
         yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(text).pipe(
-          Effect.map(withHarnessProfileDefaults),
           Effect.flatMap((raw) => decodePreserving(ConfigFile, raw)),
         );
         return true;

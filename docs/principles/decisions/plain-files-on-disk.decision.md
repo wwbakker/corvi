@@ -2,7 +2,7 @@
 summary: "Corvi's configuration, changes and plans are inspectable Markdown and YAML files on disk, not rows in a database."
 from:
   - id: simplicity
-    because: "No database, sync layer or migration framework: the file system and git already store, version and diff them."
+    because: "No database or sync layer: the file system and git already store, version and diff them."
   - id: native-agent-based-development
     because: "Agents read and edit plain files natively, with the tools they already have."
   - id: local-reasoning

@@ -10,8 +10,12 @@ import { dirname, join } from "node:path";
 import type { ConfigFile } from "@corvi/configuration/config";
 import { builtinScriptsAndPromptsDir } from "@corvi/scripts-and-prompts/node";
 import { findIn, mergePromptFiles } from "@corvi/scripts-and-prompts/discovery";
-import { withScriptsAndPromptsSplit } from "../src/config-files/server/scriptAndPromptFolders.ts";
+import { scriptsAndPrompts } from "../src/migrations/2026-12-18-scripts-and-prompts.ts";
 import { captureErrors, testTempDir } from "./helpers.ts";
+
+/** Run the migration over the config directory `configDir`. */
+const split = (config: ConfigFile, configDir: string): ConfigFile =>
+  scriptsAndPrompts.run(config, { configDir, changeRoots: [], workspacesDataDir: join(configDir, "none") });
 
 /** Whether anything — a file, a folder, a link — is at `path`. */
 const exists = (path: string): Promise<boolean> =>
@@ -53,9 +57,7 @@ test("each workspace's actions/ splits into scripts/ and prompts/ once, without 
   await put("global-retired/actions/old.prompt.md", "---\nlabel: Old\nkind: prompt\n---\nold\n");
 
   using errors = captureErrors();
-  const before: ConfigFile = {};
-  const after = withScriptsAndPromptsSplit(before, dir);
-  expect(after.scriptsAndPromptsSplit).toBe(true);
+  split({}, dir);
 
   // Moved, each at the same path below its kind's folder, with only the kind: line gone.
   expect(await read(`${home}/scripts/setup.script.md`)).toBe(
@@ -94,11 +96,6 @@ test("each workspace's actions/ splits into scripts/ and prompts/ once, without 
     "workflow",
   );
   expect(found.kind === "one" && found.entry.key).toBe("workspace:prompts/workflow");
-
-  // Once: a later start changes nothing, even with a new file in actions/.
-  await put(`${home}/actions/later.prompt.md`, "---\nlabel: Later\nkind: prompt\n---\n");
-  expect(withScriptsAndPromptsSplit(after, dir)).toBe(after);
-  expect(await read(`${home}/actions/later.prompt.md`)).toContain("kind: prompt");
 });
 
 test("links are neither followed nor rewritten, and an actions/ folder already empty goes", async () => {
@@ -122,7 +119,7 @@ test("links are neither followed nor rewritten, and an actions/ folder already e
   await mkdir(join(away, "actions", "empty", "deeper"), { recursive: true });
 
   using _errors = captureErrors();
-  expect(withScriptsAndPromptsSplit({}, dir).scriptsAndPromptsSplit).toBe(true);
+  split({}, dir);
 
   // What is outside is as it was, and still where it was.
   expect(await readFile(join(outside, "folder", "deep.prompt.md"), "utf8")).toBe(outsideText);
@@ -151,7 +148,7 @@ test("a move whose place is a link, or lies through one, is not made", async () 
   await symlink(outside, join(home, "scripts", "deep"));
 
   using errors = captureErrors();
-  withScriptsAndPromptsSplit({}, dir);
+  split({}, dir);
 
   // Each stays where it was, and is said to.
   for (const path of ["into.prompt.md", "dangling.script.md", "deep/below.script.md"])
@@ -182,7 +179,22 @@ test("the kind: line goes as text, and only from the frontmatter", async () => {
   const home = join(dir, "workspaces", "home", "prompts");
   await mkdir(home, { recursive: true });
   for (const [name, text] of cases) await writeFile(join(home, `${name}.prompt.md`), text);
-  withScriptsAndPromptsSplit({}, dir);
+  split({}, dir);
   for (const [name, , expected] of cases)
     expect(await readFile(join(home, `${name}.prompt.md`), "utf8"), name).toBe(expected);
+});
+
+test("a config that records the split under its old name is not split again, and loses the old records", async () => {
+  const dir = await testTempDir("split-recorded");
+  const mine = join(dir, "workspaces", "home", "actions", "mine.script.md");
+  await mkdir(dirname(mine), { recursive: true });
+  await writeFile(mine, "---\nlabel: Mine\n---\ntrue\n");
+  const before = {
+    planTemplate: "# ",
+    scriptsAndPromptsSplit: true,
+    globalFilesRetired: true,
+    typedFilesConverted: true,
+  };
+  expect(split(before, dir)).toEqual({ planTemplate: "# " });
+  expect(await exists(mine)).toBe(true);
 });

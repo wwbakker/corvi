@@ -7,7 +7,6 @@ import type { ChangeStore } from "../store.ts";
 
 export { changeRecordLock, isNotFound, layer as storeLayer, type RootPair } from "./store.ts";
 export {
-  CORE_SIDECARS,
   listChangeExtensionFiles,
   listChangeRecords,
   listChangeRecordsStrict,

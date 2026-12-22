@@ -296,7 +296,7 @@ const RETIRED_KEYS: ReadonlySet<string> = new Set(["containers"]);
  * way a JSON body can clear a value — it drops `undefined` — so no field needs a clearing value of
  * its own. What the file holds is kept only for the keys Corvi does not know about (put there by
  * hand, for a version of Corvi that does, and losing them silently would be rude) and for Corvi's
- * own bookkeeping (devices, the built-ins copied), and for the workspaces when the write carries
+ * own bookkeeping (devices, the migrations done), and for the workspaces when the write carries
  * none. The ENV_OVERRIDES locking and the
  * empty-field-means-unset pruning still apply, and a masked secret is the stored value rather than
  * the mask (apps/server/src/settings/server/secrets.ts).
@@ -330,8 +330,8 @@ export const writeSettings = (next: Settings): Effect.Effect<SettingsView, BadRe
         // Devices are managed by the device API, never by a settings-page save: a page that
         // sends the masked device list back leaves what is stored untouched.
         devices: stored.devices,
-        // The conversion's record is Corvi's own bookkeeping, never the page's.
-        scriptsAndPromptsSplit: stored.scriptsAndPromptsSplit,
+        // Which migrations ran is Corvi's own bookkeeping, never the page's.
+        migrations: stored.migrations,
       }) as ConfigFile | undefined;
       return pruned ?? {};
     });

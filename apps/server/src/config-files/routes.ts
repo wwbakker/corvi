@@ -46,7 +46,7 @@ import {
   referencesLeaving,
   referencesToMove,
 } from "./server/references.ts";
-import { hasActionsFolder, splitActionsFolder } from "./server/scriptAndPromptFolders.ts";
+import { hasActionsFolder, splitActionsFolder } from "../migrations/2026-12-18-scripts-and-prompts.ts";
 
 /**
  * The configuration API, over the file API's roots (`@corvi/contracts/config-files`): what each

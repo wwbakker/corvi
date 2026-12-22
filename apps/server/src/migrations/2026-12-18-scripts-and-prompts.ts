@@ -6,15 +6,11 @@
  * wherever it is: the extension says the kind. The line goes as text, so the rest of the
  * frontmatter (comments, order) stays as written.
  *
- * Done once, recorded as `scriptsAndPromptsSplit` in the config file. A file whose new place is
- * taken is left where it is (said on stderr); any other file in `actions/` stays; empty folders left
- * behind are removed. Nothing names a script or a prompt by path in the stored settings, and the
+ * A file whose new place is taken is left where it is (said on stderr); any other file in
+ * `actions/` stays; empty folders left behind are removed. Nothing names a script or a prompt by path in the stored settings, and the
  * shipped ones and the bare names (`workflow`, `brief`) still resolve, so no reference is rewritten.
  * A checkout's `.corvi/` is split the same way (`splitActionsFolder`), when asked: its Files tab
  * offers it while the folder is there (`/api/config/actions-folder`).
- *
- * Runs at server start. A remote server does the same over its own workspaces when it starts on this
- * version.
  */
 import {
   lstatSync,
@@ -26,11 +22,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
-import { Effect } from "effect";
 
 import { typeOf } from "@corvi/contracts/config-files";
 import type { ConfigFile } from "@corvi/configuration/config";
-import { configFileIntact, configPath, updateConfigFile } from "../../workspace/server/index.ts";
+import type { Migration } from "./migration.ts";
 
 /** The old folder, at a workspace's top. */
 const OLD_FOLDER = "actions";
@@ -226,18 +221,27 @@ const workspaceDirsOf = (configDir: string): readonly string[] => {
   return names.map((name) => join(root, name)).filter(isDirectory);
 };
 
-/** The config file after the split: the same object when it was done before; otherwise every
- * workspace's files are split (a side effect) and the record says so. */
-export const withScriptsAndPromptsSplit = (current: ConfigFile, configDir: string): ConfigFile => {
-  if (current.scriptsAndPromptsSplit === true) return current;
-  for (const dir of workspaceDirsOf(configDir)) splitWorkspace(dir);
-  return { ...current, scriptsAndPromptsSplit: true };
+/** The records earlier versions kept of their conversions, one flag each: this split's own, and two
+ * of conversions Corvi no longer has. */
+type OldRecords = {
+  readonly scriptsAndPromptsSplit?: unknown;
+  readonly globalFilesRetired?: unknown;
+  readonly typedFilesConverted?: unknown;
 };
 
-/** At server start: split the workspaces' `actions/` folders, once. A config file that does not
- * read is left alone, and the split runs on the first start after it is fixed. */
-export const splitScriptsAndPrompts: Effect.Effect<void> = Effect.gen(function* () {
-  if (!(yield* configFileIntact())) return;
-  const configDir = dirname(configPath());
-  yield* updateConfigFile((current) => withScriptsAndPromptsSplit(current, configDir));
-});
+export const scriptsAndPrompts: Migration = {
+  id: "2026-12-18-scripts-and-prompts",
+  run: (config, { configDir }) => {
+    const {
+      scriptsAndPromptsSplit,
+      globalFilesRetired: _retired,
+      typedFilesConverted: _converted,
+      ...rest
+    } = config as ConfigFile & OldRecords;
+    // Split before this list existed: an `actions/` folder there now is one the user made since.
+    if (scriptsAndPromptsSplit !== true) {
+      for (const dir of workspaceDirsOf(configDir)) splitWorkspace(dir);
+    }
+    return rest;
+  },
+};

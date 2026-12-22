@@ -158,9 +158,8 @@ shelves are listed but not applied or deleted; reopen the change first.
 ## Notes
 
 The dashboard's **Notes** card saves shortly after typing stops, on blur, and when navigating
-away. Current storage is `extensions/notes/notes.md` under the change directory, so notes travel
-with the archive. A root-level `notes.md` remains a fallback for existing data; new saves use the
-namespaced file.
+away. They are stored in `extensions/notes/notes.md` under the change directory, so they travel with
+the archive.
 
 ## Azure DevOps
 

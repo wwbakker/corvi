@@ -43,7 +43,7 @@ import { FORMAT_VERSION } from "../record.ts";
 import { repositoryFromSpec, specFromInput, specFromRepository } from "../rules.ts";
 import { ChangeStore } from "../store.ts";
 import { changeDirs, type RootPair } from "./paths.ts";
-import { changeRecordLock, isNotFound, withHarnessProfileKeys, writeFileAtomic } from "./records.ts";
+import { changeRecordLock, isNotFound, writeFileAtomic } from "./records.ts";
 
 /** The contract's record, with the two fields older records may lack made optional for reading:
  * the store defaults them when it builds the domain value. */
@@ -72,7 +72,7 @@ const storeError = (
 
 const decodeRecord = (text: string, path: string): Effect.Effect<StoredRecord, ChangeStoreError> =>
   Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))(text).pipe(
-    Effect.flatMap((raw) => decodePreserving(StoredRecord, withHarnessProfileKeys(raw))),
+    Effect.flatMap((raw) => decodePreserving(StoredRecord, raw)),
     Effect.mapError((error) =>
       storeError("read", `malformed change record at ${path}: ${formatIssues(error)}`, error),
     ),

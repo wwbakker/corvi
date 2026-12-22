@@ -2,8 +2,7 @@
  * File-backed change record, sidecar and extension-file persistence under a set of root pairs.
  *
  * Shared by both the `ChangeStore` Effect service (`./store.ts`) and server callers so every
- * reader and writer uses one lock, one schema, one atomic-write helper, one format-version fence,
- * and one legacy-field migration.
+ * reader and writer uses one lock, one schema, one atomic-write helper and one format-version fence.
  */
 import type { Dirent } from "node:fs";
 import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
@@ -15,15 +14,12 @@ import { decodePreserving, formatIssues } from "@corvi/contracts/body";
 import { ChangeId } from "@corvi/contracts/changes";
 import { BadRequestError, DecodeError, InternalError, NotFoundError } from "@corvi/contracts/errors";
 import { ChangeConflict, ChangeFormatTooNew, formatTooNew } from "../errors.ts";
-import { FORMAT_VERSION, PLAN_FILE, type Change } from "../record.ts";
+import { FORMAT_VERSION, type Change } from "../record.ts";
 import { changeDirs, type RootPair } from "./paths.ts";
 
 // Keep the canonical wire schema and the Change record type locked together at compile time.
 const _changeMatchesType: Schema.Schema<Change> = ChangeWireSchema;
 void _changeMatchesType;
-
-/** The change-root files the change module owns. Sidecar migration reads refuse these names. */
-export const CORE_SIDECARS: ReadonlySet<string> = new Set(["change.json", "completion.json", PLAN_FILE]);
 
 export const isNotFound = (cause: unknown): boolean =>
   typeof cause === "object" &&
@@ -47,21 +43,6 @@ export const writeFileAtomic = async (path: string, data: string): Promise<void>
     await unlink(temp).catch(() => {});
     throw error;
   }
-};
-
-/** Migrate legacy `userHarness` / `subagentHarness` keys into `userHarnessProfile` /
- * `subagentHarnessProfile` on read; a record that already carries the new key keeps it. */
-export const withHarnessProfileKeys = (raw: Record<string, unknown>): Record<string, unknown> => {
-  const { userHarness, subagentHarness, ...rest } = raw;
-  return {
-    ...rest,
-    ...(rest["userHarnessProfile"] === undefined && typeof userHarness === "string"
-      ? { userHarnessProfile: userHarness }
-      : {}),
-    ...(rest["subagentHarnessProfile"] === undefined && typeof subagentHarness === "string"
-      ? { subagentHarnessProfile: subagentHarness }
-      : {}),
-  };
 };
 
 const pathExists = (path: string): Effect.Effect<boolean> =>
@@ -90,7 +71,7 @@ const decodeChangeRecord = (text: string, dir: string): Effect.Effect<Change, De
     )(text).pipe(
       Effect.mapError(() => new DecodeError({ source: "file", message: `malformed change.json in ${dir}` })),
     );
-    return yield* decodePreserving(ChangeWireSchema, withHarnessProfileKeys(raw)).pipe(
+    return yield* decodePreserving(ChangeWireSchema, raw).pipe(
       Effect.mapError(
         (error) =>
           new DecodeError({

@@ -13,7 +13,6 @@ export {
   archiveRoot,
   changePairs,
   type ChangeRoots,
-  CORE_SIDECARS,
   changeDir,
   archiveDir,
   readChange,

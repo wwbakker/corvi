@@ -16,7 +16,7 @@ import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 
 import { randomInt } from "node:crypto";
 import { basename, isAbsolute, join } from "node:path";
 import { Effect, Schema, Semaphore } from "effect";
-import { checkoutSpecProblem, NEW_CHECKOUT_KIND } from "@corvi/changes/record";
+import { checkoutSpecProblem } from "@corvi/changes/record";
 import { workspacesDataDir } from "@corvi/configuration/node";
 import type { CheckoutSpecDto } from "@corvi/contracts/api";
 import { BadRequestError, ConflictError, InternalError, NotFoundError } from "@corvi/contracts/errors";
@@ -72,36 +72,7 @@ const internal =
   (cause: unknown): InternalError =>
     new InternalError({ message: `${what}: ${messageOf(cause)}` });
 
-const decodeCurrent = Schema.decodeUnknownOption(FeedbackEntrySchema);
-
-/** An entry as a file holds it. Entries written before repositories were checkout specs hold a
- * plain path per repository; such a path reads as what converting it always made of it: a new
- * worktree on the change's own branch. The file takes the new shape on its next save. */
-const decodeEntry = (raw: unknown): ReturnType<typeof decodeCurrent> => {
-  if (typeof raw !== "object" || raw === null) return decodeCurrent(raw);
-  const metadata = (raw as { metadata?: unknown }).metadata;
-  if (typeof metadata !== "object" || metadata === null) return decodeCurrent(raw);
-  const repositories = (metadata as { repositories?: unknown }).repositories;
-  if (!Array.isArray(repositories)) return decodeCurrent(raw);
-  return decodeCurrent({
-    ...raw,
-    metadata: {
-      ...metadata,
-      repositories: repositories
-        .filter((repository: unknown) => typeof repository !== "string" || repository.trim() !== "")
-        .map((repository: unknown) =>
-          typeof repository === "string"
-            ? {
-                path: repository.trim(),
-                location: "new",
-                kind: NEW_CHECKOUT_KIND,
-                branch: { kind: "change" },
-              }
-            : repository,
-        ),
-    },
-  });
-};
+const decodeEntry = Schema.decodeUnknownOption(FeedbackEntrySchema);
 
 /** Repositories as an entry keeps them: trimmed paths, no empties, each path once (the last
  * spec given for a path wins, in the place the path first appeared), and no spec a change would
