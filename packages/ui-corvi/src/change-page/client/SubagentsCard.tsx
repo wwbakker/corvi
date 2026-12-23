@@ -174,7 +174,7 @@ export function SubagentsCard({
           {instance.queuedAt !== undefined && (
             <span
               className="badge"
-              title="its worker pool is full: it starts by itself when there is room, and Open starts it now"
+              title="its pool is full: it starts by itself when there is room, and Open starts it now"
             >
               queued
             </span>

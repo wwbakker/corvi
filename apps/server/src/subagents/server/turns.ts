@@ -44,7 +44,6 @@ import {
 } from "./instances.ts";
 import { recordEvent } from "../../event-log/server/record.ts";
 import { placesInQueue } from "../../pools/server/admit.ts";
-import { workspaceOf } from "../../workspace/server/index.ts";
 
 /** The longest an `await`/`next` parks before answering "nothing yet": the caller re-issues.
  * `SUBAGENT_LONG_POLL_SECONDS` keeps it under the client's own wait for a response.
@@ -435,7 +434,7 @@ export const awaitReady = (
     const withPlaces = (answer: SubagentAwaitResponseDto): Effect.Effect<SubagentAwaitResponseDto> =>
       answer.status !== "timeout" || answer.subagents?.some((one) => one.queuedAt !== undefined) !== true
         ? Effect.succeed(answer)
-        : Effect.map(placesInQueue(workspaceOf(change)), (placeOf) => ({
+        : Effect.map(placesInQueue, (placeOf) => ({
             ...answer,
             subagents: answer.subagents?.map((status) => {
               const queued = placeOf({ kind: "subagent", change: change.id, id: status.id });

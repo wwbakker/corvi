@@ -96,6 +96,15 @@ test("a script that calls you only when it fails parses, and does not keep a suc
   expect(parsed.success.keepOpen).toBe(false);
 });
 
+test("a script into a new window can name the pool it runs in", () => {
+  const parsed = parseScriptFile(file("label: Build\ntarget: new\npool: mbp/heavy"));
+  expect(Result.isSuccess(parsed) && parsed.success.pool).toBe("mbp/heavy");
+  expect(reasonsOf(file("label: Build\ntarget: new\npool: 3"))).toEqual([
+    "pool: a machine's name, or <machine>/<pool>",
+  ]);
+  expect(reasonsOf(file("label: Build\npool: mbp"))).toHaveLength(1);
+});
+
 test("a script into a new window can name the backend and the container profile it runs in", () => {
   const parsed = parseScriptFile(file("label: Build\ntarget: new\nbackend: container\ncontainer: node"));
   if (Result.isFailure(parsed)) throw new Error(parsed.failure.reasons.join("; "));
@@ -114,6 +123,6 @@ test("a script into a new window can name the backend and the container profile 
   ]);
   // The shell you are on already runs somewhere.
   expect(reasonsOf(file("label: Build\ncontainer: node"))).toEqual([
-    "backend, container: apply to a script with target: new",
+    "pool, backend, container: apply to a script with target: new",
   ]);
 });

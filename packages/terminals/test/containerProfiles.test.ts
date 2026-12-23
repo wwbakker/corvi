@@ -69,7 +69,7 @@ test("each field that cannot be read is a reason, by name", () => {
     "ports: a list of port numbers, 1 to 65535",
     "mounts: each source is an absolute path, or one under ~/",
     "mounts: the target of /a is an absolute path",
-    "env: a list of variable names; their values are set in Settings › Workers",
+    "env: a list of variable names; their values are given on the profile's page",
   ]);
 });
 

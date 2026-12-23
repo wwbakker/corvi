@@ -59,6 +59,9 @@
     },
     "@corvi/cli-and-mcp": {
       "dependsOn": ["@corvi/client", "@corvi/configuration", "@corvi/contracts"],
+      "runtime": {
+        "@corvi/worker": "runs its bin for corvi machine join and leave"
+      },
       "external": ["effect"],
       "node": true
     },
@@ -115,7 +118,8 @@
       "runtime": {
         "@corvi/web": "serves its built bundle (apps/web/dist)",
         "@corvi/cli-and-mcp": "puts its bin on the panes' PATH",
-        "@corvi/desktop": "runs its installer (install.ts) to apply an update"
+        "@corvi/desktop": "runs its installer (install.ts) to apply an update",
+        "@corvi/worker": "runs its bin to have this machine run another Corvi's sessions, or stop"
       }
     },
     "@corvi/ui-terminal": {

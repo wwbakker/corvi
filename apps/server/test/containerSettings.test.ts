@@ -108,7 +108,7 @@ test("a runner and a variable that cannot be read are refused at save, by name",
     problems({ runner: { backend: "container", container: "node" }, containerVariables: { NPM_TOKEN: "x" } }),
   ).toEqual([]);
   expect(problems({ runner: { backend: "vm" } as never })).toEqual([
-    "runner must name a worker or a selector, a backend (host or container) and a container profile",
+    "runner must name a backend (host or container) and a container profile",
   ]);
   expect(problems({ containerVariables: { "NOT A NAME": "x" } })).toEqual([
     'containerVariables: "NOT A NAME" is not an environment variable name',
@@ -119,21 +119,10 @@ test("a runner and a variable that cannot be read are refused at save, by name",
   ).toContain("runner must name");
 });
 
-test("a pool that cannot hold is refused at save, by name", () => {
-  const pool = { name: "host", target: { backend: "host" as const }, active: 1, total: 2 };
-  expect(problems({ pools: [pool, { ...pool, name: "mac", target: { worker: "mac" } }] })).toEqual([]);
-  expect(problems({ pools: [pool, pool] })).toEqual(['the pool "host" is named twice']);
-  expect(problems({ pools: [{ ...pool, name: " " }] })).toEqual(["pool 1 needs a name"]);
-  expect(problems({ pools: [{ ...pool, active: 3 }] })).toEqual([
-    'the pool "host" lets more sessions work (3) than live (2)',
-  ]);
-  expect(problems({ pools: [{ ...pool, active: 0 }] })[0]).toContain("whole numbers, at least 1");
-  expect(problems({ pools: [{ ...pool, target: { worker: "mac", selector: { os: "darwin" } } }] })).toEqual([
-    'the pool "host" names both a worker and labels: choose one',
-  ]);
-  expect(problems({ pools: [{ ...pool, target: { backend: "host", container: "node" } }] })).toEqual([
-    'the pool "host" names a container profile, and its backend says host',
-  ]);
+test("where a workspace runs is a list of names, and a cooldown a whole number", () => {
+  expect(problems({ runsOn: ["local", "mbp/heavy"] })).toEqual([]);
+  expect(problems({ runsOn: "mbp" as never })[0]).toContain("runsOn must be a list");
+  expect(problems({ runsOn: [""] })[0]).toContain("runsOn must be a list");
   expect(problems({ poolCooldownSeconds: -1 })).toEqual([
     "poolCooldownSeconds must be a whole number, 0 or more",
   ]);

@@ -74,6 +74,6 @@ test("a socket nobody listens on fails the request, and an aborted one is aborte
 
 test("the client speaks to a server through the socket as it does through a URL", async () => {
   const client = makeCorviClient({ baseUrl: "", fetch: fetchAt(() => `unix:${socket}`) });
-  await client.terminals.workers().catch(() => undefined);
-  expect(seen.at(-1)?.url).toBe("/api/workers");
+  await client.machines.list().catch(() => undefined);
+  expect(seen.at(-1)?.url).toBe("/api/machines");
 });

@@ -60,6 +60,7 @@ bun run format:check
 bun run boundaries
 bun run graph --check
 bun run principles --check
+bun run effect:lint   # some minutes: before a pull request
 bun run test
 ```
 

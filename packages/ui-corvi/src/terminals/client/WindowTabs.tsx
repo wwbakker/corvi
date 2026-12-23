@@ -315,7 +315,7 @@ export function WindowTabs({
               className={classes.join(" ")}
               title={
                 w.unreachable === true
-                  ? `${w.detail}\nIts worker cannot be reached: what it holds is unknown, not gone.`
+                  ? `${w.detail}\nIts machine cannot be reached: what it holds is unknown, not gone.`
                   : w.detail
               }
               // Focus is what a mousedown moves, and a terminal you cannot type in after clicking

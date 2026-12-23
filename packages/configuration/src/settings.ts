@@ -236,9 +236,10 @@ export function settingsFor(
       .filter((id) => id !== ""),
     extensionSettings: mergedBags(config.extensionSettings, own?.extensionSettings),
     env: merged(config.env, own?.env),
-    // Field by field, with a worker and a selector as one choice: the placement's own rule.
+    // A workspace's list replaces the global one: a machine is opened to a workspace by name.
+    runsOn: own?.runsOn ?? config.runsOn,
+    // Field by field, as a target's levels are.
     runner: mergeTargets(config.runner, own?.runner),
-    pools: own?.pools ?? config.pools,
     poolCooldownSeconds: own?.poolCooldownSeconds ?? config.poolCooldownSeconds,
     containerVariables: merged(config.containerVariables, own?.containerVariables),
   };

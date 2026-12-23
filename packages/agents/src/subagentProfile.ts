@@ -41,6 +41,9 @@ export type SubagentProfile = HarnessProfileFields & {
   readonly phases?: readonly ChangePhase[];
   /** Whether it is offered at all; `enabled: false` turns it off without deleting it. */
   readonly enabled: boolean;
+  /** The pool a subagent of this profile runs in, over what the change says: `<machine>/<pool>`, or
+   * `<machine>` for its first. Absent means the change's. */
+  readonly pool?: string;
   /** The backend a subagent of this profile runs on, over what the change says. Absent means the
    * change's. */
   readonly backend?: BackendKind;

@@ -22,7 +22,7 @@ export const scriptRun = operation({
   cliPath: ["script", "run"],
   audience: { agent: "script" },
   summary:
-    "run one script, optionally in a named window; one that starts a window waits when its worker pool is full",
+    "run one script, optionally in a named window; one that starts a window waits when its pool is full",
   scope: "change",
   parameters: Schema.Struct({
     key: Schema.NonEmptyString.annotate({ description: "the script's key, as script list prints it" }),

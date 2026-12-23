@@ -9,6 +9,7 @@ import {
   DEFAULT_ORCHESTRATOR_MAX_ACTIVE,
 } from "@corvi/contracts/config";
 import { DEFAULT_POOL_COOLDOWN_SECONDS } from "@corvi/contracts/pools";
+import { DEFAULT_RUNS_ON } from "@corvi/contracts/machines";
 import { writeAtomic } from "../../capabilities/files.ts";
 import { fs } from "../../capabilities/effect/support.ts";
 import {
@@ -17,7 +18,7 @@ import {
   type SettingsOverrides,
   type Workspace,
 } from "@corvi/configuration/config";
-import { ConfigFile, devicesFrom, remoteAccessFrom, workspacesFrom } from "./schema.ts";
+import { ConfigFile, devicesFrom, machinesFrom, remoteAccessFrom, workspacesFrom } from "./schema.ts";
 import { ENV_OVERRIDES } from "../../settings/server/legacySettings.ts";
 import { resolveSetting } from "@corvi/configuration/settings";
 import { linkClickOf } from "@corvi/contracts/config";
@@ -276,8 +277,9 @@ export function readConfig(): Config {
     // The external listener's settings, always present: an absent or malformed file value means
     // off on the default port, not a decode failure.
     remoteAccess: remoteAccessFrom(file.remoteAccess),
+    machines: machinesFrom(file.machines),
+    runsOn: [...(file.runsOn ?? DEFAULT_RUNS_ON)],
     runner: file.runner ?? {},
-    pools: file.pools ?? [],
     poolCooldownSeconds: file.poolCooldownSeconds ?? DEFAULT_POOL_COOLDOWN_SECONDS,
     containerVariables: { ...(file.containerVariables ?? {}) },
     // The harnesses turned off globally: always a list, empty when none is.

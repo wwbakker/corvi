@@ -10,10 +10,12 @@ import { Effect } from "effect";
 import { endedWell, type CommandFailure, type KeepOpen, type SessionEnd } from "@corvi/terminals/model";
 import type { OpenAgentSession } from "@corvi/contracts/terminal";
 import type { RawWindow } from "../../integrations/types.ts";
+import { runtimeConfig } from "../../capabilities/runtime.ts";
 import { listChanges } from "../../change/server/index.ts";
 import { LOCAL_WORKER, type WorkerId } from "@corvi/contracts/runners";
 import {
   listSessions,
+  remoteWorkerFacts,
   workerConnected,
   workerRunning,
   type SessionInfo,
@@ -51,6 +53,12 @@ import {
   whereOf,
 } from "./window-env.ts";
 
+/** What another machine is called, also while it cannot be reached. */
+const nameOf = (worker: WorkerId): string =>
+  remoteWorkerFacts(worker)?.name ??
+  runtimeConfig().devices.find((device) => device.id === worker)?.name ??
+  worker;
+
 export const asFailure = (error: unknown): CommandFailure => ({
   message: error instanceof Error ? error.message : String(error),
   stderr: "",
@@ -70,6 +78,10 @@ const keepsEnded = (keepOpen: KeepOpen | undefined, end: SessionEnd | undefined)
  * window found with no record, that it does not run on its worker's host. */
 export const CONTAINER_METADATA = "container";
 
+/** The metadata field a session names the pool it was opened in: two pools of one machine cannot be told
+ * apart by where a session runs. */
+export const POOL_METADATA = "pool";
+
 export const hostLive = async (
   owner: OwnerKey,
   keep: ReadonlyMap<string, KeepOpen | undefined>,
@@ -82,6 +94,7 @@ export const hostLive = async (
   const grouped = new Map<string, string[]>();
   const workerOf = new Map<string, WorkerId>();
   const containerOf = new Map<string, string>();
+  const poolOf = new Map<string, string>();
   const byId = new Map<string, SessionInfo>();
   for (const session of sessions) {
     if (sessionOwnerKey(session) !== owner) continue;
@@ -96,12 +109,15 @@ export const hostLive = async (
     workerOf.set(window, session.worker);
     const container = session.metadata?.[CONTAINER_METADATA];
     if (container !== undefined) containerOf.set(window, container);
+    const pool = session.metadata?.[POOL_METADATA];
+    if (pool !== undefined) poolOf.set(window, pool);
     byId.set(session.id, session);
   }
   const live: LiveWindow[] = [...grouped].map(([id, panes]) => ({
     id,
     worker: workerOf.get(id)!,
     panes,
+    ...(poolOf.has(id) ? { pool: poolOf.get(id)! } : {}),
     ...(containerOf.has(id) ? { backend: "container" as const, container: containerOf.get(id)! } : {}),
   }));
   return { live, sessions: byId };
@@ -181,6 +197,7 @@ export const hostRaw = (
       : {
           runner: {
             worker: record.worker,
+            ...(record.worker === LOCAL_WORKER ? {} : { machine: nameOf(record.worker) }),
             backend: record.backend,
             ...(record.container !== undefined ? { container: record.container } : {}),
           },

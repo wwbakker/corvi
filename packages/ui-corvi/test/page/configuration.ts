@@ -1,11 +1,11 @@
 /**
- * The Configuration view as a page test drives it: its tree (one file browser, Global and each
+ * The Configuration view as a page test drives it: its tree (one file browser, Built-in and each
  * workspace a folder at its top) and the editor a file opens in.
  */
 import type { Locator, Page } from "playwright";
 import { budget, until } from "@corvi/test-support/wait";
 
-/** The row of a path of the tree: its place's folder (`Global`, a workspace id), then the path. */
+/** The row of a path of the tree: its place's folder (`Built-in`, a workspace id), then the path. */
 export const configRow = (page: Page, path: string): Locator =>
   page.locator(`.configuration-tree .fb-tree [data-path="${path}"]`);
 

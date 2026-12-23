@@ -19,7 +19,7 @@ import { configPath } from "../src/workspace/server/index.ts";
 import { budget, until } from "./helpers.ts";
 
 /** The change's workspace's folder (the default workspace's): where these tests' profiles live. */
-export const workspaceDir = (): string => join(dirname(configPath()), "workspaces", "default");
+export const workspaceDir = (id = "default"): string => join(dirname(configPath()), "workspaces", id);
 
 export const REVIEWER = "workspace:subagents/reviewer";
 

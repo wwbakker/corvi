@@ -119,7 +119,7 @@ test("writing takes effect without a restart, and refuses what is wrong", async 
 test("a save clears every setting the page did not send, and keeps what Corvi does not own", async () => {
   // Every setting Corvi knows, set at the global level. Typed as all of them, so a new setting
   // fails to compile here until it is added — and then this test checks it can be cleared.
-  const everySetting: Required<Omit<Settings, "devices" | "migrations">> = {
+  const everySetting: Required<Omit<Settings, "devices" | "machines" | "migrations">> = {
     changesRoot: join(tmp, "changes"),
     archiveRoot: join(tmp, "archive"),
     repositoriesDirectory: join(tmp, "repositories"),
@@ -142,14 +142,15 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
     remoteAccess: { enabled: true, port: 4999 },
     disabledHarnesses: ["opencode"],
     runner: {},
-    pools: [{ name: "host", target: { backend: "host" }, active: 1, total: 2 }],
+    runsOn: ["local/heavy"],
     poolCooldownSeconds: 10,
     containerVariables: { NPM_TOKEN: "x" },
     workspaces: [{ id: "client", name: "Client" }],
   };
   const device = { id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" };
+  const machines = { local: { pools: [{ name: "heavy", active: 1 }] } };
   // The fixture covers the schema: no setting is left out of what is cleared.
-  const bookkeeping = ["devices", "migrations"];
+  const bookkeeping = ["devices", "machines", "migrations"];
   expect(Object.keys(everySetting).sort()).toEqual(
     Object.keys(ConfigFile.fields)
       .filter((key) => !bookkeeping.includes(key))
@@ -160,6 +161,7 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
     JSON.stringify({
       ...everySetting,
       devices: [device],
+      machines,
       migrations: ["2026-01-01-done"],
       somethingNewer: 1,
     }),
@@ -177,9 +179,16 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
 
   const written = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
   // Corvi's own bookkeeping survives, and so do the keys it does not know. No setting does.
-  expect(Object.keys(written).sort()).toEqual(["devices", "migrations", "somethingNewer", "workspaces"]);
+  expect(Object.keys(written).sort()).toEqual([
+    "devices",
+    "machines",
+    "migrations",
+    "somethingNewer",
+    "workspaces",
+  ]);
   expect(written.workspaces).toEqual([]);
   expect(written.devices).toEqual([device]);
+  expect(written.machines).toEqual(machines);
   expect(written.migrations).toEqual(["2026-01-01-done"]);
   // And the settings in effect are the defaults again, without a restart.
   expect(runtimeConfig().orchestratorMaxActive).toBe(DEFAULT_ORCHESTRATOR_MAX_ACTIVE);
@@ -197,7 +206,7 @@ test("a save clears every setting the page did not send, and keeps what Corvi do
   expect(runtimeConfig().orchestratorMaxOpen).toBeUndefined();
   expect(runtimeConfig().orchestratorCooldownSeconds).toBe(DEFAULT_ORCHESTRATOR_COOLDOWN_SECONDS);
   expect(runtimeConfig().orchestratorHarnessProfile).toBe("");
-  expect(runtimeConfig().pools).toEqual([]);
+  expect(runtimeConfig().runsOn).toEqual(["local"]);
   expect(runtimeConfig().poolCooldownSeconds).toBe(60);
   expect(runtimeConfig().extensionSettings?.jira?.project).toBeUndefined();
   expect(runtimeConfig().changesRoot).not.toBe(join(tmp, "changes"));
@@ -245,7 +254,8 @@ test("saving the page's draft unchanged loses nothing: no setting, no secret, no
     devices: [{ id: "d1", name: "Laptop", tokenHash: "abc", createdAt: "2026-01-01T00:00:00.000Z" }],
     migrations: ["2026-01-01-done"],
     runner: { backend: "container", container: "node" },
-    pools: [{ name: "host", target: { backend: "host" }, active: 2, total: 6 }],
+    runsOn: ["local", "d2/heavy"],
+    machines: { local: { pools: [{ name: "host", active: 2, total: 6 }] } },
     poolCooldownSeconds: 30,
     containerVariables: { NPM_TOKEN: "registry-secret" },
     somethingNewer: 1,

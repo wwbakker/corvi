@@ -118,8 +118,8 @@ test("--stand-in-runtime shows two built images, one its profile builds and one 
   });
   try {
     // A read starts nothing; asked, the worker starts with the stand-in and lists what it "built".
-    expect((await (await fetch(`${url}/api/workers/images`)).json()).stopped).toBe(true);
-    const listed = (await (await fetch(`${url}/api/workers/images`, { method: "POST" })).json()) as {
+    expect((await (await fetch(`${url}/api/container-images`)).json()).stopped).toBe(true);
+    const listed = (await (await fetch(`${url}/api/container-images`, { method: "POST" })).json()) as {
       images: { profiles: { label: string }[] }[];
     };
     expect(listed.images.map((image) => image.profiles.map((one) => one.label))).toEqual([

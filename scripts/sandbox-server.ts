@@ -64,7 +64,7 @@ const USAGE =
   "  --seed   copy a folder's files into the default workspace before it starts (e.g. --seed docs);\n" +
   "           refused for a --root whose default workspace already has files\n" +
   "  --stand-in-runtime  containers run by the tests' stand-in for docker/podman, never this machine's:\n" +
-  "           a profile it builds and two built images, one of them no profile's (Settings › Workers)\n" +
+  "           a profile it builds and two built images, one of them no profile's\n" +
   '  --json   print one line on stdout once it is up, {"url":"…","root":"…"}; the rest goes to stderr\n' +
   "  --stop   stop the sandbox running on <root> (the root it printed), as Ctrl+C would; it exits 0";
 

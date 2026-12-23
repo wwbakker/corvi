@@ -20,7 +20,6 @@ import {
   readSidecar,
   writeSidecar,
 } from "../../change/server/store.ts";
-import { workspaceOf, type Workspace } from "../../workspace/server/index.ts";
 
 const RUNS_FILE = "queued-runs.json";
 
@@ -123,34 +122,33 @@ export const forgetWaiting = (changeId: string): Effect.Effect<void> =>
     }
   });
 
-/** Everything of a workspace that waits, the longest first. */
-export const waitingIn = (workspace: Workspace): Effect.Effect<readonly Waiting[]> =>
-  Effect.gen(function* () {
-    const waiting: Waiting[] = [];
-    for (const change of yield* listChanges()) {
-      if (isFinished(change) || workspaceOf(change).id !== workspace.id) continue;
-      for (const record of yield* listInstances(changeDir(change)))
-        if (record.queuedAt !== undefined)
-          waiting.push({
-            kind: "subagent",
-            change: change.id,
-            id: record.id,
-            owner: change,
-            label: record.label,
-            queuedAt: record.queuedAt,
-            runner: record.runner,
-            agentOn: record.harness,
-          });
-      for (const run of yield* runsOf(change.id))
+/** Everything that waits on this server, whatever its workspace, the longest first. */
+export const waitingHere: Effect.Effect<readonly Waiting[]> = Effect.gen(function* () {
+  const waiting: Waiting[] = [];
+  for (const change of yield* listChanges()) {
+    if (isFinished(change)) continue;
+    for (const record of yield* listInstances(changeDir(change)))
+      if (record.queuedAt !== undefined)
         waiting.push({
-          kind: "script",
+          kind: "subagent",
           change: change.id,
-          id: run.id,
+          id: record.id,
           owner: change,
-          label: run.label,
-          queuedAt: run.queuedAt,
-          runner: run.runner,
+          label: record.label,
+          queuedAt: record.queuedAt,
+          runner: record.runner,
+          agentOn: record.harness,
         });
-    }
-    return waiting.sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
-  });
+    for (const run of yield* runsOf(change.id))
+      waiting.push({
+        kind: "script",
+        change: change.id,
+        id: run.id,
+        owner: change,
+        label: run.label,
+        queuedAt: run.queuedAt,
+        runner: run.runner,
+      });
+  }
+  return waiting.sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+});

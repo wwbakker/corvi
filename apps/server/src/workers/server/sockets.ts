@@ -8,7 +8,7 @@
  * delays a keystroke.
  *
  * A worker whose protocol differs is refused before the upgrade, with both versions: it would be
- * driven wrongly. A build that differs is reported on the Workers page and accepted.
+ * driven wrongly. A build that differs is reported on the Machines page and accepted.
  */
 import { createWebSocketStream } from "ws";
 
@@ -74,18 +74,12 @@ export const workerHello = (
     return undefined;
   if (said.protocol !== PROTOCOL)
     return {
-      refused: `this worker speaks protocol ${said.protocol} and the server speaks ${PROTOCOL}: update the older of the two`,
+      refused: `this machine's Corvi speaks protocol ${said.protocol} and the server speaks ${PROTOCOL}: update the older of the two`,
     };
-  const labels = Object.fromEntries(
-    Object.entries((said.labels as Record<string, unknown> | undefined) ?? {}).filter(
-      (entry): entry is [string, string] => typeof entry[1] === "string",
-    ),
-  );
   return {
     channel,
     facts: {
       name: typeof said.name === "string" && said.name.trim() !== "" ? said.name.trim() : "worker",
-      labels,
       protocol: said.protocol,
       ...(typeof said.buildId === "string" ? { buildId: said.buildId } : {}),
       root: said.root,

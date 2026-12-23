@@ -696,7 +696,7 @@ test.skipIf(!usable)(
     await configRow(page, "default/node.container.md").click();
     const docs = page.getByLabel("container profile file documentation");
     await docs.waitFor({ timeout: budget(10_000) });
-    expect(await docs.innerText()).toContain("Container variables");
+    expect(await docs.innerText()).toContain("Their values are given above, on this page");
   },
   60_000,
 );

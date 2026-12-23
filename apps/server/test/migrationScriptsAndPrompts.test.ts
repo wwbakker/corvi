@@ -15,7 +15,11 @@ import { captureErrors, testTempDir } from "./helpers.ts";
 
 /** Run the migration over the config directory `configDir`. */
 const split = (config: ConfigFile, configDir: string): ConfigFile =>
-  scriptsAndPrompts.run(config, { configDir, changeRoots: [], workspacesDataDir: join(configDir, "none") });
+  scriptsAndPrompts.run(
+    config,
+    { configDir, changeRoots: [], workspacesDataDir: join(configDir, "none") },
+    () => undefined,
+  );
 
 /** Whether anything — a file, a folder, a link — is at `path`. */
 const exists = (path: string): Promise<boolean> =>

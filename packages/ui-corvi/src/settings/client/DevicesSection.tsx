@@ -140,7 +140,7 @@ export function DevicesSection(): JSX.Element {
                 <tr key={device.id}>
                   <td>
                     {device.name}
-                    {device.role === "worker" && <span className="hint"> — a worker</span>}
+                    {device.role === "worker" && <span className="hint"> — runs sessions, see Machines</span>}
                   </td>
                   <td>{moment(device.createdAt)}</td>
                   <td>{device.lastSeenAt ? moment(device.lastSeenAt) : "never"}</td>
@@ -151,7 +151,7 @@ export function DevicesSection(): JSX.Element {
                         type="button"
                         className="remove"
                         disabled={busy}
-                        // A worker may hold a change's files: what revoking it loses is said first.
+                        // A machine may hold a change's files: what revoking it loses is said first.
                         onClick={() =>
                           device.role === "worker" ? setAsking(device.id) : void revoke(device.id)
                         }
@@ -162,7 +162,7 @@ export function DevicesSection(): JSX.Element {
                     {asking === device.id && (
                       <span className="row" role="alert">
                         <small className="warning">
-                          Revoke this worker? It is cut off now. Changes whose checkouts are on it go on from
+                          Remove this machine? It is cut off now. Changes whose checkouts are on it go on from
                           the copy last handed over to this server: what was done there since is not brought
                           back.
                         </small>

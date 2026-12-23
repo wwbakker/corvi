@@ -76,8 +76,6 @@ export const localWorkerOptions = (): EnsureOptions => ({
 /** What a worker on another machine said of itself when it connected. Every path is its own. */
 export type RemoteWorkerFacts = {
   readonly name: string;
-  /** What it was started with (`--label`), over what its host says of the machine. */
-  readonly labels: Readonly<Record<string, string>>;
   readonly protocol: number;
   readonly buildId?: string;
   /** The directory it keeps the changes placed on it in. */

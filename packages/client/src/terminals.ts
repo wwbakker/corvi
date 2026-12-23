@@ -4,13 +4,10 @@ import {
   ContainerProfileChoices,
   RemovedImages,
   RunnerChoices,
-  GiveUpWorkerResponse,
-  WorkersResponse,
   type BuiltImagesDto,
   type ContainerProfileChoiceDto,
   type RemovedImagesDto,
   type RunnerChoicesDto,
-  type WorkerInfoDto,
 } from "@corvi/contracts/runners";
 import {
   TerminalsResponseSchema,
@@ -59,10 +56,6 @@ export interface TerminalsApi {
   readonly setStatus: (body: TerminalStatusDto) => Promise<TerminalStatusResponseDto>;
   /** The terminal host this server is talking to, and whether it is the one it would have started. */
   readonly hostStatus: (options?: RequestOptions) => Promise<HostStatusDto>;
-  /** The workers the server can run a session on, the local one first. */
-  readonly workers: (options?: RequestOptions) => Promise<readonly WorkerInfoDto[]>;
-  /** Give up a worker that will not return; answers the changes that go on from the server's copy. */
-  readonly giveUpWorker: (id: string, options?: RequestOptions) => Promise<readonly string[]>;
   /** Where a new window of the change would run, and what it can be asked to run on instead. */
   readonly runnerChoices: (changeId: ChangeId, options?: RequestOptions) => Promise<RunnerChoicesDto>;
   /** The container profiles a scope's settings can name: a workspace's files, or with none named
@@ -78,8 +71,6 @@ export interface TerminalsApi {
   /** Remove one built image that no container was made from: a profile that builds it builds it
    * again, from the start. */
   readonly removeImage: (tag: string) => Promise<RemovedImagesDto>;
-  /** Remove every built image no profile file builds and no container uses. */
-  readonly removeUnusedImages: () => Promise<RemovedImagesDto>;
   /** Replace the host. Ends every session it held, so the caller asks the user first. */
   readonly restartHost: () => Promise<HostStatusDto>;
 }
@@ -128,17 +119,6 @@ export const makeTerminalsApi = (send: Send): TerminalsApi => {
     setStatus: async (body) =>
       request(send, "POST", "/terminals/status", TerminalStatusResponseSchema, { body }),
     hostStatus: async (options) => request(send, "GET", "/terminals/host", HostStatusSchema, options),
-    workers: async (options) => (await request(send, "GET", "/workers", WorkersResponse, options)).workers,
-    giveUpWorker: async (id, options) =>
-      (
-        await request(
-          send,
-          "POST",
-          `/workers/${encodeURIComponent(id)}/give-up`,
-          GiveUpWorkerResponse,
-          options,
-        )
-      ).changes,
     runnerChoices: async (changeId, options) =>
       request(send, "GET", `${changePath(changeId)}/runner`, RunnerChoices, options),
     containerProfiles: async (workspace, options) =>
@@ -151,11 +131,10 @@ export const makeTerminalsApi = (send: Send): TerminalsApi => {
           options,
         )
       ).containers,
-    builtImages: async (options) => request(send, "GET", "/workers/images", BuiltImages, options),
-    startAndListImages: async () => request(send, "POST", "/workers/images", BuiltImages),
+    builtImages: async (options) => request(send, "GET", "/container-images", BuiltImages, options),
+    startAndListImages: async () => request(send, "POST", "/container-images", BuiltImages),
     removeImage: async (tag) =>
-      request(send, "POST", "/workers/images/remove", RemovedImages, { body: { tag } }),
-    removeUnusedImages: async () => request(send, "POST", "/workers/images/remove-unused", RemovedImages),
+      request(send, "POST", "/container-images/remove", RemovedImages, { body: { tag } }),
     restartHost: async () => request(send, "POST", "/terminals/host/restart", HostStatusSchema),
   };
 };

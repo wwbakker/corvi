@@ -11,8 +11,9 @@ import { CreatePairingCodeRequestSchema, RedeemPairingCodeRequestSchema } from "
 import { BadRequestError } from "@corvi/contracts/errors";
 import { deviceViewOf } from "@corvi/configuration/devices";
 import { WorkerId } from "@corvi/contracts/runners";
-import { disconnectRemoteWorker } from "@corvi/terminals/node/workers";
+import { disconnectRemoteWorker, remoteWorkerFacts } from "@corvi/terminals/node/workers";
 import { bodyAs, guard, json } from "../capabilities/web.ts";
+import { forgetMachine } from "../machines/server/settings.ts";
 import { giveUpWorker } from "../workers/server/handover.ts";
 import { runRoute } from "../capabilities/effect/run.ts";
 import {
@@ -126,8 +127,11 @@ export const devicesRoutes = guard({
             ? Effect.succeed(json({ device }))
             : Effect.promise(async () => {
                 const worker = WorkerId.make(device.id);
+                const name = remoteWorkerFacts(worker)?.name ?? device.name;
                 disconnectRemoteWorker(worker);
-                return json({ device, changes: await giveUpWorker(worker) });
+                const changes = await giveUpWorker(worker);
+                await Effect.runPromise(forgetMachine({ id: worker, name }));
+                return json({ device, changes });
               }),
         ),
       ),

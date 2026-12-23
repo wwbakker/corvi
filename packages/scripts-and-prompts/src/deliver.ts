@@ -184,6 +184,7 @@ export const deliverPrompt = (
 
 /** Where a script's own file says a window it starts runs. */
 export const scriptTarget = (script: Script): RunnerTargetDto => ({
+  ...(script.pool === undefined ? {} : { pool: script.pool }),
   ...(script.backend === undefined ? {} : { backend: script.backend }),
   ...(script.container === undefined ? {} : { container: script.container }),
 });
@@ -220,7 +221,7 @@ export const deliverScript = (
     // run can do, and doing it here anyway would be the wrong system without a word.
     if (context.runner !== undefined && Object.keys(context.runner).length > 0)
       return yield* Effect.fail<CommandFailure>({
-        message: `"${script.label}" runs in the shell you are on (target: active), so where it runs cannot be asked for: only a script with target: new takes a backend, a container or a worker`,
+        message: `"${script.label}" runs in the shell you are on (target: active), so where it runs cannot be asked for: only a script with target: new takes a pool, a backend or a container`,
         stderr: "",
         exitCode: 1,
       });

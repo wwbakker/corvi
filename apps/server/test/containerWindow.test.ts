@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, test, setSystemTime } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -20,7 +20,8 @@ import { configPath, reloadConfigSync } from "../src/workspace/server/index.ts";
 import { HARNESSES } from "../src/harnesses/registry.ts";
 import { changeDir, readChange } from "../src/change/server/index.ts";
 import { runScriptFor, setUpAgentEnvironment } from "../src/scripts-and-prompts/server/run.ts";
-import { builtImages, removeImage, removeUnusedImages } from "../src/terminals/server/images.ts";
+import { removeOldImages } from "../src/terminals/server/imageCleanup.ts";
+import { builtImages, removeImage } from "../src/terminals/server/images.ts";
 import { writeChange } from "../src/change/server/store.ts";
 import { changeOwner } from "../src/terminals/server/owner.ts";
 import { PlacementRefused } from "../src/terminals/server/placing.ts";
@@ -315,11 +316,15 @@ test("a repository's profile runs a change's window, built beside its file, and 
   expect(byTag.get(`corvi-environment:${rebuilt}`)?.profiles).toEqual([
     { key: "repository:api:containers/api-tools", label: "API tools" },
   ]);
-  // Removing the unused ones takes it and its folder, and leaves the one a profile builds.
-  const removal = await runEffect(removeUnusedImages());
-  expect(removal.removed).toContain(`corvi-environment:${first.tag}`);
-  expect(removal.removed).not.toContain(`corvi-environment:${rebuilt}`);
-  expect(removal.failed).toEqual([]);
+  // A week after it was last of use the old one goes, with its folder; the one a profile builds stays.
+  await runEffect(removeOldImages);
+  expect(existsSync(join(stateDir(), "container-builds", first.tag))).toBe(true);
+  setSystemTime(new Date(Date.now() + 8 * 24 * 60 * 60 * 1000));
+  try {
+    await runEffect(removeOldImages);
+  } finally {
+    setSystemTime();
+  }
   expect(existsSync(join(stateDir(), "container-builds", first.tag))).toBe(false);
   expect(existsSync(join(stateDir(), "container-builds", rebuilt))).toBe(true);
   // Asked to start a worker that runs, the answer is the same list.
@@ -434,7 +439,7 @@ test("a window that cannot run where it was asked is refused, and nothing is ope
   });
   expect(await listWindowsAsync(changeOwner(off.id))).toEqual([]);
 
-  const elsewhere = await aChange("ELSEWHERE", { runner: { worker: "nas" } });
+  const elsewhere = await aChange("ELSEWHERE", { runner: { pool: "nas" } });
   const noWorker = await newWindowAsync(changeOwner(elsewhere.id), elsewhere.dir).catch(
     (error: unknown) => error,
   );

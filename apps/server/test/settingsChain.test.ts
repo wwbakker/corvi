@@ -41,7 +41,8 @@ const globalConfig: Config = {
   remoteAccess: { enabled: false, port: 4110 },
   disabledHarnesses: [],
   runner: {},
-  pools: [{ name: "host", target: {}, active: 1, total: 2 }],
+  machines: {},
+  runsOn: ["local"],
   poolCooldownSeconds: 60,
   containerVariables: {},
   workspaces: [],
@@ -73,8 +74,8 @@ const leafCases: {
   // Zero is a value, not silence: a workspace that turns the cooldown off beats the global 60.
   { key: "orchestratorCooldownSeconds", global: 60, own: 0 },
   { key: "orchestratorHarnessProfile", global: "", own: "workspace:opus" },
-  // A whole list: a workspace that lifts the limits says so with an empty one.
-  { key: "pools", global: [{ name: "host", target: {}, active: 1, total: 2 }], own: [] },
+  // A whole list: a workspace that may use other machines names them all.
+  { key: "runsOn", global: ["local"], own: ["mbp/heavy", "local"] },
   { key: "poolCooldownSeconds", global: 60, own: 0 },
 ];
 

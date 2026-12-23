@@ -51,6 +51,7 @@ export const TerminalWindowSchema = Schema.Struct({
   runner: Schema.optional(
     Schema.Struct({
       worker: Schema.String,
+      machine: Schema.optional(Schema.String),
       backend: BackendKind,
       container: Schema.optional(Schema.String),
     }),

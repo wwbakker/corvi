@@ -241,7 +241,7 @@ export const bringHome = (changeId: string): Promise<void> =>
     if (home === undefined) return;
     if (!workerConnected(home.worker))
       throw new Error(
-        `the change's checkouts are on a worker that cannot be reached now: start it, or give it up on Settings › Workers to go on from the copy last handed over`,
+        `the change's checkouts are on a machine that cannot be reached now: start it, or give it up on the Machines page to go on from the copy last handed over`,
       );
     const change = await Effect.runPromise(readChange(changeId).pipe(Effect.orElseSucceed(() => null)));
     if (change === null) return;

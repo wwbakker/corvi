@@ -48,8 +48,10 @@ import { makeRemoteEvents, type RemoteEvents } from "./remote-events/server.ts";
 import { tailscaleRoutes } from "./tailscale/routes.ts";
 import { readPublishedPort } from "./tailscale/server/index.ts";
 import { settingsRoutes } from "./settings/routes.ts";
-import { poolsRoutes } from "./pools/routes.ts";
-import { queueLoop } from "./pools/server/dispatch.ts";
+import { machinesRoutes } from "./machines/routes.ts";
+import { keepServiceCurrent } from "./machines/server/serving.ts";
+import { imageCleanupLoop } from "./terminals/server/imageCleanup.ts";
+import { queueLoop, sharedPoolsLoop } from "./pools/server/dispatch.ts";
 import { powerRoutes } from "./power/routes.ts";
 import { powerMonitorLoop } from "./power/server/index.ts";
 import { harnessProfileRoutes } from "./harnesses/routes.ts";
@@ -157,7 +159,7 @@ const routes: Record<string, unknown> = {
   ...eventLogRoutes,
   ...availabilityRoutes,
   ...integrationRoutes,
-  ...poolsRoutes,
+  ...machinesRoutes,
   ...powerRoutes,
   ...settingsRoutes,
   ...harnessProfileRoutes,
@@ -225,7 +227,7 @@ const remoteEvents: RemoteEvents = makeRemoteEvents({
     stallMs: envMs("REMOTE_STALL_MS", DEFAULT_AVAILABILITY_DEADLINES.stallMs),
   } satisfies RemoteAvailabilityDeadlines,
 });
-const migrationFailure = await inAppScope(
+const migrationReports = await inAppScope(
   Effect.gen(function* () {
     yield* installRuntime(
       createRuntime({
@@ -256,7 +258,7 @@ const migrationFailure = await inAppScope(
     yield* reportGlobalFolders;
     // What an earlier version left is converted before anything reads it, and the config reloads
     // with what that made of it.
-    const failure = yield* runMigrations(MIGRATIONS, installedPlaces);
+    const reports = yield* runMigrations(MIGRATIONS, installedPlaces);
     yield* reloadConfig;
     // Closed before the runtime is uninstalled: the last save still reads it.
     yield* Effect.addFinalizer(() => cache.save().pipe(Effect.ignore));
@@ -279,7 +281,7 @@ const migrationFailure = await inAppScope(
         closeAttachments();
       }),
     );
-    return failure;
+    return reports;
   }),
 );
 warnUnknownIntegrations(runtimeConfig());
@@ -312,7 +314,7 @@ await inAppScope(
     // What is recorded on the way down is still written.
     yield* Effect.addFinalizer(() => Effect.promise(eventsWritten));
     yield* Effect.forkScoped(
-      keepEventLog(migrationFailure === undefined ? [] : [{ kind: "migration.failed", ...migrationFailure }]),
+      keepEventLog(migrationReports.map((report) => ({ kind: "migration.failed" as const, ...report }))),
     );
     yield* Effect.forkScoped(keepHomes);
     yield* remoteAccess.reconcile();
@@ -324,6 +326,9 @@ await inAppScope(
     yield* Effect.forkScoped(powerMonitorLoop);
     // Starts what waits for a slot of its pool, whether or not a page is open.
     yield* Effect.forkScoped(queueLoop);
+    yield* Effect.forkScoped(sharedPoolsLoop);
+    yield* Effect.forkScoped(imageCleanupLoop);
+    yield* Effect.forkScoped(keepServiceCurrent);
     yield* Effect.forkScoped(updateChecksLoop(appUpdate));
     // A typed subagent's (agy's) message held back while it worked goes in when it says it waits.
     yield* watchWaitingSubagents.pipe(Effect.provide(SubagentPresenceLive));

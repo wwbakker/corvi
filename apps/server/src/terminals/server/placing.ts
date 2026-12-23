@@ -26,6 +26,7 @@ import {
   type RunnerTargetDto,
 } from "@corvi/contracts/runners";
 import { containerCommand, containerMounts, containerVariables } from "@corvi/terminals/container";
+import { poolLabel, poolsOpenTo, referenceTo } from "@corvi/terminals/machines";
 import { backendOf, place } from "@corvi/terminals/placement";
 import {
   apiAddress,
@@ -42,6 +43,7 @@ import type { ContainerMount, SessionContainer, SessionEnvironment } from "@corv
 import { readChange } from "../../change/server/index.ts";
 import type { Change } from "@corvi/changes/record";
 import { HARNESSES } from "../../harnesses/registry.ts";
+import { runtimeConfig } from "../../capabilities/runtime.ts";
 import { settingsOf, workspaceOf } from "../../workspace/server/workspaces.ts";
 import {
   buildOf,
@@ -65,39 +67,60 @@ const LOCAL_HOST: PlacementDto = { worker: LOCAL_WORKER, backend: "host" };
  * sentence, so a caller that only prints an error says why. */
 export class PlacementRefused extends Error {
   readonly refusal: PlacementRefusalDto;
-  constructor(refusal: PlacementRefusalDto) {
+  /** Where it would run, were that machine not away. */
+  readonly away: Pick<PlacementDto, "worker" | "pool"> | undefined;
+  constructor(refusal: PlacementRefusalDto, away?: Pick<PlacementDto, "worker" | "pool">) {
     super(`cannot run this there: ${refusal.message}`);
     this.name = "PlacementRefused";
     this.refusal = refusal;
+    this.away = away;
   }
 }
 
 /** What a new window of this change can be asked to run on. A read: no worker is started for it. */
 export const runnerChoices = async (change: Change): Promise<RunnerChoicesDto> => {
   const settings = settingsOf(workspaceOf(change));
+  const workers = await workerInfos();
+  const { machines } = runtimeConfig();
+  const open = poolsOpenTo(settings.runsOn, workers, machines);
+  const home = remoteHomeOf(change.id);
+  const target = mergeTargets(settings.runner, change.runner);
+  // Where one goes that names no pool: with the change's checkouts, else the workspace's first.
+  const pool =
+    target.pool ??
+    (home === undefined
+      ? undefined
+      : (open.find(({ machine }) => machine.id === home.worker) ?? home.worker)) ??
+    open[0];
   return {
-    target: mergeTargets(settings.runner, change.runner),
+    target: {
+      ...target,
+      ...(pool === undefined ? {} : { pool: typeof pool === "string" ? pool : referenceTo(pool) }),
+    },
     containers: containerProfileChoices(await Effect.runPromise(containerProfilesFor(change))),
-    workers: await workerInfos(),
+    pools: open.map((one) => ({
+      reference: referenceTo(one),
+      label: poolLabel(one, machines),
+      local: one.machine.local,
+      connected: one.machine.connected,
+      // A container on another machine is not built yet.
+      containers: one.machine.local && one.machine.backends.includes("container"),
+    })),
   };
 };
+
+/** Whether something of the change runs on this machine, where its checkouts are: what names no pool then
+ * runs beside it, rather than being refused for a machine the checkouts cannot move to now. */
+const runsHere = async (owner: TerminalOwner): Promise<boolean> =>
+  workerRunning(LOCAL_WORKER) &&
+  (await livingSessions(LOCAL_WORKER, (session) => sessionOwnerKey(session) === ownerKey(owner))) > 0;
 
 /** Where a window of this owner runs, given what the request asks over the change's and the
  * settings' own. Throws `PlacementRefused`. */
 export const placementFor = async (
   owner: TerminalOwner,
   requested: RunnerTargetDto | undefined,
-  /** What a selector that several workers match goes by. */
-  prefer: {
-    /** Whether a session placed there would find a free slot. */
-    readonly roomAt?: (placement: PlacementDto) => boolean;
-    /** Something of the change runs where its checkouts are, so they cannot move now. */
-    readonly staysHome?: boolean;
-    /** Whether it can run on another machine at all; an agent of some harnesses cannot. */
-    readonly runsAway?: boolean;
-  } = {},
 ): Promise<PlacementDto> => {
-  const { roomAt } = prefer;
   // The orchestrator's pane is nobody's change: it has no checkout to bring along.
   if (owner.role !== "change") return LOCAL_HOST;
   const change = await Effect.runPromise(readChange(owner.changeId).pipe(Effect.orElseSucceed(() => null)));
@@ -105,41 +128,33 @@ export const placementFor = async (
   const settings = settingsOf(workspaceOf(change));
   const target = mergeTargets(settings.runner, change.runner, requested);
   const home = remoteHomeOf(change.id);
-  // Nothing asked anywhere is this machine's host, as it always was: no worker is asked.
-  if (Object.keys(target).length === 0 && home === undefined) return LOCAL_HOST;
+  const { runsOn } = settings;
+  // Nothing asked anywhere is this machine itself, in its first pool: no worker is asked.
+  if (Object.keys(target).length === 0 && home === undefined && runsOn[0] === LOCAL_WORKER) return LOCAL_HOST;
   const result = place({
-    // Where nobody names a worker, a session runs where the change's checkouts are.
-    target:
-      home === undefined || target.worker !== undefined || target.selector !== undefined
-        ? target
-        : { ...target, worker: home.worker },
+    target,
     checkouts: (change.checkouts ?? []).map((spec) => ({
       name: spec.path,
       selfContained: spec.kind === "clone",
     })),
     workers: await workerInfos({ start: true }),
     containerProfiles: target.container === undefined ? [] : [target.container],
-    ...(home !== undefined ? { home: home.worker } : prefer.staysHome === true ? { home: LOCAL_WORKER } : {}),
-    // Containers on another machine are not built yet, so a selector does not go there for one.
-    runsOn: (worker) => worker.local || (backendOf(target) === "host" && prefer.runsAway !== false),
-    ...(roomAt === undefined
-      ? {}
-      : {
-          roomOn: (worker) =>
-            roomAt({
-              worker: worker.id,
-              backend: backendOf(target),
-              ...(target.container === undefined ? {} : { container: target.container }),
-            }),
-        }),
+    machines: runtimeConfig().machines,
+    runsOn,
+    ...(home !== undefined
+      ? { home: home.worker }
+      : target.pool === undefined && (await runsHere(owner))
+        ? { home: LOCAL_WORKER }
+        : {}),
   });
-  if (result._tag === "Refused") throw new PlacementRefused(result.refusal);
-  if (result.placement.worker !== LOCAL_WORKER && result.placement.backend === "container")
+  const at = result._tag === "Placed" ? result.placement.worker : result.away?.worker;
+  if (at !== undefined && at !== LOCAL_WORKER && backendOf(target) === "container")
     throw new PlacementRefused({
       reason: "BackendUnavailable",
       message:
-        "a container on a worker of another machine is not built yet: ask for its host, or for a container on this machine",
+        "a container on another machine is not built yet: run it directly on that machine, or in a container on this one",
     });
+  if (result._tag === "Refused") throw new PlacementRefused(result.refusal, result.away);
   if (result.placement.backend !== "container") return result.placement;
   // The profile is a file of the change's sources, asked about once the rest of the target holds:
   // one that no single usable file answers is refused by the file rules' own sentence. The
@@ -191,7 +206,7 @@ export const refuseBusyHome = async (
   if (home !== LOCAL_WORKER && !workerConnected(home))
     refuse(
       "NoMatchingWorker",
-      `the change's checkouts are on ${nameOf(home)}, which cannot be reached now: start it, or give it up on Settings › Workers to go on from the copy last handed over`,
+      `the change's checkouts are on ${nameOf(home)}, which cannot be reached now: start it, or give it up on the Machines page to go on from the copy last handed over`,
     );
   // Asked of the home itself: a home that does not answer is not one with no sessions.
   const running =
@@ -276,7 +291,7 @@ export const remoteSession = async (input: {
       : await inTurn(changeId, async () => {
           const now = remoteHomeOf(changeId);
           if (now === undefined || now.worker !== input.worker)
-            throw new Error("the change's checkouts are not on that worker any more");
+            throw new Error("the change's checkouts are not on that machine any more");
           return carryAgentState({
             changeId,
             home: now,

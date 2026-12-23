@@ -39,7 +39,8 @@
     "./pane-role": "./src/paneRole.ts",
     "./mcp-environment": "./src/mcpEnvironment.ts",
     "./runners": "./src/runners.ts",
-    "./pools": "./src/pools.ts"
+    "./pools": "./src/pools.ts",
+    "./machines": "./src/machines.ts"
   },
   "dependencies": {
     "effect": "catalog:"

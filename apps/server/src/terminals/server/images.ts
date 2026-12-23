@@ -74,13 +74,14 @@ const buildersNow = (): Effect.Effect<Builders> =>
 const withBuilders = (images: readonly EnvironmentImage[], builders: Builders): readonly BuiltImageDto[] =>
   images.map((image) => ({ ...image, profiles: [...(builders.get(image.tag) ?? [])] }));
 
-const unused = (image: BuiltImageDto): boolean => !image.inUse && image.profiles.length === 0;
+export const isUnused = (image: BuiltImageDto): boolean => !image.inUse && image.profiles.length === 0;
 
 /** What a person reads of a failure: a host's refusal in its own words, without the request's name. */
 const messageOf = (error: unknown): string =>
   error instanceof HostRefusal ? error.reason : error instanceof Error ? error.message : String(error);
 
-const WORKER_STOPPED = "The local worker has not started yet, so it has not been asked.";
+const WORKER_STOPPED =
+  "No terminal has run on this machine since it started, so its images are not known yet.";
 
 /** The images the local worker lists, or why it cannot. Asking starts the worker. */
 const workerImages = Effect.tryPromise(async () => (await workerClient(LOCAL_WORKER)).images()).pipe(
@@ -105,12 +106,6 @@ export const builtImages = (options: { readonly start?: boolean } = {}): Effect.
     return { images: withBuilders(listed.images, yield* buildersNow()) };
   });
 
-/** Remove every unused image. */
-export const removeUnusedImages = (): Effect.Effect<RemovedImagesDto> =>
-  Effect.flatMap(builtImages(), ({ images }) =>
-    removeImages(images.filter(unused).map((image) => image.tag)),
-  );
-
 /** Remove one image, also one a profile builds: the next container of that profile builds it again
  * from the start, which is how an install that failed is tried again. Refused for an image a
  * container was made from. */
@@ -130,7 +125,7 @@ export const removeImage = (tag: string): Effect.Effect<RemovedImagesDto, BadReq
   });
 
 /** Remove these images, each with the folder its Containerfile was written in. */
-const removeImages = (tags: readonly string[]): Effect.Effect<RemovedImagesDto> =>
+export const removeImages = (tags: readonly string[]): Effect.Effect<RemovedImagesDto> =>
   Effect.gen(function* () {
     if (tags.length === 0) return { removed: [], failed: [] };
     const result = yield* Effect.tryPromise(async () =>

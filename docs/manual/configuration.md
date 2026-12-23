@@ -220,6 +220,7 @@ A script's fields:
 | `enabled` | `false` turns it off |
 | `backend` | `host` or `container`: where its window runs (`target: new` only); the change's when absent |
 | `container` | the [container profile](#container-profiles) its window runs in; naming one asks for a container |
+| `pool` | the [machine or one of its pools](#machines-and-pools) its window runs in |
 
 A prompt's fields:
 
@@ -623,8 +624,8 @@ instructions." (a body-less profile sends that text alone). A file that does not
 with its reasons.
 
 `backend` (`host` or `container`) and `container` (a [container profile](#container-profiles))
-say where the profile's subagents run, over what the change says; `corvi subagent create` takes
-`--backend`, `--container` and `--worker` over those.
+and `pool` (a [machine or one of its pools](#machines-and-pools)) say where the profile's subagents run,
+over what the change says; `corvi subagent create` takes `--backend`, `--container` and `--on` over those.
 
 A created subagent pins the harness profile only when someone chose one — the profile's own base
 or the change's selector. A default resolved from Settings is not pinned, so a later change there
@@ -633,31 +634,79 @@ command. **Continue** and the card's other actions reuse that choice, and the ca
 profile runs and why: an unpinned subagent names the profile its next start runs in, as
 `corvi subagent show` does.
 
-## Workers and containers
+## Machines and pools
 
-A **worker** is the process that holds a change's terminals, script windows and subagents. The one
-on this machine is always there and is called `local`. The [Workers page](interface.md#workers) lists the workers with
-what each has (`corvi worker list` prints the same): its backends, the agent programs found on it,
-and how many sessions it holds. A worker has the `host` backend, which runs a session on the
-machine itself, and the `container` backend while `docker` or `podman` answers there
-(`CORVI_CONTAINER_RUNTIME` names another program).
+Work runs on a **machine**: this one, or [another one you added](#another-machine). The
+[Machines page](interface.md#machines) shows them (`corvi machine list` prints the same).
 
-Where a session runs is decided level by level, each one stating only what it cares about: the
-global setting `runner`, the workspace's, the change's own, a script's or a subagent profile's
-`backend` and `container`, and what the request asks (the **Runs** choice of the new-terminal dialog,
-`--backend`, `--container` and `--worker` on `corvi script run` and `corvi subagent create`). With
-nothing said anywhere a session runs on this machine itself, as it always did.
+Each machine has one or more **pools**. A pool limits how much runs in it at once: how many sessions may be
+**working**, and how many may be **open**. A new machine has one pool with its own name and no limits; change
+the limits on its card, and add a pool when some work needs limits of its own. An empty limit is no limit.
+
+**Settings › Runs on** lists which machines and pools a workspace may use, in order. New work runs in the
+first, unless a script, a subagent or you ask for another. While a change's files are on another
+machine, its new work goes there. A workspace has this machine's list until it has its own. A machine nobody
+listed is used by nobody.
+
+In the settings file:
 
 ```json
 {
-  "runner": { "backend": "container", "container": "node" },
-  "containerVariables": { "NPM_TOKEN": "…" }
+  "machines": {
+    "local": { "pools": [{ "name": "agents", "active": 3, "total": 10 }, { "name": "heavy", "active": 1 }] }
+  },
+  "runsOn": ["local", "mac"],
+  "poolCooldownSeconds": 60
 }
 ```
 
+- `machines` has the pools of each machine, by its id (`local` is this one). The page writes it.
+- `runsOn`, for everyone and per workspace (whose list replaces the other), names a machine for its first pool
+  (`mac`), or a pool (`mac/heavy`).
+- A script, a subagent profile (`pool:`), a change's `runner` and `--on` name one the same way. One the
+  workspace may not use is refused.
+
+An agent is working while it is on a turn, and for `poolCooldownSeconds` after it, so an answer you type
+straight away finds its place still there. A script is working while it runs, and a shell while a command runs in
+it. An idle shell directly on the machine counts for nothing; one in a container is open. Every workspace counts.
+
+**A machine with a Corvi of its own** has the same pools on both: a limit changed on either is changed on the other
+within a few seconds, and what both run there counts. Each Corvi starts its own work oldest first; between the two
+there is no order. While the machine cannot be reached, a limit changed here is given to it when it is back, unless it
+was changed there meanwhile: that one then stands. When the Corvi there is too old to say what it runs, the machine's
+card says that only this one's work counts.
+
+**What waits.** A script run or a subagent that is asked for with `corvi` or an agent's tools waits when its
+pool is at either limit or its machine cannot be reached, and starts by itself, oldest first, when there is room.
+The answer names the pool, the place in the queue, and what is wrong with the machine. What you open yourself (a terminal, an agent, a script from the page), a
+change's own agent and its setup scripts never wait, but they count, so a pool can be over its limits. An
+agent that goes on working after a pause is never held back either.
+
+What cannot run at all (no such machine, no such profile) is refused at once instead of queued. When
+something can no longer be placed at its turn, it stays in the queue with the reason, and those behind
+it go on.
+
+The queue is kept with the change and survives a restart of Corvi. Completing or cancelling a change drops
+what it had waiting. A queued script is read again when it starts; one that then cannot open is an
+[event](interface.md#events). An agent waiting in `corvi subagent await` is not working, but it is open: keep
+that limit above the number of agents that delegate, or their subagents have no place to start in. Corvi says
+when a pool cannot move by itself: on the Machines page, in the answer of `corvi subagent await`, and as a
+notification.
+
+The orchestrator's own limits are separate: they count changes, not sessions.
+
+### In a container
+
+A session runs directly on the machine, or in a container while `docker` or `podman` answers there
+(`CORVI_CONTAINER_RUNTIME` names another program). Which is decided level by level, each one stating only what it
+cares about: **Settings › Runs on**, for everyone and per workspace; the change's own; a script's or a subagent
+profile's `backend` (`host` is directly on the machine) and `container`; and what the request asks (the
+new-terminal dialog, `--backend` and `--container` on `corvi script run` and `corvi subagent create`). With
+nothing said anywhere a session runs directly on the machine.
+
 Every container of a change gets:
 
-- the change's directory at its own path, read and write, as the worker's user;
+- the change's directory at its own path, read and write, as your user;
 - an empty home directory of the session's own, with the user's git name and address in it;
 - of the real home only where each agent program keeps its state (`~/.claude` and `~/.claude.json`,
   `~/.pi/agent`, opencode's and agy's directories), so the agent is logged in and a session it
@@ -675,8 +724,8 @@ agent.
 
 A container needs every checkout of the change to be a **clone**: a linked worktree and a checkout
 in place depend on a repository outside the change's directory. A session that cannot run where it
-was asked to is refused with the reason, never run somewhere else: no such worker, no container
-backend on it, a checkout that is not a clone, or no usable profile of that name (none, several, one
+was asked to is refused with the reason, never run somewhere else: no such machine, no container
+runtime on it, a checkout that is not a clone, or no usable profile of that name (none, several, one
 turned off, or one that does not read).
 
 A setup (`onCreate`) script runs where the change's terminals run. A container the change's agent
@@ -685,54 +734,9 @@ new change; `environments.json` beside the change's record names the containers 
 terminal or a subagent you open in another container sets nothing up: run the script there
 yourself (`corvi script run <key> --container <profile>`).
 
-Limits to know: build output git ignores (`node_modules`, `target`) is shared between the host and the containers of one
-worker, so give a profile its own directory for it when the systems differ. The socket does not
+Limits to know: build output git ignores (`node_modules`, `target`) is shared between a machine and its
+containers, so give a profile its own directory for it when the systems differ. The socket does not
 work with Docker Desktop on macOS, where a bind-mounted unix socket cannot be connected to.
-
-### Worker pools
-
-A **pool** limits how many sessions of a workspace run at once in one place. Without pools nothing is
-limited. Make them on **Settings › Workers › Pools**, or in the settings file:
-
-```json
-{
-  "pools": [
-    { "name": "node", "target": { "backend": "container", "container": "node" }, "active": 2, "total": 6 },
-    { "name": "host", "target": { "backend": "host" }, "active": 3, "total": 10 }
-  ],
-  "poolCooldownSeconds": 60
-}
-```
-
-- `target` says which sessions the pool is for, with the fields of a `runner`: a worker or labels, a
-  backend, a container profile. No worker means this machine. A session is in the **first** pool of the
-  list it fits; one that fits none has no limit.
-- `active` is how many may be **working**, `total` how many may be **open**. An agent works while it is on a
-  turn, and for `poolCooldownSeconds` after it, so an answer you type straight away finds its slot
-  still there. A script works while it runs, and a shell while a command runs in it. An idle shell on
-  the machine itself takes no slot at all; one in a container is open.
-- A workspace's own list replaces the global one whole, and an empty list means no limits there. Each
-  workspace counts only its own sessions.
-
-**What waits.** A script run or a subagent that is asked for with `corvi` or an agent's tools waits when its
-pool is at either limit, and starts by itself, oldest first, when there is room. The answer names the pool
-and the place in the queue. What you open yourself (a terminal, an agent, a script from the page), a
-change's own agent and its setup scripts never wait, but they count, so a pool can be over its limits. An
-agent that goes on working after a pause is never held back either.
-
-What cannot run at all (no such worker, no such profile) is refused at once instead of queued. When
-something can no longer be placed at its turn, it stays in the queue with the reason, and those behind
-it go on.
-
-The queue is kept with the change and survives a restart of Corvi. Completing or cancelling a change drops
-what it had waiting. A queued script is read again when it starts; one that then cannot open is an
-[event](interface.md#events). An agent waiting in `corvi subagent await` is not working, but it is open: keep
-`total` above the number of agents that delegate, or their subagents have no slot to start in. Corvi says when a
-pool cannot move by itself: on the Workers page, in the answer of `corvi subagent await`, and as a
-notification.
-
-`corvi worker pools` prints the pools with their queues. The orchestrator's own limits are separate: they
-count changes, not sessions.
 
 ### Container profiles
 
@@ -754,11 +758,11 @@ RUN npm install -g bun && npx playwright install --with-deps chromium
 
 | Field | Meaning |
 | --- | --- |
-| `label` | How the pickers name it (the new-terminal dialog, Settings › Workers). Required. |
+| `label` | How the pickers name it (the new-terminal dialog, Settings › Runs on). Required. |
 | `image` | A ready-made image the runtime has or can pull (`node:24`), in place of a body: a profile is one or the other. |
-| `ports` | Ports published on the worker's own loopback, under the same number. |
+| `ports` | Ports published on the machine's own loopback, under the same number. |
 | `mounts` | What of the machine is added to every container of the profile: `source`, `target` (absent: the same path), `readOnly`. Not in a repository's file. |
-| `env` | The names of the variables its containers get. Their values are in **Settings › Workers › Container variables**, never in the file. |
+| `env` | The names of the variables its containers get. You give their values on the profile's page, above the file; they are never in it. |
 | `enabled` | `false` turns it off: a target that names it is refused. |
 
 The body is built into an image named by its text, with the **folder the file is in** as the build
@@ -766,9 +770,9 @@ context: `COPY` and `ADD` read what lies beside the file (`COPY setup.sh /`). It
 the body changes, and, for a body with a `COPY` or `ADD` line, when a file of that folder changes
 (other `.container.md` files aside). Keep a profile that copies files in a folder of its own, since the
 whole folder is sent to the build and read to tell whether it changed. A value that is not a
-secret is an `ENV` line. A variable a profile names with no value in the settings is not set, and the file is
-marked so. The values are stored in the settings file (`containerVariables`, the global one and each
-workspace's, a workspace's over Global's by name) and shown as a mask afterwards.
+secret is an `ENV` line. A variable a profile names with no value is not set, and the file is
+marked so. The values are stored in the settings file (`containerVariables`: each workspace's, over the ones for
+every workspace by name), and the page only says which are set.
 
 The built-in `default` profile is Corvi's own Containerfile: Node, git, a shell and the **agent
 programs** this machine has, at the same versions, but for the ones turned off in Settings ›
@@ -782,133 +786,74 @@ Any profile can have the programs: Corvi writes the machine's version into a lin
 `CORVI_ANTIGRAVITY_VERSION`) before it builds the body, and leaves it empty for a program that is off
 or not installed. After an upgrade of the program the next container builds the image again; a
 session that is open keeps the version it has. A program that could not be installed says so when it
-is run: remove the image under **Built images** to try again. With all four programs the image is
+is run: choose **Rebuild its image** on the profile's page to try again. With all four programs the image is
 about 1.8 GB, and 0.3 GB with none.
 
 A repository's file may not mount anything of the machine, nor take a built-in's name: checking
 out a repository does not change what a change's containers see unless someone chooses its profile.
 A name two repositories both have is refused until the target says which (`repository:api:node`).
 
-Each body is an image of its own, so an edited profile leaves its old image behind. **Settings ›
-Workers › Built images** lists the images this machine's worker built, with the profile files that
-build each now; **Remove unused** removes those no file builds and no container was made from, and **Remove** beside one removes it
-alone. One removed is built again, from the start, the next time a container asks for that text.
+Each body is an image of its own. The profile's page says when its image was built, and **Rebuild its image** has the next
+container build it from the start. Images that no file builds and no container was made from are removed by
+themselves, a week after they were last of use.
 
-### A worker on another machine
+### Another machine
 
 Another machine can run a change's agents, shells and scripts: a Mac for an iOS build, a bigger machine for
-a long test run. It needs a checkout of Corvi (the same commit as the server's), Node 24, git and
-`tar` (it does not start without them), and it must be able to reach the server's address. It opens
-no port of its own.
+a long test run. It needs Corvi (the same version as here), Node 24, git and `tar`, and it must be able to reach this
+one; it opens no port of its own. Choose **Add a machine** on the Machines page, and which workspaces may use
+it. A machine reads their code and the logins of their agents. When no other machine can reach this Corvi yet, the
+dialog offers to turn [remote access](install.md#remote-access) on.
 
-1. On **Settings › Workers**, choose **Add a worker**. The page shows two commands with a code in
-   them; the code works once and expires after a few minutes. In the app, the address in them is the
-   one [published to your tailnet](install.md#remote-access); with none published, put in one that the
-   other machine can reach.
-2. On the other machine, in the checkout, run them:
+- **A machine whose Corvi is linked here** (it hosts one of your workspaces) is listed: **Use this machine** sets
+  it up, with the pools it has there.
+- **Any other machine**: the dialog shows one command, which works once and for a few minutes. Run it there:
 
-   ```sh
-   bun run worker pair http://server.example:5173 ABCD-EFGH --name mac
-   bun run worker start --label os=darwin --label xcode=16
-   ```
+  ```sh
+  corvi machine join https://desk.example.ts.net ABCD-EFGH
+  ```
 
-   (`bun run worker` is `apps/worker/bin/corvi-worker`, which a service unit names by its path.)
-   `pair` stores the worker's token in `~/.local/state/corvi-worker/worker.json`, readable by you
-   alone (`--state <dir>` names another directory, for both commands). `start` keeps running and
-   reconnects by itself. `--label` adds labels to the two every worker has (`os`, `arch`).
+Either way the machine is connected from then on: it runs a service of your user (systemd on Linux, launchd on
+macOS) that starts when you log in, reconnects by itself, and is started again when it fails. On Linux,
+`loginctl enable-linger` keeps it running while you are not logged in. The service has the `PATH` that Corvi, or the
+shell you ran the command in, had: after installing Node or an agent program in a new place, run
+`corvi machine join` there, without an address and a code. It starts the service again and stays the machine it is.
+When Corvi is updated on the machine, it starts the service again by itself.
 
-The worker then appears on the [Workers page](interface.md#workers) with its labels. Ask for it by name or by label wherever a
-runner is given: `{ "runner": { "worker": "mac" } }` or `{ "runner": { "selector": { "os": "darwin" } } }`
-in the settings, on a change, on a script, or `--worker mac` on the command line. Of the
-workers a selector matches, one that can run the session comes first, then the one the change's checkouts
-are on, then one whose [pool](#worker-pools) has room, then this machine, then the others by name.
-
-To keep a worker running, start it from the service manager of its machine. With systemd
-(`~/.config/systemd/user/corvi-worker.service`, then `systemctl --user enable --now corvi-worker`;
-`loginctl enable-linger` keeps it running while you are not logged in):
-
-```ini
-[Unit]
-Description=Corvi worker
-
-[Service]
-WorkingDirectory=%h/corvi
-Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=%h/corvi/apps/worker/bin/corvi-worker start --label os=linux
-Restart=always
-RestartSec=5
-KillMode=process
-
-[Install]
-WantedBy=default.target
-```
-
-`KillMode=process` leaves the sessions running when the service stops or restarts; without it systemd
-ends them too. systemd then logs that it found left-over processes: those are the sessions.
-
-With launchd (`~/Library/LaunchAgents/dev.corvi.worker.plist`, then
-`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.corvi.worker.plist`; `launchctl bootout
-gui/$(id -u)/dev.corvi.worker` stops it; `AbandonProcessGroup` is there for the sessions, as
-`KillMode` is above):
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>dev.corvi.worker</string>
-  <key>WorkingDirectory</key><string>/Users/you/corvi</string>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
-  </dict>
-  <key>ProgramArguments</key>
-  <array>
-    <string>/Users/you/corvi/apps/worker/bin/corvi-worker</string>
-    <string>start</string>
-  </array>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>AbandonProcessGroup</key><true/>
-</dict>
-</plist>
-```
-
-A service does not read your shell's start-up files: its `PATH` is the one in the unit. It has to have
-the directories of Node, git and the agent programs, and the sessions there start with it.
+A machine runs sessions for one other Corvi. Its own Machines page says for which, and **Stop** ends it there, as
+`corvi machine leave` does. **Remove** ends it from here; the service then removes itself. Sessions still running
+on it are not stopped by this: end them first, or on that machine.
 
 **Where the files are.** A change's checkouts live on one machine at a time, their *home*. When a
-session is opened on another worker, the checkouts are copied there first (as git sees them:
+session is opened on another machine, the checkouts are copied there first (as git sees them:
 tracked and untracked files and `.git`, never what git ignores), and every later session of the
 change runs there. While they are away, the review, the file tree, and reading and saving a file
-in the page show the files on the worker; creating, moving and deleting files from the page are
+in the page show the files on that machine; creating, moving and deleting files from the page are
 refused. When the last session there ends, the checkouts come back to the server by themselves, and
-another worker can go on from them. A return that fails is tried again, at first after a few seconds
+another machine can go on from them. A return that fails is tried again, at first after a few seconds
 and then up to a minute apart. A session asked for on another machine while one still runs on
 the home is refused: end it first. Only **clone** checkouts can move. Dependencies and build output
 do not travel, and no setup script runs there by itself: run the change's own
-(`corvi script run <key> --worker mac`) when the worker needs it.
+(`corvi script run <key> --on mac`) when it is needed there.
 
 Completing or cancelling a change whose checkouts are away brings them back first, so what was
-committed on the worker is kept; it fails while the worker cannot be reached. The change's
+committed there is kept; it fails while the machine cannot be reached. The change's
 repositories cannot be added or removed while its checkouts are away.
 
-`PLAN.md` is given to the worker and brought back. If it was changed in both places meanwhile, the
+`PLAN.md` goes along and is brought back. If it was changed in both places meanwhile, the
 newer one stands and the other is kept beside it as `PLAN.conflict.md`.
 
-**If the connection drops**, the sessions go on running on the worker; when it reconnects the
-terminals continue with what was printed meanwhile. **If a worker will not return**, choose **Give
-up** on it: the changes whose checkouts were there go on from the copy last handed over to the
-server, and what was done on the worker since is lost. **Revoke** cuts a worker off for good and
-does the same for its changes. Sessions still running on a revoked worker are not stopped by this:
-stop them on that machine.
+**If the connection drops**, the sessions go on running there; when it is back the terminals continue with
+what was printed meanwhile. **If a machine will not return**, choose **Give up** on its card: the changes whose
+checkouts were there go on from the copy last handed over to the server, and what was done there since is lost.
+**Remove** does the same for its changes, for good.
 
-**An agent there runs as it does here.** An agent or subagent opened on a worker of another machine
-gets the server machine's login and your own settings, copied into a directory under the worker's
-root; the worker machine's own login is never used. The program itself must be installed there: a subagent
-whose program is not on the worker's `PATH` is refused. The
+**An agent there runs as it does here.** An agent or subagent opened on another machine
+gets the server machine's login and your own settings, copied into a directory of Corvi's there; that
+machine's own login is never used. The program itself must be installed there: a subagent
+whose program is not on the service's `PATH` is refused. The
 change's earlier conversations go with it and what is said there comes back with the checkouts, so
-a session is resumed on whichever machine the change is on (Antigravity's are not, see below). The copy on the worker is removed when
+a session is resumed on whichever machine the change is on (Antigravity's are not, see below). The copy there is removed when
 the checkouts return.
 
 | Agent | What goes, beside the login and the change's conversations | What does not |
@@ -931,20 +876,20 @@ minute; if both renew at once, log in again on the server's machine. **A login t
 keyring** (Claude Code on macOS, Antigravity on most desktops) is not carried: the agent there asks
 you to log in once, and Corvi keeps that login, readable by your user alone, for later stays.
 
-A worker that is given up or revoked removes the logins it was given, at once or when it next
-reaches the server. A machine that never runs the worker again keeps them: revoke the login with
+A machine that is given up or removed removes the logins it was given, at once or when it next
+reaches the server. One that never does keeps them: revoke the login with
 its provider if the machine is lost.
 
 An `agy` you type in a plain shell there uses that machine's own login; in an agent's pane it uses
 the carried one.
 
-What a worker on another machine does not do yet:
+What another machine does not do yet:
 
-- **Containers.** A container on a worker of another machine is refused.
+- **Containers.** A container on another machine is refused.
 - **Ports.** A port a session listens on there is not forwarded to the server's machine.
-- A worker is trusted like a pane on the server's machine: a session there can ask Corvi's API for
-  what any pane may ask (not who is paired, and not the workers), and the machine reads every file
-  sent to it. Pair only machines you would give a shell on the server.
+- Another machine is trusted like a pane on the server's machine: a session there can ask Corvi's API for
+  what any pane may ask (not who is paired, and not the machines' settings), and the machine reads every file
+  sent to it. Add only machines you would give a shell on the server.
 
 ## Locations and worktrees
 
@@ -960,15 +905,15 @@ edit of `config.json` made outside Corvi is applied the same way, within a few s
 save; a file that cannot be read as a config file (a half-finished edit) is not applied, the
 server's log says so once, and what runs stays as it was until the file is fixed. Empty
 fields mean unset and show the applicable value as a placeholder — inside a workspace, the
-global value it would inherit. Fields controlled by an environment variable are locked and name
-that variable. A workspace's own decision offers **use Global's**, which drops it and inherits
+value for the whole machine it would inherit. Fields controlled by an environment variable are locked and name
+that variable. A workspace's own decision offers **use this machine's**, which drops it and inherits
 again. Each save keeps the file it replaces as `config.json.bak` beside it — one generation,
 owner-only — so a save that went wrong is a copy away from undone.
 
 When a new version stores something differently, Corvi converts what is on disk once, as it starts,
 and lists what it has done under `migrations` in the config file. What could not be converted stays
-where it was, and the server's log names it; a conversion that failed is tried again at the next
-start, and is on the **Events** page.
+where it was, and is on the **Events** page; a conversion that failed is tried again at the next
+start.
 
 Leaving the settings page with unsaved edits asks first: **Save and leave**, **Discard and leave**, or
 **Stay**. Reloading the page does not ask, and loses them.
@@ -1004,7 +949,7 @@ can fall back to `az devops configure`.
 
 A workspace is a configured context such as a client or personal projects: an identity (`id`,
 `name`) and a `settings` scope over the same settings the global level holds. The settings page
-shows the two scopes as `Global` and one tab per workspace.
+shows the two scopes as **This machine** (or its name, when the page is open elsewhere) and one tab per workspace.
 
 A workspace is also **local or remote**. A remote workspace is a normal entry beside the local
 ones, but it names a workspace on another server and carries no settings of its own:

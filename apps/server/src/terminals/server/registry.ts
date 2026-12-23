@@ -27,6 +27,8 @@ export type LiveWindow = {
   readonly worker: WorkerId;
   /** The live pane session ids, in the host's order. */
   readonly panes: readonly string[];
+  /** The pool its sessions were opened in, when they say one. */
+  readonly pool?: string;
   /** The backend its sessions say they run on, when they say one, and the container profile. */
   readonly backend?: BackendKind;
   readonly container?: string;
@@ -52,6 +54,8 @@ export type WindowRecord = {
   /** The worker that holds the window's sessions, and the backend they run on there. */
   readonly worker: WorkerId;
   readonly backend: BackendKind;
+  /** The pool of that machine it was opened in, for a pane that is split off it. */
+  readonly pool?: string;
   /** The container profile its sessions run in, on the `container` backend. */
   readonly container?: string;
   /** The pane session ids, in order. A pane is a host session; the window is a container. */
@@ -190,6 +194,7 @@ export const parseRecords = (records: unknown): WindowRecord[] => {
       id: record.id,
       worker: workerIn(record.worker),
       backend: record.backend === "container" ? "container" : "host",
+      ...(typeof record.pool === "string" ? { pool: record.pool } : {}),
       ...(record.backend === "container" && typeof record.container === "string"
         ? { container: record.container }
         : {}),
@@ -309,6 +314,7 @@ export const mergeRecords = (
       // A window found with no record was opened by a server that crashed before saving it. Only
       // its sessions' worker is known; a session on another backend says so in its metadata.
       backend: window.backend ?? "host",
+      ...(window.pool !== undefined ? { pool: window.pool } : {}),
       ...(window.container !== undefined ? { container: window.container } : {}),
       panes,
       activePane: panes[0] ?? "",

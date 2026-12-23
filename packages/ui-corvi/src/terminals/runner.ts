@@ -6,6 +6,7 @@ import {
   type RunnerTargetDto,
 } from "@corvi/contracts/runners";
 import type { TerminalWindow } from "@corvi/contracts/terminal";
+import { THIS_MACHINE } from "../machines/here.ts";
 
 /** The name a profile's key or reference ends in: `workspace:envs/node` → `node`. */
 const profileName = (reference: string): string =>
@@ -14,22 +15,25 @@ const profileName = (reference: string): string =>
     .split("/")
     .at(-1) ?? "";
 
-/** A tab's badge for a window that does not run on this machine itself: `local · container`, with
- * the profile's name when it is not Corvi's own. Undefined for the local worker's host. */
+/** A tab's badge for a window that does not run directly on the server's own machine: the machine, when
+ * it is another, and the container, with its profile's name when that is not Corvi's own. */
 export const runnerBadge = (window: Pick<TerminalWindow, "runner">): string | undefined => {
   const runner = window.runner;
   if (runner === undefined) return undefined;
-  const backend =
-    runner.backend === "container" &&
-    runner.container !== undefined &&
-    runner.container !== `builtin:${DEFAULT_CONTAINER_PROFILE}` &&
-    runner.container !== DEFAULT_CONTAINER_PROFILE
-      ? `container ${profileName(runner.container)}`
-      : runner.backend;
-  return `${runner.worker} · ${backend}`;
+  const own =
+    runner.container === undefined ||
+    runner.container === `builtin:${DEFAULT_CONTAINER_PROFILE}` ||
+    runner.container === DEFAULT_CONTAINER_PROFILE;
+  const parts = [
+    ...(runner.worker === "local" ? [] : [runner.machine ?? runner.worker]),
+    ...(runner.backend !== "container"
+      ? []
+      : [own ? "container" : `container ${profileName(runner.container ?? "")}`]),
+  ];
+  return parts.length === 0 ? undefined : parts.join(" · ");
 };
 
-/** One choice of the dialog's "Runs" selector. */
+/** One choice of a selector. */
 export type RunnerOption = {
   /** The selector's value: empty for "as the change says". */
   readonly value: string;
@@ -38,29 +42,48 @@ export type RunnerOption = {
   readonly unavailable?: string;
 };
 
-const CONTAINER = "container:";
+type Pools = RunnerChoicesDto["pools"];
 
-/** What a target with nothing asked over it means, in a few words. */
-const describeTarget = (target: RunnerTargetDto): string => {
-  const backend = target.backend ?? (target.container !== undefined ? "container" : "host");
-  const where = target.worker ?? (target.selector !== undefined ? "a matching worker" : "this machine");
-  return backend === "container"
-    ? `${where}, in a container${target.container === undefined ? "" : ` (${target.container})`}`
-    : where;
+const labelOf = (pool: Pools[number], openHere: boolean): string =>
+  pool.local && openHere ? pool.label.replace(/^[^/]*/, THIS_MACHINE.title) : pool.label;
+
+const poolOf = (choices: RunnerChoicesDto, reference: string): Pools[number] | undefined =>
+  choices.pools.find((pool) => pool.reference === (reference === "" ? choices.target.pool : reference));
+
+/** The machines and pools the window can run in; none where there is nothing to choose. `openHere` is
+ * whether the page is open on the server's own machine. */
+export const poolOptions = (choices: RunnerChoicesDto, openHere: boolean): RunnerOption[] => {
+  if (choices.pools.length < 2) return [];
+  const usual = poolOf(choices, "");
+  return [
+    {
+      value: "",
+      label: `As the change says (${usual === undefined ? (choices.target.pool ?? "none") : labelOf(usual, openHere)})`,
+    },
+    ...choices.pools.map((pool) => ({
+      value: pool.reference,
+      label: labelOf(pool, openHere),
+      ...(pool.connected ? {} : { unavailable: "cannot be reached" }),
+    })),
+  ];
 };
 
-/** The selector's choices: what the change says, this machine itself, and a container of each
- * profile. A container is listed where no runtime answers too, saying so: a choice that is missing
- * without a word reads as a feature that does not exist. */
-export const runnerOptions = (choices: RunnerChoicesDto): RunnerOption[] => {
-  const local = choices.workers.find((worker) => worker.local);
+const CONTAINER = "container:";
+
+/** What a target asks for, in a few words. */
+const describeEnvironment = ({ backend, container }: RunnerTargetDto): string =>
+  (backend ?? (container !== undefined ? "container" : "host")) === "container"
+    ? `in a container${container === undefined ? "" : ` (${container})`}`
+    : "directly on the machine";
+
+/** Directly on the machine, or in a container of each profile. A container is listed where none can run
+ * too, saying so: a choice that is missing without a word reads as a feature that does not exist. */
+export const environmentOptions = (choices: RunnerChoicesDto, pool = ""): RunnerOption[] => {
   const noContainers =
-    local === undefined || local.backends.includes("container")
-      ? undefined
-      : "no container runtime on this machine";
+    poolOf(choices, pool)?.containers === false ? "that machine runs no containers" : undefined;
   return [
-    { value: "", label: `As the change says (${describeTarget(choices.target)})` },
-    { value: "host", label: "On this machine" },
+    { value: "", label: `As the change says (${describeEnvironment(choices.target)})` },
+    { value: "host", label: "Directly on the machine" },
     ...choices.containers.map((profile) => ({
       value: `${CONTAINER}${profile.reference}`,
       // A repository's profile says whose: two checkouts can each have one of a name.
@@ -70,12 +93,14 @@ export const runnerOptions = (choices: RunnerChoicesDto): RunnerOption[] => {
   ];
 };
 
-/** The target a choice asks for; undefined for "as the change says". */
-export const runnerOfOption = (value: string): RunnerTargetDto | undefined =>
-  value === ""
-    ? undefined
-    : value === "host"
-      ? { backend: "host" }
-      : value.startsWith(CONTAINER)
-        ? { backend: "container", container: value.slice(CONTAINER.length) }
-        : undefined;
+/** The target two choices ask for; undefined for "as the change says". */
+export const runnerOfOptions = (pool: string, environment: string): RunnerTargetDto | undefined => {
+  const target: RunnerTargetDto = {
+    ...(pool === "" ? {} : { pool }),
+    ...(environment === "host" ? { backend: "host" } : {}),
+    ...(environment.startsWith(CONTAINER)
+      ? { backend: "container", container: environment.slice(CONTAINER.length) }
+      : {}),
+  };
+  return Object.keys(target).length === 0 ? undefined : target;
+};

@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, readlink, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { withHarnessStandIns } from "@corvi/test-support/server";
-import type { WorkersResponseDto } from "@corvi/contracts/runners";
+import type { MachinesResponseDto } from "@corvi/contracts/machines";
 import { ensureHost, type HostClient } from "@corvi/workers/node/host-client";
 import { hostBuildId } from "@corvi/workers/node/host-identity";
 import {
@@ -54,37 +54,38 @@ const pair = async (name: string): Promise<Paired> => {
   const paired = Bun.spawnSync(workerCommand(state, "pair", url, code, "--name", name));
   expect(paired.stdout.toString()).toContain(`paired as "${name}"`);
   const { id } = (await Bun.file(join(state, "worker.json")).json()) as { id: string };
+  // A machine that was just added is no workspace's to use.
+  const opened = await fetch(`${url}/api/machines/${id}/workspaces`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ workspaces: ["default"] }),
+  });
+  expect(opened.status).toBe(200);
   return { name, state, id };
 };
 
 /** Start a paired worker's process: the one that dials the server. Its host outlives it. */
-const dial = (worker: Paired, ...labels: string[]): ReturnType<typeof Bun.spawn> =>
-  dialWith(worker, {}, ...labels);
+const dial = (worker: Paired): ReturnType<typeof Bun.spawn> => dialWith(worker, {});
 
 /** Keys in the worker machine's own environment, which are not its agents' to use. */
 const THEIR_KEYS = { ANTHROPIC_API_KEY: "the-worker-s", MISTRAL_API_KEY: "the-worker-s" };
 const KEYS = '"${ANTHROPIC_API_KEY-unset} ${MISTRAL_API_KEY-unset}"';
 
-const dialWith = (
-  worker: Paired,
-  env: Readonly<Record<string, string>>,
-  ...labels: string[]
-): ReturnType<typeof Bun.spawn> => {
-  const proc = Bun.spawn(
-    workerCommand(worker.state, "start", ...labels.flatMap((label) => ["--label", label])),
-    {
-      // Its own programs first, as that machine would have them, and a shell with no start-up
-      // files of whoever runs the suite.
-      env: {
-        ...process.env,
-        PATH: `${join(worker.state, "bin")}:${process.env.PATH ?? ""}`,
-        ZDOTDIR: join(worker.state, "zdotdir"),
-        ...env,
-      },
-      stdout: process.env.CORVI_TEST_LOUD ? "inherit" : "ignore",
-      stderr: process.env.CORVI_TEST_LOUD ? "inherit" : "ignore",
+const dialWith = (worker: Paired, env: Readonly<Record<string, string>>): ReturnType<typeof Bun.spawn> => {
+  const proc = Bun.spawn(workerCommand(worker.state, "start"), {
+    // Its own programs first, as that machine would have them, and a shell with no start-up
+    // files of whoever runs the suite.
+    env: {
+      ...process.env,
+      PATH: `${join(worker.state, "bin")}:${process.env.PATH ?? ""}`,
+      ZDOTDIR: join(worker.state, "zdotdir"),
+      // Its pools are the machine's: each of these stands for one of its own.
+      XDG_STATE_HOME: join(worker.state, "xdg-state"),
+      ...env,
     },
-  );
+    stdout: process.env.CORVI_TEST_LOUD ? "inherit" : "ignore",
+    stderr: process.env.CORVI_TEST_LOUD ? "inherit" : "ignore",
+  });
   workers.push({ proc, state: worker.state });
   return proc;
 };
@@ -107,8 +108,8 @@ const hostOf = async (worker: Paired): Promise<HostClient> =>
     })
   ).client;
 
-const listed = async (): Promise<WorkersResponseDto["workers"]> =>
-  ((await (await fetch(`${url}/api/workers`)).json()) as WorkersResponseDto).workers;
+const listed = async (): Promise<MachinesResponseDto["machines"]> =>
+  ((await (await fetch(`${url}/api/machines`)).json()) as MachinesResponseDto).machines;
 
 beforeAll(async () => {
   // As it really is, which is how a worker names its own: the temp base is a link on macOS.
@@ -146,20 +147,19 @@ afterAll(async () => {
 let mac: Paired;
 let macProcess: ReturnType<typeof Bun.spawn>;
 
-test("a paired worker connects and is listed with what it is and what it was started with", async () => {
+test("a paired worker connects and is listed with what it is and its one pool", async () => {
   mac = await pair("mac");
-  macProcess = dial(mac, "os=darwin", "gpu=yes");
+  macProcess = dial(mac);
   await connected("mac");
   const [local, remote] = await listed();
   expect(local).toMatchObject({ id: "local", local: true });
   expect(remote).toMatchObject({ id: mac.id, name: "mac", local: false, connected: true, sessions: 0 });
-  // Its own labels stand over what its host says of the machine.
-  expect(remote?.labels).toMatchObject({ os: "darwin", gpu: "yes", arch: process.arch });
+  expect(remote?.pools).toMatchObject([{ name: "mac", reference: `${mac.id}/mac`, workspaces: ["default"] }]);
   expect(remote?.backends).toContain("host");
   expect(remote?.differences).toEqual([]);
 }, 90_000);
 
-test("a change's sessions run on the worker a label picks, and its checkouts go there and come back", async () => {
+test("a change's sessions run on the machine that is asked for, and its checkouts go there and come back", async () => {
   const id = "PROJ-AWAY";
   const repo = join(tmp, "repo");
   await runSh(["git", "init", "-b", "main", repo]);
@@ -172,20 +172,19 @@ test("a change's sessions run on the worker a label picks, and its checkouts go 
   });
   expect(created.ok).toBe(true);
   const win = await pair("win");
-  dial(win, "os=windows");
+  dial(win);
   await connected("win");
 
-  const open = (selector: Record<string, string>): Promise<Response> =>
-    post(`/api/changes/${id}/terminal/windows`, { action: "new", runner: { selector } });
+  const open = (pool: string): Promise<Response> =>
+    post(`/api/changes/${id}/terminal/windows`, { action: "new", runner: { pool } });
   const record = async (): Promise<{ checkouts: { home?: string }[] }> =>
     (await (await fetch(`${url}/api/changes/${id}`)).json()) as never;
   const root = `root=checkout&change=${id}&repo=${encodeURIComponent(repo)}`;
   const read = async (file: string): Promise<{ _tag?: string; text?: string; revision?: string }> =>
     (await (await fetch(`${url}/api/files/read?${root}&file=${file}`)).json()) as never;
 
-  // Opened by label: the session is on the worker, in its own copy of the change. By one that this
-  // machine does not have either when it is a Mac.
-  const windows = (await (await open({ os: "darwin", gpu: "yes" })).json()) as {
+  // The session is on the worker, in its own copy of the change.
+  const windows = (await (await open("mac")).json()) as {
     id: string;
     active: boolean;
   }[];
@@ -254,7 +253,7 @@ test("a change's sessions run on the worker a label picks, and its checkouts go 
   expect((await readFile(join(there, "spelled.out"), "utf8")).trim()).toBe("403 403 403 502");
 
   // While a session runs there, the checkouts do not go to another worker.
-  const refused = await open({ os: "windows" });
+  const refused = await open("win");
   expect(refused.ok).toBe(false);
   expect(await refused.text()).toContain("still runs");
 
@@ -263,7 +262,7 @@ test("a change's sessions run on the worker a label picks, and its checkouts go 
   await macProcess.exited;
   await connected("mac", false);
   await host.write(session, "echo while-$((20 + 22))-away\n");
-  macProcess = dial(mac, "os=darwin", "gpu=yes");
+  macProcess = dial(mac);
   await connected("mac");
   await waitFor("the output from while it was away", async () => {
     const screen = await fetch(`${url}/api/changes/${id}/terminal/screen?window=${session}`);
@@ -282,7 +281,7 @@ test("a change's sessions run on the worker a label picks, and its checkouts go 
   host.close();
 
   // And another worker goes on from them.
-  expect((await open({ os: "windows" })).ok).toBe(true);
+  expect((await open("win")).ok).toBe(true);
   expect((await record()).checkouts[0]?.home).toBe(win.id);
   expect(await readFile(join(win.state, "changes", id, "repo", "made.txt"), "utf8")).toBe(
     "saved from the page\n",
@@ -301,7 +300,7 @@ test("a change cancelled while its checkouts are away takes them back first, wit
   const win = (await listed()).find((worker) => worker.name === "win")!;
   const opened = await post(`/api/changes/${id}/terminal/windows`, {
     action: "new",
-    runner: { worker: "win" },
+    runner: { pool: "win" },
   });
   const session = ((await opened.json()) as { id: string; active: boolean }[]).find((w) => w.active)!.id;
   const there = join(tmp, "worker-win", "changes", id);
@@ -316,7 +315,7 @@ test("a change cancelled while its checkouts are away takes them back first, wit
   // The repositories are not changed from here while the checkouts are there.
   const repos = await post(`/api/changes/${id}/repos`, { checkouts: [], force: true });
   expect(repos.ok).toBe(false);
-  expect(await repos.text()).toContain("on a worker of another machine");
+  expect(await repos.text()).toContain("on another machine");
 
   const cancelled = await post(`/api/changes/${id}/cancel`, { force: true });
   expect(cancelled.ok).toBe(true);
@@ -326,6 +325,46 @@ test("a change cancelled while its checkouts are away takes them back first, wit
   expect((await listed()).find((worker) => worker.name === "win")?.changes).not.toContain(id);
   expect(existsSync(there)).toBe(false);
 }, 120_000);
+
+test("work for a machine that is away waits, and starts when it is back", async () => {
+  const id = "PROJ-WAITS";
+  const { path } = (await (await fetch(`${url}/api/settings`)).json()) as { path: string };
+  const scripts = join(dirname(path), "workspaces", "default", "scripts");
+  await mkdir(scripts, { recursive: true });
+  await writeFile(join(scripts, "stay.script.md"), "---\nlabel: stay\ntarget: new\n---\nsleep 600\n");
+  const repo = join(tmp, "repo-waits");
+  await runSh(["git", "init", "-b", "main", repo]);
+  await writeFile(join(repo, "README.md"), "hello\n");
+  await runSh(["git", "add", "."], repo);
+  await commitIn(repo, "first");
+  const checkouts = checkoutsOf([repo]).map((one) => ({ ...one, kind: "clone" }));
+  expect((await post("/api/changes", { id, checkouts })).ok).toBe(true);
+  macProcess.kill("SIGKILL");
+  await macProcess.exited;
+  await connected("mac", false);
+  const asked = await post(`/api/changes/${id}/scripts`, {
+    key: "workspace:scripts/stay",
+    queue: true,
+    runner: { pool: "mac" },
+  });
+  expect(await asked.json()).toMatchObject({
+    started: false,
+    queued: { pool: "mac", position: 1, problem: '"mac" cannot be reached now' },
+  });
+  const pool = async (): Promise<MachinesResponseDto["machines"][number]["pools"][number] | undefined> =>
+    (await listed()).find((worker) => worker.name === "mac")?.pools[0];
+  expect((await pool())?.queue).toMatchObject([{ change: id, problem: '"mac" cannot be reached now' }]);
+
+  macProcess = dial(mac);
+  await connected("mac");
+  await waitFor(
+    "it to run there",
+    async () => ((await pool())?.sessions ?? []).some((session) => session.change === id),
+    30_000,
+  );
+  expect((await pool())?.queue).toEqual([]);
+  expect((await post(`/api/changes/${id}/cancel`, { force: true })).ok).toBe(true);
+}, 90_000);
 
 test("a worker that will not return is given up, and one that is revoked is cut off", async () => {
   const id = "PROJ-AWAY";
@@ -337,7 +376,7 @@ test("a worker that will not return is given up, and one that is revoked is cut 
   expect((await record()).checkouts[0]?.home).toBe(win.id);
 
   // Given up: the change goes on from the server's copy, and the worker stays paired.
-  const gaveUp = await post(`/api/workers/${win.id}/give-up`, {});
+  const gaveUp = await post(`/api/machines/${win.id}/give-up`, {});
   expect(await gaveUp.json()).toEqual({ changes: [id] });
   expect((await record()).checkouts[0]?.home).toBeUndefined();
   expect((await listed()).find((worker) => worker.name === "win")).toMatchObject({
@@ -425,12 +464,12 @@ test("an agent on a worker runs with this machine's login, and its conversation 
     ].join("\n"),
   );
   await chmod(join(box.state, "bin", "claude"), 0o755);
-  dial(box, "os=box");
+  dial(box);
   await connected("box");
 
   const opened = await post(`/api/changes/${id}/harness-window`, {
     harnessProfile: "builtin:claude",
-    runner: { selector: { os: "box" } },
+    runner: { pool: "box" },
   });
   expect(await opened.text()).toContain("window");
   const there = join(box.state, "changes", id);
@@ -519,7 +558,7 @@ const program = async (dir: string, name: string, lines: readonly string[]): Pro
 const openAgent = async (id: string, harness: string, worker: string): Promise<void> => {
   const opened = await post(`/api/changes/${id}/harness-window`, {
     harnessProfile: `builtin:${harness}`,
-    runner: { selector: { os: worker } },
+    runner: { pool: worker },
   });
   expect(await opened.text()).toContain("window");
 };
@@ -582,7 +621,7 @@ test("pi on a worker writes its login through its generated directory, and its s
   ]);
   // That machine's own user keeps their sessions elsewhere, which would win.
   const own = { ...THEIR_KEYS, PI_CODING_AGENT_SESSION_DIR: join(tmp, "their-sessions") };
-  dialWith(pibox, own, "os=pibox");
+  dialWith(pibox, own);
   await connected("pibox");
   await openAgent(id, "pi", "pibox");
   await waitFor("pi to start on the worker", async () => existsSync(join(there, "ready")), 30_000);
@@ -604,7 +643,7 @@ test("pi on a worker writes its login through its generated directory, and its s
   const generated = await waitForLink(join(pibox.state, "changes", ".delivered"), "auth.json");
   const shell = await post(`/api/changes/${id}/terminal/windows`, {
     action: "new",
-    runner: { selector: { os: "pibox" } },
+    runner: { pool: "pibox" },
   });
   const windows = (await shell.json()) as { id: string; active: boolean }[];
   expect(await readlink(generated)).toBe(join(state, "auth.json"));
@@ -642,7 +681,7 @@ test("a login made on a worker, for a program that keeps its own in a keyring, i
     "read line",
     "rm ready",
   ]);
-  dial(agybox, "os=agybox");
+  dial(agybox);
   await connected("agybox");
   for (const login of ["none\n", "made-there\n"]) {
     await openAgent(id, "antigravity", "agybox");
@@ -670,7 +709,7 @@ test("a worker that is revoked removes the logins it was given", async () => {
     "touch ready",
     "read line",
   ]);
-  const proc = dialWith(lost, THEIR_KEYS, "os=lost");
+  const proc = dialWith(lost, THEIR_KEYS);
   await connected("lost");
   await openAgent(id, "claude", "lost");
   await waitFor("claude to start on the worker", async () => existsSync(join(there, "ready")), 30_000);
@@ -689,16 +728,16 @@ test("a worker given up while it was away loses the logins it holds when it is b
   const left = await pair("left");
   const there = join(left.state, "changes", id);
   await program(join(left.state, "bin"), "claude", ["#!/bin/sh", "touch ready", "read line"]);
-  const proc = dial(left, "os=left");
+  const proc = dial(left);
   await connected("left");
   await openAgent(id, "claude", "left");
   await waitFor("claude to start on the worker", async () => existsSync(join(there, "ready")), 30_000);
   proc.kill();
   await connected("left", false);
-  await post(`/api/workers/${left.id}/give-up`, {});
+  await post(`/api/machines/${left.id}/give-up`, {});
   const state = join(left.state, "changes", ".delivered", "agents", id);
   expect(existsSync(state)).toBe(true);
-  dial(left, "os=left");
+  dial(left);
   await connected("left");
   await waitFor("what it held to go", async () => !existsSync(state), 30_000);
 }, 120_000);
@@ -754,7 +793,7 @@ test.skipIf(realOpencode === null)(
       "touch ready",
       "read line",
     ]);
-    dial(ocbox, "os=ocbox");
+    dial(ocbox);
     await connected("ocbox");
     await openAgent(id, "opencode", "ocbox");
     await waitFor("opencode to start on the worker", async () => existsSync(join(there, "ready")), 60_000);
@@ -844,7 +883,7 @@ test("a program that is asked for its login has it followed while away, and one 
       ]),
     );
   try {
-    dialWith(askbox, THEIR_KEYS, "os=askbox");
+    dialWith(askbox, THEIR_KEYS);
     await connected("askbox");
     const ready = (): Promise<void> =>
       waitFor("opencode to start on the worker", async () => existsSync(join(there, "ready")), 30_000);
@@ -891,7 +930,7 @@ test("a worker does not start without the programs a checkout is moved with", as
   const [node, ...args] = workerCommand(state, "start");
   const started = Bun.spawnSync([Bun.which(node!)!, ...args], { env: { PATH: join(state, "bin") } });
   expect(started.exitCode).toBe(1);
-  expect(started.stderr.toString()).toContain("this worker needs git, not found on its PATH");
+  expect(started.stderr.toString()).toContain("git not found on ");
 }, 60_000);
 
 /** Where a change's checkouts are, by the change's record: a worker's id, or undefined for here. */
@@ -900,7 +939,7 @@ const homeOf = async (id: string): Promise<string | undefined> =>
     .checkouts[0]?.home;
 
 const openShell = (id: string, worker: string): Promise<Response> =>
-  post(`/api/changes/${id}/terminal/windows`, { action: "new", runner: { worker } });
+  post(`/api/changes/${id}/terminal/windows`, { action: "new", runner: { pool: worker } });
 
 const activeOf = async (opened: Response): Promise<string> => {
   const said = await opened.text();
@@ -965,7 +1004,7 @@ test("a session asked for while the checkouts are being taken back waits for the
   await changeOf(id);
   const slow = await pair("slow");
   const tar = await gatedTar(slow);
-  dial(slow, "os=slow");
+  dial(slow);
   await connected("slow");
   const there = join(slow.state, "changes", id);
   const work = join(`${id}-repo`, "work.txt");
@@ -1015,10 +1054,10 @@ test("an agent being opened on a worker is refused when the change leaves it mea
   const going = await pair("going");
   const tar = await gatedTar(going);
   await program(join(going.state, "bin"), "claude", ["#!/bin/sh", "read line"]);
-  dial(going, "os=going");
+  dial(going);
   await connected("going");
   const ways: readonly (readonly [string, (id: string) => Promise<Response>])[] = [
-    ["PROJ-GIVEN-UP", () => post(`/api/workers/${going.id}/give-up`, {})],
+    ["PROJ-GIVEN-UP", () => post(`/api/machines/${going.id}/give-up`, {})],
     ["PROJ-CANCELLED", (id) => post(`/api/changes/${id}/cancel`, { force: true })],
   ];
   for (const [id, leave] of ways) {
@@ -1027,7 +1066,7 @@ test("an agent being opened on a worker is refused when the change leaves it mea
     await tar.hold("-xf", ".delivered/agents");
     const opening = post(`/api/changes/${id}/harness-window`, {
       harnessProfile: "builtin:claude",
-      runner: { worker: "going" },
+      runner: { pool: "going" },
     });
     await tar.held();
     expect(await homeOf(id)).toBe(going.id);
@@ -1050,7 +1089,7 @@ test("a worker whose state is behind a link names its directories as they really
   await mkdir(join(tmp, "really"));
   await symlink(join(tmp, "really"), join(tmp, "worker-linked"));
   const linked = await pair("linked");
-  dial(linked, "os=linked");
+  dial(linked);
   await connected("linked");
   const session = await activeOf(await openShell(id, "linked"));
   const host = await hostOf(linked);
@@ -1075,7 +1114,7 @@ test("a return that fails is tried again until it succeeds, with what was done t
   await changeOf(id);
   const stuck = await pair("stuck");
   const tar = await gatedTar(stuck);
-  dial(stuck, "os=stuck");
+  dial(stuck);
   await connected("stuck");
   const work = join(`${id}-repo`, "work.txt");
   const session = await activeOf(await openShell(id, "stuck"));
@@ -1099,7 +1138,7 @@ test("a subagent is refused on a worker without its program, and what it reads t
   await mkdir(join(bare.state, "bin"), { recursive: true });
   for (const name of ["node", "git", "tar", "sh", "bash", "ps", "touch", "cat"])
     await symlink(Bun.which(name)!, join(bare.state, "bin", name));
-  dialWith(bare, { PATH: join(bare.state, "bin") }, "os=bare");
+  dialWith(bare, { PATH: join(bare.state, "bin") });
   await connected("bare");
   const there = join(bare.state, "changes", id);
   const repo = `${id}-repo`;
@@ -1120,13 +1159,13 @@ test("a subagent is refused on a worker without its program, and what it reads t
     `---\nlabel: Where\ntarget: active\n---\ncd {checkout}/${repo} && pwd > where.out\n`,
   );
   const create = (): Promise<Response> =>
-    post(`/api/changes/${id}/subagents`, { profile: "workspace:reader", runner: { worker: "bare" } });
+    post(`/api/changes/${id}/subagents`, { profile: "workspace:reader", runner: { pool: "bare" } });
 
   // Refused by name, before anything moves; nothing of it is left.
   const refused = await create();
   expect(refused.ok).toBe(false);
   expect(((await refused.json()) as { error: string }).error).toContain(
-    '`pi` is not on the PATH of the worker "bare"',
+    '`pi` is not on the PATH of the machine "bare"',
   );
   const left = (await (await fetch(`${url}/api/changes/${id}/subagents`)).json()) as { instances: unknown[] };
   expect(left.instances).toEqual([]);

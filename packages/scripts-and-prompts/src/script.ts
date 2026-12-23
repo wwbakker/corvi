@@ -37,6 +37,9 @@ export type Script = {
   readonly onCreate: boolean;
   /** Whether it is offered at all; `enabled: false` turns it off without deleting it. */
   readonly enabled: boolean;
+  /** Into a new window only: the pool that window runs in, over what the change says: `<machine>/<pool>`, or
+   * `<machine>` for its first. Absent means the change's. */
+  readonly pool?: string;
   /** Into a new window only: the backend that window runs on, over what the change says. Absent
    * means the change's. */
   readonly backend?: BackendKind;
@@ -83,8 +86,8 @@ export const parseScriptFile = (text: string): Result.Result<Script, InvalidFile
 
   const placed = readPlacementFields(fields, reasons);
   // The shell you are on already runs somewhere.
-  if ((placed.backend !== undefined || placed.container !== undefined) && target === "active")
-    reasons.push("backend, container: apply to a script with target: new");
+  if (Object.keys(placed).length > 0 && target === "active")
+    reasons.push("pool, backend, container: apply to a script with target: new");
 
   if (
     reasons.length > 0 ||

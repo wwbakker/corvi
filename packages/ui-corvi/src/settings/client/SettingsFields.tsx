@@ -1,3 +1,4 @@
+import { useHere } from "../../machines/here.ts";
 import type { SettingsView } from "../model.ts";
 import { useState, type JSX } from "react";
 import { DirectoryPicker } from "../../workspace/client/DirectoryPicker.tsx";
@@ -169,6 +170,7 @@ export function CheckField({
   onInherit?: () => void;
   onChange: (checked: boolean) => void;
 }): JSX.Element {
+  const here = useHere();
   return (
     <label className="check">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
@@ -179,7 +181,7 @@ export function CheckField({
         {onInherit && (
           <small>
             <button type="button" className="link" onClick={onInherit}>
-              use Global&apos;s
+              use {here.name}&apos;s
             </button>
           </small>
         )}
@@ -240,13 +242,14 @@ export function ListEditor({
   /** Whether a row may be filled by browsing: a directory list, as opposed to a list of names or
    * environments, where a picker could only offer the wrong kind of value. */
   picker?: boolean;
-  /** What the rows mean when they are not this scope's own decision — "inherited from Global". */
+  /** What the rows mean when they are not this scope's own decision — "inherited from this machine". */
   note?: string;
   /** Drop this scope's list and inherit the global one again. Absent at the global scope, where
    * there is nothing to inherit. */
   onInherit?: () => void;
   onChange: (values: string[]) => void;
 }): JSX.Element {
+  const here = useHere();
   const [picking, setPicking] = useState<number>();
   const set = (index: number, value: string): void =>
     onChange(values.map((v, i) => (i === index ? value : v)));
@@ -259,7 +262,7 @@ export function ListEditor({
           {onInherit && " — "}
           {onInherit && (
             <button type="button" className="link" onClick={onInherit}>
-              use Global&apos;s
+              use {here.name}&apos;s
             </button>
           )}
         </small>
@@ -267,7 +270,7 @@ export function ListEditor({
       {!note && onInherit && (
         <small className="hint">
           <button type="button" className="link" onClick={onInherit}>
-            use Global&apos;s
+            use {here.name}&apos;s
           </button>
         </small>
       )}
@@ -398,6 +401,7 @@ export function ExtensionToggles({
   onInherit?: () => void;
   onChange: (extensions: string[]) => void;
 }): JSX.Element {
+  const here = useHere();
   const enabled = (name: string): boolean => selected.includes(name);
   const toggle = (name: string, on: boolean): void =>
     onChange(known.map((e) => e.name).filter((n) => (n === name ? on : enabled(n))));
@@ -416,7 +420,7 @@ export function ExtensionToggles({
       {onInherit && (
         <small className="hint">
           <button type="button" className="link" onClick={onInherit}>
-            use Global&apos;s
+            use {here.name}&apos;s
           </button>
         </small>
       )}

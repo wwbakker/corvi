@@ -10,6 +10,7 @@ import {
   type PlacementDto,
   type RunnerTargetDto,
 } from "@corvi/contracts/runners";
+import { targetOf } from "@corvi/terminals/placement";
 import { basename } from "node:path";
 import { Effect } from "effect";
 
@@ -431,11 +432,7 @@ export const setUpAgentEnvironment = (change: Change): Effect.Effect<readonly Pr
     if ((yield* environmentsSetUp(change)).includes(environmentOf(placement))) return [];
     const due = yield* setupScriptsDue(change, new Set((change.checkouts ?? []).map((spec) => spec.path)));
     if (due.length === 0) return [];
-    const failures = yield* runSetupScripts(change, due, {
-      worker: placement.worker,
-      backend: placement.backend,
-      ...(placement.container === undefined ? {} : { container: placement.container }),
-    });
+    const failures = yield* runSetupScripts(change, due, targetOf(placement));
     // Written once something ran there: an environment nothing could start in is tried again.
     if (failures.length < due.length) yield* recordSetUp(change, placement);
     return failures;
