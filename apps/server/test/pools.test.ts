@@ -1,12 +1,14 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { Deferred, Effect, Fiber, type Layer } from "effect";
 
 import { readInstance } from "@corvi/agents/node";
 import type { Change } from "@corvi/changes/record";
 import { WorkerId, type RunnerTargetDto } from "@corvi/contracts/runners";
-import type { PoolsResponseDto, PoolStatusDto, QueuedWorkRefDto } from "@corvi/contracts/pools";
+import type { MachinePoolDto, MachinesResponseDto } from "@corvi/contracts/machines";
+import type { PoolStatusDto, QueuedWorkRefDto } from "@corvi/contracts/pools";
 import type { RunResultDto } from "@corvi/contracts/scripts-and-prompts";
 import {
   attachRemoteSessions,
@@ -15,10 +17,22 @@ import {
   listSessions,
 } from "@corvi/terminals/node/workers";
 
+import { pairingFile, servingStateDir, sharePools, type PoolsAnswered } from "@corvi/workers/node/remote";
+
 import { changeDir, writeChange } from "../src/change/server/store.ts";
-import { poolsRoutes } from "../src/pools/routes.ts";
+import { machinesRoutes } from "../src/machines/routes.ts";
+import { forgetMachine, setMachinePools, setMachineWorkspaces } from "../src/machines/server/settings.ts";
+import { readFileSync } from "../src/workspace/server/index.ts";
+import { admit } from "../src/pools/server/admit.ts";
 import { whileAwaiting } from "../src/pools/server/awaiting.ts";
-import { dispatchIn, drop, poolsOf, startNow, type Starters } from "../src/pools/server/dispatch.ts";
+import {
+  dispatch,
+  drop,
+  machinesNow,
+  sharePoolsNow,
+  startNow,
+  type Starters,
+} from "../src/pools/server/dispatch.ts";
 import { forgetWaiting } from "../src/pools/server/waiting.ts";
 import { runScriptFor } from "../src/scripts-and-prompts/server/run.ts";
 import { closeSubagent, createSubagent, startQueuedSubagent } from "../src/subagents/server/instances.ts";
@@ -27,7 +41,6 @@ import { awaitReady, sendToSubagent } from "../src/subagents/server/turns.ts";
 import { changeOwner } from "../src/terminals/server/owner.ts";
 import { setStatus } from "../src/terminals/server/status.ts";
 import { newWindowAsync, newWindowRunningAsync, stopHostTerminals } from "../src/terminals/server/windows.ts";
-import { workspaceById } from "../src/workspace/server/index.ts";
 import {
   callGuarded,
   loggedKinds,
@@ -60,18 +73,25 @@ const presence = scriptedPresence();
 const run = <A, E>(effect: Effect.Effect<A, E, SubagentPresence>): Promise<A> =>
   runEffect(Effect.provide(effect, presence.layer as Layer.Layer<SubagentPresence>));
 
+const onThisMachine = (pools: readonly MachinePoolDto[], settings: object = {}): void =>
+  writeTestConfig({ machines: { local: { pools } }, poolCooldownSeconds: 0, ...settings });
 const limits = (active: number, total: number, cooldown = 0): void =>
-  writeTestConfig({
-    pools: [{ name: "host", target: { backend: "host" }, active, total }],
-    poolCooldownSeconds: cooldown,
-  });
+  onThisMachine([{ name: "host", active, total }], { poolCooldownSeconds: cooldown });
+/** What a pool that is its machine's only one is called: the machine. */
+const MACHINE = hostname();
 
 const opened: string[] = [];
 let count = 0;
-const aChange = async (): Promise<Change> => {
+const aChange = async (patch: Partial<Change> = {}): Promise<Change> => {
   count += 1;
   const id = `POOL-${count}`;
-  const change = { id, branch: id, createdAt: "2026-01-01T00:00:00Z", checkouts: [] } as unknown as Change;
+  const change = {
+    id,
+    branch: id,
+    createdAt: "2026-01-01T00:00:00Z",
+    checkouts: [],
+    ...patch,
+  } as unknown as Change;
   await runEffect(writeChange(change));
   await mkdir(changeDir(change), { recursive: true });
   opened.push(id);
@@ -82,15 +102,16 @@ const aChange = async (): Promise<Change> => {
 const ask = (change: Change, script = "long"): Promise<RunResultDto> =>
   runEffect(runScriptFor(change, `workspace:scripts/${script}`, undefined, undefined, true));
 
-const pools = (): Promise<PoolsResponseDto> => runEffect(poolsOf(workspaceById()));
-const pool = async (): Promise<PoolStatusDto> => (await pools()).pools[0]!;
+const machines = (): Promise<MachinesResponseDto> => runEffect(machinesNow);
+const poolIn = ({ machines: [here] }: MachinesResponseDto, name?: string): PoolStatusDto =>
+  here!.pools.find((one) => name === undefined || one.name === name)!;
+const pool = async (name?: string): Promise<PoolStatusDto> => poolIn(await machines(), name);
 
 const starters: Starters = {
   subagent: (item, on) => startQueuedSubagent(item.owner, item.id, on, presence.launcher),
 };
 /** One look at the queue, with what it started done. */
-const look = (own: Starters = starters): Promise<void> =>
-  run(Effect.flatten(dispatchIn(workspaceById(), own)));
+const look = (own: Starters = starters): Promise<void> => run(Effect.flatten(dispatch(own)));
 
 const end = async (change: Change): Promise<void> => {
   await stopHostTerminals(changeOwner(change.id));
@@ -116,11 +137,13 @@ afterAll(async () => {
   restoreEnv();
 });
 
-test("without pools a script an agent asks for runs at once, however many run", async () => {
+test("without limits a script an agent asks for runs at once, however many run", async () => {
   writeTestConfig({});
   const change = await aChange();
   for (let i = 0; i < 3; i += 1) expect((await ask(change)).started).toBe(true);
-  expect(await pools()).toMatchObject({ pools: [], unplaced: [] });
+  const only = await pool();
+  expect(only).toMatchObject({ name: MACHINE, reference: `local/${MACHINE}`, total: 3, queue: [] });
+  expect(only.activeLimit).toBeUndefined();
 });
 
 test("a run over the limit waits, and starts when a slot comes free, oldest first", async () => {
@@ -130,9 +153,9 @@ test("a run over the limit waits, and starts when a slot comes free, oldest firs
   expect(await ask(second)).toEqual({
     submitted: false,
     started: false,
-    queued: { pool: "host", position: 1 },
+    queued: { pool: MACHINE, position: 1 },
   });
-  expect((await ask(third)).queued).toEqual({ pool: "host", position: 2 });
+  expect((await ask(third)).queued).toEqual({ pool: MACHINE, position: 2 });
   await look();
   expect(await pool()).toMatchObject({
     active: 1,
@@ -208,7 +231,7 @@ test("a script that cannot run where it asks is refused, not queued", async () =
   const change = await aChange();
   await ask(change);
   await expect(ask(change, "away")).rejects.toThrow();
-  expect(await pools()).toMatchObject({ pools: [{ queue: [] }], unplaced: [] });
+  expect(await machines()).toMatchObject({ machines: [{ pools: [{ queue: [] }] }], unplaced: [] });
 });
 
 test("a queued run whose script is gone by its turn is out of the queue, with an event", async () => {
@@ -224,13 +247,13 @@ test("a queued run whose script is gone by its turn is out of the queue, with an
   expect(await loggedKinds(second.id)).toContain("work.failed");
 });
 
-test("a pool taken out of the settings lets what waited in it start", async () => {
+test("a limit that is lifted lets what waited for it start", async () => {
   limits(1, 1);
   const [first, second] = [await aChange(), await aChange()];
   await ask(first);
   await ask(second);
   writeTestConfig({});
-  expect((await pools()).unplaced).toHaveLength(1);
+  expect((await pool()).queue).toHaveLength(1);
   await look();
   expect(await sessionsOf(second)).toBe(1);
 });
@@ -243,11 +266,11 @@ test("a person starts what waits now, or drops it", async () => {
   await ask(third);
   const [one, other] = (await pool()).queue;
   const ref = ({ kind, change, id }: QueuedWorkRefDto): QueuedWorkRefDto => ({ kind, change, id });
-  await run(startNow(workspaceById(), ref(one!)));
+  await run(startNow(ref(one!)));
   expect(await pool()).toMatchObject({ active: 2, queue: [{ change: third.id }] });
   // A second click finds it gone, and starts nothing.
-  await expect(run(startNow(workspaceById(), ref(one!)))).rejects.toThrow("does not wait any more");
-  await run(drop(workspaceById(), ref(other!)));
+  await expect(run(startNow(ref(one!)))).rejects.toThrow("does not wait any more");
+  await run(drop(ref(other!)));
   expect((await pool()).queue).toEqual([]);
   expect(await sessionsOf(third)).toBe(0);
 });
@@ -271,7 +294,7 @@ test("a subagent over the limit is made, waits, and is awaited through its start
   const created = await run(
     createSubagent(change, { profile: REVIEWER, prompt: "Look", queue: true }, presence.launcher),
   );
-  expect(created).toMatchObject({ queued: { pool: "host", position: 1 }, presence: "detached" });
+  expect(created).toMatchObject({ queued: { pool: MACHINE, position: 1 }, presence: "detached" });
   expect(presence.launches(change)).toBe(0);
 
   // Waiting for a slot is not being lost.
@@ -282,7 +305,7 @@ test("a subagent over the limit is made, waits, and is awaited through its start
   const sent = await run(
     sendToSubagent(change, created.id, "And this", "orchestrator", undefined, presence.launcher, true),
   );
-  expect(sent).toMatchObject({ number: 2, queued: { pool: "host", position: 1 } });
+  expect(sent).toMatchObject({ number: 2, queued: { pool: MACHINE, position: 1 } });
 
   await end(first);
   await look();
@@ -314,7 +337,7 @@ test("a dropped subagent is closed with its message, which sending or opening st
   const [first, change] = [await aChange(), await aChange()];
   await ask(first);
   const created = await run(createSubagent(change, { profile: REVIEWER, queue: true }, presence.launcher));
-  await run(drop(workspaceById(), { kind: "subagent", change: change.id, id: created.id }));
+  await run(drop({ kind: "subagent", change: change.id, id: created.id }));
   const awaited = await run(awaitReady(change, { ids: [created.id], mode: "any", waitMs: 0 }));
   expect(awaited.status).toBe("lost");
   // The page's message opens it at once, full or not.
@@ -327,11 +350,17 @@ test("the routes answer the pools and act on what waits", async () => {
   const [first, second] = [await aChange(), await aChange()];
   await ask(first);
   await ask(second);
-  const read = (await (await callGuarded(poolsRoutes, "GET", "/api/pools")).json()) as PoolsResponseDto;
-  const { kind, change, id } = read.pools[0]!.queue[0]!;
-  const dropped = await callGuarded(poolsRoutes, "POST", "/api/pools/drop", { body: { kind, change, id } });
-  expect(await dropped.json()).toMatchObject({ pools: [{ active: 1, queue: [] }] });
-  const again = await callGuarded(poolsRoutes, "POST", "/api/pools/drop", { body: { kind, change, id } });
+  const read = (await (
+    await callGuarded(machinesRoutes, "GET", "/api/machines")
+  ).json()) as MachinesResponseDto;
+  const { kind, change, id } = poolIn(read).queue[0]!;
+  const dropped = await callGuarded(machinesRoutes, "POST", "/api/machines/queue/drop", {
+    body: { kind, change, id },
+  });
+  expect(await dropped.json()).toMatchObject({ machines: [{ pools: [{ active: 1, queue: [] }] }] });
+  const again = await callGuarded(machinesRoutes, "POST", "/api/machines/queue/drop", {
+    body: { kind, change, id },
+  });
   expect(again.status).toBe(400);
 });
 
@@ -341,10 +370,10 @@ test("a route starts what waits now", async () => {
   await ask(first);
   await ask(second);
   const { kind, change, id } = (await pool()).queue[0]!;
-  const started = await callGuarded(poolsRoutes, "POST", "/api/pools/start-now", {
+  const started = await callGuarded(machinesRoutes, "POST", "/api/machines/queue/start-now", {
     body: { kind, change, id },
   });
-  expect(await started.json()).toMatchObject({ pools: [{ active: 2, total: 2, queue: [] }] });
+  expect(await started.json()).toMatchObject({ machines: [{ pools: [{ active: 2, total: 2, queue: [] }] }] });
   expect(await sessionsOf(second)).toBe(1);
 });
 
@@ -377,11 +406,7 @@ test("sessions that cannot be read are not an empty pool: nothing starts, and wh
     isClosed: () => false,
     close: () => undefined,
   } as unknown as Parameters<typeof attachRemoteSessions>[2];
-  attachRemoteSessions(
-    id,
-    { name: "broken", labels: {}, protocol: 1, root: "/", cliDir: "/", api: "/" },
-    client,
-  );
+  attachRemoteSessions(id, { name: "broken", protocol: 1, root: "/", cliDir: "/", api: "/" }, client);
   try {
     await expect(look()).rejects.toThrow("could not be read");
     await expect(ask(first)).rejects.toThrow("could not be read");
@@ -412,12 +437,12 @@ test("what is being started cannot be dropped, and a close meanwhile closes it o
             ),
           ),
       };
-      const looking = yield* Effect.forkChild(Effect.flatten(dispatchIn(workspaceById(), slow)));
+      const looking = yield* Effect.forkChild(Effect.flatten(dispatch(slow)));
       yield* Deferred.await(opening);
-      const refused = yield* Effect.flip(drop(workspaceById(), { kind: "subagent", change: change.id, id }));
+      const refused = yield* Effect.flip(drop({ kind: "subagent", change: change.id, id }));
       expect(refused.message).toContain("being started");
       // Its slot is taken while it opens.
-      expect((yield* poolsOf(workspaceById())).pools[0]).toMatchObject({ total: 1, queue: [] });
+      expect(poolIn(yield* machinesNow)).toMatchObject({ total: 1, queue: [] });
       const closing = yield* Effect.forkChild(closeSubagent(change, id));
       yield* Deferred.succeed(goOn, undefined);
       yield* Fiber.join(looking);
@@ -447,27 +472,250 @@ test("a pool that only holds agents waiting for what it queues says so, once", a
     whileAwaiting(
       session.id,
       Effect.gen(function* () {
-        expect((yield* poolsOf(workspaceById())).pools[0]).toMatchObject({
+        expect(poolIn(yield* machinesNow)).toMatchObject({
           active: 0,
           total: 1,
           stuck: true,
         });
-        yield* Effect.flatten(dispatchIn(workspaceById(), starters));
-        yield* Effect.flatten(dispatchIn(workspaceById(), starters));
+        yield* Effect.flatten(dispatch(starters));
+        yield* Effect.flatten(dispatch(starters));
         // Asked for while it is stuck, the first answer says so already.
         const next = yield* createSubagent(change, { profile: REVIEWER, queue: true }, presence.launcher);
-        expect(next.queued).toEqual({ pool: "host", position: 2, stuck: true });
+        expect(next.queued).toEqual({ pool: MACHINE, position: 2, stuck: true });
         return yield* awaitReady(change, { ids: [id], mode: "any", waitMs: 0 });
       }),
     ),
   );
   expect(awaited).toMatchObject({
     status: "timeout",
-    subagents: [{ queued: { pool: "host", position: 1, stuck: true } }],
+    subagents: [{ queued: { pool: MACHINE, position: 1, stuck: true } }],
   });
   // Between two awaits the agent works for a moment: that is not another time.
   await look();
-  await run(whileAwaiting(session.id, Effect.flatten(dispatchIn(workspaceById(), starters))));
+  await run(whileAwaiting(session.id, Effect.flatten(dispatch(starters))));
   expect((await loggedKinds(change.id)).filter((kind) => kind === "pool.stuck")).toHaveLength(1);
   expect(presence.launches(change)).toBe(0);
+});
+
+test("a limit counts every workspace's work together, and the oldest starts first", async () => {
+  const workspaces = [
+    { id: "one", name: "One" },
+    { id: "two", name: "Two" },
+  ];
+  onThisMachine([{ name: "host", active: 1, total: 1 }], { workspaces });
+  const [first, second, third] = [
+    await aChange({ workspace: "one" }),
+    await aChange({ workspace: "two" }),
+    await aChange({ workspace: "one" }),
+  ];
+  for (const { id } of workspaces) {
+    const dir = join(workspaceDir(id), "scripts");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "long.script.md"), "---\nlabel: long\ntarget: new\n---\nsleep 600\n");
+  }
+  expect((await ask(first)).started).toBe(true);
+  expect((await ask(second)).queued?.position).toBe(1);
+  expect((await ask(third)).queued?.position).toBe(2);
+  expect((await pool()).workspaces).toEqual(["one", "two"]);
+  await end(first);
+  await look();
+  expect([await sessionsOf(second), await sessionsOf(third)]).toEqual([1, 0]);
+});
+
+test("two pools of one machine count apart, and what waits in one holds nothing up in the other", async () => {
+  onThisMachine([{ name: "agents" }, { name: "heavy", active: 1, total: 1 }], {
+    runsOn: ["local", "local/heavy"],
+  });
+  await writeScript("build", "sleep 600", "pool: local/heavy\n");
+  const change = await aChange();
+  expect((await ask(change, "build")).started).toBe(true);
+  expect((await ask(change, "build")).queued).toEqual({ pool: `${MACHINE}/heavy`, position: 1 });
+  expect((await ask(change)).started).toBe(true);
+  expect(await pool("heavy")).toMatchObject({ total: 1, queue: [{ label: "build" }] });
+  expect(await pool("agents")).toMatchObject({ total: 1, queue: [] });
+  // A pool that goes leaves its sessions in the machine's first.
+  onThisMachine([{ name: "agents" }]);
+  expect(await pool("agents")).toMatchObject({ total: 2 });
+});
+
+test("a workspace is refused in a pool it may not use, by name", async () => {
+  onThisMachine([{ name: "agents" }, { name: "heavy", active: 1 }]);
+  await writeScript("build", "sleep 600", "pool: local/heavy\n");
+  const change = await aChange();
+  await expect(ask(change, "build")).rejects.toThrow('may not use "local/heavy"');
+  onThisMachine([{ name: "agents", active: 1 }], { runsOn: [] });
+  await expect(ask(change)).rejects.toThrow("this workspace may use no machine");
+});
+
+test("a machine that is away keeps its sessions in the pool they are in", async () => {
+  const id = WorkerId.make("nas1");
+  writeTestConfig({
+    devices: [{ id, name: "nas", role: "worker", tokenHash: "x", createdAt: "2026-01-01T00:00:00Z" }],
+    machines: { [id]: { pools: [{ name: "agents" }, { name: "heavy", active: 1, total: 1 }] } },
+  });
+  const change = await aChange();
+  await ask(change);
+  const [here] = (await listSessions()).filter((session) => session.alive);
+  const sessions = {
+    list: () =>
+      Promise.resolve([{ ...here!, id: "far-session", metadata: { ...here!.metadata, pool: "heavy" } }]),
+    isClosed: () => false,
+    close: () => undefined,
+  } as unknown as Parameters<typeof attachRemoteSessions>[2];
+  attachRemoteSessions(id, { name: "nas", protocol: 1, root: "/", cliDir: "/", api: "/" }, sessions);
+  try {
+    const nas = (await machines()).machines.find((one) => one.id === id);
+    expect(nas).toMatchObject({ connected: false, pools: [{ total: 0 }, { name: "heavy", total: 1 }] });
+  } finally {
+    detachRemoteSessions(id, sessions);
+  }
+});
+
+test("what another Corvi holds on this machine counts, and the last place goes to one of the two", async () => {
+  // This machine runs sessions for another Corvi, which holds the one place.
+  await mkdir(servingStateDir(), { recursive: true });
+  const pairing = pairingFile(servingStateDir());
+  await writeFile(pairing, JSON.stringify({ url: "https://desk.example", token: "t" }));
+  const theirs = (active: number): Promise<PoolsAnswered> =>
+    sharePools("desk", { held: { host: { active, total: active } } });
+  try {
+    limits(1, 4);
+    await runEffect(sharePoolsNow);
+    // The machine has this Corvi's limits now.
+    expect((await theirs(1)).pools).toEqual([{ name: "host", active: 1, total: 4 }]);
+    const change = await aChange();
+    expect(await ask(change)).toMatchObject({ started: false });
+    expect(await pool()).toMatchObject({
+      active: 1,
+      total: 1,
+      elsewhere: { active: 1, total: 1 },
+      sessions: [],
+    });
+    await look();
+    expect(await sessionsOf(change)).toBe(0);
+
+    await theirs(0);
+    await look();
+    await waitFor("it to run", async () => (await sessionsOf(change)) === 1);
+    // And theirs is refused the place while ours runs.
+    await runEffect(sharePoolsNow);
+    expect((await sharePools("desk", { held: {}, take: "host" })).taken).toBe(false);
+
+    // Changed by the other, the limit is changed here.
+    await sharePools("desk", { held: {}, pools: [{ name: "host", active: 3 }] });
+    await runEffect(sharePoolsNow);
+    expect(await pool()).toMatchObject({ activeLimit: 3 });
+    expect((await pool()).totalLimit).toBeUndefined();
+
+    // Changed in both places, by hand in the file here: this is the machine's own Corvi, so its stands.
+    await sharePools("desk", { held: {}, pools: [{ name: "host", active: 9 }] });
+    limits(2, 4);
+    await runEffect(sharePoolsNow);
+    expect(await pool()).toMatchObject({ activeLimit: 2, totalLimit: 4 });
+    expect((await theirs(0)).pools).toEqual([{ name: "host", active: 2, total: 4 }]);
+  } finally {
+    await rm(pairing, { force: true });
+  }
+});
+
+test("a count begun before a place was taken does not give it away again", async () => {
+  await mkdir(servingStateDir(), { recursive: true });
+  const pairing = pairingFile(servingStateDir());
+  await writeFile(pairing, JSON.stringify({ url: "https://desk.example", token: "t" }));
+  // A machine whose first list takes as long as the test says.
+  const id = WorkerId.make("slow");
+  const asked = Promise.withResolvers<void>();
+  const goOn = Promise.withResolvers<void>();
+  let first = true;
+  const client = {
+    list: async () => {
+      if (!first) return [];
+      first = false;
+      asked.resolve();
+      await goOn.promise;
+      return [];
+    },
+    isClosed: () => false,
+    close: () => undefined,
+  } as unknown as Parameters<typeof attachRemoteSessions>[2];
+  try {
+    limits(1, 4);
+    await runEffect(sharePoolsNow);
+    attachRemoteSessions(id, { name: "slow", protocol: 1, root: "/", cliDir: "/", api: "/" }, client);
+    const counted = runEffect(sharePoolsNow);
+    await asked.promise;
+    const change = await aChange();
+    const started = ask(change);
+    // Time to take the place, were it free to.
+    await Promise.race([started, new Promise((resolve) => setTimeout(resolve, 1_500))]);
+    goOn.resolve();
+    await counted;
+    expect(await started).toMatchObject({ started: true });
+    expect((await sharePools("desk", { held: {}, take: "host" })).taken).toBe(false);
+  } finally {
+    goOn.resolve();
+    detachRemoteSessions(id, client);
+    await rm(pairing, { force: true });
+  }
+});
+
+test.each([
+  ["a limit", { active: 1 }],
+  ["no limit", {}],
+])("work for a machine that is away waits, with the reason (%s)", async (_, limit) => {
+  writeTestConfig({
+    devices: [{ id: "nas1", name: "nas", role: "worker", tokenHash: "x", createdAt: "2026-01-01T00:00:00Z" }],
+    machines: { nas1: { pools: [{ name: "nas", ...limit }] } },
+    runsOn: ["local", "nas"],
+  });
+  await writeScript("there", "sleep 600", "pool: nas\n");
+  const change = await aChange();
+  const problem = '"nas" cannot be reached now';
+  expect(await ask(change, "there")).toMatchObject({
+    started: false,
+    queued: { pool: "nas", position: 1, problem },
+  });
+  const subagent = await run(
+    createSubagent(change, { profile: REVIEWER, queue: true, runner: { pool: "nas" } }, presence.launcher),
+  );
+  expect(subagent).toMatchObject({ queued: { pool: "nas", position: 2, problem } });
+  await look();
+  const nas = (await machines()).machines.find((one) => one.name === "nas");
+  expect(nas?.pools[0]).toMatchObject({ stuck: false, queue: [{ problem }, { problem }] });
+  expect([await sessionsOf(change), presence.launches(change)]).toEqual([0, 0]);
+  // An agent that can never run on another machine is refused, not kept waiting for it.
+  const never = admit(
+    change,
+    { runner: { pool: "nas" }, agentOn: "only-here" },
+    () => Effect.succeed("started"),
+    () => Effect.succeed("waits"),
+  );
+  await expect(runEffect(never)).rejects.toThrow("cannot give them to another machine");
+  // What is asked for here goes on meanwhile.
+  expect(await ask(change)).toMatchObject({ started: true });
+});
+
+test("a workspace without a list of its own keeps none when a pool or a machine goes", async () => {
+  const mac = { id: "mac1", name: "mac", role: "worker", tokenHash: "x", createdAt: "2026-01-01T00:00:00Z" };
+  writeTestConfig({
+    devices: [mac],
+    machines: { mac1: { pools: [{ name: "agents" }, { name: "heavy" }] } },
+    runsOn: ["local", "mac1/heavy"],
+    workspaces: [
+      { id: "follows", name: "Follows" },
+      { id: "own", name: "Own", settings: { runsOn: ["mac1/heavy"] } },
+    ],
+  });
+  const lists = (): unknown => {
+    const file = readFileSync();
+    return [file.runsOn, ...(file.workspaces ?? []).map((one) => one.settings?.runsOn)];
+  };
+  await runEffect(setMachinePools("mac1", [{ name: "agents" }]));
+  expect(lists()).toEqual([["local", "mac1"], undefined, ["mac1"]]);
+  // Chosen for it alone, it has its own.
+  await runEffect(setMachineWorkspaces("mac1", ["own"]));
+  expect(lists()).toEqual([["local", "mac1"], ["local"], ["mac1"]]);
+  await runEffect(setMachineWorkspaces("mac1", ["own", "follows"]));
+  await runEffect(forgetMachine({ id: WorkerId.make("mac1"), name: "mac" }));
+  expect(lists()).toEqual([["local"], ["local"], []]);
 });

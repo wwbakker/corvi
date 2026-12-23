@@ -14,7 +14,7 @@ import {
   PowerIcon,
   RefreshIcon,
   UpdateIcon,
-  WorkersIcon,
+  MachinesIcon,
 } from "./ui/icons.tsx";
 import { byWorkOrder, IDEATION, isFinished, isIdeation, type ChangeSummary } from "../domain/change.ts";
 import type { TerminalWindow } from "../domain/terminal.ts";
@@ -89,8 +89,8 @@ export function Sidebar({
   openQuestions,
   onEvents,
   events,
-  onWorkers,
-  workers,
+  onMachines,
+  machines,
   onNewFeedback,
   newFeedbackOpen,
   newFeedbackBlocked,
@@ -150,10 +150,10 @@ export function Sidebar({
   onEvents: () => void;
   /** Whether the Events page is the one open. */
   events: boolean;
-  /** The core's own Workers page: what runs now, and what waits for a slot. */
-  onWorkers: () => void;
-  /** Whether the Workers page is the one open. */
-  workers: boolean;
+  /** The core's own Machines page: where work runs, what runs now, and what waits for a slot. */
+  onMachines: () => void;
+  /** Whether the Machines page is the one open. */
+  machines: boolean;
   /** Write a feedback entry in a dialog, without leaving the screen that is open. */
   onNewFeedback: () => void;
   /** Whether that dialog is open. */
@@ -216,7 +216,7 @@ export function Sidebar({
   const feedbackRef = useRef<HTMLButtonElement>(null);
   const questionsRef = useRef<HTMLButtonElement>(null);
   const eventsRef = useRef<HTMLButtonElement>(null);
-  const workersRef = useRef<HTMLButtonElement>(null);
+  const machinesRef = useRef<HTMLButtonElement>(null);
   const pageRefs = useRef(new Map<string, HTMLButtonElement>());
   const settingsRef = useRef<HTMLButtonElement>(null);
   const newFeedbackRef = useRef<HTMLButtonElement>(null);
@@ -374,7 +374,7 @@ export function Sidebar({
       { kind: "target", element: feedbackRef.current, align: "rail" },
       { kind: "target", element: questionsRef.current, align: "rail" },
       { kind: "target", element: eventsRef.current, align: "rail" },
-      { kind: "target", element: workersRef.current, align: "rail" },
+      { kind: "target", element: machinesRef.current, align: "rail" },
     ],
     () => railRef.current,
   );
@@ -415,7 +415,7 @@ export function Sidebar({
           feedback ||
           questions ||
           events ||
-          workers ||
+          machines ||
           settings ||
           wizard
             ? "entry"
@@ -560,11 +560,11 @@ export function Sidebar({
         </span>
         <span className="label">Events</span>
       </button>
-      <button ref={workersRef} className={`entry${workers ? " current" : ""}`} onClick={onWorkers}>
+      <button ref={machinesRef} className={`entry${machines ? " current" : ""}`} onClick={onMachines}>
         <span className="ic" aria-hidden="true">
-          <WorkersIcon title="workers" />
+          <MachinesIcon title="machines" />
         </span>
-        <span className="label">Workers</span>
+        <span className="label">Machines</span>
       </button>
 
       {/* At the bottom of the column, not below the list: it is where you go once in a while,

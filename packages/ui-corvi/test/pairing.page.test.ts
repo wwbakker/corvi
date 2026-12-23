@@ -211,7 +211,7 @@ test.skipIf(!usable)(
     const page = await openDevices(api);
     const row = page.locator("tr", { hasText: "mac" });
     await row.waitFor();
-    expect(await row.innerText()).toContain("a worker");
+    expect(await row.innerText()).toContain("runs sessions, see Machines");
 
     await row.getByRole("button", { name: "Revoke", exact: true }).click();
     expect((await row.getByRole("alert").innerText()).replace(/\s+/g, " ")).toContain(

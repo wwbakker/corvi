@@ -13,10 +13,9 @@ import {
   type BuiltImagesDto,
   type ContainerProfileChoiceDto,
   type RunnerChoicesDto,
-  type WorkerInfoDto,
-  type WorkersResponseDto,
 } from "@corvi/contracts/runners";
-import type { PoolsResponseDto } from "@corvi/contracts/pools";
+import type { MachinesResponseDto, MachineStatusDto } from "@corvi/contracts/machines";
+import type { PoolStatusDto } from "@corvi/contracts/pools";
 import type { EventLogPageDto } from "@corvi/contracts/event-log";
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
 import type { PromptSummaryDto, ScriptSummaryDto } from "@corvi/contracts/scripts-and-prompts";
@@ -87,7 +86,6 @@ const window: TerminalWindowDto = {
   activePane: WINDOW.pane,
 };
 
-/** This machine's worker on a machine with no container runtime: the host backend alone. */
 /** The built-in container profile, as a picker lists it. */
 export const DEFAULT_CONTAINER_CHOICE: ContainerProfileChoiceDto = {
   reference: "default",
@@ -97,17 +95,31 @@ export const DEFAULT_CONTAINER_CHOICE: ContainerProfileChoiceDto = {
   names: ["default", "builtin:default"],
 };
 
-export const LOCAL_WORKER_INFO: WorkerInfoDto = {
+/** A pool with nothing in it and no limits, open to the one workspace. */
+export const poolOf = (machine: string, name: string, more: Partial<PoolStatusDto> = {}): PoolStatusDto => ({
+  name,
+  reference: `${machine}/${name}`,
+  workspaces: ["default"],
+  active: 0,
+  total: 0,
+  sessions: [],
+  queue: [],
+  stuck: false,
+  ...more,
+});
+
+/** The server's own machine, with no container runtime. */
+export const LOCAL_MACHINE: MachineStatusDto = {
   id: WorkerId.make("local"),
-  name: "local",
+  name: "desk",
   local: true,
   connected: true,
-  labels: { os: "linux" },
   backends: ["host"],
   harnesses: ["pi"],
   sessions: 1,
   protocol: 2,
   differences: [],
+  pools: [poolOf("local", "desk")],
 };
 
 /** The windows the change's terminal answers with after a window action (choosing one). */
@@ -117,6 +129,7 @@ export const WINDOWS: readonly TerminalWindowDto[] = [window];
  * extension there is to enable with the settings it declares. */
 export const settings: SettingsView = {
   path: "/home/me/.config/corvi/config.json",
+  machineName: "desk",
   file: { migrations: ["2026-01-01-done"] },
   effective: {
     changesRoot: "/home/me/corvi/changes",
@@ -146,7 +159,8 @@ export const settings: SettingsView = {
     },
     disabledHarnesses: [],
     runner: {},
-    pools: [],
+    runsOn: ["local"],
+    machines: {},
     poolCooldownSeconds: 60,
     containerVariables: {},
     env: {},
@@ -418,13 +432,12 @@ export const answers: Readonly<Record<string, unknown>> = {
   "/api/pages": { pages: [] } satisfies PagesResponseDto,
   "/api/terminals": { [CHANGE.id]: [window] } satisfies TerminalsResponseDto,
   "/api/terminals/host": { running: false, identity: null, stale: [] } satisfies HostStatusDto,
-  "/api/pools": { workspace: "default", pools: [], unplaced: [] } satisfies PoolsResponseDto,
-  "/api/workers": { workers: [LOCAL_WORKER_INFO] } satisfies WorkersResponseDto,
-  "/api/workers/images": { images: [] } satisfies BuiltImagesDto,
+  "/api/machines": { machines: [LOCAL_MACHINE], unplaced: [] } satisfies MachinesResponseDto,
+  "/api/container-images": { images: [] } satisfies BuiltImagesDto,
   [`/api/changes/${CHANGE.id}/runner`]: {
-    target: {},
+    target: { pool: "local/desk" },
     containers: [DEFAULT_CONTAINER_CHOICE],
-    workers: [LOCAL_WORKER_INFO],
+    pools: [{ reference: "local/desk", label: "desk", local: true, connected: true, containers: false }],
   } satisfies RunnerChoicesDto,
   "/api/container-profiles": { containers: [DEFAULT_CONTAINER_CHOICE] },
   "/api/remotes/availability": {

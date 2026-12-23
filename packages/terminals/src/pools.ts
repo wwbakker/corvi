@@ -1,51 +1,9 @@
 /**
- * Worker pools: which pool a session is in, what it holds there, and whether more may start. Pure:
- * the server reads the sessions and the settings, and acts on the answer.
- *
- * Nothing about a pool is stored. A session's pool follows from where it runs, so an edited setting
- * applies to the sessions already there, and a restart has nothing to restore.
+ * What a session holds of the pool it is in. Pure: the server reads the sessions and acts on the
+ * answer. Which pool that is, and whether more may start in it, is `./machines.ts`.
  */
-import type { PoolSessionKind, WorkerPoolDto } from "@corvi/contracts/pools";
-import { DEFAULT_CONTAINER_PROFILE, type PlacementDto, type WorkerInfoDto } from "@corvi/contracts/runners";
-
-import { matchesSelector } from "./placement.ts";
-
-/** A pool with its container reference resolved to the profile's key, which is what a placement
- * names. A reference no usable file answers stays as written, and matches nothing. */
-export type ResolvedPool = WorkerPoolDto;
-
-const matchesWorker = (
-  pool: ResolvedPool,
-  worker: PlacementDto["worker"],
-  workers: readonly WorkerInfoDto[],
-): boolean => {
-  const { target } = pool;
-  const info = workers.find((one) => one.id === worker);
-  if (target.worker !== undefined) return worker === target.worker || info?.name === target.worker;
-  if (target.selector !== undefined) return info !== undefined && matchesSelector(info, target.selector);
-  return info?.local === true;
-};
-
-/** Whether a session placed there is one of the pool's. */
-export const inPool = (
-  pool: ResolvedPool,
-  placement: PlacementDto,
-  workers: readonly WorkerInfoDto[],
-): boolean => {
-  const { backend, container } = pool.target;
-  if (container !== undefined) {
-    if (placement.backend !== "container") return false;
-    if ((placement.container ?? DEFAULT_CONTAINER_PROFILE) !== container) return false;
-  } else if (backend !== undefined && placement.backend !== backend) return false;
-  return matchesWorker(pool, placement.worker, workers);
-};
-
-/** The pool a session placed there is in: the first of the list that matches. */
-export const poolOf = (
-  pools: readonly ResolvedPool[],
-  placement: PlacementDto,
-  workers: readonly WorkerInfoDto[],
-): ResolvedPool | undefined => pools.find((pool) => inPool(pool, placement, workers));
+import type { PoolSessionKind } from "@corvi/contracts/pools";
+import type { PlacementDto } from "@corvi/contracts/runners";
 
 /** What was read about one live session. */
 export type SessionFacts = {
@@ -91,13 +49,3 @@ export const loadOf = (held: readonly SlotsHeld[]): PoolLoad => ({
   active: held.filter((one) => one.active).length,
   total: held.filter((one) => one.total).length,
 });
-
-/** Whether one more session may start: a pool is under both its limits, and what starts takes a slot
- * of each. */
-export const hasRoom = (pool: Pick<WorkerPoolDto, "active" | "total">, load: PoolLoad): boolean =>
-  load.active < pool.active && load.total < pool.total;
-
-/** Whether a pool cannot move by itself: something waits, every place is taken, and nothing in it
- * works. Agents that wait for their own queued subagents fill it like this, and so do idle ones. */
-export const isStuck = (pool: Pick<WorkerPoolDto, "total">, load: PoolLoad, waiting: number): boolean =>
-  waiting > 0 && load.active === 0 && load.total >= pool.total;

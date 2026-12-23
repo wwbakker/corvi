@@ -376,14 +376,22 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
-    // The Workers page: the workspace's pools (the fixture has none, so what that means) and the
-    // workers, of which the fixture's own is not running and is described as it will be.
-    name: "workers",
-    route: "/workers",
-    ready: ".workers-page",
+    // The Machines page: a card per machine with its pools; the fixture has only its own.
+    name: "machines",
+    route: "/machines",
+    ready: ".machines-page",
     setup: async (page: Page): Promise<void> => {
-      await page.waitForSelector(".workers-page .worker");
-      await page.waitForSelector(".workspace-pools .pool, .workspace-pools .hint button.link");
+      await page.waitForSelector(".machines-page .machine .pool");
+    },
+  },
+  {
+    // The dialog that adds one, once it knows what there is to add.
+    name: "machines-add",
+    route: "/machines",
+    ready: ".machines-page",
+    setup: async (page: Page): Promise<void> => {
+      await page.getByRole("button", { name: "Add a machine" }).click();
+      await page.waitForSelector(".add-machine-dialog .addable-machines");
     },
   },
   {
@@ -675,17 +683,16 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
-    // The pools, where terminals run (with the container profile files there are), and the values of
-    // the variables those profiles name: the Workers section of Settings.
-    name: "settings-workers",
+    // The machines and pools a scope uses, and whether in a container: the Runs on section of Settings.
+    name: "settings-runs-on",
     route: "/settings",
     ready: ".settings-tree",
     setup: async (page: Page): Promise<void> => {
       await page
         .locator(".settings-tree .node")
-        .filter({ hasText: /^Workers$/ })
+        .filter({ hasText: /^Runs on$/ })
         .click();
-      await page.waitForSelector(".form [aria-label='Pools']");
+      await page.waitForSelector(".form .runs-on li");
     },
   },
   {
@@ -697,7 +704,7 @@ export const SURFACES: readonly Surface[] = [
     setup: async (page: Page): Promise<void> => {
       await page.locator(".change-tabs button.window-tab.new").click();
       await page.waitForSelector(".new-terminal-dialog[open]");
-      await page.waitForSelector("[aria-label='where the terminal runs']");
+      await page.waitForSelector("[aria-label='directly or in a container']");
     },
   },
 ];

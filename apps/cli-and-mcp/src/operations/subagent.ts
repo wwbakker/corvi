@@ -120,7 +120,7 @@ const statusLine = (surface: Surface, status: SubagentAwaitStatusDto): string =>
   const state =
     status.queuedAt !== undefined
       ? status.queued === undefined
-        ? `waits for a slot of its worker pool since ${status.queuedAt}`
+        ? `waits for a slot of its pool since ${status.queuedAt}`
         : `${queuedText(status.queued)} (asked ${status.queuedAt})`
       : status.interrupted
         ? `interrupted${turn}: ${
@@ -329,7 +329,7 @@ export const subagentCreate = operation({
   cliPath: ["subagent", "create"],
   audience: { agent: "subagent" },
   summary:
-    "create a subagent from a profile, open it and send the first message; it waits when its worker pool is full",
+    "create a subagent from a profile, open it and send the first message; it waits when its pool is full",
   scope: "change",
   parameters: Schema.Struct({
     profile: Schema.NonEmptyString.annotate({

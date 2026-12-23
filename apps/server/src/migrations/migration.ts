@@ -17,6 +17,11 @@ export type Migration = {
   /** `<date>-<name>`, also the file's name. Recorded in the config file, so it never changes. */
   readonly id: string;
   /** Convert what is on disk, and answer the config file as it is to be written. Throws when it
-   * could not be done and is worth trying again; safe to run a second time. */
-  readonly run: (config: ConfigFile, places: Places) => ConfigFile;
+   * could not be done and is worth trying again; safe to run a second time. `report` says what has no
+   * equal and was left as it is, for the Events page: a title and a sentence of detail. */
+  readonly run: (
+    config: ConfigFile,
+    places: Places,
+    report: (title: string, detail: string) => void,
+  ) => ConfigFile;
 };

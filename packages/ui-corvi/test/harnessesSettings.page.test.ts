@@ -139,7 +139,7 @@ test.skipIf(!usable)(
     expect(await page.locator("[aria-label='harnesses']").innerText()).toContain(
       "Pi is turned off in Settings › Harnesses, so Claude Code is the default.",
     );
-    // Turning the last one back on at Global drops the key: none off is the default.
+    // Turning the last one back on at this machine drops the key: none off is the default.
     await checkbox(page, "Pi").check();
     await page.getByRole("button", { name: "Save" }).click();
     await until(async () => file().disabledHarnesses, undefined);
@@ -148,7 +148,7 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a workspace turns a harness off for itself, and 'use Global's' takes Global's list again",
+  "a workspace turns a harness off for itself, and 'use this machine's' takes this machine's list again",
   async () => {
     const { page, file } = await openHarnesses();
     await scopeTab(page, "Alpha").click();
@@ -156,7 +156,7 @@ test.skipIf(!usable)(
     await checkbox(page, "Claude Code").uncheck();
     await page.getByRole("button", { name: "Save" }).click();
     await until(async () => file().workspaces?.[0]?.settings?.disabledHarnesses, ["claude"]);
-    // Global is untouched: the workspace's list replaces it only there.
+    // this machine is untouched: the workspace's list replaces it only there.
     expect(file().disabledHarnesses).toBeUndefined();
     expect(
       fake().requests.some(
@@ -164,7 +164,7 @@ test.skipIf(!usable)(
       ),
     ).toBe(true);
 
-    await page.getByRole("button", { name: "use Global's" }).click();
+    await page.getByRole("button", { name: "use this machine's" }).click();
     await page.getByRole("button", { name: "Save" }).click();
     await until(async () => file().workspaces?.[0]?.settings?.disabledHarnesses, undefined);
     expect(await checkbox(page, "Claude Code").isChecked()).toBe(true);
@@ -173,7 +173,7 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a workspace not saved yet shows Global's harnesses, and asks about none of its own",
+  "a workspace not saved yet shows this machine's harnesses, and asks about none of its own",
   async () => {
     const { page } = await openHarnesses({
       ...settings.file,
@@ -181,7 +181,7 @@ test.skipIf(!usable)(
       workspaces: [ALPHA, BETA],
     });
     await scopeTab(page, "Beta").click();
-    // Global's list, inherited: Claude Code is off here too until the workspace says otherwise.
+    // this machine's list, inherited: Claude Code is off here too until the workspace says otherwise.
     await checkbox(page, "Claude Code").waitFor({ timeout: budget(10_000) });
     expect(await checkbox(page, "Claude Code").isChecked()).toBe(false);
     expect(await checkbox(page, "Pi (default)").isChecked()).toBe(true);
@@ -213,7 +213,7 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "Harness profile defaults on a workspace not saved yet offers Global's profiles, and asks about none of its own",
+  "Harness profile defaults on a workspace not saved yet offers this machine's profiles, and asks about none of its own",
   async () => {
     const view = { ...settings, file: { ...settings.file, workspaces: [ALPHA, BETA] } };
     view.effective = { ...settings.effective, workspaces: [ALPHA] };
@@ -237,7 +237,7 @@ test.skipIf(!usable)(
       .waitFor({ state: "attached", timeout: budget(10_000) });
     const before = asked();
     await scopeTab(page, "Beta").click();
-    // Beta's own answer, not Global's left over: the section asks again when the scope changes.
+    // Beta's own answer, not this machine's left over: the section asks again when the scope changes.
     await until(async () => asked() > before, true);
     // The request is counted when it arrives, before it is answered: wait for the answer, which
     // turns both selects on (a workspace the server refused would leave them off).
@@ -246,7 +246,7 @@ test.skipIf(!usable)(
     const subagents = page.getByLabel("New subagents");
     await until(async () => !(await shell.isDisabled()) && !(await subagents.isDisabled()), true);
     // The select turns on before its options are in when an answer lands between two asks: wait for
-    // Global's profiles, as above, rather than count them at once.
+    // this machine's profiles, as above, rather than count them at once.
     await shell
       .locator("option", { hasText: "Bare Pi" })
       .waitFor({ state: "attached", timeout: budget(10_000) });

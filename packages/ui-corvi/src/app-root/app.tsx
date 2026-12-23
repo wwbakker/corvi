@@ -48,7 +48,7 @@ import { applyStoredMonoFont, loadSymbolsFont } from "./monoFont.ts";
 import { applyInterfaceSize, interfaceSize, useInterfaceSizeChords, useSteppedSize } from "./textSize.ts";
 import { ConfigurationPage } from "../config-files/ConfigurationPage.tsx";
 import { FeedbackPage } from "../feedback/FeedbackPage.tsx";
-import { WorkersPage } from "../workers/WorkersPage.tsx";
+import { MachinesPage } from "../machines/MachinesPage.tsx";
 import { NewFeedbackDialog } from "../feedback/NewFeedbackDialog.tsx";
 import { EventLogPage } from "../event-log/EventLogPage.tsx";
 import { QuestionsPage } from "../questions/QuestionsPage.tsx";
@@ -652,8 +652,8 @@ function App(): JSX.Element {
         questions={view.name === "questions"}
         onEvents={() => setView({ name: "events" })}
         events={view.name === "events"}
-        onWorkers={() => setView({ name: "workers" })}
-        workers={view.name === "workers"}
+        onMachines={() => setView({ name: "machines" })}
+        machines={view.name === "machines"}
         openQuestions={openQuestions}
         onNewFeedback={() => {
           // The narrow window's drawer closes behind a modal, as it does for a page: its own
@@ -800,12 +800,13 @@ function App(): JSX.Element {
               />
             </WorkspaceSourceContext.Provider>
           )}
-          {view.name === "workers" && (
-            <WorkersPage
-              workspaces={workspace === undefined ? workspaces : [workspace]}
+          {view.name === "machines" && (
+            <MachinesPage
+              workspaces={workspaces}
+              chosen={workspace}
               onOpenWindow={openWindow}
               onOpenChange={(source, id) => setView({ name: "change", source, id, page: "plan" })}
-              onSettings={() => setView({ name: "settings", section: "workers" })}
+              onSettings={() => setView({ name: "settings", section: "runs-on" })}
             />
           )}
           {view.name === "settings" && (
@@ -813,7 +814,7 @@ function App(): JSX.Element {
               section={view.section}
               onGuard={onGuard}
               onConfiguration={() => setView({ name: "configuration" })}
-              onWorkers={() => setView({ name: "workers" })}
+              onMachines={() => setView({ name: "machines" })}
               onSaved={() => {
                 // A save may have toggled an extension's enablement, which the workspaces carry
                 // and the sidebar's pages answer to — both are asked again — and it may have

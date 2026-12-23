@@ -145,16 +145,19 @@ works by hand — it keeps its place and history — and 'workflow on' picks it 
   },
   { name: "workspace", title: "configured local and remote workspaces" },
   {
-    name: "worker",
+    name: "machine",
     title: "where a change's terminals, scripts and subagents can run",
-    notes: `A worker holds sessions; the one on this machine is "local". Each has the host backend, and
-the container backend while docker or podman answers there. A script run and a subagent are placed
-with --backend host|container, --container <profile> and --worker <name>, over what the change and
-the settings say. A session that cannot run where it was asked is refused, never run elsewhere.
+    notes: `Work runs in a pool of a machine: this one ("local"), or another that was added. A script run and
+a subagent are placed with --on <machine>/<pool> (or <machine>, for its first pool), and with
+--backend host|container and --container <profile>, over what the change and the workspace say. What
+cannot run where it was asked is refused, never run elsewhere: a workspace uses only its own pools.
 A container is an environment, not a sandbox: the agent in it has the change's files and your login.
-A workspace may have worker pools, which limit how many sessions work and are open at once. When the
-pool is full, 'script run' (of a script that starts a window) and 'subagent create', 'send' and
-'open' say that the work waits; it starts by itself, oldest first. 'worker pools' shows the queue.`,
+A pool may limit how many sessions work and are open at once, whatever workspace they are for. When it
+is full, or its machine is away, 'script run' (of a script that starts a window) and 'subagent create',
+'send' and 'open' say that the work waits; it starts by itself, oldest first. 'machine list' shows the pools and their queues.
+'corvi machine join <address> <code>' adds the machine it is run on to another Corvi: that one's Machines page
+shows the command. 'corvi machine join' alone starts it again with this shell's PATH, and 'corvi machine leave'
+ends it.`,
   },
   { name: "setup", title: "the reusable workflow template and workflow step files" },
   { name: "events", title: "what happened: agents, terminals, changes, workflows, questions and feedback" },

@@ -63,10 +63,12 @@ test("a window that cannot run where it was asked is refused with the reason, an
   const before = (await (await fetch(`${url}/api/changes/${CHANGE}/terminal/windows`)).json()) as unknown[];
   const refused = await post(`/api/changes/${CHANGE}/terminal/windows`, {
     action: "new",
-    runner: { worker: "nowhere" },
+    runner: { pool: "nowhere" },
   });
   expect(refused.status).toBe(400);
-  expect(((await refused.json()) as { error: string }).error).toContain('there is no worker "nowhere"');
+  expect(((await refused.json()) as { error: string }).error).toContain(
+    'there is no machine or pool "nowhere"',
+  );
   const after = (await (await fetch(`${url}/api/changes/${CHANGE}/terminal/windows`)).json()) as unknown[];
   expect(after).toHaveLength(before.length);
 }, 60_000);

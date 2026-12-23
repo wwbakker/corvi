@@ -4,12 +4,12 @@ import { makeCorviClient } from "@corvi/client";
 
 import { MCP_SURFACE } from "../src/mcp/tools.ts";
 import { scriptRun } from "../src/operations/scriptsAndPrompts.ts";
-import { workerPools } from "../src/operations/setup.ts";
+import { machineList } from "../src/operations/setup.ts";
 import { subagentAwait, subagentSend } from "../src/operations/subagent.ts";
 import type { OperationContext } from "../src/operations/types.ts";
 
 /**
- * What an agent is told of work that waits for a slot of its worker pool, and what it says of itself
+ * What an agent is told of work that waits for a slot of its pool, and what it says of itself
  * when it asks: the server's answers are fixed here, so the text and the requests are the operations'.
  */
 type Sent = { readonly url: string; readonly body: unknown; readonly session: string | null };
@@ -89,56 +89,82 @@ test("an await names the session that waits, and says which subagents have not s
   });
   const { human } = await subagentAwait.run(context, { waitSeconds: 0 });
   expect(sent[0]?.session).toBe("w-7");
-  expect(human).toContain("rev-1: waits for a slot of its worker pool since 2026-01-01T00:00:00Z");
+  expect(human).toContain("rev-1: waits for a slot of its pool since 2026-01-01T00:00:00Z");
   expect(human).not.toContain("window closed");
 });
 
-test("the pools of the change's own workspace, with what holds them and what cannot start", async () => {
-  const { context, sent } = contextAnswering({
-    "/changes/c-1": { id: "c-1", branch: "c-1", workspace: "client", createdAt: "2026-01-01T00:00:00Z" },
-    "/pools": {
-      workspace: "client",
-      pools: [
-        {
-          name: "host",
-          target: { backend: "host" },
-          activeLimit: 1,
-          totalLimit: 3,
-          active: 1,
-          total: 1,
-          sessions: [
-            {
-              id: "w-1",
-              kind: "run",
-              change: "c-1",
-              window: "w-1",
-              label: "checks",
-              worker: "local",
-              active: true,
-            },
-          ],
-          stuck: false,
-          queue: [
-            {
-              kind: "subagent",
-              id: "rev-1",
-              change: "c-1",
-              label: "Reviewer",
-              queuedAt: "2026-01-01T00:00:00Z",
-              problem: "its worker is away",
-            },
-          ],
-        },
-      ],
-      unplaced: [],
+/** This machine, with these pools. */
+const machinesWith = (pools: readonly unknown[]): unknown => ({
+  machines: [
+    {
+      id: "local",
+      name: "desk",
+      local: true,
+      connected: true,
+      backends: ["host"],
+      harnesses: [],
+      sessions: 1,
+      differences: [],
+      pools,
     },
+  ],
+  unplaced: [],
+});
+
+test("the machines and their pools, with what holds them and what cannot start", async () => {
+  const { context, sent } = contextAnswering({
+    "/machines": machinesWith([
+      {
+        name: "agents",
+        reference: "local/agents",
+        workspaces: ["client"],
+        activeLimit: 1,
+        totalLimit: 3,
+        active: 1,
+        total: 1,
+        sessions: [
+          {
+            id: "w-1",
+            kind: "run",
+            change: "c-1",
+            window: "w-1",
+            label: "checks",
+            worker: "local",
+            active: true,
+          },
+        ],
+        stuck: false,
+        queue: [
+          {
+            kind: "subagent",
+            id: "rev-1",
+            change: "c-1",
+            label: "Reviewer",
+            queuedAt: "2026-01-01T00:00:00Z",
+            problem: "its machine is away",
+          },
+        ],
+      },
+      {
+        name: "free",
+        reference: "local/free",
+        workspaces: [],
+        active: 0,
+        total: 2,
+        sessions: [],
+        stuck: false,
+        queue: [],
+      },
+    ]),
   });
-  const { human } = await workerPools.run(context, {});
-  expect(sent.at(-1)?.url).toBe("/api/pools?workspace=client");
+  const { human } = await machineList.run(context, {});
+  expect(sent.at(-1)?.url).toBe("/api/machines");
   expect(human.split("\n")).toEqual([
-    "host\t1 of 1 working, 1 of 3 open, 1 waiting",
-    "  working\trun\tc-1\tchecks",
-    "  waiting\tsubagent\tc-1\tReviewer\tsince 2026-01-01T00:00:00Z\tcannot start: its worker is away",
+    "desk (this machine)\tconnected",
+    "  agents\t1 of 1 working, 1 of 3 open, 1 waiting",
+    "    working\trun\tc-1\tchecks",
+    "    waiting\tsubagent\tc-1\tReviewer\tsince 2026-01-01T00:00:00Z\tcannot start: its machine is away",
+    "  free\t0 working, 2 open",
   ]);
 });
 
@@ -159,27 +185,24 @@ test("a pool that cannot move by itself is said to the agent that waits, with wh
         },
       ],
     },
-    "/pools": {
-      workspace: "client",
-      pools: [
-        {
-          name: "host",
-          target: {},
-          activeLimit: 1,
-          totalLimit: 1,
-          active: 0,
-          total: 1,
-          sessions: [],
-          queue: [],
-          stuck: true,
-        },
-      ],
-      unplaced: [],
-    },
+    "/machines": machinesWith([
+      {
+        name: "host",
+        reference: "local/host",
+        workspaces: [],
+        activeLimit: 1,
+        totalLimit: 1,
+        active: 0,
+        total: 1,
+        sessions: [],
+        queue: [],
+        stuck: true,
+      },
+    ]),
   });
   const { human } = await subagentAwait.run(context, { waitSeconds: 0 });
   expect(human).toContain('rev-1: waits for a slot of the pool "host" (next in its queue)');
   expect(human).toContain("does not start by itself: close a subagent that is done");
-  const pools = await workerPools.run(context, { workspace: "client" });
+  const pools = await machineList.run(context, {});
   expect(pools.human).toContain("cannot move by itself");
 });

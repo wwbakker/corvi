@@ -268,7 +268,7 @@ export const setRepos = (
     if (remoteHomeOf(change.id) !== undefined)
       return yield* new BadRequestError({
         message:
-          "the change's checkouts are on a worker of another machine: end its sessions there (the checkouts then come back by themselves), and change the repositories after that",
+          "the change's checkouts are on another machine: end its sessions there (the checkouts then come back by themselves), and change the repositories after that",
       });
     // Whitespace is nothing, and the same path twice is a double click rather than two
     // repositories: the first mention wins.

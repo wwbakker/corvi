@@ -1,3 +1,4 @@
+import { useHere } from "../../machines/here.ts";
 import { type JSX, useEffect, useState } from "react";
 import type { HarnessCatalogEntryDto, HarnessCatalogResponseDto } from "@corvi/contracts/harness-profiles";
 import { apiClient } from "../../app-root/api.ts";
@@ -6,7 +7,7 @@ import type { SettingsScope } from "./settingsScope.ts";
 
 /**
  * Harnesses: the programs a pane can run, whether each is installed on this machine, and whether
- * it is on in this scope. A workspace's list replaces Global's, as Extensions does, so a workspace
+ * it is on in this scope. A workspace's list replaces this machine's, as Extensions does, so a workspace
  * can turn one off for itself, or back on.
  *
  * The list is the server's (`GET /api/harnesses`), never a list of names in the page. Turning one
@@ -31,13 +32,14 @@ export function HarnessesSection({
 }: {
   scope: SettingsScope;
   /** The workspace on screen when the server knows it (it is saved), whose saved settings decide
-   * which harness is the default; undefined at Global and for a workspace not saved yet, which
-   * reads Global's until it is. */
+   * which harness is the default; undefined at this machine's level and for a workspace not saved yet, which
+   * reads this machine's until it is. */
   savedWorkspaceId?: string;
   /** Changes on every read and save of the file: the catalog is asked again, so the default and its
    * note follow what was just saved. */
   revision: unknown;
 }): JSX.Element {
+  const here = useHere();
   const [catalog, setCatalog] = useState<HarnessCatalogResponseDto>();
   const [error, setError] = useState<string>();
 
@@ -61,7 +63,7 @@ export function HarnessesSection({
   }, [savedWorkspaceId, revision]);
 
   const own = scope.value("disabledHarnesses");
-  // Global's own list, or none off; a workspace's own list, or Global's (draft edits included).
+  // this machine's own list, or none off; a workspace's own list, or this machine's (draft edits included).
   // Read as the server reads it: trimmed, blanks dropped, so a hand-edited " claude " shows off and
   // a toggle writes the list clean.
   const disabled = (own ?? (scope.at === "global" ? [] : (scope.inherited("disabledHarnesses") ?? [])))
@@ -69,7 +71,7 @@ export function HarnessesSection({
     .filter((one) => one !== "");
   const toggle = (id: string, on: boolean): void => {
     const next = on ? disabled.filter((one) => one !== id) : [...disabled.filter((one) => one !== id), id];
-    // At Global, none off is the default: the key goes away, so the file stays a page of decisions.
+    // At this machine's level, none off is the default: the key goes away, so the file stays a page of decisions.
     if (scope.at === "global" && next.length === 0) scope.drop("disabledHarnesses");
     else scope.set("disabledHarnesses", next);
   };
@@ -100,7 +102,7 @@ export function HarnessesSection({
       {scope.at !== "global" && own !== undefined && (
         <small className="hint">
           <button type="button" className="link" onClick={() => scope.drop("disabledHarnesses")}>
-            use Global&apos;s
+            use {here.name}&apos;s
           </button>
         </small>
       )}

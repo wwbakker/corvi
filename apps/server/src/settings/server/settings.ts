@@ -1,3 +1,4 @@
+import { machineName } from "../../capabilities/machineName.ts";
 import { isAbsolute } from "node:path";
 import { Effect, Schema } from "effect";
 import type { Config } from "@corvi/configuration/config";
@@ -13,6 +14,7 @@ import {
   expandTilde,
   updateConfigFile,
   devicesFrom,
+  machinesFrom,
   remoteAccessFrom,
   DirectoryName,
   EnvVarName,
@@ -25,8 +27,9 @@ import { redactDeviceHashes } from "./deviceSecrets.ts";
 import { keepStoredRemoteTokens, redactRemoteTokens } from "./remoteSecrets.ts";
 import { keepStoredContainerSecrets, redactContainerSecrets } from "./containerSecrets.ts";
 import { BadRequestError } from "@corvi/contracts/errors";
-import { PoolCooldownSeconds, WorkerPool } from "@corvi/contracts/pools";
-import { RunnerTarget } from "@corvi/contracts/runners";
+import { RunsOn } from "@corvi/contracts/machines";
+import { PoolCooldownSeconds } from "@corvi/contracts/pools";
+import { SessionEnvironmentChoice } from "@corvi/contracts/runners";
 import {
   ConfigFile as ConfigFileSchema,
   OrchestratorCooldownSeconds,
@@ -69,10 +72,12 @@ export const settingsViewSync = (): SettingsView => {
   const viewFile: Settings = {
     ...file,
     ...(file.devices === undefined ? {} : { devices: devicesFrom(file.devices) }),
+    ...(file.machines === undefined ? {} : { machines: machinesFrom(file.machines) }),
     ...(file.remoteAccess === undefined ? {} : { remoteAccess: remoteAccessFrom(file.remoteAccess) }),
   };
   return {
     path: configPath(),
+    machineName: machineName(),
     // The page gets a copy with the extensions' secrets and the remote device tokens masked: it
     // is given the file and what is in effect, and neither may carry a credential.
     // The values of the container profiles' variables are masked the same way.
@@ -94,34 +99,6 @@ export const settingsViewSync = (): SettingsView => {
 };
 
 const absolute = (value: string | undefined): boolean => !value || isAbsolute(expandTilde(value));
-
-/** What is wrong with a list of worker pools, a sentence each. */
-const poolProblems = (pools: readonly unknown[]): readonly string[] => {
-  const names = new Set<string>();
-  return pools.flatMap((pool, index) => {
-    if (!Schema.is(WorkerPool)(pool))
-      return [
-        `pool ${index + 1} must have a name, a target (a worker or a selector, a backend, a container profile), ` +
-          "and active and total as whole numbers, at least 1",
-      ];
-    const name = pool.name.trim();
-    if (name === "") return [`pool ${index + 1} needs a name`];
-    const twice = names.has(name);
-    names.add(name);
-    return [
-      ...(twice ? [`the pool "${name}" is named twice`] : []),
-      ...(pool.active > pool.total
-        ? [`the pool "${name}" lets more sessions work (${pool.active}) than live (${pool.total})`]
-        : []),
-      ...(pool.target.worker !== undefined && pool.target.selector !== undefined
-        ? [`the pool "${name}" names both a worker and labels: choose one`]
-        : []),
-      ...(pool.target.backend === "host" && pool.target.container !== undefined
-        ? [`the pool "${name}" names a container profile, and its backend says host`]
-        : []),
-    ];
-  });
-};
 
 /** Everything wrong with these settings, in the order it appears on the page. Empty means they
  * can be written. The rules that are plain shapes (a word-shaped id, a directory name, an
@@ -179,11 +156,11 @@ export function problems(next: Settings): string[] {
       at("orchestratorHarnessProfile must be a harness profile key");
     }
 
-    if (scope.runner !== undefined && !Schema.is(RunnerTarget)(scope.runner)) {
-      at("runner must name a worker or a selector, a backend (host or container) and a container profile");
+    if (scope.runsOn !== undefined && !Schema.is(RunsOn)(scope.runsOn)) {
+      at("runsOn must be a list of machines or their pools: a name, or <machine>/<pool>");
     }
-    if (scope.pools !== undefined) {
-      for (const problem of poolProblems(scope.pools)) at(problem);
+    if (scope.runner !== undefined && !Schema.is(SessionEnvironmentChoice)(scope.runner)) {
+      at("runner must name a backend (host or container) and a container profile");
     }
     if (scope.poolCooldownSeconds != null && !Schema.is(PoolCooldownSeconds)(scope.poolCooldownSeconds)) {
       at("poolCooldownSeconds must be a whole number, 0 or more");
@@ -296,7 +273,7 @@ const RETIRED_KEYS: ReadonlySet<string> = new Set(["containers"]);
  * way a JSON body can clear a value — it drops `undefined` — so no field needs a clearing value of
  * its own. What the file holds is kept only for the keys Corvi does not know about (put there by
  * hand, for a version of Corvi that does, and losing them silently would be rude) and for Corvi's
- * own bookkeeping (devices, the migrations done), and for the workspaces when the write carries
+ * own bookkeeping (devices, the machines' pools, the migrations done), and for the workspaces when the write carries
  * none. The ENV_OVERRIDES locking and the
  * empty-field-means-unset pruning still apply, and a masked secret is the stored value rather than
  * the mask (apps/server/src/settings/server/secrets.ts).
@@ -330,6 +307,8 @@ export const writeSettings = (next: Settings): Effect.Effect<SettingsView, BadRe
         // Devices are managed by the device API, never by a settings-page save: a page that
         // sends the masked device list back leaves what is stored untouched.
         devices: stored.devices,
+        // So are the machines' pools, by the machines' own.
+        machines: stored.machines,
         // Which migrations ran is Corvi's own bookkeeping, never the page's.
         migrations: stored.migrations,
       }) as ConfigFile | undefined;

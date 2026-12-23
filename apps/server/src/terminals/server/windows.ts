@@ -66,6 +66,7 @@ import {
   listWindowsAsync,
   endedRunsAsync,
   CONTAINER_METADATA,
+  POOL_METADATA,
   ENDED_RUN_METADATA,
   RUN_METADATA,
   SETUP_METADATA,
@@ -222,11 +223,11 @@ export const agentRunsAway = async (agentOn: string): Promise<boolean> => {
 
 /** Refuse an agent on a worker of another machine whose harness's state cannot be given to it. Throws
  * `PlacementRefused`. */
-export const refuseAgentAway = async (placement: PlacementDto, agentOn: string): Promise<void> => {
-  if (placement.worker !== LOCAL_WORKER && !(await agentRunsAway(agentOn)))
+export const refuseAgentAway = async (worker: WorkerId, agentOn: string): Promise<void> => {
+  if (worker !== LOCAL_WORKER && !(await agentRunsAway(agentOn)))
     throw new PlacementRefused({
       reason: "AgentStateNotDelivered",
-      message: `an agent runs with the login and settings of this machine, and ${HARNESSES.get(agentOn)?.label ?? agentOn} keeps them where Corvi cannot give them to a worker of another machine: run it on this machine, or open a shell or run a script there`,
+      message: `an agent runs with the login and settings of this machine, and ${HARNESSES.get(agentOn)?.label ?? agentOn} keeps them where Corvi cannot give them to another machine: run it on this machine, or open a shell or run a script there`,
     });
 };
 
@@ -249,7 +250,7 @@ const openPane = async (
   // nothing runs where they are, and the session refused when something does. They are not
   // taken back for want of a session while this one is being opened.
   const agentOn = agentHarnessOf(options);
-  if (agentOn !== undefined) await refuseAgentAway(placement, agentOn);
+  if (agentOn !== undefined) await refuseAgentAway(placement.worker, agentOn);
   const release = holdHome(owner.changeId);
   try {
     await settleHome(owner, placement);
@@ -274,7 +275,8 @@ const refuseIfLeft = (changeId: string, worker: WorkerId, paneId: string): Promi
       .catch(() => undefined);
     throw new PlacementRefused({
       reason: "NoMatchingWorker",
-      message: "the change's checkouts are not on that worker any more: it was given up, or the change ended",
+      message:
+        "the change's checkouts are not on that machine any more: it was given up, or the change ended",
     });
   });
 
@@ -345,6 +347,7 @@ const openPlacedPane = async (
       ...(inContainer === undefined
         ? {}
         : { [CONTAINER_METADATA]: placement.container ?? DEFAULT_CONTAINER_PROFILE }),
+      ...(placement.pool === undefined ? {} : { [POOL_METADATA]: placement.pool }),
       // The owner's key, under the field's name from before owners existed (`./owner.ts`).
       change: ownerKey(owner),
       window: windowId,
@@ -782,9 +785,10 @@ export const splitPaneAsync = (
       [shell()],
       { cols: 100, rows: 30 },
       {
-        // Beside the pane it splits: the same worker and backend, and the same kind of container.
+        // Beside the pane it splits: the same pool and backend, and the same kind of container.
         placement: {
           worker: record.worker,
+          ...(record.pool !== undefined ? { pool: record.pool } : {}),
           backend: record.backend,
           ...(record.container !== undefined ? { container: record.container } : {}),
         },

@@ -422,7 +422,7 @@ const missingOnWorker = (
       (await isOnWorker(worker, implementation.program)) ? undefined : programMissingOn(implementation, name),
     catch: (error) =>
       new BadRequestError({
-        message: `could not ask the worker "${name}" for \`${implementation.program}\`: ${messageOf(error)}`,
+        message: `could not ask the machine "${name}" for \`${implementation.program}\`: ${messageOf(error)}`,
       }),
   });
 };
@@ -534,7 +534,8 @@ const launchOrQueue = (
   if (!queue) return launch(undefined);
   return admit(change, { runner: record.runner, agentOn: record.harness }, launch, (queued, on) =>
     Effect.gen(function* () {
-      yield* launcher.check?.(change, { ...record, runner: on }) ?? Effect.void;
+      // Nothing can be asked of a machine that is away: it is looked at when it is back.
+      if (on !== undefined) yield* launcher.check?.(change, { ...record, runner: on }) ?? Effect.void;
       yield* mutateRecord(changeDir(change), record.id, (current) => ({
         write: true,
         record: {
@@ -620,6 +621,7 @@ export const createSubagent = (
     const from = input.from ?? "orchestrator";
     const runner = mergeTargets(
       {
+        ...(profile.profile.pool === undefined ? {} : { pool: profile.profile.pool }),
         ...(profile.profile.backend === undefined ? {} : { backend: profile.profile.backend }),
         // The profile file's `container:` as that file sees it, stored as the profile's key.
         ...(profile.profile.container === undefined
@@ -756,7 +758,7 @@ const stillWaiting = (
 ): Effect.Effect<{ readonly queued: QueuedInDto } | undefined> =>
   record.queuedAt === undefined
     ? Effect.succeed(undefined)
-    : Effect.map(placesInQueue(workspaceOf(change)), (placeOf) => {
+    : Effect.map(placesInQueue, (placeOf) => {
         const queued = placeOf({ kind: "subagent", change: change.id, id: record.id });
         return queued === undefined ? undefined : { queued };
       });

@@ -1,24 +1,7 @@
 import { expect, test } from "bun:test";
-import {
-  WorkerId,
-  type ContainerProfileChoiceDto,
-  type RunnerChoicesDto,
-  type WorkerInfoDto,
-} from "@corvi/contracts/runners";
+import type { ContainerProfileChoiceDto, RunnerChoicesDto } from "@corvi/contracts/runners";
 
-import { runnerBadge, runnerOfOption, runnerOptions } from "../src/terminals/runner.ts";
-
-const local = (backends: WorkerInfoDto["backends"]): WorkerInfoDto => ({
-  id: WorkerId.make("local"),
-  name: "local",
-  local: true,
-  connected: true,
-  labels: {},
-  backends,
-  harnesses: [],
-  sessions: 0,
-  differences: [],
-});
+import { environmentOptions, poolOptions, runnerBadge, runnerOfOptions } from "../src/terminals/runner.ts";
 
 const builtin: ContainerProfileChoiceDto = {
   reference: "default",
@@ -36,75 +19,90 @@ const node: ContainerProfileChoiceDto = {
   names: ["node", "workspace:node"],
 };
 
+type Pool = RunnerChoicesDto["pools"][number];
+const desk: Pool = { reference: "local/desk", label: "desk", local: true, connected: true, containers: true };
+const mac: Pool = { reference: "7f0c/mac", label: "mac", local: false, connected: true, containers: false };
+
 const choices = (patch: Partial<RunnerChoicesDto> = {}): RunnerChoicesDto => ({
-  target: {},
+  target: { pool: "local/desk" },
   containers: [builtin, node],
-  workers: [local(["host", "container"])],
+  pools: [desk, mac],
   ...patch,
 });
 
-test("a tab says where its window runs only when that is not this machine itself", () => {
+test("a tab says where its window runs only when that is not directly on the server's own machine", () => {
   expect(runnerBadge({})).toBeUndefined();
-  expect(runnerBadge({ runner: { worker: "local", backend: "container" } })).toBe("local · container");
-  expect(runnerBadge({ runner: { worker: "local", backend: "container", container: "default" } })).toBe(
-    "local · container",
-  );
-  expect(
-    runnerBadge({ runner: { worker: "local", backend: "container", container: "builtin:default" } }),
-  ).toBe("local · container");
+  expect(runnerBadge({ runner: { worker: "local", backend: "container" } })).toBe("container");
+  for (const container of ["default", "builtin:default"])
+    expect(runnerBadge({ runner: { worker: "local", backend: "container", container } })).toBe("container");
   expect(runnerBadge({ runner: { worker: "local", backend: "container", container: "node" } })).toBe(
-    "local · container node",
+    "container node",
   );
   // A placement names the profile's key: the badge says its name.
   expect(
     runnerBadge({ runner: { worker: "local", backend: "container", container: "repository:api:envs/node" } }),
-  ).toBe("local · container node");
-  expect(runnerBadge({ runner: { worker: "mac", backend: "host" } })).toBe("mac · host");
+  ).toBe("container node");
+  expect(runnerBadge({ runner: { worker: "7f0c", machine: "mac", backend: "host" } })).toBe("mac");
+  expect(
+    runnerBadge({ runner: { worker: "7f0c", machine: "mac", backend: "container", container: "node" } }),
+  ).toBe("mac · container node");
 });
 
-test("the dialog offers what the change says, this machine, and a container of each profile", () => {
-  expect(runnerOptions(choices())).toEqual([
-    { value: "", label: "As the change says (this machine)" },
-    { value: "host", label: "On this machine" },
+test("a machine is chosen only where there are several, and this one is called so only when open on it", () => {
+  expect(poolOptions(choices({ pools: [desk] }), true)).toEqual([]);
+  expect(poolOptions(choices(), true)).toEqual([
+    { value: "", label: "As the change says (This machine)" },
+    { value: "local/desk", label: "This machine" },
+    { value: "7f0c/mac", label: "mac" },
+  ]);
+  const heavy = { ...desk, reference: "local/heavy", label: "desk/heavy" };
+  expect(poolOptions(choices({ pools: [desk, heavy] }), true)[2]?.label).toBe("This machine/heavy");
+  expect(poolOptions(choices(), false)[1]?.label).toBe("desk");
+  expect(poolOptions(choices({ pools: [desk, { ...mac, connected: false }] }), true)[2]?.unavailable).toBe(
+    "cannot be reached",
+  );
+});
+
+test("the dialog offers what the change says, directly on the machine, and a container of each profile", () => {
+  expect(environmentOptions(choices())).toEqual([
+    { value: "", label: "As the change says (directly on the machine)" },
+    { value: "host", label: "Directly on the machine" },
     { value: "container:default", label: "In a container: Corvi's own" },
     { value: "container:node", label: "In a container: Node with Bun" },
   ]);
-  expect(runnerOptions(choices({ target: { container: "node" } }))[0]?.label).toBe(
-    "As the change says (this machine, in a container (node))",
-  );
-  expect(runnerOptions(choices({ target: { worker: "mac", backend: "container" } }))[0]?.label).toBe(
-    "As the change says (mac, in a container)",
+  expect(environmentOptions(choices({ target: { container: "node" } }))[0]?.label).toBe(
+    "As the change says (in a container (node))",
   );
   // A repository's profile says whose; a reference that is a key is the choice's value.
-  expect(
-    runnerOptions(
-      choices({
-        containers: [
-          {
-            reference: "repository:api:node",
-            key: "repository:api:node",
-            label: "Node",
-            source: "repository",
-            sourceLabel: "api",
-            names: ["repository:api:node"],
-          },
-        ],
-      }),
-    ).at(-1),
-  ).toEqual({ value: "container:repository:api:node", label: "In a container: Node (api)" });
+  const theirs: ContainerProfileChoiceDto = {
+    reference: "repository:api:node",
+    key: "repository:api:node",
+    label: "Node",
+    source: "repository",
+    sourceLabel: "api",
+    names: ["repository:api:node"],
+  };
+  expect(environmentOptions(choices({ containers: [theirs] })).at(-1)).toEqual({
+    value: "container:repository:api:node",
+    label: "In a container: Node (api)",
+  });
 });
 
-test("a container is listed without a runtime too, and says why it cannot be picked", () => {
-  const options = runnerOptions(choices({ workers: [local(["host"])] }));
-  expect(options.filter((option) => option.unavailable !== undefined).map((option) => option.value)).toEqual([
-    "container:default",
-    "container:node",
-  ]);
-  expect(options[2]?.unavailable).toBe("no container runtime on this machine");
+test("a container is listed where none can run too, and says why it cannot be picked", () => {
+  const unavailable = (pool: string): (string | undefined)[] =>
+    environmentOptions(choices(), pool).map((option) => option.unavailable);
+  expect(unavailable("")).toEqual([undefined, undefined, undefined, undefined]);
+  const why = "that machine runs no containers";
+  expect(unavailable("7f0c/mac")).toEqual([undefined, undefined, why, why]);
 });
 
-test("a choice is the target it asks for", () => {
-  expect(runnerOfOption("")).toBeUndefined();
-  expect(runnerOfOption("host")).toEqual({ backend: "host" });
-  expect(runnerOfOption("container:node")).toEqual({ backend: "container", container: "node" });
+test("two choices are the target they ask for", () => {
+  expect(runnerOfOptions("", "")).toBeUndefined();
+  expect(runnerOfOptions("", "host")).toEqual({ backend: "host" });
+  expect(runnerOfOptions("7f0c/mac", "")).toEqual({ pool: "7f0c/mac" });
+  expect(runnerOfOptions("local/heavy", "container:node")).toEqual({
+    pool: "local/heavy",
+    backend: "container",
+    container: "node",
+  });
 });

@@ -10,7 +10,7 @@ bar, an activity icon (a robot when it has an agent window, green while one is w
 open that window), its builds (▶) and its [workflow](changes.md#workflows) step, marked when the
 workflow is halted waiting for you. A waiting agent shows as a dot on its change and on its terminal
 tab. **Questions** counts the [questions](#questions) you have not answered, and **Events** lists
-[what happened](#events), and **Workers** [what runs now](#workers). **Leftovers**, the directories finished or abandoned changes left in the
+[what happened](#events), and **Machines** [where work runs](#machines). **Leftovers**, the directories finished or abandoned changes left in the
 changes root, is listed only while there are any; `/leftovers` opens it either way.
 
 The bottom row holds Settings, **New feedback** ([Feedback](#feedback)), the power control
@@ -71,7 +71,7 @@ Keyboard → Keyboard Shortcuts → Input Sources), on Linux commonly fcitx5 or 
 ## Settings
 
 The settings page edits the config file; [configuration](configuration.md) documents the keys and
-the scopes. Its sections sit in a tree you can filter by name, and the **Global** and workspace tabs
+the scopes. Its sections sit in a tree you can filter by name, and the **This machine** and workspace tabs
 choose the scope you edit. Some sections differ from the rest:
 
 - **Appearance** belongs to this device, not to the config file, and applies at once, with no **Save**:
@@ -386,18 +386,18 @@ change, `--kind` (repeatable) and `--limit` narrow it, and `--json` prints the e
 
 Which events also notify you is a setting: see [notifications](terminals.md#attention-notifications).
 
-## Workers
+## Machines
 
-**Workers** (`/workers`) shows what runs now. For each [pool](configuration.md#worker-pools) of the
-workspace it gives how many sessions are working and open, against their limits; the sessions, each of
-which opens its terminal; and what waits, next first. **Start now** starts a waiting script or subagent
-over the limits. **Drop** takes it out of the queue: a script is forgotten, a subagent stays closed with its
-message, and **Open** on the dashboard starts it later. With all work chosen each workspace has its own part.
+**Machines** (`/machines`) has a card per [machine](configuration.md#machines-and-pools): whether it is connected,
+what it can run, which workspaces may use it (**Change**), and its pools. A pool shows how many sessions are working
+and open beside the most that may, which you edit in place; the sessions, each of which opens its terminal; and what
+waits, next first. **Start now** starts a waiting script or subagent over the limits. **Drop** takes it out of the
+queue: a script is forgotten, a subagent stays closed with its message, and **Open** on the dashboard starts it
+later.
 
-Below are the [workers](configuration.md#workers-and-containers) with what each has and the changes that
-live on it, and **Give up** and **Revoke** for
-[another machine](configuration.md#a-worker-on-another-machine). A remote workspace's pools and workers are read
-from its own server; its workers are managed there.
+**Add a machine** connects [another one](configuration.md#another-machine); its card has **Remove**, and **Give
+up** while it is away with a change's files. A remote workspace's machines are shown from its own server, and
+changed there.
 
 ## Desktop and browser
 

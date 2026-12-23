@@ -15,7 +15,7 @@ import { changePath, mutableArray, type Send, request } from "./transport.ts";
 export interface ScriptsApi {
   readonly list: (changeId: ChangeId) => Promise<readonly ScriptSummaryDto[]>;
   /** `runner`: where a window the script starts is asked to run, over the script's own word. `queue`:
-   * it may wait for a slot of its worker pool; without it, it runs now. */
+   * it may wait for a slot of its pool; without it, it runs now. */
   readonly run: (
     changeId: ChangeId,
     key: string,

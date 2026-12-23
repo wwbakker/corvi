@@ -23,6 +23,8 @@ export type Settings = Omit<ConfigFileDto, "workspaces" | "devices" | "remoteAcc
 export type SettingsView = {
   /** Which file this is, so the page can say where to look when something is edited by hand. */
   path: string;
+  /** What the server's machine calls itself. */
+  machineName: string;
   /** What the file holds, as written. */
   file: Settings;
   /** What is actually in effect at the global level, defaults and environment included. What

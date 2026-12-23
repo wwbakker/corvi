@@ -17,6 +17,6 @@
 @import "./styles/feedback.css";
 @import "./styles/questions.css";
 @import "./styles/event-log.css";
-@import "./styles/workers.css";
+@import "./styles/machines.css";
 @import "./styles/sandbox.css";
 @import "@corvi/ui-file-browser/file-browser.css";

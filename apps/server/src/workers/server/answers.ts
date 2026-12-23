@@ -37,6 +37,18 @@ const tunnelled = (asked: string): URL | undefined => {
   return url;
 };
 
+const FOR_A_PERSON =
+  /^\/api\/((devices|workers|worker-service|container-images)(\/|$)|machines\/(?!queue\/))/i;
+/** What a session on another machine may read and not change: which machines a workspace may use, who
+ * reaches this server, and what its containers are given are all in the settings. */
+const READ_ONLY = /^\/api\/(settings|container-variables|tailscale|workspaces)(\/|$)/i;
+
+/** Whether a request is not a session's on another machine to make. */
+export const isForAPerson = (method: string, pathname: string): boolean => {
+  const plain = decoded(pathname);
+  return FOR_A_PERSON.test(plain) || (READ_ONLY.test(plain) && method !== "GET" && method !== "HEAD");
+};
+
 export const workerAnswers: Readonly<Record<string, RpcHandler>> = {
   api: async (params) => {
     const target = apiAddress();
@@ -48,14 +60,15 @@ export const workerAnswers: Readonly<Record<string, RpcHandler>> = {
     // The API alone: a worker's sessions are given what a pane on this machine reaches.
     if (url === undefined) throw new Error(`not an API path: ${asked}`);
     const path = `${url.pathname}${url.search}`;
-    // Not who is paired, and not the workers: a worker does not pair, revoke or give up machines.
-    if (/^\/api\/(devices|workers)(\/|$)/i.test(decoded(url.pathname)))
+    // Not who is paired, and not the machines but for reading them and their queue: a session on one
+    // does not pair, remove or set up machines, nor say who may use them, there or in the settings.
+    const method = typeof params.method === "string" ? params.method.toUpperCase() : "GET";
+    if (isForAPerson(method, url.pathname))
       return {
         status: 403,
         headers: { "content-type": "application/json" },
         body: Buffer.from(JSON.stringify({ error: "not from a worker's session" })).toString("base64"),
       };
-    const method = typeof params.method === "string" ? params.method.toUpperCase() : "GET";
     const headers = Object.fromEntries(
       Object.entries((params.headers as Record<string, unknown> | undefined) ?? {}).filter(
         (entry): entry is [string, string] => typeof entry[1] === "string" && FORWARDED.test(entry[0]),

@@ -6,7 +6,7 @@ import { settingsContainerProfileChoices } from "../src/terminals/server/contain
 import { runEffect, useOwnConfig } from "./helpers.ts";
 
 /**
- * What Settings › Workers offers as container profiles: at the global level the built-ins whatever
+ * What Settings › Runs on offers as container profiles: at the global level the built-ins whatever
  * a workspace does with them, then each workspace's own; for a workspace, what that workspace has.
  */
 const config = await useOwnConfig("container-profile-choices", {

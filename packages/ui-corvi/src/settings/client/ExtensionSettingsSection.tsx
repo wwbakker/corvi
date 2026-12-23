@@ -1,3 +1,4 @@
+import { useHere } from "../../machines/here.ts";
 import { type JSX } from "react";
 import type { ExtensionSetting } from "@corvi/contracts/integration";
 import { Field, ListEditor, type KnownExtension } from "./SettingsFields.tsx";
@@ -27,6 +28,7 @@ export function ExtensionSettingsSection({
   scopeAt: "global" | number;
   access: ExtensionSettingsAccess;
 }): JSX.Element {
+  const here = useHere();
   return (
     <div className="form">
       {extension.settings.map((field: ExtensionSetting) => {
@@ -42,7 +44,7 @@ export function ExtensionSettingsSection({
             placeholder={field.placeholder}
             values={listed.length || ownList ? listed : inheritedList}
             locked={access.locked(field.key)}
-            note={scopeAt !== "global" && !ownList ? "inherited from Global" : undefined}
+            note={scopeAt !== "global" && !ownList ? `inherited from ${here.name}` : undefined}
             onInherit={scopeAt !== "global" && ownList ? () => access.drop(field.key) : undefined}
             onChange={(values) => access.set(field.key, values)}
           />

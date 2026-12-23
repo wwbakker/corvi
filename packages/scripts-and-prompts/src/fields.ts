@@ -75,10 +75,17 @@ const scriptDocumented = {
     defaultValue: "false",
   },
   enabled: enabledEntry("script"),
+  pool: {
+    required: false,
+    about:
+      "Into a new window only: the pool it runs in, as <machine>/<pool>, or <machine> for its first. One the workspace may not use is refused.",
+    input: { kind: "text", note: "a machine's name, or <machine>/<pool>" },
+    defaultValue: "where the change's terminals run",
+  },
   backend: {
     required: false,
     about:
-      "Into a new window only: run it on the worker itself (host) or in a container there (container). A container needs every checkout of the change to be a clone.",
+      "Into a new window only: run it directly on the machine (host) or in a container there (container). A container needs every checkout of the change to be a clone.",
     input: { kind: "choice", choices: BackendKind.literals },
     defaultValue: "where the change's terminals run",
   },

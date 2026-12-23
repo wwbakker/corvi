@@ -3,7 +3,6 @@
  * they are gathered under `setup`. */
 import { Schema } from "effect";
 
-import { ChangeId } from "@corvi/contracts/changes";
 import type { PoolStatusDto, QueuedWorkDto } from "@corvi/contracts/pools";
 
 import { CliFailure, EXIT } from "../errors.ts";
@@ -171,37 +170,17 @@ export const workspaceList = operation({
   },
 });
 
-export const workerList = operation({
-  name: "worker.list",
-  cliPath: ["worker", "list"],
-  audience: { agent: "setup" },
-  summary: "the workers a terminal, a script or a subagent can run on, and the backends each has",
-  scope: "global",
-  parameters: NoParameters,
-  run: async ({ client }) => {
-    const workers = await client.terminals.workers();
-    return done(
-      workers,
-      workers
-        .map(
-          (worker) =>
-            `${worker.name}\t${worker.connected ? "connected" : "unreachable"}\t${worker.backends.join(", ")}${
-              worker.runtime === undefined ? "" : ` (${worker.runtime})`
-            }\t${worker.sessions} session(s)`,
-        )
-        .join("\n"),
-    );
-  },
-});
+const held = (count: number, limit: number | undefined): string =>
+  limit === undefined ? `${count}` : `${count} of ${limit}`;
 
 /** One pool: how full it is, what holds its slots, and what waits. */
 const poolLines = (pool: PoolStatusDto): string[] => [
-  `${pool.name}\t${pool.active} of ${pool.activeLimit} working, ${pool.total} of ${pool.totalLimit} open${
+  `  ${pool.name}\t${held(pool.active, pool.activeLimit)} working, ${held(pool.total, pool.totalLimit)} open${
     pool.queue.length === 0 ? "" : `, ${pool.queue.length} waiting`
   }${pool.stuck ? "; cannot move by itself: nothing in it works" : ""}`,
   ...pool.sessions.map(
     (session) =>
-      `  ${session.active ? "working" : "open"}\t${session.kind}\t${session.change}\t${session.label}${
+      `    ${session.active ? "working" : "open"}\t${session.kind}\t${session.change}\t${session.label}${
         session.coolingUntil === undefined ? "" : `\t(holds its slot until ${session.coolingUntil})`
       }`,
   ),
@@ -209,39 +188,32 @@ const poolLines = (pool: PoolStatusDto): string[] => [
 ];
 
 const queuedLine = (item: QueuedWorkDto): string =>
-  `  waiting\t${item.kind}\t${item.change}\t${item.label}\tsince ${item.queuedAt}${
+  `    waiting\t${item.kind}\t${item.change}\t${item.label}\tsince ${item.queuedAt}${
     item.problem === undefined ? "" : `\tcannot start: ${item.problem}`
   }`;
 
-export const workerPools = operation({
-  name: "worker.pools",
-  cliPath: ["worker", "pools"],
+export const machineList = operation({
+  name: "machine.list",
+  cliPath: ["machine", "list"],
   audience: { agent: "setup" },
-  summary: "the workspace's worker pools: how many work and are open in each, and what waits for a slot",
+  summary:
+    "the machines a terminal, a script or a subagent can run on, and the pools of each: what works, is open and waits",
   scope: "global",
-  parameters: Schema.Struct({
-    workspace: Schema.optionalKey(Schema.String).annotate({
-      description: "the workspace's id (default: the change's own, else the default workspace)",
-    }),
-  }),
-  run: async (context, params) => {
-    const { client, role } = context;
-    const workspace =
-      params.workspace ??
-      (role.role === "change"
-        ? (await client.changes.read(ChangeId.make(role.changeId))).workspace
-        : role.role === "orchestrator"
-          ? role.workspace
-          : undefined);
-    const { pools, unplaced } = await client.pools.read(workspace);
+  parameters: NoParameters,
+  run: async ({ client }) => {
+    const { machines, unplaced, problem } = await client.machines.list();
     return done(
-      { pools, unplaced },
-      pools.length + unplaced.length === 0
-        ? "no pools: nothing limits how many sessions run (Settings › Workers sets them)"
-        : [
-            ...pools.flatMap(poolLines),
-            ...(unplaced.length === 0 ? [] : ["in no pool", ...unplaced.map(queuedLine)]),
-          ].join("\n"),
+      { machines, unplaced, ...(problem === undefined ? {} : { problem }) },
+      [
+        ...machines.flatMap((machine) => [
+          `${machine.name}${machine.local ? " (this machine)" : ""}\t${machine.connected ? "connected" : "unreachable"}${
+            machine.backends.includes("container") ? "\truns containers" : ""
+          }`,
+          ...machine.pools.flatMap(poolLines),
+        ]),
+        ...(unplaced.length === 0 ? [] : ["in no pool", ...unplaced.map(queuedLine)]),
+        ...(problem === undefined ? [] : [`not counted: ${problem}`]),
+      ].join("\n"),
     );
   },
 });
@@ -254,6 +226,5 @@ export const SETUP_OPERATIONS = [
   harnessProfileList,
   harnessProfileShow,
   workspaceList,
-  workerList,
-  workerPools,
+  machineList,
 ] as const;

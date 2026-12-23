@@ -68,7 +68,7 @@ without starting a turn; only a message already waiting goes in. A message sent 
 is gone reopens it the same way. Starting any subagent is refused when its program is not on the `PATH`
 its pane gets.
 
-When the [worker pool](configuration.md#worker-pools) it would run in is full, `create`, `open` and a `send`
+When the [pool](configuration.md#machines-and-pools) it would run in is full, `create`, `open` and a `send`
 that reopens a window answer **queued**, with the pool and the place in its queue. The subagent starts by
 itself when there is room, with the messages sent meanwhile. Await it as usual: a queued turn is not
 lost, and a `timeout` says it is still queued. The dashboard marks it **queued**, and its **Open** starts it

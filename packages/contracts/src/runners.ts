@@ -1,4 +1,5 @@
-/** Where a terminal runs: the worker that holds its session, and the backend it runs on there. */
+/** Where a terminal runs: the pool it is in, the worker that holds its session, and the backend it runs
+ * on there. */
 import { Schema } from "effect";
 
 /** A worker's name in a window's record: stable for as long as the worker is known to the server. */
@@ -32,12 +33,11 @@ export const DEFAULT_CONTAINER_PROFILE = "default";
 
 /** Where something is asked to run. Every field is optional: one that is absent is answered by
  * the level above (a request, then a script's or a subagent profile's own, the change, the
- * workspace, the global settings), and at the end by the local worker's `host` backend. */
+ * workspace, the global settings), and at the end by the first pool the workspace may use, directly on
+ * the machine. */
 export const RunnerTarget = Schema.Struct({
-  /** A worker by name. */
-  worker: Schema.optional(Schema.String),
-  /** Or by what it says of itself: every label named has to match. */
-  selector: Schema.optional(Schema.Record(Schema.String, Schema.mutableKey(Schema.String))),
+  /** The pool: `<machine>/<pool>`, or `<machine>` for its first (`./machines.ts`). */
+  pool: Schema.optional(Schema.String),
   backend: Schema.optional(BackendKind),
   /** The container profile a `container` backend uses: a reference to a `.container.md` file (its
    * name, its path or its key). */
@@ -45,27 +45,29 @@ export const RunnerTarget = Schema.Struct({
 });
 export type RunnerTargetDto = typeof RunnerTarget.Type;
 
+/** The part of a target that is not where but how, which is all the settings say: a workspace's pools
+ * are a setting of their own (`runsOn`). */
+export const SessionEnvironmentChoice = Schema.Struct({
+  backend: RunnerTarget.fields.backend,
+  container: RunnerTarget.fields.container,
+});
+export type SessionEnvironmentChoiceDto = typeof SessionEnvironmentChoice.Type;
+
 /** Whether a level's word replaces the container profile of the levels before it: it says `host`,
  * or names a profile of its own. Then theirs is not what runs, and need not be read. */
 export const replacesContainer = (level: RunnerTargetDto): boolean =>
   level.backend === "host" || level.container !== undefined;
 
 /** A target with every level laid over the one before it, field by field: the first is the
- * outermost (the global settings), the last the request's own. A `worker` and a `selector` are one
- * choice, so naming either at a level drops the other from the levels before. A `backend` and a
- * `container` are one choice too: a level that names a container profile asks for a container
- * whatever a level before said, and one that says `host` drops a profile named before it. */
+ * outermost (the global settings), the last the request's own. A `backend` and a `container` are one
+ * choice: a level that names a container profile asks for a container whatever a level before said,
+ * and one that says `host` drops a profile named before it. */
 export const mergeTargets = (...levels: readonly (RunnerTargetDto | undefined)[]): RunnerTargetDto => {
   let merged: RunnerTargetDto = {};
   for (const level of levels) {
     if (level === undefined) continue;
-    const { worker, selector, backend, container } = merged;
-    const where =
-      level.worker !== undefined
-        ? { worker: level.worker }
-        : level.selector !== undefined
-          ? { selector: level.selector }
-          : { ...(worker !== undefined ? { worker } : {}), ...(selector !== undefined ? { selector } : {}) };
+    const { backend, container } = merged;
+    const pool = level.pool ?? merged.pool;
     // A level that says both keeps both, so one that contradicts itself is refused by name
     // (`place`) rather than read one way.
     const how = {
@@ -73,7 +75,7 @@ export const mergeTargets = (...levels: readonly (RunnerTargetDto | undefined)[]
       container: replacesContainer(level) ? level.container : container,
     };
     merged = {
-      ...where,
+      ...(pool !== undefined ? { pool } : {}),
       ...(how.backend !== undefined ? { backend: how.backend } : {}),
       ...(how.container !== undefined ? { container: how.container } : {}),
     };
@@ -89,7 +91,6 @@ export const WorkerInfo = Schema.Struct({
   local: Schema.Boolean,
   /** Whether the server can reach it now: a session cannot be placed on one it cannot. */
   connected: Schema.Boolean,
-  labels: Schema.Record(Schema.String, Schema.String),
   backends: Schema.Array(BackendKind),
   /** The container runtime behind `container`, when it has one. */
   runtime: Schema.optional(Schema.String),
@@ -110,12 +111,8 @@ export const WorkerInfo = Schema.Struct({
 });
 export type WorkerInfoDto = typeof WorkerInfo.Type;
 
-/** The workers of a server, the local one first. */
-export const WorkersResponse = Schema.Struct({ workers: Schema.Array(WorkerInfo) });
-
 /** What giving up a worker answers: the changes that go on from the copy last handed over. */
 export const GiveUpWorkerResponse = Schema.Struct({ changes: Schema.Array(Schema.String) });
-export type WorkersResponseDto = typeof WorkersResponse.Type;
 
 /** A container profile a picker offers: the reference a choice stores (the bare name while it names
  * this one file, else its key), and how it is shown. */
@@ -169,18 +166,35 @@ export const RemovedImages = Schema.Struct({
 });
 export type RemovedImagesDto = typeof RemovedImages.Type;
 
+/** A pool a new window can be asked to run in. */
+export const PoolChoice = Schema.Struct({
+  /** What a target names it by. */
+  reference: Schema.String,
+  /** The machine's name, and the pool's with it where the machine has several. */
+  label: Schema.String,
+  /** It is on the server's own machine. */
+  local: Schema.Boolean,
+  connected: Schema.Boolean,
+  /** Whether a container can be asked for there. */
+  containers: Schema.Boolean,
+});
+export type PoolChoiceDto = typeof PoolChoice.Type;
+
 /** What a new window of a change can be asked to run on: where it runs when nothing is asked (the
- * change's word over the settings'), the container profiles there are, and the workers. */
+ * change's word over the settings', its pool always named), the container profiles there are, and the
+ * pools its workspace may use. */
 export const RunnerChoices = Schema.Struct({
   target: RunnerTarget,
   containers: Schema.Array(ContainerProfileChoice),
-  workers: Schema.Array(WorkerInfo),
+  pools: Schema.Array(PoolChoice),
 });
 export type RunnerChoicesDto = typeof RunnerChoices.Type;
 
 /** Where a session was placed. */
 export const Placement = Schema.Struct({
   worker: WorkerId,
+  /** The pool's name on that machine. Absent is the machine's first. */
+  pool: Schema.optional(Schema.String),
   backend: BackendKind,
   /** The container profile's key, with the `container` backend: the file it was placed with. */
   container: Schema.optional(Schema.String),
@@ -190,8 +204,10 @@ export type PlacementDto = typeof Placement.Type;
 /** Why a session could not be placed where it was asked to run. There is no fallback: a session
  * that asked for a container never quietly runs on the host. */
 export const PlacementRefusalReason = Schema.Literals([
-  /** No worker has the name, or the labels, that were asked for, or it cannot be reached. */
+  /** There is no pool of the name that was asked for, or its machine cannot be reached. */
   "NoMatchingWorker",
+  /** The workspace may not use the pool that was asked for, or may use none. */
+  "PoolNotOpen",
   /** The worker does not have the backend. */
   "BackendUnavailable",
   /** The change's checkout lives on another worker, where sessions still run. */
@@ -217,13 +233,16 @@ export const PlacementRefusal = Schema.Struct({
 });
 export type PlacementRefusalDto = typeof PlacementRefusal.Type;
 
-/** The two placement fields a script's or a subagent profile's file may carry, read from its
- * frontmatter: the backend its window
- * runs on, and the container profile. A reason is added for each that is there and unreadable. */
+/** The placement fields a script's or a subagent profile's file may carry, read from its frontmatter:
+ * the pool its window runs in, the backend it runs on, and the container profile. A reason is added for each that is there and unreadable. */
 export const readPlacementFields = (
   fields: Readonly<Record<string, unknown>>,
   reasons: string[],
-): { readonly backend?: BackendKind; readonly container?: string } => {
+): { readonly pool?: string; readonly backend?: BackendKind; readonly container?: string } => {
+  const rawPool = fields["pool"];
+  const pool = typeof rawPool === "string" && rawPool.trim() !== "" ? rawPool.trim() : undefined;
+  if (rawPool !== undefined && pool === undefined)
+    reasons.push("pool: a machine's name, or <machine>/<pool>");
   const rawBackend = fields["backend"];
   const backend = Schema.is(BackendKind)(rawBackend) ? rawBackend : undefined;
   if (rawBackend !== undefined && backend === undefined) reasons.push("backend: host or container");
@@ -235,6 +254,7 @@ export const readPlacementFields = (
   if (backend === "host" && container !== undefined)
     reasons.push("container: applies to the container backend, and backend says host");
   return {
+    ...(pool !== undefined ? { pool } : {}),
     ...(backend !== undefined ? { backend } : {}),
     ...(container !== undefined ? { container } : {}),
   };

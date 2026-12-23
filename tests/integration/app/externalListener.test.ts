@@ -165,7 +165,13 @@ test("a worker's token opens nothing on the external listener but where a worker
   const code = await runEffect(createPairingCode("worker"));
   const worker = await runEffect(redeemPairingCode({ code: code.code, name: "mac" }));
   expect(worker.device.role).toBe("worker");
-  for (const path of ["api/devices", "api/changes", "api/workers", "api/devices/session", "api/files/list"]) {
+  for (const path of [
+    "api/devices",
+    "api/changes",
+    "api/machines",
+    "api/devices/session",
+    "api/files/list",
+  ]) {
     const answer = await fetch(url(external, path), { headers: authHeaders(worker.token) });
     expect([path, answer.status]).toEqual([path, 403]);
   }

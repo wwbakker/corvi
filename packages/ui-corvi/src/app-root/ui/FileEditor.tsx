@@ -66,6 +66,7 @@ export function FileEditor({
   fields,
   form,
   aside,
+  extras,
   pathShown = false,
 }: {
   file: EditorFile;
@@ -94,6 +95,8 @@ export function FileEditor({
   form?: (props: FormProps) => JSX.Element;
   /** Beside the form or text, on the left: a kind's navigator. */
   aside?: JSX.Element;
+  /** What the kind has beside its text, between the file's name and its editor. */
+  extras?: JSX.Element;
   /** The host shows the file's path already: it is not said again here. */
   pathShown?: boolean;
 }): JSX.Element {
@@ -176,6 +179,7 @@ export function FileEditor({
           )}
         </p>
       )}
+      {extras}
       <div className="file-editor-body">
         {aside}
         {view === "form" ? (

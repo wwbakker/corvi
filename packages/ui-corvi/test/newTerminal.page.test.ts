@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { HarnessProfileListResponseDto } from "@corvi/contracts/harness-profiles";
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
 import type { TerminalWindowDto } from "@corvi/contracts/api";
-import { CHANGE, DEFAULT_CONTAINER_CHOICE, LOCAL_WORKER_INFO, WINDOWS } from "./page/answers.ts";
+import { CHANGE, DEFAULT_CONTAINER_CHOICE, WINDOWS } from "./page/answers.ts";
 import { until } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
 import type { FakeRequest } from "./page/server.ts";
@@ -287,7 +287,7 @@ test.skipIf(!usable)(
         [`/api/changes/${CHANGE.id}/harness-sessions`]: [],
         [`/api/changes/${CHANGE.id}/harness-profiles`]: profiles,
         [`/api/changes/${CHANGE.id}/runner`]: {
-          target: {},
+          target: { pool: "local/desk" },
           containers: [
             DEFAULT_CONTAINER_CHOICE,
             {
@@ -298,7 +298,10 @@ test.skipIf(!usable)(
               names: ["node", "containers/node", "workspace:containers/node"],
             },
           ],
-          workers: [{ ...LOCAL_WORKER_INFO, backends: ["host", "container"] }],
+          pools: [
+            { reference: "local/desk", label: "desk", local: true, connected: true, containers: true },
+            { reference: "7f0c/mac", label: "mac", local: false, connected: true, containers: false },
+          ],
         },
       },
       handle: (request) => {
@@ -310,27 +313,33 @@ test.skipIf(!usable)(
         return windows;
       },
     });
-    // On this machine's host, a tab says nothing about where it runs.
+    // Directly on this machine, a tab says nothing about where it runs.
     expect(await page.locator(".window-tab .runner").count()).toBe(0);
     await page.getByRole("button", { name: "new terminal" }).click();
-    const runs = page.getByRole("combobox", { name: "where the terminal runs" });
+    const runs = page.getByRole("combobox", { name: "directly or in a container" });
     await runs.waitFor();
     expect(await runs.locator("option").allInnerTexts()).toEqual([
-      "As the change says (this machine)",
-      "On this machine",
+      "As the change says (directly on the machine)",
+      "Directly on the machine",
       "In a container: Corvi's own (Node, git, the agent programs)",
       "In a container: Node",
     ]);
+    // The other machine runs no containers.
+    const machine = page.getByRole("combobox", { name: "machine the terminal runs on" });
+    await machine.selectOption({ label: "mac" });
+    const node = runs.locator("option", { hasText: "In a container: Node" });
+    expect(await node.isDisabled()).toBe(true);
+    await machine.selectOption({ label: "This machine" });
     await runs.selectOption("container:node");
     await page.getByRole("radio", { name: /Shell/ }).dblclick();
     await until(async () => posted.length, 1);
     expect(posted[0]?.body).toMatchObject({
       action: "new",
-      runner: { backend: "container", container: "node" },
+      runner: { pool: "local/desk", backend: "container", container: "node" },
     });
     const badge = page.locator(".window-tab .runner");
     await badge.waitFor();
-    expect(await badge.innerText()).toBe("local · container node");
+    expect(await badge.innerText()).toBe("container node");
   },
 );
 
@@ -338,11 +347,11 @@ test.skipIf(!usable)(
   "a container is offered without a runtime too, and says why it cannot be picked",
   async () => {
     const { page } = await openWithSessions();
-    const runs = page.getByRole("combobox", { name: "where the terminal runs" });
+    const runs = page.getByRole("combobox", { name: "directly or in a container" });
     await runs.waitFor();
     const container = runs.locator("option", { hasText: "In a container: Corvi's own" });
     expect(await container.innerText()).toBe(
-      "In a container: Corvi's own (Node, git, the agent programs) — no container runtime on this machine",
+      "In a container: Corvi's own (Node, git, the agent programs) — that machine runs no containers",
     );
     expect(await container.isDisabled()).toBe(true);
   },

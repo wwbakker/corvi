@@ -134,7 +134,7 @@ export const parseContainerProfileFile = (
   const rawEnv = fields["env"];
   const env = rawEnv === undefined ? [] : Array.isArray(rawEnv) ? (rawEnv as unknown[]) : undefined;
   if (env === undefined || !env.every((name) => typeof name === "string" && isVariableName(name)))
-    reasons.push("env: a list of variable names; their values are set in Settings › Workers");
+    reasons.push("env: a list of variable names; their values are given on the profile's page");
 
   if (reasons.length > 0) return { reasons };
   return {
@@ -186,13 +186,13 @@ export const withHarnessVersions = (body: string, versions: Readonly<Record<stri
 const documented = {
   label: {
     required: true,
-    about: "How a picker names it: the new-terminal dialog, Settings › Workers.",
+    about: "How a picker names it: the new-terminal dialog, Settings › Runs on.",
     input: { kind: "text", note: "free text" },
   },
   enabled: {
     required: false,
     about:
-      "Whether it can be asked for. Turned off, a target that names it is refused, and it still hides the less specific files of its name.",
+      "Whether it can be asked for. Turned off, asking for it is refused, and it still hides the less specific files of its name.",
     input: { kind: "toggle" },
     defaultValue: "true",
   },
@@ -205,14 +205,14 @@ const documented = {
   },
   ports: {
     required: false,
-    about: "Ports the container publishes on its worker's loopback.",
+    about: "Ports the container publishes on its machine's loopback.",
     input: { kind: "list", note: "a port number", item: { kind: "number" } },
     defaultValue: "none",
   },
   mounts: {
     required: false,
     about:
-      "Directories or files of the worker added to every container of this profile: source, target (absent means the same path) and readOnly. Not in a repository's file.",
+      "Directories or files of the machine added to every container of this profile: source, target (absent means the same path) and readOnly. Not in a repository's file.",
     input: {
       kind: "list",
       note: "{ source: ~/.npmrc, readOnly: true }",
@@ -230,7 +230,7 @@ const documented = {
   env: {
     required: false,
     about:
-      "The names of the variables its containers get. Their values are secrets in Settings › Workers › Container variables, never in this file; a fixed value is an ENV line in the Containerfile.",
+      "The names of the variables its containers get. Their values are given above, on this page, and are never in this file; a fixed value is an ENV line in the Containerfile.",
     input: { kind: "list", note: "a variable name" },
     defaultValue: "none",
   },

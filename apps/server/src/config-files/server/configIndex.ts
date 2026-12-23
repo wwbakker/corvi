@@ -335,10 +335,7 @@ const knownOf = (
       ...(missing.length === 0
         ? {}
         : {
-            warnings: missing.map(
-              (name) =>
-                `env: ${name} has no value in Settings › Workers › Container variables, so it is not set`,
-            ),
+            warnings: missing.map((name) => `env: ${name} has no value in this workspace, so it is not set`),
           }),
     });
   }

@@ -72,7 +72,7 @@ export const EVENT_KIND_INFO: Readonly<Record<EventKind, EventKindInfo>> = {
   "terminal.ended": { group: "terminals", label: "Terminal ended", level: "off" },
   "script.ended": { group: "terminals", label: "Script ended", level: "sound" },
   "work.failed": { group: "terminals", label: "Queued work could not start", level: "toast" },
-  "pool.stuck": { group: "terminals", label: "Worker pool cannot move by itself", level: "toast" },
+  "pool.stuck": { group: "terminals", label: "Pool cannot move by itself", level: "toast" },
   "change.created": { group: "changes", label: "Change created", level: "off" },
   "change.phase": { group: "changes", label: "Change moved to another phase", level: "off" },
   "change.completed": { group: "changes", label: "Change completed", level: "off" },

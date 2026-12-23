@@ -12,6 +12,7 @@ import { isDeviceActive } from "@corvi/configuration/devices";
 import type { RemoteExecResult } from "@corvi/workers/node/remote";
 import { containerRuntimeHere } from "@corvi/workers/node/containers";
 
+import { machineName } from "../../capabilities/machineName.ts";
 import { runtimeConfig } from "../../capabilities/runtime.ts";
 import { HARNESSES } from "../../harnesses/registry.ts";
 import { availabilityOf, currentAvailabilityInputs } from "../../harnesses/server/availability.ts";
@@ -44,14 +45,12 @@ const localWorker = async (start: boolean): Promise<WorkerInfoDto> => {
   const harnesses = HARNESSES.all
     .filter((harness) => availabilityOf(harness, inputs).installed)
     .map((harness) => harness.id);
-  const base = { id: LOCAL_WORKER, name: "local", local: true, connected: true, harnesses };
+  const base = { id: LOCAL_WORKER, name: machineName(), local: true, connected: true, harnesses };
   if (!start && !workerRunning(LOCAL_WORKER)) {
     // Described as it will be once it runs: the runtime is asked for here, as it would ask.
     const runtime = await runtimeHere();
     return {
       ...base,
-      // What it will say of itself: a pool of workers with a label counts its work before it runs.
-      labels: { os: process.platform, arch: process.arch },
       backends: runtime === undefined ? ["host"] : ["host", "container"],
       ...(runtime === undefined ? {} : { runtime }),
       sessions: 0,
@@ -67,7 +66,6 @@ const localWorker = async (start: boolean): Promise<WorkerInfoDto> => {
   ];
   return {
     ...base,
-    labels: { ...worker.labels },
     backends: [...worker.backends],
     ...(worker.runtime !== undefined ? { runtime: worker.runtime } : {}),
     sessions: sessions.filter((session) => session.alive).length,
@@ -111,10 +109,6 @@ const harnessesOn = (worker: WorkerId): Promise<readonly string[]> => {
   return answer;
 };
 
-/** The labels each paired worker last gave. Its sessions can still be listed while it cannot be
- * described, and they are in the pools they were in. */
-const lastLabels = new Map<string, WorkerInfoDto["labels"]>();
-
 /** A paired worker that is not there to be asked. */
 const awayWorker = (device: { readonly id: string; readonly name: string }): WorkerInfoDto => {
   const id = WorkerId.make(device.id);
@@ -124,7 +118,6 @@ const awayWorker = (device: { readonly id: string; readonly name: string }): Wor
     name: facts?.name ?? device.name,
     local: false,
     connected: false,
-    labels: { ...lastLabels.get(id), ...facts?.labels },
     backends: [],
     harnesses: [],
     sessions: 0,
@@ -147,15 +140,11 @@ const remoteWorker = async (device: {
     client.list(),
     harnessesOn(id),
   ]);
-  // What the machine is, and what it was started with over that.
-  const labels = { ...worker.labels, ...facts.labels };
-  lastLabels.set(id, labels);
   return {
     id,
     name: facts.name,
     local: false,
     connected: true,
-    labels,
     backends: [...worker.backends],
     ...(worker.runtime !== undefined ? { runtime: worker.runtime } : {}),
     harnesses: [...harnesses],

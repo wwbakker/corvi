@@ -8,7 +8,7 @@ import { isOnWorker } from "../src/workers/server/askedPrograms.ts";
 /** Looking for a program on a worker of another machine, over a connection the test holds. */
 
 const mac = WorkerId.make("mac-asked");
-const facts = { name: "mac", labels: {}, protocol: 1, root: "/w", cliDir: "/w/bin", api: "/w/api.sock" };
+const facts = { name: "mac", protocol: 1, root: "/w", cliDir: "/w/bin", api: "/w/api.sock" };
 
 let detach = (): void => undefined;
 const connect = (call: RpcPeer["call"], closed = false): void => {

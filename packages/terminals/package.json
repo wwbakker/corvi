@@ -8,6 +8,7 @@
     "./presenter": "./src/presenter.ts",
     "./placement": "./src/placement.ts",
     "./pools": "./src/pools.ts",
+    "./machines": "./src/machines.ts",
     "./container": "./src/container.ts",
     "./container-profiles": "./src/containerProfiles.ts",
     "./node/session": "./src/node/server/session.ts",

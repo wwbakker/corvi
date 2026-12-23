@@ -17,4 +17,17 @@ export {
   unpackDirectory,
   type ArchiveContent,
 } from "./archive.ts";
+export { pairingFile, readPairing, servingStateDir, type Pairing } from "./pairing.ts";
+export {
+  forgetHolder,
+  heldIn,
+  OWN_CORVI,
+  poolsAskedFrom,
+  servedHolder,
+  sharePools,
+  type HeldByPool,
+  type PlacesHeld,
+  type PoolsAnswered,
+  type PoolsAsked,
+} from "./sharedPools.ts";
 export { agentStateRoot, deliveredRoot } from "./layout.ts";

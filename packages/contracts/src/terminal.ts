@@ -125,6 +125,8 @@ export type TerminalPresenter = {
 
 /** Where a window runs: a worker by id, the backend there, and the container profile's name. */
 export type WindowRunner = {
+  /** What the machine is called, when it is not the server's own. */
+  readonly machine?: string;
   readonly worker: string;
   readonly backend: "host" | "container";
   readonly container?: string;

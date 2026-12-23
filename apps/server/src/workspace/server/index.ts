@@ -29,6 +29,7 @@ export {
   DirectoryName,
   EnvVarName,
   devicesFrom,
+  machinesFrom,
   remoteAccessFrom,
   workspacesFrom,
 } from "./schema.ts";

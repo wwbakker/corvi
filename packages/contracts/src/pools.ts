@@ -1,26 +1,11 @@
-/** Worker pools: how many sessions a workspace lets work, and live, at the same time on a target, and
- * what waits for a slot. */
+/** What a pool of a machine holds, and what waits for a slot of it. The pools themselves are in
+ * `./machines.ts`. */
 import { Schema } from "effect";
 
-import { RunnerTarget, WorkerId } from "./runners.ts";
+import { WorkerId } from "./runners.ts";
 
 /** A pool's limit: a whole number, at least one (a pool of zero could never start anything). */
 export const PoolLimit = Schema.Number.pipe(Schema.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)));
-
-/** One pool, as the settings hold it. The first pool of the list whose target matches where a session
- * runs is the session's; one that matches none has no limit. A target that names neither a worker nor
- * a selector means this machine, as everywhere; one that names no backend means either. */
-export const WorkerPool = Schema.Struct({
-  name: Schema.String,
-  target: RunnerTarget,
-  /** How many of its sessions may work at the same time. */
-  active: PoolLimit,
-  /** How many of its sessions may live at the same time, working or waiting. */
-  total: PoolLimit,
-});
-export type WorkerPoolDto = typeof WorkerPool.Type;
-
-export const WorkerPools = Schema.mutable(Schema.Array(WorkerPool));
 
 /** How long, in seconds, an agent that stops working keeps its active slot: a whole number, zero or
  * more (zero frees it at once). */
@@ -70,15 +55,21 @@ export const QueuedWork = Schema.Struct({
 });
 export type QueuedWorkDto = typeof QueuedWork.Type;
 
-/** A pool now. */
+/** A pool now, with every workspace's sessions in it. */
 export const PoolStatus = Schema.Struct({
   name: Schema.String,
-  target: RunnerTarget,
-  activeLimit: PoolLimit,
-  totalLimit: PoolLimit,
+  /** What a setting, a change or a command names it by: `<machine's id>/<name>`. */
+  reference: Schema.String,
+  /** A limit that is absent is no limit. */
+  activeLimit: Schema.optional(PoolLimit),
+  totalLimit: Schema.optional(PoolLimit),
+  /** The workspaces of this server that may use it, by id. */
+  workspaces: Schema.Array(Schema.String),
   /** How many hold a slot now. Either can be over its limit: what a person opens never waits. */
   active: Schema.Number,
   total: Schema.Number,
+  /** How much of that is another Corvi's, which has the same machine: its sessions are not listed. */
+  elsewhere: Schema.optional(Schema.Struct({ active: Schema.Number, total: Schema.Number })),
   sessions: Schema.Array(PoolSession),
   /** What waits, in the order it will start. */
   queue: Schema.Array(QueuedWork),
@@ -87,16 +78,6 @@ export const PoolStatus = Schema.Struct({
   stuck: Schema.Boolean,
 });
 export type PoolStatusDto = typeof PoolStatus.Type;
-
-/** A workspace's pools, in the order of the settings. */
-export const PoolsResponse = Schema.Struct({
-  workspace: Schema.String,
-  pools: Schema.Array(PoolStatus),
-  /** What waits in no pool: its pool was taken out of the settings, or where it runs cannot be told
-   * now. It starts at the next look, or says why it cannot. */
-  unplaced: Schema.Array(QueuedWork),
-});
-export type PoolsResponseDto = typeof PoolsResponse.Type;
 
 /** Which queued thing to start now, or to drop. */
 export const QueuedWorkRef = Schema.Struct({
@@ -108,9 +89,12 @@ export type QueuedWorkRefDto = typeof QueuedWorkRef.Type;
 
 /** What a request is told when its work waits: the pool, and its place in the queue (1 is next). */
 export const QueuedIn = Schema.Struct({
+  /** As a person reads it: `mbp/heavy`. */
   pool: Schema.String,
   position: Schema.Number,
   /** The pool cannot move by itself (`PoolStatus.stuck`); absent when it can. */
   stuck: Schema.optional(Schema.Boolean),
+  /** Why it cannot start yet whatever room there is: its machine is away. */
+  problem: Schema.optional(Schema.String),
 });
 export type QueuedInDto = typeof QueuedIn.Type;

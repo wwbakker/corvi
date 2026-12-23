@@ -25,7 +25,7 @@ export const writable = (
     // Reading and saving a file reach a checkout on another machine; nothing else does yet.
     if (options.away !== true && awayPlace(root, "") !== undefined)
       return yield* badRequest(
-        "the checkout is on a worker of another machine: from here its files are read and saved, and anything else is done in a terminal there",
+        "the checkout is on another machine: from here its files are read and saved, and anything else is done in a terminal there",
       );
     return root;
   });

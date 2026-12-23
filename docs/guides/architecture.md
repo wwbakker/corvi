@@ -198,11 +198,13 @@ flowchart LR
   integration_tests --> pi
   integration_tests --> server
   integration_tests --> worker
+  cli_and_mcp -. "runs its bin for corvi machine join and leave" .-> worker
   desktop -. "the Linux launcher runs bin/corvi" .-> cli_and_mcp
   desktop -. "starts the server process (apps/server/src/server.ts)" .-> server
   server -. "puts its bin on the panes' PATH" .-> cli_and_mcp
   server -. "runs its installer (install.ts) to apply an update" .-> desktop
   server -. "serves its built bundle (apps/web/dist)" .-> web
+  server -. "runs its bin to have this machine run another Corvi's sessions, or stop" .-> worker
   worker -. "names its bin as where a session on this machine finds corvi" .-> cli_and_mcp
   antigravity_harness -. "names agy's Corvi plugin (plugin) for its state on another machine" .-> antigravity
   claude_harness -. "points Claude Code at the plugin directory" .-> claude

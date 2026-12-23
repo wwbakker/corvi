@@ -4,7 +4,7 @@
 
 HTTP, SSE and WebSocket hosting, and the backend composition: the capability layer
 (`src/capabilities/**`), the feature modules (`src/change`, `src/dashboard`, `src/devices`,
-`src/harnesses`, `src/pools`, `src/settings`, `src/terminals`, `src/workspace`, `src/wizard` server halves), and
+`src/harnesses`, `src/machines`, `src/pools`, `src/settings`, `src/terminals`, `src/workspace`, `src/wizard` server halves), and
 the included integrations (`src/integrations/**`: their server halves and the contract dispatch that exposes
 them).
 
@@ -49,6 +49,12 @@ page's pairing helper
 (`POST /api/workspaces/pair-remote`) runs on the local server: it validates the url, redeems the
 code on the remote through `@corvi/client` (never following a redirect) and answers with the
 device, its raw token — which the editor stores in its draft — and the remote's workspace list.
+
+`src/machines` is the page's side of where work runs: the machines' settings (pools, and which workspace may use
+which), adding a machine (`server/adding.ts`: the code carries its workspaces) and this machine running sessions
+for another Corvi (`server/serving.ts`, which runs `corvi-worker` and gives it an address and a code). Its routes
+are a person's: a session on another machine is refused them (`src/workers/server/answers.ts`). Counting and
+queues are `src/pools`; `server/sharing.ts` there keeps a machine's pools the same as another Corvi's.
 
 `src/harnesses` holds the harness registry (`registry.ts`: the implementations from
 `integrations/<harness>/harness`, the default first), which harnesses can run here and the default

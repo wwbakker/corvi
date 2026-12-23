@@ -122,7 +122,7 @@ export const SubagentRecordSchema = Schema.Struct({
   /** The idempotency key a create was made with, so a retried create returns the same instance
    * rather than minting a second one. */
   createdKey: Schema.optional(Schema.String),
-  /** Since when its start waits for a slot of its worker pool. Stored, because a subagent with a
+  /** Since when its start waits for a slot of its pool. Stored, because a subagent with a
    * message and no window is also what a reboot leaves, and that one does not start by itself. */
   queuedAt: Schema.optional(Schema.String),
   log: Schema.mutable(Schema.Array(SubagentSystemEventSchema)),
@@ -245,7 +245,7 @@ export const SubagentInstanceSchema = Schema.Struct({
   pane: Schema.optional(SubagentPaneStatusSchema),
   /** For an interrupted subagent: how its window ended, when the terminal host still knows. */
   windowEnded: Schema.optional(SubagentWindowEndedSchema),
-  /** Since when its start waits for a slot of its worker pool. */
+  /** Since when its start waits for a slot of its pool. */
   queuedAt: Schema.optional(Schema.String),
   /** On the answer that queued it: the pool, and its place there. */
   queued: Schema.optional(QueuedIn),
@@ -365,7 +365,7 @@ export const SubagentAwaitStatusSchema = Schema.Struct({
   pane: Schema.optional(SubagentPaneStatusSchema),
   /** When it is interrupted: how its window ended, when the terminal host still knows. */
   windowEnded: Schema.optional(SubagentWindowEndedSchema),
-  /** Since when its start waits for a slot of its worker pool. */
+  /** Since when its start waits for a slot of its pool. */
   queuedAt: Schema.optional(Schema.String),
   /** On a `timeout`: where in its pool's queue it stands, when that can be told. */
   queued: Schema.optional(QueuedIn),

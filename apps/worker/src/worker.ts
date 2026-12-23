@@ -23,7 +23,10 @@ import { ensureHost } from "@corvi/workers/node/host-client";
 import { hostBuildId } from "@corvi/workers/node/host-identity";
 import {
   agentStateRoot,
+  poolsAskedFrom,
   rpcPeer,
+  servedHolder,
+  sharePools,
   workerService,
   type FrameTransport,
   type RpcPeer,
@@ -37,18 +40,23 @@ export type WorkerOptions = {
   /** Where this worker keeps everything: its host's socket, the changes placed here, its API socket. */
   readonly stateDir: string;
   readonly name?: string;
-  readonly labels?: Readonly<Record<string, string>>;
   /** Called with what a person running the worker should read. */
   readonly log?: (line: string) => void;
   /** The longest wait between two tries to connect; shorter in a test. */
   readonly maxBackoffMs?: number;
 };
 
+export type Refusal = {
+  readonly reason: string;
+  /** The server does not know this machine any more: it was removed there. */
+  readonly removed: boolean;
+};
+
 export type WorkerHandle = {
   /** Stop dialling and close both connections. The host and its sessions stay. */
   readonly close: () => Promise<void>;
   /** Resolves when the server refuses this worker for good (a revoked token, another protocol). */
-  readonly refused: Promise<string>;
+  readonly refused: Promise<Refusal>;
 };
 
 /** This checkout's root, and where its `corvi` is. */
@@ -88,7 +96,6 @@ export const startWorker = async (options: WorkerOptions): Promise<WorkerHandle>
       cliDir,
       api: apiSocket,
       ...(options.name === undefined ? {} : { name: options.name }),
-      labels: options.labels ?? {},
     }),
   ).toString("base64url");
   const endpoint = (channel: string): string => {
@@ -100,8 +107,8 @@ export const startWorker = async (options: WorkerOptions): Promise<WorkerHandle>
   };
 
   let closing = false;
-  let refuse: (reason: string) => void = () => undefined;
-  const refused = new Promise<string>((resolve) => (refuse = resolve));
+  let refuse: (refusal: Refusal) => void = () => undefined;
+  const refused = new Promise<Refusal>((resolve) => (refuse = resolve));
   const open = new Set<WebSocket>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
@@ -126,11 +133,13 @@ export const startWorker = async (options: WorkerOptions): Promise<WorkerHandle>
             final = true;
             // Not this server's worker any more: the logins it was given are not kept.
             if (status !== 409) rmSync(agentStateRoot(root), { recursive: true, force: true });
-            refuse(
-              status === 409
-                ? said
-                : `${said}. This worker's pairing is not accepted: pair it again (corvi-worker pair).`,
-            );
+            refuse({
+              reason:
+                status === 409
+                  ? said
+                  : `${said}. This machine's pairing is not accepted: add it again on that server's Machines page.`,
+              removed: status === 401,
+            });
           } else log(`${channel}: ${said}`);
           socket.terminate();
         });
@@ -227,7 +236,11 @@ export const startWorker = async (options: WorkerOptions): Promise<WorkerHandle>
       },
       close: () => socket.close(),
     };
-    const peer = rpcPeer(transport, workerService(root));
+    const peer = rpcPeer(transport, {
+      ...workerService(root),
+      // This machine's pools are its own, whoever runs something in them.
+      pools: (params) => sharePools(servedHolder(options.stateDir), poolsAskedFrom(params)),
+    });
     files = peer;
     socket.on("close", () => {
       if (files === peer) files = undefined;

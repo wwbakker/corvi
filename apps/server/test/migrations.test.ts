@@ -8,11 +8,12 @@ import { dirname, join } from "node:path";
 import type { ConfigFile } from "@corvi/configuration/config";
 import { MIGRATIONS } from "../src/migrations/list.ts";
 import type { Migration, Places } from "../src/migrations/migration.ts";
-import { runMigrations, type MigrationFailure } from "../src/migrations/run.ts";
+import { runMigrations, type MigrationReport } from "../src/migrations/run.ts";
 import { changeHarnessProfiles } from "../src/migrations/2026-12-22-change-harness-profiles.ts";
 import { feedbackRepositories } from "../src/migrations/2026-12-22-feedback-repositories.ts";
 import { harnessProfileDefaults } from "../src/migrations/2026-12-22-harness-profile-defaults.ts";
 import { notesIntoExtension } from "../src/migrations/2026-12-22-notes-into-extension.ts";
+import { poolsOfMachines } from "../src/migrations/2026-12-22-pools-of-machines.ts";
 import {
   captureErrors,
   poll,
@@ -52,6 +53,11 @@ const put = async (path: string, content: unknown): Promise<string> => {
 const text = (path: string): Promise<string> => readFile(join(dir, path), "utf8");
 const json = async (path: string): Promise<unknown> => JSON.parse(await text(path));
 
+/** For a migration that has nothing to report. */
+const unreported = (title: string): never => {
+  throw new Error(`reported: ${title}`);
+};
+
 /** A migration that notes it ran, and fails while `broken` says so. */
 const fake = (id: string, ran: string[], broken: () => boolean = () => false): Migration => ({
   id,
@@ -61,7 +67,7 @@ const fake = (id: string, ran: string[], broken: () => boolean = () => false): M
     return { ...config, planTemplate: `${config.planTemplate ?? ""}${id} ` };
   },
 });
-const run = (migrations: readonly Migration[]): Promise<MigrationFailure | undefined> =>
+const run = (migrations: readonly Migration[]): Promise<readonly MigrationReport[]> =>
   runEffect(runMigrations(migrations, () => places));
 
 test("the list is in the order of its ids, each once, and each in the file of its name", () => {
@@ -100,16 +106,18 @@ test("a failure stops the ones after it, keeps the ones before, and is tried aga
   let broken = true;
   const list = [fake("a", ran), fake("b", ran, () => broken), fake("c", ran)];
   using errors = captureErrors();
-  expect(await run(list)).toEqual({
-    title: "The migration b failed and is tried again at the next start",
-    detail: "b broke",
-  });
+  expect(await run(list)).toEqual([
+    {
+      title: "The migration b failed and is tried again at the next start",
+      detail: "b broke",
+    },
+  ]);
   expect(ran).toEqual(["a", "b"]);
   expect(await json("config.json")).toEqual({ planTemplate: "a ", migrations: ["a"] });
   expect(errors.lines.join("\n")).toContain("The migration b failed");
 
   broken = false;
-  expect(await run(list)).toBeUndefined();
+  expect(await run(list)).toEqual([]);
   expect(ran).toEqual(["a", "b", "b", "c"]);
   expect(await json("config.json")).toEqual({ planTemplate: "a b c ", migrations: ["a", "b", "c"] });
 });
@@ -118,7 +126,7 @@ test("a config file that does not read is left alone, and a mangled record costs
   using errors = captureErrors();
   await put("config.json", "{ not json");
   const ran: string[] = [];
-  expect(await run([fake("a", ran)])).toBeUndefined();
+  expect(await run([fake("a", ran)])).toEqual([]);
   expect(ran).toEqual([]);
   expect(await text("config.json")).toBe("{ not json");
   expect(errors.lines.join("\n")).toContain("no migration was run");
@@ -135,10 +143,12 @@ test.skipIf(process.getuid?.() === 0)(
     await chmod(dir, 0o500);
     using errors = captureErrors();
     try {
-      expect(await run([fake("a", [])])).toEqual({
-        title: "The migrations could not be recorded and are tried again at the next start",
-        detail: expect.stringContaining("EACCES"),
-      });
+      expect(await run([fake("a", [])])).toEqual([
+        {
+          title: "The migrations could not be recorded and are tried again at the next start",
+          detail: expect.stringContaining("EACCES"),
+        },
+      ]);
     } finally {
       await chmod(dir, 0o700);
     }
@@ -148,7 +158,8 @@ test.skipIf(process.getuid?.() === 0)(
 );
 
 test("the settings' harnessDefaults become harnessProfileDefaults, unless those are there", () => {
-  const convert = (config: object): ConfigFile => harnessProfileDefaults.run(config as ConfigFile, places);
+  const convert = (config: object): ConfigFile =>
+    harnessProfileDefaults.run(config as ConfigFile, places, unreported);
   expect(convert({ planTemplate: "# ", harnessDefaults: { user: "workspace:harnesses/mine" } })).toEqual({
     planTemplate: "# ",
     harnessProfileDefaults: { user: "workspace:harnesses/mine" },
@@ -176,7 +187,7 @@ test("a change's harness keys get their new names, active or archived, and nothi
   await put("changes/leftover/file.txt", "not a change");
 
   using errors = captureErrors();
-  changeHarnessProfiles.run({}, places);
+  changeHarnessProfiles.run({}, places, unreported);
   expect(await json("changes/one/change.json")).toEqual({
     id: "one",
     revision: 4,
@@ -199,7 +210,7 @@ test.skipIf(process.getuid?.() === 0)(
     const locked = join(dir, "changes/locked");
     await chmod(locked, 0o000);
     try {
-      expect(() => changeHarnessProfiles.run({}, places)).toThrow("EACCES");
+      expect(() => changeHarnessProfiles.run({}, places, unreported)).toThrow("EACCES");
     } finally {
       await chmod(locked, 0o700);
     }
@@ -226,8 +237,8 @@ test("a change's root-level notes move under the extension, never over newer one
   await symlink(join(dir, "outside"), join(dir, "changes/away/extensions/notes"));
 
   using errors = captureErrors();
-  notesIntoExtension.run({}, places);
-  notesIntoExtension.run({}, places);
+  notesIntoExtension.run({}, places, unreported);
+  notesIntoExtension.run({}, places, unreported);
   expect(await text("changes/blocked/notes.md")).toBe("blocked\n");
   expect(await text("changes/away/notes.md")).toBe("away\n");
   expect(readdirSync(join(dir, "outside"))).toEqual([]);
@@ -252,7 +263,7 @@ test("a feedback entry's plain paths become new clones, and its other fields sta
   // A file where a workspace's entries would be is no reason to fail.
   await put("workspaces-data/stray/feedback", "not a folder");
 
-  feedbackRepositories.run({}, places);
+  feedbackRepositories.run({}, places, unreported);
   expect(await json(file)).toEqual({
     ...entry,
     metadata: {
@@ -357,3 +368,146 @@ test("a server that starts on what an earlier Corvi left serves it converted, an
     await stopTestServer(started?.server, dir);
   }
 }, 120_000);
+
+/** The pools migration over a config, what it reported, and the same again over its own answer. */
+const poolsOf = (config: unknown): { readonly config: ConfigFile; readonly said: readonly string[] } => {
+  const said: string[] = [];
+  const report = (title: string): void => void said.push(title);
+  const once = poolsOfMachines.run(config as ConfigFile, places, report);
+  expect(poolsOfMachines.run(once, places, () => undefined)).toEqual(once);
+  return { config: once, said };
+};
+const mac = { id: "w-mac", name: "mac", role: "worker" };
+
+test("a config without pools or a worker stays as it is", () => {
+  const config = { planTemplate: "mine", workspaces: [{ id: "a", settings: { baseBranch: "main" } }] };
+  expect(poolsOf(config)).toEqual({ config: config as unknown as ConfigFile, said: [] });
+});
+
+test("a workspace's pools become their machines', and the workspace may use those", () => {
+  const { config, said } = poolsOf({
+    devices: [mac],
+    workspaces: [
+      {
+        id: "a",
+        settings: {
+          pools: [
+            { name: "here", active: 2, total: 4 },
+            { name: "heavy", target: { worker: "mac" }, active: 1 },
+          ],
+        },
+      },
+      { id: "b" },
+    ],
+  });
+  expect(said).toEqual([]);
+  expect(config).toEqual({
+    devices: [mac],
+    machines: {
+      local: { pools: [{ name: "here", active: 2, total: 4 }] },
+      "w-mac": { pools: [{ name: "heavy", active: 1 }] },
+    },
+    workspaces: [{ id: "a", settings: { runsOn: ["local", "w-mac"] } }, { id: "b" }],
+  } as unknown as ConfigFile);
+});
+
+test("one name twice on a machine keeps the higher limits, and none is the highest", () => {
+  const of = (active?: number, total?: number): unknown => ({
+    settings: { pools: [{ name: "p", active, total }] },
+  });
+  expect(poolsOf({ workspaces: [of(1, 8), of(3, 4)] }).config.machines).toEqual({
+    local: { pools: [{ name: "p", active: 3, total: 8 }] },
+  });
+  expect(poolsOf({ workspaces: [of(1, 8), of(3)] }).config.machines).toEqual({
+    local: { pools: [{ name: "p", active: 3 }] },
+  });
+});
+
+test("a second pool of a machine is named by the workspace that had it", () => {
+  const { config } = poolsOf({
+    workspaces: [
+      { id: "a", settings: { pools: [{ name: "one" }] } },
+      { id: "b", settings: { pools: [{ name: "two" }] } },
+    ],
+  });
+  expect(config.workspaces).toEqual([
+    { id: "a", settings: {} },
+    { id: "b", settings: { runsOn: ["local/two"] } },
+  ] as never);
+});
+
+test("a runner's worker goes first in runsOn, and the rest of the runner stays", () => {
+  const { config } = poolsOf({
+    devices: [mac],
+    runner: { worker: "w-mac", backend: "container" },
+    workspaces: [{ id: "a", settings: { runner: { worker: "gone" } } }, { id: "b" }],
+  });
+  expect(config).toMatchObject({
+    runner: { backend: "container" },
+    runsOn: ["w-mac", "local"],
+    workspaces: [{ id: "a", settings: { runsOn: ["gone", "local"] } }, { id: "b" }],
+  });
+  expect(config.workspaces?.[0]?.settings).not.toHaveProperty("runner");
+});
+
+test("a name means the machine that is paired now, not one that was removed", () => {
+  const { config } = poolsOf({
+    devices: [{ ...mac, id: "w-old", revokedAt: "2026-12-01T00:00:00Z" }, mac],
+    pools: [{ name: "heavy", target: { worker: "mac" }, active: 1 }],
+    runner: { worker: "mac" },
+  });
+  expect(config).toMatchObject({
+    machines: { "w-mac": { pools: [{ name: "heavy", active: 1 }] } },
+    runsOn: ["w-mac", "local"],
+  });
+});
+
+test("a change, its waiting runs and its subagents name a pool, and their workspace gets the machine", async () => {
+  await put("changes/one/change.json", {
+    id: "one",
+    workspace: "b",
+    runner: { worker: "mac", container: "node" },
+  });
+  await put("changes/one/queued-runs.json", {
+    version: 1,
+    runs: [{ id: "q", runner: { worker: "mac" } }, { id: "r" }],
+  });
+  await put("changes/one/subagents/s1/session.json", { id: "s1", runner: { worker: "mac" } });
+  const { config, said } = poolsOf({ devices: [mac], workspaces: [{ id: "a" }, { id: "b" }] });
+  expect(said).toEqual([]);
+  expect(await json("changes/one/change.json")).toEqual({
+    id: "one",
+    workspace: "b",
+    runner: { pool: "w-mac", container: "node" },
+  });
+  expect(await json("changes/one/queued-runs.json")).toEqual({
+    version: 1,
+    runs: [{ id: "q", runner: { pool: "w-mac" } }, { id: "r" }],
+  });
+  expect(await json("changes/one/subagents/s1/session.json")).toEqual({
+    id: "s1",
+    runner: { pool: "w-mac" },
+  });
+  expect(config.workspaces).toEqual([
+    { id: "a" },
+    { id: "b", settings: { runsOn: ["local", "w-mac"] } },
+  ] as never);
+});
+
+test("what has no equal stays in the file and is reported", async () => {
+  const change = { id: "one", runner: { selector: { os: "linux" } } };
+  await put("changes/one/change.json", change);
+  const settings = {
+    pools: [
+      { name: "gpu", target: { selector: { gpu: "yes" } }, active: 1 },
+      { name: "boxes", target: { backend: "container" } },
+      { name: "node", target: { container: "node" } },
+    ],
+    runner: { selector: { os: "darwin" } },
+  };
+  const { config, said } = poolsOf({ workspaces: [{ id: "a", name: "Mine", settings }] });
+  expect(config).toEqual({ workspaces: [{ id: "a", name: "Mine", settings }] } as never);
+  expect(await json("changes/one/change.json")).toEqual(change);
+  expect(said).toHaveLength(5);
+  expect(said).toContain('The pool "gpu" of the workspace Mine limits nothing any more');
+});

@@ -190,7 +190,7 @@ test("a container profile says what is wrong with it, and which of its variables
     type: "container",
     key: "workspace:containers/node",
     label: "Node",
-    warnings: ["env: UNSET has no value in Settings › Workers › Container variables, so it is not set"],
+    warnings: ["env: UNSET has no value in this workspace, so it is not set"],
   });
   expect(files.find((file) => file.path === "containers/broken.container.md")?.problems).toEqual([
     "image: names an image, and the body is a Containerfile: it is one or the other",

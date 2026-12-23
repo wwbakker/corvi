@@ -446,8 +446,8 @@ export function EventsIcon({ title }: { title: string }): JSX.Element {
   );
 }
 
-/** Workers: machines in a rack, each with its light. */
-export function WorkersIcon({ title }: { title: string }): JSX.Element {
+/** Machines, in a rack, each with its light. */
+export function MachinesIcon({ title }: { title: string }): JSX.Element {
   return (
     <svg
       {...size}
