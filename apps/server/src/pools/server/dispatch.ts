@@ -43,7 +43,7 @@ import {
   type CountedPool,
   type ServerLoad,
 } from "./load.ts";
-import { agreeOnPools, sharesAny } from "./sharing.ts";
+import { agreeOnPools, notShared, sharesAny } from "./sharing.ts";
 import { putRunBack, refKey, takeRun, waitingHere, type Waiting } from "./waiting.ts";
 
 /** How long a subagent whose start failed is left before it is tried again. */
@@ -258,6 +258,7 @@ export const machinesNow: Effect.Effect<MachinesResponseDto, InternalError> = Ef
     ...(worksFor === undefined ? {} : { worksFor }),
     machines: load.workers.map((machine) => ({
       ...machine,
+      differences: [...machine.differences, ...[notShared(machine.id)].filter((one) => one !== undefined)],
       pools: poolsOfMachine(load, machine).map((one) => ({
         name: one.pool.name,
         reference: one.reference,

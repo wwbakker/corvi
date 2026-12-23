@@ -27,3 +27,23 @@ export const readPairing = (stateDir: string = servingStateDir()): Pairing | und
     return undefined;
   }
 };
+
+/** What runs as the service now, for the machine's own Corvi to tell that its program changed since. */
+export type Running = {
+  /** The program's own source file: another checkout's is another program. */
+  readonly program: string;
+  /** What it was when it started (`programBuildId`). */
+  readonly build: string;
+};
+
+export const runningFile = (stateDir: string): string => join(stateDir, "running.json");
+
+/** What the service said when it started, or undefined when nothing said so. */
+export const readRunning = (stateDir: string = servingStateDir()): Running | undefined => {
+  try {
+    const read = JSON.parse(readFileSync(runningFile(stateDir), "utf8")) as Partial<Running>;
+    return typeof read.program === "string" && typeof read.build === "string" ? (read as Running) : undefined;
+  } catch {
+    return undefined;
+  }
+};

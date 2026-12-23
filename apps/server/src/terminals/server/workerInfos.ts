@@ -153,7 +153,9 @@ const remoteWorker = async (device: {
     ...(facts.buildId !== undefined ? { buildId: facts.buildId } : {}),
     differences:
       facts.buildId !== undefined && wanted.buildId !== undefined && facts.buildId !== wanted.buildId
-        ? ["It runs another build of Corvi than this server: update its checkout and restart it."]
+        ? [
+            "It runs another build of Corvi than this server: update Corvi there. Where the app does not run, start it again with: corvi machine join",
+          ]
         : [],
   };
 };

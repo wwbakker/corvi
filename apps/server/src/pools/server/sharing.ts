@@ -35,7 +35,7 @@ class NoAnswer extends Error {}
 const isShared = (id: WorkerId): boolean =>
   id === LOCAL_WORKER ? readPairing() !== undefined : workerConnected(id);
 
-/** The machines that did not know the question: an older Corvi there. Each says so once. */
+/** The machines that could not say: an older Corvi there, or no answer. Each is logged once. */
 const cannot = new Set<WorkerId>();
 
 const ask = async (id: WorkerId, asked: PoolsAsked): Promise<PoolsAnswered> => {
@@ -53,6 +53,12 @@ const ask = async (id: WorkerId, asked: PoolsAsked): Promise<PoolsAnswered> => {
 
 /** What the others were last heard to hold, by machine: used while it does not answer. */
 const lastHeard = new Map<WorkerId, HeldByPool>();
+
+/** What a person is told of a machine whose limits hold for this server's work alone. */
+export const notShared = (id: WorkerId): string | undefined =>
+  cannot.has(id) && isShared(id)
+    ? `Its limits count only this Corvi's work now${id === LOCAL_WORKER ? "." : ": update Corvi there."}`
+    : undefined;
 
 /** Undefined for a machine that is not shared, or cannot say. */
 const tell = (id: WorkerId, asked: PoolsAsked): Effect.Effect<PoolsAnswered | "silent" | undefined> =>

@@ -39,7 +39,9 @@ export function ContainerProfileEditor(props: ConfigEditorProps): JSX.Element {
               names={parsed.profile.env}
             />
           )}
-          <ProfileImage client={place.client} profileKey={key} />
+          {"profile" in parsed && "containerfile" in parsed.profile.from && (
+            <ProfileImage client={place.client} profileKey={key} />
+          )}
         </>
       }
     />

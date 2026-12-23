@@ -49,6 +49,7 @@ import { tailscaleRoutes } from "./tailscale/routes.ts";
 import { readPublishedPort } from "./tailscale/server/index.ts";
 import { settingsRoutes } from "./settings/routes.ts";
 import { machinesRoutes } from "./machines/routes.ts";
+import { keepServiceCurrent } from "./machines/server/serving.ts";
 import { imageCleanupLoop } from "./terminals/server/imageCleanup.ts";
 import { queueLoop, sharedPoolsLoop } from "./pools/server/dispatch.ts";
 import { powerRoutes } from "./power/routes.ts";
@@ -327,6 +328,7 @@ await inAppScope(
     yield* Effect.forkScoped(queueLoop);
     yield* Effect.forkScoped(sharedPoolsLoop);
     yield* Effect.forkScoped(imageCleanupLoop);
+    yield* Effect.forkScoped(keepServiceCurrent);
     yield* Effect.forkScoped(updateChecksLoop(appUpdate));
     // A typed subagent's (agy's) message held back while it worked goes in when it says it waits.
     yield* watchWaitingSubagents.pipe(Effect.provide(SubagentPresenceLive));

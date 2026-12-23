@@ -259,6 +259,52 @@ test.skipIf(!linux)(
 );
 
 test.skipIf(!linux)(
+  "a machine's Corvi that was updated starts the service again, once, and its sessions live on",
+  async () => {
+    const running = join(mbp.tmp, "state", "corvi-worker", "running.json");
+    const current = await readFile(running, "utf8");
+    const restarts = async (): Promise<number> =>
+      (await readFile(join(mbp.tmp, "state", "systemctl", "calls"), "utf8"))
+        .split("\n")
+        .filter((call) => call.startsWith("restart")).length;
+    const sessions = async (): Promise<string[]> =>
+      ((await added())?.pools[0]?.sessions ?? []).map(({ id }) => id).sort();
+    const startAgain = async (): Promise<void> => {
+      mbp.server.kill();
+      await mbp.server.exited;
+      mbp = { ...mbp, ...(await startTestServer(mbp.tmp, { env: mbp.env })) };
+    };
+    const before = { restarts: await restarts(), sessions: await sessions() };
+    expect(before.sessions).not.toEqual([]);
+
+    // As it was before an update that changed nothing but the terminal host it starts.
+    const { program, build } = JSON.parse(current) as { program: string; build: string };
+    expect(build).toEndWith(hostBuildId());
+    await writeFile(running, JSON.stringify({ program, build: build.replace(hostBuildId(), "older") }));
+    await startAgain();
+    await waitFor(
+      "the program of now to run",
+      async () => (await readFile(running, "utf8")) === current,
+      30_000,
+    );
+    await waitFor("the machine to be back", async () => (await added())?.connected === true, 30_000);
+    expect(await restarts()).toBe(before.restarts + 1);
+    await waitFor("its sessions to be listed", async () => (await sessions()).length > 0, 30_000);
+    expect(await sessions()).toEqual(before.sessions);
+
+    // The same program, and another checkout's, are left alone.
+    await startAgain();
+    const others = JSON.stringify({ program: "/elsewhere/main.ts", build: "older" });
+    await writeFile(running, others);
+    await startAgain();
+    expect(await readFile(running, "utf8")).toBe(others);
+    expect(await restarts()).toBe(before.restarts + 1);
+    await writeFile(running, current);
+  },
+  90_000,
+);
+
+test.skipIf(!linux)(
   "a machine that serves one Corvi is not taken by another, and a wrong code changes nothing",
   async () => {
     const kept = await readFile(pairing(), "utf8");

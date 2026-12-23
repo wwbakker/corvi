@@ -82,10 +82,19 @@ test.skipIf(!usable)(
 test.skipIf(!usable)(
   "an image that cannot be looked for is not said to be built again",
   async () => {
-    const files = fakeConfigFiles({ workspaces: { default: [["containers/node.container.md", NODE]] } });
+    let looks = 0;
+    const files = fakeConfigFiles({
+      workspaces: {
+        default: [
+          ["containers/node.container.md", NODE],
+          ["containers/ready.container.md", "---\nlabel: Ready\nimage: node:24\nenv: [TOKEN]\n---\n"],
+        ],
+      },
+    });
     const page = await open("/configuration", {
       handle: (request) => {
         if (request.path === "/api/container-variables") return { own: [], shared: [] };
+        if (request.path === "/api/container-images" && request.method === "GET") looks += 1;
         if (request.path === "/api/container-images")
           return request.method === "GET"
             ? { images: [], problem: "Not known yet.", stopped: true }
@@ -97,6 +106,12 @@ test.skipIf(!usable)(
     await page.getByRole("button", { name: "Rebuild its image" }).click({ timeout: budget(10_000) });
     await page.getByText("No container runtime answers.").waitFor({ timeout: budget(10_000) });
     expect(await page.getByText("The next container builds it").count()).toBe(0);
+    // One that only names an image has none that Corvi builds, so none is asked about.
+    const before = looks;
+    await openConfigFile(page, "default/containers/ready.container.md");
+    await page.getByLabel("value of TOKEN", { exact: true }).waitFor({ timeout: budget(10_000) });
+    expect(await page.getByRole("button", { name: "Rebuild its image" }).count()).toBe(0);
+    expect(looks).toBe(before);
   },
   60_000,
 );

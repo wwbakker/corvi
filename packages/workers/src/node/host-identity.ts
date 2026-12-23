@@ -115,3 +115,7 @@ export const hostBuildId = (entry: string = HOST_ENTRY): string => {
   }
   return hash.digest("hex").slice(0, 12);
 };
+
+/** The identity of a program that connects a machine: its own code, and the host's, which it starts by its
+ * path and so does not import. The server it connects to is told the host's. */
+export const programBuildId = (program: string): string => `${hostBuildId(program)}-${hostBuildId()}`;

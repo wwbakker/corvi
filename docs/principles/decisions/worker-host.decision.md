@@ -28,7 +28,8 @@ protocol as bytes, one carrying file and command requests both ways. The worker 
 needs no open port. It is **paired** like a device and holds a token that opens that one path and
 nothing else; no other token opens it. Its id is the paired device's. The program
 is kept running by a **service of the user's own service manager**, which it writes, starts and removes itself
-(`join`, `leave`): a unit written by hand is a step that is got wrong, and nobody would know. A machine serves one
+(`join`, `leave`): a unit written by hand is a step that is got wrong, and nobody would know. The machine's own Corvi
+starts it again when it was updated, as it would run the old program until the next login. A machine serves one
 server, and a refusal that will not change ends the service and, once the machine is removed, takes it away. A session there reaches
 Corvi's API through a socket of its worker, which forwards over the connection: it holds no
 credential of the server, and is given the API a pane on the server's machine has, but for the

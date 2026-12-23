@@ -17,7 +17,15 @@ export {
   unpackDirectory,
   type ArchiveContent,
 } from "./archive.ts";
-export { pairingFile, readPairing, servingStateDir, type Pairing } from "./pairing.ts";
+export {
+  pairingFile,
+  readPairing,
+  readRunning,
+  runningFile,
+  servingStateDir,
+  type Pairing,
+  type Running,
+} from "./pairing.ts";
 export {
   forgetHolder,
   heldIn,

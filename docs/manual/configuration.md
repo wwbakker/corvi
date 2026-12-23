@@ -673,7 +673,8 @@ it. An idle shell directly on the machine counts for nothing; one in a container
 **A machine with a Corvi of its own** has the same pools on both: a limit changed on either is changed on the other
 within a few seconds, and what both run there counts. Each Corvi starts its own work oldest first; between the two
 there is no order. While the machine cannot be reached, a limit changed here is given to it when it is back, unless it
-was changed there meanwhile: that one then stands.
+was changed there meanwhile: that one then stands. When the Corvi there is too old to say what it runs, the machine's
+card says that only this one's work counts.
 
 **What waits.** A script run or a subagent that is asked for with `corvi` or an agent's tools waits when its
 pool is at either limit or its machine cannot be reached, and starts by itself, oldest first, when there is room.
@@ -817,6 +818,7 @@ macOS) that starts when you log in, reconnects by itself, and is started again w
 `loginctl enable-linger` keeps it running while you are not logged in. The service has the `PATH` that Corvi, or the
 shell you ran the command in, had: after installing Node or an agent program in a new place, run
 `corvi machine join` there, without an address and a code. It starts the service again and stays the machine it is.
+When Corvi is updated on the machine, it starts the service again by itself.
 
 A machine runs sessions for one other Corvi. Its own Machines page says for which, and **Stop** ends it there, as
 `corvi machine leave` does. **Remove** ends it from here; the service then removes itself. Sessions still running

@@ -11,8 +11,10 @@ import type { MachinePoolDto, MachinesResponseDto } from "@corvi/contracts/machi
 import type { PoolStatusDto, QueuedWorkRefDto } from "@corvi/contracts/pools";
 import type { RunResultDto } from "@corvi/contracts/scripts-and-prompts";
 import {
+  attachRemoteFiles,
   attachRemoteSessions,
   closeLocalWorker,
+  detachRemoteFiles,
   detachRemoteSessions,
   listSessions,
 } from "@corvi/terminals/node/workers";
@@ -718,4 +720,39 @@ test("a workspace without a list of its own keeps none when a pool or a machine 
   await runEffect(setMachineWorkspaces("mac1", ["own", "follows"]));
   await runEffect(forgetMachine({ id: WorkerId.make("mac1"), name: "mac" }));
   expect(lists()).toEqual([["local"], ["local"], []]);
+});
+
+test("a machine that cannot say what else runs there is said to count this Corvi's work alone", async () => {
+  const id = WorkerId.make("old1");
+  writeTestConfig({
+    devices: [{ id, name: "old", role: "worker", tokenHash: "x", createdAt: "2026-01-01T00:00:00Z" }],
+  });
+  let answers = false;
+  const files = {
+    call: (type: string) =>
+      type === "pools" && answers
+        ? Promise.resolve({ others: {}, taken: false })
+        : Promise.reject(new Error(`unknown request "${type}"`)),
+    isClosed: () => false,
+    close: () => undefined,
+  } as unknown as Parameters<typeof attachRemoteFiles>[2];
+  const sessions = {
+    list: () => Promise.resolve([]),
+    describe: () => Promise.resolve({ worker: { backends: ["host"] } }),
+    isClosed: () => false,
+    close: () => undefined,
+  } as unknown as Parameters<typeof attachRemoteSessions>[2];
+  const facts = { name: "old", protocol: 1, root: "/", cliDir: "/", api: "/" };
+  attachRemoteSessions(id, facts, sessions);
+  attachRemoteFiles(id, facts, files);
+  const said = async (): Promise<readonly string[]> =>
+    (await machines()).machines.find((one) => one.id === id)?.differences ?? [];
+  try {
+    expect(await said()).toEqual(["Its limits count only this Corvi's work now: update Corvi there."]);
+    answers = true;
+    expect(await said()).toEqual([]);
+  } finally {
+    detachRemoteSessions(id, sessions);
+    detachRemoteFiles(id, files);
+  }
 });

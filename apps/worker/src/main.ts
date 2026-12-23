@@ -3,6 +3,7 @@
  *
  *   corvi-worker join <url> <code> [--name <name>]   pair, and keep running from now on
  *   corvi-worker join                                start it again as this shell would, paired as it is
+ *   corvi-worker restart                             start the service again, on the program as it is now
  *   corvi-worker leave                               stop, and forget the pairing
  *   corvi-worker pair <url> <code> [--name <name>]   only pair, with a code from the Machines page
  *   corvi-worker start [--name <name>]               only run, in the foreground
@@ -11,22 +12,28 @@
  * placed on it (default `$XDG_STATE_HOME/corvi-worker`, or `~/.local/state/corvi-worker`).
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
+import { fileURLToPath } from "node:url";
+
+import { programBuildId } from "@corvi/workers/node/host-identity";
 
 import {
   forgetHolder,
   pairingFile,
   readPairing,
+  runningFile,
   servedHolder,
   servingStateDir,
   type Pairing,
+  type Running,
 } from "@corvi/workers/node/remote";
-import { cannotKeepRunning, installService, removeService } from "./service.ts";
+import { cannotKeepRunning, installService, removeService, restartService } from "./service.ts";
 import { startWorker } from "./worker.ts";
 
 const USAGE = `usage:
   corvi-worker join [<url> <code>] [--name <name>] [--state <dir>]
+  corvi-worker restart [--state <dir>]
   corvi-worker leave [--state <dir>]
   corvi-worker pair <url> <code> [--name <name>] [--state <dir>]
   corvi-worker start [--name <name>] [--state <dir>]`;
@@ -104,6 +111,7 @@ const pair = async (): Promise<string> => {
 const leave = async (options: { readonly running: boolean }): Promise<void> => {
   removeService(stateDir, options);
   rmSync(pairingFile(stateDir), { force: true });
+  rmSync(runningFile(stateDir), { force: true });
   await forgetHolder(servedHolder(stateDir)).catch((error: unknown) => console.error(String(error)));
 };
 
@@ -125,6 +133,10 @@ if (command === "join") {
     fail(`the program that runs its sessions could not be started on ${hostname()}: ${failed}`);
   }
   console.log(`paired as "${name}", and running from now on`);
+} else if (command === "restart") {
+  const failed = restartService(stateDir);
+  if (failed !== undefined) fail(`it could not be started again on ${hostname()}: ${failed}`);
+  console.log("started again");
 } else if (command === "leave") {
   await leave({ running: true });
   console.log("stopped");
@@ -138,6 +150,11 @@ if (command === "join") {
   // Under a service manager a refusal is an end, not a failure: a failure is started again.
   const service = args.includes("--service");
   const name = optionOf("--name") ?? pairing.name;
+  if (service) {
+    const program = realpathSync(fileURLToPath(import.meta.url));
+    const running: Running = { program, build: programBuildId(program) };
+    writeFileSync(runningFile(stateDir), `${JSON.stringify(running, null, 2)}\n`, { mode: 0o600 });
+  }
   const worker = await startWorker({
     url: pairing.url,
     token: pairing.token,

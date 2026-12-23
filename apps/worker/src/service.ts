@@ -26,6 +26,8 @@ type Unit = {
   /** Asked before anything is changed: whether this machine's service manager answers. */
   readonly check: readonly string[];
   readonly start: readonly (readonly string[])[];
+  /** Ended and started, as it is written. */
+  readonly restart: readonly string[];
   /** Off, for good; `running` also ends the program now. */
   readonly stop: (running: boolean) => readonly (readonly string[])[];
   /** Once the file is gone. */
@@ -60,6 +62,7 @@ WantedBy=default.target
 `,
     check: ctl("show-environment"),
     start: [ctl("daemon-reload"), ctl("enable", name), ctl("restart", name)],
+    restart: ctl("restart", name),
     stop: (running) => [ctl("disable", ...(running ? ["--now"] : []), name)],
     forget: [ctl("daemon-reload")],
   };
@@ -99,6 +102,7 @@ ${[PROGRAM, "start", "--service", "--state", stateDir].map((word) => `    <strin
 `,
     check: ["launchctl", "print", domain],
     start: [["launchctl", "bootstrap", domain, file]],
+    restart: ["launchctl", "kickstart", "-k", `${domain}/${label}`],
     stop: (running) => (running ? [["launchctl", "bootout", `${domain}/${label}`]] : []),
     forget: [],
   };
@@ -142,6 +146,9 @@ export const installService = async (stateDir: string): Promise<string | undefin
   }
   return undefined;
 };
+
+/** Start the service again, as it was installed: its program changed. Answers what went wrong. */
+export const restartService = (stateDir: string): string | undefined => failureOf(unitOf(stateDir).restart);
 
 /** Not at a login any more, and unless this is the program itself, not now either. */
 export const removeService = (stateDir: string, options: { readonly running: boolean }): void => {
