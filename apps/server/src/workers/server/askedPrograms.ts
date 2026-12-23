@@ -10,6 +10,8 @@ import { Effect } from "effect";
 import { variablesSet, type AskedProgram, type AwayState } from "@corvi/agents/harnesses";
 import { attempt } from "@corvi/agents/node";
 import { stateDir } from "@corvi/configuration/node";
+import type { WorkerId } from "@corvi/contracts/runners";
+import { remoteWorkerFacts, workerFiles } from "@corvi/terminals/node/workers";
 import type { RemoteExecResult, RpcPeer } from "@corvi/workers/node/remote";
 
 import { machineBase } from "../../terminals/server/window-env.ts";
@@ -23,6 +25,36 @@ export const environmentThere = (
   variables: { ...variablesSet(machineBase(), state.credentials), ...state.variables(there) },
   unset: [...state.credentials, ...(state.unset ?? [])],
 });
+
+/** Looking for a program takes no time. A connection that hangs must not hold what waits for the
+ * look: one for a subagent that queues is made in the turn of the workspace's pools. */
+const LOOK_TIMEOUT_MS = 10_000;
+
+/** Whether a program is on a worker, where a pane there looks for it: that machine's own `PATH`, with
+ * its `corvi` first. Asked of the process that dials the server. Its sessions are held by an older
+ * one when only the first was started again, whose `PATH` may then be another. Throws when the
+ * worker does not answer. */
+export const isOnWorker = async (worker: WorkerId, program: string): Promise<boolean> => {
+  const facts = remoteWorkerFacts(worker);
+  if (facts === undefined) throw new Error(`the worker ${worker} is not connected`);
+  // Before the limit is set: it throws when only the worker's sessions are connected.
+  const files = workerFiles(worker);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const silent = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`the worker ${worker} did not answer`)), LOOK_TIMEOUT_MS);
+  });
+  const looked = files.call("exec", {
+    file: "/bin/sh",
+    args: ["-c", 'PATH="$1${PATH:+:$PATH}"; command -v "$2"', "corvi-program", facts.cliDir, program],
+    cwd: facts.root,
+    timeoutMs: LOOK_TIMEOUT_MS,
+  }) as Promise<RemoteExecResult>;
+  try {
+    return (await Promise.race([looked, silent])).exitCode === 0;
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 /** No answer of a program takes longer: one that hangs must not hold the change's turn. */
 const ASKED_TIMEOUT_MS = 60_000;

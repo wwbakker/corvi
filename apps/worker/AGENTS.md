@@ -24,6 +24,7 @@ connect route, placement and handover (`apps/server/src/workers`, `apps/server/s
 - The token opens the connect path and nothing else; it is sent in a header, never in the address.
 - A refusal that will not change by trying again (not paired, revoked, another protocol) ends the
   program with a message; anything else is retried.
+- It does not start without `git` and `tar`: a checkout brought here could not go back.
 - The worker process outlives this program: a restart of it, like a dropped connection, loses no
   session ([worker](../../docs/principles/decisions/worker-host.decision.md)).
 - Requests from the server are confined to the worker's root (`<state>/changes`)

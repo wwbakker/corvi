@@ -26,9 +26,23 @@ import type { SettingsScope } from "./settingsScope.ts";
  * ride the draft and are written by the page's Save.
  */
 
+const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/;
+
+/** Where another machine reaches this server: the address this page is open at, unless only this
+ * machine has that one (the app's own), and then the one published to the tailnet. That one is asked for
+ * only while this server listens for it: another Corvi on this machine may hold the published port.
+ * Undefined when there is none. */
+const addressForOthers = async (): Promise<string | undefined> => {
+  if (!LOOPBACK.test(window.location.hostname)) return window.location.origin;
+  if (!(await apiClient.settings.read()).remoteAccessStatus.listening) return undefined;
+  const { publishedUrl } = await apiClient.tailscale.status();
+  return publishedUrl?.replace(/\/$/, "");
+};
+
 /** Pairing a worker: a code made now, and the two commands to run on the machine it is for. */
 function AddWorker({ onError }: { onError: (message: string) => void }): JSX.Element {
   const [code, setCode] = useState<PairingCodeResponseDto>();
+  const [address, setAddress] = useState<string>();
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -40,6 +54,8 @@ function AddWorker({ onError }: { onError: (message: string) => void }): JSX.Ele
   const create = async (): Promise<void> => {
     setBusy(true);
     try {
+      // An address that cannot be told is said below, as none: the code is good all the same.
+      setAddress(await addressForOthers().catch(() => undefined));
       setCode(await apiClient.devices.createWorkerPairingCode());
       setCopied(false);
       setNow(Date.now());
@@ -63,7 +79,7 @@ function AddWorker({ onError }: { onError: (message: string) => void }): JSX.Ele
         </small>
       </div>
     );
-  const commands = `bun run worker pair ${window.location.origin} ${code.code}\nbun run worker start`;
+  const commands = `bun run worker pair ${address ?? "<address>"} ${code.code}\nbun run worker start`;
   const copy = async (): Promise<void> => {
     try {
       await navigator.clipboard.writeText(commands);
@@ -76,8 +92,10 @@ function AddWorker({ onError }: { onError: (message: string) => void }): JSX.Ele
     <div className="field" aria-label="add a worker">
       <small>
         On the other machine, in a checkout of Corvi, run these. The code works once and expires in{" "}
-        {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}. The address must be one that
-        machine can reach this server at.
+        {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}.{" "}
+        {address === undefined
+          ? "Put an address in that the other machine can reach this server at: this page is open at one that only this machine has. Settings › Remote access can publish one."
+          : "The address must be one that machine can reach this server at."}
       </small>
       <pre className="pairing-code">{commands}</pre>
       <div className="row">

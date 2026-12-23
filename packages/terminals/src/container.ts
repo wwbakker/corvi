@@ -59,12 +59,13 @@ export const containerMounts = (input: ContainerMountsInput): ContainerMount[] =
 };
 
 /** The image's own `PATH` is the base inside, so the command line is put in front of it there, not
- * stated from outside. A shell window names the user's shell on the worker; an image without it
- * runs the shell it has. */
+ * stated from outside. A shell window names the user's shell by its path on this machine;
+ * where that is somewhere else (`/bin/zsh` on a Mac), the one of that name runs, and a place
+ * without it runs the shell it has. */
 const START =
   'PATH="$1:$PATH"; export PATH; shell="$2"; shift 2; ' +
   'if [ "$1" = "$shell" ] && ! command -v "$1" >/dev/null 2>&1; then ' +
-  'shift; set -- "$(command -v bash || echo /bin/sh)" "$@"; fi; ' +
+  'shift; set -- "$(command -v "${shell##*/}" || command -v bash || echo /bin/sh)" "$@"; fi; ' +
   'case "$1" in */bash|*/zsh|*/sh|*/fish|bash|zsh|sh|fish) SHELL="$(command -v "$1")"; export SHELL;; esac; ' +
   'exec "$@"';
 

@@ -8,7 +8,7 @@ from:
 context: >
   A change's terminals, script windows and subagents ran on the machine the server is on, as that
   user. They are about to run in containers and on other machines too.
-reviewed: 2026-12-20
+reviewed: 2026-12-22
 ---
 
 | Decision | Reason and boundary |
@@ -19,6 +19,7 @@ reviewed: 2026-12-20
 | The **scheduler is pure** and **never falls back** (`@corvi/terminals/placement`) | A session that asked for a container and quietly ran on the host would be working on the wrong system without anybody knowing. Every refusal has a name the page and the command line can say: no such worker, no such backend, a checkout that cannot go there, no such container profile, a target that names the host and a container profile at once. |
 | What is **impossible is refused**, and what is only full waits | A [pool](./worker-pools.decision.md) limits how much runs in one place. Waiting would not make a missing worker or profile appear. |
 | A checkout that is **not a clone** runs only on the local worker's host | A linked worktree and a checkout in place depend on a repository outside the change's directory, which a container and another machine do not have. |
+| What a session needs **of the machine is asked there**: a worker without git or `tar` does not start, and a subagent whose program is not on the worker's `PATH` is refused | Found out later, it is a window that closes at once, or a change's files on a machine they cannot be brought back from. |
 | The server states a session's **environment**; a worker's own environment is never the base for a container | The local worker may be older than the server, and an image has its own `PATH`. What Corvi sets for a pane is the same wherever it runs. |
 
 **A worker on another machine** is the same process there, with a small program beside it

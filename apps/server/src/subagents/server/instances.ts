@@ -22,7 +22,9 @@ import {
   mergeTargets,
   type PlacementDto,
   type RunnerTargetDto,
+  type WorkerId,
 } from "@corvi/contracts/runners";
+import { remoteWorkerFacts } from "@corvi/terminals/node/workers";
 import { workspaceOf } from "../../workspace/server/index.ts";
 import { currentAvailabilityInputs, refuseDisabled } from "../../harnesses/server/availability.ts";
 import { Effect, Result, Semaphore } from "effect";
@@ -62,7 +64,7 @@ import { BadRequestError, ConflictError, NotFoundError } from "@corvi/contracts/
 import type { QueuedInDto } from "@corvi/contracts/pools";
 import type { CommandFailure } from "@corvi/terminals/model";
 import { announce } from "../../capabilities/bus.ts";
-import { envNumber } from "../../capabilities/effect/support.ts";
+import { envNumber, messageOf } from "../../capabilities/effect/support.ts";
 import { changeDir, factsFor } from "../../change/server/index.ts";
 import {
   killHostWindow,
@@ -97,7 +99,14 @@ import {
 import { renderSubagentBody } from "./prompt.ts";
 import { LAUNCHING } from "./typed.ts";
 import { notify } from "./waiters.ts";
-import { extensionProblems, harnessProgramProblem, harnessStartProblem, problemFor } from "./readiness.ts";
+import {
+  extensionProblems,
+  harnessProgramProblem,
+  harnessStartProblem,
+  problemFor,
+  programMissingOn,
+} from "./readiness.ts";
+import { isOnWorker } from "../../workers/server/askedPrograms.ts";
 import type { HarnessImplementation } from "@corvi/agents/harnesses";
 import type { GlobalExtensionName } from "@corvi/agents/node";
 import { runtimeAgentExtensions } from "../../capabilities/runtime.ts";
@@ -401,6 +410,23 @@ export const launchPrompt = (
       )
     : Effect.succeed(undefined);
 
+/** Why a harness's program cannot be run on a worker of another machine: it is not there. A worker
+ * that cannot say refuses the start as well, with its own reason. */
+const missingOnWorker = (
+  implementation: HarnessImplementation,
+  worker: WorkerId,
+): Effect.Effect<string | undefined, BadRequestError> => {
+  const name = remoteWorkerFacts(worker)?.name ?? worker;
+  return Effect.tryPromise({
+    try: async () =>
+      (await isOnWorker(worker, implementation.program)) ? undefined : programMissingOn(implementation, name),
+    catch: (error) =>
+      new BadRequestError({
+        message: `could not ask the worker "${name}" for \`${implementation.program}\`: ${messageOf(error)}`,
+      }),
+  });
+};
+
 /** What a start needs, or why it is refused. Claims and opens nothing. */
 const readyToStart = (
   change: Change,
@@ -439,12 +465,13 @@ const readyToStart = (
       catch: (error) =>
         new BadRequestError({ message: error instanceof Error ? error.message : String(error) }),
     });
-    // Nor is this machine's PATH another machine's: the worker there has the program or the pane
-    // says it does not.
+    // Nor is this machine's PATH another machine's: the worker there is asked.
     const missing =
-      placement.backend === "host" && placement.worker === LOCAL_WORKER
-        ? harnessProgramProblem(implementation, paneEnvironment.PATH)
-        : undefined;
+      placement.backend !== "host"
+        ? undefined
+        : placement.worker === LOCAL_WORKER
+          ? harnessProgramProblem(implementation, paneEnvironment.PATH)
+          : yield* missingOnWorker(implementation, placement.worker);
     if (missing !== undefined) return yield* new BadRequestError({ message: missing });
     return { implementation, harness, placement };
   });

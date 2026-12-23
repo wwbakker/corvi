@@ -29,6 +29,7 @@ import type { GlobalExtensionName } from "@corvi/agents/node";
 import { claimIsStale, deliverTyped, markSettled } from "./typed.ts";
 import { endedBySubagent, seenWindows, SubagentPresence, type Ended, type SeenWindow } from "./presence.ts";
 import { notify, subscribe } from "./waiters.ts";
+import { asOnHome } from "../../workers/server/homes.ts";
 import {
   now,
   viewInputOf,
@@ -275,7 +276,10 @@ export const nextForSubagent = (
             if (claimed.status === "message") {
               return {
                 done: true as const,
-                result: { status: "message" as const, message: claimed.message },
+                result: {
+                  status: "message" as const,
+                  message: { ...claimed.message, body: asOnHome(change.id, claimed.message.body) },
+                },
               };
             }
             if (claimed.status === "interrupted") {

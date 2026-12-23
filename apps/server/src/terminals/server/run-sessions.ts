@@ -10,6 +10,7 @@ import type { RunSessions } from "@corvi/scripts-and-prompts/deliver";
 import type { CommandFailure } from "@corvi/terminals/model";
 import { newWindowRunningAsync, writeToHostWindow } from "./windows.ts";
 import { changeOwner } from "./owner.ts";
+import { asOnHome } from "../../workers/server/homes.ts";
 
 const asFailure = (error: unknown): CommandFailure => ({
   message: error instanceof Error ? error.message : String(error),
@@ -33,6 +34,7 @@ export const runSessions: RunSessions = {
       try: () => newWindowRunningAsync(changeOwner(changeId), dir, command, options),
       catch: asFailure,
     }),
-  pastePromptTo: (window, text) => hostWrite(window, `\x1b[200~${text}\x1b[201~`),
+  pastePromptTo: (changeId, window, text) =>
+    Effect.suspend(() => hostWrite(window, `\x1b[200~${asOnHome(changeId, text)}\x1b[201~`)),
   submit: (window) => hostWrite(window, "\r"),
 };

@@ -29,7 +29,7 @@ const recording = (): {
       calls.push(`new:${command}`);
       return Effect.succeed(`w-${started.length}`);
     },
-    pastePromptTo: (window, text) => {
+    pastePromptTo: (_id, window, text) => {
       calls.push(`paste:${window}:${text}`);
       return Effect.void;
     },

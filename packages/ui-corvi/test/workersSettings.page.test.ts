@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { TailscaleStatusDto } from "@corvi/contracts/tailscale";
 import type { Locator, Page } from "playwright";
 import type { Settings, SettingsView } from "@corvi/contracts/settings-view";
 import type { BuiltImageDto, ContainerProfileChoiceDto, WorkerInfoDto } from "@corvi/contracts/runners";
@@ -256,27 +257,47 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "adding a worker shows the commands for the other machine, with a code made for a worker",
+  "adding a worker shows the commands for the other machine, with a code and an address it can use",
   async () => {
-    const asked: unknown[] = [];
-    const page = await open("/settings#workers", {
-      answers: { "/api/workers": { workers: [LOCAL_WORKER_INFO] }, "/api/settings": settings },
-      handle: (request) => {
-        if (request.path !== "/api/devices/pairing-codes") return undefined;
-        asked.push(request.body);
-        return { code: "ABCD-EFGH", expiresAt: new Date(Date.now() + 300_000).toISOString() };
-      },
-    });
-    const section = page.locator(".form[aria-label='workers']");
-    await section.getByRole("button", { name: "Add a worker" }).click();
-    const commands = section.locator("[aria-label='add a worker'] pre");
-    await commands.waitFor({ timeout: budget(10_000) });
-    const said = await commands.innerText();
-    expect(said).toContain("bun run worker pair http://");
-    expect(said).toContain(" ABCD-EFGH");
-    expect(said).toContain("bun run worker start");
+    const said = async (
+      listening: boolean,
+      tailscale: TailscaleStatusDto,
+    ): Promise<{ text: string; asked: unknown[] }> => {
+      const asked: unknown[] = [];
+      const page = await open("/settings#workers", {
+        answers: {
+          "/api/workers": { workers: [LOCAL_WORKER_INFO] },
+          "/api/settings": { ...settings, remoteAccessStatus: { enabled: listening, listening } },
+          "/api/tailscale": tailscale,
+        },
+        handle: (request) => {
+          if (request.path !== "/api/devices/pairing-codes") return undefined;
+          asked.push(request.body);
+          return { code: "ABCD-EFGH", expiresAt: new Date(Date.now() + 300_000).toISOString() };
+        },
+      });
+      const section = page.locator(".form[aria-label='workers']");
+      await section.getByRole("button", { name: "Add a worker" }).click();
+      const added = section.locator("[aria-label='add a worker']");
+      await added.locator("pre").waitFor({ timeout: budget(10_000) });
+      return { text: await added.innerText(), asked };
+    };
+    // The page is open on this machine's own loopback, which no other machine reaches.
+    const tailnet = { available: true, running: true, publishedUrl: "https://desk.example.ts.net/" };
+    const published = await said(true, tailnet);
+    expect(published.text).toContain("bun run worker pair https://desk.example.ts.net ABCD-EFGH");
+    expect(published.text).toContain("bun run worker start");
     // The code is one for a worker: it pairs nothing that may use the rest of the API.
-    expect(asked).toEqual([{ role: "worker" }]);
+    expect(published.asked).toEqual([{ role: "worker" }]);
+
+    // Nothing published; or by another Corvi on this machine, which would not know the code.
+    for (const other of [
+      await said(true, { available: false, running: false }),
+      await said(false, tailnet),
+    ]) {
+      expect(other.text).toContain("bun run worker pair <address> ABCD-EFGH");
+      expect(other.text).toContain("Settings › Remote access can publish one");
+    }
   },
   60_000,
 );
