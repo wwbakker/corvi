@@ -32,7 +32,6 @@ import {
   type TextDto,
 } from "@corvi/contracts/api";
 import type { ChangeId } from "@corvi/contracts/changes";
-import type { RunnerTargetDto } from "@corvi/contracts/runners";
 import {
   TranscriptListSchema,
   TranscriptSchema,
@@ -77,8 +76,6 @@ export interface ChangesApi {
       /** The harness selectors; null clears one back to the default. */
       readonly userHarnessProfile?: string | null;
       readonly subagentHarnessProfile?: string | null;
-      /** Where the change's terminals run; null clears it back to the workspace's. */
-      readonly runner?: RunnerTargetDto | null;
     },
   ) => Promise<ChangeWireDto>;
   /** The covered repositories and their checkout states: the read half of `setRepositories`. */

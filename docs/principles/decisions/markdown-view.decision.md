@@ -18,4 +18,4 @@ reviewed: 2026-12-21
 | Switching goes on at the line the reader is at | Reading up to a sentence and then fixing it is why the two are one press apart. Inside one long block it is the block's first line. |
 | Images are links | Showing one would fetch an address the document chose, only because it was opened. |
 | Edit until View is chosen, then the last choice | The same rule as Form and Text. |
-| No View for scripts and container profiles | They are `.md` by name; what they hold is code. |
+| No View for scripts | They are `.md` by name; what they hold is code. |

@@ -3,12 +3,11 @@
  * A reference is a value that names a file of one type (`@corvi/markdown/scoped`'s three forms):
  *
  * - in a file: a workflow template's `step:` and `workflow:` (a block), a subagent or harness
- *   profile's `basedOnHarnessProfile:`, a script's or a subagent profile's `container:`, a design
- *   decision's `from:` ids (each names a principle or a decision: one namespace for both types);
+ *   profile's `basedOnHarnessProfile:`, a design decision's `from:` ids (each names a principle or
+ *   a decision: one namespace for both types);
  * - in a setting: the harness profile defaults, the orchestrator's harness profile, the default
- *   workflow, the container profile of `runner` — the config file's top layer and each workspace's
- *   own;
- * - in a change: its user and subagent harness profiles, and its runner's container profile.
+ *   workflow — the config file's top layer and each workspace's own;
+ * - in a change: its user and subagent harness profiles.
  *
  * Which ones a move looks at is the moved file's reach: a workspace's files, its own settings and
  * its changes for a workspace file; a checkout's files and its change's choices for a checkout's
@@ -101,20 +100,10 @@ const referencesIn = (file: Pick<TypedFile, "type" | "text">): readonly Written[
     }
     case "subagent":
     case "harness": {
-      const fields = splitFrontmatter(file.text)?.fields as
-        { basedOnHarnessProfile?: unknown; container?: unknown } | undefined;
-      return [
-        ...(typeof fields?.basedOnHarnessProfile === "string"
-          ? [
-              {
-                types: ["harness" as const],
-                value: fields.basedOnHarnessProfile,
-                at: { field: "basedOnHarnessProfile" },
-              },
-            ]
-          : []),
-        ...(file.type === "subagent" ? containerReference(fields) : []),
-      ];
+      const based = splitFrontmatter(file.text)?.fields as { basedOnHarnessProfile?: unknown } | undefined;
+      return typeof based?.basedOnHarnessProfile === "string"
+        ? [{ types: ["harness"], value: based.basedOnHarnessProfile, at: { field: "basedOnHarnessProfile" } }]
+        : [];
     }
     case "principle":
     case "decision": {
@@ -128,19 +117,11 @@ const referencesIn = (file: Pick<TypedFile, "type" | "text">): readonly Written[
       });
     }
     case "script":
-      return containerReference(splitFrontmatter(file.text)?.fields as { container?: unknown } | undefined);
     case "prompt":
     case "step":
-    case "container":
       return [];
   }
 };
-
-/** A script's or a subagent profile's `container:`: the container profile its window runs in. */
-const containerReference = (fields: { container?: unknown } | undefined): readonly Written[] =>
-  typeof fields?.container === "string" && fields.container.trim() !== ""
-    ? [{ types: ["container"], value: fields.container.trim(), at: { field: "container" } }]
-    : [];
 
 /** A typed file as the resolver matches it. */
 type Candidate = { readonly file: ScopedFileInput; readonly key: string; readonly typed: TypedFile };
@@ -177,20 +158,19 @@ type Holder =
       readonly kind: "setting";
       /** The workspace whose layer holds it; the config file's top layer when absent. */
       readonly workspace?: string;
-      readonly setting: "user" | "subagents" | "orchestrator" | "defaultWorkflow" | "runner";
+      readonly setting: "user" | "subagents" | "orchestrator" | "defaultWorkflow";
     }
   | {
       readonly kind: "change";
       readonly change: Change;
-      readonly field: "userHarnessProfile" | "subagentHarnessProfile" | "runner";
+      readonly field: "userHarnessProfile" | "subagentHarnessProfile";
     }
   | {
-      /** A subagent's record: the profile it runs, the harness profile it was pinned to, and the
-       * container profile it was asked to run in (`runner.container`). */
+      /** A subagent's record: the profile it runs and the harness profile it was pinned to. */
       readonly kind: "instance";
       readonly change: Change;
       readonly id: string;
-      readonly field: "profile" | "harnessProfileKey" | "runnerContainer";
+      readonly field: "profile" | "harnessProfileKey";
     };
 
 /** One reference found, read in its context. */
@@ -208,7 +188,6 @@ const SETTING_LABELS: Readonly<Record<Extract<Holder, { kind: "setting" }>["sett
   subagents: "the harness profile default for subagents",
   orchestrator: "the orchestrator's harness profile",
   defaultWorkflow: "the default workflow",
-  runner: "the container profile terminals run in",
 };
 
 const SETTING_TYPES: Readonly<Record<Extract<Holder, { kind: "setting" }>["setting"], ConfigFileType>> = {
@@ -216,14 +195,12 @@ const SETTING_TYPES: Readonly<Record<Extract<Holder, { kind: "setting" }>["setti
   subagents: "harness",
   orchestrator: "harness",
   defaultWorkflow: "workflow",
-  runner: "container",
 };
 
 /** The settings one layer holds that name a file. */
 const settingsOf = (
   layer:
-    | Pick<ConfigFile, "harnessProfileDefaults" | "orchestratorHarnessProfile" | "defaultWorkflow" | "runner">
-    | undefined,
+    Pick<ConfigFile, "harnessProfileDefaults" | "orchestratorHarnessProfile" | "defaultWorkflow"> | undefined,
 ): readonly {
   readonly setting: Extract<Holder, { kind: "setting" }>["setting"];
   readonly value: string;
@@ -239,9 +216,6 @@ const settingsOf = (
     : []),
   ...(layer?.defaultWorkflow?.trim()
     ? [{ setting: "defaultWorkflow" as const, value: layer.defaultWorkflow.trim() }]
-    : []),
-  ...(layer?.runner?.container?.trim()
-    ? [{ setting: "runner" as const, value: layer.runner.container.trim() }]
     : []),
 ];
 
@@ -321,11 +295,6 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
               type: "harness" as const,
               value: record.harnessProfileKey,
             },
-            {
-              field: "runnerContainer" as const,
-              type: "container" as const,
-              value: record.runner?.container,
-            },
           ];
           for (const { field, type, value } of pins) {
             if (value === undefined || value === "") continue;
@@ -333,28 +302,13 @@ const referencesOfReach = (reach: Reach): Effect.Effect<readonly Found[]> =>
               holder: { kind: "instance", change, id: record.id, field },
               types: [type],
               value,
-              where: `change ${change.id}: subagent ${record.id}${
-                field === "profile"
-                  ? ""
-                  : field === "harnessProfileKey"
-                    ? " (its harness)"
-                    : " (its container)"
-              }`,
+              where: `change ${change.id}: subagent ${record.id}${field === "profile" ? "" : " (its harness)"}`,
               viewer: undefined,
               seen,
             });
           }
         }
         choiceReferences(change, seen);
-        if (change.runner?.container !== undefined && change.runner.container !== "")
-          found.push({
-            holder: { kind: "change", change, field: "runner" },
-            types: ["container"],
-            value: change.runner.container,
-            where: `change ${change.id}: the container profile its terminals run in`,
-            viewer: undefined,
-            seen,
-          });
       });
     const choiceReferences = (change: Change, seen: Seen): void => {
       for (const field of ["userHarnessProfile", "subagentHarnessProfile"] as const) {
@@ -585,8 +539,6 @@ export const applyRewrites = (rewrites: readonly Rewrite[], plan: MovePlan): Eff
                 return { ...layer, orchestratorHarnessProfile: rewritten };
               case "defaultWorkflow":
                 return { ...layer, defaultWorkflow: rewritten };
-              case "runner":
-                return { ...layer, runner: { ...layer.runner, container: rewritten } };
             }
           };
           next =
@@ -613,19 +565,11 @@ export const applyRewrites = (rewrites: readonly Rewrite[], plan: MovePlan): Eff
       if (found.holder.kind !== "instance") continue;
       const { change, id, field } = found.holder;
       const written = yield* Effect.result(
-        mutateRecord(yield* recordsDirOf(change), id, (record) => {
-          if (field === "runnerContainer")
-            return record.runner?.container === found.value
-              ? {
-                  write: true,
-                  record: { ...record, runner: { ...record.runner, container: rewritten } },
-                  result: true,
-                }
-              : { write: false, result: false };
-          return record[field] === found.value
+        mutateRecord(yield* recordsDirOf(change), id, (record) =>
+          record[field] === found.value
             ? { write: true, record: { ...record, [field]: rewritten }, result: true }
-            : { write: false, result: false };
-        }),
+            : { write: false, result: false },
+        ),
       );
       if (written._tag === "Failure") {
         console.error(
@@ -639,23 +583,19 @@ export const applyRewrites = (rewrites: readonly Rewrite[], plan: MovePlan): Eff
 
     // Changes: each change's own choices, as the change page would set them, in one write a change:
     // two writes against one record would have the second refused as a conflict.
-    type ChangePatch = {
-      -readonly [K in keyof Parameters<typeof patchChange>[1]]: Parameters<typeof patchChange>[1][K];
-    };
-    const byChange = new Map<string, { change: Change; patch: ChangePatch }>();
+    const byChange = new Map<string, { change: Change; patch: Record<string, string> }>();
     for (const { found, rewritten } of rewrites) {
       if (found.holder.kind !== "change") continue;
       const { change, field } = found.holder;
       const entry = byChange.get(change.id) ?? { change, patch: {} };
-      if (field === "runner") entry.patch.runner = { ...change.runner, container: rewritten };
-      else entry.patch[field] = rewritten;
+      entry.patch[field] = rewritten;
       byChange.set(change.id, entry);
     }
     for (const { change, patch } of byChange.values()) {
       const written = yield* Effect.result(patchChange(change, patch));
       if (written._tag === "Failure") {
         console.error(
-          `change ${change.id}: ${Object.keys(patch).join(", ")} could not be rewritten: ${written.failure.message}`,
+          `change ${change.id}: its harness profile could not be rewritten: ${written.failure.message}`,
         );
         continue;
       }

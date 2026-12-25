@@ -16,7 +16,6 @@
  * absent (which would start the caller's retry loop against the server that is already busy). Only
  * "nobody answered", or "several answered and the change is ambiguous", is.
  */
-import { fetchAt } from "./address.ts";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Schema } from "effect";
@@ -163,10 +162,7 @@ export type Probe = (candidate: Candidate) => Promise<readonly string[]>;
 export const clientProbe =
   (timeoutMs: number = PROBE_TIMEOUT_MS): Probe =>
   async (candidate) => {
-    const identity = await makeCorviClient({
-      baseUrl: "",
-      fetch: fetchAt(() => candidate.url),
-    }).server.identity({
+    const identity = await makeCorviClient({ baseUrl: candidate.url }).server.identity({
       signal: AbortSignal.timeout(candidate.timeoutMs ?? timeoutMs),
     });
     return identity.changeIds;

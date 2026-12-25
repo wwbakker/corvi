@@ -4,8 +4,6 @@
  * prompt. Like a script or a prompt, it is one Markdown file with YAML frontmatter; the page edits the file
  * itself, so what it sends is the file's text. The profile's own parsed shape is
  * `@corvi/agents/subagent-profile`'s; this file is what the browser and the server share. */
-import { QueuedIn } from "./pools.ts";
-import { RunnerTarget } from "./runners.ts";
 import { Schema } from "effect";
 
 import { Harness } from "./harnessProfiles.ts";
@@ -63,7 +61,6 @@ export type SubagentRole = typeof SubagentRole.Type;
 export const SubagentSystemEventSchema = Schema.Struct({
   kind: Schema.Literals([
     "created",
-    "queued",
     "opened",
     "closed",
     "turn_started",
@@ -107,9 +104,6 @@ export const SubagentRecordSchema = Schema.Struct({
   harness: Harness,
   model: Schema.optional(Schema.String),
   effort: Schema.optional(Schema.String),
-  /** Where its window is asked to run, over the change's and the settings' own: what its profile
-   * says, and what its creator asked over that. Absent means where the change's terminals run. */
-  runner: Schema.optional(RunnerTarget),
   createdBy: Schema.Literals(["orchestrator", "user"]),
   createdAt: Schema.String,
   window: Schema.optional(Schema.String),
@@ -122,9 +116,6 @@ export const SubagentRecordSchema = Schema.Struct({
   /** The idempotency key a create was made with, so a retried create returns the same instance
    * rather than minting a second one. */
   createdKey: Schema.optional(Schema.String),
-  /** Since when its start waits for a slot of its pool. Stored, because a subagent with a
-   * message and no window is also what a reboot leaves, and that one does not start by itself. */
-  queuedAt: Schema.optional(Schema.String),
   log: Schema.mutable(Schema.Array(SubagentSystemEventSchema)),
 });
 export type SubagentRecordDto = typeof SubagentRecordSchema.Type;
@@ -227,9 +218,6 @@ export const SubagentInstanceSchema = Schema.Struct({
   harness: Harness,
   model: Schema.optional(Schema.String),
   effort: Schema.optional(Schema.String),
-  /** Where its window is asked to run, over the change's and the settings' own: what its profile
-   * says, and what its creator asked over that. Absent means where the change's terminals run. */
-  runner: Schema.optional(RunnerTarget),
   createdBy: Schema.Literals(["orchestrator", "user"]),
   createdAt: Schema.String,
   presence: SubagentPresenceSchema,
@@ -245,10 +233,6 @@ export const SubagentInstanceSchema = Schema.Struct({
   pane: Schema.optional(SubagentPaneStatusSchema),
   /** For an interrupted subagent: how its window ended, when the terminal host still knows. */
   windowEnded: Schema.optional(SubagentWindowEndedSchema),
-  /** Since when its start waits for a slot of its pool. */
-  queuedAt: Schema.optional(Schema.String),
-  /** On the answer that queued it: the pool, and its place there. */
-  queued: Schema.optional(QueuedIn),
   /** The window index of the live window, for the page to focus it. Positional and only a
    * fallback: prefer `windowId`/`paneId`, which survive a reorder. */
   windowIndex: Schema.optional(Schema.Number),
@@ -272,35 +256,14 @@ export const SubagentCreateRequestSchema = Schema.Struct({
   profile: Schema.String,
   prompt: Schema.optional(Schema.String),
   from: Schema.optional(Schema.Literals(["orchestrator", "user"])),
-  /** Where the subagent is asked to run, over what its profile says. */
-  runner: Schema.optional(RunnerTarget),
-  /** Wait for a slot when its pool is full, as work an agent asks for does. Absent, it opens now. */
-  queue: Schema.optional(Schema.Boolean),
 });
 export type SubagentCreateRequestDto = typeof SubagentCreateRequestSchema.Type;
 
 export const SubagentSendRequestSchema = Schema.Struct({
   text: Schema.String,
   from: Schema.optional(Schema.Literals(["orchestrator", "user"])),
-  /** When its window has to be opened for this: wait for a slot when its pool is full. */
-  queue: Schema.optional(Schema.Boolean),
 });
 export type SubagentSendRequestDto = typeof SubagentSendRequestSchema.Type;
-
-/** A message as `send` answers it. */
-export const SubagentSentSchema = Schema.Struct({
-  ...SubagentMessageSchema.fields,
-  /** Its window waits for a slot, and the message with it. */
-  queued: Schema.optional(QueuedIn),
-});
-export type SubagentSentDto = typeof SubagentSentSchema.Type;
-
-/** How a subagent's window is opened. */
-export const SubagentOpenRequestSchema = Schema.Struct({
-  /** Wait for a slot when its pool is full. Absent, it opens now. */
-  queue: Schema.optional(Schema.Boolean),
-});
-export type SubagentOpenRequestDto = typeof SubagentOpenRequestSchema.Type;
 
 /** A settled turn's reply, relayed by the harness extension. */
 export const SubagentTurnRequestSchema = Schema.Struct({
@@ -365,10 +328,6 @@ export const SubagentAwaitStatusSchema = Schema.Struct({
   pane: Schema.optional(SubagentPaneStatusSchema),
   /** When it is interrupted: how its window ended, when the terminal host still knows. */
   windowEnded: Schema.optional(SubagentWindowEndedSchema),
-  /** Since when its start waits for a slot of its pool. */
-  queuedAt: Schema.optional(Schema.String),
-  /** On a `timeout`: where in its pool's queue it stands, when that can be told. */
-  queued: Schema.optional(QueuedIn),
 });
 export type SubagentAwaitStatusDto = typeof SubagentAwaitStatusSchema.Type;
 

@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 
 import type { HarnessImplementation } from "@corvi/agents/harnesses";
-import { firstMessageWord, shellWord, variablesSet } from "@corvi/agents/harnesses";
+import { firstMessageWord, shellWord } from "@corvi/agents/harnesses";
 import type { HarnessLaunch } from "@corvi/agents/harnesses";
 import {
   OPENCODE_PANE_FLAGS,
@@ -35,7 +35,6 @@ import {
   opencodeSkillRules,
   opencodeSkillsEnvironment,
 } from "./config.ts";
-import { opencodeStateAway } from "./away.ts";
 import { ownSkillsOf } from "@corvi/agents/skills";
 import { opencodeIfUsed, opencodeTranscriptCopies, opencodeTranscriptStore } from "./transcripts.ts";
 
@@ -120,17 +119,6 @@ export const opencode: HarnessImplementation = {
     return { ...withModel, ...withSkills };
   },
   turns: "relay",
-  // Its configuration, its data (the login and the sessions) and its state, each where XDG says.
-  stateOnMachine: (env, home) => ({
-    paths: [
-      join(env.XDG_CONFIG_HOME || join(home, ".config"), "opencode"),
-      join(env.XDG_DATA_HOME || join(home, ".local", "share"), "opencode"),
-      join(env.XDG_STATE_HOME || join(home, ".local", "state"), "opencode"),
-      ...(env.OPENCODE_DB ? [env.OPENCODE_DB] : []),
-    ],
-    variables: variablesSet(env, ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "OPENCODE_DB"]),
-  }),
-  stateAway: (env, home) => opencodeStateAway(env, home),
   transcripts: {
     copies: opencodeTranscriptCopies,
     store: (env, home) =>

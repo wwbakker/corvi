@@ -349,14 +349,14 @@ test.skipIf(!usable)(
     ).toEqual(["Checkout", "Branch", "Starts from", "Merges into"]);
     expect(await selection.locator(".field .info[title]").count()).toBe(4);
 
-    // The two questions, as the selects say them — and where the row starts: a clone on the
+    // The two questions, as the selects say them — and where the row starts: a worktree on the
     // change's own branch.
     const location = selection.locator("select").nth(0);
     const branchKind = selection.locator("select").nth(1);
-    expect(await location.inputValue()).toBe("clone");
+    expect(await location.inputValue()).toBe("worktree");
     expect((await location.locator("option").allInnerTexts()).map((s) => s.trim())).toEqual([
-      "New clone",
       "New worktree",
+      "New clone",
       "In place",
     ]);
     expect(await branchKind.inputValue()).toBe("change");
@@ -460,7 +460,7 @@ test.skipIf(!usable)(
     };
     expect(sent.checkouts.map((c) => [c.path, c.location, c.kind])).toEqual([
       [`${REPOS}/alpha`, "new", "clone"],
-      [`${REPOS}/beta`, "new", "clone"],
+      [`${REPOS}/beta`, "new", undefined],
     ]);
   },
   120_000,

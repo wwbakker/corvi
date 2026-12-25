@@ -228,26 +228,6 @@ test("the workspaces route masks the remote token and extension secrets", async 
   expect(views[1]?.settings?.extensionSettings?.["jira"]?.["token"]).toBe(MASK);
 });
 
-test("the workspace route masks the values of container variables, and never sends old profiles", async () => {
-  await writeTestConfig({
-    workspaces: [
-      {
-        id: "w",
-        name: "W",
-        settings: {
-          containerVariables: { NPM_TOKEN: "workspace-secret" },
-          containers: { node: { image: "node:24", env: { NPM_TOKEN: "old-secret" } } },
-        },
-      },
-    ],
-  });
-  const body = await (await workspacesRoute()).text();
-  expect(body).not.toContain("secret");
-  const [view] = workspaceViews(loaded);
-  expect(view?.settings?.containerVariables).toEqual({ NPM_TOKEN: MASK });
-  expect(view?.settings).not.toHaveProperty("containers");
-});
-
 test("the workspace view is not aliased to the live config", async () => {
   await writeTestConfig({
     workspaces: [{ id: "w", name: "W", settings: { changesRoot: "/tmp/original" }, remote }],

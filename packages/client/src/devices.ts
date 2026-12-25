@@ -24,8 +24,6 @@ export interface DevicesApi {
   readonly session: (options?: RequestOptions) => Promise<DeviceSessionResponseDto>;
   /** Mint a short-lived, single-use pairing code for the host to show. */
   readonly createPairingCode: (options?: RequestOptions) => Promise<PairingCodeResponseDto>;
-  /** A code that pairs a worker: a machine that runs sessions, and may do nothing else here. */
-  readonly createWorkerPairingCode: (options?: RequestOptions) => Promise<PairingCodeResponseDto>;
   /** Pair this browser: redeems the code through the cookie-only path, which never returns the
    * raw token to page JavaScript. */
   readonly pair: (input: PairDeviceRequestDto, options?: RequestOptions) => Promise<PairDeviceResponseDto>;
@@ -44,11 +42,6 @@ export const makeDevicesApi = (send: Send): DevicesApi => ({
   session: async (options) => request(send, "GET", "/devices/session", DeviceSessionResponseSchema, options),
   createPairingCode: async (options) =>
     request(send, "POST", "/devices/pairing-codes", PairingCodeResponseSchema, options),
-  createWorkerPairingCode: async (options) =>
-    request(send, "POST", "/devices/pairing-codes", PairingCodeResponseSchema, {
-      body: { role: "worker" },
-      ...options,
-    }),
   pair: async (input, options) =>
     request(send, "POST", "/devices/pair", PairDeviceResponseSchema, { body: input, ...options }),
   redeem: async (input, options) =>

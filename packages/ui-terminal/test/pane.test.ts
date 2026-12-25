@@ -8,8 +8,8 @@ import type { Browser, Page } from "playwright";
 import { browserAvailable, closePages, launchBrowser, watchPage } from "@corvi/test-support/browser";
 import { testTempDir } from "@corvi/test-support/temp";
 import { budget, poll, until, waitFor } from "@corvi/test-support/wait";
-import { ensureHost } from "@corvi/workers/node/host-client";
-import { hostBuildId } from "@corvi/workers/node/host-identity";
+import { ensureHost } from "@corvi/terminal-host/node/host-client";
+import { hostBuildId } from "@corvi/terminal-host/node/host-identity";
 
 /**
  * The terminal pane through a real browser, on its own test page: one `TerminalPane` attached to a

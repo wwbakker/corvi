@@ -4,7 +4,7 @@ import { changeHarnessProfiles } from "./2026-12-22-change-harness-profiles.ts";
 import { feedbackRepositories } from "./2026-12-22-feedback-repositories.ts";
 import { harnessProfileDefaults } from "./2026-12-22-harness-profile-defaults.ts";
 import { notesIntoExtension } from "./2026-12-22-notes-into-extension.ts";
-import { poolsOfMachines } from "./2026-12-22-pools-of-machines.ts";
+import { withoutWorkers } from "./2026-12-25-without-workers.ts";
 
 /** Every migration, in the order they run: by id. */
 export const MIGRATIONS: readonly Migration[] = [
@@ -13,5 +13,5 @@ export const MIGRATIONS: readonly Migration[] = [
   feedbackRepositories,
   harnessProfileDefaults,
   notesIntoExtension,
-  poolsOfMachines,
+  withoutWorkers,
 ];

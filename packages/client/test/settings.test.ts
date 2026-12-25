@@ -7,7 +7,6 @@ test("the settings view decodes, and writing it names the settings route", async
   const calls: { url: string; method?: string }[] = [];
   const view = {
     path: "/cfg/config.json",
-    machineName: "desk",
     file: {},
     effective: {
       changesRoot: "/changes",
@@ -30,11 +29,6 @@ test("the settings view decodes, and writing it names the settings route", async
       devices: [],
       remoteAccess: { enabled: false, port: 4110 },
       disabledHarnesses: [],
-      runner: {},
-      machines: {},
-      runsOn: ["local"],
-      poolCooldownSeconds: 60,
-      containerVariables: {},
     },
     remoteAccessStatus: { enabled: false, listening: false },
     overridden: {},

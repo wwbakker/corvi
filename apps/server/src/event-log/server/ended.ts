@@ -5,8 +5,8 @@
  * event is named after the session, so it is recorded once, whichever server or run finds it. */
 import { Effect, Schedule } from "effect";
 
-import { listSessions as listWorkerSessions } from "@corvi/terminals/node/workers";
-import type { SessionInfo } from "@corvi/workers/protocol";
+import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
+import type { SessionInfo } from "@corvi/terminal-host/protocol";
 
 import { ownerOfKey, sessionOwnerKey } from "../../terminals/server/owner.ts";
 import { isClosedSession } from "../../terminals/server/window-env.ts";
@@ -50,7 +50,8 @@ export const recordEnded = (sessions: readonly SessionInfo[], known: Set<string>
   }
 };
 
-const listSessions = (): Promise<readonly SessionInfo[]> => listWorkerSessions();
+const listSessions = async (): Promise<readonly SessionInfo[]> =>
+  hostRunning() ? await (await hostClient()).list() : [];
 
 /** The ended sessions a server starting now has nothing to record for: those the log already holds.
  * With no log yet, every session that ended before it is history it never saw, not news. */

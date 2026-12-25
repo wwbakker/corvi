@@ -5,6 +5,9 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { chmod, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { Result } from "effect";
+
+import { parseRecord } from "@corvi/agents/instance";
 import type { ConfigFile } from "@corvi/configuration/config";
 import { MIGRATIONS } from "../src/migrations/list.ts";
 import type { Migration, Places } from "../src/migrations/migration.ts";
@@ -13,7 +16,7 @@ import { changeHarnessProfiles } from "../src/migrations/2026-12-22-change-harne
 import { feedbackRepositories } from "../src/migrations/2026-12-22-feedback-repositories.ts";
 import { harnessProfileDefaults } from "../src/migrations/2026-12-22-harness-profile-defaults.ts";
 import { notesIntoExtension } from "../src/migrations/2026-12-22-notes-into-extension.ts";
-import { poolsOfMachines } from "../src/migrations/2026-12-22-pools-of-machines.ts";
+import { withoutWorkers } from "../src/migrations/2026-12-25-without-workers.ts";
 import {
   captureErrors,
   poll,
@@ -37,6 +40,7 @@ beforeEach(async () => {
     configDir: dir,
     changeRoots: [{ root: join(dir, "changes"), archiveRoot: join(dir, "changes-archive") }],
     workspacesDataDir: join(dir, "workspaces-data"),
+    stateDir: join(dir, "state"),
   };
 });
 afterAll(async () => {
@@ -120,6 +124,21 @@ test("a failure stops the ones after it, keeps the ones before, and is tried aga
   expect(await run(list)).toEqual([]);
   expect(ran).toEqual(["a", "b", "b", "c"]);
   expect(await json("config.json")).toEqual({ planTemplate: "a b c ", migrations: ["a", "b", "c"] });
+});
+
+test("what a migration reported before it failed is still said", async () => {
+  using _errors = captureErrors();
+  const halfway: Migration = {
+    id: "a",
+    run: (_config, _places, report) => {
+      report("Lost", "one thing");
+      throw new Error("broke");
+    },
+  };
+  expect((await run([halfway])).map(({ title }) => title)).toEqual([
+    "Lost",
+    "The migration a failed and is tried again at the next start",
+  ]);
 });
 
 test("a config file that does not read is left alone, and a mangled record costs nothing else", async () => {
@@ -251,7 +270,7 @@ test("a change's root-level notes move under the extension, never over newer one
   expect(errors.lines.filter((line) => line.includes("was left where it is"))).toHaveLength(8);
 });
 
-test("a feedback entry's plain paths become new clones, and its other fields stay", async () => {
+test("a feedback entry's plain paths become new worktrees, and its other fields stay", async () => {
   const entry = { id: "20250101-120000-abcd", updatedAt: "2025-01-01T12:00:00.000Z" };
   const spec = { path: "/kept", location: "original", branch: { kind: "current" } };
   const file = "workspaces-data/home/feedback/20250101-120000-abcd.json";
@@ -268,7 +287,7 @@ test("a feedback entry's plain paths become new clones, and its other fields sta
     ...entry,
     metadata: {
       workspace: "home",
-      repositories: [{ path: "/repo", location: "new", kind: "clone", branch: { kind: "change" } }, spec],
+      repositories: [{ path: "/repo", location: "new", branch: { kind: "change" } }, spec],
     },
   });
   expect(await text(current)).toBe('{"metadata":{"repositories":[]}}');
@@ -369,145 +388,126 @@ test("a server that starts on what an earlier Corvi left serves it converted, an
   }
 }, 120_000);
 
-/** The pools migration over a config, what it reported, and the same again over its own answer. */
-const poolsOf = (config: unknown): { readonly config: ConfigFile; readonly said: readonly string[] } => {
+/** The migration away from workers over a config, what it reported, and the same again over its own answer. */
+const withoutWorkersOf = (
+  config: unknown,
+): { readonly config: ConfigFile; readonly said: readonly string[] } => {
   const said: string[] = [];
-  const report = (title: string): void => void said.push(title);
-  const once = poolsOfMachines.run(config as ConfigFile, places, report);
-  expect(poolsOfMachines.run(once, places, () => undefined)).toEqual(once);
+  const once = withoutWorkers.run(config as ConfigFile, places, (title) => void said.push(title));
+  expect(withoutWorkers.run(once, places, unreported)).toEqual(once);
   return { config: once, said };
 };
-const mac = { id: "w-mac", name: "mac", role: "worker" };
 
-test("a config without pools or a worker stays as it is", () => {
-  const config = { planTemplate: "mine", workspaces: [{ id: "a", settings: { baseBranch: "main" } }] };
-  expect(poolsOf(config)).toEqual({ config: config as unknown as ConfigFile, said: [] });
-});
-
-test("a workspace's pools become their machines', and the workspace may use those", () => {
-  const { config, said } = poolsOf({
-    devices: [mac],
-    workspaces: [
-      {
-        id: "a",
-        settings: {
-          pools: [
-            { name: "here", active: 2, total: 4 },
-            { name: "heavy", target: { worker: "mac" }, active: 1 },
-          ],
-        },
-      },
-      { id: "b" },
-    ],
+test("the settings of workers go, at both levels, and so do the devices that were machines", () => {
+  const gone = {
+    runsOn: ["local", "w-mac/heavy"],
+    runner: { backend: "container", container: "node" },
+    pools: [{ name: "gpu", target: { selector: { gpu: "yes" } } }],
+    poolCooldownSeconds: 30,
+    containerVariables: { NPM_TOKEN: "secret" },
+    containers: { node: { image: "node:24" } },
+  };
+  const laptop = { id: "d-1", name: "laptop", tokenHash: "a", createdAt: "2026-01-01T00:00:00.000Z" };
+  const remote = { id: "far", name: "Far", remote: { url: "https://far", workspace: "w", token: "t" } };
+  const { config, said } = withoutWorkersOf({
+    ...gone,
+    machines: { local: { pools: [{ name: "desk", active: 2 }] } },
+    planTemplate: "mine",
+    somethingNewer: 1,
+    devices: [laptop, { ...laptop, id: "w-mac", name: "mac", role: "worker" }],
+    workspaces: [{ id: "a", name: "Mine", settings: { ...gone, changesRoot: "/x" } }, remote],
   });
-  expect(said).toEqual([]);
   expect(config).toEqual({
-    devices: [mac],
-    machines: {
-      local: { pools: [{ name: "here", active: 2, total: 4 }] },
-      "w-mac": { pools: [{ name: "heavy", active: 1 }] },
-    },
-    workspaces: [{ id: "a", settings: { runsOn: ["local", "w-mac"] } }, { id: "b" }],
-  } as unknown as ConfigFile);
-});
-
-test("one name twice on a machine keeps the higher limits, and none is the highest", () => {
-  const of = (active?: number, total?: number): unknown => ({
-    settings: { pools: [{ name: "p", active, total }] },
-  });
-  expect(poolsOf({ workspaces: [of(1, 8), of(3, 4)] }).config.machines).toEqual({
-    local: { pools: [{ name: "p", active: 3, total: 8 }] },
-  });
-  expect(poolsOf({ workspaces: [of(1, 8), of(3)] }).config.machines).toEqual({
-    local: { pools: [{ name: "p", active: 3 }] },
-  });
-});
-
-test("a second pool of a machine is named by the workspace that had it", () => {
-  const { config } = poolsOf({
-    workspaces: [
-      { id: "a", settings: { pools: [{ name: "one" }] } },
-      { id: "b", settings: { pools: [{ name: "two" }] } },
-    ],
-  });
-  expect(config.workspaces).toEqual([
-    { id: "a", settings: {} },
-    { id: "b", settings: { runsOn: ["local/two"] } },
-  ] as never);
-});
-
-test("a runner's worker goes first in runsOn, and the rest of the runner stays", () => {
-  const { config } = poolsOf({
-    devices: [mac],
-    runner: { worker: "w-mac", backend: "container" },
-    workspaces: [{ id: "a", settings: { runner: { worker: "gone" } } }, { id: "b" }],
-  });
-  expect(config).toMatchObject({
-    runner: { backend: "container" },
-    runsOn: ["w-mac", "local"],
-    workspaces: [{ id: "a", settings: { runsOn: ["gone", "local"] } }, { id: "b" }],
-  });
-  expect(config.workspaces?.[0]?.settings).not.toHaveProperty("runner");
-});
-
-test("a name means the machine that is paired now, not one that was removed", () => {
-  const { config } = poolsOf({
-    devices: [{ ...mac, id: "w-old", revokedAt: "2026-12-01T00:00:00Z" }, mac],
-    pools: [{ name: "heavy", target: { worker: "mac" }, active: 1 }],
-    runner: { worker: "mac" },
-  });
-  expect(config).toMatchObject({
-    machines: { "w-mac": { pools: [{ name: "heavy", active: 1 }] } },
-    runsOn: ["w-mac", "local"],
-  });
-});
-
-test("a change, its waiting runs and its subagents name a pool, and their workspace gets the machine", async () => {
-  await put("changes/one/change.json", {
-    id: "one",
-    workspace: "b",
-    runner: { worker: "mac", container: "node" },
-  });
-  await put("changes/one/queued-runs.json", {
-    version: 1,
-    runs: [{ id: "q", runner: { worker: "mac" } }, { id: "r" }],
-  });
-  await put("changes/one/subagents/s1/session.json", { id: "s1", runner: { worker: "mac" } });
-  const { config, said } = poolsOf({ devices: [mac], workspaces: [{ id: "a" }, { id: "b" }] });
+    planTemplate: "mine",
+    somethingNewer: 1,
+    devices: [laptop],
+    workspaces: [{ id: "a", name: "Mine", settings: { changesRoot: "/x" } }, remote],
+  } as never);
   expect(said).toEqual([]);
-  expect(await json("changes/one/change.json")).toEqual({
-    id: "one",
-    workspace: "b",
-    runner: { pool: "w-mac", container: "node" },
-  });
-  expect(await json("changes/one/queued-runs.json")).toEqual({
-    version: 1,
-    runs: [{ id: "q", runner: { pool: "w-mac" } }, { id: "r" }],
-  });
-  expect(await json("changes/one/subagents/s1/session.json")).toEqual({
-    id: "s1",
+});
+
+test("a config that never had workers stays as it is", () => {
+  const config = { planTemplate: "mine", devices: [], workspaces: [{ id: "a", name: "Mine" }] };
+  expect(withoutWorkersOf(config).config).toEqual(config as never);
+});
+
+test("a change and its subagents lose where they ran and what they waited for, and what is lost is reported", async () => {
+  const checkout = { path: "/repo", location: "new", kind: "clone", branch: { kind: "change" } };
+  const change = { id: "one", checkouts: [checkout], formatVersion: 3 };
+  await put("changes/one/change.json", {
+    ...change,
+    checkouts: [{ ...checkout, home: "w-mac" }],
     runner: { pool: "w-mac" },
   });
-  expect(config.workspaces).toEqual([
-    { id: "a" },
-    { id: "b", settings: { runsOn: ["local", "w-mac"] } },
-  ] as never);
+  await put("changes/one/queued-runs.json", {
+    runs: [{ id: "r", key: "builtin:test", label: "Test", runner: {}, queuedAt: "2026-12-24T00:00:00.000Z" }],
+  });
+  const at = "2026-12-24T00:00:00.000Z";
+  const subagent = (id: string, label: string): object => ({
+    id,
+    changeId: "one",
+    profile: "builtin:reviewer",
+    label,
+    harness: "claude",
+    createdBy: "orchestrator",
+    createdAt: at,
+  });
+  const queued = { at, kind: "queued", note: 'waits for a slot of "local"' };
+  const log = [
+    { at, kind: "created" },
+    { at, kind: "opened" },
+  ];
+  await put("changes/one/subagents/waits/session.json", {
+    ...subagent("waits", "Reviewer"),
+    runner: { pool: "local" },
+    queuedAt: at,
+    log: [log[0], queued],
+  });
+  // One that got its slot has only its log to say that it waited.
+  await put("changes/one/subagents/ran/session.json", {
+    ...subagent("ran", "Developer"),
+    log: [log[0], queued, log[1]],
+  });
+  const newer = { id: "newer", checkouts: [], formatVersion: 4, runner: { backend: "host" } };
+  await put("changes/newer/change.json", newer);
+  await put("changes-archive/two/change.json", { id: "two", checkouts: [], runner: { backend: "host" } });
+
+  expect(withoutWorkersOf({}).said).toEqual([
+    "A change's files were on another machine",
+    'The script "Test" was waiting for a slot and was not run',
+    'The subagent "Reviewer" was waiting for a slot and was not started',
+  ]);
+  expect(await json("changes/one/change.json")).toEqual(change);
+  expect(existsSync(join(dir, "changes/one/queued-runs.json"))).toBe(false);
+  // They read again, with everything else of them.
+  const read = async (id: string): Promise<unknown> =>
+    Result.getOrThrow(parseRecord(await text(`changes/one/subagents/${id}/session.json`)));
+  expect(await read("waits")).toEqual({ ...subagent("waits", "Reviewer"), log: [log[0]] });
+  expect(await read("ran")).toEqual({ ...subagent("ran", "Developer"), log });
+  // A newer Corvi's record is its own.
+  expect(await json("changes/newer/change.json")).toEqual(newer);
+  expect(await json("changes-archive/two/change.json")).toEqual({ id: "two", checkouts: [] });
 });
 
-test("what has no equal stays in the file and is reported", async () => {
-  const change = { id: "one", runner: { selector: { os: "linux" } } };
-  await put("changes/one/change.json", change);
-  const settings = {
-    pools: [
-      { name: "gpu", target: { selector: { gpu: "yes" } }, active: 1 },
-      { name: "boxes", target: { backend: "container" } },
-      { name: "node", target: { container: "node" } },
+test("the list of windows keeps the names of the windows on this machine", async () => {
+  const window = { id: "w-1", panes: ["w-1"], activePane: "w-1", label: "Claude Code", title: "Mine" };
+  await put("state/terminal-windows.json", {
+    version: 2,
+    changes: {
+      one: [
+        { ...window, worker: "local", backend: "host", pool: "desk" },
+        { ...window, id: "w-2", worker: "w-mac", backend: "host" },
+      ],
+    },
+    closed: [
+      { id: "w-3", worker: "local" },
+      { id: "w-4", worker: "w-mac" },
     ],
-    runner: { selector: { os: "darwin" } },
-  };
-  const { config, said } = poolsOf({ workspaces: [{ id: "a", name: "Mine", settings }] });
-  expect(config).toEqual({ workspaces: [{ id: "a", name: "Mine", settings }] } as never);
-  expect(await json("changes/one/change.json")).toEqual(change);
-  expect(said).toHaveLength(5);
-  expect(said).toContain('The pool "gpu" of the workspace Mine limits nothing any more');
+  });
+  withoutWorkersOf({});
+  expect(await json("state/terminal-windows.json")).toEqual({
+    version: 1,
+    changes: { one: [window] },
+    closed: ["w-3"],
+  });
 });

@@ -18,7 +18,6 @@ export type Device = DeviceDto;
 export const deviceViewOf = (device: Device): DeviceViewDto => ({
   id: device.id,
   name: device.name,
-  ...(device.role === undefined ? {} : { role: device.role }),
   createdAt: device.createdAt,
   ...(device.lastSeenAt === undefined ? {} : { lastSeenAt: device.lastSeenAt }),
   ...(device.revokedAt === undefined ? {} : { revokedAt: device.revokedAt }),

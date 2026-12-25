@@ -79,7 +79,7 @@
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { env } from "@corvi/configuration/node";
-import { PANE_VARIABLES, isolateContainers, isolateGit, isolatedEnv } from "@corvi/test-support/isolation";
+import { PANE_VARIABLES, isolateGit, isolatedEnv } from "@corvi/test-support/isolation";
 import { claimRunPidFile, testTempBase } from "@corvi/test-support/temp";
 import { budget } from "@corvi/test-support/wait";
 import {
@@ -1126,7 +1126,7 @@ const run = async (args: readonly string[], token: string): Promise<number> => {
   // `--run=<token>` is exact and never consults it.
   claimRunPidFile(tmp, token, process.pid);
   const root = mkdtempSync(join(tmp, `corvi-${token}-root-`));
-  Object.assign(process.env, isolatedEnv(root), isolateGit(root), isolateContainers(root));
+  Object.assign(process.env, isolatedEnv(root), isolateGit(root));
 
   installCleanup(token);
   writeResult("running");

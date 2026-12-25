@@ -13,8 +13,6 @@ const STARTERS: Readonly<Record<ConfigFileType, (name: string) => string>> = {
   // No harness: the subagent runs the change's default until the file names one.
   subagent: (name) => `---\nlabel: ${name}\n---\n`,
   harness: (name) => `---\nlabel: ${name}\n---\n`,
-  // The body is the Containerfile; Corvi's command line needs Node in the image.
-  container: (name) => `---\nlabel: ${name}\n---\nFROM node:24-bookworm-slim\n`,
   step: (name) => `---\nlabel: ${name}\nkind: agent\n---\nWhat to do in this step, and when it is done.\n`,
   workflow: (name) =>
     serializeWorkflowDefinition({

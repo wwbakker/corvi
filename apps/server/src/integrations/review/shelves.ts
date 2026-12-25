@@ -1,5 +1,5 @@
 /** The review tab's shelves: a repository's uncommitted work put aside and put back, through the
- * shelving workflow. The tab asks; `@corvi/workflows/shelves` does the work over the change's own
+ * shelving workflow. The tab asks; `@corvi/change-operations/shelves` does the work over the change's own
  * shelf store and the repositories capability, and this module only translates. */
 import { Effect } from "effect";
 
@@ -12,7 +12,7 @@ import {
   type ShelveBodyDto,
   type ShelveResultDto,
 } from "@corvi/contracts/shelves";
-import { ChangeShelves } from "@corvi/workflows/shelves";
+import { ChangeShelves } from "@corvi/change-operations/shelves";
 import type { Change } from "@corvi/changes/record";
 import { changeShelvesLayer } from "../../change/lifecycle-layer.ts";
 import { changePairs } from "../../change/server/index.ts";

@@ -66,7 +66,6 @@ import {
 import { agentWaits } from "./held-start.ts";
 import { textRevision } from "../../capabilities/files.ts";
 import { factsFor, readSidecar, writeSidecar } from "../../change/server/index.ts";
-import { asOnHome } from "../../workers/server/homes.ts";
 import { changeOwner, setupRuns } from "../../terminals/server/index.ts";
 import { settingsOf, workspaceOf } from "../../workspace/server/index.ts";
 import { placeIn, writableRoot, writeConfigFile } from "../../config-files/server/write.ts";
@@ -544,8 +543,7 @@ export const guideFor = (change: Change, part: "overview" | "step"): Effect.Effe
       };
     }
     if (read.workflow === undefined) return { text: NO_WORKFLOW_GUIDE, workflow: null };
-    const fill = (text: string): string =>
-      asOnHome(change.id, renderTemplate(text, factsFor(change), "text"));
+    const fill = (text: string): string => renderTemplate(text, factsFor(change), "text");
     return {
       text:
         part === "overview"

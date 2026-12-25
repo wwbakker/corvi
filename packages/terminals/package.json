@@ -6,23 +6,17 @@
   "exports": {
     "./model": "./src/model.ts",
     "./presenter": "./src/presenter.ts",
-    "./placement": "./src/placement.ts",
-    "./pools": "./src/pools.ts",
-    "./machines": "./src/machines.ts",
-    "./container": "./src/container.ts",
-    "./container-profiles": "./src/containerProfiles.ts",
     "./node/session": "./src/node/server/session.ts",
     "./node/screen": "./src/node/server/screen.ts",
     "./node/snapshots": "./src/node/server/snapshots.ts",
     "./node/terminal-socket": "./src/node/server/terminal-socket.ts",
-    "./node/workers": "./src/node/server/workers.ts",
+    "./node/host-connection": "./src/node/server/host-connection.ts",
     "./node/hub-stats": "./src/node/server/hub-stats.ts"
   },
   "dependencies": {
     "@corvi/configuration": "workspace:*",
     "@corvi/contracts": "workspace:*",
-    "@corvi/markdown": "workspace:*",
-    "@corvi/workers": "workspace:*",
+    "@corvi/terminal-host": "workspace:*",
     "@xterm/addon-serialize": "0.14.0",
     "@xterm/headless": "6.0.0"
   },

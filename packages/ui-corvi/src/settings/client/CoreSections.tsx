@@ -1,4 +1,3 @@
-import { useHere } from "../../machines/here.ts";
 import { type JSX, useEffect, useState } from "react";
 import type { Harness } from "@corvi/contracts/harness-profiles";
 import { DEFAULT_LINK_CLICK, LINK_CLICKS, linkClickOf, type LinkClick } from "@corvi/contracts/config";
@@ -82,7 +81,6 @@ export function WorktreesSection({
   toolingDefault: readonly string[];
   onRestoreDefaults: () => void;
 }): JSX.Element {
-  const here = useHere();
   return (
     <div className="form">
       <ListEditor
@@ -93,7 +91,7 @@ export function WorktreesSection({
         locked={scope.lock("worktreeCopy")}
         note={
           scope.at !== "global" && scope.value("worktreeCopy") === undefined
-            ? `inherited from ${here.name}`
+            ? "inherited from Global"
             : undefined
         }
         onInherit={
@@ -115,10 +113,9 @@ export function WorktreesSection({
 /** A whole-number setting typed into a field: empty is "not set here" (the workspace inherits,
  * the global level takes the default); anything else is kept only when it is a whole number of
  * at least `min`. */
-export const wholeNumberSetting = (
+const wholeNumberSetting = (
   scope: SettingsScope,
-  key:
-    "orchestratorMaxActive" | "orchestratorMaxOpen" | "orchestratorCooldownSeconds" | "poolCooldownSeconds",
+  key: "orchestratorMaxActive" | "orchestratorMaxOpen" | "orchestratorCooldownSeconds",
   raw: string,
   min: number,
 ): void => {
@@ -220,7 +217,6 @@ const midSentence = (label: string): string => label.charAt(0).toLowerCase() + l
 
 /** How one kind of event tells you, in this scope: its own choice, or what it falls back to. */
 function NotificationLevelField({ scope, kind }: { scope: SettingsScope; kind: EventKind }): JSX.Element {
-  const here = useHere();
   const own = scope.value("notifications");
   const chosen = own?.[kind];
   const fallback = notificationLevelOf(
@@ -242,7 +238,7 @@ function NotificationLevelField({ scope, kind }: { scope: SettingsScope; kind: E
         onChange={(event) => choose(event.target.value)}
       >
         <option value="">
-          {scope.at === "global" ? "Default" : `${here.title}'s`} ({midSentence(LEVEL_LABELS[fallback])})
+          {scope.at === "global" ? "Default" : "Global's"} ({midSentence(LEVEL_LABELS[fallback])})
         </option>
         {NotificationLevelSchema.literals.map((level) => (
           <option key={level} value={level}>
@@ -261,7 +257,7 @@ export function NotificationsSection({ scope }: { scope: SettingsScope }): JSX.E
         label="Play a sound"
         hint="For the notifications below that have one. Whether a desktop notification appears at all is the app's own permission, in System Settings."
         // The flags are written as they are. In a workspace the flag is one decision more than
-        // the global level's, and "use this machine's" takes it back.
+        // the global level's, and "use Global's" takes it back.
         checked={scope.value("notificationSound") ?? scope.inherited("notificationSound") ?? true}
         note={
           scope.at !== "global" && scope.value("notificationSound") === undefined ? "inherited" : undefined
@@ -335,7 +331,6 @@ function LinkClickField({
   label: string;
   hint: string;
 }): JSX.Element {
-  const here = useHere();
   const own = scope.value(settingKey);
   // At the global level, not set is the built-in default; in a workspace, it is the global answer.
   const inherited = scope.at === "global" ? DEFAULT_LINK_CLICK : linkClickOf(scope.inherited(settingKey));
@@ -350,8 +345,7 @@ function LinkClickField({
         }
       >
         <option value="">
-          {scope.at === "global" ? "Default" : `${here.title}'s`} (
-          {LINK_CLICK_LABELS[inherited].toLowerCase()})
+          {scope.at === "global" ? "Default" : "Global's"} ({LINK_CLICK_LABELS[inherited].toLowerCase()})
         </option>
         {LINK_CLICKS.map((click) => (
           <option key={click} value={click}>
@@ -374,7 +368,7 @@ export function HarnessProfileDefaultsSection({
 }: {
   scope: SettingsScope;
   /** The workspace this scope is editing, once it is saved; a global default, and a workspace not
-   * saved yet, see this machine's choices only. */
+   * saved yet, see Global's choices only. */
   savedWorkspaceId?: string;
 }): JSX.Element {
   const [files, setFiles] = useState<

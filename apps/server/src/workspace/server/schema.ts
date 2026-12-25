@@ -12,7 +12,6 @@ import {
 } from "@corvi/contracts/config";
 import type { RemoteAccessDto, RemoteWorkspaceDto } from "@corvi/contracts/config";
 import { DeviceSchema } from "@corvi/contracts/devices";
-import { MachineSettings, type MachinesSettingsDto } from "@corvi/contracts/machines";
 import type { DeviceDto } from "@corvi/contracts/devices";
 import type {
   ConfigFile as ConfigFileVocabulary,
@@ -70,18 +69,14 @@ const hasIdAndName = (w: unknown): w is WorkspaceShape =>
 
 /** The same per-item tolerance, for devices: the schema decodes the array loosely
  * (`Schema.Any`), and a malformed entry is skipped rather than taking the whole file with it.
- * A device is a record with a token hash; `DeviceSchema` is the one statement of its shape. */
+ * A device is a record with a token hash; `DeviceSchema` is the one statement of its shape.
+ *
+ * One with a `role` is skipped too: another version of Corvi held its token to less than a person's
+ * device may do, and this one knows only those. */
 export const devicesFrom = (items: unknown): DeviceDto[] =>
-  Array.isArray(items) ? items.filter((item): item is DeviceDto => Schema.is(DeviceSchema)(item)) : [];
-
-/** The same tolerance per machine: one whose pools do not read has what a machine nothing is kept of
- * has, a pool without limits. */
-export const machinesFrom = (value: unknown): MachinesSettingsDto =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? Object.fromEntries(
-        Object.entries(value).flatMap(([id, one]) => (Schema.is(MachineSettings)(one) ? [[id, one]] : [])),
-      )
-    : {};
+  Array.isArray(items)
+    ? items.filter((item): item is DeviceDto => Schema.is(DeviceSchema)(item) && !("role" in item))
+    : [];
 
 /** The remote-access setting, validated at the boundary: an object with a boolean `enabled` and
  * a real TCP port. Anything else means "not configured" (off, default port) rather than a
@@ -102,11 +97,10 @@ export const ConfigFile = ConfigFileSchema;
  * the file may hold entries load() will filter out, and that passthrough is deliberate. */
 export type ConfigFile = Omit<
   Schema.Schema.Type<typeof ConfigFile>,
-  "workspaces" | "devices" | "machines" | "remoteAccess" | "migrations"
+  "workspaces" | "devices" | "remoteAccess" | "migrations"
 > & {
   migrations?: readonly string[];
   devices?: DeviceDto[];
-  machines?: MachinesSettingsDto;
   remoteAccess?: RemoteAccessDto;
   workspaces?: WorkspaceShape[];
 };

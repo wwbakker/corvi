@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { LOCAL_WORKER, WorkerId } from "@corvi/contracts/runners";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
 import {
   mergeRecords,
@@ -17,8 +16,7 @@ import { withNewOutput, type PaneOutput } from "../src/terminals/server/output-m
  * whether a restart loses or duplicates a window live here.
  */
 const record = (over: Partial<WindowRecord> & { id: string }): WindowRecord => ({
-  worker: LOCAL_WORKER,
-  backend: "host",
+  kind: "host",
   panes: [over.id],
   activePane: over.id,
   active: false,
@@ -27,15 +25,12 @@ const record = (over: Partial<WindowRecord> & { id: string }): WindowRecord => (
   ...over,
 });
 
-const host = (id: string): LiveWindow => ({ id, worker: LOCAL_WORKER, panes: [id] });
-
-/** Every worker answered: a record with no live window is gone. */
-const connected = (): boolean => true;
+const host = (id: string): LiveWindow => ({ id, kind: "host", panes: [id] });
 
 describe("window registry merge", () => {
   test("keeps order, labels and the active flag while the backings live", () => {
     const previous = [record({ id: "a", label: "One", active: true }), record({ id: "b", label: "Two" })];
-    const merged = mergeRecords(previous, [host("a"), host("b")], connected);
+    const merged = mergeRecords(previous, [host("a"), host("b")]);
     expect(merged.map((entry) => entry.id)).toEqual(["a", "b"]);
     expect(merged.map((entry) => entry.label)).toEqual(["One", "Two"]);
     expect(merged.map((entry) => entry.active)).toEqual([true, false]);
@@ -44,7 +39,7 @@ describe("window registry merge", () => {
 
   test("drops records whose backing is gone and appends backings that are new", () => {
     const previous = [record({ id: "gone", label: "Gone" }), record({ id: "kept", label: "Kept" })];
-    const merged = mergeRecords(previous, [host("kept"), host("new")], connected);
+    const merged = mergeRecords(previous, [host("kept"), host("new")]);
     expect(merged.map((entry) => entry.id)).toEqual(["kept", "new"]);
     expect(merged.find((entry) => entry.id === "kept")?.label).toBe("Kept");
     // The first surviving window is active when none was persisted as active.
@@ -56,19 +51,18 @@ describe("window registry merge", () => {
     const first = mergeRecords(
       [record({ id: "a", label: "One", active: true }), record({ id: "b", label: "Two" })],
       [host("a"), host("c"), host("b")],
-      connected,
     );
-    const second = mergeRecords(first, [host("a"), host("c"), host("b")], connected);
+    const second = mergeRecords(first, [host("a"), host("c"), host("b")]);
     expect(second).toEqual(first);
     expect(second).toHaveLength(3);
   });
 
   test("exactly one window is active when any is live", () => {
-    const merged = mergeRecords([], [host("a"), host("b")], connected);
+    const merged = mergeRecords([], [host("a"), host("b")]);
     expect(merged.filter((entry) => entry.active)).toHaveLength(1);
     expect(merged[0]?.active).toBe(true);
     // A persisted active flag survives a rebuild.
-    const again = mergeRecords([record({ id: "b", active: true })], [host("a"), host("b")], connected);
+    const again = mergeRecords([record({ id: "b", active: true })], [host("a"), host("b")]);
     expect(again.find((entry) => entry.id === "b")?.active).toBe(true);
     expect(again.find((entry) => entry.id === "a")?.active).toBe(false);
   });
@@ -78,17 +72,17 @@ describe("window registry merge", () => {
     const activeOf = (records: readonly WindowRecord[]): string[] =>
       records.filter((entry) => entry.active).map((entry) => entry.id);
     // Its shell exited: the window to its right is current, not the row's first.
-    expect(activeOf(mergeRecords(row, [host("a"), host("c")], connected))).toEqual(["c"]);
+    expect(activeOf(mergeRecords(row, [host("a"), host("c")]))).toEqual(["c"]);
     // The last of the row went: the one to its left.
     const last = [record({ id: "a" }), record({ id: "b" }), record({ id: "c", active: true })];
-    expect(activeOf(mergeRecords(last, [host("a"), host("b")], connected))).toEqual(["b"]);
+    expect(activeOf(mergeRecords(last, [host("a"), host("b")]))).toEqual(["b"]);
     // Its right neighbour went with it: the next survivor to the right still comes first.
     const wider = [...row, record({ id: "d" })];
-    expect(activeOf(mergeRecords(wider, [host("a"), host("d")], connected))).toEqual(["d"]);
+    expect(activeOf(mergeRecords(wider, [host("a"), host("d")]))).toEqual(["d"]);
     // A background window appended in the same rebuild is not a neighbour.
-    expect(activeOf(mergeRecords(last, [host("a"), host("new")], connected))).toEqual(["a"]);
+    expect(activeOf(mergeRecords(last, [host("a"), host("new")]))).toEqual(["a"]);
     // Nothing of the row survives: the first window is.
-    expect(activeOf(mergeRecords(row, [host("new"), host("other")], connected))).toEqual(["new"]);
+    expect(activeOf(mergeRecords(row, [host("new"), host("other")]))).toEqual(["new"]);
   });
 
   test("a close that drops the active window hands the flag to its neighbour; any other close keeps it", () => {
@@ -109,15 +103,13 @@ describe("window registry merge", () => {
   test("keeps a user-given title across a rebuild and a live relabel", () => {
     const previous = [record({ id: "a", label: "Action", title: "Build logs" })];
     // The live backing speaks again (a relabelled script run); the name you gave is untouched.
-    const rebuilt = mergeRecords(
-      previous,
-      [{ id: "a", worker: LOCAL_WORKER, panes: ["a"], label: "Action (retry)", command: "gradle build" }],
-      connected,
-    );
+    const rebuilt = mergeRecords(previous, [
+      { id: "a", kind: "host", panes: ["a"], label: "Action (retry)", command: "gradle build" },
+    ]);
     expect(rebuilt[0]?.title).toBe("Build logs");
     expect(rebuilt[0]?.label).toBe("Action (retry)");
     // A plain rebuild keeps it too: the registry, not the shell, remembers it.
-    expect(mergeRecords(rebuilt, [host("a")], connected)[0]?.title).toBe("Build logs");
+    expect(mergeRecords(rebuilt, [host("a")])[0]?.title).toBe("Build logs");
   });
 
   test("an agent session stays with its pane across a rebuild, and goes with it", () => {
@@ -128,73 +120,31 @@ describe("window registry merge", () => {
       sessionId: `s-${pane}`,
     });
     const previous = [record({ id: "a", panes: ["p1", "p2"], agentSessions: [open("p1"), open("p2")] })];
-    const both = mergeRecords(previous, [{ id: "a", worker: LOCAL_WORKER, panes: ["p1", "p2"] }], connected);
+    const both = mergeRecords(previous, [{ id: "a", kind: "host", panes: ["p1", "p2"] }]);
     expect(both[0]?.agentSessions).toEqual([open("p1"), open("p2")]);
-    const one = mergeRecords(both, [{ id: "a", worker: LOCAL_WORKER, panes: ["p2"] }], connected);
+    const one = mergeRecords(both, [{ id: "a", kind: "host", panes: ["p2"] }]);
     expect(one[0]?.agentSessions).toEqual([open("p2")]);
     expect(
-      mergeRecords([record({ id: "a", agentSessions: [open("gone")] })], [host("a")], connected)[0],
+      mergeRecords([record({ id: "a", agentSessions: [open("gone")] })], [host("a")])[0],
     ).not.toHaveProperty("agentSessions");
   });
 
   test("an empty live set empties the registry", () => {
-    expect(mergeRecords([record({ id: "a", active: true })], [], connected)).toEqual([]);
+    expect(mergeRecords([record({ id: "a", active: true })], [])).toEqual([]);
   });
 
   test("adopts a live pane the record does not list, so a crash mid-split is not orphaned", () => {
     const previous = [record({ id: "a", panes: ["p1", "p2"], activePane: "p2", active: true })];
     // p3 is live but unlisted: a split that saved its session but not its record. It is adopted
     // into the window whose metadata named it, rather than becoming an invisible shell.
-    const merged = mergeRecords(
-      previous,
-      [{ id: "a", worker: LOCAL_WORKER, panes: ["p1", "p2", "p3"] }],
-      connected,
-    );
+    const merged = mergeRecords(previous, [{ id: "a", kind: "host", panes: ["p1", "p2", "p3"] }]);
     expect(merged[0]?.panes).toEqual(["p1", "p2", "p3"]);
     expect(merged[0]?.activePane).toBe("p2");
     // A pane whose session is gone is dropped; the first remaining pane is focused when the active
     // one is gone.
-    const after = mergeRecords(merged, [{ id: "a", worker: LOCAL_WORKER, panes: ["p1", "p3"] }], connected);
+    const after = mergeRecords(merged, [{ id: "a", kind: "host", panes: ["p1", "p3"] }]);
     expect(after[0]?.panes).toEqual(["p1", "p3"]);
     expect(after[0]?.activePane).toBe("p1");
-  });
-});
-
-describe("windows of a worker that is not connected", () => {
-  const remote = WorkerId.make("mac-studio");
-  const onlyLocal = (worker: WorkerId): boolean => worker === LOCAL_WORKER;
-
-  test("are kept as they are: what they hold is unknown, not gone", () => {
-    const away = record({ id: "away", worker: remote, backend: "container", label: "Agent", active: true });
-    const merged = mergeRecords(
-      [away, record({ id: "here" }), record({ id: "ended" })],
-      [host("here")],
-      onlyLocal,
-    );
-    // The local window that is not listed ended; the remote one could not be asked.
-    expect(merged).toEqual([away, record({ id: "here" })]);
-  });
-
-  test("are dropped once their worker answers without them", () => {
-    const away = record({ id: "away", worker: remote });
-    expect(
-      mergeRecords([away, record({ id: "here" })], [host("here")], connected).map((entry) => entry.id),
-    ).toEqual(["here"]);
-  });
-
-  test("a window found with no record takes its sessions' worker, and the backend they name", () => {
-    const merged = mergeRecords(
-      [],
-      [
-        { id: "plain", worker: remote, panes: ["plain"] },
-        { id: "boxed", worker: remote, backend: "container", panes: ["boxed"] },
-      ],
-      connected,
-    );
-    expect(merged.map((entry) => [entry.id, entry.worker, entry.backend])).toEqual([
-      ["plain", remote, "host"],
-      ["boxed", remote, "container"],
-    ]);
   });
 });
 
@@ -206,18 +156,6 @@ describe("registry records", () => {
       parseRecords([{ label: "no id" }, { id: "no panes" }, { id: "empty", panes: [] }, null, 3]),
     ).toEqual([]);
     expect(parseRecords("not an array")).toEqual([]);
-  });
-
-  test("a record from before workers is the local worker's, on the host", () => {
-    const [before] = parseRecords([{ id: "a", kind: "host", panes: ["a"] }]);
-    expect(before?.worker).toBe(LOCAL_WORKER);
-    expect(before?.backend).toBe("host");
-    expect(before).not.toHaveProperty("kind");
-    const [placed] = parseRecords([{ id: "b", worker: "mac-studio", backend: "container", panes: ["b"] }]);
-    expect(placed?.worker).toBe(WorkerId.make("mac-studio"));
-    expect(placed?.backend).toBe("container");
-    // A backend this server does not know is not carried along.
-    expect(parseRecords([{ id: "c", backend: "vm", panes: ["c"] }])[0]?.backend).toBe("host");
   });
 
   test("agent sessions are read back; a malformed one is dropped", () => {

@@ -7,7 +7,6 @@
  * arrive here, so they cannot disagree about what a checkout is. Reads and removal live in
  * `./checkouts.ts`; this module never sits in its import chain, so nothing cycles.
  */
-import { remoteHomeOf } from "../workers/server/homes.ts";
 import { basename } from "node:path";
 import { Effect } from "effect";
 
@@ -29,7 +28,7 @@ import {
   withCheckoutLock,
   type CheckoutOutcome,
   type RefreshReport,
-} from "@corvi/workflows";
+} from "@corvi/change-operations";
 import { shOrThrow } from "../capabilities/shell.ts";
 import { copyTooling } from "../capabilities/os.ts";
 import {
@@ -263,13 +262,6 @@ export const setRepos = (
   CliError | BadRequestError | ChangeConflict | DecodeError | CheckoutRunError
 > =>
   Effect.gen(function* () {
-    // Its checkouts are on another machine: adding or removing one here would act on the
-    // server's older copy.
-    if (remoteHomeOf(change.id) !== undefined)
-      return yield* new BadRequestError({
-        message:
-          "the change's checkouts are on another machine: end its sessions there (the checkouts then come back by themselves), and change the repositories after that",
-      });
     // Whitespace is nothing, and the same path twice is a double click rather than two
     // repositories: the first mention wins.
     const wanted = [

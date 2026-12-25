@@ -3,7 +3,7 @@ import { appendFile, mkdir, readdir, rm, stat, writeFile } from "node:fs/promise
 import { join } from "node:path";
 
 import type { EventLogPageDto, LoggedEventDto } from "@corvi/contracts/event-log";
-import type { SessionInfo } from "@corvi/workers/protocol";
+import type { SessionInfo } from "@corvi/terminal-host/protocol";
 
 import { createChange, readChange } from "../src/change/server/index.ts";
 import { patchChange } from "../src/change/routes.ts";

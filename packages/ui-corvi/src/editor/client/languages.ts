@@ -109,10 +109,10 @@ const extensionOf = (name: string): string => {
 
 const isMarkdownFile = (name: string): boolean => ["md", "markdown", "mdx"].includes(extensionOf(name));
 
-/** Whether a file reads as a Markdown document. A script's and a container profile's are Markdown
- * files by name only: below their settings is a shell script or a Containerfile. */
+/** Whether a file reads as a Markdown document. A script's is a Markdown file by name only: below its
+ * settings is a shell script. */
 export const isMarkdownDocument = (name: string): boolean =>
-  isMarkdownFile(name) && !/\.(?:script|container)\.md$/i.test(name);
+  isMarkdownFile(name) && !/\.script\.md$/i.test(name);
 
 /** The grammar the file browser opens a file with, from its name: Markdown for `.md`, a bundled
  * language for the extensions above, and none — plain text — for anything else. */

@@ -14,12 +14,11 @@
  * (`XDG_STATE_HOME`); the test shuts it down.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { LOCAL_WORKER } from "@corvi/contracts/runners";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { WebSocketServer, type WebSocket } from "ws";
-import { workerClient } from "@corvi/terminals/node/workers";
+import { hostClient } from "@corvi/terminals/node/host-connection";
 import { openSession } from "@corvi/terminals/node/session";
 import { terminalSockets, type TerminalSocket } from "@corvi/terminals/node/terminal-socket";
 
@@ -77,7 +76,7 @@ const server = createServer((request, response) => {
       const cwd = sessionDir(name);
       await mkdir(cwd, { recursive: true });
       await (
-        await workerClient(LOCAL_WORKER)
+        await hostClient()
       ).open(name, {
         cwd,
         command: [process.env.SHELL ?? "/bin/sh"],
@@ -129,7 +128,7 @@ server.on("upgrade", (request, socket, head) => {
     rows: Number(url.searchParams.get("rows")) || 24,
   };
   const opened = mayOpen.promise.then(() =>
-    openSession(LOCAL_WORKER, url.searchParams.get("session") ?? "", size, () => false),
+    openSession(url.searchParams.get("session") ?? "", size, () => false),
   );
   opened.then(
     (session) => {

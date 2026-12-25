@@ -786,6 +786,8 @@ test("change repository flag rules are usage errors before any probe", async () 
       [[...base, "--branch", "existing", "--branch-name", "   "], "--branch-name"],
       [[...base, "--branch-name", "x"], "--branch-name"],
       [[...base, "--branch", "current"], "new worktree"],
+      [[...base, "--kind", "copy"], "--kind"],
+      [[...base, "--location", "original", "--kind", "clone"], "--kind"],
     ];
     for (const [argv, needle] of cases) {
       const failed = capture();
@@ -879,8 +881,17 @@ test("change repository list prints name, location, branch, base and target", as
     .join("\n")
     .split("\n")
     .find((one) => one.startsWith(basename(existing)));
-  // Added without `--kind`: the CLI makes a clone, and the list says so.
-  expect(line).toBe(`${basename(existing)}\tclone\texisting:feature\tmain\tmain`);
+  // Added without `--kind`: a worktree, and the list says so.
+  expect(line).toBe(`${basename(existing)}\tworktree\texisting:feature\tmain\tmain`);
+});
+
+test("change repository add --kind clone makes a clone, and the list says so", async () => {
+  const cloned = await gitRepo(tmp, "repository-cloned");
+  const base = ["--server", baseUrl, "--change", CHANGE_ID, "change", "repository"];
+  expect(await run([...base, "add", cloned, "--kind", "clone", "--json"], capture().io)).toBe(0);
+  const listed = capture();
+  expect(await run([...base, "list"], listed.io)).toBe(0);
+  expect(listed.out.join("\n")).toContain(`${basename(cloned)}\tclone\tchange`);
 });
 
 test("change repository add supports the original/current pairing", async () => {

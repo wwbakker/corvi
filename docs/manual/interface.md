@@ -10,7 +10,7 @@ bar, an activity icon (a robot when it has an agent window, green while one is w
 open that window), its builds (▶) and its [workflow](changes.md#workflows) step, marked when the
 workflow is halted waiting for you. A waiting agent shows as a dot on its change and on its terminal
 tab. **Questions** counts the [questions](#questions) you have not answered, and **Events** lists
-[what happened](#events), and **Machines** [where work runs](#machines). **Leftovers**, the directories finished or abandoned changes left in the
+[what happened](#events). **Leftovers**, the directories finished or abandoned changes left in the
 changes root, is listed only while there are any; `/leftovers` opens it either way.
 
 The bottom row holds Settings, **New feedback** ([Feedback](#feedback)), the power control
@@ -40,7 +40,7 @@ last known data ([unavailable workspaces](configuration.md#remote-workspaces-tha
 Press `Ctrl+Space` and every control you can reach grows a keycap: the column's entries along
 `Q W E R T Y U I O P`, the current view's controls along `A S D F G H J K L`, and the column's bottom
 row on `Z X C V B`. Press one and it does what the control does. The keys follow where controls are,
-so a control that is not there takes no key; the eleventh entry of the column has none.
+so a control that is not there takes no key.
 
 - `E` picks from **Ideas** and `R` from **Changes**. A group with several items is numbered `1`–`9` and
   `0`; the arrows and `Enter` work too. Picking a change leaves the keys up, so the next key is the
@@ -71,7 +71,7 @@ Keyboard → Keyboard Shortcuts → Input Sources), on Linux commonly fcitx5 or 
 ## Settings
 
 The settings page edits the config file; [configuration](configuration.md) documents the keys and
-the scopes. Its sections sit in a tree you can filter by name, and the **This machine** and workspace tabs
+the scopes. Its sections sit in a tree you can filter by name, and the **Global** and workspace tabs
 choose the scope you edit. Some sections differ from the rest:
 
 - **Appearance** belongs to this device, not to the config file, and applies at once, with no **Save**:
@@ -167,7 +167,7 @@ A Markdown document you open has two modes, **Edit** and **View**: the plan, a `
 one on the **Configuration** page, where a file with an editor of its own has **View** beside **Form** and
 **Text**. `Ctrl+E` (`Cmd+E` on macOS) in the document switches between its source and **View**. They show the
 same draft at the same place, and the next document opens in the mode you chose last; files with an editor
-of their own remember theirs apart from the rest. Scripts and container profiles have no **View**: what they
+of their own remember theirs apart from the rest. Scripts have no **View**: what they
 hold is code.
 
 In **View**, web links open where your link setting says, and a link to a heading scrolls to it. In
@@ -385,19 +385,6 @@ its workspace's, and elsewhere everything. `--everything` lifts that limit, `--c
 change, `--kind` (repeatable) and `--limit` narrow it, and `--json` prints the events as data.
 
 Which events also notify you is a setting: see [notifications](terminals.md#attention-notifications).
-
-## Machines
-
-**Machines** (`/machines`) has a card per [machine](configuration.md#machines-and-pools): whether it is connected,
-what it can run, which workspaces may use it (**Change**), and its pools. A pool shows how many sessions are working
-and open beside the most that may, which you edit in place; the sessions, each of which opens its terminal; and what
-waits, next first. **Start now** starts a waiting script or subagent over the limits. **Drop** takes it out of the
-queue: a script is forgotten, a subagent stays closed with its message, and **Open** on the dashboard starts it
-later.
-
-**Add a machine** connects [another one](configuration.md#another-machine); its card has **Remove**, and **Give
-up** while it is away with a change's files. A remote workspace's machines are shown from its own server, and
-changed there.
 
 ## Desktop and browser
 

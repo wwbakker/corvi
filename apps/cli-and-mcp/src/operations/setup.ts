@@ -3,8 +3,6 @@
  * they are gathered under `setup`. */
 import { Schema } from "effect";
 
-import type { PoolStatusDto, QueuedWorkDto } from "@corvi/contracts/pools";
-
 import { CliFailure, EXIT } from "../errors.ts";
 import { configFileList, done, inChange } from "./shared.ts";
 import { operation } from "./types.ts";
@@ -170,54 +168,6 @@ export const workspaceList = operation({
   },
 });
 
-const held = (count: number, limit: number | undefined): string =>
-  limit === undefined ? `${count}` : `${count} of ${limit}`;
-
-/** One pool: how full it is, what holds its slots, and what waits. */
-const poolLines = (pool: PoolStatusDto): string[] => [
-  `  ${pool.name}\t${held(pool.active, pool.activeLimit)} working, ${held(pool.total, pool.totalLimit)} open${
-    pool.queue.length === 0 ? "" : `, ${pool.queue.length} waiting`
-  }${pool.stuck ? "; cannot move by itself: nothing in it works" : ""}`,
-  ...pool.sessions.map(
-    (session) =>
-      `    ${session.active ? "working" : "open"}\t${session.kind}\t${session.change}\t${session.label}${
-        session.coolingUntil === undefined ? "" : `\t(holds its slot until ${session.coolingUntil})`
-      }`,
-  ),
-  ...pool.queue.map(queuedLine),
-];
-
-const queuedLine = (item: QueuedWorkDto): string =>
-  `    waiting\t${item.kind}\t${item.change}\t${item.label}\tsince ${item.queuedAt}${
-    item.problem === undefined ? "" : `\tcannot start: ${item.problem}`
-  }`;
-
-export const machineList = operation({
-  name: "machine.list",
-  cliPath: ["machine", "list"],
-  audience: { agent: "setup" },
-  summary:
-    "the machines a terminal, a script or a subagent can run on, and the pools of each: what works, is open and waits",
-  scope: "global",
-  parameters: NoParameters,
-  run: async ({ client }) => {
-    const { machines, unplaced, problem } = await client.machines.list();
-    return done(
-      { machines, unplaced, ...(problem === undefined ? {} : { problem }) },
-      [
-        ...machines.flatMap((machine) => [
-          `${machine.name}${machine.local ? " (this machine)" : ""}\t${machine.connected ? "connected" : "unreachable"}${
-            machine.backends.includes("container") ? "\truns containers" : ""
-          }`,
-          ...machine.pools.flatMap(poolLines),
-        ]),
-        ...(unplaced.length === 0 ? [] : ["in no pool", ...unplaced.map(queuedLine)]),
-        ...(problem === undefined ? [] : [`not counted: ${problem}`]),
-      ].join("\n"),
-    );
-  },
-});
-
 export const SETUP_OPERATIONS = [
   scriptFileList,
   promptFileList,
@@ -226,5 +176,4 @@ export const SETUP_OPERATIONS = [
   harnessProfileList,
   harnessProfileShow,
   workspaceList,
-  machineList,
 ] as const;

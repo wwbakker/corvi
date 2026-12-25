@@ -76,11 +76,10 @@ export const selectionOf = (spec: CheckoutSpecDto): Selection => ({
 
 /** What an entry written from a change takes of one of its checkouts — the server's rule for an
  * agent's entry, so the dialog proposes the same: the repository and its branches, as a new
- * clone on the new change's own branch. */
+ * worktree on the new change's own branch. */
 export const repositoryFrom = (checkout: CheckoutSpecDto): Selection => ({
   path: checkout.path,
   location: "new",
-  kind: "clone",
   branch: { kind: "change" },
   ...(checkout.base !== undefined ? { base: checkout.base } : {}),
   ...(checkout.target !== undefined ? { target: checkout.target } : {}),

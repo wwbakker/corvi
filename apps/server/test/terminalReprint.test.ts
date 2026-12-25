@@ -1,9 +1,8 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import { LOCAL_WORKER } from "@corvi/contracts/runners";
 import { rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-import { closeLocalWorker, workerClient } from "@corvi/terminals/node/workers";
+import { closeHostClient, hostClient } from "@corvi/terminals/node/host-connection";
 import {
   applyCutoffForTest,
   holdChunkForTest,
@@ -100,12 +99,12 @@ const subagentWindow = async (
     label: "Agent",
     command,
   });
-  const entry = (await (await workerClient(LOCAL_WORKER)).list()).find((candidate) => candidate.id === id);
+  const entry = (await (await hostClient()).list()).find((candidate) => candidate.id === id);
   return { id, incarnation: entry?.incarnation ?? 0 };
 };
 
 const lastSeq = async (sessionId: string): Promise<number> =>
-  (await (await workerClient(LOCAL_WORKER)).list()).find((entry) => entry.id === sessionId)?.lastSeq ?? 0;
+  (await (await hostClient()).list()).find((entry) => entry.id === sessionId)?.lastSeq ?? 0;
 
 const paddingBytes = 4096;
 /** A window that prints the fixture's base, overruns the tiny host ring, then runs the fixture so
@@ -148,7 +147,7 @@ afterEach(() => {
 });
 
 afterAll(async () => {
-  await closeLocalWorker();
+  await closeHostClient();
   await rm(dir, { recursive: true, force: true });
   restoreEnv();
 });
@@ -629,7 +628,7 @@ test("a session exit during a reprint disposes the hub and does not count a repr
     async () => hubStats().screens[0]?.reprinting === true,
     10_000,
   );
-  await (await workerClient(LOCAL_WORKER)).kill(id);
+  await (await hostClient()).kill(id);
   await waitFor("the hub to be disposed", async () => hubStats().hubs === 0, 15_000);
   expect(stopped).toBe("exit");
   // The interrupted reprint never jiggled to completion, so it is not counted; no ghost subscriber

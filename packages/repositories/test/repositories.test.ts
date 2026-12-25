@@ -622,7 +622,7 @@ test("attach-only refuses a missing selection before any mutation", async () => 
 });
 
 test("provisionLinkedWorktree creates the branch from the base the caller made current", async () => {
-  // Fetching is the provisioning policy's job (pinned in `@corvi/workflows`' tests); the
+  // Fetching is the provisioning policy's job (pinned in `@corvi/change-operations`' tests); the
   // capability works from the refs it is given.
   const added: Array<{ branch: string; create: boolean; base?: string }> = [];
   let fetched = 0;

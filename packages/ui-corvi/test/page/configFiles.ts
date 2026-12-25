@@ -37,7 +37,6 @@ import { builtinScriptsAndPromptsDir } from "@corvi/scripts-and-prompts/node";
 import { parsePromptFile } from "@corvi/scripts-and-prompts/prompt";
 import { parseScriptFile } from "@corvi/scripts-and-prompts/script";
 import { parsePrincipleFile } from "@corvi/principles/model";
-import { parseContainerProfileFile } from "@corvi/terminals/container-profiles";
 import type { FakeHandler, FakeRequest } from "./server.ts";
 
 /** Where a file is: the shipped files, or a workspace by id. */
@@ -81,15 +80,6 @@ const SHIPPED_HARNESS_PROFILES: readonly [string, string][] = [
   ["claude.harness.md", "---\nlabel: Claude Code\nharness: claude\n---\nClaude Code.\n"],
 ];
 
-/** The built-in container profile the fake ships. The real one ships with the workers package,
- * which the page never imports: this stands for it, in its shape. */
-const SHIPPED_CONTAINER_PROFILES: readonly [string, string][] = [
-  [
-    "default.container.md",
-    "---\nlabel: Corvi's own (Node, git, the agent programs)\n---\nFROM node:24-bookworm-slim\n",
-  ],
-];
-
 /** The shipped files, flat by name, as the server reads them where they ship. */
 const shippedFiles = (): [string, string][] =>
   [
@@ -104,7 +94,6 @@ const shippedFiles = (): [string, string][] =>
         .map((name): [string, string] => [name, readFileSync(join(dir, name), "utf8")]),
     ),
     ...SHIPPED_HARNESS_PROFILES,
-    ...SHIPPED_CONTAINER_PROFILES,
   ].sort(([a], [b]) => a.localeCompare(b));
 
 const placeKey = (place: FakePlace): string =>
@@ -145,12 +134,6 @@ const said = (path: string, text: string): Pick<ConfigIndexEntry, "label" | "ena
   if (type === "subagent") return of(parseSubagentProfileFile(text));
   if (type === "harness") return of(parseHarnessProfileFile(text));
   if (type === "step") return of(parseWorkflowStepFile(text));
-  if (type === "container") {
-    const parsed = parseContainerProfileFile(text, "workspace");
-    return "profile" in parsed
-      ? { label: parsed.profile.label, ...(parsed.profile.enabled ? {} : { enabled: false as const }) }
-      : { problems: parsed.reasons };
-  }
   if (type === "principle" || type === "decision") {
     const parsed = parsePrincipleFile(text, type);
     return "value" in parsed ? {} : { problems: parsed.reasons };

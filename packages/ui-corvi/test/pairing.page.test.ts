@@ -200,31 +200,3 @@ test.skipIf(!usable)(
   },
   60_000,
 );
-
-test.skipIf(!usable)(
-  "a worker among the devices is revoked only after the page said what that loses",
-  async () => {
-    const api = devicesApi({
-      paired: true,
-      devices: [{ id: "w-1", name: "mac", role: "worker", createdAt: new Date().toISOString() }],
-    });
-    const page = await openDevices(api);
-    const row = page.locator("tr", { hasText: "mac" });
-    await row.waitFor();
-    expect(await row.innerText()).toContain("runs sessions, see Machines");
-
-    await row.getByRole("button", { name: "Revoke", exact: true }).click();
-    expect((await row.getByRole("alert").innerText()).replace(/\s+/g, " ")).toContain(
-      "what was done there since is not brought back",
-    );
-    // Kept: nothing was sent.
-    await row.getByRole("button", { name: "Keep it" }).click();
-    expect(api.devices[0]?.revokedAt).toBeUndefined();
-
-    await row.getByRole("button", { name: "Revoke", exact: true }).click();
-    await row.getByRole("button", { name: "Revoke it" }).click();
-    await row.getByText(/^revoked/).waitFor({ timeout: budget(10_000) });
-    expect(api.devices[0]?.revokedAt).toBeDefined();
-  },
-  60_000,
-);

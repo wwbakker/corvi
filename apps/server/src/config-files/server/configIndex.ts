@@ -33,7 +33,7 @@ import {
 } from "../../capabilities/configFiles.ts";
 import type { Change } from "@corvi/changes/record";
 import { Changes } from "../../integrations/api/capabilities.ts";
-import { settingsOf, workspaceOf, workspaces } from "../../workspace/server/index.ts";
+import { workspaceOf, workspaces } from "../../workspace/server/index.ts";
 import { relativeInside } from "../../files/server/confine.ts";
 import { referenceProblems, type Reach } from "./references.ts";
 import { readSources, type ReadSources } from "./sources.ts";
@@ -176,18 +176,6 @@ const availabilityFor = (reach: Reach): AvailabilityInputs =>
         : undefined,
   );
 
-/** The container variables a root's profiles get: its workspace's (a checkout's change's). The
- * built-ins run in every workspace, so none is theirs. */
-const variablesFor = (reach: Reach): Readonly<Record<string, string>> | undefined => {
-  const workspace =
-    reach.kind === "workspace"
-      ? workspaces().find((one) => one.id === reach.workspace)
-      : reach.kind === "checkout"
-        ? workspaceOf(reach.change)
-        : undefined;
-  return workspace === undefined ? undefined : settingsOf(workspace).containerVariables;
-};
-
 /** What is wrong with a profile's program here: a harness Corvi does not have, or one that cannot
  * run (turned off, not installed). */
 const harnessProblems = (
@@ -206,8 +194,6 @@ const knownOf = (
   read: ReadSources,
   files: readonly TypedFile[],
   availability: AvailabilityInputs,
-  /** The container variables set where the root's profiles run; none for the built-ins. */
-  variables: Readonly<Record<string, string>> | undefined,
 ): ReadonlyMap<string, Known> => {
   const known = new Map<string, Known>();
   // A file of another type can share an identity (`review.step.md` beside `review.subagent.md`):
@@ -324,23 +310,6 @@ const knownOf = (
   }
   skippedFrom("harness", harnesses.skipped);
 
-  // A variable a profile names that has no value where it runs: the container starts without it.
-  for (const one of read.containers.parsed) {
-    const missing =
-      variables === undefined ? [] : one.value.env.filter((name) => !Object.hasOwn(variables, name));
-    put(knownKey("container", one.key), {
-      label: one.value.label,
-      ...(one.value.enabled ? {} : { enabled: false }),
-      problems: [],
-      ...(missing.length === 0
-        ? {}
-        : {
-            warnings: missing.map((name) => `env: ${name} has no value in this workspace, so it is not set`),
-          }),
-    });
-  }
-  skippedFrom("container", read.containers.skipped);
-
   const workflows = read.workflows;
   for (const one of workflows.allTemplates) {
     put(knownKey("workflow", one.key), {
@@ -404,7 +373,6 @@ export const configIndexOf = (
       read,
       placed.map(({ file }) => file),
       availabilityFor(config.reach),
-      variablesFor(config.reach),
     );
     const references = new Map(config.parts.map((part) => [part, referenceProblems(part.root, read)]));
     // A workspace's file hides the built-in of its type and identity.

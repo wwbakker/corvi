@@ -1,5 +1,5 @@
 /** A feedback entry's repositories were plain paths before they were checkout specs. A path becomes
- * a new clone on the change's own branch, and an empty one goes. */
+ * a new worktree on the change's own branch, and an empty one goes. */
 import { join } from "node:path";
 
 import { editJsonFile, isObject, namesIn, type JsonObject } from "./files.ts";
@@ -19,7 +19,7 @@ const withCheckoutSpecs = (entry: JsonObject): JsonObject => {
       repositories: repositories.flatMap((one: unknown) => {
         if (typeof one !== "string") return [one];
         const path = one.trim();
-        return path === "" ? [] : [{ path, location: "new", kind: "clone", branch: { kind: "change" } }];
+        return path === "" ? [] : [{ path, location: "new", branch: { kind: "change" } }];
       }),
     },
   };

@@ -185,36 +185,28 @@ export const claudeAccountEnvironment = (
  * changes root or under it: trust the changes root, and the repository `directory` is in when
  * that repository is under the changes root; forget entries under the changes root whose
  * directory is gone. Returns the directories trusted (none outside the changes root, where the
- * file is not touched). `env` is the claude's environment, for `CLAUDE_CONFIG_DIR`.
- * With `repositoriesThere`, the paths are another machine's: the root and those are trusted as they
- * are spelled, and no entry is forgotten, since nothing here says which directories are gone. */
+ * file is not touched). `env` is the claude's environment, for `CLAUDE_CONFIG_DIR`. */
 export const trustClaudeDirectory = (input: {
   readonly changesRoot: string;
   readonly directory: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly home: string;
-  readonly repositoriesThere?: readonly string[];
 }): Effect.Effect<readonly string[], ClaudeTrustError> =>
   Effect.gen(function* () {
-    const there = input.repositoriesThere;
-    const changesRoot = there === undefined ? yield* resolved(input.changesRoot) : input.changesRoot;
-    const directory = there === undefined ? yield* resolved(input.directory) : input.directory;
-    const repositoryRoot = there === undefined ? yield* repositoryRootOf(directory, changesRoot) : undefined;
-    const trust = [
-      ...claudeTrustDirectories({
-        changesRoot,
-        directory,
-        ...(repositoryRoot === undefined ? {} : { repositoryRoot }),
-      }),
-      ...(there ?? []),
-    ];
+    const changesRoot = yield* resolved(input.changesRoot);
+    const directory = yield* resolved(input.directory);
+    const repositoryRoot = yield* repositoryRootOf(directory, changesRoot);
+    const trust = claudeTrustDirectories({
+      changesRoot,
+      directory,
+      ...(repositoryRoot === undefined ? {} : { repositoryRoot }),
+    });
     if (trust.length === 0) return trust;
     const file = claudeGlobalConfigFile(input.env, input.home);
     yield* configLock(file)(
       Effect.gen(function* () {
         const config = yield* readConfig(file);
-        const forget =
-          there === undefined ? yield* Effect.filter(claudeProjectsUnder(config, changesRoot), isGone) : [];
+        const forget = yield* Effect.filter(claudeProjectsUnder(config, changesRoot), isGone);
         const updated = withClaudeTrust(config, { trust, forget });
         if (updated === undefined) {
           return yield* new ClaudeTrustError({

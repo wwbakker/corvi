@@ -8,14 +8,6 @@
  * A test answers differently for itself through the harness's overrides; these are what every page
  * reads to draw the shell, the home page and the change.
  */
-import {
-  WorkerId,
-  type BuiltImagesDto,
-  type ContainerProfileChoiceDto,
-  type RunnerChoicesDto,
-} from "@corvi/contracts/runners";
-import type { MachinesResponseDto, MachineStatusDto } from "@corvi/contracts/machines";
-import type { PoolStatusDto } from "@corvi/contracts/pools";
 import type { EventLogPageDto } from "@corvi/contracts/event-log";
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
 import type { PromptSummaryDto, ScriptSummaryDto } from "@corvi/contracts/scripts-and-prompts";
@@ -86,42 +78,6 @@ const window: TerminalWindowDto = {
   activePane: WINDOW.pane,
 };
 
-/** The built-in container profile, as a picker lists it. */
-export const DEFAULT_CONTAINER_CHOICE: ContainerProfileChoiceDto = {
-  reference: "default",
-  key: "builtin:default",
-  label: "Corvi's own (Node, git, the agent programs)",
-  source: "builtin",
-  names: ["default", "builtin:default"],
-};
-
-/** A pool with nothing in it and no limits, open to the one workspace. */
-export const poolOf = (machine: string, name: string, more: Partial<PoolStatusDto> = {}): PoolStatusDto => ({
-  name,
-  reference: `${machine}/${name}`,
-  workspaces: ["default"],
-  active: 0,
-  total: 0,
-  sessions: [],
-  queue: [],
-  stuck: false,
-  ...more,
-});
-
-/** The server's own machine, with no container runtime. */
-export const LOCAL_MACHINE: MachineStatusDto = {
-  id: WorkerId.make("local"),
-  name: "desk",
-  local: true,
-  connected: true,
-  backends: ["host"],
-  harnesses: ["pi"],
-  sessions: 1,
-  protocol: 2,
-  differences: [],
-  pools: [poolOf("local", "desk")],
-};
-
 /** The windows the change's terminal answers with after a window action (choosing one). */
 export const WINDOWS: readonly TerminalWindowDto[] = [window];
 
@@ -129,7 +85,6 @@ export const WINDOWS: readonly TerminalWindowDto[] = [window];
  * extension there is to enable with the settings it declares. */
 export const settings: SettingsView = {
   path: "/home/me/.config/corvi/config.json",
-  machineName: "desk",
   file: { migrations: ["2026-01-01-done"] },
   effective: {
     changesRoot: "/home/me/corvi/changes",
@@ -158,11 +113,6 @@ export const settings: SettingsView = {
       port: 4110,
     },
     disabledHarnesses: [],
-    runner: {},
-    runsOn: ["local"],
-    machines: {},
-    poolCooldownSeconds: 60,
-    containerVariables: {},
     env: {},
     worktreeCopy: [".idea", ".bsp", ".bloop", ".scala-build", ".metals", ".vscode"],
   },
@@ -432,14 +382,6 @@ export const answers: Readonly<Record<string, unknown>> = {
   "/api/pages": { pages: [] } satisfies PagesResponseDto,
   "/api/terminals": { [CHANGE.id]: [window] } satisfies TerminalsResponseDto,
   "/api/terminals/host": { running: false, identity: null, stale: [] } satisfies HostStatusDto,
-  "/api/machines": { machines: [LOCAL_MACHINE], unplaced: [] } satisfies MachinesResponseDto,
-  "/api/container-images": { images: [] } satisfies BuiltImagesDto,
-  [`/api/changes/${CHANGE.id}/runner`]: {
-    target: { pool: "local/desk" },
-    containers: [DEFAULT_CONTAINER_CHOICE],
-    pools: [{ reference: "local/desk", label: "desk", local: true, connected: true, containers: false }],
-  } satisfies RunnerChoicesDto,
-  "/api/container-profiles": { containers: [DEFAULT_CONTAINER_CHOICE] },
   "/api/remotes/availability": {
     instance: "ui-corvi-test",
     revision: 0,

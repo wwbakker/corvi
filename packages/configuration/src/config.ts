@@ -8,9 +8,7 @@
  * app's workspace server.
  */
 
-import type { MachinesSettingsDto } from "@corvi/contracts/machines";
 import type { Device } from "./devices.ts";
-import type { SessionEnvironmentChoiceDto } from "@corvi/contracts/runners";
 import type {
   HarnessProfileDefaultsDto,
   RemoteAccessDto,
@@ -93,16 +91,6 @@ export type SettingsOverrides = {
    * entry beats the global one for its key and leaves the others inherited. `~` is expanded.
    */
   env?: Record<string, string>;
-  /** The machines and pools the changes here may use, in order; new work runs in the first. A
-   * workspace's list replaces the global one. */
-  runsOn?: string[];
-  /** How a change's terminals run when nothing nearer says. Fields resolve one by one. */
-  runner?: SessionEnvironmentChoiceDto;
-  /** How long, in seconds, an agent that stops working keeps its active slot in its pool. */
-  poolCooldownSeconds?: number | null;
-  /** The values of the variables container profiles name (`env:` in a `.container.md` file), by
-   * variable name: secrets. Entries resolve per key, a workspace's over the global one. */
-  containerVariables?: Record<string, string>;
 };
 
 /**
@@ -128,7 +116,7 @@ export { DEFAULT_WORKSPACE } from "@corvi/contracts/config";
  * with the extension bag merged rather than optional. */
 export type EffectiveSettings = Omit<
   ResolvedDto,
-  "devices" | "machines" | "remoteAccess" | "workspaces" | "extensionSettings"
+  "devices" | "remoteAccess" | "workspaces" | "extensionSettings"
 > & {
   /** The extension bags, merged per extension and per key across the two levels. */
   extensionSettings: Record<string, Record<string, string | string[]>>;
@@ -158,8 +146,6 @@ export type Config = Mutable<Omit<ResolvedDto, "workspaces">> & {
 export type ConfigFile = SettingsOverrides & {
   /** The devices paired to this server, as the file holds them; only token hashes are stored. */
   devices?: Device[];
-  /** The pools of each machine, by its id, as the file holds them; `local` is this one. */
-  machines?: MachinesSettingsDto;
   /** The external listener, as the file holds it; absent means off on the default port. */
   remoteAccess?: RemoteAccessDto;
   /** The ids of the migrations done on this installation (the server's `src/migrations`). */

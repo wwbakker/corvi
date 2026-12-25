@@ -21,7 +21,6 @@ import { Effect } from "effect";
 
 import { builtinScriptsAndPromptsDir } from "@corvi/scripts-and-prompts/node";
 import { builtinSubagentProfilesDir } from "@corvi/agents/node";
-import { builtinContainerProfilesDir } from "@corvi/workers/node/containers";
 import { HARNESSES } from "../harnesses/registry.ts";
 import { builtinWorkflowStepsDir, builtinWorkflowTemplatesDir } from "@corvi/change-workflow/node";
 import { CHECKOUT_AREAS, identityOf, typeOf, type ConfigFileType } from "@corvi/contracts/config-files";
@@ -257,7 +256,6 @@ export const builtinFolders = (): readonly string[] => [
   builtinScriptsAndPromptsDir(),
   ...HARNESSES.all.map((harness) => harness.builtinProfiles),
   builtinSubagentProfilesDir(),
-  builtinContainerProfilesDir(),
   builtinWorkflowStepsDir(),
   builtinWorkflowTemplatesDir(),
 ];
@@ -329,8 +327,6 @@ export type DiscoveryInput = {
   readonly source: ScopedSource;
   readonly origin?: string;
   readonly originLabel?: string;
-  /** Where it is on disk: what a kind that reads beside its files (a container's build) needs. */
-  readonly path: string;
   readonly text: string;
   readonly readable: boolean;
 };
@@ -340,7 +336,6 @@ export const discoveryInputOf = (file: TypedFile): DiscoveryInput => ({
   source: file.source,
   ...(file.origin === undefined ? {} : { origin: file.origin }),
   ...(file.originLabel === undefined ? {} : { originLabel: file.originLabel }),
-  path: file.path,
   text: file.text,
   readable: file.readable,
 });

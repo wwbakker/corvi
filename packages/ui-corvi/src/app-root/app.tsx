@@ -48,7 +48,6 @@ import { applyStoredMonoFont, loadSymbolsFont } from "./monoFont.ts";
 import { applyInterfaceSize, interfaceSize, useInterfaceSizeChords, useSteppedSize } from "./textSize.ts";
 import { ConfigurationPage } from "../config-files/ConfigurationPage.tsx";
 import { FeedbackPage } from "../feedback/FeedbackPage.tsx";
-import { MachinesPage } from "../machines/MachinesPage.tsx";
 import { NewFeedbackDialog } from "../feedback/NewFeedbackDialog.tsx";
 import { EventLogPage } from "../event-log/EventLogPage.tsx";
 import { QuestionsPage } from "../questions/QuestionsPage.tsx";
@@ -652,8 +651,6 @@ function App(): JSX.Element {
         questions={view.name === "questions"}
         onEvents={() => setView({ name: "events" })}
         events={view.name === "events"}
-        onMachines={() => setView({ name: "machines" })}
-        machines={view.name === "machines"}
         openQuestions={openQuestions}
         onNewFeedback={() => {
           // The narrow window's drawer closes behind a modal, as it does for a page: its own
@@ -800,21 +797,10 @@ function App(): JSX.Element {
               />
             </WorkspaceSourceContext.Provider>
           )}
-          {view.name === "machines" && (
-            <MachinesPage
-              workspaces={workspaces}
-              chosen={workspace}
-              onOpenWindow={openWindow}
-              onOpenChange={(source, id) => setView({ name: "change", source, id, page: "plan" })}
-              onSettings={() => setView({ name: "settings", section: "runs-on" })}
-            />
-          )}
           {view.name === "settings" && (
             <SettingsPage
               section={view.section}
               onGuard={onGuard}
-              onConfiguration={() => setView({ name: "configuration" })}
-              onMachines={() => setView({ name: "machines" })}
               onSaved={() => {
                 // A save may have toggled an extension's enablement, which the workspaces carry
                 // and the sidebar's pages answer to — both are asked again — and it may have

@@ -3,7 +3,6 @@
  *
  * The model that parses and resolves these values is `@corvi/agents/harness-profile` and
  * `@corvi/agents/harness-profile-discovery`; this file is what both sides of the wire agree on. */
-import { RunnerTarget } from "./runners.ts";
 import { Schema } from "effect";
 
 import { TerminalWindowSchema } from "./api.ts";
@@ -180,8 +179,6 @@ export const OpenHarnessWindowSchema = Schema.Struct({
   harnessProfile: Schema.String,
   directory: Schema.optional(Schema.String),
   resume: Schema.optional(ResumeHarnessSessionSchema),
-  /** Where the window is asked to run, over the change's and the settings' own. */
-  runner: Schema.optional(RunnerTarget),
 });
 export type OpenHarnessWindowDto = typeof OpenHarnessWindowSchema.Type;
 

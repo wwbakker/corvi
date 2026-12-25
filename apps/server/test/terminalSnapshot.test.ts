@@ -1,11 +1,10 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
-import { LOCAL_WORKER } from "@corvi/contracts/runners";
 import { readFileSync, writeFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { stateDir } from "@corvi/configuration/node";
 
-import { workerClient, closeLocalWorker } from "@corvi/terminals/node/workers";
+import { hostClient, closeHostClient } from "@corvi/terminals/node/host-connection";
 import { closeAttachments, flushScreens } from "@corvi/terminals/node/session";
 import { openSession } from "../src/terminals/server/window-session.ts";
 import { hubStats, screenForTest } from "@corvi/terminals/node/hub-stats";
@@ -23,7 +22,7 @@ import {
   snapshotStats,
 } from "@corvi/terminals/node/snapshots";
 import type { WindowRecord } from "../src/terminals/server/registry.ts";
-import type { SessionInfo } from "@corvi/terminals/node/workers";
+import type { SessionInfo } from "@corvi/terminals/node/host-connection";
 import { captureErrors, budget, testTempDir, until, waitFor } from "./helpers.ts";
 import { writeOnceQuiet } from "@corvi/test-support/wait";
 import { changeOwner } from "../src/terminals/server/owner.ts";
@@ -62,7 +61,7 @@ afterEach(() => {
 });
 
 afterAll(async () => {
-  await closeLocalWorker();
+  await closeHostClient();
   await rm(dir, { recursive: true, force: true });
   restoreEnv();
 });
@@ -179,7 +178,7 @@ const byteLength = (text: string): number => new TextEncoder().encode(text).leng
 
 /** The host's emitted byte offset for a session (monotonic). */
 const lastSeq = async (sessionId: string): Promise<number> =>
-  (await (await workerClient(LOCAL_WORKER)).list()).find((entry) => entry.id === sessionId)?.lastSeq ?? 0;
+  (await (await hostClient()).list()).find((entry) => entry.id === sessionId)?.lastSeq ?? 0;
 
 /** Write a command once the shell's prompt has settled, then wait until the host has emitted the
  * command's echo *and* its output: the echo is `command.length` bytes, so waiting past it plus the
@@ -340,7 +339,7 @@ test("a session that exits while attached tells the page before closing", async 
   session.write("echo EXIT_$(( 0 + 1 ))_MARK\n");
   await waitFor("the output", async () => text(ws.frames).includes("EXIT_1_MARK"), budget(15_000));
 
-  const client = await workerClient(LOCAL_WORKER);
+  const client = await hostClient();
   await client.kill(session.sessionId);
   await waitFor(
     "the exit frame",
@@ -381,7 +380,7 @@ test("a second page over one session detaches the first with a detached frame, n
 test("a session that exits with no page releases its screen when not kept open", async () => {
   const session = await openShell("SNAP-DETACH", dir);
   expect(hubStats().hubs).toBe(1);
-  const client = await workerClient(LOCAL_WORKER);
+  const client = await hostClient();
   await client.kill(session.sessionId);
   // A non-kept-open window's frozen screen is not wanted; P2 owns the full policy.
   await waitFor("the hub to clear on a detached exit", async () => hubStats().hubs === 0, budget(15_000));
@@ -399,8 +398,7 @@ test("a dead kept-open window's screen is served on a later attach", async () =>
   });
   await waitFor(
     "the command to finish",
-    async () =>
-      (await (await workerClient(LOCAL_WORKER)).list()).some((entry) => entry.id === id && !entry.alive),
+    async () => (await (await hostClient()).list()).some((entry) => entry.id === id && !entry.alive),
     budget(15_000),
   );
 
@@ -435,12 +433,10 @@ test("a stored screen is seeded and the ring applies on top when the ring has a 
   );
   await waitFor(
     "the command to finish",
-    async () =>
-      (await (await workerClient(LOCAL_WORKER)).list()).some((entry) => entry.id === id && !entry.alive),
+    async () => (await (await hostClient()).list()).some((entry) => entry.id === id && !entry.alive),
     budget(15_000),
   );
-  const incarnation =
-    (await (await workerClient(LOCAL_WORKER)).list()).find((entry) => entry.id === id)?.incarnation ?? 0;
+  const incarnation = (await (await hostClient()).list()).find((entry) => entry.id === id)?.incarnation ?? 0;
 
   // A stored screen ending in a deep marker, at offset 0 — before the ring's oldest byte, so the
   // host cannot replay from it. The policy keeps the deep screen and lets the ring land on top.
@@ -526,9 +522,7 @@ test("a screen stays warm and keeps being fed with no page", async () => {
   );
   expect(String(control(second.frames)[0]?.data ?? "")).toContain("WARM_MARK");
   expect(
-    (await (await workerClient(LOCAL_WORKER)).list()).some(
-      (entry) => entry.id === session.sessionId && entry.alive,
-    ),
+    (await (await hostClient()).list()).some((entry) => entry.id === session.sessionId && entry.alive),
   ).toBe(true);
 }, 30_000);
 
@@ -561,14 +555,11 @@ test("a persisted and reseeded hub resumes from the stored high-water, not the r
   );
   await waitFor(
     "the command to finish",
-    async () =>
-      (await (await workerClient(LOCAL_WORKER)).list()).some((entry) => entry.id === id && !entry.alive),
+    async () => (await (await hostClient()).list()).some((entry) => entry.id === id && !entry.alive),
     budget(15_000),
   );
-  const incarnation =
-    (await (await workerClient(LOCAL_WORKER)).list()).find((entry) => entry.id === id)?.incarnation ?? 0;
-  const emitted =
-    (await (await workerClient(LOCAL_WORKER)).list()).find((entry) => entry.id === id)?.lastSeq ?? 0;
+  const incarnation = (await (await hostClient()).list()).find((entry) => entry.id === id)?.incarnation ?? 0;
+  const emitted = (await (await hostClient()).list()).find((entry) => entry.id === id)?.lastSeq ?? 0;
 
   // A stored screen at the host's end, holding a deep marker. The ring's oldest byte is far behind
   // it; the hub must claim the stored offset rather than the ring's. Dispose the hub the window
@@ -618,7 +609,7 @@ test("a killed non-kept session disposes its hub and refuses a stale attach", as
   expect(hubStats().hubs).toBe(1);
   // A non-kept session exit disposes the hub. A session object from before the exit must be
   // refused rather than touch the disposed screen.
-  await (await workerClient(LOCAL_WORKER)).kill(session.sessionId);
+  await (await hostClient()).kill(session.sessionId);
   await waitFor("the hub to be disposed", async () => hubStats().hubs === 0, budget(15_000));
   let exited = false;
   const snapshots: { data: string; offset: number }[] = [];
@@ -649,8 +640,7 @@ test("a window with no page captures its startup before the ring evicts it", asy
   );
   await waitFor(
     "the command to finish",
-    async () =>
-      (await (await workerClient(LOCAL_WORKER)).list()).some((entry) => entry.id === id && !entry.alive),
+    async () => (await (await hostClient()).list()).some((entry) => entry.id === id && !entry.alive),
     budget(15_000),
   );
   const session = await openSession(changeOwner(change), { cols: 80, rows: 24 }, id);
@@ -704,8 +694,8 @@ test("an over-cap screen does not blank the page and does not drop the stored sc
   await waitFor(
     "the fill",
     async () =>
-      ((await (await workerClient(LOCAL_WORKER)).list()).find((entry) => entry.id === session.sessionId)
-        ?.lastSeq ?? 0) > 2000000,
+      ((await (await hostClient()).list()).find((entry) => entry.id === session.sessionId)?.lastSeq ?? 0) >
+      2000000,
     budget(30_000),
   );
   // Flush only once the screen has applied the whole fill, so the flush really is of an over-cap
@@ -732,8 +722,7 @@ test("an over-cap screen does not blank the page and does not drop the stored sc
 test("a kept-open window's snapshot store entry survives its dead session; a plain dead one is pruned", () => {
   const record = (id: string, keepOpen: boolean): WindowRecord => ({
     id,
-    worker: LOCAL_WORKER,
-    backend: "host",
+    kind: "host",
     panes: [id],
     activePane: id,
     active: false,

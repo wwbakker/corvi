@@ -24,12 +24,11 @@
     "@corvi/pi-harness": "workspace:*",
     "@corvi/principles": "workspace:*",
     "@corvi/server": "workspace:*",
+    "@corvi/terminal-host": "workspace:*",
     "@corvi/terminals": "workspace:*",
     "@corvi/test-support": "workspace:*",
     "@corvi/ui-corvi": "workspace:*",
     "@corvi/ui-terminal": "workspace:*",
-    "@corvi/web": "workspace:*",
-    "@corvi/worker": "workspace:*",
-    "@corvi/workers": "workspace:*"
+    "@corvi/web": "workspace:*"
   }
 }

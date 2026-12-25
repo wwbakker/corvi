@@ -20,7 +20,6 @@ import { CodeEditor } from "../editor/client/CodeEditor.tsx";
 import { isMarkdownDocument, languageForFile } from "../editor/client/languages.ts";
 import { MarkdownDocument, MarkdownModeSwitch, useMarkdownMode } from "../editor/client/MarkdownDocument.tsx";
 import { HarnessProfileEditor } from "../harnesses/HarnessProfileEditor.tsx";
-import { ContainerProfileEditor } from "../terminals/ContainerProfileEditor.tsx";
 import { ProfileEditor } from "../subagents/ProfileEditor.tsx";
 import { TemplateEditor } from "../workflow/TemplateEditor.tsx";
 import { PrinciplesEditor } from "../principles/PrinciplesEditor.tsx";
@@ -163,7 +162,6 @@ const EDITORS: Readonly<Record<ConfigFileType, ComponentType<ConfigEditorProps>>
   prompt: PromptEditor,
   subagent: ProfileEditor,
   harness: HarnessProfileEditor,
-  container: ContainerProfileEditor,
   step: StepEditor,
   workflow: TemplateEditor,
   principle: PrinciplesEditor,

@@ -9,7 +9,6 @@ import { documentKey } from "../app-root/remember.ts";
 import { CodeEditor } from "../editor/client/CodeEditor.tsx";
 import { isMarkdownDocument, languageForFile } from "../editor/client/languages.ts";
 import { MarkdownDocument, MarkdownModeSwitch, useMarkdownMode } from "../editor/client/MarkdownDocument.tsx";
-import { ProfileImage } from "../terminals/ContainerProfileUse.tsx";
 import type { ConfigEditorFile, ConfigPlace } from "./configFiles.ts";
 
 const ignore = (): void => undefined;
@@ -56,7 +55,6 @@ export function BuiltinView({
         <code>{file.key}</code> — a {what} shipped with Corvi, read-only. Copy it to a workspace to change it
         {file.enabled === false ? " or turn it on" : ""}: the copy is used in its place.
       </p>
-      {file.type === "container" && <ProfileImage client={file.place.client} profileKey={file.key} />}
       {hiddenBy.length > 0 && (
         <p className="hint builtin-hidden">
           Hidden by{" "}

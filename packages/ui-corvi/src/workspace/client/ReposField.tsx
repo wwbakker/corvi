@@ -83,7 +83,7 @@ export function ReposField({
         <h3>Repositories</h3>
         <p className="hint">
           Select the repositories this change touches. Each one answers two questions: where its checkout
-          lives — a <b>new clone</b> or a <b>new worktree</b> in the change directory, or the repository's own
+          lives — a <b>new worktree</b> or a <b>new clone</b> in the change directory, or the repository's own
           checkout <b>in place</b> — and which branch it uses: the change&apos;s own (
           <code>{branchLabel}</code>), an <b>existing branch</b>, or the checkout&apos;s <b>current branch</b>
           . A new branch starts where <i>starts from</i> says, and a pull request merges into{" "}

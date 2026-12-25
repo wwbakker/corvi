@@ -27,7 +27,7 @@ import { eventsWritten } from "../src/event-log/server/record.ts";
 import { eventsDirectory, readEvents } from "../src/event-log/server/store.ts";
 import { setRepos } from "../src/change/provisioning.ts";
 import { sh, type ShellResult } from "../src/capabilities/shell.ts";
-import { hostBuildId } from "@corvi/workers/node/host-identity";
+import { hostBuildId } from "@corvi/terminal-host/node/host-identity";
 import { Shell } from "@corvi/shell";
 import { Workspace as WorkspaceTag } from "@corvi/contracts/workspace";
 import { CacheLive, ChangesLive, GitFactsLive, SettingsLive } from "../src/integrations/services.ts";
@@ -216,7 +216,7 @@ export const stopRunHost = async (tmp: string | undefined): Promise<void> => {
   if (tmp === undefined) return;
   const socket = join(tmp, "state", "corvi", "host.sock");
   if (!existsSync(socket)) return;
-  const { ensureHost } = await import("@corvi/workers/node/host-client");
+  const { ensureHost } = await import("@corvi/terminal-host/node/host-client");
   const client = await ensureHost({
     socket,
     checkout: process.cwd(),
@@ -240,7 +240,7 @@ export const openLiveSubagentSession = async (
   changeId: string,
   subagentId: string,
 ): Promise<{ readonly window: string; readonly kill: () => Promise<void> }> => {
-  const { ensureHost } = await import("@corvi/workers/node/host-client");
+  const { ensureHost } = await import("@corvi/terminal-host/node/host-client");
   const { client } = await ensureHost({
     socket: join(tmp, "state", "corvi", "host.sock"),
     checkout: process.cwd(),

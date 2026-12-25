@@ -21,11 +21,11 @@
         "@corvi/repositories": "workspace:*",
         "@corvi/scripts-and-prompts": "workspace:*",
         "@corvi/shell": "workspace:*",
+        "@corvi/terminal-host": "workspace:*",
         "@corvi/terminals": "workspace:*",
         "@corvi/test-support": "workspace:*",
         "@corvi/ui-terminal": "workspace:*",
         "@corvi/web": "workspace:*",
-        "@corvi/workers": "workspace:*",
       },
       "devDependencies": {
         "@effect/language-service": "^0.87.5",
@@ -83,6 +83,7 @@
         "@corvi/agents": "workspace:*",
         "@corvi/antigravity-harness": "workspace:*",
         "@corvi/azure-devops": "workspace:*",
+        "@corvi/change-operations": "workspace:*",
         "@corvi/change-workflow": "workspace:*",
         "@corvi/changes": "workspace:*",
         "@corvi/claude-harness": "workspace:*",
@@ -98,9 +99,8 @@
         "@corvi/repositories": "workspace:*",
         "@corvi/scripts-and-prompts": "workspace:*",
         "@corvi/shell": "workspace:*",
+        "@corvi/terminal-host": "workspace:*",
         "@corvi/terminals": "workspace:*",
-        "@corvi/workers": "workspace:*",
-        "@corvi/workflows": "workspace:*",
         "effect": "catalog:",
         "ws": "^8.23.1",
       },
@@ -122,17 +122,6 @@
         "@corvi/test-support": "workspace:*",
       },
     },
-    "apps/worker": {
-      "name": "@corvi/worker",
-      "version": "0.0.0",
-      "dependencies": {
-        "@corvi/workers": "workspace:*",
-        "ws": "^8.23.1",
-      },
-      "devDependencies": {
-        "@corvi/test-support": "workspace:*",
-      },
-    },
     "integrations/antigravity": {
       "name": "@corvi/antigravity",
       "version": "0.0.0",
@@ -146,10 +135,6 @@
       "version": "0.0.0",
       "dependencies": {
         "@corvi/agents": "workspace:*",
-        "effect": "catalog:",
-      },
-      "devDependencies": {
-        "@corvi/test-support": "workspace:*",
       },
     },
     "integrations/azure-devops": {
@@ -254,6 +239,20 @@
         "@corvi/test-support": "workspace:*",
       },
     },
+    "packages/change-operations": {
+      "name": "@corvi/change-operations",
+      "version": "0.0.0",
+      "dependencies": {
+        "@corvi/agents": "workspace:*",
+        "@corvi/changes": "workspace:*",
+        "@corvi/contracts": "workspace:*",
+        "@corvi/repositories": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@corvi/test-support": "workspace:*",
+      },
+    },
     "packages/change-workflow": {
       "name": "@corvi/change-workflow",
       "version": "0.0.0",
@@ -346,14 +345,23 @@
         "effect": "catalog:",
       },
     },
+    "packages/terminal-host": {
+      "name": "@corvi/terminal-host",
+      "version": "0.0.0",
+      "dependencies": {
+        "node-pty": "1.2.0-beta.19",
+      },
+      "devDependencies": {
+        "@corvi/test-support": "workspace:*",
+      },
+    },
     "packages/terminals": {
       "name": "@corvi/terminals",
       "version": "0.0.0",
       "dependencies": {
         "@corvi/configuration": "workspace:*",
         "@corvi/contracts": "workspace:*",
-        "@corvi/markdown": "workspace:*",
-        "@corvi/workers": "workspace:*",
+        "@corvi/terminal-host": "workspace:*",
         "@xterm/addon-serialize": "0.14.0",
         "@xterm/headless": "6.0.0",
       },
@@ -428,7 +436,6 @@
       "dependencies": {
         "@corvi/contracts": "workspace:*",
         "@corvi/terminals": "workspace:*",
-        "@corvi/workers": "workspace:*",
         "@xterm/addon-clipboard": "0.3.0-beta.338",
         "@xterm/addon-image": "0.10.0-beta.335",
         "@xterm/addon-search": "0.17.0-beta.334",
@@ -438,34 +445,11 @@
         "react": "^19.3.1",
       },
       "devDependencies": {
+        "@corvi/terminal-host": "workspace:*",
         "@corvi/test-support": "workspace:*",
         "@types/ws": "^8.18.2",
         "react-dom": "^19.3.1",
         "ws": "^8.23.1",
-      },
-    },
-    "packages/workers": {
-      "name": "@corvi/workers",
-      "version": "0.0.0",
-      "dependencies": {
-        "node-pty": "1.2.0-beta.19",
-      },
-      "devDependencies": {
-        "@corvi/test-support": "workspace:*",
-      },
-    },
-    "packages/workflows": {
-      "name": "@corvi/workflows",
-      "version": "0.0.0",
-      "dependencies": {
-        "@corvi/agents": "workspace:*",
-        "@corvi/changes": "workspace:*",
-        "@corvi/contracts": "workspace:*",
-        "@corvi/repositories": "workspace:*",
-        "effect": "catalog:",
-      },
-      "devDependencies": {
-        "@corvi/test-support": "workspace:*",
       },
     },
     "tests/integration": {
@@ -492,13 +476,12 @@
         "@corvi/pi-harness": "workspace:*",
         "@corvi/principles": "workspace:*",
         "@corvi/server": "workspace:*",
+        "@corvi/terminal-host": "workspace:*",
         "@corvi/terminals": "workspace:*",
         "@corvi/test-support": "workspace:*",
         "@corvi/ui-corvi": "workspace:*",
         "@corvi/ui-terminal": "workspace:*",
         "@corvi/web": "workspace:*",
-        "@corvi/worker": "workspace:*",
-        "@corvi/workers": "workspace:*",
       },
     },
   },
@@ -605,6 +588,8 @@
 
     "@corvi/azure-devops": ["@corvi/azure-devops@workspace:integrations/azure-devops"],
 
+    "@corvi/change-operations": ["@corvi/change-operations@workspace:packages/change-operations"],
+
     "@corvi/change-workflow": ["@corvi/change-workflow@workspace:packages/change-workflow"],
 
     "@corvi/changes": ["@corvi/changes@workspace:packages/changes"],
@@ -649,6 +634,8 @@
 
     "@corvi/shell": ["@corvi/shell@workspace:packages/shell"],
 
+    "@corvi/terminal-host": ["@corvi/terminal-host@workspace:packages/terminal-host"],
+
     "@corvi/terminals": ["@corvi/terminals@workspace:packages/terminals"],
 
     "@corvi/test-support": ["@corvi/test-support@workspace:packages/test-support"],
@@ -660,12 +647,6 @@
     "@corvi/ui-terminal": ["@corvi/ui-terminal@workspace:packages/ui-terminal"],
 
     "@corvi/web": ["@corvi/web@workspace:apps/web"],
-
-    "@corvi/worker": ["@corvi/worker@workspace:apps/worker"],
-
-    "@corvi/workers": ["@corvi/workers@workspace:packages/workers"],
-
-    "@corvi/workflows": ["@corvi/workflows@workspace:packages/workflows"],
 
     "@earendil-works/pi-agent-core": ["@earendil-works/pi-agent-core@1.8.0", "", { "dependencies": { "@earendil-works/pi-ai": "1.8.0", "@earendil-works/pi-schema": "1.8.0" } }, "sha512-IPhSF+FRO3aM8A2ClvPeCI69Ysdws9LjZGPSlE6ynn4wFpuovaxT2ANZtELUffpAUn6eOrBT9YOioLiW73I0OQ=="],
 

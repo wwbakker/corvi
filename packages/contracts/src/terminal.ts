@@ -57,10 +57,6 @@ export type RawWindow = {
   /** Whether this window is a Corvi subagent (a host session carrying `subagentId`). A subagent
    * waits for its orchestrator, not the user; the presenter suppresses its attention. */
   subagent?: boolean;
-  /** Where the window runs, when that is not this machine itself. */
-  runner?: WindowRunner;
-  /** Its worker cannot be reached now. */
-  unreachable?: boolean;
   /** The harness its Pi environment belongs to, when the pane runs under one. */
   harness?: string;
   /** The agent program this pane was launched directly as (e.g. `"antigravity"`, `"pi"`), so the
@@ -123,15 +119,6 @@ export type TerminalPresenter = {
   present(window: RawWindow): WindowPresentation | undefined;
 };
 
-/** Where a window runs: a worker by id, the backend there, and the container profile's name. */
-export type WindowRunner = {
-  /** What the machine is called, when it is not the server's own. */
-  readonly machine?: string;
-  readonly worker: string;
-  readonly backend: "host" | "container";
-  readonly container?: string;
-};
-
 /** One window of a change, as the navigation shows it: presented, not raw — the server says what
  * it is called and which icon it draws, and the page renders that. */
 export type TerminalWindow = {
@@ -174,11 +161,6 @@ export type TerminalWindow = {
   where?: string;
   /** The harness this tab's Pi environment belongs to, shown beside the name. */
   harness?: string;
-  /** Where the window runs, when that is not this machine itself: its worker, the backend there
-   * and, in a container, the profile. Absent for the local worker's host. */
-  readonly runner?: WindowRunner;
-  /** Its worker cannot be reached now: what the window holds is unknown, not gone. */
-  readonly unreachable?: boolean;
   /** The agent sessions open in its panes, as far as their reporters said. */
   readonly agentSessions?: readonly OpenAgentSession[];
 };

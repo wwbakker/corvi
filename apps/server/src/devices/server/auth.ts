@@ -89,21 +89,6 @@ const requiresToken = (request: Request): boolean => {
   return !(request.method === "POST" && PAIRING_PATHS.has(path));
 };
 
-/** Where a worker connects. A worker's token is accepted here and on no other route, and no other
- * token is accepted here: a machine that runs sessions is not a person's device. */
-export const WORKER_CONNECT_PATH = "/api/workers/connect";
-
-const pathOf = (request: Request): string => {
-  const { pathname } = new URL(request.url);
-  return pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
-};
-
-/** The active worker whose token the request presents. */
-export const authenticatedWorker = (request: Request): DeviceDto | undefined => {
-  const device = authenticatedDevice(request);
-  return device?.role === "worker" ? device : undefined;
-};
-
 /** The external listener's authorizer: refuse an unauthenticated `/api/*` request, let
  * everything else through. Called for plain requests and WebSocket upgrades alike. */
 export const authorizeExternalRequest = async (request: Request): Promise<Response | undefined> => {
@@ -111,8 +96,6 @@ export const authorizeExternalRequest = async (request: Request): Promise<Respon
   if (!requiresToken(request)) return undefined;
   const device = authenticatedDevice(request);
   if (device === undefined) return new Response("unauthorized", { status: 401 });
-  if ((device.role === "worker") !== (pathOf(request) === WORKER_CONNECT_PATH))
-    return new Response("forbidden", { status: 403 });
   await touchDevice(device.id);
   return undefined;
 };
