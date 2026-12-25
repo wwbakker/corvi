@@ -70,6 +70,8 @@ than an agent shell's foreground limit: run it in the background and wait for it
 in `.test-run-result`: a wrapped command's exit code is not the run's. Do not save sources while it
 runs: its page tests refuse a bundle that is not what its sources make ("apps/web/dist is stale").
 Report failures and skips honestly.
+Where `offload` is installed, prefer `bun run test:offload` for the full suite: the same tests in containers,
+spread over the user's machines ([testing with offload](docs/guides/testing.md#testing-with-offload)).
 When you review a change, rely on the checks its author reported: run only the tests that probe
 something you doubt, not the full suite again.
 

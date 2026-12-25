@@ -15,6 +15,7 @@ bun run test:e2e          # every browser end-to-end file, one at a time
 bun run test:e2e:headed   # the same, with a browser window you can watch
 bun run test:e2e:terminal # tests/integration/e2e/terminal/ and packages/ui-terminal/test/
 bun run test:e2e:rest     # every other browser end-to-end file
+bun run test:offload      # the complete suite in parts, over several machines (needs offload)
 ```
 
 `bun run test` is the complete suite: the unit files, then the browser files one at a time. It takes
@@ -98,6 +99,24 @@ workspace that imports it. A pull request's CI runs the affected tests; a push t
   does a stray untracked file at the root. Prose selects nothing, nor does a script nothing names.
 
 The selection and its reasons go to stderr.
+
+## Testing with offload
+
+[`offload`](https://github.com/wwbakker/offload) runs a command in a container, with this checkout's files, on
+whichever of the user's machines has room. `bun run test:offload` gives it the complete suite in seven
+parts. With two machines it takes less than half the time of `bun run test`.
+
+- Its last line is the result, and its exit code too. It does not write `.test-run-result`. Run it in the
+  background, like `bun run test`.
+- Each job has the files as they were when it started, so sources may be saved while it runs.
+- The output of each part is in `.offload/test/`. It prints what failed.
+- `offload.Dockerfile` is what the tests run in. It pins Bun, Node and what Chromium needs: change it with
+  `.tool-versions` and Playwright.
+- A container can run on another processor architecture than yours. When a test fails there only, run it
+  where it failed: `offload run --on <machine> -- bun scripts/test-run.ts unit <file>`.
+- What only macOS has is not tested by it.
+
+For one file, or a few, run them here: starting a job costs some seconds.
 
 ## Watching a browser test
 
