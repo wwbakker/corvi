@@ -40,6 +40,7 @@
     "test:e2e:headed": "CORVI_HEADED=1 bun scripts/test-run.ts e2e",
     "test:e2e:terminal": "bun scripts/test-run.ts e2e-terminal",
     "test:e2e:rest": "bun scripts/test-run.ts e2e-rest",
+    "test:offload": "bun scripts/test-offload.ts",
     "test:coverage": "trap 'status=$?; bun scripts/clean-test.ts --kill; exit $status' EXIT; bun run build:web && bun test --coverage --timeout 30000",
     "test:clean": "bun scripts/clean-test.ts",
     "flakes": "bun scripts/ci-flakes.ts",

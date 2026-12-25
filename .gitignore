@@ -6,3 +6,4 @@ shots/
 apps/web/dist
 apps/web/fonts
 .test-run-result
+.offload/
