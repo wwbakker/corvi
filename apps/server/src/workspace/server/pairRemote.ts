@@ -38,7 +38,7 @@ const refused = (status: number, message: string): Response => Response.json({ e
  * the token once there is one (the redemption itself is tokenless; reading the remote's
  * workspaces is not). The caller's signal (the request being served) and the timeout are both
  * honoured; a client hang-up cancels the remote call with it. */
-export const outbound = (
+const outbound = (
   token: string | undefined,
   signal: AbortSignal | undefined,
   timeoutMs: number,

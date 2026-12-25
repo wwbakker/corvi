@@ -1,5 +1,4 @@
 /** Terminals, wizard steps, pages, and directory browser wire schemas. */
-import { BackendKind } from "../runners.ts";
 import { Schema } from "effect";
 
 import { HarnessId } from "../transcripts.ts";
@@ -47,17 +46,6 @@ export const TerminalWindowSchema = Schema.Struct({
   where: Schema.optional(Schema.String),
   /** The agent sessions open in its panes, as far as their reporters said. */
   agentSessions: Schema.optional(Schema.Array(OpenAgentSessionSchema)),
-  /** Where the window runs, when that is not this machine itself. */
-  runner: Schema.optional(
-    Schema.Struct({
-      worker: Schema.String,
-      machine: Schema.optional(Schema.String),
-      backend: BackendKind,
-      container: Schema.optional(Schema.String),
-    }),
-  ),
-  /** Its worker cannot be reached now: what the window holds is unknown, not gone. */
-  unreachable: Schema.optional(Schema.Boolean),
 });
 export type TerminalWindowDto = typeof TerminalWindowSchema.Type;
 

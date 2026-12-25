@@ -12,8 +12,6 @@ import type { Settings, SettingsView } from "../model.ts";
 import { ExtensionToggles } from "./SettingsFields.tsx";
 import { RemoteAccessSection } from "./RemoteAccessSection.tsx";
 import { HarnessesSection } from "./HarnessesSection.tsx";
-import { HereContext, hereOf } from "../../machines/here.ts";
-import { RunsOnSection } from "./RunsOnSection.tsx";
 import { DevicesSection } from "./DevicesSection.tsx";
 import { AppearanceSection } from "./AppearanceSection.tsx";
 import { ContextsSection } from "./ContextsSection.tsx";
@@ -38,7 +36,7 @@ import { PageChrome } from "../../app-root/ui/PageChrome.tsx";
  * puts it into effect at once. Which is why the page is a thin thing: it knows the shape of the
  * settings and nothing about what they mean.
  *
- * The page has two axes: the sections as a tree on the left, and the scope (this machine, or one
+ * The page has two axes: the sections as a tree on the left, and the scope (Global, or one
  * workspace) inside the detail view on the right. Both scopes hold the same settings — a
  * workspace overrides the global level key by key — so each section is drawn once, from one
  * shape. The scope is sticky: walking the tree never changes which scope you were reading, and
@@ -49,7 +47,7 @@ import { PageChrome } from "../../app-root/ui/PageChrome.tsx";
  * inside a workspace that is the global value, draft edits included. A setting an environment
  * variable is overriding is locked, with the variable named: the variable wins at every scope, so
  * an editable box would be a lie. And a decision that is not this scope's own says so, with a way
- * back to inheriting — clearing a field, or "use this machine's".
+ * back to inheriting — clearing a field, or "use Global's".
  *
  * A fourth is the write's own: the draft is the whole of the settings. Every setting Corvi knows
  * that the request leaves out is cleared, so clearing is dropping the key — at the global level
@@ -76,18 +74,12 @@ export function SettingsPage({
   section,
   onSaved,
   onGuard,
-  onConfiguration,
-  onMachines,
 }: {
   /** The section to open on; the address's hash names one otherwise. */
   section?: string | undefined;
   onSaved: () => void;
   /** The shell's leave guard slot: filled while this page is mounted (app-root/navigation.ts). */
   onGuard: (guard: LeaveGuard | null) => void;
-  /** Go to the Configuration view, through the shell (and so its leave guard). */
-  onConfiguration: () => void;
-  /** Go to the Machines page, past the page's leave guard. */
-  onMachines: () => void;
 }): JSX.Element {
   const [view, setView] = useState<SettingsView>();
   const [draft, setDraft] = useState<Draft>({});
@@ -201,7 +193,6 @@ export function SettingsPage({
         { id: "environment", label: "Environment" },
         { id: "harness-defaults", label: "Harness profile defaults" },
         { id: "harnesses", label: "Harnesses" },
-        { id: "runs-on", label: "Runs on" },
       ],
     },
     {
@@ -231,7 +222,6 @@ export function SettingsPage({
     },
   ];
 
-  const here = hereOf(view.machineName);
   // An extension can be unloaded between saves; fall back to the first section rather than to an
   // empty pane. The scope is never touched by a fallback.
   const selectedTrail = trailTo(treeNodes, selected);
@@ -249,7 +239,7 @@ export function SettingsPage({
     : undefined;
   const selectedExtension = extensionPages.find((extension) => extension.name === extensionName);
 
-  // The scope bar's entries: this machine, then the workspaces, then — in Contexts — the one that
+  // The scope bar's entries: Global, then the workspaces, then — in Contexts — the one that
   // adds. Removing the last configured workspace leaves the draft empty and the Default
   // workspace takes its place — that one is not in the file, so its Context has no Remove.
   const workspaces = [
@@ -319,180 +309,162 @@ export function SettingsPage({
   };
 
   return (
-    <HereContext value={here}>
-      <div className="page settings">
-        <PageChrome title="Settings">
-          <span className="spacer" />
-          {saved && !dirty && <span className="hint saved">saved</span>}
-          <button className="create" disabled={!dirty || saving} onClick={() => void save()}>
-            {saving ? "Saving…" : "Save"}
-          </button>
-        </PageChrome>
-        <p className="hint intro">
-          Written to <code>{view.path}</code>, which stays hand-editable. Saving takes effect at once — no
-          restart.
-        </p>
-        {error && <div className="error-banner">{error}</div>}
+    <div className="page settings">
+      <PageChrome title="Settings">
+        <span className="spacer" />
+        {saved && !dirty && <span className="hint saved">saved</span>}
+        <button className="create" disabled={!dirty || saving} onClick={() => void save()}>
+          {saving ? "Saving…" : "Save"}
+        </button>
+      </PageChrome>
+      <p className="hint intro">
+        Written to <code>{view.path}</code>, which stays hand-editable. Saving takes effect at once — no
+        restart.
+      </p>
+      {error && <div className="error-banner">{error}</div>}
 
-        {/* The two columns: the tree of sections, and the chosen one's fields. Each scrolls on its
+      {/* The two columns: the tree of sections, and the chosen one's fields. Each scrolls on its
           own, so a long form never takes the tree off screen. */}
-        <div className="settings-body">
-          <SettingsTree nodes={treeNodes} selected={selectedId} onSelect={setSelected} />
+      <div className="settings-body">
+        <SettingsTree nodes={treeNodes} selected={selectedId} onSelect={setSelected} />
 
-          <section className="settings-detail" aria-label="Settings detail">
-            <h3 className="breadcrumb">{trail.join(" \u203a ")}</h3>
+        <section className="settings-detail" aria-label="Settings detail">
+          <h3 className="breadcrumb">{trail.join(" \u203a ")}</h3>
 
-            {/* The scope belongs to the view, not to the navigation: switching sections leaves it
+          {/* The scope belongs to the view, not to the navigation: switching sections leaves it
               where it was. A section that no scope can edit — a group, or a machine-level one —
               has no bar at all. */}
-            {!groupLevel && !globalOnly && (
-              <nav className="tabs scopes">
-                {!contexts && (
-                  <button
-                    className={scope === "global" ? "tab current" : "tab"}
-                    onClick={() => setSelectedScope("global")}
-                  >
-                    {here.title}
-                  </button>
-                )}
-                {scopeChoices.map((one) => (
-                  <button
-                    key={one.index}
-                    className={scope === one.index ? "tab current" : "tab"}
-                    onClick={() => setSelectedScope(one.index)}
-                  >
-                    {one.label}
-                  </button>
-                ))}
-                {contexts && (
-                  <button className="add" onClick={addContext}>
-                    + add a context
-                  </button>
-                )}
-              </nav>
-            )}
+          {!groupLevel && !globalOnly && (
+            <nav className="tabs scopes">
+              {!contexts && (
+                <button
+                  className={scope === "global" ? "tab current" : "tab"}
+                  onClick={() => setSelectedScope("global")}
+                >
+                  Global
+                </button>
+              )}
+              {scopeChoices.map((one) => (
+                <button
+                  key={one.index}
+                  className={scope === one.index ? "tab current" : "tab"}
+                  onClick={() => setSelectedScope(one.index)}
+                >
+                  {one.label}
+                </button>
+              ))}
+              {contexts && (
+                <button className="add" onClick={addContext}>
+                  + add a context
+                </button>
+              )}
+            </nav>
+          )}
 
-            {note !== undefined ? (
-              <p className="hint detail-note">{note}</p>
-            ) : (
-              <>
-                {selectedId === "contexts" && workspace && (
-                  <ContextsSection
-                    workspace={workspace}
-                    onChange={(next) => setWorkspaces(scope as number, next)}
-                    onRemove={
-                      workspaces.find((one) => one.index === scope)?.removable
-                        ? () => {
-                            set({ workspaces: list.filter((_, index) => index !== scope) });
-                            setSelectedScope("global");
-                          }
+          {note !== undefined ? (
+            <p className="hint detail-note">{note}</p>
+          ) : (
+            <>
+              {selectedId === "contexts" && workspace && (
+                <ContextsSection
+                  workspace={workspace}
+                  onChange={(next) => setWorkspaces(scope as number, next)}
+                  onRemove={
+                    workspaces.find((one) => one.index === scope)?.removable
+                      ? () => {
+                          set({ workspaces: list.filter((_, index) => index !== scope) });
+                          setSelectedScope("global");
+                        }
+                      : undefined
+                  }
+                />
+              )}
+
+              {selectedId === "locations" && (
+                <LocationsSection scope={sectionScope} workspaceId={workspace?.id} />
+              )}
+
+              {selectedId === "worktrees" && (
+                <WorktreesSection
+                  scope={sectionScope}
+                  toolingDefault={view.toolingDefault}
+                  onRestoreDefaults={() => set({ worktreeCopy: view.toolingDefault })}
+                />
+              )}
+
+              {selectedExtension && (
+                <ExtensionSettingsSection
+                  extension={selectedExtension}
+                  scopeAt={scope}
+                  access={{
+                    value: (key) => bagValue(selectedExtension.name, key),
+                    inherited: (key) => inheritedBagValue(selectedExtension.name, key),
+                    set: (key, next) => setBagValue(selectedExtension.name, key, next),
+                    drop: (key) => dropBagValue(selectedExtension.name, key),
+                    locked: (key) => view.overriddenExtensions?.[selectedExtension.name]?.[key],
+                  }}
+                />
+              )}
+
+              {selectedId === "notifications" && <NotificationsSection scope={sectionScope} />}
+
+              {selectedId === "window" && <WindowSection scope={sectionScope} />}
+
+              {selectedId === "ideation" && <IdeationSection scope={sectionScope} />}
+
+              {selectedId === "harness-defaults" && (
+                <HarnessProfileDefaultsSection scope={sectionScope} savedWorkspaceId={savedWorkspaceId} />
+              )}
+              {selectedId === "environment" && (
+                <EnvironmentSection scope={sectionScope} inheritedEnv={draft.env ?? effective.env} />
+              )}
+
+              {selectedId === "devices" && <DevicesSection />}
+
+              {selectedId === "harnesses" && (
+                <HarnessesSection scope={sectionScope} savedWorkspaceId={savedWorkspaceId} revision={view} />
+              )}
+
+              {selectedId === "remoteAccess" && (
+                <RemoteAccessSection
+                  enabled={draft.remoteAccess?.enabled ?? false}
+                  port={draft.remoteAccess?.port ?? DEFAULT_REMOTE_ACCESS_PORT}
+                  bindStatus={view.remoteAccessStatus}
+                  onEnabledChange={(enabled) =>
+                    set({
+                      remoteAccess: { enabled, port: draft.remoteAccess?.port ?? DEFAULT_REMOTE_ACCESS_PORT },
+                    })
+                  }
+                  onPortChange={(port) =>
+                    set({ remoteAccess: { enabled: draft.remoteAccess?.enabled ?? false, port } })
+                  }
+                />
+              )}
+
+              {/* The theme is a per-device browser preference, not part of this file: it applies
+                  as it is picked, outside the draft and the save below. */}
+              {selectedId === "appearance" && <AppearanceSection />}
+
+              {selectedId === "extensions" && (
+                <div className="form">
+                  <ExtensionToggles
+                    known={view.extensions}
+                    selected={extensionsIn(scope).filter((name) =>
+                      view.extensions.some((extension) => extension.name === name),
+                    )}
+                    onInherit={
+                      scope !== "global" && sectionScope.value("extensions") !== undefined
+                        ? () => sectionScope.drop("extensions")
                         : undefined
                     }
+                    onChange={toggleExtensions}
                   />
-                )}
-
-                {selectedId === "locations" && (
-                  <LocationsSection scope={sectionScope} workspaceId={workspace?.id} />
-                )}
-
-                {selectedId === "worktrees" && (
-                  <WorktreesSection
-                    scope={sectionScope}
-                    toolingDefault={view.toolingDefault}
-                    onRestoreDefaults={() => set({ worktreeCopy: view.toolingDefault })}
-                  />
-                )}
-
-                {selectedExtension && (
-                  <ExtensionSettingsSection
-                    extension={selectedExtension}
-                    scopeAt={scope}
-                    access={{
-                      value: (key) => bagValue(selectedExtension.name, key),
-                      inherited: (key) => inheritedBagValue(selectedExtension.name, key),
-                      set: (key, next) => setBagValue(selectedExtension.name, key, next),
-                      drop: (key) => dropBagValue(selectedExtension.name, key),
-                      locked: (key) => view.overriddenExtensions?.[selectedExtension.name]?.[key],
-                    }}
-                  />
-                )}
-
-                {selectedId === "notifications" && <NotificationsSection scope={sectionScope} />}
-
-                {selectedId === "window" && <WindowSection scope={sectionScope} />}
-
-                {selectedId === "ideation" && <IdeationSection scope={sectionScope} />}
-
-                {selectedId === "harness-defaults" && (
-                  <HarnessProfileDefaultsSection scope={sectionScope} savedWorkspaceId={savedWorkspaceId} />
-                )}
-                {selectedId === "environment" && (
-                  <EnvironmentSection scope={sectionScope} inheritedEnv={draft.env ?? effective.env} />
-                )}
-
-                {selectedId === "devices" && <DevicesSection />}
-
-                {selectedId === "harnesses" && (
-                  <HarnessesSection
-                    scope={sectionScope}
-                    savedWorkspaceId={savedWorkspaceId}
-                    revision={view}
-                  />
-                )}
-
-                {selectedId === "runs-on" && (
-                  <RunsOnSection
-                    scope={sectionScope}
-                    workspaceId={savedWorkspaceId}
-                    onConfiguration={onConfiguration}
-                    onMachines={onMachines}
-                  />
-                )}
-
-                {selectedId === "remoteAccess" && (
-                  <RemoteAccessSection
-                    enabled={draft.remoteAccess?.enabled ?? false}
-                    port={draft.remoteAccess?.port ?? DEFAULT_REMOTE_ACCESS_PORT}
-                    bindStatus={view.remoteAccessStatus}
-                    onEnabledChange={(enabled) =>
-                      set({
-                        remoteAccess: {
-                          enabled,
-                          port: draft.remoteAccess?.port ?? DEFAULT_REMOTE_ACCESS_PORT,
-                        },
-                      })
-                    }
-                    onPortChange={(port) =>
-                      set({ remoteAccess: { enabled: draft.remoteAccess?.enabled ?? false, port } })
-                    }
-                  />
-                )}
-
-                {/* The theme is a per-device browser preference, not part of this file: it applies
-                  as it is picked, outside the draft and the save below. */}
-                {selectedId === "appearance" && <AppearanceSection />}
-
-                {selectedId === "extensions" && (
-                  <div className="form">
-                    <ExtensionToggles
-                      known={view.extensions}
-                      selected={extensionsIn(scope).filter((name) =>
-                        view.extensions.some((extension) => extension.name === name),
-                      )}
-                      onInherit={
-                        scope !== "global" && sectionScope.value("extensions") !== undefined
-                          ? () => sectionScope.drop("extensions")
-                          : undefined
-                      }
-                      onChange={toggleExtensions}
-                    />
-                  </div>
-                )}
-              </>
-            )}
-          </section>
-        </div>
+                </div>
+              )}
+            </>
+          )}
+        </section>
       </div>
-    </HereContext>
+    </div>
   );
 }

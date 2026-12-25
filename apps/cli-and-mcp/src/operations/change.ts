@@ -249,7 +249,7 @@ export const changeRepositoryAdd = operation({
     }),
     kind: Schema.optionalKey(Schema.Literals(["clone", "worktree"])).annotate({
       description:
-        "with location new. clone: a whole repository of its own (the default); worktree: one linked to the repository, sharing its branches",
+        "with location new. clone: a whole repository of its own; worktree: one linked to the repository, sharing its branches (the default)",
     }),
     branch: Schema.optionalKey(Schema.Literals(["change", "current", "existing"])).annotate({
       description:
@@ -291,7 +291,7 @@ export const changeRepositoryAdd = operation({
     const spec: CheckoutSpecDto = {
       path,
       location,
-      ...(location === "new" ? { kind: params.kind ?? "clone" } : {}),
+      ...(params.kind === undefined ? {} : { kind: params.kind }),
       branch:
         branchKind === "existing"
           ? { kind: "existing", name: (params.branchName ?? "").trim() }

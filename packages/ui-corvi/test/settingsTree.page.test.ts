@@ -171,7 +171,7 @@ test.skipIf(!usable)(
       await settingsNode(page, "Jira").click();
       expect(await breadcrumb(page)).toBe("Extensions \u203a Jira");
       await page.getByLabel("Transition on completing one").waitFor();
-      expect(await currentScope(page)).toBe("This machine");
+      expect(await currentScope(page)).toBe("Global");
     }
   },
   60_000,
@@ -203,15 +203,15 @@ test.skipIf(!usable)(
       expect(await currentScope(page)).toBe("Alpha");
 
       // Contexts is workspace-only: the sticky scope names the context being edited, and there
-      // is no tab for this machine to pick.
+      // is no Global tab to pick.
       await settingsNode(page, "Contexts").click();
       expect(await page.getByLabel(/^Name/).inputValue()).toBe("Alpha");
-      expect(await scopeTab(page, "This machine").count()).toBe(0);
+      expect(await scopeTab(page, "Global").count()).toBe(0);
       expect(await page.getByRole("button", { name: "+ add a context" }).count()).toBe(1);
 
-      // Sticky this machine on the workspace-only view keeps this machine and says why there is no form.
+      // Sticky Global on the workspace-only view keeps Global and says why there is no form.
       await settingsNode(page, "Locations").click();
-      await scopeTab(page, "This machine").click();
+      await scopeTab(page, "Global").click();
       await settingsNode(page, "Contexts").click();
       await page.getByText("Contexts are workspace-specific").waitFor();
       expect(await page.getByLabel(/^Name/).count()).toBe(0);
@@ -270,11 +270,11 @@ test.skipIf(!usable)(
         ),
       ).toEqual(["Beta", "Hosted"]);
       expect(await scopeTab(page, "Alpha").count()).toBe(0);
-      expect(await scopeTab(page, "This machine").count()).toBe(0);
+      expect(await scopeTab(page, "Global").count()).toBe(0);
 
-      // And this machine is the scope the other sections now open with.
+      // And Global is the scope the other sections now open with.
       await settingsNode(page, "Locations").click();
-      expect(await currentScope(page)).toBe("This machine");
+      expect(await currentScope(page)).toBe("Global");
     }
   },
   60_000,
@@ -328,13 +328,13 @@ test.skipIf(!usable)(
     await done.selectOption("toast");
 
     await scopeTab(page, "Alpha").click();
-    expect((await chosen()).trim()).toBe("This machine's (message inside Corvi)");
+    expect((await chosen()).trim()).toBe("Global's (message inside Corvi)");
     await done.selectOption("off");
     expect((await chosen()).trim()).toBe("Off");
     await done.selectOption("");
-    expect((await chosen()).trim()).toBe("This machine's (message inside Corvi)");
+    expect((await chosen()).trim()).toBe("Global's (message inside Corvi)");
 
-    await scopeTab(page, "This machine").click();
+    await scopeTab(page, "Global").click();
     expect(await done.inputValue()).toBe("toast");
 
     await page.getByRole("button", { name: "Save", exact: true }).click();

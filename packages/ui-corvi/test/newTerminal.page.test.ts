@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { HarnessProfileListResponseDto } from "@corvi/contracts/harness-profiles";
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
 import type { TerminalWindowDto } from "@corvi/contracts/api";
-import { CHANGE, DEFAULT_CONTAINER_CHOICE, WINDOWS } from "./page/answers.ts";
+import { CHANGE, WINDOWS } from "./page/answers.ts";
 import { until } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
 import type { FakeRequest } from "./page/server.ts";
@@ -272,87 +272,3 @@ test.skipIf(!usable)("a session no profile runs can be switched to once a window
   await page.getByRole("button", { name: "Switch to window" }).waitFor();
   await problem.waitFor({ state: "hidden" });
 });
-
-test.skipIf(!usable)(
-  "a shell asked to run in a container says so in its request, and its tab says where it runs",
-  async () => {
-    const posted: FakeRequest[] = [];
-    const contained: TerminalWindowDto = {
-      ...shell,
-      runner: { worker: "local", backend: "container", container: "node" },
-    };
-    let windows: readonly TerminalWindowDto[] = [shell];
-    const page = await open(`/changes/${CHANGE.id}`, {
-      answers: {
-        [`/api/changes/${CHANGE.id}/harness-sessions`]: [],
-        [`/api/changes/${CHANGE.id}/harness-profiles`]: profiles,
-        [`/api/changes/${CHANGE.id}/runner`]: {
-          target: { pool: "local/desk" },
-          containers: [
-            DEFAULT_CONTAINER_CHOICE,
-            {
-              reference: "node",
-              key: "workspace:containers/node",
-              label: "Node",
-              source: "workspace",
-              names: ["node", "containers/node", "workspace:containers/node"],
-            },
-          ],
-          pools: [
-            { reference: "local/desk", label: "desk", local: true, connected: true, containers: true },
-            { reference: "7f0c/mac", label: "mac", local: false, connected: true, containers: false },
-          ],
-        },
-      },
-      handle: (request) => {
-        if (request.method === "GET" && request.path === "/api/terminals") return { [CHANGE.id]: windows };
-        if (request.method !== "POST" || request.path !== `/api/changes/${CHANGE.id}/terminal/windows`)
-          return undefined;
-        posted.push(request);
-        windows = [contained];
-        return windows;
-      },
-    });
-    // Directly on this machine, a tab says nothing about where it runs.
-    expect(await page.locator(".window-tab .runner").count()).toBe(0);
-    await page.getByRole("button", { name: "new terminal" }).click();
-    const runs = page.getByRole("combobox", { name: "directly or in a container" });
-    await runs.waitFor();
-    expect(await runs.locator("option").allInnerTexts()).toEqual([
-      "As the change says (directly on the machine)",
-      "Directly on the machine",
-      "In a container: Corvi's own (Node, git, the agent programs)",
-      "In a container: Node",
-    ]);
-    // The other machine runs no containers.
-    const machine = page.getByRole("combobox", { name: "machine the terminal runs on" });
-    await machine.selectOption({ label: "mac" });
-    const node = runs.locator("option", { hasText: "In a container: Node" });
-    expect(await node.isDisabled()).toBe(true);
-    await machine.selectOption({ label: "This machine" });
-    await runs.selectOption("container:node");
-    await page.getByRole("radio", { name: /Shell/ }).dblclick();
-    await until(async () => posted.length, 1);
-    expect(posted[0]?.body).toMatchObject({
-      action: "new",
-      runner: { pool: "local/desk", backend: "container", container: "node" },
-    });
-    const badge = page.locator(".window-tab .runner");
-    await badge.waitFor();
-    expect(await badge.innerText()).toBe("container node");
-  },
-);
-
-test.skipIf(!usable)(
-  "a container is offered without a runtime too, and says why it cannot be picked",
-  async () => {
-    const { page } = await openWithSessions();
-    const runs = page.getByRole("combobox", { name: "directly or in a container" });
-    await runs.waitFor();
-    const container = runs.locator("option", { hasText: "In a container: Corvi's own" });
-    expect(await container.innerText()).toBe(
-      "In a container: Corvi's own (Node, git, the agent programs) — that machine runs no containers",
-    );
-    expect(await container.isDisabled()).toBe(true);
-  },
-);

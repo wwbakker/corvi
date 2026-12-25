@@ -1,4 +1,4 @@
-/** File-backed change store, record format 2.
+/** File-backed change store, record format 3.
  *
  * The record is `<root>/<changeId>/change.json` with `formatVersion: 3`: the change's own
  * fields and one `checkouts` entry per source repository (the same spec the wire carries).

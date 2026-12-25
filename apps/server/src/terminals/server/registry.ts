@@ -14,24 +14,22 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { stateDir } from "@corvi/configuration/node";
 import { writeAtomicSync } from "../../capabilities/files.ts";
-import { LOCAL_WORKER, WorkerId, type BackendKind } from "@corvi/contracts/runners";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
 import type { KeepOpen, Notify } from "@corvi/terminals/model";
 import { storedOwnerKey, type OwnerKey } from "./owner.ts";
 import { resumesById } from "../../harnesses/server/implementation.ts";
 
-/** A window that currently exists, as the workers report it: the live panes are the sessions whose
- * metadata names this window, on the worker that holds them. */
+/** Which substrate owns a window. Every window is a host session now; the field remains in the
+ * persisted record so older files still read. */
+export type BackingKind = "host";
+
+/** A window that currently exists, as the backings report it: the live panes are the host
+ * sessions whose metadata names this window. */
 export type LiveWindow = {
   readonly id: string;
-  readonly worker: WorkerId;
+  readonly kind: BackingKind;
   /** The live pane session ids, in the host's order. */
   readonly panes: readonly string[];
-  /** The pool its sessions were opened in, when they say one. */
-  readonly pool?: string;
-  /** The backend its sessions say they run on, when they say one, and the container profile. */
-  readonly backend?: BackendKind;
-  readonly container?: string;
   readonly label?: string;
   readonly command?: string;
 };
@@ -51,13 +49,7 @@ export type PaneAgentSession = {
  * and across a server restart; `panes` are the host sessions it holds, in order. */
 export type WindowRecord = {
   readonly id: string;
-  /** The worker that holds the window's sessions, and the backend they run on there. */
-  readonly worker: WorkerId;
-  readonly backend: BackendKind;
-  /** The pool of that machine it was opened in, for a pane that is split off it. */
-  readonly pool?: string;
-  /** The container profile its sessions run in, on the `container` backend. */
-  readonly container?: string;
+  readonly kind: BackingKind;
   /** The pane session ids, in order. A pane is a host session; the window is a container. */
   readonly panes: readonly string[];
   /** The focused pane's session id. */
@@ -86,38 +78,17 @@ export type WindowRecord = {
 /** The registry as this module holds it. The file names `owners` `changes`, its name from before
  * owners existed; `read` and `write` are the only places that know that. */
 type Persisted = {
-  readonly version: typeof VERSION;
+  readonly version: 1;
   readonly owners: Map<OwnerKey, WindowRecord[]>;
-  /** The sessions the user closed, kept so a restart does not re-adopt a lingering pty. See
-   * `windows.ts`; a tombstone is dropped once its worker no longer lists the session. */
-  readonly closed: ClosedSession[];
+  /** Session ids the user closed, kept so a restart does not re-adopt a lingering pty. See
+   * `windows.ts`; a tombstone is dropped once the host no longer reports the session alive. */
+  readonly closed: string[];
 };
-
-/** A closed session, and the worker to ask whether it is gone. */
-export type ClosedSession = { readonly id: string; readonly worker: WorkerId };
-
-/** The file's version. Version 1 had no workers: its records and closed ids are the local
- * worker's, on the host backend, and are read as that; the next write is version 2. */
-const VERSION = 2;
 
 const FILE = "terminal-windows.json";
 const path = (): string => join(stateDir(), FILE);
 
-const empty = (): Persisted => ({ version: VERSION, owners: new Map(), closed: [] });
-
-const workerIn = (value: unknown): WorkerId =>
-  typeof value === "string" && value !== "" ? WorkerId.make(value) : LOCAL_WORKER;
-
-/** The closed sessions as the file holds them: a bare id in a version 1 file, the local worker's. */
-const parseClosed = (value: unknown): ClosedSession[] =>
-  !Array.isArray(value)
-    ? []
-    : value.flatMap((raw: unknown): ClosedSession[] => {
-        if (typeof raw === "string") return [{ id: raw, worker: LOCAL_WORKER }];
-        if (raw === null || typeof raw !== "object") return [];
-        const { id, worker } = raw as Record<string, unknown>;
-        return typeof id === "string" ? [{ id, worker: workerIn(worker) }] : [];
-      });
+const empty = (): Persisted => ({ version: 1, owners: new Map(), closed: [] });
 
 /** Read the registry, treating anything unreadable as empty. A corrupt file is a reset, not a
  * server failure: the window labels are a convenience, never the shells themselves. Each
@@ -130,16 +101,14 @@ export const read = (): Persisted => {
       changes?: Record<string, unknown>;
       closed?: unknown;
     };
-    if (
-      (parsed.version !== 1 && parsed.version !== VERSION) ||
-      typeof parsed.changes !== "object" ||
-      parsed.changes === null
-    )
-      return empty();
+    if (parsed.version !== 1 || typeof parsed.changes !== "object" || parsed.changes === null) return empty();
     const owners = new Map<OwnerKey, WindowRecord[]>();
     for (const [key, records] of Object.entries(parsed.changes))
       owners.set(storedOwnerKey(key), parseRecords(records));
-    return { version: VERSION, owners, closed: parseClosed(parsed.closed) };
+    const closed = Array.isArray(parsed.closed)
+      ? parsed.closed.filter((id): id is string => typeof id === "string")
+      : [];
+    return { version: 1, owners, closed };
   } catch {
     return empty();
   }
@@ -166,8 +135,7 @@ const withAgentSessions = (
   sessions: readonly PaneAgentSession[],
 ): WindowRecord => (sessions.length === 0 ? record : { ...record, agentSessions: sessions });
 
-/** One persisted record, parsed from the current shape, or from version 1's, which named no worker
- * and no backend: those are the local worker's host sessions. A record without an id, or without a
+/** One persisted record, parsed from the current shape. A record without an id, or without a
  * non-empty list of string `panes`, is dropped: a file this parser cannot describe loses the
  * entries, rather than inventing a window for them. A title is read the way the writer stores it
  * (trimmed) and capped, so a hand-edited file cannot carry a name the UI does not offer. */
@@ -176,7 +144,7 @@ export const parseRecords = (records: unknown): WindowRecord[] => {
   const out: WindowRecord[] = [];
   for (const raw of records) {
     if (raw === null || typeof raw !== "object") continue;
-    const record = raw as Partial<WindowRecord> & { readonly id?: unknown; readonly backend?: unknown };
+    const record = raw as Partial<WindowRecord> & { readonly id?: unknown };
     if (typeof record.id !== "string") continue;
     if (
       !Array.isArray(record.panes) ||
@@ -192,12 +160,7 @@ export const parseRecords = (records: unknown): WindowRecord[] => {
         : panes[0]!;
     const parsed: WindowRecord = {
       id: record.id,
-      worker: workerIn(record.worker),
-      backend: record.backend === "container" ? "container" : "host",
-      ...(typeof record.pool === "string" ? { pool: record.pool } : {}),
-      ...(record.backend === "container" && typeof record.container === "string"
-        ? { container: record.container }
-        : {}),
+      kind: "host",
       panes,
       activePane,
       ...(typeof record.label === "string" ? { label: record.label } : {}),
@@ -238,15 +201,16 @@ const writeIfChanged = (registry: Persisted, owner: OwnerKey, next: readonly Win
   write(registry);
 };
 
-/** The sessions explicitly closed, so a restart does not re-adopt a lingering pty. */
-export const closedSessions = (): readonly ClosedSession[] => read().closed;
+/** The session ids explicitly closed, so a restart does not re-adopt a lingering pty. */
+export const closedIds = (): readonly string[] => read().closed;
 
-/** Replace the closed sessions, writing only when they changed. Caller holds the registry lock
- * (every caller already does: closes, and the sweep that prunes a tombstone once its pty is gone). */
-export const saveClosed = (closed: readonly ClosedSession[]): void => {
+/** Replace the closed ids, writing only when they changed. Caller holds the registry lock (every
+ * caller already does: closes, and the sweep that prunes a tombstone once its pty is gone). */
+export const saveClosed = (ids: readonly string[]): void => {
   const registry = read();
-  if (JSON.stringify(registry.closed) === JSON.stringify(closed)) return;
-  write({ ...registry, closed: [...closed] });
+  if (registry.closed.length === ids.length && registry.closed.every((id, index) => id === ids[index]))
+    return;
+  write({ ...registry, closed: [...ids] });
 };
 
 /** Serialize registry read-modify-writes in this process, so a poll's rebuild cannot clobber a
@@ -263,8 +227,7 @@ export const withRegistryLock = <T>(work: () => Promise<T>): Promise<T> => {
 
 /** Merge the persisted records with the live windows: keep a record's position, pane order, label,
  * user-given name and active flags while its panes live, drop records whose panes are all gone, and
- * append new windows. A record whose worker is not `connected` is kept exactly as it is: nobody
- * could be asked what it holds, and unknown is not gone. The registry is authoritative for a window's **identity**, but a live pane
+ * append new windows. The registry is authoritative for a window's **identity**, but a live pane
  * whose metadata names an existing window is adopted even when the record does not list it yet (a
  * split that crashed between opening its session and saving): otherwise that shell would be
  * invisible and immortal. A pane the user closed never reaches here — `hostLive` tombstones it,
@@ -272,16 +235,12 @@ export const withRegistryLock = <T>(work: () => Promise<T>): Promise<T> => {
 export const mergeRecords = (
   previous: readonly WindowRecord[],
   live: readonly LiveWindow[],
-  connected: (worker: WorkerId) => boolean,
 ): WindowRecord[] => {
   const remaining = new Map(live.map((window) => [window.id, window]));
   const ordered: WindowRecord[] = [];
   for (const record of previous) {
     const window = remaining.get(record.id);
-    if (window === undefined) {
-      if (!connected(record.worker)) ordered.push(record);
-      continue;
-    }
+    if (window === undefined) continue;
     remaining.delete(record.id);
     const livePanes = new Set(window.panes);
     const panes = [
@@ -292,7 +251,7 @@ export const mergeRecords = (
     const activePane = panes.includes(record.activePane) ? record.activePane : (panes[0] ?? "");
     const merged: WindowRecord = {
       ...record,
-      worker: window.worker,
+      kind: window.kind,
       panes,
       activePane,
       ...(window.label !== undefined ? { label: window.label } : {}),
@@ -310,12 +269,7 @@ export const mergeRecords = (
     if (panes.length === 0) continue;
     ordered.push({
       id: window.id,
-      worker: window.worker,
-      // A window found with no record was opened by a server that crashed before saving it. Only
-      // its sessions' worker is known; a session on another backend says so in its metadata.
-      backend: window.backend ?? "host",
-      ...(window.pool !== undefined ? { pool: window.pool } : {}),
-      ...(window.container !== undefined ? { container: window.container } : {}),
+      kind: window.kind,
       panes,
       activePane: panes[0] ?? "",
       ...(window.label !== undefined ? { label: window.label } : {}),
@@ -355,13 +309,9 @@ export const withSuccessorActive = (
 };
 
 /** The owner's records, rebuilt against the live windows and persisted when they changed. */
-export const rebuild = (
-  owner: OwnerKey,
-  live: readonly LiveWindow[],
-  connected: (worker: WorkerId) => boolean,
-): WindowRecord[] => {
+export const rebuild = (owner: OwnerKey, live: readonly LiveWindow[]): WindowRecord[] => {
   const registry = read();
-  const merged = mergeRecords(registry.owners.get(owner) ?? [], live, connected);
+  const merged = mergeRecords(registry.owners.get(owner) ?? [], live);
   writeIfChanged(registry, owner, merged);
   return merged;
 };

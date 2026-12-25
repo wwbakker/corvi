@@ -8,9 +8,6 @@
 import { Schema } from "effect";
 
 import { DeviceSchema } from "./devices.ts";
-import { MachinesSettings, RunsOn } from "./machines.ts";
-import { PoolCooldownSeconds } from "./pools.ts";
-import { SessionEnvironmentChoice } from "./runners.ts";
 
 /** What a left click on a web link does: open it in a browser tab of the change, in the system's
  * browser, or nothing (the right-click menu still offers both). */
@@ -126,19 +123,6 @@ const settingsFields = {
   /** The environment added to every CLI run here. Entries resolve per key: a workspace entry
    * beats the global one for its key and leaves the others inherited. */
   env: Schema.optional(EnvMap),
-  /** The machines and pools the changes here may use, in order; new work runs in the first. A
-   * workspace's list replaces the global one. Absent means this machine. */
-  runsOn: Schema.optional(RunsOn),
-  /** How the terminals of a change run when nothing nearer says: directly on the machine, or in a
-   * container. Fields resolve one by one, a workspace's over the global ones. */
-  runner: Schema.optional(SessionEnvironmentChoice),
-  /** How long an agent that stops working keeps its active slot in its pool, in seconds. Absent means
-   * sixty. */
-  poolCooldownSeconds: Schema.optional(Schema.NullOr(PoolCooldownSeconds)),
-  /** The values of the variables container profiles name (`env:` in a `.container.md` file), by
-   * variable name: secrets, masked on the page. Entries resolve per key, a workspace's over the
-   * global one. */
-  containerVariables: Schema.optional(EnvMap),
 };
 
 export const SettingsOverrides = Schema.Struct(settingsFields);
@@ -186,22 +170,6 @@ export const DirectoryName = Schema.String.pipe(Schema.check(Schema.isPattern(/^
 /** An environment variable name, for an `env` map. */
 export const EnvVarName = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/)));
 
-/** Which container variables have a value, by name: a workspace's own, and the ones every workspace of
- * the server gets. */
-export const ContainerVariables = Schema.Struct({
-  own: Schema.Array(Schema.String),
-  shared: Schema.Array(Schema.String),
-});
-export type ContainerVariablesDto = typeof ContainerVariables.Type;
-
-/** One variable's value for a workspace; none takes the workspace's own away. */
-export const SetContainerVariable = Schema.Struct({
-  workspace: Schema.String,
-  name: EnvVarName,
-  value: Schema.optional(Schema.String),
-});
-export type SetContainerVariableDto = typeof SetContainerVariable.Type;
-
 /** The external listener: a second loopback port an authenticated remote client reaches, off by
  * default. Top-level (like `devices`), not a workspace setting: remote access is this machine's
  * trust, not a context's. The port is a real TCP port; the host is always loopback. */
@@ -235,9 +203,6 @@ export const ConfigFile = Schema.Struct({
    * filtered per item (`devicesFrom`), like `workspaces`: one hand-mangled device must not
    * empty the rest of the config. */
   devices: Schema.optional(Schema.mutable(Schema.Array(Schema.Any))),
-  /** The pools of each machine. Top-level like the devices, and written by the machines' own API: a
-   * pool counts every workspace's sessions. Decoded loosely and filtered per machine (`machinesFrom`). */
-  machines: Schema.optional(Schema.Any),
   /** The external listener's settings. Decoded loosely and validated by `remoteAccessFrom`, so
    * a hand-mangled port falls back to the default instead of emptying the config. */
   remoteAccess: Schema.optional(Schema.Any),
@@ -287,16 +252,6 @@ export const Resolved = Schema.Struct({
   remoteAccess: RemoteAccess,
   /** The harnesses turned off in this scope, by id; empty when none is. */
   disabledHarnesses: Schema.mutable(Schema.Array(Schema.String)),
-  /** The machines and pools this scope may use, in order. */
-  runsOn: RunsOn,
-  /** How a change's terminals run in this scope; empty means directly on the machine. */
-  runner: SessionEnvironmentChoice,
-  /** The pools of each machine, by its worker's id. */
-  machines: MachinesSettings,
-  /** The pools' cooldown in effect, in seconds. */
-  poolCooldownSeconds: Schema.Number,
-  /** The values of the variables container profiles name, in this scope. */
-  containerVariables: EnvMap,
   workspaces: Schema.mutable(Schema.Array(Workspace)),
 });
 export type ResolvedDto = typeof Resolved.Type;

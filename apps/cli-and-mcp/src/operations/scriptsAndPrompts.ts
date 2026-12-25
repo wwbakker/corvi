@@ -1,7 +1,7 @@
 /** The scripts and the prompts a change may run. */
 import { Schema } from "effect";
 
-import { done, inChange, placementParameters, queuedText, runnerOf } from "./shared.ts";
+import { done, inChange } from "./shared.ts";
 import { operation } from "./types.ts";
 
 export const scriptList = operation({
@@ -21,26 +21,17 @@ export const scriptRun = operation({
   name: "script.run",
   cliPath: ["script", "run"],
   audience: { agent: "script" },
-  summary:
-    "run one script, optionally in a named window; one that starts a window waits when its pool is full",
+  summary: "run one script, optionally in a named window",
   scope: "change",
   parameters: Schema.Struct({
     key: Schema.NonEmptyString.annotate({ description: "the script's key, as script list prints it" }),
     window: Schema.optionalKey(Schema.String).annotate({
       description: "the window to run it in (default: the script's own)",
     }),
-    ...placementParameters,
   }),
   cli: { positionals: ["key"] },
   run: async (context, params) => {
-    const result = await context.client.scripts.run(
-      inChange(context),
-      params.key,
-      params.window,
-      runnerOf(params),
-      true,
-    );
-    if (result.queued !== undefined) return done(result, `${params.key} ${queuedText(result.queued)}`);
+    const result = await context.client.scripts.run(inChange(context), params.key, params.window);
     return done(
       result,
       `ran ${params.key}${result.window ? ` in ${result.window.label ?? result.window.id}` : ""}`,

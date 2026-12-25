@@ -1,5 +1,4 @@
 /** Change mutation request bodies and write response wire schemas. */
-import { RunnerTarget } from "../runners.ts";
 import { Schema } from "effect";
 import { WINDOW_TITLE_MAX } from "../terminal.ts";
 import { ApplyShelfResultSchema } from "../shelves.ts";
@@ -61,8 +60,6 @@ export const WindowActionBodySchema = Schema.Struct({
   /** Where a new shell starts: an absolute directory, or `change` for the change root. Absent
    * keeps the old "where the active shell is now" behavior. */
   directory: Schema.optional(Schema.String),
-  /** For `new`: where the shell is asked to run, over the change's and the settings' own. */
-  runner: Schema.optional(RunnerTarget),
   /** A window's new name. Required for `rename`; an empty string clears the name back to the
    * default. */
   title: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(WINDOW_TITLE_MAX)))),

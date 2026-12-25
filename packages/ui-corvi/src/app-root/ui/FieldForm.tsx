@@ -14,7 +14,6 @@ import {
   writeField,
   type FieldInput,
   type FieldSpec,
-  type RecordField,
 } from "@corvi/markdown/fields";
 
 import { MarkdownEditor } from "../../editor/client/CodeEditor.tsx";
@@ -49,96 +48,6 @@ const textOf = (value: unknown): string =>
  * a hand-written file has (`notify: true`), not as quoted strings. */
 const choiceValue = (picked: string): unknown =>
   picked === "" ? undefined : picked === "true" ? true : picked === "false" ? false : picked;
-
-type Item = Readonly<Record<string, unknown>>;
-
-/** Whether these items are what a record row can show whole: each an object with only the named
- * fields, each of its field's kind (a text a string, a toggle a boolean). Anything else is left to
- * the Text view, never rewritten. */
-const recordsOf = (value: unknown, fields: readonly RecordField[]): readonly Item[] | undefined => {
-  const items = value === undefined ? [] : value;
-  if (!Array.isArray(items)) return undefined;
-  const kinds = new Map(fields.map((field) => [field.name, field.kind]));
-  const readable = items.every(
-    (item) =>
-      typeof item === "object" &&
-      item !== null &&
-      !Array.isArray(item) &&
-      Object.entries(item as Item).every(([key, one]) => {
-        const kind = kinds.get(key);
-        return kind === "text" ? typeof one === "string" : kind === "toggle" && typeof one === "boolean";
-      }),
-  );
-  return readable ? (items as readonly Item[]) : undefined;
-};
-
-/** A list of records, one row each with a control per field: an emptied text or an unticked
- * toggle removes its key, so the file says only what is set. */
-function RecordRows({
-  name,
-  items,
-  fields,
-  onChange,
-  onFocus,
-}: {
-  name: string;
-  items: readonly Item[];
-  fields: readonly RecordField[];
-  onChange: (items: readonly Item[]) => void;
-  onFocus: () => void;
-}): JSX.Element {
-  const setField = (index: number, field: string, value: string | boolean): void =>
-    onChange(
-      items.map((item, at) => {
-        if (at !== index) return item;
-        const { [field]: _old, ...rest } = item;
-        return value === "" || value === false ? rest : { ...rest, [field]: value };
-      }),
-    );
-  return (
-    <div className="list-rows records">
-      {items.map((item, index) => (
-        <div className="row" key={index}>
-          {fields.map((field) =>
-            field.kind === "toggle" ? (
-              <label key={field.name} className="check">
-                <input
-                  type="checkbox"
-                  aria-label={`${name} ${index + 1} ${field.name}`}
-                  checked={item[field.name] === true}
-                  onFocus={onFocus}
-                  onChange={(e) => setField(index, field.name, e.target.checked)}
-                />
-                {field.note}
-              </label>
-            ) : (
-              <input
-                key={field.name}
-                aria-label={`${name} ${index + 1} ${field.name}`}
-                value={typeof item[field.name] === "string" ? (item[field.name] as string) : ""}
-                placeholder={`${field.name}: ${field.note}`}
-                onFocus={onFocus}
-                onChange={(e) => setField(index, field.name, e.target.value)}
-              />
-            ),
-          )}
-          <button
-            type="button"
-            className="remove"
-            title="remove"
-            aria-label={`remove ${name} ${index + 1}`}
-            onClick={() => onChange(items.filter((_, at) => at !== index))}
-          >
-            ×
-          </button>
-        </div>
-      ))}
-      <button type="button" className="add" onFocus={onFocus} onClick={() => onChange([...items, {}])}>
-        + add
-      </button>
-    </div>
-  );
-}
 
 /** A list of free strings, one row each. */
 function ListRows({
@@ -310,44 +219,16 @@ function Control({
         </div>
       );
     }
-    case "list": {
-      const items = Array.isArray(value) ? value : [];
-      if (input.item?.kind === "record") {
-        const records = recordsOf(value, input.item.fields);
-        if (records !== undefined)
-          return (
-            <RecordRows
-              name={spec.name}
-              items={records}
-              fields={input.item.fields}
-              onFocus={onFocus}
-              onChange={(next) => onValue(next.length === 0 ? undefined : next)}
-            />
-          );
-      }
-      // Items a row cannot hold whole are shown, and left to the Text view: writing them back
-      // would lose them.
-      if (input.item?.kind === "record" || items.some((item) => typeof item === "object" && item !== null))
-        return (
-          <div className="field-list-text">
-            {items.length > 0 && (
-              <pre aria-label={spec.name}>{items.map((item) => JSON.stringify(item)).join("\n")}</pre>
-            )}
-            <p className="hint">Edited in the Text view: {input.note}</p>
-          </div>
-        );
-      const asNumber = (text: string): string | number =>
-        input.item?.kind === "number" && /^\d+$/.test(text.trim()) ? Number(text.trim()) : text;
+    case "list":
       return (
         <ListRows
           name={spec.name}
           values={strings(value)}
           placeholder={input.note}
           onFocus={onFocus}
-          onChange={(values) => onValue(values.length === 0 ? undefined : values.map(asNumber))}
+          onChange={(values) => onValue(values.length === 0 ? undefined : values)}
         />
       );
-    }
     case "section": {
       const section = sectionOf(value);
       return (

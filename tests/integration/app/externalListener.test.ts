@@ -149,6 +149,20 @@ test("an unknown or revoked token is refused", async () => {
   expect(revoked.status).toBe(401);
 });
 
+test("the token of a device with a role is refused: it was given less than a person's device", async () => {
+  const device = await pair("Mac");
+  const stored = runtimeConfig().devices;
+  try {
+    await writeTestConfig({
+      devices: stored.map((one) => (one.id === device.id ? { ...one, role: "worker" } : one)),
+    });
+    const answer = await fetch(url(external, "api/devices"), { headers: authHeaders(device.token) });
+    expect(answer.status).toBe(401);
+  } finally {
+    await writeTestConfig({ devices: stored });
+  }
+});
+
 test("a valid bearer and a valid cookie are accepted", async () => {
   const device = await pair("Bearer and cookie");
 
@@ -159,30 +173,6 @@ test("a valid bearer and a valid cookie are accepted", async () => {
     headers: { cookie: `${DEVICE_COOKIE}=${device.token}` },
   });
   expect(byCookie.status).toBe(200);
-});
-
-test("a worker's token opens nothing on the external listener but where a worker connects", async () => {
-  const code = await runEffect(createPairingCode("worker"));
-  const worker = await runEffect(redeemPairingCode({ code: code.code, name: "mac" }));
-  expect(worker.device.role).toBe("worker");
-  for (const path of [
-    "api/devices",
-    "api/changes",
-    "api/machines",
-    "api/devices/session",
-    "api/files/list",
-  ]) {
-    const answer = await fetch(url(external, path), { headers: authHeaders(worker.token) });
-    expect([path, answer.status]).toEqual([path, 403]);
-  }
-  expect((await upgrade(external.port!, authHeaders(worker.token))).status).toBe(403);
-  // A path that only looks like the connect path after the router reads it is still that path.
-  const spelled = await fetch(url(external, "api/workers/connect/"), { headers: authHeaders(worker.token) });
-  expect(spelled.status).not.toBe(403);
-  // And a person's device does not open the worker's door.
-  const person = await pair("Not a worker");
-  const refused = await fetch(url(external, "api/workers/connect"), { headers: authHeaders(person.token) });
-  expect(refused.status).toBe(403);
 });
 
 test("the page is open but its API is not", async () => {

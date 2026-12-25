@@ -10,9 +10,8 @@ import { join } from "node:path";
 import { Effect } from "effect";
 
 import type { HarnessImplementation } from "@corvi/agents/harnesses";
-import { firstMessageWord, shellWord, variablesSet } from "@corvi/agents/harnesses";
+import { firstMessageWord, shellWord } from "@corvi/agents/harnesses";
 import { generateEnvironment, homeSkillsDir, previewEnvironment } from "./environment.ts";
-import { piStateAway } from "./away.ts";
 import { piSessionRoots, piTranscriptCopies, piTranscriptStore } from "./transcripts.ts";
 
 /** The variable pi reads its agent directory from. */
@@ -59,18 +58,6 @@ export const pi: HarnessImplementation = {
     variables: (dir) => ({ [PI_AGENT_DIR_ENV]: dir }),
   },
   turns: "relay",
-  // The base agent directory: a generated one is links into it.
-  stateOnMachine: (env, home) => ({
-    paths: [env[PI_AGENT_DIR_ENV] || join(home, ".pi", "agent")],
-    variables: variablesSet(env, [PI_AGENT_DIR_ENV]),
-  }),
-  // The base agent directory without what is built for this machine; a pane's generated one is
-  // made anew for the other machine, leading into it.
-  stateAway: (env, home) =>
-    piStateAway(env, home, {
-      agentDir: env[PI_AGENT_DIR_ENV] || join(home, ".pi", "agent"),
-      sharedSkills: homeSkillsDir(home),
-    }),
   transcripts: {
     copies: piTranscriptCopies,
     store: (env, home) => Effect.map(piSessionRoots(env, home), piTranscriptStore),

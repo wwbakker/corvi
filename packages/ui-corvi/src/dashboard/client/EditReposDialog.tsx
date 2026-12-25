@@ -124,7 +124,7 @@ export function EditReposDialog({
           client={client}
           selected={draft}
           // Putting back a repository the change has keeps it as it is: a fresh pick would be
-          // a clone, and a worktree taken out by mistake would come back as another checkout.
+          // a worktree, and a clone taken out by mistake would come back as another checkout.
           onAdd={(path) => {
             // One the draft holds is not added a second time, whoever asks.
             if (draft.some((r) => r.path === path)) return;

@@ -4,8 +4,7 @@ import { expect, test } from "bun:test";
 import { corviMcpEnvironment } from "@corvi/agents/node";
 
 import { changeOwner, orchestratorOwner } from "../src/terminals/server/owner.ts";
-import { LOCAL_WORKER, WorkerId } from "@corvi/contracts/runners";
-import { paneEnv, paneEnvironment, SKILLS_DIR_VARIABLE } from "../src/terminals/server/window-env.ts";
+import { paneEnv, SKILLS_DIR_VARIABLE } from "../src/terminals/server/window-env.ts";
 
 /**
  * A pane's environment carries Corvi's MCP server for opencode as an inline config layer, started
@@ -116,28 +115,4 @@ test("a pane's skills folder reaches claude as a plugin and opencode as a skill 
   const without = paneEnv(changeOwner("PROJ-1"), "/changes/PROJ-1");
   expect((JSON.parse(without.OPENCODE_CONFIG_CONTENT!) as { skills?: unknown }).skills).toBeUndefined();
   expect((without.CLAUDE_CODE_PLUGIN_DIRS ?? "").split(":")).not.toContain("/state/skills/abc");
-});
-
-test("the local worker is told the whole environment; another only what Corvi changes in its own", () => {
-  const owner = changeOwner("PROJ-1");
-  const local = paneEnvironment(LOCAL_WORKER, owner, "/changes/PROJ-1", { OWN: "1" });
-  expect(local).toEqual({ inherit: false, set: paneEnv(owner, "/changes/PROJ-1", { OWN: "1" }) });
-
-  const other = paneEnvironment(WorkerId.make("mac-studio"), owner, "/changes/PROJ-1", { OWN: "1" });
-  expect(other.inherit).toBe(true);
-  // Corvi's own, the window's, and each harness's pane variables.
-  expect(other.set.CORVI_CHANGE_ID).toBe("PROJ-1");
-  expect(other.set.OWN).toBe("1");
-  expect(other.set.OPENCODE_CONFIG_CONTENT).toBeDefined();
-  // Nothing of this machine's: its PATH and home are the server's, not that worker's.
-  expect(other.set.PATH).toBeUndefined();
-  expect(other.set.HOME).toBeUndefined();
-  // What Corvi takes out is taken out there too, whatever that worker's own environment holds.
-  expect(other.unset).toEqual(expect.arrayContaining(["TMUX", "TMUX_PANE"]));
-  for (const name of other.unset ?? []) expect(local.set[name]).toBeUndefined();
-  // Built over nothing, not over this machine's environment: every name it sets is one Corvi
-  // sets here too, and this machine's PATH is in none of them. (Paths into Corvi's own checkout
-  // and state are, and are rewritten for the worker when a session is opened there.)
-  for (const name of Object.keys(other.set)) expect(Object.keys(local.set)).toContain(name);
-  for (const value of Object.values(other.set)) expect(value).not.toContain(process.env.PATH ?? "\0");
 });

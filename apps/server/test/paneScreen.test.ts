@@ -3,7 +3,7 @@ import { rm } from "node:fs/promises";
 import { Effect } from "effect";
 
 import type { TerminalScreenDto } from "@corvi/contracts/api";
-import { closeLocalWorker } from "@corvi/terminals/node/workers";
+import { closeHostClient } from "@corvi/terminals/node/host-connection";
 import { closeAttachments } from "@corvi/terminals/node/session";
 import { clearSnapshots } from "@corvi/terminals/node/snapshots";
 
@@ -27,7 +27,7 @@ let dir: string;
 
 beforeAll(async () => {
   process.env.CORVI_HOST_RUNTIME = "node";
-  await closeLocalWorker();
+  await closeHostClient();
   dir = await testTempDir("pane-screen");
 });
 
@@ -37,7 +37,7 @@ afterEach(() => {
 });
 
 afterAll(async () => {
-  await closeLocalWorker();
+  await closeHostClient();
   await rm(dir, { recursive: true, force: true });
   if (savedRuntime === undefined) delete process.env.CORVI_HOST_RUNTIME;
   else process.env.CORVI_HOST_RUNTIME = savedRuntime;

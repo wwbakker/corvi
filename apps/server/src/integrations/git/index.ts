@@ -2,7 +2,7 @@ import { Duration, Effect } from "effect";
 import { type Change, specFor } from "@corvi/changes/record";
 import { ChangeId } from "@corvi/contracts/changes";
 import { Shell, Workspace } from "@corvi/contracts/capabilities";
-import { withCheckoutLock } from "@corvi/workflows";
+import { withCheckoutLock } from "@corvi/change-operations";
 import { gitHomeFor } from "../../change/checkouts.ts";
 import { existingBranch, fetchCloneSourceAt } from "../../change/repositories-layer.ts";
 import { envNumber, shSoft } from "../../capabilities/effect/support.ts";

@@ -2,7 +2,6 @@
 import { Schema } from "effect";
 
 import { ago, duration } from "@corvi/contracts/display";
-import type { QueuedInDto } from "@corvi/contracts/pools";
 import {
   SUBAGENT_AWAIT_DEFAULT_WAIT_SECONDS,
   SUBAGENT_AWAIT_MAX_WAIT_SECONDS,
@@ -17,16 +16,7 @@ import {
 } from "@corvi/contracts/subagents";
 
 import { CliFailure, EXIT } from "../errors.ts";
-import {
-  done,
-  endCause,
-  inChange,
-  pause,
-  placementParameters,
-  queuedText,
-  runnerOf,
-  untilAnswered,
-} from "./shared.ts";
+import { done, endCause, inChange, pause, untilAnswered } from "./shared.ts";
 import { LinesParameter, screenText } from "./terminal.ts";
 import { operation, type Surface } from "./types.ts";
 
@@ -117,28 +107,23 @@ const paneLine = (pane: SubagentPaneStatusDto): string => {
  * 2026-12-05T21:03:12Z, 12m ago)`, with what its pane last reported when it reported something. */
 const statusLine = (surface: Surface, status: SubagentAwaitStatusDto): string => {
   const turn = status.turn === undefined ? "" : ` on turn ${status.turn}${sentAt(status.turnAt)}`;
-  const state =
-    status.queuedAt !== undefined
-      ? status.queued === undefined
-        ? `waits for a slot of its pool since ${status.queuedAt}`
-        : `${queuedText(status.queued)} (asked ${status.queuedAt})`
-      : status.interrupted
-        ? `interrupted${turn}: ${
-            status.windowEnded === undefined
-              ? "its window is gone"
-              : windowEndedText(surface, status.id, status.windowEnded)
-          }; send to continue`
-        : status.activity === "working"
-          ? `working${turn}`
-          : status.failed !== undefined
-            ? `failed${turn}: ${status.failed}`
-            : status.awaitingReply
-              ? `idle, its reply${turn === "" ? "" : ` to turn ${status.turn}`} is parked`
-              : `idle${turn}`;
+  const state = status.interrupted
+    ? `interrupted${turn}: ${
+        status.windowEnded === undefined
+          ? "its window is gone"
+          : windowEndedText(surface, status.id, status.windowEnded)
+      }; send to continue`
+    : status.activity === "working"
+      ? `working${turn}`
+      : status.failed !== undefined
+        ? `failed${turn}: ${status.failed}`
+        : status.awaitingReply
+          ? `idle, its reply${turn === "" ? "" : ` to turn ${status.turn}`} is parked`
+          : `idle${turn}`;
   const closed =
     status.presence === "unknown"
       ? ", window unknown (the terminal host cannot be read)"
-      : status.presence === "detached" && !status.interrupted && status.queuedAt === undefined
+      : status.presence === "detached" && !status.interrupted
         ? ", window closed"
         : "";
   const pane = status.pane === undefined ? "" : `; ${paneLine(status.pane)}`;
@@ -237,21 +222,11 @@ const awaitReplyHint = (surface: Surface, id: string, message: number | undefine
     ? ""
     : `; await its reply with ${surface.invocation(subagentAwait, { ids: [id], turn: message })}`;
 
-/** What follows a created or sent-to subagent whose window waits: `; it waits for a slot of …`. */
-const waitsText = (queued: QueuedInDto | undefined): string =>
-  queued === undefined ? "" : `; it ${queuedText(queued)}`;
-
 /** What a subagent is doing, in one word. */
 const stateWord = (
-  instance: Pick<SubagentInstanceDto, "interrupted" | "failed" | "activity" | "queuedAt">,
-): "queued" | "interrupted" | "failed" | "idle" | "working" =>
-  instance.queuedAt !== undefined
-    ? "queued"
-    : instance.interrupted
-      ? "interrupted"
-      : instance.failed !== undefined
-        ? "failed"
-        : instance.activity;
+  instance: Pick<SubagentInstanceDto, "interrupted" | "failed" | "activity">,
+): "interrupted" | "failed" | "idle" | "working" =>
+  instance.interrupted ? "interrupted" : instance.failed !== undefined ? "failed" : instance.activity;
 
 export const subagentList = operation({
   name: "subagent.list",
@@ -328,8 +303,7 @@ export const subagentCreate = operation({
   name: "subagent.create",
   cliPath: ["subagent", "create"],
   audience: { agent: "subagent" },
-  summary:
-    "create a subagent from a profile, open it and send the first message; it waits when its pool is full",
+  summary: "create a subagent from a profile, open it and send the first message",
   scope: "change",
   parameters: Schema.Struct({
     profile: Schema.NonEmptyString.annotate({
@@ -339,26 +313,19 @@ export const subagentCreate = operation({
     prompt: Schema.optionalKey(Schema.String).annotate({
       description: "the first message, after the profile's own initial prompt",
     }),
-    ...placementParameters,
     idempotencyKey: IdempotencyKey,
   }),
   cli: { positionals: ["profile"] },
   run: async (context, params) => {
-    const runner = runnerOf(params);
     const instance = await context.client.subagents.create(
       inChange(context),
-      {
-        profile: params.profile,
-        ...(params.prompt === undefined ? {} : { prompt: params.prompt }),
-        ...(runner === undefined ? {} : { runner }),
-        queue: true,
-      },
+      { profile: params.profile, ...(params.prompt === undefined ? {} : { prompt: params.prompt }) },
       params.idempotencyKey,
     );
     const first = instance.messages[0]?.number;
     return done(
       instance,
-      `created ${instance.id} (message ${first ?? "?"})${waitsText(instance.queued)}${awaitReplyHint(context.surface, instance.id, first)}`,
+      `created ${instance.id} (message ${first ?? "?"})${awaitReplyHint(context.surface, instance.id, first)}`,
     );
   },
 });
@@ -372,11 +339,8 @@ export const subagentOpen = operation({
   parameters: Schema.Struct({ id: SubagentId }),
   cli: BY_ID,
   run: async (context, params) => {
-    const instance = await context.client.subagents.open(inChange(context), params.id, { queue: true });
-    return done(
-      instance,
-      instance.queued === undefined ? `opened ${params.id}` : `${params.id} ${queuedText(instance.queued)}`,
-    );
+    const instance = await context.client.subagents.open(inChange(context), params.id);
+    return done(instance, `opened ${params.id}`);
   },
 });
 
@@ -411,12 +375,12 @@ export const subagentSend = operation({
     const message = await context.client.subagents.send(
       inChange(context),
       params.id,
-      { text: params.text, queue: true },
+      { text: params.text },
       params.idempotencyKey,
     );
     return done(
       message,
-      `sent to ${params.id} (message ${message.number})${waitsText(message.queued)}${awaitReplyHint(context.surface, params.id, message.number)}`,
+      `sent to ${params.id} (message ${message.number})${awaitReplyHint(context.surface, params.id, message.number)}`,
     );
   },
 });
@@ -491,8 +455,6 @@ export const subagentAwait = operation({
             ...(params.all === true ? { all: true } : {}),
             ...(params.turn === undefined ? {} : { turn: params.turn }),
             waitSeconds: ask,
-            // Parked, the pane's agent holds no active slot: the subagent it waits for may need it.
-            ...(context.env.CORVI_SESSION_ID === undefined ? {} : { session: context.env.CORVI_SESSION_ID }),
           });
         },
         (unreachableMs) => unreachableFailure(context.surface, params, unreachableMs),

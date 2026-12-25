@@ -33,10 +33,6 @@ export type CheckoutSpec = CheckoutSpecDto;
  * not write a record that may hold one, and offer to add a worktree where the clone is. */
 export const FORMAT_VERSION = 3;
 
-/** What a `new` checkout is when the product makes one (the wizard, feedback, the command line):
- * a clone. A spec that names no kind is a worktree, so this is stated, never implied. */
-export const NEW_CHECKOUT_KIND = "clone" satisfies CheckoutSpec["kind"];
-
 /**
  * Where a change stands, as you see it. Kept by hand rather than derived: the tools disagree
  * often enough (a merged PR with the ticket still open, review happening in a call) that your

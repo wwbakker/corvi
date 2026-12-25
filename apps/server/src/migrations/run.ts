@@ -2,7 +2,7 @@ import { dirname } from "node:path";
 import { Effect } from "effect";
 
 import type { ConfigFile } from "@corvi/configuration/config";
-import { workspacesDataDir } from "@corvi/configuration/node";
+import { stateDir, workspacesDataDir } from "@corvi/configuration/node";
 import { errorDetail } from "../capabilities/effect/support.ts";
 import { changePairs } from "../change/server/index.ts";
 import { configFileIntact, configPath, mutateConfigFile } from "../workspace/server/index.ts";
@@ -46,10 +46,8 @@ const migrate = (
   const left: MigrationReport[] = [];
   for (const { id, run } of pendingMigrations(config, migrations)) {
     try {
-      // Kept only when it is done: one that fails is run again, and says it then.
-      const said: MigrationReport[] = [];
-      const next = run(write, places, (title, detail) => said.push({ title, detail }));
-      left.push(...said);
+      // Kept also when it fails further on: what it converted by then it does not see again.
+      const next = run(write, places, (title, detail) => left.push({ title, detail }));
       write = { ...next, migrations: [...recorded(next), id] };
       done.push(id);
     } catch (error) {
@@ -64,6 +62,7 @@ export const installedPlaces = (): Places => ({
   configDir: dirname(configPath()),
   changeRoots: changePairs(),
   workspacesDataDir: workspacesDataDir(),
+  stateDir: stateDir(),
 });
 
 /** At server start, before anything reads the data: run every pending migration, once. The config
@@ -71,8 +70,7 @@ export const installedPlaces = (): Places => ({
  *
  * Never fails: a server that does not start helps nobody convert anything. A migration that failed is
  * said on stderr and answered, with the ones after it left for the next start, and so is what one left as
- * it was. A config file that does
- * not read is left alone until it is fixed. */
+ * it was. A config file that does not read is left alone until it is fixed. */
 export const runMigrations = (
   migrations: readonly Migration[],
   places: () => Places,

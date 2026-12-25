@@ -13,11 +13,11 @@
     "@corvi/repositories": {
       "dependsOn": ["@corvi/contracts"]
     },
-    "@corvi/workers": {
+    "@corvi/terminal-host": {
       "dependsOn": []
     },
     "@corvi/terminals": {
-      "dependsOn": ["@corvi/contracts", "@corvi/configuration", "@corvi/markdown", "@corvi/workers"]
+      "dependsOn": ["@corvi/contracts", "@corvi/configuration", "@corvi/terminal-host"]
     },
     "@corvi/agents": {
       "dependsOn": ["@corvi/contracts", "@corvi/markdown"]
@@ -36,7 +36,7 @@
     "@corvi/shell": {
       "dependsOn": ["@corvi/contracts"]
     },
-    "@corvi/workflows": {
+    "@corvi/change-operations": {
       "dependsOn": [
         "@corvi/contracts",
         "@corvi/configuration",
@@ -49,19 +49,8 @@
     "@corvi/client": {
       "dependsOn": ["@corvi/contracts"]
     },
-    "@corvi/worker": {
-      "dependsOn": ["@corvi/workers"],
-      "external": ["ws"],
-      "node": true,
-      "runtime": {
-        "@corvi/cli-and-mcp": "names its bin as where a session on this machine finds corvi"
-      }
-    },
     "@corvi/cli-and-mcp": {
       "dependsOn": ["@corvi/client", "@corvi/configuration", "@corvi/contracts"],
-      "runtime": {
-        "@corvi/worker": "runs its bin for corvi machine join and leave"
-      },
       "external": ["effect"],
       "node": true
     },
@@ -97,13 +86,13 @@
         "@corvi/changes",
         "@corvi/repositories",
         "@corvi/terminals",
-        "@corvi/workers",
+        "@corvi/terminal-host",
         "@corvi/scripts-and-prompts",
         "@corvi/change-workflow",
         "@corvi/markdown",
         "@corvi/principles",
         "@corvi/agents",
-        "@corvi/workflows",
+        "@corvi/change-operations",
         "@corvi/client",
         "@corvi/github",
         "@corvi/jira",
@@ -118,8 +107,7 @@
       "runtime": {
         "@corvi/web": "serves its built bundle (apps/web/dist)",
         "@corvi/cli-and-mcp": "puts its bin on the panes' PATH",
-        "@corvi/desktop": "runs its installer (install.ts) to apply an update",
-        "@corvi/worker": "runs its bin to have this machine run another Corvi's sessions, or stop"
+        "@corvi/desktop": "runs its installer (install.ts) to apply an update"
       }
     },
     "@corvi/ui-terminal": {
@@ -191,16 +179,10 @@
       }
     },
     "@corvi/opencode-harness": {
-      "dependsOn": ["@corvi/agents", "@corvi/contracts"],
-      "runtime": {
-        "@corvi/opencode": "names opencode's Corvi extension (src/index.ts) for its state on another machine"
-      }
+      "dependsOn": ["@corvi/agents", "@corvi/contracts"]
     },
     "@corvi/antigravity-harness": {
-      "dependsOn": ["@corvi/agents"],
-      "runtime": {
-        "@corvi/antigravity": "names agy's Corvi plugin (plugin) for its state on another machine"
-      }
+      "dependsOn": ["@corvi/agents"]
     }
   }
 }

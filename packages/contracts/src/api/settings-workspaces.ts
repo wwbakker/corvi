@@ -33,8 +33,6 @@ export type RemoteAccessStatusDto = typeof RemoteAccessStatusSchema.Type;
 /** The settings page's read: the file as written, what is in effect, what is locked. */
 export const SettingsViewSchema = Schema.Struct({
   path: Schema.String,
-  /** What the server's machine calls itself. */
-  machineName: Schema.String,
   file: ConfigFile,
   effective: Resolved,
   /** Whether the external listener the config asks for is actually running. */

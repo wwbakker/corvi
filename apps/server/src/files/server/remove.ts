@@ -21,8 +21,8 @@ import {
   resolveEntry,
   type FileError,
 } from "./confine.ts";
-import { checkoutOf, type ResolvedRoot } from "./roots.ts";
-import { type Needs, gitError, surveyFolder, writable } from "./common.ts";
+import { checkoutOf, resolveRoot, type ResolvedRoot } from "./roots.ts";
+import { type Needs, gitError, surveyFolder } from "./common.ts";
 
 /** The most lost paths a deletion's question names; the rest are counted. */
 export const LOST_LIMIT = 20;
@@ -50,7 +50,8 @@ const assessEntry = (
   Needs
 > =>
   Effect.gen(function* () {
-    const root = yield* writable(ref);
+    const root = yield* resolveRoot(ref);
+    if (root.readOnly) return yield* badRequest(root.readOnly);
     const relative = yield* relativeInside(file);
     if (relative === "") return yield* badRequest("the folder itself is not deleted");
     const { target, inside, info } = yield* resolveEntry(root, relative);

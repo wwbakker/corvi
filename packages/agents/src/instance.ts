@@ -290,8 +290,7 @@ export type AwaitDecision =
  * 1. an explicit `turn` whose reply is on disk — a fact, not a wait — wins over an interrupted or
  *    lost window, so `await --turn n` retrieves an earlier reply while newer work continues;
  * 2. an in-flight turn with no live window is interrupted, labelled with the turn actually claimed;
- * 3. pending work whose start waits for a slot of its pool (`queuedAt`) keeps waiting, and pending
- *    work with no live window otherwise — closed, or gone with the machine or the terminal host
+ * 3. pending work with no live window — closed, or gone with the machine or the terminal host
  *    while the record still names it — is lost, labelled with the pending inbound the wait is
  *    stuck on;
  * 4. the default target (no `turn`) is ready when the latest inbound turn is settled — a parked
@@ -342,9 +341,6 @@ export const awaitDecisionOf = (
   // stored `window`: after a reboot or a host restart the record still names the old window, and a
   // window just opened is live before its id is written. The turn named is the pending inbound the
   // wait is stuck on.
-  // One that waits for a slot of its pool has no window yet, and will get one.
-  if (pending !== undefined && live.presence === "detached" && record.queuedAt !== undefined)
-    return undefined;
   if (pending !== undefined && live.presence === "detached") {
     return { status: "lost", turn: pending.number };
   }

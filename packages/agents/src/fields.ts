@@ -18,7 +18,6 @@ import type { SubagentProfile } from "./subagentProfile.ts";
 import { SUBAGENT_EFFORTS } from "./subagentProfile.ts";
 import type { HarnessProfile } from "./harnessProfileFile.ts";
 import { ChangePhase } from "@corvi/contracts/changes";
-import { BackendKind } from "@corvi/contracts/runners";
 import { HarnessProfileSectionMode, HarnessProfileSkillsMode } from "@corvi/contracts/harness-profiles";
 import { fieldSpecs, type FieldEntry, type FieldSpec } from "@corvi/markdown/fields";
 
@@ -121,27 +120,6 @@ const documented = {
       "Whether the profile is offered. Turned off, it leaves the create menu and the profile lists but still shadows the less specific files of its id.",
     input: { kind: "toggle" },
     defaultValue: "true",
-  },
-  pool: {
-    required: false,
-    about:
-      "The pool a subagent of this profile runs in, as <machine>/<pool>, or <machine> for its first. One the workspace may not use is refused.",
-    input: { kind: "text", note: "a machine's name, or <machine>/<pool>" },
-    defaultValue: "where the change's terminals run",
-  },
-  backend: {
-    required: false,
-    about:
-      "Where a subagent of this profile runs: directly on the machine (host) or in a container there (container). A container needs every checkout of the change to be a clone.",
-    input: { kind: "choice", choices: BackendKind.literals },
-    defaultValue: "where the change's terminals run",
-  },
-  container: {
-    required: false,
-    about:
-      "The container profile a container backend uses: a .container.md file, by its name, path or key. Naming one asks for a container.",
-    input: { kind: "text", note: "a container profile's name" },
-    defaultValue: "the change's, then Corvi's own Containerfile",
   },
   body: {
     required: false,

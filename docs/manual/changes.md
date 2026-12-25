@@ -60,7 +60,13 @@ which branch it uses.
 Where it lives:
 
 - **New worktree:** a separate checkout in the change directory. The source repository keeps its
-  own checkout, and Corvi owns the worktree: completing or cancelling the change removes it.
+  own checkout, and Corvi owns the worktree: completing or cancelling the change removes it. This is
+  what a new checkout is unless you choose otherwise.
+- **New clone:** a separate checkout in the change directory that is a whole repository of its own. It
+  shares no branches and no stash with the source repository, and has the source's remotes, so a push and
+  a pull request go where they always did. Corvi owns it: before completing or cancelling removes it, its
+  branches go into the source repository. A branch the source has commits of its own on, or has checked
+  out, is kept there as `corvi-kept/<branch>-<commit>`.
 - **In place:** the repository's own checkout, linked into the change directory for reading.
   Corvi never removes it; only the link goes.
 
@@ -128,7 +134,7 @@ rewritten to the destination without replacing unrelated path prefixes. Existing
 settings are left alone. Build outputs such as `target` and `node_modules` are not copied, and a
 copy failure does not make worktree creation fail.
 
-Anything a new worktree has to build or download first — dependencies, a browser, a binary — is a
+A new clone inherits the same. Anything a new checkout has to build or download first — dependencies, a browser, a binary — is a
 script with `onCreate: true` ([scripts and prompts](configuration.md#scripts-and-prompts)), which a
 repository carries in its `.corvi/`.
 

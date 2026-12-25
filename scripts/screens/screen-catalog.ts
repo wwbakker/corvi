@@ -376,25 +376,6 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
-    // The Machines page: a card per machine with its pools; the fixture has only its own.
-    name: "machines",
-    route: "/machines",
-    ready: ".machines-page",
-    setup: async (page: Page): Promise<void> => {
-      await page.waitForSelector(".machines-page .machine .pool");
-    },
-  },
-  {
-    // The dialog that adds one, once it knows what there is to add.
-    name: "machines-add",
-    route: "/machines",
-    ready: ".machines-page",
-    setup: async (page: Page): Promise<void> => {
-      await page.getByRole("button", { name: "Add a machine" }).click();
-      await page.waitForSelector(".add-machine-dialog .addable-machines");
-    },
-  },
-  {
     // The new-feedback dialog the page's "New" (and the sidebar's feedback icon) opens: the
     // entry's fields, the repositories behind "Edit…", and Cancel beside Add.
     name: "feedback-new",
@@ -680,31 +661,6 @@ export const SURFACES: readonly Surface[] = [
         .filter({ hasText: /^Appearance$/ })
         .click();
       await page.waitForSelector(".theme-choices");
-    },
-  },
-  {
-    // The machines and pools a scope uses, and whether in a container: the Runs on section of Settings.
-    name: "settings-runs-on",
-    route: "/settings",
-    ready: ".settings-tree",
-    setup: async (page: Page): Promise<void> => {
-      await page
-        .locator(".settings-tree .node")
-        .filter({ hasText: /^Runs on$/ })
-        .click();
-      await page.waitForSelector(".form .runs-on li");
-    },
-  },
-  {
-    // The new-terminal dialog, with where the terminal runs among its choices. Opened and left
-    // open: nothing is started, so the fixture has no window after it.
-    name: "change-new-terminal",
-    route: changeRoute("terminals"),
-    ready: ".change-tabs button.window-tab.new",
-    setup: async (page: Page): Promise<void> => {
-      await page.locator(".change-tabs button.window-tab.new").click();
-      await page.waitForSelector(".new-terminal-dialog[open]");
-      await page.waitForSelector("[aria-label='directly or in a container']");
     },
   },
 ];

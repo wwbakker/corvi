@@ -17,7 +17,6 @@ import { join } from "node:path";
 
 import type { HarnessImplementation } from "@corvi/agents/harnesses";
 import { firstMessageWord, pastable, shellWord } from "@corvi/agents/harnesses";
-import { antigravityStateAway } from "./away.ts";
 
 /** The effort levels `agy --effort` accepts. Like Claude's, Corvi's `off` and `minimal` are reported
  * on the profile and the flag is left out. */
@@ -87,8 +86,6 @@ export const antigravity: HarnessImplementation = {
   paneEnvironment: () => ({}),
   profileVariables: () => ({}),
   turns: "typed-into-pane",
-  stateOnMachine: (_env, home) => ({ paths: [join(home, ".gemini")], variables: {} }),
-  stateAway: (_env, home) => antigravityStateAway(home),
   transcripts: "none",
   globalExtension: {
     name: "antigravity",

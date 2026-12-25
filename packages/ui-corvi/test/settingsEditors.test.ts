@@ -67,7 +67,7 @@ test("a decision that is not this scope's own says so, and can be given back", (
   expect(inherited).toContain("Play a sound");
   expect(inherited).toContain("inherited");
   // Nothing to give back: the scope already inherits.
-  expect(inherited).not.toContain("use this machine");
+  expect(inherited).not.toContain("use Global");
 
   const own = renderToStaticMarkup(
     createElement(CheckField, {
@@ -77,7 +77,7 @@ test("a decision that is not this scope's own says so, and can be given back", (
       onChange: () => {},
     }),
   );
-  expect(own).toContain("use this machine");
+  expect(own).toContain("use Global");
 });
 
 test("a list the scope inherits says so, and an own one can be given back", () => {
@@ -85,13 +85,13 @@ test("a list the scope inherits says so, and an own one can be given back", () =
     createElement(ListEditor, {
       label: "Copied from the repository",
       values: [".idea"],
-      note: "inherited from this machine",
+      note: "inherited from Global",
       onChange: () => {},
     }),
   );
   expect(inherited).toContain('value=".idea"');
-  expect(inherited).toContain("inherited from this machine");
-  expect(inherited).not.toContain("use this machine");
+  expect(inherited).toContain("inherited from Global");
+  expect(inherited).not.toContain("use Global");
 
   const own = renderToStaticMarkup(
     createElement(ListEditor, {
@@ -102,7 +102,7 @@ test("a list the scope inherits says so, and an own one can be given back", () =
     }),
   );
   expect(own).toContain('value=".vscode"');
-  expect(own).toContain("use this machine");
+  expect(own).toContain("use Global");
 });
 
 test("the plan template is edited in the Markdown editor, named and explained", () => {

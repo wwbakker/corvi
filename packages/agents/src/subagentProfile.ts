@@ -18,7 +18,6 @@
 import { Result, Schema } from "effect";
 
 import { ChangePhase } from "@corvi/contracts/changes";
-import { readPlacementFields, type BackendKind } from "@corvi/contracts/runners";
 import { splitFrontmatter } from "@corvi/markdown/frontmatter";
 import { parseHarnessProfileFields, type HarnessProfileFields } from "./harnessProfileFields.ts";
 
@@ -41,14 +40,6 @@ export type SubagentProfile = HarnessProfileFields & {
   readonly phases?: readonly ChangePhase[];
   /** Whether it is offered at all; `enabled: false` turns it off without deleting it. */
   readonly enabled: boolean;
-  /** The pool a subagent of this profile runs in, over what the change says: `<machine>/<pool>`, or
-   * `<machine>` for its first. Absent means the change's. */
-  readonly pool?: string;
-  /** The backend a subagent of this profile runs on, over what the change says. Absent means the
-   * change's. */
-  readonly backend?: BackendKind;
-  /** The container profile a `container` backend uses, by name; naming one asks for a container. */
-  readonly container?: string;
   /** The initial prompt, rendered with the script and prompt placeholder facts when an instance is
    * created. */
   readonly body: string;
@@ -123,8 +114,6 @@ export const parseSubagentProfileFile = (
   const enabled = rawEnabled === undefined ? true : typeof rawEnabled === "boolean" ? rawEnabled : undefined;
   if (enabled === undefined) reasons.push("enabled: a boolean");
 
-  const placed = readPlacementFields(fields, reasons);
-
   if (reasons.length > 0 || Result.isFailure(parsed) || enabled === undefined) return invalid(...reasons);
 
   return Result.succeed({
@@ -132,7 +121,6 @@ export const parseSubagentProfileFile = (
     label,
     phases,
     enabled,
-    ...placed,
     body: split.body,
   });
 };

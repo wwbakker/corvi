@@ -14,7 +14,6 @@ import type { Prompt } from "./prompt.ts";
 import type { Script } from "./script.ts";
 import { PromptTarget, ScriptTarget } from "@corvi/contracts/scripts-and-prompts";
 import { ChangePhase } from "@corvi/contracts/changes";
-import { BackendKind } from "@corvi/contracts/runners";
 import { fieldSpecs, type FieldEntry, type FieldSpec } from "@corvi/markdown/fields";
 
 const phases: readonly string[] = ChangePhase.literals;
@@ -75,27 +74,6 @@ const scriptDocumented = {
     defaultValue: "false",
   },
   enabled: enabledEntry("script"),
-  pool: {
-    required: false,
-    about:
-      "Into a new window only: the pool it runs in, as <machine>/<pool>, or <machine> for its first. One the workspace may not use is refused.",
-    input: { kind: "text", note: "a machine's name, or <machine>/<pool>" },
-    defaultValue: "where the change's terminals run",
-  },
-  backend: {
-    required: false,
-    about:
-      "Into a new window only: run it directly on the machine (host) or in a container there (container). A container needs every checkout of the change to be a clone.",
-    input: { kind: "choice", choices: BackendKind.literals },
-    defaultValue: "where the change's terminals run",
-  },
-  container: {
-    required: false,
-    about:
-      "The container profile a container backend uses: a .container.md file, by its name, path or key. Naming one asks for a container.",
-    input: { kind: "text", note: "a container profile's name" },
-    defaultValue: "the change's, then Corvi's own Containerfile",
-  },
   body: {
     required: false,
     about: "The shell command: everything below the frontmatter.",

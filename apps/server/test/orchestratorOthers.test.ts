@@ -2,11 +2,10 @@
  * takes a slot, one that waits does not, one in another workspace never does; and an agent window
  * the server has heard nothing from is marked silent, which the restart grace counts as working. */
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { LOCAL_WORKER } from "@corvi/contracts/runners";
 import { mkdir, rm } from "node:fs/promises";
 
 import type { Change } from "@corvi/changes/record";
-import { closeLocalWorker, workerClient } from "@corvi/terminals/node/workers";
+import { closeHostClient, hostClient } from "@corvi/terminals/node/host-connection";
 
 import { changeDir, writeChange } from "../src/change/server/index.ts";
 import type { FeedbackEntryDto } from "@corvi/contracts/feedback";
@@ -32,7 +31,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await closeLocalWorker();
+  await closeHostClient();
   if (savedHostRuntime === undefined) delete process.env.CORVI_HOST_RUNTIME;
   else process.env.CORVI_HOST_RUNTIME = savedHostRuntime;
   await rm(tmp, { recursive: true, force: true });
@@ -60,9 +59,7 @@ const handChange = async (
   await run(writeChange(change));
   await newWindowRunningAsync(changeOwner(id), changeDir(change), "sleep 600", { agent: "pi" });
   const [window] = await listWindowsAsync(changeOwner(id));
-  const session = (await (await workerClient(LOCAL_WORKER)).list()).find(
-    (one) => one.id === window?.activePane,
-  );
+  const session = (await (await hostClient()).list()).find((one) => one.id === window?.activePane);
   return { session: session!.id, incarnation: session!.incarnation };
 };
 

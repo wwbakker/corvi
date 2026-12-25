@@ -1,6 +1,5 @@
 import { CHANGE_STATES, isFinished, type Change, type ChangeState } from "@corvi/changes/record";
 import { allowedTransition } from "@corvi/changes/rules";
-import type { RunnerTargetDto } from "@corvi/contracts/runners";
 import { InvalidChangeEdit } from "./errors.ts";
 
 /**
@@ -22,7 +21,6 @@ export function applyPatch(
     title?: string;
     userHarnessProfile?: string | null;
     subagentHarnessProfile?: string | null;
-    runner?: RunnerTargetDto | null;
   },
 ): Change {
   // `undefined` is "leave the phase alone"; every other value must be a phase, the empty string
@@ -69,13 +67,5 @@ export function applyPatch(
         : { title: undefined, titleEdited: undefined }),
     userHarnessProfile: harnessProfile(patch.userHarnessProfile, change.userHarnessProfile),
     subagentHarnessProfile: harnessProfile(patch.subagentHarnessProfile, change.subagentHarnessProfile),
-    // `undefined` leaves where the change runs alone; `null`, or a target that names nothing,
-    // stores nothing, so the workspace's answer applies again.
-    runner:
-      patch.runner === undefined
-        ? change.runner
-        : patch.runner === null || Object.keys(patch.runner).length === 0
-          ? undefined
-          : patch.runner,
   };
 }

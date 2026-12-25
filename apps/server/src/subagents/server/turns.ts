@@ -19,7 +19,6 @@ import {
   type SubagentAwaitStatusDto,
   type SubagentNextResponseDto,
   type SubagentAwaitResponseDto,
-  type SubagentSentDto,
 } from "@corvi/contracts/subagents";
 import { BadRequestError, NotFoundError } from "@corvi/contracts/errors";
 import { announce } from "../../capabilities/bus.ts";
@@ -29,7 +28,6 @@ import type { GlobalExtensionName } from "@corvi/agents/node";
 import { claimIsStale, deliverTyped, markSettled } from "./typed.ts";
 import { endedBySubagent, seenWindows, SubagentPresence, type Ended, type SeenWindow } from "./presence.ts";
 import { notify, subscribe } from "./waiters.ts";
-import { asOnHome } from "../../workers/server/homes.ts";
 import {
   now,
   viewInputOf,
@@ -39,11 +37,9 @@ import {
   currentExtensionProblems,
   reopenDetached,
   requireInstance,
-  type Reopened,
   type SubagentLauncher,
 } from "./instances.ts";
 import { recordEvent } from "../../event-log/server/record.ts";
-import { placesInQueue } from "../../pools/server/admit.ts";
 
 /** The longest an `await`/`next` parks before answering "nothing yet": the caller re-issues.
  * `SUBAGENT_LONG_POLL_SECONDS` keeps it under the client's own wait for a response.
@@ -55,8 +51,7 @@ const longPollMs = (): number =>
  * aside first, with a `continued` entry, so the new message is what the extension receives; this
  * is what the one-click Continue sends. A subagent whose window is gone (a reboot, a host restart)
  * is reopened to deliver it (`reopenDetached`); a reopen that fails leaves the message stored and
- * the send answered, and `await` then answers lost. With `queue`, a window whose pool is full is waited
- * for, and the answer says where. */
+ * the send answered, and `await` then answers lost. */
 export const sendToSubagent = (
   change: Change,
   id: string,
@@ -64,8 +59,7 @@ export const sendToSubagent = (
   from: "orchestrator" | "user",
   key?: string,
   launcher?: SubagentLauncher,
-  queue = false,
-): Effect.Effect<SubagentSentDto, NotFoundError | BadRequestError, SubagentPresence> =>
+): Effect.Effect<SubagentMessage, NotFoundError | BadRequestError, SubagentPresence> =>
   Effect.gen(function* () {
     const presence = yield* SubagentPresence;
     const instance = yield* requireInstance(change, id);
@@ -106,9 +100,9 @@ export const sendToSubagent = (
     ).pipe(Effect.mapError((error) => new BadRequestError({ message: error.message })));
     // A retried send changed nothing: it wakes, opens and delivers nothing either.
     if (replayed) return message;
-    const reopened: Reopened = !seen.read
-      ? "nothing"
-      : yield* reopenDetached(change, id, launcher, queue).pipe(
+    const reopened = !seen.read
+      ? false
+      : yield* reopenDetached(change, id, launcher).pipe(
           Effect.catch((failure) =>
             Effect.as(
               Effect.sync(() =>
@@ -116,7 +110,7 @@ export const sendToSubagent = (
                   `subagent ${id}: reopening to deliver message ${message.number} failed: ${failure.message}`,
                 ),
               ),
-              "nothing" as const,
+              false,
             ),
           ),
         );
@@ -125,8 +119,8 @@ export const sendToSubagent = (
     yield* notify(change.id, id, { kind: "inbound", id, message });
     yield* Effect.sync(() => announce("changes"));
     // A reopened typed harness starts on the message (`launchPrompt`); any other window is told.
-    if (reopened === "nothing") yield* deliverTyped(change, id);
-    return typeof reopened === "string" ? message : { ...message, queued: reopened.queued };
+    if (!reopened) yield* deliverTyped(change, id);
+    return message;
   });
 
 /** A settled subagent turn, relayed by the harness extension. Appends the reply — with `inReplyTo`
@@ -275,10 +269,7 @@ export const nextForSubagent = (
             if (claimed.status === "message") {
               return {
                 done: true as const,
-                result: {
-                  status: "message" as const,
-                  message: { ...claimed.message, body: asOnHome(change.id, claimed.message.body) },
-                },
+                result: { status: "message" as const, message: claimed.message },
               };
             }
             if (claimed.status === "interrupted") {
@@ -336,7 +327,6 @@ const statusOf = (
     ...(turnAt === undefined ? {} : { turnAt }),
     ...(pane === undefined ? {} : { pane }),
     ...(view.interrupted && ended !== undefined ? { windowEnded: ended } : {}),
-    ...(record.queuedAt === undefined || window.live !== undefined ? {} : { queuedAt: record.queuedAt }),
   };
 };
 
@@ -429,18 +419,6 @@ export const awaitReady = (
         subagents: statusesIn(snap),
       };
     };
-    /** A timeout's answer with where each one that waits for a slot stands. Asked only then: it reads
-     * the workspace's sessions, and an agent that hears its pool cannot move need not wait again. */
-    const withPlaces = (answer: SubagentAwaitResponseDto): Effect.Effect<SubagentAwaitResponseDto> =>
-      answer.status !== "timeout" || answer.subagents?.some((one) => one.queuedAt !== undefined) !== true
-        ? Effect.succeed(answer)
-        : Effect.map(placesInQueue, (placeOf) => ({
-            ...answer,
-            subagents: answer.subagents?.map((status) => {
-              const queued = placeOf({ kind: "subagent", change: change.id, id: status.id });
-              return queued === undefined ? status : { ...status, queued };
-            }),
-          }));
     /** A settled answer, with how every target stands once it settled. */
     const withStatus = (
       response: SubagentAwaitResponseDto,
@@ -533,7 +511,7 @@ export const awaitReady = (
         };
       }
       return timedOutIn(snap);
-    }).pipe(Effect.flatMap(withPlaces));
+    });
     if (horizonMs === 0) return yield* asItStands;
 
     const waits = targets.map(settleOne);

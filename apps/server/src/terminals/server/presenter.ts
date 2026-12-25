@@ -14,7 +14,7 @@ import { commandWindowPresenter } from "@corvi/terminals/presenter";
  */
 
 /** Shells: a window sitting at a prompt is idle, whatever the shell is called. */
-export const SHELLS: readonly string[] = ["zsh", "bash", "sh", "fish", "-zsh", "-bash"];
+const SHELLS = ["zsh", "bash", "sh", "fish", "-zsh", "-bash"];
 
 /** One window as the page sees it, plus the accounting the overview and the power control read:
  * `busy` (is anything running), which the page also reads to ask before Close, and the
@@ -115,7 +115,5 @@ export const presentWindow = (raw: RawWindow): PresentedWindow => {
     // (windows.ts), because the page does not know the change's root.
     ...(raw.where === undefined ? {} : { where: raw.where }),
     ...(raw.agentSessions === undefined ? {} : { agentSessions: raw.agentSessions }),
-    ...(raw.runner === undefined ? {} : { runner: raw.runner }),
-    ...(raw.unreachable === true ? { unreachable: true } : {}),
   };
 };

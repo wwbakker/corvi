@@ -17,7 +17,12 @@ import { captureErrors, testTempDir } from "./helpers.ts";
 const split = (config: ConfigFile, configDir: string): ConfigFile =>
   scriptsAndPrompts.run(
     config,
-    { configDir, changeRoots: [], workspacesDataDir: join(configDir, "none") },
+    {
+      configDir,
+      changeRoots: [],
+      workspacesDataDir: join(configDir, "none"),
+      stateDir: join(configDir, "none"),
+    },
     () => undefined,
   );
 

@@ -26,6 +26,18 @@ Git, worktrees, and changes are fundamental. GitHub is not. Keep Git semantics e
 than inventing a generic version-control framework. Do not create a universal provider API for
 unrelated issue, build, and agent operations.
 
+## Where to start reading
+
+| To understand | Read |
+| --- | --- |
+| A change: its record, its steps, what is done to it | `changes`, `change-workflow`, `change-operations` |
+| Its code | `repositories` |
+| Its terminals: the process, the screens, the pane | `terminal-host`, `terminals`, `ui-terminal` |
+| Its agents, and what they are given | `agents`, `integrations/<harness>`, `scripts-and-prompts` |
+| Outside systems | `integrations/*` |
+| The page, and the server behind it | `ui-corvi`, `ui-file-browser`, `client`, `apps/web`, `apps/server` |
+| What everything shares | `contracts`, `configuration`, `markdown`, `principles`, `shell` |
+
 ## Ownership
 
 | Owner | Owns | Does not own |
@@ -35,12 +47,13 @@ unrelated issue, build, and agent operations.
 | `principles` | A design principle's or decision's file (`summary`, `from` with `because`, an optional `context`), the graph of them (references across both types, reasons left out, cycles, the reading-order tree) and the Level 0 map | Where the files are read from, their editor, or the check script (`scripts/principles.ts`) |
 | `configuration` | Validated configuration snapshots, workspace selection, precedence and updates | Integration execution or a mutable singleton configuration object |
 | `changes` | Change invariants, persistence, archive location and reopening, plan/notes documents, shelves and associated metadata | Git commands, terminals, provider calls, HTTP or dashboard cards |
-| `repositories` | Repository facts, branches, worktree operations, safety assessment, diffs, commits and captured work (patches) | Corvi change-directory policy, persisted changes, GitHub calls or widgets |
-| `terminals` | The vocabulary shared by server and page (the CSI u sequences a terminal cannot encode, the command option names, the pure window presenters); the terminal host process; and the session bridge a page's socket drives (host connection, server screens, snapshots) | Agent conversation identity, change transitions or notifications policy |
+| `repositories` | Repository facts, branches, worktree and clone operations, safety assessment, diffs, commits and captured work (patches) | Corvi change-directory policy, persisted changes, GitHub calls or widgets |
+| `terminal-host` | The process that owns the ptys and outlives the server, its wire protocol, and the server's end of its socket (start, adopt, drive) | Windows, changes, agents, screens; any other workspace package |
+| `terminals` | The vocabulary shared by server and page (the CSI u sequences a terminal cannot encode, the command option names, the pure window presenters), and the session bridge a page's socket drives (host connection, server screens, snapshots) | Agent conversation identity, change transitions or notifications policy |
 | `agents` | Corvi-facing session identity, supported capabilities, prompts, status, the transcripts port and the layer over every harness's store (each store, and where its harness keeps its sessions, is that harness's own); and the harness contract (`@corvi/agents/harnesses`) the implementations in `integrations/<harness>/harness` fulfil; it names no harness (`bun run boundaries` checks it) | A provider's SDK types or the assumption that every agent is a terminal |
 | `scripts-and-prompts` | Script and prompt files and their vocabularies, scope precedence, placeholder rendering, delivery to terminal sessions | Terminal/session mechanics, change lifecycle, HTTP handlers or JSX |
 | `change-workflow` | A change's own workflow (its step graph, pointer and history), workflow templates and workflow steps: parsing, the one validator, the moves and edits, the agent's guide text, and scope discovery of the files | Phases, launching or messaging agents, HTTP, or the canvas |
-| `workflows` | Create/provision/complete/cancel, multi-repository operations, overview aggregation and script and prompt orchestration | Vendor CLI/HTTP encoding, storage primitives, JSX or HTTP responses |
+| `change-operations` | Create/provision/complete/cancel, multi-repository operations, overview aggregation and script and prompt orchestration | Vendor CLI/HTTP encoding, storage primitives, JSX or HTTP responses |
 | `integrations/*` | External authentication, transport, decoding and provider-specific operations | Change lifecycle policy, HTTP handlers for Corvi, or rendering cards |
 | `client` | Named network operations, decoding, cancellation and transport failures | Backend implementation imports or application startup |
 | `ui-corvi` | The Corvi UI in the page: the app shell, the change pages, dashboard, settings, wizard, workflow, editors and the integrations' client halves; the page's stylesheet and the host contract the desktop app implements; a slot for the change's terminal | The terminal pane (it declares the slot; the app fills it), the bundle, fonts and the HTML |
@@ -62,16 +75,17 @@ contracts -> Effect schema/data utilities only
 configuration -> contracts
 changes -> contracts
 repositories -> contracts
-terminals -> contracts, configuration, markdown
+terminal-host -> nothing
+terminals -> contracts, configuration, terminal-host
 agents -> contracts, markdown
 scripts-and-prompts -> contracts, markdown, terminals
 change-workflow -> contracts, markdown
 shell -> contracts
-workflows -> contracts, configuration, changes, repositories, terminals, agents
-integrations/* -> contracts, configuration, shell, relevant capability APIs, workflows/ports
+change-operations -> contracts, configuration, changes, repositories, terminals, agents
+integrations/* -> contracts, configuration, shell, relevant capability APIs, change-operations/ports
 integrations/<harness>/harness -> agents, contracts
 client -> contracts
-apps/server -> workflows, capabilities, integrations, contracts, client
+apps/server -> change-operations, capabilities, integrations, contracts, client
 ui-* -> contracts, client, its own capability's browser entrypoints, React
 apps/web -> client, contracts, changes, terminals, scripts-and-prompts, agents, change-workflow, markdown, ui-*
 apps/desktop -> web's public host contract, contracts, configuration
@@ -94,10 +108,10 @@ flowchart LR
     desktop["@corvi/desktop"]
     server["@corvi/server"]
     web["@corvi/web"]
-    worker["@corvi/worker"]
   end
   subgraph packages["Capabilities"]
     agents["@corvi/agents"]
+    change_operations["@corvi/change-operations"]
     change_workflow["@corvi/change-workflow"]
     changes["@corvi/changes"]
     client["@corvi/client"]
@@ -108,13 +122,12 @@ flowchart LR
     repositories["@corvi/repositories"]
     scripts_and_prompts["@corvi/scripts-and-prompts"]
     shell["@corvi/shell"]
+    terminal_host["@corvi/terminal-host"]
     terminals["@corvi/terminals"]
     test_support["@corvi/test-support"]
     ui_corvi["@corvi/ui-corvi"]
     ui_file_browser["@corvi/ui-file-browser"]
     ui_terminal["@corvi/ui-terminal"]
-    workers["@corvi/workers"]
-    workflows["@corvi/workflows"]
   end
   subgraph integrations["Integrations"]
     antigravity["@corvi/antigravity"]
@@ -137,6 +150,7 @@ flowchart LR
   desktop --> web
   server --> antigravity_harness
   server --> azure_devops
+  server --> change_operations
   server --> change_workflow
   server --> claude_harness
   server --> client
@@ -145,10 +159,8 @@ flowchart LR
   server --> pi_harness
   server --> principles
   server --> scripts_and_prompts
-  server --> workflows
   web --> ui_corvi
   web --> ui_terminal
-  worker --> workers
   antigravity --> agents
   antigravity_harness --> agents
   azure_devops --> configuration
@@ -164,6 +176,9 @@ flowchart LR
   pi_harness --> agents
   agents --> contracts
   agents --> markdown
+  change_operations --> agents
+  change_operations --> changes
+  change_operations --> repositories
   change_workflow --> contracts
   change_workflow --> markdown
   changes --> contracts
@@ -172,11 +187,12 @@ flowchart LR
   contracts --> test_support
   principles --> markdown
   repositories --> contracts
+  scripts_and_prompts --> markdown
   scripts_and_prompts --> terminals
   shell --> contracts
+  terminal_host --> test_support
   terminals --> configuration
-  terminals --> markdown
-  terminals --> workers
+  terminals --> terminal_host
   ui_corvi --> agents
   ui_corvi --> change_workflow
   ui_corvi --> changes
@@ -186,10 +202,6 @@ flowchart LR
   ui_corvi --> ui_file_browser
   ui_file_browser --> test_support
   ui_terminal --> terminals
-  workers --> test_support
-  workflows --> agents
-  workflows --> changes
-  workflows --> repositories
   integration_tests --> antigravity
   integration_tests --> claude
   integration_tests --> cli_and_mcp
@@ -197,25 +209,19 @@ flowchart LR
   integration_tests --> opencode
   integration_tests --> pi
   integration_tests --> server
-  integration_tests --> worker
-  cli_and_mcp -. "runs its bin for corvi machine join and leave" .-> worker
   desktop -. "the Linux launcher runs bin/corvi" .-> cli_and_mcp
   desktop -. "starts the server process (apps/server/src/server.ts)" .-> server
   server -. "puts its bin on the panes' PATH" .-> cli_and_mcp
   server -. "runs its installer (install.ts) to apply an update" .-> desktop
   server -. "serves its built bundle (apps/web/dist)" .-> web
-  server -. "runs its bin to have this machine run another Corvi's sessions, or stop" .-> worker
-  worker -. "names its bin as where a session on this machine finds corvi" .-> cli_and_mcp
-  antigravity_harness -. "names agy's Corvi plugin (plugin) for its state on another machine" .-> antigravity
   claude_harness -. "points Claude Code at the plugin directory" .-> claude
-  opencode_harness -. "names opencode's Corvi extension (src/index.ts) for its state on another machine" .-> opencode
   pi_harness -. "adds pi's Corvi extension (src) to every generated agent directory" .-> pi
 ```
 
 <!-- graph:end -->
 
 `shell` is the subprocess capability: any layer that runs a CLI may depend on it (repositories,
-terminals, agents, workflows, `integrations/*`, `apps/server`). The provider's environment,
+terminals, agents, change-operations, `integrations/*`, `apps/server`). The provider's environment,
 limits and tracing stay with the host that constructs the Node implementation.
 
 The browser application is built ahead of time into `apps/web/dist`, which `apps/server` serves
@@ -230,11 +236,11 @@ adapter entrypoint (`src/node/`). The checked graph records an application's rig
 Effect platform services. Do not
 create a catch-all `core`, `common`, or `utils` workspace to bypass ownership.
 
-**Provider inversion:** when a workflow needs a provider-independent operation such as inspecting
-or merging a pull request, define the narrow port under `workflows/ports`. An integration implements
-that port; the server supplies its Layer. A port entrypoint must not load workflow implementations.
-Workflows never import a concrete integration. Agent-provider ports belong to `agents`, not to a
-second agent model in workflows.
+**Provider inversion:** when a change operation needs a provider-independent operation such as inspecting
+or merging a pull request, define the narrow port under `change-operations/ports`. An integration implements
+that port; the server supplies its Layer. A port entrypoint must not load the operations' implementations.
+`change-operations` never imports a concrete integration. Agent-provider ports belong to `agents`, not to a
+second agent model in `change-operations`.
 
 An integration may depend on another integration's public capability when it genuinely builds on
 that behavior. Record the specific edge in the checked graph and obtain approval; never introduce

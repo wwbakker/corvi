@@ -9,17 +9,15 @@ import { BadRequestError } from "@corvi/contracts/errors";
 
 import {
   SubagentCreateRequestSchema,
-  SubagentOpenRequestSchema,
   SubagentSendRequestSchema,
   SubagentTurnRequestSchema,
 } from "@corvi/contracts/subagents";
-import { bodyAs, guard, json, optionalBodyAs, withChange } from "../capabilities/web.ts";
+import { bodyAs, guard, json, withChange } from "../capabilities/web.ts";
 import { changeOwner } from "../terminals/server/index.ts";
 import { paneScreen, screenLinesOf } from "../terminals/server/pane-screen.ts";
 import type { Change } from "@corvi/changes/record";
 import type { RouteRunOptions } from "../capabilities/effect/run.ts";
 import { SubagentPresence, SubagentPresenceLive } from "./server/presence.ts";
-import { whileAwaiting } from "../pools/server/awaiting.ts";
 import { profilesFor } from "./server/run.ts";
 import {
   closeSubagent,
@@ -87,19 +85,9 @@ export const subagentsRoutes = guard({
   // subscriptions and re-check loop at once rather than at the horizon.
   "/api/changes/:id/subagents/await": {
     GET: (req) =>
-      withSubagents(
-        req.params.id,
-        (change) =>
-          Effect.map(
-            // The pane whose agent waits, when one does: parked here, it holds no active slot.
-            whileAwaiting(
-              req.headers.get("x-corvi-session") ?? undefined,
-              awaitReady(change, awaitInputOf(req.url)),
-            ),
-            json,
-          ),
-        { signal: req.signal },
-      ),
+      withSubagents(req.params.id, (change) => Effect.map(awaitReady(change, awaitInputOf(req.url)), json), {
+        signal: req.signal,
+      }),
   },
 
   "/api/changes/:id/subagents/:subagent": {
@@ -109,12 +97,7 @@ export const subagentsRoutes = guard({
 
   "/api/changes/:id/subagents/:subagent/open": {
     POST: (req) =>
-      withSubagents(req.params.id, (change) =>
-        Effect.gen(function* () {
-          const body = yield* optionalBodyAs(req, SubagentOpenRequestSchema);
-          return json(yield* openSubagent(change, req.params.subagent, undefined, body?.queue === true));
-        }),
-      ),
+      withSubagents(req.params.id, (change) => Effect.map(openSubagent(change, req.params.subagent), json)),
   },
 
   "/api/changes/:id/subagents/:subagent/close": {
@@ -146,8 +129,6 @@ export const subagentsRoutes = guard({
             body.text,
             body.from ?? "orchestrator",
             key,
-            undefined,
-            body.queue === true,
           );
           return json(message, 201);
         }),

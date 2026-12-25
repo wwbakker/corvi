@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { withoutPaneVariables } from "@corvi/test-support/isolation";
-import { HARNESS_PROGRAMS } from "@corvi/test-support/server";
 import { pidAlive, testTempDir } from "@corvi/test-support/temp";
 
 const REPO = join(import.meta.dir, "..", "..", "..");
@@ -105,32 +104,6 @@ test("--seed copies a folder's files into the default workspace before the serve
     if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
     await sandbox.exited;
     await rm(from, { recursive: true, force: true });
-  }
-}, 120_000);
-
-test("--stand-in-runtime shows two built images, one its profile builds and one none does", async () => {
-  // The list asks each agent program for its version: stand-ins, never this machine's own.
-  const agents = await testTempDir("sandbox-agents");
-  for (const program of HARNESS_PROGRAMS)
-    await writeFile(join(agents, program), "#!/bin/sh\necho 1.0.0\n", { mode: 0o755 });
-  const { sandbox, root, url } = await startSandbox(["--empty", "--stand-in-runtime"], {
-    PATH: `${agents}:${process.env.PATH ?? ""}`,
-  });
-  try {
-    // A read starts nothing; asked, the worker starts with the stand-in and lists what it "built".
-    expect((await (await fetch(`${url}/api/container-images`)).json()).stopped).toBe(true);
-    const listed = (await (await fetch(`${url}/api/container-images`, { method: "POST" })).json()) as {
-      images: { profiles: { label: string }[] }[];
-    };
-    expect(listed.images.map((image) => image.profiles.map((one) => one.label))).toEqual([
-      ["Sandbox tools"],
-      [],
-    ]);
-  } finally {
-    await rm(agents, { recursive: true, force: true });
-    await stopSandbox(root);
-    if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
-    await sandbox.exited;
   }
 }, 120_000);
 

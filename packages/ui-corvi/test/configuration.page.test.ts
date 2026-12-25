@@ -682,26 +682,6 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "a new container profile starts as a Containerfile that reads, documented beside it",
-  async () => {
-    const { page, files } = await openConfiguration();
-    await configRow(page, "default").click();
-    await menu(page, "default", "New container profile");
-    const field = page.locator(".configuration-tree .fb-name-field input");
-    await field.fill("node.container.md");
-    await field.press("Enter");
-    await until(async () => files.text(HOME, "node.container.md") !== undefined, true, budget(10_000));
-    expect(files.text(HOME, "node.container.md")).toBe("---\nlabel: new\n---\nFROM node:24-bookworm-slim\n");
-    // Its fields are documented beside the editor.
-    await configRow(page, "default/node.container.md").click();
-    const docs = page.getByLabel("container profile file documentation");
-    await docs.waitFor({ timeout: budget(10_000) });
-    expect(await docs.innerText()).toContain("Their values are given above, on this page");
-  },
-  60_000,
-);
-
-test.skipIf(!usable)(
   "a rename that other files name asks whether to rewrite them, and moves as answered",
   async () => {
     const { page, files } = await openConfiguration();

@@ -4,8 +4,8 @@ import { join } from "node:path";
 
 import type { HostStatusDto } from "@corvi/contracts/api";
 
-import { ensureHost, type HostClient } from "@corvi/workers/node/host-client";
-import { hostBuildId } from "@corvi/workers/node/host-identity";
+import { ensureHost, type HostClient } from "@corvi/terminal-host/node/host-client";
+import { hostBuildId } from "@corvi/terminal-host/node/host-identity";
 import { startTestServer, stopTestServer, testTempDir, waitFor } from "./helpers.ts";
 
 /**

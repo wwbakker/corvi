@@ -1,5 +1,4 @@
 import { afterAll, expect, test } from "bun:test";
-import { LOCAL_WORKER } from "@corvi/contracts/runners";
 import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -18,7 +17,7 @@ import { runCreateScriptsFor, runPromptFor, runScriptFor } from "../src/scripts-
 import { convertFeedback } from "../src/feedback/server/convert.ts";
 import { createFeedback } from "../src/feedback/server/store.ts";
 import type { Change } from "@corvi/changes/record";
-import { closeLocalWorker, workerClient } from "@corvi/terminals/node/workers";
+import { closeHostClient, hostClient } from "@corvi/terminals/node/host-connection";
 import * as registry from "../src/terminals/server/registry.ts";
 import { setStatus } from "../src/terminals/server/status.ts";
 import { endedRunsAsync, listWindowsAsync, setupRunsAsync } from "../src/terminals/server/window-reads.ts";
@@ -87,7 +86,7 @@ const change: Change = {
 await mkdir(join(process.env.CORVI_ROOT ?? "", change.id), { recursive: true });
 
 afterAll(async () => {
-  await closeLocalWorker();
+  await closeHostClient();
   await rm(own, { recursive: true, force: true });
   restoreEnv();
 });
@@ -155,9 +154,7 @@ test("a prompt for the window you are on pastes into the agent there, unsubmitte
     changeOwner(agented.id),
     join(process.env.CORVI_ROOT ?? own, agented.id),
   );
-  const hostSession = (await (await workerClient(LOCAL_WORKER)).list()).find(
-    (entry) => entry.id === session.id,
-  );
+  const hostSession = (await (await hostClient()).list()).find((entry) => entry.id === session.id);
   expect(hostSession).toBeDefined();
   setStatus(session.id, hostSession!.incarnation, {
     state: "working",
@@ -326,7 +323,7 @@ test("two runs arriving together on a windowless change open one window", async 
   expect(windows).toHaveLength(1);
   expect(first.window?.id).toBe(windows[0]?.id);
   expect(second.window?.id).toBe(windows[0]?.id);
-  const sessions = (await (await workerClient(LOCAL_WORKER)).list()).filter(
+  const sessions = (await (await hostClient()).list()).filter(
     (entry) => entry.metadata?.change === racing.id && entry.alive,
   );
   expect(sessions).toHaveLength(1);
@@ -337,9 +334,7 @@ test("an agent-target prompt uses a running host agent window", async () => {
     changeOwner(change.id),
     join(process.env.CORVI_ROOT ?? own, change.id),
   );
-  const hostSession = (await (await workerClient(LOCAL_WORKER)).list()).find(
-    (entry) => entry.id === session.id,
-  );
+  const hostSession = (await (await hostClient()).list()).find((entry) => entry.id === session.id);
   expect(hostSession).toBeDefined();
   setStatus(session.id, hostSession!.incarnation, {
     state: "working",

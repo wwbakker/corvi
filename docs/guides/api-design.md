@@ -73,7 +73,7 @@ as "nothing exists" or "safe to remove". Make the distinction explicit.
 ## Application and network APIs
 
 A route is a transport adapter: decode, invoke an application operation, map its result/errors,
-encode. Business orchestration belongs in workflows and is callable without HTTP.
+encode. Business orchestration belongs in `change-operations` and is callable without HTTP.
 
 The client exposes named, typed operations such as `client.changes.complete(input)`. Input and
 response types come from the endpoint contract, not `api<T>(arbitraryPath)`. Test that the server

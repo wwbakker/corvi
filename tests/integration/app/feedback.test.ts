@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { LOCAL_WORKER } from "@corvi/contracts/runners";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -225,8 +224,7 @@ test("agent submission auto-fills change, repositories, harness, agent and sessi
     saveWindows(ownerKey(changeOwner(sourceChange.id)), [
       {
         id: "win-1",
-        worker: LOCAL_WORKER,
-        backend: "host",
+        kind: "host",
         panes: ["sess-42"],
         activePane: "sess-42",
         harness: "agy-default",
@@ -261,14 +259,7 @@ test("agent submission auto-fills change, repositories, harness, agent and sessi
     expect(entry.metadata.workspace).toBe("work");
     expect(entry.metadata.changeId).toBe("PROJ-SRC");
     expect(entry.metadata.repositories).toEqual([
-      {
-        path: repo,
-        location: "new",
-        kind: "clone",
-        branch: { kind: "change" },
-        base: "main",
-        target: "main",
-      },
+      { path: repo, location: "new", branch: { kind: "change" }, base: "main", target: "main" },
     ]);
     expect(entry.metadata.harness).toBe("agy-default");
     expect(entry.metadata.agent).toBe("agy");

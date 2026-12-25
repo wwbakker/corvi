@@ -18,8 +18,8 @@ import {
   startTestServer,
   stopTestServer,
 } from "../../helpers.ts";
-import { ensureHost } from "@corvi/workers/node/host-client";
-import { hostBuildId } from "@corvi/workers/node/host-identity";
+import { ensureHost } from "@corvi/terminal-host/node/host-client";
+import { hostBuildId } from "@corvi/terminal-host/node/host-identity";
 
 /**
  * The terminal's user-facing invariants, through a real browser. These are the seams the recent

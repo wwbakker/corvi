@@ -18,7 +18,6 @@ import { writeField } from "@corvi/markdown/fields";
 import type { Decoration, FileEntry, FileTemplate } from "@corvi/ui-file-browser/browser";
 import {
   BoltIcon,
-  ContainerIcon,
   DecisionIcon,
   HarnessIcon,
   PlanIcon,
@@ -90,7 +89,6 @@ const TYPE_ICONS: Readonly<Record<ConfigFileType, (props: { title: string }) => 
   prompt: BoltIcon,
   harness: HarnessIcon,
   subagent: SubagentsIcon,
-  container: ContainerIcon,
   step: PlanIcon,
   workflow: WorkflowIcon,
   principle: PrincipleIcon,

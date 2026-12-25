@@ -52,9 +52,8 @@ export const CheckoutLocation = Schema.Literals(["new", "original"]);
 export type CheckoutLocation = typeof CheckoutLocation.Type;
 
 /** What a checkout Corvi owns (`new`) is: a worktree linked to the source repository, sharing its
- * refs and objects, or a clone of it that is a whole repository on its own and so can live on
- * another machine. Absent is a worktree, which is all there was before clones. It says nothing
- * about an `original` checkout. */
+ * refs and objects, or a clone of it that is a whole repository on its own. Absent is a worktree,
+ * the default. It says nothing about an `original` checkout. */
 export const CheckoutKind = Schema.Literals(["worktree", "clone"]);
 export type CheckoutKind = typeof CheckoutKind.Type;
 

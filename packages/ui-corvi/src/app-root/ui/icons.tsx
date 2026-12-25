@@ -300,26 +300,6 @@ export function BoltIcon({ title }: { title: string }): JSX.Element {
   );
 }
 
-/** A container profile: a box, what a session's container is made from. */
-export function ContainerIcon({ title }: { title: string }): JSX.Element {
-  return (
-    <svg
-      {...size}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      role="img"
-      aria-label={title}
-    >
-      <title>{title}</title>
-      <path d="M8 1.8 13.5 4.8v6.4L8 14.2 2.5 11.2V4.8z" />
-      <path d="M2.5 4.8 8 7.8l5.5-3M8 7.8v6.4" />
-    </svg>
-  );
-}
-
 /** A skill: a sparkle, what an agent can do that it was taught. */
 export function SkillIcon({ title }: { title: string }): JSX.Element {
   return (
@@ -442,27 +422,6 @@ export function EventsIcon({ title }: { title: string }): JSX.Element {
       <path d="M3.5 2v12" />
       <path d="M3.5 4h.01M3.5 8h.01M3.5 12h.01" strokeWidth="3.2" />
       <path d="M7 4h6.5M7 8h4.5M7 12h6.5" />
-    </svg>
-  );
-}
-
-/** Machines, in a rack, each with its light. */
-export function MachinesIcon({ title }: { title: string }): JSX.Element {
-  return (
-    <svg
-      {...size}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      role="img"
-      aria-label={title}
-    >
-      <title>{title}</title>
-      <rect x="2" y="2.5" width="12" height="4.5" rx="1" />
-      <rect x="2" y="9" width="12" height="4.5" rx="1" />
-      <path d="M4.8 4.75h.01M4.8 11.25h.01" strokeWidth="2.2" />
     </svg>
   );
 }

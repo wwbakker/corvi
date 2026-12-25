@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { LOCAL_WORKER } from "@corvi/contracts/runners";
 import { captureErrors } from "@corvi/test-support/console";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -856,8 +855,7 @@ test("the registry's sweep of gone changes leaves an orchestrator's window alone
   const key = ownerKey(orchestratorOwner("sweep"));
   const record = {
     id: "w-orchestrator",
-    worker: LOCAL_WORKER,
-    backend: "host" as const,
+    kind: "host" as const,
     panes: ["w-orchestrator"],
     activePane: "w-orchestrator",
     active: true,

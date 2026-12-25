@@ -1,4 +1,3 @@
-import { runnerBadge } from "../runner.ts";
 import {
   type JSX,
   useEffect,
@@ -302,8 +301,6 @@ export function WindowTabs({
           const w = item.window;
           const classes = ["window-tab"];
           if (w.active && terminals) classes.push("current");
-          if (w.unreachable === true) classes.push("unreachable");
-          const badge = runnerBadge(w);
           classes.push(...dragClasses(drag, at));
           return (
             <button
@@ -313,11 +310,7 @@ export function WindowTabs({
               data-window-id={w.id}
               disabled={disabled}
               className={classes.join(" ")}
-              title={
-                w.unreachable === true
-                  ? `${w.detail}\nIts machine cannot be reached: what it holds is unknown, not gone.`
-                  : w.detail
-              }
+              title={w.detail}
               // Focus is what a mousedown moves, and a terminal you cannot type in after clicking
               // a tab is useless; the drag rides the same mousedown (see startDrag).
               onMouseDown={(e) => startDrag(e, at)}
@@ -328,11 +321,6 @@ export function WindowTabs({
                 {w.icon === "agent" ? <AgentIcon title={w.label} /> : <TerminalIcon title={w.label} />}
               </span>
               <span className="label">{w.label}</span>
-              {badge !== undefined && (
-                <span className="runner" title={`runs on ${badge}`}>
-                  {badge}
-                </span>
-              )}
               {/* Not for the window you are looking at: you see its output already. */}
               {w.activity && !(w.active && terminals) && <span className="bell" title="new output" />}
             </button>

@@ -1,6 +1,6 @@
 # @corvi/change-workflow
 
-Not `@corvi/workflows`, which creates, provisions and completes changes.
+Not `@corvi/change-operations`, which creates, provisions and completes changes.
 
 ## Owns
 

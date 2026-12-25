@@ -144,21 +144,6 @@ change's own copy, never to the template it came from. 'workflow off' sets it as
 works by hand — it keeps its place and history — and 'workflow on' picks it up again.`,
   },
   { name: "workspace", title: "configured local and remote workspaces" },
-  {
-    name: "machine",
-    title: "where a change's terminals, scripts and subagents can run",
-    notes: `Work runs in a pool of a machine: this one ("local"), or another that was added. A script run and
-a subagent are placed with --on <machine>/<pool> (or <machine>, for its first pool), and with
---backend host|container and --container <profile>, over what the change and the workspace say. What
-cannot run where it was asked is refused, never run elsewhere: a workspace uses only its own pools.
-A container is an environment, not a sandbox: the agent in it has the change's files and your login.
-A pool may limit how many sessions work and are open at once, whatever workspace they are for. When it
-is full, or its machine is away, 'script run' (of a script that starts a window) and 'subagent create',
-'send' and 'open' say that the work waits; it starts by itself, oldest first. 'machine list' shows the pools and their queues.
-'corvi machine join <address> <code>' adds the machine it is run on to another Corvi: that one's Machines page
-shows the command. 'corvi machine join' alone starts it again with this shell's PATH, and 'corvi machine leave'
-ends it.`,
-  },
   { name: "setup", title: "the reusable workflow template and workflow step files" },
   { name: "events", title: "what happened: agents, terminals, changes, workflows, questions and feedback" },
   { name: "feedback", title: "issues, improvements and ideas for this workspace" },

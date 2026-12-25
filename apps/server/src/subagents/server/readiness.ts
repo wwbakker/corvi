@@ -67,12 +67,6 @@ export const harnessStartProblem = (
   });
 };
 
-/** Why a subagent on `harness` cannot be started on a worker of another machine that does not have
- * its program: what a start there is refused with. */
-export const programMissingOn = (harness: HarnessImplementation, worker: string): string =>
-  `cannot start an ${harness.id} subagent: \`${harness.program}\` is not on the PATH of the machine "${worker}". ` +
-  "Install it on that machine, or put its directory on the PATH the machine was added with";
-
 /** Why a subagent on `harness` cannot be started in a pane whose PATH is `path`: its program is
  * not on it. Undefined when it is. */
 export const harnessProgramProblem = (

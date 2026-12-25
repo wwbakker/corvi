@@ -14,7 +14,6 @@ import { ChangeId } from "@corvi/contracts/changes";
 import type { Change } from "../../app-root/api.ts";
 import type { TerminalWindow } from "../../domain/terminal.ts";
 import type { CorviClient } from "@corvi/client";
-import type { RunnerChoicesDto } from "@corvi/contracts/runners";
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
 import { completeBrowserUrl, type BrowserTabDto } from "@corvi/contracts/browser";
 import { ago } from "../../domain/time.ts";
@@ -27,8 +26,6 @@ import {
 } from "./resumeSession.ts";
 import { getPref, setPref } from "../../app-root/prefs.ts";
 import { offMark, offeredHarnessProfiles } from "../../harnesses/offered.ts";
-import { isOpenHere } from "../../machines/here.ts";
-import { environmentOptions, poolOptions, runnerOfOptions, type RunnerOption } from "../runner.ts";
 
 type Kind = "shell" | "harness" | "web";
 
@@ -42,43 +39,6 @@ const LAST_KIND = "corvi:new-terminal-kind";
 const LAST_DIR = "corvi:new-terminal-dir";
 const LAST_HARNESS = "corvi:new-terminal-harness";
 const LAST_URL = "corvi:new-terminal-url";
-
-/** One of the choices of where the terminal runs; nothing where there is nothing to choose. */
-function RunnerSelect({
-  title,
-  label,
-  options,
-  value,
-  disabled,
-  onChange,
-}: {
-  readonly title: string;
-  readonly label: string;
-  readonly options: readonly RunnerOption[];
-  readonly value: string;
-  readonly disabled: boolean;
-  readonly onChange: (value: string) => void;
-}): JSX.Element | null {
-  if (options.length === 0) return null;
-  return (
-    <label>
-      <span>{title}</span>
-      <select
-        aria-label={label}
-        value={value}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value} disabled={option.unavailable !== undefined}>
-            {option.label}
-            {option.unavailable === undefined ? "" : ` — ${option.unavailable}`}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
 
 export function NewTerminalDialog({
   open,
@@ -129,24 +89,6 @@ export function NewTerminalDialog({
   const [userDefault, setUserDefault] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  /** Where the window can be asked to run, once the server says; and what was picked, which is not
-   * remembered: a window somewhere else than the change says is this window's own exception. */
-  const [choices, setChoices] = useState<RunnerChoicesDto>();
-  const [pool, setPool] = useState("");
-  const [environment, setEnvironment] = useState("");
-
-  useEffect(() => {
-    if (!open) return;
-    const asking = new AbortController();
-    setPool("");
-    setEnvironment("");
-    client.terminals
-      .runnerChoices(ChangeId.make(change.id), { signal: asking.signal })
-      .then((choices) => !asking.signal.aborted && setChoices(choices))
-      // Without the choices a window still opens, where the change says.
-      .catch(() => !asking.signal.aborted && setChoices(undefined));
-    return () => asking.abort();
-  }, [open, change.id, client]);
 
   useEffect(() => {
     const element = dialog.current;
@@ -348,24 +290,17 @@ export function NewTerminalDialog({
       // (the server's sentinel), or one checkout's absolute path. Always sent explicitly, so the
       // same label cannot mean two things for a shell and a harness.
       const target = directory === "current" ? "current" : directory === "" ? "change" : directory;
-      // A resumed session runs where it ran: its state is there.
-      const runner = resuming === null ? runnerOfOptions(pool, environment) : undefined;
       const created =
         wanted === "shell"
           ? await client.terminals.windowAction(ChangeId.make(change.id), {
               action: "new",
               directory: target,
-              ...(runner === undefined ? {} : { runner }),
             })
           : (
               await client.harnessProfiles.openWindow(
                 ChangeId.make(change.id),
                 resuming === null
-                  ? {
-                      harnessProfile: chosen === "" ? userDefault : chosen,
-                      directory: target,
-                      ...(runner === undefined ? {} : { runner }),
-                    }
+                  ? { harnessProfile: chosen === "" ? userDefault : chosen, directory: target }
                   : {
                       harnessProfile: chosen === "" ? userDefault : chosen,
                       directory: resuming.cwd,
@@ -565,30 +500,6 @@ export function NewTerminalDialog({
                 ))}
               </select>
             </label>
-            {choices !== undefined && (
-              <>
-                <RunnerSelect
-                  title="Runs on"
-                  label="machine the terminal runs on"
-                  options={poolOptions(choices, isOpenHere())}
-                  value={kind === "harness" && resume !== null ? "" : pool}
-                  disabled={kind === "harness" && resume !== null}
-                  onChange={(next) => {
-                    setPool(next);
-                    // The other machine may run no containers.
-                    setEnvironment("");
-                  }}
-                />
-                <RunnerSelect
-                  title="Directly or in a container"
-                  label="directly or in a container"
-                  options={environmentOptions(choices, pool)}
-                  value={kind === "harness" && resume !== null ? "" : environment}
-                  disabled={kind === "harness" && resume !== null}
-                  onChange={setEnvironment}
-                />
-              </>
-            )}
             <label>
               <span>Harness profile</span>
               <select

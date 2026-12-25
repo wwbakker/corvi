@@ -25,7 +25,7 @@ import {
   type LifecycleOutcome,
   type LifecycleReason,
   type OutstandingPullRequest,
-} from "@corvi/workflows/lifecycle";
+} from "@corvi/change-operations/lifecycle";
 import {
   BadRequestError,
   DecodeError,

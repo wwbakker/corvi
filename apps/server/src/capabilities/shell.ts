@@ -10,7 +10,7 @@
  * from the `Workspace` tag at run time; outside a request it adds nothing.
  */
 import { homedir } from "node:os";
-import { Effect } from "effect";
+import type { Effect } from "effect";
 
 import { CliError } from "@corvi/contracts/errors";
 import type { Workspace as WorkspaceConfig } from "@corvi/configuration/config";
@@ -20,7 +20,6 @@ import { makeNodeShell, type TraceEntry } from "@corvi/shell/node";
 import { childEnv } from "./env.ts";
 import { settingsOf } from "../workspace/server/workspaces.ts";
 import { env } from "@corvi/configuration/node";
-import { remotePlaceOf, runOnHome, type RemotePlace } from "../workers/server/homes.ts";
 
 export type { ShellResult };
 
@@ -55,21 +54,6 @@ export const envOf = (workspace: WorkspaceConfig | undefined): Record<string, st
   return Object.fromEntries(Object.entries(entries).map(([key, value]) => [key, expand(value)]));
 };
 
-/** A command in a clone that is on a worker of another machine runs there (`../workers/server/homes.ts`). */
-const onHome = (cmd: readonly string[], place: RemotePlace): Effect.Effect<ShellResult, CliError> =>
-  Effect.tryPromise({
-    try: () =>
-      runOnHome(place, cmd).then(({ exitCode, stdout, stderr }) => ({ code: exitCode, stdout, stderr })),
-    catch: (cause) =>
-      new CliError({
-        message: `${cmd[0] ?? "the command"} could not run where the checkout is: ${cause instanceof Error ? cause.message : String(cause)}`,
-        tool: cmd[0] ?? "",
-        command: cmd.join(" "),
-        stderr: "",
-        exitCode: 1,
-      }),
-  });
-
 /** One CLI call with the environment given explicitly, instead of read from the request
  * scope. This is what the Shell capability's live layer runs, so integration code depends on
  * the service and the `Workspace` tag. `limits` is the caller's own bound, when it named one. */
@@ -78,12 +62,7 @@ export const shWithEnv = (
   cwd: string | undefined,
   variables: Record<string, string>,
   limits: ShellLimits | undefined,
-): Effect.Effect<ShellResult, CliError> => {
-  // A command in a clone that is on a worker of another machine runs there, with that machine's
-  // environment: the workspace's variables are this machine's.
-  const place = remotePlaceOf(cwd);
-  return place === undefined ? nodeShell.run(cmd, { cwd, env: variables, ...limits }) : onHome(cmd, place);
-};
+): Effect.Effect<ShellResult, CliError> => nodeShell.run(cmd, { cwd, env: variables, ...limits });
 
 /** One CLI call, bounded by the shared semaphore: non-zero exit codes are a successful
  * `ShellResult` — callers branch on `code`; the `CliError` channel is only for a timeout.
@@ -95,7 +74,9 @@ export const shWithEnv = (
  * With no Shell in context the call runs the node shell directly, exactly as before, so
  * startup and cache code keep working with none. The tag is read, not required, so this stays
  * runnable where no workspace exists. */
-export const sh = withShell((cmd, cwd, workspace, limits) => shWithEnv(cmd, cwd, envOf(workspace), limits));
+export const sh = withShell((cmd, cwd, workspace, limits) =>
+  nodeShell.run(cmd, { cwd, env: envOf(workspace), ...limits }),
+);
 
 /** Run and throw on failure, for actions where the user should see what broke: the `CliError`
  * carries the command's stderr. */

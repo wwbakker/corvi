@@ -1,12 +1,11 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
-import { LOCAL_WORKER } from "@corvi/contracts/runners";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { captureErrors } from "@corvi/test-support/console";
 import { testTempDir } from "@corvi/test-support/temp";
 import { waitFor, writeOnceQuiet } from "@corvi/test-support/wait";
-import { workerClient, closeLocalWorker } from "../src/node/server/workers.ts";
-import { SessionNotFoundError } from "@corvi/workers/node/host-client";
+import { hostClient, closeHostClient } from "../src/node/server/host-connection.ts";
+import { SessionNotFoundError } from "@corvi/terminal-host/node/host-client";
 import {
   closeAttachments,
   flushScreens,
@@ -46,7 +45,7 @@ const dir = await testTempDir("hub");
 process.env.XDG_STATE_HOME = join(dir, "state");
 // The host connection is one per process, and in a single-process run an earlier file may have
 // left one open on its own state directory: drop it, so this file's host is this file's.
-await closeLocalWorker();
+await closeHostClient();
 
 type SnapshotFrame = { readonly data: string; readonly offset: number };
 type Collector = {
@@ -78,8 +77,7 @@ const shells = new Map<string, string>();
 const openSession = (
   change: string,
   size: { readonly cols: number; readonly rows: number },
-): ReturnType<typeof openHostSession> =>
-  openHostSession(LOCAL_WORKER, shells.get(change)!, size, () => false);
+): ReturnType<typeof openHostSession> => openHostSession(shells.get(change)!, size, () => false);
 
 /** The change's shell, opened explicitly on the host, and a page's session on it: a page attaches
  * to a session that exists, and only an explicit open creates one. */
@@ -89,9 +87,7 @@ const openShell = async (
   command: readonly string[] = ["sh", "-i"],
 ): Promise<Awaited<ReturnType<typeof openSession>>> => {
   const id = `${change.toLowerCase()}-shell`;
-  await (
-    await workerClient(LOCAL_WORKER)
-  ).open(id, { cwd: dir, command: [...command], ...size, metadata: { change } });
+  await (await hostClient()).open(id, { cwd: dir, command: [...command], ...size, metadata: { change } });
   shells.set(change, id);
   return openSession(change, size);
 };
@@ -105,7 +101,7 @@ const screenOf = (collector: Collector): string => collector.snapshots.map((fram
 
 /** The host's emitted byte offset for a session (monotonic). */
 const lastSeq = async (sessionId: string): Promise<number> =>
-  (await (await workerClient(LOCAL_WORKER)).list()).find((entry) => entry.id === sessionId)?.lastSeq ?? 0;
+  (await (await hostClient()).list()).find((entry) => entry.id === sessionId)?.lastSeq ?? 0;
 
 /** Write a command once the shell's prompt has settled, then wait until the host has emitted the
  * command's echo *and* its output: the echo is `command.length` bytes, so waiting past it plus the
@@ -126,7 +122,7 @@ afterEach(() => {
 });
 
 afterAll(async () => {
-  await closeLocalWorker();
+  await closeHostClient();
   await rm(dir, { recursive: true, force: true });
   restoreEnv();
 });
@@ -212,7 +208,7 @@ test("a flood of binary output is parsed whole, with a bounded backlog and nothi
 test("an attach retried on a new connection moves the hub there whole, unpaused", async () => {
   const id = "hub-retry-shell";
   const size = { cols: 80, rows: 24 };
-  const first = await workerClient(LOCAL_WORKER);
+  const first = await hostClient();
   await first.open(id, {
     cwd: dir,
     command: ["sh", "-c", "yes 0123456789abcdef | head -c 3000000; read wait"],
@@ -226,9 +222,7 @@ test("an attach retried on a new connection moves the hub there whole, unpaused"
     while (!first.isClosed()) await Bun.sleep(1); // the poll's step
     throw new Error("the host connection closed");
   };
-  await expect(openHostSession(LOCAL_WORKER, id, size, () => false)).rejects.toThrow(
-    "the host connection closed",
-  );
+  await expect(openHostSession(id, size, () => false)).rejects.toThrow("the host connection closed");
   const hub = [...hubs.values()].find((candidate) => candidate.id === id)!;
   // The sweep leaves a hub alone while a page attaches: here, the retry comes before it looks.
   hub.attachingPage = true;
@@ -241,7 +235,7 @@ test("an attach retried on a new connection moves the hub there whole, unpaused"
       if (behind === undefined) onApplied?.();
       else if (onApplied !== undefined) behind.push(onApplied);
     });
-  const retried = openHostSession(LOCAL_WORKER, id, size, () => false);
+  const retried = openHostSession(id, size, () => false);
   await waitFor("the hub to pause the connection", async () => hub.unapplied > PAUSE_UNAPPLIED_BYTES);
   // What was read before the pause is still on its way through the parser.
   await hub.screen.whenApplied(hub.received);
@@ -251,7 +245,7 @@ test("an attach retried on a new connection moves the hub there whole, unpaused"
 
   // The attach's own reply waits behind the replay, so it answers only once the connection is read.
   await retried;
-  const second = await workerClient(LOCAL_WORKER);
+  const second = await hostClient();
   expect(second).not.toBe(first);
   expect((await second.list()).some((entry) => entry.id === id && entry.alive)).toBe(true);
 
@@ -268,7 +262,7 @@ test("an attach retried on a new connection moves the hub there whole, unpaused"
 
 test("a screen for a session the host does not have ends at once, instead of waiting forever", async () => {
   // As after the host was replaced: the window still names the session, the host has never seen it.
-  const session = { worker: LOCAL_WORKER, id: "hub-missing-shell", incarnation: 1, alive: true };
+  const session = { id: "hub-missing-shell", incarnation: 1, alive: true };
   await expect(readScreen(session, 0, () => false)).rejects.toBeInstanceOf(SessionNotFoundError);
   expect(hubs.has(`${session.id}#${session.incarnation}`)).toBe(false);
 }, 30_000);
@@ -283,7 +277,7 @@ test("detaching never kills the shell or the screen, and re-attaching resumes fr
   session.kill(); // detach, not kill
   // The screen belongs to the session: the host listener stays while it exists.
   expect(hubStats().attached).toBe(1);
-  const alive = (await (await workerClient(LOCAL_WORKER)).list()).filter(
+  const alive = (await (await hostClient()).list()).filter(
     (entry) => entry.metadata?.change === "HUB-2" && entry.alive,
   );
   expect(alive).toHaveLength(1);
@@ -336,7 +330,7 @@ test("a superseded page is detached; the session's real end is still exit", asyn
   expect(hubStats().subscribers).toBe(1);
 
   // The session really ending is final for the page attached now.
-  const client = await workerClient(LOCAL_WORKER);
+  const client = await hostClient();
   await client.kill(second.sessionId);
   await waitFor("the exit", async () => two.stops.length > 0, 25_000);
   expect(two.stops).toEqual(["exit"]);
@@ -409,7 +403,7 @@ test("a hub whose host connection closed is reaped and its page told the session
 
   // The host process is gone, its socket closed. The hub cannot be fed again; the sweep must not
   // leave it warm forever, and the page must hear that the session ended rather than hang.
-  await closeLocalWorker();
+  await closeHostClient();
   await waitFor("the hub to be reaped", async () => hubStats().hubs === 0, 15_000);
   expect(page.stops).toEqual(["exit"]);
 }, 60_000);
@@ -492,10 +486,8 @@ const read = async (
   session: { sessionId: string; incarnation: number },
   scrollback = 0,
 ): Promise<ScreenText | undefined> => {
-  const info = (await (await workerClient(LOCAL_WORKER)).list()).find(
-    (entry) => entry.id === session.sessionId,
-  )!;
-  return readScreen({ ...info, worker: LOCAL_WORKER }, scrollback, () => false);
+  const info = (await (await hostClient()).list()).find((entry) => entry.id === session.sessionId)!;
+  return readScreen(info, scrollback, () => false);
 };
 
 test("a read answers the rows as drawn, with the scrollback asked for, and leaves the page attached", async () => {
@@ -580,10 +572,10 @@ test("a hub that lost its host is not read as an ended session", async () => {
   ]);
   await hubOf(session);
   // Only the connection goes; the host and its shell live on.
-  const client = await workerClient(LOCAL_WORKER);
+  const client = await hostClient();
   client.close();
   await waitFor("the hub to be reaped", async () => hubStats().hubs === 0, 15_000);
-  await (await workerClient(LOCAL_WORKER)).write(session.sessionId, "\r");
+  await (await hostClient()).write(session.sessionId, "\r");
   await waitFor(
     "the later output",
     async () => (await read(session))?.screen.includes("AFTER") === true,

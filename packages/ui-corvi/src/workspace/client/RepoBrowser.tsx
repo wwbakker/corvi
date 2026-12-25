@@ -19,7 +19,7 @@ import { RecentRepositories, useRecentRepositories } from "./RecentRepositories.
  * numbered, and Alt with its number adds it from anywhere in the browser, so the strip is as
  * keyboard-driven as the tree under it. */
 /** The kind the checkout picker's option names. */
-const kindOf = (option: string): "clone" | "worktree" => (option === "worktree" ? "worktree" : "clone");
+const kindOf = (option: string): "clone" | "worktree" => (option === "clone" ? "clone" : "worktree");
 
 export function RepoBrowser({
   selected,
@@ -130,7 +130,7 @@ export function RepoBrowser({
                         Checkout
                         <span
                           className="info"
-                          title="where this repository's checkout lives: a new clone in the change directory, which is a whole repository of its own; a new worktree there, which shares the repository's branches; or the repository's own checkout, used in place"
+                          title="where this repository's checkout lives: a new worktree in the change directory, which shares the repository's branches; a new clone there, which is a whole repository of its own; or the repository's own checkout, used in place"
                         >
                           ⓘ
                         </span>
@@ -150,8 +150,8 @@ export function RepoBrowser({
                           })
                         }
                       >
-                        <option value="clone">New clone</option>
                         <option value="worktree">New worktree</option>
+                        <option value="clone">New clone</option>
                         <option value="original">In place</option>
                       </select>
                     </label>

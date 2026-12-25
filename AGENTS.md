@@ -38,7 +38,7 @@ Comments and tests are evidence of behavior; they do not override these guides.
 
 - Cross-package imports use declared dependencies and explicit public exports, including types.
   No relative imports into another package's source, wildcard internal exports, or package cycles.
-- Capabilities own coherent domains; workflows compose them. Storage does not launch agents,
+- Capabilities own coherent domains; `change-operations` composes them. Storage does not launch agents,
   Git adapters do not render cards, and UI components do not construct backend commands.
 - Imports do not read configuration, load integrations, start processes, or initialize mutable
   application state. Layers and application entrypoints own construction and cleanup.

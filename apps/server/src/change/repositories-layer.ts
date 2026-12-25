@@ -7,16 +7,15 @@ import { Effect, Layer, Option } from "effect";
 import { AbsolutePath } from "@corvi/contracts/paths";
 import { Workspace } from "@corvi/contracts/workspace";
 import {
-  CheckoutError,
   Repositories,
   layer as repositoriesCapabilityLayer,
+  type CheckoutError,
   type ExistingBranch,
   type RemovalAssessment,
 } from "@corvi/repositories";
 import { Command, CommandError, gitLayer, nodeCommand } from "@corvi/repositories/node";
 import { Shell } from "@corvi/shell";
 import { workspaceById } from "../workspace/server/index.ts";
-import { bringHomeOf, remotePlaceOf, runOnHome } from "../workers/server/homes.ts";
 
 /** Git commands through the app's `Shell` when one is in context (tests script it, hosts may
  * provide it) and through the direct spawner otherwise. */
@@ -27,20 +26,7 @@ const shellCommandLayer: Layer.Layer<Command> = Layer.effect(
     const workspace = yield* Effect.serviceOption(Workspace);
     return {
       run: (input) => {
-        if (Option.isNone(shell)) {
-          // A clone on a worker of another machine: git runs where the files are.
-          const place = remotePlaceOf(input.cwd);
-          if (place === undefined) return nodeCommand.run(input);
-          return Effect.tryPromise({
-            try: () => runOnHome(place, [input.program, ...input.args]),
-            catch: (cause) =>
-              new CommandError({
-                program: input.program,
-                message: cause instanceof Error ? cause.message : String(cause),
-                cause,
-              }),
-          });
-        }
+        if (Option.isNone(shell)) return nodeCommand.run(input);
         const run = shell.value.run([input.program, ...input.args], { cwd: input.cwd });
         const withWorkspace = Effect.provideService(
           run,
@@ -62,34 +48,8 @@ const shellCommandLayer: Layer.Layer<Command> = Layer.effect(
   }),
 );
 
-/** A clone is removed from this machine, where its branches are put into the repository it came
- * from. One that is on a worker of another machine comes back first, whole: the server's own copy
- * is older, and removing that one would lose what was committed there. A worker that cannot be
- * reached fails the removal, with what to do. */
-const cloneHomeFirst: Layer.Layer<Repositories, never, Repositories> = Layer.effect(
-  Repositories,
-  Effect.map(Repositories, (repositories) => ({
-    ...repositories,
-    removeClone: (input) => {
-      const place = remotePlaceOf(input.clone);
-      if (place === undefined) return repositories.removeClone(input);
-      return Effect.tryPromise({
-        try: () => bringHomeOf(place.changeId),
-        catch: (cause) =>
-          new CheckoutError({
-            operation: "remove-worktree",
-            directory: input.clone,
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause,
-          }),
-      }).pipe(Effect.flatMap(() => repositories.removeClone(input)));
-    },
-  })),
-);
-
 /** The repositories capability over the real Git adapter, whose commands honour the `Shell` seam. */
-export const repositoriesOverShell: Layer.Layer<Repositories> = cloneHomeFirst.pipe(
-  Layer.provide(repositoriesCapabilityLayer),
+export const repositoriesOverShell: Layer.Layer<Repositories> = repositoriesCapabilityLayer.pipe(
   Layer.provide(gitLayer),
   Layer.provide(shellCommandLayer),
 );

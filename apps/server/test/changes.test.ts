@@ -1,5 +1,4 @@
 import { runtimeCache } from "../src/capabilities/runtime.ts";
-import { LOCAL_WORKER } from "@corvi/contracts/runners";
 import { runtimeConfig } from "../src/workspace/server/index.ts";
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { lstat, mkdir, readlink, rm, realpath, symlink, writeFile } from "node:fs/promises";
@@ -545,8 +544,7 @@ test("hostRaw carries agent only for live agent panes", async () => {
   const { hostRaw } = await import("../src/terminals/server/window-reads.ts");
   const record = {
     id: "w-1",
-    worker: LOCAL_WORKER,
-    backend: "host" as const,
+    kind: "host" as const,
     panes: ["w-1"],
     activePane: "w-1",
     label: "Antigravity",

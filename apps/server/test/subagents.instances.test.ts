@@ -3,7 +3,6 @@
  * so most of these run without a host or a harness; one test opens a real host session to pin
  * discovery, presentation and close. */
 import { beforeAll, afterAll, expect, test } from "bun:test";
-import { LOCAL_WORKER } from "@corvi/contracts/runners";
 import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { join } from "node:path";
@@ -26,7 +25,7 @@ import {
   sendToSubagent,
   awaitReady,
 } from "../src/subagents/server/turns.ts";
-import { closeLocalWorker, workerClient } from "@corvi/terminals/node/workers";
+import { closeHostClient, hostClient } from "@corvi/terminals/node/host-connection";
 import { liveSubagents, newSubagentWindow } from "../src/terminals/server/index.ts";
 import { applyStatus, setStatus } from "../src/terminals/server/status.ts";
 import { listWindowsAsync } from "../src/terminals/server/window-reads.ts";
@@ -116,7 +115,7 @@ beforeAll(async () => {
 afterAll(async () => {
   // The host is the test file's only one; shutting it down kills every subagent session it owns
   // and leaves no process behind.
-  await closeLocalWorker();
+  await closeHostClient();
   restoreEnv();
   await rm(tmp, { recursive: true, force: true });
 });
@@ -224,35 +223,6 @@ test("create refuses a profile that is not offered in the change's phase", async
   await expect(
     run(createSubagent(change, { profile: "workspace:phase-only" }, fakeLauncher)),
   ).rejects.toThrow(/not offered in Implementation/);
-});
-
-test("a profile's container: is the profile that file sees, stored by its key; one it cannot see is refused", async () => {
-  await mkdir(join(workspaceDir(), "subagents"), { recursive: true });
-  await mkdir(join(workspaceDir(), "containers"), { recursive: true });
-  await writeFile(
-    join(workspaceDir(), "containers", "node.container.md"),
-    "---\nlabel: Node\nimage: node:24\n---\n",
-  );
-  await writeFile(
-    join(workspaceDir(), "subagents", "in-node.subagent.md"),
-    "---\nlabel: In node\nharness: pi\ncontainer: node\n---\nDo it.\n",
-  );
-  await writeFile(
-    join(workspaceDir(), "subagents", "in-nowhere.subagent.md"),
-    "---\nlabel: In nowhere\nharness: pi\ncontainer: nowhere\n---\nDo it.\n",
-  );
-  const created = await run(createSubagent(change, { profile: "workspace:in-node" }, fakeLauncher));
-  expect((await run(readInstance(changeDir(change), created.id)))!.runner?.container).toBe(
-    "workspace:containers/node",
-  );
-  await expect(
-    run(createSubagent(change, { profile: "workspace:in-nowhere" }, fakeLauncher)),
-  ).rejects.toThrow(/no container profile "nowhere"/);
-  // A caller that says where it runs replaces the profile's word, which is then not read.
-  const onHost = await run(
-    createSubagent(change, { profile: "workspace:in-nowhere", runner: { backend: "host" } }, fakeLauncher),
-  );
-  expect((await run(readInstance(changeDir(change), onHost.id)))!.runner?.backend).toBe("host");
 });
 
 test("create refuses a profile that is turned off", async () => {
@@ -828,9 +798,7 @@ test("closing and reopening a subagent resumes the same pinned harness session",
   const reread = (await run(readInstance(changeDir(own), created.id)))!;
   expect(subagentLaunch(changeDir(own), reread)).toEqual(launch);
   const entry = (await Effect.runPromise(liveSubagents(changeOwner(own.id)))).get(created.id);
-  const session = (await (await workerClient(LOCAL_WORKER)).list()).find(
-    (candidate) => candidate.id === entry?.window,
-  );
+  const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry?.window);
   expect(session?.cwd).toBe(instanceDir(changeDir(own), created.id));
   expect(session?.metadata?.subagentId).toBe(created.id);
 }, 30_000);
@@ -869,9 +837,7 @@ test("a subagent on a host session is discovered, presented, relays, and closes"
   const live = await Effect.runPromise(liveSubagents(changeOwner(own.id)));
   const entry = live.get(created.id);
   expect(entry).toBeDefined();
-  const session = (await (await workerClient(LOCAL_WORKER)).list()).find(
-    (candidate) => candidate.id === entry?.window,
-  );
+  const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry?.window);
   expect(session?.alive).toBe(true);
   expect(session?.metadata?.subagentId).toBe(created.id);
   expect(session?.metadata?.change).toBe(own.id);
@@ -928,9 +894,7 @@ test("await times out, never ready, while a claimed turn's reporter is still wai
       await run(nextForSubagent(own, created.id));
       const entry = (await Effect.runPromise(liveSubagents(changeOwner(own.id)))).get(created.id);
       expect(entry).toBeDefined();
-      const session = (await (await workerClient(LOCAL_WORKER)).list()).find(
-        (candidate) => candidate.id === entry?.window,
-      );
+      const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry?.window);
       expect(session).toBeDefined();
       // The reporter's status is pinned to `waiting` while the claimed turn is still running.
       setStatus(entry!.window, session!.incarnation, {
@@ -963,9 +927,7 @@ test("a turn whose pane has long been waiting without a reply is named overdue b
     await withEnv({ CORVI_SUBAGENT_POLL_MS: "60", CORVI_REPLY_OVERDUE_MS: "0" }, async () => {
       await run(nextForSubagent(own, created.id)); // claim #1
       const entry = (await Effect.runPromise(liveSubagents(changeOwner(own.id)))).get(created.id);
-      const session = (await (await workerClient(LOCAL_WORKER)).list()).find(
-        (candidate) => candidate.id === entry?.window,
-      );
+      const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry?.window);
       expect(session).toBeDefined();
       const setWaiting = (at: string): void =>
         setStatus(entry!.window, session!.incarnation, { state: "waiting", name: "claude", at });
@@ -1122,9 +1084,7 @@ test("an antigravity subagent starts on its first message and has the rest typed
 
   // While its reporter says working, a new message waits for the turn to settle.
   const entry = (await Effect.runPromise(liveSubagents(changeOwner(own.id)))).get(created.id)!;
-  const session = (await (await workerClient(LOCAL_WORKER)).list()).find(
-    (candidate) => candidate.id === entry.window,
-  )!;
+  const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry.window)!;
   setStatus(entry.window, session.incarnation, {
     state: "working",
     name: "antigravity",
@@ -1191,9 +1151,7 @@ const sessionOf = async (
   id: string,
 ): Promise<{ readonly window: string; readonly incarnation: number }> => {
   const entry = (await Effect.runPromise(liveSubagents(changeOwner(own.id)))).get(id)!;
-  const session = (await (await workerClient(LOCAL_WORKER)).list()).find(
-    (candidate) => candidate.id === entry.window,
-  )!;
+  const session = (await (await hostClient()).list()).find((candidate) => candidate.id === entry.window)!;
   return { window: entry.window, incarnation: session.incarnation };
 };
 

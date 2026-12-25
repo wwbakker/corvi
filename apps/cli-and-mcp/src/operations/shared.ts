@@ -5,51 +5,9 @@ import { Schema } from "effect";
 import { ClientError } from "@corvi/client";
 import type { ConfigFileType } from "@corvi/contracts/config-files";
 import { ChangeId } from "@corvi/contracts/changes";
-import type { QueuedInDto } from "@corvi/contracts/pools";
-import { BackendKind, type RunnerTargetDto } from "@corvi/contracts/runners";
 
 import { CliFailure, EXIT } from "../errors.ts";
 import { operation, type AnyOperation, type OperationContext, type Outcome, type Surface } from "./types.ts";
-
-/** Where a window an operation starts is asked to run, over what its file, the change and the
- * settings say. Each is optional: one left out is answered by the level above. */
-export const placementParameters = {
-  backend: Schema.optionalKey(BackendKind).annotate({
-    description: "run it directly on the machine (host) or in a container there (container)",
-  }),
-  container: Schema.optionalKey(Schema.NonEmptyString).annotate({
-    description:
-      "the container profile to run it in: a .container.md file, by its name, path or key; asks for a container",
-  }),
-  on: Schema.optionalKey(Schema.NonEmptyString).annotate({
-    description:
-      "the pool to run it in: <machine>/<pool>, or <machine> for its first (default: the change's, then the first its workspace may use)",
-  }),
-};
-
-/** The target those parameters name, or undefined when none was given. */
-export const runnerOf = (params: {
-  readonly backend?: BackendKind;
-  readonly container?: string;
-  readonly on?: string;
-}): RunnerTargetDto | undefined => {
-  const target: RunnerTargetDto = {
-    ...(params.on === undefined ? {} : { pool: params.on }),
-    ...(params.backend === undefined ? {} : { backend: params.backend }),
-    ...(params.container === undefined ? {} : { container: params.container }),
-  };
-  return Object.keys(target).length === 0 ? undefined : target;
-};
-
-/** What a caller is told when its work waits: `waits for a slot of the pool "mbp/heavy" (number 2 in its queue)`. */
-export const queuedText = (queued: QueuedInDto): string =>
-  `waits for a slot of the pool "${queued.pool}" (${queued.position === 1 ? "next" : `number ${queued.position}`} in its queue); ${
-    queued.stuck === true
-      ? "every place in it is taken and nothing in it works, so it does not start by itself: close a subagent that is done, or ask the user to start it on the Machines page"
-      : queued.problem !== undefined
-        ? `it starts by itself when it can: ${queued.problem}`
-        : "it starts by itself"
-  }`;
 
 /** A successful outcome. */
 export const done = (value: unknown, human: string, exitCode: number = EXIT.ok): Outcome => ({

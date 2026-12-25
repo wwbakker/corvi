@@ -1,6 +1,5 @@
 /** Wire schemas shared by the server routes and the browser client. */
 import { Schema } from "effect";
-import { RunnerTarget } from "../runners.ts";
 
 import {
   BranchPlan,
@@ -70,9 +69,6 @@ export const CheckoutSpecSchema = Schema.Struct({
   branch: BranchPlan,
   base: Schema.optional(Schema.String),
   target: Schema.optional(Schema.String),
-  /** The worker the checkout lives on now, by id, when that is not the server's own machine: its
-   * *home*. Sessions that use it run there, and the server's copy is the last one handed over. */
-  home: Schema.optional(Schema.String),
 });
 export type CheckoutSpecDto = typeof CheckoutSpecSchema.Type;
 
@@ -111,9 +107,6 @@ export const ChangeWireSchema = Schema.Struct({
    * discovery key. Absent means the workspace default, then the global default, then the built-in
    * `pi`. */
   subagentHarnessProfile: Schema.optional(Schema.String),
-  /** Where this change's terminals run, over the workspace's and the global setting: a worker and
-   * a backend, field by field. Absent means what the workspace says. */
-  runner: Schema.optional(RunnerTarget),
   /** The record format's version. A record without it is read as the current shape; a record
    * from a newer Corvi is read best-effort and never written. */
   formatVersion: Schema.optional(Schema.Number),

@@ -120,7 +120,6 @@ bun run sandbox:server                              # one change; prints its URL
 bun run sandbox:server --agents working,done,input  # and a window per agent state
 bun run sandbox:server --seed docs                  # and the default workspace holding docs/'s files
 bun run sandbox:server --json                       # for a script: one line, {"url":"…","root":"…"}
-bun run sandbox:server --stand-in-runtime           # containers by the stand-in, never this machine's; built images seeded
 bun run sandbox:server --stop <root>                # end it, from anywhere
 ```
 
@@ -241,8 +240,8 @@ overflowed, which element had focus, and what the page logged.
   An install alone is no proof: `tests/integration/app/node-runtime.test.ts` runs a terminal under
   Node and under Electron's Node, in CI on Linux x64 and Apple silicon. Intel Macs are not supported.
 - CI's macOS job also runs what only macOS proves: `apps/server/test/fileApiCase.test.ts`, whose renames by
-  case alone need a case-insensitive file system (on Linux, a tmpfs mounted with `casefold`), the Claude plugin's process lookups, which ask `ps`
-  there and read `/proc` on Linux, and a remote worker: checkouts packed by macOS's own `tar`, and a server and a worker as two processes.
+  case alone need a case-insensitive file system (on Linux, a tmpfs mounted with `casefold`), and the Claude plugin's process lookups, which ask `ps`
+  there and read `/proc` on Linux.
 - Before moving to another Electron version, run `bun run electron:check` with the candidate's binary.
   It checks the canvas font xterm's WebGL renderer builds, which no headless test sees.
 - The terminals under test run `/bin/bash`; `CORVI_TEST_SHELL=/bin/zsh` tries another.
@@ -283,15 +282,6 @@ to a process you did not start. Do not stop or automate the user's installed app
   puts a stand-in for every harness program the machine lacks on its PATH. Both are in the server's
   helpers (`apps/server/test/helpers.ts`).
 - A test server is spawned with `--corvi-test-run=${testRun()}`. Normal servers have no such marker.
-- A test run never finds the machine's container runtime (`isolateContainers`); a test that opens a
-  container session names the stand-in (`@corvi/test-support/container-runtime`). Two files ask a real
-  runtime, and touch only images and containers they made: `packages/workers/test/container.test.ts`
-  opens one session in `docker` or `podman` when either answers, and `realRuntime.test.ts` beside it
-  is opt-in (`CORVI_REAL_RUNTIME_TEST=podman`, or `docker`):
-  `CORVI_REAL_RUNTIME_TEST=podman bun run test unit packages/workers/test/realRuntime.test.ts packages/workers/test/container.test.ts`
-- One machine cannot show a server's path leaking to a worker, since the path is there too. A worker in a
-  container with the checkout mounted and a home of its own can: `podman run --network host
-  --userns=keep-id -v "$PWD:/opt/corvi:ro" …`, paired to a `bun run sandbox:server`.
 
 Do not invent paths under the reserved `corvi-` prefix in the test temp base (`/tmp` on macOS,
 `tmpdir()` elsewhere) or under `tmpdir()`: `scripts/clean-test.ts` sweeps both. New harness paths take

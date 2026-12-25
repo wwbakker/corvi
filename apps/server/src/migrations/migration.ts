@@ -11,6 +11,8 @@ export type Places = {
   readonly changeRoots: readonly RootPair[];
   /** What this machine keeps per workspace (feedback entries). */
   readonly workspacesDataDir: string;
+  /** What the server keeps between its runs (the list of windows). */
+  readonly stateDir: string;
 };
 
 export type Migration = {

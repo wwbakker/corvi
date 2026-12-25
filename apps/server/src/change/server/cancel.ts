@@ -2,7 +2,7 @@
  *
  * The app-level adapter keeps the HTTP-facing shape — the force question, the notes and the
  * loose-end report — while the orchestration, fresh safety rechecks, and journaling live in
- * `@corvi/workflows/lifecycle`.
+ * `@corvi/change-operations/lifecycle`.
  */
 import { Effect, Layer } from "effect";
 
@@ -14,7 +14,7 @@ import {
   type Acknowledgement,
   type LifecycleReason,
   type Readiness,
-} from "@corvi/workflows/lifecycle";
+} from "@corvi/change-operations/lifecycle";
 import { BadRequestError, InternalError, type CorviError } from "@corvi/contracts/errors";
 import { asCorviError } from "../../capabilities/effect/http.ts";
 import type { Change } from "@corvi/changes/record";

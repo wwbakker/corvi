@@ -15,7 +15,7 @@ reviewed: 2026-12-18
 | Decision | Reason and boundary |
 | --- | --- |
 | Use Bun workspaces for package boundaries | Manifests and explicit exports make dependencies inspectable. Enforce the graph with tooling; workspaces alone do not prevent source-path imports. Bun remains the toolchain, not the server runtime. |
-| Organize backend packages by capability | Changes, repositories, terminals, and agents own distinct concepts. Workflows compose them. A screen or first caller does not define a lower-level API. |
+| Organize backend packages by capability | Changes, repositories, terminals, and agents own distinct concepts. `change-operations` composes them. A screen or first caller does not define a lower-level API. |
 | Make integrations ordinary packages | They may build on other approved capabilities or integrations. They are not restricted to a privileged core API. External-system implementations remain outside application policy. |
 
 ## Rules

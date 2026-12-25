@@ -40,15 +40,10 @@ export const localAgents = (): Effect.Effect<readonly PowerAgent[], unknown> =>
     const held = changes
       .filter((change) => isAgentHeld(change.id))
       .map((change): PowerAgent => ({ label: change.title ?? change.id, working: true }));
-    // So has a subagent that waits for a slot of its pool: a machine that powers off never starts it.
-    const queued = perChange
-      .flatMap((entry) => entry.subagents)
-      .filter((subagent) => subagent.queuedAt !== undefined)
-      .map((subagent): PowerAgent => ({ label: subagent.label, working: true }));
     const present = agentStates(
       perChange.flatMap((entry) => entry.windows),
-      perChange.flatMap((entry) => entry.subagents).filter((subagent) => subagent.queuedAt === undefined),
+      perChange.flatMap((entry) => entry.subagents),
       { restarting: inRestartGrace(Date.now()) },
     );
-    return [...present, ...held, ...queued];
+    return [...present, ...held];
   });

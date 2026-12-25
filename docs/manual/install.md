@@ -148,7 +148,8 @@ changes root the recipe's `PLAN.md` path names, and `--workflow` the workflow te
 recipe carries
 `--change <id>`, because the creating session usually belongs to a different change. `corvi change
 repository` gives a change its checkouts: `repository list` shows them and the names `remove`
-takes; `add <path>` takes `--location new|original`, `--branch change|current|existing` (an
+takes; `add <path>` takes `--location new|original`, `--kind worktree|clone` (with `new`; a worktree
+without it), `--branch change|current|existing` (an
 `existing` branch needs `--branch-name <name>`, and a name goes only with `existing`), `--base`,
 `--target` and `--force`, and re-sets a path already listed; `remove <name> [--force]` drops one.
 `--location new` cannot go with `--branch current`, since a new worktree cannot take the branch a source

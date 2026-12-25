@@ -7,7 +7,7 @@
  * `corvi status`). Anything that cannot be found is left out.
  */
 import { hostname } from "node:os";
-import { NEW_CHECKOUT_KIND, type Change, type CheckoutSpec } from "@corvi/changes/record";
+import type { Change, CheckoutSpec } from "@corvi/changes/record";
 import type { FeedbackMetadataDto, FeedbackSessionDto } from "@corvi/contracts/feedback";
 import { changeOwner, ownerKey } from "../../terminals/server/owner.ts";
 import { records } from "../../terminals/server/registry.ts";
@@ -18,13 +18,12 @@ const harnessOf = (changeId: string, sessionId: string): string | undefined =>
   records(ownerKey(changeOwner(changeId))).find((record) => record.panes.includes(sessionId))?.harness;
 
 /** What a change made from the entry does with one of the change's repositories: the same
- * repository, starting from and merging into the same branches, as a new clone on the new
+ * repository, starting from and merging into the same branches, as a new worktree on the new
  * change's own branch. The checkout's own place and branch are not copied: two changes would
  * then share one checkout or one branch. */
 export const repositoryFrom = (checkout: CheckoutSpec): CheckoutSpec => ({
   path: checkout.path,
   location: "new",
-  kind: NEW_CHECKOUT_KIND,
   branch: { kind: "change" },
   ...(checkout.base !== undefined ? { base: checkout.base } : {}),
   ...(checkout.target !== undefined ? { target: checkout.target } : {}),

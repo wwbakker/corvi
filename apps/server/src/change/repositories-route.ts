@@ -10,7 +10,7 @@ import { layer as changesNodeLayer, progressLayer, storeLayer } from "@corvi/cha
 import type { RepositoryViewDto } from "@corvi/contracts/api";
 import { ChangeId } from "@corvi/contracts/changes";
 import { layer as repositoriesNodeLayer } from "@corvi/repositories/node";
-import { ChangeWork, layer as changeWorkLayer, type RepositoryView } from "@corvi/workflows";
+import { ChangeWork, layer as changeWorkLayer, type RepositoryView } from "@corvi/change-operations";
 import { InternalError, NotFoundError } from "@corvi/contracts/errors";
 import { runRoute } from "../capabilities/effect/run.ts";
 import { guard, json } from "../capabilities/web.ts";

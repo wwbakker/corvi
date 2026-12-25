@@ -3,9 +3,8 @@
  * decoded and checked before discovery -> server resolution -> the operation (`./operations`)
  * -> stdout + exit code.
  */
-import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 import { ClientError } from "@corvi/client";
 import { boolFlag, isKnownFlag, parseArgs, stringFlag } from "./args.ts";
@@ -24,8 +23,6 @@ export type Io = {
 };
 
 export { COMMANDS, GROUP_HELP, needsChange, forceRefusal };
-
-const WORKER_PROGRAM = fileURLToPath(new URL("../../worker/bin/corvi-worker", import.meta.url));
 
 const fail = (
   io: Io,
@@ -78,13 +75,6 @@ export const run = async (
     if (argv.length === 1 && argv[0] === "mcp") {
       return await runMcpServer({ env, cwd: options.cwd ?? process.cwd() });
     }
-    // This machine for another Corvi: the program that runs its sessions does it, with or without a
-    // server here.
-    if (argv[0] === "machine" && (argv[1] === "join" || argv[1] === "leave"))
-      return (
-        spawnSync(WORKER_PROGRAM, argv.slice(1), { env: env as NodeJS.ProcessEnv, stdio: "inherit" })
-          .status ?? EXIT.failure
-      );
     const args = parseArgs(argv);
     json = boolFlag(args, "json");
     if (boolFlag(args, "help") || args.positionals.length === 0) {

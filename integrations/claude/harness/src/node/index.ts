@@ -15,16 +15,8 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { Effect } from "effect";
 
-import type { CopySessions, HarnessImplementation, PaneTools } from "@corvi/agents/harnesses";
-import { pastable, shellWord, firstMessageWord, variablesSet } from "@corvi/agents/harnesses";
-import { relocateSessionFiles } from "@corvi/agents/node";
-import { claudeGlobalConfigFile } from "../trustModel.ts";
-import {
-  claudeProjectDirectoryName,
-  claudeProjectDirectoryPrefix,
-  claudeSessionCwd,
-} from "../transcriptFormat.ts";
-import { CLAUDE_CREDENTIALS, claudeLogin, claudeNotCarried } from "./away.ts";
+import type { HarnessImplementation, PaneTools } from "@corvi/agents/harnesses";
+import { pastable, shellWord, firstMessageWord } from "@corvi/agents/harnesses";
 import { CLAUDE_PLUGIN_DIRS_ENV, claudePluginDirs, corviSkillsPluginManifest } from "./plugin.ts";
 import { claudeAccountEnvironment, trustClaudeDirectory } from "./trust.ts";
 import {
@@ -124,55 +116,6 @@ export const claude: HarnessImplementation = {
   }),
   profileVariables: () => ({}),
   turns: "typed-into-pane",
-  // Its global file is inside a configuration directory that is named, and beside the default one.
-  stateOnMachine: (env, home) => ({
-    paths: env.CLAUDE_CONFIG_DIR
-      ? [env.CLAUDE_CONFIG_DIR]
-      : [join(home, ".claude"), join(home, ".claude.json")],
-    variables: variablesSet(env, ["CLAUDE_CONFIG_DIR"]),
-  }),
-  // The configuration of the account claude runs as here, in one directory there: its login, its
-  // global file (which holds the account and what is trusted), the user's own settings, memory,
-  // agents, commands, skills and rules. Its plugins stay: their records name this machine's paths.
-  stateAway: (env, home) =>
-    Effect.gen(function* () {
-      const account = yield* claudeAccountEnvironment(env).pipe(
-        Effect.catchTag("ClaudeAccountError", (error) =>
-          Effect.sync(() => {
-            console.error(`could not look up claude's account for its state: ${error.message}`);
-            return env;
-          }),
-        ),
-      );
-      const config = account.CLAUDE_CONFIG_DIR || join(home, ".claude");
-      const move: CopySessions = ({ from, to }) =>
-        relocateSessionFiles({
-          from,
-          to,
-          prefixOf: claudeProjectDirectoryPrefix,
-          folderOf: claudeProjectDirectoryName,
-          cwdOf: claudeSessionCwd,
-          extension: ".jsonl",
-          // What claude learned in the directory, which it reads at the start of a session there.
-          beside: "memory",
-        });
-      return {
-        carried: [
-          { from: claudeGlobalConfigFile(account, home), as: ".claude.json" },
-          claudeLogin(config, process.platform),
-          ...["settings.json", "CLAUDE.md", "agents", "commands", "skills", "rules"].map((name) => ({
-            from: join(config, name),
-            as: name,
-          })),
-        ],
-        variables: (dir) => ({ CLAUDE_CONFIG_DIR: dir }),
-        credentials: CLAUDE_CREDENTIALS,
-        sessions: { kind: "files", root: join(config, "projects"), as: "projects", go: move, back: move },
-        notCarried: yield* Effect.promise(() =>
-          claudeNotCarried(config, claudeGlobalConfigFile(account, home), home),
-        ),
-      };
-    }),
   // Asked with the environment a pane's claude gets, as the trust for its directory is.
   transcripts: {
     copies: claudeTranscriptCopies,
@@ -195,7 +138,7 @@ export const claude: HarnessImplementation = {
   // Trust the directory in the configuration of the account that claude will run as. When that
   // account cannot be looked up, the failure is logged and the environment's own configuration is
   // trusted, as before accounts were looked up.
-  trust: ({ root, directory, env, home, repositoriesThere }) =>
+  trust: ({ root, directory, env, home }) =>
     Effect.gen(function* () {
       const accountEnv = yield* claudeAccountEnvironment(env).pipe(
         Effect.catchTag("ClaudeAccountError", (error) =>
@@ -205,13 +148,7 @@ export const claude: HarnessImplementation = {
           }),
         ),
       );
-      return yield* trustClaudeDirectory({
-        changesRoot: root,
-        directory,
-        env: accountEnv,
-        home,
-        ...(repositoriesThere === undefined ? {} : { repositoriesThere }),
-      });
+      return yield* trustClaudeDirectory({ changesRoot: root, directory, env: accountEnv, home });
     }).pipe(
       Effect.asVoid,
       Effect.catchTag("ClaudeTrustError", (error) =>

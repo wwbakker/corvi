@@ -10,16 +10,8 @@ import { Effect } from "effect";
 import { endedWell, type CommandFailure, type KeepOpen, type SessionEnd } from "@corvi/terminals/model";
 import type { OpenAgentSession } from "@corvi/contracts/terminal";
 import type { RawWindow } from "../../integrations/types.ts";
-import { runtimeConfig } from "../../capabilities/runtime.ts";
 import { listChanges } from "../../change/server/index.ts";
-import { LOCAL_WORKER, type WorkerId } from "@corvi/contracts/runners";
-import {
-  listSessions,
-  remoteWorkerFacts,
-  workerConnected,
-  workerRunning,
-  type SessionInfo,
-} from "@corvi/terminals/node/workers";
+import { hostClient, hostRunning, type SessionInfo } from "@corvi/terminals/node/host-connection";
 import { clearStatus, presentStatus, pruneStatuses, statusOf, type AgentStatus } from "./status.ts";
 import { pruneSnapshots, snapshotKey } from "@corvi/terminals/node/snapshots";
 import {
@@ -53,12 +45,6 @@ import {
   whereOf,
 } from "./window-env.ts";
 
-/** What another machine is called, also while it cannot be reached. */
-const nameOf = (worker: WorkerId): string =>
-  remoteWorkerFacts(worker)?.name ??
-  runtimeConfig().devices.find((device) => device.id === worker)?.name ??
-  worker;
-
 export const asFailure = (error: unknown): CommandFailure => ({
   message: error instanceof Error ? error.message : String(error),
   stderr: "",
@@ -70,31 +56,21 @@ export const asFailure = (error: unknown): CommandFailure => ({
 const keepsEnded = (keepOpen: KeepOpen | undefined, end: SessionEnd | undefined): boolean =>
   keepOpen === "on-failure" ? end === undefined || !endedWell(end) : keepOpen === true;
 
-/** The workers' sessions for an owner, grouped into windows. A live session is a pane; a dead one
- * is only included when its window asked to keep one that ended like it (`keep`) *and* the
- * persisted record still lists it (`known`), so a pane the user closed does not reappear as a
- * frozen one. A worker that is not running has no sessions; it is not started just to be asked. */
-/** The metadata field a session in a container names its container profile in: what says, for a
- * window found with no record, that it does not run on its worker's host. */
-export const CONTAINER_METADATA = "container";
-
-/** The metadata field a session names the pool it was opened in: two pools of one machine cannot be told
- * apart by where a session runs. */
-export const POOL_METADATA = "pool";
-
+/** The host sessions for an owner, grouped into windows. A live session is a pane; a dead one is
+ * only included when its window asked to keep one that ended like it (`keep`) *and* the persisted
+ * record still lists it (`known`), so a pane the user closed does not reappear as a frozen one. A
+ * host that is not running has no sessions; it is not started just to be asked. */
 export const hostLive = async (
   owner: OwnerKey,
   keep: ReadonlyMap<string, KeepOpen | undefined>,
   known: ReadonlySet<string>,
 ): Promise<{ live: LiveWindow[]; sessions: Map<string, SessionInfo> }> => {
   loadClosed();
-  const sessions = await listSessions();
-  // A worker that is not running was not asked: its tombstones wait for it.
-  pruneClosedSessions(new Set(sessions.map((session) => session.id)), workerRunning);
+  if (!hostRunning()) return { live: [], sessions: new Map() };
+  const client = await hostClient();
+  const sessions = await client.list();
+  pruneClosedSessions(new Set(sessions.map((session) => session.id)));
   const grouped = new Map<string, string[]>();
-  const workerOf = new Map<string, WorkerId>();
-  const containerOf = new Map<string, string>();
-  const poolOf = new Map<string, string>();
   const byId = new Map<string, SessionInfo>();
   for (const session of sessions) {
     if (sessionOwnerKey(session) !== owner) continue;
@@ -106,20 +82,9 @@ export const hostLive = async (
     const panes = grouped.get(window) ?? [];
     panes.push(session.id);
     grouped.set(window, panes);
-    workerOf.set(window, session.worker);
-    const container = session.metadata?.[CONTAINER_METADATA];
-    if (container !== undefined) containerOf.set(window, container);
-    const pool = session.metadata?.[POOL_METADATA];
-    if (pool !== undefined) poolOf.set(window, pool);
     byId.set(session.id, session);
   }
-  const live: LiveWindow[] = [...grouped].map(([id, panes]) => ({
-    id,
-    worker: workerOf.get(id)!,
-    panes,
-    ...(poolOf.has(id) ? { pool: poolOf.get(id)! } : {}),
-    ...(containerOf.has(id) ? { backend: "container" as const, container: containerOf.get(id)! } : {}),
-  }));
+  const live: LiveWindow[] = [...grouped].map(([id, panes]) => ({ id, kind: "host" as const, panes }));
   return { live, sessions: byId };
 };
 
@@ -192,17 +157,6 @@ export const hostRaw = (
     panes: [...record.panes],
     activePane: record.activePane,
     subagent: (session?.metadata?.subagentId?.trim() ?? "") !== "",
-    ...(record.worker === LOCAL_WORKER && record.backend === "host"
-      ? {}
-      : {
-          runner: {
-            worker: record.worker,
-            ...(record.worker === LOCAL_WORKER ? {} : { machine: nameOf(record.worker) }),
-            backend: record.backend,
-            ...(record.container !== undefined ? { container: record.container } : {}),
-          },
-        }),
-    ...(workerConnected(record.worker) ? {} : { unreachable: true }),
   };
 };
 
@@ -230,7 +184,7 @@ export const listWindowsAsync = (owner: TerminalOwner): Promise<PresentedWindow[
     const key = ownerKey(owner);
     const dir = await dirOf(owner);
     const { live, host } = await liveFor(key);
-    const rebuilt = rebuild(key, live, workerConnected);
+    const rebuilt = rebuild(key, live);
     const presentedPanes = new Map<string, PresentedWindow>();
     const outputs = new Map<string, PaneOutput>();
     for (const record of rebuilt) {
@@ -291,7 +245,7 @@ export const allWindowsAsync = async (): Promise<Record<string, PresentedWindow[
   };
   pruneRegistry(ownerExists);
   pruneOutputMarks(ownerExists);
-  const sessions = await listSessions();
+  const sessions = hostRunning() ? await (await hostClient()).list() : [];
   pruneStatuses(
     new Set(
       sessions.filter((session) => session.alive).map((session) => `${session.id}#${session.incarnation}`),
@@ -369,8 +323,9 @@ export const ENDED_RUN_METADATA = "announceEnd";
  * (a bounded number, none across its own restart). A failed run keeps its window, which speaks for
  * itself; a session ended by a signal was closed, not finished. */
 export const endedRunsAsync = async (): Promise<EndedRun[]> => {
+  if (!hostRunning()) return [];
   const runs: EndedRun[] = [];
-  for (const session of await listSessions()) {
+  for (const session of await (await hostClient()).list()) {
     const label = session.metadata?.[ENDED_RUN_METADATA];
     const key = sessionOwnerKey(session);
     if (session.alive || label === undefined || key === undefined || !endedWell(session)) continue;
@@ -385,10 +340,6 @@ export const endedRunsAsync = async (): Promise<EndedRun[]> => {
   }
   return runs;
 };
-
-/** The session metadata that marks the run of one command (a script), which works for as long as it
- * lives. */
-export const RUN_METADATA = "run";
 
 /** The session metadata that marks a run of an `onCreate` script, which sets a new worktree up: its
  * label, and its key, which tells two repositories' scripts with one label apart. */
@@ -416,9 +367,10 @@ const setupStateOf = (session: SessionInfo): SetupRun["state"] => {
  * ones, and the ended ones it retains (a bounded number, none across its own restart). Running a
  * script again replaces how it ended before. */
 export const setupRunsAsync = async (owner: TerminalOwner): Promise<readonly SetupRun[]> => {
+  if (!hostRunning()) return [];
   const key = ownerKey(owner);
   const latest = new Map<string, SessionInfo>();
-  for (const session of await listSessions()) {
+  for (const session of await (await hostClient()).list()) {
     const script = session.metadata?.[SETUP_METADATA.key];
     if (script === undefined || sessionOwnerKey(session) !== key) continue;
     const before = latest.get(script);

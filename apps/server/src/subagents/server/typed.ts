@@ -30,7 +30,6 @@ import { claimInbound, readInstance, releaseClaim } from "@corvi/agents/node";
 import type { Change } from "@corvi/changes/record";
 import { changeDir, readChange } from "../../change/server/index.ts";
 import { markState, onWaiting, typeIntoSession } from "../../terminals/server/index.ts";
-import { asOnHome } from "../../workers/server/homes.ts";
 import { SubagentPresence } from "./presence.ts";
 
 /** The `inFlightWindow` of a claim made for a launch, before its window exists. */
@@ -101,7 +100,7 @@ export const deliverTyped = (
     const claimed = yield* claimInbound(dir, id, new Date().toISOString(), undefined, live.windowId);
     if (claimed.status !== "message") return;
     const window = live.window;
-    yield* typeIntoSession(window, typedTurn(asOnHome(change.id, claimed.message.body))).pipe(
+    yield* typeIntoSession(window, typedTurn(claimed.message.body)).pipe(
       // Not typed, not in flight: the message is pending again for the next delivery.
       Effect.tapError(() =>
         releaseClaim(dir, id, claimed.message.number, new Date().toISOString()).pipe(
