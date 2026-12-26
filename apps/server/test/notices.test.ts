@@ -296,12 +296,12 @@ test("a window is told of as it is now, once, and not at all when it no longer w
   });
 });
 
-test("a question tells of itself without a sound, until a setting says otherwise", async () => {
+test("a question tells of itself with a sound, until a setting says otherwise", async () => {
   const asked = [event("question.asked", { title: "1 question asked" })];
   const told = (): readonly MissedNotice[] => noticesFor(asked, { windows: {}, ended: [] });
   await withRuntimeConfig({}, () => {
     expect(told().map(({ notice: { level, sound } }) => ({ level, sound }))).toEqual([
-      { level: "silent", sound: false },
+      { level: "sound", sound: true },
     ]);
   });
   await withRuntimeConfig({ notifications: { "question.asked": "off" } }, () => expect(told()).toEqual([]));
