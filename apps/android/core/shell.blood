@@ -1,0 +1,65 @@
+/// The wire between the app and its Java shell: numbered events in, numbered commands out. The
+/// numbers are `Shell.java`'s; change both together.
+namespace corvi
+
+priv const PAIRED: i32 = 1
+priv const UNPAIRED: i32 = 2
+priv const ONLINE: i32 = 3
+priv const OFFLINE: i32 = 4
+priv const NEWS: i32 = 5
+priv const ANSWERED: i32 = 6
+priv const PAIR_FAILED: i32 = 7
+
+priv const PAIR: u32 = 1
+priv const READ: u32 = 2
+priv const FORGET: u32 = 3
+
+pub fn Resource.tag(r: Resource) -> u32 {
+    match r { .Changes => 1, .Terminals => 2, .Questions => 3 }
+}
+
+pub fn Resource.path(r: Resource) -> str {
+    match r { .Changes => "/api/changes", .Terminals => "/api/terminals", .Questions => "/api/questions" }
+}
+
+priv fn resource_of(tag: u32) -> Option<Resource> {
+    match tag { 1 => .Some(.Changes), 2 => .Some(.Terminals), 3 => .Some(.Questions), _ => .None }
+}
+
+/// An answer is a resource and an HTTP status (0: none came), each a little-endian u32, then the body.
+priv fn answered_of(data: [u8]) -> Option<Event> {
+    if data.len() < 8 { return .None }
+    let resource = resource_of(std.bytes.load_u32_le(data, 0))?
+    let status = std.bytes.load_u32_le(data, 4)
+    .Some(.Answered(resource, status, std.text.from_utf8_lossy(data[8..data.len()])))
+}
+
+pub fn event_of(code: i32, data: [u8]) -> Option<Event> {
+    match code {
+        PAIRED => .Some(.Paired(std.text.from_utf8_lossy(data)))
+        UNPAIRED => .Some(.Unpaired(std.text.from_utf8_lossy(data)))
+        ONLINE => .Some(.Online)
+        OFFLINE => .Some(.Offline(std.text.from_utf8_lossy(data)))
+        NEWS => .Some(.News(std.text.from_utf8_lossy(data)))
+        ANSWERED => answered_of(data)
+        PAIR_FAILED => .Some(.PairFailed(std.text.from_utf8_lossy(data)))
+        _ => .None
+    }
+}
+
+/// A command as its number and its payload: JSON to pair, a resource tag and path to read.
+pub fn encode(command: Command) -> (u32, std.bytes.Bytes) {
+    let out = std.bytes.Bytes.new()
+    match command {
+        .Pair { address, code } => {
+            out.push_str(std.json.encode(PairRequest { address: address.clone(), code: code.clone() }))
+            (PAIR, out)
+        }
+        .Read(resource) => {
+            out.push_u32_le(resource.tag())
+            out.push_str(resource.path())
+            (READ, out)
+        }
+        .Forget => (FORGET, out)
+    }
+}

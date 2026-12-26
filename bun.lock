@@ -49,6 +49,10 @@
         "typescript": "^6.0.3",
       },
     },
+    "apps/android": {
+      "name": "@corvi/android",
+      "version": "0.0.0",
+    },
     "apps/cli-and-mcp": {
       "name": "@corvi/cli-and-mcp",
       "version": "0.0.0",
@@ -581,6 +585,8 @@
     "@codemirror/view": ["@codemirror/view@6.44.2", "", { "dependencies": { "@codemirror/state": "^6.7.0", "crelt": "^1.0.6", "style-mod": "^4.1.0", "w3c-keyname": "^2.2.4" } }, "sha512-7yxTh7+iCbxIV9QCJAVlkYjWV/TCHD0zmLIaIR3NOb47YpCWwVUuFUnHwkRC3z+8cXNgeJzrCy4QtlR3fVt5kg=="],
 
     "@corvi/agents": ["@corvi/agents@workspace:packages/agents"],
+
+    "@corvi/android": ["@corvi/android@workspace:apps/android"],
 
     "@corvi/antigravity": ["@corvi/antigravity@workspace:integrations/antigravity"],
 

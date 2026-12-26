@@ -1,0 +1,129 @@
+/// The app behind one Android view: what the view reports goes in, commands for the shell come out.
+namespace corvi_android
+
+struct App {
+    model: corvi.Model = corvi.Model {}
+    fields: Fields
+    space: Space = Space {}
+    outbox: Vec<corvi.Command> = []
+}
+
+impl ui.App<corvi.Msg> for App {
+    fn draw(s: Self, mut v: ui.View<corvi.Msg>) { draw(s.model, s.fields, s.space, mut v) }
+    fn on(mut s: Self, msg: corvi.Msg, mut cmds: ui.Cmds<corvi.Msg>) {
+        let _ = cmds
+        corvi.press(mut s.model, msg, mut s.outbox)
+    }
+}
+
+struct Live {
+    app: App
+    surface: ui.android.Surface<corvi.Msg>
+}
+
+priv fn address_field() -> ui.Id { ui.key("page").child("pair").child("form").child("address-group").child("address") }
+priv fn code_field() -> ui.Id { ui.key("page").child("pair").child("form").child("code-group").child("code") }
+
+/// Take an edit from the native text field. When the app changed the value meanwhile, what the user
+/// just typed wins: nothing but the user fills these fields in while they are on screen.
+priv fn edited(mut e: ui.android.Editor, id: ui.Id, ev: ui.engine.HostEvent, data: [u8]) -> bool {
+    match e.receive_checked(id, ev, data) {
+        .Ignored => false
+        .Applied => true
+        .Conflict { revision, value, selection } => {
+            let _ = revision
+            e.set(move value, selection.anchor, selection.caret)
+            true
+        }
+    }
+}
+
+/// Show text the model put in a field itself.
+priv fn fill(mut e: ui.android.Editor, text: str) {
+    if e.value == text { return }
+    let end = text.len()
+    e.set(text.clone(), end, end)
+}
+
+/// Handle what is Android's rather than the scene's. False: the scene should route it.
+priv fn handled(mut l: Live, ev: ui.engine.HostEvent, data: [u8]) -> bool {
+    if ev.kind == ui.android.EV_EXTERNAL {
+        if corvi.event_of(ev.a, data) is .Some(event) {
+            corvi.receive(mut l.app.model, move event, mut l.app.outbox)
+            fill(mut l.app.fields.address, l.app.model.address_entry)
+            fill(mut l.app.fields.code, l.app.model.code_entry)
+            l.surface.inner.window.invalidate()
+        }
+        return true
+    }
+    if ev.kind == ui.android.EV_EDGES {
+        if ui.android.Edges.decode(data) is .Some(edges) {
+            l.app.space.insets = edges.combined()
+            l.surface.inner.window.invalidate()
+        }
+        return true
+    }
+    if ev.kind == ui.android.EV_TEXT_SCALE {
+        l.app.space.text_curve = data.to_vec()
+        l.surface.inner.window.invalidate()
+        return true
+    }
+    let address = edited(mut l.app.fields.address, address_field(), ev, data)
+    let code = edited(mut l.app.fields.code, code_field(), ev, data)
+    if address || code {
+        l.app.model.address_entry = l.app.fields.address.value.clone()
+        l.app.model.code_entry = l.app.fields.code.value.clone()
+        l.surface.inner.window.invalidate()
+        return true
+    }
+    if ev.kind == ui.android.EV_SUBMIT && data.len() >= 8 {
+        let id = std.bytes.load_u64_le(data, 0)
+        // Done, on the last field. The first one's Next moves the focus by itself.
+        if id == code_field().bits { corvi.press(mut l.app.model, .Connect, mut l.app.outbox) }
+        l.surface.inner.window.invalidate()
+        return true
+    }
+    false
+}
+
+/// Whether the scene's focus is one of the app's text fields, which Android edits itself.
+priv fn Live.is_editing(l: Live) -> bool {
+    let focus = l.surface.inner.window.focused()
+    focus == address_field() || focus == code_field()
+}
+
+/// Take one event from the view; what comes back is the host request bits it asked for.
+fn Live.receive(mut l: Live, handle: u64, ev: ui.engine.HostEvent, data: [u8]) -> u32 needs { ui.WindowHost } {
+    if !handled(mut l, ev, data) { ui.android.route(mut l.surface.inner.window, mut l.app, ev) }
+    if ev.kind == ui.engine.EV_TICK {
+        l.surface.step(l.app, handle)
+        if l.is_editing() { let _ = l.surface.overlay(l.surface.inner.window.focused()) }
+        l.surface.show(handle)
+    }
+    l.surface.requests(if l.is_editing() { 1 } else { 0 }, false)
+}
+
+/// A view's app before anything is known: the shell says first whether the phone is paired.
+fn open_app() -> Live {
+    let fields = Fields {
+        address: ui.android.Editor { keyboard: .Link, action: .Next, placeholder: "computer.tailnet.ts.net", rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
+        code: ui.android.Editor { keyboard: .Plain, action: .Done, placeholder: "From the same page", rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
+    }
+    let app = App { fields: move fields }
+    Live { app: move app, surface: ui.android.Surface.new<corvi.Msg>(1024, .Dark) }
+}
+
+/// The commands made since the last call, each as `encode` puts it on the wire.
+fn Live.take_commands(mut l: Live) -> Vec<(u32, std.bytes.Bytes)> {
+    let out: Vec<(u32, std.bytes.Bytes)> = []
+    for command in std.mem.take(mut l.app.outbox) { out.push(corvi.encode(command)) }
+    out
+}
+
+/// Describe the focused text field to Android: the size written, 0 when none has the focus.
+fn Live.write_editor(l: Live, mut out: [u8]) -> u64 {
+    let focus = l.surface.inner.window.focused()
+    if focus == address_field() { return l.app.fields.address.write(l.surface, focus, mut out) }
+    if focus == code_field() { return l.app.fields.code.write(l.surface, focus, mut out) }
+    0
+}

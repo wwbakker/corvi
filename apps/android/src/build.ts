@@ -1,0 +1,227 @@
+/**
+ * Builds the Corvi Android app, without Gradle.
+ *
+ *   bun apps/android/src/build.ts              # a debug APK, in apps/android/out
+ *   bun apps/android/src/build.ts --install    # and put it on the connected device, and open it
+ *   bun apps/android/src/build.ts --install --serial emulator-5554
+ *
+ * It needs Blood (`workspace.blood` names the version), a JDK, `zip`, and the Android SDK with the
+ * parts in `SDK` below. The Blood compiler makes the native library; javac, d8, aapt2, zipalign and
+ * apksigner do the rest. Blood's own Android host files are taken from the package `package.lock`
+ * pins, so they always match the Blood code compiled against them.
+ */
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, delimiter, join, resolve } from "node:path";
+
+const SDK = { platform: "android-35", buildTools: "35.0.0", ndk: "27.0.12077973" } as const;
+/** The lowest Android the app runs on; `AndroidManifest.xml` says the same. */
+const MIN_API = "28";
+
+/** OkHttp and what it needs, from Maven Central. */
+const JARS = [
+  {
+    path: "com/squareup/okhttp3/okhttp/4.12.0/okhttp-4.12.0.jar",
+    sha256: "b1050081b14bb7a3a7e55a4d3ef01b5dcfabc453b4573a4fc019767191d5f4e0",
+  },
+  {
+    path: "com/squareup/okio/okio-jvm/3.6.0/okio-jvm-3.6.0.jar",
+    sha256: "67543f0736fc422ae927ed0e504b98bc5e269fda0d3500579337cb713da28412",
+  },
+  {
+    path: "org/jetbrains/kotlin/kotlin-stdlib/1.9.10/kotlin-stdlib-1.9.10.jar",
+    sha256: "55e989c512b80907799f854309f3bc7782c5b3d13932442d0379d5c472711504",
+  },
+] as const;
+
+const root = resolve(import.meta.dir, "..");
+const out = join(root, "out");
+const nativePackage = join(root, "app");
+
+const androidHome = (): string => {
+  const candidates = [
+    process.env["ANDROID_HOME"],
+    "/opt/android-sdk",
+    join(homedir(), "Android", "Sdk"),
+    join(homedir(), "Library", "Android", "sdk"),
+  ];
+  const found = candidates.find((path) => path !== undefined && existsSync(join(path, "platforms")));
+  if (found === undefined) throw new Error("no Android SDK found; set ANDROID_HOME");
+  for (const part of [`platforms/${SDK.platform}`, `build-tools/${SDK.buildTools}`, `ndk/${SDK.ndk}`])
+    if (!existsSync(join(found, part))) throw new Error(`the Android SDK in ${found} has no ${part}`);
+  return found;
+};
+
+const sdk = androidHome();
+const environment: Record<string, string | undefined> = {
+  ...process.env,
+  ANDROID_NDK_HOME: join(sdk, "ndk", SDK.ndk),
+  // Blood's installer leaves it off the PATH.
+  PATH: [process.env["PATH"], join(homedir(), ".blood", "bin")].join(delimiter),
+};
+const buildTool = (name: string): string => join(sdk, "build-tools", SDK.buildTools, name);
+const androidJar = join(sdk, "platforms", SDK.platform, "android.jar");
+
+/** Run a command and answer with its output; a failure throws, quoting what it said. */
+const run = async (command: readonly string[], cwd: string = root): Promise<string> => {
+  const child = Bun.spawn([...command], { cwd, env: environment, stdout: "pipe", stderr: "pipe" });
+  const [code, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  if (code !== 0) throw new Error(`${command.join(" ")} failed (${code}):\n${stdout}${stderr}`);
+  return stdout;
+};
+
+/** Where Blood keeps the exact contents `package.lock` pins for one of its packages. */
+const lockedPackage = async (name: string): Promise<string> => {
+  const lock = await readFile(join(root, "package.lock"), "utf8");
+  const entry = lock.split("LockedDep {").find((text) => text.includes(`name: "${name}"`));
+  const hash = entry === undefined ? undefined : /hash: "blake3:([0-9a-f]+)"/.exec(entry)?.[1];
+  if (hash === undefined) throw new Error(`package.lock pins no ${name}`);
+  const cache = process.env["XDG_CACHE_HOME"] ?? join(homedir(), ".cache");
+  const directory = join(cache, "blood", "v1", "pkgs", hash);
+  if (!existsSync(directory)) throw new Error(`${name} is not in Blood's cache: ${directory}`);
+  return directory;
+};
+
+/** Put Blood's Android host next to the app's own C, where the includes in it expect it. */
+const placeHost = async (): Promise<string> => {
+  await run(["blood", "pkg", "fetch"]);
+  const [ui, android] = await Promise.all([lockedPackage("ui"), lockedPackage("ui.android")]);
+  const [hostDirectory, macDirectory] = [join(nativePackage, "android"), join(nativePackage, "mac")];
+  const headers = ["ui_host_abi.h", "ui_host_abi_gen.h", "ui_clips.h", "ui_icons.h"];
+  // Removed rather than overwritten: the cache's files are read-only, and so are their copies.
+  for (const placed of [hostDirectory, macDirectory, ...headers.map((name) => join(nativePackage, name))])
+    await rm(placed, { recursive: true, force: true });
+  await cp(join(android, "host"), join(hostDirectory, "host"), { recursive: true });
+  await cp(join(android, "AndroidApp.h"), join(hostDirectory, "AndroidApp.h"));
+  await mkdir(macDirectory);
+  await cp(join(ui, "mac", "ui_types.h"), join(macDirectory, "ui_types.h"));
+  for (const header of headers) await cp(join(ui, header), join(nativePackage, header));
+  return join(android, "java");
+};
+
+const compileNative = async (): Promise<void> => {
+  const libraries = join(out, "apk", "lib", "arm64-v8a");
+  await mkdir(libraries, { recursive: true });
+  const library = join(libraries, "libcorvi.so");
+  await run(
+    ["blood", "build", "corvi_android", "--emit", "cdylib", "--target", "android-arm64", "-o", library],
+    nativePackage,
+  );
+};
+
+/** The libraries, downloaded once and checked against their pinned contents on every build. */
+const fetchJars = (): Promise<readonly string[]> =>
+  Promise.all(
+    JARS.map(async ({ path, sha256 }) => {
+      const file = join(out, "jars", basename(path));
+      if (!existsSync(file)) {
+        const response = await fetch(`https://repo1.maven.org/maven2/${path}`);
+        if (!response.ok) throw new Error(`downloading ${path} failed: ${response.status}`);
+        await mkdir(join(out, "jars"), { recursive: true });
+        await writeFile(file, new Uint8Array(await response.arrayBuffer()));
+      }
+      const actual = createHash("sha256")
+        .update(await readFile(file))
+        .digest("hex");
+      if (actual !== sha256) throw new Error(`${file} is not the pinned file: sha256 ${actual}`);
+      return file;
+    }),
+  );
+
+const filesUnder = async (directory: string, extension: string): Promise<readonly string[]> =>
+  (await readdir(directory, { recursive: true }))
+    .filter((name) => name.endsWith(extension))
+    .map((name) => join(directory, name));
+
+/** Compile the resources and link them with the manifest into `out/base.apk` and `R.java`. */
+const linkResources = async (): Promise<void> => {
+  const compiled = join(out, "res");
+  await mkdir(compiled, { recursive: true });
+  for (const set of ["res", "res-debug"])
+    await run([buildTool("aapt2"), "compile", "--dir", join(root, set), "-o", join(compiled, `${set}.zip`)]);
+  await run([
+    buildTool("aapt2"),
+    "link",
+    ...["-I", androidJar],
+    ...["--manifest", join(root, "AndroidManifest.xml")],
+    ...["--java", join(out, "gen")],
+    ...["--version-code", "1", "--version-name", "0.1"],
+    "--debug-mode",
+    ...["-o", join(out, "base.apk")],
+    join(compiled, "res.zip"),
+    ...["-R", join(compiled, "res-debug.zip")],
+  ]);
+};
+
+const compileJava = async (bloodJava: string): Promise<void> => {
+  const jars = await fetchJars();
+  const classes = join(out, "classes");
+  const sources = (
+    await Promise.all(
+      [join(root, "java"), join(out, "gen"), bloodJava].map((path) => filesUnder(path, ".java")),
+    )
+  ).flat();
+  await run([
+    ...["javac", "--release", "17", "-nowarn", "-encoding", "UTF-8"],
+    ...["-classpath", [androidJar, ...jars].join(delimiter)],
+    ...["-d", classes],
+    ...sources,
+  ]);
+  await run([
+    ...[buildTool("d8"), "--debug", "--min-api", MIN_API, "--lib", androidJar],
+    ...["--output", join(out, "apk")],
+    ...(await filesUnder(classes, ".class")),
+    ...jars,
+  ]);
+};
+
+/** The key debug builds are signed with. It stays in `out`, so a rebuilt app updates an installed one. */
+const debugKey = async (): Promise<string> => {
+  const key = join(out, "debug.keystore");
+  if (!existsSync(key))
+    await run([
+      ...["keytool", "-genkeypair", "-keystore", key, "-storepass", "android", "-alias", "debug"],
+      ...["-keyalg", "RSA", "-keysize", "2048", "-validity", "10000", "-dname", "CN=Corvi debug"],
+    ]);
+  return key;
+};
+
+const packageApk = async (): Promise<string> => {
+  const [base, aligned, apk] = ["base.apk", "aligned.apk", "corvi-debug.apk"].map((name) => join(out, name));
+  if (base === undefined || aligned === undefined || apk === undefined) throw new Error("unreachable");
+  // Stored, not compressed: Android maps the library straight from the APK.
+  await run(["zip", "-q", "-r", "-0", base, "."], join(out, "apk"));
+  await run([buildTool("zipalign"), "-f", "-P", "16", "4", base, aligned]);
+  await run([
+    ...[buildTool("apksigner"), "sign", "--ks", await debugKey(), "--ks-pass", "pass:android"],
+    ...["--out", apk, aligned],
+  ]);
+  return apk;
+};
+
+const install = async (apk: string, serial: string | undefined): Promise<void> => {
+  const adb = [join(sdk, "platform-tools", "adb"), ...(serial === undefined ? [] : ["-s", serial])];
+  await run([...adb, "install", "-r", apk]);
+  await run([...adb, "shell", "am", "start", "-n", "nl.wwbakker.corvi/.MainActivity"]);
+};
+
+const main = async (args: readonly string[]): Promise<void> => {
+  const serialAt = args.indexOf("--serial");
+  const serial = serialAt === -1 ? undefined : args[serialAt + 1];
+  for (const stale of ["apk", "classes", "gen", "res"])
+    await rm(join(out, stale), { recursive: true, force: true });
+  await mkdir(join(out, "classes"), { recursive: true });
+  const bloodJava = await placeHost();
+  await Promise.all([compileNative(), linkResources().then(() => compileJava(bloodJava))]);
+  const apk = await packageApk();
+  console.log(apk);
+  if (args.includes("--install")) await install(apk, serial);
+};
+
+await main(process.argv.slice(2));

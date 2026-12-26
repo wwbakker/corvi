@@ -1,0 +1,5 @@
+/// The Corvi Android app in Blood: `core` has the rules, `app` the screens and the Android library.
+Workspace {
+    toolchain: "0.0.23"
+    members: ["core", "app"]
+}

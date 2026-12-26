@@ -1,0 +1,164 @@
+/// The screens. Colours are the desktop's default theme, Dusk (`tokens.css` in `packages/ui-corvi`).
+namespace corvi_android
+
+priv const BG: u32 = 0x07062a
+priv const CARD: u32 = 0x15143f
+priv const CARD_PRESSED: u32 = 0x24225c
+priv const LINE: u32 = 0x2a2952
+const TEXT: u32 = 0xeceaff
+priv const MUTED: u32 = 0xb7b4e4
+const ACCENT: u32 = 0x6b7bff
+const HINT: u32 = 0x7f7cae
+priv const OK: u32 = 0x4ef0a0
+priv const WARN: u32 = 0xffcf5a
+priv const ERROR: u32 = 0xff6b8a
+
+priv fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
+
+/// What the phone decides about the page: the room the bars and the keyboard take, and the text size.
+struct Space {
+    insets: ui.android.Insets = ui.android.Insets.zero()
+    text_curve: Vec<u8> = []
+}
+
+fn Space.type_of(s: Space, size: f32, face: u8, color: u32) -> ui.Style {
+    let scaled = ui.android.scaled_size(s.text_curve.view_of(), size)
+    ui.Style { font: ui.Font { line_height: scaled * 1.35, ..ui.Font.sized(scaled, face) }, color: .Some(rgb(color)) }
+}
+
+fn Space.has_large_text(s: Space) -> bool { ui.android.scaled_size(s.text_curve.view_of(), 13.0) > 17.0 }
+
+/// A text field. The scene draws its text, the hint included, in the editor's own colour.
+priv fn entry(e: ui.android.Editor, mut v: ui.View<corvi.Msg>, key: str, label: str) {
+    let style = ui.Style { bg: .Some(rgb(CARD)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 12.0, pad: ui.Insets.xy(14.0, 12.0) }
+    let shown = e.clone()
+    if e.value.is_empty() { shown.rgb = HINT }
+    shown.declare(mut v, key, label, style)
+}
+
+/// The pairing screen's text fields, which Android's own editor edits.
+struct Fields {
+    address: ui.android.Editor
+    code: ui.android.Editor
+}
+
+fn draw(m: corvi.Model, fields: Fields, space: Space, mut v: ui.View<corvi.Msg>) {
+    let page = v.style(ui.Style {
+        bg: .Some(rgb(BG))
+        pad: ui.Insets { left: space.insets.left, top: space.insets.top, right: space.insets.right, bottom: space.insets.bottom, specified: true }
+    })
+    v.col("page", ui.Box { w: .Fill, h: .Fill, style: page }) { mut v =>
+        match m.screen {
+            .Starting => {}
+            .Pair => pair_screen(m, fields, space, mut v)
+            .Changes => changes_screen(m, space, mut v)
+        }
+    }
+}
+
+priv fn action(mut v: ui.View<corvi.Msg>, space: Space, key: str, label: str, primary: bool, msg: corvi.Msg) {
+    let base = space.type_of(16.0, ui.FACE_SEMIBOLD, if primary { BG } else { TEXT })
+    let style = v.style(ui.Style {
+        bg: .Some(rgb(if primary { ACCENT } else { CARD })), pressed_bg: .Some(rgb(if primary { MUTED } else { CARD_PRESSED }))
+        radius: 12.0, text_align: .Some(.Center), text_trim: .Cap, ..base
+    })
+    v.button_box(key, label, .Fill, .Fixed(48.0), style, msg)
+}
+
+priv fn pair_screen(m: corvi.Model, fields: Fields, space: Space, mut v: ui.View<corvi.Msg>) {
+    let title = v.style(space.type_of(28.0, ui.FACE_SEMIBOLD, TEXT))
+    let body = v.style(space.type_of(15.0, ui.FACE_REGULAR, MUTED))
+    let label = v.style(space.type_of(13.0, ui.FACE_MEDIUM, MUTED))
+    let problem = v.style(space.type_of(15.0, ui.FACE_REGULAR, ERROR))
+    v.scroll("pair", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(20.0, 24.0) }) { mut v =>
+        v.col("form", ui.Box { gap: 14.0 }) { mut v =>
+            v.text("title", "Connect to Corvi", title)
+            v.text("help", "On your computer, open Settings, Remote. Publish to Tailscale, then create a pairing code. Tailscale must be on here too.", body)
+            v.col("address-group", ui.Box { gap: 6.0 }) { mut v =>
+                v.text("address-label", "Address", label)
+                entry(fields.address, mut v, "address", "Address")
+            }
+            v.col("code-group", ui.Box { gap: 6.0 }) { mut v =>
+                v.text("code-label", "Pairing code", label)
+                entry(fields.code, mut v, "code", "Pairing code")
+            }
+            if !m.pair_problem.is_empty() { v.text("problem", m.pair_problem, problem) }
+            action(mut v, space, "connect", if m.pairing { "Connecting…" } else { "Connect" }, true, .Connect)
+        }
+    }
+}
+
+priv fn changes_screen(m: corvi.Model, space: Space, mut v: ui.View<corvi.Msg>) {
+    let title = v.style(space.type_of(28.0, ui.FACE_SEMIBOLD, TEXT))
+    let quiet = v.style(space.type_of(15.0, ui.FACE_REGULAR, MUTED))
+    let section = v.style(space.type_of(13.0, ui.FACE_SEMIBOLD, MUTED))
+    let notice_text = v.style(space.type_of(14.0, ui.FACE_REGULAR, WARN))
+    let notice = v.style(ui.Style { bg: .Some(rgb(CARD)), radius: 12.0, pad: ui.Insets.xy(14.0, 12.0) })
+    v.scroll("changes", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(16.0, 16.0) }) { mut v =>
+        v.col("list", ui.Box { gap: 10.0 }) { mut v =>
+            v.text("title", "Changes", title)
+            if !m.problem.is_empty() {
+                v.col("notice", ui.Box { style: notice }) { mut v => v.text("text", m.problem, notice_text) }
+            }
+            if !m.loaded {
+                if m.problem.is_empty() { v.text("loading", "Connecting…", quiet) }
+            } else {
+                let ideas: u64 = 0
+                for c in m.changes { if c.is_idea() { ideas += 1 } }
+                if m.changes.is_empty() { v.text("empty", "No running changes.", quiet) }
+                // Work first: ideas lead the shared order, but the desktop lists them apart.
+                for c in m.changes { if !c.is_idea() { change_row(m, c, space, mut v) } }
+                if ideas > 0 {
+                    v.text("ideas", "Ideas", section)
+                    for c in m.changes { if c.is_idea() { change_row(m, c, space, mut v) } }
+                }
+            }
+            v.rect("gap", ui.Box { h: .Fixed(12.0) })
+            if m.confirming_disconnect {
+                v.text("sure", "Disconnect from ${m.address}? You need a new pairing code to come back.", quiet)
+                action(mut v, space, "disconnect-yes", "Disconnect", true, .ConfirmDisconnect)
+                action(mut v, space, "disconnect-no", "Stay connected", false, .KeepConnected)
+            } else {
+                v.text("server", m.address, section)
+                action(mut v, space, "disconnect", "Disconnect", false, .Disconnect)
+            }
+        }
+    }
+}
+
+/// The words of a row's status, most pressing first, each with its colour.
+fn status_of(a: corvi.Activity) -> Vec<(str, u32)> {
+    let out: Vec<(str, u32)> = []
+    if a.questions > 0 { out.push((if a.questions == 1 { "1 question" } else { "${a.questions} questions" }, WARN)) }
+    if a.needs_input > 0 { out.push((if a.needs_input == 1 { "1 needs you" } else { "${a.needs_input} need you" }, WARN)) }
+    if a.working > 0 { out.push(("${a.working} working", OK)) }
+    if a.done > 0 { out.push(("${a.done} done", MUTED)) }
+    out
+}
+
+priv fn change_row(m: corvi.Model, c: corvi.Change, space: Space, mut v: ui.View<corvi.Msg>) {
+    let card = v.style(ui.Style { bg: .Some(rgb(CARD)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 14.0, pad: ui.Insets.xy(16.0, 14.0) })
+    let name = v.style(space.type_of(17.0, ui.FACE_SEMIBOLD, TEXT))
+    let detail = v.style(space.type_of(13.0, ui.FACE_REGULAR, MUTED))
+    let phase = c.phase()
+    v.col("change-${c.id}", ui.Box { gap: 6.0, style: card }) { mut v =>
+        v.text("name", c.name(), name)
+        v.text("detail", if c.title.is_empty() { phase } else { "$phase · ${c.id}" }, detail)
+        let status = status_of(m.activity(c.id))
+        if !status.is_empty() {
+            // A row does not wrap, so large text puts the words under each other.
+            if space.has_large_text() {
+                v.col("status", ui.Box {}) { mut v => status_words(status, space, mut v) }
+            } else {
+                v.row("status", ui.Box { gap: 14.0 }) { mut v => status_words(status, space, mut v) }
+            }
+        }
+    }
+}
+
+priv fn status_words(status: Vec<(str, u32)>, space: Space, mut v: ui.View<corvi.Msg>) {
+    for i in 0..status.len() {
+        let (words, color) = status[i]
+        v.text("s$i", words, v.style(space.type_of(13.0, ui.FACE_MEDIUM, color)))
+    }
+}

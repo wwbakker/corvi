@@ -154,6 +154,10 @@
         "@corvi/cli-and-mcp": "the Linux launcher runs bin/corvi"
       }
     },
+    "@corvi/android": {
+      "dependsOn": [],
+      "node": true
+    },
     "@corvi/markdown": {
       "dependsOn": [],
       "external": ["yaml"]

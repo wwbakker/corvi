@@ -1,0 +1,169 @@
+/// The app's rules, without a phone or a server.
+namespace corvi
+
+priv const CHANGES: str = """
+[{"id":"old","createdAt":"2026-12-01","state":"Implementation","branch":"old"},
+ {"id":"new","createdAt":"2026-12-20","title":"A newer one","branch":"new","extensions":{"jira":{"key":"X-1"}}},
+ {"id":"stuck","createdAt":"2026-12-22","state":"Blocked","branch":"stuck"},
+ {"id":"idea","createdAt":"2026-12-02","state":"Ideation","branch":"idea"},
+ {"id":"gone","createdAt":"2026-12-24","state":"Cancelled","completedAt":"2026-12-25","branch":"gone"}]
+"""
+
+priv const TERMINALS: str = """
+{"new":[{"index":0,"id":"w1","label":"claude","detail":"","icon":"agent","state":"ok","attention":false,"active":true,"activity":false,"panes":["p1"],"activePane":"p1"},
+        {"index":1,"id":"w2","label":"claude","detail":"","icon":"agent","state":"idle","attention":true,"attentionReason":"input","active":false,"activity":false,"panes":["p2"],"activePane":"p2"},
+        {"index":2,"id":"w3","label":"zsh","detail":"","icon":"terminal","state":"ok","attention":false,"active":false,"activity":false,"panes":["p3"],"activePane":"p3"}]}
+"""
+
+priv const QUESTIONS: str = """
+{"open":1,"changes":[{"id":"new","title":"A newer one","mode":"corvi","questions":[{"id":1,"state":"answered","question":"?"},{"id":2,"state":"open","question":"?"}]}]}
+"""
+
+priv fn paired() -> Model {
+    let m = Model {}
+    let out: Vec<Command> = []
+    receive(mut m, .Paired("https://box.ts.net"), mut out)
+    receive(mut m, .Online, mut out)
+    m
+}
+
+priv fn got(mut m: Model, r: Resource, status: u32, body: str) -> Vec<Command> {
+    let out: Vec<Command> = []
+    receive(mut m, .Answered(r, status, body.clone()), mut out)
+    out
+}
+
+test "an address needs no scheme, and keeps no trailing slash" {
+    assert base_url(" box.tail.ts.net/ ") == Option.Some("https://box.tail.ts.net")
+    assert base_url("http://10.0.2.2:4110") == Option.Some("http://10.0.2.2:4110")
+    assert base_url("") is .None
+    assert base_url("two words") is .None
+    assert base_url("ftp://box") is .None
+    assert base_url("https://") is .None
+}
+
+test "coming online reads everything" {
+    let m = Model {}
+    let out: Vec<Command> = []
+    receive(mut m, .Paired("https://box.ts.net"), mut out)
+    assert out.is_empty()
+    assert m.screen is .Changes
+    receive(mut m, .Online, mut out)
+    assert out == [Command.Read(.Changes), Command.Read(.Terminals), Command.Read(.Questions)]
+}
+
+test "the list leaves out finished changes and keeps the desktop's order" {
+    let m = paired()
+    let _ = got(mut m, .Changes, 200, CHANGES)
+    let ids: Vec<str> = []
+    for c in m.changes { ids.push(c.id.clone()) }
+    assert ids == ["idea", "new", "old", "stuck"]
+    assert m.changes[1].name() == "A newer one"
+    assert m.changes[2].name() == "old"
+}
+
+test "a change with agents counts those, not its other terminals" {
+    let m = paired()
+    let _ = got(mut m, .Terminals, 200, TERMINALS)
+    let _ = got(mut m, .Questions, 200, QUESTIONS)
+    assert m.activity("new") == Activity { agents: true, needs_input: 1, working: 1, done: 0, questions: 1 }
+    assert m.activity("old") == Activity {}
+}
+
+test "news during a read asks once more, when the read is answered" {
+    let m = paired()
+    let out: Vec<Command> = []
+    receive(mut m, .News("changes"), mut out)
+    receive(mut m, .News("changes"), mut out)
+    assert out.is_empty()
+    assert got(mut m, .Changes, 200, "[]") == [Command.Read(.Changes)]
+    assert got(mut m, .Changes, 200, "[]").is_empty()
+    receive(mut m, .News("windows"), mut out)
+    receive(mut m, .News("power"), mut out)
+    assert out.is_empty()
+}
+
+test "going offline says why and keeps the last known list" {
+    let m = paired()
+    let out: Vec<Command> = []
+    let _ = got(mut m, .Changes, 200, CHANGES)
+    receive(mut m, .Offline("Corvi cannot be reached."), mut out)
+    assert m.changes.len() == 4
+    assert m.problem == "Corvi cannot be reached."
+    receive(mut m, .Online, mut out)
+    assert m.problem.is_empty()
+}
+
+test "a read the network lost is not retried in a loop, and coming online reads again" {
+    let m = paired()
+    let out: Vec<Command> = []
+    receive(mut m, .News("changes"), mut out)
+    assert got(mut m, .Changes, 0, "").is_empty()
+    let _ = got(mut m, .Terminals, 0, "")
+    let _ = got(mut m, .Questions, 0, "")
+    receive(mut m, .Online, mut out)
+    assert out.len() == 3
+}
+
+test "an answer the app cannot read keeps the list and says so" {
+    let m = paired()
+    let _ = got(mut m, .Changes, 200, CHANGES)
+    let _ = got(mut m, .Changes, 200, "{\"not\":\"a list\"}")
+    assert m.changes.len() == 4
+    assert !m.problem.is_empty()
+}
+
+test "pairing needs an address and a code, and is asked for once" {
+    let m = Model {}
+    let out: Vec<Command> = []
+    receive(mut m, .Unpaired(""), mut out)
+    assert m.screen is .Pair
+    press(mut m, .Connect, mut out)
+    assert out.is_empty() && !m.pair_problem.is_empty()
+    m.address_entry = "box.ts.net"
+    press(mut m, .Connect, mut out)
+    assert out.is_empty() && m.pair_problem == "Enter the pairing code."
+    m.code_entry = " ABCD-1234 "
+    press(mut m, .Connect, mut out)
+    press(mut m, .Connect, mut out)
+    assert out == [Command.Pair { address: "https://box.ts.net", code: "ABCD-1234" }]
+    receive(mut m, .PairFailed("That code has expired."), mut out)
+    assert !m.pairing && m.pair_problem == "That code has expired."
+}
+
+test "a revoked phone goes back to pairing, with the address filled in and nothing of the server left" {
+    let m = paired()
+    let out: Vec<Command> = []
+    let _ = got(mut m, .Changes, 200, CHANGES)
+    receive(mut m, .Unpaired("This phone was disconnected."), mut out)
+    assert m.screen is .Pair
+    assert m.changes.is_empty() && !m.loaded
+    assert m.address_entry == "https://box.ts.net"
+    assert m.pair_problem == "This phone was disconnected."
+}
+
+test "disconnecting is asked twice" {
+    let m = paired()
+    let out: Vec<Command> = []
+    press(mut m, .Disconnect, mut out)
+    assert out.is_empty() && m.confirming_disconnect
+    press(mut m, .KeepConnected, mut out)
+    assert !m.confirming_disconnect
+    press(mut m, .ConfirmDisconnect, mut out)
+    assert out == [Command.Forget]
+}
+
+test "events and commands cross to the shell and back" {
+    let data = std.bytes.Bytes.new()
+    data.push_u32_le(2)
+    data.push_u32_le(200)
+    data.push_str("{}")
+    assert event_of(6, data.view_of()) == Option.Some(Event.Answered(.Terminals, 200, "{}"))
+    assert event_of(6, [1, 2]) is .None
+    assert event_of(99, []) is .None
+    assert event_of(4, std.bytes.of_str("why").view_of()) == Option.Some(Event.Offline("why"))
+    let (number, payload) = encode(.Read(.Questions))
+    assert number == 2
+    assert std.bytes.load_u32_le(payload.view_of(), 0) == 3
+    assert std.text.from_utf8_lossy(payload.view_of()[4..payload.len()]) == "/api/questions"
+}

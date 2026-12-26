@@ -1,0 +1,280 @@
+/// The app's state and how it changes. `receive` and `press` do no I/O: they add to `out` the commands
+/// the Java shell must carry out, so every rule here is tested without a phone or a server.
+namespace corvi
+
+@derive(Copy, Eq, Show, Hash)
+pub enum Resource { Changes, Terminals, Questions }
+
+/// One thing read from the server. `stale` remembers news that arrived while a read was under way:
+/// that read may have been answered before the news, so it is read once more.
+@derive(Copy, Eq, Show)
+pub struct Reading {
+    in_flight: bool = false
+    stale: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Screen { Starting, Pair, Changes }
+
+/// What the shell reports. The device token stays in the shell and never appears here.
+@derive(Eq, Show)
+pub enum Event {
+    Paired(str)
+    /// No device token: never paired (empty), or why the old one no longer works.
+    Unpaired(str)
+    /// The live connection is up: anything may have changed while it was down.
+    Online
+    Offline(str)
+    /// The server says this changed.
+    News(str)
+    Answered(Resource, u32, str)
+    PairFailed(str)
+}
+
+@derive(Eq, Show)
+pub enum Command {
+    Pair { address: str, code: str }
+    Read(Resource)
+    Forget
+}
+
+@derive(Copy, Eq, Show, Hash)
+pub enum Msg { Connect, Disconnect, ConfirmDisconnect, KeepConnected }
+
+pub struct Model {
+    screen: Screen = .Starting
+    address: str = ""
+    /// What the two text fields say.
+    address_entry: str = ""
+    code_entry: str = ""
+    pairing: bool = false
+    confirming_disconnect: bool = false
+    /// Why pairing is needed again, or why it failed.
+    pair_problem: str = ""
+    online: bool = false
+    /// Why the server cannot be reached, or an answer that could not be used.
+    problem: str = ""
+    loaded: bool = false
+    changes: Vec<Change> = []
+    windows: Map<str, Vec<Window>> = Map.new()
+    questions: Map<str, u64> = Map.new()
+    reading_changes: Reading = Reading {}
+    reading_terminals: Reading = Reading {}
+    reading_questions: Reading = Reading {}
+}
+
+/// What a change's row says about its terminals and questions. As on the desktop, a change with
+/// agents is about those; its other terminals count only when it has none.
+@derive(Copy, Eq, Show)
+pub struct Activity {
+    agents: bool = false
+    needs_input: u64 = 0
+    working: u64 = 0
+    done: u64 = 0
+    questions: u64 = 0
+}
+
+pub fn activity_of(windows: [Window], questions: u64) -> Activity {
+    let agents = false
+    for w in windows { if w.icon == "agent" { agents = true } }
+    let a = Activity { agents, questions }
+    for w in windows {
+        if agents && w.icon != "agent" { continue }
+        if w.attention && w.attention_reason == "input" { a.needs_input += 1 }
+        else if w.state == "ok" { a.working += 1 }
+        else if w.attention { a.done += 1 }
+    }
+    a
+}
+
+pub fn Model.activity(m: Model, change: str) -> Activity {
+    let questions = m.questions.lookup(change) ?? 0
+    match m.windows.get_view(change) {
+        .Some(windows) => activity_of(windows.view_of(), questions)
+        .None => activity_of([], questions)
+    }
+}
+
+pub fn Change.phase(c: Change) -> str { if c.state.is_empty() { "Implementation" } else { c.state.clone() } }
+
+pub fn Change.is_idea(c: Change) -> bool { c.phase() == "Ideation" }
+
+pub fn Change.is_finished(c: Change) -> bool {
+    !c.completed_at.is_empty() || c.phase() == "Completed" || c.phase() == "Cancelled"
+}
+
+pub fn Change.name(c: Change) -> str { if c.title.is_empty() { c.id.clone() } else { c.title.clone() } }
+
+/// A phase this app does not know yet sorts last rather than failing.
+priv fn phase_rank(phase: str) -> u64 {
+    match phase {
+        "Ideation" => 0
+        "Implementation" => 1
+        "Verification" => 2
+        "Blocked" => 3
+        _ => 4
+    }
+}
+
+/// The unfinished changes in the order the desktop lists them (`byWorkOrder` in
+/// `packages/changes`): by phase, then newest first.
+pub fn running(move all: Vec<Change>) -> Vec<Change> {
+    let live: Vec<Change> = []
+    for c in move all { if !c.is_finished() { live.push(move c) } }
+    live.sort_by() { a, b =>
+        let by_phase = phase_rank(a.phase()).cmp(phase_rank(b.phase()))
+        if by_phase is .Equal { b.created_at.cmp(a.created_at) } else { by_phase }
+    }
+    live
+}
+
+/// The address as a base URL: `https://` unless it names a scheme, without a trailing slash.
+pub fn base_url(text: str) -> Option<str> {
+    let address = text.trim()
+    if address.is_empty() || address.contains(" ") { return .None }
+    let url = if address.contains("://") { address } else { "https://$address" }
+    if !url.starts_with("https://") && !url.starts_with("http://") { return .None }
+    while url.ends_with("/") { url = url[0..url.len() - 1].clone() }
+    if url.ends_with(":") { .None } else { .Some(url) }
+}
+
+pub fn Model.reading(m: Model, r: Resource) -> Reading {
+    match r {
+        .Changes => m.reading_changes
+        .Terminals => m.reading_terminals
+        .Questions => m.reading_questions
+    }
+}
+
+pub fn Model.set_reading(mut m: Model, r: Resource, reading: Reading) {
+    match r {
+        .Changes => { m.reading_changes = reading }
+        .Terminals => { m.reading_terminals = reading }
+        .Questions => { m.reading_questions = reading }
+    }
+}
+
+pub fn Model.read(mut m: Model, r: Resource, mut out: Vec<Command>) {
+    if m.reading(r).in_flight {
+        m.set_reading(r, Reading { in_flight: true, stale: true })
+        return
+    }
+    m.set_reading(r, Reading { in_flight: true })
+    out.push(.Read(r))
+}
+
+pub fn Model.read_all(mut m: Model, mut out: Vec<Command>) {
+    m.read(.Changes, mut out)
+    m.read(.Terminals, mut out)
+    m.read(.Questions, mut out)
+}
+
+/// Everything known about a server, dropped when the app leaves it.
+pub fn Model.leave_server(mut m: Model) {
+    m.online = false
+    m.problem = ""
+    m.loaded = false
+    m.changes = []
+    m.windows = Map.new()
+    m.questions = Map.new()
+    m.reading_changes = Reading {}
+    m.reading_terminals = Reading {}
+    m.reading_questions = Reading {}
+    m.confirming_disconnect = false
+}
+
+pub fn Model.store(mut m: Model, r: Resource, body: str) fails { std.json.Bad } {
+    match r {
+        .Changes => {
+            let all = std.json.decode<Vec<Change>>(body)?
+            m.changes = running(move all)
+            m.loaded = true
+        }
+        .Terminals => { m.windows = std.json.decode<Map<str, Vec<Window>>>(body)? }
+        .Questions => {
+            let overview = std.json.decode<QuestionsOverview>(body)?
+            let open = Map.new<str, u64>()
+            for c in overview.changes {
+                let count: u64 = 0
+                for q in c.questions { if q.state == "open" { count += 1 } }
+                open.insert(c.id.clone(), count)
+            }
+            m.questions = move open
+        }
+    }
+}
+
+pub fn receive(mut m: Model, move event: Event, mut out: Vec<Command>) {
+    match move event {
+        .Paired(address) => {
+            m.leave_server()
+            m.address = move address
+            m.pairing = false
+            m.pair_problem = ""
+            m.code_entry = ""
+            m.screen = .Changes
+        }
+        .Unpaired(reason) => {
+            m.leave_server()
+            m.pairing = false
+            m.pair_problem = move reason
+            if m.address_entry.is_empty() { m.address_entry = m.address.clone() }
+            m.screen = .Pair
+        }
+        .PairFailed(reason) => {
+            m.pairing = false
+            m.pair_problem = move reason
+        }
+        .Online => {
+            m.online = true
+            m.problem = ""
+            m.read_all(mut out)
+        }
+        .Offline(reason) => {
+            m.online = false
+            m.problem = move reason
+        }
+        .News(name) => {
+            if name == "changes" { m.read(.Changes, mut out) }
+            if name == "windows" { m.read(.Terminals, mut out) }
+            if name == "questions" { m.read(.Questions, mut out) }
+        }
+        .Answered(resource, status, body) => {
+            let stale = m.reading(resource).stale
+            m.set_reading(resource, Reading {})
+            if status == 200 {
+                try { m.store(resource, body)? } catch {
+                    std.json.Bad { .. } => m.problem = "This Corvi answers in a way the app does not know. Update the app."
+                }
+            } else if status != 0 {
+                m.problem = "Corvi answered with an error ($status)."
+            }
+            // A read that never reached the server is not repeated here: `Online` reads everything.
+            if stale && status != 0 { m.read(resource, mut out) }
+        }
+    }
+}
+
+pub fn press(mut m: Model, msg: Msg, mut out: Vec<Command>) {
+    match msg {
+        .Connect => {
+            if m.pairing { return }
+            let code = m.code_entry.trim()
+            match base_url(m.address_entry) {
+                .None => m.pair_problem = "Enter the address Corvi shows under Settings, Remote."
+                .Some(address) => {
+                    if code.is_empty() {
+                        m.pair_problem = "Enter the pairing code."
+                    } else {
+                        m.pairing = true
+                        m.pair_problem = ""
+                        out.push(.Pair { address, code })
+                    }
+                }
+            }
+        }
+        .Disconnect => m.confirming_disconnect = true
+        .KeepConnected => m.confirming_disconnect = false
+        .ConfirmDisconnect => out.push(.Forget)
+    }
+}

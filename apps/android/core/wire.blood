@@ -1,0 +1,49 @@
+/// The parts of Corvi's API the app reads. `packages/contracts` defines them; keys not named here
+/// are skipped, so the server may add fields freely.
+namespace corvi
+
+@derive(std.Json)
+pub struct Change {
+    id: str
+    @std.Json(omit_empty) title: str
+    @std.Json(omit_empty) state: str
+    @std.Json(rename: "createdAt") created_at: str
+    @std.Json(rename: "completedAt", omit_empty) completed_at: str
+}
+
+/// A terminal window of a change.
+@derive(std.Json)
+pub struct Window {
+    id: str
+    label: str
+    /// "agent" when an agent runs in it.
+    @std.Json(omit_empty) icon: str
+    /// "ok" while something works in it.
+    @std.Json(omit_empty) state: str
+    attention: bool
+    /// Why an agent waits: "done" or "input".
+    @std.Json(rename: "attentionReason", omit_empty) attention_reason: str
+    @std.Json(rename: "activePane") active_pane: str
+}
+
+@derive(std.Json)
+pub struct Question {
+    id: u64
+    state: str
+}
+
+@derive(std.Json)
+pub struct ChangeQuestions {
+    id: str
+    questions: Vec<Question>
+}
+
+@derive(std.Json)
+pub struct QuestionsOverview { changes: Vec<ChangeQuestions> }
+
+/// What the shell needs to pair: it adds the phone's name, redeems the code and keeps the token.
+@derive(std.Json)
+pub struct PairRequest {
+    address: str
+    code: str
+}

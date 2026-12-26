@@ -1,0 +1,5 @@
+out/
+# Blood's Android host, placed by src/build.ts
+app/android/
+app/mac/
+app/ui_*.h
