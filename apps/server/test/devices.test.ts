@@ -10,6 +10,7 @@ import type {
 } from "@corvi/contracts/devices";
 import { deviceTokenMatches, hashDeviceToken } from "@corvi/configuration/node/devices";
 import {
+  authorizeExternalRequest,
   createPairingCode,
   listDevices,
   redeemPairingCode,
@@ -17,6 +18,7 @@ import {
 } from "../src/devices/server/index.ts";
 import { devicesRoutes } from "../src/devices/routes.ts";
 import { serverRequest } from "../src/capabilities/request.ts";
+import { serve } from "../src/capabilities/serve.ts";
 import { settingsViewSync, writeSettings } from "../src/settings/server/index.ts";
 import { MASK } from "../src/settings/server/secrets.ts";
 import { configPath, readFileSync, runtimeConfig } from "../src/workspace/server/index.ts";
@@ -130,6 +132,84 @@ test("revoking a device invalidates outstanding pairing codes", async () => {
   // The code minted before the revocation must not mint a fresh device after it.
   const outcome = await runEffect(Effect.result(redeemPairingCode({ code: pending.code })));
   expect(outcome._tag).toBe("Failure");
+});
+
+test("revoking a device closes what it has open, and nothing of another device", async () => {
+  const [lost, kept] = [await pair("lost"), await pair("kept")];
+  const listener = await serve({
+    port: 0,
+    routes: {
+      "/api/stream": () =>
+        new Response(new ReadableStream({ start: (stream) => stream.enqueue(new Uint8Array([1])) })),
+      "/api/socket": (req: Request, server: { upgrade: (req: Request) => boolean }) =>
+        server.upgrade(req) ? undefined : new Response("no upgrade", { status: 400 }),
+      "/api/devices/:id": routes["/api/devices/:id"],
+    },
+    authorize: authorizeExternalRequest,
+  });
+  const as = (token: string): { readonly headers: Record<string, string> } => ({
+    headers: { authorization: `Bearer ${token}`, "sec-fetch-site": "same-origin" },
+  });
+  const stream = async (token: string): Promise<ReadableStreamDefaultReader<Uint8Array>> => {
+    const reader = (await fetch(new URL("/api/stream", listener.url), as(token))).body!.getReader();
+    await reader.read();
+    return reader;
+  };
+  const ended = (reader: ReadableStreamDefaultReader<Uint8Array>): Promise<boolean> =>
+    reader.read().then(
+      ({ done }) => done,
+      () => true,
+    );
+  const socket = async (token: string): Promise<WebSocket> => {
+    const opened = new WebSocket(new URL("/api/socket", listener.url), as(token) as never);
+    await new Promise((resolve, reject) => {
+      opened.onopen = resolve;
+      opened.onerror = reject;
+    });
+    return opened;
+  };
+  try {
+    const lostStream = await stream(lost.token);
+    const lostSocket = await socket(lost.token);
+    const lostSocketClosed = new Promise((resolve) => (lostSocket.onclose = resolve));
+    const keptStream = await stream(kept.token);
+    const keptSocket = await socket(kept.token);
+
+    // The device revokes itself, so its own request is among its connections and is still answered.
+    const answer = await fetch(new URL(`/api/devices/${lost.device.id}`, listener.url), {
+      method: "DELETE",
+      ...as(lost.token),
+    });
+    expect(answer.status).toBe(200);
+    expect(await ended(lostStream)).toBe(true);
+    await lostSocketClosed;
+    expect((await fetch(new URL("/api/stream", listener.url), as(lost.token))).status).toBe(401);
+
+    expect(keptSocket.readyState).toBe(WebSocket.OPEN);
+    expect(await Promise.race([ended(keptStream), Bun.sleep(100).then(() => "open")])).toBe("open");
+    keptSocket.close();
+    await keptStream.cancel();
+  } finally {
+    listener.stop();
+  }
+});
+
+test("a request that is let in while its device is being revoked does not run", async () => {
+  const { device, token } = await pair("racing");
+  const connection = new AbortController();
+  const request = serverRequest("http://127.0.0.1:4000/api/changes", {
+    method: "GET",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  // The revocation is under way, and the config still has the device when the request comes in.
+  const revoking = revoke(device.id);
+  const refused = await authorizeExternalRequest(request, {
+    closed: connection.signal,
+    close: () => connection.abort(),
+  });
+  expect((await revoking).status).toBe(200);
+  expect(refused?.status).toBe(401);
+  expect(connection.signal.aborted).toBe(true);
 });
 
 test("the raw token is stored as a hash and never returned by a read", async () => {

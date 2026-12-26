@@ -1,0 +1,153 @@
+/// The wire between the app and its Java shell: numbered events in, numbered commands out. The
+/// numbers are `Shell.java`'s; change both together.
+namespace corvi
+
+priv const PAIRED: i32 = 1
+priv const UNPAIRED: i32 = 2
+priv const ONLINE: i32 = 3
+priv const OFFLINE: i32 = 4
+priv const NEWS: i32 = 5
+priv const ANSWERED: i32 = 6
+priv const PAIR_FAILED: i32 = 7
+/// Each of a socket's events starts with its number, a little-endian u32.
+priv const SOCKET_FRAME: i32 = 9
+priv const SOCKET_CLOSED: i32 = 10
+/// Terminal output, which goes to the pane and not to the model.
+pub const SOCKET_OUTPUT: i32 = 11
+/// Text from the keyboard, and a named key as a key code and its modifiers.
+pub const TYPED: i32 = 12
+pub const KEY: i32 = 13
+pub const PASTED: i32 = 14
+
+priv const PAIR: u32 = 1
+priv const READ: u32 = 2
+priv const FORGET: u32 = 3
+priv const ATTACH: u32 = 4
+priv const DETACH: u32 = 5
+/// A text frame for the terminal's socket.
+priv const SEND_FRAME: u32 = 6
+/// Input for the terminal, byte for byte.
+pub const SEND_INPUT: u32 = 7
+pub const KEYBOARD: u32 = 8
+pub const COPY: u32 = 9
+pub const PASTE: u32 = 10
+/// Something to send to the server; its answer comes back as a read's does, with this tag.
+priv const POST: u32 = 11
+priv const ANSWERS_TAG: u32 = 4
+/// Terminal output that was taken in, by its socket's number and its length: the shell reads no
+/// further ahead than the app keeps up with.
+priv const CONSUMED: u32 = 12
+
+pub fn Resource.tag(r: Resource) -> u32 {
+    match r { .Changes => 1, .Terminals => 2, .Questions => 3 }
+}
+
+pub fn Resource.path(r: Resource) -> str {
+    match r { .Changes => "/api/changes", .Terminals => "/api/terminals", .Questions => "/api/questions?workspace=*" }
+}
+
+priv fn resource_of(tag: u32) -> Option<Resource> {
+    match tag { 1 => .Some(.Changes), 2 => .Some(.Terminals), 3 => .Some(.Questions), _ => .None }
+}
+
+/// An answer is a resource and an HTTP status (0: none came), each a little-endian u32, then the body.
+priv fn answered_of(data: [u8]) -> Option<Event> {
+    if data.len() < 8 { return .None }
+    let tag = std.bytes.load_u32_le(data, 0)
+    let status = std.bytes.load_u32_le(data, 4)
+    let body = std.text.from_utf8_lossy(data[8..data.len()])
+    if tag == ANSWERS_TAG { return .Some(.AnswersSent(status, body)) }
+    .Some(.Answered(resource_of(tag)?, status, body))
+}
+
+/// A frame this app does not know is skipped, as the page does.
+priv fn frame_of(text: str) -> Option<SocketEvent> {
+    let frame = try { std.json.decode<TerminalFrame>(text)? } catch { std.json.Bad { .. } => return .None }
+    match frame.kind {
+        "snapshot" => .Some(.Screen(frame.data.clone()))
+        "reset" => .Some(.Screen(""))
+        "detached" => .Some(.Detached)
+        "exit" => .Some(.Ended)
+        _ => .None
+    }
+}
+
+priv fn socket_event_of(code: i32, data: [u8]) -> Option<Event> {
+    if data.len() < 4 { return .None }
+    let rest = data[4..data.len()]
+    let event = match code {
+        SOCKET_FRAME => frame_of(std.text.from_utf8_lossy(rest))?
+        _ => SocketEvent.Closed { missing: rest.len() > 0 && rest[0] == 1 }
+    }
+    .Some(.Socket(std.bytes.load_u32_le(data, 0), event))
+}
+
+pub fn event_of(code: i32, data: [u8]) -> Option<Event> {
+    match code {
+        PAIRED => .Some(.Paired(std.text.from_utf8_lossy(data)))
+        UNPAIRED => .Some(.Unpaired(std.text.from_utf8_lossy(data)))
+        ONLINE => .Some(.Online)
+        OFFLINE => .Some(.Offline(std.text.from_utf8_lossy(data)))
+        NEWS => .Some(.News(std.text.from_utf8_lossy(data)))
+        ANSWERED => answered_of(data)
+        PAIR_FAILED => .Some(.PairFailed(std.text.from_utf8_lossy(data)))
+        SOCKET_FRAME | SOCKET_CLOSED => socket_event_of(code, data)
+        _ => .None
+    }
+}
+
+pub fn consumed(socket: u32, length: u64) -> (u32, std.bytes.Bytes) {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_le(socket)
+    out.push_u32_le(length.to_u32())
+    (CONSUMED, out)
+}
+
+/// A path segment or query value; ids are made of safe characters, but the server decides them.
+pub fn url_encoded(text: str) -> str {
+    let out = ""
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let plain = (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 45 || b == 95 || b == 46 || b == 126
+        if plain { out.push(text[i..i + 1]) } else { out.push("%"); out.push(HEX[(b / 16).to_u64()..(b / 16).to_u64() + 1]); out.push(HEX[(b % 16).to_u64()..(b % 16).to_u64() + 1]) }
+    }
+    out
+}
+
+priv const HEX: str = "0123456789ABCDEF"
+
+/// A command as its number and its payload: JSON to pair, a resource tag and path to read.
+pub fn encode(command: Command) -> (u32, std.bytes.Bytes) {
+    let out = std.bytes.Bytes.new()
+    match command {
+        .Pair { address, code } => {
+            out.push_str(std.json.encode(PairRequest { address: address.clone(), code: code.clone() }))
+            (PAIR, out)
+        }
+        .Read(resource) => {
+            out.push_u32_le(resource.tag())
+            out.push_str(resource.path())
+            (READ, out)
+        }
+        .Forget => (FORGET, out)
+        .Attach { socket, change, session, grid, delay_ms } => {
+            out.push_u32_le(socket)
+            out.push_u32_le(delay_ms)
+            out.push_str("/api/changes/${url_encoded(change)}/terminal/socket?session=${url_encoded(session)}&cols=${grid.cols}&rows=${grid.rows}")
+            (ATTACH, out)
+        }
+        .Detach => (DETACH, out)
+        .Resize(grid) => {
+            out.push_str(std.json.encode(TerminalResize { kind: "resize", cols: grid.cols, rows: grid.rows }))
+            (SEND_FRAME, out)
+        }
+        .SendAnswers { change, body } => {
+            let path = "/api/changes/${url_encoded(change)}/questions/answers"
+            out.push_u32_le(ANSWERS_TAG)
+            out.push_u32_le(path.len().to_u32())
+            out.push_str(path)
+            out.push_str(body)
+            (POST, out)
+        }
+    }
+}

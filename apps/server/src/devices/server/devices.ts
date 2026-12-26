@@ -33,6 +33,7 @@ import {
   updateConfigFile,
 } from "../../workspace/server/index.ts";
 import { runtimeRedeemLimiter } from "../../capabilities/runtime.ts";
+import { closeConnectionsOf } from "./auth.ts";
 
 /** Outstanding pairing codes, by code, with the epoch-millisecond instant each stops working.
  * In memory on purpose: a code is good for minutes and a restart forgetting it is the safe
@@ -130,9 +131,10 @@ export const redeemPairingCode = (
     return { device: deviceViewOf(device), token };
   });
 
-/** Revoke a device: it keeps its identity and history but may no longer authenticate. Revoking
- * an already-revoked device is a no-op that answers with the record as it stands. */
-export const revokeDevice = (id: string): Effect.Effect<DeviceViewDto, NotFoundError> =>
+/** Revoke a device: it keeps its identity and history but may no longer authenticate, and what it
+ * has open is closed. Revoking an already-revoked device changes nothing and answers with the record
+ * as it stands. `asking` is the request that asks for it. */
+export const revokeDevice = (id: string, asking?: Request): Effect.Effect<DeviceViewDto, NotFoundError> =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const revoked = yield* mutateConfigFile((file) => {
@@ -153,5 +155,6 @@ export const revokeDevice = (id: string): Effect.Effect<DeviceViewDto, NotFoundE
     // fresh device after it.
     pairingCodes.clear();
     yield* reloadConfig;
+    closeConnectionsOf(id, asking);
     return revoked;
   });

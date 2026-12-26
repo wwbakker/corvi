@@ -108,9 +108,30 @@ own Corvi: **Settings → Workspace → Contexts**, then **Hosted on another ser
 [workspaces](configuration.md#workspaces) file format.
 
 Manage paired devices under Settings → Remote → Devices: the list shows each device's name, when
-it paired and last authenticated, and **Revoke**. Revoking ends that device's access on its next
-request and invalidates any outstanding pairing code. A device token grants full access as you, so
-revoke a lost device promptly.
+it paired and last authenticated, and **Revoke**. Revoking ends that device's access at once, closes
+the terminals it has open, and invalidates any outstanding pairing code. A device token grants full
+access as you, so revoke a lost device promptly.
+
+### On an Android phone
+
+The Android app shows the changes in progress, lets you use their terminals and answers their agents'
+questions. It is not in a store yet: build it from Corvi's source and install it over USB. That needs
+[Blood](https://github.com/anomalyco/blood), a JDK and the Android SDK with its NDK; the build names the
+version it misses.
+
+```sh
+bun install
+bun apps/android/src/build.ts --install
+```
+
+The phone needs Tailscale, signed in to the same tailnet. Open the app, enter the published address and a
+pairing code from the steps above, and connect. The phone then stands in the device list like any other,
+and is revoked there.
+
+A terminal is live on one screen at a time, as between two computers: opening it on the phone takes it from
+the desktop and gives it the phone's size, and either side can take it back. Tap a terminal for the
+keyboard, drag to scroll, and pinch to change the text size. The app is connected only while you look at
+it, so it sends no notifications.
 
 If another Corvi shows this machine's workspace as **Unavailable**, the reason it prints names the
 step that went wrong — nothing published, nothing listening behind it, asleep, or a token refused.

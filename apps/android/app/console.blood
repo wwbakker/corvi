@@ -1,0 +1,209 @@
+/// The terminal on screen: Blood's terminal pane, the keys that go into it, and the room it has.
+namespace corvi_android
+
+priv const FONT_PT: f32 = 11.0
+priv const MIN_FONT_PT: f32 = 6.0
+priv const MAX_FONT_PT: f32 = 24.0
+/// A pane asks for its next tick; frames are drawn until then only when it is this near.
+priv const SOON_NS: u64 = 1_100_000_000
+
+/// A command for the shell: its number and its payload.
+struct Outgoing { number: u32, payload: std.bytes.Bytes }
+
+struct Console {
+    pane: ui.terminal.PaneState
+    tracker: ui.terminal.InputTracker
+    font_pt: f32 = FONT_PT
+    /// The font size the cells were last measured at; 0 before the first time.
+    measured_pt: f32 = 0.0
+    width: f32 = 0.0
+    height: f32 = 0.0
+    /// The next key is typed with Ctrl.
+    ctrl: bool = false
+    /// Input made while the session is being joined, sent once it is.
+    held: Vec<std.bytes.Bytes> = []
+    /// A paste that could run commands by itself, until the user says it may; empty when there is none.
+    asking: str = ""
+    now_ns: u64 = 0
+}
+
+priv fn channel(c: u32, shift: u32) -> u8 { ((c >> shift) & 255).to_u8() }
+
+priv fn srgb(c: u32) -> ui.terminal.Srgb {
+    ui.terminal.Srgb { r: channel(c, 16), g: channel(c, 8), b: channel(c, 0) }
+}
+
+priv fn new_pane(rows: u64, cols: u64) -> ui.terminal.PaneState {
+    let pane = ui.terminal.PaneState.with_platform(rows, cols, .Dark, .Other)
+    // Blinking would draw frames for as long as a terminal is open.
+    pane.cursor_blink_enabled = false
+    pane.set_custom_theme(ui.terminal.Theme { bg: srgb(BG), fg: srgb(TEXT), cursor: srgb(ACCENT), ..ui.terminal.Theme.dark() }, .Dark)
+    pane
+}
+
+fn Console.new() -> Console { Console { pane: new_pane(24, 80), tracker: ui.terminal.InputTracker.new() } }
+
+/// What the pane wants done. Input goes out only while the session is this phone's.
+priv fn Console.perform(mut c: Console, actions: Vec<ui.terminal.PaneAction>, m: corvi.Model, mut out: Vec<Outgoing>) {
+    for action in actions {
+        match action {
+            .SendBytes(bytes) => {
+                if m.terminal.link is .Live { out.push(Outgoing { number: corvi.SEND_INPUT, payload: bytes.clone() }) }
+                else if m.is_joining() { c.held.push(bytes.clone()) }
+            }
+            .CopyText(text) => out.push(Outgoing { number: corvi.COPY, payload: std.bytes.Bytes.from_vec(std.bytes.of_str(text)) })
+            .RequestPaste => out.push(Outgoing { number: corvi.PASTE, payload: std.bytes.Bytes.new() })
+            _ => {}
+        }
+    }
+}
+
+/// Send what was held once the session is joined, and forget it when joining failed.
+fn Console.settle(mut c: Console, m: corvi.Model, mut out: Vec<Outgoing>) {
+    if m.is_joining() { return }
+    for bytes in std.mem.take(mut c.held) {
+        if m.terminal.link is .Live { out.push(Outgoing { number: corvi.SEND_INPUT, payload: bytes.clone() }) }
+    }
+}
+
+fn Console.input(mut c: Console, input: ui.terminal.PaneInput, m: corvi.Model, mut out: Vec<Outgoing>) {
+    let actions: Vec<ui.terminal.PaneAction> = []
+    c.pane.handle_input(input, c.now_ns, mut actions)
+    c.perform(actions, m, mut out)
+}
+
+fn Console.output(mut c: Console, data: [u8], m: corvi.Model, mut out: Vec<Outgoing>) {
+    let actions: Vec<ui.terminal.PaneAction> = []
+    c.pane.feed_deferred(data, c.now_ns, mut actions)
+    c.perform(actions, m, mut out)
+}
+
+/// Start over with an empty pane of exactly this grid. It grows or shrinks to its room after that: a
+/// pane applies a new size only after a pause.
+priv fn Console.start(mut c: Console, grid: corvi.Grid) {
+    let (metrics, text_pt) = (c.pane.metrics, c.measured_pt)
+    c.pane = new_pane(grid.rows, grid.cols)
+    if text_pt > 0.0 { c.pane.set_metrics(metrics, text_pt) }
+    let ignored: Vec<ui.terminal.PaneAction> = []
+    c.pane.handle_input(.Resize { width_pt: c.width, height_pt: c.height }, c.now_ns, mut ignored)
+}
+
+/// Start over with a screen the server drew for this grid. In another one its lines and its cursor
+/// would not meet, and the program would draw over the wrong lines. Nothing the screen holds is
+/// answered: its questions were answered when the program asked them.
+fn Console.show(mut c: Console, screen: str, grid: corvi.Grid) {
+    c.start(grid)
+    let ignored: Vec<ui.terminal.PaneAction> = []
+    c.pane.feed_deferred(std.bytes.of_str(screen).view_of(), c.now_ns, mut ignored)
+}
+
+/// Press a key, by its host key code, with the Ctrl that was tapped before it.
+fn Console.key(mut c: Console, code: i32, mods: u32, m: corvi.Model, mut out: Vec<Outgoing>) {
+    let held = ui.terminal.mods_from_host_for(mods, .Other)
+    if c.ctrl { held.ctrl = true }
+    c.ctrl = false
+    let .Some(key) = ui.terminal.key_from_host(code, held) else { return }
+    let text = if key is .Char(scalar) && !held.ctrl && !held.alt { std.text.from_scalar(scalar) } else { "" }
+    c.input(.Key(vt.KeyEvent { key, mods: held, action: .Press, text, shifted_key: .None, base_layout_key: .None }), m, mut out)
+}
+
+/// Paste text. The pane holds back what could do more than be typed (several lines at a shell that
+/// does not bracket pastes, control characters) and draws a dialog for a mouse; the app asks in its
+/// own bar instead.
+fn Console.paste(mut c: Console, text: str, m: corvi.Model, mut out: Vec<Outgoing>) {
+    c.input(.Paste(text.clone()), m, mut out)
+    if c.pane.overlay is .SafePaste(_) {
+        c.pane.cancel_overlay()
+        c.asking = text.clone()
+    }
+}
+
+/// Paste what was asked about, or forget it.
+fn Console.settle_paste(mut c: Console, allowed: bool, m: corvi.Model, mut out: Vec<Outgoing>) {
+    let text = std.mem.replace(mut c.asking, "")
+    if !allowed || text.is_empty() { return }
+    c.input(.Paste(text), m, mut out)
+    let actions: Vec<ui.terminal.PaneAction> = []
+    c.pane.confirm_paste(mut actions)
+    c.perform(actions, m, mut out)
+}
+
+/// Text from the keyboard: usually one character, but a suggestion or a clipboard chip gives more.
+fn Console.typed(mut c: Console, text: str, m: corvi.Model, mut out: Vec<Outgoing>) {
+    if text == "\n" {
+        c.key(ui.engine.HOST_KEY_ENTER, 0, m, mut out)
+    } else if c.ctrl && text.len() == 1 {
+        c.key(text.byte(0).to_i32(), 0, m, mut out)
+    } else if text.contains("\n") {
+        c.paste(text, m, mut out)
+    } else {
+        c.ctrl = false
+        c.input(.Commit { text: text.clone(), composed: false }, m, mut out)
+    }
+}
+
+fn Console.grid(c: Console) -> corvi.Grid {
+    let size = c.pane.metrics.grid_for(c.width, c.height)
+    corvi.Grid { cols: size.cols, rows: size.rows }
+}
+
+fn Console.zoom(mut c: Console, ratio: f32) {
+    if !std.f32.is_finite(ratio) || ratio <= 0.0 { return }
+    c.font_pt = std.num.min<f32>(MAX_FONT_PT, std.num.max<f32>(MIN_FONT_PT, c.font_pt * ratio))
+}
+
+/// Measure the cells when the font changed: they follow the phone's own monospace font. The host is
+/// asked by its handle, because a view's window does not hold one and would measure nothing.
+priv fn Console.measure(mut c: Console, handle: u64, text_pt: f32) needs { ui.WindowHost } {
+    if c.measured_pt == text_pt { return }
+    let sample = ui.WindowHost.measure_text(handle, std.bytes.of_str("MMMMMMMMMM").view_of(), text_pt, ui.FACE_MONO.to_u64(), [])
+    let slots: [f32; 4] = [0.0; 4]
+    let got = ui.WindowHost.font_metrics(handle, text_pt, ui.FACE_MONO.to_u64(), mut slots)
+    if got != ui.FONT_METRICS_LEN || !std.f32.is_finite(sample) || sample <= 0.0 { return }
+    let font = ui.engine.txa_metrics_from_host(got, slots, text_pt)
+    c.measured_pt = text_pt
+    c.pane.set_metrics(ui.terminal.CellMetrics {
+        cell_w: sample / 10.0, cell_h: font.line_h() * 1.05, ascent: font.ascent, descent: font.descent,
+        pad_x: 4.0, pad_y: 2.0, scale_factor: density(handle)
+    }, text_pt)
+}
+
+/// Pixels per point of the screen the view is on.
+priv fn density(handle: u64) -> f32 needs { ui.WindowHost } {
+    let display: [ui.DisplayMetrics; 1] = [ui.DisplayMetrics.zero()]
+    if ui.WindowHost.window_display(handle, mut display) == 1 && display[0].scale > 0.0 { display[0].scale } else { 1.0 }
+}
+
+/// Fit the pane to the room it was given. The model hears of a new grid once the size has settled:
+/// the keyboard slides in over many frames, and each size told would redraw the program.
+fn Console.fit(mut c: Console, handle: u64, text_pt: f32, room: ui.Rect, mut m: corvi.Model, mut out: Vec<corvi.Command>) needs { ui.WindowHost } {
+    let measured = c.measured_pt
+    c.measure(handle, text_pt)
+    let changed = c.width != room.w || c.height != room.h || c.measured_pt != measured
+    c.width = room.w
+    c.height = room.h
+    let actions: Vec<ui.terminal.PaneAction> = []
+    if changed { c.pane.handle_input(.Resize { width_pt: room.w, height_pt: room.h }, c.now_ns, mut actions) }
+    if m.terminal.link is .Opening {
+        // The last terminal's screen is not this one's.
+        let grid = c.grid()
+        c.start(grid)
+        c.tracker = ui.terminal.InputTracker.new()
+        c.held = []
+        c.asking = ""
+        c.ctrl = false
+        m.laid_out(grid, mut out)
+    }
+    c.pane.tick(c.now_ns, mut actions)
+    for action in actions {
+        if action is .ResizePty { size, .. } { m.laid_out(corvi.Grid { cols: size.cols, rows: size.rows }, mut out) }
+    }
+}
+
+/// Whether the pane has something to draw or do shortly.
+fn Console.is_busy(c: Console) -> bool {
+    match c.pane.next_tick_deadline_ns(c.now_ns) {
+        .Some(at) => at < c.now_ns + SOON_NS
+        .None => false
+    }
+}

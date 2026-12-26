@@ -116,17 +116,20 @@ export const questionsRoutes = guard({
       ),
   },
 
-  // The Questions page: the workspace's active changes, each with its questions and whether its
+  // The Questions page: a workspace's active changes (`?workspace=*`: every workspace's, for a client
+  // that lists all of the server's changes together, as the phone does), each with its questions and whether its
   // agent can ask through Corvi at all. A change whose file cannot be read is listed without
   // questions rather than failing the page.
   "/api/questions": {
     GET: (req) =>
       runRoute(
         Effect.gen(function* () {
-          const workspace = workspaceById(workspaceParam(req)).id;
+          const asked = workspaceParam(req);
+          const only = asked === "*" ? undefined : workspaceById(asked).id;
           const changes: QuestionsOverviewChangeDto[] = [];
           for (const change of yield* listChanges()) {
-            if (isFinished(change) || workspaceOf(change).id !== workspace) continue;
+            if (isFinished(change)) continue;
+            if (only !== undefined && workspaceOf(change).id !== only) continue;
             const view = yield* questionsOf(change).pipe(
               Effect.orElseSucceed(() => ({ questions: [], unread: 0 })),
             );

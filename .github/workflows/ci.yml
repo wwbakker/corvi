@@ -59,6 +59,39 @@ jobs:
       - run: bun run graph --check
       - run: bun run principles --check
 
+  android:
+    # The Android app's Blood code (apps/android): the types of all of it, and the tests of its rules.
+    # The APK is not built here: that needs the Android SDK, and the app has no release yet. Its
+    # samples of the API are held to the contracts by `test`.
+    runs-on: ubuntu-latest
+    # A minute or two, mostly fetching Blood's packages.
+    timeout-minutes: 10
+    env:
+      # The toolchain apps/android/workspace.blood names, and what its release's SHA256SUMS.txt says.
+      BLOOD_VERSION: 0.0.23
+      BLOOD_SHA256: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Blood
+        run: |
+          archive="blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
+          echo "$BLOOD_SHA256  $archive" | sha256sum --check
+          mkdir blood
+          tar -xzf "$archive" -C blood
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/blood
+          key: blood-${{ runner.os }}-${{ hashFiles('apps/android/package.lock') }}
+      - run: blood pkg fetch
+        working-directory: apps/android
+      - run: blood check
+        working-directory: apps/android/app
+      - run: blood test
+        working-directory: apps/android/core
+
   test:
     # Everything that needs no browser: unit and integration tests.
     runs-on: ubuntu-latest

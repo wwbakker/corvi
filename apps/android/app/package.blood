@@ -1,0 +1,40 @@
+/// The library Android loads: Blood's Android host, the bridge to the Java shell, and the screens.
+/// `src/build.ts` puts the host's C files in `android` and `mac` before it compiles this.
+Package {
+    name: "corvi_android"
+    entry: "corvi_android"
+    deps: [
+        Dep { name: "corvi", source: .Path { path: "../core" } },
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.android", source: .Blood, allow_ffi: true },
+        Dep { name: "ui.tokens", source: .Blood },
+        Dep { name: "vt", source: .Blood },
+        Dep { name: "ui.terminal", source: .Blood, allow_ffi: true, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+    ]
+    ffi: Ffi {
+        symbols: [
+            "JNI_OnLoad",
+            "blood_android_open",
+            "blood_android_close",
+            "blood_android_event",
+            "blood_android_snapshot",
+            "blood_android_editor",
+            "blood_android_register_view",
+            "corvi_shell_register",
+            "corvi_shell_send",
+        ]
+        common: Link {
+            c_sources: [
+                "shell.c",
+                "android/host/native_activity.c",
+                "android/host/vulkan_android.c",
+                "android/host/vulkan_text_android.c",
+                "android/host/text_android.c",
+                "android/host/text_atlas_android.c",
+            ]
+            include_dirs: ["android"]
+            c_flags: ["-std=c23", "-DBLOOD_ANDROID_VIEW"]
+            libs: ["android", "log", "m", "dl"]
+        }
+    }
+}

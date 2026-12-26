@@ -1,0 +1,6 @@
+/// What the Corvi app knows and decides: the API it reads, its state, and the wire to the Java shell.
+/// It depends on nothing, so `blood test` runs it on any machine.
+Package {
+    name: "corvi"
+    entry: "corvi"
+}

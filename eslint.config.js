@@ -32,7 +32,7 @@ const pureBoundary = (extra = []) => [
 
 export default tseslint.config(
   {
-    ignores: ["node_modules/**", "assets/**", "shots/**", "apps/web/dist/**"],
+    ignores: ["node_modules/**", "assets/**", "shots/**", "apps/web/dist/**", "apps/android/out/**"],
   },
   {
     files: ["**/*.{ts,tsx}"],
@@ -53,6 +53,7 @@ export default tseslint.config(
       "apps/server/src/**/*.{ts,tsx}",
       "apps/server/test/**/*.{ts,tsx}",
       "apps/web/**/*.{ts,tsx}",
+      "apps/android/**/*.{ts,tsx}",
       "apps/desktop/**/*.{ts,tsx}",
       "apps/cli-and-mcp/**/*.{ts,tsx}",
       "integrations/**/*.{ts,tsx}",

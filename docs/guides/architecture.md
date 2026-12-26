@@ -104,6 +104,7 @@ both directions.
 ```mermaid
 flowchart LR
   subgraph apps["Applications"]
+    android["@corvi/android"]
     cli_and_mcp["@corvi/cli-and-mcp"]
     desktop["@corvi/desktop"]
     server["@corvi/server"]
@@ -145,6 +146,7 @@ flowchart LR
   subgraph tests["Tests"]
     integration_tests["@corvi/integration-tests"]
   end
+  android --> contracts
   cli_and_mcp --> client
   cli_and_mcp --> configuration
   desktop --> web

@@ -10,3 +10,8 @@ assets
 .idea
 *.log
 bun.lock
+# Blood's Android host files, placed by the Android build
+apps/android/app/android
+apps/android/app/mac
+apps/android/app/ui_*.h
+apps/android/out

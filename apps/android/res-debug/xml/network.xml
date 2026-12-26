@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds reach a sandbox server on the computer that runs the emulator, without TLS. -->
+<network-security-config>
+  <base-config cleartextTrafficPermitted="false" />
+  <domain-config cleartextTrafficPermitted="true">
+    <domain>10.0.2.2</domain>
+  </domain-config>
+</network-security-config>

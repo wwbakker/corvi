@@ -1,0 +1,52 @@
+/// The functions `BloodView` calls (`android/AndroidApp.h`). They run on the view's render thread, one
+/// at a time; the app lives behind the handle `blood_android_open` returns.
+namespace corvi_android
+
+extern service Native {
+    fn register_view(vm: u64) -> i32 = "blood_android_register_view"
+    fn register_shell(vm: u64) -> i32 = "corvi_shell_register"
+    fn send(kind: u32, data: [u8]) = "corvi_shell_send"
+}
+
+@export("JNI_OnLoad")
+pub fn on_load(vm: u64, reserved: u64) -> i32 needs { Native } {
+    let _ = reserved
+    let shell = Native.register_shell(vm)
+    if shell < 0 { shell } else { Native.register_view(vm) }
+}
+
+@export("blood_android_open")
+pub fn open(snapshot: [u8]) -> u64 {
+    let _ = snapshot.len()
+    std.hot.box_new(open_app())
+}
+
+@export("blood_android_close")
+pub fn close(handle: u64) -> bool { std.hot.try_box_drop<Live>(handle) }
+
+@export("blood_android_event")
+pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, reduce_motion: bool, text: [u8]) -> u32 needs { Native, ui.WindowHost } {
+    let _ = reduce_motion
+    let live = std.hot.box_take<Live>(handle)
+    let flags = live.receive(handle, ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }, text)
+    let commands = live.take_commands()
+    std.hot.box_put(handle, move live)
+    for command in commands { Native.send(command.number, command.payload.view_of()) }
+    flags
+}
+
+@export("blood_android_editor")
+pub fn editor(handle: u64, mut out: [u8]) -> u64 {
+    let live = std.hot.box_take<Live>(handle)
+    let size = live.write_editor(mut out)
+    std.hot.box_put(handle, move live)
+    size
+}
+
+/// The server is the state worth keeping, and the shell reads it again: nothing to save.
+@export("blood_android_snapshot")
+pub fn snapshot(handle: u64, mut out: [u8]) -> u64 {
+    let _ = handle
+    let _ = out.len()
+    0
+}

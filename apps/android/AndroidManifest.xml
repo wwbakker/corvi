@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="nl.wwbakker.corvi">
+  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35" />
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <!-- `enableOnBackInvokedCallback`: without it Back is a key on every Android, and goes to what has the
+       focus, where a terminal's keyboard would let it close the app. -->
+  <!-- No backup: a copy of the pairing on another phone would be a second device nobody paired. -->
+  <application
+      android:label="Corvi"
+      android:icon="@drawable/icon"
+      android:theme="@style/App"
+      android:allowBackup="false"
+      android:dataExtractionRules="@xml/data_extraction"
+      android:extractNativeLibs="false"
+      android:enableOnBackInvokedCallback="true"
+      android:networkSecurityConfig="@xml/network">
+    <activity
+        android:name=".MainActivity"
+        android:exported="true"
+        android:launchMode="singleTask"
+        android:windowSoftInputMode="adjustResize"
+        android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|density|fontScale|uiMode">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>
