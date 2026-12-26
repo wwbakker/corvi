@@ -114,8 +114,8 @@ access as you, so revoke a lost device promptly.
 
 ### On an Android phone
 
-The Android app shows the changes in progress, lets you use their terminals and answers their agents'
-questions. It is not in a store yet: build it from Corvi's source and install it over USB. That needs
+The Android app shows the changes in progress, lets you use their terminals, answers their agents'
+questions, makes new changes, and notifies you when an agent needs you. It is not in a store yet: build it from Corvi's source and install it over USB. That needs
 [Blood](https://github.com/anomalyco/blood), a JDK and the Android SDK with its NDK; the build names the
 version it misses.
 
@@ -130,8 +130,33 @@ and is revoked there.
 
 A terminal is live on one screen at a time, as between two computers: opening it on the phone takes it from
 the desktop and gives it the phone's size, and either side can take it back. Tap a terminal for the
-keyboard, drag to scroll, and pinch to change the text size. The app is connected only while you look at
-it, so it sends no notifications.
+keyboard, drag to scroll, and pinch to change the text size.
+
+**Notifications.** After pairing, the app asks to send notifications and to run in the background: allow
+both, or Android holds notifications back while the phone sleeps. They come straight from your computer
+over Tailscale, so both must be on; what you missed while the phone had no connection follows when it is
+back. Android shows a silent "Connected to Corvi" as long as the app waits for them; you can hide that one
+in Android's settings for the app, under Notifications. Settings → Notifications on the computer says
+[what notifies](terminals.md#attention-notifications), and the phone follows it. The phone stays silent
+while you use Corvi on the computer, and starts two minutes after you last did. Turn them off for this
+phone below the list of changes.
+
+**New change.** Give it a title, say what should change, and choose the repositories and a workflow. The
+list holds the repositories you used lately; add another on the computer. With a workflow, an agent starts
+on it at once, unless you turn that off.
+
+**Voice.** Tap **mic** below a terminal, or **Speak** at a text field, and talk: the words appear as you
+speak. **Done** puts the text at the cursor; in a terminal you press Enter yourself. Your computer turns the
+speech into text, and nothing is sent anywhere else. Set that up once, in Corvi's folder on the computer:
+
+```sh
+bun run voice:setup
+```
+
+It builds a small program, for which it needs [Rust](https://rustup.rs), CMake and Clang, and downloads a
+speech model for English. `--model <name>` takes another of
+[Whisper's models](https://huggingface.co/ggerganov/whisper.cpp): a larger one makes fewer mistakes and is
+slower, and one without `.en` in its name, such as `small`, understands other languages.
 
 If another Corvi shows this machine's workspace as **Unavailable**, the reason it prints names the
 step that went wrong — nothing published, nothing listening behind it, asleep, or a token refused.

@@ -368,7 +368,8 @@ test "answers that arrived leave the list, and ones that did not stay" {
 
 test "answers cross to the shell with their path and come back with a status" {
     let (number, payload) = encode(.SendAnswers { change: "a b", body: "{}" })
-    assert number == 11 && std.bytes.load_u32_le(payload.view_of(), 4) == 36
-    assert std.text.from_utf8_lossy(payload.view_of()[8..payload.len()]) == "/api/changes/a%20b/questions/answers{}"
+    assert number == 11 && std.bytes.load_u32_le(payload.view_of(), 4) == 20
+    assert std.bytes.load_u32_le(payload.view_of(), 8) == 36
+    assert std.text.from_utf8_lossy(payload.view_of()[12..payload.len()]) == "/api/changes/a%20b/questions/answers{}"
     assert event_of(6, [4, 0, 0, 0, 200, 0, 0, 0, 123, 125]) == Option.Some(Event.AnswersSent(200, "{}"))
 }

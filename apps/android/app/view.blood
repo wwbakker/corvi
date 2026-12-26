@@ -44,10 +44,15 @@ fn Space.type_of(s: Space, size: f32, face: u8, color: u32) -> ui.Style {
 fn Space.has_large_text(s: Space) -> bool { ui.android.scaled_size(s.text_curve.view_of(), 13.0) > 17.0 }
 
 /// A text field. The scene draws its text, the hint included, in the editor's own colour.
+/// The height of a field with one line in it.
+priv const ONE_LINE: f32 = 44.0
+
 priv fn entry(e: ui.android.Editor, mut v: ui.View<Tap>, key: str, label: str) {
     let style = ui.Style { bg: .Some(rgb(CARD)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 12.0, pad: ui.Insets.xy(14.0, 12.0) }
     let shown = e.clone()
     if e.value.is_empty() { shown.rgb = HINT }
+    // Android tells the height of the text alone, without the room around it.
+    if e.height > ONE_LINE { shown.height = e.height + 20.0 }
     shown.declare(mut v, key, label, style)
 }
 
@@ -57,6 +62,9 @@ struct Fields {
     code: ui.android.Editor
     /// The own answer being written.
     own: ui.android.Editor
+    /// A new change's title, and what should change.
+    title: ui.android.Editor
+    plan: ui.android.Editor
 }
 
 fn draw(m: corvi.Model, fields: Fields, console: Console, space: Space, mut v: ui.View<Tap>) {
@@ -71,7 +79,9 @@ fn draw(m: corvi.Model, fields: Fields, console: Console, space: Space, mut v: u
             .Changes => changes_screen(m, space, mut v)
             .Change => change_screen(m, fields, space, mut v)
             .Terminal => terminal_screen(m, console, space, mut v)
+            .NewChange => new_change_screen(m, fields, space, mut v)
         }
+        voice_bar(m, space, mut v)
     }
 }
 
@@ -119,6 +129,7 @@ priv fn changes_screen(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
         v.col("list", ui.Box { gap: 10.0 }) { mut v =>
             v.text("title", "Changes", title)
             problem(m, space, mut v)
+            action(mut v, space, "new", "New change", false, .NewChange)
             if !m.loaded {
                 if m.problem.is_empty() { v.text("loading", "Connecting…", quiet) }
             } else {
@@ -133,6 +144,7 @@ priv fn changes_screen(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
                 }
             }
             v.rect("gap", ui.Box { h: .Fixed(12.0) })
+            notices_section(m, space, mut v)
             if m.confirming_disconnect {
                 v.text("sure", "Disconnect from ${m.address}? You need a new pairing code to come back.", quiet)
                 action(mut v, space, "disconnect-yes", "Disconnect", true, .ConfirmDisconnect)
@@ -143,6 +155,22 @@ priv fn changes_screen(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
             }
         }
     }
+}
+
+/// Whether the phone notifies, and what Android still holds back.
+priv fn notices_section(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
+    let (words, label, turn_on) = match m.notices {
+        .Unknown => return
+        .Off => ("This phone does not notify you.", "Turn notifications on", true)
+        .On => ("You are notified when an agent needs you, while you are away from your computer.", "Turn notifications off", false)
+        .Blocked => ("Android does not let Corvi show notifications.", "Allow notifications", true)
+        .Delayed => ("While this phone sleeps, Android holds notifications back.", "Allow them always", true)
+    }
+    v.text("notices", "Notifications", v.style(space.type_of(13.0, ui.FACE_SEMIBOLD, MUTED)))
+    v.text("notices-state", words, v.style(space.type_of(15.0, ui.FACE_REGULAR, MUTED)))
+    action(mut v, space, "notices-turn", label, false, .TurnNotices(turn_on))
+    if (m.notices is .Delayed) || (m.notices is .Blocked) { action(mut v, space, "notices-off", "Turn notifications off", false, .TurnNotices(false)) }
+    v.rect("notices-gap", ui.Box { h: .Fixed(12.0) })
 }
 
 /// The words of a row's status, most pressing first, each with its colour.
@@ -165,10 +193,13 @@ priv fn change_screen(m: corvi.Model, fields: Fields, space: Space, mut v: ui.Vi
         v.col("content", ui.Box { gap: 10.0 }) { mut v =>
             problem(m, space, mut v)
             match m.find_change(m.open_change) {
-                .None => v.text("gone", "This change is no longer running.", quiet)
+                .None => v.text("gone", if m.is_settled() { "This change is no longer running." } else { "Connecting…" }, quiet)
                 .Some(c) => {
                     v.text("title", c.name(), title)
                     v.text("detail", if c.title.is_empty() { c.phase() } else { "${c.phase()} · ${c.id}" }, quiet)
+                    if m.setup.change == m.open_change {
+                        for i in 0..m.setup.problems.len() { warning(mut v, space, "setup-$i", m.setup.problems[i]) }
+                    }
                     questions_section(m, fields, space, mut v)
                     v.text("terminals", "Terminals", section)
                     let windows = m.windows.lookup(m.open_change) ?? []
@@ -208,11 +239,99 @@ priv fn question_card(m: corvi.Model, q: corvi.Question, fields: Fields, space: 
         }
         let (is_own, words) = if draft is .Own(text) { (true, text.clone()) } else { (false, "") }
         choice_row("own-choice", "Your own answer", if m.writing == q.id { "" } else { words }, is_own, .WriteOwn(q.id), space, mut v)
-        if m.writing == q.id { entry(fields.own, mut v, "own", "Your own answer") }
+        if m.writing == q.id {
+            entry(fields.own, mut v, "own", "Your own answer")
+            mic(mut v, m, space, "own-mic", .Own(q.id))
+        }
     }
 }
 
 fn question_key(id: u64) -> str { "question-$id" }
+
+/// Speak instead of type, into the field above it.
+priv fn mic(mut v: ui.View<Tap>, m: corvi.Model, space: Space, key: str, target: corvi.VoiceTarget) {
+    if m.voice.is_active() { return }
+    let style = v.style(ui.Style {
+        bg: .Some(rgb(BG)), pressed_bg: .Some(rgb(CARD_PRESSED)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 10.0
+        pad: ui.Insets.xy(14.0, 0.0), text_trim: .Cap, ..space.type_of(14.0, ui.FACE_MEDIUM, ACCENT)
+    })
+    v.button_box(key, "Speak", .Hug, .Fixed(40.0), style, .Do(.Dictate(target)))
+}
+
+/// What the recording hears, under whatever screen its text is for.
+priv fn voice_bar(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
+    if m.voice.phase is .Idle { return }
+    let failed = m.voice.phase is .Failed
+    let state = match m.voice.phase {
+        .Starting => "One moment…"
+        .Listening => "Listening"
+        .Finishing => "Writing it down…"
+        _ => ""
+    }
+    let box_style = v.style(ui.Style { bg: .Some(rgb(CARD_PRESSED)), pad: ui.Insets.xy(14.0, 12.0) })
+    v.col("voice", ui.Box { w: .Fill, gap: 10.0, style: box_style }) { mut v =>
+        if failed { v.text("problem", m.voice.problem, v.style(space.type_of(15.0, ui.FACE_REGULAR, WARN))) }
+        else { v.text("state", state, v.style(space.type_of(13.0, ui.FACE_SEMIBOLD, if m.voice.phase is .Listening { OK } else { MUTED }))) }
+        if !failed && !m.voice.words.is_empty() { v.text("words", latest(m.voice.words), v.style(space.type_of(16.0, ui.FACE_REGULAR, TEXT))) }
+        v.row("answers", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            action(mut v, space, "cancel", if failed { "Close" } else { "Cancel" }, false, .CancelDictating)
+            if m.voice.phase is .Listening { action(mut v, space, "done", "Done", true, .StopDictating) }
+            if failed { action(mut v, space, "again", "Try again", true, .Dictate(m.voice.target)) }
+        }
+    }
+}
+
+priv const SHOWN_WORDS: u64 = 160
+
+/// The end of a long text, from the start of a word: the bar must not grow over the screen.
+priv fn latest(words: str) -> str {
+    if words.len() <= SHOWN_WORDS { return words.clone() }
+    for i in words.len() - SHOWN_WORDS..words.len() {
+        if words.byte(i) == 32 { return "…${words[i + 1..words.len()]}" }
+    }
+    words.clone()
+}
+
+priv fn new_change_screen(m: corvi.Model, fields: Fields, space: Space, mut v: ui.View<Tap>) {
+    let title = v.style(space.type_of(24.0, ui.FACE_SEMIBOLD, TEXT))
+    let label = v.style(space.type_of(13.0, ui.FACE_SEMIBOLD, MUTED))
+    let quiet = v.style(space.type_of(15.0, ui.FACE_REGULAR, MUTED))
+    let form = m.form
+    top_bar("Changes", space, mut v)
+    v.scroll("new-change", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 16.0, specified: true } }) { mut v =>
+        v.col("form", ui.Box { gap: 10.0 }) { mut v =>
+            v.text("title", "New change", title)
+            problem(m, space, mut v)
+            v.text("name-label", "Title", label)
+            entry(fields.title, mut v, "name", "Title")
+            mic(mut v, m, space, "name-mic", .NewTitle)
+            v.text("plan-label", "What should change", label)
+            entry(fields.plan, mut v, "plan", "What should change")
+            mic(mut v, m, space, "plan-mic", .NewPlan)
+            if form.workspaces.len() > 1 {
+                v.text("workspaces", "Workspace", label)
+                for w in form.workspaces { choice_row("workspace-${w.id}", w.name, "", w.id == form.workspace, .ChooseWorkspace(w.id.clone()), space, mut v) }
+            }
+            if form.has_repositories {
+                v.text("repositories", "Repositories", label)
+                if form.repositories.is_empty() { v.text("no-repositories", "None was used here lately. Add one on your computer.", quiet) }
+                for r in form.repositories { choice_row("repository-${r.path}", r.name, r.path, form.has_chosen(r.path), .ToggleRepository(r.path.clone()), space, mut v) }
+            }
+            if form.has_workflows {
+                v.text("workflows", "Workflow", label)
+                for w in form.workflows { choice_row("workflow-${w.key}", w.label, "", w.key == form.workflow, .ChooseWorkflow(w.key.clone()), space, mut v) }
+                choice_row("workflow-none", "None", "", form.workflow.is_empty(), .ChooseWorkflow(""), space, mut v)
+                if !form.workflow.is_empty() {
+                    v.text("agent", "Agent", label)
+                    choice_row("agent-start", "Start an agent on it", "It begins as soon as the change is set up.", form.starts_agent, .ToggleAgent, space, mut v)
+                }
+            }
+            if !form.is_ready() && form.problem.is_empty() { v.text("loading", "Reading what Corvi offers…", quiet) }
+            if !form.problem.is_empty() { warning(mut v, space, "form-problem", form.problem) }
+            action(mut v, space, "make", if form.sending { "Making it…" } else { "Make the change" }, true, .MakeChange)
+        }
+    }
+}
 
 priv fn choice_row(key: str, label: str, note: str, chosen: bool, move msg: corvi.Msg, space: Space, mut v: ui.View<Tap>) {
     let box_style = v.style(ui.Style {
@@ -267,6 +386,8 @@ priv fn terminal_screen(m: corvi.Model, console: Console, space: Space, mut v: u
     }
     v.col("pane", ui.Box { w: .Fill, h: .Fill }) { mut v => ui.terminal.view_pane(console.pane, mut v) }
     v.on_click(.ShowKeyboard)
+    // The bar of a recording takes the place of the keys.
+    if !(m.voice.phase is .Idle) { return }
     if !console.asking.is_empty() { paste_bar(console, space, mut v) }
     else if (m.terminal.link is .Live) || m.is_joining() { key_row(console, space, mut v) }
 }
@@ -301,6 +422,7 @@ priv fn key_row(console: Console, space: Space, mut v: ui.View<Tap>) {
         v.button_box("down", "↓", .Fill, .Fill, key, .Key(ui.engine.HOST_KEY_DOWN))
         v.button_box("right", "→", .Fill, .Fill, key, .Key(ui.engine.HOST_KEY_RIGHT))
         v.button_box("paste", "paste", .Fill, .Fill, key, .Paste)
+        v.button_box("mic", "mic", .Fill, .Fill, key, .Do(.Dictate(.Terminal)))
     }
 }
 
@@ -310,10 +432,13 @@ priv fn card_style(mut v: ui.View<Tap>) -> ui.StyleId {
 
 /// Why the list may be out of date.
 priv fn problem(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
-    if m.problem.is_empty() { return }
+    if !m.problem.is_empty() { warning(mut v, space, "notice", m.problem) }
+}
+
+priv fn warning(mut v: ui.View<Tap>, space: Space, key: str, words: str) {
     let text = v.style(space.type_of(14.0, ui.FACE_REGULAR, WARN))
     let notice = v.style(ui.Style { bg: .Some(rgb(CARD)), radius: 12.0, pad: ui.Insets.xy(14.0, 12.0) })
-    v.col("notice", ui.Box { style: notice }) { mut v => v.text("text", m.problem, text) }
+    v.col(key, ui.Box { style: notice }) { mut v => v.text("text", words, text) }
 }
 
 priv fn change_row(m: corvi.Model, c: corvi.Change, space: Space, mut v: ui.View<Tap>) {

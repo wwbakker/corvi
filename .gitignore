@@ -7,3 +7,4 @@ apps/web/dist
 apps/web/fonts
 .test-run-result
 .offload/
+apps/server/whisper-stream/target

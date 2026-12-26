@@ -14,7 +14,7 @@ pub struct Reading {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Screen { Starting, Pair, Changes, Change, Terminal }
+pub enum Screen { Starting, Pair, Changes, Change, Terminal, NewChange }
 
 /// How the open terminal is connected. Only one page at a time is live on a session, as on the
 /// desktop: attaching here detaches it there, and the other way around.
@@ -69,6 +69,19 @@ pub enum Draft {
     Own(str)
 }
 
+/// Whether the phone notifies while the app is put away.
+@derive(Copy, Eq, Show)
+pub enum Notices {
+    /// The shell did not say yet.
+    Unknown
+    Off
+    On
+    /// Wanted, but Android does not show them until the user allows it.
+    Blocked
+    /// On, but Android may hold them back while the phone sleeps.
+    Delayed
+}
+
 /// What the shell reports. The device token stays in the shell and never appears here.
 @derive(Eq, Show)
 pub enum Event {
@@ -85,6 +98,17 @@ pub enum Event {
     Socket(u32, SocketEvent)
     /// What came of the answers: an HTTP status (0: no word came back) and its body.
     AnswersSent(u32, str)
+    Notices(Notices)
+    /// The user tapped a notification about this change; empty when it was about none.
+    Opened(str)
+    /// An answer for the form of a new change, by the number its question had.
+    FormAnswered(FormPart, u32, u32, str)
+    /// What came of making a change: an HTTP status (0: no word came back) and its body.
+    ChangeMade(u32, str)
+    /// The recording of this number is under way.
+    VoiceStarted(u32)
+    /// What the server or the shell says of the recording of this number, as a `VoiceMessage`.
+    VoiceSaid(u32, str)
 }
 
 @derive(Eq, Show)
@@ -98,6 +122,14 @@ pub enum Command {
     Resize(Grid)
     /// Answers to a change's questions, as the JSON the server takes.
     SendAnswers { change: str, body: str }
+    /// Turn notifications on, asking Android for what they need, or off.
+    SetNotices(bool)
+    ReadForm { part: FormPart, number: u32, workspace: str }
+    /// Make a change, as the JSON the server takes.
+    MakeChange(str)
+    Dictate(u32)
+    StopDictating
+    CancelDictating
 }
 
 @derive(Eq, Show)
@@ -117,6 +149,20 @@ pub enum Msg {
     /// Answer a question in the user's own words.
     WriteOwn(u64)
     SendAnswers
+    TurnNotices(bool)
+    /// Open the form of a new change, with what was typed in it before.
+    NewChange
+    ChooseWorkspace(str)
+    /// Choose a repository by its path, or leave it out again.
+    ToggleRepository(str)
+    /// By its key; empty for none.
+    ChooseWorkflow(str)
+    ToggleAgent
+    MakeChange
+    Dictate(VoiceTarget)
+    StopDictating
+    /// Stop without a text, or put away why there is none.
+    CancelDictating
 }
 
 pub struct Model {
@@ -153,6 +199,11 @@ pub struct Model {
     terminal: Terminal = Terminal {}
     sockets: u32 = 0
     grid: Option<Grid> = .None
+    notices: Notices = .Unknown
+    form: NewChange = NewChange {}
+    /// The change made last, while its page is open.
+    setup: Setup = Setup {}
+    voice: Voice = Voice {}
 }
 
 /// What a change's row says about its terminals and questions. As on the desktop, a change with
@@ -222,7 +273,7 @@ pub fn running(move all: Vec<Change>) -> Vec<Change> {
 
 /// Whether Back does something in the app, rather than leaving it.
 pub fn Model.can_go_back(m: Model) -> bool {
-    (m.screen is .Change) || (m.screen is .Terminal) || m.confirming_disconnect
+    (m.screen is .Change) || (m.screen is .Terminal) || (m.screen is .NewChange) || m.confirming_disconnect
 }
 
 /// The address as a base URL: `https://` unless it names a scheme, without a trailing slash.
@@ -322,14 +373,15 @@ priv fn Model.answers_sent(mut m: Model, status: u32, body: str, mut out: Vec<Co
         m.questions.insert(change.clone(), [])
         if change == m.open_change { m.forget_drafts() }
     } else if change == m.open_change {
-        m.answer_problem = if status == 0 { "Your answers did not get through. Send them again." } else { refusal(body) }
+        m.answer_problem = if status == 0 { "Your answers did not get through. Send them again." } else { refusal(body, "Corvi did not take your answers") }
     }
     m.read(.Questions, mut out)
 }
 
-priv fn refusal(body: str) -> str {
-    let answer = try { std.json.decode<Refusal>(body)? } catch { std.json.Bad { .. } => return "Corvi did not take your answers." }
-    "Corvi did not take your answers: ${answer.error}"
+/// What did not happen, with the server's reason when it gave one.
+fn refusal(body: str, what: str) -> str {
+    let answer = try { std.json.decode<Refusal>(body)? } catch { std.json.Bad { .. } => return "$what." }
+    "$what: ${answer.error}"
 }
 
 /// Everything known about a server, dropped when the app leaves it.
@@ -348,6 +400,8 @@ pub fn Model.leave_server(mut m: Model) {
     m.forget_drafts()
     m.sending = ""
     m.terminal = Terminal {}
+    m.form = NewChange { number: m.form.number }
+    m.setup = Setup {}
 }
 
 pub fn Model.store(mut m: Model, r: Resource, body: str) fails { std.json.Bad } {
@@ -374,6 +428,36 @@ pub fn Model.store(mut m: Model, r: Resource, body: str) fails { std.json.Bad } 
 pub fn Model.find_change(m: Model, id: str) -> Option<Change> {
     for c in m.changes { if c.id == id { return .Some(c.clone()) } }
     .None
+}
+
+/// Whether the list is the server's as it is now: a change that is not in it is really gone.
+pub fn Model.is_settled(m: Model) -> bool { m.loaded && m.online && !m.reading_changes.in_flight }
+
+/// The change the user is looking at, which needs no notification; empty when it is none.
+pub fn Model.viewing(m: Model) -> str {
+    if (m.screen is .Change) || (m.screen is .Terminal) { m.open_change.clone() } else { "" }
+}
+
+fn Model.show_change(mut m: Model, id: str) {
+    m.open_change = id.clone()
+    m.forget_drafts()
+    m.screen = .Change
+}
+
+priv fn Model.leave_terminal(mut m: Model, mut out: Vec<Command>) {
+    if m.terminal.link is .Closed { return }
+    m.terminal = Terminal {}
+    out.push(.Detach)
+}
+
+/// Go where a notification leads: to the change, not its terminal, which would take that from the
+/// computer.
+priv fn Model.open_from_notice(mut m: Model, change: str, mut out: Vec<Command>) {
+    if (m.screen is .Pair) || (m.screen is .Starting) { return }
+    // What was picked for its questions stays.
+    if (m.screen is .Change) && m.open_change == change { return }
+    m.leave_terminal(mut out)
+    if change.is_empty() { m.screen = .Changes } else { m.show_change(change) }
 }
 
 /// Attach the open terminal once the grid it is shown in is known.
@@ -442,7 +526,23 @@ priv fn Model.socket_event(mut m: Model, socket: u32, event: SocketEvent, mut ou
     }
 }
 
+/// A recording ends when the place its text goes to is left, whatever left it.
+priv fn Model.mind_voice(mut m: Model, mut out: Vec<Command>) {
+    let is_used = m.voice.is_active() || (m.voice.phase is .Failed)
+    if is_used && !m.has_voice_target() { m.voice.cancel(mut out) }
+}
+
 pub fn receive(mut m: Model, move event: Event, mut out: Vec<Command>) {
+    m.received(move event, mut out)
+    m.mind_voice(mut out)
+}
+
+pub fn press(mut m: Model, msg: Msg, mut out: Vec<Command>) {
+    m.pressed(msg, mut out)
+    m.mind_voice(mut out)
+}
+
+priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
     match move event {
         .Paired(address) => {
             m.leave_server()
@@ -468,12 +568,19 @@ pub fn receive(mut m: Model, move event: Event, mut out: Vec<Command>) {
             m.problem = ""
             m.read_all(mut out)
             if m.terminal.link is .Lost { m.attach(0, mut out) }
+            if (m.screen is .NewChange) && !m.form.is_ready() { m.form.load(mut out) }
         }
         .Offline(reason) => {
             m.online = false
             m.problem = move reason
         }
         .AnswersSent(status, body) => m.answers_sent(status, body, mut out)
+        .Notices(state) => m.notices = state
+        .Opened(change) => m.open_from_notice(change, mut out)
+        .FormAnswered(part, number, status, body) => m.form.answered(part, number, status, body, mut out)
+        .ChangeMade(status, body) => m.change_made(status, body, mut out)
+        .VoiceStarted(number) => m.voice.started(number)
+        .VoiceSaid(number, body) => m.voice.said(number, body)
         .Socket(socket, socket_event) => m.socket_event(socket, socket_event, mut out)
         .News(name) => {
             if name == "changes" { m.read(.Changes, mut out) }
@@ -496,7 +603,7 @@ pub fn receive(mut m: Model, move event: Event, mut out: Vec<Command>) {
     }
 }
 
-pub fn press(mut m: Model, msg: Msg, mut out: Vec<Command>) {
+priv fn Model.pressed(mut m: Model, msg: Msg, mut out: Vec<Command>) {
     match msg {
         .Connect => {
             if m.pairing { return }
@@ -517,11 +624,7 @@ pub fn press(mut m: Model, msg: Msg, mut out: Vec<Command>) {
         .Disconnect => m.confirming_disconnect = true
         .KeepConnected => m.confirming_disconnect = false
         .ConfirmDisconnect => out.push(.Forget)
-        .OpenChange(id) => {
-            m.open_change = id.clone()
-            m.forget_drafts()
-            m.screen = .Change
-        }
+        .OpenChange(id) => m.show_change(id)
         .OpenTerminal(session) => {
             m.terminal = Terminal { change: m.open_change.clone(), session: session.clone(), link: .Opening }
             m.screen = .Terminal
@@ -547,13 +650,29 @@ pub fn press(mut m: Model, msg: Msg, mut out: Vec<Command>) {
             m.sending = m.open_change.clone()
             out.push(.SendAnswers { change: m.open_change.clone(), body: std.json.encode(AnswersRequest { answers }) })
         }
+        .TurnNotices(on) => out.push(.SetNotices(on))
+        .NewChange => {
+            m.screen = .NewChange
+            m.form.load(mut out)
+        }
+        .ChooseWorkspace(id) => m.form.choose_workspace(id, mut out)
+        .ToggleRepository(path) => m.form.toggle(path)
+        .ChooseWorkflow(key) => m.form.workflow = key.clone()
+        .ToggleAgent => m.form.starts_agent = !m.form.starts_agent
+        .MakeChange => m.form.send(mut out)
+        .Dictate(target) => m.voice.start(target, mut out)
+        .StopDictating => m.voice.stop(mut out)
+        .CancelDictating => m.voice.cancel(mut out)
         .Back => match m.screen {
             .Terminal => {
-                m.terminal = Terminal {}
-                out.push(.Detach)
+                m.leave_terminal(mut out)
                 m.screen = .Change
             }
-            .Change => m.screen = .Changes
+            .Change => {
+                m.setup = Setup {}
+                m.screen = .Changes
+            }
+            .NewChange => m.screen = .Changes
             _ => m.confirming_disconnect = false
         }
     }

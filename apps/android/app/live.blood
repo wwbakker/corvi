@@ -7,6 +7,11 @@ struct App {
     console: Console
     space: Space = Space {}
     outbox: Vec<Outgoing> = []
+    /// The change the shell knows to be on screen.
+    told_viewing: str = ""
+    /// The field a spoken text was just put in, to give the focus: only Android's own editor shows all of
+    /// a long text, and the user can correct it at once.
+    spoken_in: Option<ui.Id> = .None
 }
 
 fn App.send(mut a: App, command: corvi.Command) {
@@ -28,10 +33,55 @@ fn App.press(mut a: App, msg: corvi.Msg) {
     let commands: Vec<corvi.Command> = []
     corvi.press(mut a.model, msg, mut commands)
     a.queue(commands)
-    fill(mut a.fields.own, a.model.own_words())
+    a.follow_model()
     let is_terminal = a.model.screen is .Terminal
     if is_terminal && !was_terminal { a.keyboard(1) }
     if was_terminal && !is_terminal { a.keyboard(0) }
+}
+
+/// Bring what lives outside the model up to date with it: the fields, the text that was spoken, and what
+/// the shell knows of the screen.
+priv fn App.follow_model(mut a: App) {
+    fill(mut a.fields.own, a.model.own_words())
+    fill(mut a.fields.title, a.model.form.title)
+    fill(mut a.fields.plan, a.model.form.plan)
+    if a.model.take_heard() is .Some((target, words)) { a.put(target, words) }
+    let viewing = a.model.viewing()
+    if viewing != a.told_viewing {
+        a.outbox.push(Outgoing { number: corvi.VIEWING, payload: std.bytes.Bytes.from_vec(std.bytes.of_str(viewing)) })
+        a.told_viewing = move viewing
+    }
+}
+
+/// Put a spoken text at the cursor of what it was for. In a terminal nothing runs: Enter is the user's.
+priv fn App.put(mut a: App, target: corvi.VoiceTarget, words: str) {
+    match target {
+        .Terminal => {
+            // The key row's ctrl is for a letter that is typed.
+            a.console.ctrl = false
+            a.console.typed(words, a.model, mut a.outbox)
+        }
+        .Own(_) => {
+            insert(mut a.fields.own, words)
+            a.model.write_own(a.fields.own.value)
+            a.spoken_in = .Some(own_field(a.model))
+        }
+        .NewTitle => {
+            insert(mut a.fields.title, words)
+            a.model.form.title = a.fields.title.value.clone()
+            a.spoken_in = .Some(title_field())
+        }
+        .NewPlan => {
+            insert(mut a.fields.plan, words)
+            a.model.form.plan = a.fields.plan.value.clone()
+            a.spoken_in = .Some(plan_field())
+        }
+    }
+}
+
+priv fn insert(mut e: ui.android.Editor, words: str) {
+    let (text, caret) = corvi.with_words(e.value, e.selection.anchor, e.selection.caret, words)
+    e.set(move text, caret, caret)
 }
 
 impl ui.App<Tap> for App {
@@ -78,6 +128,13 @@ priv fn code_field() -> ui.Id { ui.key("page").child("pair").child("form").child
 priv fn own_field(m: corvi.Model) -> ui.Id {
     ui.key("page").child("change").child("content").child(question_key(m.writing)).child("own")
 }
+
+priv fn title_field() -> ui.Id { ui.key("page").child("new-change").child("form").child("name") }
+priv fn plan_field() -> ui.Id { ui.key("page").child("new-change").child("form").child("plan") }
+
+/// Room for a few lines. Android tells the height of what is written, which would make the field jump to
+/// one line at the first letter.
+priv const PLAN_HEIGHT: f32 = 100.0
 
 /// Take an edit from the native text field. When the app changed the value meanwhile, what the user
 /// just typed wins: nothing but the user fills these fields in while they are on screen.
@@ -128,6 +185,7 @@ priv fn App.reported(mut a: App, code: i32, data: [u8]) {
             corvi.receive(mut a.model, move event, mut commands)
             a.queue(commands)
             a.console.settle(a.model, mut a.outbox)
+            a.follow_model()
             if had_terminal && (a.model.terminal.link is .Closed) { a.keyboard(0) }
             fill(mut a.fields.address, a.model.address_entry)
             fill(mut a.fields.code, a.model.code_entry)
@@ -152,6 +210,8 @@ priv fn App.moved(mut a: App, ev: ui.engine.HostEvent, x: f32, y: f32) -> bool {
 priv fn handled(mut l: Live, ev: ui.engine.HostEvent, data: [u8]) -> bool {
     if ev.kind == ui.android.EV_EXTERNAL {
         l.app.reported(ev.a, data)
+        if l.app.spoken_in is .Some(field) { l.surface.inner.window.eph.focus_to(field) }
+        l.app.spoken_in = .None
         l.surface.inner.window.invalidate()
         return true
     }
@@ -188,6 +248,15 @@ priv fn handled(mut l: Live, ev: ui.engine.HostEvent, data: [u8]) -> bool {
         l.surface.inner.window.invalidate()
         return true
     }
+    let title = edited(mut l.app.fields.title, title_field(), ev, data)
+    let plan = edited(mut l.app.fields.plan, plan_field(), ev, data)
+    if title || plan {
+        if l.app.fields.plan.height < PLAN_HEIGHT { l.app.fields.plan.height = PLAN_HEIGHT }
+        l.app.model.form.title = l.app.fields.title.value.clone()
+        l.app.model.form.plan = l.app.fields.plan.value.clone()
+        l.surface.inner.window.invalidate()
+        return true
+    }
     if address || code {
         l.app.model.address_entry = l.app.fields.address.value.clone()
         l.app.model.code_entry = l.app.fields.code.value.clone()
@@ -207,12 +276,12 @@ priv fn handled(mut l: Live, ev: ui.engine.HostEvent, data: [u8]) -> bool {
 /// Whether the scene's focus is one of the app's text fields, which Android edits itself.
 priv fn Live.is_editing(l: Live) -> bool {
     let focus = l.surface.inner.window.focused()
-    focus == address_field() || focus == code_field() || (l.app.model.writing != 0 && focus == own_field(l.app.model))
+    focus == address_field() || focus == code_field() || focus == title_field() || focus == plan_field() || (l.app.model.writing != 0 && focus == own_field(l.app.model))
 }
 
 /// Scroll the field being edited above the keyboard, which takes its room from the screen.
 priv fn Live.reveal_field(mut l: Live) {
-    let area = ui.key("page").child(if l.app.model.screen is .Pair { "pair" } else { "change" })
+    let area = ui.key("page").child(match l.app.model.screen { .Pair => "pair", .NewChange => "new-change", _ => "change" })
     let focus = l.surface.inner.window.focused()
     let .Some(view) = l.surface.inner.window.rect_of(area) else { return }
     if l.revealed == focus && l.revealed_h == view.h { return }
@@ -277,6 +346,8 @@ fn open_app() -> Live {
         address: ui.android.Editor { keyboard: .Link, action: .Next, placeholder: "computer.tailnet.ts.net", rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
         code: ui.android.Editor { keyboard: .Plain, action: .Done, placeholder: "From the same page", rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
         own: ui.android.Editor { keyboard: .Message, placeholder: "What should it do?", rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
+        title: ui.android.Editor { keyboard: .Text, action: .Next, placeholder: "In a few words", rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
+        plan: ui.android.Editor { keyboard: .Message, placeholder: "What the agent should know", height: PLAN_HEIGHT, max_height: 240.0, rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
     }
     let app = App { fields: move fields, console: Console.new() }
     Live { app: move app, surface: ui.android.Surface.new<Tap>(1024, .Dark) }
@@ -290,6 +361,8 @@ fn Live.write_editor(l: Live, mut out: [u8]) -> u64 {
     let focus = l.surface.inner.window.focused()
     if focus == address_field() { return l.app.fields.address.write(l.surface, focus, mut out) }
     if focus == code_field() { return l.app.fields.code.write(l.surface, focus, mut out) }
+    if focus == title_field() { return l.app.fields.title.write(l.surface, focus, mut out) }
+    if focus == plan_field() { return l.app.fields.plan.write(l.surface, focus, mut out) }
     if l.app.model.writing != 0 && focus == own_field(l.app.model) { return l.app.fields.own.write(l.surface, focus, mut out) }
     0
 }

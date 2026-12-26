@@ -220,3 +220,43 @@ test("a reporter inside the pty updates the window and fires the notify edge onc
     await stream;
   }
 }, 60_000);
+
+test("a phone that was away is told of the agent that still waits, and not of one that went on", async () => {
+  const waiting = await openWindow();
+  const wentOn = await openWindow();
+  const report = (session: typeof waiting, status: string, name: string): Promise<Response> =>
+    fetch(`${url}/api/terminals/status`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...session, status, name: "pi", sessionName: name }),
+    });
+  const away = new Date().toISOString();
+  // Nobody listens: only the event log hears of these.
+  for (const [session, name] of [
+    [waiting, "Still waits"],
+    [wentOn, "Went on"],
+  ] as const) {
+    expect((await report(session, "working", name)).status).toBe(200);
+    expect((await report(session, "waiting", name)).status).toBe(200);
+  }
+  expect((await report(wentOn, "working", "Went on")).status).toBe(200);
+
+  const controller = new AbortController();
+  try {
+    const response = await fetch(`${url}/api/notices`, {
+      headers: { "last-event-id": away },
+      signal: controller.signal,
+    });
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    while (!text.includes("event: open"))
+      text += decoder.decode((await reader.read()).value, { stream: true });
+    const told = [...text.matchAll(/event: notify\ndata: (.*)/g)].map(
+      ([, data]) => (JSON.parse(data!) as { label: string }).label,
+    );
+    expect(told).toEqual(["Still waits"]);
+  } finally {
+    controller.abort();
+  }
+}, 60_000);

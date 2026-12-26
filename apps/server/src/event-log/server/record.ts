@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { Effect } from "effect";
 
-import type { LoggedEventDto } from "@corvi/contracts/event-log";
+import type { LoggedEventDto, NoticeDto } from "@corvi/contracts/event-log";
 
 import { announce, sendNotice } from "../../capabilities/bus.ts";
 import { readChange } from "../../change/server/store.ts";
@@ -30,14 +30,10 @@ const workspaceOfChange = async (id: string): Promise<string | undefined> => {
   return change === null ? undefined : workspaceOf(change).id;
 };
 
-const write = async (directory: string, event: LoggedEventDto): Promise<void> => {
-  const workspace =
-    event.workspace ?? (event.change === undefined ? undefined : await workspaceOfChange(event.change));
+/** The notice an event that no window tells of is worth, as its workspace's settings say. */
+export const noticeOfEvent = (event: LoggedEventDto): NoticeDto | undefined => {
   const { title, detail, change, window } = event;
-  await appendEvent(directory, { ...event, ...(workspace === undefined ? {} : { workspace }) });
-  announce("event-log");
-  if (toldByWindows(event.kind) || Date.now() - Date.parse(event.at) > NEWS_FOR_MS) return;
-  const notice = noticeFor(event.kind, workspace, {
+  return noticeFor(event.kind, event.workspace, {
     label: title,
     ...(detail === undefined ? {} : { note: detail }),
     ...(change === undefined ? {} : { change }),
@@ -45,6 +41,16 @@ const write = async (directory: string, event: LoggedEventDto): Promise<void> =>
     // A terminal that ended has nothing left to open.
     ...(event.kind === "terminal.ended" ? { closed: true } : {}),
   });
+};
+
+const write = async (directory: string, event: LoggedEventDto): Promise<void> => {
+  const workspace =
+    event.workspace ?? (event.change === undefined ? undefined : await workspaceOfChange(event.change));
+  const logged = { ...event, ...(workspace === undefined ? {} : { workspace }) };
+  await appendEvent(directory, logged);
+  announce("event-log");
+  if (toldByWindows(event.kind) || Date.now() - Date.parse(event.at) > NEWS_FOR_MS) return;
+  const notice = noticeOfEvent(logged);
   if (notice !== undefined) sendNotice(notice);
 };
 

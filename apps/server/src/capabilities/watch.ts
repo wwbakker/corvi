@@ -3,9 +3,10 @@ import { listChanges, readChange, readSidecar } from "../change/server/store.ts"
 import { isFinished, PLAN_FILE } from "@corvi/changes/record";
 import { WORKFLOW_FILE } from "@corvi/change-workflow/model";
 import { textRevision } from "./files.ts";
+import type { NoticeDto } from "@corvi/contracts/event-log";
 import type { EventNameDto } from "@corvi/contracts/events";
 import { isAttentionEdge, wantsYou, type WantsYou } from "../terminals/server/attention.ts";
-import { noticeFor } from "../event-log/server/notify.ts";
+import { endedRunNotice, windowNotice } from "../event-log/server/window-notices.ts";
 import { allWindows, endedRuns } from "../terminals/server/index.ts";
 import { workspaceOf } from "../workspace/server/index.ts";
 
@@ -22,7 +23,9 @@ import { workspaceOf } from "../workspace/server/index.ts";
  * rather than a wrong screen. The one exception is `notify`, which carries the sentence a
  * notification shows — it has no route to re-read.
  */
-export type News = { event: EventNameDto; data?: string };
+export type News =
+  | { readonly event: Exclude<EventNameDto, "notify"> }
+  | { readonly event: "notify"; readonly notice: NoticeDto };
 
 /** How often the server looks. Terminals change under your hands — a command finishes, an agent
  * starts waiting — so this is a fast cadence, paid once for everybody rather than once per open
@@ -74,7 +77,10 @@ export const forgetWatchedNews = (event: EventNameDto): void => lastSaid.forget(
  *
  * A read that fails — no host yet, a change being written as we look — is not news: it
  * arrives as `Option.none()`, which the stream drops, and the next tick will find it. */
-const channel = (event: EventNameDto, read: Effect.Effect<string, unknown>): Stream.Stream<News> =>
+const channel = (
+  event: Exclude<EventNameDto, "notify">,
+  read: Effect.Effect<string, unknown>,
+): Stream.Stream<News> =>
   Stream.fromEffectSchedule(
     Effect.gen(function* () {
       const isNews = lastSaid.look(event);
@@ -133,15 +139,8 @@ const windowsNews = (state: Attention): Stream.Stream<News> =>
           const now = wantsYou(window);
           state.previous.set(key, now);
           if (state.seeded && isAttentionEdge(was, now)) {
-            const kind = !window.agent ? "script.ended" : now === "input" ? "agent.input" : "agent.done";
-            const notice = noticeFor(kind, yield* workspaceOfChange(change), {
-              change,
-              window: window.id,
-              label: window.label,
-              ...(window.note ? { note: window.note } : {}),
-              ...(window.attentionReason ? { reason: window.attentionReason } : {}),
-            });
-            if (notice !== undefined) news.push({ event: "notify", data: JSON.stringify(notice) });
+            const notice = windowNotice(change, yield* workspaceOfChange(change), window, now);
+            if (notice !== undefined) news.push({ event: "notify", notice });
           }
         }
       }
@@ -154,14 +153,8 @@ const windowsNews = (state: Attention): Stream.Stream<News> =>
       if (Exit.isSuccess(ended)) {
         for (const run of ended.value) {
           if (state.ended === undefined || state.ended.has(run.session)) continue;
-          const notice = noticeFor("script.ended", yield* workspaceOfChange(run.change), {
-            change: run.change,
-            window: run.window,
-            label: run.label,
-            note: "finished with exit code 0",
-            closed: true,
-          });
-          if (notice !== undefined) news.push({ event: "notify", data: JSON.stringify(notice) });
+          const notice = endedRunNotice(run, yield* workspaceOfChange(run.change));
+          if (notice !== undefined) news.push({ event: "notify", notice });
         }
         state.ended = new Set(ended.value.map((run) => run.session));
       }

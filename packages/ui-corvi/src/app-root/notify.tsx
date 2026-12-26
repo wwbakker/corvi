@@ -1,4 +1,5 @@
 import { type JSX, useCallback, useRef, useState } from "react";
+import { pageFocused } from "./desk.ts";
 import { useServerEvent } from "./events.ts";
 import { hostOf } from "./host.ts";
 import { changeKey } from "./sources/sources.ts";
@@ -83,10 +84,6 @@ export const noticeOf = (
     return undefined;
   }
 };
-
-/** Whether this page has the keyboard. The terminal focuses its own iframe, and focusing a
- * frame still means the page around it is the one you are looking at. */
-const pageFocused = (): boolean => document.hasFocus() || document.activeElement?.tagName === "IFRAME";
 
 /** The window a click opens: none, when it closed and only the change is left. */
 const windowToOpen = (notice: Notice): string => (notice.closed === true ? "" : (notice.window ?? ""));

@@ -68,7 +68,8 @@ export const fakeChanges = (
       if (request.path === "/api/changes") {
         if (request.method === "GET") return [...changes.values()];
         if (request.method !== "POST") return undefined;
-        const body = request.body as CreateChangeBodyDto;
+        // The page always names the change.
+        const body = request.body as CreateChangeBodyDto & { readonly id: string };
         if (changes.has(body.id))
           return Response.json({ error: `change already exists: ${body.id}` }, { status: 409 });
         const created = add(body.id, body.title ?? body.id, body.state ?? "Ideation");

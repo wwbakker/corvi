@@ -181,7 +181,8 @@ An agent going from working to waiting notifies you, unless you are looking at t
 needs your input reads "Needs your input: …" with the usual sound; one whose turn is done shows its
 answer with a quieter sound. Claude Code, opencode and agy say which it is; pi says when its turn is
 done. A subagent never notifies: it waits for its orchestrator, not for you. A remote change's
-notification names its server. Notifications need an open page.
+notification names its server. Notifications need an open page, or
+[the Android app](install.md#on-an-android-phone), which notifies you while you are away from the computer.
 
 **Settings → Notifications** says, per kind of [event](interface.md#events) and per workspace, how it
 tells you: not at all, with a message inside Corvi, or with a desktop notification, silent or with
