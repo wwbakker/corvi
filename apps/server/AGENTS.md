@@ -74,6 +74,17 @@ change's records and shelves, `.git`, links to checkouts); `server/read.ts` list
 what they changed (`server/common.ts` holds what they share). Answers: 404 nothing there, 409 taken or stale, 400 any other refusal.
 The Files tab and the configuration pages read files only through it.
 
+`GET /api/notices` (`capabilities/bus.ts`) is the stream of notifications for a client without a page, the
+Android app. The event log is what counts: every ping and every new connection tells what is in it and was
+not told yet. A notice the bus announces is only sent sooner. The id of a message holds what that client was
+told, so nothing is kept here for each device. While somebody uses a page (`capabilities/desk.ts`: pages report it to `/api/desk`),
+notices are held back; they follow once nobody did for two minutes.
+
+`src/voice` turns speech into text: `/api/voice/socket` hands the sound to the `whisper-stream` program and
+sends back the words so far (`@corvi/contracts/voice`). The program is the Rust crate in `whisper-stream`,
+which `bun run voice:setup` builds and puts in Corvi's data directory with a model. When it
+changed, CI builds it on Linux and macOS and runs its `cargo test` on Linux. The server's own tests use a stand-in for it.
+
 `src/migrations` converts what an earlier Corvi left on disk, so the rest of the code reads the
 current shape only. `src/server.ts` runs the list (`list.ts`) before anything reads the data; the ids of
 the ones done are `migrations` in the config file, and taking an id out runs that one again. To add one,

@@ -105,6 +105,8 @@ export const startFakeCorvi = (bundle: string): FakeCorvi => {
         headers: request.headers,
         body: request.method === "GET" ? undefined : await readBody(request),
       };
+      // Said at any use of the page: no test's own request, and nothing it waits for.
+      if (seen.path === "/api/desk") return Response.json({ ok: true });
       requests.push(seen);
       // A test's own answer to a GET wins, `null` included (it is a value the API can answer
       // with), over its handler too: a shared handler (`fakeChanges`) answers a whole family of

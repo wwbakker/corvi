@@ -93,3 +93,77 @@ pub struct PairRequest {
     address: str
     code: str
 }
+
+@derive(std.Json)
+pub struct Workspace {
+    id: str
+    name: str
+    /// Where it is hosted, when another server does.
+    @std.Json(omit_empty) remote: Option<RemoteWorkspace>
+}
+
+@derive(std.Json)
+pub struct RemoteWorkspace { url: str }
+
+@derive(std.Json)
+pub struct WorkspacesAnswer { workspaces: Vec<Workspace> }
+
+@derive(std.Json)
+pub struct Repository {
+    path: str
+    name: str
+    @std.Json(rename: "isRepo") is_repo: bool
+}
+
+@derive(std.Json)
+pub struct RepositoriesAnswer { entries: Vec<Repository> }
+
+@derive(std.Json)
+pub struct Workflow {
+    key: str
+    id: str
+    label: str
+}
+
+@derive(std.Json)
+pub struct WorkflowsAnswer {
+    @std.Json(omit_empty) workflows: Option<Vec<Workflow>>
+    @std.Json(rename: "defaultWorkflow", omit_empty) default_workflow: str
+}
+
+@derive(std.Json)
+pub struct CheckoutBranch { kind: str }
+
+/// A repository of a new change: its own worktree (`location` is "new") on the change's branch.
+@derive(std.Json)
+pub struct Checkout {
+    path: str
+    location: str
+    branch: CheckoutBranch
+}
+
+@derive(std.Json)
+pub struct CreateRequest {
+    title: str
+    plan: str
+    state: str
+    @std.Json(omit_empty) workspace: str
+    checkouts: Vec<Checkout>
+    /// Its key; empty for none.
+    workflow: str
+    @std.Json(rename: "startAgent", omit_empty) start_agent: Option<bool>
+}
+
+/// What came of one part of setting a change up.
+@derive(std.Json)
+pub struct Provision {
+    integration: str
+    ok: bool
+    @std.Json(omit_empty) error: str
+}
+
+@derive(std.Json)
+pub struct Created {
+    change: Change
+    provision: Vec<Provision>
+}

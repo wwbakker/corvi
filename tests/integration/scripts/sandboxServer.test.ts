@@ -93,6 +93,44 @@ test("Ctrl+C still ends a sandbox as an interruption, and cleans up", async () =
   expect(existsSync(root)).toBe(false);
 }, 120_000);
 
+test("--remote --json answers an address and a code a device can pair with, and keeps the other settings", async () => {
+  const root = await testTempDir("sandbox-remote");
+  await Bun.write(join(root, "config.json"), JSON.stringify({ notificationSound: false }));
+  const sandbox = Bun.spawn(["bun", SCRIPT, "--root", root, "--empty", "--remote", "--json"], {
+    cwd: REPO,
+    env: withoutPaneVariables(process.env),
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  try {
+    // One line, once it is up.
+    const { value } = await sandbox.stdout.getReader().read();
+    const { url, remote, code } = JSON.parse(new TextDecoder().decode(value)) as Record<
+      "url" | "remote" | "code",
+      string
+    >;
+    expect((await fetch(`${remote}/api/changes`)).status).toBe(401);
+    const redeemed = await fetch(`${remote}/api/devices/pairing-codes/redeem`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code, name: "phone" }),
+    });
+    const { token } = (await redeemed.json()) as { token: string };
+    const read = await fetch(`${remote}/api/changes`, { headers: { authorization: `Bearer ${token}` } });
+    expect(read.status).toBe(200);
+    const settings = (await (await fetch(`${url}/api/settings`)).json()) as {
+      file: { notificationSound?: boolean };
+    };
+    expect(settings.file.notificationSound).toBe(false);
+  } finally {
+    await stopSandbox(root);
+    if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
+    await sandbox.exited;
+    await rm(root, { recursive: true, force: true });
+  }
+}, 120_000);
+
 test("--seed copies a folder's files into the default workspace before the server reads it", async () => {
   const from = await testTempDir("sandbox-seed");
   await Bun.write(join(from, "principles", "simple.principle.md"), "---\nsummary: S\ncontext: C\n---\n");

@@ -29,3 +29,36 @@ const ANSWER_CHOICE: str = """
 const ANSWER_WORDS: str = """
 {"answers":[{"id":2,"kind":"text","text":"a \\"file\\""}]}
 """
+
+const WORKSPACES: str = """
+{"platform":"linux","workspaces":[{"id":"far","name":"Far away","remote":{"url":"https://other.ts.net","workspace":"theirs","token":"•"}},{"id":"client","name":"Client"},{"id":"own","name":"My own","settings":{"extensions":["git"]}}]}
+"""
+
+const REPOSITORIES: str = """
+{"entries":[{"path":"/code/shop","name":"shop","isRepo":true},{"path":"/code/notes","name":"notes","isRepo":false},{"path":"/code/api","name":"api","isRepo":true}]}
+"""
+
+const WORKFLOWS: str = """
+{"steps":[],"planTemplate":"# ","workflows":[{"key":"builtin:feature","id":"feature","label":"Feature"},{"key":"workspace:fix","id":"fix","label":"Fix"}],"defaultWorkflow":"fix"}
+"""
+
+/// What the app sends to make a change.
+const NEW_CHANGE: str = """
+{"title":"Faster login","plan":"# Faster login\\n\\nIt takes \\"ages\\".\\n","state":"Ideation","workspace":"client","checkouts":[{"path":"/code/api","location":"new","branch":{"kind":"change"}}],"workflow":"workspace:fix","startAgent":true}
+"""
+
+const CREATED: str = """
+{"change":{"id":"faster-login","createdAt":"2026-12-26","title":"Faster login","state":"Ideation","branch":"faster-login"},"provision":[{"integration":"git","ok":true,"detail":"api"},{"integration":"agent","ok":false,"error":"no harness is installed"}],"refresh":[]}
+"""
+
+const VOICE_PARTIAL: str = """
+{"text":"Fix the","done":false}
+"""
+
+const VOICE_DONE: str = """
+{"text":"Fix the login.","done":true}
+"""
+
+const VOICE_ERROR: str = """
+{"error":"Another recording was started."}
+"""
