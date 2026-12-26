@@ -155,7 +155,7 @@
       }
     },
     "@corvi/android": {
-      "dependsOn": [],
+      "dependsOn": ["@corvi/contracts"],
       "node": true
     },
     "@corvi/markdown": {

@@ -1,7 +1,7 @@
 /// The screens. Colours are the desktop's default theme, Dusk (`tokens.css` in `packages/ui-corvi`).
 namespace corvi_android
 
-priv const BG: u32 = 0x07062a
+const BG: u32 = 0x07062a
 priv const CARD: u32 = 0x15143f
 priv const CARD_PRESSED: u32 = 0x24225c
 priv const LINE: u32 = 0x2a2952
@@ -14,6 +14,21 @@ priv const WARN: u32 = 0xffcf5a
 priv const ERROR: u32 = 0xff6b8a
 
 priv fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
+
+/// What a touch means: something for the model, or something for the terminal on screen.
+@derive(Eq, Show)
+enum Tap {
+    Do(corvi.Msg)
+    /// A key of the row under the terminal, by its host key code.
+    Key(i32)
+    Ctrl
+    Interrupt
+    Paste
+    /// Paste what the app asked about, or not.
+    AllowPaste
+    RefusePaste
+    ShowKeyboard
+}
 
 /// What the phone decides about the page: the room the bars and the keyboard take, and the text size.
 struct Space {
@@ -29,20 +44,22 @@ fn Space.type_of(s: Space, size: f32, face: u8, color: u32) -> ui.Style {
 fn Space.has_large_text(s: Space) -> bool { ui.android.scaled_size(s.text_curve.view_of(), 13.0) > 17.0 }
 
 /// A text field. The scene draws its text, the hint included, in the editor's own colour.
-priv fn entry(e: ui.android.Editor, mut v: ui.View<corvi.Msg>, key: str, label: str) {
+priv fn entry(e: ui.android.Editor, mut v: ui.View<Tap>, key: str, label: str) {
     let style = ui.Style { bg: .Some(rgb(CARD)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 12.0, pad: ui.Insets.xy(14.0, 12.0) }
     let shown = e.clone()
     if e.value.is_empty() { shown.rgb = HINT }
     shown.declare(mut v, key, label, style)
 }
 
-/// The pairing screen's text fields, which Android's own editor edits.
+/// The app's text fields, which Android's own editor edits.
 struct Fields {
     address: ui.android.Editor
     code: ui.android.Editor
+    /// The own answer being written.
+    own: ui.android.Editor
 }
 
-fn draw(m: corvi.Model, fields: Fields, space: Space, mut v: ui.View<corvi.Msg>) {
+fn draw(m: corvi.Model, fields: Fields, console: Console, space: Space, mut v: ui.View<Tap>) {
     let page = v.style(ui.Style {
         bg: .Some(rgb(BG))
         pad: ui.Insets { left: space.insets.left, top: space.insets.top, right: space.insets.right, bottom: space.insets.bottom, specified: true }
@@ -52,20 +69,26 @@ fn draw(m: corvi.Model, fields: Fields, space: Space, mut v: ui.View<corvi.Msg>)
             .Starting => {}
             .Pair => pair_screen(m, fields, space, mut v)
             .Changes => changes_screen(m, space, mut v)
+            .Change => change_screen(m, fields, space, mut v)
+            .Terminal => terminal_screen(m, console, space, mut v)
         }
     }
 }
 
-priv fn action(mut v: ui.View<corvi.Msg>, space: Space, key: str, label: str, primary: bool, msg: corvi.Msg) {
+priv fn action(mut v: ui.View<Tap>, space: Space, key: str, label: str, primary: bool, move msg: corvi.Msg) {
+    button(mut v, space, key, label, primary, .Do(move msg))
+}
+
+priv fn button(mut v: ui.View<Tap>, space: Space, key: str, label: str, primary: bool, move tap: Tap) {
     let base = space.type_of(16.0, ui.FACE_SEMIBOLD, if primary { BG } else { TEXT })
     let style = v.style(ui.Style {
         bg: .Some(rgb(if primary { ACCENT } else { CARD })), pressed_bg: .Some(rgb(if primary { MUTED } else { CARD_PRESSED }))
         radius: 12.0, text_align: .Some(.Center), text_trim: .Cap, ..base
     })
-    v.button_box(key, label, .Fill, .Fixed(48.0), style, msg)
+    v.button_box(key, label, .Fill, .Fixed(48.0), style, move tap)
 }
 
-priv fn pair_screen(m: corvi.Model, fields: Fields, space: Space, mut v: ui.View<corvi.Msg>) {
+priv fn pair_screen(m: corvi.Model, fields: Fields, space: Space, mut v: ui.View<Tap>) {
     let title = v.style(space.type_of(28.0, ui.FACE_SEMIBOLD, TEXT))
     let body = v.style(space.type_of(15.0, ui.FACE_REGULAR, MUTED))
     let label = v.style(space.type_of(13.0, ui.FACE_MEDIUM, MUTED))
@@ -88,18 +111,14 @@ priv fn pair_screen(m: corvi.Model, fields: Fields, space: Space, mut v: ui.View
     }
 }
 
-priv fn changes_screen(m: corvi.Model, space: Space, mut v: ui.View<corvi.Msg>) {
+priv fn changes_screen(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
     let title = v.style(space.type_of(28.0, ui.FACE_SEMIBOLD, TEXT))
     let quiet = v.style(space.type_of(15.0, ui.FACE_REGULAR, MUTED))
     let section = v.style(space.type_of(13.0, ui.FACE_SEMIBOLD, MUTED))
-    let notice_text = v.style(space.type_of(14.0, ui.FACE_REGULAR, WARN))
-    let notice = v.style(ui.Style { bg: .Some(rgb(CARD)), radius: 12.0, pad: ui.Insets.xy(14.0, 12.0) })
     v.scroll("changes", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(16.0, 16.0) }) { mut v =>
         v.col("list", ui.Box { gap: 10.0 }) { mut v =>
             v.text("title", "Changes", title)
-            if !m.problem.is_empty() {
-                v.col("notice", ui.Box { style: notice }) { mut v => v.text("text", m.problem, notice_text) }
-            }
+            problem(m, space, mut v)
             if !m.loaded {
                 if m.problem.is_empty() { v.text("loading", "Connecting…", quiet) }
             } else {
@@ -136,8 +155,169 @@ fn status_of(a: corvi.Activity) -> Vec<(str, u32)> {
     out
 }
 
-priv fn change_row(m: corvi.Model, c: corvi.Change, space: Space, mut v: ui.View<corvi.Msg>) {
-    let card = v.style(ui.Style { bg: .Some(rgb(CARD)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 14.0, pad: ui.Insets.xy(16.0, 14.0) })
+/// The change's open questions, and its terminals, each one a tap away.
+priv fn change_screen(m: corvi.Model, fields: Fields, space: Space, mut v: ui.View<Tap>) {
+    let title = v.style(space.type_of(24.0, ui.FACE_SEMIBOLD, TEXT))
+    let quiet = v.style(space.type_of(15.0, ui.FACE_REGULAR, MUTED))
+    let section = v.style(space.type_of(13.0, ui.FACE_SEMIBOLD, MUTED))
+    top_bar("Changes", space, mut v)
+    v.scroll("change", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 16.0, specified: true } }) { mut v =>
+        v.col("content", ui.Box { gap: 10.0 }) { mut v =>
+            problem(m, space, mut v)
+            match m.find_change(m.open_change) {
+                .None => v.text("gone", "This change is no longer running.", quiet)
+                .Some(c) => {
+                    v.text("title", c.name(), title)
+                    v.text("detail", if c.title.is_empty() { c.phase() } else { "${c.phase()} · ${c.id}" }, quiet)
+                    questions_section(m, fields, space, mut v)
+                    v.text("terminals", "Terminals", section)
+                    let windows = m.windows.lookup(m.open_change) ?? []
+                    if windows.is_empty() { v.text("none", "No terminals are open.", quiet) }
+                    for w in windows { window_row(w, space, mut v) }
+                }
+            }
+        }
+    }
+}
+
+priv fn questions_section(m: corvi.Model, fields: Fields, space: Space, mut v: ui.View<Tap>) {
+    let open = m.open_questions(m.open_change)
+    if open.is_empty() { return }
+    let section = v.style(space.type_of(13.0, ui.FACE_SEMIBOLD, MUTED))
+    let refused = v.style(space.type_of(14.0, ui.FACE_REGULAR, ERROR))
+    v.text("questions", if open.len() == 1 { "Question" } else { "Questions" }, section)
+    for q in open { question_card(m, q, fields, space, mut v) }
+    if !m.answer_problem.is_empty() { v.text("answer-problem", m.answer_problem, refused) }
+    let label = if !m.sending.is_empty() { "Sending…" } else if open.len() == 1 { "Send answer" } else { "Send answers" }
+    action(mut v, space, "send", label, true, .SendAnswers)
+}
+
+priv fn question_card(m: corvi.Model, q: corvi.Question, fields: Fields, space: Space, mut v: ui.View<Tap>) {
+    let card = card_style(mut v)
+    let text = v.style(space.type_of(16.0, ui.FACE_MEDIUM, TEXT))
+    let waits = v.style(space.type_of(13.0, ui.FACE_MEDIUM, WARN))
+    let draft = m.draft_of(q)
+    v.col(question_key(q.id), ui.Box { gap: 10.0, style: card }) { mut v =>
+        v.text("text", q.question, text)
+        if q.wait ?? false { v.text("waits", "The agent waits for this answer", waits) }
+        for i in 0..q.choices.len() {
+            let c = q.choices[i].clone()
+            let note = if c.is_recommended() && !c.description.is_empty() { "Recommended. ${c.description}" }
+                else if c.is_recommended() { "Recommended" } else { c.description.clone() }
+            choice_row("choice-$i", c.label, note, draft == corvi.Draft.Picked(c.label.clone()), .Pick(q.id, c.label.clone()), space, mut v)
+        }
+        let (is_own, words) = if draft is .Own(text) { (true, text.clone()) } else { (false, "") }
+        choice_row("own-choice", "Your own answer", if m.writing == q.id { "" } else { words }, is_own, .WriteOwn(q.id), space, mut v)
+        if m.writing == q.id { entry(fields.own, mut v, "own", "Your own answer") }
+    }
+}
+
+fn question_key(id: u64) -> str { "question-$id" }
+
+priv fn choice_row(key: str, label: str, note: str, chosen: bool, move msg: corvi.Msg, space: Space, mut v: ui.View<Tap>) {
+    let box_style = v.style(ui.Style {
+        bg: .Some(rgb(if chosen { CARD_PRESSED } else { BG })), pressed_bg: .Some(rgb(CARD_PRESSED)), border_w: 1.0
+        border: .Some(rgb(if chosen { ACCENT } else { LINE })), radius: 10.0, pad: ui.Insets.xy(12.0, 10.0)
+    })
+    v.col(key, ui.Box { gap: 3.0, style: box_style }) { mut v =>
+        v.text("label", label, v.style(space.type_of(15.0, if chosen { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, TEXT)))
+        if !note.is_empty() { v.text("note", note, v.style(space.type_of(13.0, ui.FACE_REGULAR, MUTED))) }
+    }
+    v.on_click(.Do(move msg))
+}
+
+priv fn window_row(w: corvi.Window, space: Space, mut v: ui.View<Tap>) {
+    let card = card_style(mut v)
+    let name = v.style(space.type_of(16.0, ui.FACE_MEDIUM, TEXT))
+    v.col("window-${w.id}", ui.Box { gap: 4.0, style: card }) { mut v =>
+        v.text("name", w.label, name)
+        let (words, color) = if w.attention && w.attention_reason == "input" { ("Needs you", WARN) }
+            else if w.state == "ok" { ("Working", OK) }
+            else if w.attention { ("Done", MUTED) }
+            else { ("", MUTED) }
+        if !words.is_empty() { v.text("state", words, v.style(space.type_of(13.0, ui.FACE_MEDIUM, color))) }
+    }
+    v.on_click(.Do(.OpenTerminal(w.active_pane.clone())))
+}
+
+/// The way back, naming where it leads.
+priv fn top_bar(to: str, space: Space, mut v: ui.View<Tap>) {
+    let style = v.style(ui.Style { bg: .Some(rgb(BG)), pressed_bg: .Some(rgb(CARD_PRESSED)), radius: 10.0, pad: ui.Insets.xy(12.0, 0.0), text_trim: .Cap, ..space.type_of(15.0, ui.FACE_MEDIUM, ACCENT) })
+    v.row("bar", ui.Box { w: .Fill, h: .Fixed(44.0), align: .Center, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
+        v.button_box("back", "‹ $to", .Hug, .Fixed(44.0), style, .Do(.Back))
+    }
+}
+
+/// The last pane drawn is `pane`; `Live` measures it to fit the terminal.
+priv fn terminal_screen(m: corvi.Model, console: Console, space: Space, mut v: ui.View<Tap>) {
+    top_bar(match m.find_change(m.terminal.change) { .Some(c) => c.name(), .None => m.terminal.change.clone() }, space, mut v)
+    let quiet = v.style(space.type_of(14.0, ui.FACE_REGULAR, WARN))
+    let notice = match m.terminal.link {
+        .Lost | .Connecting => if m.is_joining() { "" }
+            else if !m.online && !m.problem.is_empty() { m.problem.clone() } else { "Connecting again…" }
+        .Detached => "This terminal is open somewhere else."
+        .Ended => "This terminal has ended."
+        _ => ""
+    }
+    if !notice.is_empty() {
+        v.col("notice", ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
+            v.text("text", notice, quiet)
+            if m.terminal.link is .Detached { action(mut v, space, "take-over", "Use it here", true, .TakeOver) }
+        }
+    }
+    v.col("pane", ui.Box { w: .Fill, h: .Fill }) { mut v => ui.terminal.view_pane(console.pane, mut v) }
+    v.on_click(.ShowKeyboard)
+    if !console.asking.is_empty() { paste_bar(console, space, mut v) }
+    else if (m.terminal.link is .Live) || m.is_joining() { key_row(console, space, mut v) }
+}
+
+/// Asks about a paste, where the keys were.
+priv fn paste_bar(console: Console, space: Space, mut v: ui.View<Tap>) {
+    let question = v.style(space.type_of(14.0, ui.FACE_REGULAR, WARN))
+    // The line end that closes the last line begins no other.
+    let lines: u64 = 1
+    for i in 1..console.asking.len() { if console.asking.byte(i - 1) == 10 { lines += 1 } }
+    v.col("paste", ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
+        v.text("question", if lines > 1 { "Paste $lines lines? The terminal may run each as a command." } else { "Paste this? It holds characters the terminal may act on." }, question)
+        v.row("answers", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            button(mut v, space, "refuse", "Cancel", false, .RefusePaste)
+            button(mut v, space, "allow", "Paste", true, .AllowPaste)
+        }
+    }
+}
+
+/// The keys a phone's keyboard lacks and a terminal needs.
+priv fn key_row(console: Console, space: Space, mut v: ui.View<Tap>) {
+    let base = ui.Style { pressed_bg: .Some(rgb(CARD_PRESSED)), radius: 8.0, text_align: .Some(.Center), text_trim: .Cap, pad: ui.Insets.xy(0.0, 0.0), ..ui.Style { font: ui.Font.sized(13.0, ui.FACE_MEDIUM), color: .Some(rgb(TEXT)) } }
+    let key = v.style(ui.Style { bg: .Some(rgb(CARD)), ..base })
+    let held = v.style(ui.Style { bg: .Some(rgb(ACCENT)), color: .Some(rgb(BG)), ..base })
+    v.row("keys", ui.Box { w: .Fill, h: .Fixed(48.0), gap: 4.0, pad: ui.Insets.xy(4.0, 4.0) }) { mut v =>
+        v.button_box("esc", "esc", .Fill, .Fill, key, .Key(ui.engine.HOST_KEY_ESCAPE))
+        v.button_box("tab", "tab", .Fill, .Fill, key, .Key(ui.engine.HOST_KEY_TAB))
+        v.button_box("ctrl", "ctrl", .Fill, .Fill, if console.ctrl { held } else { key }, .Ctrl)
+        v.button_box("interrupt", "^C", .Fill, .Fill, key, .Interrupt)
+        v.button_box("left", "←", .Fill, .Fill, key, .Key(ui.engine.HOST_KEY_LEFT))
+        v.button_box("up", "↑", .Fill, .Fill, key, .Key(ui.engine.HOST_KEY_UP))
+        v.button_box("down", "↓", .Fill, .Fill, key, .Key(ui.engine.HOST_KEY_DOWN))
+        v.button_box("right", "→", .Fill, .Fill, key, .Key(ui.engine.HOST_KEY_RIGHT))
+        v.button_box("paste", "paste", .Fill, .Fill, key, .Paste)
+    }
+}
+
+priv fn card_style(mut v: ui.View<Tap>) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(rgb(CARD)), pressed_bg: .Some(rgb(CARD_PRESSED)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 14.0, pad: ui.Insets.xy(16.0, 14.0) })
+}
+
+/// Why the list may be out of date.
+priv fn problem(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
+    if m.problem.is_empty() { return }
+    let text = v.style(space.type_of(14.0, ui.FACE_REGULAR, WARN))
+    let notice = v.style(ui.Style { bg: .Some(rgb(CARD)), radius: 12.0, pad: ui.Insets.xy(14.0, 12.0) })
+    v.col("notice", ui.Box { style: notice }) { mut v => v.text("text", m.problem, text) }
+}
+
+priv fn change_row(m: corvi.Model, c: corvi.Change, space: Space, mut v: ui.View<Tap>) {
+    let card = card_style(mut v)
     let name = v.style(space.type_of(17.0, ui.FACE_SEMIBOLD, TEXT))
     let detail = v.style(space.type_of(13.0, ui.FACE_REGULAR, MUTED))
     let phase = c.phase()
@@ -154,9 +334,10 @@ priv fn change_row(m: corvi.Model, c: corvi.Change, space: Space, mut v: ui.View
             }
         }
     }
+    v.on_click(.Do(.OpenChange(c.id.clone())))
 }
 
-priv fn status_words(status: Vec<(str, u32)>, space: Space, mut v: ui.View<corvi.Msg>) {
+priv fn status_words(status: Vec<(str, u32)>, space: Space, mut v: ui.View<Tap>) {
     for i in 0..status.len() {
         let (words, color) = status[i]
         v.text("s$i", words, v.style(space.type_of(13.0, ui.FACE_MEDIUM, color)))

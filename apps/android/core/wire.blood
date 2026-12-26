@@ -27,10 +27,41 @@ pub struct Window {
 }
 
 @derive(std.Json)
+pub struct Choice {
+    label: str
+    /// What choosing it means, and what it costs.
+    @std.Json(omit_empty) description: str
+    /// The one the agent works on until the user says otherwise.
+    @std.Json(omit_empty) recommended: Option<bool>
+}
+
+@derive(std.Json)
 pub struct Question {
     id: u64
     state: str
+    question: str
+    @std.Json(omit_empty) header: str
+    @std.Json(rename: "options") choices: Vec<Choice>
+    /// The agent stopped for the answer instead of going on with its recommendation.
+    @std.Json(omit_empty) wait: Option<bool>
 }
+
+/// The answer to one question: a choice by its label (`kind` is "option"), or the user's own words
+/// (`kind` is "text").
+@derive(std.Json)
+pub struct AnswerInput {
+    id: u64
+    kind: str
+    @std.Json(omit_empty) label: str
+    @std.Json(omit_empty) text: str
+}
+
+@derive(std.Json)
+pub struct AnswersRequest { answers: Vec<AnswerInput> }
+
+/// Why the server refused.
+@derive(std.Json)
+pub struct Refusal { error: str }
 
 @derive(std.Json)
 pub struct ChangeQuestions {
@@ -40,6 +71,21 @@ pub struct ChangeQuestions {
 
 @derive(std.Json)
 pub struct QuestionsOverview { changes: Vec<ChangeQuestions> }
+
+/// A text frame of the terminal's socket. Output itself comes as binary frames.
+@derive(std.Json)
+pub struct TerminalFrame {
+    @std.Json(rename: "type") kind: str
+    /// The screen as escape sequences, in a snapshot.
+    @std.Json(omit_empty) data: str
+}
+
+@derive(std.Json)
+pub struct TerminalResize {
+    @std.Json(rename: "type") kind: str
+    cols: u64
+    rows: u64
+}
 
 /// What the shell needs to pair: it adds the phone's name, redeems the code and keeps the token.
 @derive(std.Json)

@@ -10,6 +10,7 @@ import android.util.Log;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.security.ProviderException;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -52,7 +53,7 @@ final class TokenStore {
             cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)));
             byte[] plain = cipher.doFinal(Base64.decode(token, Base64.NO_WRAP));
             return new Pairing(address, new String(plain, StandardCharsets.UTF_8));
-        } catch (GeneralSecurityException | java.io.IOException | IllegalArgumentException unreadable) {
+        } catch (GeneralSecurityException | java.io.IOException | IllegalArgumentException | ProviderException unreadable) {
             Log.w("corvi", "the saved pairing cannot be decrypted", unreadable);
             return null;
         }
@@ -60,7 +61,16 @@ final class TokenStore {
 
     void write(Pairing pairing) throws GeneralSecurityException, java.io.IOException {
         Cipher cipher = Cipher.getInstance(CIPHER);
-        cipher.init(Cipher.ENCRYPT_MODE, key());
+        try {
+            cipher.init(Cipher.ENCRYPT_MODE, key());
+        } catch (GeneralSecurityException | ProviderException unusable) {
+            // A key the phone no longer accepts protects nothing: make another.
+            Log.w("corvi", "the key for the pairing is replaced", unusable);
+            KeyStore store = KeyStore.getInstance(KEYSTORE);
+            store.load(null);
+            store.deleteEntry(KEY);
+            cipher.init(Cipher.ENCRYPT_MODE, key());
+        }
         byte[] token = cipher.doFinal(pairing.token.getBytes(StandardCharsets.UTF_8));
         saved.edit()
             .putString("address", pairing.address)

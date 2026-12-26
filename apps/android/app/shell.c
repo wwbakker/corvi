@@ -29,8 +29,16 @@ void corvi_shell_send(uint32_t kind, const uint8_t *data, size_t len) {
     if (!g_vm || len > INT32_MAX) return;
     if ((*g_vm)->GetEnv(g_vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return;
     jbyteArray bytes = (*env)->NewByteArray(env, (jsize)len);
-    if (!bytes) return;
+    if (!bytes) {
+        (*env)->ExceptionClear(env);
+        return;
+    }
     if (len) (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)len, (const jbyte *)data);
     (*env)->CallStaticVoidMethod(env, g_shell, g_from_app, (jint)kind, bytes);
+    // `fromApp` only posts, but a pending exception would end the next call on this thread.
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionDescribe(env);
+        (*env)->ExceptionClear(env);
+    }
     (*env)->DeleteLocalRef(env, bytes);
 }

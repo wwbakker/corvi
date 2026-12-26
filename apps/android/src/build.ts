@@ -115,21 +115,25 @@ const compileNative = async (): Promise<void> => {
   );
 };
 
+const download = async (path: string): Promise<Uint8Array> => {
+  const response = await fetch(`https://repo1.maven.org/maven2/${path}`);
+  if (!response.ok) throw new Error(`downloading ${path} failed: ${response.status}`);
+  return new Uint8Array(await response.arrayBuffer());
+};
+
 /** The libraries, downloaded once and checked against their pinned contents on every build. */
 const fetchJars = (): Promise<readonly string[]> =>
   Promise.all(
     JARS.map(async ({ path, sha256 }) => {
       const file = join(out, "jars", basename(path));
-      if (!existsSync(file)) {
-        const response = await fetch(`https://repo1.maven.org/maven2/${path}`);
-        if (!response.ok) throw new Error(`downloading ${path} failed: ${response.status}`);
-        await mkdir(join(out, "jars"), { recursive: true });
-        await writeFile(file, new Uint8Array(await response.arrayBuffer()));
-      }
-      const actual = createHash("sha256")
-        .update(await readFile(file))
-        .digest("hex");
+      const known = existsSync(file);
+      const contents = known ? await readFile(file) : await download(path);
+      const actual = createHash("sha256").update(contents).digest("hex");
       if (actual !== sha256) throw new Error(`${file} is not the pinned file: sha256 ${actual}`);
+      if (!known) {
+        await mkdir(join(out, "jars"), { recursive: true });
+        await writeFile(file, contents);
+      }
       return file;
     }),
   );

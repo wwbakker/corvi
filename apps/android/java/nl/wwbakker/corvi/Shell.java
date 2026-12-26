@@ -1,5 +1,7 @@
 package nl.wwbakker.corvi;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -20,6 +22,9 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.ProviderException;
+import java.util.Arrays;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 import javax.net.ssl.SSLException;
@@ -32,7 +37,10 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
+import okhttp3.WebSocket;
+import okhttp3.WebSocketListener;
 import okio.BufferedSource;
+import okio.ByteString;
 
 /**
  * The network half of the app. It holds the device token, carries out the Blood app's commands and
@@ -41,9 +49,13 @@ import okio.BufferedSource;
  * Everything here runs on the main thread except the HTTP callbacks, which post their outcome to it.
  * {@code epoch} changes whenever the pairing does: what an earlier pairing's request brings is dropped.
  */
-final class Shell {
-    private static final int PAIRED = 1, UNPAIRED = 2, ONLINE = 3, OFFLINE = 4, NEWS = 5, ANSWERED = 6, PAIR_FAILED = 7;
-    private static final int PAIR = 1, READ = 2, FORGET = 3;
+final class Shell implements TerminalInput.Receiver {
+    private static final int PAIRED = 1, UNPAIRED = 2, ONLINE = 3, OFFLINE = 4, NEWS = 5, ANSWERED = 6, PAIR_FAILED = 7,
+        SOCKET_FRAME = 9, SOCKET_CLOSED = 10, SOCKET_OUTPUT = 11, TYPED = 12, KEY = 13, PASTED = 14;
+    private static final int PAIR = 1, READ = 2, FORGET = 3, ATTACH = 4, DETACH = 5, SEND_FRAME = 6, SEND_INPUT = 7, KEYBOARD = 8,
+        COPY = 9, PASTE = 10, POST = 11, CONSUMED = 12;
+    /** How much terminal output may wait for the app. */
+    private static final int OUTPUT_AHEAD = 256 * 1024;
 
     private static final MediaType JSON = MediaType.get("application/json");
     private static final long[] RETRY_MS = {500, 1000, 2000, 5000, 10_000};
@@ -65,6 +77,7 @@ final class Shell {
         if (shell != null) shell.main.post(() -> shell.carryOut(command, data));
     }
 
+    private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ConnectivityManager connectivity;
     private final TokenStore store;
@@ -75,8 +88,20 @@ final class Shell {
         .readTimeout(20, TimeUnit.SECONDS)
         .build();
 
+    /** Pings, because a terminal may be silent for hours and its loss would go unnoticed. */
+    private final OkHttpClient sockets = client.newBuilder().pingInterval(10, TimeUnit.SECONDS).build();
+
     private TokenStore.Pairing pairing;
     private BloodView view;
+    private TerminalInput input;
+    /** The terminal's socket and its number; 0 when there is none to be. */
+    private WebSocket socket;
+    private TerminalSocket listener;
+    private int socketNumber;
+    /** The attach that waits for its delay. */
+    private Runnable attaching;
+    /** Whether the keyboard is the terminal's. */
+    private boolean terminalHasKeys;
     private boolean visible;
     private int epoch;
     private Call events;
@@ -84,25 +109,47 @@ final class Shell {
     private final Runnable connect = this::connect;
 
     private Shell(Context context) {
+        this.context = context;
         connectivity = context.getSystemService(ConnectivityManager.class);
         store = new TokenStore(context);
         pairing = store.read();
     }
 
-    void attach(BloodView attached) {
+    void attach(BloodView attached, TerminalInput keyboard) {
         view = attached;
+        input = keyboard;
+        terminalHasKeys = false;
+        // The view asks for the focus back when its own text field closes, also as a terminal opens.
+        attached.setOnFocusChangeListener((focused, has) -> {
+            if (!has || !terminalHasKeys) return;
+            // The terminal may have been left by the time this runs.
+            main.post(() -> {
+                if (terminalHasKeys && input != null) input.requestFocus();
+            });
+        });
         if (pairing == null) tell(UNPAIRED, "");
         else tell(PAIRED, pairing.address);
         restart();
     }
 
     void detach(BloodView detached) {
-        if (view == detached) view = null;
+        if (view != detached) return;
+        view = null;
+        input = null;
+        closeSocket();
         restart();
     }
 
+    /** Out of sight nothing is connected, which also leaves the terminal to the computer. The app is
+     * told, so that it waits for the connection instead of trying the terminal again. */
     void setVisible(boolean now) {
         visible = now;
+        if (!now) {
+            tell(OFFLINE, "");
+            int number = socketNumber;
+            closeSocket();
+            if (number != 0) tellClosed(number, false);
+        }
         restart();
     }
 
@@ -110,6 +157,15 @@ final class Shell {
         if (command == PAIR) pair(new String(data, StandardCharsets.UTF_8));
         else if (command == READ) read(data);
         else if (command == FORGET) forget("");
+        else if (command == ATTACH) attachTerminal(data);
+        else if (command == DETACH) closeSocket();
+        else if (command == SEND_FRAME && socket != null) socket.send(new String(data, StandardCharsets.UTF_8));
+        else if (command == SEND_INPUT && socket != null) socket.send(ByteString.of(data));
+        else if (command == KEYBOARD) keyboard(data[0]);
+        else if (command == COPY) copy(new String(data, StandardCharsets.UTF_8));
+        else if (command == PASTE) paste();
+        else if (command == POST) post(data);
+        else if (command == CONSUMED) consumed(data);
     }
 
     private void tell(int event, String text) {
@@ -165,7 +221,7 @@ final class Shell {
     private void paired(TokenStore.Pairing made) {
         try {
             store.write(made);
-        } catch (GeneralSecurityException | IOException failure) {
+        } catch (GeneralSecurityException | IOException | ProviderException failure) {
             Log.w("corvi", "the pairing cannot be saved", failure);
             tell(PAIR_FAILED, "This phone cannot store the pairing safely.");
             return;
@@ -180,6 +236,7 @@ final class Shell {
         epoch++;
         store.clear();
         pairing = null;
+        closeSocket();
         restart();
         tell(UNPAIRED, reason);
     }
@@ -194,11 +251,26 @@ final class Shell {
     private void read(byte[] data) {
         if (pairing == null) return;
         int tag = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getInt();
-        String path = new String(data, 4, data.length - 4, StandardCharsets.UTF_8);
+        ask(tag, request(new String(data, 4, data.length - 4, StandardCharsets.UTF_8)).build());
+    }
+
+    /** The payload is the tag and the length of the path, as little-endian ints, the path and a JSON body. */
+    private void post(byte[] data) {
+        if (pairing == null) return;
+        ByteBuffer asked = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        int tag = asked.getInt();
+        int length = asked.getInt();
+        String path = new String(data, 8, length, StandardCharsets.UTF_8);
+        RequestBody body = RequestBody.create(Arrays.copyOfRange(data, 8 + length, data.length), MediaType.get("application/json"));
+        ask(tag, request(path).post(body).build());
+    }
+
+    private void ask(int tag, Request request) {
         int asked = epoch;
-        client.newCall(request(path).build()).enqueue(new Callback() {
+        BloodView asker = view;
+        client.newCall(request).enqueue(new Callback() {
             @Override public void onFailure(Call call, IOException failure) {
-                main.post(() -> answer(asked, tag, 0, new byte[0]));
+                main.post(() -> answer(asked, asker, tag, 0, new byte[0]));
             }
 
             @Override public void onResponse(Call call, Response response) {
@@ -212,19 +284,153 @@ final class Shell {
                 }
                 int code = status;
                 byte[] bytes = body;
-                main.post(() -> answer(asked, tag, code, bytes));
+                main.post(() -> answer(asked, asker, tag, code, bytes));
             }
         });
     }
 
-    private void answer(int asked, int tag, int status, byte[] body) {
+    /** What another view asked for says nothing to this one, but a refused token is refused for both. */
+    private void answer(int asked, BloodView asker, int tag, int status, byte[] body) {
         if (asked != epoch) return;
         if (status == 401) {
             forget(REVOKED);
             return;
         }
-        tell(ANSWERED, ByteBuffer.allocate(8 + body.length).order(ByteOrder.LITTLE_ENDIAN)
+        if (asker == view) tell(ANSWERED, ByteBuffer.allocate(8 + body.length).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(tag).putInt(status).put(body).array());
+    }
+
+    // The terminal.
+
+    /** The payload is the socket's number and a delay, as little-endian ints, then the path. */
+    private void attachTerminal(byte[] data) {
+        closeSocket();
+        ByteBuffer asked = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        int number = asked.getInt();
+        int delay = asked.getInt();
+        String path = new String(data, 8, data.length - 8, StandardCharsets.UTF_8);
+        if (!visible || pairing == null) {
+            tellClosed(number, false);
+            return;
+        }
+        socketNumber = number;
+        attaching = () -> {
+            attaching = null;
+            listener = new TerminalSocket(number);
+            socket = sockets.newWebSocket(request(path).build(), listener);
+        };
+        main.postDelayed(attaching, delay);
+    }
+
+    private void closeSocket() {
+        socketNumber = 0;
+        if (attaching != null) main.removeCallbacks(attaching);
+        attaching = null;
+        if (socket == null) return;
+        listener.closed = true;
+        socket.cancel();
+        // Its reader may be waiting for room that nobody will make any more.
+        listener.room.release(OUTPUT_AHEAD);
+        socket = null;
+        listener = null;
+    }
+
+    private void consumed(byte[] data) {
+        ByteBuffer said = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        if (said.getInt() == socketNumber && listener != null) listener.room.release(Math.min(said.getInt(), OUTPUT_AHEAD));
+    }
+
+    private void tellClosed(int number, boolean missing) {
+        tellSocket(SOCKET_CLOSED, number, new byte[] {(byte) (missing ? 1 : 0)});
+    }
+
+    private void tellSocket(int event, int number, byte[] data) {
+        tell(event, ByteBuffer.allocate(4 + data.length).order(ByteOrder.LITTLE_ENDIAN).putInt(number).put(data).array());
+    }
+
+    private final class TerminalSocket extends WebSocketListener {
+        private final int number;
+        /** Bytes that may still be handed to the app. Without room the reader waits, the connection fills
+         * up, and the server sees a page that cannot keep up. */
+        final Semaphore room = new Semaphore(OUTPUT_AHEAD);
+        /** Set before the last room is made, so that the reader does not wait again for what it still had. */
+        volatile boolean closed;
+
+        TerminalSocket(int number) {
+            this.number = number;
+        }
+
+        private void pass(int event, byte[] data) {
+            main.post(() -> {
+                if (listener == this) tellSocket(event, number, data);
+            });
+        }
+
+        private void over(boolean missing) {
+            main.post(() -> {
+                if (listener != this) return;
+                closeSocket();
+                tellClosed(number, missing);
+            });
+        }
+
+        @Override public void onMessage(WebSocket from, String text) { pass(SOCKET_FRAME, text.getBytes(StandardCharsets.UTF_8)); }
+
+        @Override public void onMessage(WebSocket from, ByteString bytes) {
+            if (closed) return;
+            room.acquireUninterruptibly(Math.min(bytes.size(), OUTPUT_AHEAD));
+            pass(SOCKET_OUTPUT, bytes.toByteArray());
+        }
+
+        @Override public void onClosing(WebSocket closing, int code, String reason) {
+            closing.close(1000, null);
+            over(false);
+        }
+
+        @Override public void onFailure(WebSocket failed, Throwable failure, Response response) {
+            int status = response == null ? 0 : response.code();
+            if (status == 401) {
+                main.post(() -> {
+                    if (listener == this) forget(REVOKED);
+                });
+                return;
+            }
+            main.post(() -> {
+                // One that was closed here fails too.
+                if (listener == this) Log.i("corvi", "the terminal's connection failed (" + status + ")", failure);
+            });
+            over(status == 404);
+        }
+    }
+
+    /** 0 gives the focus back to the app, 1 takes keys for the terminal, 2 also shows the keyboard. */
+    private void keyboard(byte mode) {
+        terminalHasKeys = mode != 0;
+        if (input == null) return;
+        if (mode == 0) {
+            input.hide();
+            view.requestFocus();
+        } else if (mode == 1) input.requestFocus();
+        else input.show();
+    }
+
+    @Override public void typed(String text) {
+        tell(TYPED, text);
+    }
+
+    @Override public void key(int code, int mods) {
+        tell(KEY, ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putInt(code).putInt(mods).array());
+    }
+
+    private void copy(String text) {
+        context.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Corvi", text));
+    }
+
+    private void paste() {
+        ClipData clip = context.getSystemService(ClipboardManager.class).getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) return;
+        CharSequence text = clip.getItemAt(0).coerceToText(context);
+        if (text != null && text.length() > 0) tell(PASTED, text.toString());
     }
 
     // The event stream: open while the app can be seen, and how the app knows it is connected.
@@ -298,9 +504,9 @@ final class Shell {
 
     private String reasonOf(HttpUrl url, IOException failure) {
         Log.i("corvi", "no answer from the server", failure);
+        if (failure instanceof UnknownServiceException) return "The address must start with https://.";
         if (url.host().endsWith(".ts.net") && !hasVpn()) return "Tailscale is off on this phone. Turn it on to reach Corvi.";
         if (failure instanceof UnknownHostException) return "There is no computer called " + url.host() + ".";
-        if (failure instanceof UnknownServiceException) return "The address must start with https://.";
         if (failure instanceof SSLException) return "The connection to " + url.host() + " is not secure, so it was not used.";
         return "Your computer cannot be reached. Check that it is on and connected to Tailscale.";
     }

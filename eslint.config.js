@@ -53,7 +53,7 @@ export default tseslint.config(
       "apps/server/src/**/*.{ts,tsx}",
       "apps/server/test/**/*.{ts,tsx}",
       "apps/web/**/*.{ts,tsx}",
-      "apps/android/src/**/*.ts",
+      "apps/android/**/*.{ts,tsx}",
       "apps/desktop/**/*.{ts,tsx}",
       "apps/cli-and-mcp/**/*.{ts,tsx}",
       "integrations/**/*.{ts,tsx}",

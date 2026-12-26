@@ -4,25 +4,78 @@ namespace corvi_android
 struct App {
     model: corvi.Model = corvi.Model {}
     fields: Fields
+    console: Console
     space: Space = Space {}
-    outbox: Vec<corvi.Command> = []
+    outbox: Vec<Outgoing> = []
 }
 
-impl ui.App<corvi.Msg> for App {
-    fn draw(s: Self, mut v: ui.View<corvi.Msg>) { draw(s.model, s.fields, s.space, mut v) }
-    fn on(mut s: Self, msg: corvi.Msg, mut cmds: ui.Cmds<corvi.Msg>) {
-        let _ = cmds
-        corvi.press(mut s.model, msg, mut s.outbox)
+fn App.send(mut a: App, command: corvi.Command) {
+    let (number, payload) = corvi.encode(command)
+    a.outbox.push(Outgoing { number, payload })
+}
+
+fn App.queue(mut a: App, commands: Vec<corvi.Command>) {
+    for command in commands { a.send(command) }
+}
+
+/// What the keyboard should do: 0 give the focus back, 1 take keys from it, 2 show it.
+priv fn App.keyboard(mut a: App, mode: u8) {
+    a.outbox.push(Outgoing { number: corvi.KEYBOARD, payload: std.bytes.Bytes.from_vec([mode]) })
+}
+
+fn App.press(mut a: App, msg: corvi.Msg) {
+    let was_terminal = a.model.screen is .Terminal
+    let commands: Vec<corvi.Command> = []
+    corvi.press(mut a.model, msg, mut commands)
+    a.queue(commands)
+    fill(mut a.fields.own, a.model.own_words())
+    let is_terminal = a.model.screen is .Terminal
+    if is_terminal && !was_terminal { a.keyboard(1) }
+    if was_terminal && !is_terminal { a.keyboard(0) }
+}
+
+impl ui.App<Tap> for App {
+    fn draw(s: Self, mut v: ui.View<Tap>) { draw(s.model, s.fields, s.console, s.space, mut v) }
+    fn on(mut s: Self, tap: Tap, mut cmds: ui.Cmds<Tap>) {
+        match tap {
+            .Do(msg) => {
+                let writes = msg is .WriteOwn(_)
+                s.press(msg)
+                if writes { cmds.focus(own_field(s.model)) }
+            }
+            .Key(code) => s.console.key(code, 0, s.model, mut s.outbox)
+            .Ctrl => s.console.ctrl = !s.console.ctrl
+            .Interrupt => {
+                s.console.ctrl = true
+                s.console.key(99, 0, s.model, mut s.outbox)
+            }
+            .Paste => s.outbox.push(Outgoing { number: corvi.PASTE, payload: std.bytes.Bytes.new() })
+            .AllowPaste => s.console.settle_paste(true, s.model, mut s.outbox)
+            .RefusePaste => s.console.settle_paste(false, s.model, mut s.outbox)
+            .ShowKeyboard => s.keyboard(2)
+        }
     }
 }
 
 struct Live {
+    /// The field last scrolled into view, and the height it had then: once for each, so that the
+    /// user can still scroll it away.
+    revealed: ui.Id = ui.Id.none()
+    revealed_h: f32 = 0.0
+    /// Where the finger went down, for a program that wants to know where it is scrolled.
+    touched_x: f32 = 0.0
+    touched_y: f32 = 0.0
     app: App
-    surface: ui.android.Surface<corvi.Msg>
+    surface: ui.android.Surface<Tap>
 }
 
 priv fn address_field() -> ui.Id { ui.key("page").child("pair").child("form").child("address-group").child("address") }
 priv fn code_field() -> ui.Id { ui.key("page").child("pair").child("form").child("code-group").child("code") }
+
+/// The field of the own answer being written, inside its question.
+priv fn own_field(m: corvi.Model) -> ui.Id {
+    ui.key("page").child("change").child("content").child(question_key(m.writing)).child("own")
+}
 
 /// Take an edit from the native text field. When the app changed the value meanwhile, what the user
 /// just typed wins: nothing but the user fills these fields in while they are on screen.
@@ -45,15 +98,73 @@ priv fn fill(mut e: ui.android.Editor, text: str) {
     e.set(text.clone(), end, end)
 }
 
+/// What the shell reports. The terminal's own traffic goes to the console, all else to the model.
+priv fn App.reported(mut a: App, code: i32, data: [u8]) {
+    let has_terminal = a.model.screen is .Terminal
+    match code {
+        corvi.SOCKET_OUTPUT => {
+            if data.len() <= 4 { return }
+            let socket = std.bytes.load_u32_le(data, 0)
+            if a.model.is_socket(socket) { a.console.output(data[4..data.len()], a.model, mut a.outbox) }
+            let (number, payload) = corvi.consumed(socket, data.len() - 4)
+            a.outbox.push(Outgoing { number, payload })
+        }
+        corvi.TYPED => { if has_terminal { a.console.typed(std.text.from_utf8_lossy(data), a.model, mut a.outbox) } }
+        corvi.PASTED => { if has_terminal { a.console.paste(std.text.from_utf8_lossy(data), a.model, mut a.outbox) } }
+        corvi.KEY => {
+            if has_terminal && data.len() == 8 {
+                a.console.key(std.bytes.load_u32_le(data, 0).to_i32(), std.bytes.load_u32_le(data, 4), a.model, mut a.outbox)
+            }
+        }
+        _ => {
+            let .Some(event) = corvi.event_of(code, data) else { return }
+            if event is .Socket(socket, .Screen(screen)) && a.model.is_socket(socket) && a.model.terminal.grid is .Some(grid) {
+                a.console.show(screen, grid)
+            }
+            let had_terminal = !(a.model.terminal.link is .Closed)
+            let commands: Vec<corvi.Command> = []
+            corvi.receive(mut a.model, move event, mut commands)
+            a.queue(commands)
+            a.console.settle(a.model, mut a.outbox)
+            if had_terminal && (a.model.terminal.link is .Closed) { a.keyboard(0) }
+            fill(mut a.fields.address, a.model.address_entry)
+            fill(mut a.fields.code, a.model.code_entry)
+        }
+    }
+}
+
+/// Touches that move the terminal rather than press something. A drag scrolls it, or turns the wheel
+/// of the program in it; two fingers change the text size.
+priv fn App.moved(mut a: App, ev: ui.engine.HostEvent, x: f32, y: f32) -> bool {
+    if ev.kind == ui.android.EV_PINCH {
+        a.console.zoom(std.f32.from_bits(ev.mods))
+        return true
+    }
+    if ev.kind != ui.engine.EV_SCROLL { return false }
+    let input = ui.terminal.translate_host_event(ev, a.console.pane.metrics, a.console.pane.term.size(), x, y, ui.terminal.InputContext { platform: .Other }, "", mut a.console.tracker)
+    if input is .Some(scroll) { a.console.input(scroll, a.model, mut a.outbox) }
+    true
+}
+
 /// Handle what is Android's rather than the scene's. False: the scene should route it.
 priv fn handled(mut l: Live, ev: ui.engine.HostEvent, data: [u8]) -> bool {
     if ev.kind == ui.android.EV_EXTERNAL {
-        if corvi.event_of(ev.a, data) is .Some(event) {
-            corvi.receive(mut l.app.model, move event, mut l.app.outbox)
-            fill(mut l.app.fields.address, l.app.model.address_entry)
-            fill(mut l.app.fields.code, l.app.model.code_entry)
-            l.surface.inner.window.invalidate()
-        }
+        l.app.reported(ev.a, data)
+        l.surface.inner.window.invalidate()
+        return true
+    }
+    if ev.kind == ui.engine.EV_KEY && ev.a == ui.engine.HOST_KEY_ESCAPE && l.app.model.can_go_back() {
+        l.app.press(.Back)
+        l.surface.inner.window.invalidate()
+        return true
+    }
+    if ev.kind == ui.engine.EV_DOWN {
+        l.touched_x = ev.a.to_f32() / 16.0
+        l.touched_y = ev.b.to_f32() / 16.0
+    }
+    let pane = if l.app.model.screen is .Terminal { l.surface.inner.window.rect_of(pane_area()) } else { Option<ui.Rect>.None }
+    if pane is .Some(at) && l.app.moved(ev, l.touched_x - at.x, l.touched_y - at.y) {
+        l.surface.inner.window.invalidate()
         return true
     }
     if ev.kind == ui.android.EV_EDGES {
@@ -70,6 +181,11 @@ priv fn handled(mut l: Live, ev: ui.engine.HostEvent, data: [u8]) -> bool {
     }
     let address = edited(mut l.app.fields.address, address_field(), ev, data)
     let code = edited(mut l.app.fields.code, code_field(), ev, data)
+    if l.app.model.writing != 0 && edited(mut l.app.fields.own, own_field(l.app.model), ev, data) {
+        l.app.model.write_own(l.app.fields.own.value)
+        l.surface.inner.window.invalidate()
+        return true
+    }
     if address || code {
         l.app.model.address_entry = l.app.fields.address.value.clone()
         l.app.model.code_entry = l.app.fields.code.value.clone()
@@ -79,7 +195,7 @@ priv fn handled(mut l: Live, ev: ui.engine.HostEvent, data: [u8]) -> bool {
     if ev.kind == ui.android.EV_SUBMIT && data.len() >= 8 {
         let id = std.bytes.load_u64_le(data, 0)
         // Done, on the last field. The first one's Next moves the focus by itself.
-        if id == code_field().bits { corvi.press(mut l.app.model, .Connect, mut l.app.outbox) }
+        if id == code_field().bits { l.app.press(.Connect) }
         l.surface.inner.window.invalidate()
         return true
     }
@@ -89,18 +205,63 @@ priv fn handled(mut l: Live, ev: ui.engine.HostEvent, data: [u8]) -> bool {
 /// Whether the scene's focus is one of the app's text fields, which Android edits itself.
 priv fn Live.is_editing(l: Live) -> bool {
     let focus = l.surface.inner.window.focused()
-    focus == address_field() || focus == code_field()
+    focus == address_field() || focus == code_field() || (l.app.model.writing != 0 && focus == own_field(l.app.model))
+}
+
+/// Scroll the field being edited above the keyboard, which takes its room from the screen.
+priv fn Live.reveal_field(mut l: Live) {
+    let area = ui.key("page").child(if l.app.model.screen is .Pair { "pair" } else { "change" })
+    let focus = l.surface.inner.window.focused()
+    let .Some(view) = l.surface.inner.window.rect_of(area) else { return }
+    if l.revealed == focus && l.revealed_h == view.h { return }
+    let .Some(field) = l.surface.inner.window.rect_of(focus) else { return }
+    l.revealed = focus
+    l.revealed_h = view.h
+    let hidden = field.y + field.h + 12.0 - (view.y + view.h)
+    if hidden <= 0.0 { return }
+    let now = l.surface.inner.window.now_ns
+    let limit = l.surface.inner.window.eph.scroll_at(area, now).x + hidden
+    if l.surface.inner.window.eph.scroll_by(area, hidden, limit, now) { l.surface.inner.window.invalidate() }
+}
+
+priv fn pane_area() -> ui.Id { ui.key("page").child("pane") }
+
+/// Fit the terminal to where the frame just laid out put it.
+priv fn Live.fit_terminal(mut l: Live, handle: u64) needs { ui.WindowHost } {
+    let .Some(room) = l.surface.inner.window.rect_of(pane_area()) else { return }
+    let text_pt = ui.android.scaled_size(l.app.space.text_curve.view_of(), l.app.console.font_pt)
+    let commands: Vec<corvi.Command> = []
+    l.app.console.fit(handle, text_pt, room, mut l.app.model, mut commands)
+    l.app.queue(commands)
+    if l.app.console.pane.dirty {
+        l.app.console.pane.dirty = false
+        l.surface.inner.window.invalidate()
+    }
 }
 
 /// Take one event from the view; what comes back is the host request bits it asked for.
 fn Live.receive(mut l: Live, handle: u64, ev: ui.engine.HostEvent, data: [u8]) -> u32 needs { ui.WindowHost } {
+    l.app.console.now_ns = ev.t_ns
     if !handled(mut l, ev, data) { ui.android.route(mut l.surface.inner.window, mut l.app, ev) }
+    let in_terminal = l.app.model.screen is .Terminal
     if ev.kind == ui.engine.EV_TICK {
         l.surface.step(l.app, handle)
-        if l.is_editing() { let _ = l.surface.overlay(l.surface.inner.window.focused()) }
+        if in_terminal {
+            l.fit_terminal(handle)
+            // What was fitted is drawn in this frame rather than the next.
+            l.surface.step(l.app, handle)
+            l.app.console.pane.mark_presented()
+        }
+        if l.is_editing() {
+            l.reveal_field()
+            let _ = l.surface.overlay(l.surface.inner.window.focused())
+        }
         l.surface.show(handle)
     }
-    l.surface.requests(if l.is_editing() { 1 } else { 0 }, false)
+    let flags = l.surface.requests(if l.is_editing() { 1 } else { 0 }, false)
+    if in_terminal && l.app.console.is_busy() { flags = flags | ui.android.REQ_WANTS_FRAME }
+    if l.app.model.can_go_back() { flags = flags | ui.android.REQ_BACK }
+    flags
 }
 
 /// A view's app before anything is known: the shell says first whether the phone is paired.
@@ -108,22 +269,20 @@ fn open_app() -> Live {
     let fields = Fields {
         address: ui.android.Editor { keyboard: .Link, action: .Next, placeholder: "computer.tailnet.ts.net", rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
         code: ui.android.Editor { keyboard: .Plain, action: .Done, placeholder: "From the same page", rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
+        own: ui.android.Editor { keyboard: .Message, placeholder: "What should it do?", rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
     }
-    let app = App { fields: move fields }
-    Live { app: move app, surface: ui.android.Surface.new<corvi.Msg>(1024, .Dark) }
+    let app = App { fields: move fields, console: Console.new() }
+    Live { app: move app, surface: ui.android.Surface.new<Tap>(1024, .Dark) }
 }
 
-/// The commands made since the last call, each as `encode` puts it on the wire.
-fn Live.take_commands(mut l: Live) -> Vec<(u32, std.bytes.Bytes)> {
-    let out: Vec<(u32, std.bytes.Bytes)> = []
-    for command in std.mem.take(mut l.app.outbox) { out.push(corvi.encode(command)) }
-    out
-}
+/// The commands made since the last call, oldest first.
+fn Live.take_commands(mut l: Live) -> Vec<Outgoing> { std.mem.take(mut l.app.outbox) }
 
 /// Describe the focused text field to Android: the size written, 0 when none has the focus.
 fn Live.write_editor(l: Live, mut out: [u8]) -> u64 {
     let focus = l.surface.inner.window.focused()
     if focus == address_field() { return l.app.fields.address.write(l.surface, focus, mut out) }
     if focus == code_field() { return l.app.fields.code.write(l.surface, focus, mut out) }
+    if l.app.model.writing != 0 && focus == own_field(l.app.model) { return l.app.fields.own.write(l.surface, focus, mut out) }
     0
 }

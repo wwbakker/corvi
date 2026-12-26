@@ -14,7 +14,60 @@ pub struct Reading {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Screen { Starting, Pair, Changes }
+pub enum Screen { Starting, Pair, Changes, Change, Terminal }
+
+/// How the open terminal is connected. Only one page at a time is live on a session, as on the
+/// desktop: attaching here detaches it there, and the other way around.
+@derive(Copy, Eq, Show)
+pub enum Link {
+    /// No terminal is open.
+    Closed
+    /// Not asked for yet: the size of the grid is not known until it has been laid out.
+    Opening
+    Connecting
+    Live
+    /// The connection went; it is tried again by itself.
+    Lost
+    /// Another page took the session. It is taken back only when asked.
+    Detached
+    /// The session is over.
+    Ended
+}
+
+pub struct Terminal {
+    change: str = ""
+    session: str = ""
+    link: Link = .Closed
+    /// Numbers this terminal's sockets, so that a late word of an earlier one is not mistaken for this.
+    socket: u32 = 0
+    /// Connections in a row that ended before a screen came.
+    failures: u32 = 0
+    /// The grid the session was last told of.
+    grid: Option<Grid> = .None
+}
+
+@derive(Copy, Eq, Show)
+pub struct Grid { cols: u64, rows: u64 }
+
+/// What a terminal's socket says, its output aside.
+@derive(Eq, Show)
+pub enum SocketEvent {
+    /// The whole screen, before the live output; empty when there is nothing on it.
+    Screen(str)
+    Detached
+    Ended
+    /// The socket closed. `missing`: the server has no such session.
+    Closed { missing: bool }
+}
+
+/// What the user picked for a question, before it is sent.
+@derive(Eq, Show)
+pub enum Draft {
+    /// One of its choices, by label.
+    Picked(str)
+    /// The user's own words.
+    Own(str)
+}
 
 /// What the shell reports. The device token stays in the shell and never appears here.
 @derive(Eq, Show)
@@ -29,6 +82,9 @@ pub enum Event {
     News(str)
     Answered(Resource, u32, str)
     PairFailed(str)
+    Socket(u32, SocketEvent)
+    /// What came of the answers: an HTTP status (0: no word came back) and its body.
+    AnswersSent(u32, str)
 }
 
 @derive(Eq, Show)
@@ -36,10 +92,32 @@ pub enum Command {
     Pair { address: str, code: str }
     Read(Resource)
     Forget
+    /// Connect to a session after a delay, closing any earlier socket.
+    Attach { socket: u32, change: str, session: str, grid: Grid, delay_ms: u32 }
+    Detach
+    Resize(Grid)
+    /// Answers to a change's questions, as the JSON the server takes.
+    SendAnswers { change: str, body: str }
 }
 
-@derive(Copy, Eq, Show, Hash)
-pub enum Msg { Connect, Disconnect, ConfirmDisconnect, KeepConnected }
+@derive(Eq, Show)
+pub enum Msg {
+    Connect
+    Disconnect
+    ConfirmDisconnect
+    KeepConnected
+    Back
+    OpenChange(str)
+    /// A session of the open change.
+    OpenTerminal(str)
+    /// Take the terminal back from the page that has it.
+    TakeOver
+    /// Pick a choice of a question of the open change.
+    Pick(u64, str)
+    /// Answer a question in the user's own words.
+    WriteOwn(u64)
+    SendAnswers
+}
 
 pub struct Model {
     screen: Screen = .Starting
@@ -57,10 +135,24 @@ pub struct Model {
     loaded: bool = false
     changes: Vec<Change> = []
     windows: Map<str, Vec<Window>> = Map.new()
-    questions: Map<str, u64> = Map.new()
+    /// The questions still to be answered, by change.
+    questions: Map<str, Vec<Question>> = Map.new()
     reading_changes: Reading = Reading {}
     reading_terminals: Reading = Reading {}
     reading_questions: Reading = Reading {}
+    /// The change whose screen is open.
+    open_change: str = ""
+    /// What was picked for the open change's questions; the recommendation where there is none.
+    drafts: Map<u64, Draft> = Map.new()
+    /// The question whose own answer is being written; 0 when none is.
+    writing: u64 = 0
+    /// The change whose answers are on their way; empty when none are.
+    sending: str = ""
+    /// Why the answers were not taken.
+    answer_problem: str = ""
+    terminal: Terminal = Terminal {}
+    sockets: u32 = 0
+    grid: Option<Grid> = .None
 }
 
 /// What a change's row says about its terminals and questions. As on the desktop, a change with
@@ -88,7 +180,7 @@ pub fn activity_of(windows: [Window], questions: u64) -> Activity {
 }
 
 pub fn Model.activity(m: Model, change: str) -> Activity {
-    let questions = m.questions.lookup(change) ?? 0
+    let questions = m.open_questions(change).len()
     match m.windows.get_view(change) {
         .Some(windows) => activity_of(windows.view_of(), questions)
         .None => activity_of([], questions)
@@ -126,6 +218,11 @@ pub fn running(move all: Vec<Change>) -> Vec<Change> {
         if by_phase is .Equal { b.created_at.cmp(a.created_at) } else { by_phase }
     }
     live
+}
+
+/// Whether Back does something in the app, rather than leaving it.
+pub fn Model.can_go_back(m: Model) -> bool {
+    (m.screen is .Change) || (m.screen is .Terminal) || m.confirming_disconnect
 }
 
 /// The address as a base URL: `https://` unless it names a scheme, without a trailing slash.
@@ -169,6 +266,72 @@ pub fn Model.read_all(mut m: Model, mut out: Vec<Command>) {
     m.read(.Questions, mut out)
 }
 
+priv fn Model.forget_drafts(mut m: Model) {
+    m.drafts = Map.new()
+    m.writing = 0
+    m.answer_problem = ""
+}
+
+pub fn Model.open_questions(m: Model, change: str) -> Vec<Question> {
+    m.questions.lookup(change) ?? []
+}
+
+pub fn Choice.is_recommended(c: Choice) -> bool { c.recommended ?? false }
+
+/// What a question shows as chosen.
+pub fn Model.draft_of(m: Model, q: Question) -> Draft {
+    if m.drafts.lookup(q.id) is .Some(draft) { return draft.clone() }
+    for c in q.choices { if c.is_recommended() { return .Picked(c.label.clone()) } }
+    .Picked("")
+}
+
+/// The answers a send would send. As on the desktop all of a change's open questions go together,
+/// an untouched one confirming its recommendation, so that the agent is told once; `None` while an
+/// own answer is still empty.
+pub fn Model.answers(m: Model) -> Option<Vec<AnswerInput>> {
+    let answers: Vec<AnswerInput> = []
+    for q in m.open_questions(m.open_change) {
+        match m.draft_of(q) {
+            .Picked(label) => answers.push(AnswerInput { id: q.id, kind: "option", label, text: "" })
+            .Own(text) => {
+                let words = text.trim()
+                if words.is_empty() { return .None }
+                answers.push(AnswerInput { id: q.id, kind: "text", label: "", text: words.clone() })
+            }
+        }
+    }
+    .Some(answers)
+}
+
+/// The words in the field of the own answer being written.
+pub fn Model.own_words(m: Model) -> str {
+    if m.drafts.lookup(m.writing) is .Some(.Own(text)) { text.clone() } else { "" }
+}
+
+pub fn Model.write_own(mut m: Model, text: str) {
+    if m.writing != 0 { m.drafts.insert(m.writing, Draft.Own(text.clone())) }
+}
+
+/// The answers went, or did not. Sending them again is safe: the same answer changes nothing.
+priv fn Model.answers_sent(mut m: Model, status: u32, body: str, mut out: Vec<Command>) {
+    let change = m.sending.clone()
+    if change.is_empty() { return }
+    m.sending = ""
+    if status >= 200 && status < 300 {
+        // Gone from the list at once; the read tells what is asked since.
+        m.questions.insert(change.clone(), [])
+        if change == m.open_change { m.forget_drafts() }
+    } else if change == m.open_change {
+        m.answer_problem = if status == 0 { "Your answers did not get through. Send them again." } else { refusal(body) }
+    }
+    m.read(.Questions, mut out)
+}
+
+priv fn refusal(body: str) -> str {
+    let answer = try { std.json.decode<Refusal>(body)? } catch { std.json.Bad { .. } => return "Corvi did not take your answers." }
+    "Corvi did not take your answers: ${answer.error}"
+}
+
 /// Everything known about a server, dropped when the app leaves it.
 pub fn Model.leave_server(mut m: Model) {
     m.online = false
@@ -181,6 +344,10 @@ pub fn Model.leave_server(mut m: Model) {
     m.reading_terminals = Reading {}
     m.reading_questions = Reading {}
     m.confirming_disconnect = false
+    m.open_change = ""
+    m.forget_drafts()
+    m.sending = ""
+    m.terminal = Terminal {}
 }
 
 pub fn Model.store(mut m: Model, r: Resource, body: str) fails { std.json.Bad } {
@@ -193,13 +360,84 @@ pub fn Model.store(mut m: Model, r: Resource, body: str) fails { std.json.Bad } 
         .Terminals => { m.windows = std.json.decode<Map<str, Vec<Window>>>(body)? }
         .Questions => {
             let overview = std.json.decode<QuestionsOverview>(body)?
-            let open = Map.new<str, u64>()
+            let by_change = Map.new<str, Vec<Question>>()
             for c in overview.changes {
-                let count: u64 = 0
-                for q in c.questions { if q.state == "open" { count += 1 } }
-                open.insert(c.id.clone(), count)
+                let open: Vec<Question> = []
+                for q in c.questions { if q.state == "open" { open.push(q.clone()) } }
+                by_change.insert(c.id.clone(), move open)
             }
-            m.questions = move open
+            m.questions = move by_change
+        }
+    }
+}
+
+pub fn Model.find_change(m: Model, id: str) -> Option<Change> {
+    for c in m.changes { if c.id == id { return .Some(c.clone()) } }
+    .None
+}
+
+/// Attach the open terminal once the grid it is shown in is known.
+priv fn Model.attach(mut m: Model, delay_ms: u32, mut out: Vec<Command>) {
+    let .Some(grid) = m.grid else { return }
+    m.sockets += 1
+    m.terminal.socket = m.sockets
+    m.terminal.link = .Connecting
+    m.terminal.grid = .Some(grid)
+    out.push(.Attach { socket: m.sockets, change: m.terminal.change.clone(), session: m.terminal.session.clone(), grid, delay_ms })
+}
+
+/// The grid the terminal's part of the screen has room for.
+pub fn Model.laid_out(mut m: Model, grid: Grid, mut out: Vec<Command>) {
+    m.grid = .Some(grid)
+    match m.terminal.link {
+        .Opening => m.attach(0, mut out)
+        .Live => m.tell_grid(mut out)
+        _ => {}
+    }
+}
+
+priv fn Model.tell_grid(mut m: Model, mut out: Vec<Command>) {
+    let .Some(grid) = m.grid else { return }
+    if m.terminal.grid == Option.Some(grid) { return }
+    m.terminal.grid = .Some(grid)
+    out.push(.Resize(grid))
+}
+
+pub fn Model.is_socket(m: Model, socket: u32) -> bool {
+    !(m.terminal.link is .Closed) && m.terminal.socket == socket
+}
+
+/// Whether the terminal is only being joined or joined again. The server closes a page that falls far
+/// behind on output so that it starts over from the screen as it is; that is no news to the user, and
+/// what they type meanwhile still goes to the session. A second failure in a row is a lost connection.
+pub fn Model.is_joining(m: Model) -> bool {
+    m.online && m.terminal.failures <= 1 && ((m.terminal.link is .Connecting) || (m.terminal.link is .Lost))
+}
+
+/// How long to wait before the next attempt, as the desktop does: half a second, doubling to five.
+priv fn retry_ms(failures: u32) -> u32 {
+    match failures { 0 => 0, 1 => 500, 2 => 1000, 3 => 2000, 4 => 4000, _ => 5000 }
+}
+
+priv fn Model.socket_event(mut m: Model, socket: u32, event: SocketEvent, mut out: Vec<Command>) {
+    if !m.is_socket(socket) { return }
+    match event {
+        // The server's first word, drawn for the grid the attach named. That may have changed since.
+        .Screen(_) => {
+            m.terminal.link = .Live
+            m.terminal.failures = 0
+            m.tell_grid(mut out)
+        }
+        .Detached => m.terminal.link = .Detached
+        .Ended => m.terminal.link = .Ended
+        .Closed { missing } => {
+            // After a word about why, the close that follows adds nothing.
+            if (m.terminal.link is .Detached) || (m.terminal.link is .Ended) { return }
+            if missing { m.terminal.link = .Ended; return }
+            m.terminal.link = .Lost
+            m.terminal.failures += 1
+            // Without the server there is nothing to try: `Online` attaches again.
+            if m.online { m.attach(retry_ms(m.terminal.failures), mut out) }
         }
     }
 }
@@ -229,11 +467,14 @@ pub fn receive(mut m: Model, move event: Event, mut out: Vec<Command>) {
             m.online = true
             m.problem = ""
             m.read_all(mut out)
+            if m.terminal.link is .Lost { m.attach(0, mut out) }
         }
         .Offline(reason) => {
             m.online = false
             m.problem = move reason
         }
+        .AnswersSent(status, body) => m.answers_sent(status, body, mut out)
+        .Socket(socket, socket_event) => m.socket_event(socket, socket_event, mut out)
         .News(name) => {
             if name == "changes" { m.read(.Changes, mut out) }
             if name == "windows" { m.read(.Terminals, mut out) }
@@ -276,5 +517,44 @@ pub fn press(mut m: Model, msg: Msg, mut out: Vec<Command>) {
         .Disconnect => m.confirming_disconnect = true
         .KeepConnected => m.confirming_disconnect = false
         .ConfirmDisconnect => out.push(.Forget)
+        .OpenChange(id) => {
+            m.open_change = id.clone()
+            m.forget_drafts()
+            m.screen = .Change
+        }
+        .OpenTerminal(session) => {
+            m.terminal = Terminal { change: m.open_change.clone(), session: session.clone(), link: .Opening }
+            m.screen = .Terminal
+        }
+        .TakeOver => m.attach(0, mut out)
+        .Pick(id, label) => {
+            m.drafts.insert(id, Draft.Picked(label.clone()))
+            if m.writing == id { m.writing = 0 }
+        }
+        .WriteOwn(id) => {
+            let started = m.drafts.lookup(id) is .Some(.Own(_))
+            if !started { m.drafts.insert(id, Draft.Own("")) }
+            m.writing = id
+        }
+        .SendAnswers => {
+            if !m.sending.is_empty() { return }
+            let .Some(answers) = m.answers() else {
+                m.answer_problem = "An own answer is still empty."
+                return
+            }
+            if answers.is_empty() { return }
+            m.answer_problem = ""
+            m.sending = m.open_change.clone()
+            out.push(.SendAnswers { change: m.open_change.clone(), body: std.json.encode(AnswersRequest { answers }) })
+        }
+        .Back => match m.screen {
+            .Terminal => {
+                m.terminal = Terminal {}
+                out.push(.Detach)
+                m.screen = .Change
+            }
+            .Change => m.screen = .Changes
+            _ => m.confirming_disconnect = false
+        }
     }
 }

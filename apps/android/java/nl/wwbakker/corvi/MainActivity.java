@@ -1,8 +1,11 @@
 package nl.wwbakker.corvi;
 
 import android.app.Activity;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.view.View;
+import android.widget.FrameLayout;
 
 import org.bloodlang.ui.BloodView;
 
@@ -13,18 +16,31 @@ public final class MainActivity extends Activity {
     }
 
     private BloodView view;
+    private TerminalInput input;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         Shell shell = Shell.of(this);
+        input = new TerminalInput(this, shell);
         view = new BloodView(this);
         view.setId(R.id.blood);
         // The view takes events only while it is attached.
         view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            @Override public void onViewAttachedToWindow(View attached) { shell.attach(view); }
+            @Override public void onViewAttachedToWindow(View attached) { shell.attach(view, input); }
             @Override public void onViewDetachedFromWindow(View detached) { shell.detach(view); }
         });
-        setContentView(view);
+        FrameLayout content = new FrameLayout(this);
+        content.addView(input, new FrameLayout.LayoutParams(1, 1));
+        content.addView(view);
+        setContentView(content);
+    }
+
+    /** Before Android 13 Back is a key, and goes to what has the focus: to the terminal, which leaves
+     * it to the view. */
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        boolean asKey = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && event.getKeyCode() == KeyEvent.KEYCODE_BACK;
+        if (asKey && input.hasFocus() && view.dispatchKeyEvent(event)) return true;
+        return super.dispatchKeyEvent(event);
     }
 
     @Override protected void onStart() {

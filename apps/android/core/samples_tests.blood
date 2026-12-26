@@ -1,0 +1,31 @@
+/// What the server and the app say to each other, in the server's words. `test/samples.test.ts`
+/// decodes each of these with `packages/contracts`, so a sample cannot drift from the contract, and
+/// the tests here read them with the app's own types.
+namespace corvi
+
+const CHANGES: str = """
+[{"id":"old","createdAt":"2026-12-01","state":"Implementation","branch":"old"},
+ {"id":"new","createdAt":"2026-12-20","title":"A newer one","branch":"new","extensions":{"jira":{"key":"X-1"}}},
+ {"id":"stuck","createdAt":"2026-12-22","state":"Blocked","branch":"stuck"},
+ {"id":"idea","createdAt":"2026-12-02","state":"Ideation","branch":"idea"},
+ {"id":"gone","createdAt":"2026-12-24","state":"Cancelled","completedAt":"2026-12-25","branch":"gone"}]
+"""
+
+const TERMINALS: str = """
+{"new":[{"index":0,"id":"w1","label":"claude","detail":"","icon":"agent","state":"ok","attention":false,"active":true,"activity":false,"panes":["p1"],"activePane":"p1"},
+        {"index":1,"id":"w2","label":"claude","detail":"","icon":"agent","state":"idle","attention":true,"attentionReason":"input","active":false,"activity":false,"panes":["p2"],"activePane":"p2"},
+        {"index":2,"id":"w3","label":"zsh","detail":"","icon":"terminal","state":"ok","attention":false,"active":false,"activity":false,"panes":["p3"],"activePane":"p3"}]}
+"""
+
+const QUESTIONS: str = """
+{"open":1,"changes":[{"id":"new","title":"A newer one","mode":"corvi","questions":[{"id":1,"state":"answered","question":"?","header":"A","options":[{"label":"Yes","description":"It is."},{"label":"No","description":"It is not.","recommended":true}],"createdAt":"2026-12-20","updatedAt":"2026-12-20","answer":{"kind":"option","label":"Yes","at":"2026-12-21"}},{"id":2,"state":"open","question":"Which store?","header":"Store","options":[{"label":"SQLite","description":"One file.","recommended":true},{"label":"Postgres","description":"A server."}],"wait":true,"createdAt":"2026-12-20","updatedAt":"2026-12-20"}]}]}
+"""
+
+/// What the app sends for `QUESTIONS`, with a choice and with the user's own words.
+const ANSWER_CHOICE: str = """
+{"answers":[{"id":2,"kind":"option","label":"SQLite"}]}
+"""
+
+const ANSWER_WORDS: str = """
+{"answers":[{"id":2,"kind":"text","text":"a \\"file\\""}]}
+"""

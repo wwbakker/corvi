@@ -31,7 +31,7 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, red
     let flags = live.receive(handle, ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }, text)
     let commands = live.take_commands()
     std.hot.box_put(handle, move live)
-    for (number, payload) in commands { Native.send(number, payload.view_of()) }
+    for command in commands { Native.send(command.number, command.payload.view_of()) }
     flags
 }
 

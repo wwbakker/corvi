@@ -1,24 +1,6 @@
 /// The app's rules, without a phone or a server.
 namespace corvi
 
-priv const CHANGES: str = """
-[{"id":"old","createdAt":"2026-12-01","state":"Implementation","branch":"old"},
- {"id":"new","createdAt":"2026-12-20","title":"A newer one","branch":"new","extensions":{"jira":{"key":"X-1"}}},
- {"id":"stuck","createdAt":"2026-12-22","state":"Blocked","branch":"stuck"},
- {"id":"idea","createdAt":"2026-12-02","state":"Ideation","branch":"idea"},
- {"id":"gone","createdAt":"2026-12-24","state":"Cancelled","completedAt":"2026-12-25","branch":"gone"}]
-"""
-
-priv const TERMINALS: str = """
-{"new":[{"index":0,"id":"w1","label":"claude","detail":"","icon":"agent","state":"ok","attention":false,"active":true,"activity":false,"panes":["p1"],"activePane":"p1"},
-        {"index":1,"id":"w2","label":"claude","detail":"","icon":"agent","state":"idle","attention":true,"attentionReason":"input","active":false,"activity":false,"panes":["p2"],"activePane":"p2"},
-        {"index":2,"id":"w3","label":"zsh","detail":"","icon":"terminal","state":"ok","attention":false,"active":false,"activity":false,"panes":["p3"],"activePane":"p3"}]}
-"""
-
-priv const QUESTIONS: str = """
-{"open":1,"changes":[{"id":"new","title":"A newer one","mode":"corvi","questions":[{"id":1,"state":"answered","question":"?"},{"id":2,"state":"open","question":"?"}]}]}
-"""
-
 priv fn paired() -> Model {
     let m = Model {}
     let out: Vec<Command> = []
@@ -165,5 +147,228 @@ test "events and commands cross to the shell and back" {
     let (number, payload) = encode(.Read(.Questions))
     assert number == 2
     assert std.bytes.load_u32_le(payload.view_of(), 0) == 3
-    assert std.text.from_utf8_lossy(payload.view_of()[4..payload.len()]) == "/api/questions"
+    assert std.text.from_utf8_lossy(payload.view_of()[4..payload.len()]) == "/api/questions?workspace=*"
+}
+
+priv fn on_socket(mut m: Model, move event: SocketEvent) -> Vec<Command> {
+    let out: Vec<Command> = []
+    let socket = m.terminal.socket
+    receive(mut m, .Socket(socket, move event), mut out)
+    out
+}
+
+/// A model with a terminal open and live.
+priv fn attached() -> Model {
+    let m = paired()
+    let out: Vec<Command> = []
+    let _ = got(mut m, .Changes, 200, CHANGES)
+    press(mut m, .OpenChange("new"), mut out)
+    press(mut m, .OpenTerminal("p1"), mut out)
+    m.laid_out(Grid { cols: 50, rows: 30 }, mut out)
+    let _ = on_socket(mut m, .Screen(""))
+    m
+}
+
+test "a terminal is attached once its grid is known, at that size" {
+    let m = paired()
+    let out: Vec<Command> = []
+    press(mut m, .OpenChange("new"), mut out)
+    press(mut m, .OpenTerminal("p1"), mut out)
+    assert out.is_empty() && (m.terminal.link is .Opening)
+    m.laid_out(Grid { cols: 50, rows: 30 }, mut out)
+    assert out == [Command.Attach { socket: 1, change: "new", session: "p1", grid: Grid { cols: 50, rows: 30 }, delay_ms: 0 }]
+    assert on_socket(mut m, .Screen("")).is_empty()
+    assert m.terminal.link is .Live
+}
+
+test "a grid that changed while connecting is told once connected" {
+    let m = attached()
+    let out: Vec<Command> = []
+    let _ = on_socket(mut m, .Closed { missing: false })
+    m.laid_out(Grid { cols: 50, rows: 14 }, mut out)
+    assert out.is_empty()
+    // The screen that comes is drawn for the grid the attach named, and the app shows it in that one.
+    assert m.terminal.grid == Option.Some(Grid { cols: 50, rows: 30 })
+    assert on_socket(mut m, .Screen("")) == [Command.Resize(Grid { cols: 50, rows: 14 })]
+}
+
+test "a connection that ends before a screen came counts as failed" {
+    let m = attached()
+    let delays: Vec<u32> = []
+    for i in 0..3 {
+        let _ = i
+        for c in on_socket(mut m, .Closed { missing: false }) { if c is .Attach { delay_ms, .. } { delays.push(delay_ms) } }
+    }
+    assert delays == [500, 1000, 2000]
+}
+
+test "a live terminal is told of a new size, and only of a new one" {
+    let m = attached()
+    let out: Vec<Command> = []
+    m.laid_out(Grid { cols: 50, rows: 30 }, mut out)
+    assert out.is_empty()
+    m.laid_out(Grid { cols: 50, rows: 14 }, mut out)
+    assert out == [Command.Resize(Grid { cols: 50, rows: 14 })]
+}
+
+test "a lost connection is tried again, waiting longer each time" {
+    let m = attached()
+    let delays: Vec<u32> = []
+    for i in 0..6 {
+        let _ = i
+        for c in on_socket(mut m, .Closed { missing: false }) {
+            if c is .Attach { delay_ms, .. } { delays.push(delay_ms) }
+        }
+    }
+    assert delays == [500, 1000, 2000, 4000, 5000, 5000]
+}
+
+test "one closed connection is joined again quietly, a second in a row is a lost one" {
+    let m = attached()
+    assert !m.is_joining()
+    let _ = on_socket(mut m, .Closed { missing: false })
+    assert m.is_joining()
+    let _ = on_socket(mut m, .Closed { missing: false })
+    assert !m.is_joining()
+    let _ = on_socket(mut m, .Screen("back"))
+    assert m.terminal.link is .Live
+    let _ = on_socket(mut m, .Closed { missing: false })
+    assert m.is_joining()
+}
+
+test "without the server a terminal waits, and comes back with it" {
+    let m = attached()
+    let out: Vec<Command> = []
+    receive(mut m, .Offline("gone"), mut out)
+    assert on_socket(mut m, .Closed { missing: false }).is_empty()
+    assert m.terminal.link is .Lost
+    receive(mut m, .Online, mut out)
+    assert m.terminal.link is .Connecting
+}
+
+test "a terminal another page took is left there until it is taken back" {
+    let m = attached()
+    let out: Vec<Command> = []
+    assert on_socket(mut m, .Detached).is_empty()
+    assert on_socket(mut m, .Closed { missing: false }).is_empty()
+    receive(mut m, .Online, mut out)
+    assert m.terminal.link is .Detached
+    press(mut m, .TakeOver, mut out)
+    assert m.terminal.link is .Connecting
+}
+
+test "a session that is over is not tried again" {
+    let m = attached()
+    assert on_socket(mut m, .Ended).is_empty()
+    assert on_socket(mut m, .Closed { missing: false }).is_empty()
+    assert m.terminal.link is .Ended
+    let gone = attached()
+    assert on_socket(mut gone, .Closed { missing: true }).is_empty()
+    assert gone.terminal.link is .Ended
+}
+
+test "a late word of an earlier socket is ignored" {
+    let m = attached()
+    let out: Vec<Command> = []
+    let _ = on_socket(mut m, .Closed { missing: false })
+    receive(mut m, .Socket(1, .Ended), mut out)
+    assert m.terminal.link is .Connecting
+    assert !m.is_socket(1) && m.is_socket(2)
+}
+
+test "Back leaves a terminal, then a change, and then the app" {
+    let m = attached()
+    let out: Vec<Command> = []
+    press(mut m, .Back, mut out)
+    assert out == [Command.Detach]
+    assert (m.screen is .Change) && (m.terminal.link is .Closed)
+    press(mut m, .Back, mut out)
+    assert (m.screen is .Changes) && !m.can_go_back()
+}
+
+test "a socket's frames and commands cross to the shell and back" {
+    let data = std.bytes.Bytes.new()
+    data.push_u32_le(7)
+    data.push_str("{\"type\":\"snapshot\",\"data\":\"hi\",\"incarnation\":1,\"sessionId\":\"p1\"}")
+    assert event_of(9, data.view_of()) == Option.Some(Event.Socket(7, .Screen("hi")))
+    assert event_of(10, [7, 0, 0, 0, 1]) == Option.Some(Event.Socket(7, .Closed { missing: true }))
+    assert event_of(10, [7, 0]) is .None
+    let (attach, target) = encode(.Attach { socket: 3, change: "a b", session: "s/1", grid: Grid { cols: 50, rows: 30 }, delay_ms: 500 })
+    assert attach == 4
+    assert std.bytes.load_u32_le(target.view_of(), 4) == 500
+    assert std.text.from_utf8_lossy(target.view_of()[8..target.len()]) == "/api/changes/a%20b/terminal/socket?session=s%2F1&cols=50&rows=30"
+    let (_, resize) = encode(.Resize(Grid { cols: 50, rows: 30 }))
+    assert std.text.from_utf8_lossy(resize.view_of()) == "{\"type\":\"resize\",\"cols\":50,\"rows\":30}"
+}
+
+/// A model with the change that has a question open.
+priv fn asked() -> Model {
+    let m = paired()
+    let out: Vec<Command> = []
+    let _ = got(mut m, .Changes, 200, CHANGES)
+    let _ = got(mut m, .Questions, 200, QUESTIONS)
+    press(mut m, .OpenChange("new"), mut out)
+    m
+}
+
+priv fn sent(mut m: Model) -> str {
+    let out: Vec<Command> = []
+    press(mut m, .SendAnswers, mut out)
+    for c in out { if c is .SendAnswers { change, body } { return "$change $body" } }
+    ""
+}
+
+test "an untouched question is answered with its recommendation" {
+    let m = asked()
+    let open = m.open_questions("new")
+    assert open.len() == 1 && open[0].question == "Which store?" && (open[0].wait ?? false)
+    assert open[0].choices[1].label == "Postgres" && !open[0].choices[1].is_recommended()
+    assert sent(mut m) == "new ${ANSWER_CHOICE.trim()}"
+    assert m.sending == "new" && sent(mut m) == ""
+}
+
+test "a picked choice and own words are sent as they are" {
+    let m = asked()
+    let out: Vec<Command> = []
+    press(mut m, .Pick(2, "Postgres"), mut out)
+    assert sent(mut m).contains("\"label\":\"Postgres\"")
+    let own = asked()
+    press(mut own, .WriteOwn(2), mut out)
+    own.write_own("  a \"file\" ")
+    assert sent(mut own) == "new ${ANSWER_WORDS.trim()}"
+}
+
+test "an empty own answer holds the answers back" {
+    let m = asked()
+    let out: Vec<Command> = []
+    press(mut m, .WriteOwn(2), mut out)
+    assert sent(mut m) == "" && !m.answer_problem.is_empty()
+}
+
+test "answers that arrived leave the list, and ones that did not stay" {
+    let m = asked()
+    let out: Vec<Command> = []
+    press(mut m, .Pick(2, "Postgres"), mut out)
+    let _ = sent(mut m)
+    receive(mut m, .AnswersSent(0, ""), mut out)
+    assert m.sending.is_empty() && !m.answer_problem.is_empty()
+    assert (m.answers() ?? [])[0].label == "Postgres"
+    let _ = sent(mut m)
+    receive(mut m, .AnswersSent(400, "{\"error\":\"no such question: 2\"}"), mut out)
+    assert m.answer_problem == "Corvi did not take your answers: no such question: 2"
+    // The read each of those started is answered: the question is still open.
+    let _ = got(mut m, .Questions, 200, QUESTIONS)
+    let _ = got(mut m, .Questions, 200, QUESTIONS)
+    let _ = sent(mut m)
+    out = []
+    receive(mut m, .AnswersSent(200, "{}"), mut out)
+    assert m.open_questions("new").is_empty() && m.answer_problem.is_empty()
+    assert out == [Command.Read(.Questions)]
+}
+
+test "answers cross to the shell with their path and come back with a status" {
+    let (number, payload) = encode(.SendAnswers { change: "a b", body: "{}" })
+    assert number == 11 && std.bytes.load_u32_le(payload.view_of(), 4) == 36
+    assert std.text.from_utf8_lossy(payload.view_of()[8..payload.len()]) == "/api/changes/a%20b/questions/answers{}"
+    assert event_of(6, [4, 0, 0, 0, 200, 0, 0, 0, 123, 125]) == Option.Some(Event.AnswersSent(200, "{}"))
 }

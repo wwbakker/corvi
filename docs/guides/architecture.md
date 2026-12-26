@@ -146,6 +146,7 @@ flowchart LR
   subgraph tests["Tests"]
     integration_tests["@corvi/integration-tests"]
   end
+  android --> contracts
   cli_and_mcp --> client
   cli_and_mcp --> configuration
   desktop --> web
