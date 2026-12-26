@@ -116,6 +116,15 @@ export type WebSocketHandlers<Data> = {
   close?: (socket: ServerWebSocket<Data>) => void;
 };
 
+/** One request's connection, for as long as it is answered: a stream's until the stream ends, a
+ * socket's until the socket closes. */
+export type RequestConnection = {
+  /** Aborted when the connection is over, whoever ended it. */
+  readonly closed: AbortSignal;
+  /** End it now, without an answer. */
+  readonly close: () => void;
+};
+
 export type ServeOptions<Data> = {
   port: number;
   hostname?: string;
@@ -124,8 +133,12 @@ export type ServeOptions<Data> = {
   /** Called before routing, for plain requests and WebSocket upgrades alike. A returned Response
    * refuses the request and is written as it is (401, 429, ...); undefined lets it through. The
    * external listener supplies the device-token check here, so the route tables are shared with
-   * the tokenless local listener rather than duplicated. */
-  authorize?: (request: Request) => Response | undefined | Promise<Response | undefined>;
+   * the tokenless local listener rather than duplicated. It gets the connection too, so that what it
+   * let through can be ended when it no longer would. */
+  authorize?: (
+    request: Request,
+    connection: RequestConnection,
+  ) => Response | undefined | Promise<Response | undefined>;
   /** Told of every plain request once its answer's status is known: the refused, the unrouted and
    * the failed too. The server's entrypoint logs the mutating ones from here; a caller without it
    * (a test's listener) logs nothing. Not called for a client that hung up. */
@@ -175,7 +188,10 @@ export const serve = async <Data>(options: ServeOptions<Data>): Promise<Serving>
     const answered = (status: number): void => options.onAnswered?.({ method, pathname, status });
     void (async () => {
       const request = toRequest(req, requestUrl(req), controller.signal);
-      const refused = await options.authorize?.(request);
+      const refused = await options.authorize?.(request, {
+        closed: controller.signal,
+        close: () => res.destroy(),
+      });
       if (refused) {
         answered(refused.status);
         await writeResponse(res, refused);
@@ -237,7 +253,10 @@ export const serve = async <Data>(options: ServeOptions<Data>): Promise<Serving>
       const handshake = new AbortController();
       raw.once("close", () => handshake.abort());
       const request = toRequest(req, requestUrl(req), handshake.signal);
-      const refused = await options.authorize?.(request);
+      const refused = await options.authorize?.(request, {
+        closed: handshake.signal,
+        close: () => raw.destroy(),
+      });
       if (refused) {
         await writeRaw(raw, refused);
         return;

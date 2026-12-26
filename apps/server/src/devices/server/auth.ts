@@ -15,6 +15,7 @@ import { Effect } from "effect";
 import type { DeviceDto } from "@corvi/contracts/devices";
 import { isDeviceActive } from "@corvi/configuration/devices";
 import { deviceTokenMatches } from "@corvi/configuration/node/devices";
+import type { RequestConnection } from "../../capabilities/serve.ts";
 import { mutateConfigFile, reloadConfig, runtimeConfig } from "../../workspace/server/index.ts";
 
 /** The cookie the remote page carries. The page never reads it; the browser sends it for the
@@ -67,8 +68,8 @@ export const deviceTokenOf = (request: Request): string | undefined =>
   bearerToken(request) ?? cookieToken(request);
 
 /** The active, non-revoked device whose stored hash matches the presented token. Constant-time
- * per comparison; a revoked device never matches, which is what makes revocation take effect on
- * the next request. */
+ * per comparison; a revoked device never matches, so its next request is refused. What it has open
+ * already is ended by `closeConnectionsOf`. */
 export const authenticatedDevice = (request: Request): DeviceDto | undefined => {
   const token = deviceTokenOf(request);
   if (token === undefined) return undefined;
@@ -89,14 +90,43 @@ const requiresToken = (request: Request): boolean => {
   return !(request.method === "POST" && PAIRING_PATHS.has(path));
 };
 
+/** What each device is being answered now: its event streams, its terminals, its requests. */
+const openConnections = new Map<string, Map<Request, RequestConnection>>();
+
+const rememberConnection = (id: string, request: Request, connection: RequestConnection): void => {
+  if (connection.closed.aborted) return;
+  const open = openConnections.get(id) ?? new Map<Request, RequestConnection>();
+  openConnections.set(id, open.set(request, connection));
+  const forget = (): void => {
+    open.delete(request);
+    if (open.size === 0 && openConnections.get(id) === open) openConnections.delete(id);
+  };
+  connection.closed.addEventListener("abort", forget, { once: true });
+};
+
+/** End everything a device has open: an event stream and a terminal last as long as they are
+ * watched, so refusing its next request would leave a lost device looking at them. `asking` is the
+ * request that revokes it, which a device may do to itself, and which still gets its answer. */
+export const closeConnectionsOf = (id: string, asking?: Request): void => {
+  for (const [request, connection] of [...(openConnections.get(id) ?? [])])
+    if (request !== asking) connection.close();
+};
+
 /** The external listener's authorizer: refuse an unauthenticated `/api/*` request, let
  * everything else through. Called for plain requests and WebSocket upgrades alike. */
-export const authorizeExternalRequest = async (request: Request): Promise<Response | undefined> => {
+export const authorizeExternalRequest = async (
+  request: Request,
+  connection: RequestConnection,
+): Promise<Response | undefined> => {
   Object.assign(request, { [EXTERNAL_LISTENER]: true });
   if (!requiresToken(request)) return undefined;
   const device = authenticatedDevice(request);
   if (device === undefined) return new Response("unauthorized", { status: 401 });
+  // Before anything is awaited: a revocation from here on finds this connection.
+  rememberConnection(device.id, request, connection);
   await touchDevice(device.id);
+  // Revoked while it was being recorded: its connection is closed, and its request must not run.
+  if (authenticatedDevice(request) === undefined) return new Response("unauthorized", { status: 401 });
   return undefined;
 };
 

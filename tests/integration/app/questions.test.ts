@@ -351,6 +351,10 @@ test("the overview lists a workspace's active changes with whether each can ask 
       expect(byId.get("Q-CORVI")!.questions).toHaveLength(2);
       // One of the two is still open: the sidebar's count.
       expect(overview.open).toBe(1);
+
+      // `*` is every workspace's, for a client that lists all changes together.
+      const all = await client.questions.overview("*");
+      expect(all.changes.map((one) => one.id)).toEqual(expect.arrayContaining(["Q-CORVI", "Q-OTHER"]));
     },
   );
 });
