@@ -12,13 +12,37 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, join, resolve } from "node:path";
 
 const SDK = { platform: "android-35", buildTools: "35.0.0", ndk: "27.0.12077973" } as const;
 /** The lowest Android the app runs on; `AndroidManifest.xml` says the same. */
 const MIN_API = "28";
+
+/** The terminal's font: no font of Android has the icons that prompts and agents print, and some of
+ * their marks (⏺, ⏸) it draws as emoji. This one has them, and is narrow, which leaves a phone more
+ * columns. The release is the one the web page's icon font comes from (`apps/web/src/node/fonts.ts`). */
+const FONT = {
+  source: "https://raw.githubusercontent.com/ryanoasis/nerd-fonts/v3.5.1/patched-fonts/IosevkaTerm",
+  files: [
+    {
+      name: "IosevkaTermNerdFontMono-Regular.ttf",
+      as: "terminal.ttf",
+      sha256: "a1cd7f03639dd9b8c8ba94d1a17fe3785623ed81f2ddf22f08d72f4f79e18c8c",
+    },
+    {
+      name: "LICENSE.md",
+      as: "terminal-LICENSE.md",
+      sha256: "7484961b97b41985d54c21700e53f7142a7007d72401acbd32c0b9c6a5a0b558",
+    },
+    {
+      name: "README.md",
+      as: "terminal-README.md",
+      sha256: "3aa78f413510d4646b049ceedde57b71fa637b9aeee0f8215edc2a336b6a962c",
+    },
+  ],
+} as const;
 
 /** OkHttp and what it needs, from Maven Central. */
 const JARS = [
@@ -115,28 +139,39 @@ const compileNative = async (): Promise<void> => {
   );
 };
 
-const download = async (path: string): Promise<Uint8Array> => {
-  const response = await fetch(`https://repo1.maven.org/maven2/${path}`);
-  if (!response.ok) throw new Error(`downloading ${path} failed: ${response.status}`);
+/** A file from the network, downloaded once and checked against its pinned contents on every build. */
+const pinned = async (url: string, sha256: string): Promise<string> => {
+  const file = join(out, "downloads", `${sha256.slice(0, 12)}-${basename(url)}`);
+  const known = existsSync(file);
+  const contents = known ? await readFile(file) : await download(url);
+  const actual = createHash("sha256").update(contents).digest("hex");
+  if (actual !== sha256) throw new Error(`${url} is not the pinned file: sha256 ${actual}`);
+  if (!known) {
+    await mkdir(join(out, "downloads"), { recursive: true });
+    await writeFile(file, contents);
+  }
+  return file;
+};
+
+const download = async (url: string): Promise<Uint8Array> => {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`downloading ${url} failed: ${response.status}`);
   return new Uint8Array(await response.arrayBuffer());
 };
 
-/** The libraries, downloaded once and checked against their pinned contents on every build. */
 const fetchJars = (): Promise<readonly string[]> =>
-  Promise.all(
-    JARS.map(async ({ path, sha256 }) => {
-      const file = join(out, "jars", basename(path));
-      const known = existsSync(file);
-      const contents = known ? await readFile(file) : await download(path);
-      const actual = createHash("sha256").update(contents).digest("hex");
-      if (actual !== sha256) throw new Error(`${file} is not the pinned file: sha256 ${actual}`);
-      if (!known) {
-        await mkdir(join(out, "jars"), { recursive: true });
-        await writeFile(file, contents);
-      }
-      return file;
-    }),
+  Promise.all(JARS.map(({ path, sha256 }) => pinned(`https://repo1.maven.org/maven2/${path}`, sha256)));
+
+/** Put the terminal's font and its licence among the app's assets. */
+const placeFont = async (): Promise<void> => {
+  const fonts = join(out, "apk", "assets", "fonts");
+  await mkdir(fonts, { recursive: true });
+  await Promise.all(
+    FONT.files.map(async ({ name, as, sha256 }) =>
+      copyFile(await pinned(`${FONT.source}/${name}`, sha256), join(fonts, as)),
+    ),
   );
+};
 
 const filesUnder = async (directory: string, extension: string): Promise<readonly string[]> =>
   (await readdir(directory, { recursive: true }))
@@ -199,7 +234,7 @@ const debugKey = async (): Promise<string> => {
 const packageApk = async (): Promise<string> => {
   const [base, aligned, apk] = ["base.apk", "aligned.apk", "corvi-debug.apk"].map((name) => join(out, name));
   if (base === undefined || aligned === undefined || apk === undefined) throw new Error("unreachable");
-  // Stored, not compressed: Android maps the library straight from the APK.
+  // Stored, not compressed: Android maps the library and the font straight from the APK.
   await run(["zip", "-q", "-r", "-0", base, "."], join(out, "apk"));
   await run([buildTool("zipalign"), "-f", "-P", "16", "4", base, aligned]);
   await run([
@@ -222,7 +257,7 @@ const main = async (args: readonly string[]): Promise<void> => {
     await rm(join(out, stale), { recursive: true, force: true });
   await mkdir(join(out, "classes"), { recursive: true });
   const bloodJava = await placeHost();
-  await Promise.all([compileNative(), linkResources().then(() => compileJava(bloodJava))]);
+  await Promise.all([compileNative(), placeFont(), linkResources().then(() => compileJava(bloodJava))]);
   const apk = await packageApk();
   console.log(apk);
   if (args.includes("--install")) await install(apk, serial);

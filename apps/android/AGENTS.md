@@ -46,5 +46,7 @@ pair with `http://10.0.2.2:<port>`.
   slows the connection down instead of filling the phone's memory. The server then closes a page that
   is far behind, to start it over from the screen: `Model.is_joining` keeps that from the user, and
   the console holds what they type until the session is back.
+- The terminal draws with a font the app brings (`FONT` in `src/build.ts`), bound before anything is
+  measured. Android has no icons for prompts and agents, and draws some of their marks as emoji.
 - A view's window does not know its host. Ask `ui.WindowHost` with the view's handle to measure text;
   `Window.measure_text` answers 0 on Android.

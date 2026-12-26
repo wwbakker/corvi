@@ -65,6 +65,8 @@ struct Live {
     /// Where the finger went down, for a program that wants to know where it is scrolled.
     touched_x: f32 = 0.0
     touched_y: f32 = 0.0
+    /// Whether the terminal's font was bound; it must be before anything is measured or drawn.
+    has_font: bool = false
     app: App
     surface: ui.android.Surface<Tap>
 }
@@ -241,6 +243,11 @@ priv fn Live.fit_terminal(mut l: Live, handle: u64) needs { ui.WindowHost } {
 
 /// Take one event from the view; what comes back is the host request bits it asked for.
 fn Live.receive(mut l: Live, handle: u64, ev: ui.engine.HostEvent, data: [u8]) -> u32 needs { ui.WindowHost } {
+    if !l.has_font {
+        l.has_font = true
+        // Where it cannot be used, the phone's own monospace font stays.
+        let _ = ui.android.font(handle, ui.FACE_MONO, "fonts/terminal.ttf", 0, false)
+    }
     l.app.console.now_ns = ev.t_ns
     if !handled(mut l, ev, data) { ui.android.route(mut l.surface.inner.window, mut l.app, ev) }
     let in_terminal = l.app.model.screen is .Terminal
