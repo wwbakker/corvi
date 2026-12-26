@@ -258,6 +258,9 @@ overflowed, which element had focus, and what the page logged.
 - node-pty is pinned for working prebuilds, including the macOS spawn helper's executable permission.
   An install alone is no proof: `tests/integration/app/node-runtime.test.ts` runs a terminal under
   Node and under Electron's Node, in CI on Linux x64 and Apple silicon. Intel Macs are not supported.
+- Electron's `node:fs` is not Node's: it presents an `.asar` archive as a folder. The server turns that
+  off for itself (`process.noAsar`). The same test file is the only one that runs the server on
+  Electron, so what depends on that runtime is proved there.
 - CI's macOS job also runs what only macOS proves: `apps/server/test/fileApiCase.test.ts`, whose renames by
   case alone need a case-insensitive file system (on Linux, a tmpfs mounted with `casefold`), and the Claude plugin's process lookups, which ask `ps`
   there and read `/proc` on Linux.

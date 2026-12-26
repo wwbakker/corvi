@@ -74,6 +74,11 @@ import { installedPlaces, runMigrations } from "./migrations/run.ts";
 import { watchConfigFile } from "./settings/server/configWatch.ts";
 import { configFileSignature, reloadConfig } from "./workspace/server/index.ts";
 
+// The app runs this on Electron's Node, whose `fs` makes a folder of every `.asar` archive: a tree that
+// holds one, as any `node_modules` with Electron in it does, could then be neither deleted nor copied.
+// Here an archive is a file like any other. Plain Node does not read this.
+process.noAsar = true;
+
 // A time on every line this process writes, before the first one: its output is the app's log.
 installLogStamps();
 
