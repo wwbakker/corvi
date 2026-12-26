@@ -296,6 +296,17 @@ test("a window is told of as it is now, once, and not at all when it no longer w
   });
 });
 
+test("a question tells of itself without a sound, until a setting says otherwise", async () => {
+  const asked = [event("question.asked", { title: "1 question asked" })];
+  const told = (): readonly MissedNotice[] => noticesFor(asked, { windows: {}, ended: [] });
+  await withRuntimeConfig({}, () => {
+    expect(told().map(({ notice: { level, sound } }) => ({ level, sound }))).toEqual([
+      { level: "silent", sound: false },
+    ]);
+  });
+  await withRuntimeConfig({ notifications: { "question.asked": "off" } }, () => expect(told()).toEqual([]));
+});
+
 test("only what happened after the last id is missed, and an hour back at most", async () => {
   const at = (minutesAgo: number): string => new Date(Date.now() - minutesAgo * 60_000).toISOString();
   await withRuntimeConfig({ notifications: { "question.asked": "sound" } }, async () => {

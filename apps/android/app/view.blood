@@ -56,17 +56,6 @@ priv fn entry(e: ui.android.Editor, mut v: ui.View<Tap>, key: str, label: str) {
     shown.declare(mut v, key, label, style)
 }
 
-/// The app's text fields, which Android's own editor edits.
-struct Fields {
-    address: ui.android.Editor
-    code: ui.android.Editor
-    /// The own answer being written.
-    own: ui.android.Editor
-    /// A new change's title, and what should change.
-    title: ui.android.Editor
-    plan: ui.android.Editor
-}
-
 fn draw(m: corvi.Model, fields: Fields, console: Console, space: Space, mut v: ui.View<Tap>) {
     let page = v.style(ui.Style {
         bg: .Some(rgb(BG))
@@ -109,11 +98,11 @@ priv fn pair_screen(m: corvi.Model, fields: Fields, space: Space, mut v: ui.View
             v.text("help", "On your computer, open Settings, Remote. Publish to Tailscale, then create a pairing code. Tailscale must be on here too.", body)
             v.col("address-group", ui.Box { gap: 6.0 }) { mut v =>
                 v.text("address-label", "Address", label)
-                entry(fields.address, mut v, "address", "Address")
+                entry(fields.editor(.Address), mut v, "address", "Address")
             }
             v.col("code-group", ui.Box { gap: 6.0 }) { mut v =>
                 v.text("code-label", "Pairing code", label)
-                entry(fields.code, mut v, "code", "Pairing code")
+                entry(fields.editor(.Code), mut v, "code", "Pairing code")
             }
             if !m.pair_problem.is_empty() { v.text("problem", m.pair_problem, problem) }
             action(mut v, space, "connect", if m.pairing { "Connecting…" } else { "Connect" }, true, .Connect)
@@ -240,7 +229,7 @@ priv fn question_card(m: corvi.Model, q: corvi.Question, fields: Fields, space: 
         let (is_own, words) = if draft is .Own(text) { (true, text.clone()) } else { (false, "") }
         choice_row("own-choice", "Your own answer", if m.writing == q.id { "" } else { words }, is_own, .WriteOwn(q.id), space, mut v)
         if m.writing == q.id {
-            entry(fields.own, mut v, "own", "Your own answer")
+            entry(fields.editor(.Own), mut v, "own", "Your own answer")
             mic(mut v, m, space, "own-mic", .Own(q.id))
         }
     }
@@ -303,10 +292,10 @@ priv fn new_change_screen(m: corvi.Model, fields: Fields, space: Space, mut v: u
             v.text("title", "New change", title)
             problem(m, space, mut v)
             v.text("name-label", "Title", label)
-            entry(fields.title, mut v, "name", "Title")
+            entry(fields.editor(.Title), mut v, "name", "Title")
             mic(mut v, m, space, "name-mic", .NewTitle)
             v.text("plan-label", "What should change", label)
-            entry(fields.plan, mut v, "plan", "What should change")
+            entry(fields.editor(.Plan), mut v, "plan", "What should change")
             mic(mut v, m, space, "plan-mic", .NewPlan)
             if form.workspaces.len() > 1 {
                 v.text("workspaces", "Workspace", label)

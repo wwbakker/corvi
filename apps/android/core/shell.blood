@@ -1,5 +1,5 @@
 /// The wire between the app and its Java shell: numbered events in, numbered commands out. The
-/// numbers are `Shell.java`'s; change both together.
+/// numbers are those of `Shell`, `TerminalLink` and `Dictation` in Java; change both together.
 namespace corvi
 
 priv const PAIRED: i32 = 1

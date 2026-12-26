@@ -187,7 +187,8 @@ notification names its server. Notifications need an open page, or
 **Settings → Notifications** says, per kind of [event](interface.md#events) and per workspace, how it
 tells you: not at all, with a message inside Corvi, or with a desktop notification, silent or with
 sound. An agent that needs your input, an agent that is done and a script that ended notify with sound
-unless you say otherwise; every other kind is off. A remote workspace's own server decides for its
+unless you say otherwise, and an agent that asks a [question](interface.md#questions) without; every other
+kind is off. A remote workspace's own server decides for its
 events. **Play a sound** turns all sound off at once.
 
 ## Power down when done

@@ -32,7 +32,14 @@ const pureBoundary = (extra = []) => [
 
 export default tseslint.config(
   {
-    ignores: ["node_modules/**", "assets/**", "shots/**", "apps/web/dist/**", "apps/android/out/**"],
+    ignores: [
+      "node_modules/**",
+      "assets/**",
+      "shots/**",
+      "apps/web/dist/**",
+      "apps/android/out/**",
+      "apps/server/whisper-stream/target/**",
+    ],
   },
   {
     files: ["**/*.{ts,tsx}"],

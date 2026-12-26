@@ -42,9 +42,7 @@ fn App.press(mut a: App, msg: corvi.Msg) {
 /// Bring what lives outside the model up to date with it: the fields, the text that was spoken, and what
 /// the shell knows of the screen.
 priv fn App.follow_model(mut a: App) {
-    fill(mut a.fields.own, a.model.own_words())
-    fill(mut a.fields.title, a.model.form.title)
-    fill(mut a.fields.plan, a.model.form.plan)
+    a.fields.follow(a.model)
     if a.model.take_heard() is .Some((target, words)) { a.put(target, words) }
     let viewing = a.model.viewing()
     if viewing != a.told_viewing {
@@ -61,27 +59,15 @@ priv fn App.put(mut a: App, target: corvi.VoiceTarget, words: str) {
             a.console.ctrl = false
             a.console.typed(words, a.model, mut a.outbox)
         }
-        .Own(_) => {
-            insert(mut a.fields.own, words)
-            a.model.write_own(a.fields.own.value)
-            a.spoken_in = .Some(own_field(a.model))
-        }
-        .NewTitle => {
-            insert(mut a.fields.title, words)
-            a.model.form.title = a.fields.title.value.clone()
-            a.spoken_in = .Some(title_field())
-        }
-        .NewPlan => {
-            insert(mut a.fields.plan, words)
-            a.model.form.plan = a.fields.plan.value.clone()
-            a.spoken_in = .Some(plan_field())
-        }
+        .Own(_) => a.put_in(.Own, words)
+        .NewTitle => a.put_in(.Title, words)
+        .NewPlan => a.put_in(.Plan, words)
     }
 }
 
-priv fn insert(mut e: ui.android.Editor, words: str) {
-    let (text, caret) = corvi.with_words(e.value, e.selection.anchor, e.selection.caret, words)
-    e.set(move text, caret, caret)
+priv fn App.put_in(mut a: App, field: Field, words: str) {
+    a.fields.insert(field, words, mut a.model)
+    a.spoken_in = field.id(a.model)
 }
 
 impl ui.App<Tap> for App {
@@ -91,7 +77,7 @@ impl ui.App<Tap> for App {
             .Do(msg) => {
                 let writes = msg is .WriteOwn(_)
                 s.press(msg)
-                if writes { cmds.focus(own_field(s.model)) }
+                if writes && Field.Own.id(s.model) is .Some(field) { cmds.focus(field) }
             }
             .Key(code) => s.console.key(code, 0, s.model, mut s.outbox)
             .Ctrl => s.console.ctrl = !s.console.ctrl
@@ -119,42 +105,6 @@ struct Live {
     has_font: bool = false
     app: App
     surface: ui.android.Surface<Tap>
-}
-
-priv fn address_field() -> ui.Id { ui.key("page").child("pair").child("form").child("address-group").child("address") }
-priv fn code_field() -> ui.Id { ui.key("page").child("pair").child("form").child("code-group").child("code") }
-
-/// The field of the own answer being written, inside its question.
-priv fn own_field(m: corvi.Model) -> ui.Id {
-    ui.key("page").child("change").child("content").child(question_key(m.writing)).child("own")
-}
-
-priv fn title_field() -> ui.Id { ui.key("page").child("new-change").child("form").child("name") }
-priv fn plan_field() -> ui.Id { ui.key("page").child("new-change").child("form").child("plan") }
-
-/// Room for a few lines. Android tells the height of what is written, which would make the field jump to
-/// one line at the first letter.
-priv const PLAN_HEIGHT: f32 = 100.0
-
-/// Take an edit from the native text field. When the app changed the value meanwhile, what the user
-/// just typed wins: nothing but the user fills these fields in while they are on screen.
-priv fn edited(mut e: ui.android.Editor, id: ui.Id, ev: ui.engine.HostEvent, data: [u8]) -> bool {
-    match e.receive_checked(id, ev, data) {
-        .Ignored => false
-        .Applied => true
-        .Conflict { revision, value, selection } => {
-            let _ = revision
-            e.set(move value, selection.anchor, selection.caret)
-            true
-        }
-    }
-}
-
-/// Show text the model put in a field itself.
-priv fn fill(mut e: ui.android.Editor, text: str) {
-    if e.value == text { return }
-    let end = text.len()
-    e.set(text.clone(), end, end)
 }
 
 /// What the shell reports. The terminal's own traffic goes to the console, all else to the model.
@@ -187,8 +137,6 @@ priv fn App.reported(mut a: App, code: i32, data: [u8]) {
             a.console.settle(a.model, mut a.outbox)
             a.follow_model()
             if had_terminal && (a.model.terminal.link is .Closed) { a.keyboard(0) }
-            fill(mut a.fields.address, a.model.address_entry)
-            fill(mut a.fields.code, a.model.code_entry)
         }
     }
 }
@@ -241,32 +189,18 @@ priv fn handled(mut l: Live, ev: ui.engine.HostEvent, data: [u8]) -> bool {
         l.surface.inner.window.invalidate()
         return true
     }
-    let address = edited(mut l.app.fields.address, address_field(), ev, data)
-    let code = edited(mut l.app.fields.code, code_field(), ev, data)
-    if l.app.model.writing != 0 && edited(mut l.app.fields.own, own_field(l.app.model), ev, data) {
-        l.app.model.write_own(l.app.fields.own.value)
-        l.surface.inner.window.invalidate()
-        return true
-    }
-    let title = edited(mut l.app.fields.title, title_field(), ev, data)
-    let plan = edited(mut l.app.fields.plan, plan_field(), ev, data)
-    if title || plan {
-        if l.app.fields.plan.height < PLAN_HEIGHT { l.app.fields.plan.height = PLAN_HEIGHT }
-        l.app.model.form.title = l.app.fields.title.value.clone()
-        l.app.model.form.plan = l.app.fields.plan.value.clone()
-        l.surface.inner.window.invalidate()
-        return true
-    }
-    if address || code {
-        l.app.model.address_entry = l.app.fields.address.value.clone()
-        l.app.model.code_entry = l.app.fields.code.value.clone()
+    if l.app.fields.edited(mut l.app.model, ev, data) {
         l.surface.inner.window.invalidate()
         return true
     }
     if ev.kind == ui.android.EV_SUBMIT && data.len() >= 8 {
-        let id = std.bytes.load_u64_le(data, 0)
-        // Done, on the last field. The first one's Next moves the focus by itself.
-        if id == code_field().bits { l.app.press(.Connect) }
+        let id = ui.Id { bits: std.bytes.load_u64_le(data, 0) }
+        // The address's Next moves the focus by itself.
+        match l.app.fields.at(id, l.app.model) {
+            .Some(.Code) => l.app.press(.Connect)
+            .Some(.Title) => if Field.Plan.id(l.app.model) is .Some(plan) { l.surface.inner.window.eph.focus_to(plan) }
+            _ => {}
+        }
         l.surface.inner.window.invalidate()
         return true
     }
@@ -275,8 +209,7 @@ priv fn handled(mut l: Live, ev: ui.engine.HostEvent, data: [u8]) -> bool {
 
 /// Whether the scene's focus is one of the app's text fields, which Android edits itself.
 priv fn Live.is_editing(l: Live) -> bool {
-    let focus = l.surface.inner.window.focused()
-    focus == address_field() || focus == code_field() || focus == title_field() || focus == plan_field() || (l.app.model.writing != 0 && focus == own_field(l.app.model))
+    l.app.fields.at(l.surface.inner.window.focused(), l.app.model) is .Some(_)
 }
 
 /// Scroll the field being edited above the keyboard, which takes its room from the screen.
@@ -342,14 +275,7 @@ fn Live.receive(mut l: Live, handle: u64, ev: ui.engine.HostEvent, data: [u8]) -
 
 /// A view's app before anything is known: the shell says first whether the phone is paired.
 fn open_app() -> Live {
-    let fields = Fields {
-        address: ui.android.Editor { keyboard: .Link, action: .Next, placeholder: "computer.tailnet.ts.net", rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
-        code: ui.android.Editor { keyboard: .Plain, action: .Done, placeholder: "From the same page", rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
-        own: ui.android.Editor { keyboard: .Message, placeholder: "What should it do?", rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
-        title: ui.android.Editor { keyboard: .Text, action: .Next, placeholder: "In a few words", rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
-        plan: ui.android.Editor { keyboard: .Message, placeholder: "What the agent should know", height: PLAN_HEIGHT, max_height: 240.0, rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
-    }
-    let app = App { fields: move fields, console: Console.new() }
+    let app = App { fields: Fields.new(), console: Console.new() }
     Live { app: move app, surface: ui.android.Surface.new<Tap>(1024, .Dark) }
 }
 
@@ -359,10 +285,6 @@ fn Live.take_commands(mut l: Live) -> Vec<Outgoing> { std.mem.take(mut l.app.out
 /// Describe the focused text field to Android: the size written, 0 when none has the focus.
 fn Live.write_editor(l: Live, mut out: [u8]) -> u64 {
     let focus = l.surface.inner.window.focused()
-    if focus == address_field() { return l.app.fields.address.write(l.surface, focus, mut out) }
-    if focus == code_field() { return l.app.fields.code.write(l.surface, focus, mut out) }
-    if focus == title_field() { return l.app.fields.title.write(l.surface, focus, mut out) }
-    if focus == plan_field() { return l.app.fields.plan.write(l.surface, focus, mut out) }
-    if l.app.model.writing != 0 && focus == own_field(l.app.model) { return l.app.fields.own.write(l.surface, focus, mut out) }
+    if l.app.fields.at(focus, l.app.model) is .Some(field) { return l.app.fields.editor(field).write(l.surface, focus, mut out) }
     0
 }

@@ -56,7 +56,8 @@ type EventKindInfo = {
   /** The kind, as a settings row and a filter name it. */
   readonly label: string;
   /** What it does until a setting says otherwise: what notified before there was a setting still
-   * does, and nothing else starts to. */
+   * does, and nothing else starts to, but a question: like an agent that needs input it is for the user
+   * to answer. It makes no sound, because its agent goes on meanwhile. */
   readonly level: NotificationLevel;
 };
 
@@ -76,7 +77,7 @@ export const EVENT_KIND_INFO: Readonly<Record<EventKind, EventKindInfo>> = {
   "change.reopened": { group: "changes", label: "Change reopened", level: "off" },
   "workflow.step": { group: "workflow", label: "Workflow moved to a step", level: "off" },
   "workflow.halted": { group: "workflow", label: "Workflow halted", level: "off" },
-  "question.asked": { group: "questions", label: "Agent asked a question", level: "off" },
+  "question.asked": { group: "questions", label: "Agent asked a question", level: "silent" },
   "question.answered": { group: "questions", label: "Questions answered", level: "off" },
   "feedback.created": { group: "feedback", label: "Feedback created", level: "off" },
   "feedback.converted": { group: "feedback", label: "Feedback became a change", level: "off" },
