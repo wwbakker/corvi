@@ -1,5 +1,5 @@
 import { test, expect, beforeAll, afterAll, afterEach } from "bun:test";
-import { rm, readFile, stat, writeFile } from "node:fs/promises";
+import { rename, rm, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   MASK,
@@ -513,7 +513,12 @@ test("a hand edit of the file is applied without a restart, and a broken one is 
               async () => runtimeConfig().changesRoot === join(tmp, "while-starting"),
             ),
           );
-          const edit = (text: string): Effect.Effect<void> => Effect.promise(() => writeFile(file, text));
+          // Saved by rename, so that the watch never finds the file emptied and not yet filled.
+          const edit = (text: string): Effect.Effect<void> =>
+            Effect.promise(async () => {
+              await writeFile(`${file}.new`, text);
+              await rename(`${file}.new`, file);
+            });
           const settled = (what: string, check: () => boolean): Effect.Effect<void> =>
             Effect.promise(() => waitFor(what, async () => check()));
 
