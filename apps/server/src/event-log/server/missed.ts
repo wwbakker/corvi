@@ -9,7 +9,7 @@ import { wantsYou } from "../../terminals/server/attention.ts";
 import { allWindows, endedRuns, type PresentedWindow } from "../../terminals/server/index.ts";
 import type { EndedRun } from "../../terminals/server/window-reads.ts";
 import { toldByWindows } from "./notify.ts";
-import { noticeOfEvent } from "./record.ts";
+import { eventsWritten, noticeOfEvent } from "./record.ts";
 import { eventsDirectory, readEvents } from "./store.ts";
 import { endedRunNotice, windowNotice } from "./window-notices.ts";
 
@@ -62,6 +62,8 @@ export const noticesFor = (events: readonly LoggedEventDto[], now: WindowsNow): 
  * leaves out what it would have told: the listener is connected either way. */
 export const missedNotices = (since: Date): Effect.Effect<readonly MissedNotice[]> =>
   Effect.gen(function* () {
+    // What happened just before the listener came may still wait to be written.
+    yield* Effect.promise(eventsWritten);
     const now = Date.now();
     const after = new Date(Math.max(since.getTime(), now - NEWS_FOR_MS)).toISOString();
     const { events } = yield* Effect.tryPromise(() =>

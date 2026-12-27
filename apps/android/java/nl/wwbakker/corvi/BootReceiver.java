@@ -10,5 +10,8 @@ public final class BootReceiver extends BroadcastReceiver {
         String action = intent.getAction();
         if (Intent.ACTION_BOOT_COMPLETED.equals(action) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action))
             NoticeService.update(context);
+        // Android closes an app that it replaces, and does not let it open itself again.
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action) && Updater.wasStarted(context) && Notices.isShown(context))
+            Notice.showUpdate(context, "Corvi is updated", "Tap to go on.");
     }
 }

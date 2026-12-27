@@ -118,6 +118,7 @@ priv fn changes_screen(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
         v.col("list", ui.Box { gap: 10.0 }) { mut v =>
             v.text("title", "Changes", title)
             problem(m, space, mut v)
+            update_card(m, space, mut v)
             action(mut v, space, "new", "New change", false, .NewChange)
             if !m.loaded {
                 if m.problem.is_empty() { v.text("loading", "Connecting…", quiet) }
@@ -142,6 +143,31 @@ priv fn changes_screen(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
                 v.text("server", m.address, section)
                 action(mut v, space, "disconnect", "Disconnect", false, .Disconnect)
             }
+        }
+    }
+}
+
+/// The app's own update, from the offer to Android's question about it.
+priv fn update_card(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
+    if !m.update.is_shown() { return }
+    let words = match m.update.step {
+        .Waiting => "A new version of this app is ready."
+        .Downloading(percent) => "Downloading the new version: $percent%"
+        .Ready => if m.form.is_begun() { "The new version is here. Installing it closes the app, and loses what you typed for a new change." } else { "The new version is here. Installing it closes the app." }
+        .Installing => "Installing the new version. Android may ask you to confirm it, and closes the app."
+        .Asked => "Android asks you to confirm the new version, and then closes the app."
+    }
+    let card = card_style(mut v)
+    let text = v.style(space.type_of(15.0, ui.FACE_REGULAR, TEXT))
+    v.col("update", ui.Box { gap: 10.0, style: card }) { mut v =>
+        v.text("update-state", words, text)
+        if !m.update.problem.is_empty() { v.text("update-problem", m.update.problem, v.style(space.type_of(14.0, ui.FACE_REGULAR, WARN))) }
+        match m.update.step {
+            .Waiting => action(mut v, space, "update-start", "Update", true, .Update)
+            .Downloading(_) => {}
+            .Ready => action(mut v, space, "update-install", "Install now", true, .InstallUpdate)
+            .Installing => {}
+            .Asked => action(mut v, space, "update-again", "Continue installing", true, .InstallUpdate)
         }
     }
 }

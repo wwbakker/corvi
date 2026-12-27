@@ -1,5 +1,5 @@
 /// The wire between the app and its Java shell: numbered events in, numbered commands out. The
-/// numbers are those of `Shell`, `TerminalLink` and `Dictation` in Java; change both together.
+/// numbers are those of `Shell`, `TerminalLink`, `Dictation` and `Updater` in Java; change both together.
 namespace corvi
 
 priv const PAIRED: i32 = 1
@@ -25,6 +25,15 @@ priv const OPENED: i32 = 16
 /// Each starts with the recording's number, a little-endian u32.
 priv const VOICE_STARTED: i32 = 17
 priv const VOICE_SAID: i32 = 18
+/// The id of this app.
+priv const INSTALLED: i32 = 19
+/// How much of the update is here: one byte, in percent, and the id of the app it is.
+priv const UPDATE_PROGRESS: i32 = 20
+/// The id of the app that is here.
+priv const UPDATE_READY: i32 = 21
+priv const UPDATE_FAILED: i32 = 22
+/// One byte, 1 when Android has a question for the user, and the id of the app.
+priv const UPDATE_INSTALLING: i32 = 23
 
 priv const PAIR: u32 = 1
 priv const READ: u32 = 2
@@ -46,6 +55,7 @@ priv const WORKSPACES_TAG: u32 = 5
 priv const REPOSITORIES_TAG: u32 = 6
 priv const WORKFLOWS_TAG: u32 = 7
 priv const CHANGE_MADE_TAG: u32 = 8
+priv const OFFER_TAG: u32 = 9
 /// How long an answer may take, in seconds. Making a change also makes its worktrees.
 priv const ANSWER_SECONDS: u32 = 20
 priv const MAKING_SECONDS: u32 = 120
@@ -58,6 +68,9 @@ priv const SET_NOTICES: u32 = 14
 priv const DICTATE: u32 = 15
 priv const STOP_DICTATING: u32 = 16
 priv const CANCEL_DICTATING: u32 = 17
+priv const DOWNLOAD_UPDATE: u32 = 18
+priv const INSTALL_UPDATE: u32 = 19
+priv const DROP_UPDATE: u32 = 20
 
 pub fn Resource.tag(r: Resource) -> u32 {
     match r { .Changes => 1, .Terminals => 2, .Questions => 3 }
@@ -83,6 +96,7 @@ priv fn answered_of(data: [u8]) -> Option<Event> {
         REPOSITORIES_TAG => return .Some(.FormAnswered(.Repositories, tag / 256, status, body))
         WORKFLOWS_TAG => return .Some(.FormAnswered(.Workflows, tag / 256, status, body))
         CHANGE_MADE_TAG => return .Some(.ChangeMade(status, body))
+        OFFER_TAG => return .Some(.Offered(status, body))
         _ => {}
     }
     .Some(.Answered(resource_of(tag)?, status, body))
@@ -135,6 +149,11 @@ pub fn event_of(code: i32, data: [u8]) -> Option<Event> {
         NOTICES => .Some(.Notices(notices_of(data)?))
         OPENED => .Some(.Opened(std.text.from_utf8_lossy(data)))
         VOICE_STARTED | VOICE_SAID => voice_event_of(code, data)
+        INSTALLED => .Some(.Installed(std.text.from_utf8_lossy(data)))
+        UPDATE_PROGRESS => if data.len() == 0 { .None } else { .Some(.UpdateProgress(data[0].to_u32(), std.text.from_utf8_lossy(data[1..data.len()]))) }
+        UPDATE_READY => .Some(.UpdateReady(std.text.from_utf8_lossy(data)))
+        UPDATE_INSTALLING => if data.len() == 0 { .None } else { .Some(.UpdateInstalling(data[0] != 0, std.text.from_utf8_lossy(data[1..data.len()]))) }
+        UPDATE_FAILED => .Some(.UpdateFailed(std.text.from_utf8_lossy(data)))
         _ => .None
     }
 }
@@ -217,5 +236,16 @@ pub fn encode(command: Command) -> (u32, std.bytes.Bytes) {
         }
         .StopDictating => (STOP_DICTATING, out)
         .CancelDictating => (CANCEL_DICTATING, out)
+        .ReadOffer => {
+            out.push_u32_le(OFFER_TAG)
+            out.push_str("/api/android-app")
+            (READ, out)
+        }
+        .DownloadUpdate(app) => {
+            out.push_str(app)
+            (DOWNLOAD_UPDATE, out)
+        }
+        .InstallUpdate => (INSTALL_UPDATE, out)
+        .DropUpdate => (DROP_UPDATE, out)
     }
 }

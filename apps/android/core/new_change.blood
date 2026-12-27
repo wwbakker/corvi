@@ -36,6 +36,9 @@ pub struct Setup {
 
 pub fn NewChange.is_ready(f: NewChange) -> bool { f.has_repositories && f.has_workflows }
 
+/// Whether the user typed something in it that was not sent.
+pub fn NewChange.is_begun(f: NewChange) -> bool { !f.title.is_empty() || !f.plan.is_empty() }
+
 pub fn NewChange.has_chosen(f: NewChange, path: str) -> bool {
     for one in f.chosen { if one == path { return true } }
     false

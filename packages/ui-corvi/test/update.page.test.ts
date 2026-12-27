@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
+import type { InstallOnPhoneDto, PhoneInstallDto, PhonesDto } from "@corvi/contracts/android-app";
 import type { AppUpdateStatusDto } from "@corvi/contracts/api";
 import { until } from "@corvi/test-support/wait";
 import { usePageHarness } from "./page/harness.ts";
@@ -375,6 +376,117 @@ test.skipIf(!usable)(
 
     await dialog.getByRole("button", { name: "Restart now" }).click();
     expect(await restarts(page)).toBe(1);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "an update without the Android app is an update, and says what the phone keeps",
+  async () => {
+    const status = updated();
+    const failed = {
+      id: "android",
+      label: "build the Android app",
+      state: "failed" as const,
+      detail: "the Android SDK has no ndk/27.0.12077973",
+    };
+    const page = await openWith(
+      updateApi({ ...status, progress: { ...status.progress!, steps: [...status.progress!.steps, failed] } }),
+    );
+    await page.locator(".sidebar .icon-entry.update.available").click();
+    const dialog = page.locator("dialog");
+    await dialog.getByRole("button", { name: "Restart now" }).waitFor();
+    expect(await dialog.locator("h3").textContent()).toBe("Updated");
+    expect(await dialog.locator(".progress-steps li.failed").textContent()).toContain("has no ndk");
+    expect(await dialog.textContent()).toContain("your phone keeps the version it has");
+    expect(await dialog.getByRole("button", { name: "Try again" }).count()).toBe(0);
+  },
+  60_000,
+);
+
+const upToDate = (): Status => ({ ...updated(), progress: null, restartPending: false });
+
+/** The update dialog of a computer that can build the Android app, with these phones. */
+const withPhones = async (
+  initial: PhonesDto,
+): Promise<{
+  readonly page: Page;
+  readonly dialog: Locator;
+  readonly serials: string[];
+  phones: PhonesDto;
+}> => {
+  const api = updateApi(upToDate());
+  const state = { serials: [] as string[], phones: initial };
+  const page = await open(
+    "/",
+    {
+      handle: (request) => {
+        if (request.path === "/api/android-app/phones") return state.phones;
+        if (request.path !== "/api/android-app/install") return api.handle(request);
+        const { serial } = request.body as InstallOnPhoneDto;
+        state.serials.push(serial);
+        const install: PhoneInstallDto = { serial, state: "building" };
+        state.phones = { ...state.phones, install };
+        return Response.json(install, { status: 202 });
+      },
+    },
+    { init: hostBridge },
+  );
+  await page.locator(".sidebar .icon-entry.update").click();
+  return Object.assign(state, { page, dialog: page.locator("dialog") });
+};
+
+test.skipIf(!usable)(
+  "the Android app goes on the phone that was chosen, and the dialog follows it to the end",
+  async () => {
+    const shown = await withPhones({
+      available: true,
+      phones: [
+        { serial: "A1", name: "Pixel 9", allowed: true },
+        { serial: "B2", name: "Fairphone 6", allowed: true },
+      ],
+      install: null,
+    });
+    await shown.dialog.getByLabel("Android app").selectOption({ label: "Fairphone 6" });
+    await shown.dialog.getByRole("button", { name: "Install on connected phone" }).click();
+    await shown.dialog.getByText("Building the app…").waitFor();
+    expect(shown.serials).toEqual(["B2"]);
+    shown.phones = { ...shown.phones, install: { serial: "B2", state: "failed", reason: "no room left" } };
+    await shown.dialog.getByText("Not installed: no room left").waitFor();
+    await shown.dialog.getByRole("button", { name: "Install on connected phone" }).click();
+    shown.phones = { ...shown.phones, install: { serial: "B2", state: "done" } };
+    await shown.dialog.getByText("Installed on Fairphone 6.").waitFor();
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "without a phone to install on, the dialog says what to do and looks again",
+  async () => {
+    const shown = await withPhones({ available: true, phones: [], install: null });
+    await shown.dialog.getByText("connect a phone by USB").waitFor();
+    shown.phones = { ...shown.phones, phones: [{ serial: "C3", name: "C3", allowed: false }] };
+    await shown.dialog.getByRole("button", { name: "Look again" }).click();
+    await shown.dialog.getByText("allow USB debugging on its screen").waitFor();
+    shown.phones = { ...shown.phones, phones: [{ serial: "C3", name: "Pixel 9", allowed: true }] };
+    await shown.dialog.getByRole("button", { name: "Look again" }).click();
+    await shown.dialog.getByRole("button", { name: "Install on connected phone" }).waitFor();
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a second phone is found, and told what to do, while the first is ready",
+  async () => {
+    const pixel = { serial: "A1", name: "Pixel 9", allowed: true };
+    const shown = await withPhones({ available: true, phones: [pixel], install: null });
+    await shown.dialog.getByRole("button", { name: "Install on connected phone" }).waitFor();
+    shown.phones = { ...shown.phones, phones: [pixel, { serial: "C3", name: "C3", allowed: false }] };
+    await shown.dialog.getByRole("button", { name: "Look again" }).click();
+    await shown.dialog.getByText("C3 does not trust this computer yet").waitFor();
+    expect(await shown.dialog.getByLabel("Android app").locator("option").allTextContents()).toEqual([
+      "Pixel 9",
+    ]);
   },
   60_000,
 );

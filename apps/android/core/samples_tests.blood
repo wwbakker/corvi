@@ -51,6 +51,10 @@ const CREATED: str = """
 {"change":{"id":"faster-login","createdAt":"2026-12-26","title":"Faster login","state":"Ideation","branch":"faster-login"},"provision":[{"integration":"git","ok":true,"detail":"api"},{"integration":"agent","ok":false,"error":"no harness is installed"}],"refresh":[]}
 """
 
+const OFFER: str = """
+{"offer":{"id":"new","sha256":"63195da6","size":20370578}}
+"""
+
 const VOICE_PARTIAL: str = """
 {"text":"Fix the","done":false}
 """

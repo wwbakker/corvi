@@ -2,6 +2,7 @@ import { type JSX, useEffect, useRef, useState } from "react";
 
 import { StepPlan } from "../app-root/ui/StepPlan.tsx";
 import type { AppUpdateStatus, AppWorktree } from "./model.ts";
+import { PhoneInstall } from "./PhoneInstall.tsx";
 
 const worktreeLabel = (wt: AppWorktree): string => {
   const name = wt.branch ?? (wt.head ? `detached (${wt.head.slice(0, 7)})` : "detached HEAD");
@@ -73,6 +74,8 @@ export function UpdateDialog({
   const running = busy || (progress !== null && progress.finishedAt === undefined);
   const failed = progress?.error !== undefined;
   const updated = !running && status?.restartPending === true;
+  // Only a step Corvi works without can fail in a run that finished.
+  const withoutAndroid = updated && progress?.steps.some((step) => step.state === "failed") === true;
   const done = progress === null ? 0 : progress.steps.filter((s) => s.state === "done").length;
 
   const title = updated
@@ -161,6 +164,11 @@ export function UpdateDialog({
           {canRestart ? "." : ", or close and reopen the app."}
         </p>
       )}
+      {withoutAndroid && (
+        <p className="hint">
+          The Android app could not be built, so your phone keeps the version it has. The rest is updated.
+        </p>
+      )}
       {eligible && !running && !updated && behind > 0 && status?.refusal && (
         <p className="hint">{status.refusal}</p>
       )}
@@ -207,6 +215,8 @@ export function UpdateDialog({
           )}
         </div>
       )}
+
+      {!running && !updated && <PhoneInstall />}
 
       <div className="dialog-actions">
         <button type="button" onClick={onClose}>

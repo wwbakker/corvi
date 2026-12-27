@@ -115,18 +115,14 @@ access as you, so revoke a lost device promptly.
 ### On an Android phone
 
 The Android app shows the changes in progress, lets you use their terminals, answers their agents'
-questions, makes new changes, and notifies you when an agent needs you. It is not in a store yet: build it from Corvi's source and install it over USB. That needs
-[Blood](https://github.com/anomalyco/blood), a JDK and the Android SDK with its NDK; the build names the
-version it misses.
+questions, makes new changes, and notifies you when an agent needs you. It is not in a store: your computer
+builds it from Corvi's source. That needs [Blood](https://github.com/anomalyco/blood), a JDK, `zip`
+and the Android SDK with its NDK. `bun apps/android/src/build.ts --check`, in Corvi's folder, names what is missing.
 
-```sh
-bun install
-bun apps/android/src/build.ts --install
-```
-
-The same command updates it later, from any checkout on this computer: they share one signing key, in
-`~/.local/share/corvi/android`. Android refuses an app signed with another key, as one built on another
-computer is: uninstall the old one first, and pair again.
+**The first install** goes over USB. Turn on USB debugging in the phone's developer options, connect it, and
+choose **Install on connected phone** in the [update dialog](#updates). The dialog shows this only on a
+computer that can build the app. Without the installed app, run `bun install` and
+`bun apps/android/src/build.ts --install`.
 
 The phone needs Tailscale, signed in to the same tailnet. Open the app, enter the published address and a
 pairing code from the steps above, and connect. The phone then stands in the device list like any other,
@@ -135,6 +131,20 @@ and is revoked there.
 A terminal is live on one screen at a time, as between two computers: opening it on the phone takes it from
 the desktop and gives it the phone's size, and either side can take it back. Tap a terminal for the
 keyboard, drag to scroll, and pinch to change the text size.
+
+**Updates.** Once a device is paired, updating Corvi builds the Android app too. After Corvi restarts, the
+phone notifies you of the new version and shows it above the list of changes: tap **Update**. The first time,
+Android asks you to allow installs from Corvi, and to confirm the update; later it mostly asks nothing. The
+app closes while Android replaces it, and a notification brings you back. You stay paired. When the app
+cannot be built, the rest of Corvi is updated all the same, and the phone keeps the version it has.
+
+Every checkout on this computer signs the app with one key, in `~/.local/share/corvi/android`. Android
+refuses an update signed with another key, as one from another computer is: uninstall the app, install the new
+one over USB, and pair again.
+
+Google is going to require that the developer of an app is registered, also outside its store: in some
+countries now, and elsewhere from 2027. Android may then refuse these updates on the phone. An install over USB
+keeps working.
 
 **Notifications.** After pairing, the app asks to send notifications and to run in the background: allow
 both, or Android holds notifications back while the phone sleeps. They come straight from your computer
@@ -297,7 +307,8 @@ the update dialog, or click it away — the same version never asks twice.
 
 The dialog lists the commits since the current version, each linking to its page on GitHub, and
 **Update now** runs the update with a step plan: pull, install, and replace the app
-bundle while the app runs on. Uncommitted changes or unpushed commits in the checkout refuse
+bundle while the app runs on. With a paired device, and the tools for it on this computer, it also builds the
+[Android app](#on-an-android-phone). Uncommitted changes or unpushed commits in the checkout refuse
 the update with the reason in place of the button: Corvi never merges or rebases its own
 checkout. A run that stops half way says where it stopped, and **Try again** picks up what is left;
 the update icon stays yellow until then. When the steps are done, **Restart now** restarts the app
@@ -312,7 +323,7 @@ From the same update dialog, you can switch the installed app to any worktree of
 repository — including a feature branch worktree, the main checkout, or reinstalling the currently
 running checkout after local edits. Pick the worktree in **Install from worktree** and click
 **Install** (or **Reinstall** for the current checkout). Corvi runs `bun install` and reinstalls
-the app from that worktree without running `git pull`. If global agent extensions (`opencode`,
+the app from that worktree without running `git pull`, and builds the Android app from it as an update does. If global agent extensions (`opencode`,
 `antigravity`) are already installed as symlinks, a checkbox lets you repoint them to the chosen
 worktree in the same step plan.
 

@@ -6,7 +6,7 @@
   "scripts": {
     "build": "bun src/build.ts"
   },
-  "devDependencies": {
+  "dependencies": {
     "@corvi/contracts": "workspace:*",
     "effect": "catalog:"
   }

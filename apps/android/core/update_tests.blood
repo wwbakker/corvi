@@ -1,0 +1,177 @@
+/// The app's update of itself.
+namespace corvi
+
+const NO_OFFER: str = "{\"offer\":null}"
+
+priv fn told(mut m: Model, move event: Event) -> Vec<Command> {
+    let out: Vec<Command> = []
+    receive(mut m, move event, mut out)
+    out
+}
+
+priv fn tapped(mut m: Model, msg: Msg) -> Vec<Command> {
+    let out: Vec<Command> = []
+    press(mut m, msg, mut out)
+    out
+}
+
+/// A paired app of build "old", whose server offers `OFFER`, build "new".
+priv fn with_update() -> Model {
+    let m = Model {}
+    let _ = told(mut m, .Installed("old"))
+    let _ = told(mut m, .Paired("https://box.ts.net"))
+    let _ = told(mut m, .Online)
+    let _ = told(mut m, .Offered(200, OFFER))
+    m
+}
+
+test "coming online asks for the app the server has" {
+    let m = Model {}
+    let _ = told(mut m, .Paired("https://box.ts.net"))
+    assert told(mut m, .Online).contains(Command.ReadOffer)
+}
+
+test "another build is an update, the same one is not" {
+    let m = with_update()
+    assert m.update.is_shown()
+    let _ = told(mut m, .Installed("new"))
+    assert !m.update.is_shown()
+}
+
+test "a server without an app offers nothing, and nothing is wrong" {
+    let m = with_update()
+    let _ = told(mut m, .Offered(404, "{\"error\":\"not found\"}"))
+    assert !m.update.is_shown()
+    assert m.problem.is_empty()
+    let _ = told(mut m, .Offered(200, OFFER))
+    let _ = told(mut m, .Offered(200, NO_OFFER))
+    assert !m.update.is_shown()
+    // No word at all says nothing about the offer.
+    let _ = told(mut m, .Offered(200, OFFER))
+    let _ = told(mut m, .Offered(0, ""))
+    assert m.update.is_shown()
+}
+
+test "an update is downloaded once, and installed when it is here" {
+    let m = with_update()
+    let out = tapped(mut m, .Update)
+    assert out.len() == 1
+    assert out[0] is .DownloadUpdate(_)
+    assert tapped(mut m, .Update).is_empty()
+    let _ = told(mut m, .UpdateProgress(40, "new"))
+    assert m.update.step == UpdateStep.Downloading(40)
+    assert told(mut m, .UpdateReady("new")) == [Command.InstallUpdate]
+    // Android is at work: a second install would spoil the first.
+    let _ = told(mut m, .UpdateInstalling(false, "new"))
+    assert tapped(mut m, .InstallUpdate).is_empty()
+    // The user may have lost sight of its question.
+    let _ = told(mut m, .UpdateInstalling(true, "new"))
+    assert tapped(mut m, .InstallUpdate) == [Command.InstallUpdate]
+    assert m.update.step is .Asked
+}
+
+test "an update waits for the user who is busy in the app" {
+    let elsewhere = with_update()
+    let _ = tapped(mut elsewhere, .Update)
+    let _ = tapped(mut elsewhere, .OpenChange("a"))
+    assert told(mut elsewhere, .UpdateReady("new")).is_empty()
+    assert elsewhere.update.step is .Ready
+    let _ = tapped(mut elsewhere, .Back)
+    assert tapped(mut elsewhere, .InstallUpdate) == [Command.InstallUpdate]
+
+    let writing = with_update()
+    writing.form.plan = "Half a thought"
+    let _ = tapped(mut writing, .Update)
+    assert told(mut writing, .UpdateReady("new")).is_empty()
+
+    let away = with_update()
+    let _ = tapped(mut away, .Update)
+    let _ = told(mut away, .Offline(""))
+    assert told(mut away, .UpdateReady("new")).is_empty()
+}
+
+test "a failed update says why and can be tried again, a refused one says nothing" {
+    let m = with_update()
+    let _ = tapped(mut m, .Update)
+    let _ = told(mut m, .UpdateFailed("The connection was lost."))
+    assert m.update.problem == "The connection was lost."
+    assert tapped(mut m, .Update).len() == 1
+    assert m.update.problem.is_empty()
+    let _ = told(mut m, .UpdateReady("new"))
+    let _ = told(mut m, .UpdateFailed(""))
+    assert m.update.is_shown()
+    assert m.update.problem.is_empty()
+}
+
+test "a download the server replaced since is thrown away" {
+    let m = with_update()
+    let _ = tapped(mut m, .Update)
+    let _ = tapped(mut m, .OpenChange("a"))
+    let _ = told(mut m, .UpdateReady("new"))
+    assert told(mut m, .Offered(200, OFFER)).is_empty()
+    assert m.update.step is .Ready
+    assert told(mut m, .Offered(200, OFFER.replace("new", "newer"))) == [Command.DropUpdate]
+    assert m.update.step is .Waiting
+    assert m.update.is_shown()
+
+    let halfway = with_update()
+    let _ = tapped(mut halfway, .Update)
+    assert told(mut halfway, .Offered(200, NO_OFFER)) == [Command.DropUpdate]
+    assert !halfway.update.is_shown()
+}
+
+test "late word of a download that was thrown away changes nothing" {
+    let m = with_update()
+    let _ = tapped(mut m, .Update)
+    let _ = told(mut m, .Offered(200, NO_OFFER))
+    let _ = told(mut m, .UpdateProgress(60, "new"))
+    assert m.update.step is .Waiting
+    assert told(mut m, .UpdateReady("new")).is_empty()
+    assert m.update.step is .Waiting
+    // The server has it again, and the user wants it.
+    let _ = told(mut m, .Offered(200, OFFER))
+    let _ = tapped(mut m, .Update)
+    let _ = told(mut m, .UpdateProgress(10, "new"))
+    assert m.update.step == UpdateStep.Downloading(10)
+}
+
+test "a screen that was made again goes on with the update it finds" {
+    let m = Model {}
+    let _ = told(mut m, .Installed("old"))
+    let _ = told(mut m, .Paired("https://box.ts.net"))
+    let _ = told(mut m, .UpdateReady("new"))
+    let _ = told(mut m, .Online)
+    assert told(mut m, .Offered(200, OFFER)).is_empty()
+    assert m.update.step is .Ready
+    assert tapped(mut m, .InstallUpdate) == [Command.InstallUpdate]
+}
+
+test "leaving the server leaves its app, and keeps this one's id" {
+    let m = with_update()
+    let _ = tapped(mut m, .Update)
+    let _ = told(mut m, .Unpaired(""))
+    assert !m.update.is_shown()
+    assert m.update.installed == "old"
+}
+
+test "the update crosses to the shell and back" {
+    let (read, path) = encode(.ReadOffer)
+    assert read == 2
+    assert std.bytes.load_u32_le(path.view_of(), 0) == 9
+    assert std.text.from_utf8_lossy(path.view_of()[4..path.len()]) == "/api/android-app"
+    let (download, app) = encode(.DownloadUpdate("{}"))
+    assert download == 18
+    assert std.text.from_utf8_lossy(app.view_of()) == "{}"
+    let (install, _) = encode(.InstallUpdate)
+    assert install == 19
+    assert event_of(19, std.bytes.of_str("abc")) == Option.Some(Event.Installed("abc"))
+    let (drop, _) = encode(.DropUpdate)
+    assert drop == 20
+    assert event_of(20, [40, 97]) == Option.Some(Event.UpdateProgress(40, "a"))
+    assert event_of(20, []) is .None
+    assert event_of(21, std.bytes.of_str("abc")) == Option.Some(Event.UpdateReady("abc"))
+    assert event_of(23, [1, 97]) == Option.Some(Event.UpdateInstalling(true, "a"))
+    assert event_of(23, [0, 97]) == Option.Some(Event.UpdateInstalling(false, "a"))
+    assert event_of(23, []) is .None
+    assert event_of(22, std.bytes.of_str("No room.")) == Option.Some(Event.UpdateFailed("No room."))
+}

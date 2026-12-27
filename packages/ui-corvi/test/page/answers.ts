@@ -8,6 +8,7 @@
  * A test answers differently for itself through the harness's overrides; these are what every page
  * reads to draw the shell, the home page and the change.
  */
+import type { PhonesDto } from "@corvi/contracts/android-app";
 import type { EventLogPageDto } from "@corvi/contracts/event-log";
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
 import type { PromptSummaryDto, ScriptSummaryDto } from "@corvi/contracts/scripts-and-prompts";
@@ -388,6 +389,7 @@ export const answers: Readonly<Record<string, unknown>> = {
     availability: [],
   } satisfies RemoteAvailabilitySnapshotDto,
   "/api/app/update": appUpdate,
+  "/api/android-app/phones": { available: false, phones: [], install: null } satisfies PhonesDto,
   "/api/settings": settings,
   // The configuration files, with none: a test that reads or edits them brings its own
   // (`fakeConfigFiles`).

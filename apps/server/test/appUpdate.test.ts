@@ -1,11 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdir, rm, symlink } from "node:fs/promises";
+import { mkdir, readdir, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 
+import { ANDROID_OFFER_FILE } from "@corvi/contracts/android-app";
 import { stateDir } from "@corvi/configuration/node";
 import { layer as repositoriesLayer } from "@corvi/repositories/node";
 import type { Repositories } from "@corvi/repositories";
+import { installOnPhone } from "../src/app-update/android.ts";
+import { UpdateBusy, releaseGuard, takeGuard } from "../src/app-update/run-guard.ts";
 import {
   checkUpdate,
   closeInterruptedUpdate,
@@ -26,6 +29,7 @@ import {
   runWithShell,
   testTempDir,
   waitFor,
+  withRuntimeConfig,
   type FakeShell,
 } from "./helpers.ts";
 
@@ -655,4 +659,149 @@ test("worktree install refuses paths outside the repository and resumes failed s
     ["reinstall", "done"],
   ]);
   expect(retryShell.calls.map((c) => c.cmd)).toEqual([["bun", "run", "app:install"]]);
+});
+
+/** The app's checkout with the Android build in it, where the build leaves the app, and a paired phone. */
+const withAndroid = async (
+  label: string,
+  body: (f: Fixture, opts: AppUpdateOptions & { readonly androidDir: string }) => Promise<void>,
+): Promise<void> => {
+  await clearJournal();
+  const f = await fixture(label);
+  await mkdir(join(f.seed, "apps/android/src"), { recursive: true });
+  await Bun.write(join(f.seed, "apps/android/src/build.ts"), "");
+  await git(["add", "."], f.seed);
+  await advance(f, "the Android app");
+  await git(["pull", "-q"], f.app);
+  const androidDir = join(f.tmp, "android");
+  await mkdir(androidDir);
+  await Bun.write(join(androidDir, ANDROID_OFFER_FILE), "an earlier app");
+  const phone = { id: "phone", name: "Pixel", tokenHash: "x", createdAt: "2026-12-01T00:00:00Z" };
+  await withRuntimeConfig({ devices: [phone] }, () => body(f, { ...options(f), androidDir }));
+};
+
+const ANDROID_CHECK = ["bun", "apps/android/src/build.ts", "--check"];
+
+test("both plans end with the Android app, built where phones are offered it", async () => {
+  await withAndroid("android-plan", async (f, opts) => {
+    await advance(f, "next");
+    const build = ["bun", "apps/android/src/build.ts", "--offer", opts.androidDir];
+    const shell = fakeShell();
+    await run(shell, startUpdate(opts));
+    let record = await settled();
+    expect(record.steps.map((s) => [s.id, s.state])).toEqual([
+      ["pull", "done"],
+      ["install", "done"],
+      ["reinstall", "done"],
+      ["android", "done"],
+    ]);
+    expect(shell.calls.map((c) => c.cmd)).toEqual([
+      ANDROID_CHECK,
+      ["bun", "install"],
+      ["bun", "run", "app:install"],
+      build,
+    ]);
+
+    const linked = join(f.tmp, "wt-android");
+    await git(["worktree", "add", "-q", "-b", "android-x", linked], f.app);
+    const fromWorktree = fakeShell();
+    await run(fromWorktree, startWorktreeInstall(opts, { path: linked }));
+    record = await settled();
+    expect(record.steps.map((s) => s.id)).toEqual(["install", "reinstall", "android"]);
+    expect(fromWorktree.calls.at(-1)?.cmd).toEqual(build);
+    expect(fromWorktree.calls.at(-1)?.cwd).toEndWith("wt-android");
+  });
+});
+
+test("the Android app is left out without its tools, without a paired device, and without its source", async () => {
+  await withAndroid("android-without", async (f, opts) => {
+    const steps = async (shell: FakeShell, path = f.app): Promise<string[]> => {
+      await run(shell, startWorktreeInstall(opts, { path }));
+      return (await settled()).steps.map((s) => s.id);
+    };
+    const noTools = fakeShell((cmd) =>
+      cmd.includes("--check") ? { code: 1, stderr: "no blood" } : undefined,
+    );
+    expect(await steps(noTools)).toEqual(["install", "reinstall"]);
+    // An earlier version's app is not the one this version offers.
+    expect(await readdir(opts.androidDir)).toEqual([]);
+
+    const revoked = {
+      id: "old",
+      name: "Pixel",
+      tokenHash: "x",
+      createdAt: "2026-12-01T00:00:00Z",
+      revokedAt: "2026-12-02T00:00:00Z",
+    };
+    await withRuntimeConfig({ devices: [revoked] }, async () => {
+      expect(await steps(fakeShell())).toEqual(["install", "reinstall"]);
+    });
+
+    const before = join(f.tmp, "wt-before");
+    await git(["worktree", "add", "-q", "-b", "before", before, "HEAD~1"], f.app);
+    expect(await steps(fakeShell(), before)).toEqual(["install", "reinstall"]);
+  });
+});
+
+test("an Android app that cannot be built does not stop the update, and nothing is offered", async () => {
+  await withAndroid("android-fails", async (f, opts) => {
+    const failing = fakeShell((cmd) =>
+      cmd.includes("--offer") ? { code: 1, stderr: `no such type\n${"x".repeat(5000)}` } : undefined,
+    );
+    await run(failing, startWorktreeInstall(opts, { path: f.app }));
+    const record = await settled();
+    expect(record.steps.map((s) => [s.id, s.state])).toEqual([
+      ["install", "done"],
+      ["reinstall", "done"],
+      ["android", "failed"],
+    ]);
+    expect(record.steps[2]?.detail).toContain("no such type");
+    expect(record.steps[2]?.detail?.length).toBeLessThan(600);
+    expect(record.error).toBeUndefined();
+    const status = await run(fakeShell(), updateStatus(opts));
+    expect(status.restartPending).toBe(true);
+    // What was there is not the app of the version that runs after the restart.
+    expect(await readdir(opts.androidDir)).toEqual([]);
+  });
+});
+
+test("an update and an install on a phone wait for each other", async () => {
+  await withAndroid("android-busy", async (f, opts) => {
+    const onPhone = installOnPhone(opts, { serial: "A1" });
+    const update = startWorktreeInstall(opts, { path: f.app });
+    for (const [first, held, second] of [
+      [update, "install", onPhone],
+      [onPhone, "--offer", update],
+    ] as const) {
+      const gate = Promise.withResolvers<void>();
+      const inner = fakeShell((cmd) =>
+        cmd.includes("--phones")
+          ? JSON.stringify([{ serial: "A1", name: "Pixel", allowed: true }])
+          : undefined,
+      );
+      const gated: FakeShell = {
+        calls: inner.calls,
+        run: (cmd, how) =>
+          cmd.includes(held)
+            ? Effect.andThen(
+                Effect.promise(() => gate.promise),
+                inner.run(cmd, how),
+              )
+            : inner.run(cmd, how),
+      };
+      await run<unknown, unknown>(gated, first);
+      const refused = await run<{ _tag: string; failure?: unknown }, unknown>(
+        fakeShell(),
+        Effect.result<unknown, unknown, Repositories>(second),
+      );
+      expect(refused.failure).toBeInstanceOf(UpdateBusy);
+      gate.resolve();
+      // Let in again once the first is done.
+      await waitFor("the guard to be free", async () => {
+        const token = await run(fakeShell(), Effect.result(takeGuard()));
+        if (token._tag === "Success") await run(fakeShell(), releaseGuard(token.success));
+        return token._tag === "Success";
+      });
+    }
+  });
 });

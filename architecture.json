@@ -105,6 +105,7 @@
       ],
       "node": true,
       "runtime": {
+        "@corvi/android": "builds the Android app, and installs it on a connected phone (apps/android/src/build.ts)",
         "@corvi/web": "serves its built bundle (apps/web/dist)",
         "@corvi/cli-and-mcp": "puts its bin on the panes' PATH",
         "@corvi/desktop": "runs its installer (install.ts) to apply an update"

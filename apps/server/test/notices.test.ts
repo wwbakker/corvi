@@ -7,6 +7,7 @@ import type { LoggedEventDto, NoticeDto } from "@corvi/contracts/event-log";
 import { announce, type MissedNotice, notices, sendNotice, watchState } from "../src/capabilities/bus.ts";
 import { forgetDesk, isAtDesk, lastUse, reportUse } from "../src/capabilities/desk.ts";
 import { missedNotices, noticesFor, type WindowsNow } from "../src/event-log/server/missed.ts";
+import { recordEvent } from "../src/event-log/server/record.ts";
 import { appendEvent, eventsDirectory } from "../src/event-log/server/store.ts";
 import type { PresentedWindow } from "../src/terminals/server/index.ts";
 import { runEffect, testTempDir, useOwnChangeRoot, waitFor, withRuntimeConfig } from "./helpers.ts";
@@ -320,5 +321,14 @@ test("only what happened after the last id is missed, and an hour back at most",
     expect(await missedSince(30)).toEqual(["20 minutes ago", "5 minutes ago"]);
     expect(await missedSince(600)).toEqual(["50 minutes ago", "20 minutes ago", "5 minutes ago"]);
     expect(await missedSince(1)).toEqual([]);
+  });
+});
+
+test("an event that was recorded a moment ago is not missed, though it is still being written", async () => {
+  await withRuntimeConfig({ notifications: { "question.asked": "sound" } }, async () => {
+    const before = new Date(Date.now() - 1000);
+    for (let one = 1; one <= 5; one++) recordEvent({ kind: "question.asked", title: `just now ${one}` });
+    const missed = await runEffect(missedNotices(before));
+    expect(missed.map(({ notice: { label } }) => label)).toContain("just now 5");
   });
 });

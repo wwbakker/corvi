@@ -80,6 +80,12 @@ not told yet. A notice the bus announces is only sent sooner. The id of a messag
 told, so nothing is kept here for each device. While somebody uses a page (`capabilities/desk.ts`: pages report it to `/api/desk`),
 notices are held back; they follow once nobody did for two minutes.
 
+`src/app-update` updates the installed Corvi, and builds the Android app with it when a device is paired
+(`android.ts`, through `apps/android/src/build.ts`). `GET /api/android-app` offers that app and
+`/api/android-app/file` sends it, but only when it was built from the checkout this server runs, before it
+started: during an update the phone waits for the restart. A failed Android build does not fail the update.
+`run-guard.ts` lets one update or install run at a time.
+
 `src/voice` turns speech into text: `/api/voice/socket` hands the sound to the `whisper-stream` program and
 sends back the words so far (`@corvi/contracts/voice`). The program is the Rust crate in `whisper-stream`,
 which `bun run voice:setup` builds and puts in Corvi's data directory with a model. When it

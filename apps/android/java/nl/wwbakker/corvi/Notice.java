@@ -22,6 +22,8 @@ final class Notice {
     /** The channels: the server decides which notice sounds, and Android how. */
     private static final String SOUND = "sound", SILENT = "silent";
     static final String CONNECTION = "connection";
+    /** The tag of what is said about the app itself; one about a change has a line break in its tag. */
+    private static final String UPDATE = "update";
     /** The change a tapped notification opens. */
     static final String CHANGE = "change";
     private static final List<String> ABOUT_A_WINDOW = List.of("agent.input", "agent.done", "script.ended");
@@ -76,6 +78,24 @@ final class Notice {
         NotificationManager manager = manager(context);
         for (StatusBarNotification shown : manager.getActiveNotifications())
             if (shown.getTag() != null && shown.getTag().startsWith(change + "\n")) manager.cancel(shown.getTag(), shown.getId());
+    }
+
+    /** About the app itself. Silent: it can wait. */
+    static void showUpdate(Context context, String title, String text) {
+        makeChannels(context);
+        // About no change, which leads to the list of them.
+        Intent open = new Intent(context, MainActivity.class).putExtra(CHANGE, "").setData(Uri.parse("corvi://update"));
+        manager(context).notify(UPDATE, 0, new Notification.Builder(context, SILENT)
+            .setSmallIcon(R.drawable.notice)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE))
+            .setAutoCancel(true)
+            .build());
+    }
+
+    static void clearUpdate(Context context) {
+        manager(context).cancel(UPDATE, 0);
     }
 
     static void clearAll(Context context) {
