@@ -13,10 +13,8 @@
  * capability (a fast-forward exactly, never a merge), and the two Bun commands through the app's
  * shell, which is also the seam a test scripts them at.
  */
-import { realpath } from "node:fs/promises";
-import { resolve } from "node:path";
 import { errorDetail } from "../capabilities/effect/support.ts";
-import { Effect, Exit, Schedule, Schema, Semaphore } from "effect";
+import { Effect, Exit, Schedule, Schema } from "effect";
 
 import { AbsolutePath } from "@corvi/contracts/paths";
 import type { CliError } from "@corvi/contracts/errors";
@@ -44,7 +42,17 @@ import {
   type ExtensionDirs,
   type GlobalExtensionName,
 } from "./extensions.ts";
+import { buildAndroidApp, wantsAndroidApp, withdrawAndroidApp } from "./android.ts";
 import { readJournal, writeJournal, type UpdateJournalError, type UpdateJournalRecord } from "./journal.ts";
+import { canonical } from "./places.ts";
+import {
+  SERVER_STARTED_AT,
+  closeGuarded,
+  releaseGuard,
+  takeGuard,
+  type RunToken,
+  type UpdateBusy,
+} from "./run-guard.ts";
 
 /** Where the running app's checkout is, whether this run is the installed app's own, and — where
  * the platform installs the app as one bundle — which bundle that is. Read once at the
@@ -59,21 +67,14 @@ export type AppUpdateOptions = {
   /** Global agent extension directories, captured once at the composition root so operations
    * never read `process.env` directly. */
   readonly extensionDirs?: ExtensionDirs;
+  /** Where the Android app is left for phones to update from. Without it, an update does not build it. */
+  readonly androidDir?: string;
 };
 
 /** The update is refused right now; `reason` is what the dialog shows in place of the button. */
 export class UpdateRefused extends Schema.TaggedError<UpdateRefused>()("UpdateRefused", {
   reason: Schema.String,
 }) {}
-
-/** Another update is already running; a second one would race it for the tree and the journal. */
-export class UpdateBusy extends Schema.TaggedError<UpdateBusy>()("UpdateBusy", {
-  reason: Schema.String,
-}) {}
-
-/** When this process started: an update that finished before it cannot be one whose restart is
- * still pending — the journal keeps its record across restarts on purpose. */
-const SERVER_STARTED_AT = Date.now();
 
 /** The check's cadence, per the product decision: two hours. */
 const CHECK_INTERVAL_MS = 2 * 60 * 60 * 1000;
@@ -82,35 +83,9 @@ const CHECK_INTERVAL_MS = 2 * 60 * 60 * 1000;
 // this module because there is one checker per server; a fresh server announces what it finds.
 let announcedTip: string | undefined;
 let lastChecked: string | undefined;
-/** One run at a time, across requests: taken before anything reads or writes, and held until
- * the background run ends. The holder is a token, so a late release from a run that already let
- * go can never free the next run's guard. The lock makes a run's last journal write and its
- * release one step, so no start is refused for a run whose journal already reads finished. */
-let running: symbol | undefined;
-const guardLock = Semaphore.makeUnsafe(1);
-
-type RunToken = symbol;
-
-/** The guard for a new run, or undefined while another run holds it. */
-const takeGuard = (): Effect.Effect<RunToken | undefined> =>
-  guardLock.withPermit(
-    Effect.sync(() => {
-      if (running !== undefined) return undefined;
-      const token = Symbol("app-update run");
-      running = token;
-      return token;
-    }),
-  );
-
-/** Let go of the guard, if this token still holds it. */
-const releaseGuard = (token: RunToken): Effect.Effect<void> =>
-  Effect.sync(() => {
-    if (running === token) running = undefined;
-  });
-
 /** A run's last journal write — finished, or failed — and the release of its guard, together. */
 const closeRun = (token: RunToken, record: UpdateJournalRecord): Effect.Effect<void, UpdateJournalError> =>
-  guardLock.withPermit(writeJournal(record).pipe(Effect.ensuring(releaseGuard(token))));
+  closeGuarded(token, writeJournal(record));
 
 /** The forge's web home for a remote URL — `github.com/owner/repo` in any spelling git accepts.
  * Undefined for anything else: the app links to commits and compares where it can prove the page
@@ -139,38 +114,43 @@ export const comparePage = (remoteUrl: string | undefined, from: string, to: str
   return base === undefined ? undefined : `${base}/compare/${from}...${to}`;
 };
 
-type StepDef = { readonly id: string; readonly label: string };
+type StepDef = {
+  readonly id: string;
+  readonly label: string;
+  /** Corvi itself works without this one: when it fails, the journal says so and the run goes on. */
+  readonly optional?: true;
+};
+
+/** A step as the journal has it. */
+const stepIn = ({ id, label }: StepDef, state: OperationStepDto["state"]): OperationStepDto => ({
+  id,
+  label,
+  state,
+});
 
 const EXTENSIONS_STEP: StepDef = { id: "extensions", label: "update agent extensions" };
+/** Last, so that it holds up nothing else. */
+const ANDROID_STEP: StepDef = { id: "android", label: "build the Android app", optional: true };
+
+/** What a run does beside updating Corvi itself. */
+type Extras = { readonly extensions: boolean; readonly android: boolean };
 
 /** The update plan, in the order it runs, as the journal shows it. Every global agent extension
  * Corvi linked — working or dangling — is repointed at the updated checkout last: a link left in
  * a removed worktree is repaired, and every extension runs the code the app now runs. */
-const updateStepPlan = (includeExtensions: boolean): readonly StepDef[] => [
+const updateStepPlan = (extras: Extras): readonly StepDef[] => [
   { id: "pull", label: "pull the latest code" },
-  { id: "install", label: "install dependencies" },
-  { id: "reinstall", label: "rebuild and reinstall the app" },
-  ...(includeExtensions ? [EXTENSIONS_STEP] : []),
+  ...worktreeStepPlan(extras),
 ];
 
 /** The worktree-install plan: install dependencies, rebuild/reinstall the app, and optionally
  * repoint already-installed global agent extensions. Never runs `git pull`. */
-const worktreeStepPlan = (includeExtensions: boolean): readonly StepDef[] =>
-  includeExtensions
-    ? [
-        { id: "install", label: "install dependencies" },
-        { id: "reinstall", label: "rebuild and reinstall the app" },
-        EXTENSIONS_STEP,
-      ]
-    : [
-        { id: "install", label: "install dependencies" },
-        { id: "reinstall", label: "rebuild and reinstall the app" },
-      ];
-
-/** Canonical filesystem path for comparing worktree entries against the running root (resolves
- * symlinks like `/var` -> `/private/var` on macOS, falling back to `path.resolve`). */
-const canonical = (path: string): Effect.Effect<string> =>
-  Effect.promise(() => realpath(path).catch(() => resolve(path)));
+const worktreeStepPlan = ({ extensions, android }: Extras): readonly StepDef[] => [
+  { id: "install", label: "install dependencies" },
+  { id: "reinstall", label: "rebuild and reinstall the app" },
+  ...(extensions ? [EXTENSIONS_STEP] : []),
+  ...(android ? [ANDROID_STEP] : []),
+];
 
 /** How long the two Bun steps may take. The shared CLI bound is for a `git status`; a rebuild
  * downloads Electron after an upgrade and packs a 200 MB bundle, so it names its own. Ten
@@ -209,6 +189,8 @@ const runStep = (
           shOrThrow(installExtensionCommand(name, dirs), root, STEP_LIMITS),
         );
   }
+  if (id === ANDROID_STEP.id)
+    return options.androidDir === undefined ? Effect.void : buildAndroidApp(options.androidDir, root);
   return shOrThrow(reinstallCommand(options.bundle), root, STEP_LIMITS);
 };
 
@@ -475,7 +457,6 @@ export const startUpdate = (
 ): Effect.Effect<UpdateStart, UpdateRefused | UpdateBusy | UpdateJournalError, Repositories> =>
   Effect.gen(function* () {
     const token = yield* takeGuard();
-    if (token === undefined) return yield* new UpdateBusy({ reason: "an update is already running" });
     // An opening that fails has taken its last step: release at once, so a refusal costs the
     // next start nothing.
     const opened = yield* openUpdate(options).pipe(
@@ -511,7 +492,6 @@ export const startWorktreeInstall = (
 ): Effect.Effect<AppUpdateStatusDto, UpdateRefused | UpdateBusy | UpdateJournalError, Repositories> =>
   Effect.gen(function* () {
     const token = yield* takeGuard();
-    if (token === undefined) return yield* new UpdateBusy({ reason: "an update is already running" });
     const opened = yield* openWorktreeInstall(options, request).pipe(
       Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : releaseGuard(token))),
     );
@@ -561,7 +541,8 @@ const openWorktreeInstall = (
 
     const installed = yield* detectInstalledExtensions(options.extensionDirs);
     const includeExtensions = request.extensions === true && installed.length > 0;
-    const plan = worktreeStepPlan(includeExtensions);
+    const android = options.androidDir !== undefined && (yield* wantsAndroidApp(target.path));
+    const plan = worktreeStepPlan({ extensions: includeExtensions, android });
     const previous = yield* readJournal();
     const prevWorktreeCanonical =
       previous?.worktree !== undefined ? yield* canonical(previous.worktree) : undefined;
@@ -577,9 +558,7 @@ const openWorktreeInstall = (
     );
     const progress: UpdateJournalRecord = {
       startedAt: new Date().toISOString(),
-      steps: plan.map((step) =>
-        kept.has(step.id) ? { ...step, state: "done" as const } : { ...step, state: "waiting" as const },
-      ),
+      steps: plan.map((step) => stepIn(step, kept.has(step.id) ? "done" : "waiting")),
       worktree: target.path,
       extensions: includeExtensions,
     };
@@ -611,7 +590,6 @@ const openUpdate = (
   Effect.gen(function* () {
     const snapshot = yield* assess(options, true);
     const extensions = yield* detectInstalledExtensions(options.extensionDirs);
-    const plan = updateStepPlan(extensions.length > 0);
     lastChecked = new Date().toISOString();
     const previous = yield* readJournal();
     const continuing =
@@ -627,11 +605,13 @@ const openUpdate = (
             _tag: "AlreadyUpToDate" as const,
             status: statusFrom(snapshot, previous, lastChecked),
           },
-          plan,
+          plan: [],
           extensions,
         };
       if (snapshot.refusal !== undefined) return yield* new UpdateRefused({ reason: snapshot.refusal });
     }
+    const android = options.androidDir !== undefined && (yield* wantsAndroidApp(options.root));
+    const plan = updateStepPlan({ extensions: extensions.length > 0, android });
     const kept = new Set(
       continuing && previous !== null
         ? previous.steps.filter((step) => step.state === "done").map((step) => step.id)
@@ -639,9 +619,7 @@ const openUpdate = (
     );
     const progress: UpdateJournalRecord = {
       startedAt: new Date().toISOString(),
-      steps: plan.map((step) =>
-        kept.has(step.id) ? { ...step, state: "done" as const } : { ...step, state: "waiting" as const },
-      ),
+      steps: plan.map((step) => stepIn(step, kept.has(step.id) ? "done" : "waiting")),
     };
     yield* writeJournal(progress);
     return {
@@ -653,8 +631,9 @@ const openUpdate = (
 
 /** The run itself: every step the opening plan has not recorded as done, in order, journaled as
  * it goes. A failed step is recorded before the run stops, so a reload reads what happened
- * rather than a plan that is still "running" for ever. The record that ends the run, finished or
- * failed, is written together with the guard's release (`closeRun`). */
+ * rather than a plan that is still "running" for ever; after a failed optional one the run goes on.
+ * The record that ends the run, finished or failed, is written together with the guard's release
+ * (`closeRun`). */
 const runSteps = (
   options: AppUpdateOptions,
   token: RunToken,
@@ -668,21 +647,29 @@ const runSteps = (
     let progress = opened;
     for (const step of plan) {
       if (progress.steps.find((existing) => existing.id === step.id)?.state === "done") continue;
-      progress = withStep(progress, { ...step, state: "running" });
+      progress = withStep(progress, stepIn(step, "running"));
       yield* writeJournal(progress);
       const outcome = yield* Effect.result(runStep(options, root, step.id, extensions));
       if (outcome._tag === "Failure") {
         const message = errorDetail(outcome.failure, "the update failed");
+        progress = withStep(progress, { ...stepIn(step, "failed"), detail: message });
+        if (step.optional) {
+          yield* writeJournal(progress);
+          continue;
+        }
         progress = {
-          ...withStep(progress, { ...step, state: "failed", detail: message }),
+          ...progress,
           finishedAt: new Date().toISOString(),
           error: message,
         };
         yield* closeRun(token, progress);
         return yield* outcome.failure;
       }
-      progress = withStep(progress, { ...step, state: "done" });
+      progress = withStep(progress, stepIn(step, "done"));
       yield* writeJournal(progress);
     }
+    // What is there is an earlier version's app.
+    if (options.androidDir !== undefined && !plan.includes(ANDROID_STEP))
+      yield* withdrawAndroidApp(options.androidDir);
     yield* closeRun(token, { ...progress, finishedAt: new Date().toISOString() });
   });

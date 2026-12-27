@@ -11,6 +11,7 @@ import {
   WizardResponseSchema,
   WorkspacesResponseSchema,
 } from "@corvi/contracts/api";
+import { AndroidAppOfferSchema } from "@corvi/contracts/android-app";
 import { RedeemPairingCodeRequestSchema, RedeemPairingCodeResponseSchema } from "@corvi/contracts/devices";
 import { EventNameSchema } from "@corvi/contracts/events";
 import { NoticeSchema } from "@corvi/contracts/event-log";
@@ -47,6 +48,7 @@ const held: Record<string, Schema.Decoder<unknown>> = {
   WORKFLOWS: WizardResponseSchema,
   NEW_CHANGE: CreateChangeBodySchema,
   CREATED: ProvisionedChangeSchema,
+  OFFER: AndroidAppOfferSchema,
   VOICE_PARTIAL: VoiceMessageSchema,
   VOICE_DONE: VoiceMessageSchema,
   VOICE_ERROR: VoiceMessageSchema,

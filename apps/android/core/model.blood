@@ -109,6 +109,18 @@ pub enum Event {
     VoiceStarted(u32)
     /// What the server or the shell says of the recording of this number, as a `VoiceMessage`.
     VoiceSaid(u32, str)
+    /// The id of this app.
+    Installed(str)
+    /// The app the server has: an HTTP status (0: no word came back) and its body.
+    Offered(u32, str)
+    /// How much of the update is here, in percent, and its id.
+    UpdateProgress(u32, str)
+    /// The update of this id is here, and is what the server said it is.
+    UpdateReady(str)
+    /// Android has the update of this id; and whether it has a question about it for the user.
+    UpdateInstalling(bool, str)
+    /// Why the update did not go on; empty when the user did not want it after all.
+    UpdateFailed(str)
 }
 
 @derive(Eq, Show)
@@ -130,6 +142,12 @@ pub enum Command {
     Dictate(u32)
     StopDictating
     CancelDictating
+    ReadOffer
+    /// Fetch the offered app, as its JSON.
+    DownloadUpdate(str)
+    InstallUpdate
+    /// Throw away what was downloaded, or is being.
+    DropUpdate
 }
 
 @derive(Eq, Show)
@@ -163,6 +181,8 @@ pub enum Msg {
     StopDictating
     /// Stop without a text, or put away why there is none.
     CancelDictating
+    Update
+    InstallUpdate
 }
 
 pub struct Model {
@@ -204,6 +224,7 @@ pub struct Model {
     /// The change made last, while its page is open.
     setup: Setup = Setup {}
     voice: Voice = Voice {}
+    update: Update = Update {}
 }
 
 /// What a change's row says about its terminals and questions. As on the desktop, a change with
@@ -402,6 +423,7 @@ pub fn Model.leave_server(mut m: Model) {
     m.terminal = Terminal {}
     m.form = NewChange { number: m.form.number }
     m.setup = Setup {}
+    m.update = Update { installed: m.update.installed.clone() }
 }
 
 pub fn Model.store(mut m: Model, r: Resource, body: str) fails { std.json.Bad } {
@@ -526,6 +548,12 @@ priv fn Model.socket_event(mut m: Model, socket: u32, event: SocketEvent, mut ou
     }
 }
 
+/// Whether nothing is lost when Android stops the app now to replace it: the user looks at the list of
+/// changes, where nothing is recorded, and left no half of a new change. Out of sight the app is offline.
+pub fn Model.is_idle(m: Model) -> bool {
+    m.online && (m.screen is .Changes) && !m.form.is_begun()
+}
+
 /// A recording ends when the place its text goes to is left, whatever left it.
 priv fn Model.mind_voice(mut m: Model, mut out: Vec<Command>) {
     let is_used = m.voice.is_active() || (m.voice.phase is .Failed)
@@ -567,6 +595,7 @@ priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
             m.online = true
             m.problem = ""
             m.read_all(mut out)
+            out.push(.ReadOffer)
             if m.terminal.link is .Lost { m.attach(0, mut out) }
             if (m.screen is .NewChange) && !m.form.is_ready() { m.form.load(mut out) }
         }
@@ -581,6 +610,15 @@ priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
         .ChangeMade(status, body) => m.change_made(status, body, mut out)
         .VoiceStarted(number) => m.voice.started(number)
         .VoiceSaid(number, body) => m.voice.said(number, body)
+        .Installed(id) => m.update.installed = move id
+        .Offered(status, body) => m.update.offered(status, body, mut out)
+        .UpdateProgress(percent, id) => m.update.reached(.Downloading(percent), move id)
+        .UpdateReady(id) => {
+            m.update.reached(.Ready, move id)
+            if m.is_idle() && m.update.is_offered() { m.update.install(mut out) }
+        }
+        .UpdateInstalling(is_asked, id) => m.update.reached(if is_asked { .Asked } else { .Installing }, move id)
+        .UpdateFailed(reason) => m.update.failed(reason)
         .Socket(socket, socket_event) => m.socket_event(socket, socket_event, mut out)
         .News(name) => {
             if name == "changes" { m.read(.Changes, mut out) }
@@ -663,6 +701,8 @@ priv fn Model.pressed(mut m: Model, msg: Msg, mut out: Vec<Command>) {
         .Dictate(target) => m.voice.start(target, mut out)
         .StopDictating => m.voice.stop(mut out)
         .CancelDictating => m.voice.cancel(mut out)
+        .Update => m.update.start(mut out)
+        .InstallUpdate => m.update.install(mut out)
         .Back => match m.screen {
             .Terminal => {
                 m.leave_terminal(mut out)

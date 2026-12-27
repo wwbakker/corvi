@@ -26,6 +26,7 @@ import { makeSettingsApi, type SettingsApi } from "./settings.ts";
 import { makeSubagentsApi, type SubagentsApi } from "./subagents.ts";
 import { makeTailscaleApi, type TailscaleApi } from "./tailscale.ts";
 import { makeTerminalsApi, type TerminalsApi } from "./terminals.ts";
+import { makePhonesApi, type PhonesApi } from "./phones.ts";
 import { makeUpdateApi, type UpdateApi } from "./update.ts";
 import { makeWizardApi, type WizardApi } from "./wizard.ts";
 import { makeWorkflowApi, type WorkflowApi } from "./workflow.ts";
@@ -59,6 +60,7 @@ export interface CorviClient {
   readonly harnessProfiles: HarnessProfilesApi;
   readonly tailscale: TailscaleApi;
   readonly update: UpdateApi;
+  readonly phones: PhonesApi;
   readonly server: ServerApi;
 }
 
@@ -90,6 +92,7 @@ export const makeCorviClient = (options: ClientOptions): CorviClient => {
     harnessProfiles: makeHarnessProfilesApi(send),
     tailscale: makeTailscaleApi(send),
     update: makeUpdateApi(send),
+    phones: makePhonesApi(send),
     server: makeServerApi(send),
   };
 };

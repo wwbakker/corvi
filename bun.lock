@@ -52,7 +52,7 @@
     "apps/android": {
       "name": "@corvi/android",
       "version": "0.0.0",
-      "devDependencies": {
+      "dependencies": {
         "@corvi/contracts": "workspace:*",
         "effect": "catalog:",
       },

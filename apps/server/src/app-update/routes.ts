@@ -9,6 +9,7 @@
  */
 import { Effect } from "effect";
 
+import { InstallOnPhoneSchema } from "@corvi/contracts/android-app";
 import { InstallWorktreeRequestSchema } from "@corvi/contracts/api";
 import { BadRequestError, ConflictError, type CorviError } from "@corvi/contracts/errors";
 import { layer as repositoriesLayer } from "@corvi/repositories/node";
@@ -21,16 +22,25 @@ import {
   startWorktreeInstall,
   updateStatus,
   checkUpdate,
-  UpdateBusy,
   UpdateRefused,
   type AppUpdateOptions,
   type UpdateStart,
 } from "./update.ts";
+import {
+  PhoneUnavailable,
+  androidAppFile,
+  androidAppOffer,
+  installOnPhone,
+  phones,
+  type AndroidAppOptions,
+} from "./android.ts";
+import { UpdateBusy } from "./run-guard.ts";
 
 /** The one place an app-update refusal becomes an HTTP status: nothing to update is the caller's
  * business (400 with the reason the dialog shows), and a run already going is a conflict. */
 const asCorviError = (error: unknown): CorviError => {
-  if (error instanceof UpdateRefused) return new BadRequestError({ message: error.reason });
+  if (error instanceof UpdateRefused || error instanceof PhoneUnavailable)
+    return new BadRequestError({ message: error.reason });
   if (error instanceof UpdateBusy) return new ConflictError({ message: error.reason });
   return asCorviErrorBase(error);
 };
@@ -60,6 +70,39 @@ export const appUpdateRoutes = (options: AppUpdateOptions): ReturnType<typeof gu
             startWorktreeInstall(options, body),
           ),
           (status) => json(status, 202),
+        ),
+    },
+  });
+
+/** The Android app: what a paired phone updates itself with, and the first install over USB. A phone
+ * reaches these through the external listener, which asks for its device token. */
+export const androidAppRoutes = (options: AndroidAppOptions): ReturnType<typeof guard> =>
+  guard({
+    "/api/android-app": {
+      GET: () => respond(androidAppOffer(options), json),
+    },
+    "/api/android-app/file": {
+      GET: () =>
+        respond(
+          androidAppFile(options),
+          ({ body, size }) =>
+            new Response(body, {
+              headers: {
+                "content-type": "application/vnd.android.package-archive",
+                "content-length": String(size),
+                "cache-control": "no-store",
+              },
+            }),
+        ),
+    },
+    "/api/android-app/phones": {
+      GET: () => respond(phones(options), json),
+    },
+    "/api/android-app/install": {
+      POST: (req: Request) =>
+        respond(
+          Effect.flatMap(bodyAs(req, InstallOnPhoneSchema), (body) => installOnPhone(options, body)),
+          (install) => json(install, 202),
         ),
     },
   });

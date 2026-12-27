@@ -177,8 +177,10 @@ public final class NoticeService extends Service {
                         });
                         return;
                     }
-                    if (answer.isSuccessful()) follow(call, answer.body().source());
-                    else reason = "status " + answer.code();
+                    if (answer.isSuccessful()) {
+                        Updater.look(NoticeService.this, main, client, pairing);
+                        follow(call, answer.body().source());
+                    } else reason = "status " + answer.code();
                 } catch (IOException failure) {
                     reason = failure.toString();
                 }

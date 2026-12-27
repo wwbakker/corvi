@@ -6,7 +6,8 @@ The Corvi app for Android: a client of a Corvi server's external listener, reach
 It pairs as a device, like a browser on another machine does.
 
 - `core`: the app's rules, in Blood: the API it reads (`wire.blood`), its state and how it changes
-  (`model.blood`, with the new-change form in `new_change.blood` and dictation in `voice.blood`), and the
+  (`model.blood`, with the new-change form in `new_change.blood`, dictation in `voice.blood` and its own update in
+  `update.blood`), and the
   wire to the Java shell (`shell.blood`). It depends on nothing, so its tests
   run on any machine.
 - `app`: the screens (`view.blood`), the text fields (`fields.blood`), the terminal on screen
@@ -15,8 +16,10 @@ It pairs as a device, like a browser on another machine does.
 - `java`: the shell around it. `Shell` owns the network, with `TerminalLink` the terminal's socket and
   `Dictation` what is spoken, `TokenStore` the pairing, `TerminalInput` the
   keyboard while a terminal is open, `NoticeService` the connection for notifications (`Notice` is one,
-  `Notices` whether they are wanted and allowed), and `Recorder` one dictation.
-- `src/build.ts`: the build.
+  `Notices` whether they are wanted and allowed), `Recorder` one dictation, and `Updater` the download and
+  install of a new version of the app.
+- `src/build.ts`: the build, and everything else that needs the Android SDK. The server runs it for updates
+  and for the install over USB.
 
 ## Does not own
 
@@ -26,18 +29,21 @@ holds to the contracts. A new part of the API gets a sample.
 
 ## Entrypoints
 
-`bun apps/android/src/build.ts --install` builds a debug APK, puts it on the connected device and opens
-it. `blood test` in `core` tests the rules; `blood check` in `app` checks the screens.
+`bun apps/android/src/build.ts --install` builds the APK, puts it on the connected device and opens
+it; the head of the file lists the other flags. `blood test` in `core` tests the rules; `blood check` in `app` checks the screens.
 Every checkout signs with one key, `$XDG_DATA_HOME/corvi/android/debug.keystore` (`~/.local/share` by
 default): Android refuses an update signed with another.
 
-A debug build may also reach a server without TLS on the emulator's own computer (`10.0.2.2`).
+A build with `--debug` may also reach a server without TLS on the emulator's own computer (`10.0.2.2`).
 `bun run sandbox:server --agents working,done,input --remote` starts one, and prints the address and a pairing
 code. To check notifications there:
 
 - `adb shell dumpsys deviceidle force-idle` (after `dumpsys battery unplug`) puts the phone to sleep.
 - `adb shell dumpsys notification --noredact` prints what is shown.
 - The server holds notices back while its page is used, so look with the page closed.
+
+To check an update there, give the build and the sandbox an `XDG_DATA_HOME` of their own. Install one build,
+change a source file, build with `--debug --offer $XDG_DATA_HOME/corvi/android`, and start the sandbox after that.
 
 The emulator hears speech through its gRPC call `injectAudio`; start it with `-grpc <port>
 -grpc-use-token`, since without the token anyone on the network can control it.
@@ -47,8 +53,12 @@ The emulator hears speech through its gRPC call `injectAudio`; start it with `-g
 - The device token never enters Blood: Java adds it to each request. It is stored encrypted, is left out
   of backups, and is sent only to the address the user typed.
 - `core/model.blood` does no I/O. It answers an event with commands, and the shell carries them out.
-- The numbers in `core/shell.blood` and those in `Shell`, `TerminalLink` and `Dictation` are one protocol:
-  change both together.
+- The numbers in `core/shell.blood` and those in `Shell`, `TerminalLink`, `Dictation` and `Updater` are one
+  protocol: change both together.
+- The app's version name is a hash of its sources (`src/inputs.ts`), and the version code never changes. Another
+  name than the server offers means an update, also to an older one. A source file that is left out of the hash changes the
+  app without an update.
+- An update is installed only when every byte is what the server promised, and only when the user asks.
 - News from the server says what changed, not how. The app reads that again, and reads everything when
   the connection comes back.
 - `Shell`'s network is open only while the app can be seen. That also leaves a terminal to the computer

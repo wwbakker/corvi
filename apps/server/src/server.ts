@@ -1,7 +1,7 @@
 import { Effect, Exit, Schedule, Scope } from "effect";
 import { randomUUID } from "node:crypto";
 import { envNumber } from "./capabilities/effect/support.ts";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { createCache } from "./capabilities/cache.ts";
 import {
   createRuntime,
@@ -60,7 +60,7 @@ import { terminalsRoutes } from "./terminals/routes.ts";
 import { voiceRoutes } from "./voice/routes.ts";
 import { closeVoice, isVoiceSocket, voiceSockets, type VoiceSocket } from "./voice/server/socket.ts";
 import { workspaceRoutes } from "./workspace/routes.ts";
-import { appUpdateRoutes } from "./app-update/routes.ts";
+import { androidAppRoutes, appUpdateRoutes } from "./app-update/routes.ts";
 import { defaultExtensionDirs } from "@corvi/agents/node";
 import { HARNESSES } from "./harnesses/registry.ts";
 import { closeInterruptedUpdate, updateChecksLoop, type AppUpdateOptions } from "./app-update/update.ts";
@@ -70,7 +70,7 @@ import { loadSnapshots } from "@corvi/terminals/node/snapshots";
 import { putCliOnPath } from "./capabilities/env.ts";
 import { deskRoutes } from "./capabilities/desk.ts";
 import { commandAvailable } from "./capabilities/os.ts";
-import { ID, env } from "@corvi/configuration/node";
+import { ID, dataDir, env } from "@corvi/configuration/node";
 import { reportGlobalFolders } from "./config-files/server/globalFolders.ts";
 import { MIGRATIONS } from "./migrations/list.ts";
 import { installedPlaces, runMigrations } from "./migrations/run.ts";
@@ -128,20 +128,23 @@ const envMs = (name: string, fallback: number): number => envNumber(env(name), f
 const appBundle = process.env[env("APP_BUNDLE")]?.trim();
 // Corvi's global agent extensions (the plugin links of the harnesses that have one), read once here.
 const extensionDirs = defaultExtensionDirs(HARNESSES.globalExtensions);
-const appUpdate: AppUpdateOptions = {
+const appUpdate = {
   root: resolve("."),
   app: process.env[env("APP_KIND")] === "app",
   extensionDirs,
+  // Beside the key it is signed with, which every checkout shares (apps/android/src/build.ts).
+  androidDir: join(dataDir(), "android"),
   // The window says where the app it serves is installed, so the update can replace that bundle
   // in place rather than quit the app it is running in (apps/server/src/app-update/update.ts).
   ...(appBundle ? { bundle: appBundle } : {}),
-};
+} satisfies AppUpdateOptions;
 // One table per domain, each guarded as it is defined; composed here, where the server is. The
 // external listener serves the same table, so a route is never implemented twice.
 const routes: Record<string, unknown> = {
   ...appRootRoutes,
   ...identityRoutes,
   ...appUpdateRoutes(appUpdate),
+  ...androidAppRoutes(appUpdate),
   ...scriptsAndPromptsRoutes,
   ...changeRoutes,
   ...changeWorkflowRoutes,

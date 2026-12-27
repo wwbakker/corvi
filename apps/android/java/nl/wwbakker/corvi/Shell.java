@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -48,12 +49,12 @@ import okio.ByteString;
  * {@code epoch} changes whenever the pairing does: what an earlier pairing's request brings is dropped.
  */
 final class Shell implements TerminalInput.Receiver {
-    /** The other events are `TerminalLink`'s and `Dictation`'s. */
+    /** The other events are `TerminalLink`'s, `Dictation`'s and `Updater`'s. */
     private static final int PAIRED = 1, UNPAIRED = 2, ONLINE = 3, OFFLINE = 4, NEWS = 5, ANSWERED = 6, PAIR_FAILED = 7,
-        TYPED = 12, KEY = 13, PASTED = 14, NOTICES = 15, OPENED = 16;
+        TYPED = 12, KEY = 13, PASTED = 14, NOTICES = 15, OPENED = 16, INSTALLED = 19;
     private static final int PAIR = 1, READ = 2, FORGET = 3, ATTACH = 4, DETACH = 5, SEND_FRAME = 6, SEND_INPUT = 7, KEYBOARD = 8,
         COPY = 9, PASTE = 10, POST = 11, CONSUMED = 12, VIEWING = 13, SET_NOTICES = 14, DICTATE = 15, STOP_DICTATING = 16,
-        CANCEL_DICTATING = 17;
+        CANCEL_DICTATING = 17, DOWNLOAD_UPDATE = 18, INSTALL_UPDATE = 19, DROP_UPDATE = 20;
 
     private static final MediaType JSON = MediaType.get("application/json");
     private static final long[] RETRY_MS = {500, 1000, 2000, 5000, 10_000};
@@ -99,6 +100,7 @@ final class Shell implements TerminalInput.Receiver {
     private String toOpen;
     private final TerminalLink terminal;
     private final Dictation dictation;
+    private final Updater updater;
     /** Whether the keyboard is the terminal's. */
     private boolean terminalHasKeys;
     private boolean visible;
@@ -115,6 +117,7 @@ final class Shell implements TerminalInput.Receiver {
         // A refusal of either socket is the server's, of this phone.
         terminal = new TerminalLink(main, sockets, this::tellNumbered, this::refused);
         dictation = new Dictation(context, main, sockets, this::tellNumbered, this::refused);
+        updater = new Updater(context, main, client, this::tell, this::refused);
     }
 
     void attach(Activity shown, BloodView attached, TerminalInput keyboard) {
@@ -130,8 +133,10 @@ final class Shell implements TerminalInput.Receiver {
                 if (terminalHasKeys && input != null) input.requestFocus();
             });
         });
+        tell(INSTALLED, Updater.installedId(context));
         if (pairing == null) tell(UNPAIRED, "");
         else tell(PAIRED, pairing.address);
+        updater.tellAgain();
         tellNotices();
         if (toOpen != null) tell(OPENED, toOpen);
         toOpen = null;
@@ -159,6 +164,7 @@ final class Shell implements TerminalInput.Receiver {
             dictation.fail("The recording stopped, because the app was put away.");
         } else {
             if (!viewing.isEmpty()) Notice.clear(context, viewing);
+            Notice.clearUpdate(context);
         }
         restart();
     }
@@ -181,6 +187,10 @@ final class Shell implements TerminalInput.Receiver {
         else if (command == DICTATE) dictation.begin(ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getInt(), activity, visible ? pairing : null);
         else if (command == STOP_DICTATING) dictation.stop();
         else if (command == CANCEL_DICTATING) dictation.cancel();
+        else if (command == DOWNLOAD_UPDATE) {
+            if (pairing != null) updater.download(pairing, new String(data, StandardCharsets.UTF_8));
+        } else if (command == INSTALL_UPDATE) updater.install(visible ? activity : null);
+        else if (command == DROP_UPDATE) updater.cancel();
     }
 
     private void tell(int event, String text) {
@@ -249,6 +259,7 @@ final class Shell implements TerminalInput.Receiver {
         epoch++;
         pairing = made;
         NoticeService.forget(context);
+        updater.cancel();
         tell(PAIRED, made.address);
         restart();
         setNotices(true, false);
@@ -260,6 +271,7 @@ final class Shell implements TerminalInput.Receiver {
         pairing = null;
         terminal.close();
         dictation.cancel();
+        updater.cancel();
         restart();
         NoticeService.update(context);
         Notice.clearAll(context);
@@ -268,7 +280,11 @@ final class Shell implements TerminalInput.Receiver {
 
     /** The server refused the token, of notifications, a terminal or a recording. */
     void refused(TokenStore.Pairing asked) {
-        if (pairing != null && pairing.token.equals(asked.token)) forget(REVOKED);
+        if (isPaired(asked)) forget(REVOKED);
+    }
+
+    boolean isPaired(TokenStore.Pairing asked) {
+        return pairing != null && pairing.token.equals(asked.token);
     }
 
     // Notifications.
@@ -301,6 +317,15 @@ final class Shell implements TerminalInput.Receiver {
     /** What the user is looking at needs no notification. */
     boolean isShowing(String change) {
         return visible && !change.isEmpty() && change.equals(viewing);
+    }
+
+    boolean isVisible() {
+        return visible;
+    }
+
+    /** What Android says of an update of this app. */
+    void installed(Intent outcome) {
+        updater.outcome(outcome, visible ? activity : null);
     }
 
     /** What the user answered to one of Android's questions. */

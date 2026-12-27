@@ -1,0 +1,82 @@
+/// The app's own update: the server offers the app that belongs to it, and another one than this is an
+/// update, older or newer.
+namespace corvi
+
+@derive(Copy, Eq, Show)
+pub enum UpdateStep {
+    /// Nothing is under way.
+    Waiting
+    /// How much of it is here, in percent.
+    Downloading(u32)
+    Ready
+    /// Android has it. It stops the app when it is done.
+    Installing
+    /// Android has it, and a question for the user, who may have lost sight of it.
+    Asked
+}
+
+pub struct Update {
+    /// The id of this app; empty until the shell said.
+    installed: str = ""
+    offer: Option<AndroidApp> = .None
+    /// The id of the app the step is about.
+    taken: str = ""
+    step: UpdateStep = .Waiting
+    /// Why it did not go on.
+    problem: str = ""
+}
+
+/// Whether there is anything to tell the user.
+pub fn Update.is_shown(u: Update) -> bool {
+    if !(u.step is .Waiting) { return true }
+    let .Some(app) = u.offer else { return false }
+    !u.installed.is_empty() && app.id != u.installed
+}
+
+/// A server from before it offered the app answers 404. That is no offer, and nothing to complain about.
+fn Update.offered(mut u: Update, status: u32, body: str, mut out: Vec<Command>) {
+    if status != 200 && status != 404 { return }
+    u.offer = .None
+    if status == 200 {
+        try { u.offer = std.json.decode<AndroidAppOffer>(body)?.offer } catch { std.json.Bad { .. } => return }
+    }
+    // What is not Android's yet, and no longer the server's.
+    if ((u.step is .Downloading(_)) || (u.step is .Ready)) && !u.is_offered() {
+        u.step = .Waiting
+        out.push(.DropUpdate)
+    }
+}
+
+/// Whether the app the step is about is the one the server has.
+fn Update.is_offered(u: Update) -> bool {
+    let .Some(app) = u.offer else { return false }
+    app.id == u.taken
+}
+
+/// How far the shell is, and with which app. It says so again to a screen that was made again.
+fn Update.reached(mut u: Update, step: UpdateStep, move id: str) {
+    u.step = step
+    u.taken = move id
+}
+
+fn Update.start(mut u: Update, mut out: Vec<Command>) {
+    if !(u.step is .Waiting) || !u.is_shown() { return }
+    let .Some(app) = u.offer else { return }
+    u.taken = app.id.clone()
+    u.step = .Downloading(0)
+    u.problem = ""
+    out.push(.DownloadUpdate(std.json.encode(app)))
+}
+
+/// Install what was downloaded, or bring back the question Android asks about it.
+fn Update.install(mut u: Update, mut out: Vec<Command>) {
+    if !(u.step is .Ready) && !(u.step is .Asked) { return }
+    if u.step is .Ready { u.step = .Installing }
+    out.push(.InstallUpdate)
+}
+
+/// An empty reason is the user's own no.
+fn Update.failed(mut u: Update, reason: str) {
+    u.step = .Waiting
+    u.problem = reason.clone()
+}

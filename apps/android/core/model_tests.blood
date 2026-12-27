@@ -31,7 +31,7 @@ test "coming online reads everything" {
     assert out.is_empty()
     assert m.screen is .Changes
     receive(mut m, .Online, mut out)
-    assert out == [Command.Read(.Changes), Command.Read(.Terminals), Command.Read(.Questions)]
+    assert out == [Command.Read(.Changes), Command.Read(.Terminals), Command.Read(.Questions), Command.ReadOffer]
 }
 
 test "the list leaves out finished changes and keeps the desktop's order" {
@@ -84,7 +84,7 @@ test "a read the network lost is not retried in a loop, and coming online reads 
     let _ = got(mut m, .Terminals, 0, "")
     let _ = got(mut m, .Questions, 0, "")
     receive(mut m, .Online, mut out)
-    assert out.len() == 3
+    assert out.len() == 4
 }
 
 test "an answer the app cannot read keeps the list and says so" {

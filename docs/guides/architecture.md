@@ -213,6 +213,7 @@ flowchart LR
   integration_tests --> server
   desktop -. "the Linux launcher runs bin/corvi" .-> cli_and_mcp
   desktop -. "starts the server process (apps/server/src/server.ts)" .-> server
+  server -. "builds the Android app, and installs it on a connected phone (apps/android/src/build.ts)" .-> android
   server -. "puts its bin on the panes' PATH" .-> cli_and_mcp
   server -. "runs its installer (install.ts) to apply an update" .-> desktop
   server -. "serves its built bundle (apps/web/dist)" .-> web

@@ -94,6 +94,18 @@ pub struct PairRequest {
     code: str
 }
 
+/// The app the server's computer built for its phones.
+@derive(std.Json)
+pub struct AndroidApp {
+    /// What it was built from: this app knows its own.
+    id: str
+    sha256: str
+    size: u64
+}
+
+@derive(std.Json)
+pub struct AndroidAppOffer { offer: Option<AndroidApp> }
+
 @derive(std.Json)
 pub struct Workspace {
     id: str
