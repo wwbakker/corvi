@@ -1,0 +1,33 @@
+namespace terminal_host
+
+test "a terminal's foreground group names its job" {
+    // At a prompt it is the shell's own.
+    assert Jobs.parse("  100   100   100 /bin/zsh").job_of(100) == .Some("zsh")
+    let busy = Jobs.parse("  100   100   101 /bin/zsh\n  101   101   101 /usr/bin/sleep\n")
+    assert busy.job_of(100) == .Some("sleep")
+    // A process without a terminal has none.
+    assert Jobs.parse("  200   200     0 /usr/bin/other").job_of(200) is .None
+    assert Jobs.parse("  200   200    -1 /usr/bin/other").job_of(200) is .None
+}
+
+test "a pipeline is called by its leader, and a group without one by a member" {
+    let jobs = Jobs.parse("  1 1 300 sh\n  301   300   300 /usr/bin/head\n  300   300   300 /usr/bin/grep\n  302   300   300 /usr/bin/wc\n  2 2 402 sh\n  400   402   400 /bin/zsh\n")
+    assert jobs.job_of(1) == .Some("grep")
+    assert jobs.job_of(2) == .Some("zsh")
+}
+
+test "a name can have spaces, and one a program gave itself is used" {
+    let jobs = Jobs.parse("  500   500   500 /Applications/Corvi Helper.app/Contents/MacOS/Corvi Helper\n  300   300   300 pi\n")
+    assert jobs.job_of(500) == .Some("Corvi Helper")
+    assert jobs.job_of(300) == .Some("pi")
+    assert Jobs.parse(joined(["1 1 1 ", std.text.repeat("é", 90)])).job_of(1) == .Some(std.text.repeat("é", JOB_NAME_CAP))
+}
+
+@tag("seeded")
+test "no listing is too strange" (seed: u64, mut t: std.Tape) {
+    let words = ["1", " ", "\n", "-", "99999999999999999999999", "/", "é", "sh", "\t"]
+    let listing = ""
+    for _ in 0..t.pick(20) { listing.push(words[t.pick(words.len())]) }
+    let job = Jobs.parse(listing).job_of(1) ?? "sh"
+    assert !job.is_empty() && std.text.char_count(job) <= JOB_NAME_CAP
+}

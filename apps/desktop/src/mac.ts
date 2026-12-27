@@ -94,7 +94,7 @@ async function icon(into: string): Promise<string | null> {
   return made.code === 0 ? icns : null;
 }
 
-/** The bundle's executable. The app's server and terminal host run on it as well, so it identifies
+/** The bundle's executable. The app's server runs on it as well, so it identifies
  * a family of processes rather than the app (see `app-process.ts`). */
 const executableOf = (bundle: string): string => join(bundle, "Contents", "MacOS", nameOf(bundle));
 
@@ -111,9 +111,9 @@ async function appPids(bundle: string): Promise<number[]> {
   });
 }
 
-/** Whether the app is running, without asking macOS for permission to look. A server or a terminal
- * host that outlived the last window shares the executable but is not a running app, and must not
- * make one look running. */
+/** Whether the app is running, without asking macOS for permission to look. A server that
+ * outlived the last window shares the executable but is not a running app, and must not make one
+ * look running. */
 async function running(bundle: string): Promise<boolean> {
   return (await appPids(bundle)).length > 0;
 }
@@ -123,9 +123,9 @@ async function running(bundle: string): Promise<boolean> {
  * than leaving it orphaned. Addressed by path, not by bundle identifier — a sandbox copy carries
  * another identifier, and `tell application id` goes to whichever bundle the system resolves.
  *
- * The fallback signals the app's own pids only. Its server and the terminal host share the bundle's
- * executable, and the host is meant to outlive the app: matching that path killed every terminal
- * the user had on each reinstall.
+ * The fallback signals the app's own pids only. Its server shares the bundle's executable, and so
+ * does a terminal host from before it was a program of its own, which is meant to outlive the app:
+ * matching that path killed every terminal the user had on each reinstall.
  */
 async function quit(bundle: string): Promise<void> {
   await sh(["osascript", "-e", `tell application ${JSON.stringify(bundle)} to quit`]);

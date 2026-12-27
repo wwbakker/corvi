@@ -1,0 +1,136 @@
+namespace terminal_host
+
+@derive(Copy)
+pub struct Exit { pub code: u64, pub signal: u64 }
+
+/// What a session is, whether or not its program still runs.
+pub struct Record {
+    pub id: str
+    /// Counts the sessions that had this id.
+    pub incarnation: u64
+    pub cwd: str
+    /// 0 when the program could not be started.
+    pub pid: u64 = 0
+    pub created_at: str
+    pub metadata: Option<Vec<(str, str)>>
+    pub ring: Ring
+    /// The clients that get its output, by serial.
+    pub subscribers: Vec<u64> = []
+    pub names: Names = Names {}
+}
+
+/// One whose program runs, or has just ended.
+pub linear struct Live {
+    /// Never used again, unlike an id.
+    pub serial: u64
+    pub record: Record
+    pub pty: pty.Pty
+    /// Waits for the end of the program.
+    pub waiter: std.sys.Thread<()>
+    /// Once the program has ended: how long its output is still waited for.
+    pub ends_at: Option<u64> = .None
+    pub statuses: StatusReader = StatusReader {}
+    pub names_said: NameReader = NameReader {}
+    pub status: Option<Status> = .None
+    pub status_at: str = ""
+    /// Typed, and not yet taken by the program.
+    pub typed: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// Nothing holds the other end of its terminal any more.
+    pub is_silent: bool = false
+    /// What the poller watches its terminal for.
+    pub watched: std.sys.Interest = std.sys.Interest.empty()
+}
+
+/// One whose program has ended, kept so that a later attach learns how.
+pub struct Ended { pub record: Record, pub exit: Exit, pub at: str }
+
+/// The descriptor of its terminal. It stays the session's.
+pub fn Live.terminal(live: Live) -> i32 { pty.Pty.wait_handle(live.pty).as_raw_fd() ?? -1 }
+
+/// Read what is there, once, onto the end of `into`. Answers whether there was anything.
+pub fn Live.read(mut live: Live, mut into: std.bytes.Bytes) -> bool needs { pty.PtySys, std.os.Libc } {
+    if live.is_silent { return false }
+    match try pty.Pty.read_some(mut live.pty, mut into) {
+        .Ok(count) => {
+            live.is_silent = count == 0
+            count > 0
+        }
+        .Err(error) => {
+            live.is_silent = error.kind != .WouldBlock
+            false
+        }
+    }
+}
+
+/// Give the program what was typed, as far as it takes it now. The rest waits: a program that does not read must not
+/// hold up the others.
+pub fn Live.give_typed(mut live: Live) needs { pty.PtySys, std.os.Libc } {
+    while live.typed.len() > 0 {
+        match try pty.Pty.write_some(mut live.pty, live.typed.view_of()) {
+            .Ok(count) => { live.typed.consume(count) }
+            .Err(error) => {
+                if error.kind != .WouldBlock { live.typed.clear() }
+                return
+            }
+        }
+    }
+}
+
+/// Tell the program that its terminal closes. Only the program: what it started is its own to end.
+pub fn Live.hang_up(live: Live) needs { std.sys.Process } {
+    // Its pid is its own until it is reaped, which is after `ends_at` is set.
+    if live.ends_at is .None { let _ = try std.sys.Process.kill(live.record.pid, std.os.SIGHUP) }
+}
+
+/// What `session.list` says of it.
+pub fn Live.put(live: Live, mut out: std.bytes.Bytes, job: Option<str>) {
+    live.record.put_head(mut out, true)
+    if live.status is .Some(status) {
+        put_key(mut out, "status")
+        out.push_byte(0x7b)
+        put_text(mut out, "state", if status.state == .Working { "working" } else { "waiting" })
+        if status.reason is .Some(reason) { put_text(mut out, "reason", if reason == .Done { "done" } else { "input" }) }
+        put_some(mut out, "name", status.name)
+        put_some(mut out, "message", status.message)
+        put_some(mut out, "sessionName", status.session_name)
+        put_text(mut out, "at", live.status_at)
+        out.push_byte(0x7d)
+    }
+    put_some(mut out, "job", job)
+    live.record.put_tail(mut out)
+}
+
+pub fn Ended.put(ended: Ended, mut out: std.bytes.Bytes) {
+    ended.record.put_head(mut out, false)
+    put_exit(mut out, ended.exit)
+    put_text(mut out, "exitedAt", ended.at)
+    ended.record.put_tail(mut out)
+}
+
+pub fn put_exit(mut out: std.bytes.Bytes, exit: Exit) {
+    put_number(mut out, "exitCode", exit.code)
+    put_number(mut out, "signal", exit.signal)
+}
+
+fn Record.put_head(record: Record, mut out: std.bytes.Bytes, is_alive: bool) {
+    out.push_byte(0x7b)
+    put_text(mut out, "id", record.id)
+    put_number(mut out, "incarnation", record.incarnation)
+    put_text(mut out, "cwd", record.cwd)
+    put_number(mut out, "pid", record.pid)
+    put_text(mut out, "createdAt", record.created_at)
+    put_flag(mut out, "alive", is_alive)
+    put_number(mut out, "lastSeq", record.ring.end)
+}
+
+fn Record.put_tail(record: Record, mut out: std.bytes.Bytes) {
+    put_some(mut out, "title", record.names.title)
+    put_some(mut out, "workingDirectory", record.names.directory)
+    if record.metadata is .Some(metadata) {
+        put_key(mut out, "metadata")
+        out.push_byte(0x7b)
+        for (name, value) in metadata { put_text(mut out, name, value) }
+        out.push_byte(0x7d)
+    }
+    out.push_byte(0x7d)
+}

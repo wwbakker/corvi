@@ -44,18 +44,6 @@ import { changeOwner, orchestratorOwner, ownerKey, type OwnerKey } from "../src/
  * The state dir is this file's own (helpers.ts); no process outside it is touched.
  */
 const dir = await testTempDir("registry");
-// The env this file mutates, saved so a co-located test file does not inherit it (bun runs the
-// files of a run in one process).
-const savedEnv = {
-  CORVI_HOST_RUNTIME: process.env.CORVI_HOST_RUNTIME,
-};
-const restoreEnv = (): void => {
-  for (const [key, value] of Object.entries(savedEnv)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
-  }
-};
-process.env.CORVI_HOST_RUNTIME = "node";
 const changeId = "REG-IO";
 /** A change's key in the registry. */
 const keyOf = (id: string): OwnerKey => ownerKey(changeOwner(id));
@@ -65,7 +53,6 @@ afterAll(async () => {
   await stopHostTerminals(changeOwner(changeId));
   await closeHostClient();
   await rm(dir, { recursive: true, force: true });
-  restoreEnv();
 });
 
 test("a new window opens where the active shell is, not where it was opened", async () => {

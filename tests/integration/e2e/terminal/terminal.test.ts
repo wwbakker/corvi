@@ -381,17 +381,11 @@ const hostSessionsOf = async (change: string): Promise<string[]> => {
     socket: join(tmp, "state", "corvi", "host.sock"),
     checkout: process.cwd(),
     buildId: hostBuildId(),
-    runtime: "node",
   });
   const live = (await host.client.list()).filter((entry) => entry.metadata?.change === change && entry.alive);
   host.client.close();
   return live.map((entry) => entry.id);
 };
-
-test("a Bun server says it has no terminal rather than opening a silent socket", async () => {
-  const { terminalUnavailable } = await import("@corvi/terminals/node/session");
-  expect(terminalUnavailable()).toContain("needs Node");
-});
 
 test.skipIf(!usable)(
   "a refused named-pane upgrade does not take the server down",
@@ -472,7 +466,6 @@ test.skipIf(!usable)(
       socket: join(tmp, "state", "corvi", "host.sock"),
       checkout: process.cwd(),
       buildId: hostBuildId(),
-      runtime: "node",
     });
     const replay = await host.client.attach(pane, 0);
     expect(replay.truncated).toBe(true);

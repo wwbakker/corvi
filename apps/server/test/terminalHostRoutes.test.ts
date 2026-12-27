@@ -55,7 +55,6 @@ const stopHost = async (): Promise<void> => {
     socket: hostSocket(),
     checkout: process.cwd(),
     buildId: "test",
-    runtime: "node",
   });
   await client.shutdown().catch(() => undefined);
   client.close();
@@ -73,7 +72,6 @@ test("describes a host from another checkout, and leaves it alone", async () => 
     checkout: other,
     // The build id the server itself runs, so the only difference is the checkout.
     buildId: hostBuildId(),
-    runtime: "node",
   });
   host = started.client;
   pid = (await host.info()).pid;
@@ -97,7 +95,6 @@ test("an update never ends a shell: another build is reported, not replaced", as
     socket: hostSocket(),
     checkout: process.cwd(),
     buildId: "oldercode",
-    runtime: "node",
   });
   host = older.client;
   pid = (await host.info()).pid;

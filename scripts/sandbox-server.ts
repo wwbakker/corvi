@@ -441,6 +441,7 @@ const main = async (): Promise<void> => {
     const dist = join(root, "web-dist");
     say(`sandbox:server: building the page bundle into ${dist}`);
     await run(["bun", "apps/web/src/node/build.ts", "--out", dist]);
+    await run(["bun", "run", "build:host"]);
     if (args.seed !== undefined) {
       // The default workspace's folder, as `serverEnv` places the configuration under the root.
       const workspace = join(root, "workspaces", "default");

@@ -51,7 +51,7 @@ Comments and tests are evidence of behavior; they do not override these guides.
 
 ## Verification
 
-A fresh checkout or worktree needs `bun run setup` first. Then, from the repository root:
+A fresh checkout or worktree needs `bun run setup` first, and Clang for the terminal host. Then, from the repository root:
 
 ```sh
 bun run typecheck

@@ -25,7 +25,7 @@ import {
   storeAttachment,
   terminalSocketPath,
 } from "./server/index.ts";
-import { terminalUnavailable } from "@corvi/terminals/node/session";
+import { terminalUnavailable } from "@corvi/terminals/node/host-connection";
 import { openSession } from "./server/window-session.ts";
 import { type TerminalSocket, type TerminalSession } from "@corvi/terminals/node/terminal-socket";
 import { applyStatus } from "./server/status.ts";
@@ -194,7 +194,7 @@ export const terminalsRoutes = guard({
               message: "this change is completed: its terminal is gone",
             });
           }
-          // The reason a terminal cannot start (the wrong runtime) is an answer to this
+          // The reason a terminal cannot start (its host is not built) is an answer to this
           // question, so the pane can say it instead of opening a socket that never comes up.
           const unavailable = terminalUnavailable();
           if (unavailable) return json({ error: unavailable }, 500);

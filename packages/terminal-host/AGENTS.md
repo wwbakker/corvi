@@ -5,14 +5,16 @@
 The process that owns the ptys and outlives the server, its wire protocol, and the server's end of its
 socket. It knows session ids, never windows, changes or agents.
 
-- `./protocol`: the wire protocol and the pure parsing of a request.
-- `src/node/host/`: the host process (`main.ts`, run under Node by path; Bun never delivers pty
-  output). Everything it imports is its identity: `hostBuildId` hashes `host/main.ts`'s import
-  closure, so keep the server's side out of what the host imports.
+- `host/`: the host, a [Blood](../../docs/principles/decisions/terminal-host-in-blood.decision.md) package.
+  `host.blood` is the loop and the sessions; `request`, `osc`, `jobs` and `ring` are rules without I/O, each
+  with its `*_tests.blood`. What is in it is its identity: `hostBuildId` hashes all but the tests.
+- `src/node/build.ts`: `bun run build:host` puts the program in `out/<build id>/`, and `bun run test:host`
+  runs its checks, lints and tests. It finds or fetches the compiler.
+- `./protocol`: the wire protocol's types. The host has its own reading of them (`request.blood`,
+  `session.blood`): change both.
 - `./node/host-client`, `./node/host-identity`: the server's end of the socket (start or adopt,
   drive) and what a host is.
-- `./node/env`: the environment a session starts with. `./node`: the OSC parsers the host reads
-  status, title and directory with.
+- `./node/env`: a number from the environment.
 
 ## Does not own
 
@@ -21,7 +23,11 @@ windows, agent status, delivery (`apps/server/src/terminals`).
 
 ## Invariants
 
-- No dependency on another workspace package: the host runs from source by itself.
+- No dependency on another workspace package.
+- A trap (an index out of range, an overflow, a slice through a character) ends the host and every shell in
+  it. Check what a client or a program says before it is an index or in a sum.
+- The loop never blocks: input waits in a queue per session, output in one per client, and what takes time
+  gets a thread.
 - A host that differs from the one a server would start is reported, never replaced
   ([terminal host](../../docs/principles/decisions/terminal-host.decision.md)).
 - A running host may be older than the server. `HOST_ENTRIES` keeps every path one was ever started
@@ -30,4 +36,6 @@ windows, agent status, delivery (`apps/server/src/terminals`).
 
 ## Verification
 
-`test/host.test.ts` runs a real host under Node, in its own temp state directory.
+`test/host.test.ts` runs real hosts, each in its own temp state directory; `test/host-code.test.ts` runs
+`bun run test:host`. A host's own messages are in `<socket>.log`. For Blood itself: `blood guide`, and
+`blood show <name>` for the standard library.

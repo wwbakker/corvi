@@ -501,7 +501,6 @@ test.skipIf(!usable)(
       socket: join(tmp, "state", "corvi", "host.sock"),
       checkout: process.cwd(),
       buildId: hostBuildId(),
-      runtime: "node",
     });
     const incarnation = (await client.list()).find((entry) => entry.id === live!.id)?.incarnation;
     client.close();

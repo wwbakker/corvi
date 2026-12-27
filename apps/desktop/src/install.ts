@@ -72,7 +72,7 @@ async function ensureElectron(): Promise<void> {
 /**
  * The app is only as good as its page, and the page is built ahead of time: a bundle that
  * cannot resolve `react` never gets written, and an app whose page was never built serves
- * nothing. Build it here instead, where the errors print. A fresh checkout without
+ * nothing. The terminal host is built ahead of time as well. Build both here instead, where the errors print. A fresh checkout without
  * `bun install` is the common way to get here, so that runs first.
  */
 async function verify(): Promise<void> {
@@ -85,6 +85,12 @@ async function verify(): Promise<void> {
     process.exit(1);
   }
   await ensureElectron();
+  // Before the bundle is replaced: an app without a terminal host has no terminals.
+  const host = await sh(["bun", "run", "build:host"]);
+  if (host.code !== 0) {
+    console.error(host.stderr || host.stdout);
+    process.exit(1);
+  }
   // Verify the same build the release uses, not a separate bundler configuration.
   try {
     const { buildWeb } = await import("@corvi/web/build");

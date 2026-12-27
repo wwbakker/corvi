@@ -1,0 +1,11 @@
+namespace terminal_host
+
+/// For the tests: the parts one after another.
+fn joined(parts: Vec<str>) -> str { std.text.join(parts, "") }
+
+test "a text is capped by its characters, not its bytes" {
+    assert capped("naïve", 3) == "naï"
+    assert capped("naïve", 5) == "naïve"
+    assert capped("😀😀😀", 2) == "😀😀"
+    assert capped("", 3) == ""
+}

@@ -15,3 +15,4 @@ apps/android/app/android
 apps/android/app/mac
 apps/android/app/ui_*.h
 apps/android/out
+packages/terminal-host/out

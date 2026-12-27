@@ -62,7 +62,6 @@ const openWindow = async (): Promise<Pane> => {
     socket: join(tmp, "state", "corvi", "host.sock"),
     checkout: process.cwd(),
     buildId: "dev",
-    runtime: "node",
   });
   const session = (await host.client.list()).find((entry) => entry.id === sessionId);
   if (session === undefined) throw new Error("the new window has no host session");

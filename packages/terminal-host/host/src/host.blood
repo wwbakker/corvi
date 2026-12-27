@@ -1,0 +1,817 @@
+namespace terminal_host
+
+// The terminal host: it owns the ptys, and outlives its clients. One thread holds all of this and sleeps in the
+// poller; the other threads each wait for one thing, leave it in `news` and wake it.
+//
+// Nothing a client or a program says may trap: a trap ends every session. What they say is checked before it is an
+// index, and arithmetic is done only on what the host counted itself.
+
+/// How many ended sessions are kept.
+const MAX_ENDED: u64 = 64
+const DEFAULT_REPLAY: u64 = 4_194_304
+/// What is replayed in one message.
+const PIECE: u64 = 65_536
+const READ_SPACE: u64 = 65_536
+/// How long one reading of the jobs serves: the list is polled, and a label needs nothing finer.
+const JOBS_SERVE_NS: u64 = 1_000_000_000
+/// What a program may still have to say once it has ended. Its last output can come a moment after its exit, and a
+/// background job that holds the terminal would keep it from ever being the last.
+const LAST_WORDS_NS: u64 = 200_000_000
+/// How much of it is read at once at the end. The system holds less for a terminal, so what comes after this is not the
+/// program's: a job that it left behind can print for ever.
+const LAST_WORDS: u64 = 262_144
+/// How long to wait for the system to give the status of a program that ended.
+const STATUS_AGAIN_NS: u64 = 5_000_000
+/// How long the client that asked for a shutdown has to take the answer.
+const GOODBYE_NS: u64 = 250_000_000
+
+const LISTENER: u64 = 0
+const SIGNALS: u64 = 1
+const NEWS: u64 = 2
+const FIRST_SERIAL: u64 = 3
+
+pub struct Options {
+    pub socket: str
+    /// Where the host was started from, and what it was built from: for a server to tell it from its own.
+    pub checkout: str
+    pub build_id: str
+    /// End after this long without clients and running sessions. Zero is never.
+    pub idle_ns: u64 = 0
+    pub replay: u64 = DEFAULT_REPLAY
+}
+
+/// What the other threads found out.
+priv enum News {
+    Ended { serial: u64 }
+    /// What `ps` listed, or nothing when it failed.
+    Listed(Option<str>)
+}
+
+/// A `session.list` that waits for the jobs.
+priv struct Listing { client: u64, tag: Option<str> }
+
+priv linear struct Host {
+    options: Options
+    token: str
+    /// The record of this host, as JSON.
+    owner: str
+    poller: std.sys.Poller
+    listener: std.os.Fd
+    signals: std.sys.SignalWatcher
+    waker: std.sys.Waker
+    news: Shared<Mutex<Vec<News>>>
+    clients: Vec<Client>
+    live: Vec<Live>
+    /// The first ended is the first to go.
+    ended: Vec<Ended> = []
+    incarnations: Map<str, u64> = Map.new()
+    next_serial: u64 = FIRST_SERIAL
+    jobs: Jobs = Jobs {}
+    /// When the jobs were read.
+    jobs_at: Option<u64> = .None
+    /// Reads the jobs, while there is one.
+    job_readers: Vec<std.sys.Thread<()>>
+    listings: Vec<Listing> = []
+    last_active: u64
+    /// When it ends, once a client asked it to.
+    ends_at: Option<u64> = .None
+    /// Room to read in, used again and again.
+    room: std.bytes.Bytes
+    clean: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+bundle Outside = {
+    std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Random, std.sys.Threads,
+    std.sys.Signals, std.sys.Poll, std.os.Libc, pty.PtySys, Exits,
+}
+
+/// Waiting for the end of a child, which leaves it to be reaped.
+pub shareable extern service Exits { fn wait(pid: i32) -> i32 = "corvi_wait_exit"; }
+
+/// Run until a signal, a client or idleness ends it: then this process ends, so it only answers with a failure.
+pub fn serve(options: Options) needs { Outside } fails { std.sys.IoError } {
+    // Before there is any other thread, so that none of them is told instead.
+    let signals = std.sys.Signals.open([.Int, .Term])?
+    errdefer { let _ = try std.sys.Signals.close(move signals) }
+    // Fails when there is a host already, whose records are then left as they are.
+    let listener = std.sys.Unix.listen_with_mode(options.socket, 128, 0o600)?
+    errdefer std.sys.Net.close_quiet(move listener)
+    std.sys.Net.set_nonblocking(listener, true)?
+    let poller = std.sys.Poll.open()?
+    errdefer { let _ = try std.sys.Poll.close(mut poller) }
+    std.sys.Poll.register_fd(mut poller, listener.borrow(), std.sys.Token { raw: LISTENER }, std.sys.Interest.of(.Readable))?
+    if std.sys.Signals.poll_fd(signals) is .Some(fd) {
+        std.sys.Poll.register_fd(mut poller, fd, std.sys.Token { raw: SIGNALS }, std.sys.Interest.of(.Readable))?
+    }
+    let waker = poller.waker(std.sys.Token { raw: NEWS })?
+    errdefer std.sys.Waker.release(move waker)
+    let token = new_token()?
+    let owner = owner_of(options)
+    write_records(options.socket, token, owner)?
+    std.sys.Stdio.eprintln("${now_text()} host ${std.sys.Process.pid()} listening on ${options.socket}")
+    let host = Host {
+        options: options.clone(),
+        token,
+        owner,
+        poller: move poller,
+        listener: move listener,
+        signals: move signals,
+        waker: move waker,
+        news: Shared.new_mutex<Vec<News>>([]),
+        clients: Vec.new_linear<Client>(),
+        live: Vec.new_linear<Live>(),
+        job_readers: Vec.new_linear<std.sys.Thread<()>>(),
+        last_active: std.sys.Clock.now(),
+        room: std.bytes.Bytes.with_capacity(READ_SPACE),
+    }
+    let events: Vec<std.sys.PollEvent> = []
+    // `finish` ends the process from within a turn.
+    while true { host.turn(mut events) }
+    assert false
+}
+
+priv fn new_token() -> str needs { std.sys.Random } fails { std.sys.IoError } {
+    try { std.enc.hex_str(std.sys.Random.bytes(24)?) } catch { std.os.Errno { code } => fail std.sys.io_of(code, "random") }
+}
+
+priv fn owner_of(options: Options) -> str needs { std.sys.Process, std.sys.Clock } {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(0x7b)
+    put_number(mut out, "pid", std.sys.Process.pid().to_u64())
+    put_text(mut out, "socket", options.socket)
+    put_text(mut out, "checkout", options.checkout)
+    put_text(mut out, "buildId", options.build_id)
+    put_number(mut out, "protocol", PROTOCOL)
+    put_text(mut out, "startedAt", now_text())
+    out.push_byte(0x7d)
+    out.into_str_lossy()
+}
+
+/// What stands beside the socket for clients to find, once it can be reached. Nobody else may read it.
+priv fn write_records(socket: str, token: str, owner: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    write_private("$socket.token", token)?
+    write_private("$socket.pid", "${std.sys.Process.pid()}")?
+    write_private("$socket.owner.json", owner)?
+}
+
+priv fn write_private(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.AtomicFile.create(path, 0o600)?
+    let written = try std.sys.AtomicFile.write_all(file, std.bytes.of_str(text))
+    if written is .Err(error) {
+        std.sys.AtomicFile.abort(move file)
+        fail error
+    }
+    std.sys.AtomicFile.commit(move file)?
+}
+
+/// Now, to the millisecond, as JavaScript writes it.
+fn now_text() -> str needs { std.sys.Clock } { time_text(std.sys.Clock.wall()) }
+
+fn time_text(time: std.time.Timestamp) -> str {
+    let ms = std.num.max(time.ns, 0) / 1_000_000
+    let second = std.time.format_rfc3339(std.time.Timestamp { ns: (ms / 1000) * 1_000_000_000 })
+    let part = "${1000 + ms % 1000}"
+    "${second[0..second.len() - 1]}.${part[1..4]}Z"
+}
+
+/// Sleep until there is something to do, and do it.
+priv fn Host.turn(mut host: Host, mut events: Vec<std.sys.PollEvent>) needs { Outside } {
+    let waited = try std.sys.Poll.wait(mut host.poller, mut events, host.sleep_ns())
+    if waited is .Err(error) {
+        std.sys.Stdio.eprintln("${now_text()} waiting failed: ${error.kind}")
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    if (try std.sys.Signals.try_recv(host.signals)) is .Ok(.Some(_)) { host.finish() }
+    for event in events {
+        if event.token.raw == LISTENER { host.accept() } else if event.token.raw >= FIRST_SERIAL { host.attend(event) }
+    }
+    host.take_news()
+    host.end_sessions()
+    host.send_all()
+    host.watch_sessions()
+    if host.is_over() { host.finish() }
+}
+
+/// How long nothing happens by itself.
+priv fn Host.sleep_ns(host: Host) -> Option<u64> needs { std.sys.Clock } {
+    let next: Option<u64> = host.ends_at
+    let i: u64 = 0
+    while i < host.live.len_linear() {
+        // One whose clients are behind is not over before they have caught up.
+        if host.live[i].ends_at is .Some(at) && !host.is_held_up(host.live[i].record) { next = .Some(earliest(next, at)) }
+        i += 1
+    }
+    if host.can_idle() { next = .Some(earliest(next, std.u64.saturating_add(host.last_active, host.options.idle_ns))) }
+    let now = std.sys.Clock.now()
+    if next is .Some(at) { .Some(if at > now { at - now } else { 0 }) } else { .None }
+}
+
+priv fn earliest(known: Option<u64>, at: u64) -> u64 { if known is .Some(other) { std.num.min(other, at) } else { at } }
+
+priv fn Host.can_idle(host: Host) -> bool {
+    host.options.idle_ns > 0 && host.clients.is_empty_linear() && host.live.is_empty_linear()
+}
+
+priv fn Host.is_over(host: Host) -> bool needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if host.ends_at is .Some(at) { return now >= at || !host.is_sending() }
+    host.can_idle() && now >= std.u64.saturating_add(host.last_active, host.options.idle_ns)
+}
+
+priv fn Host.is_sending(host: Host) -> bool {
+    let i: u64 = 0
+    while i < host.clients.len_linear() {
+        if host.clients[i].waiting() > 0 { return true }
+        i += 1
+    }
+    false
+}
+
+/// End the host: hang up every session, and take away what tells clients of it.
+priv fn Host.finish(host: Host) needs { std.sys.Fs, std.sys.Process } {
+    let i: u64 = 0
+    while i < host.live.len_linear() {
+        host.live[i].hang_up()
+        i += 1
+    }
+    let socket = host.options.socket
+    for path in ["$socket.token", "$socket.pid", "$socket.owner.json", socket.clone()] { let _ = try std.sys.Fs.remove(path) }
+    std.sys.Process.exit(0)
+}
+
+priv fn Host.new_serial(mut host: Host) -> u64 {
+    let serial = host.next_serial
+    host.next_serial += 1
+    serial
+}
+
+priv fn Host.touch(mut host: Host) needs { std.sys.Clock } { host.last_active = std.sys.Clock.now() }
+
+priv fn Host.accept(mut host: Host) needs { Outside } {
+    let accepted = try std.sys.Net.accept_nonblocking(host.listener)
+    match move accepted {
+        .Ok(fd) => {
+            let serial = host.new_serial()
+            let watched = try std.sys.Poll.register_fd(mut host.poller, fd.borrow(), std.sys.Token { raw: serial }, std.sys.Interest.of(.Readable))
+            if watched is .Err(_) {
+                std.sys.Net.close_quiet(move fd)
+                return
+            }
+            host.clients.push_linear(Client { serial, fd: move fd })
+            host.touch()
+        }
+        .Err(error) => {
+            if error.kind != .WouldBlock {
+                std.sys.Stdio.eprintln("${now_text()} a client could not be heard: ${error.kind}")
+                // Out of descriptors, most likely, which does not pass by asking again at once.
+                std.sys.Clock.sleep(std.time.millis(20))
+            }
+        }
+    }
+}
+
+/// A client or a session has something. It may be gone since the poller saw it.
+priv fn Host.attend(mut host: Host, event: std.sys.PollEvent) needs { Outside } {
+    if host.client_at(event.token.raw) is .Some(i) {
+        if event.readable || event.hangup || event.error { host.hear(i) }
+        // What waits for it is sent at the end of the turn.
+        return
+    }
+    if host.live_at(event.token.raw) is .Some(i) {
+        if event.writable { host.live[i].give_typed() }
+        if event.readable || event.hangup || event.error { let _ = host.read_session(i) }
+    }
+}
+
+priv fn Host.client_at(host: Host, serial: u64) -> Option<u64> {
+    let i: u64 = 0
+    while i < host.clients.len_linear() {
+        if host.clients[i].serial == serial { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+priv fn Host.live_at(host: Host, serial: u64) -> Option<u64> {
+    let i: u64 = 0
+    while i < host.live.len_linear() {
+        if host.live[i].serial == serial { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+priv fn Host.live_named(host: Host, id: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < host.live.len_linear() {
+        if host.live[i].record.id == id { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+priv fn Host.ended_named(host: Host, id: str) -> Option<u64> { host.ended.find_index { ended => ended.record.id == id } }
+
+/// Whether a client that follows it is behind: then it is not read, and its program waits.
+priv fn Host.is_held_up(host: Host, record: Record) -> bool {
+    for serial in record.subscribers {
+        if host.client_at(serial) is .Some(i) && host.clients[i].is_behind { return true }
+    }
+    false
+}
+
+// --- what sessions print ---------------------------------------------------------------------------------------------
+
+/// Read a session once. Answers whether there was anything.
+priv fn Host.read_session(mut host: Host, i: u64) -> bool needs { Outside } {
+    host.room.clear()
+    if !host.live[i].read(mut host.room) { return false }
+    host.clean.clear()
+    let said = host.live[i].statuses.read(host.room.view_of(), mut host.clean)
+    host.live[i].names_said.read(host.room.view_of(), mut host.live[i].record.names)
+    match move said {
+        .Some(.Now(status)) => {
+            host.live[i].status = .Some(status)
+            host.live[i].status_at = now_text()
+        }
+        .Some(.Cleared) => { host.live[i].status = .None }
+        .None => {}
+    }
+    host.pass_on(i)
+    true
+}
+
+/// Keep what is in `clean`, and give it to the clients that follow the session.
+priv fn Host.pass_on(mut host: Host, i: u64) {
+    if host.clean.is_empty() { return }
+    let offset = host.live[i].record.ring.end
+    host.live[i].record.ring.push(host.clean.view_of())
+    for serial in host.live[i].record.subscribers {
+        if host.client_at(serial) is .Some(at) { host.clients[at].put_output(host.live[i].record, offset, host.clean.view_of()) }
+    }
+}
+
+// --- how sessions end ------------------------------------------------------------------------------------------------
+
+priv fn Host.take_news(mut host: Host) needs { Outside } {
+    let news = Shared.with_mutex(host.news, { mut news => std.mem.take(mut news) })
+    for item in move news {
+        match move item {
+            .Ended { serial } => {
+                if host.live_at(serial) is .Some(i) {
+                    host.live[i].ends_at = .Some(std.u64.saturating_add(std.sys.Clock.now(), LAST_WORDS_NS))
+                }
+            }
+            .Listed(listing) => {
+                // It has told, so it is about to end.
+                if host.job_readers.try_remove(0) is .Some(reader) { std.sys.Thread.join(move reader) }
+                // One that failed leaves the names as they were: a list never fails over a label.
+                if listing is .Some(listing) {
+                    host.jobs = Jobs.parse(listing)
+                    host.jobs_at = .Some(std.sys.Clock.now())
+                }
+                for listing in std.mem.take(mut host.listings) {
+                    if host.client_at(listing.client) is .Some(i) { host.answer_list(i, listing.tag) }
+                }
+            }
+        }
+    }
+}
+
+/// End the sessions whose program has ended and said all it had to say.
+priv fn Host.end_sessions(mut host: Host) needs { Outside } {
+    let i: u64 = 0
+    while i < host.live.len_linear() {
+        if host.live[i].ends_at is .Some(at) && (host.live[i].is_silent || std.sys.Clock.now() >= at) && host.has_said_all(i) {
+            match pty.Pty.try_wait(mut host.live[i].pty) {
+                .Some(status) => {
+                    host.end_session(i, exit_of(status))
+                    continue
+                }
+                .None => { host.live[i].ends_at = .Some(std.u64.saturating_add(std.sys.Clock.now(), STATUS_AGAIN_NS)) }
+            }
+        }
+        i += 1
+    }
+}
+
+/// Read what is left. A client that falls behind is waited for.
+priv fn Host.has_said_all(mut host: Host, i: u64) -> bool needs { Outside } {
+    // All that is read counts, also what is taken out of the output.
+    let heard: u64 = 0
+    while !host.is_held_up(host.live[i].record) {
+        if !host.read_session(i) { return true }
+        heard += host.room.len()
+        if heard > LAST_WORDS { return true }
+        host.send_all()
+    }
+    false
+}
+
+priv fn exit_of(status: pty.ExitStatus) -> Exit {
+    match status {
+        .Exited(code) => Exit { code: code.to_u64(), signal: 0 }
+        .Signaled(signal) => Exit { code: 0, signal: signal.to_u64() }
+        .Unknown => Exit { code: 0, signal: 0 }
+    }
+}
+
+priv fn Host.end_session(mut host: Host, i: u64, exit: Exit) needs { Outside } {
+    // The start of a sequence that never ended was held back, and is output after all.
+    host.clean = host.live[i].statuses.rest()
+    host.pass_on(i)
+    let .Some(live) = host.live.try_remove(i) else { return }
+    if !live.watched.is_empty() { let _ = try std.sys.Poll.deregister(mut host.poller, live.terminal()) }
+    let Live { record, pty: terminal, waiter, .. } = move live
+    std.sys.Thread.join(move waiter)
+    // Its status is known, so this only lets go of the terminal.
+    let _ = pty.Pty.close(move terminal)
+    host.touch()
+    for serial in record.subscribers {
+        if host.client_at(serial) is .Some(at) { host.clients[at].put_exit(record, exit) }
+    }
+    host.keep_ended(Ended { record: move record, exit, at: now_text() })
+}
+
+priv fn Host.keep_ended(mut host: Host, move ended: Ended) {
+    host.ended.push(move ended)
+    while host.ended.len() > MAX_ENDED { let _ = host.ended.try_remove(0) }
+}
+
+// --- the clients' side -----------------------------------------------------------------------------------------------
+
+/// Send every client what waits for it, and leave those that are gone.
+priv fn Host.send_all(mut host: Host) needs { Outside } {
+    let i: u64 = 0
+    while i < host.clients.len_linear() {
+        host.clients[i].send()
+        if host.clients[i].is_gone {
+            host.leave(i)
+            continue
+        }
+        let watches = host.clients[i].waiting() > 0
+        if watches != host.clients[i].watches_sending {
+            let interest = std.sys.Interest.of(.Readable)
+            let token = std.sys.Token { raw: host.clients[i].serial }
+            let watched = try std.sys.Poll.modify_fd(mut host.poller, host.clients[i].fd.borrow(), token, if watches { interest.with(.Writable) } else { interest })
+            if watched is .Err(_) {
+                host.leave(i)
+                continue
+            }
+            host.clients[i].watches_sending = watches
+        }
+        i += 1
+    }
+}
+
+priv fn Host.leave(mut host: Host, i: u64) needs { Outside } {
+    let .Some(client) = host.clients.try_remove(i) else { return }
+    let Client { serial, fd, .. } = move client
+    let _ = try std.sys.Poll.deregister_fd(mut host.poller, fd.borrow())
+    std.sys.Net.close_quiet(move fd)
+    let k: u64 = 0
+    while k < host.live.len_linear() {
+        host.live[k].record.subscribers.retain { other => other != serial }
+        k += 1
+    }
+    for ended in mut host.ended { ended.record.subscribers.retain { other => other != serial } }
+    host.listings.retain { listing => listing.client != serial }
+    host.touch()
+}
+
+/// Watch each terminal for what matters now. One that is not to be read is not watched at all: the poller tells of its
+/// end whatever it was asked, over and over.
+priv fn Host.watch_sessions(mut host: Host) needs { Outside } {
+    let i: u64 = 0
+    while i < host.live.len_linear() {
+        let wanted = std.sys.Interest.empty()
+        if !host.live[i].is_silent {
+            if !host.is_held_up(host.live[i].record) { wanted = wanted.with(.Readable) }
+            if host.live[i].typed.len() > 0 { wanted = wanted.with(.Writable) }
+        }
+        let watched = host.live[i].watched
+        if wanted != watched {
+            let fd = host.live[i].terminal()
+            let token = std.sys.Token { raw: host.live[i].serial }
+            let changed = if wanted.is_empty() { try std.sys.Poll.deregister(mut host.poller, fd) }
+                else if watched.is_empty() { try std.sys.Poll.register(mut host.poller, fd, token, wanted) }
+                else { try std.sys.Poll.modify(mut host.poller, fd, token, wanted) }
+            if changed is .Err(error) {
+                std.sys.Stdio.eprintln("${now_text()} session ${host.live[i].record.id} cannot be watched: ${error.kind}")
+            } else { host.live[i].watched = wanted }
+        }
+        i += 1
+    }
+}
+
+priv fn Host.hear(mut host: Host, i: u64) needs { Outside } {
+    host.clients[i].hear()
+    while !host.clients[i].is_leaving {
+        let .Some(line) = host.clients[i].take_line() else { return }
+        let text = line.view_of()
+        if (text.all { byte => std.text.is_ascii_space(byte) }) { continue }
+        match Request.parse(text) {
+            .Some(request) => host.answer(i, request)
+            // It cannot carry a number to answer to.
+            .None => host.clients[i].refuse("parse", .None, "this line is not JSON")
+        }
+    }
+}
+
+priv fn Host.answer(mut host: Host, i: u64, request: Request) needs { Outside } {
+    let Request { kind, tag, ask } = request
+    let .Some(ask) = ask else {
+        host.clients[i].refuse(kind, tag, "unknown or malformed request: $kind")
+        return
+    }
+    if !(ask is .Hello { .. }) && !host.clients[i].is_known {
+        host.clients[i].refuse(kind, tag, "hello first")
+        return
+    }
+    host.touch()
+    match ask {
+        .Hello { token } => {
+            if !(token is .Some(token) && is_same(token, host.token)) {
+                host.clients[i].refuse(kind, tag, "bad token")
+                host.clients[i].is_leaving = true
+                return
+            }
+            host.clients[i].is_known = true
+            host.clients[i].start("welcome")
+            if tag is .Some(tag) {
+                put_key(mut host.clients[i].queued, "requestId")
+                host.clients[i].queued.push_str(tag)
+            }
+            put_key(mut host.clients[i].queued, "owner")
+            host.clients[i].queued.push_str(host.owner)
+            host.clients[i].end()
+        }
+        .Info => {
+            host.clients[i].start_answer("ok", kind, tag)
+            put_key(mut host.clients[i].queued, "owner")
+            host.clients[i].queued.push_str(host.owner)
+            host.clients[i].end()
+        }
+        .Shutdown => {
+            host.answer_plainly(i, kind, tag)
+            host.ends_at = .Some(std.u64.saturating_add(std.sys.Clock.now(), GOODBYE_NS))
+        }
+        .Open(opening) => {
+            let (is_opened, incarnation) = host.open(opening)
+            host.clients[i].start_answer("ok", kind, tag)
+            put_flag(mut host.clients[i].queued, "opened", is_opened)
+            put_number(mut host.clients[i].queued, "incarnation", incarnation)
+            host.clients[i].end()
+        }
+        .Attach { id, since } => host.attach(i, id, since, kind, tag)
+        .Detach { id } => {
+            if id is .Some(id) { host.detach(i, id) }
+            host.answer_plainly(i, kind, tag)
+        }
+        .Write { id, data } => host.answer_applied(i, kind, tag, host.write(id, data))
+        .Resize { id, size } => {
+            let at = host.named(id)
+            if at is .Some(at) && size is .Some(size) {
+                // It can have ended since the last look at it.
+                let _ = try pty.Pty.resize(host.live[at].pty, size)
+            }
+            host.answer_applied(i, kind, tag, at.is_some() && size.is_some())
+        }
+        .Kill { id } => {
+            if host.named(id) is .Some(at) { host.live[at].hang_up() }
+            host.answer_plainly(i, kind, tag)
+        }
+        .List => {
+            let is_fresh = host.jobs_at is .Some(at) && std.sys.Clock.now() < std.u64.saturating_add(at, JOBS_SERVE_NS)
+            if is_fresh || !host.read_jobs() { host.answer_list(i, tag) }
+            else { host.listings.push(Listing { client: host.clients[i].serial, tag: tag.clone() }) }
+        }
+    }
+}
+
+/// Compared in the same time wherever they differ.
+priv fn is_same(given: str, token: str) -> bool {
+    if given.len() != token.len() { return false }
+    let difference: u8 = 0
+    for i in 0..token.len() { difference = difference | (given.byte(i) ^ token.byte(i)) }
+    difference == 0
+}
+
+priv fn Host.named(host: Host, id: Option<str>) -> Option<u64> { if id is .Some(id) { host.live_named(id) } else { .None } }
+
+priv fn Host.answer_plainly(mut host: Host, i: u64, kind: str, tag: Option<str>) {
+    host.clients[i].start_answer("ok", kind, tag)
+    host.clients[i].end()
+}
+
+priv fn Host.answer_applied(mut host: Host, i: u64, kind: str, tag: Option<str>, is_applied: bool) {
+    host.clients[i].start_answer("ok", kind, tag)
+    put_flag(mut host.clients[i].queued, "applied", is_applied)
+    host.clients[i].end()
+}
+
+priv fn Host.write(mut host: Host, id: Option<str>, data: Option<str>) -> bool needs { Outside } {
+    let .Some(at) = host.named(id) else { return false }
+    let .Some(data) = data else { return false }
+    let decoded = try std.enc.base64_decode_vec(std.bytes.of_str(data), .Standard)
+    let .Ok(typed) = decoded else { return false }
+    host.live[at].typed.push_bytes(typed.view_of())
+    host.live[at].give_typed()
+    true
+}
+
+/// Replay from `since`, and follow the session from there.
+priv fn Host.attach(mut host: Host, i: u64, id: str, since: u64, kind: str, tag: Option<str>) {
+    let serial = host.clients[i].serial
+    if host.live_named(id) is .Some(at) {
+        if !host.live[at].record.subscribers.contains(serial) { host.live[at].record.subscribers.push(serial) }
+        replay(mut host.clients[i], host.live[at].record, since, kind, tag, .None)
+    } else if host.ended_named(id) is .Some(at) {
+        replay(mut host.clients[i], host.ended[at].record, since, kind, tag, .Some(host.ended[at].exit))
+        // It learns the end as one that was there does.
+        host.clients[i].put_exit(host.ended[at].record, host.ended[at].exit)
+    } else {
+        host.clients[i].start_answer("error", kind, tag)
+        put_text(mut host.clients[i].queued, "message", "no such session: $id")
+        put_text(mut host.clients[i].queued, "code", "no-such-session")
+        host.clients[i].end()
+    }
+}
+
+priv fn replay(mut client: Client, record: Record, since: u64, kind: str, tag: Option<str>, exit: Option<Exit>) {
+    let oldest = record.ring.oldest()
+    let offset = std.num.max(since, oldest)
+    while offset < record.ring.end {
+        let piece = record.ring.piece_from(offset)
+        if piece.len == 0 { break }
+        let sent = piece[0..std.num.min(piece.len, PIECE)]
+        client.put_output(record, offset, sent)
+        offset += sent.len
+    }
+    client.start_answer("ok", kind, tag)
+    put_flag(mut client.queued, "alive", exit is .None)
+    put_number(mut client.queued, "incarnation", record.incarnation)
+    put_number(mut client.queued, "oldestSeq", oldest)
+    put_flag(mut client.queued, "truncated", since < oldest)
+    if exit is .Some(exit) { put_exit(mut client.queued, exit) }
+    client.end()
+}
+
+priv fn Host.detach(mut host: Host, i: u64, id: str) {
+    let serial = host.clients[i].serial
+    if host.live_named(id) is .Some(at) { host.live[at].record.subscribers.retain { other => other != serial } }
+}
+
+priv fn Host.answer_list(mut host: Host, i: u64, tag: Option<str>) {
+    host.clients[i].start_answer("ok", "session.list", tag)
+    put_key(mut host.clients[i].queued, "sessions")
+    host.clients[i].queued.push_str("[")
+    let is_first = true
+    for ended in host.ended {
+        if !is_first { host.clients[i].queued.push_str(",") }
+        is_first = false
+        ended.put(mut host.clients[i].queued)
+    }
+    let at: u64 = 0
+    while at < host.live.len_linear() {
+        if !is_first { host.clients[i].queued.push_str(",") }
+        is_first = false
+        // One that has ended has no job: its pid may soon be somebody else's.
+        let job: Option<str> = if host.live[at].ends_at is .None { host.jobs.job_of(host.live[at].record.pid) } else { .None }
+        host.live[at].put(mut host.clients[i].queued, job)
+        at += 1
+    }
+    host.clients[i].queued.push_str("]")
+    host.clients[i].end()
+}
+
+// --- what is started -------------------------------------------------------------------------------------------------
+
+/// Work for another thread: what it finds goes in `news`.
+priv linear struct Errand { news: Shared<Mutex<Vec<News>>>, waker: std.sys.Waker, about: u64 }
+
+priv fn Host.errand(host: Host, about: u64) -> Errand { Errand { news: host.news.share(), waker: host.waker.share(), about } }
+
+priv fn Errand.tell(move errand: Errand, move item: News) {
+    let Errand { news, waker, .. } = move errand
+    Shared.with_mutex(news, { mut news => news.push(move item) })
+    waker.wake()
+    std.sys.Waker.release(move waker)
+    Shared.release_mutex(move news)
+}
+
+priv fn Errand.drop(move errand: Errand) {
+    let Errand { news, waker, .. } = move errand
+    std.sys.Waker.release(move waker)
+    Shared.release_mutex(move news)
+}
+
+/// Start a session, unless one with this id runs. Answers whether it did, and the incarnation.
+priv fn Host.open(mut host: Host, opening: Opening) -> (bool, u64) needs { Outside } {
+    if host.live_named(opening.id) is .Some(at) { return (false, host.live[at].record.incarnation) }
+    if host.ended_named(opening.id) is .Some(at) { let _ = host.ended.try_remove(at) }
+    let incarnation = (host.incarnations.lookup(opening.id) ?? 0) + 1
+    host.incarnations.insert(opening.id.clone(), incarnation)
+    let record = Record {
+        id: opening.id.clone(),
+        incarnation,
+        cwd: opening.cwd.clone() ?? host.options.checkout.clone(),
+        created_at: now_text(),
+        metadata: opening.metadata.clone(),
+        ring: Ring.with_limit(host.options.replay),
+    }
+    host.touch()
+    let started = try start(opening, record)
+    match move started {
+        .Ok(terminal) => host.follow(move terminal, move record)
+        .Err(error) => host.keep_unstarted(move record, "corvi: ${program_of(opening)} could not be started: ${reason_of(error)}\r\n")
+    }
+    (true, incarnation)
+}
+
+priv fn reason_of(error: std.sys.IoError) -> str { std.sys.IoKind.message(error.kind) }
+
+priv fn program_of(opening: Opening) -> str {
+    if opening.command is .Some(command) && command.len() > 0 { command[0].clone() } else { "/bin/sh" }
+}
+
+priv fn start(opening: Opening, record: Record) -> pty.Pty needs { pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
+    let args: Vec<str> = if opening.command is .Some(command) && command.len() > 1 { command[1..command.len()].to_vec() } else { [] }
+    let own: Vec<(str, str)> = [
+        ("TERM", "xterm-256color"),
+        ("CORVI_SESSION_ID", record.id.clone()),
+        ("CORVI_SESSION_INCARNATION", "${record.incarnation}"),
+    ]
+    let env: pty.EnvPolicy = match opening.environment {
+        // The caller cannot say another session's name.
+        .Some(given) => {
+            let all = [(name.clone(), value.clone()) for (name, value) in given if !own.any { pair => pair.0 == name }]
+            all.append_cloned(own)
+            .Clear(all)
+        }
+        .None => .Overlay { set: own }
+    }
+    let terminal = pty.Pty.spawn(program_of(opening), args, pty.SpawnOptions { cwd: record.cwd.clone(), env, size: opening.size })?
+    let set = try std.os.fcntl_nonblocking(pty.Pty.wait_handle(terminal).as_raw_fd() ?? -1, true)
+    if set is .Err(error) {
+        let _ = pty.Pty.kill_and_close(move terminal)
+        fail std.sys.io_of(error.code, record.cwd)
+    }
+    terminal
+}
+
+/// Keep a program that was started, and have its end waited for.
+priv fn Host.follow(mut host: Host, move terminal: pty.Pty, move record: Record) needs { Outside } {
+    let serial = host.new_serial()
+    record.pid = pty.Pty.process_id(terminal).raw().to_u64()
+    let pid = record.pid.to_i32()
+    let errand = Waiting { errand: host.errand(serial), pid }
+    match move std.sys.Thread.spawn(move errand, std.sys.Thread.Options { name: .Some("exit"), stack_bytes: .Some(65_536) }, { move waiting =>
+        let Waiting { errand, pid } = move waiting
+        // It fails when the system is out of something. The program still runs then, so ask again.
+        while Exits.wait(pid) != 0 { std.sys.Clock.sleep(std.time.millis(1000)) }
+        let serial = errand.about
+        errand.tell(.Ended { serial })
+    }) {
+        .Ok(waiter) => host.live.push_linear(Live { serial, record: move record, pty: move terminal, waiter: move waiter })
+        .Err(refused) => {
+            let std.sys.Thread.SpawnError { arg, error } = move refused
+            let Waiting { errand, .. } = move arg
+            errand.drop()
+            // Its end would never be noticed.
+            let _ = pty.Pty.kill_and_close(move terminal)
+            host.keep_unstarted(move record, "corvi: no thread to follow it: ${reason_of(error)}\r\n")
+        }
+    }
+}
+
+priv linear struct Waiting { errand: Errand, pid: i32 }
+
+/// A program that could not be started is a session that ended with 1 and says why, where the user looks.
+priv fn Host.keep_unstarted(mut host: Host, move record: Record, why: str) needs { std.sys.Clock } {
+    record.pid = 0
+    record.ring.push(std.bytes.of_str(why))
+    host.keep_ended(Ended { record: move record, exit: Exit { code: 1, signal: 0 }, at: now_text() })
+}
+
+/// Have the jobs read, unless they are being read. Answers whether news of it will come.
+priv fn Host.read_jobs(mut host: Host) -> bool needs { Outside } {
+    if !host.job_readers.is_empty_linear() { return true }
+    match move std.sys.Thread.spawn(host.errand(0), std.sys.Thread.Options { name: .Some("jobs") }, { move errand =>
+        let ps = std.sys.command("ps")
+        ps.args = ["-axo", "pid=,pgid=,tpgid=,comm="]
+        let ran = try std.sys.run_bytes(ps, 8_388_608)
+        let listing: Option<str> = if ran is .Ok(output) && output.status is .Code(0) { .Some(std.text.from_utf8_lossy(output.stdout)) } else { .None }
+        errand.tell(.Listed(listing))
+    }) {
+        .Ok(reader) => {
+            host.job_readers.push_linear(move reader)
+            true
+        }
+        .Err(refused) => {
+            let std.sys.Thread.SpawnError { arg, .. } = move refused
+            arg.drop()
+            false
+        }
+    }
+}

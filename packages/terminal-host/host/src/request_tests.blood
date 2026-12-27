@@ -1,0 +1,92 @@
+namespace terminal_host
+
+priv fn read(line: str) -> Option<Request> { Request.parse(std.bytes.of_str(line)) }
+
+priv fn ask(line: str) -> Option<Ask> {
+    let .Some(request) = read(line) else { return .None }
+    let Request { ask, .. } = request
+    ask
+}
+
+priv fn opening(line: str) -> Option<Opening> { if ask(line) is .Some(.Open(opening)) { .Some(opening.clone()) } else { .None } }
+
+test "a request carries its number as it was written" {
+    let .Some(hello) = read("{\"type\":\"hello\",\"token\":\"abc\",\"requestId\":7}") else { assert false; return }
+    assert hello.kind == "hello" && hello.tag == .Some("7")
+    assert hello.ask is .Some(.Hello { token: .Some("abc") })
+    let .Some(text) = read("{\"type\":\"session.list\",\"requestId\":\"4\"}") else { assert false; return }
+    assert text.tag is .None && text.ask is .Some(.List)
+}
+
+test "an opening says what to run, and where" {
+    let .Some(plain) = opening("{\"type\":\"session.open\",\"id\":\"s1\"}") else { assert false; return }
+    assert plain.id == "s1" && plain.cwd is .None && plain.command is .None && plain.environment is .None && plain.metadata is .None
+    assert plain.size == pty.WinSize.new(24, 80)
+    let .Some(full) = opening("{\"type\":\"session.open\",\"id\":\"s\\u0031\",\"cwd\":\"/tmp\",\"command\":[\"sh\",\"-i\"],\"cols\":100,\"rows\":30,\"environment\":{\"inherit\":false,\"set\":{\"A\":\"1\",\"\\u0042\":\"\"}},\"metadata\":{\"change\":\"C1\",\"window\":\"W1\"}}") else { assert false; return }
+    assert full.id == "s1" && full.cwd == .Some("/tmp") && full.command == .Some(["sh", "-i"])
+    assert full.size == pty.WinSize.new(30, 100)
+    assert full.environment == .Some([("A", "1"), ("B", "")])
+    assert full.metadata == .Some([("change", "C1"), ("window", "W1")])
+}
+
+test "metadata that is not all text is dropped whole" {
+    let .Some(opened) = opening("{\"type\":\"session.open\",\"id\":\"s1\",\"metadata\":{\"window\":\"W1\",\"change\":1}}") else { assert false; return }
+    assert opened.metadata is .None
+}
+
+test "an opening with an environment that cannot be read is refused" {
+    // It would run with the host's own.
+    for environment in ["{\"inherit\":false,\"set\":{\"A\":1}}", "{\"set\":{\"A\":\"1\"}}", "{\"inherit\":true,\"set\":{\"A\":\"1\"}}", "{\"inherit\":false}", "null", "5"] {
+        assert ask(joined(["{\"type\":\"session.open\",\"id\":\"s1\",\"environment\":", environment.clone(), "}"])) is .None
+    }
+}
+
+test "a request that is unknown, or misses its session, is refused by name" {
+    for line in ["{\"type\":\"no.such.request\"}", "{\"type\":\"session.open\",\"cols\":80}", "{\"type\":\"session.attach\"}", "{\"type\":5}", "null", "\"hello\"", "[1,2]"] {
+        let .Some(request) = read(line) else { assert false; return }
+        assert request.ask is .None
+    }
+    let .Some(unknown) = read("{\"type\":5}") else { assert false; return }
+    assert unknown.kind == "unknown"
+    let .Some(known) = read("{\"type\":\"no.such.request\",\"requestId\":4}") else { assert false; return }
+    assert known.kind == "no.such.request" && known.tag == .Some("4")
+}
+
+test "what is not JSON is no request" {
+    for line in ["", "this is not json", "{", "{\"type\":\"session.list\"} x", "{\"type\":\"session.list\"", "\u{feff}{}"] { assert read(line) is .None }
+}
+
+test "a number out of range is brought into it" {
+    assert ask("{\"type\":\"session.attach\",\"id\":\"s\",\"since\":-5}") is .Some(.Attach { id: "s", since: 0 })
+    assert ask("{\"type\":\"session.attach\",\"id\":\"s\",\"since\":12.9}") is .Some(.Attach { id: "s", since: 12 })
+    let .Some(.Attach { since: far, .. }) = ask("{\"type\":\"session.attach\",\"id\":\"s\",\"since\":1e300}") else { assert false; return }
+    assert far > 1_000_000_000_000
+    assert ask("{\"type\":\"session.resize\",\"id\":\"s\",\"cols\":0,\"rows\":1e9}") is .Some(.Resize { id: .Some("s"), size: .Some(size) }) && size == pty.WinSize.new(65535, 1)
+    assert ask("{\"type\":\"session.resize\",\"id\":\"s\",\"cols\":80}") is .Some(.Resize { size: .None, .. })
+}
+
+@tag("seeded")
+test "no line is too strange" (seed: u64, mut t: std.Tape) {
+    let pieces = ["{", "}", "[", "]", ":", ",", "\"", "\"type\":", "\"session.open\"", "\"session.attach\"", "\"id\":", "\"since\":", "\"environment\":", "\"set\":", "\"inherit\":false", "\\u", "\\ud800", "-", "1e999", "0", "null", "true", " ", "é", "\"a\""]
+    let line = ""
+    for _ in 0..t.pick(24) { line.push(pieces[t.pick(pieces.len())]) }
+    let request = read(line)
+    // Only what is JSON says anything.
+    assert request is .Some(_) || said_in(std.bytes.of_str(line)) is .None
+}
+
+test "a list says what is known of a session, and no more" {
+    let ended = Ended {
+        record: Record { id: "a\"b", incarnation: 2, cwd: "/tmp", created_at: "then", metadata: .Some([("change", "C1")]), ring: Ring.with_limit(8) },
+        exit: Exit { code: 0, signal: 15 },
+        at: "now",
+    }
+    let out = std.bytes.Bytes.new()
+    ended.put(mut out)
+    assert out.into_str_lossy() == "{\"id\":\"a\\\"b\",\"incarnation\":2,\"cwd\":\"/tmp\",\"pid\":0,\"createdAt\":\"then\",\"alive\":false,\"lastSeq\":0,\"exitCode\":0,\"signal\":15,\"exitedAt\":\"now\",\"metadata\":{\"change\":\"C1\"}}"
+}
+
+test "a time is written to the millisecond" {
+    assert time_text(std.time.Timestamp { ns: 0 }) == "1970-01-01T00:00:00.000Z"
+    assert time_text(std.time.Timestamp { ns: 1_700_000_000_007_999_999 }) == "2023-11-14T22:13:20.007Z"
+}

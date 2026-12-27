@@ -211,7 +211,6 @@ const main = async (): Promise<void> => {
     socket,
     checkout: process.cwd(),
     buildId: "sigwinch-probe",
-    runtime: "node",
   });
   try {
     if (pi !== null) {

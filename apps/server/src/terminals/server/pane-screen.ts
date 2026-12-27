@@ -12,7 +12,7 @@ import type { TerminalScreenDto } from "@corvi/contracts/api";
 import { BadRequestError, InternalError, NotFoundError } from "@corvi/contracts/errors";
 import { SCREEN_MAX_LINES } from "@corvi/contracts/terminal";
 import { hostClient, hostRunning, type SessionInfo } from "@corvi/terminals/node/host-connection";
-import { readScreen, terminalUnavailable } from "@corvi/terminals/node/session";
+import { readScreen } from "@corvi/terminals/node/session";
 
 import { messageOf } from "../../capabilities/effect/support.ts";
 import { describeOwner, ownerKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
@@ -90,8 +90,6 @@ const readAsync = async (
   target: ScreenTarget,
   lines: number,
 ): Promise<TerminalScreenDto | NotFoundError> => {
-  const unavailable = terminalUnavailable();
-  if (unavailable !== undefined) throw new Error(unavailable);
   const key = ownerKey(owner);
   const session = await sessionOf(owner, target);
   if (session === undefined) return new NotFoundError({ message: missing(owner, target) });

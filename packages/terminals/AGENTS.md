@@ -28,4 +28,4 @@ session), so it never imports them and never knows who owns a session.
 
 ## Verification
 
-The hub tests run a real host under Node, in their own temp state directory.
+The hub tests run a real host, in their own temp state directory.

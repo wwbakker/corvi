@@ -6,7 +6,7 @@
  * pane it named, or the active window's active pane) and whether a window wants its screen kept
  * after its session ends.
  */
-import { openSession as openHostSession, terminalUnavailable } from "@corvi/terminals/node/session";
+import { openSession as openHostSession } from "@corvi/terminals/node/session";
 import type { TerminalSession } from "@corvi/terminals/node/terminal-socket";
 import { ownerKey, type TerminalOwner } from "./owner.ts";
 import { activeHostPane } from "./windows.ts";
@@ -21,8 +21,6 @@ export const openSession = async (
   size: { readonly cols: number; readonly rows: number },
   paneSessionId?: string,
 ): Promise<TerminalSession> => {
-  const unavailable = terminalUnavailable();
-  if (unavailable !== undefined) throw new Error(unavailable);
   const sessionId = await activeHostPane(owner, paneSessionId);
   const key = ownerKey(owner);
   return openHostSession(sessionId, size, (end) => isKeptOpen(key, sessionId, end));

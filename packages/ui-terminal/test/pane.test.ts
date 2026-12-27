@@ -506,7 +506,6 @@ const startServer = async (): Promise<void> => {
       env: {
         ...process.env,
         XDG_STATE_HOME: join(tmp, "state"),
-        CORVI_HOST_RUNTIME: "node",
         // An empty zsh config, so a developer's own prompt and plugins stay out of the shell.
         ZDOTDIR: join(tmp, "zdotdir"),
       },
@@ -562,7 +561,7 @@ const stopHost = async (): Promise<void> => {
   const socket = join(tmp, "state", "corvi", "host.sock");
   // No socket means no host was started; asking for one would start it.
   if (!existsSync(socket)) return;
-  const host = await ensureHost({ socket, checkout: process.cwd(), buildId: hostBuildId(), runtime: "node" })
+  const host = await ensureHost({ socket, checkout: process.cwd(), buildId: hostBuildId() })
     .then((result) => result.client)
     .catch(() => undefined);
   await host?.shutdown().catch(() => undefined);
@@ -583,8 +582,7 @@ let checker: Awaited<ReturnType<typeof ensureHost>>["client"] | undefined;
 /** Ask the shared shell to run a command, by the host and not the page, and say whether it did. */
 const promptRuns = async (): Promise<boolean> => {
   const socket = join(tmp, "state", "corvi", "host.sock");
-  checker ??= (await ensureHost({ socket, checkout: process.cwd(), buildId: hostBuildId(), runtime: "node" }))
-    .client;
+  checker ??= (await ensureHost({ socket, checkout: process.cwd(), buildId: hostBuildId() })).client;
   const marker = join(tmp, `prompt-${++promptChecks}`);
   // Ctrl+U first: text a test left on the prompt line is not a leak (the next test clears it too).
   await checker.write(MAIN, `\x15 : > '${marker}'\r`);

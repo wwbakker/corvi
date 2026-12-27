@@ -8,3 +8,4 @@ apps/web/fonts
 .test-run-result
 .offload/
 apps/server/whisper-stream/target
+packages/terminal-host/out/

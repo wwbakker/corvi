@@ -4,6 +4,8 @@
 
 - Bun for dependency installation, builds, and development commands.
 - Node 24+ for the development server and test servers.
+- Clang 16 or newer, which builds the terminal host: on macOS `xcode-select --install`, on Linux the package
+  `clang`. Its compiler, [Blood](https://github.com/anomalyco/blood), is downloaded when it is not installed.
 - Git for repositories.
 - `gh` and `az` for the GitHub and Azure DevOps integrations you use.
 - Jira needs no CLI; configure its site, account, and token in Corvi.
@@ -19,7 +21,9 @@ bun run dev
 Development serves `http://127.0.0.1:4000`. The server serves the page as it was built when
 `bun run dev` started; `bun run dev:web` rebuilds it as you edit.
 
-Supported platforms are Apple silicon macOS and Linux x64/arm64. Intel Macs are not supported.
+Supported platforms are Apple silicon Macs with macOS 15 or newer, and Linux x64/arm64 with glibc 2.27 or
+newer. An x64 processor has to be an Intel Haswell (2013), an AMD Zen (2017) or newer. Intel Macs are not
+supported.
 
 ## Desktop application
 

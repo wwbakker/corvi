@@ -1165,6 +1165,11 @@ const run = async (args: readonly string[], token: string): Promise<number> => {
     return 5;
   }
 
+  // At once when it is there already.
+  const hostCode = await spawnRun(["bun", "run", "build:host"]);
+  await stopIfTerminating();
+  if (hostCode !== 0) return hostCode;
+
   const runFiles = passes.flatMap((pass) => pass.files);
   if (webBuildNeeded(runFiles, groups, existsSync(join(pageDir(), "index.html")))) {
     const buildCode = await spawnRun(["bun", "run", "build:web"]);

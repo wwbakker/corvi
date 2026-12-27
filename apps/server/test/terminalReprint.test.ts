@@ -41,7 +41,6 @@ const openShell = async (
  * whether the jiggle ran.
  */
 const savedEnv = {
-  CORVI_HOST_RUNTIME: process.env.CORVI_HOST_RUNTIME,
   CORVI_HOST_REPLAY_BYTES: process.env.CORVI_HOST_REPLAY_BYTES,
   CORVI_SCREEN_CADENCE_MS: process.env.CORVI_SCREEN_CADENCE_MS,
 };
@@ -51,7 +50,6 @@ const restoreEnv = (): void => {
     else process.env[key] = value;
   }
 };
-process.env.CORVI_HOST_RUNTIME = "node";
 // Keep the host's replay ring tiny: the gap tests deliberately outrun it. The production default
 // is 4 MiB.
 process.env.CORVI_HOST_REPLAY_BYTES = "1024";

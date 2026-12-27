@@ -251,17 +251,16 @@ overflowed, which element had focus, and what the page logged.
 - `.tool-versions` pins the Bun and Node that CI runs; change a version there only. A Bun older than
   `engines.bun` is refused, because its `ws` and `node:http` shims fail socket tests for reasons of
   their own.
-- `bun run setup` installs the dependencies, Playwright's Chromium and the Electron binary. Corvi runs
-  it by itself in the worktrees it makes for a change (`.corvi/scripts/setup.script.md`); a checkout
+- `bun run setup` installs the dependencies, Playwright's Chromium and the Electron binary, and builds the
+  terminal host, which needs Clang. Its own tests also need Clang's AddressSanitizer (Debian and Ubuntu:
+  `libclang-rt-dev`). A test run builds the host again when its sources changed. Corvi runs
+  the setup by itself in the worktrees it makes for a change (`.corvi/scripts/setup.script.md`); a checkout
   used in place needs it by hand. The runner refuses a checkout that is not set up, since a run whose
   browser files all skip reads like a pass.
-- node-pty is pinned for working prebuilds, including the macOS spawn helper's executable permission.
-  An install alone is no proof: `tests/integration/app/node-runtime.test.ts` runs a terminal under
-  Node and under Electron's Node, in CI on Linux x64 and Apple silicon. Intel Macs are not supported.
 - Electron's `node:fs` is not Node's: it presents an `.asar` archive as a folder. The server turns that
-  off for itself (`process.noAsar`). The same test file is the only one that runs the server on
-  Electron, so what depends on that runtime is proved there.
-- CI's macOS job also runs what only macOS proves: `apps/server/test/fileApiCase.test.ts`, whose renames by
+  off for itself (`process.noAsar`). `tests/integration/app/node-runtime.test.ts` is the only file that
+  runs the server on Electron, so what depends on that runtime is proved there.
+- CI's macOS job runs that file, all tests of the terminal host, and what only macOS proves: `apps/server/test/fileApiCase.test.ts`, whose renames by
   case alone need a case-insensitive file system (on Linux, a tmpfs mounted with `casefold`), and the Claude plugin's process lookups, which ask `ps`
   there and read `/proc` on Linux.
 - Before moving to another Electron version, run `bun run electron:check` with the candidate's binary.

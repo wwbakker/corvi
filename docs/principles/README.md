@@ -12,7 +12,6 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
   - [harness-copies-hide-the-built-in](decisions/harness-copies-hide-the-built-in.decision.md) — A workspace's harness profile named like a built-in hides it, as for every other kind of file, and runs where no profile is chosen; a repository's cannot take the name. (also: typed-configuration-files)
   - [modular-application](decisions/modular-application.decision.md) — Modularize the code, be explicit with internal dependencies. (also: innovation)
     - [workspace-packages](decisions/workspace-packages.decision.md) — Packages are Bun workspaces organized by capability, integrations are ordinary packages, and `bun run boundaries` enforces the declared graph. (also: local-reasoning)
-  - [node-pty-xterm](decisions/node-pty-xterm.decision.md) — Use node-pty/xterm.js
   - [phone-notices-over-tailscale](decisions/phone-notices-over-tailscale.decision.md) — The phone holds its own quiet connection to the server for notifications, instead of using a push service. (also: joy-and-craft)
   - [phone-updates-from-the-computer](decisions/phone-updates-from-the-computer.decision.md) — The phone gets its updates from the Corvi it is paired with, which builds them; another build means an update. (also: joy-and-craft)
   - [plain-files-on-disk](decisions/plain-files-on-disk.decision.md) — Corvi's configuration, changes and plans are inspectable Markdown and YAML files on disk, not rows in a database. (also: native-agent-based-development, local-reasoning, support-human-only-work)
@@ -23,6 +22,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
   - [self-contained-clones](decisions/self-contained-clones.decision.md) — A change's checkout is a worktree unless you choose a clone: a whole repository of its own, made from the source repository and returned to it. (also: local-reasoning)
   - [typescript-electron](decisions/typescript-electron.decision.md) — Use typescript/node/bun/electron
   - [work-runs-on-this-machine](decisions/work-runs-on-this-machine.decision.md) — Every session runs on the server's machine, as its user; running work elsewhere comes back one part at a time, each in daily use before the next. (also: innovation)
+  - [xterm](decisions/xterm.decision.md) — Use xterm.js
 - **[local-reasoning](local-reasoning.principle.md)** — You can read a function's or module's signature and know what it does, without reading its implementation.
   - [boundary-contracts](decisions/boundary-contracts.decision.md) — Boundaries use canonical, executable schemas whose types are derived, and recoverable errors stay domain-specific until the transport translates them. (also: simplicity)
   - [browser-by-feature](decisions/browser-by-feature.decision.md) — The browser code is organized by feature and reaches the server only through typed network operations, never backend internals. (also: workspace-packages)
@@ -36,6 +36,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
   - [speech-to-text-on-the-server](decisions/speech-to-text-on-the-server.decision.md) — Speech becomes text on the user's computer, live, with a small Whisper program of Corvi's own that is set up separately.
   - [terminal-host](decisions/terminal-host.decision.md) — A separate terminal host process owns every pty and outlives server restarts; every terminal — shell, script run or subagent — is a host session. (also: simplicity, innovation)
     - [server-owned-screen](decisions/server-owned-screen.decision.md) — A headless xterm per session on the server owns the screen; the page is only a renderer that receives a snapshot and then the live bytes. (also: joy-and-craft)
+  - [terminal-host-in-blood](decisions/terminal-host-in-blood.decision.md) — The terminal host is written in Blood, one small program that each computer builds from source. (also: innovation, simplicity)
   - [unsaved-changes](decisions/unsaved-changes.decision.md) — Leaving a page with unsaved edits asks Save and leave, Discard and leave, or Stay; there is no auto-save. (also: local-reasoning)
   - [xterm-beta](decisions/xterm-beta.decision.md) — The page's xterm.js packages are pinned to the 6.1 beta, with a local patch to the image addon, for kitty graphics. (also: native-agent-based-development)
 - **[innovation](innovation.principle.md)** — Corvi exists partly to explore what software development becomes, so trying new ideas and making sweeping changes must stay easy.

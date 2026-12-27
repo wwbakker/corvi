@@ -10,12 +10,12 @@ header comment says how it works.
 | --- | --- | --- |
 | Page | Electron/Chromium renderer | The rendering: xterm buffer, scrollback, selection, context menu, find, links, reconnect |
 | Server | `apps/server/src/server.ts` (Node) | The product: change ↔ window ↔ session registry, the screen per session, labels, agent status, notifications, HTTP/WS |
-| Host | `packages/terminal-host/src/node/host/main.ts` (Node, detached) | The ptys: session lifetime, byte replay, exit state, idle shutdown |
+| Host | `packages/terminal-host/host/` ([Blood](../principles/decisions/terminal-host-in-blood.decision.md), detached) | The ptys: session lifetime, byte replay, exit state, idle shutdown |
 
 ```
   page                                    server                                terminal host
   ────                                    ──────                                ─────────────
-  TerminalPane ──WS──► routes.ts ──► session.ts hub ──► host-connection ──unix──► host.ts ──► node-pty
+  TerminalPane ──WS──► routes.ts ──► session.ts hub ──► host-connection ──unix──► host.blood ──► ptys
   WindowTabs   ◄──── windows.ts + registry.ts (window ↔ session ↔ change)         sessions + replay
   renderer     ◄──── session.ts hub ◄── screen.ts (headless xterm)               incarnation + seq
                                           └────► snapshots.ts (persisted store)
@@ -25,7 +25,7 @@ header comment says how it works.
 
 | Where | What |
 | --- | --- |
-| `packages/terminal-host/src/node/host/` | The host process. The server's end of its socket is beside the folder (`host-client.ts`), because the host never imports it. |
+| `packages/terminal-host/` | The host process (`host/`), and the server's end of its socket (`src/node/host-client.ts`). |
 | `packages/terminals/src/node/server/` | The session bridge: what a page's socket needs from a host session. It knows sessions by id, not windows or changes; the application passes those answers in. |
 | `apps/server/src/terminals/` | Windows, owners, agent status, presentation and the routes (`routes.ts`) |
 | `packages/ui-terminal/src/` | The pane. What it needs from the page comes in as props. |
@@ -38,10 +38,13 @@ header comment says how it works.
   (`owner.ts`): a change's id, or `orchestrator/<workspace>`.
 - Every open of an id gets a new **incarnation**. Status, screens and offsets are keyed by
   `(sessionId, incarnation)`, so a reused id never inherits from its predecessor.
-- The build id is a hash of `host/main.ts` and everything it imports, not a commit id: a change that
-  does not touch the host does not ask for a restart.
+- The build id is a hash of the host's sources, not a commit id: a change that does not touch the host
+  does not ask for a restart. `bun run build:host` puts the program in a directory of that name.
 - Output is never dropped. A slow reader makes the host pause the pty that is printing, and a
   server whose parser falls behind stops reading from the host, so the program waits.
+- An exit is reported when the session's own program ends, with its last output before it, also while a
+  background job still holds the terminal.
+- A program that cannot be started is a session that ended with exit code 1 and says why in its output.
 
 ## The session bridge
 

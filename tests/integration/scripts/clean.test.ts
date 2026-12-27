@@ -126,15 +126,21 @@ test("every test that starts a server marks it for the cleaner", async () => {
 
 test("recognises a terminal host by its entry, wherever the host was started from", () => {
   const socket = "--socket /tmp/corvi-mabc.1x-hub-AbC123/state/corvi/host.sock";
-  // Where the host lives now, run by Node as the server starts it.
+  expect(isHostCommand(`/repo/packages/terminal-host/out/0123456789ab/corvi-terminal-host ${socket}`)).toBe(
+    true,
+  );
+  expect(
+    isHostCommand(`/my repos/corvi/packages/terminal-host/out/0123456789ab/corvi-terminal-host ${socket}`),
+  ).toBe(true);
+  // A host from before it was a program of its own, and from before each move, is still a run's to clean up.
   expect(isHostCommand(`/usr/bin/node /repo/packages/terminal-host/src/node/host/main.ts ${socket}`)).toBe(
     true,
   );
-  // A host started before a move is still a run's host to clean up.
   expect(isHostCommand(`node /repo/packages/workers/src/node/host/main.ts ${socket}`)).toBe(true);
   expect(isHostCommand(`node /repo/packages/terminals/src/node/host/main.ts ${socket}`)).toBe(true);
   expect(isHostCommand(`node /repo/apps/server/src/terminals/host/main.ts ${socket}`)).toBe(true);
-  // The server, or an editor holding the file open, is not a host.
+  // The server, or something that only names the host, is not one.
+  expect(isHostCommand("ls /repo/packages/terminal-host/out/0123456789ab/corvi-terminal-host")).toBe(false);
   expect(isHostCommand("node /repo/apps/server/src/server.ts")).toBe(false);
   expect(isHostCommand("vim /repo/packages/terminal-host/src/node/host/main.ts")).toBe(false);
 });

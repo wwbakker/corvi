@@ -41,7 +41,6 @@ import {
   RESUME_UNAPPLIED_BYTES,
   SWEEP_TICK_MS,
   logFailure,
-  terminalUnavailable,
   trace,
 } from "./session-log.ts";
 import { snapshotOf, type Grid } from "./snapshots.ts";
@@ -57,8 +56,6 @@ import {
 } from "./hub.ts";
 import { byteLength, persistScreen, resetSweepTrace, sweepScreens } from "./screen-persistence.ts";
 import type { TerminalSession } from "./terminal-socket.ts";
-
-export { terminalUnavailable };
 
 /** Whether a session's window wants its screen kept after the session ends (a kept-open command
  * window whose frozen output stays for a later look), asked when it exits with how it ended
@@ -559,8 +556,6 @@ export const openSession = async (
   size: { readonly cols: number; readonly rows: number },
   keptOpen: KeptOpen,
 ): Promise<TerminalSession> => {
-  const unavailable = terminalUnavailable();
-  if (unavailable !== undefined) throw new Error(unavailable);
   const client = await hostClient();
   // A window created before a page attached (a new tab, a subagent window) was opened at a
   // default size. Set the pty to the size the page actually has before anything is drawn into it,

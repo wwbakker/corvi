@@ -15,13 +15,28 @@
  * with its predecessor and `attach` can resume without duplication. A socket close rejects every
  * pending call at once. `close()` only detaches: the host and its ptys live on.
  */
-import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname } from "node:path";
 import { connect, type Socket } from "node:net";
-import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { NO_SUCH_SESSION, PROTOCOL, type Owner, type SessionInfo } from "../protocol.ts";
-import { identityOf, mismatches, type HostIdentity, type HostMismatch } from "./host-identity.ts";
+import { execFileSync, spawn } from "node:child_process";
+import { NO_SUCH_SESSION, PROTOCOL, type HostRequest, type Owner, type SessionInfo } from "../protocol.ts";
+import {
+  HOST_PROGRAM,
+  hostProgram,
+  identityOf,
+  mismatches,
+  type HostIdentity,
+  type HostMismatch,
+} from "./host-identity.ts";
 
 export { PROTOCOL };
 export type HostOwner = Owner;
@@ -30,13 +45,10 @@ export type { SessionInfo };
 export type EnsureOptions = {
   readonly socket: string;
   readonly checkout: string;
-  /** What this caller's host code is, as `identity.ts` computes it from the modules on disk. */
+  /** What this caller's host code is, as `host-identity.ts` computes it from the sources on disk. */
   readonly buildId: string;
   /** Idle shutdown passed to a host this client starts; omitted or 0 disables it. */
   readonly idleMs?: number;
-  /** The executable that runs `main.ts`. Defaults to this process; tests pass `"node"` because
-   * the pty path must run under Node, not Bun. */
-  readonly runtime?: string;
 };
 
 /** The identity this caller asks a host for. */
@@ -196,7 +208,7 @@ export class HostClient {
     }
   }
 
-  private call(message: Record<string, unknown>): Promise<Record<string, unknown>> {
+  private call(message: HostRequest): Promise<Record<string, unknown>> {
     // A detached client has no host to answer, so a late call fails at once instead of waiting
     // out the timeout (the close handler rejects calls already in flight).
     if (this.socket.destroyed) return Promise.reject(new Error("the host connection is closed"));
@@ -204,7 +216,7 @@ export class HostClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(requestId);
-        reject(new Error(`host request timed out: ${String(message.type)}`));
+        reject(new Error(`host request timed out: ${message.type}`));
       }, 5000);
       this.pending.set(requestId, {
         resolve: (value) => {
@@ -244,8 +256,6 @@ export class HostClient {
         command: options.command,
         cols: options.cols ?? 80,
         rows: options.rows ?? 24,
-        // A protocol 1 host reads `env` and a later one `environment`; each ignores the other's. Remove
-        // `env` once no protocol 1 host can still be running.
         env: options.env,
         environment: options.env === undefined ? undefined : { inherit: false, set: options.env },
         metadata: options.metadata,
@@ -406,17 +416,16 @@ const connectAndInfo = async (socketPath: string): Promise<{ client: HostClient;
   }
 };
 
-const hostScript = fileURLToPath(new URL("./host/main.ts", import.meta.url));
-
-/** The host entry as a command line names it: this package's `host/main.ts`, from whichever
- * checkout started it, and the places it was before: a `workers` package, `@corvi/terminals` and the
- * server's `src/terminals/host/main.ts`. A host started from any of them is a host, and the server
+/** The host as a command line names it: its program, from whichever checkout started it, and the
+ * scripts it was before: `host/main.ts` of this package, of a `workers` package and of
+ * `@corvi/terminals`, and the server's `src/terminals/host/main.ts`. A host started from any of them is a host, and the server
  * adopts it through its socket. The proof that a pid is *our* host is the socket path in
  * the same command line; the entry only says the process is a host at all. Accepting any of them
  * keeps a host that is briefly unresponsive from reading as unverified, having its records
  * removed, and being orphaned beside a second host. The older entries are a migration: remove
  * them once no host started before the moves can still be running. */
 const HOST_ENTRIES = [
+  `/${HOST_PROGRAM}`,
   "/terminal-host/src/node/host/main.ts",
   "/workers/src/node/host/main.ts",
   "/terminals/src/node/host/main.ts",
@@ -444,21 +453,26 @@ const removeRecords = (socketPath: string): void => {
   }
 };
 
-/** Is `pid` the host for this socket? On Linux the command line is the proof. Off Linux there is
- * no portable way to read a command line, so the check weakens to "the pid is alive and the owner
- * record was written in the past"; a `ps -o command=` implementation belongs there. */
+/** A process's command line, or nothing when there is no such process. */
+const commandLineOf = (pid: number): string => {
+  try {
+    return process.platform === "linux"
+      ? readFileSync(`/proc/${pid}/cmdline`, "utf8")
+      : execFileSync("ps", ["-ww", "-o", "command=", "-p", String(pid)], {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "ignore"],
+          timeout: 5000,
+        });
+  } catch {
+    return "";
+  }
+};
+
+/** Is `pid` the host for this socket? Its command line is the proof. */
 const verifiedHostPid = (owner: HostOwner, socketPath: string): boolean => {
   if (!processAlive(owner.pid)) return false;
-  if (process.platform === "linux") {
-    try {
-      const cmdline = readFileSync(`/proc/${owner.pid}/cmdline`, "utf8");
-      return HOST_ENTRIES.some((entry) => cmdline.includes(entry)) && cmdline.includes(socketPath);
-    } catch {
-      return false;
-    }
-  }
-  const started = Date.parse(owner.startedAt);
-  return Number.isFinite(started) && started <= Date.now();
+  const command = commandLineOf(owner.pid);
+  return HOST_ENTRIES.some((entry) => command.includes(entry)) && command.includes(socketPath);
 };
 
 /** Stop the host that is running at `socketPath`, and remove the records that describe it. This is
@@ -589,19 +603,21 @@ const withLock = async <T>(socketPath: string, body: () => Promise<T>): Promise<
   }
 };
 
-const spawnHost = async (options: EnsureOptions, depth = 0): Promise<EnsureResult> => {
-  if (depth > 2) throw new Error(`could not start a host of our own at ${options.socket}`);
-  // Bun loads node-pty but never delivers a byte of pty output; a host spawned by it would look
-  // alive and be silent. The server runs on Node, so this only catches a caller that forgot.
-  if (options.runtime === undefined && process.versions.bun !== undefined) {
-    throw new Error('the terminal host needs Node — Bun never delivers pty output; pass runtime: "node"');
-  }
-  const env = { ...process.env };
-  if (process.versions.electron !== undefined) env.ELECTRON_RUN_AS_NODE = "1";
+/** Why a host cannot be started here, if it cannot. */
+export const hostUnbuilt = (program: string = hostProgram()): string | undefined =>
+  existsSync(program)
+    ? undefined
+    : "the terminal host is not built: run `bun run build:host` in Corvi's checkout";
+
+const spawnHost = async (options: EnsureOptions): Promise<EnsureResult> => {
+  const unbuilt = hostUnbuilt();
+  if (unbuilt !== undefined) throw new Error(unbuilt);
+  // What it says is kept beside its socket, from this start on.
+  const logPath = `${options.socket}.log`;
+  const log = openSync(logPath, "w", 0o600);
   const child = spawn(
-    options.runtime ?? process.execPath,
+    hostProgram(),
     [
-      hostScript,
       "--socket",
       options.socket,
       "--checkout",
@@ -610,8 +626,16 @@ const spawnHost = async (options: EnsureOptions, depth = 0): Promise<EnsureResul
       options.buildId,
       ...(options.idleMs !== undefined && options.idleMs > 0 ? ["--idle-ms", String(options.idleMs)] : []),
     ],
-    { detached: true, stdio: "ignore", env },
+    { detached: true, stdio: ["ignore", "ignore", log] },
   );
+  closeSync(log);
+  let endedAt: number | undefined;
+  let refused = "";
+  child.once("error", (error) => {
+    endedAt = Date.now();
+    refused = error.message;
+  });
+  child.once("exit", () => (endedAt = Date.now()));
   child.unref();
 
   const deadline = Date.now() + 10_000;
@@ -627,7 +651,11 @@ const spawnHost = async (options: EnsureOptions, depth = 0): Promise<EnsureResul
         // still coming up
       }
     }
-    if (Date.now() > deadline) throw new Error(`the host did not come up at ${options.socket}`);
+    // One that lost the socket to another host ends as well, and that other one may still be coming up.
+    if (Date.now() > deadline || (endedAt !== undefined && Date.now() > endedAt + 250))
+      throw new Error(
+        `the terminal host did not come up at ${options.socket}: ${readFileSync(logPath, "utf8").trim() || refused}`,
+      );
     await sleep(25);
   }
 };

@@ -31,7 +31,6 @@ import { clearSnapshots, setSnapshot, snapshotOf } from "../src/node/server/snap
 // The env this file mutates, saved so a co-located test file does not inherit it (bun runs the
 // files of a run in one process).
 const savedEnv = {
-  CORVI_HOST_RUNTIME: process.env.CORVI_HOST_RUNTIME,
   XDG_STATE_HOME: process.env.XDG_STATE_HOME,
 };
 const restoreEnv = (): void => {
@@ -40,7 +39,6 @@ const restoreEnv = (): void => {
     else process.env[key] = value;
   }
 };
-process.env.CORVI_HOST_RUNTIME = "node";
 const dir = await testTempDir("hub");
 process.env.XDG_STATE_HOME = join(dir, "state");
 // The host connection is one per process, and in a single-process run an earlier file may have

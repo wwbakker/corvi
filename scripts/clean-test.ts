@@ -149,15 +149,15 @@ export const leftoversOf = async (token: string): Promise<RunLeftovers> => {
   return { processes: running, paths };
 };
 
-/** The only processes this tool is ever allowed to end: the runtimes a test server can be. */
-/** A terminal host process: Node or Bun running the host's entry, which lives at
- * `packages/terminal-host/src/node/host/main.ts` (and, for a host started before the moves, in
- * `packages/workers`, `packages/terminals` or at the server's `src/terminals/host/main.ts`). Its run is read from the socket path in its arguments. */
+/** A terminal host: its own program, or, for one started before there was, Node or Bun running a
+ * `host/main.ts` of a package that had it or of the server. Its run is read from the socket path in its arguments. */
 export const isHostCommand = (command: string): boolean =>
+  /\/corvi-terminal-host --socket /.test(command) ||
   /(?:^|\/)(?:bun|node)(?: |$).*(?:(?:terminal-host|workers|terminals)\/src\/node|terminals)\/host\/main\.ts/.test(
     command,
   );
 
+/** The only processes this tool is ever allowed to end: the runtimes a test server can be. */
 const isKillable = (command: string): boolean => /(?:^|\/)(?:bun|node)(?: |$).*src\/server\.ts/.test(command);
 
 /** What the report lists as left alone: the things this tool could plausibly have ended and did

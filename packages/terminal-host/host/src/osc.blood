@@ -1,0 +1,230 @@
+namespace terminal_host
+
+// What programs say through the terminal: an agent's status (`ESC ] 1337 ; corvi = <base64 json>`, ended by BEL or
+// ST), the names a terminal is given (`OSC 0`, `1`, `2`) and the directory a shell is in (`OSC 7`).
+//
+// All of it is said by whatever runs in the pty, so nothing here may trust it: a sequence that is malformed or too
+// long loses its introducer and is ordinary output from there on, so that a later, valid one is still read.
+
+const STATUS_INTRO: str = "\u{1b}]1337;corvi="
+const OSC_INTRO: str = "\u{1b}]"
+
+/// How long a status may be, encoded.
+const MAX_PAYLOAD: u64 = 4096
+/// How much of a status that has not ended is held back from the display.
+const MAX_CARRY: u64 = 8192
+/// How much of a title that has not ended is kept for the next chunk.
+const MAX_TITLE_CARRY: u64 = 2048
+const NAME_CAP: u64 = 120
+const MESSAGE_CAP: u64 = 400
+/// A title is one line in a label: a prompt may put a whole command line in it.
+const TITLE_CAP: u64 = 200
+/// A longer path is not one to name a window by.
+const DIRECTORY_CAP: u64 = 1024
+
+@derive(std.Eq, Copy)
+pub enum State { Working, Waiting }
+
+/// Why an agent waits: its turn is done, or it wants the user to act.
+@derive(std.Eq, Copy)
+pub enum Reason { Done, Input }
+
+@derive(std.Eq)
+pub struct Status {
+    pub state: State
+    /// Only with `Waiting`.
+    pub reason: Option<Reason> = .None
+    pub name: Option<str> = .None
+    pub message: Option<str> = .None
+    pub session_name: Option<str> = .None
+}
+
+/// What a reporter said last: its status, or that it has none any more.
+@derive(std.Eq)
+pub enum Said { Now(Status), Cleared }
+
+/// Takes status sequences out of what a session prints.
+pub struct StatusReader {
+    /// What may be the start of a sequence that goes on in the next chunk. The display has not had it.
+    priv carry: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+/// Read a chunk. What the display gets goes on the end of `clean`. Answers the last thing said, if any.
+pub fn StatusReader.read(mut reader: StatusReader, chunk: [u8], mut clean: std.bytes.Bytes) -> Option<Said> {
+    let all = std.mem.take(mut reader.carry)
+    all.push_bytes(chunk)
+    let bytes = all.view_of()
+    let intro = std.bytes.of_str(STATUS_INTRO)
+    let said: Option<Said> = .None
+    let at: u64 = 0
+    loop {
+        let start = std.bytes.find(bytes, at, bytes.len, intro)
+        if start >= bytes.len {
+            // Only what can still become an introducer is held: anything more would delay ordinary output.
+            let held = begun(bytes[at..bytes.len], intro)
+            clean.push_bytes(bytes[at..bytes.len - held])
+            reader.carry.push_bytes(bytes[bytes.len - held..bytes.len])
+            break
+        }
+        clean.push_bytes(bytes[at..start])
+        let body = start + intro.len()
+        match payload_from(bytes, body, intro) {
+            .Whole { to, next } => {
+                if status_of(bytes[body..to]) is .Some(status) { said = .Some(status) }
+                at = next
+            }
+            .Unfinished => {
+                reader.carry.push_bytes(bytes[start..bytes.len])
+                break
+            }
+            .Malformed => { at = body }
+        }
+    }
+    said
+}
+
+/// What was held back: a session that ends must not swallow it.
+pub fn StatusReader.rest(mut reader: StatusReader) -> std.bytes.Bytes { std.mem.take(mut reader.carry) }
+
+/// How many of the last bytes can be the start of `intro`.
+priv fn begun(bytes: [u8], intro: [u8]) -> u64 {
+    let len = std.num.min(bytes.len, intro.len - 1)
+    while len > 0 && bytes[bytes.len - len..bytes.len] != intro[0..len] { len -= 1 }
+    len
+}
+
+@derive(Copy)
+priv enum Payload { Whole { to: u64, next: u64 }, Unfinished, Malformed }
+
+priv fn payload_from(bytes: [u8], body: u64, intro: [u8]) -> Payload {
+    if body >= bytes.len { return .Unfinished }
+    if !is_base64(bytes[body]) { return .Malformed }
+    // No further than a payload can go, so that many introducers do not each search the whole chunk.
+    let window = bytes[0..std.num.min(bytes.len, body + MAX_CARRY + 1)]
+    let from = body
+    loop {
+        match ending_from(window, from) {
+            .Found { at, len } => {
+                return if at - body > MAX_PAYLOAD { .Malformed } else { .Whole { to: at, next: at + len } }
+            }
+            // Another introducer: this one never ended. Any other escape makes a payload that is not base64.
+            .Broken { at } => {
+                if begins(window[at..window.len], intro) { return .Malformed }
+                from = at + 1
+            }
+            .Missing => { return if bytes.len - body > MAX_CARRY { .Malformed } else { .Unfinished } }
+        }
+    }
+}
+
+priv fn begins(bytes: [u8], with: [u8]) -> bool { bytes.len >= with.len && bytes[0..with.len] == with }
+
+priv fn is_base64(byte: u8) -> bool {
+    std.text.is_ascii_alnum(byte) || byte == 0x2b || byte == 0x2f || byte == 0x3d
+}
+
+priv fn status_of(payload: [u8]) -> Option<Said> {
+    let decoded = try std.enc.base64_decode_vec_with(payload, .Standard, .Lenient)
+    if decoded is .Ok(json) { said_in(json.view_of()) } else { .None }
+}
+
+/// The status in this JSON. A field of the wrong kind is left out, and an unknown status is none.
+pub fn said_in(json: [u8]) -> Option<Said> {
+    let .Some(said) = whole(json) else { return .None }
+    let .Some(status) = text_in(said, "status") else { return .None }
+    if status == "clear" { return .Some(.Cleared) }
+    let state: State = if status == "working" { .Working } else if status == "waiting" { .Waiting } else { return .None }
+    let reason: Option<Reason> = match text_in(said, "reason") ?? "" {
+        "done" => .Some(.Done)
+        "input" => .Some(.Input)
+        _ => .None
+    }
+    .Some(.Now(Status {
+        state,
+        reason: if state == .Waiting { reason } else { .None },
+        name: said_text(said, "name", NAME_CAP),
+        message: said_text(said, "message", MESSAGE_CAP),
+        session_name: said_text(said, "sessionName", NAME_CAP),
+    }))
+}
+
+priv fn said_text(said: std.json.Cursor, key: str, most: u64) -> Option<str> {
+    let .Some(text) = text_in(said, key) else { return .None }
+    if text.is_empty() { .None } else { .Some(capped(text, most)) }
+}
+
+/// What a terminal is called, and where its shell is.
+pub struct Names { pub title: Option<str> = .None, pub directory: Option<str> = .None }
+
+/// Reads the names along with what a session prints. The display gets those sequences as well.
+pub struct NameReader { priv carry: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+/// Read a chunk. The last title and directory in it replace those in `names`.
+pub fn NameReader.read(mut reader: NameReader, chunk: [u8], mut names: Names) {
+    let all = std.mem.take(mut reader.carry)
+    all.push_bytes(chunk)
+    let bytes = all.view_of()
+    let intro = std.bytes.of_str(OSC_INTRO)
+    let at: u64 = 0
+    while at < bytes.len {
+        let start = std.bytes.find(bytes, at, bytes.len, intro)
+        if start >= bytes.len {
+            // Half an introducer.
+            if bytes[bytes.len - 1] == ESC { reader.carry.push_byte(ESC) }
+            return
+        }
+        let code = start + 2
+        // One digit and a semicolon: the four that are read here have no more.
+        if code + 1 >= bytes.len {
+            reader.carry.push_bytes(bytes[start..bytes.len])
+            return
+        }
+        let is_directory = bytes[code] == 0x37
+        let is_title = bytes[code] >= 0x30 && bytes[code] <= 0x32
+        if bytes[code + 1] != 0x3b || !(is_directory || is_title) {
+            at = code
+            continue
+        }
+        let body = code + 2
+        match ending_from(bytes, body) {
+            .Found { at: end, len } => {
+                if is_directory {
+                    if directory_in(bytes[body..end]) is .Some(directory) { names.directory = .Some(directory) }
+                } else {
+                    // A program clears its title with an empty one; the last real name says more than none.
+                    let title = title_in(bytes[body..end])
+                    if !title.is_empty() { names.title = .Some(title) }
+                }
+                at = end + len
+            }
+            .Broken { .. } => { at = body }
+            .Missing => {
+                if bytes.len - start > MAX_TITLE_CARRY { at = body } else {
+                    reader.carry.push_bytes(bytes[start..bytes.len])
+                    return
+                }
+            }
+        }
+    }
+}
+
+/// One line, without control characters.
+priv fn title_in(raw: [u8]) -> str {
+    let line = std.bytes.Bytes.with_capacity(raw.len)
+    for byte in raw {
+        let is_space = byte <= 0x20 || byte == 0x7f
+        if !is_space { line.push_byte(byte) }
+        else if line.len() > 0 && line.byte(line.len() - 1) != 0x20 { line.push_byte(0x20) }
+    }
+    capped(line.into_str_lossy(), TITLE_CAP).trim()
+}
+
+/// The path in `file://host/path`. The host is this machine, whatever it is called.
+priv fn directory_in(raw: [u8]) -> Option<str> {
+    let scheme = std.bytes.of_str("file://")
+    if raw.len < scheme.len() || std.text.ascii_lower_str(std.text.from_utf8_lossy(raw[0..scheme.len()])) != "file://" { return .None }
+    let slash = std.bytes.find_byte(raw, scheme.len(), raw.len, 0x2f)
+    if slash >= raw.len { return .None }
+    let path = try { std.text.from_utf8(std.enc.percent_decode_bytes(raw[slash..raw.len])?)? }
+    if path is .Ok(path) { if path.len() <= DIRECTORY_CAP { .Some(path.clone()) } else { .None } } else { .None }
+}

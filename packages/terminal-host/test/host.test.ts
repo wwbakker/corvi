@@ -1,410 +1,27 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import {
   ensureHost,
   HostClient,
+  hostUnbuilt,
   restartHost,
   SessionNotFoundError,
   type EnsureOptions,
   type SessionInfo,
 } from "../src/node/host-client.ts";
-import { hostBuildId, hostModules, mismatches } from "../src/node/host-identity.ts";
-import {
-  OSC_INTRO,
-  OSC_ST,
-  MAX_OSC_CARRY,
-  MAX_OSC_PAYLOAD,
-  MAX_TITLE_CARRY,
-  parseOsc,
-  sanitizeStatus,
-  scanTerminal,
-  TITLE_CAP,
-} from "../src/node/osc.ts";
-import { parseJobs } from "../src/node/host/jobs.ts";
-import { PROTOCOL, parseRequest, requestIdFrom, requestTypeOf } from "../src/protocol.ts";
+import { hostBuildId, mismatches } from "../src/node/host-identity.ts";
+import { PROTOCOL } from "../src/protocol.ts";
 import { testTempDir } from "@corvi/test-support/temp";
 import { until, waitFor } from "@corvi/test-support/wait";
 
 /**
- * The terminal host's own suite. Protocol and OSC parsing are pure, so they run under Bun with the
- * rest of the suite. The pty path cannot: Bun loads node-pty but never delivers output, so the
- * host itself is exercised by spawning `main.ts` under Node (the product's server runtime) and
- * driving it through the client.
+ * The terminal host's own suite: real hosts, each in its own temp directory, driven through the client.
+ * The rules it is made of (requests, status sequences, titles, jobs, the replay ring) have their tests
+ * beside them, in `host/src/*_tests.blood`: `bun run test:host`.
  */
-
-// --- protocol -------------------------------------------------------------------------------------
-
-describe("terminal host protocol", () => {
-  test("parses hello and keeps requestId", () => {
-    expect(parseRequest({ type: "hello", token: "abc", requestId: 7 })).toEqual({
-      type: "hello",
-      token: "abc",
-      requestId: 7,
-    });
-  });
-
-  test("parses session.open, and drops non-string metadata rather than the request", () => {
-    const parsed = parseRequest({
-      type: "session.open",
-      id: "s1",
-      command: ["sh", "-i"],
-      cols: 80,
-      metadata: { change: "C1" },
-    });
-    expect(parsed).toEqual({
-      type: "session.open",
-      id: "s1",
-      command: ["sh", "-i"],
-      cols: 80,
-      metadata: { change: "C1" },
-    });
-    const valid = parseRequest({
-      type: "session.open",
-      id: "s1",
-      environment: { inherit: false, set: { A: "1" } },
-      metadata: { change: "C1", window: "W1" },
-    });
-    expect(valid).toEqual({
-      type: "session.open",
-      id: "s1",
-      environment: { inherit: false, set: { A: "1" } },
-      metadata: { change: "C1", window: "W1" },
-    });
-    expect(parseRequest({ type: "session.open", id: "s1", metadata: { change: 1 } })).toEqual({
-      type: "session.open",
-      id: "s1",
-    });
-  });
-
-  test("refuses a session.open whose environment it cannot read", () => {
-    // Opening it anyway would run the program with the host's own environment.
-    const open = { type: "session.open", id: "s1" };
-    expect(parseRequest({ ...open, environment: { inherit: false, set: { A: 1 } } })).toBeUndefined();
-    expect(parseRequest({ ...open, environment: { set: { A: "1" } } })).toBeUndefined();
-    expect(parseRequest({ ...open, environment: { inherit: true, set: { A: "1" } } })).toBeUndefined();
-  });
-
-  test("rejects a session.open without an id", () => {
-    expect(parseRequest({ type: "session.open", cols: 80 })).toBeUndefined();
-    expect(parseRequest({ type: "session.attach" })).toBeUndefined();
-  });
-
-  test("rejects unknown types and non-objects", () => {
-    expect(parseRequest({ type: "no.such.request" })).toBeUndefined();
-    expect(parseRequest(null)).toBeUndefined();
-    expect(parseRequest("hello")).toBeUndefined();
-    expect(parseRequest([1, 2])).toBeUndefined();
-  });
-
-  test("names the raw type and requestId for an error reply", () => {
-    expect(requestTypeOf({ type: "session.list" })).toBe("session.list");
-    expect(requestTypeOf({ type: 5 })).toBe("unknown");
-    expect(requestTypeOf(undefined)).toBe("unknown");
-    expect(requestIdFrom({ requestId: 4 })).toBe(4);
-    expect(requestIdFrom({ requestId: "4" })).toBeUndefined();
-    expect(requestIdFrom(undefined)).toBeUndefined();
-  });
-
-  test("carries the protocol version", () => {
-    expect(PROTOCOL).toBe(2);
-  });
-});
-
-// --- OSC ------------------------------------------------------------------------------------------
-
-const BEL = Buffer.from([0x07]);
-const b64 = (object: Record<string, unknown>): Buffer =>
-  Buffer.from(Buffer.from(JSON.stringify(object), "utf8").toString("base64"), "ascii");
-const empty = Buffer.alloc(0);
-const valid = (status: string): Buffer => Buffer.concat([OSC_INTRO, b64({ status, name: "pi" }), BEL]);
-
-describe("terminal host OSC", () => {
-  test("plain output passes through unchanged", () => {
-    const result = parseOsc(Buffer.from("hello world\n"), empty);
-    expect(result.clean.toString("utf8")).toBe("hello world\n");
-    expect(result.carry.length).toBe(0);
-    expect(result.statuses.length).toBe(0);
-  });
-
-  test("a split introducer is held, then completed", () => {
-    const first = parseOsc(Buffer.from("\x1b]1337;cor"), empty);
-    expect(first.clean.length).toBe(0);
-    expect(first.carry.toString("binary")).toBe("\x1b]1337;cor");
-    const rest = Buffer.concat([Buffer.from("vi="), b64({ status: "working", name: "pi" }), BEL]);
-    const second = parseOsc(rest, first.carry);
-    expect(second.carry.length).toBe(0);
-    expect(second.statuses.map((status) => status.status)).toEqual(["working"]);
-  });
-
-  test("a split payload is held, then completed", () => {
-    const body = b64({ status: "waiting", message: "choose" });
-    const first = parseOsc(Buffer.concat([OSC_INTRO, body.subarray(0, 4)]), empty);
-    expect(first.statuses.length).toBe(0);
-    expect(first.carry.length).toBeGreaterThan(0);
-    const second = parseOsc(Buffer.concat([body.subarray(4), BEL]), first.carry);
-    expect(second.statuses.length).toBe(1);
-    expect(second.statuses[0]?.status).toBe("waiting");
-    expect(second.statuses[0]?.message).toBe("choose");
-  });
-
-  test("a nested introducer resyncs to the later valid sequence", () => {
-    const result = parseOsc(Buffer.concat([OSC_INTRO, Buffer.from("AAA"), valid("working")]), empty);
-    expect(result.clean.toString("utf8")).toBe("AAA");
-    expect(result.statuses.map((status) => status.status)).toEqual(["working"]);
-  });
-
-  test("a non-base64 introducer resyncs to ordinary output", () => {
-    const result = parseOsc(Buffer.concat([OSC_INTRO, Buffer.from("#ordinary\n")]), empty);
-    expect(result.clean.toString("utf8")).toBe("#ordinary\n");
-    expect(result.carry.length).toBe(0);
-    expect(result.statuses.length).toBe(0);
-  });
-
-  test("an oversized unterminated introducer forwards the rest", () => {
-    const body = Buffer.from("A".repeat(MAX_OSC_CARRY + 1));
-    const result = parseOsc(Buffer.concat([OSC_INTRO, body]), empty);
-    expect(result.clean.length).toBe(body.length);
-    expect(result.carry.length).toBe(0);
-    expect(result.statuses.length).toBe(0);
-  });
-
-  test("a terminated but oversized payload is dropped and its tail forwarded", () => {
-    const body = Buffer.from("A".repeat(MAX_OSC_PAYLOAD + 1));
-    const result = parseOsc(Buffer.concat([OSC_INTRO, body, BEL]), empty);
-    expect(result.statuses.length).toBe(0);
-    expect(result.clean.length).toBe(body.length + 1);
-    expect(result.clean.subarray(0, 3).toString("utf8")).toBe("AAA");
-  });
-
-  test("an oversized unterminated introducer still lets a later valid sequence through", () => {
-    const result = parseOsc(
-      Buffer.concat([OSC_INTRO, Buffer.from("A".repeat(MAX_OSC_CARRY + 1)), valid("waiting")]),
-      empty,
-    );
-    expect(result.clean.toString("utf8").startsWith("A".repeat(64))).toBe(true);
-    expect(result.statuses.map((status) => status.status)).toEqual(["waiting"]);
-  });
-
-  test("a string-terminated sequence parses", () => {
-    const result = parseOsc(
-      Buffer.concat([OSC_INTRO, b64({ status: "waiting", name: "pi" }), OSC_ST]),
-      empty,
-    );
-    expect(result.clean.length).toBe(0);
-    expect(result.statuses.map((status) => status.status)).toEqual(["waiting"]);
-  });
-
-  test("an inline image of many megabytes passes through byte for byte, holding almost nothing", () => {
-    // iTerm2's inline image: OSC 1337 like the reporter's, but `File=`, and far beyond any status.
-    const image = Buffer.concat([
-      Buffer.from("before\x1b]1337;File=name=c2hvdC5wbmc=;size=3000000;inline=1:", "ascii"),
-      Buffer.from("A".repeat(4_000_000), "ascii"),
-      BEL,
-      Buffer.from("after\n", "ascii"),
-    ]);
-    const out: Buffer[] = [];
-    let carry: Buffer = empty;
-    let widest = 0;
-    for (let at = 0; at < image.length; at += 65_536) {
-      const result = parseOsc(image.subarray(at, at + 65_536), carry);
-      expect(result.statuses.length).toBe(0);
-      out.push(result.clean);
-      carry = result.carry;
-      widest = Math.max(widest, carry.length);
-    }
-    out.push(carry);
-    expect(Buffer.concat(out).equals(image)).toBe(true);
-    expect(widest).toBeLessThan(OSC_INTRO.length);
-  });
-
-  test("validation caps strings and rejects unknown statuses", () => {
-    expect(sanitizeStatus({ status: "exploded" })).toBeUndefined();
-    expect(sanitizeStatus(null)).toBeUndefined();
-    const long = sanitizeStatus({ status: "working", name: "x".repeat(999) });
-    expect(long?.name?.length).toBe(120);
-  });
-
-  test("why it waits is kept with waiting only, and an unknown reason is dropped", () => {
-    expect(sanitizeStatus({ status: "waiting", reason: "input" })).toEqual({
-      status: "waiting",
-      reason: "input",
-    });
-    expect(sanitizeStatus({ status: "waiting", reason: "done" })).toEqual({
-      status: "waiting",
-      reason: "done",
-    });
-    expect(sanitizeStatus({ status: "waiting", reason: "bored" })).toEqual({ status: "waiting" });
-    expect(sanitizeStatus({ status: "working", reason: "input" })).toEqual({ status: "working" });
-  });
-});
-
-describe("terminal host foreground jobs", () => {
-  test("maps a pty's foreground group to the job running in it", () => {
-    // At a prompt the terminal's foreground group is the shell's own.
-    const idle = parseJobs("  100   100   100 /bin/zsh", 1);
-    expect(idle.at).toBe(1);
-    expect(idle.foregroundOf.get(100)).toBe(100);
-    expect(idle.nameOfGroup.get(100)).toBe("zsh");
-    // With a job in front, the shell's terminal names the job's group instead.
-    const busy = parseJobs(["  100   100   101 /bin/zsh", "  101   101   101 /usr/bin/sleep"].join("\n"), 2);
-    expect(busy.foregroundOf.get(100)).toBe(101);
-    expect(busy.nameOfGroup.get(101)).toBe("sleep");
-    // A process with no terminal has no foreground group at all.
-    expect(parseJobs("  200   200     0 /usr/bin/other", 0).foregroundOf.get(200)).toBeUndefined();
-  });
-
-  test("names a pipeline by its leader, and a leaderless group by a member", () => {
-    const sample = parseJobs(
-      [
-        "  300   300   300 /usr/bin/grep",
-        "  301   300   300 /usr/bin/head",
-        // The group's leader (402) is not in the listing; its member still names it.
-        "  400   402   400 /bin/zsh",
-        "  500   500   500 /Applications/Corvi Helper.app/Contents/MacOS/Corvi Helper",
-      ].join("\n"),
-      0,
-    );
-    expect(sample.nameOfGroup.get(300)).toBe("grep");
-    expect(sample.nameOfGroup.get(402)).toBe("zsh");
-    // A path is cut to the name a label can carry.
-    expect(sample.nameOfGroup.get(500)).toBe("Corvi Helper");
-  });
-
-  test("uses the name a program gave itself", () => {
-    // `ps` reports pi's own process title, not the node it runs on.
-    expect(parseJobs("  300   300   300 pi", 0).nameOfGroup.get(300)).toBe("pi");
-  });
-});
-
-describe("terminal host OSC titles and cwd", () => {
-  const none = Buffer.alloc(0);
-  /** One OSC sequence as a terminal receives it: `ESC ] code ; payload BEL`. */
-  const osc = (code: string, payload: string, terminator = "\x07"): Buffer =>
-    Buffer.from(`\x1b]${code};${payload}${terminator}`, "utf8");
-
-  test("reads the tab title and the window title", () => {
-    expect(scanTerminal(osc("1", "/tmp"), none).title).toBe("/tmp");
-    expect(scanTerminal(osc("2", "vim - file.ts"), none).title).toBe("vim - file.ts");
-    expect(scanTerminal(osc("0", "pi - corvi"), none).title).toBe("pi - corvi");
-  });
-
-  test("the newest title in a chunk wins, as it does in a terminal", () => {
-    // A prompt sets the window title and then the tab title; the short one is the one to show.
-    const chunk = Buffer.concat([osc("2", "wessel@host:~/corvi"), osc("1", "corvi")]);
-    expect(scanTerminal(chunk, none).title).toBe("corvi");
-  });
-
-  test("a string-terminated title parses", () => {
-    expect(scanTerminal(osc("1", "corvi", "\x1b\\"), none).title).toBe("corvi");
-  });
-
-  test("a title split across chunks is carried", () => {
-    const head = scanTerminal(Buffer.from("\x1b]1;co"), none);
-    expect(head.title).toBeUndefined();
-    expect(head.carry.toString("utf8")).toBe("\x1b]1;co");
-    expect(scanTerminal(Buffer.from("rvi\x07"), head.carry).title).toBe("corvi");
-  });
-
-  test("an introducer split after its escape is carried too", () => {
-    const head = scanTerminal(Buffer.from("\x1b"), none);
-    expect(head.carry.length).toBe(1);
-    expect(scanTerminal(Buffer.from("]1;x\x07"), head.carry).title).toBe("x");
-  });
-
-  test("other OSC numbers are not titles", () => {
-    const chunk = Buffer.concat([
-      osc("7", "file://host/tmp"),
-      osc("8", ";https://example.com"),
-      osc("10", "rgb:ffff/ffff/ffff"),
-      osc("52", "c;AAAA"),
-      osc("133", "A"),
-      Buffer.from("\x1b]1337;corvi=eyJzdGF0dXMiOiJ3b3JraW5nIn0=\x07", "ascii"),
-      osc("7501", "state=done:app=pi"),
-    ]);
-    expect(scanTerminal(chunk, none).title).toBeUndefined();
-  });
-
-  test("an inline image of many megabytes is not a title and is not held", () => {
-    let carry: Buffer = none;
-    const chunks = [
-      Buffer.from("\x1b]1337;File=inline=1:", "ascii"),
-      ...Array.from({ length: 60 }, () => Buffer.from("A".repeat(65_536), "ascii")),
-      Buffer.from("\x07", "ascii"),
-    ];
-    for (const chunk of chunks) {
-      const result = scanTerminal(chunk, carry);
-      expect(result.title).toBeUndefined();
-      carry = result.carry;
-      expect(carry.length).toBeLessThanOrEqual(MAX_TITLE_CARRY);
-    }
-  });
-
-  test("a title is one line, and capped", () => {
-    expect(scanTerminal(osc("1", "  one\n\ttwo  "), none).title).toBe("one two");
-    expect(scanTerminal(osc("1", "x".repeat(TITLE_CAP + 50)), none).title?.length).toBe(TITLE_CAP);
-  });
-
-  test("an empty title leaves the last real one in place", () => {
-    const chunk = Buffer.concat([osc("1", "corvi"), osc("1", "")]);
-    expect(scanTerminal(chunk, none).title).toBe("corvi");
-  });
-
-  test("a malformed sequence does not swallow the next one", () => {
-    // A raw ESC inside the payload: the sequence is abandoned and a later one still reads.
-    const stray = Buffer.concat([Buffer.from("\x1b]1;bad\x1bX", "binary"), osc("2", "good")]);
-    expect(scanTerminal(stray, none).title).toBe("good");
-    // An introducer that starts again before a terminator means the first never ended.
-    const nested = Buffer.concat([Buffer.from("\x1b]1;never ends", "utf8"), osc("2", "good")]);
-    expect(scanTerminal(nested, none).title).toBe("good");
-  });
-
-  test("reads the directory a shell announces, percent-decoded", () => {
-    // OSC 7 is a cwd, not a title, even though it arrives the same way.
-    const result = scanTerminal(osc("7", "file://host/Users/me/corvi%20app"), none);
-    expect(result.directory).toBe("/Users/me/corvi app");
-    expect(result.title).toBeUndefined();
-    // An empty host part and an ST terminator are the other common spelling.
-    expect(scanTerminal(osc("7", "file:///tmp", "\x1b\\"), none).directory).toBe("/tmp");
-  });
-
-  test("a cwd and a title in one chunk are both read, each last-one-wins", () => {
-    // The order oh-my-zsh sends at each prompt: the window title, the tab title, then the cwd.
-    const chunk = Buffer.concat([
-      osc("2", "wessel@host:~/corvi"),
-      osc("1", "corvi"),
-      osc("7", "file://host/Users/me/corvi"),
-    ]);
-    const result = scanTerminal(chunk, none);
-    expect(result.directory).toBe("/Users/me/corvi");
-    expect(result.title).toBe("corvi");
-  });
-
-  test("a cwd that is not an absolute file URI is ignored", () => {
-    expect(scanTerminal(osc("7", "https://example.com/x"), none).directory).toBeUndefined();
-    expect(scanTerminal(osc("7", "file://host"), none).directory).toBeUndefined();
-    expect(scanTerminal(osc("7", "file://host/%zz"), none).directory).toBeUndefined();
-  });
-
-  test("a cwd split across chunks is carried", () => {
-    const head = scanTerminal(Buffer.from("\x1b]7;file://host/Us"), none);
-    expect(head.directory).toBeUndefined();
-    expect(scanTerminal(Buffer.from("ers/me\x07"), head.carry).directory).toBe("/Users/me");
-  });
-
-  test("an absurd unterminated sequence is not carried", () => {
-    const body = Buffer.concat([
-      Buffer.from("\x1b]2;", "ascii"),
-      Buffer.from("A".repeat(MAX_TITLE_CARRY + 1)),
-    ]);
-    const result = scanTerminal(body, none);
-    expect(result.title).toBeUndefined();
-    expect(result.carry.length).toBe(0);
-  });
-});
 
 // --- identity ---------------------------------------------------------------------------------------
 
@@ -422,87 +39,45 @@ describe("terminal host identity", () => {
     ]);
   });
 
-  test("covers exactly the modules the host process runs, and not the server's client", () => {
-    const root = fileURLToPath(new URL("../src/", import.meta.url));
-    expect(hostModules().map((path) => path.slice(root.length))).toEqual([
-      "node/env.ts",
-      "node/host/host.ts",
-      "node/host/jobs.ts",
-      "node/host/main.ts",
-      "node/osc.ts",
-      "protocol.ts",
-    ]);
-    expect(hostBuildId()).toMatch(/^[0-9a-f]{12}$/);
+  test("a host that is not built says how to build it", () => {
+    expect(hostUnbuilt()).toBeUndefined();
+    expect(hostUnbuilt("/nowhere/corvi-terminal-host")).toContain("bun run build:host");
   });
 
-  /** A small host tree with every import form the scan has to follow, and the ones it must not. */
-  const writeHostTree = (dir: string): string => {
-    mkdirSync(join(dir, "host"));
-    writeFileSync(
-      join(dir, "host", "main.ts"),
-      [
-        "/**",
-        ' * Not an import: export { gone } from "./gone.ts"',
-        " */",
-        '// import { old } from "./old.ts";',
-        "import {",
-        "  startHost,",
-        "  type Options,",
-        '} from "./host.ts";',
-        'export const DOT = Buffer.from(".");',
-        'export const SLASH = Buffer.from("./not-a-module.ts");',
-        "",
-      ].join("\n"),
-    );
-    writeFileSync(
-      join(dir, "host", "host.ts"),
-      [
-        'export * from "../shared.ts";',
-        'export type { X } from "./types.ts";',
-        'import "./side-effect.ts";',
-        "",
-      ].join("\n"),
-    );
-    writeFileSync(join(dir, "host", "types.ts"), "export type X = 1;\n");
-    writeFileSync(join(dir, "host", "side-effect.ts"), "// runs on import\n");
-    writeFileSync(
-      join(dir, "shared.ts"),
-      ['// const later = () => import("./never.ts");', 'const lazy = () => import("./lazy.ts");', ""].join(
-        "\n",
-      ),
-    );
-    writeFileSync(join(dir, "lazy.ts"), "// loaded on demand\n");
-    writeFileSync(join(dir, "client.ts"), "// the server's side, which the host never imports\n");
-    return join(dir, "host", "main.ts");
+  /** A small package like the host's. */
+  const writeHostPackage = (dir: string): string => {
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, "package.blood"), 'Package { name: "host", toolchain: "1.0.0" }\n');
+    writeFileSync(join(dir, "package.lock"), "[]\n");
+    writeFileSync(join(dir, "src", "main.blood"), "namespace host.main\n");
+    writeFileSync(join(dir, "src", "wait.c"), "int wait;\n");
+    writeFileSync(join(dir, "src", "main_tests.blood"), "namespace host.main\n");
+    writeFileSync(join(dir, "README.md"), "# Host\n");
+    return dir;
   };
 
-  test("is a content hash of the entry's import closure, and nothing else", async () => {
+  test("is a content hash of what the host is made of, and nothing else", async () => {
+    expect(hostBuildId()).toMatch(/^[0-9a-f]{12}$/);
     const dir = await testTempDir("host-identity");
     try {
-      const entry = writeHostTree(dir);
-      // Comments and `Buffer.from(…)` are not imports; a multi-line import, a type-only re-export, a
-      // side-effect import and a dynamic import are.
-      expect(hostModules(entry).map((path) => path.slice(dir.length + 1))).toEqual([
-        "host/host.ts",
-        "host/main.ts",
-        "host/side-effect.ts",
-        "host/types.ts",
-        "lazy.ts",
-        "shared.ts",
-      ]);
-      const first = hostBuildId(entry);
-      expect(first).toMatch(/^[0-9a-f]{12}$/);
-      expect(hostBuildId(entry)).toBe(first);
-      // A module beside the host that it does not import is not part of it: changing the server's
-      // client must not ask for a host restart.
-      writeFileSync(join(dir, "client.ts"), "// changed\n");
-      expect(hostBuildId(entry)).toBe(first);
-      // A module it reaches only through a re-export and a dynamic import is.
-      writeFileSync(join(dir, "lazy.ts"), "// changed\n");
-      const second = hostBuildId(entry);
-      expect(second).not.toBe(first);
-      writeFileSync(join(dir, "host", "types.ts"), "export type X = 2;\n");
-      expect(hostBuildId(entry)).not.toBe(second);
+      const host = writeHostPackage(dir);
+      const first = hostBuildId(host);
+      // A test or a note is not in the program: changing one must not ask for a host restart.
+      writeFileSync(join(dir, "src", "main_tests.blood"), "// changed\n");
+      writeFileSync(join(dir, "README.md"), "changed\n");
+      expect(hostBuildId(host)).toBe(first);
+      const seen = new Set([first]);
+      for (const source of [
+        "package.blood",
+        "package.lock",
+        "src/main.blood",
+        "src/wait.c",
+        "src/new.blood",
+      ]) {
+        writeFileSync(join(dir, source), "changed\n");
+        expect(seen).not.toContain(hostBuildId(host));
+        seen.add(hostBuildId(host));
+      }
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -512,34 +87,15 @@ describe("terminal host identity", () => {
     const one = await testTempDir("host-identity-one");
     const two = await testTempDir("host-identity-two");
     try {
-      expect(hostBuildId(writeHostTree(one))).toBe(hostBuildId(writeHostTree(two)));
+      expect(hostBuildId(writeHostPackage(one))).toBe(hostBuildId(writeHostPackage(two)));
     } finally {
       await rm(one, { recursive: true, force: true });
       await rm(two, { recursive: true, force: true });
     }
   });
-
-  test("follows a workspace package import into that package's source", async () => {
-    const dir = await testTempDir("host-identity-workspace");
-    try {
-      const entry = join(dir, "main.ts");
-      writeFileSync(entry, 'import { PROTOCOL } from "@corvi/terminal-host/protocol";\n');
-      const protocol = fileURLToPath(new URL("../src/protocol.ts", import.meta.url));
-      expect(hostModules(entry)).toEqual([entry, protocol].sort());
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
 });
 
-// --- integration under Node ------------------------------------------------------------------------
-
-const usable = Bun.which("node") !== null;
-
-test("the terminal-host integration requires node on PATH", () => {
-  // Without Node the pty half cannot run, and a silent skip would hide that. Fail loudly instead.
-  expect(usable).toBe(true);
-});
+// --- the process ----------------------------------------------------------------------------------
 
 type HostFixture = {
   readonly dir: string;
@@ -548,8 +104,7 @@ type HostFixture = {
   readonly pid: number;
 };
 
-/** Spawn a host for one test and hand back the connected client. `runtime: "node"` is the point:
- * the pty path must run under Node, whatever runtime the suite itself is on. */
+/** Start a host for one test and hand back the connected client. */
 const openHost = async (idleMs?: number): Promise<HostFixture> => {
   const dir = await testTempDir("host");
   const socket = join(dir, "host.sock");
@@ -557,7 +112,6 @@ const openHost = async (idleMs?: number): Promise<HostFixture> => {
     socket,
     checkout: dir,
     buildId: "test",
-    runtime: "node",
     ...(idleMs !== undefined ? { idleMs } : {}),
   };
   const { client } = await ensureHost(options);
@@ -593,6 +147,10 @@ const alive = (pid: number): boolean => {
 
 const session = (sessions: readonly SessionInfo[], id: string): SessionInfo | undefined =>
   sessions.find((entry) => entry.id === id);
+
+/** More than a typed line and its echo. How far a flood comes before it is held up depends on the pieces it comes in:
+ * a client is behind by its messages, and small ones are mostly not output. */
+const FLOWING = 10_000;
 
 /** Wait until a flood stands still, and say how far it came. */
 const heldUp = async (emitted: () => Promise<number>): Promise<number> => {
@@ -642,7 +200,7 @@ const rawExchange = async (
   return replies;
 };
 
-describe.skipIf(!usable)("terminal host under Node", () => {
+describe("terminal host", () => {
   test("a client that stops reading makes the program wait, and gets all of it when it reads on", async () => {
     const fixture = await openHost();
     const other = await HostClient.connect(fixture.options.socket);
@@ -669,7 +227,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
       await other.write("flood", "go\n");
 
       // The program is held up far short of its end, and stays there.
-      await waitFor("the flood to start", async () => (await emitted()) > 500_000);
+      await waitFor("the flood to start", async () => (await emitted()) > FLOWING);
       const held = await heldUp(emitted);
       expect(held).toBeLessThan(total / 4);
 
@@ -716,7 +274,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
       fixture.client.pauseReading("test");
       await fast.write("flood", "go\n");
 
-      await waitFor("the flood to start", async () => (await emitted()) > 500_000);
+      await waitFor("the flood to start", async () => (await emitted()) > FLOWING);
       const held = await heldUp(emitted);
       expect(held).toBeLessThan(total / 4);
       // The client that reads has everything the program printed so far.
@@ -769,7 +327,7 @@ describe.skipIf(!usable)("terminal host under Node", () => {
         await slow.attach("flood");
         slow.pauseReading("test");
         await other.write("flood", "go\n");
-        await waitFor("the flood to start", async () => ((await entry())?.lastSeq ?? 0) > 500_000);
+        await waitFor("the flood to start", async () => ((await entry())?.lastSeq ?? 0) > FLOWING);
         await heldUp(async () => (await entry())?.lastSeq ?? 0);
         expect((await entry())?.alive).toBe(true);
         // The detach's reply waits behind the output this client does not read.
@@ -985,45 +543,6 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     }
   }, 30_000);
 
-  test("a host running from the old workers path is adopted, and opens a session with its own environment", async () => {
-    const dir = await testTempDir("host-workers-path");
-    const socket = join(dir, "host.sock");
-    // The path as that version had it; what runs there is this host.
-    mkdirSync(join(dir, "packages"));
-    symlinkSync(fileURLToPath(new URL("..", import.meta.url)), join(dir, "packages", "workers"));
-    const entry = join(dir, "packages", "workers", "src", "node", "host", "main.ts");
-    const old = Bun.spawn(
-      ["node", entry, "--socket", socket, "--checkout", "/an/older/checkout", "--build-id", "older"],
-      {
-        stdio: ["ignore", "ignore", "ignore"],
-        env: { ...process.env, OF_THE_HOST: "yes" },
-      },
-    );
-    try {
-      await waitFor("the host to listen", async () => existsSync(socket) && existsSync(`${socket}.token`));
-      const adopted = await ensureHost({ socket, checkout: dir, buildId: "test", runtime: "node" });
-      try {
-        expect(adopted.adopted).toBe(true);
-        expect((await adopted.client.info()).pid).toBe(old.pid);
-        const said = join(dir, "said");
-        await adopted.client.open("s", {
-          cwd: dir,
-          command: ["/bin/sh", "-c", `echo "$MINE,$OF_THE_HOST." > said.part && mv said.part said; sleep 30`],
-          env: { PATH: process.env.PATH ?? "/usr/bin:/bin", MINE: "1" },
-        });
-        await waitFor("the session to say its environment", async () => existsSync(said));
-        expect(readFileSync(said, "utf8")).toBe("1,.\n");
-      } finally {
-        await adopted.client.shutdown().catch(() => undefined);
-        adopted.client.close();
-      }
-    } finally {
-      old.kill();
-      await old.exited;
-      await rm(dir, { recursive: true, force: true });
-    }
-  }, 40_000);
-
   test("restarting replaces the host and ends the sessions it held", async () => {
     const fixture = await openHost();
     try {
@@ -1049,17 +568,85 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     }
   }, 40_000);
 
-  /** A process whose command line is a host's from before the move, for a given socket: what
+  test("adopts a running host from when it was a Node script, and the user's restart replaces it", async () => {
+    const dir = await testTempDir("host-node");
+    const socket = join(dir, "host.sock");
+    const entry = join(dir, "old-checkout", "packages/terminal-host/src/node/host/main.ts");
+    mkdirSync(dirname(entry), { recursive: true });
+    // The part of that host this takes, with the owner record as it wrote it.
+    writeFileSync(
+      entry,
+      `const { createServer } = require("node:net");
+const { writeFileSync } = require("node:fs");
+const socket = process.argv[process.argv.indexOf("--socket") + 1];
+const owner = { pid: process.pid, socket, checkout: "/an/older/checkout", buildId: "node", protocol: ${PROTOCOL},
+  startedAt: new Date().toISOString(), node: process.version, electron: null, bun: null };
+const sessions = [{ id: "s", incarnation: 3, cwd: "/", pid: 1, createdAt: owner.startedAt, alive: true, lastSeq: 7 }];
+createServer((client) => {
+  let heard = "";
+  client.on("data", (chunk) => {
+    const lines = (heard + chunk).split("\\n");
+    heard = lines.pop();
+    for (const { type, requestId } of lines.filter(Boolean).map((line) => JSON.parse(line))) {
+      const answer = type === "hello" ? { type: "welcome", owner }
+        : { type: "ok", request: type, ...(type === "host.info" ? { owner } : {}), ...(type === "session.list" ? { sessions } : {}) };
+      client.write(JSON.stringify({ ...answer, requestId }) + "\\n", () => type === "host.shutdown" && process.exit(0));
+    }
+  });
+}).listen(socket, () => {
+  writeFileSync(socket + ".token", "token", { mode: 0o600 });
+  writeFileSync(socket + ".owner.json", JSON.stringify(owner));
+  console.log("ready");
+});
+`,
+    );
+    const old = Bun.spawn(["node", entry, "--socket", socket], { stdio: ["ignore", "pipe", "inherit"] });
+    const options: EnsureOptions = { socket, checkout: dir, buildId: "test" };
+    try {
+      await old.stdout.getReader().read();
+      const adopted = await ensureHost(options);
+      try {
+        expect(adopted.adopted).toBe(true);
+        expect(adopted.stale).toEqual([
+          { kind: "checkout", theirs: "/an/older/checkout", ours: dir },
+          { kind: "build", theirs: "node", ours: "test" },
+        ]);
+        expect(session(await adopted.client.list(), "s")?.incarnation).toBe(3);
+      } finally {
+        adopted.client.close();
+      }
+      expect(alive(old.pid)).toBe(true);
+
+      const restarted = await restartHost(options);
+      try {
+        await waitFor("the old host to be gone", async () => !alive(old.pid));
+        expect(await restarted.client.list()).toEqual([]);
+      } finally {
+        await restarted.client.shutdown().catch(() => undefined);
+        restarted.client.close();
+      }
+    } finally {
+      old.kill();
+      await old.exited;
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 40_000);
+
+  /** A process whose command line is a host's from when it was a script, for a given socket: what
    * the restart's signal path inspects. It only sleeps. */
-  const preMoveHost = (
+  const preMoveHost = async (
     dir: string,
     forSocket: string,
     entry = "src/terminals/host/main.ts",
-  ): ReturnType<typeof Bun.spawn> =>
-    Bun.spawn(
-      ["node", "-e", "setInterval(() => {}, 1000)", join(dir, "old-checkout", entry), "--socket", forSocket],
-      { stdio: ["ignore", "ignore", "ignore"] },
-    );
+  ): Promise<Bun.Subprocess<"ignore", "pipe", "ignore">> => {
+    const script = 'console.log("ready"); setInterval(() => {}, 1000)';
+    const host = Bun.spawn(["node", "-e", script, join(dir, "old-checkout", entry), "--socket", forSocket], {
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    // Only once it runs is its command line its own.
+    await host.stdout.getReader().read();
+    return host;
+  };
 
   /** The owner record a host writes beside its socket, naming `pid`. */
   const writeOwner = (socket: string, pid: number): void =>
@@ -1072,27 +659,24 @@ describe.skipIf(!usable)("terminal host under Node", () => {
         buildId: "pre-move",
         protocol: PROTOCOL,
         startedAt: new Date(Date.now() - 60_000).toISOString(),
-        node: process.versions.node,
-        electron: undefined,
-        bun: undefined,
       }),
     );
 
   test.each([
     "src/terminals/host/main.ts",
-    ...["terminals", "workers"].map((name) => `packages/${name}/src/node/host/main.ts`),
+    ...["terminals", "workers", "terminal-host"].map((name) => `packages/${name}/src/node/host/main.ts`),
   ])(
-    "restarting stops a host started from where it was before: %s",
+    "restarting stops a host started as the script it was before: %s",
     async (entry) => {
-      // A host from before the host moved into this package runs its entry of then. It has stopped
+      // A host from before this one runs its entry of then. It has stopped
       // answering (no socket to connect to), so the restart's only hand is the signal, which it gives a
       // pid only when the command line is a host entry for this socket.
       const dir = await testTempDir("host-legacy");
       const socket = join(dir, "host.sock");
-      const old = preMoveHost(dir, socket, entry);
+      const old = await preMoveHost(dir, socket, entry);
       try {
         writeOwner(socket, old.pid);
-        const restarted = await restartHost({ socket, checkout: dir, buildId: "test", runtime: "node" });
+        const restarted = await restartHost({ socket, checkout: dir, buildId: "test" });
         try {
           await waitFor("the pre-move host to be stopped", async () => !alive(old.pid));
           expect((await restarted.client.info()).pid).not.toBe(old.pid);
@@ -1114,10 +698,10 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     // alone says "a host"; only the socket in its command line says "ours".
     const dir = await testTempDir("host-other-socket");
     const socket = join(dir, "host.sock");
-    const other = preMoveHost(dir, join(dir, "elsewhere", "host.sock"));
+    const other = await preMoveHost(dir, join(dir, "elsewhere", "host.sock"));
     try {
       writeOwner(socket, other.pid);
-      const restarted = await restartHost({ socket, checkout: dir, buildId: "test", runtime: "node" });
+      const restarted = await restartHost({ socket, checkout: dir, buildId: "test" });
       try {
         const pid = (await restarted.client.info()).pid;
         expect(pid).not.toBe(other.pid);
@@ -1139,7 +723,6 @@ describe.skipIf(!usable)("terminal host under Node", () => {
       socket: join(dir, "host.sock"),
       checkout: dir,
       buildId: "test",
-      runtime: "node",
     };
     const results = await Promise.all(Array.from({ length: 6 }, () => ensureHost(options)));
     try {
@@ -1543,14 +1126,133 @@ describe.skipIf(!usable)("terminal host under Node", () => {
     }
   }, 40_000);
 
-  test("cannot start a host without an explicit Node runtime under Bun", async () => {
+  /** Open a session that runs this in a shell, and collect what it prints. */
+  const runShell = async (fixture: HostFixture, id: string, script: string): Promise<() => string> => {
+    const seen: string[] = [];
+    fixture.client.onData(id, (data) => seen.push(data.toString("utf8")));
+    await fixture.client.open(id, { cwd: fixture.dir, command: ["/bin/sh", "-c", script] });
+    await fixture.client.attach(id);
+    return () => seen.join("");
+  };
+
+  test("reports an exit with all of the output, also while a background job holds the terminal", async () => {
+    const fixture = await openHost();
+    try {
+      let exitCode: number | undefined;
+      fixture.client.onExit("s", (code) => (exitCode = code));
+      // The job ignores the hangup that comes with the shell's end, and keeps the terminal open.
+      const output = await runShell(
+        fixture,
+        "s",
+        "trap '' HUP; sleep 30 & echo $! > job; head -c 200000 /dev/zero | tr '\\0' x; echo LAST; exit 3",
+      );
+      try {
+        await waitFor("the exit", async () => exitCode !== undefined);
+        expect(exitCode).toBe(3);
+        expect(output().trimEnd().endsWith("LAST")).toBe(true);
+        expect(session(await fixture.client.list(), "s")).toMatchObject({ alive: false, exitCode: 3 });
+      } finally {
+        process.kill(Number(readFileSync(join(fixture.dir, "job"), "utf8")), "SIGKILL");
+      }
+    } finally {
+      await closeHost(fixture);
+    }
+  }, 40_000);
+
+  test("a job that prints for ever keeps neither its session from ending nor the host from answering", async () => {
+    const fixture = await openHost();
+    try {
+      let exitCode: number | undefined;
+      fixture.client.onExit("s", (code) => (exitCode = code));
+      await runShell(fixture, "s", "trap '' HUP; yes & exit 4");
+      await waitFor("the exit", async () => exitCode !== undefined);
+      expect(exitCode).toBe(4);
+      expect(await fixture.client.list()).toHaveLength(1);
+    } finally {
+      await closeHost(fixture);
+    }
+  }, 30_000);
+
+  test("a program that reads nothing holds up no other, and gets all that was typed when it reads", async () => {
+    const fixture = await openHost();
+    try {
+      const total = 1_000_000;
+      const output = await runShell(
+        fixture,
+        "deaf",
+        `stty raw -echo; echo READY; while [ ! -e go ]; do sleep 0.05; done; head -c ${total} | cksum`,
+      );
+      await waitFor("the program", async () => output().includes("READY"));
+      const typed = Buffer.alloc(total, "x");
+      expect(await fixture.client.write("deaf", typed)).toBe(true);
+      const other = await runShell(fixture, "other", "echo OTHER; read line");
+      await waitFor("the other session", async () => other().includes("OTHER"));
+      writeFileSync(join(fixture.dir, "go"), "");
+      const expected = Bun.spawnSync(["cksum"], { stdin: typed }).stdout.toString().trim();
+      await waitFor("the program to have read it all", async () => output().includes(expected));
+    } finally {
+      await closeHost(fixture);
+    }
+  }, 40_000);
+
+  test("a command that cannot be started is a session that ended, and says why", async () => {
+    const fixture = await openHost();
+    try {
+      for (const [id, options] of [
+        ["command", { cwd: fixture.dir, command: ["no-such-command-of-corvi"] }],
+        ["directory", { cwd: join(fixture.dir, "gone"), command: ["/bin/sh"] }],
+      ] as const) {
+        const seen: string[] = [];
+        fixture.client.onData(id, (data) => seen.push(data.toString("utf8")));
+        const { opened } = await fixture.client.open(id, { ...options, command: [...options.command] });
+        expect(opened).toBe(true);
+        expect(await fixture.client.attach(id)).toMatchObject({ alive: false, exitCode: 1, signal: 0 });
+        expect(seen.join("")).toContain("could not be started");
+      }
+    } finally {
+      await closeHost(fixture);
+    }
+  }, 30_000);
+
+  test("a session has the environment it was given, and the host's own names in it", async () => {
+    const fixture = await openHost();
+    try {
+      const seen: string[] = [];
+      fixture.client.onData("s", (data) => seen.push(data.toString("utf8")));
+      await fixture.client.open("s", {
+        cwd: fixture.dir,
+        command: ["/usr/bin/env"],
+        env: { MINE: "1", CORVI_SESSION_ID: "another", TERM: "dumb" },
+      });
+      await waitFor(
+        "the program to end",
+        async () => session(await fixture.client.list(), "s")?.alive === false,
+      );
+      await fixture.client.attach("s", 0);
+      const lines = seen.join("").trim().split("\r\n").toSorted();
+      expect(lines).toEqual([
+        "CORVI_SESSION_ID=s",
+        "CORVI_SESSION_INCARNATION=1",
+        "MINE=1",
+        "TERM=xterm-256color",
+      ]);
+    } finally {
+      await closeHost(fixture);
+    }
+  }, 30_000);
+
+  test("a host that cannot start says why at once", async () => {
     const dir = await testTempDir("host");
     try {
-      await expect(
-        ensureHost({ socket: join(dir, "host.sock"), checkout: dir, buildId: "test" }),
-      ).rejects.toThrow(/needs Node/);
+      // No system takes a socket path this long.
+      const long = join(dir, "x".repeat(150));
+      mkdirSync(long);
+      const socket = join(long, "host.sock");
+      await expect(ensureHost({ socket, checkout: dir, buildId: "test" })).rejects.toThrow(
+        /did not come up.*terminal host: .*host\.sock: /s,
+      );
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  }, 15_000);
+  }, 8_000);
 });

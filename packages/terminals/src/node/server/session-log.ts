@@ -1,4 +1,4 @@
-/** Terminal session logging, wall-time tracing, timing env overrides, and runtime availability. */
+/** Terminal session logging, wall-time tracing, and timing env overrides. */
 import { appendFileSync } from "node:fs";
 import { envNumber } from "@corvi/terminal-host/node/env";
 
@@ -41,11 +41,3 @@ export const trace = (message: string, startedAt: number): void => {
   if (!traceEnabled()) return;
   logLine(`[terminals] ${message} (${Date.now() - startedAt} ms)`);
 };
-
-const onBun = (process.versions as Record<string, string | undefined>).bun !== undefined;
-
-/** Why a terminal cannot start here, if it cannot. */
-export const terminalUnavailable = (): string | undefined =>
-  onBun && process.env.CORVI_HOST_RUNTIME === undefined
-    ? "the terminal needs Node — Bun never delivers pty output; run the server with Node (`bun run dev` does)"
-    : undefined;

@@ -20,20 +20,15 @@ import { workspaceById } from "../src/workspace/server/index.ts";
 import { testTempDir, useOwnChangeRoot, withRuntimeConfig } from "./helpers.ts";
 import { Effect } from "effect";
 
-const savedHostRuntime = process.env.CORVI_HOST_RUNTIME;
 let tmp: string;
 
 beforeAll(async () => {
-  // The host owns the pty outside Bun; the tests point the server's host client at Node.
-  process.env.CORVI_HOST_RUNTIME = "node";
   tmp = await testTempDir("orchestrator-others");
   await useOwnChangeRoot("orchestrator-others");
 });
 
 afterAll(async () => {
   await closeHostClient();
-  if (savedHostRuntime === undefined) delete process.env.CORVI_HOST_RUNTIME;
-  else process.env.CORVI_HOST_RUNTIME = savedHostRuntime;
   await rm(tmp, { recursive: true, force: true });
 });
 

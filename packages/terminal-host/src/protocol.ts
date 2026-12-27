@@ -1,7 +1,6 @@
 /**
- * The terminal host's wire protocol: the version, the shared shapes, and the pure parsing of a
- * client request. Keeping the request grammar here — separate from the socket I/O in `host.ts` —
- * is what makes it unit-testable and keeps `host.ts` about sessions, not JSON.
+ * The terminal host's wire protocol: the version, and the shapes of what a client asks and learns. The
+ * host reads and writes them in Blood (`../host/src/request.blood`, `session.blood`), so change both.
  *
  * Every request is one newline-delimited JSON object. `requestId` is optional and echoed on the
  * reply, so a client can match replies by id rather than by type order.
@@ -50,9 +49,6 @@ export type Owner = {
   readonly buildId: string;
   readonly protocol: number;
   readonly startedAt: string;
-  readonly node: string | undefined;
-  readonly electron: string | undefined;
-  readonly bun: string | undefined;
 };
 
 /** What `session.list` reports for one session, live or retained-dead. The opaque `metadata` is
@@ -84,6 +80,7 @@ export type SessionInfo = {
   readonly metadata?: Record<string, string>;
 };
 
+/** One that cannot be read is refused by its `type`, never guessed at. */
 type RequestBase = { readonly requestId?: number };
 
 export type HostRequest =
@@ -98,6 +95,9 @@ export type HostRequest =
       readonly cols?: number;
       readonly rows?: number;
       readonly environment?: SessionEnvironment;
+      /** What a protocol 1 host reads instead of `environment`; a later one ignores it. Remove it once no
+       * such host can still be running. */
+      readonly env?: Readonly<Record<string, string>>;
       readonly metadata?: Record<string, string>;
     } & RequestBase)
   | ({ readonly type: "session.attach"; readonly id: string; readonly since?: number } & RequestBase)
@@ -111,113 +111,3 @@ export type HostRequest =
     } & RequestBase)
   | ({ readonly type: "session.kill"; readonly id?: string } & RequestBase)
   | ({ readonly type: "session.list" } & RequestBase);
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const asString = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
-
-const asNumber = (value: unknown): number | undefined =>
-  typeof value === "number" && Number.isFinite(value) ? value : undefined;
-
-const asStringArray = (value: unknown): string[] | undefined =>
-  Array.isArray(value) && value.every((item) => typeof item === "string")
-    ? [...(value as string[])]
-    : undefined;
-
-/** A string-to-string map: a non-string value drops the whole of it. */
-const asStringMap = (value: unknown): Record<string, string> | undefined => {
-  if (!isRecord(value)) return undefined;
-  const map: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (typeof entry !== "string") return undefined;
-    map[key] = entry;
-  }
-  return map;
-};
-
-/** `environment`, or undefined when it cannot be read as one. */
-const asEnvironment = (value: unknown): SessionEnvironment | undefined => {
-  if (!isRecord(value) || value.inherit !== false) return undefined;
-  const set = asStringMap(value.set);
-  return set === undefined ? undefined : { inherit: false, set };
-};
-
-/** `requestId`, present only when the client sent a finite number. */
-const requestIdOf = (value: Record<string, unknown>): RequestBase => {
-  const requestId = asNumber(value.requestId);
-  return requestId === undefined ? {} : { requestId };
-};
-
-const optional = <K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } =>
-  value === undefined ? {} : ({ [key]: value } as { [P in K]: V });
-
-/** The `type` of a candidate request, for an error reply to an unparseable message. */
-export const requestTypeOf = (value: unknown): string =>
-  isRecord(value) && typeof value.type === "string" ? value.type : "unknown";
-
-/** The `requestId` of a candidate request, so an error reply can still be correlated. */
-export const requestIdFrom = (value: unknown): number | undefined =>
-  isRecord(value) ? asNumber(value.requestId) : undefined;
-
-/** Parse one raw client message. `undefined` means the shape is unknown or malformed; the host
- * answers an error rather than guessing. */
-export const parseRequest = (value: unknown): HostRequest | undefined => {
-  if (!isRecord(value) || typeof value.type !== "string") return undefined;
-  const base = requestIdOf(value);
-  switch (value.type) {
-    case "hello":
-      return { type: "hello", ...optional("token", asString(value.token)), ...base };
-    case "host.info":
-      return { type: "host.info", ...base };
-    case "host.shutdown":
-      return { type: "host.shutdown", ...base };
-    case "session.open": {
-      const id = asString(value.id);
-      if (id === undefined) return undefined;
-      // An environment the host cannot read is refused, never opened without it: the program would
-      // run with the host's own.
-      const environment = asEnvironment(value.environment);
-      if (value.environment !== undefined && environment === undefined) return undefined;
-      return {
-        type: "session.open",
-        id,
-        ...optional("cwd", asString(value.cwd)),
-        ...optional("command", asStringArray(value.command)),
-        ...optional("cols", asNumber(value.cols)),
-        ...optional("rows", asNumber(value.rows)),
-        ...optional("environment", environment),
-        ...optional("metadata", asStringMap(value.metadata)),
-        ...base,
-      };
-    }
-    case "session.attach": {
-      const id = asString(value.id);
-      if (id === undefined) return undefined;
-      return { type: "session.attach", id, ...optional("since", asNumber(value.since)), ...base };
-    }
-    case "session.detach":
-      return { type: "session.detach", ...optional("id", asString(value.id)), ...base };
-    case "session.write":
-      return {
-        type: "session.write",
-        ...optional("id", asString(value.id)),
-        ...optional("data", asString(value.data)),
-        ...base,
-      };
-    case "session.resize":
-      return {
-        type: "session.resize",
-        ...optional("id", asString(value.id)),
-        ...optional("cols", asNumber(value.cols)),
-        ...optional("rows", asNumber(value.rows)),
-        ...base,
-      };
-    case "session.kill":
-      return { type: "session.kill", ...optional("id", asString(value.id)), ...base };
-    case "session.list":
-      return { type: "session.list", ...base };
-    default:
-      return undefined;
-  }
-};

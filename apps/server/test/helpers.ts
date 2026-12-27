@@ -221,7 +221,6 @@ export const stopRunHost = async (tmp: string | undefined): Promise<void> => {
     socket,
     checkout: process.cwd(),
     buildId: hostBuildId(),
-    runtime: "node",
   })
     .then((result) => result.client)
     .catch(() => undefined);
@@ -245,7 +244,6 @@ export const openLiveSubagentSession = async (
     socket: join(tmp, "state", "corvi", "host.sock"),
     checkout: process.cwd(),
     buildId: hostBuildId(),
-    runtime: "node",
   });
   const window = `live-${subagentId}`;
   try {

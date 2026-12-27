@@ -122,6 +122,14 @@ jobs:
           echo "files=$(wc -l < "$RUNNER_TEMP/selected.txt")" >> "$GITHUB_OUTPUT"
       - if: steps.select.outputs.files != '0'
         run: bun run electron:install
+      # The terminal host, and the compiler that makes it. The runner has Clang.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.select.outputs.files != '0'
+        with:
+          path: |
+            ~/.cache/corvi/blood
+            ~/.cache/blood
+          key: host-${{ runner.os }}-${{ hashFiles('packages/terminal-host/host/package.*') }}
       - if: steps.select.outputs.files != '0'
         env:
           RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}
@@ -186,11 +194,10 @@ jobs:
         working-directory: apps/server/whisper-stream
 
   test-macos:
-    # The check node-pty's pin rests on (docs/guides/testing.md), on macOS: the server and a terminal on
-    # Electron's Node, and a terminal on Node (tests/integration/app/node-runtime.test.ts). node-pty
-    # starts a shell through a spawn helper there, whose executable bit its version is pinned for, and
-    # Linux has no such helper. It runs on every change: the test boots the whole server, so almost any
-    # change selects it. It records no timings: the shards balance by Linux's.
+    # The terminal host is another program on macOS (another poller, and another way to learn that a child
+    # ended), so all of its tests run here too, and the server and a terminal on Electron's Node
+    # (tests/integration/app/node-runtime.test.ts). It runs on every change: the last boots the whole
+    # server, so almost any change selects it. It records no timings: the shards balance by Linux's.
     # With it run fileApiCase.test.ts, renames by case alone, on a case-insensitive file system; and the
     # Claude plugin's process lookups, which read `/proc` on Linux and ask `ps` here.
     runs-on: macos-latest
@@ -209,8 +216,18 @@ jobs:
           node-version-file: .tool-versions
       - run: bun install --frozen-lockfile
       - run: bun run electron:install
+      # As in `test`.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/corvi/blood
+            ~/.cache/blood
+          key: host-${{ runner.os }}-${{ hashFiles('packages/terminal-host/host/package.*') }}
       - run: >-
           bun scripts/test-run.ts unit
+          packages/terminal-host/test/build.test.ts
+          packages/terminal-host/test/host-code.test.ts
+          packages/terminal-host/test/host.test.ts
           tests/integration/app/node-runtime.test.ts
           apps/server/test/fileApiCase.test.ts
           integrations/claude/test/processes.test.ts
@@ -309,6 +326,14 @@ jobs:
       # runner image has): its Electron binary, which the runner checks for when the file is selected.
       - if: steps.select.outputs.files != '0'
         run: bun run electron:install
+      # As in `test`.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.select.outputs.files != '0'
+        with:
+          path: |
+            ~/.cache/corvi/blood
+            ~/.cache/blood
+          key: host-${{ runner.os }}-${{ hashFiles('packages/terminal-host/host/package.*') }}
       - if: steps.select.outputs.files != '0'
         env:
           RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}
@@ -385,6 +410,14 @@ jobs:
         run: scripts/ci-chromium.sh install --with-deps chromium
       - if: steps.select.outputs.files != '0' && steps.playwright-cache.outputs.cache-hit == 'true'
         run: scripts/ci-chromium.sh install-deps chromium
+      # As in `test`.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.select.outputs.files != '0'
+        with:
+          path: |
+            ~/.cache/corvi/blood
+            ~/.cache/blood
+          key: host-${{ runner.os }}-${{ hashFiles('packages/terminal-host/host/package.*') }}
       - if: steps.select.outputs.files != '0'
         env:
           RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}

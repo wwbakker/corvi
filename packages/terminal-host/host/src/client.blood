@@ -1,0 +1,128 @@
+namespace terminal_host
+
+/// What may wait for one client before the sessions it follows are no longer read.
+const MAX_QUEUED: u64 = 1_048_576
+const READ_AT_ONCE: u64 = 65_536
+
+/// One connection.
+pub linear struct Client {
+    pub serial: u64
+    pub fd: std.os.Fd
+    /// It gave the token.
+    pub is_known: bool = false
+    /// The start of a line that has not ended.
+    pub heard: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// How far `heard` was searched for the end of a line.
+    pub searched: u64 = 0
+    pub queued: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// How much of `queued` is sent.
+    pub sent: u64 = 0
+    /// It is behind, until it has taken all that waits.
+    pub is_behind: bool = false
+    /// It gets what is queued and is then left.
+    pub is_leaving: bool = false
+    pub is_gone: bool = false
+    pub watches_sending: bool = false
+}
+
+pub fn Client.waiting(client: Client) -> u64 { client.queued.len() - client.sent }
+
+/// Hear what it says, once.
+pub fn Client.hear(mut client: Client) needs { std.sys.Net } {
+    match try std.sys.Net.recv_upto(client.fd, mut client.heard, READ_AT_ONCE) {
+        .Ok(count) => { if count == 0 { client.is_gone = true } }
+        .Err(error) => { if error.kind != .WouldBlock { client.is_gone = true } }
+    }
+}
+
+/// Take the next whole line it said.
+pub fn Client.take_line(mut client: Client) -> Option<std.bytes.Bytes> {
+    let end = std.bytes.find_byte(client.heard.view_of(), client.searched, client.heard.len(), 0x0a)
+    if end >= client.heard.len() {
+        // One long request does not keep the room it took.
+        if client.heard.is_empty() && client.heard.cap() > MAX_QUEUED { client.heard = std.bytes.Bytes.new() }
+        client.searched = client.heard.len()
+        return .None
+    }
+    let line = std.bytes.Bytes.with_capacity(end)
+    line.push_bytes(client.heard.view_range(0, end))
+    client.heard.consume(end + 1)
+    client.searched = 0
+    .Some(line)
+}
+
+/// Send what waits, as far as it goes now.
+pub fn Client.send(mut client: Client) needs { std.sys.Net } {
+    while client.waiting() > 0 {
+        match try std.sys.Net.send_from(client.fd, client.queued, client.sent) {
+            .Ok(count) => { client.sent += count }
+            .Err(error) => {
+                if error.kind != .WouldBlock { client.is_gone = true }
+                break
+            }
+        }
+    }
+    if client.waiting() == 0 {
+        // A client that was far behind does not keep the room it took.
+        if client.queued.cap() > MAX_QUEUED { client.queued = std.bytes.Bytes.new() } else { client.queued.clear() }
+        client.sent = 0
+        client.is_behind = false
+        if client.is_leaving { client.is_gone = true }
+    } else {
+        if client.waiting() > MAX_QUEUED { client.is_behind = true }
+        // One that is always a little behind does not keep all that it was ever sent.
+        if client.sent > MAX_QUEUED {
+            client.queued.consume(client.sent)
+            client.sent = 0
+        }
+    }
+}
+
+/// Queue output of a session, which starts at `offset`.
+pub fn Client.put_output(mut client: Client, record: Record, offset: u64, printed: [u8]) {
+    client.start("data")
+    put_text(mut client.queued, "id", record.id)
+    put_number(mut client.queued, "incarnation", record.incarnation)
+    put_number(mut client.queued, "seq", offset)
+    put_key(mut client.queued, "data")
+    client.queued.push_byte(0x22)
+    let from = client.queued.len()
+    let to = from + std.enc.base64_encoded_len(printed.len, .Standard)
+    client.queued.resize(to, 0)
+    let _ = std.enc.base64_encode_into(printed, .Standard, mut client.queued.slice_mut(from, to))
+    client.queued.push_byte(0x22)
+    client.end()
+}
+
+/// Queue how a session ended.
+pub fn Client.put_exit(mut client: Client, record: Record, exit: Exit) {
+    client.start("exit")
+    put_text(mut client.queued, "id", record.id)
+    put_number(mut client.queued, "incarnation", record.incarnation)
+    put_exit(mut client.queued, exit)
+    client.end()
+}
+
+/// Begin a message: the fields come next, and then `end`.
+pub fn Client.start(mut client: Client, kind: str) {
+    client.queued.push_str("{")
+    put_text(mut client.queued, "type", kind)
+}
+
+/// Begin the answer to a request.
+pub fn Client.start_answer(mut client: Client, kind: str, request: str, tag: Option<str>) {
+    client.start(kind)
+    put_text(mut client.queued, "request", request)
+    if tag is .Some(tag) {
+        put_key(mut client.queued, "requestId")
+        client.queued.push_str(tag)
+    }
+}
+
+pub fn Client.end(mut client: Client) { client.queued.push_str("}\n") }
+
+pub fn Client.refuse(mut client: Client, request: str, tag: Option<str>, why: str) {
+    client.start_answer("error", request, tag)
+    put_text(mut client.queued, "message", why)
+    client.end()
+}

@@ -1,0 +1,14 @@
+/// The terminal host: a process that owns the ptys and outlives the server. It speaks the protocol
+/// in `../src/protocol.ts` on a unix socket; `../AGENTS.md` says what it owns.
+Package {
+    name: "terminal_host"
+    src: "src"
+    entry: "terminal_host.main"
+    toolchain: "0.0.25"
+    caps: [.Fs, .Net, .Process, .Env, .Stdio, .Clock, .Random, .Scheduler]
+    deps: [Dep { name: "pty", source: .Blood, allow_ffi: true, caps: [] }]
+    ffi: Ffi {
+        symbols: ["corvi_wait_exit"]
+        common: Link { c_sources: ["src/wait_exit.c"], c_flags: ["-std=c11"] }
+    }
+}

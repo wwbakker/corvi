@@ -1,0 +1,38 @@
+namespace terminal_host.main
+
+const USAGE: str = "usage: corvi-terminal-host --socket <path> [--checkout <path>] [--build-id <id>] [--idle-ms <n>]"
+
+/// The terminal host's process: its arguments, and what it says when it cannot start.
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.Threads.Live, std.os.Libc, pty.PtySys, terminal_host.Exits } {
+        let args = std.os.args()
+        let .Some(socket) = given(args, "--socket") else {
+            std.sys.Stdio.eprintln(USAGE)
+            return 2
+        }
+        std.sys.Process.ignore_sigpipe()
+        let options = terminal_host.Options {
+            socket: socket.clone(),
+            checkout: given(args, "--checkout") ?? "/",
+            build_id: given(args, "--build-id") ?? "unversioned",
+            idle_ns: std.u64.saturating_mul(number(given(args, "--idle-ms")) ?? 0, 1_000_000),
+        }
+        if number(std.sys.Env.var("CORVI_HOST_REPLAY_BYTES")) is .Some(replay) && replay > 0 { options.replay = replay }
+        try { terminal_host.serve(options)? } catch {
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("terminal host: $path: ${std.sys.IoKind.message(kind)}")
+                return 1
+            }
+        }
+        0
+    }
+}
+
+priv fn given(args: Vec<str>, name: str) -> Option<str> {
+    if args.find_index({ arg => arg == name }) is .Some(at) { args.get_cloned(at + 1) } else { .None }
+}
+
+/// A whole number, or nothing when it is not one.
+priv fn number(text: Option<str>) -> Option<u64> {
+    if text is .Some(text) { (try std.num.parse_u64(text)).ok() } else { .None }
+}

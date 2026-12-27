@@ -1,5 +1,5 @@
 /**
- * The pane's test server, run under Node (the host's pty output never reaches Bun): the test
+ * The pane's test server, run under Node, as Corvi's own server is: the test
  * page, a host session per `POST /sessions?name=`, the terminal socket the pane attaches to, and
  * a store for dropped files. It drives the real host and session bridge from `@corvi/terminals`
  * with no Corvi server around them: every session belongs to one stand-in change, and no
