@@ -175,6 +175,16 @@ pub enum Msg {
     /// What a button that would do work says instead.
     Tell(str)
     CloseNotice
+    /// Something typed or pointed at the terminal in front, when it runs.
+    Press(ui.terminal.PaneInput)
+    /// The wheel, with what is left of a line it did not finish.
+    Scroll { input: ui.terminal.PaneInput, left: f32 }
+    /// The host has something to say.
+    Listen
+    /// The terminal in front asked to be woken.
+    Wake
+    /// Type into the terminal in front.
+    TypeHere
 }
 
 pub struct Model {
@@ -206,6 +216,15 @@ pub struct Model {
     /// before the line at `plan_line`: Blood's editor of many lines needs more of the window than a mockup has.
     plan: Vec<str> = []
     plan_line: u64 = 0
+    /// How a terminal starts, when they run at all; the rest is in `terminal.blood`.
+    start: Start = Start {}
+    consoles: Vec<Console> = []
+    cell: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
+    now_ns: u64 = 0
+    /// What the window's loop has to do: ask the host, fill the clipboard, and read it.
+    asks: Vec<Ask> = []
+    copied: Option<str> = Option.None
+    wants_paste: bool = false
 }
 
 /// The app as it opens, over the sample data.
@@ -214,6 +233,7 @@ pub fn Model.opened() -> Model {
         changes: sample_changes(), projects: sample_projects(), terminals: sample_terminals()
         questions: sample_questions(), entries: sample_entries(), entry_state: .Some(.Open)
     }
+    for i in 0..m.terminals.len() { m.terminals[i].serial = i + 1 }
     for _ in 0..CHOICES { m.picks.push(0) }
     for _ in 0..FIELDS { m.texts.push("") }
     for _ in 0..FLAGS { m.flags.push(false) }
@@ -351,7 +371,10 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
             m.flags[flag.slot()] = !m.has(flag)
             m.notice = ""
         }
-        .Wear(look) => m.look = look
+        .Wear(look) => {
+            m.look = look
+            m.dress()
+        }
         .Arrange(split) => m.split = split
         .Terminal(at) => {
             m.terminal = at
@@ -401,14 +424,19 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
             m.notice = move text
         }
         .CloseNotice => m.notice = ""
+        .Press(input) => m.press(input)
+        .Scroll { input, left } => m.scroll(input, left)
+        // The window's loop does what these are about.
+        .Listen | .Wake | .TypeHere => {}
     }
 }
 
-priv fn Model.close_terminal(mut m: Model, at: u64) {
+fn Model.close_terminal(mut m: Model, at: u64) {
     if at >= m.terminals.len() { return }
     let change = m.terminals[at].change
     let _ = m.terminals.remove(at) ?? return
     if m.terminal > at { m.terminal -= 1 }
+    m.sweep()
     let left = m.terminals_of(change)
     if left.len() == 0 {
         m.split = .Both
@@ -423,7 +451,10 @@ priv fn Model.start_terminal(mut m: Model) {
     let agent = m.picked(.TerminalKind) == 0
     let typed = m.text(.TerminalName).trim()
     let name = if !typed.is_empty() { typed } else if agent { "agent" } else { "shell" }
-    m.terminals.push(Terminal { change: at, name, agent, fresh: true })
+    let serial: u64 = 1
+    for t in m.terminals { if t.serial >= serial { serial = t.serial + 1 } }
+    for c in m.consoles { if c.serial >= serial { serial = c.serial + 1 } }
+    m.terminals.push(Terminal { change: at, name, agent, fresh: true, serial })
     m.terminal = m.terminals.len() - 1
     if m.split is .ViewOnly { m.split = .Both }
     m.write(.TerminalName, "")

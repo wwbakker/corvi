@@ -35,7 +35,9 @@ test("the mockup's types and lints are right", async () => {
 test.skipIf(!canBuild)(
   "the mockup's own tests pass: it draws every screen and clicks through them",
   async () => {
-    expect(await checks("--test")).toMatch(/\bfailed=0\b/);
+    const said = await checks("--test");
+    expect(said).toMatch(/\bfailed=0\b/);
+    expect(said).not.toContain("is skipped");
   },
   240_000,
 );

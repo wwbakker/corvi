@@ -3,9 +3,20 @@ Package {
     name: "corvi_desktop"
     entry: "corvi_desktop.main"
     toolchain: "0.0.25"
-    caps: [.Env, .Stdio]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "ui.app", source: .Blood, allow_ffi: true },
+        Dep { name: "vt", source: .Blood },
+        Dep { name: "ui.terminal", source: .Blood, allow_ffi: true, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+    ]
+    // What the terminal pane brings along; the phone app runs on the same. It can start programs and reach the
+    // network by itself, which this app does not use: the terminal host has the ptys.
+    grants: [
+        Grant { via: ["ui.terminal", "http"], caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+        Grant { via: ["ui.terminal", "pty"], allow_ffi: true },
+        Grant { via: ["ui.terminal", "http", "schedule"], caps: [.Clock] },
+        Grant { via: ["ui.terminal", "http", "tls"], caps: [.Fs] },
+        Grant { via: ["ui.terminal", "http", "tls.io"], caps: [.Fs, .Net] },
     ]
 }

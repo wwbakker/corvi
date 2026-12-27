@@ -7,7 +7,8 @@
     "build": "bun src/build.ts"
   },
   "dependencies": {
-    "@corvi/blood": "workspace:*"
+    "@corvi/blood": "workspace:*",
+    "@corvi/terminal-host": "workspace:*"
   },
   "devDependencies": {
     "@corvi/test-support": "workspace:*"

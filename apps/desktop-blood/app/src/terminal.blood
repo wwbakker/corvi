@@ -1,0 +1,297 @@
+/// The terminals that run: Blood's terminal pane for each, what goes into it and what it wants done. Nothing here
+/// reaches outside: the window's loop carries out `Model.asks`, and gives back what the host said.
+namespace corvi_desktop
+
+/// A terminal that runs, by the serial number of its tab.
+pub struct Console {
+    serial: u64
+    pane: ui.terminal.PaneState
+    /// Part of a line that a touchpad scrolled.
+    scrolled: f32 = 0.0
+    width: f32 = 0.0
+    height: f32 = 0.0
+    has_ended: bool = false
+}
+
+/// What a terminal starts with. Empty: the terminals of the mockup are painted.
+pub struct Start {
+    command: Vec<str> = []
+    cwd: str = "/"
+    environment: Vec<(str, str)> = []
+    /// Font files for bold, italic, and both. Without all three the terminal has one face, as Blood has by itself.
+    faces: Vec<str> = []
+}
+
+/// Variables that are of the terminal this window was started from.
+priv const OWN: [str; 6] = ["AI_AGENT", "TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "COLORTERM", "PWD"]
+
+/// A shell in the user's home, with the user's environment. Corvi's own variables stay behind: a shell that had them
+/// would act for the change this window was started from.
+fn start_of(environment: Vec<(str, str)>) -> Start {
+    let start = Start { command: ["/bin/sh"], environment: [("TERM", "xterm-256color"), ("COLORTERM", "truecolor"), ("TERM_PROGRAM", "corvi")] }
+    for (name, value) in environment {
+        if name == "SHELL" { start.command = [value.clone()] }
+        if name == "HOME" { start.cwd = value.clone() }
+        if name.starts_with("CORVI_") || name.starts_with("CLAUDE") || OWN.any({ own => own == name }) { continue }
+        start.environment.push((name.clone(), value.clone()))
+    }
+    start
+}
+
+fn session_of(serial: u64) -> str { "terminal-${serial}" }
+
+priv fn part(c: f32) -> u8 {
+    let coded = if c <= 0.0031308 { c * 12.92 } else { 1.055 * std.f32.pow(c, 1.0 / 2.4) - 0.055 }
+    (coded * 255.0).round().clamp(0.0, 255.0).to_u8()
+}
+
+priv fn srgb(c: ui.Color) -> ui.terminal.Srgb { ui.terminal.Srgb { r: part(c.r), g: part(c.g), b: part(c.b) } }
+
+priv fn theme_of(p: Palette) -> ui.terminal.Theme {
+    ui.terminal.Theme { bg: srgb(p.well), fg: srgb(p.text), cursor: srgb(p.text), cursor_text: srgb(p.well), ..ui.terminal.Theme.dark() }
+}
+
+priv fn code_of(key: ui.KeyIn) -> i32 {
+    match key {
+        .Tab => ui.engine.HOST_KEY_TAB, .Enter => ui.engine.HOST_KEY_ENTER, .Escape => ui.engine.HOST_KEY_ESCAPE
+        .Backspace => ui.engine.HOST_KEY_BACKSPACE, .Space => ui.engine.HOST_KEY_SPACE, .Insert => ui.engine.HOST_KEY_INSERT
+        .Delete => ui.engine.HOST_KEY_DELETE, .Home => ui.engine.HOST_KEY_HOME, .End => ui.engine.HOST_KEY_END
+        .PageUp => ui.engine.HOST_KEY_PAGE_UP, .PageDown => ui.engine.HOST_KEY_PAGE_DOWN, .Left => ui.engine.HOST_KEY_LEFT
+        .Right => ui.engine.HOST_KEY_RIGHT, .Up => ui.engine.HOST_KEY_UP, .Down => ui.engine.HOST_KEY_DOWN
+        .F { n } => ui.engine.HOST_KEY_F1 + n.to_i32() - 1, .Char { ch } => ch.to_i32(), .Hotkey { .. } => 0
+    }
+}
+
+/// The window says `cmd` for its first modifier, which on Linux is Ctrl.
+priv fn mods_of(m: ui.Mods) -> vt.KeyMods {
+    let mac = ui.terminal.HostPlatform.current() is .MacOs
+    vt.KeyMods { shift: m.shift, alt: m.opt, ctrl: if mac { m.ctrl } else { m.cmd }, super_key: if mac { m.cmd } else { m.ctrl } }
+}
+
+priv fn button_of(b: ui.Button) -> vt.MouseButton { match b { .Left => .Left, .Right => .Right, .Middle => .Middle } }
+
+/// How many lines to go back for the wheel, with what was left the last time: three for a step of a wheel, and a
+/// touchpad's own distance. Down in the window is back to the present.
+priv fn Console.lines(c: Console, dy: f32, precise: bool) -> f32 {
+    c.scrolled - if precise { dy / c.pane.metrics.cell_h } else { dy * 3.0 / 40.0 }
+}
+
+/// What the window heard over a pane, as the pane takes it.
+fn heard_by(c: Console, e: ui.InputEvent) -> Option<ui.terminal.PaneInput> {
+    let mods = mods_of(e.mods)
+    let (col, row) = c.pane.metrics.hit_cell(e.x, e.y, c.pane.term.size())
+    let (x_pt, y_pt) = (e.x, e.y)
+    match e.kind {
+        .Down { button, clicks } => .Some(.PointerDown {
+            button: button_of(button), col, row, x_pt, y_pt, mods, clicks: match clicks % 3 { 1 => .Single, 2 => .Double, _ => .Triple }
+        })
+        .Up { button } => .Some(.PointerUp { button: button_of(button), col, row, x_pt, y_pt, mods })
+        .Move => .Some(.PointerMove { col, row, x_pt, y_pt, mods })
+        .Wheel { dy, precise, .. } => .Some(.Scroll { delta_lines: c.lines(dy, precise).trunc().to_i64(), mods, col, row, x_pt, y_pt })
+        .Key { key, repeat } => {
+            let code = code_of(key)
+            let context = ui.terminal.InputContext { overlay_open: !(c.pane.overlay is .None), has_selection: c.pane.selection is .Some(_) }
+            if ui.terminal.shortcut_from_host(code, mods, context) is .Some(shortcut) { return .Some(shortcut) }
+            let .Some(named) = ui.terminal.key_from_host(code, mods) else { return .None }
+            let text = if key is .Space && !mods.ctrl && !mods.alt { " " } else { "" }
+            .Some(.Key(vt.KeyEvent { key: named, mods, action: if repeat { .Repeat } else { .Press }, text }))
+        }
+        .KeyUp { key } => {
+            let .Some(named) = ui.terminal.key_from_host(code_of(key), mods) else { return .None }
+            .Some(.Key(vt.KeyEvent { key: named, mods, action: .Release }))
+        }
+        .Text { text } => .Some(.Commit { text: text.clone(), composed: false })
+        .Composing { text, caret } => .Some(.Preedit { text: text.clone(), cursor: caret })
+        .Focus => .Some(.Focus(true))
+        .Blur => .Some(.Focus(false))
+        _ => .None
+    }
+}
+
+/// The running terminal in front, by its place in `consoles`.
+fn Model.front(m: Model) -> Option<u64> {
+    if m.open_change() is .None || m.split is .ViewOnly || m.terminal >= m.terminals.len() { return .None }
+    m.console_of(m.terminals[m.terminal].serial)
+}
+
+priv fn Model.console_of(m: Model, serial: u64) -> Option<u64> {
+    for i in 0..m.consoles.len() { if m.consoles[i].serial == serial { return .Some(i) } }
+    .None
+}
+
+/// Whether the terminals run, rather than being painted.
+fn Model.runs(m: Model) -> bool { m.start.command.len() > 0 }
+
+/// Give the terminal in front the room it was laid out in. The first time starts its session, in that size.
+fn Model.fit(mut m: Model, width: f32, height: f32) {
+    if !m.runs() || m.terminal >= m.terminals.len() { return }
+    let serial = m.terminals[m.terminal].serial
+    let size = m.cell.grid_for(width, height)
+    let at = match m.console_of(serial) {
+        .Some(at) => at
+        .None => {
+            let pane = ui.terminal.PaneState.with_platform(size.rows, size.cols, .Dark, ui.terminal.HostPlatform.current())
+            pane.set_metrics(m.cell, m.terminal_pt.to_f32())
+            pane.set_custom_theme(theme_of(m.palette()), .Dark)
+            if m.start.faces.len() == 3 {
+                pane.bold_face = ui.FACE_USER
+                pane.italic_face = ui.FACE_USER + 1
+                pane.bold_italic_face = ui.FACE_USER + 2
+            }
+            m.consoles.push(Console { serial, pane })
+            let id = session_of(serial)
+            m.asks.push(.Open { id: id.clone(), cwd: m.start.cwd.clone(), command: m.start.command.clone(), cols: size.cols, rows: size.rows, environment: m.start.environment.clone() })
+            m.asks.push(.Attach { id })
+            m.consoles.len() - 1
+        }
+    }
+    if m.consoles[at].width == width && m.consoles[at].height == height { return }
+    m.consoles[at].width = width
+    m.consoles[at].height = height
+    m.give(at, .Resize { width_pt: width, height_pt: height })
+}
+
+/// The cells were measured, for a text size that is new.
+fn Model.measured(mut m: Model, cell: ui.terminal.CellMetrics) {
+    m.cell = cell
+    for i in 0..m.consoles.len() {
+        m.consoles[i].pane.set_metrics(cell, m.terminal_pt.to_f32())
+        // The same room now holds another number of cells.
+        m.consoles[i].width = 0.0
+    }
+}
+
+fn Model.dress(mut m: Model) {
+    for i in 0..m.consoles.len() { m.consoles[i].pane.set_custom_theme(theme_of(m.palette()), .Dark) }
+}
+
+/// Something typed or pointed at the terminal in front.
+fn Model.press(mut m: Model, input: ui.terminal.PaneInput) {
+    let .Some(at) = m.front() else { return }
+    m.give(at, input)
+}
+
+fn Model.scroll(mut m: Model, input: ui.terminal.PaneInput, left: f32) {
+    let .Some(at) = m.front() else { return }
+    m.consoles[at].scrolled = left
+    if input is .Scroll { delta_lines, .. } && delta_lines != 0 { m.give(at, input) }
+}
+
+priv fn Model.give(mut m: Model, at: u64, input: ui.terminal.PaneInput) {
+    let wanted: Vec<ui.terminal.PaneAction> = []
+    m.consoles[at].pane.handle_input(input, m.now_ns, mut wanted)
+    m.perform(at, wanted)
+}
+
+/// What the host said, of any terminal.
+fn Model.hear(mut m: Model, said: Said) {
+    match said {
+        .Printed { id, data } => {
+            for at in 0..m.consoles.len() {
+                if session_of(m.consoles[at].serial) == id {
+                    let wanted: Vec<ui.terminal.PaneAction> = []
+                    m.consoles[at].pane.feed_deferred(data.view_of(), m.now_ns, mut wanted)
+                    m.perform(at, wanted)
+                }
+            }
+        }
+        // The shell ended by itself: its tab goes, as in Corvi.
+        .Ended { id, .. } => {
+            for at in 0..m.consoles.len() { if session_of(m.consoles[at].serial) == id { m.consoles[at].has_ended = true } }
+            for i in 0..m.terminals.len() {
+                if session_of(m.terminals[i].serial) == id {
+                    m.close_terminal(i)
+                    break
+                }
+            }
+        }
+        .Refused { request, message } => m.notice = "The terminal host refused ${request}: ${message}"
+        .Nothing => {}
+    }
+}
+
+/// Take the output that was heard onto the screen: once for all that came together.
+fn Model.refresh(mut m: Model) {
+    for at in 0..m.consoles.len() { m.consoles[at].pane.flush_snapshot() }
+}
+
+/// Whether the terminal in front looks other than it was drawn, since the last time this was asked.
+fn Model.take_stale(mut m: Model) -> bool {
+    let .Some(at) = m.front() else { return false }
+    std.mem.replace(mut m.consoles[at].pane.dirty, false)
+}
+
+/// Time went by: a cursor blinks, a new size has settled.
+fn Model.tick(mut m: Model, now_ns: u64) {
+    m.now_ns = now_ns
+    for at in 0..m.consoles.len() {
+        let wanted: Vec<ui.terminal.PaneAction> = []
+        m.consoles[at].pane.tick(now_ns, mut wanted)
+        m.perform(at, wanted)
+    }
+}
+
+/// When the terminal in front wants its next tick.
+fn Model.next_tick(m: Model) -> Option<u64> {
+    let .Some(at) = m.front() else { return .None }
+    m.consoles[at].pane.next_tick_deadline_ns(m.now_ns)
+}
+
+fn bytes_in(from: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(from.len())
+    for b in from { out.push(b) }
+    out
+}
+
+priv fn Model.perform(mut m: Model, at: u64, wanted: Vec<ui.terminal.PaneAction>) {
+    if m.consoles[at].has_ended { return }
+    let id = session_of(m.consoles[at].serial)
+    for action in wanted {
+        match action {
+            .SendBytes(bytes) => m.asks.push(.Write { id: id.clone(), data: bytes_in(bytes.view_of()) })
+            .ResizePty { size, .. } => m.asks.push(.Resize { id: id.clone(), cols: size.cols, rows: size.rows })
+            .CopyText(text) => m.copied = .Some(text.clone())
+            .RequestPaste => m.wants_paste = true
+            .OpenLink(_) => m.notice = "The mockup opens no links."
+            _ => {}
+        }
+    }
+}
+
+/// Forget the consoles whose tab is gone, and end what ran in them.
+fn Model.sweep(mut m: Model) {
+    let at: u64 = 0
+    while at < m.consoles.len() {
+        let serial = m.consoles[at].serial
+        if m.terminals.any({ t => t.serial == serial }) { at += 1; continue }
+        if !m.consoles[at].has_ended { m.asks.push(.Kill { id: session_of(serial) }) }
+        let _ = m.consoles.remove(at) ?? return
+    }
+}
+
+/// Where the running terminal in front is laid out.
+fn pane_area() -> ui.Id {
+    let id = ui.key("window")
+    for part in ["body", "page", "work", "behind", "sheet", "panes", "terminal", "pane"] { id = id.child(part) }
+    id
+}
+
+fn running_pane(m: Model, mut v: ui.View<Msg>) {
+    let front = m.front()
+    v.col("pane", ui.Box { w: .Fill, h: .Fill }) { mut v => if front is .Some(at) { ui.terminal.view_pane(m.consoles[at].pane, mut v) } }
+    let .Some(at) = front else { return }
+    v.on_input { move e =>
+        let .Some(input) = heard_by(m.consoles[at], e) else { return .Pass }
+        if e.kind is .Wheel { dy, precise, .. } {
+            let lines = m.consoles[at].lines(dy, precise)
+            return .Send(.Scroll { input, left: lines - lines.trunc() })
+        }
+        .Send(.Press(input))
+    }
+    v.describe(0, "Terminal")
+    // The pane asks before it pastes several lines, in a dialog, which takes the keyboard from the terminal.
+    if m.consoles[at].pane.overlay is .SafePaste(_) {
+        v.key(.Enter, ui.Mods {}, .Press(.Key(vt.KeyEvent { key: .Enter })))
+        v.key(.Escape, ui.Mods {}, .Press(.CloseOverlay))
+    }
+}

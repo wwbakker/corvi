@@ -91,6 +91,7 @@ apps/server -> change-operations, capabilities, integrations, contracts, client
 ui-* -> contracts, client, its own capability's browser entrypoints, React
 apps/web -> client, contracts, changes, terminals, scripts-and-prompts, agents, change-workflow, markdown, ui-*
 apps/desktop -> web's public host contract, contracts, configuration
+apps/desktop-blood (a mockup in Blood) -> blood, terminal-host
 ```
 
 ### The actual graph
@@ -155,7 +156,7 @@ flowchart LR
   cli_and_mcp --> client
   cli_and_mcp --> configuration
   desktop --> web
-  desktop_blood --> blood
+  desktop_blood --> terminal_host
   server --> antigravity_harness
   server --> azure_devops
   server --> change_operations

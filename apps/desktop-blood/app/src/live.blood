@@ -1,0 +1,124 @@
+/// The window's loop when the terminals run: `ui.app.run` hears only the window, and this one hears the terminal
+/// host too. An idle window sleeps: it wakes for what is pressed, for output, and for the cursor's blink.
+namespace corvi_desktop
+
+/// When to try again to send what the host was too busy to take.
+priv const RETRY_NS: u64 = 5_000_000
+
+priv struct Live {
+    m: Model
+    /// The host's socket, while it is there.
+    fd: Option<i32>
+    /// Something was drawn whose place on screen is not looked at yet.
+    is_unsettled: bool = true
+    is_behind: bool = false
+    measured_pt: u64 = 0
+    measured_at: f32 = 0.0
+    window: Option<ui.WindowInfo> = Option.None
+}
+
+priv fn density(handle: u64) -> f32 needs { ui.WindowHost } {
+    let display: [ui.DisplayMetrics; 1] = [ui.DisplayMetrics.zero()]
+    if ui.WindowHost.window_display(handle, mut display) == 1 && display[0].scale > 0.0 { display[0].scale } else { 1.0 }
+}
+
+/// Measure a cell of the terminal in the font that is there, when the text size or the screen is another one.
+priv fn Live.measure(mut s: Live, handle: u64) needs { ui.WindowHost } {
+    let scale = density(handle)
+    if s.measured_pt == s.m.terminal_pt && s.measured_at == scale { return }
+    let pt = s.m.terminal_pt.to_f32()
+    let width = ui.WindowHost.measure_text(handle, std.bytes.of_str("MMMMMMMMMM").view_of(), pt, ui.FACE_MONO.to_u64(), [])
+    let slots: [f32; 4] = [0.0; 4]
+    let got = ui.WindowHost.font_metrics(handle, pt, ui.FACE_MONO.to_u64(), mut slots)
+    if got != ui.FONT_METRICS_LEN || !std.f32.is_finite(width) || width <= 0.0 { return }
+    let font = ui.engine.txa_metrics_from_host(got, slots, pt)
+    s.measured_pt = s.m.terminal_pt
+    s.measured_at = scale
+    s.m.measured(ui.terminal.CellMetrics {
+        cell_w: width / 10.0, cell_h: font.line_h(), ascent: font.ascent, descent: font.descent
+        pad_x: 12.0, pad_y: 10.0, scale_factor: scale
+    })
+}
+
+/// Look at the window after a turn: the room the terminal got, its pictures, and the clipboard. True when it has to
+/// be drawn again.
+priv fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool needs { ui.WindowHost } {
+    s.measure(slot.sh.host_handle())
+    if s.m.copied is .Some(text) { let _ = slot.sh.clipboard_write(text) }
+    s.m.copied = .None
+    if s.m.wants_paste {
+        s.m.wants_paste = false
+        if slot.sh.clipboard_read() is .Some(text) { s.m.press(.Paste(text)) }
+    }
+    let asked = s.m.asks.len()
+    if slot.session.scene.rect_of(pane_area()) is .Some(room) { s.m.fit(room.w, room.h) }
+    let .Some(at) = s.m.front() else { return false }
+    // A question the pane draws, such as whether to paste several lines, is answered only once it was seen.
+    s.m.consoles[at].pane.mark_presented()
+    let has_pictures = s.m.consoles[at].pane.has_pending_media_sync()
+    if has_pictures { s.m.consoles[at].pane.sync_gpu_media(mut slot.sh) }
+    has_pictures || s.m.asks.len() != asked
+}
+
+/// Run the window until it closes. False when it could not be opened.
+pub fn run_live(title: str, move m: Model, move link: Link) -> bool needs { ui.WindowHost, std.sys.Net } {
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    defer link.close()
+    let s = Live { m: move m, fd: .Some(link.handle()) }
+    for i in 0..s.m.start.faces.len() { r.font(ui.FACE_USER + i.to_u8(), s.m.start.faces[i]) }
+    let has_opened = false
+    while r.next(
+        mut s,
+        { s, mut shell =>
+            shell.window(ui.app.MAIN, title, 1280.0, 840.0)
+            if s.fd is .Some(fd) { shell.fd(fd, .Listen) }
+            if s.m.next_tick() is .Some(deadline) { shell.at("terminal", deadline, .Wake) }
+            if s.is_behind { shell.at("host", s.m.now_ns + RETRY_NS, .Wake) }
+        },
+        { _id, s, mut v => draw(s.m, mut v) },
+        { mut s, move msg, mut cmds =>
+            if !(msg is .Listen | .Wake) { s.is_unsettled = true }
+            on(mut s.m, move msg, mut cmds)
+        },
+    ) {
+        has_opened = true
+        let said: Vec<Said> = []
+        let has_more = if s.fd is .Some(_) { link.hear(mut said) } else { false }
+        s.m.tick(r.now_ns())
+        for one in said { s.m.hear(one) }
+        let window = r.window(ui.app.MAIN)
+        if window != s.window {
+            s.window = window
+            s.is_unsettled = true
+        }
+        let Some(at) = r.find_slot(ui.app.MAIN) else { continue }
+        let Some(slot) = r.take_slot(at) else { continue }
+        let has_changed = s.look(mut slot)
+        s.m.refresh()
+        if has_changed || said.len() > 0 || s.m.take_stale() { slot.session.invalidate() }
+        r.restore_slot(at, move slot)
+        let has_started = false
+        for ask in std.mem.take(mut s.m.asks) {
+            if ask is .Open { .. } { has_started = true }
+            link.ask(ask)
+        }
+        if has_started { let _ = r.send(mut s.m, ui.app.MAIN, .TypeHere, on) }
+        link.send()
+        s.is_behind = link.is_behind()
+        if link.is_gone && s.fd is .Some(_) {
+            s.fd = .None
+            s.m.notice = "The terminal host is gone, and the terminals with it."
+            s.is_unsettled = true
+        }
+        // What was drawn last is looked at once more before the window sleeps.
+        if s.is_unsettled || has_changed || has_more {
+            s.is_unsettled = false
+            r.wake_now()
+        }
+    }
+    // The host is this window's own: what still runs in it ends with the window.
+    for console in s.m.consoles { if !console.has_ended { link.ask(.Kill { id: session_of(console.serial) }) } }
+    link.send()
+    has_opened
+}

@@ -1,0 +1,132 @@
+/// The terminal host's protocol (`packages/terminal-host/src/protocol.ts`), from the client's end: what is asked of
+/// it, and what it says. The socket is in `link.blood`.
+namespace corvi_desktop
+
+/// Something to ask of the host about one session.
+@derive(Eq, Show)
+pub enum Ask {
+    Hello { token: str }
+    Open { id: str, cwd: str, command: Vec<str>, cols: u64, rows: u64, environment: Vec<(str, str)> }
+    Attach { id: str }
+    Write { id: str, data: Vec<u8> }
+    Resize { id: str, cols: u64, rows: u64 }
+    Kill { id: str }
+}
+
+/// What the host says that matters to a terminal.
+@derive(Eq, Show)
+pub enum Said {
+    Printed { id: str, data: Vec<u8> }
+    Ended { id: str, code: i64 }
+    Refused { request: str, message: str }
+    /// An answer that only says it is done, or something a newer host says.
+    Nothing
+}
+
+priv fn put_key(mut out: std.bytes.Bytes, key: str) {
+    if out.byte(out.len() - 1) != 0x7b { out.push_byte(0x2c) }
+    std.json.push_str(mut out, key)
+    out.push_byte(0x3a)
+}
+
+priv fn put_text(mut out: std.bytes.Bytes, key: str, text: str) {
+    put_key(mut out, key)
+    std.json.push_str(mut out, text)
+}
+
+priv fn put_number(mut out: std.bytes.Bytes, key: str, number: u64) {
+    put_key(mut out, key)
+    out.push_u64(number)
+}
+
+/// The request as the line it is on the wire.
+pub fn Ask.line(ask: Ask) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{")
+    match ask {
+        .Hello { token } => {
+            put_text(mut out, "type", "hello")
+            put_text(mut out, "token", token)
+        }
+        .Open { id, cwd, command, cols, rows, environment } => {
+            put_text(mut out, "type", "session.open")
+            put_text(mut out, "id", id)
+            put_text(mut out, "cwd", cwd)
+            put_number(mut out, "cols", cols)
+            put_number(mut out, "rows", rows)
+            put_key(mut out, "command")
+            out.push_str("[")
+            for i in 0..command.len() {
+                if i > 0 { out.push_str(",") }
+                std.json.push_str(mut out, command[i])
+            }
+            out.push_str("]")
+            put_key(mut out, "environment")
+            out.push_str("{\"inherit\":false,\"set\":{")
+            for (name, value) in environment { put_text(mut out, name, value) }
+            out.push_str("}}")
+        }
+        .Attach { id } => {
+            put_text(mut out, "type", "session.attach")
+            put_text(mut out, "id", id)
+            put_number(mut out, "since", 0)
+        }
+        .Write { id, data } => {
+            put_text(mut out, "type", "session.write")
+            put_text(mut out, "id", id)
+            put_text(mut out, "data", std.enc.base64_str(data.view_of(), .Standard))
+        }
+        .Resize { id, cols, rows } => {
+            put_text(mut out, "type", "session.resize")
+            put_text(mut out, "id", id)
+            put_number(mut out, "cols", cols)
+            put_number(mut out, "rows", rows)
+        }
+        .Kill { id } => {
+            put_text(mut out, "type", "session.kill")
+            put_text(mut out, "id", id)
+        }
+    }
+    out.push_str("}\n")
+    out
+}
+
+priv fn text_in(from: std.json.Cursor, key: str) -> Option<str> {
+    if (try from.get_field(key)) is .Ok(.Some(value)) { (try value.as_str()).ok() } else { .None }
+}
+
+priv fn number_in(from: std.json.Cursor, key: str) -> Option<f64> {
+    if (try from.get_field(key)) is .Ok(.Some(value)) { (try value.as_f64()).ok() } else { .None }
+}
+
+/// Read one line. What is no JSON, or lacks what it should have, says nothing.
+pub fn said(line: [u8]) -> Said {
+    let from = std.json.Cursor.new(line)
+    let .Some(kind) = text_in(from, "type") else { return .Nothing }
+    match kind {
+        "data" => {
+            let .Some(id) = text_in(from, "id") else { return .Nothing }
+            let .Some(coded) = text_in(from, "data") else { return .Nothing }
+            match try std.enc.base64_decode_vec_with(std.bytes.of_str(coded).view_of(), .Standard, .Strict) {
+                .Ok(data) => .Printed { id, data }
+                .Err(_) => .Nothing
+            }
+        }
+        "exit" => {
+            let .Some(id) = text_in(from, "id") else { return .Nothing }
+            .Ended { id, code: (number_in(from, "exitCode") ?? 0.0).to_i64() }
+        }
+        "error" => .Refused { request: text_in(from, "request") ?? "", message: text_in(from, "message") ?? "" }
+        _ => .Nothing
+    }
+}
+
+/// Take the next whole line out of what was heard.
+pub fn take_line(mut heard: std.bytes.Bytes) -> Option<std.bytes.Bytes> {
+    let end = std.bytes.find_byte(heard.view_of(), 0, heard.len(), 0x0a)
+    if end >= heard.len() { return .None }
+    let line = std.bytes.Bytes.with_capacity(end)
+    line.push_bytes(heard.view_range(0, end))
+    heard.consume(end + 1)
+    .Some(line)
+}

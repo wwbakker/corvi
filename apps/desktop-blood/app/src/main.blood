@@ -1,7 +1,7 @@
 /// The window, and the arguments it starts with.
 namespace corvi_desktop
 
-const USAGE: str = "usage: corvi-blood [--screen <name>] [--look dusk|ultramarine|raven|spaces|classic] | --list"
+const USAGE: str = "usage: corvi-blood [--screen <name>] [--look dusk|ultramarine|raven|spaces|classic] [--host <socket>] | --list"
 
 const TITLE: str = "Corvi (Blood mockup)"
 
@@ -39,7 +39,16 @@ pub fn main() -> u8 {
         }
         // The library presses keys of its own while it renders without a window, which a picture should not show.
         if given(args, "--headless-render") is .Some(_) { return ui.app.run(TITLE, 1280.0, 840.0, move m, draw, ignore) }
-        ui.app.run(TITLE, 1280.0, 840.0, move m, draw, on)
+        let Some(socket) = given(args, "--host") else { return ui.app.run(TITLE, 1280.0, 840.0, move m, draw, on) }
+        m.start = start_of(std.sys.Env.vars())
+        for flag in ["--bold", "--italic", "--bold-italic"] {
+            if given(args, flag) is .Some(file) { m.start.faces.push(file) }
+        }
+        let Some(link) = Link.open(socket) else {
+            std.sys.Stdio.eprintln("no terminal host answers at $socket")
+            return 1
+        }
+        if run_live(TITLE, move m, move link) { 0 } else { 2 }
     }
 }
 
@@ -64,6 +73,8 @@ fn plan_field() -> ui.Id {
 }
 
 pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    // Typing goes into the terminal that came to the front.
+    if m.runs() && msg is .Terminal(_) | .StartTerminal | .Go(.Change { .. }) | .Arrange(_) | .TypeHere { cmds.focus(pane_area()) }
     // Typing goes on where the line went.
     if msg is .NextLine | .EditLine(_) | .Go(.NewIdea) | .NewIdeaIn(_) { cmds.focus(plan_field()) }
     m.update(move msg)

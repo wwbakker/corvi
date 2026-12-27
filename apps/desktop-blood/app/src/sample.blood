@@ -42,6 +42,8 @@ pub struct Terminal {
     agent: bool
     /// Started in the mockup, so it has nothing on it yet.
     fresh: bool = false
+    /// Its own number, which stays the same when others close.
+    serial: u64 = 0
 }
 
 @derive(Eq, Show)

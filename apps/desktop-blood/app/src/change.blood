@@ -102,6 +102,10 @@ priv fn terminal_pane(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let st = v.style(well_style(p))
     let pt = m.terminal_pt.to_f32()
     v.col("terminal", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+        if m.runs() {
+            running_pane(m, mut v)
+            return
+        }
         v.scroll("screen", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(12.0) }) { mut v =>
             v.col("lines", ui.Box {}) { mut v =>
                 if m.terminals[m.terminal].fresh {

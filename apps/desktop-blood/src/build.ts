@@ -3,14 +3,16 @@
  *
  *   bun run app:blood                                # build it and open it
  *   bun run app:blood --screen settings --look raven # opened on a screen, in a theme
+ *   bun run app:blood --drawn                        # with painted terminals, which run nothing
  *   bun apps/desktop-blood/src/build.ts              # only build it, in apps/desktop-blood/out
  *   bun apps/desktop-blood/src/build.ts --check      # its types and lints instead, which need no Clang
- *   bun apps/desktop-blood/src/build.ts --test       # those, and its tests
+ *   bun apps/desktop-blood/src/build.ts --test       # those, and its tests, one of them against a real terminal host
  *   bun apps/desktop-blood/src/build.ts --shots <dir> [--look <theme>]
  *                                                    # a picture of every screen, without a window
  *
  * `@corvi/blood` finds or downloads the compiler. Clang has to be there, and on Linux a Vulkan driver and
- * the development files of Wayland, XCB, xkbcommon, FreeType, HarfBuzz and Fontconfig.
+ * the development files of Wayland, XCB, xkbcommon, FreeType, HarfBuzz and Fontconfig. The terminals run in a
+ * terminal host of the window's own, so `bun run build:host` comes first.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
@@ -18,6 +20,8 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Refusal, runBlood } from "@corvi/blood/node/blood";
+import { hostUnbuilt } from "@corvi/terminal-host/node/host-client";
+import { withHost } from "./host.ts";
 import { findWgpu, type Wgpu } from "./wgpu.ts";
 
 const APP = fileURLToPath(new URL("../app", import.meta.url));
@@ -52,17 +56,47 @@ const check = async (): Promise<void> => {
 const test = async (): Promise<void> => {
   requireClang();
   await check();
-  await runBlood(["test"], { cwd: APP });
+  const unbuilt = hostUnbuilt();
+  if (unbuilt === undefined)
+    return withHost((socket) =>
+      runBlood(["test"], { cwd: APP, env: { ...process.env, BLOOD_MOCKUP_HOST: socket } }),
+    );
+  console.error(`the test against a real terminal host is skipped: ${unbuilt}`);
+  return runBlood(["test", "--skip-tag", "host"], { cwd: APP });
+};
+
+/** The files of the monospace font's other faces: Blood finds only the regular one by itself. */
+const monospaceFaces = (): readonly string[] => {
+  const faces = [
+    ["--bold", "monospace:bold"],
+    ["--italic", "monospace:italic"],
+    ["--bold-italic", "monospace:bold:italic"],
+  ] as const;
+  const found = faces.map(
+    ([flag, pattern]) =>
+      [
+        flag,
+        spawnSync("fc-match", ["--format=%{file}", pattern], { encoding: "utf8" }).stdout ?? "",
+      ] as const,
+  );
+  return found.every(([, file]) => file !== "") ? found.flat() : [];
 };
 
 /** Start the program and wait for it to end. */
 const start = async (args: readonly string[], wgpu: Wgpu): Promise<void> => {
   const child = spawn(PROGRAM, args, { stdio: "inherit", env: { ...process.env, ...wgpu.env } });
+  let isEnding = false;
+  const end = (): void => {
+    isEnding = true;
+    child.kill();
+  };
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, end);
   const code = await new Promise<number | null>((done, fail) => {
     child.once("error", fail);
     child.once("close", done);
   });
-  if (code !== 0) throw new Refusal(`the app ended with ${code}`);
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.off(signal, end);
+  if (code !== 0 && !isEnding) throw new Refusal(`the app ended with ${code}`);
 };
 
 const shots = async (directory: string, rest: readonly string[], wgpu: Wgpu): Promise<void> => {
@@ -81,8 +115,17 @@ const shots = async (directory: string, rest: readonly string[], wgpu: Wgpu): Pr
 const main = async ([mode, ...rest]: readonly string[]): Promise<void> => {
   if (mode === "--check") return check();
   if (mode === "--test") return test();
+  if (mode === "--run") {
+    if (rest.includes("--drawn")) {
+      const others = rest.filter((flag) => flag !== "--drawn");
+      return start(others, await build());
+    }
+    const unbuilt = hostUnbuilt();
+    if (unbuilt !== undefined) throw new Refusal(`${unbuilt}, or add --drawn for painted terminals`);
+    const wgpu = await build();
+    return withHost((socket) => start([...rest, "--host", socket, ...monospaceFaces()], wgpu));
+  }
   const wgpu = await build();
-  if (mode === "--run") return start(rest, wgpu);
   if (mode === "--shots") {
     const [directory, ...others] = rest;
     if (directory === undefined) throw new Refusal("--shots wants a directory");

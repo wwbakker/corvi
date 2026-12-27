@@ -1,9 +1,9 @@
 /// The window without a screen: the real `draw` and `on`, clicked with a pointer.
 namespace corvi_desktop
 
-priv struct Desk { m: Model, w: ui.Scene<Msg>, shell: ui.FakeShell }
+struct Desk { m: Model, w: ui.Scene<Msg>, shell: ui.FakeShell }
 
-priv fn Desk.opened(msgs: [Msg]) -> Desk {
+fn Desk.opened(msgs: [Msg]) -> Desk {
     let m = Model.opened()
     for msg in msgs { m.update(msg.clone()) }
     let d = Desk { m, w: ui.Scene.open<Msg>(4096, 1280.0, 840.0), shell: ui.FakeShell {} }
@@ -11,7 +11,7 @@ priv fn Desk.opened(msgs: [Msg]) -> Desk {
     d
 }
 
-priv fn Desk.show(mut d: Desk) {
+fn Desk.show(mut d: Desk) {
     // A model that was changed by hand draws only when it is told to.
     d.w.invalidate()
     let _ = d.w.step_with(d.m, mut d.shell, ui.OutlineText {}, draw)
@@ -22,7 +22,7 @@ priv fn answer(mut m: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<
     move cmds
 }
 
-priv fn Desk.send(mut d: Desk, ev: ui.Input) {
+fn Desk.send(mut d: Desk, ev: ui.Input) {
     d.w.input_with(mut d.m, ev, draw, answer)
     d.show()
 }
@@ -35,13 +35,13 @@ priv fn place_of(path: str) -> ui.Id {
 }
 
 /// Press the pointer in the middle of a node, whatever lies over it.
-priv fn Desk.click(mut d: Desk, path: str) -> bool {
+fn Desk.click(mut d: Desk, path: str) -> bool {
     let .Some(at) = d.w.rect_of(place_of(path)) else { return false }
     d.click_at(at.x + at.w / 2.0, at.y + at.h / 2.0)
     true
 }
 
-priv fn Desk.click_at(mut d: Desk, x: f32, y: f32) {
+fn Desk.click_at(mut d: Desk, x: f32, y: f32) {
     d.send(.Move { x, y })
     d.send(.Down { x, y })
     d.send(.Up { x, y })

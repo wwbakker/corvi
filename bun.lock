@@ -86,6 +86,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@corvi/blood": "workspace:*",
+        "@corvi/terminal-host": "workspace:*",
       },
       "devDependencies": {
         "@corvi/test-support": "workspace:*",
