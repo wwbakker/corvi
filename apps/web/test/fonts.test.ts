@@ -65,6 +65,7 @@ test("a file that does not match its pin is refused and never written", async ()
   const dir = await fresh("tampered");
   serve = (name, bytes) => (name === SYMBOLS_FONT_FILE ? new Response(bytes.slice(1)) : new Response(bytes));
   await expect(ensureFonts(source(), dir)).rejects.toThrow(`${SYMBOLS_FONT_FILE}: sha256`);
+  expect(requests).toEqual([SYMBOLS_FONT_FILE]);
   // No font, and no temp file a later run or the build could mistake for one.
   expect(await readdir(dir)).toEqual([]);
 });
@@ -73,6 +74,26 @@ test("an unreachable mirror is a failure that names the file", async () => {
   const dir = await fresh("unreachable");
   serve = () => new Response("gone", { status: 404 });
   await expect(ensureFonts(source(), dir)).rejects.toThrow(`${SYMBOLS_FONT_FILE}: HTTP 404`);
+  expect(requests).toEqual([SYMBOLS_FONT_FILE]);
+});
+
+test.each([
+  ["a 503", (): Response => new Response("busy", { status: 503 })],
+  ["a 429", (): Response => new Response("slow down", { status: 429 })],
+  // Port 1 has no server.
+  ["a connection that fails", (): Response => Response.redirect("http://127.0.0.1:1/")],
+])("%s is tried again", async (label, failure) => {
+  const dir = await fresh(`passing ${label}`);
+  serve = (_name, bytes) => (requests.length === 1 ? failure() : new Response(bytes));
+  await ensureFonts(source(), dir, 1);
+  expect(requests).toEqual([SYMBOLS_FONT_FILE, SYMBOLS_FONT_FILE, "LICENSE", "README.md"]);
+});
+
+test("a failure that lasts is given up after three tries", async () => {
+  const dir = await fresh("down");
+  serve = () => new Response("busy", { status: 503 });
+  await expect(ensureFonts(source(), dir, 1)).rejects.toThrow(`${SYMBOLS_FONT_FILE}: HTTP 503`);
+  expect(requests).toEqual([SYMBOLS_FONT_FILE, SYMBOLS_FONT_FILE, SYMBOLS_FONT_FILE]);
 });
 
 test("a corrupted file on disk is fetched again", async () => {

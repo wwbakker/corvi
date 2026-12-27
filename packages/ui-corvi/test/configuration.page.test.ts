@@ -444,7 +444,7 @@ test.skipIf(!usable)(
       text: typed,
     });
     expect(
-      (requests("PUT", "/api/files/save").at(-1)?.body as { baseRevision?: string }).baseRevision,
+      (requests("PUT", "/api/files/save").at(-1)!.body as { baseRevision?: string }).baseRevision,
     ).toBeDefined();
 
     // A file is a file: what does not read is saved all the same, and its row says why.

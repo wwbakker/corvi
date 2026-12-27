@@ -35,9 +35,8 @@ jobs:
     # Fast, and separate from the tests on purpose: a flaky test must not hide a type error, and
     # a rerun of this job costs a minute rather than the whole suite.
     runs-on: ubuntu-latest
-    # The job takes two and a half to four minutes, effect:lint alone up to three and a half on a
-    # slow runner; ten is the budget before a hang is a failure. Five once cancelled a clean run
-    # in format:check.
+    # Ten minutes is the budget before a hang is a failure. Five once cancelled a clean run in
+    # format:check, when effect:lint still took minutes.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

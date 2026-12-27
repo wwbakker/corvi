@@ -88,7 +88,7 @@ const runEither = <A, E>(effect: Effect.Effect<A, E, Settings | Cache>): Promise
 
 /** What was sent as authorization, which is the whole of what basic auth is. */
 const authHeader = (call: FetchCall): string =>
-  (call.init?.headers as Record<string, string>)["authorization"] ?? "";
+  (call.init!.headers as Record<string, string>)["authorization"] ?? "";
 
 // --- The site every test speaks to ------------------------------------------------------------
 
@@ -215,7 +215,7 @@ test("jiraFetch sends a body as JSON with the content-type that implies", async 
 
   const call = fetchCalls[0]!;
   expect(call.init?.method).toBe("POST");
-  expect((call.init?.headers as Record<string, string>)["content-type"]).toBe("application/json");
+  expect((call.init!.headers as Record<string, string>)["content-type"]).toBe("application/json");
   expect(JSON.parse(call.init?.body as string)).toEqual({ fields: { summary: "Do it" } });
 });
 

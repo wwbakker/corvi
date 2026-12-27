@@ -12,9 +12,10 @@
  * program's own state), and everything that is not an `apps/*` or `packages/*` workspace's `src/`:
  * `integrations/*` (each harness's program side and implementation), tests, `scripts/`, and the
  * Markdown, JSON and YAML files (built-in profiles, documentation). */
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import ts from "typescript";
+import * as ts from "typescript/ast";
+import type { ParsedSources } from "./parse-sources.ts";
 
 /** The one file in `apps/*` and `packages/*` that names every harness: the list of them. */
 export const HARNESS_REGISTRY = ["apps", "server", "src", "harnesses", "registry.ts"].join("/");
@@ -35,6 +36,10 @@ const sourcesUnder = (dir: string): readonly string[] =>
     if (entry.isDirectory()) return entry.name === "node_modules" ? [] : sourcesUnder(path);
     return entry.name.endsWith(".ts") ? [path] : [];
   });
+
+/** Every source file of the harness implementations under `root`. */
+export const harnessImplementationSources = (root: string): readonly string[] =>
+  IMPLEMENTATION_SOURCES(root).flatMap(sourcesUnder);
 
 /** The object a declaration states is a `HarnessImplementation` — `const x: HarnessImplementation =
  * {…}` or `const x = {…} satisfies HarnessImplementation` — or undefined. */
@@ -57,10 +62,10 @@ const implementationObject = (
 /** The names the implementations declare: each `HarnessImplementation` constant's `id` and
  * `program` string, read from the sources of every `integrations/<harness>/harness`, so the check
  * needs nothing loaded. A checkout without one (a test fixture) declares none. */
-export const declaredHarnessNames = (root: string): ReadonlySet<string> => {
+export const declaredHarnessNames = (root: string, sourceOf: ParsedSources): ReadonlySet<string> => {
   const names = new Set<string>();
-  for (const file of IMPLEMENTATION_SOURCES(root).flatMap(sourcesUnder)) {
-    const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+  for (const file of harnessImplementationSources(root)) {
+    const source = sourceOf(file);
     const visit = (node: ts.Node): void => {
       const implementation = ts.isVariableDeclaration(node) ? implementationObject(node, source) : undefined;
       if (implementation !== undefined) {
@@ -74,7 +79,7 @@ export const declaredHarnessNames = (root: string): ReadonlySet<string> => {
             names.add(property.initializer.text.toLowerCase());
         }
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(source);
   }
@@ -95,9 +100,7 @@ export const wordsOf = (text: string): readonly string[] =>
     .map((word) => word.toLowerCase());
 
 /** Every place in one file's code that names one of `names`, as `line: word`. */
-export const harnessNamesIn = (path: string, text: string, names: ReadonlySet<string>): readonly string[] => {
-  const kind = path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, kind);
+const harnessNamesIn = (source: ts.SourceFile, names: ReadonlySet<string>): readonly string[] => {
   const found: string[] = [];
   // A name of several words (`gemini-cli`) is found as those words in a row: `geminiCliPath`,
   // `"gemini-cli"`, `GEMINI_CLI`.
@@ -126,7 +129,7 @@ export const harnessNamesIn = (path: string, text: string, names: ReadonlySet<st
       check(node, node.text);
     } else if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)) check(node, node.text);
     else if (ts.isJsxText(node)) check(node, node.text);
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return found;
@@ -137,6 +140,7 @@ export const harnessNameProblems = (
   root: string,
   workspaces: readonly { readonly dir: string; readonly sources: readonly string[] }[],
   names: ReadonlySet<string>,
+  sourceOf: ParsedSources,
 ): readonly string[] => {
   const problems: string[] = [];
   for (const workspace of workspaces) {
@@ -145,7 +149,7 @@ export const harnessNameProblems = (
     for (const file of workspace.sources) {
       const local = relative(root, file).split(sep).join("/");
       if (local === HARNESS_REGISTRY) continue;
-      for (const place of harnessNamesIn(local, readFileSync(file, "utf8"), names))
+      for (const place of harnessNamesIn(sourceOf(file), names))
         problems.push(
           `${local}:${place} names a harness; only its integration (integrations/<harness>/harness) and ${HARNESS_REGISTRY} may`,
         );

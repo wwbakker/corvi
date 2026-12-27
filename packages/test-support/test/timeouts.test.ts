@@ -83,8 +83,8 @@ describe("scaleTestTimeouts", () => {
     scaled.onTestFinished(body, 1_000);
     scaled.test("f", 1_000, body);
     expectScaled(calls[0]?.[2], 1_000);
-    expectScaled((calls[1]?.[2] as { timeout: number }).timeout, 1_000);
-    expect((calls[1]?.[2] as { retry: number }).retry).toBe(2);
+    expectScaled((calls[1]![2] as { timeout: number }).timeout, 1_000);
+    expect((calls[1]![2] as { retry: number }).retry).toBe(2);
     expectScaled(calls[2]?.[1], 1_000);
     expectScaled(calls[3]?.[1], 1_000);
     expectScaled(calls[4]?.[1], 1_000);

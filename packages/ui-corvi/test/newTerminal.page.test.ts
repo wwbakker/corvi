@@ -128,7 +128,7 @@ test.skipIf(!usable)("picking New session again starts a harness as before", asy
   await page.getByRole("button", { name: "Start harness" }).click();
   await page.getByRole("dialog", { name: "new terminal" }).waitFor({ state: "hidden" });
   expect(opened).toHaveLength(1);
-  expect((opened[0]?.body as { resume?: unknown }).resume).toBeUndefined();
+  expect((opened[0]!.body as { resume?: unknown }).resume).toBeUndefined();
 });
 
 test.skipIf(!usable)("switching to Shell lets go of the picked session", async () => {
@@ -142,7 +142,7 @@ test.skipIf(!usable)("switching to Shell lets go of the picked session", async (
   await page.getByRole("radio", { name: /Harness profile/ }).click();
   await page.getByRole("button", { name: "Start harness" }).click();
   await page.getByRole("dialog", { name: "new terminal" }).waitFor({ state: "hidden" });
-  expect((opened[0]?.body as { resume?: unknown }).resume).toBeUndefined();
+  expect((opened[0]!.body as { resume?: unknown }).resume).toBeUndefined();
 });
 
 test.skipIf(!usable)("the list is walked with the arrows and Enter resumes the focused session", async () => {

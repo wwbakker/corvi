@@ -12,7 +12,7 @@
  * reads as tiny and airily spaced (electron/electron#55616). The DOM renderer, and with it every
  * headless test, builds its font without the leading space and is unaffected.
  *
- * Electron 45.6.1 accepts it again. Run this against a candidate before moving `electron` in
+ * Electron 45.6.1 accepts it again, and 45.8.2 does. Run this against a candidate before moving `electron` in
  * `apps/desktop/package.json`: it exits non-zero while the font is rejected, and names both reports.
  */
 import { existsSync } from "node:fs";

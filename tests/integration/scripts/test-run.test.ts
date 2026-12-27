@@ -625,7 +625,7 @@ const runner = (
   cwd: string,
   args: readonly string[],
   extraEnv: Readonly<Record<string, string>> = {},
-): { code: number; stdout: string; stderr: string } => {
+): { code: number | null; stdout: string; stderr: string } => {
   const env: Record<string, string | undefined> = { ...process.env };
   delete env.CORVI_TEST_RUN;
   delete env.CORVI_TEST_TIMINGS;

@@ -154,13 +154,13 @@ test("an agent asked for at create needs a workflow: without one it is reported,
 });
 test("rejects duplicate ids, unsafe ids and changes without repositories", async () => {
   await runEffect(createChange({ id: "PROJ-2", checkouts: checkoutsOf([repo]) }));
-  expect(runEffect(createChange({ id: "PROJ-2", checkouts: checkoutsOf([repo]) }))).rejects.toThrow(
+  await expect(runEffect(createChange({ id: "PROJ-2", checkouts: checkoutsOf([repo]) }))).rejects.toThrow(
     "already exists",
   );
-  expect(runEffect(createChange({ id: "../escape", checkouts: checkoutsOf([repo]) }))).rejects.toThrow(
+  await expect(runEffect(createChange({ id: "../escape", checkouts: checkoutsOf([repo]) }))).rejects.toThrow(
     "invalid change id",
   );
-  expect(runEffect(createChange({ id: "PROJ-3" }))).rejects.toThrow("at least one repository");
+  await expect(runEffect(createChange({ id: "PROJ-3" }))).rejects.toThrow("at least one repository");
 });
 test("a change without an id is named after its title, and two titles do not share one", async () => {
   const created = await runEffect(createChange({ title: "Crème brûlée, at last!", state: "Ideation" }));
