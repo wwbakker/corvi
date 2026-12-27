@@ -118,10 +118,10 @@ const writeFixture = async (
   return root;
 };
 
-const problemsOf = (root: string): string => checkArchitecture(root).join("\n");
+const problemsOf = async (root: string): Promise<string> => (await checkArchitecture(root)).join("\n");
 
-test("this repository's own graph has no violations", () => {
-  expect(checkArchitecture(resolve(import.meta.dir, "..", "..", ".."))).toEqual([]);
+test("this repository's own graph has no violations", async () => {
+  expect(await checkArchitecture(resolve(import.meta.dir, "..", "..", ".."))).toEqual([]);
 });
 
 test("a declared, allowed workspace import passes", async () => {
@@ -129,7 +129,7 @@ test("a declared, allowed workspace import passes", async () => {
     contractsPackage({ "changes.ts": "export const x = 1;\n" }),
     changesPackage({ "index.ts": 'import { x } from "@corvi/contracts/changes";\nexport const y = x;\n' }),
   ]);
-  expect(checkArchitecture(root)).toEqual([]);
+  expect(await checkArchitecture(root)).toEqual([]);
 });
 
 test("an undeclared workspace dependency fails", async () => {
@@ -137,7 +137,7 @@ test("an undeclared workspace dependency fails", async () => {
     contractsPackage({ "changes.ts": "export const x = 1;\n" }),
     changesPackage({ "index.ts": 'import { x } from "@corvi/contracts/changes";\n' }, { dependencies: {} }),
   ]);
-  expect(problemsOf(root)).toContain("undeclared workspace dependency");
+  expect(await problemsOf(root)).toContain("undeclared workspace dependency");
 });
 
 test("a forbidden workspace edge fails even when declared", async () => {
@@ -148,7 +148,9 @@ test("a forbidden workspace edge fails even when declared", async () => {
     ),
     changesPackage({ "index.ts": "export const y = 1;\n" }),
   ]);
-  expect(problemsOf(root)).toContain("workspace dependency not allowed: @corvi/contracts -> @corvi/changes");
+  expect(await problemsOf(root)).toContain(
+    "workspace dependency not allowed: @corvi/contracts -> @corvi/changes",
+  );
 });
 
 test("a module that writes change.json must import the record lock", async () => {
@@ -163,7 +165,7 @@ test("a module that writes change.json must import the record lock", async () =>
         'import { writeFile } from "node:fs/promises";\nexport const w = () => writeFile("change.json", "{}");\n',
     }),
   ]);
-  expect(problemsOf(root)).toContain("writes change.json without importing the record lock");
+  expect(await problemsOf(root)).toContain("writes change.json without importing the record lock");
 });
 
 test("a workspace subpath that is not exported fails", async () => {
@@ -171,7 +173,7 @@ test("a workspace subpath that is not exported fails", async () => {
     contractsPackage({ "changes.ts": "export const x = 1;\n" }),
     changesPackage({ "index.ts": 'import { x } from "@corvi/contracts/src/changes.ts";\n' }),
   ]);
-  expect(problemsOf(root)).toContain("deep import not exported by @corvi/contracts");
+  expect(await problemsOf(root)).toContain("deep import not exported by @corvi/contracts");
 });
 
 test("a relative import escaping the package fails", async () => {
@@ -179,7 +181,7 @@ test("a relative import escaping the package fails", async () => {
     contractsPackage({ "changes.ts": "export const x = 1;\n" }),
     changesPackage({ "index.ts": 'import { x } from "../../contracts/src/changes.ts";\n' }),
   ]);
-  expect(problemsOf(root)).toContain("relative import escapes the package");
+  expect(await problemsOf(root)).toContain("relative import escapes the package");
 });
 
 test("an undeclared external import fails", async () => {
@@ -187,7 +189,7 @@ test("an undeclared external import fails", async () => {
     contractsPackage({ "changes.ts": "export const x = 1;\n" }),
     changesPackage({ "index.ts": 'import "zod";\n' }),
   ]);
-  expect(problemsOf(root)).toContain("undeclared external dependency: zod");
+  expect(await problemsOf(root)).toContain("undeclared external dependency: zod");
 });
 
 test("contracts may not import a Node built-in even in its node adapter", async () => {
@@ -195,7 +197,7 @@ test("contracts may not import a Node built-in even in its node adapter", async 
     contractsPackage({ "node/inside.ts": 'import "node:fs";\n' }),
     changesPackage({ "index.ts": "export const y = 1;\n" }),
   ]);
-  expect(problemsOf(root)).toContain("may not import a Node built-in: node:fs");
+  expect(await problemsOf(root)).toContain("may not import a Node built-in: node:fs");
 });
 
 test("a capability entrypoint may not import a Node built-in", async () => {
@@ -203,7 +205,9 @@ test("a capability entrypoint may not import a Node built-in", async () => {
     contractsPackage({ "changes.ts": "export const x = 1;\n" }),
     changesPackage({ "index.ts": 'import "node:fs";\n' }),
   ]);
-  expect(problemsOf(root)).toContain("Node built-in imports belong in the node adapter entrypoint: node:fs");
+  expect(await problemsOf(root)).toContain(
+    "Node built-in imports belong in the node adapter entrypoint: node:fs",
+  );
 });
 
 test("an application may import a Node built-in outside a node adapter", async () => {
@@ -216,7 +220,7 @@ test("an application may import a Node built-in outside a node adapter", async (
       }),
     ],
   );
-  expect(checkArchitecture(root)).toEqual([]);
+  expect(await checkArchitecture(root)).toEqual([]);
 });
 
 test("an application without the node rule still keeps Node in its adapter", async () => {
@@ -232,7 +236,9 @@ test("an application without the node rule still keeps Node in its adapter", asy
       files: { "index.ts": 'import "node:fs";\n' },
     },
   ]);
-  expect(problemsOf(root)).toContain("Node built-in imports belong in the node adapter entrypoint: node:fs");
+  expect(await problemsOf(root)).toContain(
+    "Node built-in imports belong in the node adapter entrypoint: node:fs",
+  );
 });
 
 const uiPackage = (files: Record<string, string>): FixturePackage => ({
@@ -263,7 +269,9 @@ test("a ui-* package must be a browser package", async () => {
       uiPackage({ "index.ts": "export const z = 1;\n" }),
     ],
   );
-  expect(problemsOf(root)).toContain('@corvi/ui-pane is a UI package (ui-pane) without "browser": true');
+  expect(await problemsOf(root)).toContain(
+    '@corvi/ui-pane is a UI package (ui-pane) without "browser": true',
+  );
 });
 
 test("a browser package may not import a Node built-in, even under src/node", async () => {
@@ -272,7 +280,7 @@ test("a browser package may not import a Node built-in, even under src/node", as
     changesPackage({ "index.ts": "export const y = 1;\n" }),
     uiPackage({ "index.ts": "export const z = 1;\n", "node/adapter.ts": 'import "node:fs";\n' }),
   ]);
-  expect(problemsOf(root)).toContain("a browser package may not import a Node built-in: node:fs");
+  expect(await problemsOf(root)).toContain("a browser package may not import a Node built-in: node:fs");
 });
 
 test("a browser package may not import another workspace's Node entrypoint", async () => {
@@ -286,7 +294,7 @@ test("a browser package may not import another workspace's Node entrypoint", asy
       "index.ts": 'import { y } from "@corvi/changes";\nimport { n } from "@corvi/changes/node";\n',
     }),
   ]);
-  const problems = problemsOf(root);
+  const problems = await problemsOf(root);
   expect(problems).toContain("a browser package may not import a Node entrypoint: @corvi/changes/node");
   expect(problems).not.toContain("@corvi/changes:");
   expect(problems.split("\n")).toHaveLength(1);
@@ -300,7 +308,7 @@ test("contracts may not import an external outside its allowlist", async () => {
     ),
     changesPackage({ "index.ts": "export const y = 1;\n" }),
   ]);
-  expect(problemsOf(root)).toContain("external import not on the allowlist: zod");
+  expect(await problemsOf(root)).toContain("external import not on the allowlist: zod");
 });
 
 test("a configured dependency cycle fails", async () => {
@@ -322,7 +330,7 @@ test("a configured dependency cycle fails", async () => {
       files: { "index.ts": "export const b = 1;\n" },
     },
   ]);
-  expect(problemsOf(root)).toContain("dependency cycle");
+  expect(await problemsOf(root)).toContain("dependency cycle");
 });
 
 test("a rule for a package that does not exist fails", async () => {
@@ -336,7 +344,7 @@ test("a rule for a package that does not exist fails", async () => {
     },
     [contractsPackage({ "changes.ts": "export const x = 1;\n" })],
   );
-  expect(problemsOf(root)).toContain("rule for @corvi/ghost has no workspace package");
+  expect(await problemsOf(root)).toContain("rule for @corvi/ghost has no workspace package");
 });
 
 test("type-only and dynamic imports count as dependencies", async () => {
@@ -350,7 +358,7 @@ test("type-only and dynamic imports count as dependencies", async () => {
       { dependencies: {} },
     ),
   ]);
-  const undeclared = checkArchitecture(root).filter((problem) =>
+  const undeclared = (await checkArchitecture(root)).filter((problem) =>
     problem.includes("undeclared workspace dependency"),
   );
   expect(undeclared.length).toBe(2);
@@ -401,7 +409,7 @@ test("each shape of a path into another workspace needs a runtime edge", async (
   };
   for (const [label, source] of Object.entries(shapes)) {
     const root = await writeFixture(`runtime-${label}`, runtimeGraph(), reachingServer(source));
-    expect(problemsOf(root)).toContain(
+    expect(await problemsOf(root)).toContain(
       "reaches @corvi/contracts by path without a runtime edge in architecture.json",
     );
   }
@@ -414,9 +422,9 @@ test("a declared runtime edge passes; one with no reference left fails", async (
     declared,
     reachingServer('export const bin = "packages/contracts/bin/tool";\n'),
   );
-  expect(checkArchitecture(used)).toEqual([]);
+  expect(await checkArchitecture(used)).toEqual([]);
   const stale = await writeFixture("runtime-stale", declared, reachingServer("export const x = 1;\n"));
-  expect(problemsOf(stale)).toContain(
+  expect(await problemsOf(stale)).toContain(
     "@corvi/server's runtime edge to @corvi/contracts has no path reference left",
   );
 });
@@ -434,7 +442,7 @@ test("module specifiers, comments and the workspace's own paths are not runtime 
       ].join("\n") + "\n",
     ),
   );
-  expect(problemsOf(root)).not.toContain("runtime edge");
+  expect(await problemsOf(root)).not.toContain("runtime edge");
 });
 
 test("a runtime edge to an unknown workspace fails", async () => {
@@ -443,7 +451,7 @@ test("a runtime edge to an unknown workspace fails", async () => {
     runtimeGraph({ "@corvi/ghost": "haunts" }),
     reachingServer("export const x = 1;\n"),
   );
-  expect(problemsOf(root)).toContain("@corvi/server has a runtime edge to unknown @corvi/ghost");
+  expect(await problemsOf(root)).toContain("@corvi/server has a runtime edge to unknown @corvi/ghost");
 });
 
 test("a path into another workspace from a package's tests needs a runtime edge too", async () => {
@@ -455,7 +463,7 @@ test("a path into another workspace from a package's tests needs a runtime edge 
       tests: { "reads.test.ts": 'export const dist = "packages/contracts/dist";\n' },
     },
   ]);
-  expect(problemsOf(root)).toContain(
+  expect(await problemsOf(root)).toContain(
     "packages/server/test/reads.test.ts:1: reaches @corvi/contracts by path without a runtime edge",
   );
 });
@@ -483,7 +491,7 @@ test("a package test's join under a temp directory or a parameter is a fixture, 
   };
   for (const [label, source] of Object.entries(shapes)) {
     const root = await writeFixture(`runtime-fixture-${label}`, runtimeGraph(), testingServer(source));
-    expect(problemsOf(root)).not.toContain("runtime edge");
+    expect(await problemsOf(root)).not.toContain("runtime edge");
   }
 });
 
@@ -508,7 +516,7 @@ test("a string a package test passes to the code under test or to expect is data
   };
   for (const [label, source] of Object.entries(shapes)) {
     const root = await writeFixture(`runtime-data-${label}`, runtimeGraph(), testingServer(source));
-    expect(problemsOf(root)).not.toContain("runtime edge");
+    expect(await problemsOf(root)).not.toContain("runtime edge");
   }
 });
 
@@ -531,8 +539,8 @@ test("a string a package test hands to anything else still needs a runtime edge"
   };
   for (const [label, source] of Object.entries(shapes)) {
     const root = await writeFixture(`runtime-reach-${label}`, runtimeGraph(), testingServer(source));
-    expect(problemsOf(root)).toContain("packages/server/test/fixture.test.ts:");
-    expect(problemsOf(root)).toContain("reaches @corvi/contracts by path without a runtime edge");
+    expect(await problemsOf(root)).toContain("packages/server/test/fixture.test.ts:");
+    expect(await problemsOf(root)).toContain("reaches @corvi/contracts by path without a runtime edge");
   }
 });
 
@@ -547,8 +555,8 @@ test("a package test's join from the repository root still needs a runtime edge"
   };
   for (const [label, source] of Object.entries(shapes)) {
     const root = await writeFixture(`runtime-rooted-${label}`, runtimeGraph(), testingServer(source));
-    expect(problemsOf(root)).toContain("packages/server/test/fixture.test.ts:");
-    expect(problemsOf(root)).toContain("reaches @corvi/contracts by path without a runtime edge");
+    expect(await problemsOf(root)).toContain("packages/server/test/fixture.test.ts:");
+    expect(await problemsOf(root)).toContain("reaches @corvi/contracts by path without a runtime edge");
   }
 });
 
@@ -562,7 +570,7 @@ test("a package test's workspace import must be declared; a devDependency counts
     },
   ];
   const undeclared = await writeFixture("test-import-undeclared", runtimeGraph(), testing({}));
-  expect(problemsOf(undeclared)).toContain(
+  expect(await problemsOf(undeclared)).toContain(
     "packages/server/test/uses.test.ts:1: undeclared workspace dependency: @corvi/contracts",
   );
   const dev = await writeFixture(
@@ -570,7 +578,7 @@ test("a package test's workspace import must be declared; a devDependency counts
     runtimeGraph(),
     testing({ devDependencies: { "@corvi/contracts": "workspace:*" } }),
   );
-  expect(checkArchitecture(dev)).toEqual([]);
+  expect(await checkArchitecture(dev)).toEqual([]);
 });
 
 test("a package test may not import another package's files by relative path", async () => {
@@ -584,7 +592,7 @@ test("a package test may not import another package's files by relative path", a
       },
     },
   ]);
-  expect(problemsOf(root)).toContain(
+  expect(await problemsOf(root)).toContain(
     "packages/server/test/escapes.test.ts:1: relative import escapes the package: ../../contracts/src/changes.ts",
   );
 });
@@ -627,7 +635,7 @@ test("an integration test may import a declared workspace's files and the repo's
       "",
     ].join("\n"),
   );
-  expect(checkArchitecture(root)).toEqual([]);
+  expect(await checkArchitecture(root)).toEqual([]);
 });
 
 test("an integration test may not reach an undeclared workspace, or prose", async () => {
@@ -640,7 +648,7 @@ test("an integration test may not reach an undeclared workspace, or prose", asyn
       "",
     ].join("\n"),
   );
-  const problems = problemsOf(root);
+  const problems = await problemsOf(root);
   expect(problems).toContain(
     "packages/integration/e2e/run.test.ts:1: relative import into undeclared workspace @corvi/changes: ../../changes/src/index.ts",
   );
@@ -662,7 +670,7 @@ test("an integration workspace may not declare runtime edges: --affected does no
       runtime: { "@corvi/changes": "reads its build" },
     },
   );
-  const problems = problemsOf(root);
+  const problems = await problemsOf(root);
   expect(problems).toContain(
     "architecture.json: @corvi/integration is an integration workspace: declare what its tests reach in its devDependencies, not as runtime edges",
   );
@@ -684,7 +692,7 @@ test("a test naming a path does not keep a runtime edge alive", async () => {
       },
     ],
   );
-  expect(problemsOf(root)).toContain(
+  expect(await problemsOf(root)).toContain(
     "@corvi/server's runtime edge to @corvi/contracts has no path reference left",
   );
 });
@@ -730,7 +738,7 @@ test("a path belongs to the deepest workspace that holds it", async () => {
       "packages/contracts/tools/src/index.ts": "export const t = 1;\n",
     },
   );
-  const problems = problemsOf(root);
+  const problems = await problemsOf(root);
   expect(problems).toContain(
     "packages/integration/e2e/run.test.ts:1: relative import into undeclared workspace @corvi/tools: ../../contracts/tools/src/index.ts",
   );
@@ -747,7 +755,7 @@ test("import.meta.resolve of a workspace module is an import", async () => {
       { dependencies: {} },
     ),
   ]);
-  expect(problemsOf(root)).toContain(
+  expect(await problemsOf(root)).toContain(
     "packages/changes/src/index.ts:1: undeclared workspace dependency: @corvi/contracts",
   );
 });
@@ -765,9 +773,9 @@ test("workspace patterns may name a directory itself; a manifest without a name 
       workspaces: ["packages/contracts", "packages/changes"],
     }),
   );
-  expect(checkArchitecture(root)).toEqual([]);
+  expect(await checkArchitecture(root)).toEqual([]);
   await Bun.write(join(root, "packages", "changes", "package.json"), JSON.stringify({ version: "0.0.0" }));
-  expect(() => checkArchitecture(root)).toThrow("packages/changes/package.json has no name");
+  await expect(checkArchitecture(root)).rejects.toThrow("packages/changes/package.json has no name");
 });
 
 test("only a harness's integration names it: code elsewhere that does fails, prose and tests do not", async () => {
@@ -812,7 +820,7 @@ test("only a harness's integration names it: code elsewhere that does fails, pro
       ].join("\n"),
     },
   );
-  const problems = checkArchitecture(root).filter((problem) => problem.includes("names a harness"));
+  const problems = (await checkArchitecture(root)).filter((problem) => problem.includes("names a harness"));
   expect(problems.map((problem) => problem.replace(/ names a harness.*/, ""))).toEqual([
     "packages/contracts/src/changes.ts:2: echo",
     "packages/contracts/src/changes.ts:3: echoctl",
@@ -869,7 +877,7 @@ test("what a comment or a guide names in backticks is there: a moved file or an 
       "scripts/x.ts": "// `./nothing.ts` and `@corvi/nothing`\n",
     },
   );
-  expect(checkArchitecture(root)).toEqual([
+  expect(await checkArchitecture(root)).toEqual([
     "packages/contracts/src/changes.ts:1: `./gone.ts` names nothing next to it",
     "packages/contracts/src/changes.ts:2: `./missing/` names nothing next to it",
     "packages/contracts/src/changes.ts:4: `@corvi/contracts/gone` is not an entry @corvi/contracts exports",
@@ -926,7 +934,7 @@ test("a relative link in a guide names a file that exists, and a heading in it",
       "docs/guides/x.png": "",
     },
   );
-  expect(checkArchitecture(root)).toEqual([
+  expect(await checkArchitecture(root)).toEqual([
     "packages/contracts/AGENTS.md:1: the link `../../docs/guides/moved.md` names no file",
     "docs/guides/x.md:5: the link `gone.md` names no file",
     "docs/guides/x.md:6: the link `other.md#nowhere` names no heading of other.md",

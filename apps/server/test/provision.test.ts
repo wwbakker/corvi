@@ -463,10 +463,10 @@ test("a later environment only gets what the one before it already has", async (
   // acceptance proved, not what somebody hoped. The refusal names what is actually on accept.
   const target = { organization: "https://dev.azure.com/org", project: "proj", pipelineId: 1 };
   // Whatever this machine's az is set up for: the refusal is one of these, never a deploy.
-  expect(runDeploy("no-such-service", "v9", "production", undefined, target)).rejects.toThrow(
+  await expect(runDeploy("no-such-service", "v9", "production", undefined, target)).rejects.toThrow(
     /no deploy pipeline|not on accept|no Azure|reload the page|failed/,
   );
-  expect(runDeploy("anything", "v1", "staging", undefined, target)).rejects.toThrow(
+  await expect(runDeploy("anything", "v1", "staging", undefined, target)).rejects.toThrow(
     /unknown environment: staging/,
   );
   // What a build was built from, said the way you would say it.

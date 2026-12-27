@@ -2,18 +2,15 @@
  * already scales every test and hook timeout, so one written through `budget` would be scaled
  * twice. A wait's `budget(…)` inside a test body is not a test timeout and stays allowed. */
 import { expect, test } from "bun:test";
-import { join } from "node:path";
-import { ESLint } from "eslint";
+import { lintReports } from "./lint-probe.ts";
 
-const root = join(import.meta.dir, "..", "..", "..");
-const eslint = new ESLint({ cwd: root });
-
-/** The messages of the double-scaling rule for one line of test code, linted as a test file. */
-const doubleScalingReports = async (line: string): Promise<number> => {
-  const source = `import { test } from "bun:test";\nimport { budget } from "@corvi/test-support/wait";\nconst body = (): void => {};\n${line}\n`;
-  const [result] = await eslint.lintText(source, { filePath: join(root, "tests", "probe.test.ts") });
-  return (result?.messages ?? []).filter((message) => message.message.includes("plain literal")).length;
-};
+/** How often the double-scaling rule reports one line of test code. */
+const doubleScalingReports = (line: string): Promise<number> =>
+  lintReports(
+    "corvi(no-scaled-test-timeout)",
+    "tests/probe.test.ts",
+    `import { test } from "bun:test";\nimport { budget } from "@corvi/test-support/wait";\nconst body = (): void => {};\n${line}\n`,
+  );
 
 test.each([
   ['test("a", body, budget(30_000));'],

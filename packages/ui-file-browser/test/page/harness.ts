@@ -43,6 +43,8 @@ const buildPage = async (out: string): Promise<void> => {
       outdir: out,
       target: "browser",
       naming,
+      // React's development build, whose warnings and StrictMode checks the tests rely on.
+      development: true,
     });
     if (!built.success) throw new AggregateError(built.logs, `the test page did not build (${entry})`);
   }

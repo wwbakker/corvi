@@ -4,7 +4,7 @@
  * A subagent's session is pinned with `--session-id` (the exact project session id, created if
  * missing) and takes `--model` / `--thinking`. Its turns come from Corvi's extension inside pi
  * (`integrations/pi`), which every generated environment loads from the running checkout. Checked
- * against pi 1.8.0: `--skill <path>` loads a skill per run and `--no-skills` turns off its own. */
+ * against pi 1.12.0: `--skill <path>` loads a skill per run and `--no-skills` turns off its own. */
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { Effect } from "effect";

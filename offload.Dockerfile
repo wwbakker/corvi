@@ -1,6 +1,6 @@
 # What the tests run in with offload (docs/guides/testing.md). Built again only when what it copies changes, so copy
 # only what a step needs.
-FROM docker.io/oven/bun:1.4.5 AS bun
+FROM docker.io/oven/bun:1.5.0 AS bun
 FROM docker.io/library/node:26.14.0-trixie
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 RUN ln -s bun /usr/local/bin/bunx
@@ -10,7 +10,7 @@ RUN ln -s bun /usr/local/bin/bunx
 RUN echo 'deb http://deb.debian.org/debian trixie-backports main' > /etc/apt/sources.list.d/backports.list \
  && apt-get update && apt-get install --yes --no-install-recommends git/trixie-backports \
       libgtk-3-0 libnss3 libasound2 libgbm1 libxss1 xvfb xauth zsh lsof tmux clang libclang-rt-dev procps \
- && npx --yes playwright@1.65.2 install-deps chromium
+ && npx --yes playwright@1.66.1 install-deps chromium
 USER node
 RUN git config --global user.name test \
  && git config --global user.email test@example.com \

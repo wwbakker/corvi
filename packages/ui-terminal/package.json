@@ -27,6 +27,6 @@
     "@corvi/test-support": "workspace:*",
     "@types/ws": "^8.18.2",
     "react-dom": "^19.3.1",
-    "ws": "^8.23.1"
+    "ws": "^8.23.4"
   }
 }

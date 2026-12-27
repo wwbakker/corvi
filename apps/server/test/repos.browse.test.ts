@@ -92,7 +92,7 @@ test("repositoriesDirectoryOf: the workspace's own directory, else the global on
   expect(repositoriesDirectoryOf({ id: "own", name: "Own" })).toBe(tmp);
 });
 test("browse: a directory that is gone is a defect, not a silent empty listing", async () => {
-  expect(runEffect(browse(join(tmp, "never-created")))).rejects.toThrow();
+  await expect(runEffect(browse(join(tmp, "never-created")))).rejects.toThrow();
 });
 test("remoteBranches: the remote default leads, and non-branches are filtered out", async () => {
   const repo = join(tmp, "remote-default");

@@ -10,7 +10,7 @@ import { testTempDir } from "../helpers.ts";
 
 const SCRIPT = join(import.meta.dir, "../../../scripts/timings.ts");
 
-const merge = (args: readonly string[]): { code: number; stderr: string } => {
+const merge = (args: readonly string[]): { code: number | null; stderr: string } => {
   const result = Bun.spawnSync(["bun", SCRIPT, ...args], { stdout: "pipe", stderr: "pipe" });
   return { code: result.exitCode, stderr: result.stderr.toString() };
 };

@@ -26,10 +26,11 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import * as ts from "typescript";
+import * as ts from "typescript/ast";
 import { findWorkspaceDirs, isProse } from "./graph.ts";
 import { codeReferenceProblems } from "./code-references.ts";
-import { declaredHarnessNames, harnessNameProblems } from "./harness-names.ts";
+import { declaredHarnessNames, harnessImplementationSources, harnessNameProblems } from "./harness-names.ts";
+import { type ParsedSources, parseSources } from "./parse-sources.ts";
 
 interface GraphRule {
   readonly dependsOn: readonly string[];
@@ -47,7 +48,7 @@ interface GraphRule {
   /** An integration-test workspace: no sources, and every file in its directory is a test. Its
    * tests exercise the assembled application, so they may import by relative path the files of
    * any workspace they declare, and the repository's own files outside every workspace
-   * (`scripts/`, `eslint.config.js`). Prose is the exception. They may also reach a declared
+   * (`scripts/`, `oxlint.config.ts`). Prose is the exception. They may also reach a declared
    * workspace by path without a runtime edge. Its declarations are what `--affected` selects it
    * by, and a change outside every workspace selects everything, except prose, which selects
    * nothing. */
@@ -125,8 +126,7 @@ const readPackage = (dir: string): WorkspacePackage => {
   };
 };
 
-const collectImports = (file: string): readonly ImportedModule[] => {
-  const sourceFile = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+const collectImports = (sourceFile: ts.SourceFile): readonly ImportedModule[] => {
   const imports: ImportedModule[] = [];
   const add = (node: ts.Node, specifier: string): void => {
     imports.push({
@@ -167,7 +167,7 @@ const collectImports = (file: string): readonly ImportedModule[] => {
     ) {
       add(node, (node.arguments[0] as ts.StringLiteral).text);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sourceFile);
   return imports;
@@ -212,7 +212,7 @@ const isProcessCwd = (node: ts.Node): boolean =>
 const bindsName = (binding: ts.BindingName, name: string): boolean =>
   ts.isIdentifier(binding)
     ? binding.text === name
-    : binding.elements.some((element) => !ts.isOmittedExpression(element) && bindsName(element.name, name));
+    : binding.elements.some((element) => element.name !== undefined && bindsName(element.name, name));
 
 const declaresIn = (list: ts.VariableDeclarationList, name: string): ts.VariableDeclaration | undefined =>
   list.declarations.find((declaration) => bindsName(declaration.name, name));
@@ -223,7 +223,9 @@ const declaresIn = (list: ts.VariableDeclarationList, name: string): ts.Variable
 const declarationOf = (name: ts.Identifier): ts.Node | undefined => {
   for (let scope: ts.Node | undefined = name.parent; scope !== undefined; scope = scope.parent) {
     if (ts.isFunctionLike(scope)) {
-      const parameter = scope.parameters.find((candidate) => bindsName(candidate.name, name.text));
+      const parameter = scope.parameters.find(
+        (candidate) => ts.isParameterDeclaration(candidate) && bindsName(candidate.name, name.text),
+      );
       if (parameter !== undefined) return parameter;
     } else if (
       ts.isBlock(scope) ||
@@ -290,7 +292,7 @@ const repoRooted = (): ((node: ts.Node) => boolean) => {
       decided.set(declaration, result);
       return result;
     }
-    return ts.forEachChild(node, (child) => (rooted(child) ? true : undefined)) === true;
+    return node.forEachChild((child) => (rooted(child) ? true : undefined)) === true;
   };
   return rooted;
 };
@@ -335,7 +337,7 @@ const testData = (sourceFile: ts.SourceFile, pkg: WorkspacePackage): ((node: ts.
       ts.isBinaryExpression(value.parent) ||
       ts.isParenthesizedExpression(value.parent) ||
       ts.isAsExpression(value.parent) ||
-      ts.isTypeAssertionExpression(value.parent) ||
+      ts.isTypeAssertion(value.parent) ||
       ts.isSatisfiesExpression(value.parent)
     )
       value = value.parent;
@@ -373,11 +375,11 @@ const testData = (sourceFile: ts.SourceFile, pkg: WorkspacePackage): ((node: ts.
  * are data (`testData`) are not read either. */
 const collectPathReferences = (
   file: string,
+  sourceFile: ts.SourceFile,
   root: string,
   packages: readonly WorkspacePackage[],
   testOf: WorkspacePackage | undefined,
 ): readonly { readonly dir: string; readonly line: number; readonly path: string }[] => {
-  const sourceFile = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
   const isRepoRooted = repoRooted();
   const isData = testOf === undefined ? () => false : testData(sourceFile, testOf);
   const found: { dir: string; line: number; path: string }[] = [];
@@ -466,12 +468,12 @@ const collectPathReferences = (
         )
           relativeToModule(node, segments as string[]);
         if (skipped.size > 0) {
-          ts.forEachChild(node, (child) => (skipped.has(child) ? undefined : visit(child)));
+          node.forEachChild((child) => (skipped.has(child) ? undefined : visit(child)));
           return;
         }
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sourceFile);
   return found;
@@ -498,7 +500,7 @@ const allowedExternal = (rule: GraphRule, specifier: string): boolean | undefine
 const isBuiltin = (specifier: string): boolean =>
   builtins.has(specifier) || specifier.startsWith("node:") || specifier.startsWith("bun:");
 
-export const checkArchitecture = (root: string): readonly string[] => {
+export const checkArchitecture = async (root: string): Promise<readonly string[]> => {
   const config = readJson<ArchitectureConfig>(join(root, "architecture.json"));
   const packages = findWorkspaceDirs(root).map((dir) => {
     const pkg = readPackage(resolve(root, dir));
@@ -507,6 +509,10 @@ export const checkArchitecture = (root: string): readonly string[] => {
       ? { ...pkg, sources: [], tests: collectSources(pkg.dir, ".") }
       : pkg;
   });
+  const sourceOf: ParsedSources = await parseSources([
+    ...packages.flatMap((pkg) => [...pkg.sources, ...pkg.tests]),
+    ...harnessImplementationSources(root),
+  ]);
   const byName = new Map<string, WorkspacePackage>();
   const problems: string[] = [];
 
@@ -567,7 +573,7 @@ export const checkArchitecture = (root: string): readonly string[] => {
     }
     const used = new Set<string>();
     for (const file of pkg.sources) {
-      for (const reference of collectPathReferences(file, root, packages, undefined)) {
+      for (const reference of collectPathReferences(file, sourceOf(file), root, packages, undefined)) {
         const target = byDir.get(reference.dir);
         if (target === undefined || target === pkg) continue;
         used.add(target.name);
@@ -578,7 +584,7 @@ export const checkArchitecture = (root: string): readonly string[] => {
       }
     }
     for (const file of pkg.tests) {
-      for (const reference of collectPathReferences(file, root, packages, pkg)) {
+      for (const reference of collectPathReferences(file, sourceOf(file), root, packages, pkg)) {
         const target = byDir.get(reference.dir);
         if (target === undefined || target === pkg) continue;
         if (rule.integration !== true) {
@@ -607,7 +613,7 @@ export const checkArchitecture = (root: string): readonly string[] => {
     const rule = config.packages[pkg.name];
     if (!rule) continue;
     for (const file of pkg.sources) {
-      for (const imported of collectImports(file)) {
+      for (const imported of collectImports(sourceOf(file))) {
         const specifier = imported.specifier;
         if (specifier.startsWith(".")) {
           const target = resolve(dirname(file), specifier);
@@ -673,7 +679,7 @@ export const checkArchitecture = (root: string): readonly string[] => {
   for (const pkg of packages) {
     const integration = config.packages[pkg.name]?.integration === true;
     for (const file of pkg.tests) {
-      for (const imported of collectImports(file)) {
+      for (const imported of collectImports(sourceOf(file))) {
         const specifier = imported.specifier;
         if (specifier.startsWith(".")) {
           const target = resolve(dirname(file), specifier);
@@ -715,7 +721,7 @@ export const checkArchitecture = (root: string): readonly string[] => {
       if (pkg.name === "@corvi/changes" && relative(pkg.dir, file).startsWith(`src${sep}node${sep}`))
         continue;
       if (!writesRecord(readFileSync(file, "utf8"))) continue;
-      const importsLock = collectImports(file).some(
+      const importsLock = collectImports(sourceOf(file)).some(
         (imported) => imported.specifier === "@corvi/changes/node",
       );
       if (!importsLock)
@@ -727,19 +733,19 @@ export const checkArchitecture = (root: string): readonly string[] => {
 
   // Only a harness's implementation names it (`scripts/harness-names.ts`): everything else asks the
   // registry, so a harness is added or removed in one place.
-  problems.push(...harnessNameProblems(root, packages, declaredHarnessNames(root)));
+  problems.push(...harnessNameProblems(root, packages, declaredHarnessNames(root, sourceOf), sourceOf));
   // What a comment or a guide points at, in backticks or with a link, is there (`scripts/code-references.ts`): a move
   // fails here rather than in a reader's hands.
-  problems.push(...codeReferenceProblems(root, packages));
+  problems.push(...codeReferenceProblems(root, packages, sourceOf));
 
   return problems;
 };
 
-const main = (): void => {
+const main = async (): Promise<void> => {
   const root = resolve(process.argv[2] ?? process.cwd());
   let problems: readonly string[];
   try {
-    problems = checkArchitecture(root);
+    problems = await checkArchitecture(root);
   } catch (cause) {
     console.error(`architecture: ${cause instanceof Error ? cause.message : String(cause)}`);
     process.exitCode = 1;
@@ -754,4 +760,4 @@ const main = (): void => {
   console.log("architecture: no violations");
 };
 
-if (import.meta.main) main();
+if (import.meta.main) await main();

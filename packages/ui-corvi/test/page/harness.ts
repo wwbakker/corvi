@@ -52,6 +52,8 @@ export const buildPage = async (out: string): Promise<void> => {
       outdir: out,
       target: "browser",
       naming,
+      // React's development build, whose warnings and StrictMode checks the tests rely on.
+      development: true,
       // The stylesheet's fonts are the app's files to serve; the page renders without them.
       external: ["/fonts/*"],
     });

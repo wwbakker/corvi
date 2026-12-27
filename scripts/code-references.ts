@@ -16,7 +16,8 @@
  * written with a placeholder (`integrations/<harness>/harness`) is not either kind. */
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import ts from "typescript";
+import * as ts from "typescript/ast";
+import type { ParsedSources } from "./parse-sources.ts";
 
 interface ReferencingWorkspace {
   readonly name: string;
@@ -42,11 +43,9 @@ const lineAt = (text: string, offset: number): number => text.slice(0, offset).s
 /** Every comment in a source, once, with where it starts: read from the parsed file, so a `//` in
  * a string, a template or JSX text is not one. */
 const commentsOf = (
-  file: string,
+  source: ts.SourceFile,
   text: string,
 ): readonly { readonly pos: number; readonly text: string }[] => {
-  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
   const seen = new Map<number, string>();
   // Where JSX text is: trivia scanned from a neighbouring token runs into it, and it is not trivia.
   const jsxText: (readonly [number, number])[] = [];
@@ -137,6 +136,7 @@ const topLevelMarkdown = (dir: string): readonly string[] =>
 export const codeReferenceProblems = (
   root: string,
   workspaces: readonly ReferencingWorkspace[],
+  sourceOf: ParsedSources,
 ): readonly string[] => {
   const byName = new Map(workspaces.map((workspace) => [workspace.name, workspace]));
   const entrypointProblem = (specifier: string): string | undefined => {
@@ -176,7 +176,7 @@ export const codeReferenceProblems = (
     // In path order, so the report reads the same on every filesystem.
     for (const file of [...workspace.sources].sort()) {
       const text = readFileSync(file, "utf8");
-      for (const comment of commentsOf(file, text)) {
+      for (const comment of commentsOf(sourceOf(file), text)) {
         for (const match of comment.text.matchAll(RELATIVE)) {
           if (!pathExists(file, match[1]!))
             problems.push(

@@ -253,7 +253,7 @@ test.skipIf(!usable)(
     const summary = page.locator(".local .viewer-heading-row .summary");
     await until(async () => (await summary.innerText()).trim(), "", budget(10_000));
     expect(requests("/save").at(-1)?.body).toMatchObject({ baseRevision: "saved-1" });
-    expect((requests("/save").at(-1)?.body as { readonly text: string }).text).toContain("// one two");
+    expect((requests("/save").at(-1)!.body as { readonly text: string }).text).toContain("// one two");
     expect(await page.locator(".stale-banner").count()).toBe(0);
   },
   60_000,

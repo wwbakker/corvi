@@ -1,13 +1,13 @@
 /** Lint must cover every workspace's sources.
  *
- * The eslint `files` globs decide what `bun run lint` checks, so extracting a package into a new
- * workspace must not silently exempt it: every workspace package has to match at least one
- * configured glob. This is the lint-side counterpart of the boundaries check.
+ * The `files` globs of oxlint.config.ts decide where the explicit-type rules apply, so extracting a
+ * package into a new workspace must not silently exempt it: every workspace package has to match at
+ * least one of them. This is the lint-side counterpart of the boundaries check.
  */
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import config from "../../../eslint.config.js";
+import config from "../../../oxlint.config.ts";
 
 const root = join(import.meta.dir, "..", "..", "..");
 
@@ -51,15 +51,11 @@ const globSource = (glob: string): string => {
   return `^${source}$`;
 };
 
-/** The union of the `files` globs the configured blocks declare. A block without `files` (the
- * global ignore) matches nothing and contributes no coverage. */
-const lintPatterns: readonly RegExp[] = config.flatMap((block) => {
-  const globs =
-    typeof block.files === "string" ? [block.files] : Array.isArray(block.files) ? block.files : [];
-  return globs
-    .filter((glob): glob is string => typeof glob === "string")
-    .map((glob) => new RegExp(globSource(glob)));
-});
+/** The globs of the overrides that ask for explicit types. */
+const lintPatterns: readonly RegExp[] = config.overrides
+  .filter((override) => "typescript/explicit-module-boundary-types" in override.rules)
+  .flatMap((override) => override.files)
+  .map((glob) => new RegExp(globSource(glob)));
 
 /** The workspace groups named in the root manifest's `workspaces` patterns. */
 const workspaceGroups = (): readonly string[] => {
@@ -107,7 +103,7 @@ const sourceFiles = (packageDir: string): readonly string[] => {
   return files;
 };
 
-test("every workspace package's sources match an eslint files glob", () => {
+test("every workspace package's sources match a glob of the explicit-type rules", () => {
   expect(lintPatterns.length).toBeGreaterThan(0);
   const uncovered = workspacePackages().filter(
     (packageDir) =>

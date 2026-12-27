@@ -426,14 +426,16 @@ test("two repositories with the same name are refused, at creation and at an edi
   await runSh(["git", "config", "user.name", "t"], second);
   // Both would be filed in the change directory as `clash`, one on top of the other, so the list
   // is refused before anything is created or moved.
-  expect(
+  await expect(
     runEffect(
       createChange({ id: "PROJ-CLASH", branch: "PROJ-CLASH", checkouts: checkoutsOf([first, second]) }),
     ),
   ).rejects.toThrow(/share the name clash/);
   const single = await changeFor("PROJ-CLASH-ONE", [first]);
   await runEffect(provisionRepositories(single));
-  expect(runSetRepos(single, checkoutsOf([first, second]), true)).rejects.toThrow(/share the name clash/);
+  await expect(runSetRepos(single, checkoutsOf([first, second]), true)).rejects.toThrow(
+    /share the name clash/,
+  );
   // Refused before anything moved, so the worktree is still where it was.
   expect(await runEffect(checkoutFor(single, first))).toBe(join(changeDir(single), "clash"));
 });
