@@ -63,6 +63,24 @@ test("a gate through waitFor that opens resolves and logs nothing", async () => 
   expect(written).toEqual([]);
 });
 
+test("a wait looks often at first, and at most every 200ms once it is long", async () => {
+  const looks: number[] = [];
+  const start = performance.now();
+  await waitFor("a second", async () => looks.push(performance.now() - start) > 0 && looks.at(-1)! > 1_000);
+  // 0, 10, 30, 70, 150, 310, 510: a timer may be late, never early.
+  expect(looks.length).toBeGreaterThanOrEqual(3);
+  expect(looks.length).toBeLessThanOrEqual(10);
+  expect(looks[1]!).toBeLessThan(150);
+});
+
+test("a given step is kept from the first look on", async () => {
+  const looks: number[] = [];
+  await waitFor("three looks", async () => looks.push(performance.now()) === 3, 5_000, 100);
+  // A timer may fire up to a millisecond early.
+  expect(looks[1]! - looks[0]!).toBeGreaterThan(98);
+  expect(looks[2]! - looks[1]!).toBeGreaterThan(98);
+});
+
 test("a poll returns the last value it read, and says so on stderr when it runs out", async () => {
   expect(
     await poll(

@@ -3,7 +3,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { captureErrors } from "@corvi/test-support/console";
 import { testTempDir } from "@corvi/test-support/temp";
-import { waitFor, writeOnceQuiet } from "@corvi/test-support/wait";
+import { budget, waitFor, writeOnceQuiet } from "@corvi/test-support/wait";
 import { hostClient, closeHostClient } from "../src/node/server/host-connection.ts";
 import { SessionNotFoundError } from "@corvi/terminal-host/node/host-client";
 import {
@@ -357,11 +357,17 @@ test("two concurrent attaches: the newcomer is queued, and the screen keeps ever
   // prompt settle, then measure the host's last offset. The probe's snapshot reports the offset it
   // serialized, which must be at least that — a byte left behind the attach would be lost.
   let total = -1;
-  await waitFor("the shell's prompt to settle", async () => {
-    const before = total;
-    total = await lastSeq(a.sessionId);
-    return total === before;
-  });
+  await waitFor(
+    "the shell's prompt to settle",
+    async () => {
+      const before = total;
+      total = await lastSeq(a.sessionId);
+      return total === before;
+    },
+    budget(30_000),
+    // Between two looks: a prompt that is on its way arrives in less.
+    200,
+  );
   a.kill();
   const c = await openSession("HUB-5", { cols: 80, rows: 24 });
   const probe = collector();

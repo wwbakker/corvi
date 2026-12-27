@@ -284,6 +284,8 @@ test("a host-ring gap reprints once and still serves a snapshot", async () => {
       return quiet;
     },
     budget(15_000),
+    // Between two looks: a redraw that is on its way arrives in less.
+    200,
   );
   await waitFor(
     "the page to show the screen's last redraw",
