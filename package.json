@@ -43,6 +43,7 @@
     "test:coverage": "trap 'status=$?; bun scripts/clean-test.ts --kill; exit $status' EXIT; bun run build:host && bun run build:web && bun test --coverage --timeout 30000",
     "test:host": "bun packages/terminal-host/src/node/build.ts --test",
     "test:clean": "bun scripts/clean-test.ts",
+    "ci:watch": "bun scripts/ci-watch.ts",
     "flakes": "bun scripts/ci-flakes.ts",
     "timings": "bun scripts/timings.ts refresh",
     "timings:pull": "bun scripts/timings.ts pull",

@@ -208,7 +208,8 @@ says which of the two it means.
 CI runs the browser jobs without `--retry`: a test that passes on a later attempt hides the defect. Only
 the install of Chromium's system packages is tried again. Do
 not make a job green with a retry or a longer sleep. `bun run flakes` says which tests failed, or
-passed only on a later attempt, in the last CI runs.
+passed only on a later attempt, in the last CI runs. `bun run ci:watch` waits for the CI of the
+checked-out commit, or of a pull request by number, and ends with the failed tests as soon as a job fails.
 
 - **Wait for the state you assert**, not for a sign that it is coming. A list read once right after a
   click passes locally and fails on a slower runner.

@@ -117,6 +117,16 @@ export interface RunEvents {
   readonly priorEvents?: readonly LogEvent[];
 }
 
+/** The tests that failed in one log and passed on no attempt of it. */
+export const failedOutright = (events: readonly LogEvent[]): readonly LogEvent[] => {
+  const passed = new Set(
+    events.filter((event) => event.outcome === "pass").map((event) => `${event.file}\u0000${event.name}`),
+  );
+  return events.filter(
+    (event) => event.outcome === "fail" && !passed.has(`${event.file}\u0000${event.name}`),
+  );
+};
+
 export const summarize = (runEvents: readonly RunEvents[]): FlakeReport => {
   const retried = runEvents.flatMap(({ run, events }) =>
     events
@@ -127,12 +137,7 @@ export const summarize = (runEvents: readonly RunEvents[]): FlakeReport => {
   // attempt that failed; only a test with no pass at all is a final failure. Failures from
   // earlier workflow attempts (before a manual re-run turned the run green) are always failures.
   const failed = runEvents.flatMap(({ run, events, priorEvents }) => {
-    const passed = new Set(
-      events.filter((event) => event.outcome === "pass").map((event) => `${event.file}\u0000${event.name}`),
-    );
-    const currentFailed = events
-      .filter((event) => event.outcome === "fail" && !passed.has(`${event.file}\u0000${event.name}`))
-      .map((event) => ({ event, runId: run.id }));
+    const currentFailed = failedOutright(events).map((event) => ({ event, runId: run.id }));
     const earlierFailed = (priorEvents ?? [])
       .filter((event) => event.outcome === "fail")
       .map((event) => ({ event, runId: run.id }));
