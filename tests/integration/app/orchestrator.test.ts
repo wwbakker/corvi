@@ -30,11 +30,7 @@ import {
 } from "../../../apps/server/src/orchestrator/server/model.ts";
 import { problems } from "../../../apps/server/src/settings/server/settings.ts";
 import { RESTART_GRACE_MS } from "../../../apps/server/src/terminals/server/restart-grace.ts";
-import {
-  orchestratorPrompt,
-  startOrchestrator,
-  submitOrchestratorPrompt,
-} from "../../../apps/server/src/orchestrator/server/pane.ts";
+import { orchestratorPrompt, startOrchestrator } from "../../../apps/server/src/orchestrator/server/pane.ts";
 import { startEntry } from "../../../apps/server/src/orchestrator/server/start.ts";
 import { startRequestedAgent } from "../../../apps/server/src/change-workflow/server/agent.ts";
 import {
@@ -50,9 +46,9 @@ import {
 } from "../../../apps/server/src/orchestrator/server/status.ts";
 import {
   changeOwner,
-  orchestratorOwner,
   ownerKey,
   ownerOfKey,
+  projectOwner,
   storedOwnerKey,
 } from "../../../apps/server/src/terminals/server/owner.ts";
 import {
@@ -564,34 +560,33 @@ test("a start is refused for an entry that cannot be started, and when no slot i
   expect(startRefusal(full, PROJECT, queued, "q")).toBe("no free slot: 1 of 1 changes are working");
 });
 
-test("a window's owner is a change or a project's orchestrator, and its key reads back as the same owner", () => {
+test("a window's owner is a change or a project, and its key reads back as the same owner", () => {
   expect(String(ownerKey(changeOwner("PROJ-1")))).toBe("PROJ-1");
   expect(ownerOfKey(ownerKey(changeOwner("PROJ-1")))).toEqual({ role: "change", changeId: "PROJ-1" });
   // A key stored before owners existed is a change id, and reads back as that change.
   expect(ownerOfKey(storedOwnerKey("PROJ-1"))).toEqual({ role: "change", changeId: "PROJ-1" });
-  const orchestrator = orchestratorOwner("personal", "notes");
-  expect(ownerOfKey(ownerKey(orchestrator))).toEqual({
-    role: "orchestrator",
+  const project = projectOwner("personal", "notes");
+  expect(ownerOfKey(ownerKey(project))).toEqual({
+    role: "project",
     workspace: "personal",
     project: "notes",
   });
-  // No change id can be an orchestrator's key: a change id names a directory.
-  expect(ownerKey(orchestrator)).toContain("/");
+  // No change id can be a project's key: a change id names a directory.
+  expect(ownerKey(project)).toContain("/");
 });
 
-test("the orchestrator's pane is offered its own tools, and a change's pane is not offered them", () => {
-  const orchestrator = toolDefinitions({ role: "orchestrator", workspace: "personal", project: "notes" });
-  expect(orchestrator.map((tool) => tool.name)).toEqual(["orchestrator", "feedback", "change"]);
+test("a project's pane is offered the queue's tools, and a change's pane is not", () => {
+  const project = toolDefinitions({ role: "project", workspace: "personal", project: "notes" });
+  expect(project.map((tool) => tool.name)).toEqual(["project", "orchestrator", "feedback", "change"]);
   const operationsOf = (name: string): readonly string[] =>
     (
-      orchestrator.find((tool) => tool.name === name)!.inputSchema.properties as {
+      project.find((tool) => tool.name === name)!.inputSchema.properties as {
         operation: { enum: readonly string[] };
       }
     ).operation.enum;
   expect(operationsOf("orchestrator")).toEqual(["queue", "status", "start", "await"]);
-  // It reads the changes and never drives one; an entry becomes a change through `start` alone.
-  expect(operationsOf("change")).toEqual(["list", "show"]);
-  // It merges and comments on entries; it never converts or deletes one.
+  // It makes changes, and never drives one.
+  expect(operationsOf("change")).toEqual(["list", "create", "show"]);
   expect(operationsOf("feedback")).toEqual([
     "create",
     "list",
@@ -600,9 +595,11 @@ test("the orchestrator's pane is offered its own tools, and a change's pane is n
     "comment",
     "set-status",
     "merge",
+    "delete",
+    "convert",
   ]);
-  expect(serverInstructions({ role: "orchestrator", workspace: "personal", project: "notes" })).toContain(
-    "feedback orchestrator of the Corvi project notes of the workspace personal",
+  expect(serverInstructions({ role: "project", workspace: "personal", project: "notes" })).toContain(
+    "the Corvi project notes of the workspace personal",
   );
 
   for (const role of [{ role: "change", changeId: "PROJ-1" }, { role: "none" }] as const) {
@@ -717,14 +714,6 @@ const recordingOpener = (): { readonly open: OpenHarnessWindow; readonly command
     },
   };
 };
-
-test("the prompt is refused while the orchestrator is not running: there is no pane to type it into", async () => {
-  await withRuntimeConfig({ workspaces: [{ id: "idle", name: "Idle" }] }, async () => {
-    await expect(
-      runEffect(submitOrchestratorPrompt(workspaceById("idle"), await projectIn("idle"))),
-    ).rejects.toThrow("the orchestrator is not running: start it first");
-  });
-});
 
 test("marking an entry for pickup needs a workflow and a repository, and null takes the mark off", async () => {
   await withRuntimeConfig({ workspaces: [{ id: "marks", name: "Marks" }] }, async () => {
@@ -893,13 +882,13 @@ test("an entry converted by hand gives its mark up, and one that is a change can
   });
 });
 
-test("the registry's sweep of gone changes leaves an orchestrator's window alone, and it is not listed as a change", async () => {
-  const key = ownerKey(orchestratorOwner("sweep", "notes"));
+test("the registry's sweep of gone changes leaves a project's window alone, and it is not listed as a change", async () => {
+  const key = ownerKey(projectOwner("sweep", "notes"));
   const record = {
-    id: "w-orchestrator",
+    id: "w-project",
     kind: "host" as const,
-    panes: ["w-orchestrator"],
-    activePane: "w-orchestrator",
+    panes: ["w-project"],
+    activePane: "w-project",
     active: true,
     activity: false,
     createdAt: new Date().toISOString(),
@@ -909,7 +898,7 @@ test("the registry's sweep of gone changes leaves an orchestrator's window alone
     { ...record, id: "w-gone", panes: ["w-gone"], activePane: "w-gone" },
   ]);
   const listed = await allWindowsAsync();
-  expect(registryRecords(key).map((one) => one.id)).toEqual(["w-orchestrator"]);
+  expect(registryRecords(key).map((one) => one.id)).toEqual(["w-project"]);
   expect(registryRecords(ownerKey(changeOwner("gone-change")))).toEqual([]);
   expect(Object.keys(listed)).not.toContain(key);
 });

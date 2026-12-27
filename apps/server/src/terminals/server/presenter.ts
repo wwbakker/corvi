@@ -26,10 +26,13 @@ export type PresentedWindow = TerminalWindow & {
   /** A window with an agent, in any of its panes, that this server has heard nothing from: no status
    * reported (or cleared) since it started, and none parsed from the agent's output. Statuses live in
    * server memory, so after a restart a working agent reads as idle until its next heartbeat; the
-   * orchestrator and the power rule count a silent window as working for that long
+   * orchestrator's slots and the power rule count a silent window as working for that long
    * (`./restart-grace.ts`). Set where windows are listed, which is where the stored status is known;
    * absent means heard. */
   silent?: boolean;
+  /** The pane of the project's standing agent, when the window has it
+   * (`projects/server/standing-agent.ts`). Set where windows are listed, like `silent`. */
+  standing?: string;
 };
 
 /** What the merge has gathered from the presenters before the core's defaults compose it:

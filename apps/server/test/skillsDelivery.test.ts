@@ -1,7 +1,7 @@
 /** Corvi's skills reaching a pane: a launch writes the folder its profile picks and names it in
  * `CORVI_SKILLS_DIR`; pi reads them from its generated settings, and a shell pane's hand-started pi
  * too; a profile that turns Corvi's skills off gets no folder; a repository's skill is only for the
- * changes with its checkout; the orchestrator gets the workspace's only. Against isolated config
+ * changes with its checkout; a project's agent gets the workspace's only. Against isolated config
  * and state. */
 import { afterAll, expect, test } from "bun:test";
 import { mkdir, readFile, readdir, readlink, rm, writeFile } from "node:fs/promises";
@@ -15,8 +15,9 @@ import type { SubagentRecord } from "@corvi/agents/node";
 import {
   harnessProfileLaunchByKey,
   subagentHarnessProfileLaunch,
-  orchestratorHarnessProfileLaunch,
+  projectScope,
   userHarnessProfileLaunch,
+  userLaunchIn,
 } from "../src/harnesses/server/env.ts";
 import { SKILLS_DIR_VARIABLE } from "../src/terminals/server/window-env.ts";
 import { afterConfigChange, skillsBeforeSave } from "../src/config-files/routes.ts";
@@ -158,10 +159,8 @@ test("a repository's skill is only for the changes with its checkout, and hides 
   expect(withApi.checks.find((check) => check.folder.path === REVIEW)?.warnings[0]).toContain("hidden by");
 });
 
-test("the orchestrator gets the workspace's skills", async () => {
-  const { launch } = await runEffect(
-    orchestratorHarnessProfileLaunch(workspaceOf(change), "orchestrator-test"),
-  );
+test("a project's agent gets the workspace's skills", async () => {
+  const launch = await runEffect(userLaunchIn(projectScope(workspaceOf(change), "notes", "/projects/notes")));
   expect(await delivered(launch.env)).toEqual({ docs: DOCS, review: REVIEW });
 });
 

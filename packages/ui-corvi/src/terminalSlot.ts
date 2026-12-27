@@ -54,9 +54,7 @@ export type TerminalPaneUpload = {
   readonly blob: Blob;
 };
 
-/** Whose terminal the pane shows: a change's, a project's, or a project's feedback orchestrator's.
- * Told apart by role: a change's owner names its change, the other two their project and its
- * workspace. A change's pane and a project's take the files dropped into them. */
+/** Whose terminal the pane shows: a change's or a project's. Both take the files dropped into them. */
 export type TerminalPaneOwner =
   | {
       readonly role: "change";
@@ -70,9 +68,7 @@ export type TerminalPaneOwner =
       readonly project: string;
       /** Store an upload in the project's folder, and answer its path there. */
       readonly attach: (upload: TerminalPaneUpload) => Promise<string>;
-    }
-  /** The orchestrator's pane takes no files. */
-  | { readonly role: "orchestrator"; readonly workspace: string; readonly project: string };
+    };
 
 /** A terminal pane: one session's socket, shown while `visible`. */
 export type TerminalPaneProps = {

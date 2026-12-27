@@ -330,8 +330,9 @@ export type HarnessProfileLaunch = {
 const userKeyIn = (discovery: HarnessProfileDiscovery, workspace: Workspace): string =>
   settingsOf(workspace).harnessProfileDefaults?.user ?? defaultHarnessProfile(discovery, workspace).key;
 
-/** The harness profile key a workspace's orchestrator runs: the `orchestratorHarnessProfile`
- * setting, else the workspace's default user harness profile, else the unconfigured default. */
+/** The harness profile key a project's standing agent runs, which picks up feedback: the
+ * `orchestratorHarnessProfile` setting, else the workspace's default user harness profile, else the
+ * unconfigured default. */
 const orchestratorKeyIn = (discovery: HarnessProfileDiscovery, workspace: Workspace): string =>
   (settingsOf(workspace).orchestratorHarnessProfile || undefined) ?? userKeyIn(discovery, workspace);
 
@@ -340,27 +341,6 @@ export const orchestratorHarnessProfileKey = (workspace: Workspace): Effect.Effe
   Effect.map(discoverHarnessProfilesIn(workspaceConfigSources(workspace)), (discovery) =>
     orchestratorKeyIn(discovery, workspace),
   );
-
-/** The harness an orchestrator runs (`orchestratorHarnessProfileKey`), from the global and workspace
- * scopes. No change is involved, so there is no change selector and no repository scope. `stateId` names
- * where its generated environment is kept. */
-export const orchestratorHarnessProfileLaunch = (
-  workspace: Workspace,
-  stateId: string,
-): Effect.Effect<HarnessProfileLaunch, BadRequestError> =>
-  Effect.gen(function* () {
-    const roots = workspaceConfigSources(workspace);
-    const discovery = yield* discoverHarnessProfilesIn(roots);
-    const key = orchestratorKeyIn(discovery, workspace);
-    const resolved = resolveHarnessProfileByKey(discovery, key);
-    if (Result.isFailure(resolved)) {
-      return yield* badHarness(`harness profile "${key}": ${describeHarnessProfileError(resolved.failure)}`);
-    }
-    // Refused before anything is generated for it.
-    yield* refuseDisabled(resolved.success.harness, currentAvailabilityInputs(workspace));
-    const launch = yield* generatedFor(workspaceSubject(roots, stateId), resolved.success, {});
-    return { profile: resolved.success, launch };
-  });
 
 /** The environment for a named harness key, as the new-terminal dialog selects one. */
 export const harnessProfileLaunchByKey = (
@@ -544,6 +524,7 @@ export type OpenHarnessWindow = (
     readonly envDir?: string;
     readonly intent?: "activate" | "background";
     readonly announce?: { readonly label: string; readonly notify: boolean };
+    readonly standing?: boolean;
   },
 ) => Promise<string>;
 
@@ -557,7 +538,11 @@ export type HarnessWindowStart = {
    * that link is missing, as a subagent's start is. Work started for the user counts on the
    * reports (the orchestrator's slots do); a window the user opens does not, and checks nothing. */
   readonly reporterDirs?: ExtensionDirs;
+  /** It is the project's standing agent, and is named so. */
+  readonly standing?: boolean;
 };
+
+const STANDING_LABEL = "Project agent";
 
 const USER_OPENED: HarnessWindowStart = { intent: "activate" };
 
@@ -681,7 +666,8 @@ export const openHarnessWindowIn = (
           // A harness window the user opened is their terminal: it takes the active tab. Its label
           // names it rather than asking for attention either way.
           intent: start.intent,
-          announce: { label: launch.label, notify: false },
+          announce: { label: start.standing === true ? STANDING_LABEL : launch.label, notify: false },
+          ...(start.standing === true ? { standing: true } : {}),
         }),
       catch: (error) => badHarness(error instanceof Error ? error.message : String(error)),
     });

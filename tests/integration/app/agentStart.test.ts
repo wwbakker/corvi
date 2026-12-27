@@ -7,7 +7,7 @@
  * The harness is a fake `pi` on the server's PATH (`pi` is the built-in default user harness, and
  * needs no global reporter link, so the orchestrator's check lets it through). It writes where it
  * runs and the arguments it was given to a file named after its directory, the change's, and then
- * waits, so its window stays open until the host is stopped.
+ * keeps what is typed into it beside that, so its window stays open until the host is stopped.
  *
  * The sample repository carries an `onCreate` script that runs until its test lets it end, and keeps its
  * window open, so each new change already has a window when the agent's opens, which is only then. That is what makes the agent's intent visible: a
@@ -53,7 +53,7 @@ beforeAll(async () => {
   const fakePi = join(fakeBin, "pi");
   await writeFile(
     fakePi,
-    `#!/bin/sh\nprintf '%s\\n' "$PWD" "$@" > "$FAKE_PI_LOG/$(basename "$PWD")"\nexec sleep 600\n`,
+    `#!/bin/sh\nprintf '%s\\n' "$PWD" "$@" > "$FAKE_PI_LOG/$(basename "$PWD")"\nexec cat >> "$FAKE_PI_LOG/$(basename "$PWD").typed"\n`,
   );
   await chmod(fakePi, 0o755);
   ({ server, url } = await startTestServer(tmp, {
@@ -220,26 +220,111 @@ test("the orchestrator's start turns a marked entry into a change with its agent
   await expectAgentStarted(body.changeId, "background");
 }, 120_000);
 
-test("an orchestrator runs in its project's folder, one at a time, and keeps the project out of the archive", async () => {
+test("a project has one standing agent: a terminal of its own that is started on the pickup, then told again", async () => {
   const project = await newProject("Orchestrated");
   const pane = `/api/orchestrator/pane?project=${project.id}`;
+  type Pane = { readonly running: boolean; readonly window?: string };
+  const windows = async (): Promise<readonly { readonly id: string; readonly label: string }[]> =>
+    (await (await fetch(`${url}/api/projects/${project.id}/terminal/windows`)).json()) as {
+      id: string;
+      label: string;
+    }[];
   const started = await post(pane, {});
   expect(started.status).toBe(201);
-  const first = (await started.json()) as { readonly running: boolean; readonly sessionId: string };
+  const first = (await started.json()) as Pane;
   expect(first.running).toBe(true);
-  // Without a prompt: the user sends it.
-  expect((await fakePiRun(project.id))[0]).toBe(project.path);
-  expect(await (await post(pane, {})).json()).toMatchObject({ sessionId: first.sessionId });
-  // It is not one of the project's own tabs.
-  const windows = await fetch(`${url}/api/projects/${project.id}/terminal/windows`);
-  expect(await windows.json()).toEqual([]);
+  const [directory, ...arguments_] = await fakePiRun(project.id);
+  expect(directory).toBe(project.path);
+  expect(arguments_.join("\n")).toContain("you pick up its feedback");
+  expect(await windows()).toEqual([
+    expect.objectContaining({ id: first.window, label: expect.stringContaining("Project agent") }),
+  ]);
+
+  // Asked again it is typed into, never started twice.
+  expect(await (await post(pane, {})).json()).toMatchObject({ window: first.window });
+  const typed = await poll(
+    () => readFile(join(logDir, `${project.id}.typed`), "utf8").catch(() => ""),
+    (text) => text.includes("Start now."),
+    budget(15_000),
+  );
+  expect(typed).toContain("you pick up its feedback");
+  expect(await windows()).toHaveLength(1);
+
+  // It was only just given that: a schedule does not type over it.
+  const schedule = await post(`/api/projects/${project.id}/schedules`, {
+    title: "Weekly",
+    cron: "0 9 * * 1",
+    text: "Look around.",
+    agent: "standing",
+  });
+  expect(schedule.status).toBe(201);
+  const run = await post(`/api/projects/${project.id}/schedules/weekly/run`, {});
+  expect(run.status).toBe(409);
+  expect(((await run.json()) as { readonly error: string }).error).toContain("standing agent is busy");
+
+  // Its window is split, and the other half has the focus: what it says of itself still counts.
+  const windowAction = (action: object): Promise<Response> =>
+    post(`/api/projects/${project.id}/terminal/windows`, action);
+  expect((await windowAction({ action: "split", window: first.window, direction: "right" })).status).toBe(
+    200,
+  );
+  const report = async (status: object): Promise<void> => {
+    const sent = await post("/api/terminals/status", {
+      sessionId: first.window,
+      incarnation: 1,
+      name: "pi",
+      ...status,
+    });
+    expect(sent.status).toBe(200);
+  };
+  const runWeekly = (): Promise<Response> => post(`/api/projects/${project.id}/schedules/weekly/run`, {});
+  const typedNow = (): Promise<string> => readFile(join(logDir, `${project.id}.typed`), "utf8");
+  await report({ status: "working" });
+  expect((await runWeekly()).status).toBe(409);
+  // Done with the pickup, it is free at once. Then it asks something: the text would be the answer.
+  await report({ status: "waiting", reason: "done" });
+  await report({ status: "waiting", reason: "input" });
+  expect((await runWeekly()).status).toBe(409);
+  expect(await typedNow()).not.toContain("Look around.");
+  await report({ status: "working" });
+  await report({ status: "waiting", reason: "done" });
+  expect((await runWeekly()).status).toBe(200);
+  await poll(typedNow, (text) => text.includes("Look around."), budget(15_000));
+
+  // What it makes in that turn is of the schedule, and what it makes later is not.
+  const makeChange = async (id: string): Promise<void> => {
+    const made = await post("/api/changes", {
+      id,
+      title: id,
+      state: "Ideation",
+      project: project.id,
+      checkouts: [],
+      session: first.window,
+    });
+    expect(made.status).toBe(201);
+  };
+  type Listed = {
+    readonly schedules: readonly {
+      readonly runs: readonly { readonly changes?: readonly string[]; readonly endedAt?: string }[];
+    }[];
+  };
+  const lastRun = async (): Promise<Listed["schedules"][number]["runs"][number] | undefined> =>
+    ((await (await fetch(`${url}/api/projects/${project.id}/schedules`)).json()) as Listed).schedules[0]
+      ?.runs[0];
+  await report({ status: "working" });
+  await makeChange("found-weekly");
+  // It asked something, and that was answered without a word of it working on.
+  await report({ status: "waiting", reason: "input" });
+  await report({ status: "waiting", reason: "done" });
+  await poll(lastRun, (run) => run?.endedAt !== undefined, budget(15_000));
+  await makeChange("asked-by-hand");
+  expect((await lastRun())?.changes).toEqual(["found-weekly"]);
 
   const archive = (): Promise<Response> =>
     patch(`/api/projects/${project.id}`, { revision: project.revision, archived: true });
-  const refused = await archive();
-  expect(refused.status).toBe(409);
-  expect(((await refused.json()) as { readonly error: string }).error).toContain("orchestrator is running");
-  const stopped = await fetch(`${url}${pane}`, { method: "DELETE" });
-  expect(await stopped.json()).toMatchObject({ running: false });
+  expect((await archive()).status).toBe(409);
+  // Closed like any other terminal.
+  await post(`/api/projects/${project.id}/terminal/windows`, { action: "close", window: first.window });
+  expect(await (await fetch(`${url}${pane}`)).json()).toMatchObject({ running: false });
   expect((await archive()).status).toBe(200);
 }, 60_000);

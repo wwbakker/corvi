@@ -40,8 +40,6 @@ export type OnScreen = {
    * not under a view that takes the whole page. */
   readonly terminalShown: boolean;
   readonly windows: readonly TerminalWindow[];
-  /** Whether the project's Orchestrator view is, which shows the orchestrator's only window. */
-  readonly orchestratorShown: boolean;
 };
 
 /** The suppression rule, pure so it can be pinned: notify unless you are actually looking at the
@@ -59,13 +57,6 @@ export const isViewing = (onScreen: OnScreen, notice: Notice): boolean => {
   // The page's list may still hold a window that just closed; its end is not on screen.
   if (notice.closed === true || about === undefined || whose === undefined) return false;
   if (onScreen.source !== (notice.source ?? "")) return false;
-  if (about.role === "orchestrator")
-    return (
-      onScreen.orchestratorShown &&
-      whose.role === "project" &&
-      whose.workspace === about.workspace &&
-      whose.project === about.project
-    );
   return (
     windowsKey(whose) === windowsKey(about) &&
     onScreen.terminalShown &&

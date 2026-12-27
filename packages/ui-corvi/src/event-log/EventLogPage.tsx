@@ -1,6 +1,6 @@
 /** The Events page: what happened in the selected workspace, newest first, as its server recorded
  * it. It follows the log while it is open. An event opens the terminal window it is about, or once that
- * window is gone the change, the project or the orchestrator it was of. */
+ * window is gone the change or the project it was of. */
 import { type JSX, useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -30,7 +30,7 @@ export type EventLogPageProps = {
   readonly workspace?: string;
   /** Every change's terminal windows, by `changeKey`: which windows can still be opened. */
   readonly windows: Readonly<Record<string, readonly TerminalWindow[]>>;
-  /** Open the change, the project or the orchestrator an event is about. */
+  /** Open the change or the project an event is about. */
   readonly onOpen: (source: string, whose: Whose) => void;
   /** Open the window it is about. */
   readonly onOpenWindow: (source: string, whose: Whose, windowId: string) => void;

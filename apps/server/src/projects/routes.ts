@@ -1,28 +1,21 @@
 /**
  * Projects: the long-lived folders of a workspace, their record, their history and their terminals.
- *
- * Every route names its workspace with `?workspace=<id>`, or with `?change=<id>` for an agent in a
- * change, and takes the first workspace without either. A workspace this server does not have is a 404
- * here, not the first one: a project made in the wrong place is a folder somebody has to move.
+ * Which workspace a request is about is `request.ts`'s to say.
  */
 import { Effect } from "effect";
 
-import { BadRequestError, ConflictError, NotFoundError, type CorviError } from "@corvi/contracts/errors";
+import { ConflictError, type CorviError } from "@corvi/contracts/errors";
 import { OpenHarnessWindowSchema } from "@corvi/contracts/harness-profiles";
 import { ProjectCreateSchema, ProjectUpdateSchema, type ProjectDto } from "@corvi/contracts/projects";
 import { terminalUnavailable } from "@corvi/terminals/node/host-connection";
 
-import type { CommandFailure } from "@corvi/terminals/model";
 import { announce } from "../capabilities/bus.ts";
-import { runRoute } from "../capabilities/effect/run.ts";
-import { bodyAs, guard, json, workspaceParam } from "../capabilities/web.ts";
-import { readChange } from "../change/server/index.ts";
+import { bodyAs, guard, json } from "../capabilities/web.ts";
 import { repositoriesOverShell } from "../change/repositories-layer.ts";
-import { workspaceById, workspaceOf, workspaces, type Workspace } from "../workspace/server/index.ts";
 import { workspaceHarnessProfiles } from "../harnesses/server/choices.ts";
 import { openHarnessWindowIn, projectScope, userLaunchIn } from "../harnesses/server/env.ts";
 import { sessionsUnder } from "../harnesses/server/sessions.ts";
-import { orchestratorOwner, projectOwner, storeAttachment } from "../terminals/server/index.ts";
+import { projectOwner, storeAttachment } from "../terminals/server/index.ts";
 import type { TerminalOwner } from "../terminals/server/owner.ts";
 import {
   actOnWindows,
@@ -31,51 +24,16 @@ import {
   ownerWindows,
   WindowBody,
 } from "../terminals/server/owner-terminals.ts";
+import { inWorkspace } from "./request.ts";
 import { commitProject, projectHistory } from "./server/history.ts";
 import { createProject, listProjects, readOpenProject, readProject, updateProject } from "./server/store.ts";
-
-const named = (req: Request): Effect.Effect<Workspace, CorviError> =>
-  Effect.gen(function* () {
-    const changeId = new URL(req.url).searchParams.get("change")?.trim();
-    if (changeId) {
-      const change = yield* readChange(changeId);
-      if (!change) return yield* new NotFoundError({ message: `no such change: ${changeId}` });
-      return workspaceOf(change);
-    }
-    const id = workspaceParam(req);
-    if (id !== undefined && !workspaces().some((workspace) => workspace.id === id))
-      return yield* new NotFoundError({ message: `no such workspace: ${id}` });
-    return workspaceById(id);
-  });
-
-/** The workspace a request acts on. One hosted on another server has its projects there. */
-const localWorkspace = (req: Request): Effect.Effect<Workspace, CorviError> =>
-  Effect.flatMap(named(req), (workspace) =>
-    workspace.remote === undefined
-      ? Effect.succeed(workspace)
-      : Effect.fail(
-          new BadRequestError({
-            message: `the workspace ${workspace.id} is hosted on another server: its projects are there`,
-          }),
-        ),
-  );
-
-const inWorkspace = (
-  req: Request,
-  handle: (workspace: Workspace) => Effect.Effect<Response, CorviError | CommandFailure>,
-): Promise<Response> => runRoute(Effect.flatMap(localWorkspace(req), handle));
 
 const detail = (project: ProjectDto, status = 200): Effect.Effect<Response> =>
   Effect.map(projectHistory(project), (history) => json({ ...project, history }, status));
 
-/** What runs in a project, its orchestrator too, would have no page to be seen on once it is archived. */
+/** What runs in a project would have no page to be seen on once it is archived. */
 const refuseOpenWindows = (workspace: string, id: string): Effect.Effect<void, CorviError> =>
   Effect.gen(function* () {
-    const orchestrator = yield* ownerWindows(orchestratorOwner(workspace, id));
-    if (orchestrator.length > 0)
-      return yield* new ConflictError({
-        message: "the project's orchestrator is running: stop it, then archive the project",
-      });
     const { length } = yield* ownerWindows(projectOwner(workspace, id));
     if (length > 0)
       return yield* new ConflictError({

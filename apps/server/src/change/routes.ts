@@ -50,6 +50,7 @@ import { startRequestedAgent } from "../change-workflow/server/agent.ts";
 import { attachOnCreate } from "../change-workflow/server/workflow.ts";
 import { runCreateScriptsFor } from "../scripts-and-prompts/server/run.ts";
 import { announce } from "../capabilities/bus.ts";
+import { noteChange } from "../schedules/server/state.ts";
 import { recordEvent } from "../event-log/server/record.ts";
 import { repoStates } from "./checkouts.ts";
 import { guard } from "../capabilities/web.ts";
@@ -119,6 +120,12 @@ export const changeRoutes = guard({
           // not a field of the draft: the agent and the dashboard edit the same file afterwards.
           if (typeof body.plan === "string" && body.plan) {
             yield* writeSidecar(change.id, PLAN_FILE, body.plan);
+          }
+          // Before anything slow: the schedule's next run looks for it.
+          if (change.project !== undefined && body.session !== undefined) {
+            const of = { workspace: workspaceOf(change).id, project: change.project };
+            if (yield* noteChange(of, body.session, change.id))
+              yield* Effect.sync(() => announce("projects"));
           }
           const run = yield* provisionRepositories(change).pipe(Effect.mapError(changeError));
           // A linked ticket is mine from the moment it is linked, not from the start.

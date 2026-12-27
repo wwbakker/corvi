@@ -73,7 +73,7 @@ Configuration view (a checkout's in the change's Files tab), or with your own to
 them. It only looks: nothing is typed or resized, and a page that has the terminal open keeps it. Without
 --window it reads the active window. A window that ended still prints what it last showed: Corvi keeps
 that for the 64 that ended last, until it restarts. For a subagent's pane: corvi subagent screen <id>;
-for the feedback orchestrator's: corvi orchestrator screen.`,
+for a project's standing agent: corvi orchestrator screen.`,
   },
   {
     name: "browser",
@@ -165,8 +165,9 @@ answers and marks them read.`,
   {
     name: "orchestrator",
     title: "the feedback orchestrator: the pickup queue, the changes it started, and the cap",
-    notes: `Each project has its own orchestrator, an agent started from the project's page. It picks up
-the entries that are only about the project's repositories. These are the operations it works
+    notes: `Each project has its own queue: the entries that are only about its repositories. The project's
+standing agent picks them up once you start that from the project's page, and any other agent of the
+project does when asked. These are the operations it works
 with, and they work from any shell. An entry is queued by marking it for automated pickup on the
 Feedback page, which names the workflow its change follows. start turns one into a change, attaches
 that workflow and starts an agent on it, and is refused (exit 4) when no slot is free: at most

@@ -1,7 +1,7 @@
 /**
  * The Feedback page's Orchestrator tab: what the workspace's orchestrators share — the caps, and the
- * slots left under them — and one line per project with its own orchestrator's state, which leads to the
- * project where it is started, stopped and watched (`projects/ProjectOrchestrator.tsx`).
+ * slots left under them — and one line per project with its own agent's state, which leads to the
+ * project where it is started and watched (`projects/ProjectOrchestrator.tsx`).
  */
 import { type JSX, useCallback, useEffect, useRef, useState } from "react";
 import type { OrchestratorOverviewDto } from "@corvi/contracts/orchestrator";

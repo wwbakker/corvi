@@ -1,18 +1,14 @@
 /**
- * A project's Orchestrator view: its feedback orchestrator — an agent in a pane of its own, in the
- * project's folder, that turns the entries marked for automated pickup into changes of the project, a
- * few at a time. The view starts and stops it, sends it its prompt when the user is ready, shows its
- * terminal, and says how many changes are working (and open) against how many may be. The caps are the
- * workspace's, on the Feedback page.
+ * A project's Orchestrator view: the pickup of its feedback. The project's standing agent turns the entries
+ * marked for automated pickup into changes of the project, a few at a time. The view asks it to, says how
+ * many changes are working (and open) against how many may be, and lists them. The agent itself is one of
+ * the project's terminals, where it is stopped too. The caps are the workspace's, on the Feedback page.
  */
 import { type JSX, useCallback, useEffect, useRef, useState } from "react";
 import type { OrchestratorPaneDto, OrchestratorStatusDto } from "@corvi/contracts/orchestrator";
-import type { Platform } from "@corvi/terminals/model";
 import type { OrchestratorOf } from "@corvi/client";
 import { useLeaderGroup, type LeaderTarget } from "../app-root/keyboard/leader.tsx";
-import { sourceOf, useChangeClient, useSource } from "../app-root/sources/sources.ts";
-import { terminalPage } from "../app-root/terminalPage.ts";
-import { useTerminalSlot } from "../app-root/terminalSlotContext.ts";
+import { useChangeClient } from "../app-root/sources/sources.ts";
 
 /** How often the view reads the orchestrator again: the changes' states move with their agents, and
  * no server event says so. */
@@ -22,11 +18,12 @@ export type ProjectOrchestratorProps = {
   /** The workspace id on the server that hosts it. */
   readonly workspace: string;
   readonly project: string;
-  /** An archived project's orchestrator does not start. */
+  /** Nothing starts in an archived project. */
   readonly archived: boolean;
   /** Its server cannot be reached: nothing is read or done. */
   readonly blocked: boolean;
-  readonly platform: Platform;
+  /** Show one of the project's terminals. */
+  readonly onOpenWindow: (window: string) => void;
   readonly onOpenChange: (changeId: string) => void;
 };
 
@@ -52,21 +49,18 @@ export function ProjectOrchestrator({
   project,
   archived,
   blocked,
-  platform,
+  onOpenWindow,
   onOpenChange,
 }: ProjectOrchestratorProps): JSX.Element {
   const client = useChangeClient();
-  const source = useSource();
-  const { Pane: TerminalPane } = useTerminalSlot();
 
   const [pane, setPane] = useState<OrchestratorPaneDto | null>(null);
   const [status, setStatus] = useState<OrchestratorStatusDto | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"start" | "stop" | "prompt" | null>(null);
-  const [prompted, setPrompted] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  // Bumped by every Start and Stop: a read that began before one must not put the pane it saw
-  // back over the answer the click got.
+  // Bumped by every Start: a read that began before one must not put the pane it saw back over the
+  // answer the click got.
   const paneGeneration = useRef(0);
 
   const refresh = useCallback(async (): Promise<void> => {
@@ -92,38 +86,34 @@ export function ProjectOrchestrator({
     return () => clearInterval(timer);
   }, [blocked, refresh]);
 
-  const run = async (
-    what: "start" | "stop" | "prompt",
-    act: (of: OrchestratorOf) => Promise<OrchestratorPaneDto>,
-  ): Promise<void> => {
-    setBusy(what);
+  const start = async (): Promise<void> => {
+    setBusy(true);
     setError(null);
     paneGeneration.current += 1;
     try {
-      const next = await act({ workspace, project });
+      const next = await client.orchestrator.startPane({ workspace, project });
       paneGeneration.current += 1;
       setPane(next);
-      // A fresh start has not been sent its prompt; a sent one says so until the next start.
-      setPrompted(what === "prompt");
+      if (next.window !== undefined) onOpenWindow(next.window);
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
   const panel = useRef<HTMLElement>(null);
   const controls = (selector: string): readonly LeaderTarget[] =>
     [...(panel.current?.querySelectorAll<HTMLElement>(selector) ?? [])].map((element) => ({ element }));
-  // The letters the page's own row leaves free: Start or Stop, Submit prompt, and the changes.
+  // The letters the page's own row leaves free: Start, the agent's terminal, and the changes.
   useLeaderGroup("project-orchestrator", "hjk", () => [
     { kind: "target", element: controls("[data-orchestrator-run]")[0]?.element ?? null },
-    { kind: "target", element: controls("[data-orchestrator-prompt]")[0]?.element ?? null },
+    { kind: "target", element: controls("[data-orchestrator-window]")[0]?.element ?? null },
     { kind: "selector", align: "start", items: () => controls("button.feedback-orchestrated-row") },
   ]);
 
   const running = pane?.running === true;
-  const socket = running ? pane.socket : undefined;
+  const window = pane?.window;
 
   return (
     <section ref={panel} className="project-orchestrator" aria-label="Feedback orchestrator">
@@ -135,38 +125,25 @@ export function ProjectOrchestrator({
           <span className={`tag feedback-orchestrated-${pane.agentStatus}`}>{pane.agentStatus}</span>
         )}
         <span className="spacer" />
-        {running && (
-          <button
-            type="button"
-            data-orchestrator-prompt
-            className={prompted ? undefined : "primary"}
-            disabled={busy !== null}
-            title="Type the orchestrator's instructions into its pane and send them. Press it once its harness is ready."
-            onClick={() => void run("prompt", client.orchestrator.submitPrompt)}
-          >
-            {busy === "prompt" ? "Sending…" : prompted ? "Submit prompt again" : "Submit prompt"}
+        {window !== undefined && (
+          <button type="button" data-orchestrator-window onClick={() => onOpenWindow(window)}>
+            Open terminal
           </button>
         )}
-        {running ? (
-          <button
-            type="button"
-            data-orchestrator-run
-            disabled={busy !== null}
-            onClick={() => void run("stop", client.orchestrator.stopPane)}
-          >
-            {busy === "stop" ? "Stopping…" : "Stop"}
-          </button>
-        ) : (
-          <button
-            type="button"
-            data-orchestrator-run
-            className="primary"
-            disabled={busy !== null || pane === null || archived || blocked}
-            onClick={() => void run("start", client.orchestrator.startPane)}
-          >
-            {busy === "start" ? "Starting…" : "Start"}
-          </button>
-        )}
+        <button
+          type="button"
+          data-orchestrator-run
+          className={running ? undefined : "primary"}
+          disabled={busy || pane === null || archived || blocked}
+          title={
+            running
+              ? "Type into the project's agent that it must pick up the queue, and send that"
+              : undefined
+          }
+          onClick={() => void start()}
+        >
+          {busy ? "Starting…" : running ? "Pick up again" : "Start"}
+        </button>
       </div>
 
       {error && <div className="error-banner">{error}</div>}
@@ -217,29 +194,14 @@ export function ProjectOrchestrator({
         </div>
       )}
 
-      {running && socket !== undefined ? (
-        <div className="terminal-host">
-          <TerminalPane
-            owner={{ role: "orchestrator", workspace: pane.workspace, project: pane.project }}
-            // The server answers a path on its own origin; a remote workspace's is reached through
-            // its gateway prefix, so the socket stays same-origin.
-            url={source === "" ? socket : `${sourceOf(source).baseUrl}${socket}`}
-            sessionId={pane.sessionId ?? null}
-            error={null}
-            visible
-            takeFocus={false}
-            platform={platform}
-            page={terminalPage}
-          />
-        </div>
-      ) : (
-        pane !== null && (
-          <p className="hint feedback-empty">
-            {archived
-              ? "The project is archived: take it out of the archive to start its orchestrator."
-              : `The orchestrator is not running. Mark feedback entries about this project's repositories for automated pickup, then start it and press Submit prompt once its harness is ready: it turns them into changes of this project, each on its workflow with an agent of its own, and keeps at most ${status?.maxActive ?? "a few"} working at a time in the workspace.`}
-          </p>
-        )
+      {pane !== null && (
+        <p className="hint feedback-empty">
+          {archived
+            ? "The project is archived: take it out of the archive to pick up its feedback."
+            : running
+              ? "The project's agent is one of its terminals: close that to stop it. The changes it started go on."
+              : `Mark feedback entries about this project's repositories for automated pickup, then press Start. The project's agent opens as a terminal and turns them into changes of this project, each on its workflow with an agent of its own. It keeps at most ${status?.maxActive ?? "a few"} working at a time in the workspace.`}
+        </p>
       )}
     </section>
   );

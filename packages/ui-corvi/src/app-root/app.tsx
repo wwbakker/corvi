@@ -476,10 +476,9 @@ function App(): JSX.Element {
         name: "project",
         workspace: workspaceHere({ source, workspace: whose.workspace }),
         id: whose.project,
-        page: whose.role === "orchestrator" ? "orchestrator" : "terminals",
+        page: "terminals",
       });
-    // The orchestrator's page shows the one window it has.
-    if (windowId === "" || whose.role === "orchestrator") return;
+    if (windowId === "") return;
     pickWindow(source, windowsKey(whose), windowId);
   };
   const openWindowRef = useRef(openWindow);
@@ -693,7 +692,6 @@ function App(): JSX.Element {
           whose: terminalWhose,
           terminalShown: framed && terminalShown,
           windows: ownWindows ?? [],
-          orchestratorShown: view.name === "project" && view.page === "orchestrator",
         }}
         onOpen={openWindow}
       />
@@ -939,11 +937,7 @@ function App(): JSX.Element {
                 onOpen={(source, whose) =>
                   whose.role === "change"
                     ? setView({ name: "change", source, id: whose.change, page: "plan" })
-                    : openProject(
-                        workspaceHere({ source, workspace: whose.workspace }),
-                        whose.project,
-                        whose.role === "orchestrator" ? "orchestrator" : undefined,
-                      )
+                    : openProject(workspaceHere({ source, workspace: whose.workspace }), whose.project)
                 }
                 onOpenWindow={openWindow}
                 onNotificationSettings={() => setView({ name: "settings", section: "notifications" })}

@@ -13,6 +13,7 @@ import {
   PlanIcon,
   RestoreIcon,
   ReviewIcon,
+  ScheduleIcon,
   WorkflowIcon,
 } from "../../app-root/ui/icons.tsx";
 import type { ViewNavItem } from "./changeTabs.ts";
@@ -132,6 +133,8 @@ const iconOf = (item: ViewNavItem): ReactNode =>
     <PlanIcon title={item.title} />
   ) : item.id === "dashboard" || item.id === "overview" ? (
     <DashboardIcon title={item.title} />
+  ) : item.id === "schedules" ? (
+    <ScheduleIcon title={item.title} />
   ) : item.id === "orchestrator" ? (
     <AgentIcon title={item.title} />
   ) : item.id === "review" || item.id === "files" ? (

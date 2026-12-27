@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 
-import { applyGuide, guideText, GUIDE_SECTION, orchestratorGuideText } from "../src/cli-guide.ts";
+import { applyGuide, guideText, GUIDE_SECTION, projectGuideText } from "../src/cli-guide.ts";
 
 /**
  * The CLI guide, the fallback for a pi without MCP support: the pointer joins pi's system prompt
@@ -25,12 +25,12 @@ test("the gate is the pane's, and a stale section is deleted rather than left be
   expect(sections[GUIDE_SECTION]).toBeUndefined();
 });
 
-test("in the feedback orchestrator's pane the guide names its project and its own commands", () => {
+test("in a project's pane the guide names the project and its own commands", () => {
   const sections: Record<string, string | undefined> = {};
   applyGuide(
     { systemPromptOptions: { sections } },
-    { CORVI_ORCHESTRATOR_WORKSPACE: "personal", CORVI_ORCHESTRATOR_PROJECT: "notes" },
+    { CORVI_PROJECT_WORKSPACE: "personal", CORVI_PROJECT_ID: "notes" },
   );
-  expect(sections[GUIDE_SECTION]).toBe(orchestratorGuideText("personal", "notes"));
+  expect(sections[GUIDE_SECTION]).toBe(projectGuideText("personal", "notes"));
   expect(sections[GUIDE_SECTION]).toContain("corvi orchestrator");
 });

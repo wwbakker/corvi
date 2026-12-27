@@ -1,11 +1,11 @@
 /**
  * What a command acts as, without being told.
  *
- * A command runs for a change, for a workspace's orchestrator, or for neither. The role is never
+ * A command runs for a change, for a project, or for neither. The role is never
  * "a change, if there is one": each alternative says what it has.
  *
  * Most explicit first: `--change` names a change whoever is asking; then the pane's role, as
- * the server seeds it into every pane (`@corvi/contracts/pane-role`: a workspace's orchestrator,
+ * the server seeds it into every pane (`@corvi/contracts/pane-role`: a project,
  * or a change); then the nearest `change.json` at or above the working directory. The last one is what makes
  * `corvi change show` work when you are already standing in a change.
  */
@@ -44,8 +44,8 @@ export const changeIdFromDirectory = async (start: string): Promise<string | und
   }
 };
 
-/** What a command acts as: a change's agent (or anyone naming a change), a workspace's feedback
- * orchestrator, a project's agent, or none of them. */
+/** What a command acts as: a change's agent (or anyone naming a change), a
+ * project's agent, or none of them. */
 export type Role = PaneRole | { readonly role: "none" };
 
 export type RoleInput = {

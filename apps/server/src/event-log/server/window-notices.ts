@@ -8,24 +8,23 @@ import type { EndedRun } from "../../terminals/server/window-reads.ts";
 import { noticeFor } from "./notify.ts";
 
 /** Whose window it is: what the notice opens. */
-export type NoticeSubject = { readonly change: string } | (ProjectRef & { readonly orchestrator?: boolean });
+export type NoticeSubject = { readonly change: string } | ProjectRef;
 
-/** An orchestrator is told of only when it needs input: it ends a turn after every pickup, which is no
- * news. */
+/** A project's standing agent is told of only when it needs input: it ends a turn after every pickup, which
+ * is no news. */
 export const windowNotice = (
   of: NoticeSubject,
   workspace: string | undefined,
   window: PresentedWindow,
   wants: WantsYou,
 ): NoticeDto | undefined => {
-  if ("project" in of && of.orchestrator === true && wants !== "input") return undefined;
+  if (window.standing !== undefined && wants !== "input") return undefined;
   const subject =
     "change" in of
       ? { change: of.change }
       : {
           workspace: of.workspace,
           project: of.project,
-          ...(of.orchestrator === undefined ? {} : { orchestrator: of.orchestrator }),
         };
   return noticeFor(
     !window.agent ? "script.ended" : wants === "input" ? "agent.input" : "agent.done",

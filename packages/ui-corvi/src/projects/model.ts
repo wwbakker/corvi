@@ -14,6 +14,7 @@ export const PROJECT_HOME = "overview";
 export const PROJECT_NAV: readonly ViewNavItem[] = [
   { id: PROJECT_HOME, title: "Overview", full: false },
   { id: "files", title: "Files", full: true },
+  { id: "schedules", title: "Schedules", full: false },
   { id: "orchestrator", title: "Orchestrator", full: false },
 ];
 

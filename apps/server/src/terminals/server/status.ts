@@ -16,6 +16,7 @@ import type { SessionStatus, WaitingReason } from "@corvi/terminal-host/protocol
 import { envNumber } from "../../capabilities/effect/support.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import { eventOwner, ownerKey, ownerOfKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
+import { inRestartGrace } from "./restart-grace.ts";
 import { saveAgentSession, withRegistryLock } from "./registry.ts";
 import { recordEvent } from "../../event-log/server/record.ts";
 import { isReportNews, wantsYou, type WantsYou } from "./attention.ts";
@@ -94,6 +95,24 @@ export const idleAtPrompt = async (sessionId: string, incarnation: number): Prom
   return status?.state === "waiting" && status.blocked !== true;
 };
 
+/** Where the agent in one pane stands. `unheard`: it is there and has not said, or no longer says.
+ * `input`: it waits for an answer, which a text typed into it would be taken for. */
+export type AgentPaneState = "gone" | "working" | "input" | "done" | "unheard";
+
+/** Where the agent in this pane stands: the pane's own, whichever pane of its window has the focus. */
+export const agentPaneState = async (sessionId: string): Promise<AgentPaneState> => {
+  if (!hostRunning()) return "gone";
+  const session = (await (await hostClient()).list()).find((entry) => entry.id === sessionId);
+  if (session === undefined || !session.alive) return "gone";
+  const stored = statusOf(session.id, session.incarnation);
+  if (stored === undefined && session.status === undefined)
+    return inRestartGrace(Date.now()) ? "working" : "unheard";
+  const status = presentStatus(stored, session.status);
+  if (status === undefined) return "unheard";
+  if (status.state === "working") return "working";
+  return status.reason === "input" || status.blocked === true ? "input" : "done";
+};
+
 /** One live pane of an owner, with what its window recorded when it opened. */
 export type LivePane = {
   readonly sessionId: string;
@@ -128,6 +147,8 @@ export type WaitingReport = {
   readonly sessionId: string;
   readonly owner?: TerminalOwner;
   readonly subagentId?: string;
+  /** It ends a turn: not a question, nor an agent that has only started. */
+  readonly turnEnded: boolean;
 };
 
 const waitingListeners = new Set<(report: WaitingReport) => void>();
@@ -245,6 +266,15 @@ const wants = (status: Pick<StatusInput, "reason"> & { readonly state: string })
     ...(status.reason === undefined ? {} : { attentionReason: status.reason }),
   });
 
+/** Whether a report ends a turn. Not the rule for what is news (`isReportNews`): a question that was answered
+ * out of sight goes straight to done, which nobody has to be told. One that waits and does not say why ended
+ * its turn only if it was working: it can also have just started. */
+const endsTurn = (previous: AgentStatus | null | undefined, input: StatusInput): boolean => {
+  const was = previous ? wants(previous) : undefined;
+  const now = wants({ ...input, state: input.status });
+  return now === "done" ? was !== "done" : now === "waiting" && was === "no";
+};
+
 /** Log what a report changes: an agent that starts working, is done, or needs input. The report that
  * says the same again (a working agent sends one every few seconds) changes nothing. A subagent's
  * turns are logged as its replies. */
@@ -296,7 +326,8 @@ export const applyStatus = async (input: StatusInput): Promise<void> => {
   if (!session.alive) throw new Error(`the session has ended: ${input.sessionId}#${input.incarnation}`);
   const at = new Date().toISOString();
   reports.set(key(input.sessionId, input.incarnation), at);
-  recordTransition(session, statusOf(input.sessionId, input.incarnation), input);
+  const previous = statusOf(input.sessionId, input.incarnation);
+  recordTransition(session, previous, input);
   setStatus(input.sessionId, input.incarnation, {
     state: input.status,
     ...(input.status === "waiting" && input.reason !== undefined ? { reason: input.reason } : {}),
@@ -311,6 +342,7 @@ export const applyStatus = async (input: StatusInput): Promise<void> => {
     const key = sessionOwnerKey(session);
     const report: WaitingReport = {
       sessionId: input.sessionId,
+      turnEnded: endsTurn(previous, input),
       ...(key === undefined ? {} : { owner: ownerOfKey(key) }),
       ...(session.metadata?.subagentId === undefined ? {} : { subagentId: session.metadata.subagentId }),
     };

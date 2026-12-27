@@ -1,6 +1,6 @@
 /** One project's page, laid out as a change's: its terminal windows' row above its terminal, and one
- * of its views — the overview, its files, its orchestrator — in the panel beside it or over it. Browser
- * tabs, scripts, prompts and subagents are a change's. */
+ * of its views — the overview, its files, its schedules, its orchestrator — in the panel beside it or over
+ * it. Browser tabs, scripts, prompts and subagents are a change's. */
 import { type CSSProperties, type JSX, useEffect, useRef, useState } from "react";
 import type { RemoteAvailabilityReasonDto } from "@corvi/contracts/availability";
 import type { ProjectRef } from "@corvi/contracts/projects";
@@ -26,6 +26,7 @@ import { PROJECT_HOME, PROJECT_NAV, type ProjectPlace, resolveProjectPage, windo
 import { ProjectFiles } from "./ProjectFiles.tsx";
 import { ProjectOrchestrator } from "./ProjectOrchestrator.tsx";
 import { ProjectOverview } from "./ProjectOverview.tsx";
+import { ProjectSchedules } from "./ProjectSchedules.tsx";
 import { useProject } from "./useProject.ts";
 
 export function ProjectView({
@@ -221,13 +222,21 @@ export function ProjectView({
                 error === null && <p className="hint">loading…</p>
               ) : activeId === "files" ? (
                 <ProjectFiles project={project} />
+              ) : activeId === "schedules" ? (
+                <ProjectSchedules
+                  project={project}
+                  blocked={blocked}
+                  openWindows={new Set(windows.map((window) => window.id))}
+                  onOpenWindow={selectWindow}
+                  onOpenChange={(change) => onOpenChange({ source, id: change })}
+                />
               ) : activeId === "orchestrator" ? (
                 <ProjectOrchestrator
                   workspace={workspace}
                   project={id}
                   archived={archived}
                   blocked={blocked}
-                  platform={platform}
+                  onOpenWindow={selectWindow}
                   onOpenChange={(change) => onOpenChange({ source, id: change })}
                 />
               ) : (

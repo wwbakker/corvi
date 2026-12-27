@@ -7,7 +7,7 @@ import { closeHostClient } from "@corvi/terminals/node/host-connection";
 import { closeAttachments } from "@corvi/terminals/node/session";
 import { clearSnapshots } from "@corvi/terminals/node/snapshots";
 
-import { changeOwner, orchestratorOwner, type TerminalOwner } from "../src/terminals/server/owner.ts";
+import { changeOwner, projectOwner, type TerminalOwner } from "../src/terminals/server/owner.ts";
 import { paneScreen, screenLinesOf, type ScreenTarget } from "../src/terminals/server/pane-screen.ts";
 import { listWindowsAsync } from "../src/terminals/server/window-reads.ts";
 import {
@@ -140,14 +140,14 @@ test("a subagent is read by its id: its live window, else the last that ended", 
   expect((await read(owner, target)).ended).toBeUndefined();
 }, 90_000);
 
-test("an orchestrator's pane is its project's", async () => {
-  const owner = orchestratorOwner("work", "notes");
+test("a project's pane is its own", async () => {
+  const owner = projectOwner("work", "notes");
   expect(await failure(owner, "active")).toMatchObject({
-    message: "no terminal window in the orchestrator of the project notes of work",
+    message: "no terminal window in project notes of work",
   });
-  await windowShowing(owner, "ORCHESTRATING", "activate");
-  expect((await read(owner, "active")).screen).toEqual(["ORCHESTRATING"]);
-  expect(await failure(orchestratorOwner("work", "other"), "active")).toMatchObject({
+  await windowShowing(owner, "PROJECT", "activate");
+  expect((await read(owner, "active")).screen).toEqual(["PROJECT"]);
+  expect(await failure(projectOwner("work", "other"), "active")).toMatchObject({
     _tag: "NotFoundError",
   });
 }, 90_000);

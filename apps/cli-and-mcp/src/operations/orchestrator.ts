@@ -1,7 +1,7 @@
 /** The feedback orchestrator's own operations: the queue of entries marked for automated pickup,
  * the changes it started, starting one more, and waiting for something to change.
  *
- * They act on a project's orchestrator, not on a change: its pane and the project's own name the project,
+ * They act on a project, not on a change: a project's pane names it,
  * and a person in a shell names one with `--project` (and `--workspace`, else the default workspace). */
 import { Schema } from "effect";
 
@@ -73,7 +73,7 @@ const statusText = (status: OrchestratorStatusDto): string =>
 export const orchestratorQueue = operation({
   name: "orchestrator.queue",
   cliPath: ["orchestrator", "queue"],
-  audience: { agent: "orchestrator", orchestrator: true },
+  audience: { agent: "orchestrator" },
   summary: "the entries marked for automated pickup that are still waiting, oldest first",
   scope: "global",
   parameters: Schema.Struct(OfParameters),
@@ -89,7 +89,7 @@ export const orchestratorQueue = operation({
 export const orchestratorStatus = operation({
   name: "orchestrator.status",
   cliPath: ["orchestrator", "status"],
-  audience: { agent: "orchestrator", orchestrator: true },
+  audience: { agent: "orchestrator" },
   summary: "the changes the orchestrator started (working or waiting), the cap and the free slots",
   scope: "global",
   parameters: Schema.Struct(OfParameters),
@@ -102,7 +102,7 @@ export const orchestratorStatus = operation({
 export const orchestratorStart = operation({
   name: "orchestrator.start",
   cliPath: ["orchestrator", "start"],
-  audience: { agent: "orchestrator", orchestrator: true },
+  audience: { agent: "orchestrator" },
   summary:
     "turn one queued entry into a change with its workflow and start an agent on it; refused when no slot is free",
   scope: "global",
@@ -148,7 +148,7 @@ const orchestratorUnreachable = (
 export const orchestratorAwait = operation({
   name: "orchestrator.await",
   cliPath: ["orchestrator", "await"],
-  audience: { agent: "orchestrator", orchestrator: true },
+  audience: { agent: "orchestrator" },
   summary:
     "block until the status changes (a slot frees, a change settles, the queue changes); answers timeout after five minutes",
   scope: "global",
@@ -177,13 +177,12 @@ export const orchestratorAwait = operation({
   },
 });
 
-/** For whoever checks on the orchestrator from outside: its own pane is not offered this as a
- * tool. */
+/** For whoever checks on the agent from outside: a project's own pane is not offered it as a tool. */
 export const orchestratorScreen = operation({
   name: "orchestrator.screen",
   cliPath: ["orchestrator", "screen"],
-  audience: { agent: "orchestrator", orchestrator: false },
-  summary: "what the orchestrator's own pane shows now, as text",
+  audience: { agent: "orchestrator", project: false },
+  summary: "what the project's standing agent, which picks up feedback, shows now, as text",
   scope: "global",
   parameters: Schema.Struct({ lines: LinesParameter, ...OfParameters }),
   run: async (context, params) => {

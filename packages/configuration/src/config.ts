@@ -69,7 +69,7 @@ export type SettingsOverrides = {
   orchestratorMaxOpen?: number | null;
   /** How long, in seconds, a started change keeps its slot after its agent stops working. */
   orchestratorCooldownSeconds?: number | null;
-  /** The harness profile the feedback orchestrator's pane runs, by discovery key; empty means
+  /** The harness profile of a project's standing agent, which picks up feedback, by discovery key; empty means
    * the scope's default user harness profile. */
   orchestratorHarnessProfile?: string;
   /** IDE and build-tool directories copied from the repository into a new worktree, with the

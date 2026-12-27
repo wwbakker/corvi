@@ -29,34 +29,28 @@ export type ToolGroup =
   | "orchestrator"
   | "project";
 
-/** The tool groups the orchestrator's pane has: its own, the workspace's feedback, and a look at
- * the changes. */
-export const ORCHESTRATOR_TOOL_GROUPS = [
+/** The tool groups the pane of a project's agent has: the workspace's projects and feedback, the changes to
+ * look at and to make, and the queue of marked feedback, which any agent of the project can pick up from. */
+export const PROJECT_TOOL_GROUPS = [
+  "project",
   "orchestrator",
   "feedback",
   "change",
 ] as const satisfies readonly ToolGroup[];
 
-/** The tool groups the pane of a project's agent has: the workspace's projects and feedback, and the
- * changes to look at and to make. */
-export const PROJECT_TOOL_GROUPS = ["project", "feedback", "change"] as const satisfies readonly ToolGroup[];
-
-/** The groups a pane without a change shares with a change's own. */
+/** The groups a project's pane shares with a change's own. */
 type SharedToolGroup = "feedback" | "change";
 
 /** Who calls an operation. `integration` operations (agent status, the subagent relay) are the
  * harness integrations' own protocol: on the CLI, never offered to a model as a tool.
  *
- * In a group that panes without a change have too, every operation says whether each of them is offered
- * it. The orchestrator (`orchestrator`) starts changes and watches them; it does not work inside one, so a
- * change's workflow, subagents, scripts, prompts, repositories and lifecycle are not its to drive, and an
- * entry becomes a change only through `orchestrator.start` (which also holds the cap), never through
- * `feedback.convert`. A project's agent (`project`) works in its own folder: it makes changes for what
- * belongs in one, and does not work inside those either. */
+ * In a group that a project's pane has too, every operation says whether that pane is offered it. A
+ * project's agent works in its own folder: it makes changes for what belongs in one and does not work
+ * inside those, so a change's workflow, subagents, scripts, prompts, repositories and lifecycle are not
+ * its to drive. */
 export type Audience =
-  | { readonly agent: SharedToolGroup; readonly orchestrator: boolean; readonly project: boolean }
-  | { readonly agent: "orchestrator"; readonly orchestrator: boolean }
-  | { readonly agent: Exclude<ToolGroup, SharedToolGroup | "orchestrator"> }
+  | { readonly agent: SharedToolGroup; readonly project: boolean }
+  | { readonly agent: Exclude<ToolGroup, SharedToolGroup>; readonly project?: false }
   | "integration";
 
 /** What an operation runs with. The surface resolves the server and the change before it runs
@@ -66,7 +60,7 @@ export type OperationContext = {
   /** Look for the server again after a request reached none: the app takes a new port when it
    * restarts. The client then asks the server found, or stays where it is. Never throws. */
   readonly rediscover: () => Promise<void>;
-  /** What the command acts as: a change, a workspace's orchestrator, a project, or none of them
+  /** What the command acts as: a change, a project, or none of them
    * (`../change-context.ts`). An operation that needs a change takes it with `inChange`. */
   readonly role: Role;
   /** The caller's environment: the pane's session identity comes from here. */

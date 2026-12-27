@@ -14,13 +14,9 @@ import { paneRoleOf, type PaneRole } from "./pane-role.ts";
 export const guideText = (changeId: string, projectDirectory?: string): string =>
   `This pane belongs to Corvi change ${changeId} (\`--change\` defaults to it). The \`corvi\` CLI is the change's control plane: \`corvi change\`, \`corvi script\`, \`corvi prompt\` and \`corvi subagent\` each print their own usage.${projectDirectory ? ` The change belongs to a Corvi project, whose folder is ${projectDirectory}: read PROJECT.md there for the background, and keep there what must be remembered after the change.` : ""}`;
 
-/** The guide text in the feedback orchestrator's pane, which belongs to a project and no change. */
-export const orchestratorGuideText = (workspace: string, project: string): string =>
-  `This pane is the feedback orchestrator of the Corvi project ${project} of the workspace ${workspace}; it belongs to no change. The project's folder is the working directory: read PROJECT.md there first, and keep there what must outlast this session. The \`corvi\` CLI is its control plane: \`corvi orchestrator\` and \`corvi feedback\` each print their own usage.`;
-
 /** The guide text in the pane of a project's agent, which belongs to a workspace and no change. */
 export const projectGuideText = (workspace: string, project: string): string =>
-  `This pane belongs to the Corvi project ${project} of the workspace ${workspace}, and to no change. Its folder is the working directory: read PROJECT.md there first. What you write there is kept, and Corvi commits it. The \`corvi\` CLI is the control plane: \`corvi project\`, \`corvi change\` and \`corvi feedback\` each print their own usage.`;
+  `This pane belongs to the Corvi project ${project} of the workspace ${workspace}, and to no change. Its folder is the working directory: read PROJECT.md there first. What you write there is kept, and Corvi commits it. The \`corvi\` CLI is the control plane: \`corvi project\`, \`corvi change\`, \`corvi feedback\` and \`corvi orchestrator\` (its queue of marked feedback) each print their own usage.`;
 
 /** The system-prompt section the guide rides in. */
 export const GUIDE_SECTION = "corvi_cli";
@@ -38,8 +34,6 @@ export const applyGuide = (
 
 const guideOf = (pane: PaneRole, env: Record<string, string | undefined>): string => {
   switch (pane.role) {
-    case "orchestrator":
-      return orchestratorGuideText(pane.workspace, pane.project);
     case "project":
       return projectGuideText(pane.workspace, pane.project);
     case "change":

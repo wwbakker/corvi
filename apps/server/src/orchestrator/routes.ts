@@ -1,8 +1,8 @@
 /**
- * The feedback orchestrators' routes: one's status, a start, the wait, and its own pane with the prompt
- * it is sent and the terminal socket; and for the whole workspace the overview and the settings.
+ * The feedback orchestrators' routes: one's status, a start, the wait, and the project's agent that does
+ * the work; and for the whole workspace the overview and the settings.
  *
- * Every route names its workspace with `?workspace=<id>` (the page's, or the one the orchestrator's pane
+ * Every route names its workspace with `?workspace=<id>` (the page's, or the one a project's pane
  * carries in its environment), falling back to the first workspace as the feedback routes do, and what is
  * about one orchestrator its project with `&project=<id>`. An orchestrator runs on the server that hosts
  * the workspace: a workspace hosted elsewhere is reached through the gateway, never run here.
@@ -14,18 +14,10 @@ import { OrchestratorSettingsPatchSchema, OrchestratorStartSchema } from "@corvi
 
 import { runRoute, type RouteRunOptions } from "../capabilities/effect/run.ts";
 import { bodyAs, guard, json, workspaceParam } from "../capabilities/web.ts";
-import { orchestratorOwner } from "../terminals/server/index.ts";
-import type { TerminalOwner } from "../terminals/server/owner.ts";
-import { attachTerminal } from "../terminals/server/owner-terminals.ts";
-import { paneScreen, screenLinesOf } from "../terminals/server/pane-screen.ts";
+import { screenLinesOf } from "../terminals/server/pane-screen.ts";
 import { workspaceById, type Workspace } from "../workspace/server/index.ts";
 import { awaitStatusChange } from "./server/await.ts";
-import {
-  orchestratorPane,
-  startOrchestrator,
-  stopOrchestrator,
-  submitOrchestratorPrompt,
-} from "./server/pane.ts";
+import { orchestratorPane, orchestratorScreen, startOrchestrator } from "./server/pane.ts";
 import { orchestratorSettings, writeOrchestratorSettings } from "./server/settings.ts";
 import { startEntry } from "./server/start.ts";
 import { orchestratorOverview, orchestratorStatus } from "./server/status.ts";
@@ -102,7 +94,7 @@ export const orchestratorRoutes = guard({
       ),
   },
 
-  // The orchestrator's own pane: whether it runs, starting it, and stopping it.
+  // The project's agent that picks feedback up: whether it runs, and asking it to.
   "/api/orchestrator/pane": {
     GET: (req) =>
       inProject(req, (workspace, project) => Effect.map(orchestratorPane(workspace, project), json)),
@@ -110,17 +102,15 @@ export const orchestratorRoutes = guard({
       inProject(req, (workspace, project) =>
         Effect.map(startOrchestrator(workspace, project), (pane) => json(pane, 201)),
       ),
-    DELETE: (req) =>
-      inProject(req, (workspace, project) => Effect.map(stopOrchestrator(workspace, project), json)),
   },
 
-  // What the orchestrator's pane shows, as text.
+  // What that agent's pane shows, as text.
   "/api/orchestrator/pane/screen": {
     GET: (req) =>
       inProject(req, (workspace, project) =>
         Effect.gen(function* () {
           const lines = yield* screenLinesOf(req.url);
-          return json(yield* paneScreen(orchestratorOwner(workspace.id, project), "active", lines));
+          return json(yield* orchestratorScreen(workspace, project, lines));
         }),
       ),
   },
@@ -135,25 +125,5 @@ export const orchestratorRoutes = guard({
           return json(yield* writeOrchestratorSettings(workspace, patch));
         }),
       ),
-  },
-
-  // The orchestrator's prompt, typed into its running pane and submitted: the user's to send.
-  "/api/orchestrator/pane/prompt": {
-    POST: (req) =>
-      inProject(req, (workspace, project) => Effect.map(submitOrchestratorPrompt(workspace, project), json)),
-  },
-
-  // The orchestrator's terminal socket, attached to the window it already has.
-  "/api/orchestrator/:workspace/:project/terminal/socket": async (req, srv) => {
-    let owner: TerminalOwner;
-    try {
-      owner = orchestratorOwner(
-        decodeURIComponent(req.params.workspace),
-        decodeURIComponent(req.params.project),
-      );
-    } catch {
-      return json({ error: "the project in the path is not a valid name" }, 400);
-    }
-    return attachTerminal(req, srv, owner);
   },
 });

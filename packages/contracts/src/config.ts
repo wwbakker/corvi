@@ -104,7 +104,7 @@ const settingsFields = {
   /** How long a started change keeps its slot after its agent stops working, in seconds. Absent
    * means sixty. */
   orchestratorCooldownSeconds: Schema.optional(Schema.NullOr(OrchestratorCooldownSeconds)),
-  /** The harness profile the feedback orchestrator's own pane runs, by discovery key. Absent or
+  /** The harness profile of a project's standing agent, which picks up feedback, by discovery key. Absent or
    * empty means the scope's default user harness profile. */
   orchestratorHarnessProfile: Schema.optional(Schema.String),
   worktreeCopy: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),

@@ -36,6 +36,9 @@ export const CreateChangeBodySchema = Schema.Struct({
   /** Start an agent in the new change on its workflow, once the change is set up. One that cannot
    * start (no workflow attached, no harness) is a failed `agent` provision entry, not a refusal. */
   startAgent: Schema.optional(Schema.Boolean),
+  /** The terminal session it is made from (`CORVI_SESSION_ID`): a change made by the agent a schedule
+   * started belongs to that run. */
+  session: Schema.optional(Schema.String),
 });
 export type CreateChangeBodyDto = typeof CreateChangeBodySchema.Type;
 

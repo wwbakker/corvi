@@ -95,14 +95,14 @@ test("a change is found by walking up from the working directory", async () => {
     expect(await resolveRole({ env, cwd: dir })).toEqual({ role: "change", changeId: "ENV" });
     expect(await resolveRole({ env: {}, cwd: dir })).toEqual({ role: "change", changeId: "PROJ-UP" });
     expect(await resolveRole({ env: {}, cwd: "/" })).toEqual({ role: "none" });
-    // The orchestrator's pane names a project and no change; naming a change still acts on it.
-    const orchestrator = { CORVI_ORCHESTRATOR_WORKSPACE: "personal", CORVI_ORCHESTRATOR_PROJECT: "notes" };
-    expect(await resolveRole({ env: orchestrator, cwd: "/" })).toEqual({
-      role: "orchestrator",
+    // A project's pane names a project and no change; naming a change still acts on it.
+    const project = { CORVI_PROJECT_WORKSPACE: "personal", CORVI_PROJECT_ID: "notes" };
+    expect(await resolveRole({ env: project, cwd: "/" })).toEqual({
+      role: "project",
       workspace: "personal",
       project: "notes",
     });
-    expect(await resolveRole({ flag: "FLAG", env: orchestrator, cwd: "/" })).toEqual({
+    expect(await resolveRole({ flag: "FLAG", env: project, cwd: "/" })).toEqual({
       role: "change",
       changeId: "FLAG",
     });

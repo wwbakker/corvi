@@ -43,7 +43,6 @@ const ownerVariables = (owner: TerminalOwner, dir: string): Record<string, strin
   switch (owner.role) {
     case "change":
       return { ...paneRoleVariables(owner), [env("CHANGE_DIR")]: dir };
-    case "orchestrator":
     case "project":
       return { ...paneRoleVariables(owner) };
     default:
@@ -90,7 +89,6 @@ export const paneEnv = (
 /** The directory an owner's windows are described against: the change's own, or the project's folder. */
 export const dirOf = async (owner: TerminalOwner): Promise<string> => {
   switch (owner.role) {
-    case "orchestrator":
     case "project":
       return join(projectsRoot(), owner.workspace, owner.project);
     case "change": {

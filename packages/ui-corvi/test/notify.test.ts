@@ -69,7 +69,6 @@ const LOOKING: OnScreen = {
   whose: { role: "change", change: NOTICE.change },
   terminalShown: true,
   windows: [WINDOW],
-  orchestratorShown: false,
 };
 
 test("a change's identity for suppression is its source as well as its id", () => {
@@ -104,25 +103,10 @@ test("a project's notice is about its windows as a change's is, and a click open
   expect(other.id).not.toBe(shown.id);
 });
 
-test("an orchestrator's notice is quiet on its own view only, not beside the project's terminals", () => {
-  const { change: _, ...rest } = NOTICE;
-  const notes = { workspace: "work", project: "notes" };
-  const notice: Notice = { ...rest, ...notes, source: "", orchestrator: true };
-  const onScreen: OnScreen = { ...LOOKING, whose: { role: "project", ...notes } };
-  expect(isViewing(onScreen, notice)).toBe(false);
-  expect(isViewing({ ...onScreen, orchestratorShown: true }, notice)).toBe(true);
-  expect(isViewing({ ...onScreen, orchestratorShown: true, source: "far" }, notice)).toBe(false);
-  expect(whoseOfKey(hostNotice(notice, noticeText(notice)).change)).toEqual({
-    role: "orchestrator",
-    ...notes,
-  });
-});
-
 test("whose windows something is about reads back from its key, and is nobody's without one", () => {
   for (const whose of [
     { role: "change", change: "PROJ-1" },
     { role: "project", workspace: "work", project: "notes" },
-    { role: "orchestrator", workspace: "work", project: "notes" },
   ] as const)
     expect(whoseOfKey(windowsKey(whose))).toEqual(whose);
   expect(whoseOfKey("")).toBeUndefined();

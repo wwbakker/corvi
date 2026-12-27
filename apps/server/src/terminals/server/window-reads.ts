@@ -229,7 +229,15 @@ export const listWindowsAsync = (owner: TerminalOwner): Promise<PresentedWindow[
         busy: panes.some((pane) => pane.busy),
         working: panes.some((pane) => pane.working),
       };
-      return panes.some((pane) => pane.silent) ? { ...whole, silent: true } : whole;
+      const standing = record.panes.find((pane) => {
+        const paneSession = host.get(pane);
+        return paneSession?.alive === true && paneSession.metadata?.[STANDING_METADATA] !== undefined;
+      });
+      return {
+        ...whole,
+        ...(panes.some((pane) => pane.silent) ? { silent: true } : {}),
+        ...(standing === undefined ? {} : { standing }),
+      };
     });
   });
 
@@ -238,7 +246,7 @@ export const listWindowsAsync = (owner: TerminalOwner): Promise<PresentedWindow[
 export const allWindowsAsync = async (): Promise<Record<string, PresentedWindow[]>> => {
   const changeList = await Effect.runPromise(Effect.catch(listChanges(), () => Effect.succeed([])));
   const existing = new Set(changeList.map((change) => change.id));
-  // An orchestrator's records and a project's are not a change's: they stay while the registry holds them, and
+  // A project's records are not a change's: they stay while the registry holds them, and
   // go when its window is closed.
   const ownerExists = (key: OwnerKey): boolean => {
     const owner = ownerOfKey(key);
@@ -270,17 +278,16 @@ export const allWindowsAsync = async (): Promise<Record<string, PresentedWindow[
   return result;
 };
 
-/** The windows of one project, or of its orchestrator. */
+/** The windows of one project. */
 export type ProjectWindows = {
   readonly workspace: string;
   readonly project: string;
-  readonly orchestrator?: true;
   readonly windows: readonly PresentedWindow[];
 };
 
-/** The windows of every project, or of every orchestrator, that has any: from the registry, and from the
- * live sessions in case it was lost. */
-const windowsOfEvery = async (role: "project" | "orchestrator"): Promise<readonly ProjectWindows[]> => {
+/** The windows of every project that has any: from the registry, and from the live sessions in case it was
+ * lost. */
+export const projectWindowsAsync = async (): Promise<readonly ProjectWindows[]> => {
   const sessions = hostRunning() ? await (await hostClient()).list() : [];
   const keys = new Set([
     ...registryOwners(),
@@ -289,18 +296,15 @@ const windowsOfEvery = async (role: "project" | "orchestrator"): Promise<readonl
   const found: ProjectWindows[] = [];
   for (const key of keys) {
     const owner = ownerOfKey(key);
-    if (owner.role !== role) continue;
+    // A former orchestrator's key names the project too, and holds none of its windows.
+    if (owner.role !== "project" || ownerKey(owner) !== key) continue;
     const windows = await listWindowsAsync(owner);
     if (windows.length === 0) continue;
     const { workspace, project } = owner;
-    found.push({ workspace, project, ...(role === "orchestrator" ? { orchestrator: true } : {}), windows });
+    found.push({ workspace, project, windows });
   }
   return found;
 };
-
-export const projectWindowsAsync = (): Promise<readonly ProjectWindows[]> => windowsOfEvery("project");
-export const orchestratorWindowsAsync = (): Promise<readonly ProjectWindows[]> =>
-  windowsOfEvery("orchestrator");
 
 export type RecordExtra = Pick<WindowRecord, "command" | "label" | "keepOpen" | "notify" | "harness">;
 
@@ -347,6 +351,10 @@ export type EndedRun = {
   readonly window: string;
   readonly label: string;
 };
+
+/** The session metadata that marks a project's standing agent. On the session, which outlives both a server
+ * restart and a lost registry. */
+export const STANDING_METADATA = "standing";
 
 /** The session metadata that names the script whose successful end is announced without a window. */
 export const ENDED_RUN_METADATA = "announceEnd";
