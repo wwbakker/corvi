@@ -10,8 +10,7 @@ import { testTempDir } from "@corvi/test-support/temp";
 
 const SCRIPT = fileURLToPath(new URL("../src/node/build.ts", import.meta.url));
 
-/** Run the build as a user without Blood, whose `clang` ends with `clang`, or who has none. Nothing
- * here reaches the network. `kept` is whether it left anything in its cache. */
+/** Run the build as a user without Blood, whose `clang` ends with `clang`, or who has none. `kept` is whether it left anything in its cache. */
 const build = async (
   args: readonly string[],
   clang?: number,
@@ -23,9 +22,7 @@ const build = async (
     writeFileSync(join(bin, "clang"), `#!/bin/sh\nexit ${clang}\n`);
     chmodSync(join(bin, "clang"), 0o755);
   }
-  const preload = join(home, "no-network.ts");
-  writeFileSync(preload, 'globalThis.fetch = (async () => new Response("not Blood")) as never;\n');
-  const child = Bun.spawn([process.execPath, "--preload", preload, SCRIPT, ...args], {
+  const child = Bun.spawn([process.execPath, SCRIPT, ...args], {
     env: { HOME: home, PATH: bin },
     stdout: "pipe",
     stderr: "pipe",

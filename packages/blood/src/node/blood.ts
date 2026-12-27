@@ -59,12 +59,12 @@ const run = async (
     );
 };
 
-const installed = join(homedir(), ".blood", "toolchains", `v${BLOOD_VERSION}`, "blood");
+const installed = (): string => join(homedir(), ".blood", "toolchains", `v${BLOOD_VERSION}`, "blood");
 const release = RELEASES[`${process.platform}-${process.arch}`];
 
 /** Why there can be no Blood on this computer, if so. It downloads nothing. */
 export const bloodRefusal = (): string | undefined =>
-  release !== undefined || existsSync(installed)
+  release !== undefined || existsSync(installed())
     ? undefined
     : `there is no Blood for ${process.platform} on ${process.arch}`;
 
@@ -107,7 +107,7 @@ export const runBlood = async (
   args: readonly string[],
   options: { readonly cwd: string; readonly env?: NodeJS.ProcessEnv; readonly quiet?: boolean },
 ): Promise<void> => {
-  const compiler = existsSync(installed) ? installed : await downloaded();
+  const compiler = existsSync(installed()) ? installed() : await downloaded();
   await run([compiler, ...args], {
     ...options,
     // By name: a newer Blood refuses a checkout that names an old one, unless it is told to trust it.

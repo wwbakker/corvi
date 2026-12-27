@@ -14,7 +14,7 @@ reviewed: 2026-12-27
 
 | Decision | Reason and boundary |
 | --- | --- |
-| A separate **terminal host** process owns the ptys, one per state directory, adopted across server restarts | Reattaching is the normal path rather than a special one. It is a [program of its own](terminal-host-in-blood.decision.md) in a package that imports no other. |
+| A separate **terminal host** process owns the ptys, one per state directory, adopted across server restarts | Reattaching is the normal path rather than a special one. It is a [program of its own](terminal-host-in-blood.decision.md) in a package that needs no other to run. |
 | Every terminal is a **host session**: shells, script runs and subagents alike | One model for starting a process, writing to it, resizing it and ending it. |
 | A persisted **window registry** owns order, labels and the active flag | The product's arrangement is not the substrate's. A restart rebuilds the list from the live sessions without losing labels or duplicating windows. |
 | Discovery is session **metadata** (`change`, `window`, `subagentId`) | It travels with the session's whole life, so a restarted server finds its windows again. |

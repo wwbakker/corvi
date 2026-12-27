@@ -240,7 +240,7 @@ test.skipIf(!usable)(
     const page = await openTerminal(id);
     // Readiness: the prompt is printed and the cursor sits still at it.
     await typeUntilText(page, "echo WRAP-READY", "WRAP-READY");
-    let before = await terminalCursor(page);
+    let before = { x: -1, y: -1 };
     await waitFor(
       "the cursor to rest at the prompt",
       async () => {

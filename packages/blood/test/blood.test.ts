@@ -1,29 +1,66 @@
 import { expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { BLOOD_VERSION, bloodRefusal } from "@corvi/blood/node/blood";
 import { testTempDir } from "@corvi/test-support/temp";
 
 const MAIN = fileURLToPath(new URL("../src/node/main.ts", import.meta.url));
 
-test("a download that is not the pinned file is refused and not kept", async () => {
+/** Run Blood as a user who has a compiler at each path in `has`, which says that path, and nothing else of Blood.
+ * A download gets a file that is not Blood, so nothing here reaches the network. */
+const blood = async (
+  has: readonly string[],
+): Promise<{
+  readonly code: number;
+  readonly out: string;
+  readonly err: string;
+  readonly cached: boolean;
+}> => {
   const home = await testTempDir("blood");
   try {
-    // As for a user without Blood, and off the network.
+    for (const path of has) {
+      mkdirSync(dirname(join(home, path)), { recursive: true });
+      writeFileSync(join(home, path), `#!/bin/sh\necho "${path} $BLOOD_TOOLCHAIN $*"\n`);
+      chmodSync(join(home, path), 0o755);
+    }
     const preload = join(home, "no-network.ts");
     writeFileSync(preload, 'globalThis.fetch = (async () => new Response("not Blood")) as never;\n');
-    const child = Bun.spawn([process.execPath, "--preload", preload, MAIN, "--version"], {
+    const child = Bun.spawn([process.execPath, "--preload", preload, MAIN, "test", "-k", "x"], {
       env: { HOME: home, PATH: process.env.PATH },
       stdout: "pipe",
       stderr: "pipe",
     });
-    const [said, code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
-    expect(code).toBe(1);
-    expect(said).toContain("is not the file it should be: its SHA-256 is ");
-    expect(existsSync(join(home, ".cache"))).toBe(false);
+    const [out, err, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    return { code, out, err, cached: existsSync(join(home, ".cache")) };
   } finally {
     await rm(home, { recursive: true, force: true });
   }
+};
+
+const INSTALLED = `.blood/toolchains/v${BLOOD_VERSION}/blood`;
+const DOWNLOADED = `.cache/corvi/blood/${BLOOD_VERSION}/blood`;
+
+test("an installed Blood of the version is used, then one that was downloaded, and each is told the version", async () => {
+  const says = (path: string): object => ({ code: 0, out: `${path} ${BLOOD_VERSION} test -k x\n`, err: "" });
+  expect(await blood([INSTALLED, DOWNLOADED])).toMatchObject(says(INSTALLED));
+  expect(await blood([DOWNLOADED])).toMatchObject(says(DOWNLOADED));
+});
+
+test("a download that is not the pinned file is refused and not kept", async () => {
+  // An installed Blood of another version is not used.
+  const { code, err, cached } = await blood([".blood/toolchains/v0.0.1/blood"]);
+  expect(code).toBe(1);
+  expect(err).toContain("is not the file it should be: its SHA-256 is ");
+  expect(cached).toBe(false);
+});
+
+test("the computers Corvi supports can have Blood", () => {
+  expect(bloodRefusal()).toBeUndefined();
 });
