@@ -46,8 +46,8 @@ const WINDOW_LINKS: TerminalLinks = {
   openExternal: (url) => void window.open(url, "_blank", "noopener"),
 };
 
-/** Whose terminal a pane shows, by role: a change's owner names its change, a project's and its
- * orchestrator's the project and its workspace. */
+/** Whose terminal a pane shows, by role: a change's owner names its change, a project's the
+ * project and its workspace. */
 export type TerminalPaneOwner =
   | {
       readonly role: "change";
@@ -61,12 +61,10 @@ export type TerminalPaneOwner =
       readonly project: string;
       /** Store a dropped or pasted file in the project's folder, answering its path there. */
       readonly attach: (upload: TerminalUpload) => Promise<string>;
-    }
-  /** The orchestrator's pane takes no files. */
-  | { readonly role: "orchestrator"; readonly workspace: string; readonly project: string };
+    };
 
 /**
- * A terminal (a change's, a project's, or a project's orchestrator's): a pty owned by the terminal host, rendered by xterm.js in the page
+ * A terminal (a change's or a project's): a pty owned by the terminal host, rendered by xterm.js in the page
  * itself. The page that mounts it passes its fonts and preferences (`page.ts`).
  *
  * Which window you are in, and how to get to another, is the navigation column's job. This is the
@@ -90,7 +88,7 @@ export function TerminalPane({
   platform,
   page,
 }: {
-  /** Whose terminal this is: a change's, or a workspace's orchestrator's. */
+  /** Whose terminal this is: a change's or a project's. */
   owner: TerminalPaneOwner;
   url: string | null;
   /** Which pane this shows: the socket attaches to that pane's own pty, and the pane reconnects
@@ -229,7 +227,7 @@ export function TerminalPane({
     socket,
     shownTarget,
     receiving,
-    attach: owner.role === "orchestrator" ? undefined : owner.attach,
+    attach: owner.attach,
   });
 
   // The xterm instance, once: it owns the screen for as long as the pane is mounted. The session

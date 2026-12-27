@@ -1,6 +1,6 @@
 /**
- * The window registry: the product's ordered windows for each owner (a change, or a workspace's
- * orchestrator; `./owner.ts`), persisted across a server restart.
+ * The window registry: the product's ordered windows for each owner (a change or a
+ * project; `./owner.ts`), persisted across a server restart.
  *
  * The registry is the product's, not the substrate's: a window's order, label and active flag
  * outlive the host process that backs it. The live set is rebuilt on every read by merging the
@@ -354,7 +354,7 @@ export const saveAgentSession = (
   );
 };
 
-/** Forget an owner's windows (a completed or cancelled change, a closed orchestrator). */
+/** Forget an owner's windows (a completed or cancelled change). */
 export const remove = (owner: OwnerKey): void => {
   const registry = read();
   if (!registry.owners.delete(owner)) return;

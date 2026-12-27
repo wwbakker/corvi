@@ -59,11 +59,11 @@ import {
   isKeptOpen,
   liveFor,
   listWindowsAsync,
-  orchestratorWindowsAsync,
   projectWindowsAsync,
   endedRunsAsync,
   ENDED_RUN_METADATA,
   SETUP_METADATA,
+  STANDING_METADATA,
   setupRunsAsync,
   type SetupRun,
   type EndedRun,
@@ -360,6 +360,7 @@ export const newWindowRunningAsync = (
           ...(options.announce === undefined || options.agent !== undefined
             ? {}
             : { [SCRIPT_METADATA]: options.announce.label }),
+          ...(options.standing === true ? { [STANDING_METADATA]: "true" } : {}),
           ...(options.setup === undefined
             ? {}
             : { [SETUP_METADATA.label]: options.setup.label, [SETUP_METADATA.key]: options.setup.key }),
@@ -850,10 +851,6 @@ export const allWindows = (): Effect.Effect<Record<string, PresentedWindow[]>, C
 /** The windows of the projects' agents. A host that cannot be read fails, as `listWindows` does. */
 export const projectWindows = (): Effect.Effect<readonly ProjectWindows[], CommandFailure> =>
   Effect.tryPromise({ try: () => projectWindowsAsync(), catch: asFailure });
-
-/** The windows of the projects' orchestrators, each with one. */
-export const orchestratorWindows = (): Effect.Effect<readonly ProjectWindows[], CommandFailure> =>
-  Effect.tryPromise({ try: () => orchestratorWindowsAsync(), catch: asFailure });
 
 export const newWindow = (
   owner: TerminalOwner,

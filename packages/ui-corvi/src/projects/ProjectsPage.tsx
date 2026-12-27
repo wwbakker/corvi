@@ -135,7 +135,7 @@ export function ProjectsPage({
               <span
                 className={`tag${orchestrator.agentStatus === undefined ? "" : ` feedback-orchestrated-${orchestrator.agentStatus}`}`}
               >
-                orchestrator{orchestrator.agentStatus === undefined ? "" : ` ${orchestrator.agentStatus}`}
+                agent{orchestrator.agentStatus === undefined ? "" : ` ${orchestrator.agentStatus}`}
               </span>
             )}
             {project.problem !== undefined && (
@@ -170,7 +170,8 @@ export function ProjectsPage({
       {projects !== undefined && open.length === 0 && (
         <p className="hint">
           No projects yet. A project is a place in this workspace that stays when its changes are done: its
-          own files with their history, terminals, and an orchestrator for the feedback on its repositories.
+          own files with their history, terminals, and an agent that picks up the feedback on its
+          repositories.
         </p>
       )}
       <ul className="project-list" ref={openList}>

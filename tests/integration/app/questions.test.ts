@@ -147,23 +147,23 @@ test("an agent asks, goes on, and reads only the answers that differ from its re
       }),
     ).toContain("1 unread answer");
     // The pane's role decides whose pane it is: a padded change id is still this change's pane,
-    // and an orchestrator's pane is no change's, whatever change id it also carries.
+    // and a project's pane is no change's, whatever change id it also carries.
     expect(
       await inboxNoticeFor(
         operationNamed("change.show"),
         contextFor(change.id, { ...CORVI_PANE, CORVI_CHANGE_ID: ` ${change.id} ` }),
       ),
     ).toContain("1 unread answer");
-    const orchestrator = {
+    const project = {
       ...CORVI_PANE,
-      CORVI_ORCHESTRATOR_WORKSPACE: "q-ws",
-      CORVI_ORCHESTRATOR_PROJECT: "p",
+      CORVI_PROJECT_WORKSPACE: "q-ws",
+      CORVI_PROJECT_ID: "p",
       CORVI_CHANGE_ID: change.id,
     };
     expect(
-      await inboxNoticeFor(operationNamed("change.show"), contextFor(change.id, orchestrator)),
+      await inboxNoticeFor(operationNamed("change.show"), contextFor(change.id, project)),
     ).toBeUndefined();
-    const unclaimed = await run("inbox.ask", contextFor(change.id, orchestrator), { questions: [STORE] });
+    const unclaimed = await run("inbox.ask", contextFor(change.id, project), { questions: [STORE] });
     expect((unclaimed.value as { questions: QuestionDto[] }).questions[0]!.asker).toBeUndefined();
     await run("inbox.withdraw", context, { id: 3 });
     // And a question asked for another change names no asker: its pane is not the one to tell.
@@ -383,15 +383,14 @@ test("the inbox tool is offered only to a change's pane whose questions go throu
   const inbox = tools.find((tool) => tool.name === "inbox")!;
   expect([...inbox.operations.keys()]).toEqual(["ask", "read", "questions", "withdraw"]);
   expect(inbox.description).toContain("never in the terminal");
-  // A pane outside any change, and the orchestrator's, have nobody to ask for.
+  // A pane outside any change, and a project's, have nobody to ask for.
   expect(
     toolDefinitions({ role: "none" }, { questionsThroughCorvi: true }).map((tool) => tool.name),
   ).not.toContain("inbox");
   expect(
-    toolDefinitions(
-      { role: "orchestrator", workspace: "w", project: "p" },
-      { questionsThroughCorvi: true },
-    ).map((tool) => tool.name),
+    toolDefinitions({ role: "project", workspace: "w", project: "p" }, { questionsThroughCorvi: true }).map(
+      (tool) => tool.name,
+    ),
   ).not.toContain("inbox");
   // A call that names no operation says which there are, like every tool.
   const result = await callTool(inbox, {}, { env: {}, cwd: tmp });
@@ -410,10 +409,7 @@ test("the server instructions say to ask through the inbox only where the inbox 
   expect(serverInstructions(change)).not.toContain("inbox");
   expect(serverInstructions({ role: "none" }, { questionsThroughCorvi: true })).not.toContain("inbox");
   expect(
-    serverInstructions(
-      { role: "orchestrator", workspace: "w", project: "p" },
-      { questionsThroughCorvi: true },
-    ),
+    serverInstructions({ role: "project", workspace: "w", project: "p" }, { questionsThroughCorvi: true }),
   ).not.toContain("inbox");
 });
 

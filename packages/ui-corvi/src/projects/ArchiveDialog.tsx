@@ -23,8 +23,8 @@ export function ArchiveDialog({
     <dialog ref={ref} aria-label="Archive the project" onClose={onClose}>
       <h3>Archive {title}?</h3>
       <p>
-        Its files and their history stay, to read. No terminal opens in it and its orchestrator does not start
-        until you take it out of the archive.
+        Its files and their history stay, to read. No terminal opens in it, its feedback is not picked up and
+        its schedules do not run, until you take it out of the archive.
       </p>
       {open > 0 && (
         <p>

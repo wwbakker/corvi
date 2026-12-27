@@ -260,6 +260,12 @@ const openFirstProject = async (page: Page, context: SurfaceContext): Promise<vo
   await page.waitForSelector(".project-about .cm-content, .project-about .markdown-view");
 };
 
+/** From a project's page, its Schedules once they were read: the list, or that there are none. */
+const openSchedules = async (page: Page): Promise<void> => {
+  await page.getByLabel("Project views").getByRole("button", { name: "Schedules" }).click();
+  await page.locator(".schedule-row, .project-schedules p.hint", { hasNotText: "loading" }).first().waitFor();
+};
+
 /** Open the first file of a folder of the default workspace in the Configuration view, or of
  * Built-in (`folder` empty). An instance with none there has nothing to show: the live walk turns
  * this setup's failure into a named skip. */
@@ -399,6 +405,28 @@ export const SURFACES: readonly Surface[] = [
       await openFirstProject(page, context);
       await page.getByLabel("Project views").getByRole("button", { name: "Files" }).click();
       await page.waitForSelector(".local .cm-content");
+    },
+  },
+  {
+    // What the project starts by itself: a schedule, its times and its last run.
+    name: "project-schedules",
+    route: "/projects",
+    ready: ".projects-page",
+    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
+      await openFirstProject(page, context);
+      await openSchedules(page);
+    },
+  },
+  {
+    // The dialog New schedule opens: when, what the agent is asked, and the next times.
+    name: "project-schedule-new",
+    route: "/projects",
+    ready: ".projects-page",
+    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
+      await openFirstProject(page, context);
+      await openSchedules(page);
+      await page.getByRole("button", { name: "New schedule" }).click();
+      await page.locator("dialog.schedule-dialog .schedule-next", { hasText: /\d/ }).waitFor();
     },
   },
   {

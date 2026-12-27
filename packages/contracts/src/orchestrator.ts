@@ -121,15 +121,14 @@ export const OrchestratorAwaitResultSchema = Schema.Struct({
 });
 export type OrchestratorAwaitResultDto = typeof OrchestratorAwaitResultSchema.Type;
 
-/** The orchestrator's own pane, as its project's page shows it. `sessionId` is the host session
- * its terminal attaches to; absent while the orchestrator is not running. */
+/** The project's standing agent, which picks up feedback when it is asked to, as the project's page shows
+ * it. */
 export const OrchestratorPaneSchema = Schema.Struct({
   workspace: Schema.String,
   project: Schema.String,
   running: Schema.Boolean,
-  sessionId: Schema.optional(Schema.String),
-  /** The terminal socket's URL path, while it runs. */
-  socket: Schema.optional(Schema.String),
+  /** Its window among the project's terminals, while it runs. */
+  window: Schema.optional(Schema.String),
   /** What its reporter last said, while it runs and has said anything. */
   agentStatus: Schema.optional(Schema.Literals(["working", "waiting"])),
   /** The harness profile it runs in. */

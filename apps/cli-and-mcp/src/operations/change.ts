@@ -20,7 +20,7 @@ export const MANUAL_PHASES = ["Ideation", "Implementation", "Verification", "Blo
 export const changeList = operation({
   name: "change.list",
   cliPath: ["change", "list"],
-  audience: { agent: "change", orchestrator: true, project: true },
+  audience: { agent: "change", project: true },
   summary: "every change",
   scope: "global",
   parameters: NoParameters,
@@ -33,10 +33,16 @@ export const changeList = operation({
   },
 });
 
+/** What it means that a part of a new change failed, by who did it; another names itself. */
+const PROVISION_FAILED: Readonly<Record<string, string>> = {
+  git: "repository not checked out",
+  workflow: "workflow not attached",
+};
+
 export const changeCreate = operation({
   name: "change.create",
   cliPath: ["change", "create"],
-  audience: { agent: "change", orchestrator: false, project: true },
+  audience: { agent: "change", project: true },
   summary: "make a new idea, then print the next steps",
   scope: "global",
   parameters: Schema.Struct({
@@ -57,12 +63,18 @@ export const changeCreate = operation({
       description:
         'the workflow template it starts with, by id or key; "" for none (default: the defaultWorkflow setting)',
     }),
+    plan: Schema.optionalKey(Schema.String).annotate({
+      description: "its PLAN.md, as Markdown: what the change is to do",
+    }),
+    repositories: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+      description: "the absolute paths of the repositories it gets, each as a new worktree on its own branch",
+    }),
     startAgent: Schema.optionalKey(Schema.Boolean).annotate({
       description: "true to start an agent in the new change on its workflow, once it is set up",
     }),
   }),
   cli: { positionals: ["id"] },
-  run: async ({ client, surface, role }, params) => {
+  run: async ({ client, surface, role, env }, params) => {
     const workspace = params.workspace || ownWorkspace(role);
     const project = params.project ?? ownProjectIn(role, workspace);
     const created = await client.changes.create({
@@ -73,23 +85,41 @@ export const changeCreate = operation({
       ...(workspace === undefined ? {} : { workspace }),
       ...(project === undefined || project === "" ? {} : { project }),
       ...(params.workflow === undefined ? {} : { workflow: params.workflow }),
+      ...(params.plan === undefined || params.plan === "" ? {} : { plan: params.plan }),
+      ...(params.repositories === undefined
+        ? {}
+        : {
+            checkouts: params.repositories.map((path) => ({
+              path,
+              location: "new" as const,
+              branch: { kind: "change" as const },
+            })),
+          }),
       ...(params.startAgent === true ? { startAgent: true } : {}),
+      ...(env.CORVI_SESSION_ID ? { session: env.CORVI_SESSION_ID } : {}),
     });
     const dir = created.changeDir ?? "the change's directory";
     const id = created.change.id;
+    const failed = created.provision.filter((entry) => !entry.ok);
+    const checkoutFailed = failed.some((entry) => entry.integration === "git");
     const next = [
-      `write ${dir}/PLAN.md — the change's plan document`,
+      ...(params.plan ? [] : [`write ${dir}/PLAN.md — the change's plan document`]),
       // Named with the new change: the creating caller usually belongs to another one.
-      surface.invocation(changeRepositoryAdd, { path: "<path>", change: id }),
+      ...(params.repositories?.length && !checkoutFailed
+        ? []
+        : [surface.invocation(changeRepositoryAdd, { path: "<path>", change: id })]),
       surface.invocation(changePhase, { phase: "Implementation", change: id }),
     ];
     return done(
       { ...created, next },
       [
         `created ${id} (Ideation)`,
-        ...created.provision
-          .filter((entry) => entry.integration === "workflow" && !entry.ok)
-          .map((entry) => `workflow not attached: ${entry.error ?? "unknown problem"}`),
+        ...failed
+          .filter((entry) => entry.integration !== "agent")
+          .map(
+            (entry) =>
+              `${PROVISION_FAILED[entry.integration] ?? entry.integration}: ${entry.error ?? "unknown problem"}`,
+          ),
         ...created.provision
           .filter((entry) => entry.integration === "agent")
           .map((entry) =>
@@ -121,7 +151,7 @@ const projectLine = async (
 export const changeShow = operation({
   name: "change.show",
   cliPath: ["change", "show"],
-  audience: { agent: "change", orchestrator: true, project: true },
+  audience: { agent: "change", project: true },
   summary: "this change's record",
   scope: "change",
   parameters: NoParameters,
@@ -156,7 +186,7 @@ export const changeShow = operation({
 export const changeComplete = operation({
   name: "change.complete",
   cliPath: ["change", "complete"],
-  audience: { agent: "change", orchestrator: false, project: false },
+  audience: { agent: "change", project: false },
   summary: "merge and close it",
   scope: "change",
   parameters: Schema.Struct({ force: Force }),
@@ -170,7 +200,7 @@ export const changeComplete = operation({
 export const changeCancel = operation({
   name: "change.cancel",
   cliPath: ["change", "cancel"],
-  audience: { agent: "change", orchestrator: false, project: false },
+  audience: { agent: "change", project: false },
   summary: "abandon it, keeping what others can see",
   scope: "change",
   parameters: Schema.Struct({ force: Force }),
@@ -188,7 +218,7 @@ export const changeCancel = operation({
 export const changePhase = operation({
   name: "change.phase",
   cliPath: ["change", "phase"],
-  audience: { agent: "change", orchestrator: false, project: false },
+  audience: { agent: "change", project: false },
   summary: "move it to Ideation, Implementation, Verification or Blocked",
   scope: "change",
   parameters: Schema.Struct({
@@ -214,7 +244,7 @@ const repositoryLine = (state: RepoStateDto): string => {
 export const changeRepositoryList = operation({
   name: "change.repository.list",
   cliPath: ["change", "repository", "list"],
-  audience: { agent: "change", orchestrator: false, project: false },
+  audience: { agent: "change", project: false },
   summary: "the change's repositories, with the names remove takes",
   scope: "change",
   parameters: NoParameters,
@@ -262,7 +292,7 @@ const setRepositories = async (
 export const changeRepositoryAdd = operation({
   name: "change.repository.add",
   cliPath: ["change", "repository", "add"],
-  audience: { agent: "change", orchestrator: false, project: false },
+  audience: { agent: "change", project: false },
   summary: "add a repository, or set a changed one up again",
   scope: "change",
   parameters: Schema.Struct({
@@ -334,7 +364,7 @@ export const changeRepositoryAdd = operation({
 export const changeRepositoryRemove = operation({
   name: "change.repository.remove",
   cliPath: ["change", "repository", "remove"],
-  audience: { agent: "change", orchestrator: false, project: false },
+  audience: { agent: "change", project: false },
   summary: "drop a repository by the name repository list prints",
   scope: "change",
   parameters: Schema.Struct({

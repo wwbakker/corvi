@@ -172,7 +172,7 @@ export function IdeationSection({ scope }: { scope: SettingsScope }): JSX.Elemen
       />
       <Field
         label="Orchestrator: harness profile"
-        hint="The harness profile a feedback orchestrator's own pane runs, by key (workspace:deep-review). Empty: the default user harness profile. The Feedback page's Orchestrator tab offers the profiles to pick from."
+        hint="The harness profile of a project's agent that picks up feedback, by key (workspace:deep-review). Empty: the default user harness profile. The Feedback page's Orchestrator tab offers the profiles to pick from."
         value={scope.value("orchestratorHarnessProfile")}
         placeholder={scope.inherited("orchestratorHarnessProfile") || "default user harness profile"}
         locked={scope.lock("orchestratorHarnessProfile")}

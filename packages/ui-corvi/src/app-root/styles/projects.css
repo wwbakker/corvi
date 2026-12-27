@@ -175,9 +175,78 @@
   margin: 14px;
 }
 
-.project-orchestrator > .terminal-host {
+/* The Schedules: a card for each, its state under its name. */
+.project-schedules {
   flex: 1;
-  min-height: 240px;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px;
+}
+
+.project-schedules .project-actions {
+  margin-bottom: 12px;
+}
+
+.schedule-row {
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.schedule-row.off .project-row-title {
+  color: var(--muted);
+}
+
+.schedule-row-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.schedule-row-second {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.schedule-row-second.project-problem,
+.schedule-row-second .project-problem {
+  color: var(--error);
+}
+
+.schedule-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.schedule-dialog .form .hint {
+  margin: 0;
+}
+
+.schedule-dialog .wizard-check input {
+  flex: none;
+}
+
+.schedule-dialog .dialog-actions {
+  margin-top: 16px;
+}
+
+.schedule-when {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 12px;
+}
+
+.schedule-next {
+  margin: 0;
+  font-size: 12px;
 }
 
 /* The change's project beside its branch, in the title row. */

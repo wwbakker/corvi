@@ -507,6 +507,26 @@ export function ProjectsIcon({ title }: { title: string }): JSX.Element {
   );
 }
 
+/** Schedules: a clock. */
+export function ScheduleIcon({ title }: { title: string }): JSX.Element {
+  return (
+    <svg
+      {...size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={title}
+    >
+      <title>{title}</title>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M8 4.5V8l2.5 1.5" />
+    </svg>
+  );
+}
+
 /** The dashboard: cards of different heights, laid out beside each other. */
 export function DashboardIcon({ title }: { title: string }): JSX.Element {
   return (

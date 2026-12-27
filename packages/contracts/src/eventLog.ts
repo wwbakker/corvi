@@ -21,6 +21,7 @@ export const EVENT_GROUPS = [
   { id: "workflow", label: "Workflow" },
   { id: "questions", label: "Questions" },
   { id: "feedback", label: "Feedback" },
+  { id: "schedules", label: "Schedules" },
   { id: "corvi", label: "Corvi" },
 ] as const;
 export type EventGroup = (typeof EVENT_GROUPS)[number]["id"];
@@ -45,6 +46,9 @@ export const EventKindSchema = Schema.Literals([
   "question.answered",
   "feedback.created",
   "feedback.converted",
+  "schedule.started",
+  "schedule.skipped",
+  "schedule.failed",
   "server.started",
   "migration.failed",
 ]);
@@ -56,8 +60,8 @@ type EventKindInfo = {
   /** The kind, as a settings row and a filter name it. */
   readonly label: string;
   /** What it does until a setting says otherwise: what notified before there was a setting still
-   * does, and nothing else starts to, but a question: like an agent that needs input it is for the user
-   * to answer. */
+   * does, and nothing else starts to, but a question (like an agent that needs input it is for the user
+   * to answer) and a scheduled run that failed. */
   readonly level: NotificationLevel;
 };
 
@@ -81,6 +85,10 @@ export const EVENT_KIND_INFO: Readonly<Record<EventKind, EventKindInfo>> = {
   "question.answered": { group: "questions", label: "Questions answered", level: "off" },
   "feedback.created": { group: "feedback", label: "Feedback created", level: "off" },
   "feedback.converted": { group: "feedback", label: "Feedback became a change", level: "off" },
+  "schedule.started": { group: "schedules", label: "Schedule started an agent", level: "off" },
+  "schedule.skipped": { group: "schedules", label: "Scheduled run skipped", level: "off" },
+  // Nobody was there to see it fail.
+  "schedule.failed": { group: "schedules", label: "Scheduled run failed", level: "silent" },
   "server.started": { group: "corvi", label: "Corvi started", level: "off" },
   // Recorded while Corvi starts, before a page is there to be told.
   "migration.failed": { group: "corvi", label: "Old data could not be converted", level: "off" },
@@ -125,8 +133,6 @@ export const LoggedEventSchema = Schema.Struct({
   change: Schema.optional(Schema.String),
   /** The project of that workspace it is about. */
   project: Schema.optional(Schema.String),
-  /** It is about that project's orchestrator. */
-  orchestrator: Schema.optional(Schema.Boolean),
   /** The terminal window it is about. It may be gone by now. */
   window: Schema.optional(Schema.String),
   /** The sentence a person reads, written when it happened: it still reads once what it names is
@@ -159,8 +165,6 @@ export const NoticeSchema = Schema.Struct({
   /** The project it is about, and its workspace on the server that says it: as in a logged event. */
   workspace: Schema.optional(Schema.String),
   project: Schema.optional(Schema.String),
-  /** It is about that project's orchestrator. */
-  orchestrator: Schema.optional(Schema.Boolean),
   /** The window's backing session id, stable across reordering. */
   window: Schema.optional(Schema.String),
   /** What the window is called, or the event's sentence. */

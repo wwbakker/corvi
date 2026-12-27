@@ -1,10 +1,10 @@
-/** The orchestrator's settings and prompt operations: the routes they name, the body a write
+/** The orchestrator's settings, and the start of its agent: the routes they name, the body a write
  * sends, and the answers decoding as the server encodes them. */
 import { expect, test } from "bun:test";
 
 import { makeCorviClient } from "../src/index.ts";
 
-test("the orchestrator's settings read and write, and its prompt is submitted, on the workspace's routes", async () => {
+test("the orchestrator's settings read and write, and its agent is started, on the workspace's routes", async () => {
   const calls: { readonly url: string; readonly method?: string; readonly body?: unknown }[] = [];
   const settings = {
     workspace: "work",
@@ -15,8 +15,7 @@ test("the orchestrator's settings read and write, and its prompt is submitted, o
     workspace: "work",
     project: "notes",
     running: true,
-    sessionId: "w-1",
-    socket: "/api/orchestrator/work/notes/terminal/socket",
+    window: "w-1",
   };
   const client = makeCorviClient({
     baseUrl: "http://x",
@@ -27,7 +26,7 @@ test("the orchestrator's settings read and write, and its prompt is submitted, o
         ...(init?.method ? { method: init.method } : {}),
         ...(body ? { body } : {}),
       });
-      return Response.json(String(input).includes("/prompt") ? pane : settings);
+      return Response.json(String(input).includes("/pane") ? pane : settings);
     },
   });
 
@@ -35,7 +34,7 @@ test("the orchestrator's settings read and write, and its prompt is submitted, o
   expect(await client.orchestrator.writeSettings({ maxOpen: null, cooldownSeconds: 0 }, "work")).toEqual(
     settings,
   );
-  expect(await client.orchestrator.submitPrompt({ workspace: "work", project: "notes" })).toEqual(pane);
+  expect(await client.orchestrator.startPane({ workspace: "work", project: "notes" })).toEqual(pane);
   expect(calls).toEqual([
     { url: "http://x/api/orchestrator/settings?workspace=work", method: "GET" },
     {
@@ -43,7 +42,7 @@ test("the orchestrator's settings read and write, and its prompt is submitted, o
       method: "PATCH",
       body: { maxOpen: null, cooldownSeconds: 0 },
     },
-    { url: "http://x/api/orchestrator/pane/prompt?workspace=work&project=notes", method: "POST" },
+    { url: "http://x/api/orchestrator/pane?workspace=work&project=notes", method: "POST" },
   ]);
 });
 

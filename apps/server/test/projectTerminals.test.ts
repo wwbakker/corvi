@@ -102,7 +102,7 @@ test("its windows open in its folder, split, take a name, move, and close", asyn
     });
 }, 60_000);
 
-test("its orchestrator tells the user when it needs input, and not when a turn is done", async () => {
+test("its standing agent tells the user when it needs input, and not when a turn is done", async () => {
   const { client } = await ensureHost({
     socket: join(tmp, "state", "corvi", "host.sock"),
     checkout: process.cwd(),
@@ -122,14 +122,20 @@ test("its orchestrator tells the user when it needs input, and not when a turn i
     })
     .catch(() => undefined);
   try {
-    // As the orchestrator's window is, without a harness to run in it.
-    const id = "w-orchestrator";
+    // As the standing agent's window is, without a harness to run in it.
+    const id = "w-standing";
     await client.open(id, {
       cwd: project.path,
       command: ["/bin/sh"],
       cols: 80,
       rows: 24,
-      metadata: { change: `orchestrator/default/${project.id}`, window: id, pane: id },
+      metadata: {
+        change: `project/default/${project.id}`,
+        window: id,
+        pane: id,
+        agent: "pi",
+        standing: "true",
+      },
     });
     const { incarnation } = (await client.list()).find((session) => session.id === id)!;
     const report = async (body: object): Promise<void> => {
@@ -154,14 +160,12 @@ test("its orchestrator tells the user when it needs input, and not when a turn i
         kind: "agent.input",
         workspace: "default",
         project: project.id,
-        orchestrator: true,
         window: id,
       }),
     ]);
     const { events } = (await (await send("GET", "/api/event-log")).json()) as EventLogPageDto;
     expect(events.find((event) => event.kind === "agent.input")).toMatchObject({
       project: project.id,
-      orchestrator: true,
     });
     await client.kill(id);
   } finally {

@@ -243,7 +243,8 @@ project's page is laid out as a change's: its terminals, and beside them one of 
   changes. **New change** opens the wizard with the project and its repositories filled in; a draft you had
   begun keeps what it has, and gets only what it lacks.
 - **Files**: the project's folder, with the file you pick beside it.
-- **Orchestrator**: the agent that turns this project's marked feedback into changes
+- **Schedules**: what Corvi starts by itself in this project ([schedules](#schedules)).
+- **Orchestrator**: the pickup of this project's marked feedback, which its agent turns into changes
   ([automated pickup](#automated-pickup-and-the-orchestrator)).
 
 The terminals open in the project's folder, and take shells and agents as a change's do. Browser tabs,
@@ -265,11 +266,63 @@ the history stays on this computer.
   Overview says so.
 
 **Archive** puts a project away: its files stay to be read, no terminal opens in it, and its changes are
-left as they are. Close its terminals and stop its orchestrator first. **Take out of the archive** brings
+left as they are. Close its terminals first. **Take out of the archive** brings
 it back. To delete a project, delete its folder.
 
 `corvi project <list|show|create>` does the same from a shell, and agents have it as a tool
 ([agent tools](install.md#agent-tools)).
+
+### Schedules
+
+A **schedule** gives an agent of the project work at set times, such as updating the dependencies every
+Monday at nine. **New schedule** on the project's **Schedules** view asks when, what the agent is asked, and
+which agent.
+The view shows when each schedule runs next and how its last run went, turns one off and on, and starts one
+with **Run now**, which leaves its own times as they are.
+
+| Agent | What a run does |
+| --- | --- |
+| **A new agent each time** (the default) | Opens a terminal of the project on the workspace's default user harness profile. It knows nothing of earlier runs, and is closed as the next run starts |
+| **The project's standing agent** | Types the text into the one agent that also [picks up feedback](#automated-pickup-and-the-orchestrator), and starts it when it is not running. It remembers earlier runs. While it is busy or waits for you, the run waits |
+
+Either way it happens behind what is on screen, in the project's folder. For work on a repository's code the
+agent makes a change in the project with an agent of its own, on the workspace's `defaultWorkflow` unless the
+text names another. The view links to the agent and to the changes it made. A change the standing agent makes
+counts for a run until it is done with that run's text.
+
+- A run is skipped until the one before it is finished: its agent has stopped, and the changes it made are
+  completed or cancelled. An agent that waits for your input is not finished. For the standing agent only
+  the changes count.
+- Schedules run while Corvi does. When a time passed while Corvi was closed or the computer slept, one run
+  starts once it is back, however many times passed. Corvi does not wake the computer.
+- A schedule that is new, gets other times, or is turned on counts from then. In an archived project none
+  runs.
+- A run starts on time, also when `orchestratorMaxActive` changes are working. With `waitForSlot` it waits
+  until fewer are. The changes it makes count as any other.
+- A run that cannot start is not tried again. You get a notification, and the view says why.
+
+A schedule is a file in the project's folder itself, not in a folder in it: `<name>.schedule.md`. Delete the
+file to delete the schedule.
+
+```markdown
+---
+title: Update dependencies
+cron: 0 9 * * 1
+---
+Update every dependency to its latest version. Read the release notes of the major versions first.
+```
+
+| Field | Meaning |
+| --- | --- |
+| `title` | What it is called. Required |
+| `cron` | When: minute, hour, day of the month, month and day of the week. Required. Quote one that starts with `*` |
+| `timezone` | The time zone of `cron`, such as `Europe/Amsterdam`. The computer's own when left out |
+| `waitForSlot` | `true` waits while `orchestratorMaxActive` changes are working |
+| `agent` | `standing` for the project's standing agent, `new` or left out for a new one each time |
+| `enabled` | `false` turns it off |
+
+`corvi project schedule <list|create|run>` does the same from a shell, and a change's or a project's agent has
+it in its `project` tool.
 
 ## Feedback
 
@@ -339,20 +392,20 @@ entry proposes it. Marked entries carry a `pickup` tag in the list. **Convert to
 marked entry is you taking it yourself: the mark goes, and the change is not the orchestrator's. Once
 the orchestrator has turned an entry into a change, its mark is fixed.
 
-Marked entries are picked up by the **orchestrator** of a [project](#projects): an agent in a pane of its
-own, in the project's folder. Each project can run one, on its page's **Orchestrator** view. It takes
-only the entries whose repositories are all in the project's list. An entry that no project covers is
+Marked entries are picked up in a [project](#projects), by its **standing agent**: an ordinary terminal of
+the project, named "Project agent", of which there is one. You start that on the project's **Orchestrator**
+view. It takes only the entries whose repositories are all in the project's list. An entry that no project covers is
 picked up by nobody, and is tagged **no project** in the list: **Add to a project…** on the entry puts its
 repositories in a project, or in a new one. One
 that two projects cover goes to whichever starts it first.
 
-**Start** runs the harness profile the workspace names for it (the default user profile unless one is
-chosen). Start does not send the agent anything: once its harness is ready, **Submit prompt** types the
-orchestrator's instructions into the pane and sends them (press it again after clearing the session).
-**Stop** ends it, and the changes it started keep running. The orchestrator reads its queue, oldest
+**Start** opens it on the instructions to pick up feedback, on the harness profile the workspace names for it
+(the default user profile unless one is chosen). When it already runs, **Pick up again** types them
+into it, after clearing the session for instance. Close its terminal to stop it: the changes it started keep
+running. It reads the project's queue, oldest
 first, and for each entry it starts: the entry becomes a change of the project (as **Convert to change**
 makes it), the change gets the entry's workflow, and an agent is started in it on the "Follow the
-workflow" prompt, with the change's own harness profile. Before it starts anything, the orchestrator
+workflow" prompt, with the change's own harness profile. Before it starts anything, it
 merges the queued entries that report the same thing into one (and open entries that duplicate a queued
 one into that one), so each becomes one change. It decides the order, holds back entries that would edit
 the same code (saying why in a comment on the entry), and runs a large refactor alone. What a later
@@ -365,18 +418,18 @@ workspace's projects share these. The server refuses a start beyond either. A ch
 the next entry can start, after a cooldown (`orchestratorCooldownSeconds`, 60 unless set) that gives you
 time to answer. For a minute after the server starts, an agent it has not heard from yet counts as
 working. The view shows these counts and the changes the orchestrator started. The Feedback page's second
-tab, **Orchestrator**, has one line per project with how its orchestrator stands, and edits the caps, the
+tab, **Orchestrator**, has one line per project with how its agent stands, and edits the caps, the
 cooldown and the harness profile for this workspace
 ([settings](configuration.md#workflow-templates-and-workflow-steps)).
 
-The orchestrator does not reach into a running change: a change that waits is yours to answer. When it
-needs your input itself, it notifies you as any agent does, and a click opens its view; that a turn of it is
-done does not. Its own
-agent is not counted by [Power down when done](terminals.md#power-down-when-done); the agents it
+It does not reach into a running change: a change that waits is yours to answer. When it needs your input
+itself, it notifies you as any agent does; that a turn of it is done does not, a scheduled one neither. It
+is not counted by [Power down when done](terminals.md#power-down-when-done); the agents it
 started are.
 
-The orchestrator's tools are its own: `orchestrator` (`queue`, `status`, `start`, `await`), the
-workspace's `feedback`, and `change` to list and show. They are on the command line as
+Every agent in the project's terminals has the same tools, so any of them, a [scheduled](#schedules) one too,
+picks up marked feedback when you ask it to, and the standing agent does other work you ask for. The
+`orchestrator` operations (`queue`, `status`, `start`, `await`) are on the command line as
 `corvi orchestrator …` ([install](install.md)). Like `subagent await`, `orchestrator await` keeps
 asking through a server that is out of reach for a moment; only one still out of reach after five
 minutes ends it, with exit 3 and the call that awaits again.
@@ -422,7 +475,7 @@ halt before a step, or a user step ([workflows](changes.md#workflows)).
 ## Events
 
 **Events** (`/events`) lists what happened in the workspace, newest first: what agents, subagents,
-terminals, scripts, changes, workflows, questions and feedback did, when Corvi itself started, and when it could
+terminals, scripts, changes, workflows, questions, feedback and schedules did, when Corvi itself started, and when it could
 not convert what an older version stored.
 Filter by group and by change. Clicking an event opens the terminal it is about, or its change or project
 once that terminal is gone. A terminal you closed reads "was closed", one that ended by itself keeps its
@@ -434,8 +487,8 @@ agent's last message, and a day is kept for 30 days. A remote workspace's events
 server. An agent that reports its status only through the terminal's own escape sequence, not through
 `corvi status`, has no events of its own.
 
-`corvi events list` prints the same: in a change's terminal that change's events, in a project's or
-an orchestrator's its workspace's, and elsewhere everything. `--everything` lifts that limit, `--change` names another
+`corvi events list` prints the same: in a change's terminal that change's events, in a project's
+its workspace's, and elsewhere everything. `--everything` lifts that limit, `--change` names another
 change, `--kind` (repeatable) and `--limit` narrow it, and `--json` prints the events as data.
 
 Which events also notify you is a setting: see [notifications](terminals.md#attention-notifications).

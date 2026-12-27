@@ -35,8 +35,7 @@ header comment says how it works.
 
 - It knows session ids, not changes. Metadata (`change`, `window`, `subagentId`) is opaque to it and
   is how the server finds its windows again after a restart. `change` holds the window's owner key
-  (`owner.ts`): a change's id, `project/<workspace>/<project>`, or
-  `orchestrator/<workspace>/<project>`.
+  (`owner.ts`): a change's id, or `project/<workspace>/<project>`.
 - Every open of an id gets a new **incarnation**. Status, screens and offsets are keyed by
   `(sessionId, incarnation)`, so a reused id never inherits from its predecessor.
 - The build id is a hash of the host's sources, not a commit id: a change that does not touch the host
@@ -70,8 +69,8 @@ header comment says how it works.
 - A background window's dot (`output-marks.ts`) is counted from the host's `lastSeq`. An agent's output
   does not count.
 - A pane the user closed is tombstoned, so a pty that outlives the kill cannot bring it back.
-- A window belongs to a change, to a project, or to a project's orchestrator, which has one window of its
-  own. `window-env.ts` gives its panes the environment of that role, and the routes under
+- A window belongs to a change or to a project. One of a project's can be its standing agent's, marked in the
+  metadata of its session (`standing`). `window-env.ts` gives its panes the environment of that role, and the routes under
   `/api/changes/<id>/terminal` and `/api/projects/<id>/terminal` do the same for either.
 - The page lists a project's windows beside the changes', under the project's owner key
   (`projectWindowsKey`).

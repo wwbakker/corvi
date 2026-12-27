@@ -12,7 +12,7 @@ import type { FakeHandler } from "./page/server.ts";
 
 /**
  * The Projects page and a project's page: making one, its record and its files, its terminals, its
- * orchestrator, and the changes that belong to it, from both sides. The fake keeps the projects
+ * schedules, its orchestrator, and the changes that belong to it, from both sides. The fake keeps the projects
  * (`page/projects.ts`); what the server does with them is its own (`apps/server/test/projects.test.ts`,
  * `projectHistory.test.ts`, `projectTerminals.test.ts`).
  */
@@ -206,28 +206,27 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "the orchestrator is the project's: it starts without its prompt, which is submitted by hand",
+  "picking up feedback opens the project's agent as a terminal beside the view, and can be asked again",
   async () => {
     const projects = withProject();
     const page = await open("/projects/default/search/orchestrator", { handle: projects.handle });
     const panel = page.getByRole("region", { name: "Feedback orchestrator", exact: true });
     await panel.getByText("0 of 3 working · 0 queued").waitFor({ timeout: budget(15_000) });
-    const pane = panel.locator(".stub-terminal");
-    // Not running: nothing to attach to, and nothing to send a prompt to.
-    expect(await pane.count()).toBe(0);
-    expect(await panel.getByRole("button", { name: "Submit prompt" }).count()).toBe(0);
+    expect(await panel.getByRole("button", { name: "Open terminal" }).count()).toBe(0);
 
     await panel.getByRole("button", { name: "Start" }).click();
+    // A terminal of the project like any other.
+    const tab = page.locator(".change-tabs .window-tab", { hasText: "Project agent" });
+    await tab.waitFor({ timeout: budget(10_000) });
+    const pane = page.locator(".change-main .stub-terminal");
     await pane.waitFor({ timeout: budget(5_000) });
-    expect(await pane.getAttribute("data-role")).toBe("orchestrator");
-    expect(await pane.getAttribute("data-workspace")).toBe("default");
-    expect(await pane.getAttribute("data-project")).toBe("search");
-    expect(await pane.getAttribute("data-url")).toBe("/api/orchestrator/default/search/terminal/socket");
-    expect(await pane.getAttribute("data-session")).toBe("w-search");
-    expect(projects.prompts()).toBe(0);
-    await panel.getByRole("button", { name: "Submit prompt" }).click();
-    await panel.getByRole("button", { name: "Submit prompt again" }).waitFor({ timeout: budget(5_000) });
+    expect(await pane.getAttribute("data-role")).toBe("project");
     expect(projects.prompts()).toBe(1);
+
+    await panel.getByRole("button", { name: "Pick up again" }).click();
+    await until(async () => projects.prompts(), 2, budget(5_000), 50);
+    expect(await tab.count()).toBe(1);
+    await panel.getByRole("button", { name: "Open terminal" }).waitFor({ timeout: budget(5_000) });
 
     // A change whose agent stopped but which still holds its slot says so, and one of the user's own
     // that holds a slot is listed as theirs.
@@ -249,10 +248,6 @@ test.skipIf(!usable)(
       .locator('[aria-label="Your changes that hold a working slot"]')
       .locator(".feedback-orchestrated-row", { hasText: "My own change" });
     await mine.locator(".tag", { hasText: "yours" }).waitFor({ timeout: budget(10_000) });
-
-    await panel.getByRole("button", { name: "Stop" }).click();
-    await pane.waitFor({ state: "detached", timeout: budget(5_000) });
-    await panel.getByRole("button", { name: "Start", exact: true }).waitFor({ timeout: budget(5_000) });
   },
   60_000,
 );
@@ -415,46 +410,6 @@ test.skipIf(!usable)("a click on a project's notice opens the window it is about
   await page.waitForURL("**/projects/default/search/terminals");
 });
 
-test.skipIf(!usable)(
-  "an orchestrator's question leads to its view, from a toast and from the log",
-  async () => {
-    const projects = withProject();
-    const about = { workspace: "default", project: "search", orchestrator: true, window: "@o1" };
-    const page = await open("/events", {
-      answers: {
-        "/api/event-log": {
-          events: [
-            { id: "1", kind: "agent.input", title: "pi asks", at: "2026-12-19T10:00:00.000Z", ...about },
-          ],
-        },
-      },
-      handle: projects.handle,
-    });
-    await page.locator("button.event-log-row", { hasText: "pi asks" }).click();
-    await page.waitForURL("**/projects/default/search/orchestrator");
-    const orchestrator = page.getByRole("region", { name: "Feedback orchestrator" });
-    await orchestrator.waitFor({ timeout: budget(5_000) });
-
-    const ask = (note: string): void =>
-      fake().push(
-        "notify",
-        JSON.stringify({ kind: "agent.input", level: "toast", label: "pi", note, sound: false, ...about }),
-      );
-    await page.bringToFront();
-    ask("Seen already.");
-    await page.getByLabel("Project views").getByRole("button", { name: "Overview" }).click();
-    await page.waitForURL("**/projects/default/search");
-    const toast = page.locator(".toast");
-    expect(await toast.count()).toBe(0);
-    ask("Which first?");
-    await toast.waitFor({ timeout: budget(5_000) });
-    expect(await toast.textContent()).toContain("Which first?");
-    await toast.click();
-    await page.waitForURL("**/projects/default/search/orchestrator");
-    await orchestrator.waitFor({ timeout: budget(5_000) });
-  },
-);
-
 test.skipIf(!usable)("a project never shows under the name of the one before it", async () => {
   const projects = withProject();
   projects.add("docs", { title: "The docs" });
@@ -535,4 +490,82 @@ test.skipIf(!usable)(
     await page.locator("button.event-log-row", { hasText: "shell ended" }).click();
     await page.waitForURL("**/projects/default/search**");
   },
+);
+
+test.skipIf(!usable)(
+  "a schedule is made and edited in a dialog that says when it runs, and is turned off in its row",
+  async () => {
+    const projects = withProject();
+    const page = await open("/projects/default/search", { handle: projects.handle });
+    await openView(page, "Schedules");
+    await page.getByText("No schedules yet.").waitFor({ timeout: budget(10_000) });
+    await page.getByRole("button", { name: "New schedule" }).click();
+    const making = page.getByRole("dialog", { name: "New schedule" });
+    const create = making.getByRole("button", { name: /Create schedule/ });
+    expect(await create.isDisabled()).toBe(true);
+    // It opens on its title: typing needs no click.
+    await page.keyboard.type("Update deps");
+    await making.getByRole("combobox", { name: "Day" }).selectOption("Tuesday");
+    await making.getByLabel("Time", { exact: true }).fill("08:30");
+    await making.getByLabel("What the agent is asked").fill("Update them.");
+    await making.getByText(/^Next: .*2027|^Next: .*Jan/).waitFor({ timeout: budget(5_000) });
+    await page.keyboard.press("Control+Enter");
+    await making.waitFor({ state: "detached", timeout: budget(5_000) });
+    const [made] = projects.schedules("search");
+    expect(made).toMatchObject({ title: "Update deps", cron: "30 8 * * 2", text: "Update them." });
+    expect(made?.waitForSlot).toBe(false);
+    expect(made?.agent).toBe("new");
+
+    const row = page.locator('[data-schedule="update-deps"]');
+    await row.getByText("Every Tuesday at 08:30").waitFor({ timeout: budget(5_000) });
+    await row.getByRole("button", { name: "Edit Update deps" }).click();
+    const editing = page.getByRole("dialog", { name: "Edit schedule" });
+    expect(await editing.getByLabel("Time", { exact: true }).inputValue()).toBe("08:30");
+    // The expression starts as what the pickers said, and a wrong one says so.
+    await editing.getByRole("combobox", { name: "Repeat" }).selectOption("cron");
+    const expression = editing.getByRole("textbox", { name: "Expression" });
+    expect(await expression.inputValue()).toBe("30 8 * * 2");
+    await expression.fill("30 8");
+    await editing.getByText("cron: needs five fields").waitFor({ timeout: budget(5_000) });
+    await expression.fill("*/10 8 * * 2");
+    await editing.getByRole("checkbox", { name: /^Wait while the workspace/ }).check();
+    await editing.getByRole("combobox", { name: "Agent" }).selectOption("The project's standing agent");
+    await editing.getByRole("button", { name: /Save/ }).click();
+    await editing.waitFor({ state: "detached", timeout: budget(5_000) });
+    await row.getByText("*/10 8 * * 2").waitFor({ timeout: budget(5_000) });
+
+    expect(projects.schedules("search")[0]).toMatchObject({ waitForSlot: true, agent: "standing" });
+
+    await row.getByRole("checkbox").click();
+    await row.getByText("turned off").waitFor({ timeout: budget(5_000) });
+    expect(projects.schedules("search")[0]?.enabled).toBe(false);
+  },
+  60_000,
+);
+
+test.skipIf(!usable)(
+  "a schedule's row says how its last run went, runs it now, and says why a file does not run",
+  async () => {
+    const projects = withProject();
+    projects.addSchedule("search", {
+      id: "deps",
+      title: "Deps",
+      runs: [{ at: new Date().toISOString(), outcome: "failed", detail: "that harness is turned off" }],
+    });
+    projects.addSchedule("search", { id: "broken", problem: "cron: needs five fields" });
+    const page = await open("/projects/default/search/schedules", { handle: projects.handle });
+    const deps = page.locator('[data-schedule="deps"]');
+    await deps.getByText("that harness is turned off").waitFor({ timeout: budget(10_000) });
+    const broken = page.locator('[data-schedule="broken"]');
+    await broken.getByText("broken.schedule.md does not run: cron: needs five fields").waitFor();
+    expect(await broken.getByRole("button").count()).toBe(0);
+
+    await deps.getByRole("button", { name: "Run Deps now" }).click();
+    await deps.getByText("last run started").waitFor({ timeout: budget(5_000) });
+    await deps.getByRole("button", { name: "made" }).waitFor();
+    // Its change is open now: the server refuses another, and the page says so.
+    await deps.getByRole("button", { name: "Run Deps now" }).click();
+    await page.locator(".error-banner", { hasText: "still open" }).waitFor({ timeout: budget(5_000) });
+  },
+  60_000,
 );

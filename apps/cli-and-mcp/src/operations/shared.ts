@@ -79,11 +79,9 @@ export const untilAnswered = async <A>(
   }
 };
 
-/** The project of a pane that belongs to one and to no change: an orchestrator's, a project's own. */
+/** The project of a pane that belongs to one and to no change. */
 export const ownProject = (role: Role): ProjectRef | undefined =>
-  role.role === "orchestrator" || role.role === "project"
-    ? { workspace: role.workspace, project: role.project }
-    : undefined;
+  role.role === "project" ? { workspace: role.workspace, project: role.project } : undefined;
 
 /** The workspace of such a pane. */
 export const ownWorkspace = (role: Role): string | undefined => ownProject(role)?.workspace;
@@ -94,8 +92,6 @@ export const ownProjectIn = (role: Role, workspace: string | undefined): string 
   return own?.workspace === workspace ? own?.project : undefined;
 };
 
-const PANE_WITHOUT_CHANGE = { orchestrator: "the orchestrator's pane", project: "a project's pane" } as const;
-
 /** The change an operation acts on. The surfaces resolve it before running a change-scoped
  * operation, so a missing one is the caller's usage mistake, stated the same everywhere. */
 export const inChange = (context: Pick<OperationContext, "role" | "surface">): ChangeId => {
@@ -103,7 +99,7 @@ export const inChange = (context: Pick<OperationContext, "role" | "surface">): C
     throw new CliFailure(
       context.role.role === "none"
         ? `no change given — pass ${context.surface.change}, or run inside a change directory`
-        : `no change given — pass ${context.surface.change}: ${PANE_WITHOUT_CHANGE[context.role.role]} belongs to no change`,
+        : `no change given — pass ${context.surface.change}: a project's pane belongs to no change`,
       EXIT.usage,
     );
   }

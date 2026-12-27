@@ -11,12 +11,10 @@ import { changeDir, writeChange } from "../src/change/server/index.ts";
 import type { FeedbackEntryDto } from "@corvi/contracts/feedback";
 import type { OrchestratorStatusDto } from "@corvi/contracts/orchestrator";
 
-import { eventsWritten } from "../src/event-log/server/record.ts";
-import { eventsDirectory, readEvents } from "../src/event-log/server/store.ts";
 import { startRefusal } from "../src/orchestrator/server/model.ts";
 import { statusOfEntries } from "../src/orchestrator/server/status.ts";
-import { endWorkspaceOrchestrators } from "../src/orchestrator/server/workspace-wide.ts";
-import { changeOwner, orchestratorOwner } from "../src/terminals/server/owner.ts";
+import { endFormerPanes } from "../src/orchestrator/server/former-panes.ts";
+import { changeOwner, projectOwner } from "../src/terminals/server/owner.ts";
 import { clearStatus, setStatus } from "../src/terminals/server/status.ts";
 import { listWindowsAsync } from "../src/terminals/server/window-reads.ts";
 import { newWindowRunningAsync } from "../src/terminals/server/windows.ts";
@@ -152,30 +150,23 @@ test("an agent window not heard from starts no cooldown: once it says it waits, 
   );
 }, 60_000);
 
-test("the log has whose orchestrator a window opened for is", async () => {
-  await newWindowRunningAsync(orchestratorOwner("quiet", "logged"), tmp, "sleep 600", { agent: "pi" });
-  await eventsWritten();
-  const { events } = await readEvents(eventsDirectory(), {
-    matches: (event) => event.kind === "terminal.opened" && event.project === "logged",
-    limit: 10,
-  });
-  expect(events).toEqual([expect.objectContaining({ workspace: "quiet", orchestrator: true })]);
-}, 60_000);
-
-test("the orchestrator of a whole workspace, from before projects had their own, is ended; the others go on", async () => {
+test("the panes orchestrators had of their own are ended, and what else runs goes on", async () => {
   const client = await hostClient();
   const idle = { cwd: tmp, command: ["sleep", "600"], cols: 80, rows: 24, env: {} };
-  await client.open("w-old", {
-    ...idle,
-    metadata: { change: "orchestrator/quiet", window: "w-old", pane: "w-old" },
-  });
-  await newWindowRunningAsync(orchestratorOwner("quiet", "notes"), tmp, "sleep 600", {});
+  const former = ["orchestrator/quiet", "orchestrator/quiet/notes"];
+  for (const [index, change] of former.entries()) {
+    const id = `w-old-${index}`;
+    await client.open(id, { ...idle, metadata: { change, window: id, pane: id } });
+  }
+  await newWindowRunningAsync(projectOwner("quiet", "notes"), tmp, "sleep 600", {});
   await newWindowRunningAsync(changeOwner("STARTED-BY-IT"), tmp, "sleep 600", {});
   const alive = async (): Promise<readonly (string | undefined)[]> =>
     (await client.list()).filter((session) => session.alive).map((session) => session.metadata?.change);
-  expect(await alive()).toContain("orchestrator/quiet");
+  expect(await alive()).toEqual(expect.arrayContaining(former));
 
-  await run(endWorkspaceOrchestrators);
-  await waitFor("the old orchestrator to end", async () => !(await alive()).includes("orchestrator/quiet"));
-  expect(await alive()).toEqual(expect.arrayContaining(["orchestrator/quiet/notes", "STARTED-BY-IT"]));
+  await run(endFormerPanes);
+  await waitFor("the former panes to end", async () =>
+    (await alive()).every((owner) => owner === undefined || !former.includes(owner)),
+  );
+  expect(await alive()).toEqual(expect.arrayContaining(["project/quiet/notes", "STARTED-BY-IT"]));
 }, 60_000);
