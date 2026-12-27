@@ -57,6 +57,8 @@ import { orchestratorRoutes } from "./orchestrator/routes.ts";
 import { SubagentPresenceLive } from "./subagents/server/presence.ts";
 import { watchWaitingSubagents } from "./subagents/server/typed.ts";
 import { terminalsRoutes } from "./terminals/routes.ts";
+import { voiceRoutes } from "./voice/routes.ts";
+import { closeVoice, isVoiceSocket, voiceSockets, type VoiceSocket } from "./voice/server/socket.ts";
 import { workspaceRoutes } from "./workspace/routes.ts";
 import { appUpdateRoutes } from "./app-update/routes.ts";
 import { defaultExtensionDirs } from "@corvi/agents/node";
@@ -66,6 +68,7 @@ import { terminalSockets, type TerminalSocket } from "@corvi/terminals/node/term
 import { closeAttachments, flushScreens } from "@corvi/terminals/node/session";
 import { loadSnapshots } from "@corvi/terminals/node/snapshots";
 import { putCliOnPath } from "./capabilities/env.ts";
+import { deskRoutes } from "./capabilities/desk.ts";
 import { commandAvailable } from "./capabilities/os.ts";
 import { ID, env } from "@corvi/configuration/node";
 import { reportGlobalFolders } from "./config-files/server/globalFolders.ts";
@@ -161,27 +164,33 @@ const routes: Record<string, unknown> = {
   ...browserRoutes,
   ...orchestratorRoutes,
   ...tailscaleRoutes,
+  ...deskRoutes,
   ...terminalsRoutes,
+  ...voiceRoutes,
   ...workspaceRoutes,
 };
-// A socket is either a terminal session or a gateway bridge; the handlers dispatch on the
-// connection's own data, so both kinds share the one server and the one `ws` dependency.
-type ServerSocketData = TerminalSocket | GatewaySocket;
+// A socket is a terminal session, a gateway bridge or a recording; the handlers dispatch on the
+// connection's own data, so all kinds share the one server and the one `ws` dependency.
+type ServerSocketData = TerminalSocket | GatewaySocket | VoiceSocket;
 
 const websocket = {
   open: (ws: ServerWebSocket<ServerSocketData>) => {
     if (isGatewaySocket(ws.data)) gatewaySockets.open(ws as ServerWebSocket<GatewaySocket>);
+    else if (isVoiceSocket(ws.data)) voiceSockets.open(ws as ServerWebSocket<VoiceSocket>);
     else terminalSockets.open(ws as ServerWebSocket<TerminalSocket>);
   },
   message: (ws: ServerWebSocket<ServerSocketData>, message: string | Uint8Array) => {
     if (isGatewaySocket(ws.data)) {
       gatewaySockets.message(ws as ServerWebSocket<GatewaySocket>, message);
+    } else if (isVoiceSocket(ws.data)) {
+      voiceSockets.message(ws as ServerWebSocket<VoiceSocket>, message);
     } else {
       terminalSockets.message(ws as ServerWebSocket<TerminalSocket>, message);
     }
   },
   close: (ws: ServerWebSocket<ServerSocketData>) => {
     if (isGatewaySocket(ws.data)) gatewaySockets.close(ws as ServerWebSocket<GatewaySocket>);
+    else if (isVoiceSocket(ws.data)) voiceSockets.close(ws as ServerWebSocket<VoiceSocket>);
     else terminalSockets.close(ws as ServerWebSocket<TerminalSocket>);
   },
 };
@@ -262,6 +271,7 @@ const migrationReports = await inAppScope(
         dropHeldStarts();
         flushScreens();
         closeAttachments();
+        closeVoice();
       }),
     );
     return reports;

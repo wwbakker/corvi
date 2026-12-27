@@ -1,5 +1,5 @@
-/** Reading the event log. Nothing is written through here: an event is recorded by what made it
- * happen (`./server/record.ts`). */
+/** Reading the event log, and following what it notifies of. Nothing is written through here: an event
+ * is recorded by what made it happen (`./server/record.ts`). */
 import { Effect, Schema } from "effect";
 
 import {
@@ -10,10 +10,12 @@ import {
 } from "@corvi/contracts/event-log";
 import { BadRequestError, InternalError } from "@corvi/contracts/errors";
 
+import { notices } from "../capabilities/bus.ts";
 import { runRoute } from "../capabilities/effect/run.ts";
 import { messageOf } from "../capabilities/effect/support.ts";
 import { guard, json, workspaceParam } from "../capabilities/web.ts";
 import { workspaceById } from "../workspace/server/index.ts";
+import { missedNotices } from "./server/missed.ts";
 import { eventsDirectory, parseCursor, readEvents, type EventLogQuery } from "./server/store.ts";
 
 const isKind = Schema.is(EventKindSchema);
@@ -51,6 +53,11 @@ const queryOf = (req: Request): Effect.Effect<EventLogQuery, BadRequestError> =>
   });
 
 export const eventLogRoutes = guard({
+  // The notices as they come, for a device that shows them itself (the phone).
+  "/api/notices": {
+    GET: (req) => runRoute(notices(req, missedNotices)),
+  },
+
   "/api/event-log": {
     GET: (req) =>
       runRoute(

@@ -7,6 +7,7 @@ import {
   FORMAT_VERSION,
   IDEATION,
   type Change,
+  slugFor,
   type ChangeDraft,
 } from "@corvi/changes/record";
 import { DecodeError, InternalError } from "@corvi/contracts/errors";
@@ -17,8 +18,8 @@ import { ChangeAlreadyExists, InvalidChangeDraft } from "../errors.ts";
 import { currentDirOf, readChange, writeChange } from "./store.ts";
 
 /** The core's creation input: the plain draft the wizard collected and the `change:creating`
- * hooks transformed. */
-export type CreateChangeInput = ChangeDraft;
+ * hooks transformed. Without an id the title makes one. */
+export type CreateChangeInput = Omit<ChangeDraft, "id"> & { readonly id?: string };
 
 /** Create a change from an already-transformed draft. Every invariant is re-checked here — the
  * id shape, the repository list, the starting state — so a hook's patch is applied by the
@@ -28,7 +29,10 @@ export const createChange = (
   input: CreateChangeInput,
 ): Effect.Effect<Change, ChangeFormatTooNew | InvalidChangeDraft | ChangeAlreadyExists | DecodeError> =>
   Effect.gen(function* () {
-    const id = input.id.trim();
+    const id = (input.id ?? slugFor(input.title ?? "")).trim();
+    if (input.id === undefined && !id) {
+      return yield* new InvalidChangeDraft({ message: "the title needs a letter or a digit" });
+    }
     if (!id || id !== basename(id) || id.startsWith(".")) {
       return yield* new InvalidChangeDraft({ message: `invalid change id: ${input.id}` });
     }

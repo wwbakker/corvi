@@ -32,9 +32,9 @@ export type AnsweredRequest = {
   readonly status: number;
 };
 
-/** The agents' status reports: each agent posts one every few seconds while it works. They say
- * nothing that orders events, and would bury the lines that do. */
-const HEARTBEATS: readonly string[] = ["/api/terminals/status"];
+/** The agents' status reports, one every few seconds from each agent that works, and the pages' that
+ * they are used. They say nothing that orders events, and would bury the lines that do. */
+const HEARTBEATS: readonly string[] = ["/api/terminals/status", "/api/desk"];
 
 /** The log line for a request that may have changed something, or undefined for one that only
  * read (or only reported a status). The method, the path and the answer's status: the path names

@@ -15,7 +15,8 @@ import {
 /** The creation input the wizard sends: the draft, plus the plan document it collected. The core
  * re-validates every invariant before writing, so the schema here is the shape, not the rules. */
 export const CreateChangeBodySchema = Schema.Struct({
-  id: Schema.String,
+  /** Absent: made from the title, as the wizard proposes one. */
+  id: Schema.optional(Schema.String),
   title: Schema.optional(Schema.String),
   branch: Schema.optional(Schema.String),
   checkouts: Schema.optional(Schema.mutable(Schema.Array(CheckoutSpecSchema))),

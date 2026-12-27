@@ -137,6 +137,54 @@ jobs:
           # A rerun of a green job uploads again under the same name.
           overwrite: true
 
+  voice:
+    # The program that turns speech into text, which nothing else here builds: set up as the manual says,
+    # on both systems it is for. The model is an empty file, because only the build is of interest.
+    # whisper.cpp is compiled with it, which takes minutes, so a pull request that leaves it alone skips it.
+    name: voice (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The comparison with the base commit needs its history.
+          fetch-depth: 0
+      - id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE" ] && git diff --quiet "$BASE...HEAD" -- \
+            apps/server/whisper-stream apps/server/src/voice/server/places.ts \
+            scripts/voice-setup.ts .github/workflows/ci.yml; then
+            echo "yes=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changed.outputs.yes == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - if: steps.changed.outputs.yes == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            apps/server/whisper-stream/target
+          key: voice-${{ runner.os }}-${{ hashFiles('apps/server/whisper-stream/Cargo.lock') }}
+      - if: steps.changed.outputs.yes == 'true'
+        run: |
+          bun install --frozen-lockfile
+          touch "$RUNNER_TEMP/none.bin"
+          bun run voice:setup --model "$RUNNER_TEMP/none.bin"
+      # Its tests are about text alone, the same on both.
+      - if: steps.changed.outputs.yes == 'true' && runner.os == 'Linux'
+        run: cargo test --release --locked
+        working-directory: apps/server/whisper-stream
+
   test-macos:
     # The check node-pty's pin rests on (docs/guides/testing.md), on macOS: the server and a terminal on
     # Electron's Node, and a terminal on Node (tests/integration/app/node-runtime.test.ts). node-pty

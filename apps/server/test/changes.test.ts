@@ -162,6 +162,17 @@ test("rejects duplicate ids, unsafe ids and changes without repositories", async
   );
   expect(runEffect(createChange({ id: "PROJ-3" }))).rejects.toThrow("at least one repository");
 });
+test("a change without an id is named after its title, and two titles do not share one", async () => {
+  const created = await runEffect(createChange({ title: "Crème brûlée, at last!", state: "Ideation" }));
+  expect(created).toMatchObject({ id: "creme-brulee-at-last", branch: "creme-brulee-at-last" });
+  await expect(runEffect(createChange({ title: "Creme brulee at last", state: "Ideation" }))).rejects.toThrow(
+    "change already exists: creme-brulee-at-last",
+  );
+  for (const draft of [{ title: "?!" }, {}])
+    await expect(runEffect(createChange({ ...draft, state: "Ideation" }))).rejects.toThrow(
+      "the title needs a letter or a digit",
+    );
+});
 test("a creation cannot put a new worktree on a checkout's current branch", async () => {
   // The one cell of the location × branch product that cannot exist: the branch a source
   // checkout has checked out is live there, and cannot also live in a worktree.

@@ -1,5 +1,5 @@
 /// The wire between the app and its Java shell: numbered events in, numbered commands out. The
-/// numbers are `Shell.java`'s; change both together.
+/// numbers are those of `Shell`, `TerminalLink` and `Dictation` in Java; change both together.
 namespace corvi
 
 priv const PAIRED: i32 = 1
@@ -18,6 +18,13 @@ pub const SOCKET_OUTPUT: i32 = 11
 pub const TYPED: i32 = 12
 pub const KEY: i32 = 13
 pub const PASTED: i32 = 14
+/// Whether the phone notifies: one byte, see `notices_of`.
+priv const NOTICES: i32 = 15
+/// The change of a notification that was tapped.
+priv const OPENED: i32 = 16
+/// Each starts with the recording's number, a little-endian u32.
+priv const VOICE_STARTED: i32 = 17
+priv const VOICE_SAID: i32 = 18
 
 priv const PAIR: u32 = 1
 priv const READ: u32 = 2
@@ -34,9 +41,23 @@ pub const PASTE: u32 = 10
 /// Something to send to the server; its answer comes back as a read's does, with this tag.
 priv const POST: u32 = 11
 priv const ANSWERS_TAG: u32 = 4
+/// The parts of the form carry the form's number above their tag's low byte.
+priv const WORKSPACES_TAG: u32 = 5
+priv const REPOSITORIES_TAG: u32 = 6
+priv const WORKFLOWS_TAG: u32 = 7
+priv const CHANGE_MADE_TAG: u32 = 8
+/// How long an answer may take, in seconds. Making a change also makes its worktrees.
+priv const ANSWER_SECONDS: u32 = 20
+priv const MAKING_SECONDS: u32 = 120
 /// Terminal output that was taken in, by its socket's number and its length: the shell reads no
 /// further ahead than the app keeps up with.
 priv const CONSUMED: u32 = 12
+/// The change on screen, empty for none: it needs no notification.
+pub const VIEWING: u32 = 13
+priv const SET_NOTICES: u32 = 14
+priv const DICTATE: u32 = 15
+priv const STOP_DICTATING: u32 = 16
+priv const CANCEL_DICTATING: u32 = 17
 
 pub fn Resource.tag(r: Resource) -> u32 {
     match r { .Changes => 1, .Terminals => 2, .Questions => 3 }
@@ -56,7 +77,14 @@ priv fn answered_of(data: [u8]) -> Option<Event> {
     let tag = std.bytes.load_u32_le(data, 0)
     let status = std.bytes.load_u32_le(data, 4)
     let body = std.text.from_utf8_lossy(data[8..data.len()])
-    if tag == ANSWERS_TAG { return .Some(.AnswersSent(status, body)) }
+    match tag % 256 {
+        ANSWERS_TAG => return .Some(.AnswersSent(status, body))
+        WORKSPACES_TAG => return .Some(.FormAnswered(.Workspaces, tag / 256, status, body))
+        REPOSITORIES_TAG => return .Some(.FormAnswered(.Repositories, tag / 256, status, body))
+        WORKFLOWS_TAG => return .Some(.FormAnswered(.Workflows, tag / 256, status, body))
+        CHANGE_MADE_TAG => return .Some(.ChangeMade(status, body))
+        _ => {}
+    }
     .Some(.Answered(resource_of(tag)?, status, body))
 }
 
@@ -82,6 +110,18 @@ priv fn socket_event_of(code: i32, data: [u8]) -> Option<Event> {
     .Some(.Socket(std.bytes.load_u32_le(data, 0), event))
 }
 
+priv fn notices_of(data: [u8]) -> Option<Notices> {
+    if data.len() == 0 { return .None }
+    match data[0] { 0 => .Some(.Off), 1 => .Some(.On), 2 => .Some(.Blocked), 3 => .Some(.Delayed), _ => .None }
+}
+
+priv fn voice_event_of(code: i32, data: [u8]) -> Option<Event> {
+    if data.len() < 4 { return .None }
+    let number = std.bytes.load_u32_le(data, 0)
+    if code == VOICE_STARTED { return .Some(.VoiceStarted(number)) }
+    .Some(.VoiceSaid(number, std.text.from_utf8_lossy(data[4..data.len()])))
+}
+
 pub fn event_of(code: i32, data: [u8]) -> Option<Event> {
     match code {
         PAIRED => .Some(.Paired(std.text.from_utf8_lossy(data)))
@@ -92,6 +132,9 @@ pub fn event_of(code: i32, data: [u8]) -> Option<Event> {
         ANSWERED => answered_of(data)
         PAIR_FAILED => .Some(.PairFailed(std.text.from_utf8_lossy(data)))
         SOCKET_FRAME | SOCKET_CLOSED => socket_event_of(code, data)
+        NOTICES => .Some(.Notices(notices_of(data)?))
+        OPENED => .Some(.Opened(std.text.from_utf8_lossy(data)))
+        VOICE_STARTED | VOICE_SAID => voice_event_of(code, data)
         _ => .None
     }
 }
@@ -116,7 +159,30 @@ pub fn url_encoded(text: str) -> str {
 
 priv const HEX: str = "0123456789ABCDEF"
 
-/// A command as its number and its payload: JSON to pair, a resource tag and path to read.
+priv fn form_read(part: FormPart, number: u32, workspace: str) -> std.bytes.Bytes {
+    let (tag, path) = match part {
+        .Workspaces => (WORKSPACES_TAG, "/api/workspaces")
+        .Repositories => (REPOSITORIES_TAG, "/api/repos/recent?workspace=${url_encoded(workspace)}")
+        .Workflows => (WORKFLOWS_TAG, "/api/wizard?workspace=${url_encoded(workspace)}")
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_u32_le(number * 256 + tag)
+    out.push_str(path)
+    out
+}
+
+/// A tag, the seconds an answer may take, the length of the path, the path and the JSON body.
+priv fn post(tag: u32, seconds: u32, path: str, body: str) -> (u32, std.bytes.Bytes) {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_le(tag)
+    out.push_u32_le(seconds)
+    out.push_u32_le(path.len().to_u32())
+    out.push_str(path)
+    out.push_str(body)
+    (POST, out)
+}
+
+/// A command as its number and its payload: JSON to pair, a tag and path to read.
 pub fn encode(command: Command) -> (u32, std.bytes.Bytes) {
     let out = std.bytes.Bytes.new()
     match command {
@@ -141,13 +207,15 @@ pub fn encode(command: Command) -> (u32, std.bytes.Bytes) {
             out.push_str(std.json.encode(TerminalResize { kind: "resize", cols: grid.cols, rows: grid.rows }))
             (SEND_FRAME, out)
         }
-        .SendAnswers { change, body } => {
-            let path = "/api/changes/${url_encoded(change)}/questions/answers"
-            out.push_u32_le(ANSWERS_TAG)
-            out.push_u32_le(path.len().to_u32())
-            out.push_str(path)
-            out.push_str(body)
-            (POST, out)
+        .SendAnswers { change, body } => post(ANSWERS_TAG, ANSWER_SECONDS, "/api/changes/${url_encoded(change)}/questions/answers", body)
+        .SetNotices(on) => (SET_NOTICES, std.bytes.Bytes.from_vec([if on { 1 } else { 0 }]))
+        .ReadForm { part, number, workspace } => (READ, form_read(part, number, workspace))
+        .MakeChange(body) => post(CHANGE_MADE_TAG, MAKING_SECONDS, "/api/changes", body)
+        .Dictate(number) => {
+            out.push_u32_le(number)
+            (DICTATE, out)
         }
+        .StopDictating => (STOP_DICTATING, out)
+        .CancelDictating => (CANCEL_DICTATING, out)
     }
 }

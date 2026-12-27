@@ -1,0 +1,177 @@
+/// Making a change: a title and what should change, where, and who begins on it.
+namespace corvi
+
+/// What the form offers, read from the server.
+@derive(Copy, Eq, Show)
+pub enum FormPart { Workspaces, Repositories, Workflows }
+
+pub struct NewChange {
+    title: str = ""
+    /// What should change, in the user's words.
+    plan: str = ""
+    /// Numbers what is read for the form: an answer for another workspace than the chosen one is dropped.
+    number: u32 = 0
+    /// This server's own workspaces.
+    workspaces: Vec<Workspace> = []
+    workspace: str = ""
+    /// The repositories used lately in the workspace, and the paths of the chosen ones.
+    repositories: Vec<Repository> = []
+    chosen: Vec<str> = []
+    workflows: Vec<Workflow> = []
+    /// The chosen workflow's key; empty for none.
+    workflow: str = ""
+    /// Whether the repositories and the workflows are the chosen workspace's.
+    has_repositories: bool = false
+    has_workflows: bool = false
+    starts_agent: bool = true
+    sending: bool = false
+    problem: str = ""
+}
+
+/// What went wrong while a change was set up: the change is there, and its page says what is not.
+pub struct Setup {
+    change: str = ""
+    problems: Vec<str> = []
+}
+
+pub fn NewChange.is_ready(f: NewChange) -> bool { f.has_repositories && f.has_workflows }
+
+pub fn NewChange.has_chosen(f: NewChange, path: str) -> bool {
+    for one in f.chosen { if one == path { return true } }
+    false
+}
+
+/// Read what the form offers, from the workspaces on: they decide what else is asked.
+fn NewChange.load(mut f: NewChange, mut out: Vec<Command>) {
+    f.problem = ""
+    f.has_repositories = false
+    f.has_workflows = false
+    f.number += 1
+    out.push(.ReadForm { part: .Workspaces, number: f.number, workspace: "" })
+}
+
+priv fn NewChange.load_workspace(mut f: NewChange, mut out: Vec<Command>) {
+    f.has_repositories = false
+    f.has_workflows = false
+    f.number += 1
+    out.push(.ReadForm { part: .Repositories, number: f.number, workspace: f.workspace.clone() })
+    out.push(.ReadForm { part: .Workflows, number: f.number, workspace: f.workspace.clone() })
+}
+
+fn NewChange.choose_workspace(mut f: NewChange, id: str, mut out: Vec<Command>) {
+    if f.workspace == id { return }
+    f.workspace = id.clone()
+    f.repositories = []
+    f.chosen = []
+    f.workflows = []
+    f.workflow = ""
+    f.load_workspace(mut out)
+}
+
+fn NewChange.toggle(mut f: NewChange, path: str) {
+    let kept: Vec<str> = []
+    for one in f.chosen { if one != path { kept.push(one.clone()) } }
+    if kept.len() == f.chosen.len() { kept.push(path.clone()) }
+    f.chosen = move kept
+}
+
+fn NewChange.answered(mut f: NewChange, part: FormPart, number: u32, status: u32, body: str, mut out: Vec<Command>) {
+    if number != f.number { return }
+    if status != 200 {
+        f.problem = "What Corvi offers for a change could not be read. Go back and try again."
+        return
+    }
+    try { f.store(part, body, mut out)? } catch {
+        std.json.Bad { .. } => f.problem = "This Corvi answers in a way the app does not know. Update the app."
+    }
+}
+
+priv fn NewChange.store(mut f: NewChange, part: FormPart, body: str, mut out: Vec<Command>) fails { std.json.Bad } {
+    match part {
+        .Workspaces => {
+            let own: Vec<Workspace> = []
+            // Another server's workspaces are that server's to make changes in.
+            for w in std.json.decode<WorkspacesAnswer>(body)?.workspaces { if w.remote is .None { own.push(w.clone()) } }
+            f.workspaces = move own
+            for w in f.workspaces { if w.id == f.workspace { f.load_workspace(mut out); return } }
+            let first = if f.workspaces.is_empty() { "" } else { f.workspaces[0].id.clone() }
+            f.workspace = ""
+            if first.is_empty() { f.load_workspace(mut out) } else { f.choose_workspace(first, mut out) }
+        }
+        .Repositories => {
+            let known: Vec<Repository> = []
+            for r in std.json.decode<RepositoriesAnswer>(body)?.entries { if r.is_repo { known.push(r.clone()) } }
+            f.repositories = move known
+            let kept: Vec<str> = []
+            for r in f.repositories { if f.has_chosen(r.path) { kept.push(r.path.clone()) } }
+            f.chosen = move kept
+            f.has_repositories = true
+        }
+        .Workflows => {
+            let offer = std.json.decode<WorkflowsAnswer>(body)?
+            // Read again when the form is opened again, which keeps what was chosen, "None" included.
+            let is_kept = f.workflow.is_empty() && !f.workflows.is_empty()
+            for w in offer.workflows ?? [] { if w.key == f.workflow { is_kept = true } }
+            if !is_kept { f.workflow = offer.preselected() }
+            f.workflows = offer.workflows ?? []
+            f.has_workflows = true
+        }
+    }
+}
+
+/// The workspace's default, which its settings name by key or by id, as the desktop reads it.
+priv fn WorkflowsAnswer.preselected(a: WorkflowsAnswer) -> str {
+    let named = if a.default_workflow.starts_with("builtin:") { a.default_workflow[8..a.default_workflow.len()].clone() } else { a.default_workflow.clone() }
+    if named.is_empty() { return "" }
+    for w in a.workflows ?? [] { if w.key == named || w.id == named { return w.key.clone() } }
+    ""
+}
+
+/// The change as the server takes it: an idea, as the desktop's own form makes it. The title becomes the
+/// plan's heading, and the server makes the id from it.
+priv fn NewChange.request(f: NewChange) -> CreateRequest {
+    let title = f.title.trim()
+    let words = f.plan.trim()
+    let checkouts: Vec<Checkout> = []
+    for path in f.chosen { checkouts.push(Checkout { path: path.clone(), location: "new", branch: CheckoutBranch { kind: "change" } }) }
+    CreateRequest {
+        title: title.clone(), plan: if words.is_empty() { "# $title\n" } else { "# $title\n\n$words\n" }
+        state: "Ideation", workspace: f.workspace.clone(), checkouts, workflow: f.workflow.clone()
+        start_agent: if f.starts_agent && !f.workflow.is_empty() { .Some(true) } else { .None }
+    }
+}
+
+fn NewChange.send(mut f: NewChange, mut out: Vec<Command>) {
+    if f.sending { return }
+    if f.title.trim().is_empty() { f.problem = "Give the change a title."; return }
+    if !f.is_ready() {
+        if f.problem.is_empty() { f.problem = "Corvi is still telling what it offers. Try again in a moment." }
+        return
+    }
+    f.problem = ""
+    f.sending = true
+    out.push(.MakeChange(std.json.encode(f.request())))
+}
+
+/// The change was made, or was not. Sending it again could make it twice, so without an answer the form
+/// says to look first.
+fn Model.change_made(mut m: Model, status: u32, body: str, mut out: Vec<Command>) {
+    if !m.form.sending { return }
+    m.form.sending = false
+    m.read(.Changes, mut out)
+    if status == 0 {
+        m.form.problem = "No answer came. The change may have been made: look in the list before you try again."
+        return
+    }
+    if status < 200 || status >= 300 { m.form.problem = refusal(body, "Corvi did not make the change"); return }
+    let made = try { std.json.decode<Created>(body)? } catch {
+        std.json.Bad { .. } => { m.form.problem = "This Corvi answers in a way the app does not know. Update the app."; return }
+    }
+    let problems: Vec<str> = []
+    for p in made.provision { if !p.ok { problems.push("${p.integration}: ${if p.error.is_empty() { "failed" } else { p.error.clone() }}") } }
+    m.setup = Setup { change: made.change.id.clone(), problems }
+    let was_shown = m.screen is .NewChange
+    m.form = NewChange { number: m.form.number }
+    if m.find_change(made.change.id) is .None { m.changes.push(made.change.clone()) }
+    if was_shown { m.show_change(made.change.id) }
+}

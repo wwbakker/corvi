@@ -8,6 +8,7 @@
 import { makeBrowserApi, type BrowserApi } from "./browser.ts";
 import { makeChangesApi, type ChangesApi } from "./changes.ts";
 import { makeDashboardApi, type DashboardApi } from "./dashboard.ts";
+import { makeDeskApi, type DeskApi } from "./desk.ts";
 import { makeDevicesApi, type DevicesApi } from "./devices.ts";
 import { makeEventLogApi, type EventLogApi } from "./eventLog.ts";
 import { makeFeedbackApi, type FeedbackApi } from "./feedback.ts";
@@ -35,6 +36,7 @@ export interface CorviClient {
   readonly browser: BrowserApi;
   readonly changes: ChangesApi;
   readonly dashboard: DashboardApi;
+  readonly desk: DeskApi;
   readonly devices: DevicesApi;
   readonly eventLog: EventLogApi;
   readonly feedback: FeedbackApi;
@@ -66,6 +68,7 @@ export const makeCorviClient = (options: ClientOptions): CorviClient => {
     browser: makeBrowserApi(send),
     changes: makeChangesApi(send),
     dashboard: makeDashboardApi(send),
+    desk: makeDeskApi(send),
     devices: makeDevicesApi(send),
     eventLog: makeEventLogApi(send),
     feedback: makeFeedbackApi(send),

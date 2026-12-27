@@ -67,6 +67,8 @@ export type EventLogQuery = {
   readonly matches: (event: LoggedEventDto) => boolean;
   /** An earlier page's `older`. */
   readonly before?: EventCursor;
+  /** Only what happened later than this ISO time. */
+  readonly after?: string;
   readonly limit: number;
 };
 
@@ -80,14 +82,16 @@ export const parseCursor = (raw: string): EventCursor | undefined => {
 
 /** The newest events that match, newest first. Reads days back only until the page is full. */
 export const readEvents = async (directory: string, query: EventLogQuery): Promise<EventLogPageDto> => {
-  const { before, limit, matches } = query;
+  const { after, before, limit, matches } = query;
   const events: LoggedEventDto[] = [];
   let last: EventCursor | undefined;
   for (const day of await eventDays(directory)) {
     if (before !== undefined && day > before.day) continue;
+    // A file holds what was recorded that day, which never happened later.
+    if (after !== undefined && day < after.slice(0, 10)) break;
     for (const { line, event } of (await readDay(directory, day)).toReversed()) {
       if (before !== undefined && day === before.day && line >= before.line) continue;
-      if (!matches(event)) continue;
+      if ((after !== undefined && event.at <= after) || !matches(event)) continue;
       // One more than asked for: there is an older page.
       if (events.length === limit && last !== undefined) return { events, older: `${last.day}:${last.line}` };
       events.push(event);

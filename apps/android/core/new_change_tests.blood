@@ -1,0 +1,177 @@
+/// Making a change from the phone.
+namespace corvi
+
+priv fn form_open() -> Model {
+    let m = Model {}
+    let out: Vec<Command> = []
+    receive(mut m, .Paired("https://box.ts.net"), mut out)
+    receive(mut m, .Online, mut out)
+    receive(mut m, .Answered(.Changes, 200, "[]"), mut out)
+    press(mut m, .NewChange, mut out)
+    m
+}
+
+priv fn offered(mut m: Model, part: FormPart, body: str) -> Vec<Command> {
+    let out: Vec<Command> = []
+    let number = m.form.number
+    receive(mut m, .FormAnswered(part, number, 200, body.clone()), mut out)
+    out
+}
+
+/// A form with everything it offers.
+priv fn form_ready() -> Model {
+    let m = form_open()
+    let _ = offered(mut m, .Workspaces, WORKSPACES)
+    let _ = offered(mut m, .Repositories, REPOSITORIES)
+    let _ = offered(mut m, .Workflows, WORKFLOWS)
+    m
+}
+
+priv fn pressed(mut m: Model, msg: Msg) -> Vec<Command> {
+    let out: Vec<Command> = []
+    press(mut m, msg, mut out)
+    out
+}
+
+test "the form offers this server's workspaces, and the first one's repositories and workflows" {
+    let m = form_open()
+    assert m.screen is .NewChange
+    assert offered(mut m, .Workspaces, WORKSPACES) == [
+        Command.ReadForm { part: .Repositories, number: 2, workspace: "client" }
+        Command.ReadForm { part: .Workflows, number: 2, workspace: "client" }
+    ]
+    assert m.form.workspaces.len() == 2 && !m.form.is_ready()
+    let _ = offered(mut m, .Repositories, REPOSITORIES)
+    let _ = offered(mut m, .Workflows, WORKFLOWS)
+    assert m.form.is_ready()
+    assert m.form.repositories.len() == 2 && m.form.repositories[1].name == "api"
+    // The default is chosen, and no repository is.
+    assert m.form.workflow == "workspace:fix" && m.form.chosen.is_empty() && m.form.starts_agent
+}
+
+test "another workspace has other repositories and workflows, and a late answer for the first is dropped" {
+    let m = form_ready()
+    let _ = pressed(mut m, .ToggleRepository("/code/api"))
+    let before = m.form.number
+    assert pressed(mut m, .ChooseWorkspace("own")).len() == 2
+    assert m.form.chosen.is_empty() && m.form.workflow.is_empty() && !m.form.is_ready()
+    let out: Vec<Command> = []
+    receive(mut m, .FormAnswered(.Repositories, before, 200, REPOSITORIES), mut out)
+    assert m.form.repositories.is_empty()
+    assert pressed(mut m, .ChooseWorkspace("own")).is_empty()
+}
+
+test "opening the form again keeps the workflow that was chosen, also none" {
+    let m = form_ready()
+    for chosen in [m.form.workflows[1].key.clone(), ""] {
+        let _ = pressed(mut m, .ChooseWorkflow(chosen.clone()))
+        let _ = pressed(mut m, .Back)
+        let _ = pressed(mut m, .NewChange)
+        let _ = offered(mut m, .Workspaces, WORKSPACES)
+        let _ = offered(mut m, .Workflows, WORKFLOWS)
+        assert m.form.workflow == chosen && m.form.has_workflows
+    }
+}
+
+test "a change is sent as the contract says, once" {
+    let m = form_ready()
+    m.form.title = " Faster login "
+    m.form.plan = "It takes \"ages\".\n"
+    let _ = pressed(mut m, .ToggleRepository("/code/shop"))
+    let _ = pressed(mut m, .ToggleRepository("/code/api"))
+    let _ = pressed(mut m, .ToggleRepository("/code/shop"))
+    assert pressed(mut m, .MakeChange) == [Command.MakeChange("${NEW_CHANGE.trim()}")]
+    assert pressed(mut m, .MakeChange).is_empty()
+}
+
+test "an agent is started only on a workflow, and only when asked for" {
+    let m = form_ready()
+    m.form.title = "One"
+    let _ = pressed(mut m, .ToggleAgent)
+    assert pressed(mut m, .MakeChange)[0] is .MakeChange(body) && !body.contains("startAgent")
+    let none = form_ready()
+    none.form.title = "One"
+    let _ = pressed(mut none, .ChooseWorkflow(""))
+    assert pressed(mut none, .MakeChange)[0] is .MakeChange(sent) && !sent.contains("startAgent") && sent.contains("\"workflow\":\"\"")
+}
+
+test "a change needs a title, and what the server offers" {
+    let m = form_ready()
+    m.form.title = "  "
+    assert pressed(mut m, .MakeChange).is_empty() && m.form.problem == "Give the change a title."
+    let early = form_open()
+    early.form.title = "One"
+    assert pressed(mut early, .MakeChange).is_empty() && !early.form.problem.is_empty()
+}
+
+test "a change that was made opens, with what could not be set up" {
+    let m = form_ready()
+    m.form.title = "Faster login"
+    let _ = pressed(mut m, .MakeChange)
+    let out: Vec<Command> = []
+    receive(mut m, .ChangeMade(201, CREATED), mut out)
+    assert (m.screen is .Change) && m.open_change == "faster-login"
+    // The list has it before it was read again.
+    assert m.find_change("faster-login") is .Some(_)
+    assert out == [Command.Read(.Changes)]
+    assert m.setup.change == "faster-login" && m.setup.problems == ["agent: no harness is installed"]
+    assert m.form.title.is_empty()
+    let _ = pressed(mut m, .Back)
+    assert m.setup.problems.is_empty()
+}
+
+test "a change that was refused or got no answer keeps the form" {
+    let m = form_ready()
+    m.form.title = "Faster login"
+    let _ = pressed(mut m, .MakeChange)
+    let out: Vec<Command> = []
+    receive(mut m, .ChangeMade(409, "{\"error\":\"change already exists: faster-login\"}"), mut out)
+    assert m.form.problem == "Corvi did not make the change: change already exists: faster-login"
+    let _ = pressed(mut m, .MakeChange)
+    receive(mut m, .ChangeMade(0, ""), mut out)
+    assert (m.screen is .NewChange) && m.form.title == "Faster login" && m.form.problem.contains("look in the list")
+}
+
+test "a form left while its change is made does not pull the user back" {
+    let m = form_ready()
+    m.form.title = "Faster login"
+    let _ = pressed(mut m, .MakeChange)
+    let _ = pressed(mut m, .Back)
+    let out: Vec<Command> = []
+    receive(mut m, .ChangeMade(201, CREATED), mut out)
+    assert (m.screen is .Changes) && m.form.title.is_empty()
+}
+
+test "what was typed is there when the form is opened again, and what is offered is read again" {
+    let m = form_ready()
+    m.form.title = "Half"
+    let _ = pressed(mut m, .ToggleRepository("/code/api"))
+    let _ = pressed(mut m, .Back)
+    assert m.screen is .Changes
+    assert pressed(mut m, .NewChange).len() == 1
+    let _ = offered(mut m, .Workspaces, WORKSPACES)
+    let _ = offered(mut m, .Repositories, REPOSITORIES)
+    assert m.form.title == "Half" && m.form.has_chosen("/code/api")
+}
+
+test "a form that lost the connection reads what it offers when it is back" {
+    let m = form_open()
+    let out: Vec<Command> = []
+    receive(mut m, .FormAnswered(.Workspaces, m.form.number, 0, ""), mut out)
+    assert !m.form.problem.is_empty()
+    receive(mut m, .Online, mut out)
+    assert m.form.problem.is_empty() && (out[out.len() - 1] is .ReadForm { part: .Workspaces, .. })
+}
+
+test "the form's questions and the new change cross to the shell and back" {
+    let (read, asked) = encode(.ReadForm { part: .Repositories, number: 3, workspace: "a b" })
+    assert read == 2 && std.bytes.load_u32_le(asked.view_of(), 0) == 3 * 256 + 6
+    assert std.text.from_utf8_lossy(asked.view_of()[4..asked.len()]) == "/api/repos/recent?workspace=a%20b"
+    let data = std.bytes.Bytes.new()
+    data.push_u32_le(3 * 256 + 6)
+    data.push_u32_le(200)
+    assert event_of(6, data.view_of()) == Option.Some(Event.FormAnswered(.Repositories, 3, 200, ""))
+    let (number, sent) = encode(.MakeChange("{}"))
+    assert number == 11 && std.bytes.load_u32_le(sent.view_of(), 4) == 120
+    assert event_of(6, [8, 0, 0, 0, 201, 0, 0, 0]) == Option.Some(Event.ChangeMade(201, ""))
+}

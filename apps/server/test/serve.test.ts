@@ -85,6 +85,7 @@ test("the listener tells of every answer: its method, its path without the query
     undefined,
   ]);
   expect(requestLine({ method: "POST", pathname: "/api/terminals/status", status: 200 })).toBeUndefined();
+  expect(requestLine({ method: "POST", pathname: "/api/desk", status: 200 })).toBeUndefined();
 });
 
 test("every line of the server's output carries the time", () => {

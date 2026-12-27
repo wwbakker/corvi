@@ -30,7 +30,7 @@ import { endedEvent } from "../src/event-log/server/ended.ts";
 import { markState } from "../src/terminals/server/status.ts";
 import { agentStates, isQuiet } from "../src/power/rule.ts";
 import { stateDir } from "@corvi/configuration/node";
-import { watch } from "../src/capabilities/watch.ts";
+import { watch, type News } from "../src/capabilities/watch.ts";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
 import { TerminalSessions, terminalSessionsLayer } from "../src/change/lifecycle-layer.ts";
 import { budget, testTempDir, waitFor } from "./helpers.ts";
@@ -834,11 +834,9 @@ test("a run whose window closes with it is announced once, and only when it ende
   const early = await run("Early", "true");
   await waitFor("the early run to end", () => dead(early), budget(15_000));
 
-  const news: { event: string; data?: string }[] = [];
+  const news: News[] = [];
   const labels = (): string[] =>
-    news
-      .filter((entry) => entry.event === "notify")
-      .map((entry) => (JSON.parse(entry.data ?? "{}") as { label: string }).label);
+    news.flatMap((entry) => (entry.event === "notify" ? [entry.notice.label] : []));
   const looks = (): number => news.filter((entry) => entry.event === "windows").length;
   const watcher = Effect.runFork(watch((entry) => news.push(entry)));
   try {

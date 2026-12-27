@@ -1,0 +1,167 @@
+/// Dictation, and notifications.
+namespace corvi
+
+priv fn at_terminal() -> Model {
+    let m = Model {}
+    let out: Vec<Command> = []
+    receive(mut m, .Paired("https://box.ts.net"), mut out)
+    receive(mut m, .Online, mut out)
+    receive(mut m, .Answered(.Changes, 200, CHANGES), mut out)
+    receive(mut m, .Answered(.Questions, 200, QUESTIONS), mut out)
+    press(mut m, .OpenChange("new"), mut out)
+    press(mut m, .OpenTerminal("p1"), mut out)
+    m.laid_out(Grid { cols: 50, rows: 30 }, mut out)
+    receive(mut m, .Socket(1, .Screen("")), mut out)
+    m
+}
+
+priv fn does(mut m: Model, msg: Msg) -> Vec<Command> {
+    let out: Vec<Command> = []
+    press(mut m, msg, mut out)
+    out
+}
+
+priv fn hears(mut m: Model, move event: Event) -> Vec<Command> {
+    let out: Vec<Command> = []
+    receive(mut m, move event, mut out)
+    out
+}
+
+/// A model that is listening, for the terminal.
+priv fn listening() -> Model {
+    let m = at_terminal()
+    let _ = does(mut m, .Dictate(.Terminal))
+    let _ = hears(mut m, .VoiceStarted(1))
+    m
+}
+
+test "words show while they are spoken, and the text is handed over once" {
+    let m = at_terminal()
+    assert does(mut m, .Dictate(.Terminal)) == [Command.Dictate(1)]
+    assert m.voice.phase is .Starting
+    assert does(mut m, .Dictate(.Terminal)).is_empty()
+    let _ = hears(mut m, .VoiceStarted(1))
+    let _ = hears(mut m, .VoiceSaid(1, VOICE_PARTIAL))
+    assert (m.voice.phase is .Listening) && m.voice.words == "Fix the"
+    assert does(mut m, .StopDictating) == [Command.StopDictating]
+    // The live words go on until the last look at the whole of it.
+    assert (m.voice.phase is .Finishing) && m.voice.words == "Fix the" && m.take_heard() is .None
+    let _ = hears(mut m, .VoiceSaid(1, VOICE_DONE))
+    assert m.take_heard() == Option.Some((VoiceTarget.Terminal, "Fix the login."))
+    assert m.take_heard() is .None && (m.voice.phase is .Idle)
+}
+
+test "the longest recording ends by itself" {
+    let m = listening()
+    let _ = hears(mut m, .VoiceSaid(1, VOICE_DONE))
+    assert m.take_heard() is .Some(_)
+}
+
+test "a cancelled recording says nothing, also not when its text was on its way" {
+    let m = listening()
+    let _ = does(mut m, .StopDictating)
+    assert does(mut m, .CancelDictating) == [Command.CancelDictating]
+    let _ = hears(mut m, .VoiceSaid(1, VOICE_DONE))
+    assert m.take_heard() is .None && (m.voice.phase is .Idle)
+    // The next one is another: a late word of the first is not its.
+    assert does(mut m, .Dictate(.Terminal)) == [Command.Dictate(2)]
+    let _ = hears(mut m, .VoiceSaid(1, VOICE_DONE))
+    assert m.voice.phase is .Starting
+}
+
+test "stopping before anything was heard is cancelling" {
+    let m = at_terminal()
+    let _ = does(mut m, .Dictate(.Terminal))
+    assert does(mut m, .StopDictating) == [Command.CancelDictating]
+}
+
+test "what went wrong is said until it is put away or tried again" {
+    let m = listening()
+    let _ = hears(mut m, .VoiceSaid(1, VOICE_ERROR))
+    assert (m.voice.phase is .Failed) && m.voice.problem == "Another recording was started."
+    assert does(mut m, .CancelDictating).is_empty() && (m.voice.phase is .Idle)
+    let _ = does(mut m, .Dictate(.Terminal))
+    let _ = hears(mut m, .VoiceSaid(2, "{\"text\":\"\",\"done\":true}"))
+    assert m.voice.problem == "Nothing was heard."
+    assert does(mut m, .Dictate(.Terminal)) == [Command.Dictate(3)]
+    let _ = hears(mut m, .VoiceSaid(3, "nonsense"))
+    assert m.voice.phase is .Failed
+}
+
+test "leaving where the text would go cancels, whatever leaves it" {
+    let back = listening()
+    assert does(mut back, .Back) == [Command.Detach, Command.CancelDictating]
+    let ended = listening()
+    assert hears(mut ended, .Socket(1, .Ended)) == [Command.CancelDictating]
+    let taken = listening()
+    assert hears(mut taken, .Socket(1, .Detached)) == [Command.CancelDictating]
+    let notice = listening()
+    assert hears(mut notice, .Opened("old")) == [Command.Detach, Command.CancelDictating]
+    let revoked = listening()
+    assert hears(mut revoked, .Unpaired("")) == [Command.CancelDictating]
+    // A connection that is made again by itself is not left.
+    let blip = listening()
+    let out = hears(mut blip, .Socket(1, .Closed { missing: false }))
+    assert out.len() == 1 && (out[0] is .Attach { .. }) && (blip.voice.phase is .Listening)
+}
+
+test "an own answer is dictated only while it is written" {
+    let m = at_terminal()
+    let _ = does(mut m, .Back)
+    let _ = does(mut m, .WriteOwn(2))
+    let _ = does(mut m, .Dictate(.Own(2)))
+    let _ = hears(mut m, .VoiceStarted(1))
+    assert does(mut m, .Pick(2, "SQLite")) == [Command.CancelDictating]
+}
+
+test "a text goes in at the cursor, with room around it" {
+    assert with_words("", 0, 0, "One two.") == ("One two.", 8)
+    assert with_words("Fix it", 3, 3, "now") == ("Fix now it", 7)
+    assert with_words("Fix  it", 4, 4, "now") == ("Fix now it", 7)
+    assert with_words("Fix it", 6, 4, "that") == ("Fix that", 8)
+    assert with_words("Fix\n", 99, 99, "that") == ("Fix\nthat", 8)
+}
+
+test "a recording crosses to the shell and back" {
+    let (number, payload) = encode(.Dictate(7))
+    assert number == 15 && std.bytes.load_u32_le(payload.view_of(), 0) == 7
+    assert event_of(17, [7, 0, 0, 0]) == Option.Some(Event.VoiceStarted(7))
+    assert event_of(18, [7, 0, 0, 0, 123, 125]) == Option.Some(Event.VoiceSaid(7, "{}"))
+    assert event_of(18, [7]) is .None
+}
+
+test "a notification opens its change, also before the list was read" {
+    let m = Model {}
+    // The shell says that the phone is paired first; without a pairing there is nothing to open.
+    assert hears(mut m, .Opened("new")).is_empty() && (m.screen is .Starting)
+    let _ = hears(mut m, .Paired("https://box.ts.net"))
+    let _ = hears(mut m, .Opened("new"))
+    assert (m.screen is .Change) && m.open_change == "new" && m.viewing() == "new"
+    // Not in the list: unknown as long as the list is, and gone once that was read.
+    assert !m.is_settled()
+    let _ = hears(mut m, .Online)
+    assert !m.is_settled()
+    let _ = hears(mut m, .Answered(.Changes, 200, "[]"))
+    assert m.is_settled() && m.find_change("new") is .None
+}
+
+test "a notification about no change opens the list, and one about the open change leaves its page alone" {
+    let m = at_terminal()
+    let _ = does(mut m, .Back)
+    let _ = does(mut m, .Pick(2, "Postgres"))
+    let _ = hears(mut m, .Opened("new"))
+    assert (m.answers() ?? [])[0].label == "Postgres"
+    let _ = hears(mut m, .Opened(""))
+    assert (m.screen is .Changes) && m.viewing().is_empty()
+}
+
+test "notifications are the shell's to turn on: it knows what Android allows" {
+    let m = at_terminal()
+    assert m.notices is .Unknown
+    let _ = hears(mut m, event_of(15, [2]) ?? Event.Online)
+    assert m.notices is .Blocked
+    assert does(mut m, .TurnNotices(true)) == [Command.SetNotices(true)]
+    assert m.notices is .Blocked
+    assert event_of(15, [9]) is .None && event_of(15, []) is .None
+    assert event_of(16, std.bytes.of_str("new").view_of()) == Option.Some(Event.Opened("new"))
+}

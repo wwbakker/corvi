@@ -1,0 +1,122 @@
+/// Dictation: the phone records, the computer turns it into text. The words so far are shown while they
+/// are spoken; the text itself lands where it was asked for.
+namespace corvi
+
+/// Where the text goes.
+@derive(Copy, Eq, Show)
+pub enum VoiceTarget {
+    /// The cursor of the open terminal.
+    Terminal
+    /// The own answer to this question.
+    Own(u64)
+    NewTitle
+    NewPlan
+}
+
+@derive(Copy, Eq, Show)
+pub enum VoicePhase {
+    Idle
+    /// Asking for the microphone and the connection. Nothing is heard yet.
+    Starting
+    Listening
+    /// Recording is over, and the text is on its way.
+    Finishing
+    /// It went wrong; `problem` says how.
+    Failed
+}
+
+pub struct Voice {
+    phase: VoicePhase = .Idle
+    target: VoiceTarget = .Terminal
+    /// Numbers the recordings, so that a late word of an earlier one is dropped.
+    number: u32 = 0
+    /// What was said so far. It can still change.
+    words: str = ""
+    problem: str = ""
+    /// A finished text that was not put in its place yet.
+    heard: Option<str> = .None
+}
+
+/// Whether a recording is on, or its text still to come.
+pub fn Voice.is_active(v: Voice) -> bool {
+    (v.phase is .Starting) || (v.phase is .Listening) || (v.phase is .Finishing)
+}
+
+/// What comes of a recording: words so far, the text (`done`), or why there is none.
+@derive(std.Json)
+pub struct VoiceMessage {
+    @std.Json(omit_empty) text: str
+    @std.Json(omit_empty) done: Option<bool>
+    @std.Json(omit_empty) error: str
+}
+
+priv fn Voice.fail(mut v: Voice, problem: str) {
+    v.phase = .Failed
+    v.problem = problem.clone()
+}
+
+fn Voice.start(mut v: Voice, target: VoiceTarget, mut out: Vec<Command>) {
+    if v.is_active() { return }
+    v = Voice { phase: .Starting, target, number: v.number + 1 }
+    out.push(.Dictate(v.number))
+}
+
+/// The microphone is open and its sound reaches the computer.
+fn Voice.started(mut v: Voice, number: u32) {
+    if number == v.number && (v.phase is .Starting) { v.phase = .Listening }
+}
+
+fn Voice.stop(mut v: Voice, mut out: Vec<Command>) {
+    if v.phase is .Starting { v.cancel(mut out); return }
+    if !(v.phase is .Listening) { return }
+    v.phase = .Finishing
+    out.push(.StopDictating)
+}
+
+/// Forget the recording and what was wrong with it.
+fn Voice.cancel(mut v: Voice, mut out: Vec<Command>) {
+    if v.is_active() { out.push(.CancelDictating) }
+    v = Voice { number: v.number }
+}
+
+fn Voice.said(mut v: Voice, number: u32, body: str) {
+    if number != v.number || !v.is_active() { return }
+    let message = try { std.json.decode<VoiceMessage>(body)? } catch {
+        std.json.Bad { .. } => { v.fail("This Corvi answers in a way the app does not know. Update the app."); return }
+    }
+    if !message.error.is_empty() { v.fail(message.error); return }
+    if !(message.done ?? false) { v.words = message.text.clone(); return }
+    if message.text.is_empty() { v.fail("Nothing was heard."); return }
+    v = Voice { number: v.number, target: v.target, heard: .Some(message.text.clone()) }
+}
+
+/// Whether the place the text goes to is still there. It must not land in another one.
+fn Model.has_voice_target(m: Model) -> bool {
+    match m.voice.target {
+        .Terminal => (m.screen is .Terminal) && ((m.terminal.link is .Live) || m.is_joining())
+        .Own(question) => (m.screen is .Change) && m.writing == question && m.sending.is_empty()
+        .NewTitle | .NewPlan => (m.screen is .NewChange) && !m.form.sending
+    }
+}
+
+/// The finished text and where it goes, once.
+pub fn Model.take_heard(mut m: Model) -> Option<(VoiceTarget, str)> {
+    let text = std.mem.replace(mut m.voice.heard, .None)?
+    .Some((m.voice.target, text))
+}
+
+/// Put words in a field over its selection, with a space where they would touch other words. Offsets are
+/// the field's, which can be the wrong way around. What comes back is the new text and its cursor.
+pub fn with_words(text: str, anchor: u64, caret: u64, words: str) -> (str, u64) {
+    let start = std.num.min<u64>(std.num.min<u64>(anchor, caret), text.len())
+    let end = std.num.min<u64>(std.num.max<u64>(anchor, caret), text.len())
+    let out = text[0..start].clone()
+    if start > 0 && !is_space(text.byte(start - 1)) { out.push(" ") }
+    out.push(words)
+    let cursor = out.len()
+    if end < text.len() && !is_space(text.byte(end)) { out.push(" ") }
+    out.push(text[end..text.len()])
+    (out, cursor)
+}
+
+priv fn is_space(b: u8) -> bool { b == 32 || b == 10 || b == 9 }

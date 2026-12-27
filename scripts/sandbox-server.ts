@@ -9,6 +9,7 @@
  *   bun run sandbox:server --root ~/sb     # a root you keep (never removed) and can start again
  *   bun run sandbox:server --seed docs     # the default workspace starts with docs/'s files
  *   bun run sandbox:server --keep          # keep the fresh root after Ctrl+C
+ *   bun run sandbox:server --remote        # also for another device: a phone, or its emulator
  *   bun run sandbox:server --json          # one line for a script: {"url":"…","root":"…"}
  *   bun run sandbox:server --stop <root>   # stop the sandbox running on that root
  *
@@ -43,8 +44,11 @@
  */
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { type AddressInfo, createServer } from "node:net";
 import { join, resolve } from "node:path";
 import type { TerminalStatusDto, TerminalWindowDto } from "@corvi/contracts/api";
+import type { PairingCodeResponseDto } from "@corvi/contracts/devices";
+import type { SettingsView } from "@corvi/contracts/settings-view";
 import { followServerUrl, serverEnv } from "@corvi/test-support/server";
 import { pidAlive, testTempBase } from "@corvi/test-support/temp";
 import { HostClient } from "@corvi/terminal-host/node/host-client";
@@ -52,7 +56,7 @@ import { createChange } from "./create-change.ts";
 import { cleanupOnce, installSignalCleanup } from "./run-lifecycle.ts";
 
 const USAGE =
-  "usage: bun run sandbox:server [--port <n>] [--root <dir>] [--empty | --agents <state,…>] [--seed <dir>] [--keep] [--json]\n" +
+  "usage: bun run sandbox:server [--port <n>] [--root <dir>] [--empty | --agents <state,…>] [--seed <dir>] [--remote] [--keep] [--json]\n" +
   "       bun run sandbox:server --stop <root>\n" +
   "  --port   default: one the OS picks\n" +
   "  --root   a directory to keep and start again; default: a fresh one, removed on exit unless --keep\n" +
@@ -60,7 +64,8 @@ const USAGE =
   "  --agents a window on the seeded change per state: working, done, input (needs you)\n" +
   "  --seed   copy a folder's files into the default workspace before it starts (e.g. --seed docs);\n" +
   "           refused for a --root whose default workspace already has files\n" +
-  '  --json   print one line on stdout once it is up, {"url":"…","root":"…"}; the rest goes to stderr\n' +
+  "  --remote turn remote access on and print its address and a pairing code, for a phone or its emulator\n" +
+  '  --json   print one line on stdout once it is up, {"url":"…","root":"…"}, with --remote also "remote" and "code"; the rest goes to stderr\n' +
   "  --stop   stop the sandbox running on <root> (the root it printed), as Ctrl+C would; it exits 0";
 
 /** The change the seed creates: what `bun run shot`'s change pages show. */
@@ -98,6 +103,8 @@ type Args = {
   readonly keep: boolean;
   /** Print the URL and root as one JSON line on stdout, and everything else on stderr. */
   readonly json: boolean;
+  /** Take requests of paired devices too, on a port of its own. */
+  readonly remote: boolean;
   /** The agent windows to seed, in tab order; a state may be named more than once. */
   readonly agents: readonly AgentState[];
   /** A folder whose files go into the default workspace's configuration, which must have none yet:
@@ -122,6 +129,7 @@ const parseArgs = (
   let empty = false;
   let keep = false;
   let json = false;
+  let remote = false;
   let agents: readonly AgentState[] = [];
   let seedFrom: string | undefined;
   for (let index = 0; index < argv.length; index++) {
@@ -129,6 +137,7 @@ const parseArgs = (
     if (argument === "--empty") empty = true;
     else if (argument === "--keep") keep = true;
     else if (argument === "--json") json = true;
+    else if (argument === "--remote") remote = true;
     else if (
       argument === "--port" ||
       argument === "--root" ||
@@ -163,6 +172,7 @@ const parseArgs = (
     empty,
     keep,
     json,
+    remote,
     agents,
     ...(root === undefined ? {} : { root }),
     ...(seedFrom === undefined ? {} : { seed: seedFrom }),
@@ -262,6 +272,41 @@ const isSeeded = async (url: string): Promise<boolean> => {
   if (response.ok) return true;
   if (response.status === 404) return false;
   throw new Error(`looking for ${SEEDED} failed: ${response.status} ${await response.text()}`);
+};
+
+const freePort = (): Promise<number> =>
+  new Promise((resolve, reject) => {
+    const probe = createServer().once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+
+/** Turn remote access on, and make a pairing code. The settings are written as a whole, so what a kept
+ * root has stays in them. */
+const openRemote = async (url: string): Promise<{ readonly port: number; readonly code: string }> => {
+  const ask = async (path: string, method: string, body?: unknown): Promise<unknown> => {
+    const response = await fetch(`${url}${path}`, {
+      method,
+      ...(body === undefined
+        ? {}
+        : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    });
+    if (!response.ok)
+      throw new Error(`--remote failed: ${path}: ${response.status} ${await response.text()}`);
+    return response.json();
+  };
+  const port = await freePort();
+  const { file } = (await ask("/api/settings", "GET")) as SettingsView;
+  const { remoteAccessStatus } = (await ask("/api/settings", "PUT", {
+    ...file,
+    remoteAccess: { enabled: true, port },
+  })) as SettingsView;
+  // The settings are saved also when it cannot listen, as when another program just took the port.
+  if (!remoteAccessStatus.listening) throw new Error(`--remote failed: ${remoteAccessStatus.error}`);
+  const { code } = (await ask("/api/devices/pairing-codes", "POST", {})) as PairingCodeResponseDto;
+  return { port, code };
 };
 
 /** One change out of Ideation over a scratch repository with one commit, created through the API
@@ -427,15 +472,27 @@ const main = async (): Promise<void> => {
         ? "no change seeded (--empty)"
         : `change: ${SEEDED} (feature workflow, out of Ideation)`;
     await seedAgents(url, socket, args.agents);
+    const remote = args.remote ? await openRemote(url) : undefined;
 
     say(`
 sandbox:server: ${url}
   root:    ${root}${owned && !args.keep ? " (removed on exit)" : ""}
-  ${change}${args.agents.length === 0 ? "" : `\n  agents:  ${args.agents.join(", ")} (shells reported as agents)`}
+  ${change}${args.agents.length === 0 ? "" : `\n  agents:  ${args.agents.join(", ")} (shells reported as agents)`}${
+    remote === undefined
+      ? ""
+      : `\n  remote:  http://127.0.0.1:${remote.port}, from an Android emulator http://10.0.2.2:${remote.port}\n  pairing: ${remote.code} (soon out of date; another: curl -X POST ${url}/api/devices/pairing-codes -H 'content-type: application/json' -d '{}')`
+  }
   capture: CORVI_URL=${url} bun run shot [surface…] [--click <selector>]
   rebuild: bun run build:web --out ${dist} (after a page edit; a server edit needs a restart)
   stop:    Ctrl+C, or from elsewhere: bun run sandbox:server --stop ${root}`);
-    if (args.json) console.log(JSON.stringify({ url, root }));
+    if (args.json)
+      console.log(
+        JSON.stringify({
+          url,
+          root,
+          ...(remote === undefined ? {} : { remote: `http://127.0.0.1:${remote.port}`, code: remote.code }),
+        }),
+      );
 
     const code = await server.exited;
     server = undefined;

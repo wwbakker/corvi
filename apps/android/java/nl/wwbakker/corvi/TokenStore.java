@@ -17,6 +17,8 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
+import okhttp3.Request;
+
 /**
  * The server this phone is paired with. The device token opens every terminal on that computer, so it
  * is stored encrypted with a key that never leaves the phone's keystore.
@@ -29,6 +31,11 @@ final class TokenStore {
         Pairing(String address, String token) {
             this.address = address;
             this.token = token;
+        }
+
+        /** A request to the server, as this phone. */
+        Request.Builder request(String path) {
+            return new Request.Builder().url(address + path).header("Authorization", "Bearer " + token);
         }
     }
 

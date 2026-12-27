@@ -37,6 +37,7 @@ import { MenuIcon } from "./ui/icons.tsx";
 import { useContextMenu } from "./contextMenu.ts";
 import { setLinkClicks } from "../browser/client/links.ts";
 import { PageLinks } from "../browser/client/PageLinks.tsx";
+import { reportDesk } from "./desk.ts";
 import { guardFileDrops } from "./dropGuard.ts";
 import type { TerminalSlot } from "../terminalSlot.ts";
 import { TerminalSlotProvider } from "./terminalSlotContext.ts";
@@ -272,6 +273,11 @@ function App(): JSX.Element {
 
   // A file dropped beside the terminal is refused rather than opened by another program.
   useEffect(() => guardFileDrops(document), []);
+  useEffect(
+    // A report that does not arrive is made again at the next use.
+    () => reportDesk((report) => void apiClient.desk.report(report).catch(() => undefined)),
+    [],
+  );
 
   // Widening past the breakpoint puts the column back in the flow, so the drawer has nothing to
   // cover.

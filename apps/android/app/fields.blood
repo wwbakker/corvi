@@ -1,0 +1,136 @@
+/// The app's text fields, which Android's own editor edits. A field is named here, and in the screen
+/// that draws it.
+namespace corvi_android
+
+@derive(std.Eq)
+enum Field {
+    Address
+    Code
+    /// The own answer being written.
+    Own
+    /// A new change's title, and what should change.
+    Title
+    Plan
+}
+
+struct TextField {
+    field: Field
+    editor: ui.android.Editor
+}
+
+struct Fields {
+    all: Vec<TextField>
+}
+
+/// Room for a few lines. Android tells the height of what is written, which would make the field jump to
+/// one line at the first letter.
+priv const PLAN_HEIGHT: f32 = 100.0
+
+fn Fields.new() -> Fields {
+    let own = ui.android.Editor { keyboard: .Message, placeholder: "What should it do?", rgb: TEXT, hint_rgb: HINT, caret_rgb: .Some(ACCENT) }
+    let address = ui.android.Editor { keyboard: .Link, action: .Next, placeholder: "computer.tailnet.ts.net", ..own.clone() }
+    let code = ui.android.Editor { keyboard: .Plain, action: .Done, placeholder: "From the same page", ..own.clone() }
+    // Not Next: that is a Tab, which stops at the Speak button in between. `live.blood` moves on itself.
+    let title = ui.android.Editor { keyboard: .Text, action: .Go, placeholder: "In a few words", ..own.clone() }
+    let plan = ui.android.Editor { placeholder: "What the agent should know", height: PLAN_HEIGHT, max_height: 240.0, ..own.clone() }
+    Fields {
+        all: [
+            TextField { field: .Address, editor: move address },
+            TextField { field: .Code, editor: move code },
+            TextField { field: .Own, editor: move own },
+            TextField { field: .Title, editor: move title },
+            TextField { field: .Plan, editor: move plan },
+        ]
+    }
+}
+
+/// Where the screens draw it; none while there is nothing it would be for.
+fn Field.id(f: Field, m: corvi.Model) -> Option<ui.Id> {
+    let page = ui.key("page")
+    match f {
+        .Address => .Some(page.child("pair").child("form").child("address-group").child("address"))
+        .Code => .Some(page.child("pair").child("form").child("code-group").child("code"))
+        .Own => if m.writing == 0 { .None } else { .Some(page.child("change").child("content").child(question_key(m.writing)).child("own")) }
+        .Title => .Some(page.child("new-change").child("form").child("name"))
+        .Plan => .Some(page.child("new-change").child("form").child("plan"))
+    }
+}
+
+/// Its text, as the model has it.
+priv fn Field.text(f: Field, m: corvi.Model) -> str {
+    match f {
+        .Address => m.address_entry.clone()
+        .Code => m.code_entry.clone()
+        .Own => m.own_words()
+        .Title => m.form.title.clone()
+        .Plan => m.form.plan.clone()
+    }
+}
+
+priv fn Field.keep(f: Field, mut m: corvi.Model, text: str) {
+    match f {
+        .Address => { m.address_entry = text.clone() }
+        .Code => { m.code_entry = text.clone() }
+        .Own => m.write_own(text)
+        .Title => { m.form.title = text.clone() }
+        .Plan => { m.form.plan = text.clone() }
+    }
+}
+
+/// `Fields.new` lists every field, so the end of the list is never the answer.
+priv fn Fields.index(f: Fields, field: Field) -> u64 {
+    for i in 0..f.all.len() {
+        if f.all[i].field == field { return i }
+    }
+    f.all.len()
+}
+
+fn Fields.editor(f: Fields, field: Field) -> ui.android.Editor { f.all[f.index(field)].editor.clone() }
+
+/// The field with this id.
+fn Fields.at(f: Fields, id: ui.Id, m: corvi.Model) -> Option<Field> {
+    for one in f.all {
+        if one.field.id(m) is .Some(own) && own == id { return .Some(one.field) }
+    }
+    .None
+}
+
+/// Show what the model put in a field itself.
+fn Fields.follow(mut f: Fields, m: corvi.Model) {
+    for i in 0..f.all.len() {
+        let text = f.all[i].field.text(m)
+        if f.all[i].editor.value == text { continue }
+        let end = text.len()
+        f.all[i].editor.set(move text, end, end)
+    }
+}
+
+/// Take an edit from Android, for the model too. When the app changed the value meanwhile, what the user
+/// just typed wins: nothing but the user fills these fields in while they are on screen.
+fn Fields.edited(mut f: Fields, mut m: corvi.Model, ev: ui.engine.HostEvent, data: [u8]) -> bool {
+    for i in 0..f.all.len() {
+        let field = f.all[i].field
+        let .Some(id) = field.id(m) else { continue }
+        match f.all[i].editor.receive_checked(id, ev, data) {
+            .Ignored => continue
+            .Applied => {}
+            .Conflict { revision, value, selection } => {
+                let _ = revision
+                f.all[i].editor.set(move value, selection.anchor, selection.caret)
+            }
+        }
+        if field == .Plan && f.all[i].editor.height < PLAN_HEIGHT { f.all[i].editor.height = PLAN_HEIGHT }
+        field.keep(mut m, f.all[i].editor.value)
+        return true
+    }
+    false
+}
+
+/// Put words at the cursor of a field.
+fn Fields.insert(mut f: Fields, field: Field, words: str, mut m: corvi.Model) {
+    let i = f.index(field)
+    let at = f.all[i].editor.selection
+    let (text, caret) = corvi.with_words(f.all[i].editor.value, at.anchor, at.caret, words)
+    field.keep(mut m, text)
+    f.all[i].editor.set(move text, caret, caret)
+}

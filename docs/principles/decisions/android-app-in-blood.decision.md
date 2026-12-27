@@ -7,7 +7,8 @@ from:
     because: "The phone speaks the API the browser speaks, over the listener and device tokens that exist, so the server has no second way in."
 context: >
   Blood is a young language with its own UI toolkit for Android and a terminal pane that draws natively.
-  The app shows changes, terminals and questions; it is built from source and has no release.
+  The app shows changes, terminals and questions, makes changes, takes dictation and notifies; it is built
+  from source and has no release.
 reviewed: 2026-12-26
 ---
 

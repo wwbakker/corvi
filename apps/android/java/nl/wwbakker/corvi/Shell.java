@@ -1,5 +1,6 @@
 package nl.wwbakker.corvi;
 
+import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -24,7 +25,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.ProviderException;
 import java.util.Arrays;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 import javax.net.ssl.SSLException;
@@ -37,8 +37,6 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
-import okhttp3.WebSocket;
-import okhttp3.WebSocketListener;
 import okio.BufferedSource;
 import okio.ByteString;
 
@@ -50,12 +48,12 @@ import okio.ByteString;
  * {@code epoch} changes whenever the pairing does: what an earlier pairing's request brings is dropped.
  */
 final class Shell implements TerminalInput.Receiver {
+    /** The other events are `TerminalLink`'s and `Dictation`'s. */
     private static final int PAIRED = 1, UNPAIRED = 2, ONLINE = 3, OFFLINE = 4, NEWS = 5, ANSWERED = 6, PAIR_FAILED = 7,
-        SOCKET_FRAME = 9, SOCKET_CLOSED = 10, SOCKET_OUTPUT = 11, TYPED = 12, KEY = 13, PASTED = 14;
+        TYPED = 12, KEY = 13, PASTED = 14, NOTICES = 15, OPENED = 16;
     private static final int PAIR = 1, READ = 2, FORGET = 3, ATTACH = 4, DETACH = 5, SEND_FRAME = 6, SEND_INPUT = 7, KEYBOARD = 8,
-        COPY = 9, PASTE = 10, POST = 11, CONSUMED = 12;
-    /** How much terminal output may wait for the app. */
-    private static final int OUTPUT_AHEAD = 256 * 1024;
+        COPY = 9, PASTE = 10, POST = 11, CONSUMED = 12, VIEWING = 13, SET_NOTICES = 14, DICTATE = 15, STOP_DICTATING = 16,
+        CANCEL_DICTATING = 17;
 
     private static final MediaType JSON = MediaType.get("application/json");
     private static final long[] RETRY_MS = {500, 1000, 2000, 5000, 10_000};
@@ -92,14 +90,15 @@ final class Shell implements TerminalInput.Receiver {
     private final OkHttpClient sockets = client.newBuilder().pingInterval(10, TimeUnit.SECONDS).build();
 
     private TokenStore.Pairing pairing;
+    private Activity activity;
     private BloodView view;
     private TerminalInput input;
-    /** The terminal's socket and its number; 0 when there is none to be. */
-    private WebSocket socket;
-    private TerminalSocket listener;
-    private int socketNumber;
-    /** The attach that waits for its delay. */
-    private Runnable attaching;
+    /** The change on screen; empty when none is. */
+    private String viewing = "";
+    /** The change of a tapped notification, until the app can be told. */
+    private String toOpen;
+    private final TerminalLink terminal;
+    private final Dictation dictation;
     /** Whether the keyboard is the terminal's. */
     private boolean terminalHasKeys;
     private boolean visible;
@@ -113,9 +112,13 @@ final class Shell implements TerminalInput.Receiver {
         connectivity = context.getSystemService(ConnectivityManager.class);
         store = new TokenStore(context);
         pairing = store.read();
+        // A refusal of either socket is the server's, of this phone.
+        terminal = new TerminalLink(main, sockets, this::tellNumbered, this::refused);
+        dictation = new Dictation(context, main, sockets, this::tellNumbered, this::refused);
     }
 
-    void attach(BloodView attached, TerminalInput keyboard) {
+    void attach(Activity shown, BloodView attached, TerminalInput keyboard) {
+        activity = shown;
         view = attached;
         input = keyboard;
         terminalHasKeys = false;
@@ -129,14 +132,20 @@ final class Shell implements TerminalInput.Receiver {
         });
         if (pairing == null) tell(UNPAIRED, "");
         else tell(PAIRED, pairing.address);
+        tellNotices();
+        if (toOpen != null) tell(OPENED, toOpen);
+        toOpen = null;
         restart();
     }
 
     void detach(BloodView detached) {
         if (view != detached) return;
+        activity = null;
         view = null;
         input = null;
-        closeSocket();
+        viewing = "";
+        dictation.cancel();
+        terminal.close();
         restart();
     }
 
@@ -146,9 +155,10 @@ final class Shell implements TerminalInput.Receiver {
         visible = now;
         if (!now) {
             tell(OFFLINE, "");
-            int number = socketNumber;
-            closeSocket();
-            if (number != 0) tellClosed(number, false);
+            terminal.lose();
+            dictation.fail("The recording stopped, because the app was put away.");
+        } else {
+            if (!viewing.isEmpty()) Notice.clear(context, viewing);
         }
         restart();
     }
@@ -157,15 +167,20 @@ final class Shell implements TerminalInput.Receiver {
         if (command == PAIR) pair(new String(data, StandardCharsets.UTF_8));
         else if (command == READ) read(data);
         else if (command == FORGET) forget("");
-        else if (command == ATTACH) attachTerminal(data);
-        else if (command == DETACH) closeSocket();
-        else if (command == SEND_FRAME && socket != null) socket.send(new String(data, StandardCharsets.UTF_8));
-        else if (command == SEND_INPUT && socket != null) socket.send(ByteString.of(data));
+        else if (command == ATTACH) terminal.open(data, visible ? pairing : null);
+        else if (command == DETACH) terminal.close();
+        else if (command == SEND_FRAME) terminal.send(new String(data, StandardCharsets.UTF_8));
+        else if (command == SEND_INPUT) terminal.send(ByteString.of(data));
         else if (command == KEYBOARD) keyboard(data[0]);
         else if (command == COPY) copy(new String(data, StandardCharsets.UTF_8));
         else if (command == PASTE) paste();
         else if (command == POST) post(data);
-        else if (command == CONSUMED) consumed(data);
+        else if (command == CONSUMED) terminal.consumed(data);
+        else if (command == VIEWING) viewing(new String(data, StandardCharsets.UTF_8));
+        else if (command == SET_NOTICES) setNotices(data[0] == 1, true);
+        else if (command == DICTATE) dictation.begin(ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getInt(), activity, visible ? pairing : null);
+        else if (command == STOP_DICTATING) dictation.stop();
+        else if (command == CANCEL_DICTATING) dictation.cancel();
     }
 
     private void tell(int event, String text) {
@@ -174,6 +189,11 @@ final class Shell implements TerminalInput.Receiver {
 
     private void tell(int event, byte[] data) {
         if (view != null) view.postEvent(event, data);
+    }
+
+    /** Tell of one socket among those that came one after another: its number goes first. */
+    private void tellNumbered(int event, int number, byte[] data) {
+        tell(event, ByteBuffer.allocate(4 + data.length).order(ByteOrder.LITTLE_ENDIAN).putInt(number).put(data).array());
     }
 
     // Pairing.
@@ -228,47 +248,96 @@ final class Shell implements TerminalInput.Receiver {
         }
         epoch++;
         pairing = made;
+        NoticeService.forget(context);
         tell(PAIRED, made.address);
         restart();
+        setNotices(true, false);
     }
 
     private void forget(String reason) {
         epoch++;
         store.clear();
         pairing = null;
-        closeSocket();
+        terminal.close();
+        dictation.cancel();
         restart();
+        NoticeService.update(context);
+        Notice.clearAll(context);
         tell(UNPAIRED, reason);
     }
 
-    // Reading.
-
-    private Request.Builder request(String path) {
-        return new Request.Builder().url(pairing.address + path).header("Authorization", "Bearer " + pairing.token);
+    /** The server refused the token, of notifications, a terminal or a recording. */
+    void refused(TokenStore.Pairing asked) {
+        if (pairing != null && pairing.token.equals(asked.token)) forget(REVOKED);
     }
+
+    // Notifications.
+
+    /** Android may allow more or less than before: its settings and its questions are screens over this one.
+     * Only with the app in sight does it let the service be started. */
+    void tellNotices() {
+        if (visible) NoticeService.update(context);
+        tell(NOTICES, new byte[] {Notices.state(context)});
+    }
+
+    /** Android's settings are opened only for a user who `insists`, by the button for it. */
+    private void setNotices(boolean wanted, boolean insists) {
+        Notices.want(context, wanted);
+        tellNotices();
+        if (wanted && activity != null) Notices.ask(activity, insists);
+    }
+
+    /** Open the change of a notification that was tapped; empty for one about no change. */
+    void open(String change) {
+        if (view == null) toOpen = change;
+        else tell(OPENED, change);
+    }
+
+    private void viewing(String change) {
+        viewing = change;
+        if (visible && !change.isEmpty()) Notice.clear(context, change);
+    }
+
+    /** What the user is looking at needs no notification. */
+    boolean isShowing(String change) {
+        return visible && !change.isEmpty() && change.equals(viewing);
+    }
+
+    /** What the user answered to one of Android's questions. */
+    void answered(int request, boolean allowed) {
+        if (request == Notices.REQUEST) {
+            tellNotices();
+            // The next question, about sleep, only after a yes to this one.
+            if (allowed && activity != null) Notices.ask(activity, false);
+        } else if (request == Dictation.REQUEST) dictation.answered(allowed, visible ? pairing : null);
+    }
+
+    // Reading.
 
     /** The tag (a little-endian int) comes back in front of the answer, with the HTTP status after it. */
     private void read(byte[] data) {
         if (pairing == null) return;
         int tag = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getInt();
-        ask(tag, request(new String(data, 4, data.length - 4, StandardCharsets.UTF_8)).build());
+        ask(client, tag, pairing.request(new String(data, 4, data.length - 4, StandardCharsets.UTF_8)).build());
     }
 
-    /** The payload is the tag and the length of the path, as little-endian ints, the path and a JSON body. */
+    /** The payload is the tag, the seconds an answer may take and the length of the path, as little-endian
+     * ints, the path and a JSON body. */
     private void post(byte[] data) {
         if (pairing == null) return;
         ByteBuffer asked = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
         int tag = asked.getInt();
+        int seconds = asked.getInt();
         int length = asked.getInt();
-        String path = new String(data, 8, length, StandardCharsets.UTF_8);
-        RequestBody body = RequestBody.create(Arrays.copyOfRange(data, 8 + length, data.length), MediaType.get("application/json"));
-        ask(tag, request(path).post(body).build());
+        String path = new String(data, 12, length, StandardCharsets.UTF_8);
+        RequestBody body = RequestBody.create(Arrays.copyOfRange(data, 12 + length, data.length), JSON);
+        ask(client.newBuilder().readTimeout(seconds, TimeUnit.SECONDS).build(), tag, pairing.request(path).post(body).build());
     }
 
-    private void ask(int tag, Request request) {
+    private void ask(OkHttpClient by, int tag, Request request) {
         int asked = epoch;
         BloodView asker = view;
-        client.newCall(request).enqueue(new Callback() {
+        by.newCall(request).enqueue(new Callback() {
             @Override public void onFailure(Call call, IOException failure) {
                 main.post(() -> answer(asked, asker, tag, 0, new byte[0]));
             }
@@ -301,107 +370,6 @@ final class Shell implements TerminalInput.Receiver {
     }
 
     // The terminal.
-
-    /** The payload is the socket's number and a delay, as little-endian ints, then the path. */
-    private void attachTerminal(byte[] data) {
-        closeSocket();
-        ByteBuffer asked = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
-        int number = asked.getInt();
-        int delay = asked.getInt();
-        String path = new String(data, 8, data.length - 8, StandardCharsets.UTF_8);
-        if (!visible || pairing == null) {
-            tellClosed(number, false);
-            return;
-        }
-        socketNumber = number;
-        attaching = () -> {
-            attaching = null;
-            listener = new TerminalSocket(number);
-            socket = sockets.newWebSocket(request(path).build(), listener);
-        };
-        main.postDelayed(attaching, delay);
-    }
-
-    private void closeSocket() {
-        socketNumber = 0;
-        if (attaching != null) main.removeCallbacks(attaching);
-        attaching = null;
-        if (socket == null) return;
-        listener.closed = true;
-        socket.cancel();
-        // Its reader may be waiting for room that nobody will make any more.
-        listener.room.release(OUTPUT_AHEAD);
-        socket = null;
-        listener = null;
-    }
-
-    private void consumed(byte[] data) {
-        ByteBuffer said = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
-        if (said.getInt() == socketNumber && listener != null) listener.room.release(Math.min(said.getInt(), OUTPUT_AHEAD));
-    }
-
-    private void tellClosed(int number, boolean missing) {
-        tellSocket(SOCKET_CLOSED, number, new byte[] {(byte) (missing ? 1 : 0)});
-    }
-
-    private void tellSocket(int event, int number, byte[] data) {
-        tell(event, ByteBuffer.allocate(4 + data.length).order(ByteOrder.LITTLE_ENDIAN).putInt(number).put(data).array());
-    }
-
-    private final class TerminalSocket extends WebSocketListener {
-        private final int number;
-        /** Bytes that may still be handed to the app. Without room the reader waits, the connection fills
-         * up, and the server sees a page that cannot keep up. */
-        final Semaphore room = new Semaphore(OUTPUT_AHEAD);
-        /** Set before the last room is made, so that the reader does not wait again for what it still had. */
-        volatile boolean closed;
-
-        TerminalSocket(int number) {
-            this.number = number;
-        }
-
-        private void pass(int event, byte[] data) {
-            main.post(() -> {
-                if (listener == this) tellSocket(event, number, data);
-            });
-        }
-
-        private void over(boolean missing) {
-            main.post(() -> {
-                if (listener != this) return;
-                closeSocket();
-                tellClosed(number, missing);
-            });
-        }
-
-        @Override public void onMessage(WebSocket from, String text) { pass(SOCKET_FRAME, text.getBytes(StandardCharsets.UTF_8)); }
-
-        @Override public void onMessage(WebSocket from, ByteString bytes) {
-            if (closed) return;
-            room.acquireUninterruptibly(Math.min(bytes.size(), OUTPUT_AHEAD));
-            pass(SOCKET_OUTPUT, bytes.toByteArray());
-        }
-
-        @Override public void onClosing(WebSocket closing, int code, String reason) {
-            closing.close(1000, null);
-            over(false);
-        }
-
-        @Override public void onFailure(WebSocket failed, Throwable failure, Response response) {
-            int status = response == null ? 0 : response.code();
-            if (status == 401) {
-                main.post(() -> {
-                    if (listener == this) forget(REVOKED);
-                });
-                return;
-            }
-            main.post(() -> {
-                // One that was closed here fails too.
-                if (listener == this) Log.i("corvi", "the terminal's connection failed (" + status + ")", failure);
-            });
-            over(status == 404);
-        }
-    }
 
     /** 0 gives the focus back to the app, 1 takes keys for the terminal, 2 also shows the keyboard. */
     private void keyboard(byte mode) {
@@ -444,7 +412,7 @@ final class Shell implements TerminalInput.Receiver {
     }
 
     private void connect() {
-        Call call = client.newCall(request("/api/events").header("Accept", "text/event-stream").build());
+        Call call = client.newCall(pairing.request("/api/events").header("Accept", "text/event-stream").build());
         events = call;
         call.enqueue(new Callback() {
             @Override public void onFailure(Call failed, IOException failure) {

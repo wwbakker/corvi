@@ -60,6 +60,7 @@
     "shot:fake": "bun scripts/screens/shot-fake.ts",
     "shot:manual": "bun scripts/screens/shot-manual.ts",
     "sandbox:server": "bun scripts/sandbox-server.ts",
+    "voice:setup": "bun scripts/voice-setup.ts",
     "screens": "bun scripts/screens/screens.ts",
     "icons": "bun scripts/icons.ts",
     "fonts": "bun apps/web/src/node/fonts.ts",
