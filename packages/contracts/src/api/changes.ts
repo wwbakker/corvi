@@ -82,6 +82,9 @@ export const ChangeWireSchema = Schema.Struct({
   /** This change's checkouts, one spec per source repository. */
   checkouts: Schema.optional(Schema.mutable(Schema.Array(CheckoutSpecSchema))),
   workspace: Schema.optional(Schema.String),
+  /** The project it belongs to, by its id in the change's workspace. The project may since be archived
+   * or gone: that changes nothing about the change. */
+  project: Schema.optional(Schema.String),
   extensions: Schema.optional(Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown))),
   title: Schema.optional(Schema.String),
   titleEdited: Schema.optional(Schema.Boolean),

@@ -8,7 +8,7 @@ import { Effect, Schedule } from "effect";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import type { SessionInfo } from "@corvi/terminal-host/protocol";
 
-import { ownerOfKey, sessionOwnerKey } from "../../terminals/server/owner.ts";
+import { eventOwner, ownerOfKey, sessionOwnerKey } from "../../terminals/server/owner.ts";
 import { isClosedSession } from "../../terminals/server/window-env.ts";
 import { recordEvent, type EventToRecord } from "./record.ts";
 import { SCRIPT_METADATA, terminalName } from "./terminal-name.ts";
@@ -34,7 +34,7 @@ export const endedEvent = (session: SessionInfo): EventToRecord | undefined => {
     id: endedId(session),
     ...(session.exitedAt === undefined ? {} : { at: session.exitedAt }),
     kind: metadata[SCRIPT_METADATA] === undefined ? "terminal.ended" : "script.ended",
-    ...(owner.role === "change" ? { change: owner.changeId } : { workspace: owner.workspace }),
+    ...eventOwner(owner),
     window: metadata.window ?? session.id,
     title: `${terminalName(metadata)} ${howItEnded(session)}`,
   };

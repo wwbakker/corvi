@@ -89,7 +89,7 @@ export class Settings extends Context.Service<Settings, ResolvedDto>()("corvi/Se
 export class Bus extends Context.Service<
   Bus,
   {
-    announce(event: "changes" | "windows" | "power"): Effect.Effect<void>;
+    announce(event: "changes" | "windows" | "power" | "projects"): Effect.Effect<void>;
   }
 >()("corvi/Bus") {}
 

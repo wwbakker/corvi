@@ -1,52 +1,26 @@
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { TerminalStatusSchema, type HostStatusDto } from "@corvi/contracts/api";
-import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
-import { changeDir, currentDirOf, readChange } from "../change/server/index.ts";
-import type { Change } from "@corvi/changes/record";
-import type { EnvironmentPaneProvider } from "./server/windows.ts";
-import { NoTerminalWindowError, writeToPane } from "./server/windows.ts";
-import { userHarnessProfileLaunch } from "../harnesses/server/index.ts";
 import { BadRequestError, InternalError } from "@corvi/contracts/errors";
+import { projectWindowsKey } from "@corvi/contracts/projects";
+import type { Change } from "@corvi/changes/record";
+import { restartHostClient, terminalUnavailable } from "@corvi/terminals/node/host-connection";
+import { changeDir, currentDirOf, readChange } from "../change/server/index.ts";
+import { userHarnessProfileLaunch } from "../harnesses/server/index.ts";
 import { runRoute } from "../capabilities/effect/run.ts";
 import { messageOf } from "../capabilities/effect/support.ts";
-import { guard } from "../capabilities/web.ts";
+import { bodyAs, guard, json, withChange } from "../capabilities/web.ts";
+import { allWindows, projectWindows, storeAttachment, terminalSocketPath } from "./server/index.ts";
 import {
-  allWindows,
-  closePane,
-  closeWindow,
-  focusPane,
-  listWindows,
-  moveWindow,
-  newWindow,
-  newWindowHere,
-  renameWindow,
-  selectWindowById,
-  splitPane,
-  storeAttachment,
-  terminalSocketPath,
-} from "./server/index.ts";
-import { terminalUnavailable } from "@corvi/terminals/node/host-connection";
-import { openSession } from "./server/window-session.ts";
-import { type TerminalSocket, type TerminalSession } from "@corvi/terminals/node/terminal-socket";
+  actOnWindows,
+  attachTerminal,
+  ownerScreen,
+  ownerWindows,
+  WindowBody,
+  type TerminalPlace,
+} from "./server/owner-terminals.ts";
 import { applyStatus } from "./server/status.ts";
 import { hostStatus } from "./server/hostStatus.ts";
-import { restartHostClient } from "@corvi/terminals/node/host-connection";
-import { bodyAs, json, withChange } from "../capabilities/web.ts";
 import { changeOwner } from "./server/owner.ts";
-import { paneScreen, screenLinesOf } from "./server/pane-screen.ts";
-
-/** A window action: what to do, with the ids and (for a drag) the positions it needs. */
-const WindowBody = Schema.Struct({
-  action: Schema.String,
-  from: Schema.optional(Schema.Number),
-  to: Schema.optional(Schema.Number),
-  direction: Schema.optional(Schema.Literals(["right", "down"])),
-  window: Schema.optional(Schema.String),
-  pane: Schema.optional(Schema.String),
-  directory: Schema.optional(Schema.String),
-  /** A window's new name; an empty string clears it back to the default. */
-  title: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(WINDOW_TITLE_MAX)))),
-});
 
 /** The change's directory, or undefined when it cannot have a terminal: it does not exist, or
  * it has moved to the archive. The check lives here, where the change is read. */
@@ -75,68 +49,26 @@ const restartHostEffect = (): Effect.Effect<HostStatusDto, InternalError> =>
     catch: (error) => new InternalError({ message: messageOf(error) }),
   });
 
-/** A pane's harness is resolved lazily, inside the window registry's lock, and a failure never
- * blocks the plain shell: the pane opens without the environment (today's behavior), logs the
- * error, and is told in the pane before anything else runs. */
-const harnessPane = (
-  change: Change,
-): { readonly provider: EnvironmentPaneProvider; readonly warning: () => string | undefined } => {
-  let warning: string | undefined;
-  return {
-    provider: async () => {
-      const result = await Effect.runPromise(userHarnessProfileLaunch(change).pipe(Effect.result));
-      if (result._tag === "Success") return { env: result.success.env, harness: result.success.key };
-      warning = result.failure.message;
-      console.error(warning);
-      return { warning };
-    },
-    warning: () => warning,
-  };
-};
+/** Where a change's terminals open, and the environment its shells start with. */
+const placeOf = (change: Change): TerminalPlace => ({
+  owner: changeOwner(change.id),
+  directory: changeDir(change),
+  shell: userHarnessProfileLaunch(change),
+});
 
 export const terminalsRoutes = guard({
-  // The terminal's socket: one WebSocket per connection, attached to a host session the change
-  // already has. The session is resolved before the upgrade, so a failure — the wrong runtime, no
-  // host, no window — comes back as an HTTP answer the pane can show rather than a socket that
-  // opens and stays silent.
+  // The terminal's socket (`attachTerminal`).
   "/api/changes/:id/terminal/socket": async (req, srv) => {
     const id = decodeURIComponent(req.params.id);
     // A change with no terminal to attach to — unknown, or completed — answers before a socket is
     // started. Which window, if any, is the registry's answer below.
     if (!(await terminalDir(id))) return new Response("no terminal for this change", { status: 404 });
-    const query = new URL(req.url).searchParams;
-    // The page fits its terminal before connecting, so this is the size the shell was started at;
-    // a missing or malformed pair falls back to the classic 80x24.
-    const cols = Number(query.get("cols") ?? 80);
-    const rows = Number(query.get("rows") ?? 24);
-    // Which pane this socket is for: the page names a session id so it can attach to any pane,
-    // not only the window's active one. Absent means the active window's active pane.
-    const sessionId = query.get("session") ?? undefined;
-    let session: TerminalSession;
-    try {
-      // Attaching never creates a window: one the change does not have is a refusal, which the
-      // pane shows like any other failure.
-      session = await openSession(changeOwner(id), { cols: cols || 80, rows: rows || 24 }, sessionId);
-    } catch (e) {
-      // A change that exists with no window is a state, not a fault, and it answers like the
-      // missing terminal above. The page asks for a socket URL only when a window exists, so a
-      // race — the last window going as the pane mounts — is the one way here.
-      if (e instanceof NoTerminalWindowError) return json({ error: e.message }, 404);
-      // The client reads `{ error }` (packages/ui-corvi/src/app-root/api.ts); this is the one failure that never
-      // becomes a typed taxonomy error, so it is shaped here.
-      return json({ error: e instanceof Error ? e.message : String(e) }, 500);
-    }
-    const data: TerminalSocket = { session };
-    // The session is resolved before the handshake, so a malformed one leaves `handleUpgrade`
-    // without a callback: `onAbort` (fired when the raw socket closes first) is what kills it.
-    const options = { data: data as never, onAbort: () => session.kill() } as never;
-    if (srv.upgrade(req, options)) return undefined;
-    session.kill(); // the upgrade never happened: nothing else will close the pty
-    return new Response("upgrade failed", { status: 400 });
+    return attachTerminal(req, srv, changeOwner(id));
   },
 
   // Every change's terminals, in one call: the navigation column lists them all, and asking
-  // per change would be a read per change every few seconds.
+  // per change would be a read per change every few seconds. The projects' are in it too, each under
+  // its own key (`projectWindowsKey`).
   "/api/terminals": {
     // A failure is a failure, not an empty answer: the browser's window store keeps the last
     // known list and marks the source not fresh, which an empty 200 would hide. The plain
@@ -144,8 +76,17 @@ export const terminalsRoutes = guard({
     GET: () =>
       runRoute(
         Effect.map(
-          Effect.mapError(allWindows(), (failure) => new InternalError({ message: failure.message })),
-          json,
+          Effect.mapError(
+            Effect.all([allWindows(), projectWindows()]),
+            (failure) => new InternalError({ message: failure.message }),
+          ),
+          ([changes, projects]) =>
+            json({
+              ...changes,
+              ...Object.fromEntries(
+                projects.map((one) => [projectWindowsKey(one.workspace, one.project), one.windows]),
+              ),
+            }),
         ),
       ),
   },
@@ -203,24 +144,8 @@ export const terminalsRoutes = guard({
       ),
   },
 
-  // What one pane shows, as text: `?window=` names a window (its focused pane), `?pane=` one pane of
-  // a split window; neither means the active window. `?lines=` is how many rows above the screen to
-  // include. A read: an open page keeps its terminal.
   "/api/changes/:id/terminal/screen": {
-    GET: (req) =>
-      withChange(req.params.id, (c) =>
-        Effect.gen(function* () {
-          const lines = yield* screenLinesOf(req.url);
-          const query = new URL(req.url).searchParams;
-          const window = query.get("window");
-          const pane = query.get("pane");
-          if (window && pane) {
-            return yield* new BadRequestError({ message: "name a window or a pane, not both" });
-          }
-          const target = pane ? { pane } : window ? { window } : "active";
-          return json(yield* paneScreen(changeOwner(c.id), target, lines));
-        }),
-      ),
+    GET: (req) => withChange(req.params.id, (c) => ownerScreen(req, changeOwner(c.id))),
   },
 
   // A file dropped or pasted into the change's terminal: the raw bytes, named by `?name=`, stored
@@ -249,88 +174,13 @@ export const terminalsRoutes = guard({
       ),
   },
 
-  // The windows of the change's registry, and the three things you do to them. The registry is
-  // the source of truth for order and labels; an unreadable backing is reported as a failure so
-  // the caller can keep its last known list instead of reading it as an empty change.
+  // The change's windows, and what is done to them.
   "/api/changes/:id/terminal/windows": {
-    GET: (req) =>
-      withChange(req.params.id, (c) =>
-        Effect.map(
-          Effect.mapError(
-            listWindows(changeOwner(c.id)),
-            (failure) => new InternalError({ message: failure.message }),
-          ),
-          json,
-        ),
-      ),
+    GET: (req) => withChange(req.params.id, (c) => Effect.map(ownerWindows(changeOwner(c.id)), json)),
     POST: (req) =>
       withChange(req.params.id, (c) =>
         Effect.gen(function* () {
-          const body = yield* bodyAs(req, WindowBody);
-          const windowId = body.window;
-          // "New terminal here": where the active shell is now, or the change's own directory
-          // when the change has no window yet.
-          if (body.action === "new") {
-            const pane = harnessPane(c);
-            const created =
-              body.directory === undefined || body.directory === "current"
-                ? yield* newWindowHere(changeOwner(c.id), changeDir(c), pane.provider)
-                : body.directory === "change"
-                  ? yield* newWindow(changeOwner(c.id), changeDir(c), pane.provider)
-                  : yield* newWindow(changeOwner(c.id), body.directory, pane.provider, changeDir(c));
-            const warning = pane.warning();
-            if (warning !== undefined) {
-              yield* Effect.promise(() => writeToPane(created, warning));
-            }
-          } else if (body.action === "select") {
-            // A window is selected by its id, which is stable across a reorder; a position is not
-            // (an activated window leads the row), so there is no index form to send. A window
-            // that is gone is reported, not silently ignored.
-            if (windowId === undefined) {
-              return yield* new BadRequestError({ message: "select needs a window id" });
-            }
-            yield* selectWindowById(changeOwner(c.id), windowId).pipe(
-              Effect.mapError((failure) => new BadRequestError({ message: failure.message })),
-            );
-          } else if (body.action === "move") {
-            yield* moveWindow(changeOwner(c.id), body.from ?? 0, body.to ?? 0);
-          } else if (body.action === "rename") {
-            if (windowId === undefined) {
-              return yield* new BadRequestError({ message: "rename needs a window id" });
-            }
-            if (body.title === undefined) {
-              return yield* new BadRequestError({
-                message: "rename needs a title: send one, or an empty string to clear the name",
-              });
-            }
-            yield* renameWindow(changeOwner(c.id), windowId, body.title).pipe(
-              Effect.mapError((failure) => new BadRequestError({ message: failure.message })),
-            );
-          } else if (body.action === "split" && windowId !== undefined) {
-            const pane = harnessPane(c);
-            const created = yield* splitPane(
-              changeOwner(c.id),
-              windowId,
-              body.direction ?? "right",
-              pane.provider,
-            );
-            const warning = pane.warning();
-            if (warning !== undefined && created !== "") {
-              yield* Effect.promise(() => writeToPane(created, warning));
-            }
-          } else if (body.action === "close") {
-            if (windowId === undefined) {
-              return yield* new BadRequestError({ message: "close needs a window id" });
-            }
-            yield* closeWindow(changeOwner(c.id), windowId);
-          } else if (body.action === "close-pane" && windowId !== undefined && body.pane !== undefined) {
-            yield* closePane(changeOwner(c.id), windowId, body.pane);
-          } else if (body.action === "focus-pane" && windowId !== undefined && body.pane !== undefined) {
-            yield* focusPane(changeOwner(c.id), windowId, body.pane);
-          } else {
-            return yield* new BadRequestError({ message: `unknown window action: ${body.action}` });
-          }
-          return json(yield* listWindows(changeOwner(c.id)));
+          return json(yield* actOnWindows(placeOf(c), yield* bodyAs(req, WindowBody)));
         }),
       ),
   },

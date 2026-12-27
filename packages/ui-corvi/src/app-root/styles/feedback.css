@@ -513,6 +513,10 @@
   margin: 0;
 }
 
+.feedback-cover {
+  align-self: flex-start;
+}
+
 .feedback-orchestrator {
   display: flex;
   flex-direction: column;
@@ -565,6 +569,11 @@
   gap: 0.35rem;
 }
 
+.feedback-uncovered-tag {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
 .feedback-orchestrated-row {
   display: flex;
   align-items: center;
@@ -586,13 +595,6 @@
 .feedback-orchestrated-waiting {
   border-color: var(--warn);
   color: var(--warn);
-}
-
-/* The orchestrator's terminal: the pane sizes itself against the window for a change's page, so
-   here it is given the room that is left under the page's own rows. */
-.feedback-orchestrator-terminal .terminal {
-  height: calc(100vh - var(--titlebar-height) - 260px);
-  min-height: 320px;
 }
 
 /* `hidden` loses to the grid's own display, so it is said again. */

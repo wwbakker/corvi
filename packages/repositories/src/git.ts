@@ -117,6 +117,20 @@ export type IncomingCommit = {
   readonly subject: string;
 };
 
+/** The commit a checkout is at, as a line about it reads. */
+export type LatestCommit = {
+  readonly hash: string;
+  readonly subject: string;
+  /** When it was committed, as an ISO time. */
+  readonly at: string;
+};
+
+/** Who a commit is by. */
+export type CommitAuthor = {
+  readonly name: string;
+  readonly email: string;
+};
+
 /** The remote a clone has for the repository it was made from, when that repository has remotes
  * of its own (one with none is the clone's `origin`). */
 export const CLONE_SOURCE_REMOTE = "source";
@@ -148,6 +162,11 @@ export type WorktreeInfo = {
 export interface Interface {
   readonly repo: {
     readonly discover: (directory: AbsolutePath) => Effect.Effect<Repository | undefined, OperationError>;
+    /** The repository `directory` is the top of; absent for a directory further down in one. */
+    readonly discoverTop: (directory: AbsolutePath) => Effect.Effect<Repository | undefined, OperationError>;
+    /** Make `directory` a repository of its own, on the branch `main`, with nothing from the user's
+     * template folder (its hooks among them). The files in it are left as they are, uncommitted. */
+    readonly initialize: (directory: AbsolutePath) => Effect.Effect<void, OperationError>;
     /** Whether the repository has any remote (or the named one). */
     readonly hasRemote: (repository: Repository, remote?: string) => Effect.Effect<boolean, OperationError>;
     /** The remote's fetch URL, for building links back to it. Absent when the remote is not
@@ -160,6 +179,10 @@ export interface Interface {
   readonly history: {
     readonly branch: (repository: Repository) => Effect.Effect<string | undefined, OperationError>;
     readonly head: (repository: Repository) => Effect.Effect<string | undefined, OperationError>;
+    /** The commit HEAD is at; absent before the first one. */
+    readonly latestCommit: (
+      repository: Repository,
+    ) => Effect.Effect<LatestCommit | undefined, OperationError>;
     readonly branchExists: (repository: Repository, branch: string) => Effect.Effect<boolean, OperationError>;
     /** Resolve a local or remote branch selection without creating or switching anything. */
     readonly resolveExistingBranch: (
@@ -202,6 +225,9 @@ export interface Interface {
     readonly branchStatus: (repository: Repository) => Effect.Effect<BranchStatus, OperationError>;
     /** Every path that differs from HEAD, one entry per file (untracked directories expanded). */
     readonly changedPaths: (repository: Repository) => Effect.Effect<readonly ChangedPath[], OperationError>;
+    /** What git is in the middle of (a merge, a rebase, …) or holds its index's lock for, in a word;
+     * absent when it is in the middle of nothing. */
+    readonly inProgress: (repository: Repository) => Effect.Effect<string | undefined, OperationError>;
     /** Every file git would show someone browsing the checkout under `under` (a directory
      * relative to the worktree, "" for all of it): tracked files and untracked ones that are not
      * ignored, as worktree-relative paths, sorted. Ignored files and `.git` are never listed. */
@@ -246,6 +272,13 @@ export interface Interface {
     readonly paths: (
       repository: Repository,
       input: { readonly message: string; readonly paths: readonly string[] },
+    ) => Effect.Effect<string | undefined, OperationError>;
+    /** Add everything git does not ignore, deletions included, and commit it as `author`: unsigned
+     * and with no hook run, whatever the user's configuration says, so nobody has to be there for
+     * it. Answers the new commit's short hash. */
+    readonly everything: (
+      repository: Repository,
+      input: { readonly message: string; readonly author: CommitAuthor },
     ) => Effect.Effect<string | undefined, OperationError>;
   };
   readonly patch: {

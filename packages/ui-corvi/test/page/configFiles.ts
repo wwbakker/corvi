@@ -39,8 +39,8 @@ import { parseScriptFile } from "@corvi/scripts-and-prompts/script";
 import { parsePrincipleFile } from "@corvi/principles/model";
 import type { FakeHandler, FakeRequest } from "./server.ts";
 
-/** Where a file is: the shipped files, or a workspace by id. */
-export type FakePlace = "builtin" | { readonly workspace: string };
+/** Where a file is: the shipped files, a workspace by id, or a project's folder in one. */
+export type FakePlace = "builtin" | { readonly workspace: string; readonly project?: string };
 
 export type FakeConfigFiles = {
   /** Answers the file API and the configuration API; anything else is left to the fake. */
@@ -97,19 +97,27 @@ const shippedFiles = (): [string, string][] =>
   ].sort(([a], [b]) => a.localeCompare(b));
 
 const placeKey = (place: FakePlace): string =>
-  place === "builtin" ? "builtin" : `workspace:${place.workspace}`;
+  place === "builtin"
+    ? "builtin"
+    : place.project === undefined
+      ? `workspace:${place.workspace}`
+      : `project:${place.workspace}/${place.project}`;
 
 const placeOfRoot = (root: FileRootRef | undefined): FakePlace | undefined =>
   root?._tag === "builtin"
     ? "builtin"
     : root?._tag === "workspace"
       ? { workspace: root.workspace }
-      : undefined;
+      : root?._tag === "project"
+        ? { workspace: root.workspace, project: root.project }
+        : undefined;
 
 const placeOfQuery = (search: URLSearchParams): FakePlace | undefined => {
   const root = search.get("root");
   if (root === "builtin") return "builtin";
   const workspace = search.get("workspace");
+  const project = search.get("project");
+  if (root === "project" && workspace !== null && project !== null) return { workspace, project };
   return root === "workspace" && workspace !== null ? { workspace } : undefined;
 };
 

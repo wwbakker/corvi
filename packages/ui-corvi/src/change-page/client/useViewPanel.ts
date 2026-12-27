@@ -1,31 +1,20 @@
 /**
- * Which of a change's views shows on its page, and how it sits there: beside the terminal, over the
- * whole page, or not at all. Which view is open is the page's URL; this reads it, keeps what the
- * session remembers of it (`remember.ts`), and holds the panel's width and whether the view is
- * maximized. The rules themselves are `changeTabs.ts`.
+ * Which of the views of a change or a project shows on its page, and how it sits there: beside the
+ * terminal, over the whole page, or not at all. Which view is open is the page's URL; this reads it,
+ * keeps what the session remembers of it (`remember.ts`), and holds the panel's width and whether the
+ * view is maximized. The rules themselves are `changeTabs.ts`.
  */
 import { type RefObject, useEffect, useState } from "react";
 import type { Page } from "../../app-root/Sidebar.tsx";
 import { lastOpenedViewOf, maximizedOf, seeMaximized, seeView } from "../../app-root/remember.ts";
 import type { ResizeEdge } from "../../app-root/ui/ResizeEdge.tsx";
 import { usePanelWidth } from "./ChangePanel.tsx";
-import {
-  type ChangeNavItem,
-  type ChangeTabInfo,
-  changeNav,
-  NO_VIEW,
-  type PanelLayout,
-  panelLayout,
-  type ResolvedChangePage,
-  resolveChangePage,
-  toggledPage,
-} from "./changeTabs.ts";
+import { NO_VIEW, type PanelLayout, panelLayout, toggledPage, type ViewNavItem } from "./changeTabs.ts";
 
 export type ViewPanel = {
   /** The views the strip shows. */
-  readonly nav: readonly ChangeNavItem[];
-  /** The view that shows; `terminals` is none. */
-  readonly active: ResolvedChangePage;
+  readonly nav: readonly ViewNavItem[];
+  /** The view that shows, by its id; `terminals` is none. */
   readonly activeId: string;
   readonly activeTitle: string;
   readonly layout: PanelLayout;
@@ -48,25 +37,30 @@ export type ViewPanel = {
 };
 
 export const useViewPanel = ({
-  changeKey,
+  memoryKey,
   page,
-  tabs,
-  changeKnown,
-  finished,
+  nav,
+  resolve,
+  home,
+  known,
   nothingOpen,
   body,
   onOpenPage,
 }: {
-  /** The change's key in the session's memory. */
-  readonly changeKey: string;
+  /** Whose page this is, as the session's memory keys it. */
+  readonly memoryKey: string;
   /** The page the URL names. */
   readonly page: Page;
-  /** The extensions' tabs; undefined while unread. */
-  readonly tabs: readonly ChangeTabInfo[] | undefined;
-  /** Whether the change has been read, which is what says whether it is finished. */
-  readonly changeKnown: boolean;
-  readonly finished: boolean;
-  /** The change has no terminal window and no browser tab for a view to sit beside. */
+  /** The views there are, in the strip's order. */
+  readonly nav: readonly ViewNavItem[];
+  /** The view a page's id is: itself, or `home` for one nobody offers. */
+  readonly resolve: (page: Page) => string;
+  /** The view that stands in for one that is not there. */
+  readonly home: string;
+  /** Whether every view there is has been read: until then a page may resolve to `home` only because
+   * its own view is not known yet. */
+  readonly known: boolean;
+  /** There is no terminal window and no browser tab for a view to sit beside. */
   readonly nothingOpen: boolean;
   /** The row the terminal and the panel share. */
   readonly body: RefObject<HTMLElement | null>;
@@ -75,42 +69,37 @@ export const useViewPanel = ({
   // The view to come back to: opening a change lands where you left it — its Plan until there is a
   // memory. Remembered for the session and deliberately forgotten by a restart (remember.ts). No view
   // counts: coming back lands on the terminal alone, at the window that was active, which the server
-  // keeps per change. A page that reads as the plan only because the tabs or the change are still
-  // unread is not a view you opened: what is remembered stays until they say which it is.
-  const pagesKnown = tabs !== undefined && changeKnown;
+  // keeps. A page that reads as the home view only because the views are still unread is not a view
+  // you opened: what is remembered stays until they say which it is.
+  const shown = resolve(page);
   useEffect(() => {
-    const shown = resolveChangePage(page, tabs ?? [], { finished });
-    if (shown.kind === "plan" && page !== "plan" && !pagesKnown) return;
-    seeView(changeKey, shown.kind === "tab" ? shown.tab.id : shown.kind);
-  }, [changeKey, page, tabs, finished, pagesKnown]);
+    if (shown === home && page !== home && !known) return;
+    seeView(memoryKey, shown);
+  }, [memoryKey, page, shown, home, known]);
 
   // Maximized is kept from one view to the next, and over once the terminal is alone on the page,
   // whichever way it got there.
-  const [maximized, setMaximized] = useState(() => maximizedOf(changeKey));
+  const [maximized, setMaximized] = useState(() => maximizedOf(memoryKey));
   useEffect(() => {
     if (page === NO_VIEW) setMaximized(false);
   }, [page]);
-  useEffect(() => seeMaximized(changeKey, maximized), [changeKey, maximized]);
+  useEffect(() => seeMaximized(memoryKey, maximized), [memoryKey, maximized]);
 
-  const nav = changeNav(tabs ?? [], { finished });
   // With nothing open and no view either, the last one that was shows. The URL stays, so a first
   // terminal opened from there shows alone. A URL naming an id nobody offers — a tab that has gone, a
-  // typo — resolves to the plan, so the page still renders.
-  const shownPage = nothingOpen && page === NO_VIEW ? lastOpenedViewOf(changeKey) : page;
-  const active = resolveChangePage(shownPage, tabs ?? [], { finished });
-  const activeId = active.kind === "tab" ? active.tab.id : active.kind;
+  // typo — resolves to the home view, so the page still renders.
+  const activeId = nothingOpen && page === NO_VIEW ? resolve(lastOpenedViewOf(memoryKey, home)) : shown;
 
   const { edge, narrow } = usePanelWidth(body);
   // How the view would sit beside an open terminal, were it not maximized.
-  const ownLayout = panelLayout(active, nav, { narrow });
+  const ownLayout = panelLayout(activeId, nav, { narrow });
 
   return {
     nav,
-    active,
     activeId,
     activeTitle: nav.find((item) => item.id === activeId)?.title ?? "",
-    layout: panelLayout(active, nav, { narrow, maximized, nothingOpen }),
-    headed: panelLayout(active, nav) !== "full",
+    layout: panelLayout(activeId, nav, { narrow, maximized, nothingOpen }),
+    headed: panelLayout(activeId, nav) !== "full",
     edge,
     maximized,
     toggleMaximized: nothingOpen || ownLayout === "full" ? undefined : () => setMaximized(!maximized),

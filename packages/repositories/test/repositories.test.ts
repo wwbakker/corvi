@@ -55,12 +55,15 @@ const layerFor = (script: GitScript): Layer.Layer<Repositories> =>
       Layer.succeed(Git.Service, {
         repo: {
           discover: script.discover ?? absent,
+          discoverTop: () => Effect.die(new Error("discoverTop is not scripted")),
+          initialize: () => Effect.die(new Error("initialize is not scripted")),
           hasRemote: script.hasRemote ?? (() => Effect.succeed(false)),
           remoteUrl: script.remoteUrl ?? absent,
         },
         history: {
           branch: script.branch ?? absent,
           head: script.head ?? absent,
+          latestCommit: () => Effect.die(new Error("latestCommit is not scripted")),
           branchExists: script.branchExists ?? (() => Effect.succeed(false)),
           refExists: script.refExists ?? (() => Effect.succeed(false)),
           resolveExistingBranch:
@@ -77,13 +80,17 @@ const layerFor = (script: GitScript): Layer.Layer<Repositories> =>
         status: {
           workingTree: script.status ?? (() => Effect.succeed(clean)),
           changedPaths: script.changedPaths ?? (() => Effect.succeed([])),
+          inProgress: () => Effect.die(new Error("inProgress is not scripted")),
           branchStatus: () => Effect.die(new Error("branchStatus is not scripted")),
           listedFiles: () => Effect.die(new Error("listedFiles is not scripted")),
           ignoredPaths: () => Effect.die(new Error("ignoredPaths is not scripted")),
           unrecoverablePaths: () => Effect.die(new Error("unrecoverablePaths is not scripted")),
         },
         diff: { file: () => Effect.die(new Error("diff.file is not scripted")) },
-        commit: { paths: () => Effect.die(new Error("commit.paths is not scripted")) },
+        commit: {
+          paths: () => Effect.die(new Error("commit.paths is not scripted")),
+          everything: () => Effect.die(new Error("commit.everything is not scripted")),
+        },
         move: { path: () => Effect.die(new Error("move.path is not scripted")) },
         patch: {
           write: script.writePatch ?? (() => Effect.die(new Error("patch.write is not scripted"))),

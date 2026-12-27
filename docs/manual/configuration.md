@@ -375,18 +375,19 @@ default: a change starts
 without a workflow until you choose one.
 
 The [feedback orchestrator](interface.md#automated-pickup-and-the-orchestrator) has four settings
-(Settings › Ideation, global or per workspace; the Orchestrator tab edits the workspace's own):
+(Settings › Ideation, global or per workspace; the Feedback page's Orchestrator tab edits the
+workspace's own). A workspace's projects each have an orchestrator, and share them:
 
 - `orchestratorMaxActive`: how many changes of its workspace may have an agent working at the same
-  time: the ones it started, and the ones whose agent you started yourself. A whole number, 1 or
+  time: the ones an orchestrator started, and the ones whose agent you started yourself. A whole number, 1 or
   more, 3 by default.
-- `orchestratorMaxOpen`: how many of the changes it started may be open at once, working or waiting
+- `orchestratorMaxOpen`: how many of the changes the orchestrators started may be open at once, working or waiting
   for you. A change frees its place when it is completed or cancelled. A whole number, 1 or more; no
   limit by default.
 - `orchestratorCooldownSeconds`: how long a change keeps its slot after its agent stops working, so
   an answer you type straight away does not let another change start in between. A whole number, 0
   or more (0 frees the slot at once), 60 by default.
-- `orchestratorHarnessProfile`: the harness profile its own pane runs, by key
+- `orchestratorHarnessProfile`: the harness profile an orchestrator's own pane runs, by key
   (`workspace:claude-opus`).
   Empty: the default user harness profile.
 
@@ -546,8 +547,8 @@ in a folder's menu makes a folder of the name you type with a starting `SKILL.md
 
 Two skills of one name in one place are both marked, and neither is given to a pane. A repository's
 skill hides the workspace's of the same name, which is marked as hidden; a repository's skill
-reaches only the changes that have that repository's checkout. The orchestrator, which is no
-change's, gets the workspace's skills.
+reaches only the changes that have that repository's checkout. The panes of a project,
+its orchestrator's too, are no change's and get the workspace's skills.
 
 ### Importing skills
 
@@ -774,6 +775,7 @@ variable. Common variables include:
 | --- | --- |
 | `CORVI_CONFIG` | Config file path |
 | `CORVI_ROOT`, `CORVI_ARCHIVE_ROOT` | Change and archive locations |
+| `CORVI_PROJECTS` | Where [projects](interface.md#projects) are kept, `~/corvi/projects` unless set. Not a setting |
 | `CORVI_REPOSITORIES_DIRECTORY` | Repository browser start |
 | `CORVI_PORT` | Development/server port; the desktop chooses its own |
 | `CORVI_WORKTREE_COPY` | Worktree-copy names; empty disables copying |

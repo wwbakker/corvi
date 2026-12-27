@@ -9,7 +9,7 @@ import {
   type LoggedEventDto,
 } from "@corvi/contracts/event-log";
 
-import { done } from "./shared.ts";
+import { done, ownWorkspace } from "./shared.ts";
 import { operation } from "./types.ts";
 
 const isKind = Schema.is(EventKindSchema);
@@ -18,7 +18,7 @@ const line = (event: LoggedEventDto): string =>
   [
     event.at,
     event.kind,
-    event.change ?? "-",
+    event.change ?? event.project ?? "-",
     event.detail === undefined ? event.title : `${event.title}: ${event.detail}`,
   ]
     // One event is one line, whatever an agent wrote.
@@ -51,9 +51,10 @@ export const eventsList = operation({
       : undefined;
   },
   run: async ({ client, role }, { kind, limit, everything }) => {
+    const workspace = ownWorkspace(role);
     const page = await client.eventLog.list({
       ...(role.role === "change" && everything !== true ? { change: role.changeId } : {}),
-      ...(role.role === "orchestrator" && everything !== true ? { workspace: role.workspace } : {}),
+      ...(workspace !== undefined && everything !== true ? { workspace } : {}),
       ...(kind === undefined ? {} : { kinds: kind.filter(isKind) }),
       ...(limit === undefined ? {} : { limit }),
     });

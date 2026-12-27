@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChangeId } from "@corvi/contracts/changes";
-import type { CorviClient } from "@corvi/client";
+import type { CorviClient, TerminalsOf } from "@corvi/client";
+import { projectOfWindowsKey } from "@corvi/contracts/projects";
 import type { RemoteAvailabilityReasonDto, RemoteAvailabilityStatusDto } from "@corvi/contracts/availability";
 import type { Change } from "./api.ts";
 import {
@@ -17,6 +18,10 @@ import { gateFailureOf, statusOf, type OwnerAvailability } from "./sources/sourc
 import { useServerEvent } from "./events.ts";
 import type { TerminalWindow } from "../domain/terminal.ts";
 import { makeWindowsStore, type SourceWindows } from "./sources/windowState.ts";
+
+/** Whose terminals a key of the window lists names: a project's (`projectWindowsKey`), or a change's,
+ * whose key is its id. */
+const terminalsOf = (key: string): TerminalsOf => projectOfWindowsKey(key) ?? ChangeId.make(key);
 
 /** The flat map the navigation column, the tab strip and the change page read: every source's
  * windows keyed by `changeKey(source, id)`, because two servers can mint the same change id. */
@@ -51,7 +56,8 @@ const flattenErrors = (
 };
 
 /**
- * Every change's terminal windows, and the things you do to them.
+ * Every change's terminal windows and every project's (under `projectWindowsKey`), and the things
+ * you do to them.
  *
  * One request per source for all of them, because the navigation column lists the terminals of
  * every change at once — and no poller at all: each server watches its windows and says when they
@@ -94,7 +100,7 @@ export function useWindows(): {
         act: (sourceId: string, generation: string, changeId: string, action) =>
           owner
             .clientForGeneration(sourceId, generation)
-            .terminals.windowAction(ChangeId.make(changeId), action),
+            .terminals.windowAction(terminalsOf(changeId), action),
       }),
     [owner],
   );
@@ -167,7 +173,7 @@ type TerminalUrlResult = {
 };
 
 /**
- * Where the change you are looking at opens its terminal socket.
+ * Where the change or the project you are looking at opens its terminal socket.
  *
  * Asked for only when a terminal is actually opened: the URL is the owning server's, and asking
  * on arrival is a request for every change you so much as looked at, which is not what opening a
@@ -200,7 +206,7 @@ export function useTerminal(
     setResult(null);
     owner
       .clientFor(source)
-      .terminals.url(ChangeId.make(id), { signal: controller.signal })
+      .terminals.url(terminalsOf(id), { signal: controller.signal })
       // The remote answers a path relative to its own origin; the page reaches it through the
       // owning source's gateway prefix, so the socket stays same-origin.
       .then((r) => {

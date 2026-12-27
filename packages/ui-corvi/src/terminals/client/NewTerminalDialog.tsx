@@ -1,6 +1,7 @@
 /** The new-terminal dialog: shell or harness, in a chosen directory, or a web page as a browser tab,
  * opened by the "+" tab or the leader's positional key. 1/Enter starts a shell; 2 starts a harness;
- * 3 picks a web page and its address; the dialog owns its keys while it is open. A harness can also resume one of the sessions an agent ran in the change,
+ * 3 picks a web page and its address; the dialog owns its keys while it is open. A project's terminals
+ * have no browser tabs, so there the page is not offered. A harness can also resume one of the sessions an agent ran in the change or the project,
  * picked from the list below the form: it opens where the session ran, with a profile of its own
  * program. A session that is already open in a window is switched to instead of opened twice. */
 import { type JSX, useEffect, useRef, useState } from "react";
@@ -10,10 +11,10 @@ import { flushSync } from "react-dom";
  * keys it answers to; the "+" tab is a control you already pressed, and a key hint there is a
  * second set of instructions for a choice the pointer is making. */
 export type NewTerminalOpener = "keyboard" | "pointer";
-import { ChangeId } from "@corvi/contracts/changes";
-import type { Change } from "../../app-root/api.ts";
+import type { ChangeId } from "@corvi/contracts/changes";
+import { projectWindowsKey } from "@corvi/contracts/projects";
 import type { TerminalWindow } from "../../domain/terminal.ts";
-import type { CorviClient } from "@corvi/client";
+import type { CorviClient, TerminalsOf } from "@corvi/client";
 import type { HarnessSessionDto } from "@corvi/contracts/transcripts";
 import { completeBrowserUrl, type BrowserTabDto } from "@corvi/contracts/browser";
 import { ago } from "../../domain/time.ts";
@@ -32,6 +33,13 @@ type Kind = "shell" | "harness" | "web";
 /** The choices in the order the arrows walk them and the digits number them. */
 const KINDS: readonly Kind[] = ["shell", "harness", "web"];
 
+/** What the dialog calls the owner's own things: its directory, and the harness profile a window starts
+ * with when none is named. */
+const WORDS = {
+  change: { noun: "change", root: "Change root", fallback: "Change default" },
+  project: { noun: "project", root: "Project folder", fallback: "Workspace default" },
+} as const;
+
 const kindOf = (stored: string | null | undefined): Kind =>
   stored === "harness" || stored === "web" ? stored : "shell";
 
@@ -43,7 +51,7 @@ const LAST_URL = "corvi:new-terminal-url";
 export function NewTerminalDialog({
   open,
   opener,
-  change,
+  of,
   client,
   windows,
   currentDirectory,
@@ -54,9 +62,10 @@ export function NewTerminalDialog({
   open: boolean;
   /** How it was opened: with the keys showing, or with the pointer. */
   opener: NewTerminalOpener;
-  change: Change;
+  /** Whose terminals: a change's, by its id, or a project's. */
+  of: TerminalsOf;
   client: CorviClient;
-  /** The change's windows as they are now: which sessions are already open in one. */
+  /** Its windows as they are now: which sessions are already open in one. */
   windows: readonly TerminalWindow[];
   /** Where the active pane's shell is now, the dialog's default directory. */
   currentDirectory?: string;
@@ -66,13 +75,21 @@ export function NewTerminalDialog({
    * carries it beside the new pane's id. */
   onCreated: (windows: readonly TerminalWindow[]) => void | Promise<void>;
   /** A web page was opened as a browser tab: the tab, and the change's tabs with it. */
-  onBrowserOpened: (tab: BrowserTabDto, tabs: readonly BrowserTabDto[]) => void | Promise<void>;
+  onBrowserOpened?: (tab: BrowserTabDto, tabs: readonly BrowserTabDto[]) => void | Promise<void>;
 }): JSX.Element {
   // The chips are the leader's promise kept: they are in the dialog because a modal one lives in
   // the browser's top layer, where the leader's own overlay cannot be drawn.
   const keysShown = opener === "keyboard";
+  const change: ChangeId | undefined = typeof of === "string" ? of : undefined;
+  const words = change === undefined ? WORDS.project : WORDS.change;
+  const kinds = change === undefined ? KINDS.filter((one) => one !== "web") : KINDS;
+  // Whose terminals as one string: a project is named by an object, a new one at each render.
+  const ofKey = typeof of === "string" ? of : projectWindowsKey(of.workspace, of.project);
   const dialog = useRef<HTMLDialogElement>(null);
-  const [kind, setKind] = useState<Kind>(() => kindOf(getPref(LAST_KIND)));
+  const [kind, setKind] = useState<Kind>(() => {
+    const last = kindOf(getPref(LAST_KIND));
+    return kinds.includes(last) ? last : "shell";
+  });
   const [address, setAddress] = useState(() => getPref(LAST_URL) ?? "");
   const addressRef = useRef<HTMLInputElement>(null);
   const [directory, setDirectory] = useState(() => getPref(LAST_DIR) ?? "current");
@@ -109,20 +126,19 @@ export function NewTerminalDialog({
     setResume(null);
     setSessions(undefined);
     client.harnessProfiles
-      .sessions(ChangeId.make(change.id), { signal: looking.signal })
+      .sessions(of, { signal: looking.signal })
       .then((found) => !looking.signal.aborted && setSessions(found))
       .catch(() => !looking.signal.aborted && setSessions(null));
     return () => looking.abort();
-  }, [open, change.id, client]);
+  }, [open, ofKey, client]);
 
   useEffect(() => {
     if (!open) return;
-    const changeId = ChangeId.make(change.id);
     // Restore only after both lists are in hand: a stored checkout is valid only if the checkout
     // list knows it, and a stored "Change default" (empty key) is a real remembered choice.
     Promise.all([
-      client.changes.checkouts(changeId).catch(() => []),
-      client.harnessProfiles.summaries(changeId).catch((error: Error) => {
+      change === undefined ? [] : client.changes.checkouts(change).catch(() => []),
+      client.harnessProfiles.summaries(of).catch((error: Error) => {
         setError(error.message);
         return null;
       }),
@@ -159,7 +175,7 @@ export function NewTerminalDialog({
         setHarness(fallback);
       }
     });
-  }, [open, change.id, client]);
+  }, [open, ofKey, client]);
 
   /** The harness a key runs ("" is the change default), when it can run at all. */
   const harnessOf = (key: string): string | undefined => {
@@ -227,7 +243,7 @@ export function NewTerminalDialog({
     setBusy(true);
     setError(null);
     try {
-      const after = await client.terminals.windowAction(ChangeId.make(change.id), {
+      const after = await client.terminals.windowAction(of, {
         action: "focus-pane",
         window: open.window.id,
         pane: open.pane,
@@ -292,13 +308,13 @@ export function NewTerminalDialog({
       const target = directory === "current" ? "current" : directory === "" ? "change" : directory;
       const created =
         wanted === "shell"
-          ? await client.terminals.windowAction(ChangeId.make(change.id), {
+          ? await client.terminals.windowAction(of, {
               action: "new",
               directory: target,
             })
           : (
               await client.harnessProfiles.openWindow(
-                ChangeId.make(change.id),
+                of,
                 resuming === null
                   ? { harnessProfile: chosen === "" ? userDefault : chosen, directory: target }
                   : {
@@ -321,6 +337,7 @@ export function NewTerminalDialog({
 
   /** Open the typed address as a browser tab of the change. */
   const openPage = async (): Promise<void> => {
+    if (change === undefined) return;
     const completed = completeBrowserUrl(address);
     if (!completed.ok) {
       setError(completed.reason);
@@ -332,8 +349,8 @@ export function NewTerminalDialog({
     setPref(LAST_KIND, "web");
     setPref(LAST_URL, completed.url);
     try {
-      const opened = await client.browser.open(ChangeId.make(change.id), completed.url);
-      await onBrowserOpened(opened.tab, opened.tabs);
+      const opened = await client.browser.open(change, completed.url);
+      await onBrowserOpened?.(opened.tab, opened.tabs);
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -400,14 +417,14 @@ export function NewTerminalDialog({
         } else if (event.key === "2") {
           event.preventDefault();
           void start("harness");
-        } else if (event.key === "3") {
+        } else if (event.key === "3" && kinds.includes("web")) {
           // A page needs its address first: the digit picks it and hands the field the keyboard.
           event.preventDefault();
           choose("web");
         } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
-          const step = event.key === "ArrowDown" ? 1 : KINDS.length - 1;
-          const next = KINDS[(KINDS.indexOf(kind) + step) % KINDS.length] ?? "shell";
+          const step = event.key === "ArrowDown" ? 1 : kinds.length - 1;
+          const next = kinds[(kinds.indexOf(kind) + step) % kinds.length] ?? "shell";
           choose(next);
         } else if (event.key === "Enter") {
           event.preventDefault();
@@ -433,7 +450,7 @@ export function NewTerminalDialog({
         >
           {keysShown && <kbd>1</kbd>}
           <strong>Shell</strong>
-          <span className="hint">a shell with the change&apos;s user harness profile</span>
+          <span className="hint">a shell with the {words.noun}&apos;s user harness profile</span>
         </button>
         <button
           type="button"
@@ -449,17 +466,19 @@ export function NewTerminalDialog({
             start the program with a harness profile, in a new window named after it
           </span>
         </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={kind === "web"}
-          className={kind === "web" ? "choice current" : "choice"}
-          onClick={() => choose("web")}
-        >
-          {keysShown && <kbd>3</kbd>}
-          <strong>Web page</strong>
-          <span className="hint">a page shown as a tab of the change, such as its dev server</span>
-        </button>
+        {kinds.includes("web") && (
+          <button
+            type="button"
+            role="radio"
+            aria-checked={kind === "web"}
+            className={kind === "web" ? "choice current" : "choice"}
+            onClick={() => choose("web")}
+          >
+            {keysShown && <kbd>3</kbd>}
+            <strong>Web page</strong>
+            <span className="hint">a page shown as a tab of the change, such as its dev server</span>
+          </button>
+        )}
       </div>
       {kind === "web" ? (
         <div className="form">
@@ -492,7 +511,7 @@ export function NewTerminalDialog({
                 <option value="current">
                   Current pane{currentDirectory === undefined ? "" : ` (${currentDirectory})`}
                 </option>
-                <option value="change">Change root</option>
+                <option value="change">{words.root}</option>
                 {directories.map((entry) => (
                   <option key={entry.path} value={entry.path}>
                     {entry.label}
@@ -509,7 +528,7 @@ export function NewTerminalDialog({
                 onChange={(event) => setHarness(event.target.value)}
               >
                 <option value="" disabled={resume !== null && harnessOf("") !== resume.harness}>
-                  {userDefault === "" ? "Change default" : `Change default (${userDefault})`}
+                  {userDefault === "" ? words.fallback : `${words.fallback} (${userDefault})`}
                 </option>
                 {harnesses.map((entry) => (
                   <option
@@ -575,7 +594,7 @@ export function NewTerminalDialog({
               {sessions === undefined && <span className="hint session-note">Looking for sessions…</span>}
               {sessions === null && <span className="hint session-note">Sessions could not be read.</span>}
               {sessions !== undefined && sessions !== null && sessions.length === 0 && (
-                <span className="hint session-note">No sessions in this change yet.</span>
+                <span className="hint session-note">No sessions in this {words.noun} yet.</span>
               )}
             </div>
           </div>
@@ -585,8 +604,13 @@ export function NewTerminalDialog({
       <footer>
         {keysShown && (
           <span className="hint">
-            <kbd>1</kbd> shell · <kbd>2</kbd> harness · <kbd>3</kbd> web page · <kbd>Enter</kbd> open ·{" "}
-            <kbd>Esc</kbd> close
+            <kbd>1</kbd> shell · <kbd>2</kbd> harness ·{" "}
+            {kinds.includes("web") && (
+              <>
+                <kbd>3</kbd> web page ·{" "}
+              </>
+            )}
+            <kbd>Enter</kbd> open · <kbd>Esc</kbd> close
           </span>
         )}
         <span className="spacer" />

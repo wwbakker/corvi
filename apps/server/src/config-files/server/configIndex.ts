@@ -103,7 +103,7 @@ export const skillFolderOf = (
     return { config, part: at.part, folder };
   });
 
-/** The configuration a file API root is, or holds; none for a change's folder. The shipped files
+/** The configuration a file API root is, or holds; none for a change's folder or a project. The shipped files
  * are one root of their own, read-only: they see only each other. */
 export const configRootOf = (
   ref: FileRootRef,
@@ -144,6 +144,7 @@ export const configRootOf = (
         };
       }
       case "change":
+      case "project":
         return undefined;
     }
   });

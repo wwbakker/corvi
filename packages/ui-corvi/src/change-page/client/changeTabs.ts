@@ -13,9 +13,9 @@ import type { ChangeViewLayout } from "@corvi/contracts/integration";
 /** A tab an extension contributes, as the server lists it for the change's workspace. */
 export type ChangeTabInfo = { id: string; title: string; extension: string; layout?: ChangeViewLayout };
 
-/** One view in the strip: where it goes, what it is called, and whether it takes the whole page
- * (the terminal hidden while it shows) or the panel beside the terminal. */
-export type ChangeNavItem = { readonly id: string; readonly title: string; readonly full: boolean };
+/** One view in the strip, a change's or a project's: where it goes, what it is called, and whether
+ * it takes the whole page (the terminal hidden while it shows) or the panel beside the terminal. */
+export type ViewNavItem = { readonly id: string; readonly title: string; readonly full: boolean };
 
 /** The page with no view open: the terminal alone. */
 export const NO_VIEW = "terminals";
@@ -32,7 +32,7 @@ const CORE: ReadonlySet<string> = new Set(["dashboard", "plan", "workflow", "ter
 export const changeNav = (
   tabs: readonly ChangeTabInfo[],
   options: { readonly finished?: boolean } = {},
-): ChangeNavItem[] => [
+): ViewNavItem[] => [
   { id: "plan", title: "Plan", full: false },
   { id: "workflow", title: "Workflow", full: false },
   { id: "dashboard", title: "Dashboard", full: false },
@@ -63,6 +63,9 @@ export const resolveChangePage = (
   return tab ? { kind: "tab", tab } : { kind: "plan" };
 };
 
+/** The view a resolved page is, by its id in the strip. */
+export const viewIdOf = (page: ResolvedChangePage): string => (page.kind === "tab" ? page.tab.id : page.kind);
+
 /** The page a click on a view's button opens: that view, or — when it is the one already open —
  * none, which hides the panel and leaves the terminal. */
 export const toggledPage = (current: string, clicked: string): string =>
@@ -75,8 +78,9 @@ export const toggledPage = (current: string, clicked: string): string =>
 export type PanelLayout = "none" | ChangeViewLayout;
 
 export const panelLayout = (
-  shown: ResolvedChangePage,
-  nav: readonly ChangeNavItem[],
+  /** The open view's id; `NO_VIEW` for none. */
+  shown: string,
+  nav: readonly ViewNavItem[],
   options: {
     /** Too narrow for a panel beside the terminal. */
     readonly narrow?: boolean;
@@ -86,8 +90,7 @@ export const panelLayout = (
     readonly nothingOpen?: boolean;
   } = {},
 ): PanelLayout => {
-  if (shown.kind === "terminals") return "none";
+  if (shown === NO_VIEW) return "none";
   if (options.narrow || options.maximized || options.nothingOpen) return "full";
-  const id = shown.kind === "tab" ? shown.tab.id : shown.kind;
-  return nav.find((item) => item.id === id)?.full === true ? "full" : "split";
+  return nav.find((item) => item.id === shown)?.full === true ? "full" : "split";
 };

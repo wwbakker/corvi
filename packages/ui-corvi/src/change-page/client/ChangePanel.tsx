@@ -1,11 +1,12 @@
 /**
- * The change page's view panel: the strip of views down the page's right edge, the panel's width
+ * The view panel of a change's page and of a project's: the strip of views down the page's right edge, the panel's width
  * (stored, and dragged like the sidebar's edge) and the handle that drags it. `ChangeView`
- * composes them around the terminal; which view is open is the page's URL, not state here.
+ * and `ProjectView` compose them around the terminal; which view is open is the page's URL, not state here.
  */
 import { type JSX, type ReactNode, type RefObject, useLayoutEffect, useState } from "react";
 import { useResizeEdge, type ResizeEdge } from "../../app-root/ui/ResizeEdge.tsx";
 import {
+  AgentIcon,
   DashboardIcon,
   MaximizeIcon,
   PageIcon,
@@ -14,7 +15,7 @@ import {
   ReviewIcon,
   WorkflowIcon,
 } from "../../app-root/ui/icons.tsx";
-import type { ChangeNavItem } from "./changeTabs.ts";
+import type { ViewNavItem } from "./changeTabs.ts";
 
 /** The panel's width, one for every view, remembered between visits like the sidebar's
  * (a cookie: see prefs.ts). */
@@ -126,12 +127,14 @@ export function PanelHeader({
   );
 }
 
-const iconOf = (item: ChangeNavItem): ReactNode =>
+const iconOf = (item: ViewNavItem): ReactNode =>
   item.id === "plan" ? (
     <PlanIcon title={item.title} />
-  ) : item.id === "dashboard" ? (
+  ) : item.id === "dashboard" || item.id === "overview" ? (
     <DashboardIcon title={item.title} />
-  ) : item.id === "review" ? (
+  ) : item.id === "orchestrator" ? (
+    <AgentIcon title={item.title} />
+  ) : item.id === "review" || item.id === "files" ? (
     <ReviewIcon title={item.title} />
   ) : item.id === "workflow" ? (
     <WorkflowIcon title={item.title} />
@@ -139,15 +142,18 @@ const iconOf = (item: ChangeNavItem): ReactNode =>
     <PageIcon title={item.title} />
   );
 
-/** The change's views down the page's right edge, each its icon over its name written downwards.
+/** The page's views down its right edge, each its icon over its name written downwards.
  * A click opens the view; a click on the open one hides it again (`toggledPage`). */
 export function ToolStrip({
+  label,
   nav,
   activeId,
   onToggle,
   buttonRef,
 }: {
-  nav: readonly ChangeNavItem[];
+  /** What the strip is, for assistive technology: whose views. */
+  label: string;
+  nav: readonly ViewNavItem[];
   /** The open view's id, or none. */
   activeId: string | null;
   onToggle: (id: string) => void;
@@ -155,7 +161,7 @@ export function ToolStrip({
   buttonRef: (id: string, element: HTMLButtonElement | null) => void;
 }): JSX.Element {
   return (
-    <nav className="tool-strip" aria-label="Change views">
+    <nav className="tool-strip" aria-label={label}>
       {nav.map((item) => {
         const open = activeId === item.id;
         return (

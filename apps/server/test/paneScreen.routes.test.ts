@@ -36,12 +36,14 @@ afterAll(async () => {
 test("a pane that is not there is a 404, and a bad query a 400", async () => {
   expect(await statusOf(SCREEN)).toBe(404);
   expect(await statusOf(`/api/changes/${CHANGE}/subagents/nobody/screen`)).toBe(404);
-  expect(await statusOf("/api/orchestrator/pane/screen")).toBe(404);
+  expect(await statusOf("/api/orchestrator/pane/screen?project=p")).toBe(404);
 
   expect(await statusOf(`${SCREEN}?window=w-1&pane=w-2`)).toBe(400);
   expect(await statusOf(`${SCREEN}?lines=1001`)).toBe(400);
   expect(await statusOf(`/api/changes/${CHANGE}/subagents/nobody/screen?lines=x`)).toBe(400);
-  expect(await statusOf("/api/orchestrator/pane/screen?lines=x")).toBe(400);
+  expect(await statusOf("/api/orchestrator/pane/screen?project=p&lines=x")).toBe(400);
+  // Each project has its own.
+  expect(await statusOf("/api/orchestrator/pane/screen")).toBe(400);
 });
 
 test("a window is read as the active one, by its id, and by its pane's", async () => {

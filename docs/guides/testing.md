@@ -106,7 +106,8 @@ The selection and its reasons go to stderr.
 whichever of the user's machines has room. `bun run test:offload` gives it the complete suite in seven
 parts. With two machines it takes less than half the time of `bun run test`.
 
-- Its last line is the result, and its exit code too. It does not write `.test-run-result`. Run it in the
+- Its last line is the result, and its exit code too. A part whose machine was lost is named under
+  `no result`, apart from what failed: it says nothing about the tests, so run it again. It does not write `.test-run-result`. Run it in the
   background, like `bun run test`.
 - Each job has the files as they were when it started, so sources may be saved while it runs.
 - The output of each part is in `.offload/test/`. It prints what failed.

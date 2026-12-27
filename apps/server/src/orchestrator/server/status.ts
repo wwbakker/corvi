@@ -1,5 +1,5 @@
 /**
- * The orchestrator's status, read: the workspace's feedback entries, the changes it started and
+ * The orchestrators' status, read: the workspace's feedback entries, the changes they started and
  * what their agents are doing, folded by `./model.ts`.
  *
  * The reads are strict, like the power monitor's: a change whose windows could not be read fails
@@ -12,19 +12,29 @@ import { Effect } from "effect";
 import { isFinished, type Change } from "@corvi/changes/record";
 import { InternalError, type CorviError } from "@corvi/contracts/errors";
 import type { FeedbackEntryDto } from "@corvi/contracts/feedback";
-import type { OrchestratorStatusDto } from "@corvi/contracts/orchestrator";
+import type { OrchestratorOverviewDto, OrchestratorStatusDto } from "@corvi/contracts/orchestrator";
 
 import { messageOf } from "../../capabilities/effect/support.ts";
 import { listChangesStrict, readChange } from "../../change/server/index.ts";
 import { listFeedback } from "../../feedback/server/store.ts";
 import { isAgentHeld } from "../../change-workflow/server/held-start.ts";
+import { listProjects, readProject } from "../../projects/server/store.ts";
 import { agentBlockers, agentStates } from "../../power/rule.ts";
 import { listSubagentsStrict } from "../../subagents/server/instances.ts";
 import { SubagentPresenceLive } from "../../subagents/server/presence.ts";
 import { changeOwner, listWindows } from "../../terminals/server/index.ts";
 import { serverStartedAt } from "../../terminals/server/restart-grace.ts";
 import { settingsOf, workspaceOf, type Workspace } from "../../workspace/server/index.ts";
-import { START_GRACE_MS, startedEntriesOf, statusFrom, type ChangeObservation } from "./model.ts";
+import {
+  overviewFrom,
+  START_GRACE_MS,
+  startedEntriesOf,
+  statusFrom,
+  type ChangeObservation,
+  type OrchestratedProject,
+  type WorkspaceReading,
+} from "./model.ts";
+import { orchestratorPane } from "./pane.ts";
 import { forgetChange, forgetSightingsExcept, noteWorking, startedAtOf, wasSeenWorking } from "./started.ts";
 
 const unreadable =
@@ -81,6 +91,7 @@ const observeChange = (
     const lastWorkingAt = noteWorking(changeId, agentWorking, cooldownMs, now);
     return {
       changeId,
+      ...(change.project === undefined ? {} : { project: change.project }),
       open: true,
       title,
       agentWorking,
@@ -92,12 +103,12 @@ const observeChange = (
     };
   });
 
-/** The status of `workspace`'s orchestrator from entries already read. */
-export const statusOfEntries = (
+/** Everything the workspace's orchestrators are told from, read once. */
+const readWorkspace = (
   workspace: Workspace,
   entries: readonly FeedbackEntryDto[],
-  now: number = Date.now(),
-): Effect.Effect<OrchestratorStatusDto, InternalError> =>
+  now: number,
+): Effect.Effect<WorkspaceReading, InternalError> =>
   Effect.gen(function* () {
     const settings = settingsOf(workspace);
     const cooldownMs = settings.orchestratorCooldownSeconds * 1000;
@@ -118,7 +129,7 @@ export const statusOfEntries = (
     for (const observation of observed) {
       if (observation !== undefined) observations.set(observation.changeId, observation);
     }
-    // The workspace's other open changes: the ones it did not start, which hold a slot while they
+    // The workspace's other open changes: the ones no orchestrator started, which hold a slot while they
     // work. The started ones are left to the reads above, even one that is gone.
     const started = new Set(startedEntriesOf(entries).map((entry) => entry.convertedTo));
     const mine = changes.filter(
@@ -131,7 +142,7 @@ export const statusOfEntries = (
       (change) => observeChange(change, now, cooldownMs),
       { concurrency: 4 },
     );
-    return statusFrom({
+    return {
       workspace: workspace.id,
       maxActive: settings.orchestratorMaxActive,
       ...(settings.orchestratorMaxOpen === undefined ? {} : { maxOpen: settings.orchestratorMaxOpen }),
@@ -141,9 +152,49 @@ export const statusOfEntries = (
       others,
       now,
       serverStartedAt,
-    });
+    };
   });
 
-/** The orchestrator's status for `workspace`, as it is now. */
-export const orchestratorStatus = (workspace: Workspace): Effect.Effect<OrchestratorStatusDto, CorviError> =>
-  Effect.flatMap(listFeedback(workspace.id), (entries) => statusOfEntries(workspace, entries));
+/** The status of a project's orchestrator from entries already read. */
+export const statusOfEntries = (
+  workspace: Workspace,
+  project: OrchestratedProject,
+  entries: readonly FeedbackEntryDto[],
+  now: number = Date.now(),
+): Effect.Effect<OrchestratorStatusDto, InternalError> =>
+  Effect.map(readWorkspace(workspace, entries, now), (reading) => statusFrom(reading, project));
+
+/** The status of a project's orchestrator, as it is now. The project is read each time: its repositories
+ * decide what is in the queue. */
+export const orchestratorStatus = (
+  workspace: Workspace,
+  project: string,
+): Effect.Effect<OrchestratorStatusDto, CorviError> =>
+  Effect.gen(function* () {
+    const { id, repositories } = yield* readProject(workspace.id, project);
+    return yield* statusOfEntries(workspace, { id, repositories }, yield* listFeedback(workspace.id));
+  });
+
+/** The workspace's orchestrators beside each other, as they are now. */
+export const orchestratorOverview = (
+  workspace: Workspace,
+): Effect.Effect<OrchestratorOverviewDto, CorviError> =>
+  Effect.gen(function* () {
+    const projects = (yield* listProjects(workspace.id)).filter((project) => !project.archived);
+    const reading = yield* readWorkspace(workspace, yield* listFeedback(workspace.id), Date.now());
+    const overview = overviewFrom(reading, projects);
+    const counts = new Map(overview.projects.map((one) => [one.project, one]));
+    return {
+      ...overview,
+      projects: yield* Effect.forEach(projects, ({ id, title }) =>
+        Effect.map(orchestratorPane(workspace, id), ({ running, agentStatus }) => ({
+          project: id,
+          title,
+          running,
+          ...(agentStatus === undefined ? {} : { agentStatus }),
+          queued: counts.get(id)?.queued ?? 0,
+          open: counts.get(id)?.open ?? 0,
+        })),
+      ),
+    };
+  });

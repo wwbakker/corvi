@@ -20,6 +20,7 @@ On the right:
   change too, while the heading is still the template's.
 - **Workspace**, change id and branch. With a remote workspace selected, the idea, its checkouts and its
   terminals are made on that server.
+- **Project**: the [project](interface.md#projects) the change belongs to, if any.
 - **Repositories**, optional for an idea. Its browser starts at `repositoriesDirectory` and can go up to
   `/`. `Enter` or a double-click on a repository adds it, and again takes it out; **Recent** offers up to
   eight this workspace's changes used (`Alt` with the number on its chip adds one). **Show hidden
@@ -330,11 +331,22 @@ A change's title can come from its associated issue. Provider failures leave the
 intact. Renaming through the change's Actions menu makes the title user-owned; clearing the edit
 allows automatic naming again. Archived records retain their names.
 
+## A change's project
+
+A change can belong to one [project](interface.md#projects) of its workspace. The project lists it, and the
+change's title row names the project and links to it. Its agents, subagents included, are told where the
+project's folder is and to read `PROJECT.md` there.
+
+Choose the project in the wizard, or later from the **Actions** menu: **Put in a project…**, and after
+that **Move to another project…**, which also takes the change out. A terminal that is already open keeps
+what it was told. A project that is archived or gone leaves its changes as they are.
+
 ## The change record
 
 `change.json` holds the change's name, state, and one checkout spec per repository — where its
 checkout lives, which branch it uses, and what that branch starts from and merges into (see
-[Repositories and checkouts](#repositories-and-checkouts)). It also holds `startedAt`, when the change first left `Ideation`, and the format's version. A record
+[Repositories and checkouts](#repositories-and-checkouts)). It also holds `startedAt`, when the change first left `Ideation`, `project`, the id of its project when it has
+one, and the format's version. A record
 written by a newer Corvi opens read-only: upgrade Corvi before editing it.
 
 ## Completing a change

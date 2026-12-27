@@ -25,8 +25,8 @@ import {
   resolveNew,
   type FileError,
 } from "./confine.ts";
-import { checkoutOf, workspaceDirectory, type ResolvedRoot } from "./roots.ts";
-import { type Needs, writable } from "./common.ts";
+import { workspaceDirectory, type ResolvedRoot } from "./roots.ts";
+import { announceFiles, type Needs, writable } from "./common.ts";
 
 export type CopyFile = (from: string, to: string, mode: number) => Promise<void>;
 
@@ -50,12 +50,11 @@ export const targetRootOf = (
  * what git shows. Only a note for the page, asked after the work is done: a probe that fails says
  * "not ignored" rather than turning work that happened into a refusal. */
 const ignoredIn = (root: ResolvedRoot, inside: string): Effect.Effect<boolean, never, Needs> =>
-  root.ref._tag !== "checkout" || root.change === undefined
+  root.listing !== "git"
     ? Effect.succeed(false)
     : Effect.gen(function* () {
-        const worktree = yield* checkoutOf(root.change!, (root.ref as { repo: string }).repo);
         const ignored = yield* (yield* Repositories).ignoredPaths({
-          directory: AbsolutePath.make(worktree),
+          directory: AbsolutePath.make(root.directory),
           paths: [inside],
         });
         return ignored.length > 0;
@@ -136,7 +135,7 @@ export const createPath = (
         }),
       );
     }
-    yield* (yield* Bus).announce("changes");
+    yield* announceFiles(ref);
     return yield* placed(root, relative, inside);
   });
 
@@ -275,7 +274,6 @@ export const copyPath = (
       return yield* badRequest(`${from} cannot go into itself`);
     const plan = yield* planCopy(root, source.target, from);
     const madeParents = yield* makeParents(to, target);
-    const bus = yield* Bus;
     yield* Effect.gen(function* () {
       yield* placeCopy(plan, source.target, target, to);
       // A relative link means something else from its new folder, and links placed beside each
@@ -295,7 +293,7 @@ export const copyPath = (
       }
     }).pipe(
       Effect.onError(() => unmakeParents(madeParents, target)),
-      Effect.ensuring(bus.announce("changes")),
+      Effect.ensuring(announceFiles(ref)),
     );
     return yield* placed(targetRoot, to, inside);
   });

@@ -7,18 +7,22 @@
  * restart therefore loses the start grace and the cooldowns, each about a minute long, and the
  * agents' statuses, until each reports again: the restart grace covers that minute.
  *
- * The working cap counts every change of the workspace whose agent works, not only the ones the
- * orchestrator started: a change you work on by hand takes a slot too. The open cap is the
- * orchestrator's own: a change of yours that waits holds nothing.
+ * An orchestrator is a project's: its queue is the entries about that project's repositories only, and its
+ * changes are the project's. The caps are the workspace's, shared by all its orchestrators. The working
+ * cap counts every change of the workspace whose agent works, not only the ones an orchestrator started: a
+ * change you work on by hand takes a slot too. The open cap counts what the orchestrators started: a
+ * change of yours that waits holds nothing.
  */
 import type { FeedbackEntryDto } from "@corvi/contracts/feedback";
 import type {
   OrchestratedChangeDto,
   OrchestratedState,
+  OrchestratorOverviewDto,
   OrchestratorStatusDto,
   OtherWorkingChangeDto,
 } from "@corvi/contracts/orchestrator";
 
+import { comparablePath } from "../../workspace/server/index.ts";
 import { inRestartGrace } from "../../terminals/server/restart-grace.ts";
 
 /** How long a change just started counts as working before its agent has said anything. A
@@ -38,7 +42,20 @@ export const queueOf = (entries: readonly FeedbackEntryDto[]): readonly Feedback
     )
     .sort(oldestFirst);
 
-/** An entry the orchestrator turned into a change. */
+/** The project an orchestrator belongs to: what it may pick up. */
+export type OrchestratedProject = { readonly id: string; readonly repositories: readonly string[] };
+
+/** The entry's repositories the project does not have. */
+const foreignRepositories = (project: OrchestratedProject, entry: FeedbackEntryDto): readonly string[] => {
+  const own = new Set(project.repositories.map(comparablePath));
+  return entry.metadata.repositories.map(({ path }) => path).filter((path) => !own.has(comparablePath(path)));
+};
+
+/** Whether the project's orchestrator picks the entry up: all its repositories are the project's. */
+export const covers = (project: OrchestratedProject, entry: FeedbackEntryDto): boolean =>
+  entry.metadata.repositories.length > 0 && foreignRepositories(project, entry).length === 0;
+
+/** An entry an orchestrator turned into a change. */
 export type StartedEntry = FeedbackEntryDto & { readonly convertedTo: string };
 
 /** The entries the orchestrator turned into changes: marked, and converted. An entry converted by
@@ -49,9 +66,11 @@ export const startedEntriesOf = (entries: readonly FeedbackEntryDto[]): readonly
     .filter((entry): entry is StartedEntry => entry.pickup !== undefined && entry.convertedTo !== undefined)
     .sort(oldestFirst);
 
-/** What was read about one change the orchestrator started. */
+/** What was read about one change of the workspace. */
 export type ChangeObservation = {
   readonly changeId: string;
+  /** The project it belongs to. */
+  readonly project?: string;
   /** Whether the change is still open: not completed, not cancelled, not gone. */
   readonly open: boolean;
   readonly title: string;
@@ -131,16 +150,14 @@ const revisionOf = (status: Omit<OrchestratorStatusDto, "revision">): string => 
     // parked wait has nothing to act on until its state flips to waiting.
     status.changes.map((change) => [change.changeId, change.state]),
     status.others.map((change) => change.changeId),
+    // Another project's change that opens or closes may free a slot under the open cap.
+    status.open,
   ]);
   return `${fnv1a(text, 0x811c9dc5)}${fnv1a(text, 0x9747b28c)}`;
 };
 
-/** The orchestrator's status from what was read. Changes that are done are counted out and left
- * out: they hold no slot and there is nothing left to watch. The workspace's other changes count
- * only while working (cooldown and restart grace included; they have no start grace), and only
- * toward the working cap. A start needs a slot under both caps: fewer than `maxActive` working,
- * its own and the others, and — when it is set — fewer than `maxOpen` of its own open. */
-export const statusFrom = (input: {
+/** What was read of a workspace: its settings, its entries, and its changes. */
+export type WorkspaceReading = {
   readonly workspace: string;
   readonly maxActive: number;
   /** The cap on open changes, working or waiting; absent means none. */
@@ -149,61 +166,127 @@ export const statusFrom = (input: {
   readonly entries: readonly FeedbackEntryDto[];
   /** One observation per started entry's change. A change with none is gone. */
   readonly observations: ReadonlyMap<string, ChangeObservation>;
-  /** The workspace's open changes the orchestrator did not start, observed. */
+  /** The workspace's open changes no orchestrator started, observed. */
   readonly others: readonly ChangeObservation[];
   readonly now: number;
   /** When this server started, for the restart grace. */
   readonly serverStartedAt: number;
-}): OrchestratorStatusDto => {
-  const cooldownMs = input.cooldownSeconds * 1000;
-  const changes: OrchestratedChangeDto[] = [];
-  for (const entry of startedEntriesOf(input.entries)) {
-    const observation = input.observations.get(entry.convertedTo);
+};
+
+type StartedChange = OrchestratedChangeDto & { readonly project?: string };
+
+/** The workspace's changes that count, and the room the caps leave. Changes that are done are left out:
+ * they hold no slot and there is nothing left to watch. The changes no orchestrator started count only
+ * while working (cooldown and restart grace included; they have no start grace), and only toward the
+ * working cap. A start needs a slot under both caps: fewer than `maxActive` working, and, when it is set,
+ * fewer than `maxOpen` started ones open. */
+const tally = (
+  reading: WorkspaceReading,
+): {
+  readonly started: readonly StartedChange[];
+  readonly yours: readonly OtherWorkingChangeDto[];
+  readonly slots: Pick<OrchestratorStatusDto, "maxActive" | "active" | "maxOpen" | "open" | "freeSlots">;
+} => {
+  const { now, serverStartedAt, maxActive, maxOpen } = reading;
+  const cooldownMs = reading.cooldownSeconds * 1000;
+  const until = (coolingUntil: number | undefined): { readonly coolingUntil?: string } =>
+    coolingUntil === undefined ? {} : { coolingUntil: new Date(coolingUntil).toISOString() };
+  const started: StartedChange[] = [];
+  for (const entry of startedEntriesOf(reading.entries)) {
+    const observation = reading.observations.get(entry.convertedTo);
     if (observation === undefined) continue;
-    const { state, coolingUntil } = standingOf(observation, input.now, cooldownMs, input.serverStartedAt);
+    const { state, coolingUntil } = standingOf(observation, now, cooldownMs, serverStartedAt);
     if (state === "done") continue;
-    changes.push({
+    started.push({
       changeId: entry.convertedTo,
       entryId: entry.id,
       title: observation.title,
       state,
-      ...(coolingUntil === undefined ? {} : { coolingUntil: new Date(coolingUntil).toISOString() }),
+      ...until(coolingUntil),
+      ...(observation.project === undefined ? {} : { project: observation.project }),
     });
   }
-  const others: OtherWorkingChangeDto[] = [];
-  for (const { startedAt: _noStartGrace, ...observation } of input.others) {
-    // No start grace: the orchestrator did not start it here, whatever this server remembers.
-    const { state, coolingUntil } = standingOf(observation, input.now, cooldownMs, input.serverStartedAt);
+  const yours: OtherWorkingChangeDto[] = [];
+  for (const { startedAt: _noStartGrace, ...observation } of reading.others) {
+    // No start grace: no orchestrator started it here, whatever this server remembers.
+    const { state, coolingUntil } = standingOf(observation, now, cooldownMs, serverStartedAt);
     if (state !== "working") continue;
-    others.push({
-      changeId: observation.changeId,
-      title: observation.title,
-      ...(coolingUntil === undefined ? {} : { coolingUntil: new Date(coolingUntil).toISOString() }),
-    });
+    yours.push({ changeId: observation.changeId, title: observation.title, ...until(coolingUntil) });
   }
-  const active = changes.filter((change) => change.state === "working").length + others.length;
-  const open = changes.length;
-  const freeUnderActive = input.maxActive - active;
-  const freeUnderOpen = input.maxOpen === undefined ? freeUnderActive : input.maxOpen - open;
+  const active = started.filter((change) => change.state === "working").length + yours.length;
+  const open = started.length;
+  const freeUnderActive = maxActive - active;
+  const freeUnderOpen = maxOpen === undefined ? freeUnderActive : maxOpen - open;
+  return {
+    started,
+    yours,
+    slots: {
+      maxActive,
+      active,
+      ...(maxOpen === undefined ? {} : { maxOpen }),
+      open,
+      freeSlots: Math.max(0, Math.min(freeUnderActive, freeUnderOpen)),
+    },
+  };
+};
+
+/** The status of one project's orchestrator from what was read. A started change belongs to the project it
+ * is in now: one its user moved is the other project's, and counts the same. */
+export const statusFrom = (
+  reading: WorkspaceReading,
+  project: OrchestratedProject,
+): OrchestratorStatusDto => {
+  const { started, yours, slots } = tally(reading);
+  const changes: OrchestratedChangeDto[] = [];
+  const elsewhere: OtherWorkingChangeDto[] = [];
+  for (const { project: of, ...change } of started) {
+    if (of === project.id) changes.push(change);
+    else if (change.state === "working") {
+      const { entryId: _entry, state: _working, ...other } = change;
+      elsewhere.push(other);
+    }
+  }
   const status = {
-    workspace: input.workspace,
-    maxActive: input.maxActive,
-    active,
-    ...(input.maxOpen === undefined ? {} : { maxOpen: input.maxOpen }),
-    open,
-    cooldownSeconds: input.cooldownSeconds,
-    freeSlots: Math.max(0, Math.min(freeUnderActive, freeUnderOpen)),
-    queue: queueOf(input.entries),
+    workspace: reading.workspace,
+    project: project.id,
+    ...slots,
+    cooldownSeconds: reading.cooldownSeconds,
+    queue: queueOf(reading.entries).filter((entry) => covers(project, entry)),
     changes,
-    others,
+    others: [...elsewhere, ...yours],
   };
   return { ...status, revision: revisionOf(status) };
+};
+
+/** The workspace's orchestrators beside each other, from what was read: the slots they share, what waits
+ * for each project, and which entries no project covers. */
+export const overviewFrom = (
+  reading: WorkspaceReading,
+  projects: readonly OrchestratedProject[],
+): Omit<OrchestratorOverviewDto, "projects"> & {
+  readonly projects: readonly { readonly project: string; readonly queued: number; readonly open: number }[];
+} => {
+  const { started, slots } = tally(reading);
+  const queue = queueOf(reading.entries);
+  return {
+    workspace: reading.workspace,
+    ...slots,
+    projects: projects.map((project) => ({
+      project: project.id,
+      queued: queue.filter((entry) => covers(project, entry)).length,
+      open: started.filter((change) => change.project === project.id).length,
+    })),
+    uncovered: queue
+      .filter((entry) => !projects.some((project) => covers(project, entry)))
+      .map((entry) => entry.id),
+  };
 };
 
 /** Why an entry cannot be started now, or undefined when it can. The cap is the server's rule:
  * the orchestrator may hold a slot back, but never take one that is not there. */
 export const startRefusal = (
   status: OrchestratorStatusDto,
+  project: OrchestratedProject,
   entry: FeedbackEntryDto | undefined,
   entryId: string,
 ): string | undefined => {
@@ -216,19 +299,23 @@ export const startRefusal = (
   if (entry.metadata.repositories.length === 0) {
     return `feedback ${entry.id} names no repository: a change made from it would have nothing to work in`;
   }
+  const foreign = foreignRepositories(project, entry);
+  if (foreign.length > 0) {
+    return `feedback ${entry.id} is also about ${foreign.join(", ")}, which the project ${project.id} does not have`;
+  }
   if (status.freeSlots === 0) {
     if (status.active >= status.maxActive) {
       const cooling = [...status.changes, ...status.others].filter(
         (change) => change.coolingUntil !== undefined,
       ).length;
       const notes = [
-        ...(status.others.length === 0 ? [] : [`${status.others.length} not started by the orchestrator`]),
+        ...(status.others.length === 0 ? [] : [`${status.others.length} not started by this orchestrator`]),
         ...(cooling === 0 ? [] : [`${cooling} cooling down after their agent stopped`]),
       ];
       const note = notes.length === 0 ? "" : ` (${notes.join(", ")})`;
       return `no free slot: ${status.active} of ${status.maxActive} changes are working${note}`;
     }
-    return `no free slot: ${status.open} of ${status.maxOpen ?? status.open} started changes are still open — one has to be completed or cancelled first`;
+    return `no free slot: ${status.open} of ${status.maxOpen ?? status.open} changes started by orchestrators are still open — one has to be completed or cancelled first`;
   }
   return undefined;
 };

@@ -8,23 +8,32 @@
  * - **checkout**: the change's checkout of one repository. Listed as git lists it (tracked files and
  *   untracked ones that are not ignored), so `node_modules`, build output and `.git` never appear.
  *   A rename may be `git mv`; a deletion's question is what git cannot bring back.
+ * - **project**: a project's folder (`projects/`). It is a repository, so it follows a checkout's rules;
+ *   its `PROJECT.md` is edited here but not moved or deleted, since that file makes it a project.
  * - **workspace**: a workspace's configuration directory beside the config file. A workspace that
  *   is remote is not here: its own server holds its files, and the gateway reaches that server.
  * - **builtin**: the files Corvi ships, read-only and flat: every shipped file at its top, by its
  *   file name, which is its identity (`plan.step.md` is `builtin:plan`).
  *
- * A change's two roots are read-only once the change is finished. Every root is the server's own
+ * A change's two roots are read-only once the change is finished, a project's once it is archived. Every root is the server's own
  * file system: a remote workspace's roots are served by that workspace's server.
  */
 import { readdir, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative as relativeTo, sep } from "node:path";
 import { Effect } from "effect";
-import { BadRequestError, NotFoundError, type DecodeError } from "@corvi/contracts/errors";
+import {
+  BadRequestError,
+  NotFoundError,
+  type DecodeError,
+  type InternalError,
+} from "@corvi/contracts/errors";
 import type { FileRootRef } from "@corvi/contracts/files";
 import { isFinished, type Change } from "@corvi/changes/record";
 import { typeOf } from "@corvi/contracts/config-files";
 import { builtinFolders } from "../../capabilities/configFiles.ts";
 import { Changes } from "../../integrations/api/capabilities.ts";
+import { ensureRepository } from "../../projects/server/history.ts";
+import { readProject } from "../../projects/server/store.ts";
 import { configPath, workspaces } from "../../workspace/server/index.ts";
 
 /** A root as it really is. */
@@ -36,7 +45,7 @@ export type ResolvedRoot = {
   readonly fenced: ReadonlySet<string>;
   /** Why nothing in it may be changed, when nothing may. */
   readonly readOnly: string | undefined;
-  /** How a directory's entries are found: git's view of a checkout, or the disk. */
+  /** How a directory's entries are found: git's view of the repository `directory` is, or the disk. */
   readonly listing: "git" | "disk";
   /** The change the root belongs to, for the change and checkout roots. */
   readonly change: Change | undefined;
@@ -76,7 +85,7 @@ const findChange = (id: string): Effect.Effect<Change, NotFoundError | DecodeErr
 
 /** The change's checkout of `repo`, or a 400: the request named a repository this change does not
  * have checked out. */
-export const checkoutOf = (change: Change, repo: string): Effect.Effect<string, BadRequestError, Changes> =>
+const checkoutOf = (change: Change, repo: string): Effect.Effect<string, BadRequestError, Changes> =>
   Effect.gen(function* () {
     const worktree = yield* (yield* Changes).checkout(change, repo);
     if (!worktree) return yield* badRequest(`no worktree for ${change.branch} in ${repo}`);
@@ -104,10 +113,20 @@ const checkoutsInside = (
 const finishedReason = (change: Change): string | undefined =>
   isFinished(change) ? "this change is finished: its files are read-only" : undefined;
 
+/** Refuses a workspace this server does not have, or whose files another server holds. */
+const localWorkspace = (id: string): Effect.Effect<void, BadRequestError | NotFoundError> =>
+  Effect.gen(function* () {
+    const workspace = workspaces().find((w) => w.id === id);
+    if (!workspace) return yield* new NotFoundError({ message: `no such workspace: ${id}` });
+    if (workspace.remote) {
+      return yield* badRequest(`${id} is a remote workspace: its own server holds its files`);
+    }
+  });
+
 /** The root a reference names, resolved; the builtin root resolves to its folder of folders. */
 export const resolveRoot = (
   ref: FileRootRef,
-): Effect.Effect<ResolvedRoot, BadRequestError | NotFoundError | DecodeError, Changes> =>
+): Effect.Effect<ResolvedRoot, BadRequestError | NotFoundError | DecodeError | InternalError, Changes> =>
   Effect.gen(function* () {
     switch (ref._tag) {
       case "change": {
@@ -135,12 +154,22 @@ export const resolveRoot = (
           change,
         };
       }
+      case "project": {
+        yield* localWorkspace(ref.workspace);
+        const { path, archived } = yield* readProject(ref.workspace, ref.project);
+        const directory = yield* real(path);
+        return {
+          ref,
+          directory,
+          fenced: new Set<string>(),
+          readOnly: archived ? "this project is archived: its files are read-only" : undefined,
+          // A folder made by hand is no repository until Corvi makes it one.
+          listing: (yield* ensureRepository(directory)) ? "git" : "disk",
+          change: undefined,
+        };
+      }
       case "workspace": {
-        const workspace = workspaces().find((w) => w.id === ref.workspace);
-        if (!workspace) return yield* new NotFoundError({ message: `no such workspace: ${ref.workspace}` });
-        if (workspace.remote) {
-          return yield* badRequest(`${ref.workspace} is a remote workspace: its own server holds its files`);
-        }
+        yield* localWorkspace(ref.workspace);
         return {
           ref,
           directory: yield* real(workspaceDirectory(ref.workspace)),

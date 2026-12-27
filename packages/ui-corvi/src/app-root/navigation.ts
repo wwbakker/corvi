@@ -27,6 +27,7 @@ export type View =
   /** The configuration files: the built-ins and each workspace's, in one tree. `open` is the file the
    * view opens on, once: the URL does not carry it. */
   | { name: "configuration"; open?: ConfigFileTarget }
+  | { name: "projects" }
   | { name: "feedback" }
   | { name: "questions" }
   | { name: "events" }
@@ -34,11 +35,13 @@ export type View =
   | { name: "settings"; /** The section to open on. */ section?: string }
   /** The file browser on its own, over files in memory: reached by its URL only. */
   | { name: "sandbox-file-browser" }
+  /** A project, by its workspace as this app names it and its own id. */
+  | { name: "project"; workspace: string; id: string; page: Page }
   | { name: "change"; source: string; id: string; page: Page; provision?: ProvisionResult[] };
 
-/** A view with a fixed URL: everything but a change and an extension's page, whose URLs carry
- * what they name. */
-export type TopLevelView = Exclude<View, { name: "change" } | { name: "ext-page" }>;
+/** A view with a fixed URL: everything but a change, a project and an extension's page, whose URLs
+ * carry what they name. */
+export type TopLevelView = Exclude<View, { name: "change" } | { name: "project" } | { name: "ext-page" }>;
 
 /** A fixed view's route: the URL `pathOf` writes for it, and the older URLs that still open it. */
 export type TopLevelRoute = {
@@ -67,6 +70,7 @@ export const TOP_LEVEL_ROUTES = [
       "/workflow-steps",
     ],
   },
+  { view: { name: "projects" }, path: "/projects" },
   { view: { name: "feedback" }, path: "/feedback" },
   { view: { name: "questions" }, path: "/questions" },
   { view: { name: "events" }, path: "/events" },
@@ -90,8 +94,24 @@ const VIEW_BY_PATH: ReadonlyMap<string, TopLevelView> = new Map(
 
 const sameView = (a: TopLevelView, b: TopLevelView): boolean => a.name === b.name;
 
+/** /projects/<workspace>/<project>[/<page>]; undefined for a path that is not one. */
+const projectViewOf = (path: string): View | undefined => {
+  const m = /^\/projects\/([^/]+)\/([^/]+)(?:\/([^/]+))?/.exec(path);
+  if (m === null) return undefined;
+  try {
+    return {
+      name: "project",
+      workspace: decodeURIComponent(m[1]!),
+      id: decodeURIComponent(m[2]!),
+      page: m[3] ?? "overview",
+    };
+  } catch {
+    return undefined;
+  }
+};
+
 /** The URL is the view: a fixed view's path or alias (`TOP_LEVEL_ROUTES`), /changes/<id>[/<page>],
- * /<page> for an extension's page, everything else is home. The change's page segment is kept as
+ * a project's (`projectViewOf`), /<page> for an extension's page, everything else is home. The change's page segment is kept as
  * it is — the core's `dashboard` and `terminals`, or a tab an extension contributes — and
  * ChangeView resolves an id nobody offers to the plan, so a stale URL still renders something. A
  * change without a segment is its plan, where it opens. The pages are the server's
@@ -111,6 +131,8 @@ export function viewOf(
   if (fixed !== undefined) return { ...fixed };
   // An old Workflows URL with a tab it never had is the Configuration view too.
   if (path.startsWith("/workflows/")) return { name: "configuration" };
+  const project = projectViewOf(path);
+  if (project !== undefined) return project;
   const m = /^\/changes\/([^/]+)(?:\/([^/]+))?/.exec(path);
   if (!m) {
     // A top-level path that names a page the server offered: the extension's own view. A path
@@ -137,6 +159,10 @@ export function pathOf(view: View): string {
     case "change":
       return `/changes/${encodeURIComponent(view.id)}${view.page === "plan" ? "" : `/${view.page}`}${
         view.source === "" ? "" : `?source=${encodeURIComponent(view.source)}`
+      }`;
+    case "project":
+      return `/projects/${encodeURIComponent(view.workspace)}/${encodeURIComponent(view.id)}${
+        view.page === "overview" ? "" : `/${view.page}`
       }`;
     case "ext-page":
       return `/${view.id}`;

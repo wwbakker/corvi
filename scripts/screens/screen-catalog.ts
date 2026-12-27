@@ -238,6 +238,28 @@ const listLoaded = async (
   await afterRender(page);
 };
 
+/** The Projects page with its list read: its rows, or the answer that there are none. */
+const projectsListed = async (page: Page, context: SurfaceContext): Promise<void> => {
+  const row = page.locator("button.project-row").first().waitFor();
+  const answered = context.answered("/api/projects");
+  try {
+    await Promise.race([row, answered]);
+  } finally {
+    // The loser is not needed, and must not reject unhandled when its own deadline passes.
+    row.catch(() => undefined);
+    answered.catch(() => undefined);
+  }
+  await afterRender(page);
+};
+
+/** Open the first project of the list, on its Overview. An instance with none has nothing to show: the
+ * live walk turns this setup's failure into a named skip. */
+const openFirstProject = async (page: Page, context: SurfaceContext): Promise<void> => {
+  await projectsListed(page, context);
+  await page.locator("button.project-row").first().click();
+  await page.waitForSelector(".project-about .cm-content, .project-about .markdown-view");
+};
+
 /** Open the first file of a folder of the default workspace in the Configuration view, or of
  * Built-in (`folder` empty). An instance with none there has nothing to show: the live walk turns
  * this setup's failure into a named skip. */
@@ -340,6 +362,58 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
+    // The Projects page: the workspace's projects, each with its repositories and open changes.
+    name: "projects",
+    route: "/projects",
+    ready: ".projects-page",
+    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
+      await projectsListed(page, context);
+    },
+  },
+  {
+    // The dialog New project opens: a title, and the repositories behind "Edit…".
+    name: "project-new",
+    route: "/projects",
+    ready: ".projects-page",
+    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
+      await projectsListed(page, context);
+      await page.getByRole("button", { name: "New project" }).click();
+      await page.waitForSelector("dialog.new-project");
+    },
+  },
+  {
+    // A project's page on its Overview: PROJECT.md, the repositories, the history and the changes.
+    name: "project",
+    route: "/projects",
+    ready: ".projects-page",
+    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
+      await openFirstProject(page, context);
+    },
+  },
+  {
+    // The project's folder, with PROJECT.md open beside it.
+    name: "project-files",
+    route: "/projects",
+    ready: ".projects-page",
+    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
+      await openFirstProject(page, context);
+      await page.getByLabel("Project views").getByRole("button", { name: "Files" }).click();
+      await page.waitForSelector(".local .cm-content");
+    },
+  },
+  {
+    // The project's orchestrator, stopped: the count, Start, and what it does. A running one is a live
+    // terminal, which the walk does not start.
+    name: "project-orchestrator",
+    route: "/projects",
+    ready: ".projects-page",
+    setup: async (page: Page, context: SurfaceContext): Promise<void> => {
+      await openFirstProject(page, context);
+      await page.getByLabel("Project views").getByRole("button", { name: "Orchestrator" }).click();
+      await page.getByRole("button", { name: "Start", exact: true }).waitFor();
+    },
+  },
+  {
     name: "feedback",
     route: "/feedback",
     ready: ".feedback-page",
@@ -388,8 +462,8 @@ export const SURFACES: readonly Surface[] = [
     },
   },
   {
-    // The Feedback page's second tab: the workspace's orchestrator, stopped (the count, Start, and
-    // what it does). A running one is a live terminal, which the walk does not start.
+    // The Feedback page's second tab: the caps the workspace's orchestrators share, and a line per
+    // project.
     name: "feedback-orchestrator",
     route: "/feedback",
     ready: ".feedback-page",
@@ -397,7 +471,7 @@ export const SURFACES: readonly Surface[] = [
       await listLoaded(page, context, ".feedback-page", "/api/feedback");
       await page.locator(".feedback-tabs .tab", { hasText: "Orchestrator" }).click();
       await page.waitForSelector(".feedback-orchestrator [data-orchestrator-slots]");
-      await page.getByRole("button", { name: "Start", exact: true }).waitFor();
+      await page.getByLabel("Working at once").waitFor();
     },
   },
   {

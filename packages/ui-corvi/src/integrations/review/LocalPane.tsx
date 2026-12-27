@@ -32,10 +32,11 @@ import { FocusPane, fingerprintOf, type Focus } from "./FocusPane.tsx";
 import { QuickOpenDialog } from "./QuickOpenDialog.tsx";
 import { reviewUrl } from "./reviewUrl.ts";
 import { ShelvesList } from "./ShelvesList.tsx";
-import { goneWith, movedPath } from "./treePaths.ts";
+import { goneWith, movedPath } from "../../file-browser/treePaths.ts";
 import { filesTabOf, seeFilesTab, type ListTab } from "./filesTabMemory.ts";
-import { CollapseButton, CollapsedRail, useCollapsiblePane } from "../../app-root/ui/CollapsiblePane.tsx";
-import { ResizeHandle, useResizeEdge } from "../../app-root/ui/ResizeEdge.tsx";
+import { CollapseButton, CollapsedRail } from "../../app-root/ui/CollapsiblePane.tsx";
+import { useFileList } from "../../file-browser/listEdge.ts";
+import { ResizeHandle } from "../../app-root/ui/ResizeEdge.tsx";
 import { useLeaderGroup } from "../../app-root/keyboard/leader.tsx";
 
 /** The transport: the page's classified `ClientError`, with this extension's own DTOs. */
@@ -54,25 +55,7 @@ export const summarise = (status?: LocalStatus): { text: string; state: string }
   return parts.length === 0 ? { text: "clean", state: "ok" } : { text: parts.join(", "), state: "pending" };
 };
 
-/** The list's width, one for every change, kept like the change panel's. */
-const LIST_WIDTH_KEY = "corvi:files-list-width";
-const LIST_DEFAULT = 340;
-export const FILES_LIST_MIN = 220;
-
-/** Whether the list is put away, one for every change too. */
-const LIST_PANE_KEY = "corvi:files-list";
 const LIST_NAME = "the file list";
-
-/** What the viewer keeps beside a list dragged as wide as it goes. */
-export const FILES_VIEWER_MIN = 280;
-
-/** What the edge and the gaps beside it take: the stylesheet's `.local` columns. */
-const EDGE = 10;
-
-/** A list width that leaves the viewer its minimum in a tab `available` pixels wide, and is never
- * narrower than the list's own. */
-export const clampListWidth = (width: number, available: number): number =>
-  Math.max(FILES_LIST_MIN, Math.min(width, available - FILES_VIEWER_MIN - EDGE));
 
 const LIST_TABS: readonly { readonly id: ListTab; readonly label: string }[] = [
   { id: "git", label: "Git" },
@@ -297,19 +280,7 @@ function ChangeFilesTab({
   };
 
   const body = useRef<HTMLDivElement>(null);
-  const edge = useResizeEdge({
-    pref: LIST_WIDTH_KEY,
-    initial: LIST_DEFAULT,
-    min: FILES_LIST_MIN,
-    side: "left",
-    room: () => {
-      if (body.current === null) return null;
-      const { left, width } = body.current.getBoundingClientRect();
-      return { fixed: left, clamp: (wanted) => clampListWidth(wanted, width) };
-    },
-  });
-
-  const list = useCollapsiblePane(LIST_PANE_KEY);
+  const { edge, list } = useFileList(body);
 
   const tabButtons = useRef(new Map<ListTab, HTMLButtonElement | null>());
   const goToFile = useRef<HTMLButtonElement>(null);

@@ -13,6 +13,7 @@ export {
   configFileSignature,
   ownConfigWriteSignature,
   configPath,
+  comparablePath,
   expandTilde,
   readFile,
   readFileSync,

@@ -4,9 +4,8 @@ import { isAbsolute, join } from "node:path";
 import { Effect } from "effect";
 
 import { OpenHarnessWindowSchema } from "@corvi/contracts/harness-profiles";
-import { BadRequestError, InternalError } from "@corvi/contracts/errors";
-import { AbsolutePath } from "@corvi/contracts/paths";
-import { AgentTranscripts, TRANSCRIPTS_DIRECTORY } from "@corvi/agents/transcripts";
+import { BadRequestError } from "@corvi/contracts/errors";
+import { TRANSCRIPTS_DIRECTORY } from "@corvi/agents/transcripts";
 import { subagentsDir } from "@corvi/agents/node";
 import { bodyAs, guard, json, withChange } from "../capabilities/web.ts";
 import { runtimeConfig } from "../workspace/server/index.ts";
@@ -20,7 +19,7 @@ import { harnessProfileChoices } from "./server/choices.ts";
 import { currentAvailabilityInputs, harnessCatalog } from "./server/availability.ts";
 import { changeOwner } from "../terminals/server/owner.ts";
 import { changeDir } from "../change/server/index.ts";
-import { agentTranscriptsLayer } from "../change/lifecycle-layer.ts";
+import { sessionsUnder } from "./server/sessions.ts";
 
 export const harnessProfileRoutes = guard({
   // Every harness this server has, whether each can be offered on this machine, and which one is
@@ -96,20 +95,13 @@ export const harnessProfileRoutes = guard({
   "/api/changes/:id/harness-sessions": {
     GET: (req) =>
       withChange(req.params.id, (change) =>
-        Effect.gen(function* () {
-          const transcripts = yield* AgentTranscripts;
+        Effect.suspend(() => {
           const root = changeDir(change);
-          const sessions = yield* transcripts
-            .sessions({
-              from: AbsolutePath.make(root),
-              exclude: [
-                AbsolutePath.make(subagentsDir(root)),
-                AbsolutePath.make(join(root, TRANSCRIPTS_DIRECTORY)),
-              ],
-            })
-            .pipe(Effect.mapError((error) => new InternalError({ message: error.message })));
-          return json(sessions);
-        }).pipe(Effect.provide(agentTranscriptsLayer)),
+          return Effect.map(
+            sessionsUnder(root, [subagentsDir(root), join(root, TRANSCRIPTS_DIRECTORY)]),
+            json,
+          );
+        }),
       ),
   },
 

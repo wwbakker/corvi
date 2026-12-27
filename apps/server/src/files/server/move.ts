@@ -23,7 +23,7 @@ import {
   resolveNew,
   type FileError,
 } from "./confine.ts";
-import { type Needs, surveyFolder, writable } from "./common.ts";
+import { announceFiles, type Needs, surveyFolder, writable } from "./common.ts";
 import {
   makeParents,
   misplacedLink,
@@ -36,7 +36,7 @@ import {
   type CopyFile,
   type CopyPlan,
 } from "./place.ts";
-import { checkoutOf, type ResolvedRoot } from "./roots.ts";
+import type { ResolvedRoot } from "./roots.ts";
 
 /** How a move is made: `link`, `rename` and `copyFile` of `node:fs/promises`. The caller supplies
  * them, since whether they work is up to the file system. */
@@ -87,7 +87,7 @@ export const movePath = (
 ): Effect.Effect<FilePlaced, FileError | ConflictError, Needs | Bus> =>
   Effect.gen(function* () {
     const root = yield* writable(ref);
-    if (body.git && ref._tag !== "checkout") return yield* badRequest("git mv is for a checkout's files");
+    if (body.git && root.listing !== "git") return yield* badRequest("git mv is for a checkout's files");
     const targetRoot = yield* targetRootOf(root, body.toRoot);
     const across = targetRoot !== root;
     if (body.git && across) return yield* badRequest("git mv stays within one checkout");
@@ -112,7 +112,7 @@ export const movePath = (
     yield* (body.git ? moveByGit(move) : moveOnDisk(move, renaming)).pipe(
       Effect.onError(() => unmakeParents(madeParents, target)),
     );
-    yield* (yield* Bus).announce("changes");
+    yield* announceFiles(ref);
     return yield* placed(targetRoot, to, inside);
   });
 
@@ -120,9 +120,7 @@ export const movePath = (
 const moveByGit = (move: Move): Effect.Effect<void, FileError, Needs> =>
   Effect.gen(function* () {
     const { root, source, target } = move;
-    if (root.ref._tag !== "checkout" || root.change === undefined)
-      return yield* badRequest("git mv is for a checkout's files");
-    const directory = AbsolutePath.make(yield* checkoutOf(root.change, root.ref.repo));
+    const directory = AbsolutePath.make(root.directory);
     const step: RenameStep<Needs> = (from, to) =>
       Effect.gen(function* () {
         yield* (yield* Repositories).movePath({ directory, from, to });
@@ -352,9 +350,8 @@ const moveByCopy = (
       ),
     );
     if (!move.isFolder) return yield* io(from, () => dropOldName(source, target));
-    const bus = yield* Bus;
     yield* io("the old folder", () => rm(source, { recursive: true })).pipe(
-      Effect.tapError(() => bus.announce("changes")),
+      Effect.tapError(() => announceFiles(root.ref)),
       Effect.mapError((error) =>
         badRequest(`${from} was copied whole to ${to}, but not all of it could be deleted: ${error.message}`),
       ),

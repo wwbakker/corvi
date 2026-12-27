@@ -25,9 +25,12 @@ test("the gate is the pane's, and a stale section is deleted rather than left be
   expect(sections[GUIDE_SECTION]).toBeUndefined();
 });
 
-test("in the feedback orchestrator's pane the guide names its workspace and its own commands", () => {
+test("in the feedback orchestrator's pane the guide names its project and its own commands", () => {
   const sections: Record<string, string | undefined> = {};
-  applyGuide({ systemPromptOptions: { sections } }, { CORVI_ORCHESTRATOR_WORKSPACE: "personal" });
-  expect(sections[GUIDE_SECTION]).toBe(orchestratorGuideText("personal"));
+  applyGuide(
+    { systemPromptOptions: { sections } },
+    { CORVI_ORCHESTRATOR_WORKSPACE: "personal", CORVI_ORCHESTRATOR_PROJECT: "notes" },
+  );
+  expect(sections[GUIDE_SECTION]).toBe(orchestratorGuideText("personal", "notes"));
   expect(sections[GUIDE_SECTION]).toContain("corvi orchestrator");
 });

@@ -57,8 +57,11 @@ export function useSavedText({
   change: (value: string) => void;
   /** Whether everything typed has been written. */
   saved: boolean;
-  /** Save now if anything is unsaved: the editor's blur. */
-  flush: () => void;
+  /** Save now if anything is unsaved: the editor's blur. Settles when that write has, whatever came of
+   * it, for a caller that writes to the same file next. */
+  flush: () => Promise<void>;
+  /** Read the document again, as a server event does: what is being typed stays. */
+  refresh: () => void;
   /** The file changed on disk while edits are unsaved (or a save hit the change): one of the two
    * texts must go, and the banner asks which. */
   stale: boolean;
@@ -137,6 +140,7 @@ export function useSavedText({
     putCached(key, handed.text);
   }, [key, refresh]);
   useServerEvent("changes", refresh);
+  useServerEvent("projects", refresh);
   useEffect(() => {
     const onVisibility = (): void => {
       if (!document.hidden) refresh();
@@ -225,9 +229,10 @@ export function useSavedText({
     [],
   );
 
-  const flush = (): void => {
-    if (pending.current === null || !mayWrite.current) return;
-    void writeOut();
+  const flush = async (): Promise<void> => {
+    if (mayWrite.current && pending.current !== null) await writeOut();
+    // A write already on its way may be the one that has it all.
+    await writing.current;
   };
 
   // Drop the local edits and take the disk's text. The banner answers first and closes when
@@ -246,5 +251,5 @@ export function useSavedText({
     void writeOut({ text });
   };
 
-  return { text, change, saved, flush, stale, reload, keepMine };
+  return { text, change, saved, flush, refresh, stale, reload, keepMine };
 }

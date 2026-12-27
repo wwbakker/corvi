@@ -6,6 +6,7 @@ import { stateClass } from "../src/app-root/stateClass.ts";
 import {
   changeNav,
   panelLayout,
+  viewIdOf,
   resolveChangePage,
   toggledPage,
 } from "../src/change-page/client/changeTabs.ts";
@@ -302,17 +303,27 @@ test("a tab that asks for the width takes the whole page; the core's views split
   const nav = changeNav([review, ci]);
   expect(nav.find((item) => item.id === "review")?.full).toBe(true);
   expect(nav.find((item) => item.id === "ci")?.full).toBe(false);
-  expect(panelLayout(resolveChangePage("review", [review, ci]), nav)).toBe("full");
-  expect(panelLayout(resolveChangePage("ci", [review, ci]), nav)).toBe("split");
-  expect(panelLayout(resolveChangePage("dashboard", [review, ci]), nav)).toBe("split");
-  expect(panelLayout(resolveChangePage("terminals", [review, ci]), nav)).toBe("none");
+  expect(panelLayout(viewIdOf(resolveChangePage("review", [review, ci])), nav)).toBe("full");
+  expect(panelLayout(viewIdOf(resolveChangePage("ci", [review, ci])), nav)).toBe("split");
+  expect(panelLayout(viewIdOf(resolveChangePage("dashboard", [review, ci])), nav)).toBe("split");
+  expect(panelLayout(viewIdOf(resolveChangePage("terminals", [review, ci])), nav)).toBe("none");
   // A page too narrow to split gives every view the whole page; the terminal alone stays alone.
-  expect(panelLayout(resolveChangePage("dashboard", [review, ci]), nav, { narrow: true })).toBe("full");
-  expect(panelLayout(resolveChangePage("terminals", [review, ci]), nav, { narrow: true })).toBe("none");
+  expect(panelLayout(viewIdOf(resolveChangePage("dashboard", [review, ci])), nav, { narrow: true })).toBe(
+    "full",
+  );
+  expect(panelLayout(viewIdOf(resolveChangePage("terminals", [review, ci])), nav, { narrow: true })).toBe(
+    "none",
+  );
   // So does maximizing one, and a change with nothing open to show beside it.
-  expect(panelLayout(resolveChangePage("plan", [review, ci]), nav, { maximized: true })).toBe("full");
-  expect(panelLayout(resolveChangePage("terminals", [review, ci]), nav, { maximized: true })).toBe("none");
-  expect(panelLayout(resolveChangePage("plan", [review, ci]), nav, { nothingOpen: true })).toBe("full");
+  expect(panelLayout(viewIdOf(resolveChangePage("plan", [review, ci])), nav, { maximized: true })).toBe(
+    "full",
+  );
+  expect(panelLayout(viewIdOf(resolveChangePage("terminals", [review, ci])), nav, { maximized: true })).toBe(
+    "none",
+  );
+  expect(panelLayout(viewIdOf(resolveChangePage("plan", [review, ci])), nav, { nothingOpen: true })).toBe(
+    "full",
+  );
 });
 
 test("a page splits only when the narrowest panel and the terminal's minimum both fit", () => {

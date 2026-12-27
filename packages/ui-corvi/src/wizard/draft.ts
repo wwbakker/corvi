@@ -1,7 +1,11 @@
 import type { Selection } from "../app-root/api.ts";
 import { slugFor, type ChangeDraft } from "../domain/change.ts";
 import type { StepContext, StepPick } from "../integrations/client.tsx";
+import { addRepository } from "../workspace/client/selections.ts";
 import { firstHeading, setFirstHeading } from "./plan.ts";
+
+/** A project as the draft names it: its workspace as this app knows it, and its id. */
+export type DraftProject = { readonly workspace: string; readonly id: string };
 
 /**
  * The wizard's form, kept outside the component so that leaving `/new` does not lose it.
@@ -25,6 +29,9 @@ export type Draft = {
   /** The workspace chosen inside the form, which decides the change's context when the switcher
    * says "All work". */
   picked?: string;
+  /** The project the change is to belong to, with its workspace: one of another workspace than the
+   * change is made in is not its project. */
+  project?: DraftProject;
   /** The harness this change's shell panes start, chosen while creating it. Absent is the
    * settings default; the create applies it after the record exists. */
   userHarnessProfile?: string;
@@ -101,6 +108,20 @@ export const pickPatch = (draft: Draft, extension: string, pick: StepPick | unde
   return { picks };
 };
 
+/** The patch **New change** on a project makes: the project, its workspace, and the project's
+ * repositories the draft does not have yet, each a new worktree on the change's own branch. */
+export const projectPatch =
+  (project: DraftProject, repositories: readonly string[]) =>
+  (draft: Draft): Partial<Draft> => ({
+    project,
+    picked: project.workspace,
+    repos: repositories.reduce<Selection[]>(addRepository, draft.repos),
+  });
+
+/** The draft's project, when it is one of the workspace the change is made in. */
+export const projectIn = (draft: Draft, workspace: string | undefined): string | undefined =>
+  draft.project !== undefined && draft.project.workspace === workspace ? draft.project.id : undefined;
+
 /** The patch the template makes to a fresh draft: the plan, seeded once — while it is still
  * empty, so a draft already written in is never rewritten — with the template's heading
  * remembered as the one a picked issue may replace. */
@@ -156,6 +177,7 @@ export function stepContext(
 export function toChangeDraft(
   draft: Draft,
   workspace?: string,
+  project?: string,
 ): ChangeDraft & { plan: string; workflow?: string; startAgent?: boolean } {
   return {
     id: draft.id,
@@ -170,6 +192,7 @@ export function toChangeDraft(
     // The starting text of PLAN.md, then the agent's and yours to shape.
     plan: draft.plan,
     workspace,
+    ...(project === undefined ? {} : { project }),
     ...(draft.userHarnessProfile === undefined ? {} : { userHarnessProfile: draft.userHarnessProfile }),
     ...(draft.subagentHarnessProfile === undefined
       ? {}

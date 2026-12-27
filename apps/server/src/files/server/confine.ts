@@ -19,6 +19,7 @@ import {
 } from "@corvi/contracts/errors";
 import { configPathProblem, holdsCheckoutConfiguration } from "@corvi/contracts/config-files";
 import { isChangeRecord, isChangeShelf } from "@corvi/contracts/files";
+import { PROJECT_FILE } from "@corvi/contracts/projects";
 import { Changes } from "../../integrations/api/capabilities.ts";
 import { real, type ResolvedRoot } from "./roots.ts";
 
@@ -287,6 +288,11 @@ export const resolveEntry = (
     if (only !== "read" && storeOwned(root, inside)) return yield* record;
     if (only !== "read" && isShelf(root, inside)) {
       return yield* badRequest(`${relative}: the change's shelves are managed from the Shelves list`);
+    }
+    if (only !== "read" && root.ref._tag === "project" && inside === PROJECT_FILE) {
+      return yield* badRequest(
+        `${relative} is what makes this folder a project: archive the project instead`,
+      );
     }
     if (info.isSymbolicLink()) {
       const pointsAt = yield* Effect.promise(() => realpath(target).catch(() => undefined));

@@ -5,7 +5,9 @@ import { Schema } from "effect";
 import { ClientError } from "@corvi/client";
 import type { ConfigFileType } from "@corvi/contracts/config-files";
 import { ChangeId } from "@corvi/contracts/changes";
+import type { ProjectRef } from "@corvi/contracts/projects";
 
+import type { Role } from "../change-context.ts";
 import { CliFailure, EXIT } from "../errors.ts";
 import { operation, type AnyOperation, type OperationContext, type Outcome, type Surface } from "./types.ts";
 
@@ -77,14 +79,31 @@ export const untilAnswered = async <A>(
   }
 };
 
+/** The project of a pane that belongs to one and to no change: an orchestrator's, a project's own. */
+export const ownProject = (role: Role): ProjectRef | undefined =>
+  role.role === "orchestrator" || role.role === "project"
+    ? { workspace: role.workspace, project: role.project }
+    : undefined;
+
+/** The workspace of such a pane. */
+export const ownWorkspace = (role: Role): string | undefined => ownProject(role)?.workspace;
+
+/** The project of such a pane while `workspace` is its own: another workspace has other projects. */
+export const ownProjectIn = (role: Role, workspace: string | undefined): string | undefined => {
+  const own = ownProject(role);
+  return own?.workspace === workspace ? own?.project : undefined;
+};
+
+const PANE_WITHOUT_CHANGE = { orchestrator: "the orchestrator's pane", project: "a project's pane" } as const;
+
 /** The change an operation acts on. The surfaces resolve it before running a change-scoped
  * operation, so a missing one is the caller's usage mistake, stated the same everywhere. */
 export const inChange = (context: Pick<OperationContext, "role" | "surface">): ChangeId => {
   if (context.role.role !== "change") {
     throw new CliFailure(
-      context.role.role === "orchestrator"
-        ? `no change given — pass ${context.surface.change}: the orchestrator's pane belongs to no change`
-        : `no change given — pass ${context.surface.change}, or run inside a change directory`,
+      context.role.role === "none"
+        ? `no change given — pass ${context.surface.change}, or run inside a change directory`
+        : `no change given — pass ${context.surface.change}: ${PANE_WITHOUT_CHANGE[context.role.role]} belongs to no change`,
       EXIT.usage,
     );
   }

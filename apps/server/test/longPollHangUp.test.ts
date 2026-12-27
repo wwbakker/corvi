@@ -11,6 +11,8 @@ import { Effect } from "effect";
 import type { Change } from "@corvi/changes/record";
 import { changeDir, writeChange } from "../src/change/server/index.ts";
 import { orchestratorRoutes } from "../src/orchestrator/routes.ts";
+import { createProject } from "../src/projects/server/store.ts";
+import { workspaceById } from "../src/workspace/server/index.ts";
 import { questionsRoutes } from "../src/questions/routes.ts";
 
 type ParkedRoute = { GET: (req: Request & { params: Record<string, string> }) => Promise<Response> };
@@ -81,9 +83,10 @@ test("a parked inbox next whose extension hangs up is interrupted at once", asyn
 });
 
 test("a parked orchestrator await whose client hangs up is interrupted at once", async () => {
+  const { id } = await Effect.runPromise(createProject(workspaceById(undefined).id, { title: "Hang up" }));
   const { ended, afterMs } = await parkThenHangUp(
     orchestratorRoutes["/api/orchestrator/await"] as ParkedRoute,
-    "/api/orchestrator/await",
+    `/api/orchestrator/await?project=${id}`,
     {},
   );
   expect(ended).toBe("interrupted");

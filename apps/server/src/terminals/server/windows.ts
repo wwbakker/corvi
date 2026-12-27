@@ -19,9 +19,18 @@ import { announce } from "../../capabilities/bus.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
 import { ensureScreen } from "@corvi/terminals/node/session";
 import { paneSettingsOfId } from "../../change-workflow/server/paneSettings.ts";
+import { projectFolderOf } from "../../projects/server/changes.ts";
+import { CHANGE_PROJECT_ENV } from "@corvi/contracts/projects";
 import { QUESTIONS_METADATA } from "../../questions/server/mode.ts";
 import { liveStatusOf, reportedAtOf, statusOf } from "./status.ts";
-import { describeOwner, ownerKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
+import {
+  describeOwner,
+  eventOwner,
+  ownerKey,
+  sessionOwnerKey,
+  type OwnerKey,
+  type TerminalOwner,
+} from "./owner.ts";
 import { type PresentedWindow } from "./presenter.ts";
 import {
   rebuild,
@@ -30,6 +39,7 @@ import {
   withRegistryLock,
   withSuccessorActive,
   type WindowRecord,
+  owners as registryOwners,
 } from "./registry.ts";
 import {
   paneEnv,
@@ -49,12 +59,15 @@ import {
   isKeptOpen,
   liveFor,
   listWindowsAsync,
+  orchestratorWindowsAsync,
+  projectWindowsAsync,
   endedRunsAsync,
   ENDED_RUN_METADATA,
   SETUP_METADATA,
   setupRunsAsync,
   type SetupRun,
   type EndedRun,
+  type ProjectWindows,
   type RecordExtra,
 } from "./window-reads.ts";
 import { recordEvent } from "../../event-log/server/record.ts";
@@ -191,7 +204,11 @@ const openPane = async (
     owner.role === "change" && options.metadata?.subagentId === undefined
       ? await Effect.runPromise(paneSettingsOfId(owner.changeId))
       : undefined;
+  // Where its lasting notes are, for every agent of the change, a subagent too.
+  const project =
+    owner.role === "change" ? await Effect.runPromise(projectFolderOf(owner.changeId)) : undefined;
   const own = {
+    ...(project === undefined ? {} : { [CHANGE_PROJECT_ENV]: project }),
     ...(settings?.questions === "corvi" ? { [QUESTIONS_ENV]: "corvi" } : {}),
     ...(settings?.subagents === undefined ? {} : { [SUBAGENTS_ENV]: settings.subagents }),
     ...options.env,
@@ -216,7 +233,7 @@ const openPane = async (
   });
   recordEvent({
     kind: "terminal.opened",
-    ...(owner.role === "change" ? { change: owner.changeId } : { workspace: owner.workspace }),
+    ...eventOwner(owner),
     window: windowId,
     title: `${terminalName({ ...metadata, ...(options.agent === undefined ? {} : { agent: options.agent }) })} opened`,
   });
@@ -789,16 +806,30 @@ export const writeToHostWindow = async (sessionId: string, data: string): Promis
 
 /** Kill every host session of a change and forget its registry entry — a completed or cancelled
  * change has no terminals. */
-export const stopHostTerminals = (owner: TerminalOwner): Promise<void> =>
+export const stopHostTerminals = (owner: TerminalOwner): Promise<void> => stopTerminalsOf(ownerKey(owner));
+
+const stopTerminalsOf = (key: OwnerKey): Promise<void> =>
   withRegistryLock(async () => {
     if (hostRunning()) {
       const client = await hostClient();
       for (const session of await client.list()) {
-        if (sessionOwnerKey(session) === ownerKey(owner)) await closeSession(session.id);
+        if (sessionOwnerKey(session) === key) await closeSession(session.id);
       }
     }
-    removeRecords(ownerKey(owner));
+    removeRecords(key);
   });
+
+/** End the windows of every owner whose key matches: from the registry, and from the live sessions in case
+ * it was lost. Answers how many owners there were. */
+export const stopTerminalsWhere = async (matches: (key: OwnerKey) => boolean): Promise<number> => {
+  const sessions = hostRunning() ? await (await hostClient()).list() : [];
+  const live = sessions
+    .filter((session) => session.alive)
+    .flatMap((session) => sessionOwnerKey(session) ?? []);
+  const keys = [...new Set([...registryOwners(), ...live])].filter(matches);
+  for (const key of keys) await stopTerminalsOf(key);
+  return keys.length;
+};
 
 // --- Effect wrappers for the routes --------------------------------------------------------------
 
@@ -815,6 +846,14 @@ export const endedRuns = (): Effect.Effect<EndedRun[], CommandFailure> =>
 
 export const allWindows = (): Effect.Effect<Record<string, PresentedWindow[]>, CommandFailure> =>
   Effect.tryPromise({ try: () => allWindowsAsync(), catch: asFailure });
+
+/** The windows of the projects' agents. A host that cannot be read fails, as `listWindows` does. */
+export const projectWindows = (): Effect.Effect<readonly ProjectWindows[], CommandFailure> =>
+  Effect.tryPromise({ try: () => projectWindowsAsync(), catch: asFailure });
+
+/** The windows of the projects' orchestrators, each with one. */
+export const orchestratorWindows = (): Effect.Effect<readonly ProjectWindows[], CommandFailure> =>
+  Effect.tryPromise({ try: () => orchestratorWindowsAsync(), catch: asFailure });
 
 export const newWindow = (
   owner: TerminalOwner,

@@ -26,6 +26,7 @@
     "./files": "./src/files.ts",
     "./config-files": "./src/configFiles.ts",
     "./orchestrator": "./src/orchestrator.ts",
+    "./projects": "./src/projects.ts",
     "./questions": "./src/questions.ts",
     "./shelves": "./src/shelves.ts",
     "./transcripts": "./src/transcripts.ts",

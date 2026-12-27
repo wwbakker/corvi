@@ -1,6 +1,6 @@
 /** The Events page: what happened in the selected workspace, newest first, as its server recorded
- * it. It follows the log while it is open. An event opens the terminal window it is about, or its
- * change once that window is gone. */
+ * it. It follows the log while it is open. An event opens the terminal window it is about, or once that
+ * window is gone the change, the project or the orchestrator it was of. */
 import { type JSX, useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -19,6 +19,7 @@ import {
   useWorkspaceClient,
   useWorkspaceSource,
 } from "../app-root/sources/sources.ts";
+import { nameOf, whoseOf, windowsKey, type Whose } from "../app-root/whose.ts";
 import { PageChrome } from "../app-root/ui/PageChrome.tsx";
 import type { TerminalWindow } from "../domain/terminal.ts";
 import { byDay, timeOfDay, withNewest, withOlder } from "./model.ts";
@@ -29,8 +30,10 @@ export type EventLogPageProps = {
   readonly workspace?: string;
   /** Every change's terminal windows, by `changeKey`: which windows can still be opened. */
   readonly windows: Readonly<Record<string, readonly TerminalWindow[]>>;
-  readonly onOpenChange: (source: string, changeId: string) => void;
-  readonly onOpenWindow: (source: string, changeId: string, windowId: string) => void;
+  /** Open the change, the project or the orchestrator an event is about. */
+  readonly onOpen: (source: string, whose: Whose) => void;
+  /** Open the window it is about. */
+  readonly onOpenWindow: (source: string, whose: Whose, windowId: string) => void;
   /** Open the settings that say which events notify. */
   readonly onNotificationSettings: () => void;
 };
@@ -41,7 +44,7 @@ const groupLabel = (group: EventGroup): string =>
 export function EventLogPage({
   workspace,
   windows,
-  onOpenChange,
+  onOpen,
   onOpenWindow,
   onNotificationSettings,
 }: EventLogPageProps): JSX.Element {
@@ -118,10 +121,10 @@ export function EventLogPage({
       .finally(() => setLoadingOlder(false));
   };
 
-  const open = (event: LoggedEventDto & { readonly change: string }): void => {
-    const live = windows[changeKey(source, event.change)]?.some((window) => window.id === event.window);
-    if (event.window !== undefined && live === true) onOpenWindow(source, event.change, event.window);
-    else onOpenChange(source, event.change);
+  const open = (event: LoggedEventDto, whose: Whose): void => {
+    const live = windows[changeKey(source, windowsKey(whose))]?.some((window) => window.id === event.window);
+    if (event.window !== undefined && live === true) onOpenWindow(source, whose, event.window);
+    else onOpen(source, whose);
   };
 
   const filtered = group !== "" || change !== "";
@@ -171,7 +174,7 @@ export function EventLogPage({
           <ol className="event-log-list">
             {events.map((event) => {
               const { label, group: of } = EVENT_KIND_INFO[event.kind];
-              const about = event.change;
+              const about = whoseOf(event);
               const row = (
                 <>
                   <time dateTime={event.at}>{timeOfDay(event.at)}</time>
@@ -182,7 +185,7 @@ export function EventLogPage({
                     <span className="event-log-title">{event.title}</span>
                     {event.detail !== undefined && <span className="event-log-detail">{event.detail}</span>}
                   </span>
-                  <span className="event-log-change">{about}</span>
+                  <span className="event-log-change">{about === undefined ? undefined : nameOf(about)}</span>
                 </>
               );
               return (
@@ -190,7 +193,7 @@ export function EventLogPage({
                   {about === undefined ? (
                     <div className="event-log-row">{row}</div>
                   ) : (
-                    <button className="event-log-row" onClick={() => open({ ...event, change: about })}>
+                    <button className="event-log-row" onClick={() => open(event, about)}>
                       {row}
                     </button>
                   )}

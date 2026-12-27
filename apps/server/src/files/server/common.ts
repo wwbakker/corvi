@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import type { BadRequestError } from "@corvi/contracts/errors";
 import type { FileRootRef } from "@corvi/contracts/files";
-import { Changes } from "../../integrations/api/capabilities.ts";
+import { Bus, Changes } from "../../integrations/api/capabilities.ts";
 import { badRequest, type FileError } from "./confine.ts";
 import { resolveRoot, type ResolvedRoot } from "./roots.ts";
 
@@ -19,6 +19,14 @@ export const writable = (ref: FileRootRef): Effect.Effect<ResolvedRoot, FileErro
     const root = yield* resolveRoot(ref);
     if (root.readOnly) return yield* badRequest(root.readOnly);
     return root;
+  });
+
+/** Tell the pages that files of a root changed; a project's own page listens for its projects too. */
+export const announceFiles = (ref: FileRootRef): Effect.Effect<void, never, Bus> =>
+  Effect.gen(function* () {
+    const bus = yield* Bus;
+    yield* bus.announce("changes");
+    if (ref._tag === "project") yield* bus.announce("projects");
   });
 
 export const gitError = (error: {

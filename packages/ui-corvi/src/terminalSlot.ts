@@ -1,5 +1,5 @@
 /**
- * The terminal slot: what the Corvi UI needs from "a terminal for this change", without knowing
+ * The terminal slot: what the Corvi UI needs from "a terminal for this change" (or project), without knowing
  * which terminal that is.
  *
  * The app fills it with the real pane and key reference from `@corvi/ui-terminal`
@@ -54,9 +54,9 @@ export type TerminalPaneUpload = {
   readonly blob: Blob;
 };
 
-/** Whose terminal the pane shows: a change's, or a workspace's feedback orchestrator's. Told
- * apart by role: a change's owner always names its change (and takes the files dropped into its
- * pane), the orchestrator's its workspace. */
+/** Whose terminal the pane shows: a change's, a project's, or a project's feedback orchestrator's.
+ * Told apart by role: a change's owner names its change, the other two their project and its
+ * workspace. A change's pane and a project's take the files dropped into them. */
 export type TerminalPaneOwner =
   | {
       readonly role: "change";
@@ -64,8 +64,15 @@ export type TerminalPaneOwner =
       /** Store an upload with the change, where its ptys run, and answer its path there. */
       readonly attach: (upload: TerminalPaneUpload) => Promise<string>;
     }
-  /** The orchestrator's pane takes no files: it has no directory of a change to keep them in. */
-  | { readonly role: "orchestrator"; readonly workspace: string };
+  | {
+      readonly role: "project";
+      readonly workspace: string;
+      readonly project: string;
+      /** Store an upload in the project's folder, and answer its path there. */
+      readonly attach: (upload: TerminalPaneUpload) => Promise<string>;
+    }
+  /** The orchestrator's pane takes no files. */
+  | { readonly role: "orchestrator"; readonly workspace: string; readonly project: string };
 
 /** A terminal pane: one session's socket, shown while `visible`. */
 export type TerminalPaneProps = {

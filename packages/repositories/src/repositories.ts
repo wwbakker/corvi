@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 
 import * as Git from "./git.ts";
 import { inspectionOperations } from "./repositories-inspect.ts";
+import { historyOperations } from "./repositories-history.ts";
 import { removalOperations } from "./repositories-removal.ts";
 import { cloneOperations } from "./repositories-clones.ts";
 import { worktreeOperations } from "./repositories-worktrees.ts";
@@ -21,6 +22,7 @@ export {
   type CapturedWork,
   type ChangedPath,
   type CheckoutInspection,
+  type CommitEverythingOutcome,
   type DiscardOutcome,
   type ExistingBranch,
   type ForwardOutcome,
@@ -52,6 +54,7 @@ export const layer = Layer.effect(
       ...worktreeOperations(git, inspection),
       ...cloneOperations(git, inspection),
       ...workOperations(git),
+      ...historyOperations(git),
     };
   }),
 );

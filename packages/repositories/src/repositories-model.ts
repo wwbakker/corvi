@@ -126,6 +126,7 @@ export class CheckoutError extends Schema.TaggedError<CheckoutError>()("Checkout
     "commit",
     "push",
     "move",
+    "initialize",
   ]),
   directory: Schema.String,
   message: Schema.String,
@@ -136,7 +137,39 @@ export class CheckoutError extends Schema.TaggedError<CheckoutError>()("Checkout
   cause: Schema.optional(Schema.Unknown),
 }) {}
 
+/** What committing everything did: a commit, nothing to commit, or nothing done and why. */
+export type CommitEverythingOutcome =
+  | { readonly _tag: "Committed"; readonly hash?: string }
+  | { readonly _tag: "Clean" }
+  /** git is in the middle of something of its own (`what`: "a merge"): that is somebody's to finish. */
+  | { readonly _tag: "InProgress"; readonly what: string }
+  /** New files over the size given: nothing was committed, since history keeps a file for good. */
+  | { readonly _tag: "TooLarge"; readonly files: readonly ChangedPath[] };
+
 export interface Interface {
+  /** Make `directory` a repository of its own, unless it is one: a directory inside another
+   * repository gets its own all the same. */
+  readonly initializeRepository: (
+    directory: AbsolutePath,
+  ) => Effect.Effect<"created" | "existing", CheckoutError>;
+  /** Every path that differs from the last commit, every untracked file on its own, never an ignored
+   * one. */
+  readonly uncommittedPaths: (
+    directory: AbsolutePath,
+  ) => Effect.Effect<readonly ChangedPath[], NotARepository | CheckoutError>;
+  /** The commit the checkout is at; absent before the first one. */
+  readonly latestCommit: (
+    directory: AbsolutePath,
+  ) => Effect.Effect<Git.LatestCommit | undefined, NotARepository | CheckoutError>;
+  /** Commit everything that is not ignored, as `author`, with nobody there: unsigned and without
+   * hooks. `directory` must be the top of its repository, else `NotARepository`: a commit here
+   * never takes in files of a repository around it. */
+  readonly commitEverything: (input: {
+    readonly directory: AbsolutePath;
+    readonly message: string;
+    readonly author: Git.CommitAuthor;
+    readonly maxNewFileBytes: number;
+  }) => Effect.Effect<CommitEverythingOutcome, NotARepository | CheckoutError>;
   readonly inspectCheckout: (directory: AbsolutePath) => Effect.Effect<CheckoutInspection, CheckoutError>;
   /** Every worktree attached to the repository, main checkout first. */
   readonly listWorktrees: (

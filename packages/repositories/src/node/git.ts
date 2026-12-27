@@ -19,6 +19,8 @@ const resolvePath = (cwd: string, value: string): AbsolutePath => {
   return AbsolutePath.make(isAbsolute(normalized) ? normalized : resolve(cwd, normalized));
 };
 
+const isThere = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+
 const isDirectory = (path: string): boolean => {
   try {
     return statSync(path).isDirectory();
@@ -83,6 +85,16 @@ const copiesToClone = (key: string): boolean => {
   return !CLONE_OWN_CORE.has(key);
 };
 
+/** The files in the git directory that say git is in the middle of something, and what. */
+const IN_PROGRESS = [
+  ["index.lock", "another git command"],
+  ["MERGE_HEAD", "a merge"],
+  ["rebase-merge", "a rebase"],
+  ["rebase-apply", "a rebase"],
+  ["CHERRY_PICK_HEAD", "a cherry-pick"],
+  ["REVERT_HEAD", "a revert"],
+] as const;
+
 /** How many paths one `git clean` names, so a long list stays under the argument limit. */
 const PATHS_PER_COMMAND = 200;
 
@@ -144,9 +156,45 @@ export const layer: Layer.Layer<Git.Service, never, Command> = Layer.effect(
       });
     });
 
+    const discoverTop = Effect.fn("Git.repo.discoverTop")(function* (directory: AbsolutePath) {
+      const repository = yield* discover(directory);
+      if (repository === undefined) return undefined;
+      const prefix = yield* run("discover", directory, ["rev-parse", "--show-prefix"]);
+      return prefix.exitCode === 0 && prefix.stdout.trim() === "" ? repository : undefined;
+    });
+
+    const initialize = Effect.fn("Git.repo.initialize")(function* (directory: AbsolutePath) {
+      const result = yield* run("create", directory, [
+        "init",
+        "--quiet",
+        "--initial-branch=main",
+        "--template=",
+      ]);
+      yield* expectOk(result, "create", directory, "git init failed");
+    });
+
+    const inProgress = Effect.fn("Git.status.inProgress")(function* (repository: Git.Repository) {
+      return yield* Effect.sync(
+        () => IN_PROGRESS.find(([name]) => isThere(join(repository.gitDirectory, name)))?.[1],
+      );
+    });
+
     const head = Effect.fn("Git.history.head")(function* (repository: Git.Repository) {
       const result = yield* run("discover", repository.worktree, ["rev-parse", "HEAD"]);
       return result.exitCode === 0 ? result.stdout.trim() || undefined : undefined;
+    });
+
+    const latestCommit = Effect.fn("Git.history.latestCommit")(function* (repository: Git.Repository) {
+      if ((yield* head(repository)) === undefined) return undefined;
+      const result = yield* run("discover", repository.worktree, [
+        "log",
+        "-1",
+        "--no-show-signature",
+        "--format=%h%x00%cI%x00%s",
+      ]);
+      yield* expectOk(result, "discover", repository.worktree, "git log failed");
+      const [hash = "", at = "", subject = ""] = result.stdout.trim().split("\0");
+      return { hash, at, subject } satisfies Git.LatestCommit;
     });
 
     const branch = Effect.fn("Git.history.branch")(function* (repository: Git.Repository) {
@@ -443,6 +491,39 @@ export const layer: Layer.Layer<Git.Service, never, Command> = Layer.effect(
           exitCode: result.exitCode,
         });
       return result.stdout;
+    });
+
+    const commitEverything = Effect.fn("Git.commit.everything")(function* (
+      repository: Git.Repository,
+      input: { readonly message: string; readonly author: Git.CommitAuthor },
+    ) {
+      const added = yield* run("commit", repository.worktree, ["add", "--all", "--", "."]);
+      yield* expectOk(added, "commit", repository.worktree, "git add failed", { exitCode: true });
+      const committed = yield* run("commit", repository.worktree, [
+        "-c",
+        `user.name=${input.author.name}`,
+        "-c",
+        `user.email=${input.author.email}`,
+        "-c",
+        "commit.gpgSign=false",
+        // `--no-verify` skips only the hooks that can refuse a commit, not the ones that run after it.
+        "-c",
+        "core.hooksPath=/dev/null",
+        "commit",
+        "--quiet",
+        "--no-verify",
+        "-m",
+        input.message,
+      ]);
+      yield* expectOk(
+        committed,
+        "commit",
+        repository.worktree,
+        committed.stdout.trim() || "git commit failed",
+        { exitCode: true },
+      );
+      const hash = yield* run("commit", repository.worktree, ["rev-parse", "--short", "HEAD"]);
+      return hash.exitCode === 0 ? hash.stdout.trim() || undefined : undefined;
     });
 
     const commitPaths = Effect.fn("Git.commit.paths")(function* (
@@ -1158,10 +1239,11 @@ export const layer: Layer.Layer<Git.Service, never, Command> = Layer.effect(
     });
 
     return {
-      repo: { discover, hasRemote, remoteUrl },
+      repo: { discover, discoverTop, initialize, hasRemote, remoteUrl },
       history: {
         branch,
         head,
+        latestCommit,
         branchExists,
         resolveExistingBranch,
         refExists,
@@ -1177,13 +1259,14 @@ export const layer: Layer.Layer<Git.Service, never, Command> = Layer.effect(
         workingTree: statusWorkingTree,
         branchStatus,
         changedPaths,
+        inProgress,
         listedFiles,
         ignoredPaths,
         unrecoverablePaths,
       },
       move: { path: movePath },
       diff: { file: fileDiff },
-      commit: { paths: commitPaths },
+      commit: { paths: commitPaths, everything: commitEverything },
       patch: { write: writePatch, applies: patchApplies, apply: applyPatch },
       integration: { proven: integrationProven },
       sync: {

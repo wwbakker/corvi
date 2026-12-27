@@ -46,8 +46,8 @@ const WINDOW_LINKS: TerminalLinks = {
   openExternal: (url) => void window.open(url, "_blank", "noopener"),
 };
 
-/** Whose terminal a pane shows, by role: a change's owner names its change, the orchestrator's
- * its workspace. */
+/** Whose terminal a pane shows, by role: a change's owner names its change, a project's and its
+ * orchestrator's the project and its workspace. */
 export type TerminalPaneOwner =
   | {
       readonly role: "change";
@@ -55,11 +55,18 @@ export type TerminalPaneOwner =
       /** Store a dropped or pasted file where the change's ptys run, answering its path there. */
       readonly attach: (upload: TerminalUpload) => Promise<string>;
     }
+  | {
+      readonly role: "project";
+      readonly workspace: string;
+      readonly project: string;
+      /** Store a dropped or pasted file in the project's folder, answering its path there. */
+      readonly attach: (upload: TerminalUpload) => Promise<string>;
+    }
   /** The orchestrator's pane takes no files. */
-  | { readonly role: "orchestrator"; readonly workspace: string };
+  | { readonly role: "orchestrator"; readonly workspace: string; readonly project: string };
 
 /**
- * A terminal (a change's, or a workspace's orchestrator's): a pty owned by the terminal host, rendered by xterm.js in the page
+ * A terminal (a change's, a project's, or a project's orchestrator's): a pty owned by the terminal host, rendered by xterm.js in the page
  * itself. The page that mounts it passes its fonts and preferences (`page.ts`).
  *
  * Which window you are in, and how to get to another, is the navigation column's job. This is the
@@ -222,7 +229,7 @@ export function TerminalPane({
     socket,
     shownTarget,
     receiving,
-    attach: owner.role === "change" ? owner.attach : undefined,
+    attach: owner.role === "orchestrator" ? undefined : owner.attach,
   });
 
   // The xterm instance, once: it owns the screen for as long as the pane is mounted. The session

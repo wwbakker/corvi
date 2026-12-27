@@ -1,5 +1,5 @@
 /**
- * One file of a change's checkout, in the local-changes pane's right half: an image is shown, a
+ * One file of a change or of a project, beside the file browser: an image is shown, a
  * text file opens in the source editor and saves like the plan does, and anything else says what
  * it is. A typed configuration file in a checkout's `.corvi/` opens in its type's editor instead
  * (`config-files/editors.tsx`), and renaming it asks first about what names it. Its heading renames
@@ -8,25 +8,16 @@
 import { type JSX, useEffect, useMemo, useState } from "react";
 import { ClientError } from "@corvi/client";
 import type { FileContent, FilePlaced, FileRootRef } from "@corvi/contracts/files";
-import {
-  changeKey,
-  useChangeClient,
-  useSource,
-  useSourceAvailability,
-} from "../../app-root/sources/sources.ts";
-import { documentKey } from "../../app-root/remember.ts";
-import { CodeEditor } from "../../editor/client/CodeEditor.tsx";
-import { isMarkdownDocument, languageForFile } from "../../editor/client/languages.ts";
-import {
-  MarkdownDocument,
-  MarkdownModeSwitch,
-  useMarkdownMode,
-} from "../../editor/client/MarkdownDocument.tsx";
-import { useSavedText } from "../../editor/client/useSavedText.ts";
+import { projectWindowsKey } from "@corvi/contracts/projects";
+import { changeKey, useChangeClient, useSource, useSourceAvailability } from "../app-root/sources/sources.ts";
+import { documentKey } from "../app-root/remember.ts";
+import { CodeEditor } from "../editor/client/CodeEditor.tsx";
+import { isMarkdownDocument, languageForFile } from "../editor/client/languages.ts";
+import { MarkdownDocument, MarkdownModeSwitch, useMarkdownMode } from "../editor/client/MarkdownDocument.tsx";
+import { useSavedText } from "../editor/client/useSavedText.ts";
 import { DeleteDialog } from "./DeleteDialog.tsx";
 import { NameField } from "./NameField.tsx";
 import type { FileApi } from "@corvi/client";
-import { rootOf } from "./treePaths.ts";
 import { Effect } from "effect";
 import { errorMessage, FileOperationError } from "@corvi/ui-file-browser/provider";
 import {
@@ -35,10 +26,10 @@ import {
   editorFileOf,
   isCheckoutConfigFile,
   type ConfigPlace,
-} from "../../config-files/configFiles.ts";
-import { moveInCheckout } from "../../config-files/compositeProvider.ts";
-import { editorFor } from "../../config-files/editors.tsx";
-import { useRewriteQuestion } from "../../config-files/MoveReferencesDialog.tsx";
+} from "../config-files/configFiles.ts";
+import { moveInCheckout } from "../config-files/compositeProvider.ts";
+import { editorFor } from "../config-files/editors.tsx";
+import { useRewriteQuestion } from "../config-files/MoveReferencesDialog.tsx";
 
 /** A size the way people say it. */
 export const bytesOf = (bytes: number): string =>
@@ -120,24 +111,37 @@ function FileHeading({
   );
 }
 
+/** Whose file it is, as the page's memory keys a change or a project. */
+const ownerOf = (root: FileRootRef): string =>
+  root._tag === "change" || root._tag === "checkout"
+    ? root.change
+    : root._tag === "project"
+      ? projectWindowsKey(root.workspace, root.project)
+      : root._tag;
+
+/** The repository a checkout's file is in; undefined for a file of any other root. */
+const repoOf = (root: FileRootRef): string | undefined => (root._tag === "checkout" ? root.repo : undefined);
+
 export function FileViewer({
-  changeId,
+  root,
   workspace,
-  repo,
   file,
   readOnly,
+  fixed = false,
   onRenamed,
   onDeleted,
   onOpen,
 }: {
-  changeId: string;
+  /** Where the file is: a change's folder, its checkout of a repository, or a project's folder. */
+  root: FileRootRef;
+  /** The workspace the requests run as. */
   workspace?: string;
-  /** The repository, as the change names it; undefined for the change's own folder. */
-  repo: string | undefined;
-  /** The file, relative to the change's checkout of the repository, or to the change folder. */
+  /** The file, relative to its root. */
   file: string;
-  /** A finished change's files are a record. */
+  /** A finished change's files are a record, and so are an archived project's. */
   readOnly: boolean;
+  /** It is edited, and stays where it is: neither renamed nor deleted (a project's `PROJECT.md`). */
+  fixed?: boolean;
   /** The file was renamed: the pane follows it. */
   onRenamed: (placed: FilePlaced) => void;
   /** The file was deleted: the pane has nothing of it to show any more. */
@@ -147,11 +151,10 @@ export function FileViewer({
 }): JSX.Element {
   const client = useChangeClient();
   const api = useMemo(() => client.files.within(workspace), [client, workspace]);
-  const root = useMemo(() => rootOf(changeId, repo), [changeId, repo]);
   const [content, setContent] = useState<FileContent | null>(null);
   const [error, setError] = useState<string | null>(null);
   // What the file is, as one string: a new one is read afresh.
-  const identity = `${changeId}\n${repo ?? ""}\n${file}\n${workspace ?? ""}`;
+  const identity = `${JSON.stringify(root)}\n${file}\n${workspace ?? ""}`;
 
   useEffect(() => {
     let alive = true;
@@ -169,8 +172,10 @@ export function FileViewer({
   const area = checkoutAreaOf(file);
   const place = useMemo(
     () =>
-      repo === undefined ? undefined : checkoutPlace(client, changeId, repo, workspace, area ?? ".corvi/"),
-    [client, changeId, repo, workspace, area],
+      root._tag === "checkout"
+        ? checkoutPlace(client, root.change, root.repo, workspace, area ?? ".corvi/")
+        : undefined,
+    [client, identity, area],
   );
   const { askRewrite, dialog } = useRewriteQuestion();
   // A `.corvi/` or `docs/` file is renamed through `moveInCheckout`, which asks about what names it.
@@ -208,7 +213,7 @@ export function FileViewer({
     <FileHeading
       file={file}
       bytes={content?.bytes}
-      {...(readOnly ? {} : { edit: { blocked, git: repo !== undefined, rename, deletion } })}
+      {...(readOnly || fixed ? {} : { edit: { blocked, git: root._tag === "checkout", rename, deletion } })}
     />
   );
   const heading = (
@@ -250,8 +255,6 @@ export function FileViewer({
           api={api}
           root={root}
           first={content}
-          changeId={changeId}
-          repo={repo}
           file={file}
           readOnly={readOnly}
           onOpen={onOpen}
@@ -294,8 +297,6 @@ function TextFile({
   api,
   root,
   first,
-  changeId,
-  repo,
   file,
   readOnly,
   heading,
@@ -310,8 +311,6 @@ function TextFile({
   /** What the viewer already read: the editor starts from it, and its revision, rather than
    * reading the file a second time before anything can be typed. */
   first: { readonly text: string; readonly revision: string };
-  changeId: string;
-  repo: string | undefined;
   file: string;
   readOnly: boolean;
   /** The heading, given why it may not rename or delete just now, if it may not. */
@@ -326,7 +325,8 @@ function TextFile({
   const source = useSource();
   const availability = useSourceAvailability(source);
   const blocked = availability.status._tag !== "available";
-  const key = changeKey(source, changeId);
+  const key = changeKey(source, ownerOf(root));
+  const repo = repoOf(root);
   const locked = readOnly || blocked;
   const { text, change, saved, flush, stale, reload, keepMine } = useSavedText({
     key: `${key}@${availability.generation}:file:${repo ?? ""}:${file}`,

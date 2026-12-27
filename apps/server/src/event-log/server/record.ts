@@ -32,11 +32,14 @@ const workspaceOfChange = async (id: string): Promise<string | undefined> => {
 
 /** The notice an event that no window tells of is worth, as its workspace's settings say. */
 export const noticeOfEvent = (event: LoggedEventDto): NoticeDto | undefined => {
-  const { title, detail, change, window } = event;
+  const { title, detail, change, project, workspace, window, orchestrator } = event;
   return noticeFor(event.kind, event.workspace, {
     label: title,
     ...(detail === undefined ? {} : { note: detail }),
     ...(change === undefined ? {} : { change }),
+    ...(project === undefined || workspace === undefined
+      ? {}
+      : { workspace, project, ...(orchestrator === undefined ? {} : { orchestrator }) }),
     ...(window === undefined ? {} : { window }),
     // A terminal that ended has nothing left to open.
     ...(event.kind === "terminal.ended" ? { closed: true } : {}),

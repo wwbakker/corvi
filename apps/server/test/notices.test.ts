@@ -271,6 +271,18 @@ test("a window is told of as it is now, once, and not at all when it no longer w
       ],
     },
     ended: [{ session: "s#1", change: "A", window: "gone-well", label: "Build" }],
+    projects: [
+      { workspace: "work", project: "notes", windows: [window("writes", { attentionReason: "done" })] },
+      {
+        workspace: "work",
+        project: "notes",
+        orchestrator: true,
+        windows: [
+          window("picks", { attentionReason: "input" }),
+          window("idles", { attentionReason: "done" }),
+        ],
+      },
+    ],
   };
   await withRuntimeConfig({ notifications: { "question.asked": "silent" } }, () => {
     // Newest first, as the log is read.
@@ -284,22 +296,41 @@ test("a window is told of as it is now, once, and not at all when it no longer w
         event("script.ended", { window: "tests" }),
         event("script.ended", { window: "gone-well" }),
         event("script.ended", { window: "never-announced" }),
+        // A project's agent, whose event names no change.
+        {
+          ...event("agent.done", { window: "writes", workspace: "work", project: "notes" }),
+          change: undefined,
+        },
+        // Its orchestrator's: told of when it asks, and not when a turn of it is done.
+        ...["picks", "idles"].map((id) => ({
+          ...event("agent.input", { window: id, workspace: "work", project: "notes", orchestrator: true }),
+          change: undefined,
+        })),
         event("change.created"),
       ],
       now,
     );
-    expect(told.map(({ notice: { kind, label, note } }) => ({ kind, label, note }))).toEqual([
-      { kind: "script.ended", label: "Build", note: "finished with exit code 0" },
-      { kind: "script.ended", label: "tests", note: undefined },
-      { kind: "agent.input", label: "asks", note: "May I?" },
-      { kind: "question.asked", label: "Which store?", note: undefined },
+    expect(
+      told.map(({ notice: { kind, change, workspace, project, orchestrator, label, note } }) => ({
+        kind,
+        of: change ?? [workspace, project, ...(orchestrator === true ? ["orchestrator"] : [])].join("/"),
+        label,
+        note,
+      })),
+    ).toEqual([
+      { kind: "agent.input", of: "work/notes/orchestrator", label: "picks", note: undefined },
+      { kind: "agent.done", of: "work/notes", label: "writes", note: undefined },
+      { kind: "script.ended", of: "A", label: "Build", note: "finished with exit code 0" },
+      { kind: "script.ended", of: "A", label: "tests", note: undefined },
+      { kind: "agent.input", of: "A", label: "asks", note: "May I?" },
+      { kind: "question.asked", of: "A", label: "Which store?", note: undefined },
     ]);
   });
 });
 
 test("a question tells of itself with a sound, until a setting says otherwise", async () => {
   const asked = [event("question.asked", { title: "1 question asked" })];
-  const told = (): readonly MissedNotice[] => noticesFor(asked, { windows: {}, ended: [] });
+  const told = (): readonly MissedNotice[] => noticesFor(asked, { windows: {}, ended: [], projects: [] });
   await withRuntimeConfig({}, () => {
     expect(told().map(({ notice: { level, sound } }) => ({ level, sound }))).toEqual([
       { level: "sound", sound: true },

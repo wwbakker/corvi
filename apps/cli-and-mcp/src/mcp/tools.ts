@@ -19,6 +19,7 @@ import { CliFailure } from "../errors.ts";
 import {
   OPERATIONS,
   ORCHESTRATOR_TOOL_GROUPS,
+  PROJECT_TOOL_GROUPS,
   inboxNoticeFor,
   parameterSpecs,
   perform,
@@ -51,6 +52,8 @@ export type PaneSetup = {
   /** Where its agent delegates (`subagents` in its change's workflow, read when the pane was
    * launched). `harness` and `none` leave out the `subagent` tool; absent and `corvi` offer it. */
   readonly subagents?: WorkflowSubagents;
+  /** The folder of the project its change belongs to, when the change had one as the pane opened. */
+  readonly projectDirectory?: string;
 };
 
 /** Whether a pane is offered the `subagent` tool. Only a change's own pane can be told not to. */
@@ -60,6 +63,7 @@ const offersSubagents = (role: Role, setup: PaneSetup): boolean =>
 /** The tool groups a pane of this role is offered. */
 export const toolGroupsFor = (role: Role, setup: PaneSetup = {}): readonly ToolGroup[] => {
   if (role.role === "orchestrator") return ORCHESTRATOR_TOOL_GROUPS;
+  if (role.role === "project") return PROJECT_TOOL_GROUPS;
   const inbox = role.role === "change" && setup.questionsThroughCorvi === true;
   return [
     ...CHANGE_TOOL_GROUPS.filter((group) => group !== "subagent" || offersSubagents(role, setup)),
@@ -68,10 +72,13 @@ export const toolGroupsFor = (role: Role, setup: PaneSetup = {}): readonly ToolG
 };
 
 /** Whether a pane of this role is offered the operation in this tool. The CLI offers everything. */
-const offeredIn = (group: ToolGroup, role: Role, { audience }: AnyOperation): boolean =>
-  audience !== "integration" &&
-  audience.agent === group &&
-  (role.role !== "orchestrator" || ("orchestrator" in audience && audience.orchestrator));
+const offeredIn = (group: ToolGroup, role: Role, { audience }: AnyOperation): boolean => {
+  if (audience === "integration" || audience.agent !== group) return false;
+  // A group only one role has is that role's whole.
+  if (!("orchestrator" in audience)) return true;
+  if (role.role === "orchestrator") return audience.orchestrator;
+  return role.role !== "project" || ("project" in audience && audience.project);
+};
 
 export type ToolDefinition = {
   readonly name: ToolGroup;
@@ -101,6 +108,11 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role, setup: PaneSetup) 
     switch (role.role) {
       case "orchestrator":
         return "The Corvi changes on this server: list them, or show one by its id as change.";
+      case "project":
+        return [
+          "The Corvi changes on this server: list them, show one by its id as change, or make a new idea.",
+          "Work on a repository's code belongs in a change, not in this project's folder.",
+        ].join(" ");
       case "change":
         return [
           `The Corvi change this pane works on (${role.changeId}): its record, phase and repositories.`,
@@ -113,11 +125,19 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role, setup: PaneSetup) 
         ].join(" ");
     }
   },
-  orchestrator: () =>
+  orchestrator: (role) =>
     [
-      "You are this workspace's feedback orchestrator. Feedback entries the user marked for automated",
-      "pickup wait in a queue; each becomes a change that follows its workflow, worked by an agent of its",
-      "own. Only a few may be working at once (the cap), and the server refuses a start beyond it.",
+      ...(role.role === "orchestrator"
+        ? [
+            `You are the feedback orchestrator of the project ${role.project}, and your working directory is its`,
+            "folder. Read PROJECT.md there first. What must be remembered after this session goes in a file",
+            "there: an earlier orchestrator may have left you some, and Corvi commits what you write.",
+          ]
+        : []),
+      "Feedback entries the user marked for automated pickup wait in a queue: those about this project's",
+      "repositories only. Each becomes a change of this project that follows its workflow, worked by an agent",
+      "of its own. Only a few may be working at once (the cap, which the workspace's other projects share),",
+      "and the server refuses a start beyond it.",
       "The loop: status (the cap, the free slots, the changes you started) and queue (what waits, with",
       "repositories and details); merge first, then start: when queued entries report the same thing or",
       "closely related ones that belong in one change, merge them into one (the feedback tool's merge,",
@@ -141,6 +161,20 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role, setup: PaneSetup) 
       "queue is empty and nothing you started is working, say what was started and stop. When",
       "nothing is working and every entry still queued is held back for a change that waits on its",
       "user, stop too, saying which entries wait for which change: an await would only time out.",
+    ].join(" "),
+  project: (role) =>
+    [
+      ...(role.role === "project"
+        ? [
+            `The Corvi project this pane belongs to is ${role.project}, and your working directory is its folder.`,
+            "Read PROJECT.md there before anything else: it says what the project is about, and names its",
+            "repositories. What you write in this folder is kept: documentation, notes, anything that must",
+            "outlast this session. Corvi commits it for you once it has been quiet for a minute, and never",
+            "pushes it, so do not commit it yourself. Files that are not worth keeping go in .gitignore.",
+          ]
+        : []),
+      "A project is a long-lived folder of a workspace, beside its changes: list them, show one for its",
+      "folder and read its files there, or create one.",
     ].join(" "),
   subagent: () =>
     [
@@ -211,6 +245,7 @@ const GROUP_GUIDANCE: Readonly<Record<ToolGroup, (role: Role, setup: PaneSetup) 
       "Ask only what you cannot decide from the code and the plan, and only what changes what you build.",
     ].join(" "),
   feedback: (role) =>
+    // A project's agent has the same tool as a change's.
     role.role === "orchestrator"
       ? [
           "Issues, improvements and ideas for this workspace. Use it to read an entry in full before",
@@ -261,6 +296,7 @@ const changePropertyDescription = (role: Role): string => {
     case "change":
       return `the change to act on, by id (default: this pane's change, ${role.changeId})`;
     case "orchestrator":
+    case "project":
       return "the change to act on, by id";
     case "none":
       return "the change to act on, by id (default: the change of the working directory)";
@@ -310,7 +346,7 @@ const operationLine = (group: ToolGroup, op: AnyOperation): string => {
 };
 
 /** The tools a pane of this role is offered: a change agent's name its change (in the `change`
- * tool), the orchestrator's are its own smaller set. */
+ * tool), the orchestrator's and a project's are their own smaller sets. */
 export const toolDefinitions = (role: Role, setup: PaneSetup = {}): readonly ToolDefinition[] =>
   toolGroupsFor(role, setup).map((group) => {
     const ops = OPERATIONS.filter((op) => offeredIn(group, role, op));
@@ -324,10 +360,10 @@ export const toolDefinitions = (role: Role, setup: PaneSetup = {}): readonly Too
     }
     const operations = new Map(ops.map((op) => [operationKey(group, op), op]));
     if (byKey.has(CHANGE_PROPERTY)) throw new Error(`tool ${group}: a parameter is named ${CHANGE_PROPERTY}`);
-    // The orchestrator's feedback is its workspace's, whatever change an entry came from: its
-    // feedback tool takes no change.
-    const takesChange =
-      ops.some((op) => op.scope === "change") && !(role.role === "orchestrator" && group === "feedback");
+    // The feedback of a pane without a change is its workspace's, whatever change an entry came from:
+    // that feedback tool takes no change.
+    const ofWorkspace = role.role === "orchestrator" || role.role === "project";
+    const takesChange = ops.some((op) => op.scope === "change") && !(ofWorkspace && group === "feedback");
     const changeProperty: Readonly<Record<string, Readonly<Record<string, unknown>>>> = takesChange
       ? { [CHANGE_PROPERTY]: { type: "string", description: changePropertyDescription(role) } }
       : {};
@@ -449,8 +485,14 @@ export const callTool = async (
 export const serverInstructions = (role: Role, setup: PaneSetup = {}): string => {
   if (role.role === "orchestrator") {
     return [
-      `This pane is the feedback orchestrator of the Corvi workspace ${role.workspace}; it belongs to no change.`,
+      `This pane is the feedback orchestrator of the Corvi project ${role.project} of the workspace ${role.workspace}; it belongs to no change. Your working directory is the project's folder: read PROJECT.md in it first, and keep there what must outlast this session.`,
       "Use the orchestrator tool to read the queue and the status, start entries while slots are free, and await the next change: its description carries the steps.",
+    ].join(" ");
+  }
+  if (role.role === "project") {
+    return [
+      `This pane belongs to the Corvi project ${role.project} of the workspace ${role.workspace}, and to no change. Your working directory is the project's folder: read PROJECT.md in it first.`,
+      "What you write there is kept, and Corvi commits it by itself. The project tool says more; the change and feedback tools make changes and log feedback for the workspace.",
     ].join(" ");
   }
   const subagents = offersSubagents(role, setup);
@@ -461,6 +503,11 @@ export const serverInstructions = (role: Role, setup: PaneSetup = {}): string =>
     ...(subagents
       ? [
           "To delegate work, use the subagent tool: create or send, then await the turn you sent, then read its result.",
+        ]
+      : []),
+    ...(role.role === "change" && setup.projectDirectory !== undefined
+      ? [
+          `The change belongs to a Corvi project, whose folder is ${setup.projectDirectory}: read PROJECT.md there for the background. It outlives the change: what must be remembered afterwards goes there, and Corvi commits it.`,
         ]
       : []),
     ...(role.role === "change" && setup.questionsThroughCorvi === true

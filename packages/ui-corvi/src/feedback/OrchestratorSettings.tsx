@@ -75,13 +75,10 @@ type ProfileChoice = { readonly key: string; readonly label: string; readonly pr
 export function OrchestratorSettings({
   client,
   workspace,
-  running,
   onChanged,
 }: {
   client: CorviClient;
   workspace?: string;
-  /** Whether the orchestrator runs: its harness profile is then fixed until it is stopped. */
-  running: boolean;
   /** After a write: the status the tab shows depends on these values. */
   onChanged: () => void;
 }): JSX.Element | null {
@@ -151,7 +148,7 @@ export function OrchestratorSettings({
     <div className="feedback-orchestrator-settings" aria-label="Orchestrator settings">
       <NumberSetting
         label="Working at once"
-        hint="How many of the changes the orchestrator started may have an agent working at the same time. Empty: the global setting."
+        hint="How many of the changes the orchestrators started may have an agent working at the same time. Empty: the global setting."
         own={own.maxActive}
         placeholder={String(effective.maxActive)}
         min={1}
@@ -161,7 +158,7 @@ export function OrchestratorSettings({
       />
       <NumberSetting
         label="Open at most"
-        hint="How many of the changes the orchestrator started may be open at once, working or waiting for you. Empty: the global setting, or no limit."
+        hint="How many of the changes the orchestrators started may be open at once, working or waiting for you. Empty: the global setting, or no limit."
         own={own.maxOpen}
         placeholder={effective.maxOpen === undefined ? "no limit" : String(effective.maxOpen)}
         min={1}
@@ -181,17 +178,12 @@ export function OrchestratorSettings({
       />
       <label
         className="feedback-orchestrator-setting"
-        title={
-          running
-            ? "The harness profile the orchestrator runs. Stop it to choose another: the choice applies at a Start."
-            : "The harness profile the orchestrator runs."
-        }
+        title="The harness profile a project's orchestrator runs. One that is running keeps its own until it is started again."
       >
         <span>Harness profile</span>
         <select
           value={own.harnessProfile ?? ""}
-          // It applies at a Start: while one runs, Stop first, so the pane and the choice agree.
-          disabled={saving || running}
+          disabled={saving}
           onChange={(event) =>
             void write({ harnessProfile: event.target.value === "" ? null : event.target.value })
           }

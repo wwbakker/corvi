@@ -7,7 +7,7 @@ import { type JSX, useEffect, useMemo, useRef, useState } from "react";
 import { useChangeClient } from "../../app-root/sources/sources.ts";
 import { useDialog } from "../../app-root/ui/useDialog.ts";
 import { rankPaths } from "./quickOpen.ts";
-import { rootOf } from "./treePaths.ts";
+import { rootOf } from "../../file-browser/treePaths.ts";
 
 /** How many matches are listed: enough to scroll through, few enough to render on every key. */
 const SHOWN = 100;

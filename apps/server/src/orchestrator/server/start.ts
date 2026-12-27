@@ -2,7 +2,7 @@
  * Starting one queued entry: the entry becomes a change, the change gets the entry's workflow,
  * and an agent is started in it on the "Follow the workflow" prompt.
  *
- * One start at a time. The cap is checked and the agent started under one permit, so two starts
+ * One start at a time, whichever project's orchestrator asks. The cap is checked and the agent started under one permit, so two starts
  * arriving together cannot both take the last slot.
  *
  * Not retried and not undone. Converting an entry is the point of no return: from there the
@@ -30,6 +30,7 @@ import { startWorkflowAgent } from "../../change-workflow/server/agent.ts";
 import { attachTemplate } from "../../change-workflow/server/workflow.ts";
 import { convertFeedback } from "../../feedback/server/convert.ts";
 import { listFeedback } from "../../feedback/server/store.ts";
+import { readOpenProject } from "../../projects/server/store.ts";
 import type { OpenHarnessWindow } from "../../harnesses/server/env.ts";
 import type { Workspace } from "../../workspace/server/index.ts";
 import { startRefusal } from "./model.ts";
@@ -63,25 +64,27 @@ const startAgent = (
     });
   });
 
-/** Start the queued entry `entryId` of `workspace`. Refused when the entry is not startable or no
+/** Start the queued entry `entryId` as a change of the project. Refused when the entry is not startable or no
  * slot is free; see the module comment for what a failure after the convert leaves behind. */
 export const startEntry = (
   workspace: Workspace,
+  projectId: string,
   entryId: string,
   /** How the agent's window is opened; the terminal host's by default. */
   open?: OpenHarnessWindow,
 ): Effect.Effect<OrchestratorStartResultDto, CorviError> =>
   oneStartAtATime.withPermits(1)(
     Effect.gen(function* () {
+      const project = yield* readOpenProject(workspace.id, projectId);
       const entries = yield* listFeedback(workspace.id);
       const entry = entries.find((one) => one.id === entryId);
-      const status = yield* statusOfEntries(workspace, entries);
-      const refusal = startRefusal(status, entry, entryId);
+      const status = yield* statusOfEntries(workspace, project, entries);
+      const refusal = startRefusal(status, project, entry, entryId);
       if (entry === undefined) return yield* new NotFoundError({ message: refusal ?? "" });
       if (refusal !== undefined) return yield* new ConflictError({ message: refusal });
       const workflow = entry.pickup?.workflow ?? "";
 
-      const converted = yield* convertFeedback(workspace.id, entry.id, "orchestrator");
+      const converted = yield* convertFeedback(workspace.id, entry.id, "orchestrator", project.id);
       const change = yield* readChange(converted.changeId).pipe(
         Effect.mapError((error) => new InternalError({ message: messageOf(error) })),
       );

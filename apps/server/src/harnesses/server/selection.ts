@@ -112,13 +112,13 @@ export const harnessProfileScopeBaseFor = (
   Effect.map(harnessProfileScopeRootsFor(change), (roots) => harnessProfileScopeRoot(profile, roots));
 
 /** The defaults exactly as the settings chain stores them: absent means "not configured". */
-export const configuredHarnessProfileDefaults = (
-  change: Change,
+const configuredHarnessProfileDefaults = (
+  workspace: Workspace,
 ): {
   readonly user?: string;
   readonly subagents?: string;
 } => {
-  const defaults = settingsOf(workspaceOf(change)).harnessProfileDefaults ?? {};
+  const defaults = settingsOf(workspace).harnessProfileDefaults ?? {};
   return {
     ...(defaults.user === undefined ? {} : { user: defaults.user }),
     ...(defaults.subagents === undefined ? {} : { subagents: defaults.subagents }),
@@ -127,8 +127,8 @@ export const configuredHarnessProfileDefaults = (
 
 /** The defaults in effect: the configured values, or the unconfigured one (`defaultHarnessProfile`),
  * each with its note when it is that one and not the default harness's. */
-export const harnessProfileDefaultsFor = (
-  change: Change,
+const harnessProfileDefaultsIn = (
+  workspace: Workspace,
   discovery: HarnessProfileDiscovery,
 ): {
   readonly user: string;
@@ -136,8 +136,8 @@ export const harnessProfileDefaultsFor = (
   readonly userNote?: string;
   readonly subagentNote?: string;
 } => {
-  const defaults = configuredHarnessProfileDefaults(change);
-  const fallback = defaultHarnessProfile(discovery, workspaceOf(change));
+  const defaults = configuredHarnessProfileDefaults(workspace);
+  const fallback = defaultHarnessProfile(discovery, workspace);
   return {
     user: defaults.user ?? fallback.key,
     subagents: defaults.subagents ?? fallback.key,
@@ -151,13 +151,21 @@ export const harnessProfileDefaultsFor = (
 export const harnessProfileSelectionFor = (
   change: Change,
   discovery: HarnessProfileDiscovery,
-): HarnessProfileSelectionDto => {
-  const defaults = harnessProfileDefaultsFor(change, discovery);
+): HarnessProfileSelectionDto => ({
+  ...(change.userHarnessProfile === undefined ? {} : { userHarnessProfile: change.userHarnessProfile }),
+  ...(change.subagentHarnessProfile === undefined
+    ? {}
+    : { subagentHarnessProfile: change.subagentHarnessProfile }),
+  ...workspaceSelection(workspaceOf(change), discovery),
+});
+
+/** The selection where nothing chose a profile of its own, as in a project: the defaults in effect. */
+export const workspaceSelection = (
+  workspace: Workspace,
+  discovery: HarnessProfileDiscovery,
+): Omit<HarnessProfileSelectionDto, "userHarnessProfile" | "subagentHarnessProfile"> => {
+  const defaults = harnessProfileDefaultsIn(workspace, discovery);
   return {
-    ...(change.userHarnessProfile === undefined ? {} : { userHarnessProfile: change.userHarnessProfile }),
-    ...(change.subagentHarnessProfile === undefined
-      ? {}
-      : { subagentHarnessProfile: change.subagentHarnessProfile }),
     userDefault: defaults.user,
     subagentDefault: defaults.subagents,
     ...(defaults.userNote === undefined ? {} : { userDefaultNote: defaults.userNote }),
@@ -171,27 +179,10 @@ export const selectedHarnessProfileKey = (
   discovery: HarnessProfileDiscovery,
   kind: HarnessProfileKind,
 ): string => {
-  const defaults = harnessProfileDefaultsFor(change, discovery);
+  const defaults = harnessProfileDefaultsIn(workspaceOf(change), discovery);
   return kind === "user"
     ? (change.userHarnessProfile ?? defaults.user)
     : (change.subagentHarnessProfile ?? defaults.subagents);
-};
-
-/** A pane's chosen harness profile: the key it selected, and what that key resolves to. The key
- * is answered even when resolution fails, so the refusal names the file the person chose. */
-export type PaneHarnessProfileSelection = {
-  readonly key: string;
-  readonly resolved: Result.Result<ResolvedHarnessProfile, HarnessProfileResolutionError>;
-};
-
-/** The harness profile a pane of this kind starts: the change's selector, else the default. */
-export const resolvePaneHarnessProfile = (
-  change: Change,
-  discovery: HarnessProfileDiscovery,
-  kind: HarnessProfileKind,
-): PaneHarnessProfileSelection => {
-  const key = selectedHarnessProfileKey(change, discovery, kind);
-  return { key, resolved: resolveHarnessProfileByKey(discovery, key) };
 };
 
 /** A subagent's harness profile, and why it is that one. */
@@ -259,7 +250,7 @@ export const resolveSubagentHarnessProfile = (input: {
       : Result.succeed({ resolved: resolved.success, source: "change" });
   }
 
-  const configured = configuredHarnessProfileDefaults(change).subagents;
+  const configured = configuredHarnessProfileDefaults(workspaceOf(change)).subagents;
   const wanted = profile?.harness ?? program;
   if (configured !== undefined) {
     const resolved = resolveHarnessProfileByKey(discovery, configured, overlay);

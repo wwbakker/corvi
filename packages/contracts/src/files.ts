@@ -1,7 +1,7 @@
 /**
  * Browser-safe wire shapes of the file API: one set of operations over named roots — a change's
- * folder, a change's checkout of a repository, a workspace's configuration directory, and the
- * read-only shipped files. The schemas are the one statement of the shapes; both halves use them.
+ * folder, a change's checkout of a repository, a project's folder, a workspace's configuration
+ * directory, and the read-only shipped files. The schemas are the one statement of the shapes; both halves use them.
  *
  * Every path is relative to its root and `/`-separated; `""` is the root itself. The server
  * refuses a path that leaves the root (absolute, `..`, `.git`, a symlink pointing out). Failures
@@ -17,6 +17,8 @@ export const FileRootRefSchema = Schema.Union([
   Schema.TaggedStruct("change", { change: Schema.String }),
   /** The change's checkout of a repository, named as the change names it (its path). */
   Schema.TaggedStruct("checkout", { change: Schema.String, repo: Schema.String }),
+  /** A project's folder: its `PROJECT.md` and everything beside it. */
+  Schema.TaggedStruct("project", { workspace: Schema.String, project: Schema.String }),
   /** A workspace's configuration directory on the server asked. */
   Schema.TaggedStruct("workspace", { workspace: Schema.String }),
   /** The files Corvi ships, read-only. */
@@ -33,7 +35,7 @@ export const TreeEntrySchema = Schema.Struct({
 });
 export type TreeEntry = typeof TreeEntrySchema.Type;
 
-/** One directory level: directories first, then files, each by name. In a checkout it is git's
+/** One directory level: directories first, then files, each by name. In a checkout or a project it is git's
  * view (no ignored files, no empty folders); `.git` is never in it. */
 export const TreeListingSchema = Schema.Struct({
   entries: Schema.Array(TreeEntrySchema),
@@ -149,6 +151,11 @@ export const isChangeRecord = (path: string): boolean =>
  * deletes those, never the file API. */
 export const isChangeShelf = (path: string): boolean => path.split("/")[0]?.toLowerCase() === "shelves";
 
+/** The workspace a root is itself in; absent for the roots that do not name one. A request about it runs
+ * as that workspace. */
+export const workspaceOfRoot = (root: FileRootRef): string | undefined =>
+  root._tag === "workspace" || root._tag === "project" ? root.workspace : undefined;
+
 /** A root as query parameters, for the routes that take no body: `root` names the kind, and the
  * kind's own fields follow under their names. */
 export const rootQuery = (root: FileRootRef): URLSearchParams => {
@@ -160,6 +167,10 @@ export const rootQuery = (root: FileRootRef): URLSearchParams => {
     case "checkout":
       query.set("change", root.change);
       query.set("repo", root.repo);
+      break;
+    case "project":
+      query.set("workspace", root.workspace);
+      query.set("project", root.project);
       break;
     case "workspace":
       query.set("workspace", root.workspace);
@@ -180,6 +191,13 @@ export const rootFromQuery = (query: URLSearchParams): FileRootRef | string => {
     case "checkout": {
       const repo = query.get("repo");
       return change && repo ? { _tag: "checkout", change, repo } : "the checkout root needs change and repo";
+    }
+    case "project": {
+      const workspace = query.get("workspace");
+      const project = query.get("project");
+      return workspace && project
+        ? { _tag: "project", workspace, project }
+        : "the project root needs workspace and project";
     }
     case "workspace": {
       const workspace = query.get("workspace");

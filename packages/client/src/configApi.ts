@@ -19,7 +19,7 @@ import {
   type ImportableSkills,
   type SkillImported,
 } from "@corvi/contracts/config-files";
-import { rootQuery, type FileRootRef } from "@corvi/contracts/files";
+import { rootQuery, workspaceOfRoot, type FileRootRef } from "@corvi/contracts/files";
 
 import { request, type RequestOptions, type Send } from "./transport.ts";
 
@@ -71,7 +71,7 @@ export interface ConfigFilesApi {
 export const makeConfigFilesApi = (send: Send): ConfigFilesApi => ({
   within: (within) => {
     const contextOf = (root: FileRootRef): string | undefined =>
-      root._tag === "workspace" ? root.workspace : within === "" ? undefined : within;
+      workspaceOfRoot(root) ?? (within === "" ? undefined : within);
     const query = (root: FileRootRef, extra: Record<string, string> = {}): string => {
       const params = rootQuery(root);
       for (const [key, value] of Object.entries(extra)) params.set(key, value);

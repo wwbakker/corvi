@@ -6,7 +6,9 @@ import {
   noticeText,
   shouldNotify,
   type Notice,
+  type OnScreen,
 } from "../src/app-root/notify.tsx";
+import { whoseOf, whoseOfKey, windowsKey } from "../src/app-root/whose.ts";
 import type { TerminalWindow } from "../src/domain/terminal.ts";
 
 /**
@@ -61,13 +63,17 @@ const WINDOW = {
 
 const NOTICE = { change: "PROJ-1681", window: "w-1", label: "Build", sound: true } as const satisfies Notice;
 
+/** Looking at the change of `NOTICE`, at its window. */
+const LOOKING: OnScreen = {
+  source: "",
+  whose: { role: "change", change: NOTICE.change },
+  terminalShown: true,
+  windows: [WINDOW],
+  orchestratorShown: false,
+};
+
 test("a change's identity for suppression is its source as well as its id", () => {
-  const onScreen = {
-    source: "remote-client",
-    change: NOTICE.change,
-    terminalShown: true,
-    windows: [WINDOW],
-  };
+  const onScreen: OnScreen = { ...LOOKING, source: "remote-client" };
   const remote: Notice = { ...NOTICE, source: "remote-client" };
   // Looking straight at the remote change's window: silent.
   expect(isViewing(onScreen, remote)).toBe(true);
@@ -80,14 +86,52 @@ test("a change's identity for suppression is its source as well as its id", () =
   expect(isViewing(onScreen, local)).toBe(false);
 });
 
+test("a project's notice is about its windows as a change's is, and a click opens them", () => {
+  const { change: _, ...rest } = NOTICE;
+  const notes = { workspace: "work", project: "notes" };
+  const notice: Notice = { ...rest, ...notes, source: "" };
+  const onScreen: OnScreen = { ...LOOKING, whose: { role: "project", ...notes } };
+  expect(isViewing(onScreen, notice)).toBe(true);
+  expect(isViewing({ ...onScreen, whose: { role: "project", ...notes, project: "other" } }, notice)).toBe(
+    false,
+  );
+  expect(isViewing({ ...onScreen, whose: undefined }, notice)).toBe(false);
+  const shown = hostNotice(notice, noticeText(notice));
+  expect(shown).toMatchObject({ window: "w-1", subtitle: "notes" });
+  // What the desktop gives back on a click says whose it was.
+  expect(whoseOfKey(shown.change)).toEqual({ role: "project", ...notes });
+  const other = hostNotice({ ...notice, project: "other" }, noticeText(notice));
+  expect(other.id).not.toBe(shown.id);
+});
+
+test("an orchestrator's notice is quiet on its own view only, not beside the project's terminals", () => {
+  const { change: _, ...rest } = NOTICE;
+  const notes = { workspace: "work", project: "notes" };
+  const notice: Notice = { ...rest, ...notes, source: "", orchestrator: true };
+  const onScreen: OnScreen = { ...LOOKING, whose: { role: "project", ...notes } };
+  expect(isViewing(onScreen, notice)).toBe(false);
+  expect(isViewing({ ...onScreen, orchestratorShown: true }, notice)).toBe(true);
+  expect(isViewing({ ...onScreen, orchestratorShown: true, source: "far" }, notice)).toBe(false);
+  expect(whoseOfKey(hostNotice(notice, noticeText(notice)).change)).toEqual({
+    role: "orchestrator",
+    ...notes,
+  });
+});
+
+test("whose windows something is about reads back from its key, and is nobody's without one", () => {
+  for (const whose of [
+    { role: "change", change: "PROJ-1" },
+    { role: "project", workspace: "work", project: "notes" },
+    { role: "orchestrator", workspace: "work", project: "notes" },
+  ] as const)
+    expect(whoseOfKey(windowsKey(whose))).toEqual(whose);
+  expect(whoseOfKey("")).toBeUndefined();
+  expect(whoseOf({ workspace: "work" })).toBeUndefined();
+});
+
 test("a run that closed its window is told even when it was on screen, and opens only its change", () => {
   const closed: Notice = { ...NOTICE, source: "", closed: true };
-  const onScreen = {
-    source: "",
-    change: NOTICE.change,
-    terminalShown: true,
-    windows: [{ id: NOTICE.window, active: true } as TerminalWindow],
-  };
+  const onScreen = LOOKING;
   expect(isViewing(onScreen, { ...closed, closed: false })).toBe(true);
   expect(isViewing(onScreen, closed)).toBe(false);
   const text = { title: "Set up", body: "finished with exit code 0" };

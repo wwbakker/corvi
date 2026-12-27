@@ -148,7 +148,7 @@ export function IdeationSection({ scope }: { scope: SettingsScope }): JSX.Elemen
       />
       <Field
         label="Orchestrator: changes working at once"
-        hint="How many of the changes the feedback orchestrator started may have an agent working at the same time. A change that waits for you, or whose work is finished, frees its slot. A whole number, 1 or more."
+        hint="How many changes of the workspace may have an agent working at the same time. A change that waits for you, or whose work is finished, frees its slot. A whole number, 1 or more."
         value={scope.value("orchestratorMaxActive")?.toString()}
         placeholder={String(scope.inherited("orchestratorMaxActive") ?? 3)}
         locked={scope.lock("orchestratorMaxActive")}
@@ -156,7 +156,7 @@ export function IdeationSection({ scope }: { scope: SettingsScope }): JSX.Elemen
       />
       <Field
         label="Orchestrator: changes open at most"
-        hint="How many of the changes the feedback orchestrator started may be open at once, working or waiting for you. A change frees its place when it is completed or cancelled. A whole number, 1 or more; empty: no limit."
+        hint="How many of the changes the projects' feedback orchestrators started may be open at once, working or waiting for you. A change frees its place when it is completed or cancelled. A whole number, 1 or more; empty: no limit."
         value={scope.value("orchestratorMaxOpen")?.toString()}
         placeholder={scope.inherited("orchestratorMaxOpen")?.toString() ?? "no limit"}
         locked={scope.lock("orchestratorMaxOpen")}
@@ -164,7 +164,7 @@ export function IdeationSection({ scope }: { scope: SettingsScope }): JSX.Elemen
       />
       <Field
         label="Orchestrator: cooldown, in seconds"
-        hint="How long a change the orchestrator started keeps its slot after its agent stops working, so an answer you type straight away does not let another change start in between. 0 frees the slot at once."
+        hint="How long a change keeps its slot after its agent stops working, so an answer you type straight away does not let another change start in between. 0 frees the slot at once."
         value={scope.value("orchestratorCooldownSeconds")?.toString()}
         placeholder={String(scope.inherited("orchestratorCooldownSeconds") ?? 60)}
         locked={scope.lock("orchestratorCooldownSeconds")}
@@ -172,7 +172,7 @@ export function IdeationSection({ scope }: { scope: SettingsScope }): JSX.Elemen
       />
       <Field
         label="Orchestrator: harness profile"
-        hint="The harness profile the feedback orchestrator's own pane runs, by key (workspace:deep-review). Empty: the default user harness profile. The Orchestrator tab offers the profiles to pick from."
+        hint="The harness profile a feedback orchestrator's own pane runs, by key (workspace:deep-review). Empty: the default user harness profile. The Feedback page's Orchestrator tab offers the profiles to pick from."
         value={scope.value("orchestratorHarnessProfile")}
         placeholder={scope.inherited("orchestratorHarnessProfile") || "default user harness profile"}
         locked={scope.lock("orchestratorHarnessProfile")}

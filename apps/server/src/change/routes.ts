@@ -25,6 +25,8 @@ import {
   PlanWriteBodySchema,
   ReposBodySchema,
 } from "@corvi/contracts/api";
+import { readOpenProject } from "../projects/server/store.ts";
+import { workspaceOf } from "../workspace/server/index.ts";
 import { runRoute } from "../capabilities/effect/run.ts";
 import {
   BadRequestError,
@@ -94,6 +96,8 @@ const PatchBody = Schema.Struct({
   // the caller's 400 at the boundary, before any write, stamp or ticket move.
   state: Schema.optional(ChangeStateSchema),
   title: Schema.optional(Schema.String),
+  // Absent leaves it where it is, null takes it out of its project.
+  project: Schema.optional(Schema.NullOr(Schema.String)),
   // The harness selectors: absent leaves the choice alone, null is "Default" (store nothing).
   userHarnessProfile: Schema.optional(Schema.NullOr(Schema.String)),
   subagentHarnessProfile: Schema.optional(Schema.NullOr(Schema.String)),
@@ -355,6 +359,7 @@ export const patchChange = (
   body: {
     state?: string;
     title?: string;
+    project?: string | null;
     userHarnessProfile?: string | null;
     subagentHarnessProfile?: string | null;
   },
@@ -365,12 +370,16 @@ export const patchChange = (
     const stateChanges = body.state !== undefined && body.state !== (observed.state ?? "Implementation");
     const harnessProfileChanges =
       body.userHarnessProfile !== undefined || body.subagentHarnessProfile !== undefined;
-    if (!stateChanges && body.title === undefined && !harnessProfileChanges) return observed;
+    const project = body.project === undefined ? undefined : body.project?.trim() || null;
+    const moves = project !== undefined && project !== (observed.project ?? null);
+    if (!stateChanges && body.title === undefined && !harnessProfileChanges && !moves) return observed;
+    if (moves && project !== null) yield* readOpenProject(workspaceOf(observed).id, project);
     const updated = yield* Effect.try({
       try: () =>
         applyPatch(observed, {
           ...(stateChanges ? { state: body.state } : {}),
           ...(body.title === undefined ? {} : { title: body.title }),
+          ...(moves ? { project } : {}),
           ...(body.userHarnessProfile === undefined ? {} : { userHarnessProfile: body.userHarnessProfile }),
           ...(body.subagentHarnessProfile === undefined
             ? {}

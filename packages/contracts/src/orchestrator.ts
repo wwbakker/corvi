@@ -4,7 +4,8 @@
  * The orchestrator is an agent that turns the feedback entries marked for automated pickup into
  * changes and starts an agent on each, a few at a time. The server owns the facts (which of its
  * changes are working, how many may be) and the cap; the agent owns the judgment (which entry
- * next, which would conflict, what runs alone). One orchestrator per workspace. */
+ * next, which would conflict, what runs alone). Each project has its own, for the entries about the
+ * project's repositories; the caps are the workspace's, and all its orchestrators share them. */
 import { Schema } from "effect";
 import { FeedbackEntrySchema } from "./feedback.ts";
 
@@ -27,8 +28,8 @@ export const OrchestratedChangeSchema = Schema.Struct({
 });
 export type OrchestratedChangeDto = typeof OrchestratedChangeSchema.Type;
 
-/** A change of the workspace the orchestrator did not start (you started its agent yourself)
- * whose agent is working: it holds a working slot like one of the orchestrator's own. */
+/** A change of the workspace the orchestrator did not start (you started its agent yourself, or another
+ * project's orchestrator did) whose agent is working: it holds a working slot like one of its own. */
 export const OtherWorkingChangeSchema = Schema.Struct({
   changeId: Schema.String,
   title: Schema.String,
@@ -37,33 +38,63 @@ export const OtherWorkingChangeSchema = Schema.Struct({
 });
 export type OtherWorkingChangeDto = typeof OtherWorkingChangeSchema.Type;
 
-/** The orchestrator's view of its workspace. `revision` names this exact answer: `await` given it
+/** A project's orchestrator's view: its own queue and changes, under the workspace's caps. `revision` names this exact answer: `await` given it
  * answers as soon as the answer would differ, so nothing that happened in between is missed. */
 export const OrchestratorStatusSchema = Schema.Struct({
   workspace: Schema.String,
+  /** The project whose orchestrator this is, by its id. */
+  project: Schema.String,
   /** How many changes may be working at once (the `orchestratorMaxActive` setting). */
   maxActive: Schema.Number,
   /** How many are: the changes in `working` and every one in `others`, cooling down included. */
   active: Schema.Number,
-  /** How many of its changes may be open at once, working or waiting (the `orchestratorMaxOpen`
-   * setting); absent means no limit. */
+  /** How many changes started by the workspace's orchestrators may be open at once, working or waiting
+   * (the `orchestratorMaxOpen` setting); absent means no limit. */
   maxOpen: Schema.optional(Schema.Number),
-  /** How many are: every change in `changes`. */
+  /** How many are: every change in `changes`, and those the other projects' orchestrators started. */
   open: Schema.Number,
   /** How long a change keeps its slot after its agents stop working, in seconds (the
    * `orchestratorCooldownSeconds` setting). */
   cooldownSeconds: Schema.Number,
   /** How many more may be started now, under both caps; never below zero. */
   freeSlots: Schema.Number,
-  /** The entries waiting to be picked up, oldest first. */
+  /** The entries waiting to be picked up that are only about the project's repositories, oldest first. */
   queue: Schema.Array(FeedbackEntrySchema),
-  /** The changes the orchestrator started and that are not done, oldest first. */
+  /** The project's changes an orchestrator started and that are not done, oldest first. */
   changes: Schema.Array(OrchestratedChangeSchema),
   /** The workspace's changes it did not start whose agents are working, each holding a slot. */
   others: Schema.Array(OtherWorkingChangeSchema),
   revision: Schema.String,
 });
 export type OrchestratorStatusDto = typeof OrchestratorStatusSchema.Type;
+
+/** The workspace's orchestrators beside each other, under the caps they share: what the Feedback page
+ * shows. */
+export const OrchestratorOverviewSchema = Schema.Struct({
+  workspace: Schema.String,
+  /** The caps, what counts against them, and the room left, as each project's status says them. */
+  maxActive: Schema.Number,
+  active: Schema.Number,
+  maxOpen: Schema.optional(Schema.Number),
+  open: Schema.Number,
+  freeSlots: Schema.Number,
+  /** The workspace's projects, by title, without the archived ones. */
+  projects: Schema.Array(
+    Schema.Struct({
+      project: Schema.String,
+      title: Schema.String,
+      running: Schema.Boolean,
+      /** What its reporter last said, while it runs and has said anything. */
+      agentStatus: Schema.optional(Schema.Literals(["working", "waiting"])),
+      /** How many entries wait for it, and how many of the changes it started are open. */
+      queued: Schema.Number,
+      open: Schema.Number,
+    }),
+  ),
+  /** The waiting entries nobody picks up, by id: no project has all of their repositories. */
+  uncovered: Schema.Array(Schema.String),
+});
+export type OrchestratorOverviewDto = typeof OrchestratorOverviewSchema.Type;
 
 /** A start request: the entry to turn into a change. */
 export const OrchestratorStartSchema = Schema.Struct({
@@ -90,10 +121,11 @@ export const OrchestratorAwaitResultSchema = Schema.Struct({
 });
 export type OrchestratorAwaitResultDto = typeof OrchestratorAwaitResultSchema.Type;
 
-/** The orchestrator's own pane, as the Feedback page shows it. `sessionId` is the host session
+/** The orchestrator's own pane, as its project's page shows it. `sessionId` is the host session
  * its terminal attaches to; absent while the orchestrator is not running. */
 export const OrchestratorPaneSchema = Schema.Struct({
   workspace: Schema.String,
+  project: Schema.String,
   running: Schema.Boolean,
   sessionId: Schema.optional(Schema.String),
   /** The terminal socket's URL path, while it runs. */

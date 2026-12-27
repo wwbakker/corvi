@@ -5,9 +5,16 @@ import { WORKFLOW_FILE } from "@corvi/change-workflow/model";
 import { textRevision } from "./files.ts";
 import type { NoticeDto } from "@corvi/contracts/event-log";
 import type { EventNameDto } from "@corvi/contracts/events";
+import { projectWindowsKey } from "@corvi/contracts/projects";
 import { isAttentionEdge, wantsYou, type WantsYou } from "../terminals/server/attention.ts";
 import { endedRunNotice, windowNotice } from "../event-log/server/window-notices.ts";
-import { allWindows, endedRuns } from "../terminals/server/index.ts";
+import {
+  allWindows,
+  endedRuns,
+  orchestratorWindows,
+  projectWindows,
+  type PresentedWindow,
+} from "../terminals/server/index.ts";
 import { workspaceOf } from "../workspace/server/index.ts";
 
 /**
@@ -128,20 +135,35 @@ const windowsNews = (state: Attention): Stream.Stream<News> =>
       const read = yield* Effect.exit(allWindows());
       if (!Exit.isSuccess(read)) return []; // no host yet, or a read being written as we look
       const windows = read.value;
+      const projects = yield* Effect.orElseSucceed(projectWindows(), () => []);
+      const orchestrators = yield* Effect.orElseSucceed(orchestratorWindows(), () => []);
       const news: News[] = [];
-      if (isNews(JSON.stringify(windows))) news.push({ event: "windows" });
+      if (isNews(JSON.stringify([windows, projects]))) news.push({ event: "windows" });
       const seen = new Set<string>();
+      /** Whether a window now wants you and did not before, and why. */
+      const edgeOf = (owner: string, window: PresentedWindow): WantsYou | undefined => {
+        const key = `${owner}:${window.id}`;
+        seen.add(key);
+        const was = state.previous.get(key);
+        const now = wantsYou(window);
+        state.previous.set(key, now);
+        return state.seeded && isAttentionEdge(was, now) ? now : undefined;
+      };
       for (const [change, list] of Object.entries(windows)) {
         for (const window of list) {
-          const key = `${change}:${window.id}`;
-          seen.add(key);
-          const was = state.previous.get(key);
-          const now = wantsYou(window);
-          state.previous.set(key, now);
-          if (state.seeded && isAttentionEdge(was, now)) {
-            const notice = windowNotice(change, yield* workspaceOfChange(change), window, now);
-            if (notice !== undefined) news.push({ event: "notify", notice });
-          }
+          const wants = edgeOf(change, window);
+          if (wants === undefined) continue;
+          const notice = windowNotice({ change }, yield* workspaceOfChange(change), window, wants);
+          if (notice !== undefined) news.push({ event: "notify", notice });
+        }
+      }
+      for (const project of [...projects, ...orchestrators]) {
+        for (const window of project.windows) {
+          // A window's id is its own whichever of the two it is of.
+          const wants = edgeOf(projectWindowsKey(project.workspace, project.project), window);
+          const notice =
+            wants === undefined ? undefined : windowNotice(project, project.workspace, window, wants);
+          if (notice !== undefined) news.push({ event: "notify", notice });
         }
       }
       // A window that is gone forgets its state: one that comes back is new again, and may

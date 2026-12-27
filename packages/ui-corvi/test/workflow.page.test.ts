@@ -1101,6 +1101,7 @@ test.skipIf(!usable)(
         [`${gateway}/api/terminals`]: {},
         [`${gateway}/api/workflow-pointers`]: {},
         [`${gateway}/api/power`]: { phase: "disarmed", agents: [] },
+        [`${gateway}/api/projects`]: { projects: [] },
       },
       handle: (request) => {
         if (!request.path.startsWith(gateway)) return ours.handle(request);

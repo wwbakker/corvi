@@ -13,6 +13,8 @@ import {
 import { DecodeError, InternalError } from "@corvi/contracts/errors";
 import { ChangeFormatTooNew } from "@corvi/changes/errors";
 import { messageOf } from "../../capabilities/effect/support.ts";
+import { readOpenProject } from "../../projects/server/store.ts";
+import { workspaceOf } from "../../workspace/server/index.ts";
 import { recordEvent } from "../../event-log/server/record.ts";
 import { ChangeAlreadyExists, InvalidChangeDraft } from "../errors.ts";
 import { currentDirOf, readChange, writeChange } from "./store.ts";
@@ -67,6 +69,13 @@ export const createChange = (
           `under its own name in the change directory`,
       });
     }
+    const workspace = input.workspace?.trim() || undefined;
+    const project = input.project?.trim() || undefined;
+    if (project !== undefined) {
+      yield* readOpenProject(workspaceOf({ workspace }).id, project).pipe(
+        Effect.mapError((error) => new InvalidChangeDraft({ message: error.message })),
+      );
+    }
     const title = input.title?.trim();
     const change: Change = {
       id,
@@ -75,7 +84,8 @@ export const createChange = (
       extensions: input.extensions,
       // The context it was made in. Unknown means the first workspace, where every change
       // without one belongs.
-      workspace: input.workspace?.trim() || undefined,
+      workspace,
+      ...(project === undefined ? {} : { project }),
       // A name typed in the wizard is yours, so a ticket source never overwrites it later.
       ...(title ? { title, titleEdited: true } : {}),
       ...(input.userHarnessProfile?.trim() ? { userHarnessProfile: input.userHarnessProfile.trim() } : {}),

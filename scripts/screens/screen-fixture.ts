@@ -51,6 +51,15 @@ export const fixtureIn = (dir: string): Fixture => ({
   config: join(dir, "config.json"),
 });
 
+/** What the fixture's project says it is about. */
+const PROJECT_ABOUT = `# The interface
+
+How the pages look and what they have in common.
+
+- Every page is captured in every theme before a release.
+- What was tried and dropped is in \`notes/\`.
+`;
+
 /** The services the Azure DevOps page draws, in the shapes its own routes answer with: the list,
  * then each row's environments and newest main build. One settled environment behind main's
  * newest build and one deploy in flight, so the picture has a table with rows, a progress bar and
@@ -307,8 +316,17 @@ export const makeFixture = async (fixture: Fixture, url: string): Promise<void> 
   await writeFixtureFile(join(fixture.changes, "example-api-2f4c", "target", "build.log"), "built\n");
   await writeFixtureFile(join(fixture.changes, "example-api-2f4c", "notes.txt"), "a scratch note\n");
 
+  // A project the change belongs to, about the same repository.
+  const made = await fetch(`${url}/api/projects`, {
+    method: "POST",
+    body: JSON.stringify({ title: "The interface", repositories: [repo], about: PROJECT_ABOUT }),
+  });
+  if (!made.ok) throw new Error(`creating the project failed: ${made.status} ${await made.text()}`);
+  const { id: project } = (await made.json()) as { id: string };
+
   await createChange(url, {
     id: CHANGE,
+    project,
     title: "Screenshot every page",
     branch: `${CHANGE}-x`,
     checkouts: [{ path: repo, location: "new", branch: { kind: "change" } }],
