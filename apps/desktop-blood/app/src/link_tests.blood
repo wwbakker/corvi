@@ -36,7 +36,7 @@ priv fn heard(mut link: Link, wanted: |Said| -> bool) -> bool needs { std.sys.Ne
     for _ in 0..1000 {
         link.send()
         let _ = link.hear(mut all)
-        for one in all { if wanted(one) { return true } }
+        for one in std.mem.take(mut all) { if wanted(one) { return true } }
         std.sys.Clock.sleep(std.time.millis(10))
     }
     false

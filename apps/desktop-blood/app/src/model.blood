@@ -223,6 +223,8 @@ pub struct Model {
     now_ns: u64 = 0
     /// What the window's loop has to do: ask the host, fill the clipboard, and read it.
     asks: Vec<Ask> = []
+    /// Terminals whose tab is gone, for the loop to let go of their pictures.
+    gone: Vec<Console> = []
     copied: Option<str> = Option.None
     wants_paste: bool = false
 }
@@ -437,6 +439,8 @@ fn Model.close_terminal(mut m: Model, at: u64) {
     let _ = m.terminals.remove(at) ?? return
     if m.terminal > at { m.terminal -= 1 }
     m.sweep()
+    // One of another change ended by itself: what is on screen stays.
+    if m.open_change() != .Some(change) { return }
     let left = m.terminals_of(change)
     if left.len() == 0 {
         m.split = .Both

@@ -23,15 +23,20 @@ pub struct Start {
 }
 
 /// Variables that are of the terminal this window was started from.
-priv const OWN: [str; 6] = ["AI_AGENT", "TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "COLORTERM", "PWD"]
+priv const OWN: [str; 10] = [
+    "AI_AGENT", "OPENCODE_CONFIG_CONTENT", "PI_CODING_AGENT_DIR", "TMUX", "TMUX_PANE"
+    "TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "COLORTERM", "PWD"
+]
 
 /// A shell in the user's home, with the user's environment. Corvi's own variables stay behind: a shell that had them
 /// would act for the change this window was started from.
 fn start_of(environment: Vec<(str, str)>) -> Start {
     let start = Start { command: ["/bin/sh"], environment: [("TERM", "xterm-256color"), ("COLORTERM", "truecolor"), ("TERM_PROGRAM", "corvi")] }
+    // pi cannot tell that pictures are drawn here, so Corvi says it, unless the user chose something else.
+    if !environment.any({ own => own.0 == "PI_IMAGE_PROTOCOL" }) { start.environment.push(("PI_IMAGE_PROTOCOL", "kitty")) }
     for (name, value) in environment {
-        if name == "SHELL" { start.command = [value.clone()] }
-        if name == "HOME" { start.cwd = value.clone() }
+        if name == "SHELL" && !value.is_empty() { start.command = [value.clone()] }
+        if name == "HOME" && !value.is_empty() { start.cwd = value.clone() }
         if name.starts_with("CORVI_") || name.starts_with("CLAUDE") || OWN.any({ own => own == name }) { continue }
         start.environment.push((name.clone(), value.clone()))
     }
@@ -100,7 +105,14 @@ fn heard_by(c: Console, e: ui.InputEvent) -> Option<ui.terminal.PaneInput> {
             let .Some(named) = ui.terminal.key_from_host(code_of(key), mods) else { return .None }
             .Some(.Key(vt.KeyEvent { key: named, mods, action: .Release }))
         }
-        .Text { text } => .Some(.Commit { text: text.clone(), composed: false })
+        // A letter with Alt comes as text too, on Linux, and it is a key to a program.
+        .Text { text } => {
+            let is_one = !text.is_empty() && std.text.scalar_len(text.byte(0)) == text.len()
+            if (mods.alt || mods.ctrl || mods.super_key) && is_one {
+                return .Some(.Key(vt.KeyEvent { key: .Char(std.text.scalar_at(text, 0)), mods, text: text.clone() }))
+            }
+            .Some(.Commit { text: text.clone(), composed: false })
+        }
         .Composing { text, caret } => .Some(.Preedit { text: text.clone(), cursor: caret })
         .Focus => .Some(.Focus(true))
         .Blur => .Some(.Focus(false))
@@ -108,10 +120,17 @@ fn heard_by(c: Console, e: ui.InputEvent) -> Option<ui.terminal.PaneInput> {
     }
 }
 
+/// The terminal on screen, by its number: one of the open change.
+priv fn Model.shown(m: Model) -> Option<u64> {
+    if !m.runs() || m.split is .ViewOnly || m.terminal >= m.terminals.len() { return .None }
+    let terminal = m.terminals[m.terminal]
+    if m.open_change() == .Some(terminal.change) { .Some(terminal.serial) } else { .None }
+}
+
 /// The running terminal in front, by its place in `consoles`.
 fn Model.front(m: Model) -> Option<u64> {
-    if m.open_change() is .None || m.split is .ViewOnly || m.terminal >= m.terminals.len() { return .None }
-    m.console_of(m.terminals[m.terminal].serial)
+    let .Some(serial) = m.shown() else { return .None }
+    m.console_of(serial)
 }
 
 priv fn Model.console_of(m: Model, serial: u64) -> Option<u64> {
@@ -124,8 +143,7 @@ fn Model.runs(m: Model) -> bool { m.start.command.len() > 0 }
 
 /// Give the terminal in front the room it was laid out in. The first time starts its session, in that size.
 fn Model.fit(mut m: Model, width: f32, height: f32) {
-    if !m.runs() || m.terminal >= m.terminals.len() { return }
-    let serial = m.terminals[m.terminal].serial
+    let .Some(serial) = m.shown() else { return }
     let size = m.cell.grid_for(width, height)
     let at = match m.console_of(serial) {
         .Some(at) => at
@@ -265,7 +283,7 @@ fn Model.sweep(mut m: Model) {
         let serial = m.consoles[at].serial
         if m.terminals.any({ t => t.serial == serial }) { at += 1; continue }
         if !m.consoles[at].has_ended { m.asks.push(.Kill { id: session_of(serial) }) }
-        let _ = m.consoles.remove(at) ?? return
+        m.gone.push(m.consoles.remove(at) ?? return)
     }
 }
 

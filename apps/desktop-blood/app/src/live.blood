@@ -44,6 +44,10 @@ priv fn Live.measure(mut s: Live, handle: u64) needs { ui.WindowHost } {
 /// be drawn again.
 priv fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool needs { ui.WindowHost } {
     s.measure(slot.sh.host_handle())
+    for i in 0..s.m.gone.len() { s.m.gone[i].pane.release_gpu_media(mut slot.sh) }
+    s.m.gone = []
+    // A question the pane draws, such as whether to paste several lines, is answered only once it was drawn.
+    if s.m.front() is .Some(at) { s.m.consoles[at].pane.mark_presented() }
     if s.m.copied is .Some(text) { let _ = slot.sh.clipboard_write(text) }
     s.m.copied = .None
     if s.m.wants_paste {
@@ -53,8 +57,6 @@ priv fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) ->
     let asked = s.m.asks.len()
     if slot.session.scene.rect_of(pane_area()) is .Some(room) { s.m.fit(room.w, room.h) }
     let .Some(at) = s.m.front() else { return false }
-    // A question the pane draws, such as whether to paste several lines, is answered only once it was seen.
-    s.m.consoles[at].pane.mark_presented()
     let has_pictures = s.m.consoles[at].pane.has_pending_media_sync()
     if has_pictures { s.m.consoles[at].pane.sync_gpu_media(mut slot.sh) }
     has_pictures || s.m.asks.len() != asked
@@ -68,6 +70,8 @@ pub fn run_live(title: str, move m: Model, move link: Link) -> bool needs { ui.W
     let s = Live { m: move m, fd: .Some(link.handle()) }
     for i in 0..s.m.start.faces.len() { r.font(ui.FACE_USER + i.to_u8(), s.m.start.faces[i]) }
     let has_opened = false
+    // The first turn draws, and the next one starts the terminal in the room it got.
+    r.wake_now()
     while r.next(
         mut s,
         { s, mut shell =>
@@ -79,14 +83,18 @@ pub fn run_live(title: str, move m: Model, move link: Link) -> bool needs { ui.W
         { _id, s, mut v => draw(s.m, mut v) },
         { mut s, move msg, mut cmds =>
             if !(msg is .Listen | .Wake) { s.is_unsettled = true }
+            s.m.now_ns = ui.WindowHost.now_ns()
             on(mut s.m, move msg, mut cmds)
         },
     ) {
+        if !has_opened && !r.is_open(ui.app.MAIN) { return false }
         has_opened = true
         let said: Vec<Said> = []
         let has_more = if s.fd is .Some(_) { link.hear(mut said) } else { false }
         s.m.tick(r.now_ns())
         for one in said { s.m.hear(one) }
+        // Before the pictures: they are taken from what is on screen.
+        s.m.refresh()
         let window = r.window(ui.app.MAIN)
         if window != s.window {
             s.window = window
@@ -101,14 +109,15 @@ pub fn run_live(title: str, move m: Model, move link: Link) -> bool needs { ui.W
         let has_started = false
         for ask in std.mem.take(mut s.m.asks) {
             if ask is .Open { .. } { has_started = true }
-            link.ask(ask)
+            if s.fd is .Some(_) { link.ask(ask) }
         }
         if has_started { let _ = r.send(mut s.m, ui.app.MAIN, .TypeHere, on) }
-        link.send()
+        if s.fd is .Some(_) { link.send() }
         s.is_behind = link.is_behind()
         if link.is_gone && s.fd is .Some(_) {
             s.fd = .None
             s.m.notice = "The terminal host is gone, and the terminals with it."
+            r.invalidate(ui.app.MAIN)
             s.is_unsettled = true
         }
         // What was drawn last is looked at once more before the window sleeps.

@@ -204,7 +204,7 @@ test "a shell gets the user's environment, without what is Corvi's or this termi
     assert start.cwd == "/home/me"
     let names = ""
     for (name, _v) in start.environment { names.push("$name ") }
-    assert names == "TERM COLORTERM TERM_PROGRAM SHELL HOME LANG TERMINAL "
+    assert names == "TERM COLORTERM TERM_PROGRAM PI_IMAGE_PROTOCOL SHELL HOME LANG TERMINAL "
 }
 
 test "without a host the terminals are painted, and nothing is asked" {
@@ -225,4 +225,56 @@ test "a larger text leaves room for fewer cells" {
     d.m.tick(2_000_000_000)
     let after = d.m.consoles[0].pane.term.size()
     assert after.cols < before.cols && after.rows < before.rows
+}
+
+test "a letter with Alt reaches the program as one" {
+    let d = Desk.with_shell()
+    let at = d.m.front() ?? 99
+    let event = ui.InputEvent { kind: .Text { text: "b" }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 1.0, 1.0), mods: ui.Mods { opt: true }, time_ns: 0 }
+    let _ = d.sent()
+    let .Some(input) = heard_by(d.m.consoles[at], event) else { assert false; return }
+    d.m.press(input)
+    assert d.sent() == "\u{1b}b"
+}
+
+test "a terminal of another change that ends leaves the one on screen alone" {
+    let d = Desk.with_shell()
+    let behind = session_of(d.m.terminals[d.m.terminal].serial)
+    d.m.update(.Go(.Change { at: 3, view: .Plan }))
+    d.m.update(.Arrange(.TerminalOnly))
+    d.room()
+    let shown = d.m.terminals[d.m.terminal].serial
+    assert d.m.terminals[d.m.terminal].change == 3
+    d.m.hear(.Ended { id: behind, code: 0 })
+    d.room()
+    assert d.m.terminals[d.m.terminal].serial == shown
+    assert d.m.split == .TerminalOnly
+    let .Some(at) = d.m.front() else { assert false; return }
+    assert d.m.consoles[at].serial == shown
+}
+
+test "a change without terminals shows and starts none" {
+    let d = Desk.with_shell()
+    let count = d.m.consoles.len()
+    let empty: u64 = 0
+    for at in 0..d.m.changes.len() { if d.m.terminals_of(at).len() == 0 { empty = at } }
+    assert d.m.terminals_of(empty).len() == 0
+    d.m.update(.Go(.Change { at: empty, view: .Plan }))
+    d.room()
+    assert d.m.front() is .None
+    d.m.fit(500.0, 500.0)
+    assert d.m.consoles.len() == count
+}
+
+test "a shell without a SHELL or a HOME still starts" {
+    let start = start_of([("SHELL", ""), ("HOME", "")])
+    assert start.command == ["/bin/sh"]
+    assert start.cwd == "/"
+}
+
+test "pi is told that pictures are drawn, unless the user chose otherwise" {
+    let chosen = start_of([("PI_IMAGE_PROTOCOL", "none")])
+    let said = ""
+    for (name, value) in chosen.environment { if name == "PI_IMAGE_PROTOCOL" { said.push(value) } }
+    assert said == "none"
 }

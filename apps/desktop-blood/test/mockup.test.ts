@@ -2,11 +2,14 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { BLOOD_VERSION } from "@corvi/blood/node/blood";
+import { ensureHost, type HostClient } from "@corvi/terminal-host/node/host-client";
+import { hostBuildId } from "@corvi/terminal-host/node/host-identity";
 import { testTempDir } from "@corvi/test-support/temp";
+import { withHost } from "../src/host.ts";
 import { downloadedWgpu, sandboxOf, WGPU_VERSION } from "../src/wgpu.ts";
 
 const at = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
@@ -68,4 +71,44 @@ test("a wgpu-native that is not the pinned file is refused and not kept, and one
   } finally {
     await rm(cache, { recursive: true, force: true });
   }
+});
+
+const isAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** A second connection to the window's host, as the window has, with a program running in it. */
+const started = async (
+  socket: string,
+): Promise<{ readonly client: HostClient; readonly pid: number; readonly host: number }> => {
+  const { client } = await ensureHost({ socket, checkout: process.cwd(), buildId: hostBuildId() });
+  await client.open("a", { cwd: "/", command: ["sleep", "1000"], cols: 80, rows: 24 });
+  const pid = (await client.list())[0]!.pid;
+  return { client, pid, host: (await client.info()).pid };
+};
+
+test("the window's host ends with the window, and leaves no process and no folder", async () => {
+  const left = await withHost(async (socket) => {
+    const { client, pid, host } = await started(socket);
+    expect([isAlive(pid), isAlive(host), existsSync(dirname(socket))]).toEqual([true, true, true]);
+    client.close();
+    return { pid, host, folder: dirname(socket) };
+  });
+  expect([isAlive(left.pid), isAlive(left.host), existsSync(left.folder)]).toEqual([false, false, false]);
+});
+
+test("a window's host that ended by itself is no failure, and its folder goes too", async () => {
+  const folder = await withHost(async (socket) => {
+    const { client, host } = await started(socket);
+    await client.shutdown();
+    while (isAlive(host)) await Bun.sleep(20);
+    client.close();
+    return dirname(socket);
+  });
+  expect(existsSync(folder)).toBe(false);
 });
