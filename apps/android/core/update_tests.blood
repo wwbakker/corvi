@@ -120,6 +120,21 @@ test "a download the server replaced since is thrown away" {
     assert !halfway.update.is_shown()
 }
 
+test "late word of a download that was thrown away changes nothing" {
+    let m = with_update()
+    let _ = tapped(mut m, .Update)
+    let _ = told(mut m, .Offered(200, NO_OFFER))
+    let _ = told(mut m, .UpdateProgress(60, "new"))
+    assert m.update.step is .Waiting
+    assert told(mut m, .UpdateReady("new")).is_empty()
+    assert m.update.step is .Waiting
+    // The server has it again, and the user wants it.
+    let _ = told(mut m, .Offered(200, OFFER))
+    let _ = tapped(mut m, .Update)
+    let _ = told(mut m, .UpdateProgress(10, "new"))
+    assert m.update.step == UpdateStep.Downloading(10)
+}
+
 test "a screen that was made again goes on with the update it finds" {
     let m = Model {}
     let _ = told(mut m, .Installed("old"))

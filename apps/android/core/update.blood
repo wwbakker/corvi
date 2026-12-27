@@ -22,6 +22,8 @@ pub struct Update {
     /// The id of the app the step is about.
     taken: str = ""
     step: UpdateStep = .Waiting
+    /// The id of a download that was thrown away: the shell may still have sent word of it.
+    dropped: str = ""
     /// Why it did not go on.
     problem: str = ""
 }
@@ -43,6 +45,7 @@ fn Update.offered(mut u: Update, status: u32, body: str, mut out: Vec<Command>) 
     // What is not Android's yet, and no longer the server's.
     if ((u.step is .Downloading(_)) || (u.step is .Ready)) && !u.is_offered() {
         u.step = .Waiting
+        u.dropped = u.taken.clone()
         out.push(.DropUpdate)
     }
 }
@@ -55,6 +58,7 @@ fn Update.is_offered(u: Update) -> bool {
 
 /// How far the shell is, and with which app. It says so again to a screen that was made again.
 fn Update.reached(mut u: Update, step: UpdateStep, move id: str) {
+    if !id.is_empty() && id == u.dropped { return }
     u.step = step
     u.taken = move id
 }
@@ -63,6 +67,7 @@ fn Update.start(mut u: Update, mut out: Vec<Command>) {
     if !(u.step is .Waiting) || !u.is_shown() { return }
     let .Some(app) = u.offer else { return }
     u.taken = app.id.clone()
+    u.dropped = ""
     u.step = .Downloading(0)
     u.problem = ""
     out.push(.DownloadUpdate(std.json.encode(app)))

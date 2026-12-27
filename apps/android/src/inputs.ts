@@ -23,3 +23,10 @@ export const idOf = (
   for (const { path, contents } of files) hash.update(`${path}\0${contents.length}\0`).update(contents);
   return hash.digest("hex").slice(0, 16) + (debug ? "-debug" : "");
 };
+
+/** The Blood version a workspace file names. */
+export const pinnedBlood = (workspace: string): string => {
+  const version = /^\s*toolchain:\s*"([^"]+)"/m.exec(workspace)?.[1];
+  if (version === undefined) throw new Error("workspace.blood names no toolchain");
+  return version;
+};

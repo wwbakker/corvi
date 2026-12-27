@@ -30,7 +30,8 @@ holds to the contracts. A new part of the API gets a sample.
 ## Entrypoints
 
 `bun apps/android/src/build.ts --install` builds the APK, puts it on the connected device and opens
-it; the head of the file lists the other flags. `blood test` in `core` tests the rules; `blood check` in `app` checks the screens.
+it; the head of the file lists the other flags. When a newer Blood refuses the pinned version, set
+`BLOOD_TOOLCHAIN` to that version for the commands below; the build does so itself. `blood test` in `core` tests the rules; `blood check` in `app` checks the screens.
 Every checkout signs with one key, `$XDG_DATA_HOME/corvi/android/debug.keystore` (`~/.local/share` by
 default): Android refuses an update signed with another.
 

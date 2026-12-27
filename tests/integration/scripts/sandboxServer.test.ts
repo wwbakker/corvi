@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+
+import type { SettingsView } from "@corvi/contracts/settings-view";
 import { withoutPaneVariables } from "@corvi/test-support/isolation";
 import { pidAlive, testTempDir } from "@corvi/test-support/temp";
 
@@ -187,8 +189,13 @@ test("--seed is refused for a kept root whose default workspace already has file
 test("a kept --root starts again with its change and what was written to it", async () => {
   const root = await testTempDir("sandbox-kept");
   const title = "Renamed in the first run";
+  const remotePort = async (url: string): Promise<number | undefined> => {
+    const settings = (await (await fetch(`${url}/api/settings`)).json()) as SettingsView;
+    return settings.file.remoteAccess?.port;
+  };
   try {
-    const first = await startSandbox(["--root", root]);
+    const first = await startSandbox(["--root", root, "--remote"]);
+    const port = await remotePort(first.url);
     try {
       const renamed = await fetch(`${first.url}/api/changes/sandbox`, {
         method: "PATCH",
@@ -213,8 +220,11 @@ test("a kept --root starts again with its change and what was written to it", as
       await second.sandbox.exited;
     }
 
-    const third = await startSandbox(["--root", root]);
+    const third = await startSandbox(["--root", root, "--remote"]);
     try {
+      // A device that was paired finds it where it was.
+      expect(port).toBeNumber();
+      expect(await remotePort(third.url)).toBe(port);
       const change: unknown = await (await fetch(`${third.url}/api/changes/sandbox`)).json();
       expect(change).toMatchObject({ id: "sandbox", title });
       expect(await Bun.file(join(root, "claude", "kept")).text()).toBe("kept");

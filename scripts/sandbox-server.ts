@@ -297,8 +297,9 @@ const openRemote = async (url: string): Promise<{ readonly port: number; readonl
       throw new Error(`--remote failed: ${path}: ${response.status} ${await response.text()}`);
     return response.json();
   };
-  const port = await freePort();
   const { file } = (await ask("/api/settings", "GET")) as SettingsView;
+  // A device that was paired with a kept root knows its address.
+  const port = file.remoteAccess?.port ?? (await freePort());
   const { remoteAccessStatus } = (await ask("/api/settings", "PUT", {
     ...file,
     remoteAccess: { enabled: true, port },

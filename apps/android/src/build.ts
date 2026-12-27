@@ -20,7 +20,7 @@
  * pins, so they always match the Blood code compiled against them.
  */
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { copyFile, cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, join, resolve } from "node:path";
@@ -32,7 +32,7 @@ import {
   BuiltAndroidAppSchema,
   type BuiltAndroidApp,
 } from "@corvi/contracts/android-app";
-import { idOf, inputsOf } from "./inputs.ts";
+import { idOf, inputsOf, pinnedBlood } from "./inputs.ts";
 import { phonesOf, refusalOf } from "./phones.ts";
 
 const SDK = { platform: "android-35", buildTools: "35.0.0", ndk: "27.0.12077973" } as const;
@@ -100,6 +100,15 @@ const androidHome = (): string => {
 // Blood's installer leaves it off the PATH.
 const path = [process.env["PATH"], join(homedir(), ".blood", "bin")].join(delimiter);
 
+/** The version `workspace.blood` names. A newer Blood refuses a checkout that names an old one, unless it
+ * is told that the checkout can be trusted: this one is Corvi's own, which already runs. */
+const bloodVersion = (): string =>
+  process.env["BLOOD_TOOLCHAIN"] || pinnedBlood(readFileSync(join(root, "workspace.blood"), "utf8"));
+const environment: Record<string, string | undefined> = {
+  ...process.env,
+  PATH: path,
+};
+
 const checkTools = (): void => {
   for (const [tool, from] of [
     ["blood", "Blood"],
@@ -108,6 +117,11 @@ const checkTools = (): void => {
     ["zip", "zip"],
   ] as const)
     if (Bun.which(tool, { PATH: path }) === null) throw new Error(`${from} is not installed: no ${tool}`);
+  // Of all the versions that can be installed beside each other, the build needs this one.
+  const version = bloodVersion();
+  environment["BLOOD_TOOLCHAIN"] = version;
+  const blood = Bun.spawnSync(["blood", "--version"], { cwd: root, env: environment, stderr: "pipe" });
+  if (!blood.success) throw new Error(blood.stderr.toString().trim() || `Blood ${version} does not run`);
 };
 
 /** Say what went wrong and stop: where in this script says nothing to who runs it. */
@@ -126,11 +140,7 @@ const findTools = (): string => {
 };
 
 const sdk = findTools();
-const environment: Record<string, string | undefined> = {
-  ...process.env,
-  ANDROID_NDK_HOME: join(sdk, "ndk", SDK.ndk),
-  PATH: path,
-};
+environment["ANDROID_NDK_HOME"] = join(sdk, "ndk", SDK.ndk);
 const buildTool = (name: string): string => join(sdk, "build-tools", SDK.buildTools, name);
 const androidJar = join(sdk, "platforms", SDK.platform, "android.jar");
 
