@@ -19,16 +19,10 @@ export const trustLaunch = (
   env: Readonly<Record<string, string | undefined>>,
 ): Effect.Effect<void> => trustUnder(harness, dirname(changeDir(change)), directory, env);
 
-/** Trust the orchestrator's own directory for its harness. It belongs to no change, so it is not
- * under a changes root: it is its own root. Without this the program opens on its trust question,
- * and the prompt the user submits is typed into that question rather than into the program. */
-export const trustOrchestratorLaunch = (
-  harness: HarnessImplementation,
-  directory: string,
-  env: Readonly<Record<string, string | undefined>>,
-): Effect.Effect<void> => trustUnder(harness, directory, directory, env);
-
-const trustUnder = (
+/** Trust `directory` for the harness that runs there, as part of `root`: the changes root, or a project's
+ * folder. Without this the program opens on its trust question, and what the user submits is typed into
+ * that question rather than into the program. */
+export const trustUnder = (
   harness: HarnessImplementation,
   root: string,
   directory: string,

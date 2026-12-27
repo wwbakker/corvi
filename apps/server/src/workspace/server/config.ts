@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { existsSync, readFileSync as readFileNodeSync, statSync } from "node:fs";
 import { chmod, copyFile, mkdir } from "node:fs/promises";
-import { dirname, join, isAbsolute } from "node:path";
+import { dirname, join, isAbsolute, resolve } from "node:path";
 import { Effect, Schema } from "effect";
 import { decodePreserving } from "@corvi/contracts/body";
 import {
@@ -28,6 +28,9 @@ export const configPath = (): string => process.env[env("CONFIG")] ?? join(confi
 
 export const expandTilde = (path: string): string =>
   path.startsWith("~") ? join(homedir(), path.slice(1)) : path;
+
+/** A path in the one spelling two are compared in: `~` written out, no `.`, `..` or trailing slash. */
+export const comparablePath = (path: string): string => resolve(expandTilde(path));
 
 const defaults: Pick<Config, "changesRoot" | "archiveRoot" | "repositoriesDirectory"> = {
   changesRoot: defaultChangesRoot(),

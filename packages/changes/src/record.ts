@@ -178,6 +178,8 @@ export type ChangeDraft = {
   checkouts?: CheckoutSpec[];
   /** Which context this change belongs to. Absent belongs to the first workspace. */
   workspace?: string;
+  /** The project of that workspace it belongs to, by its id. */
+  project?: string;
   /** The state to create it in. Absent means "Implementation"; `Ideation` makes an idea. */
   state?: ChangeState;
   /** Each extension's own data about this change, keyed by extension name. */

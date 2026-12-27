@@ -32,20 +32,17 @@ import {
   type FeedbackUpdateDto,
 } from "@corvi/contracts/feedback";
 import { messageOf } from "../../capabilities/effect/support.ts";
+import { isPathSegment } from "../../capabilities/files.ts";
 import { attachmentName, createFreeFile, streamToFreeFile } from "../../terminals/server/attachments.ts";
 import { recordEvent } from "../../event-log/server/record.ts";
 
 /** An entry id: when it was written (sortable) and four random characters. */
 const ID_SHAPE = /^\d{8}-\d{6}-[a-z0-9]{4}$/;
 
-/** A workspace id is one path segment. Ids are checked when the config is saved; this is the
+/** The directory a workspace's entries live in. Ids are checked when the config is saved; this is the
  * store's own guard, because a path is built from it. */
-const isSegment = (name: string): boolean =>
-  name !== "" && name !== "." && name !== ".." && !/[/\\\u0000]/.test(name);
-
-/** The directory a workspace's entries live in. */
 export const feedbackDirectory = (workspace: string): Effect.Effect<string, BadRequestError> =>
-  isSegment(workspace)
+  isPathSegment(workspace)
     ? Effect.succeed(join(workspacesDataDir(), workspace, "feedback"))
     : Effect.fail(new BadRequestError({ message: `not a workspace id: ${workspace}` }));
 

@@ -23,8 +23,8 @@ import {
   storeOwned,
   type FileError,
 } from "./confine.ts";
-import { builtinFiles, builtinPart, checkoutOf, resolveRoot, type ResolvedRoot } from "./roots.ts";
-import { type Needs, writable, gitError } from "./common.ts";
+import { builtinFiles, builtinPart, resolveRoot, type ResolvedRoot } from "./roots.ts";
+import { announceFiles, type Needs, writable, gitError } from "./common.ts";
 
 /** The largest text file a viewer is given: past it, a file is a log or generated output. */
 export const TEXT_LIMIT = 1024 * 1024;
@@ -53,10 +53,8 @@ const gitFiles = (
   under: string,
 ): Effect.Effect<readonly string[], BadRequestError, Needs> =>
   Effect.gen(function* () {
-    if (root.ref._tag !== "checkout" || root.change === undefined) return [];
-    const worktree = yield* checkoutOf(root.change, root.ref.repo);
     return yield* (yield* Repositories)
-      .listFiles({ directory: AbsolutePath.make(worktree), under })
+      .listFiles({ directory: AbsolutePath.make(root.directory), under })
       .pipe(Effect.mapError(gitError));
   }).pipe(Effect.provide(repositoriesOverShell));
 
@@ -255,6 +253,6 @@ export const saveFile = (
       return yield* new ConflictError({ message: `${relative} changed on disk: reload it before saving` });
     }
     yield* io(relative, () => writeAtomic(target, body.text, { mode: info.mode & 0o7777 }));
-    yield* (yield* Bus).announce("changes");
+    yield* announceFiles(ref);
     return { revision: textRevision(body.text) };
   });

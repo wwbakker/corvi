@@ -165,15 +165,26 @@ answers and marks them read.`,
   {
     name: "orchestrator",
     title: "the feedback orchestrator: the pickup queue, the changes it started, and the cap",
-    notes: `The orchestrator is an agent started from the Feedback page; these are the operations it works
+    notes: `Each project has its own orchestrator, an agent started from the project's page. It picks up
+the entries that are only about the project's repositories. These are the operations it works
 with, and they work from any shell. An entry is queued by marking it for automated pickup on the
 Feedback page, which names the workflow its change follows. start turns one into a change, attaches
 that workflow and starts an agent on it, and is refused (exit 4) when no slot is free: at most
-orchestratorMaxActive (a setting, 3 unless set) of the changes it started may have an agent working,
-and at most orchestratorMaxOpen (no limit unless set) may be open, working or waiting. A change whose
+orchestratorMaxActive (a setting, 3 unless set) of the workspace's changes may have an agent working,
+and at most orchestratorMaxOpen (no limit unless set) of those its orchestrators started may be open,
+working or waiting: the workspace's projects share both. Outside a project's pane, name the project with
+--project. A change whose
 agent stopped keeps its slot for orchestratorCooldownSeconds (60 unless set).
 await answers timeout (exit 6) after five minutes; pass --since the revision status printed, so a
 change between the two is not missed.`,
+  },
+  {
+    name: "project",
+    title: "a workspace's projects: long-lived folders of files, beside its changes",
+    notes: `A project is a folder with a PROJECT.md: its frontmatter holds the title, the repositories it is
+about and whether it is archived; the text below says what it is about. 'project show' prints the folder:
+read and write the files there as files. Corvi commits them to the project's own repository once they
+have been quiet for a minute, and never pushes. Give --repositories (or --repository) once for each one.`,
   },
   {
     name: "status",

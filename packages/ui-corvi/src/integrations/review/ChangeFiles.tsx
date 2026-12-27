@@ -45,9 +45,9 @@ import {
   type PutAcross,
   type TreePlace,
 } from "./changeTree.ts";
-import { DeleteDialog, type DeletionTarget } from "./DeleteDialog.tsx";
+import { DeleteDialog, type DeletionTarget } from "../../file-browser/DeleteDialog.tsx";
 import { isChangeRecord, isChangeShelf } from "@corvi/contracts/files";
-import { rootOf } from "./treePaths.ts";
+import { rootOf } from "../../file-browser/treePaths.ts";
 
 /** The letter a file's row and its place in the tree carry: what happened to it in the working
  * tree, else in the index. */

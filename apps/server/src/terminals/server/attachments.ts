@@ -1,5 +1,5 @@
 /**
- * Files dropped or pasted into a change's terminal, stored where its ptys can read them.
+ * Files dropped or pasted into a change's or a project's terminal, stored where its ptys can read them.
  *
  * The page cannot hand a program its own machine's path: the pty may run on a remote workspace,
  * and a browser does not reveal paths at all. So the bytes are uploaded and stored in the change's
@@ -7,7 +7,7 @@
  * pastes — the same thing a native terminal pastes for a drop. The files travel with the change
  * into the archive; nothing prunes them while it is open.
  */
-import { mkdir, open, rm, type FileHandle } from "node:fs/promises";
+import { mkdir, open, rm, writeFile, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -93,13 +93,14 @@ export const streamToFreeFile = async (
 /** The attachments directory, created inside a change directory that must already exist: an
  * upload racing the change's move to the archive must not recreate the directory it left, which
  * would stand in the way of reopening it. */
-const attachmentsIn = async (changeDirectory: string): Promise<string> => {
+const attachmentsIn = async (changeDirectory: string, ignored: boolean): Promise<string> => {
   const dir = join(changeDirectory, ATTACHMENTS_DIR);
   try {
     await mkdir(dir);
   } catch (cause) {
     if (!isExists(cause)) throw cause;
   }
+  if (ignored) await writeFile(join(dir, ".gitignore"), "*\n");
   return dir;
 };
 
@@ -114,15 +115,20 @@ export const storeAttachment = (
   changeDirectory: string,
   rawName: string,
   body: ReadableStream<Uint8Array> | null,
+  options: {
+    /** Keep them out of the history of the repository the directory is: a project's, which Corvi
+     * commits by itself. */
+    readonly ignored?: boolean;
+  } = {},
 ): Effect.Effect<string, BadRequestError | InternalError> =>
   Effect.gen(function* () {
     if (body === null) return yield* new BadRequestError({ message: "an attachment needs a body" });
     const name = attachmentName(rawName);
     const dir = yield* Effect.tryPromise({
-      try: () => attachmentsIn(changeDirectory),
+      try: () => attachmentsIn(changeDirectory, options.ignored === true),
       catch: (cause) =>
         codeOf(cause) === "ENOENT"
-          ? new BadRequestError({ message: "this change's directory is gone" })
+          ? new BadRequestError({ message: `the directory ${changeDirectory} is gone` })
           : new InternalError({ message: `could not store ${name}: ${messageOf(cause)}` }),
     });
     const stored = yield* Effect.tryPromise({

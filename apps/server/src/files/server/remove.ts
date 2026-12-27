@@ -21,22 +21,20 @@ import {
   resolveEntry,
   type FileError,
 } from "./confine.ts";
-import { checkoutOf, resolveRoot, type ResolvedRoot } from "./roots.ts";
-import { type Needs, gitError, surveyFolder } from "./common.ts";
+import { resolveRoot, type ResolvedRoot } from "./roots.ts";
+import { announceFiles, type Needs, gitError, surveyFolder } from "./common.ts";
 
 /** The most lost paths a deletion's question names; the rest are counted. */
 export const LOST_LIMIT = 20;
 
-/** What git cannot bring back of a path of the change's checkout. */
-const lostInCheckout = (
+/** What git cannot bring back of a path of the repository the root is. */
+const lostInRepository = (
   root: ResolvedRoot,
   inside: string,
 ): Effect.Effect<readonly LostPath[], BadRequestError, Needs> =>
   Effect.gen(function* () {
-    if (root.ref._tag !== "checkout" || root.change === undefined) return [];
-    const worktree = yield* checkoutOf(root.change, root.ref.repo);
     return yield* (yield* Repositories)
-      .unrecoverablePaths({ directory: AbsolutePath.make(worktree), under: inside })
+      .unrecoverablePaths({ directory: AbsolutePath.make(root.directory), under: inside })
       .pipe(Effect.mapError(gitError));
   }).pipe(Effect.provide(repositoriesOverShell));
 
@@ -77,7 +75,7 @@ const assessEntry = (
     }
     const unrecoverable: readonly LostPath[] =
       root.listing === "git"
-        ? yield* lostInCheckout(root, inside)
+        ? yield* lostInRepository(root, inside)
         : (isFolder ? survey.files.map((path) => `${inside}/${path}`) : [inside]).map((path) => ({
             path,
             reason: "not-in-git",
@@ -135,8 +133,7 @@ export const deletePath = (
         message: `${assessment.file} changed since you were asked: nothing was deleted`,
       });
     }
-    const bus = yield* Bus;
     yield* io(assessment.file, () => (isFolder ? rm(target, { recursive: true }) : unlink(target))).pipe(
-      Effect.ensuring(bus.announce("changes")),
+      Effect.ensuring(announceFiles(ref)),
     );
   });

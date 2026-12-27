@@ -12,6 +12,7 @@ import {
   FileSavedSchema,
   TreeListingSchema,
   rootQuery,
+  workspaceOfRoot,
   type DeletionAssessment,
   type FileContent,
   type FileList,
@@ -69,7 +70,7 @@ export const makeFilesApi = (send: Send): FilesApi => ({
     /** The context a request runs as: a workspace root's own workspace, else the one asked for
      * (none when it is empty). The same for every verb, in the query of each. */
     const contextOf = (root: FileRootRef): string | undefined =>
-      root._tag === "workspace" ? root.workspace : within === "" ? undefined : within;
+      workspaceOfRoot(root) ?? (within === "" ? undefined : within);
     const query = (root: FileRootRef, extra: Record<string, string> = {}): string => {
       const params = rootQuery(root);
       for (const [key, value] of Object.entries(extra)) params.set(key, value);

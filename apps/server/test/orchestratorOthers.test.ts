@@ -9,15 +9,17 @@ import { closeHostClient, hostClient } from "@corvi/terminals/node/host-connecti
 
 import { changeDir, writeChange } from "../src/change/server/index.ts";
 import type { FeedbackEntryDto } from "@corvi/contracts/feedback";
+import type { OrchestratorStatusDto } from "@corvi/contracts/orchestrator";
 
 import { startRefusal } from "../src/orchestrator/server/model.ts";
-import { orchestratorStatus } from "../src/orchestrator/server/status.ts";
-import { changeOwner } from "../src/terminals/server/owner.ts";
+import { statusOfEntries } from "../src/orchestrator/server/status.ts";
+import { endWorkspaceOrchestrators } from "../src/orchestrator/server/workspace-wide.ts";
+import { changeOwner, orchestratorOwner } from "../src/terminals/server/owner.ts";
 import { clearStatus, setStatus } from "../src/terminals/server/status.ts";
 import { listWindowsAsync } from "../src/terminals/server/window-reads.ts";
 import { newWindowRunningAsync } from "../src/terminals/server/windows.ts";
-import { workspaceById } from "../src/workspace/server/index.ts";
-import { testTempDir, useOwnChangeRoot, withRuntimeConfig } from "./helpers.ts";
+import { workspaceById, type Workspace } from "../src/workspace/server/index.ts";
+import { testTempDir, useOwnChangeRoot, waitFor, withRuntimeConfig } from "./helpers.ts";
 import { Effect } from "effect";
 
 let tmp: string;
@@ -58,6 +60,10 @@ const handChange = async (
   return { session: session!.id, incarnation: session!.incarnation };
 };
 
+const PROJECT = { id: "notes", repositories: ["/repo"] };
+const statusIn = (workspace: Workspace): Effect.Effect<OrchestratorStatusDto, unknown> =>
+  statusOfEntries(workspace, PROJECT, []);
+
 const at = (): string => new Date().toISOString();
 
 test("a change of yours whose agent works takes a working slot; waiting, or in another workspace, it does not", async () => {
@@ -83,13 +89,13 @@ test("a change of yours whose agent works takes a working slot; waiting, or in a
 
       setStatus(mine.session, mine.incarnation, { state: "waiting", at: at() });
       setStatus(away.session, away.incarnation, { state: "working", at: at() });
-      const waiting = await run(orchestratorStatus(workspace));
+      const waiting = await run(statusIn(workspace));
       expect(waiting.others).toEqual([]);
       expect(waiting.active).toBe(0);
       expect(waiting.freeSlots).toBe(1);
 
       setStatus(mine.session, mine.incarnation, { state: "working", at: at() });
-      const working = await run(orchestratorStatus(workspace));
+      const working = await run(statusIn(workspace));
       expect(working.others).toEqual([{ changeId: "HAND-1", title: "Change HAND-1" }]);
       expect(working.active).toBe(1);
       expect(working.open).toBe(0);
@@ -112,8 +118,8 @@ test("a change of yours whose agent works takes a working slot; waiting, or in a
         updatedAt: "2026-12-01T10:00:00.000Z",
         pickup: { workflow: "feature" },
       } satisfies FeedbackEntryDto;
-      expect(startRefusal(working, queued, "q")).toBe(
-        "no free slot: 1 of 1 changes are working (1 not started by the orchestrator)",
+      expect(startRefusal(working, PROJECT, queued, "q")).toBe(
+        "no free slot: 1 of 1 changes are working (1 not started by this orchestrator)",
       );
     },
   );
@@ -135,11 +141,29 @@ test("an agent window not heard from starts no cooldown: once it says it waits, 
       const workspace = workspaceById("quiet");
       const { session, incarnation } = await handChange("QUIET-1", "quiet");
       expect((await listWindowsAsync(changeOwner("QUIET-1")))[0]?.silent).toBe(true);
-      await run(orchestratorStatus(workspace));
+      await run(statusIn(workspace));
       setStatus(session, incarnation, { state: "waiting", at: at() });
-      const status = await run(orchestratorStatus(workspace));
+      const status = await run(statusIn(workspace));
       expect(status.others).toEqual([]);
       expect(status.freeSlots).toBe(1);
     },
   );
+}, 60_000);
+
+test("the orchestrator of a whole workspace, from before projects had their own, is ended; the others go on", async () => {
+  const client = await hostClient();
+  const idle = { cwd: tmp, command: ["sleep", "600"], cols: 80, rows: 24, env: {} };
+  await client.open("w-old", {
+    ...idle,
+    metadata: { change: "orchestrator/quiet", window: "w-old", pane: "w-old" },
+  });
+  await newWindowRunningAsync(orchestratorOwner("quiet", "notes"), tmp, "sleep 600", {});
+  await newWindowRunningAsync(changeOwner("STARTED-BY-IT"), tmp, "sleep 600", {});
+  const alive = async (): Promise<readonly (string | undefined)[]> =>
+    (await client.list()).filter((session) => session.alive).map((session) => session.metadata?.change);
+  expect(await alive()).toContain("orchestrator/quiet");
+
+  await run(endWorkspaceOrchestrators);
+  await waitFor("the old orchestrator to end", async () => !(await alive()).includes("orchestrator/quiet"));
+  expect(await alive()).toEqual(expect.arrayContaining(["orchestrator/quiet/notes", "STARTED-BY-IT"]));
 }, 60_000);

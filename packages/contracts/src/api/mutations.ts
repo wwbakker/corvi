@@ -21,6 +21,8 @@ export const CreateChangeBodySchema = Schema.Struct({
   branch: Schema.optional(Schema.String),
   checkouts: Schema.optional(Schema.mutable(Schema.Array(CheckoutSpecSchema))),
   workspace: Schema.optional(Schema.String),
+  /** The project it belongs to: one of the workspace's, not archived. */
+  project: Schema.optional(Schema.String),
   state: Schema.optional(ChangeStateSchema),
   extensions: Schema.optional(Schema.Record(Schema.String, Schema.mutableKey(Schema.Unknown))),
   /** The harness profile this change's shell panes start, and the one new subagents fall back

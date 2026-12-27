@@ -5,10 +5,8 @@
  * surface small keeps the launch contract readable. */
 export {
   harnessProfileDiscoveryFor,
-  resolvePaneHarnessProfile,
   resolveSubagentHarnessProfile,
   selectedHarnessProfileKey,
-  type PaneHarnessProfileSelection,
   type SubagentHarnessProfileDecision,
 } from "./selection.ts";
 export {

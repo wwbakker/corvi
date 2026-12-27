@@ -19,6 +19,7 @@ export const EventNameSchema = Schema.Literals([
   "update",
   "power",
   "feedback",
+  "projects",
   "questions",
   "browser",
   "browser-reads",

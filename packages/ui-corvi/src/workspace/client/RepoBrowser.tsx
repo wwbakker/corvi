@@ -28,6 +28,7 @@ export function RepoBrowser({
   onChange,
   workspace,
   client = apiClient,
+  listOnly = false,
 }: {
   /** Repositories already chosen, with their mode and base branch. */
   selected: Selection[];
@@ -38,7 +39,9 @@ export function RepoBrowser({
   client?: CorviClient;
   onAdd: (absolutePath: string) => void;
   onRemove: (absolutePath: string) => void;
-  onChange: (absolutePath: string, patch: Partial<Selection>) => void;
+  onChange?: (absolutePath: string, patch: Partial<Selection>) => void;
+  /** Only which repositories are chosen: nothing is asked of how each is checked out. */
+  listOnly?: boolean;
 }): JSX.Element {
   // Branches per repository, fetched once each: the base selector needs somewhere to choose from.
   const [branches, setBranches] = useState<Record<string, Branches>>({});
@@ -47,6 +50,7 @@ export function RepoBrowser({
   // Every selected repository needs its branches, whether it was just added or came with the
   // change; the default is what a repository starts from unless you say otherwise.
   useEffect(() => {
+    if (listOnly) return;
     for (const { path } of selected) {
       if (branches[path]) continue;
       setBranches((known) => ({ ...known, [path]: { branches: [] } })); // claim it, fetch once
@@ -55,7 +59,7 @@ export function RepoBrowser({
         .then((found) => setBranches((known) => ({ ...known, [path]: found })))
         .catch(() => {});
     }
-  }, [selected, client]);
+  }, [selected, client, listOnly]);
 
   const added = (path: string): boolean => selected.some((s) => s.path === path);
   const toggle = (path: string): void => (added(path) ? onRemove(path) : onAdd(path));
@@ -96,8 +100,16 @@ export function RepoBrowser({
               const path = absolutePathOf(repositories[0]!.path);
               return [
                 added(path)
-                  ? { label: "Remove from the change", run: () => onRemove(path), separatorBefore: true }
-                  : { label: "Add to the change", run: () => onAdd(path), separatorBefore: true },
+                  ? {
+                      label: listOnly ? "Take out" : "Remove from the change",
+                      run: () => onRemove(path),
+                      separatorBefore: true,
+                    }
+                  : {
+                      label: listOnly ? "Add" : "Add to the change",
+                      run: () => onAdd(path),
+                      separatorBefore: true,
+                    },
               ];
             }}
             onPick={(directory, disk) => {
@@ -124,117 +136,142 @@ export function RepoBrowser({
                       ✕
                     </button>
                   </div>
-                  <div className="fields">
-                    <label className="field">
-                      <span className="caption">
-                        Checkout
-                        <span
-                          className="info"
-                          title="where this repository's checkout lives: a new worktree in the change directory, which shares the repository's branches; a new clone there, which is a whole repository of its own; or the repository's own checkout, used in place"
-                        >
-                          ⓘ
-                        </span>
-                      </span>
-                      <select
-                        value={location === "original" ? "original" : (kind ?? "worktree")}
-                        onChange={(e) =>
-                          onChange(path, {
-                            location: e.target.value === "original" ? "original" : "new",
-                            // Only a checkout Corvi makes has a kind; one used in place has none.
-                            kind: e.target.value === "original" ? undefined : kindOf(e.target.value),
-                            // A new checkout cannot adopt the branch a source checkout has
-                            // checked out: that branch is already live there.
-                            ...(e.target.value !== "original" && branch.kind === "current"
-                              ? { branch: { kind: "change" as const } }
-                              : {}),
-                          })
-                        }
-                      >
-                        <option value="worktree">New worktree</option>
-                        <option value="clone">New clone</option>
-                        <option value="original">In place</option>
-                      </select>
-                    </label>
-                    <label className="field">
-                      <span className="caption">
-                        Branch
-                        <span
-                          className="info"
-                          title="which branch the work uses: the change's own (created when missing), an existing branch by name, or whatever the checkout has checked out now"
-                        >
-                          ⓘ
-                        </span>
-                      </span>
-                      <select
-                        value={branch.kind}
-                        onChange={(e) =>
-                          onChange(path, {
-                            branch:
-                              e.target.value === "current"
-                                ? { kind: "current" }
-                                : e.target.value === "existing"
-                                  ? { kind: "existing", name: known?.default ?? names[0] ?? "main" }
-                                  : { kind: "change" },
-                          })
-                        }
-                      >
-                        <option value="change">New branch</option>
-                        <option
-                          value="current"
-                          disabled={location === "new"}
-                          title={
-                            location === "new"
-                              ? "a new worktree cannot use the branch a source checkout has checked out"
-                              : undefined
-                          }
-                        >
-                          Current branch
-                        </option>
-                        <option value="existing">Existing branch</option>
-                      </select>
-                    </label>
-                    {branch.kind === "existing" && (
+                  {!listOnly && (
+                    <div className="fields">
                       <label className="field">
                         <span className="caption">
-                          Branch name
+                          Checkout
                           <span
                             className="info"
-                            title="the existing branch to use; a remote-only name gets a local branch tracking it. It is never created"
+                            title="where this repository's checkout lives: a new worktree in the change directory, which shares the repository's branches; a new clone there, which is a whole repository of its own; or the repository's own checkout, used in place"
                           >
                             ⓘ
                           </span>
                         </span>
                         <select
-                          className="name"
-                          value={branch.name}
+                          value={location === "original" ? "original" : (kind ?? "worktree")}
                           onChange={(e) =>
-                            onChange(path, { branch: { kind: "existing", name: e.target.value } })
+                            onChange?.(path, {
+                              location: e.target.value === "original" ? "original" : "new",
+                              // Only a checkout Corvi makes has a kind; one used in place has none.
+                              kind: e.target.value === "original" ? undefined : kindOf(e.target.value),
+                              // A new checkout cannot adopt the branch a source checkout has
+                              // checked out: that branch is already live there.
+                              ...(e.target.value !== "original" && branch.kind === "current"
+                                ? { branch: { kind: "change" as const } }
+                                : {}),
+                            })
                           }
                         >
-                          {names.map((name) => (
-                            <option key={name} value={name}>
-                              {name}
-                            </option>
-                          ))}
+                          <option value="worktree">New worktree</option>
+                          <option value="clone">New clone</option>
+                          <option value="original">In place</option>
                         </select>
                       </label>
-                    )}
-                    {branch.kind === "change" && (
                       <label className="field">
                         <span className="caption">
-                          Starts from
+                          Branch
                           <span
                             className="info"
-                            title="the branch a new branch grows out of — the repository's default unless this change stacks on another one"
+                            title="which branch the work uses: the change's own (created when missing), an existing branch by name, or whatever the checkout has checked out now"
                           >
                             ⓘ
                           </span>
                         </span>
                         <select
-                          className="base"
-                          value={startFrom}
-                          onChange={(e) => onChange(path, { base: e.target.value })}
+                          value={branch.kind}
+                          onChange={(e) =>
+                            onChange?.(path, {
+                              branch:
+                                e.target.value === "current"
+                                  ? { kind: "current" }
+                                  : e.target.value === "existing"
+                                    ? { kind: "existing", name: known?.default ?? names[0] ?? "main" }
+                                    : { kind: "change" },
+                            })
+                          }
                         >
+                          <option value="change">New branch</option>
+                          <option
+                            value="current"
+                            disabled={location === "new"}
+                            title={
+                              location === "new"
+                                ? "a new worktree cannot use the branch a source checkout has checked out"
+                                : undefined
+                            }
+                          >
+                            Current branch
+                          </option>
+                          <option value="existing">Existing branch</option>
+                        </select>
+                      </label>
+                      {branch.kind === "existing" && (
+                        <label className="field">
+                          <span className="caption">
+                            Branch name
+                            <span
+                              className="info"
+                              title="the existing branch to use; a remote-only name gets a local branch tracking it. It is never created"
+                            >
+                              ⓘ
+                            </span>
+                          </span>
+                          <select
+                            className="name"
+                            value={branch.name}
+                            onChange={(e) =>
+                              onChange?.(path, { branch: { kind: "existing", name: e.target.value } })
+                            }
+                          >
+                            {names.map((name) => (
+                              <option key={name} value={name}>
+                                {name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {branch.kind === "change" && (
+                        <label className="field">
+                          <span className="caption">
+                            Starts from
+                            <span
+                              className="info"
+                              title="the branch a new branch grows out of — the repository's default unless this change stacks on another one"
+                            >
+                              ⓘ
+                            </span>
+                          </span>
+                          <select
+                            className="base"
+                            value={startFrom}
+                            onChange={(e) => onChange?.(path, { base: e.target.value })}
+                          >
+                            {names.map((name) => (
+                              <option key={name} value={name}>
+                                {name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      <label className="field">
+                        <span className="caption">
+                          Merges into
+                          <span
+                            className="info"
+                            title="what a pull request targets — the repository's default unless this change stacks on another one"
+                          >
+                            ⓘ
+                          </span>
+                        </span>
+                        <select
+                          className="target"
+                          value={target ?? ""}
+                          onChange={(e) => onChange?.(path, { target: e.target.value || undefined })}
+                        >
+                          <option value="">(repository default)</option>
                           {names.map((name) => (
                             <option key={name} value={name}>
                               {name}
@@ -242,31 +279,8 @@ export function RepoBrowser({
                           ))}
                         </select>
                       </label>
-                    )}
-                    <label className="field">
-                      <span className="caption">
-                        Merges into
-                        <span
-                          className="info"
-                          title="what a pull request targets — the repository's default unless this change stacks on another one"
-                        >
-                          ⓘ
-                        </span>
-                      </span>
-                      <select
-                        className="target"
-                        value={target ?? ""}
-                        onChange={(e) => onChange(path, { target: e.target.value || undefined })}
-                      >
-                        <option value="">(repository default)</option>
-                        {names.map((name) => (
-                          <option key={name} value={name}>
-                            {name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
+                    </div>
+                  )}
                 </li>
               );
             })}

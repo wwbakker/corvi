@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { changeOwner, orchestratorOwner, ownerKey, sessionOwnerKey } from "../src/terminals/server/owner.ts";
+import {
+  changeOwner,
+  orchestratorOwner,
+  ownerKey,
+  ownerOfKey,
+  projectOwner,
+  sessionOwnerKey,
+} from "../src/terminals/server/owner.ts";
 
 /**
  * Where a host session's owner is read: its metadata field `change`, which holds an owner key
@@ -12,7 +19,14 @@ test("a session's owner key is read from its metadata's `change`, and a session 
   expect(sessionOwnerKey({ metadata: { change: "PROJ-1", window: "w" } })).toBe(
     ownerKey(changeOwner("PROJ-1")),
   );
-  expect(sessionOwnerKey({ metadata: { change: "orchestrator/personal" } })).toBe(
-    ownerKey(orchestratorOwner("personal")),
+  expect(sessionOwnerKey({ metadata: { change: "orchestrator/personal/notes" } })).toBe(
+    ownerKey(orchestratorOwner("personal", "notes")),
   );
+});
+
+test("a project's key names its workspace and itself, and no change's id is read as one", () => {
+  const owner = projectOwner("work", "long-lived");
+  expect(String(ownerKey(owner))).toBe("project/work/long-lived");
+  expect(ownerOfKey(ownerKey(owner))).toEqual(owner);
+  expect(ownerOfKey(ownerKey(changeOwner("project")))).toEqual({ role: "change", changeId: "project" });
 });

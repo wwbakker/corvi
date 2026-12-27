@@ -1,35 +1,46 @@
 /** The feedback orchestrator's own operations: the queue of entries marked for automated pickup,
  * the changes it started, starting one more, and waiting for something to change.
  *
- * They act on a workspace, not on a change: the orchestrator's pane names its own, and a person
- * in a shell names one with `--workspace` (or gets the default workspace). */
+ * They act on a project's orchestrator, not on a change: its pane and the project's own name the project,
+ * and a person in a shell names one with `--project` (and `--workspace`, else the default workspace). */
 import { Schema } from "effect";
 
+import type { OrchestratorOf } from "@corvi/client";
 import type { FeedbackEntryDto } from "@corvi/contracts/feedback";
 import type { OrchestratorStatusDto } from "@corvi/contracts/orchestrator";
 
 import { duration } from "@corvi/contracts/display";
 
 import { CliFailure, EXIT } from "../errors.ts";
-import { done, untilAnswered } from "./shared.ts";
+import { projectList } from "./project.ts";
+import { done, ownProjectIn, ownWorkspace, untilAnswered } from "./shared.ts";
 import { LinesParameter, screenText } from "./terminal.ts";
 import { operation, type OperationContext, type Surface } from "./types.ts";
 
-const WorkspaceParameter = Schema.optionalKey(Schema.String).annotate({
-  description: "the workspace's id (default: the orchestrator pane's own, else the default workspace)",
-});
+/** Whose orchestrator: every operation here takes both. */
+const OfParameters = {
+  project: Schema.optionalKey(Schema.String).annotate({
+    description: "the project whose orchestrator it is, by its id (default: the pane's own project)",
+  }),
+  workspace: Schema.optionalKey(Schema.String).annotate({
+    description: "the project's workspace, by its id (default: the pane's own, else the default workspace)",
+  }),
+};
 
-/** The workspace an operation acts on: the one named, else the orchestrator pane's own. Absent
- * lets the server answer for its default workspace. */
-const workspaceOf = (
-  context: Pick<OperationContext, "role">,
-  named: string | undefined,
-): string | undefined =>
-  named !== undefined && named !== ""
-    ? named
-    : context.role.role === "orchestrator"
-      ? context.role.workspace
-      : undefined;
+/** The orchestrator an operation is about: that of the project named, else of the pane's own. */
+const orchestratorOf = (
+  { role, surface }: Pick<OperationContext, "role" | "surface">,
+  params: { readonly project?: string; readonly workspace?: string },
+): OrchestratorOf => {
+  const workspace = params.workspace || ownWorkspace(role);
+  const project = params.project || ownProjectIn(role, workspace);
+  if (project === undefined)
+    throw new CliFailure(
+      `each project has its own orchestrator: name the project (${surface.command(projectList)} prints them)`,
+      EXIT.usage,
+    );
+  return { project, ...(workspace === undefined ? {} : { workspace }) };
+};
 
 const queueLine = (entry: FeedbackEntryDto): string => {
   const repositories = entry.metadata.repositories.map((spec) => spec.path).join(",");
@@ -55,7 +66,7 @@ const statusText = (status: OrchestratorStatusDto): string =>
     ...status.others.map((change) => {
       const state =
         change.coolingUntil === undefined ? "working" : `working (cooling down until ${change.coolingUntil})`;
-      return `${change.changeId}\t${state}, not started by the orchestrator\t${change.title}`;
+      return `${change.changeId}\t${state}, not started by this orchestrator\t${change.title}`;
     }),
   ].join("\n");
 
@@ -65,9 +76,9 @@ export const orchestratorQueue = operation({
   audience: { agent: "orchestrator", orchestrator: true },
   summary: "the entries marked for automated pickup that are still waiting, oldest first",
   scope: "global",
-  parameters: Schema.Struct({ workspace: WorkspaceParameter }),
+  parameters: Schema.Struct(OfParameters),
   run: async (context, params) => {
-    const status = await context.client.orchestrator.status(workspaceOf(context, params.workspace));
+    const status = await context.client.orchestrator.status(orchestratorOf(context, params));
     return done(
       { queue: status.queue, freeSlots: status.freeSlots, revision: status.revision },
       status.queue.length === 0 ? "the queue is empty" : status.queue.map(queueLine).join("\n"),
@@ -81,9 +92,9 @@ export const orchestratorStatus = operation({
   audience: { agent: "orchestrator", orchestrator: true },
   summary: "the changes the orchestrator started (working or waiting), the cap and the free slots",
   scope: "global",
-  parameters: Schema.Struct({ workspace: WorkspaceParameter }),
+  parameters: Schema.Struct(OfParameters),
   run: async (context, params) => {
-    const status = await context.client.orchestrator.status(workspaceOf(context, params.workspace));
+    const status = await context.client.orchestrator.status(orchestratorOf(context, params));
     return done(status, statusText(status));
   },
 });
@@ -97,14 +108,11 @@ export const orchestratorStart = operation({
   scope: "global",
   parameters: Schema.Struct({
     entry: Schema.NonEmptyString.annotate({ description: "the feedback entry's id, as queue prints it" }),
-    workspace: WorkspaceParameter,
+    ...OfParameters,
   }),
   cli: { positionals: ["entry"] },
   run: async (context, params) => {
-    const result = await context.client.orchestrator.start(
-      params.entry,
-      workspaceOf(context, params.workspace),
-    );
+    const result = await context.client.orchestrator.start(params.entry, orchestratorOf(context, params));
     return result.started
       ? done(result, `started ${result.changeId} from ${result.entryId}`)
       : done(
@@ -127,7 +135,7 @@ const retryWindowMs = (env: Readonly<Record<string, string | undefined>>): numbe
  * that waits again, as the caller's surface spells it. */
 const orchestratorUnreachable = (
   surface: Surface,
-  params: { readonly since?: string; readonly workspace?: string },
+  params: { readonly since?: string; readonly project?: string; readonly workspace?: string },
   unreachableMs: number,
 ): CliFailure =>
   new CliFailure(
@@ -149,16 +157,16 @@ export const orchestratorAwait = operation({
       description:
         "the revision of the status you last read: answers at once when it is already different (default: wait for a change from now)",
     }),
-    workspace: WorkspaceParameter,
+    ...OfParameters,
   }),
   run: async (context, params) => {
     // One request the server parks for up to five minutes. While it reaches no server, it is
     // asked again for as long as that park would have lasted: the await only reads.
-    const workspace = workspaceOf(context, params.workspace);
+    const of = orchestratorOf(context, params);
     const result = await untilAnswered(
       context,
       performance.now() + retryWindowMs(context.env),
-      () => context.client.orchestrator.await(params.since, workspace),
+      () => context.client.orchestrator.await(params.since, of),
       (unreachableMs) => orchestratorUnreachable(context.surface, params, unreachableMs),
     );
     return done(
@@ -177,12 +185,9 @@ export const orchestratorScreen = operation({
   audience: { agent: "orchestrator", orchestrator: false },
   summary: "what the orchestrator's own pane shows now, as text",
   scope: "global",
-  parameters: Schema.Struct({ lines: LinesParameter, workspace: WorkspaceParameter }),
+  parameters: Schema.Struct({ lines: LinesParameter, ...OfParameters }),
   run: async (context, params) => {
-    const value = await context.client.orchestrator.screen(
-      params.lines,
-      workspaceOf(context, params.workspace),
-    );
+    const value = await context.client.orchestrator.screen(params.lines, orchestratorOf(context, params));
     return done(value, screenText(value));
   },
 });

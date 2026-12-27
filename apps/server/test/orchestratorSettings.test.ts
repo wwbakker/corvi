@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import { orchestratorHarnessProfileKey } from "../src/harnesses/server/env.ts";
 import { awaitStatusChange } from "../src/orchestrator/server/await.ts";
+import { createProject } from "../src/projects/server/store.ts";
 import { orchestratorStatus } from "../src/orchestrator/server/status.ts";
 import { orchestratorSettings, writeOrchestratorSettings } from "../src/orchestrator/server/settings.ts";
 import { writeSettings } from "../src/settings/server/index.ts";
@@ -141,9 +142,10 @@ test("a parked wait wakes when the workspace's own cap is written, not only at i
   await withEnv({ CORVI_ORCHESTRATOR_AWAIT_MS: "10000", CORVI_ORCHESTRATOR_RECHECK_MS: "50" }, async () => {
     // The wait is given the revision read before the write, so the write is a change to it
     // whether it lands before the wait's first read or while it is parked.
-    const before = await runEffect(orchestratorStatus(workspaceById("parked")));
+    const { id } = await runEffect(createProject("parked", { title: "Parked" }));
+    const before = await runEffect(orchestratorStatus(workspaceById("parked"), id));
     const started = Date.now();
-    const parked = runEffect(awaitStatusChange(workspaceById("parked"), before.revision));
+    const parked = runEffect(awaitStatusChange(workspaceById("parked"), id, before.revision));
     await runEffect(writeOrchestratorSettings(workspaceById("parked"), { maxActive: 1 }));
     const answer = await parked;
     expect(answer.outcome).toBe("changed");

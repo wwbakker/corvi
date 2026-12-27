@@ -11,7 +11,7 @@ import { HARNESSES } from "../registry.ts";
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { Effect, Result } from "effect";
 
 import {
@@ -50,9 +50,14 @@ import { stateDir } from "@corvi/configuration/node";
 import { SKILLS_DIR_VARIABLE } from "../../terminals/server/window-env.ts";
 import { changeDir } from "../../change/server/index.ts";
 import { paneSettingsOf, UNSET_PANE, type PaneSettings } from "../../change-workflow/server/paneSettings.ts";
-import { trustLaunch } from "./trust.ts";
+import { trustUnder } from "./trust.ts";
 import { implementationOf } from "./implementation.ts";
-import { configSourcesFor, skillsIn, workspaceConfigSources } from "../../capabilities/configFiles.ts";
+import {
+  configSourcesFor,
+  skillsIn,
+  workspaceConfigSources,
+  type ConfigSources,
+} from "../../capabilities/configFiles.ts";
 import { settingsOf, workspaceOf, type Workspace } from "../../workspace/server/index.ts";
 import { currentPaneDirectory, newWindowRunningAsync } from "../../terminals/server/windows.ts";
 import { discoverSubagentProfilesIn } from "../../subagents/server/run.ts";
@@ -63,11 +68,11 @@ import {
   harnessProfileDiscoveryFor,
   harnessProfileScopeBaseFor,
   harnessProfileScopeRootsFor,
-  resolvePaneHarnessProfile,
+  selectedHarnessProfileKey,
   resolveSubagentHarnessProfile,
   type SubagentHarnessProfileDecision,
 } from "./selection.ts";
-import { changeOwner, type TerminalOwner } from "../../terminals/server/owner.ts";
+import { changeOwner, ownerKey, projectOwner, type TerminalOwner } from "../../terminals/server/owner.ts";
 import { runtimeAgentExtensions } from "../../capabilities/runtime.ts";
 
 /** One pane's environment: a generated directory and the variables that name it, for a harness
@@ -114,6 +119,13 @@ const changeSubject = (change: Change): EnvironmentSubject => ({
   stateId: change.id,
   scopeBase: (resolved) => harnessProfileScopeBaseFor(change, resolved),
   skills: corviSkillsFor(change),
+});
+
+/** Panes of no change get the workspace's skills only. `stateId` names where their environment is kept. */
+const workspaceSubject = (sources: ConfigSources, stateId: string): EnvironmentSubject => ({
+  stateId,
+  scopeBase: (resolved) => Effect.succeed(harnessProfileScopeRoot(resolved, sources.bases)),
+  skills: Effect.map(skillsIn(sources), (found) => found.skills),
 });
 
 /** The Corvi skills a change's panes can be given: the workspace's and its checkouts'. */
@@ -200,33 +212,82 @@ const generatedFor = (
     };
   });
 
+/** Whose panes harnesses open in, a change's or a project's, and what differs between the two: where
+ * they open, which profiles there are, and what a pane is told. */
+export type PaneScope = {
+  readonly owner: TerminalOwner;
+  /** The change's directory, or the project's folder. */
+  readonly root: string;
+  readonly workspace: Workspace;
+  readonly subject: EnvironmentSubject;
+  readonly discovery: Effect.Effect<HarnessProfileDiscovery>;
+  /** The key of the profile a person's own pane starts. */
+  readonly userKey: (discovery: HarnessProfileDiscovery) => string;
+  /** Where the pane's questions and subagents go. */
+  readonly settings: Effect.Effect<PaneSettings>;
+  /** The directory the harness is told to trust everything under. */
+  readonly trusted: string;
+};
+
+const changeScope = (change: Change): PaneScope => ({
+  owner: changeOwner(change.id),
+  root: changeDir(change),
+  workspace: workspaceOf(change),
+  subject: changeSubject(change),
+  discovery: harnessProfileDiscoveryFor(change),
+  userKey: (discovery) => selectedHarnessProfileKey(change, discovery, "user"),
+  // Read when the pane is launched: the pane's tools and flags are fixed from there on.
+  settings: paneSettingsOf(change),
+  trusted: dirname(changeDir(change)),
+});
+
+/** A project's panes: the workspace's harness profiles and skills, since there is no checkout to
+ * have any of its own, in the project's folder. Questions and subagents are the harness's own. */
+export const projectScope = (workspace: Workspace, project: string, folder: string): PaneScope => {
+  const owner = projectOwner(workspace.id, project);
+  const sources = workspaceConfigSources(workspace);
+  return {
+    owner,
+    root: folder,
+    workspace,
+    subject: workspaceSubject(sources, ownerKey(owner)),
+    discovery: discoverHarnessProfilesIn(sources),
+    userKey: (discovery) => userKeyIn(discovery, workspace),
+    settings: Effect.succeed(UNSET_PANE),
+    trusted: folder,
+  };
+};
+
 /** The environment a shell or command pane of this change starts with: its user harness. A program
  * typed into the pane by hand is set up too: one whose environment is generated (pi) and is not the
  * user harness's program gets the environment of its own profile (`programProfileKey`), so it has Corvi's
  * extension and skills as well. The user harness's variables win. An installed program only; one
  * that cannot be generated is left to start as it would outside Corvi, with a line in the log. */
 export const userHarnessProfileLaunch = (change: Change): Effect.Effect<EnvironmentLaunch, BadRequestError> =>
+  userLaunchIn(changeScope(change));
+
+/** The same, for whoever's pane it is. */
+export const userLaunchIn = (scope: PaneScope): Effect.Effect<EnvironmentLaunch, BadRequestError> =>
   Effect.gen(function* () {
-    const discovery = yield* harnessProfileDiscoveryFor(change);
-    const selection = resolvePaneHarnessProfile(change, discovery, "user");
-    if (Result.isFailure(selection.resolved)) {
-      return yield* badHarness(
-        `harness profile "${selection.key}": ${describeHarnessProfileError(selection.resolved.failure)}`,
-      );
+    const { subject } = scope;
+    const discovery = yield* scope.discovery;
+    const key = scope.userKey(discovery);
+    const selected = resolveHarnessProfileByKey(discovery, key);
+    if (Result.isFailure(selected)) {
+      return yield* badHarness(`harness profile "${key}": ${describeHarnessProfileError(selected.failure)}`);
     }
-    const own = yield* generated(change, selection.resolved.success, {});
+    const own = yield* generatedFor(subject, selected.success, {});
     // Which skills a program in the pane gets is the pane's profile's choice, for one typed by hand
     // too: its skills section, its paths made absolute where it lives, stands in that program's profile's.
     const paneSkills = resolveSkillsSection(
-      selection.resolved.success.fields.skills,
-      yield* changeSubject(change).scopeBase(selection.resolved.success),
+      selected.success.fields.skills,
+      yield* subject.scopeBase(selected.success),
       homedir(),
     );
-    const availability = currentAvailabilityInputs(workspaceOf(change));
+    const availability = currentAvailabilityInputs(scope.workspace);
     const others: Record<string, string> = {};
     for (const harness of HARNESSES.all) {
-      if (harness.generatedEnvironment === undefined || harness.id === selection.resolved.success.harness)
-        continue;
+      if (harness.generatedEnvironment === undefined || harness.id === selected.success.harness) continue;
       if (availabilityOf(harness, availability).unavailable !== undefined) continue;
       const program = resolveHarnessProfileByKey(discovery, programProfileKey(discovery, harness.id));
       if (Result.isFailure(program)) continue;
@@ -238,14 +299,14 @@ export const userHarnessProfileLaunch = (change: Change): Effect.Effect<Environm
       // rewrites the one a window of the profile reads, nor one a shell with other skills
       // reads. The same skills make the same skills folder (`writeSkillsDelivery`) too.
       const dir = join(
-        generatedEnvironmentDir(stateDir(), change.id, program.success),
+        generatedEnvironmentDir(stateDir(), subject.stateId, program.success),
         "shells",
         createHash("sha256").update(JSON.stringify(paneSkills)).digest("hex").slice(0, 16),
       );
-      const launch = yield* generated(change, companion, { dir }).pipe(
+      const launch = yield* generatedFor(subject, companion, { dir }).pipe(
         Effect.catch((error) =>
           Effect.sync(() => {
-            console.error(`${harness.label} in ${change.id}'s shells: ${error.message}`);
+            console.error(`${harness.label} in ${subject.stateId}'s shells: ${error.message}`);
             return undefined;
           }),
         ),
@@ -264,16 +325,15 @@ export type HarnessProfileLaunch = {
   readonly launch: EnvironmentLaunch;
 };
 
+/** The harness profile key a person's own agent runs where none is chosen: the workspace's default user
+ * harness profile, else the unconfigured default. */
+const userKeyIn = (discovery: HarnessProfileDiscovery, workspace: Workspace): string =>
+  settingsOf(workspace).harnessProfileDefaults?.user ?? defaultHarnessProfile(discovery, workspace).key;
+
 /** The harness profile key a workspace's orchestrator runs: the `orchestratorHarnessProfile`
  * setting, else the workspace's default user harness profile, else the unconfigured default. */
-const orchestratorKeyIn = (discovery: HarnessProfileDiscovery, workspace: Workspace): string => {
-  const settings = settingsOf(workspace);
-  return (
-    (settings.orchestratorHarnessProfile || undefined) ??
-    settings.harnessProfileDefaults?.user ??
-    defaultHarnessProfile(discovery, workspace).key
-  );
-};
+const orchestratorKeyIn = (discovery: HarnessProfileDiscovery, workspace: Workspace): string =>
+  (settingsOf(workspace).orchestratorHarnessProfile || undefined) ?? userKeyIn(discovery, workspace);
 
 /** The same, read from the workspace's files now. */
 export const orchestratorHarnessProfileKey = (workspace: Workspace): Effect.Effect<string> =>
@@ -281,9 +341,9 @@ export const orchestratorHarnessProfileKey = (workspace: Workspace): Effect.Effe
     orchestratorKeyIn(discovery, workspace),
   );
 
-/** The harness a workspace's orchestrator runs (`orchestratorHarnessProfileKey`), from the global
- * and workspace scopes. No change is involved, so there is no change selector and no repository
- * scope. `stateId` names where its generated environment is kept. */
+/** The harness an orchestrator runs (`orchestratorHarnessProfileKey`), from the global and workspace
+ * scopes. No change is involved, so there is no change selector and no repository scope. `stateId` names
+ * where its generated environment is kept. */
 export const orchestratorHarnessProfileLaunch = (
   workspace: Workspace,
   stateId: string,
@@ -298,16 +358,7 @@ export const orchestratorHarnessProfileLaunch = (
     }
     // Refused before anything is generated for it.
     yield* refuseDisabled(resolved.success.harness, currentAvailabilityInputs(workspace));
-    const launch = yield* generatedFor(
-      {
-        stateId,
-        scopeBase: (profile) => Effect.succeed(harnessProfileScopeRoot(profile, roots.bases)),
-        // The orchestrator is no change's: it gets the workspace's skills only.
-        skills: Effect.map(skillsIn(roots), (found) => found.skills),
-      },
-      resolved.success,
-      {},
-    );
+    const launch = yield* generatedFor(workspaceSubject(roots, stateId), resolved.success, {});
     return { profile: resolved.success, launch };
   });
 
@@ -536,8 +587,18 @@ export const openHarnessWindow = (
   open: OpenHarnessWindow = newWindowRunningAsync,
   start: HarnessWindowStart = USER_OPENED,
 ): Effect.Effect<{ readonly window: string }, BadRequestError> =>
+  openHarnessWindowIn(changeScope(change), input, open, start);
+
+/** The same, for whoever's window it is. */
+export const openHarnessWindowIn = (
+  scope: PaneScope,
+  input: OpenHarnessWindowDto,
+  open: OpenHarnessWindow = newWindowRunningAsync,
+  start: HarnessWindowStart = USER_OPENED,
+): Effect.Effect<{ readonly window: string }, BadRequestError> =>
   Effect.gen(function* () {
-    const discovery = yield* harnessProfileDiscoveryFor(change);
+    const { owner, root } = scope;
+    const discovery = yield* scope.discovery;
     const byKey = resolveHarnessProfileByKey(discovery, input.harnessProfile);
     const resolved = Result.isSuccess(byKey) ? byKey : resolveHarnessProfile(discovery, input.harnessProfile);
     if (Result.isFailure(resolved)) {
@@ -546,9 +607,8 @@ export const openHarnessWindow = (
       );
     }
     const harnessProfile = resolved.success;
-    yield* refuseDisabled(harnessProfile.harness, currentAvailabilityInputs(workspaceOf(change)));
+    yield* refuseDisabled(harnessProfile.harness, currentAvailabilityInputs(scope.workspace));
     const implementation = implementationOf(harnessProfile.harness);
-    const root = changeDir(change);
     if (input.resume !== undefined) {
       // A session is resumed by its own harness, in the directory it ran in: the change's.
       if (input.resume.harness !== harnessProfile.harness) {
@@ -567,26 +627,27 @@ export const openHarnessWindow = (
       const directory =
         input.directory === undefined || !isAbsolute(input.directory) ? undefined : resolve(input.directory);
       if (directory === undefined || ![root, real].some((base) => isWithin(base, directory))) {
-        return yield* badHarness("a resumed session opens in the directory it ran in, inside the change");
+        return yield* badHarness(
+          `a resumed session opens in the directory it ran in, inside the ${owner.role === "project" ? "project" : "change"}`,
+        );
       }
     }
     if (start.reporterDirs !== undefined) {
       const problem = yield* reporterProblem(implementation, start.reporterDirs);
       if (problem !== undefined) return yield* badHarness(problem);
     }
-    const launch = yield* generated(change, harnessProfile, {});
+    const launch = yield* generatedFor(scope.subject, harnessProfile, {});
     // `change` and `current` are selector sentinels, never paths: with no current pane both mean
     // the change root. A literal relative path must never become a pty's cwd.
     // `current` is the active pane's directory, exactly as the shell route resolves it; `change`
     // (and an absent value) is the change root. `envDir` is always the root.
     const directory =
       input.directory === "current"
-        ? yield* Effect.promise(() => currentPaneDirectory(changeOwner(change.id), root))
+        ? yield* Effect.promise(() => currentPaneDirectory(owner, root))
         : input.directory === undefined || input.directory === "change"
           ? root
           : resolve(input.directory);
-    // Read when the pane is launched: the pane's tools and flags are fixed from here on.
-    const settings = yield* paneSettingsOf(change);
+    const settings = yield* scope.settings;
     const newSession =
       implementation.newSessionId !== undefined && start.prompt !== undefined && input.resume === undefined
         ? {
@@ -605,10 +666,10 @@ export const openHarnessWindow = (
       resumeSessionId: input.resume?.sessionId,
       ...(newSession === undefined ? {} : { newSession }),
     });
-    yield* trustLaunch(implementation, change, directory, launch.env);
+    yield* trustUnder(implementation, scope.trusted, directory, launch.env);
     const window = yield* Effect.tryPromise({
       try: () =>
-        open(changeOwner(change.id), directory, command, {
+        open(owner, directory, command, {
           cwd: directory,
           envDir: root,
           // `CORVI_QUESTIONS` and `CORVI_SUBAGENTS` are the pane's own, set for every pane of the

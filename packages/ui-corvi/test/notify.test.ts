@@ -80,6 +80,19 @@ test("a change's identity for suppression is its source as well as its id", () =
   expect(isViewing(onScreen, local)).toBe(false);
 });
 
+test("a project's notice is about its windows as a change's is, and a click opens them", () => {
+  const { change: _, ...rest } = NOTICE;
+  const notice: Notice = { ...rest, source: "", project: "project/work/notes" };
+  const onScreen = { source: "", change: "project/work/notes", terminalShown: true, windows: [WINDOW] };
+  expect(isViewing(onScreen, notice)).toBe(true);
+  expect(isViewing({ ...onScreen, change: "project/work/other" }, notice)).toBe(false);
+  expect(isViewing({ ...onScreen, change: null }, notice)).toBe(false);
+  const shown = hostNotice(notice, noticeText(notice));
+  expect(shown).toMatchObject({ change: "project/work/notes", window: "w-1", subtitle: "notes" });
+  const other = hostNotice({ ...notice, project: "project/work/other" }, noticeText(notice));
+  expect(other.id).not.toBe(shown.id);
+});
+
 test("a run that closed its window is told even when it was on screen, and opens only its change", () => {
   const closed: Notice = { ...NOTICE, source: "", closed: true };
   const onScreen = {

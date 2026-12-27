@@ -14,7 +14,14 @@ import {
 import type { ChangeId } from "@corvi/contracts/changes";
 import { HarnessSessionListSchema, type HarnessSessionDto } from "@corvi/contracts/transcripts";
 
-import { changePath, request, type RequestOptions, type Send } from "./transport.ts";
+import {
+  changePath,
+  request,
+  terminalsPath,
+  type RequestOptions,
+  type Send,
+  type TerminalsOf,
+} from "./transport.ts";
 
 export interface HarnessProfilesApi {
   /** Every harness the server has, whether each can be offered on its machine, and which is the
@@ -28,11 +35,8 @@ export interface HarnessProfilesApi {
   /** The one harness profile a reference names (a key, a path or a name), with its view; refused
    * when it names none or several. */
   readonly show: (changeId: ChangeId, reference: string) => Promise<HarnessProfileListResponseDto>;
-  /** The change's harness profiles without resolved views, for selectors and dialogs. */
-  readonly summaries: (
-    changeId: ChangeId,
-    options?: RequestOptions,
-  ) => Promise<HarnessProfileListResponseDto>;
+  /** The harness profiles a change's or a project's panes can use, without resolved views, for selectors and dialogs. */
+  readonly summaries: (of: TerminalsOf, options?: RequestOptions) => Promise<HarnessProfileListResponseDto>;
   /** The harness profiles a scope or wizard selection can choose from — no resolved views. */
   readonly choices: (
     query: {
@@ -43,10 +47,10 @@ export interface HarnessProfilesApi {
     },
     options?: RequestOptions,
   ) => Promise<HarnessProfileChoicesResponseDto>;
-  /** The sessions an agent ran in the change that a harness window can resume, newest first. */
-  readonly sessions: (changeId: ChangeId, options?: RequestOptions) => Promise<readonly HarnessSessionDto[]>;
+  /** The sessions an agent ran in the change or the project that a harness window can resume, newest first. */
+  readonly sessions: (of: TerminalsOf, options?: RequestOptions) => Promise<readonly HarnessSessionDto[]>;
   /** Start a harness profile's program in a new window, or resume one of `sessions` in it. */
-  readonly openWindow: (changeId: ChangeId, body: OpenHarnessWindowDto) => Promise<HarnessWindowResponseDto>;
+  readonly openWindow: (of: TerminalsOf, body: OpenHarnessWindowDto) => Promise<HarnessWindowResponseDto>;
 }
 
 export const makeHarnessProfilesApi = (send: Send): HarnessProfilesApi => ({
@@ -75,13 +79,13 @@ export const makeHarnessProfilesApi = (send: Send): HarnessProfilesApi => ({
       `${changePath(changeId)}/harness-profiles?${new URLSearchParams({ reference }).toString()}`,
       HarnessProfileListResponseSchema,
     ),
-  sessions: async (changeId, options) =>
-    request(send, "GET", `${changePath(changeId)}/harness-sessions`, HarnessSessionListSchema, options),
-  summaries: async (changeId, options) =>
+  sessions: async (of, options) =>
+    request(send, "GET", terminalsPath(of, "harness-sessions"), HarnessSessionListSchema, options),
+  summaries: async (of, options) =>
     request(
       send,
       "GET",
-      `${changePath(changeId)}/harness-profiles?views=0`,
+      terminalsPath(of, "harness-profiles", new URLSearchParams({ views: "0" })),
       HarnessProfileListResponseSchema,
       options,
     ),
@@ -100,8 +104,8 @@ export const makeHarnessProfilesApi = (send: Send): HarnessProfilesApi => ({
       options,
     );
   },
-  openWindow: async (changeId, body) =>
-    request(send, "POST", `${changePath(changeId)}/harness-window`, HarnessWindowResponseSchema, {
+  openWindow: async (of, body) =>
+    request(send, "POST", terminalsPath(of, "harness-window"), HarnessWindowResponseSchema, {
       body,
     }),
 });

@@ -42,6 +42,11 @@ export const defaultChangesRoot = (): string => join(homedir(), ID, "changes");
 /** Completed changes: a setting of its own, not a child of the changes root. */
 export const defaultArchiveRoot = (): string => join(homedir(), ID, "changes-archive");
 
+/** Projects, one folder per workspace id and one per project in it. Beside the changes, since people open
+ * these files themselves. `CORVI_PROJECTS` names another folder — a test's own tree. Not a setting. */
+export const projectsRoot = (): string =>
+  process.env[env("PROJECTS")]?.trim() || join(homedir(), ID, "projects");
+
 /** Where a running server records itself for discovery: one JSON file per port, beside the
  * pid-files the desktop window writes (`<id>-app-<port>.pid`). The `*.json` suffix keeps it out
  * of `corvi stop`'s `corvi-app-*.pid` glob. */

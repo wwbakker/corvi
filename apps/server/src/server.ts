@@ -54,6 +54,9 @@ import { questionsRoutes } from "./questions/routes.ts";
 import { browserRoutes } from "./browser/routes.ts";
 import { watchWaitingAskers } from "./questions/server/push.ts";
 import { orchestratorRoutes } from "./orchestrator/routes.ts";
+import { endWorkspaceOrchestrators } from "./orchestrator/server/workspace-wide.ts";
+import { projectsRoutes } from "./projects/routes.ts";
+import { projectHistoryLoop } from "./projects/server/history.ts";
 import { SubagentPresenceLive } from "./subagents/server/presence.ts";
 import { watchWaitingSubagents } from "./subagents/server/typed.ts";
 import { terminalsRoutes } from "./terminals/routes.ts";
@@ -171,6 +174,7 @@ const routes: Record<string, unknown> = {
   ...questionsRoutes,
   ...browserRoutes,
   ...orchestratorRoutes,
+  ...projectsRoutes,
   ...tailscaleRoutes,
   ...deskRoutes,
   ...terminalsRoutes,
@@ -324,6 +328,9 @@ await inAppScope(
     // The ticker is always on — while disarmed a tick reads nothing — so arming is the only thing
     // that makes it do work.
     yield* Effect.forkScoped(powerMonitorLoop);
+    yield* Effect.forkScoped(endWorkspaceOrchestrators);
+    // What people and agents write in a project is committed there once it is quiet.
+    yield* Effect.forkScoped(projectHistoryLoop);
     yield* Effect.forkScoped(updateChecksLoop(appUpdate));
     // A typed subagent's (agy's) message held back while it worked goes in when it says it waits.
     yield* watchWaitingSubagents.pipe(Effect.provide(SubagentPresenceLive));

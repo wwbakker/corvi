@@ -146,13 +146,22 @@ export const convertFeedback = (
   workspace: string,
   id: string,
   by: ConvertedBy = "user",
+  /** The project the change belongs to: that of the orchestrator that converts it. */
+  project?: string,
 ): Effect.Effect<FeedbackConvertResultDto, CorviError> =>
   whileConverting(workspace, id, (entry) =>
     Effect.gen(function* () {
       const title = titleOf(entry);
       const changeId = yield* freeChangeId(title);
       const checkouts: CheckoutSpec[] = entry.metadata.repositories.map((spec) => ({ ...spec }));
-      const change = yield* createChange({ id: changeId, title, workspace, state: IDEATION, checkouts }).pipe(
+      const change = yield* createChange({
+        id: changeId,
+        title,
+        workspace,
+        ...(project === undefined ? {} : { project }),
+        state: IDEATION,
+        checkouts,
+      }).pipe(
         Effect.mapError((error) =>
           error._tag === "ChangeAlreadyExists"
             ? new ConflictError({ message: error.message })

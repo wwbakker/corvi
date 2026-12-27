@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 
 import { corviMcpEnvironment } from "@corvi/agents/node";
 
-import { changeOwner, orchestratorOwner } from "../src/terminals/server/owner.ts";
+import { changeOwner, orchestratorOwner, projectOwner } from "../src/terminals/server/owner.ts";
 import { paneEnv, SKILLS_DIR_VARIABLE } from "../src/terminals/server/window-env.ts";
 
 /**
@@ -40,8 +40,9 @@ test("a window's own variables reach opencode's copy of the environment too", ()
 });
 
 test("an orchestrator's pane names its workspace and no change", () => {
-  const env = paneEnv(orchestratorOwner("personal"), "/data/workspaces/personal/orchestrator");
+  const env = paneEnv(orchestratorOwner("personal", "notes"), "/projects/personal/notes");
   expect(env.CORVI_ORCHESTRATOR_WORKSPACE).toBe("personal");
+  expect(env.CORVI_ORCHESTRATOR_PROJECT).toBe("notes");
   expect(env.CORVI_CHANGE_ID).toBeUndefined();
   expect(env.CORVI_CHANGE_DIR).toBeUndefined();
   const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT!) as {
@@ -90,7 +91,11 @@ test("corvi mcp is started with Corvi's variables and the state root, only those
 
 /** What the server writes into a pane is what everything inside it reads back as the pane's role. */
 test("a pane's environment reads back as its owner's role", () => {
-  for (const owner of [changeOwner("PROJ-1"), orchestratorOwner("personal")]) {
+  for (const owner of [
+    changeOwner("PROJ-1"),
+    orchestratorOwner("personal", "notes"),
+    projectOwner("personal", "notes"),
+  ]) {
     expect(paneRoleOf(paneEnv(owner, "/somewhere"))).toEqual(owner);
   }
 });

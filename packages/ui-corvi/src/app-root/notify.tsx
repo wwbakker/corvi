@@ -4,6 +4,7 @@ import { useServerEvent } from "./events.ts";
 import { hostOf } from "./host.ts";
 import { changeKey } from "./sources/sources.ts";
 import type { NoticeDto } from "@corvi/contracts/event-log";
+import { projectOfWindowsKey } from "@corvi/contracts/projects";
 import type { TerminalWindow } from "../domain/terminal.ts";
 
 /**
@@ -25,13 +26,18 @@ import type { HostNotice } from "../domain/host.ts";
  * one, which the page sets from the `source` envelope. */
 export type Notice = NoticeDto & { readonly source?: string };
 
+/** Whose windows the notice is about, and what a click opens: a change by its id, a project by its
+ * windows' key; "" for an event of neither. */
+const ownerOf = (notice: Notice): string => notice.change ?? notice.project ?? "";
+
 /** The suppression rule, pure so it can be pinned: notify unless you are actually looking at the
  * window that wants you — its change, its terminal on screen, that window, and a document that is
  * visible and focused. Backgrounded, minimized, another change or another page: notify. */
 export const shouldNotify = (looking: { viewing: boolean; visible: boolean; focused: boolean }): boolean =>
   !(looking.viewing && looking.visible && looking.focused);
 
-/** Whether the page is showing exactly the window that wants you. Both halves of a change's
+/** Whether the page is showing exactly the window that wants you, a change's or a project's
+ * (`onScreen.change` is either's key). Both halves of a change's
  * identity are compared: a local change and a remote one sharing an id are different changes, so
  * neither is mistaken for the one you are looking at (which would wrongly silence its notice). */
 export const isViewing = (
@@ -40,7 +46,7 @@ export const isViewing = (
 ): boolean =>
   // The page's list may still hold a window that just closed; its end is not on screen.
   notice.closed !== true &&
-  onScreen.change === notice.change &&
+  onScreen.change === ownerOf(notice) &&
   onScreen.source === (notice.source ?? "") &&
   onScreen.terminalShown &&
   onScreen.windows.some((window) => window.active && window.id === notice.window);
@@ -85,13 +91,15 @@ export const noticeOf = (
   }
 };
 
-/** The window a click opens: none, when it closed and only the change is left. */
+/** The window a click opens: none, when it closed and only its change or project is left. */
 const windowToOpen = (notice: Notice): string => (notice.closed === true ? "" : (notice.window ?? ""));
 
-/** Where the notice comes from: the change, named by its server when it is not this one's; the
- * server alone for an event of no change. */
+/** Where the notice comes from: the change or the project, named by its server when it is not this
+ * one's; the server alone for an event of neither. */
 const whereOf = (notice: Notice): string =>
-  [notice.source, notice.change].filter((part) => part !== undefined && part !== "").join(" · ");
+  [notice.source, projectOfWindowsKey(ownerOf(notice))?.project ?? ownerOf(notice)]
+    .filter((part) => part !== undefined && part !== "")
+    .join(" · ");
 
 /** The notification key: stable per (source, change, window), so two servers that mint the same
  * change id and window id do not replace each other's banner. The separator is the one
@@ -99,7 +107,7 @@ const whereOf = (notice: Notice): string =>
  * and change ids and would let ("a", "b-c") and ("a-b", "c") collide. */
 const noticeKey = (notice: Notice): string =>
   [
-    changeKey(notice.source ?? "", notice.change ?? ""),
+    changeKey(notice.source ?? "", ownerOf(notice)),
     // Events of no window replace only their own kind's banner.
     notice.window ?? notice.kind ?? "",
   ].join("\n");
@@ -115,7 +123,7 @@ export const hostNotice = (notice: Notice, text: { title: string; body: string }
   body: text.body,
   sound: notice.sound,
   ...(notice.reason === undefined ? {} : { reason: notice.reason }),
-  change: notice.change ?? "",
+  change: ownerOf(notice),
   window: windowToOpen(notice),
   source: notice.source ?? "",
 });
@@ -196,7 +204,7 @@ export function Notifier({
     // A toast only: the desktop stays quiet.
     if (notice.level !== "toast")
       deliver(notice, noticeText(notice), () =>
-        now.onOpen(parsed.source, notice.change ?? "", windowToOpen(notice)),
+        now.onOpen(parsed.source, ownerOf(notice), windowToOpen(notice)),
       );
     setToast(notice);
   }, []);
@@ -223,12 +231,12 @@ export function Notifier({
       // same reason as the actions menu's button (packages/ui-corvi/src/app-root/ui/Menu.tsx).
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {
-        onOpen(toast.source ?? "", toast.change ?? "", windowToOpen(toast));
+        onOpen(toast.source ?? "", ownerOf(toast), windowToOpen(toast));
         setToast(null);
       }}
       onKeyDown={(e) => {
         if (e.key !== "Enter") return;
-        onOpen(toast.source ?? "", toast.change ?? "", windowToOpen(toast));
+        onOpen(toast.source ?? "", ownerOf(toast), windowToOpen(toast));
         setToast(null);
       }}
     >

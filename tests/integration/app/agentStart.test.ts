@@ -143,6 +143,15 @@ const expectAgentStarted = async (changeId: string, intent: "activate" | "backgr
   expect(windows.filter((window) => window.active)).toHaveLength(1);
 };
 
+type Project = { readonly id: string; readonly path: string; readonly revision: string };
+
+/** A project about the sample repository. */
+const newProject = async (title: string): Promise<Project> => {
+  const created = await post("/api/projects", { title, repositories: [repo] });
+  expect(created.status).toBe(201);
+  return (await created.json()) as Project;
+};
+
 /** A feedback entry about the sample repository, marked for pickup on the feature workflow. */
 const markedEntry = async (description: string): Promise<string> => {
   const created = await post("/api/feedback", { description, repositories: checkoutsOf([repo]) });
@@ -190,8 +199,9 @@ test("an entry converted with startAgent reports its agent started in the new ch
 }, 120_000);
 
 test("the orchestrator's start turns a marked entry into a change with its agent running behind the window in front", async () => {
+  const project = await newProject("Picks up");
   const entry = await markedEntry("Picked up by the orchestrator");
-  const response = await post("/api/orchestrator/start", { entry });
+  const response = await post(`/api/orchestrator/start?project=${project.id}`, { entry });
   expect(response.status).toBe(201);
   const body = (await response.json()) as {
     readonly changeId: string;
@@ -201,7 +211,7 @@ test("the orchestrator's start turns a marked entry into a change with its agent
   };
   expect(body).toEqual({ changeId: body.changeId, entryId: entry, started: true });
   // It holds its slot while it waits.
-  const status = (await (await fetch(`${url}/api/orchestrator/status`)).json()) as {
+  const status = (await (await fetch(`${url}/api/orchestrator/status?project=${project.id}`)).json()) as {
     readonly changes: readonly { readonly changeId: string; readonly state: string }[];
   };
   expect(status.changes.find((one) => one.changeId === body.changeId)?.state).toBe("working");
@@ -209,3 +219,27 @@ test("the orchestrator's start turns a marked entry into a change with its agent
   // Started for the user, not by them: the script's window keeps the active tab.
   await expectAgentStarted(body.changeId, "background");
 }, 120_000);
+
+test("an orchestrator runs in its project's folder, one at a time, and keeps the project out of the archive", async () => {
+  const project = await newProject("Orchestrated");
+  const pane = `/api/orchestrator/pane?project=${project.id}`;
+  const started = await post(pane, {});
+  expect(started.status).toBe(201);
+  const first = (await started.json()) as { readonly running: boolean; readonly sessionId: string };
+  expect(first.running).toBe(true);
+  // Without a prompt: the user sends it.
+  expect((await fakePiRun(project.id))[0]).toBe(project.path);
+  expect(await (await post(pane, {})).json()).toMatchObject({ sessionId: first.sessionId });
+  // It is not one of the project's own tabs.
+  const windows = await fetch(`${url}/api/projects/${project.id}/terminal/windows`);
+  expect(await windows.json()).toEqual([]);
+
+  const archive = (): Promise<Response> =>
+    patch(`/api/projects/${project.id}`, { revision: project.revision, archived: true });
+  const refused = await archive();
+  expect(refused.status).toBe(409);
+  expect(((await refused.json()) as { readonly error: string }).error).toContain("orchestrator is running");
+  const stopped = await fetch(`${url}${pane}`, { method: "DELETE" });
+  expect(await stopped.json()).toMatchObject({ running: false });
+  expect((await archive()).status).toBe(200);
+}, 60_000);

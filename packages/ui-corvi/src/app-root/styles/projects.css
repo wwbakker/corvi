@@ -1,0 +1,205 @@
+/* The Projects pages: the list, and a project's views in the panel of its page. */
+
+.project-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.project-row {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.project-row:hover {
+  background: var(--hover);
+}
+
+.project-row-top,
+.project-row-second {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.project-row-title {
+  font-weight: 600;
+}
+
+.project-row-title,
+.project-row-repositories {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-row-second {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.project-problem {
+  color: var(--error);
+}
+
+/* The Overview: what is known of the project above its document, or beside it where there is room.
+   It fills the panel, and each part scrolls in itself. */
+.project-overview {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, auto) minmax(220px, 1fr);
+  gap: 12px;
+  margin: 14px;
+}
+
+.project-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  max-height: 45vh;
+  overflow: auto;
+}
+
+.project-facts fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.project-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.project-facts .field {
+  display: grid;
+  gap: 4px;
+}
+
+.project-facts .field > .label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.project-changes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.project-changes button {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+}
+
+.project-change-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-change-state {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.project-history {
+  margin: 0;
+}
+
+/* The document's frame is the plan's. */
+.project-about {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface);
+  -webkit-backdrop-filter: var(--surface-blur);
+  backdrop-filter: var(--surface-blur);
+}
+
+.project-about .cm-editor,
+.project-about .markdown-view {
+  border: 0;
+  border-radius: 0;
+}
+
+.project-about .plan-toolbar .hint {
+  margin: 0;
+}
+
+@container change-panel (min-width: 900px) {
+  .project-overview {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .project-facts {
+    order: 1;
+    max-height: none;
+  }
+}
+
+/* The Orchestrator: its row, its changes, and its terminal in what is left. */
+.project-orchestrator {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 14px;
+}
+
+.project-orchestrator > .terminal-host {
+  flex: 1;
+  min-height: 240px;
+}
+
+/* The change's project beside its branch, in the title row. */
+.change-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 2px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.change-project svg {
+  flex: none;
+}
+
+/* A repository's name stays whole in the narrow column: its path is what wraps. */
+.project-facts .name {
+  white-space: nowrap;
+}
+
+.new-project .dialog-actions {
+  margin-top: 16px;
+}

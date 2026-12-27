@@ -3,46 +3,38 @@ import type { ChangeWireDto } from "@corvi/contracts/api";
 import { budget, until } from "@corvi/test-support/wait";
 import { change, changePage } from "./page/answers.ts";
 import { usePageHarness } from "./page/harness.ts";
+import { fakeProjects } from "./page/projects.ts";
 import type { FakeHandler } from "./page/server.ts";
 
 /**
  * The Feedback page's automated pickup and its Orchestrator tab, in the page: an entry is marked
- * with a workflow (which the save requires), and the tab starts the workspace's orchestrator and
- * mounts the slot's pane with the workspace as its owner.
+ * with a workflow (which the save requires) and says when no project covers it, and the tab has the
+ * caps the projects' orchestrators share and a line per project. An orchestrator itself is on its
+ * project's page (`projects.page.test.ts`).
  *
- * The fake keeps one entry and an orchestrator that can be started and stopped. What the server
- * does with a mark and a start is its own (`tests/integration/app/orchestrator.test.ts`).
+ * The fake keeps one entry and the workspace's settings. What the server does with a mark is its own
+ * (`tests/integration/app/orchestrator.test.ts`).
  */
 const { usable, open, fake } = await usePageHarness("feedback");
 
 const FEEDBACK = { id: "20261201-100000-demo", description: "Demo feedback" } as const;
 const WORKFLOW = { key: "workspace:feature", id: "feature", label: "Feature" } as const;
-const ORCHESTRATOR = {
-  session: "w-orchestrator",
-  socket: "/api/orchestrator/default/terminal/socket",
-} as const;
-
-/** The fake's feedback and orchestrator, with what the page did to them. */
+/** The fake's feedback and the orchestrators' settings, with what the page did to them. */
 const feedbackApi = (): {
   readonly handle: FakeHandler;
   readonly edits: unknown[];
   readonly settingsWrites: unknown[];
-  readonly prompts: () => number;
   /** The bodies the page posted to convert the entry. */
   readonly converts: unknown[];
   /** Rewrite the entry as someone else would: the page hears of it with the next event. */
   readonly editElsewhere: (fields: Record<string, unknown>) => void;
-  /** Put changes the orchestrator started into the status the fake answers. */
-  readonly setChanges: (changes: readonly unknown[]) => void;
-  /** Put working changes the orchestrator did not start into the status the fake answers. */
-  readonly setOthers: (changes: readonly unknown[]) => void;
+  /** What the workspace's overview says besides the caps: its projects, and what none covers. */
+  readonly setOverview: (fields: Record<string, unknown>) => void;
 } => {
-  let started: readonly unknown[] = [];
-  let others: readonly unknown[] = [];
+  let overview: Record<string, unknown> = {};
   const edits: unknown[] = [];
   const settingsWrites: unknown[] = [];
   const converts: unknown[] = [];
-  let prompts = 0;
   let own: Record<string, unknown> = {};
   const settings = (): unknown => ({
     workspace: "default",
@@ -69,11 +61,6 @@ const feedbackApi = (): {
     createdAt: "2026-12-01T10:00:00.000Z",
     updatedAt: "2026-12-01T10:00:00.000Z",
   };
-  let running = false;
-  const pane = (): unknown =>
-    running
-      ? { workspace: "default", running: true, sessionId: ORCHESTRATOR.session, socket: ORCHESTRATOR.socket }
-      : { workspace: "default", running: false };
   const handle: FakeHandler = (request) => {
     const route = `${request.method} ${request.path}`;
     if (route === "GET /api/feedback") return { entries: [entry] };
@@ -104,23 +91,19 @@ const feedbackApi = (): {
           : {}),
       };
     }
-    if (route === "GET /api/orchestrator/status") {
-      const queue = entry["pickup"] === undefined ? [] : [entry];
+    if (route === "GET /api/orchestrator/overview") {
       return {
         workspace: "default",
         maxActive: (own["maxActive"] as number | undefined) ?? 3,
         active: 0,
         ...(own["maxOpen"] === undefined ? {} : { maxOpen: own["maxOpen"] }),
-        open: started.length,
-        cooldownSeconds: 60,
+        open: 0,
         freeSlots: 3,
-        queue,
-        changes: started,
-        others,
-        revision: "r",
+        projects: [],
+        uncovered: [],
+        ...overview,
       };
     }
-    if (route === "GET /api/orchestrator/pane") return pane();
     if (route === "GET /api/orchestrator/settings") return settings();
     if (route === "PATCH /api/orchestrator/settings") {
       const patch = request.body as Record<string, unknown>;
@@ -149,14 +132,6 @@ const feedbackApi = (): {
         skipped: [],
       };
     }
-    if (route === "POST /api/orchestrator/pane/prompt") {
-      prompts += 1;
-      return pane();
-    }
-    if (route === "POST /api/orchestrator/pane" || route === "DELETE /api/orchestrator/pane") {
-      running = request.method === "POST";
-      return pane();
-    }
     return undefined;
   };
   return {
@@ -164,15 +139,11 @@ const feedbackApi = (): {
     edits,
     settingsWrites,
     converts,
-    prompts: () => prompts,
     editElsewhere: (fields) => {
       entry = { ...entry, ...fields };
     },
-    setChanges: (changes) => {
-      started = changes;
-    },
-    setOthers: (changes) => {
-      others = changes;
+    setOverview: (fields) => {
+      overview = fields;
     },
   };
 };
@@ -329,67 +300,38 @@ test.skipIf(!usable)(
 );
 
 test.skipIf(!usable)(
-  "the Orchestrator tab starts the workspace's orchestrator and shows its pane, owned by the workspace",
-  async () => {
-    const page = await open("/feedback", { handle: feedbackApi().handle });
-    await page.locator(".feedback-tabs .tab", { hasText: "Orchestrator" }).click();
-    const panel = page.getByRole("region", { name: "Feedback orchestrator" });
-    await panel.getByText("0 of 3 working · 0 queued").waitFor({ timeout: budget(15_000) });
-    // Not running: nothing to attach to, and no pane is mounted.
-    expect(await page.locator(".stub-terminal").count()).toBe(0);
-
-    await panel.getByRole("button", { name: "Start" }).click();
-    const pane = page.locator(".stub-terminal");
-    await pane.waitFor({ timeout: budget(5_000) });
-    expect(await pane.getAttribute("data-role")).toBe("orchestrator");
-    expect(await pane.getAttribute("data-workspace")).toBe("default");
-    expect(await pane.getAttribute("data-change")).toBe("");
-    expect(await pane.getAttribute("data-url")).toBe(ORCHESTRATOR.socket);
-    expect(await pane.getAttribute("data-session")).toBe(ORCHESTRATOR.session);
-    expect(await pane.getAttribute("data-visible")).toBe("true");
-
-    // The entries stay a tab away; the pane keeps its attachment, hidden, while they show.
-    await page.locator(".feedback-tabs .tab", { hasText: "Entries" }).click();
-    await page
-      .locator(".feedback-row", { hasText: FEEDBACK.description })
-      .waitFor({ timeout: budget(5_000) });
-    await page
-      .locator('.stub-terminal[data-visible="false"]')
-      .waitFor({ state: "attached", timeout: budget(5_000) });
-
-    await page.locator(".feedback-tabs .tab", { hasText: "Orchestrator" }).click();
-    await panel.getByRole("button", { name: "Stop" }).click();
-    await pane.waitFor({ state: "detached", timeout: budget(5_000) });
-    await panel.getByRole("button", { name: "Start" }).waitFor({ timeout: budget(5_000) });
-  },
-  60_000,
-);
-
-test.skipIf(!usable)(
-  "the orchestrator starts without its prompt, Submit prompt sends it, and the tab edits the workspace's caps and harness profile",
+  "the Orchestrator tab edits the caps the projects share, and leads to each project's orchestrator",
   async () => {
     const api = feedbackApi();
-    const page = await open("/feedback", { handle: api.handle });
+    const projects = fakeProjects();
+    projects.add("search", { title: "Search" });
+    api.setOverview({
+      projects: [
+        { project: "search", title: "Search", running: true, agentStatus: "waiting", queued: 2, open: 1 },
+        { project: "docs", title: "Docs", running: false, queued: 0, open: 0 },
+      ],
+    });
+    const page = await open("/feedback", {
+      handle: (request) => api.handle(request) ?? projects.handle(request),
+    });
     await page.locator(".feedback-tabs .tab", { hasText: "Orchestrator" }).click();
-    const panel = page.getByRole("region", { name: "Feedback orchestrator" });
-    await panel.getByText("0 of 3 working · 0 queued").waitFor({ timeout: budget(15_000) });
-    // Not running: there is nothing to send a prompt to.
-    expect(await panel.getByRole("button", { name: "Submit prompt" }).count()).toBe(0);
+    const panel = page.getByRole("region", { name: "Feedback orchestrators" });
+    await panel.getByText("0 of 3 working · 2 queued").waitFor({ timeout: budget(15_000) });
 
     // The caps: a value is the workspace's own, and the summary follows it.
     const working = panel.getByLabel("Working at once");
     await working.fill("2");
     await working.press("Enter");
-    await panel.getByText("0 of 2 working · 0 queued").waitFor({ timeout: budget(5_000) });
+    await panel.getByText("0 of 2 working · 2 queued").waitFor({ timeout: budget(5_000) });
     const openCap = panel.getByLabel("Open at most");
     expect(await openCap.getAttribute("placeholder")).toBe("no limit");
     await openCap.fill("4");
     await openCap.press("Enter");
-    await panel.getByText("0 of 2 working · 0 of 4 open · 0 queued").waitFor({ timeout: budget(5_000) });
+    await panel.getByText("0 of 2 working · 0 of 4 open · 2 queued").waitFor({ timeout: budget(5_000) });
     // Emptied, it inherits again: null takes the workspace's value away.
     await openCap.fill("");
     await openCap.press("Enter");
-    await panel.getByText("0 of 2 working · 0 queued").waitFor({ timeout: budget(5_000) });
+    await panel.getByText("0 of 2 working · 2 queued").waitFor({ timeout: budget(5_000) });
 
     const profile = panel.getByLabel("Harness profile");
     expect(await profile.locator("option").first().textContent()).toBe("Default (builtin:pi)");
@@ -412,43 +354,40 @@ test.skipIf(!usable)(
       { harnessProfile: "workspace:opus" },
       { cooldownSeconds: 0 },
     ]);
-    await panel.getByRole("button", { name: "Start" }).click();
-    const pane = page.locator(".stub-terminal");
-    const submit = panel.getByRole("button", { name: "Submit prompt" });
-    await submit.waitFor({ timeout: budget(5_000) });
-    expect(api.prompts()).toBe(0);
-    await submit.click();
-    await panel.getByRole("button", { name: "Submit prompt again" }).waitFor({ timeout: budget(5_000) });
-    expect(api.prompts()).toBe(1);
 
-    // While it runs, the profile is fixed: it applies at a Start.
-    expect(await profile.isDisabled()).toBe(true);
-
-    // A change whose agent stopped but which still holds its slot says so.
-    api.setChanges([
-      {
-        changeId: "c-1",
-        entryId: FEEDBACK.id,
-        title: "Started change",
-        state: "working",
-        coolingUntil: "2026-12-01T10:01:00.000Z",
-      },
+    // A line per project says how its orchestrator stands, and opens it.
+    const lines = panel.locator(".feedback-orchestrated-row");
+    expect((await lines.allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim())).toEqual([
+      "waiting Search 2 queued · 1 open",
+      "not running Docs 0 queued · 0 open",
     ]);
-    const row = panel.locator(".feedback-orchestrated-row", { hasText: "Started change" });
-    await row.locator(".tag", { hasText: "cooling down" }).waitFor({ timeout: budget(10_000) });
-
-    // A change of yours whose agent works holds a slot too, and is listed as yours.
-    api.setOthers([{ changeId: "c-mine", title: "My own change" }]);
-    const mine = panel.locator('[aria-label="Your changes that hold a working slot"]');
-    const mineRow = mine.locator(".feedback-orchestrated-row", { hasText: "My own change" });
-    await mineRow.locator(".tag", { hasText: "yours" }).waitFor({ timeout: budget(10_000) });
-    expect(await mineRow.locator(".tag", { hasText: "working" }).count()).toBe(1);
-    await panel.getByRole("button", { name: "Stop" }).click();
-    await pane.waitFor({ state: "detached", timeout: budget(5_000) });
-    await panel.getByRole("button", { name: "Start", exact: true }).waitFor({ timeout: budget(5_000) });
+    await lines.first().click();
+    await page.waitForURL("**/projects/default/search/orchestrator");
+    await page
+      .getByRole("region", { name: "Feedback orchestrator", exact: true })
+      .waitFor({ timeout: budget(5_000) });
   },
   60_000,
 );
+
+test.skipIf(!usable)("a marked entry no project covers says so, until one does", async () => {
+  const api = feedbackApi();
+  api.editElsewhere({ pickup: { workflow: WORKFLOW.key } });
+  api.setOverview({ uncovered: [FEEDBACK.id] });
+  const page = await open("/feedback", { handle: api.handle });
+  const row = page.locator(".feedback-row", { hasText: FEEDBACK.description });
+  const mark = row.locator(".feedback-uncovered-tag");
+  await mark.waitFor({ timeout: budget(10_000) });
+  await row.click();
+  await page
+    .getByRole("region", { name: "Feedback details" })
+    .getByText("No project has all of this entry's repositories")
+    .waitFor({ timeout: budget(5_000) });
+  // A project was given its repository.
+  api.setOverview({});
+  fake().push("projects");
+  await mark.waitFor({ state: "detached", timeout: budget(5_000) });
+});
 
 /** Two entries that report the same thing, and what the page asked of them. */
 const twoEntriesApi = (): {

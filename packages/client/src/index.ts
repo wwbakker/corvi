@@ -14,6 +14,7 @@ import { makeEventLogApi, type EventLogApi } from "./eventLog.ts";
 import { makeFeedbackApi, type FeedbackApi } from "./feedback.ts";
 import { makeHarnessProfilesApi, type HarnessProfilesApi } from "./harnessProfiles.ts";
 import { makeOrchestratorApi, type OrchestratorApi } from "./orchestrator.ts";
+import { makeProjectsApi, type ProjectsApi } from "./projects.ts";
 import { makePowerApi, type PowerApi } from "./power.ts";
 import { makeQuestionsApi, type QuestionsApi } from "./questions.ts";
 import { makeRemotesApi, type RemotesApi } from "./remotes.ts";
@@ -45,6 +46,7 @@ export interface CorviClient {
   /** The configuration API: indexes, references, moves that rewrite them, writes by reference. */
   readonly config: ConfigFilesApi;
   readonly orchestrator: OrchestratorApi;
+  readonly projects: ProjectsApi;
   readonly power: PowerApi;
   readonly questions: QuestionsApi;
   readonly remotes: RemotesApi;
@@ -77,6 +79,7 @@ export const makeCorviClient = (options: ClientOptions): CorviClient => {
     files: makeFilesApi(send),
     config: makeConfigFilesApi(send),
     orchestrator: makeOrchestratorApi(send),
+    projects: makeProjectsApi(send),
     power: makePowerApi(send),
     questions: makeQuestionsApi(send),
     remotes: makeRemotesApi(send),
@@ -102,5 +105,8 @@ export type { ClientOptions, FetchLike, RequestOptions, WireClient } from "./tra
 export type { DirectoryListingSpec, WidgetItemDto } from "@corvi/contracts/api";
 export type { EventLogFilter } from "./eventLog.ts";
 export type { FeedbackTarget } from "./feedback.ts";
+export type { OrchestratorOf } from "./orchestrator.ts";
+export type { ProjectTarget } from "./projects.ts";
+export type { TerminalsOf } from "./transport.ts";
 export type { FileApi, FilesApi } from "./fileApi.ts";
 export type { ConfigApi, ConfigFilesApi } from "./configApi.ts";

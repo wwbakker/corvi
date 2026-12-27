@@ -34,6 +34,8 @@ import type {
 } from "@corvi/contracts/api";
 import type { ChangeWorkflowResponseDto, WorkflowPointersDto } from "@corvi/contracts/change-workflow";
 import type { FeedbackListDto } from "@corvi/contracts/feedback";
+import type { OrchestratorOverviewDto } from "@corvi/contracts/orchestrator";
+import type { ProjectListDto } from "@corvi/contracts/projects";
 import type {
   HarnessCatalogResponseDto,
   HarnessProfileChoicesResponseDto,
@@ -398,6 +400,16 @@ export const answers: Readonly<Record<string, unknown>> = {
   // A checkout's `.corvi/` has no old `actions/` folder.
   "/api/config/actions-folder": { present: false } satisfies ActionsFolder,
   "/api/feedback": { entries: [] } satisfies FeedbackListDto,
+  "/api/projects": { projects: [] } satisfies ProjectListDto,
+  "/api/orchestrator/overview": {
+    workspace: "default",
+    maxActive: 3,
+    active: 0,
+    open: 0,
+    freeSlots: 3,
+    projects: [],
+    uncovered: [],
+  } satisfies OrchestratorOverviewDto,
   "/api/event-log": { events: [] } satisfies EventLogPageDto,
   "/api/tailscale": {
     available: false,

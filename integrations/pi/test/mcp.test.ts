@@ -55,12 +55,18 @@ test("a pi without registerMcpServer says so, so the extension can fall back", (
   expect(registerMcp({} as ExtensionAPI, { CORVI_CHANGE_ID: "PROJ-1" })).toBe(false);
 });
 
-test("the feedback orchestrator's pane names a workspace and no change, and registers corvi mcp too", () => {
-  const registration = mcpRegistration({ CORVI_ORCHESTRATOR_WORKSPACE: "personal", HOME: "/h" });
+test("the feedback orchestrator's pane names a project and no change, and registers corvi mcp too", () => {
+  const registration = mcpRegistration({
+    CORVI_ORCHESTRATOR_WORKSPACE: "personal",
+    CORVI_ORCHESTRATOR_PROJECT: "notes",
+    HOME: "/h",
+  });
   expect(registration).toMatchObject({
     command: "corvi",
     args: ["mcp"],
-    env: { CORVI_ORCHESTRATOR_WORKSPACE: "personal" },
+    env: { CORVI_ORCHESTRATOR_WORKSPACE: "personal", CORVI_ORCHESTRATOR_PROJECT: "notes" },
   });
-  expect(registration?.description).toContain("feedback orchestrator of the workspace personal");
+  expect(registration?.description).toContain(
+    "feedback orchestrator of the project notes of the workspace personal",
+  );
 });

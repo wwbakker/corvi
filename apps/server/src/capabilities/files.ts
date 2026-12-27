@@ -15,6 +15,10 @@ import { createHash } from "node:crypto";
  * write that changes nothing is not a change. */
 export const textRevision = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
 
+/** Whether a name is one path segment, so a path built from it stays in its folder. */
+export const isPathSegment = (name: string): boolean =>
+  name !== "" && name !== "." && name !== ".." && !/[/\\\u0000]/.test(name);
+
 export type FileHandle = {
   exists: () => Promise<boolean>;
   text: () => Promise<string>;

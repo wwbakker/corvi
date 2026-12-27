@@ -154,7 +154,12 @@ test("an agent asks, goes on, and reads only the answers that differ from its re
         contextFor(change.id, { ...CORVI_PANE, CORVI_CHANGE_ID: ` ${change.id} ` }),
       ),
     ).toContain("1 unread answer");
-    const orchestrator = { ...CORVI_PANE, CORVI_ORCHESTRATOR_WORKSPACE: "q-ws", CORVI_CHANGE_ID: change.id };
+    const orchestrator = {
+      ...CORVI_PANE,
+      CORVI_ORCHESTRATOR_WORKSPACE: "q-ws",
+      CORVI_ORCHESTRATOR_PROJECT: "p",
+      CORVI_CHANGE_ID: change.id,
+    };
     expect(
       await inboxNoticeFor(operationNamed("change.show"), contextFor(change.id, orchestrator)),
     ).toBeUndefined();
@@ -383,9 +388,10 @@ test("the inbox tool is offered only to a change's pane whose questions go throu
     toolDefinitions({ role: "none" }, { questionsThroughCorvi: true }).map((tool) => tool.name),
   ).not.toContain("inbox");
   expect(
-    toolDefinitions({ role: "orchestrator", workspace: "w" }, { questionsThroughCorvi: true }).map(
-      (tool) => tool.name,
-    ),
+    toolDefinitions(
+      { role: "orchestrator", workspace: "w", project: "p" },
+      { questionsThroughCorvi: true },
+    ).map((tool) => tool.name),
   ).not.toContain("inbox");
   // A call that names no operation says which there are, like every tool.
   const result = await callTool(inbox, {}, { env: {}, cwd: tmp });
@@ -404,7 +410,10 @@ test("the server instructions say to ask through the inbox only where the inbox 
   expect(serverInstructions(change)).not.toContain("inbox");
   expect(serverInstructions({ role: "none" }, { questionsThroughCorvi: true })).not.toContain("inbox");
   expect(
-    serverInstructions({ role: "orchestrator", workspace: "w" }, { questionsThroughCorvi: true }),
+    serverInstructions(
+      { role: "orchestrator", workspace: "w", project: "p" },
+      { questionsThroughCorvi: true },
+    ),
   ).not.toContain("inbox");
 });
 

@@ -15,6 +15,7 @@ import { EVENT_OPERATIONS } from "./events.ts";
 import { FEEDBACK_OPERATIONS } from "./feedback.ts";
 import { INBOX_OPERATIONS } from "./inbox.ts";
 import { ORCHESTRATOR_OPERATIONS } from "./orchestrator.ts";
+import { PROJECT_OPERATIONS } from "./project.ts";
 import { SETUP_OPERATIONS } from "./setup.ts";
 import { STATUS_OPERATIONS } from "./status.ts";
 import { SUBAGENT_OPERATIONS } from "./subagent.ts";
@@ -34,7 +35,7 @@ export type {
   Surface,
   ToolGroup,
 } from "./types.ts";
-export { ORCHESTRATOR_TOOL_GROUPS } from "./types.ts";
+export { ORCHESTRATOR_TOOL_GROUPS, PROJECT_TOOL_GROUPS } from "./types.ts";
 export { parameterSpecs, type ParameterSpec, type ParameterType } from "./parameters.ts";
 export { inboxNoticeFor } from "./inbox.ts";
 
@@ -50,6 +51,7 @@ export const OPERATIONS: readonly AnyOperation[] = [
   ...FEEDBACK_OPERATIONS,
   ...INBOX_OPERATIONS,
   ...ORCHESTRATOR_OPERATIONS,
+  ...PROJECT_OPERATIONS,
   ...EVENT_OPERATIONS,
   ...STATUS_OPERATIONS,
 ];

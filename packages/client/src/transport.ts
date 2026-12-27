@@ -8,6 +8,7 @@ import { Schema } from "effect";
 
 import type { DirectoryListingSpec } from "@corvi/contracts/api";
 import type { ChangeId } from "@corvi/contracts/changes";
+import type { ProjectRef } from "@corvi/contracts/projects";
 
 export class ClientError extends Schema.TaggedError<ClientError>()("ClientError", {
   status: Schema.optional(Schema.Number),
@@ -56,6 +57,20 @@ export const mutableArray = <S extends Schema.Constraint>(
 
 /** A change's own path: the prefix every change-scoped operation extends. */
 export const changePath = (changeId: ChangeId): string => `/changes/${encodeURIComponent(changeId)}`;
+
+/** Whose terminals: a change's, by its id, or a project's. */
+export type TerminalsOf = ChangeId | ProjectRef;
+
+/** An operation's path under whoever's terminals it is about. */
+export const terminalsPath = (
+  of: TerminalsOf,
+  under: string,
+  query: URLSearchParams = new URLSearchParams(),
+): string => {
+  if (typeof of !== "string") query.set("workspace", of.workspace);
+  const base = typeof of === "string" ? changePath(of) : `/projects/${encodeURIComponent(of.project)}`;
+  return `${base}/${under}${query.size > 0 ? `?${query.toString()}` : ""}`;
+};
 
 /** One namespace operation: send and decode with the operation's schema, in the one order every
  * caller uses. `options` is the transport's `Send` options, so a body, headers and a signal all

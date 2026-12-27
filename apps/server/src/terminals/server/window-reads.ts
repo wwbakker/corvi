@@ -25,6 +25,7 @@ import {
 import { noteOutput, pruneOutputMarks, type PaneOutput } from "./output-marks.ts";
 import { presentWindow, type PresentedWindow } from "./presenter.ts";
 import {
+  owners as registryOwners,
   prune as pruneRegistry,
   rebuild,
   records as registryRecords,
@@ -237,11 +238,11 @@ export const listWindowsAsync = (owner: TerminalOwner): Promise<PresentedWindow[
 export const allWindowsAsync = async (): Promise<Record<string, PresentedWindow[]>> => {
   const changeList = await Effect.runPromise(Effect.catch(listChanges(), () => Effect.succeed([])));
   const existing = new Set(changeList.map((change) => change.id));
-  // An orchestrator's records are not a change's: they stay while the registry holds them, and
+  // An orchestrator's records and a project's are not a change's: they stay while the registry holds them, and
   // go when its window is closed.
   const ownerExists = (key: OwnerKey): boolean => {
     const owner = ownerOfKey(key);
-    return owner.role === "orchestrator" || existing.has(owner.changeId);
+    return owner.role !== "change" || existing.has(owner.changeId);
   };
   pruneRegistry(ownerExists);
   pruneOutputMarks(ownerExists);
@@ -254,9 +255,8 @@ export const allWindowsAsync = async (): Promise<Record<string, PresentedWindow[
   // A snapshot survives only while its session is live or its record asked to be kept open (a
   // frozen command window is still worth looking behind). Everything else — a dead incarnation,
   // a session that exited while detached — is pruned here, on the watcher's poll.
-  const keptOpen = keptOpenPanes(
-    [...existing].map((changeId) => registryRecords(ownerKey(changeOwner(changeId)))),
-  );
+  // The registry was pruned above: what it holds is of an owner that is still there.
+  const keptOpen = keptOpenPanes(registryOwners().map(registryRecords));
   pruneSnapshots(liveSnapshotKeys(sessions, keptOpen));
   const ids = new Set<string>(existing);
   for (const session of sessions) {
@@ -268,6 +268,31 @@ export const allWindowsAsync = async (): Promise<Record<string, PresentedWindow[
   const result: Record<string, PresentedWindow[]> = {};
   for (const id of ids) result[id] = await listWindowsAsync(changeOwner(id));
   return result;
+};
+
+/** The windows of one project's agent. */
+export type ProjectWindows = {
+  readonly workspace: string;
+  readonly project: string;
+  readonly windows: readonly PresentedWindow[];
+};
+
+/** Every project's windows, for the projects that have any: from the registry, and from the live
+ * sessions in case it was lost. */
+export const projectWindowsAsync = async (): Promise<readonly ProjectWindows[]> => {
+  const sessions = hostRunning() ? await (await hostClient()).list() : [];
+  const keys = new Set([
+    ...registryOwners(),
+    ...sessions.filter((session) => session.alive).flatMap((session) => sessionOwnerKey(session) ?? []),
+  ]);
+  const found: ProjectWindows[] = [];
+  for (const key of keys) {
+    const owner = ownerOfKey(key);
+    if (owner.role !== "project") continue;
+    const windows = await listWindowsAsync(owner);
+    if (windows.length > 0) found.push({ workspace: owner.workspace, project: owner.project, windows });
+  }
+  return found;
 };
 
 export type RecordExtra = Pick<WindowRecord, "command" | "label" | "keepOpen" | "notify" | "harness">;

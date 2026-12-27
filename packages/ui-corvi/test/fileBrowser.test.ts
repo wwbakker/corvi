@@ -4,19 +4,19 @@ import type { DeletionAssessment, LostPath } from "@corvi/contracts/files";
 
 import { fencedCodeLanguages, languageForFile, markdownSource } from "../src/editor/client/languages.ts";
 import { holdsChange, letterOf } from "../src/integrations/review/ChangeFiles.tsx";
-import { deletionSummary, severalSummary } from "../src/integrations/review/DeleteDialog.tsx";
+import { deletionSummary, severalSummary } from "../src/file-browser/DeleteDialog.tsx";
 import { documentKey, forgetChange, openFoldersOf, seeOpenFolders } from "../src/app-root/remember.ts";
 import { Effect, Result } from "effect";
 import { errorMessage, FileExistsError } from "@corvi/ui-file-browser/provider";
 import { memoryProvider } from "@corvi/ui-file-browser/memory-provider";
 import { changeTreeProvider, placeOf, treePathOf } from "../src/integrations/review/changeTree.ts";
 import { filesTabOf, seeFilesTab } from "../src/integrations/review/filesTabMemory.ts";
-import { clampListWidth } from "../src/integrations/review/LocalPane.tsx";
-import { goneWith, movedPath, rootOf } from "../src/integrations/review/treePaths.ts";
-import { nameSelection } from "../src/integrations/review/NameField.tsx";
+import { clampListWidth } from "../src/file-browser/listEdge.ts";
+import { goneWith, movedPath, rootOf } from "../src/file-browser/treePaths.ts";
+import { nameSelection } from "../src/file-browser/NameField.tsx";
 import { fuzzyMatch, rankPaths } from "../src/integrations/review/quickOpen.ts";
 import { inBatches } from "../src/integrations/review/FocusPane.tsx";
-import { bytesOf } from "../src/integrations/review/FileViewer.tsx";
+import { bytesOf } from "../src/file-browser/FileViewer.tsx";
 
 /**
  * The Files tab's file browser, without a renderer: which grammar a file opens with, which

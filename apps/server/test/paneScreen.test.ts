@@ -140,14 +140,16 @@ test("a subagent is read by its id: its live window, else the last that ended", 
   expect((await read(owner, target)).ended).toBeUndefined();
 }, 90_000);
 
-test("the orchestrator's pane is its workspace's", async () => {
-  const owner = orchestratorOwner("work");
+test("an orchestrator's pane is its project's", async () => {
+  const owner = orchestratorOwner("work", "notes");
   expect(await failure(owner, "active")).toMatchObject({
-    message: "no terminal window in the orchestrator of work",
+    message: "no terminal window in the orchestrator of the project notes of work",
   });
   await windowShowing(owner, "ORCHESTRATING", "activate");
   expect((await read(owner, "active")).screen).toEqual(["ORCHESTRATING"]);
-  expect(await failure(orchestratorOwner("home"), "active")).toMatchObject({ _tag: "NotFoundError" });
+  expect(await failure(orchestratorOwner("work", "other"), "active")).toMatchObject({
+    _tag: "NotFoundError",
+  });
 }, 90_000);
 
 test("lines is a plain whole number up to the limit", async () => {

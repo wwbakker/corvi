@@ -28,15 +28,17 @@ export const documentKey = (name: string, changeId: string): DocumentKey =>
  * is the server's: it keeps each change's active one). Plan until there is a memory. */
 const views = new Map<string, string>();
 
-/** Where opening this change's overview lands: its last view, or its Plan the first time. */
-export const lastViewOf = (changeId: string): string => views.get(changeId) ?? "plan";
+/** Where opening this change (or project, under its own key) lands: its last view, or `home` — a
+ * change's Plan — the first time. */
+export const lastViewOf = (changeId: string, home = "plan"): string => views.get(changeId) ?? home;
 
 /** Change id → the last view that was open, which hiding it does not forget: what a change with no
  * terminal and no browser tab shows in their place. */
 const openedViews = new Map<string, string>();
 
-/** The view last open in this change, hidden since or not; its Plan when none was. */
-export const lastOpenedViewOf = (changeId: string): string => openedViews.get(changeId) ?? "plan";
+/** The view last open there, hidden since or not; `home` when none was. */
+export const lastOpenedViewOf = (changeId: string, home = "plan"): string =>
+  openedViews.get(changeId) ?? home;
 
 /** Note which view of the change is showing now; `terminals` is none. */
 export const seeView = (changeId: string, page: string): void => {

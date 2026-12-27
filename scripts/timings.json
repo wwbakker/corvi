@@ -9,6 +9,7 @@
     "apps/server/test/events.test.ts": 17440,
     "tests/integration/e2e/sources.page.test.ts": 15078,
     "packages/ui-corvi/test/leader.page.test.ts": 11110,
+    "packages/ui-corvi/test/projects.page.test.ts": 11000,
     "tests/integration/e2e/actions.page.test.ts": 9966,
     "tests/integration/e2e/plan.page.test.ts": 9420,
     "tests/integration/e2e/leader.page.test.ts": 7805,

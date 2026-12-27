@@ -13,9 +13,10 @@ test("the orchestrator's settings read and write, and its prompt is submitted, o
   };
   const pane = {
     workspace: "work",
+    project: "notes",
     running: true,
     sessionId: "w-1",
-    socket: "/api/orchestrator/work/terminal/socket",
+    socket: "/api/orchestrator/work/notes/terminal/socket",
   };
   const client = makeCorviClient({
     baseUrl: "http://x",
@@ -34,7 +35,7 @@ test("the orchestrator's settings read and write, and its prompt is submitted, o
   expect(await client.orchestrator.writeSettings({ maxOpen: null, cooldownSeconds: 0 }, "work")).toEqual(
     settings,
   );
-  expect(await client.orchestrator.submitPrompt("work")).toEqual(pane);
+  expect(await client.orchestrator.submitPrompt({ workspace: "work", project: "notes" })).toEqual(pane);
   expect(calls).toEqual([
     { url: "http://x/api/orchestrator/settings?workspace=work", method: "GET" },
     {
@@ -42,13 +43,14 @@ test("the orchestrator's settings read and write, and its prompt is submitted, o
       method: "PATCH",
       body: { maxOpen: null, cooldownSeconds: 0 },
     },
-    { url: "http://x/api/orchestrator/pane/prompt?workspace=work", method: "POST" },
+    { url: "http://x/api/orchestrator/pane/prompt?workspace=work&project=notes", method: "POST" },
   ]);
 });
 
 test("a status with the open cap and a cooling change decodes", async () => {
   const status = {
     workspace: "work",
+    project: "notes",
     maxActive: 1,
     active: 1,
     maxOpen: 2,
@@ -69,5 +71,5 @@ test("a status with the open cap and a cooling change decodes", async () => {
     revision: "r",
   };
   const client = makeCorviClient({ baseUrl: "http://x", fetch: async () => Response.json(status) });
-  expect(await client.orchestrator.status("work")).toEqual(status);
+  expect(await client.orchestrator.status({ workspace: "work", project: "notes" })).toEqual(status);
 });

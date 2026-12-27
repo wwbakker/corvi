@@ -6,7 +6,8 @@ Checkout work on concrete locations: inspecting a checkout, assessing whether re
 destroy anything, provisioning one (a linked worktree, a clone that is a repository of its own, or the source
 checkout in place, with base selection), fast-forwarding one, removing one, capturing, discarding and applying its
 uncommitted work as a patch, and the review tab's git work: its local changes and their diffs,
-committing exactly the chosen paths, and pushing its branch. The Git port and its real adapter, including the status,
+committing exactly the chosen paths, and pushing its branch. Keeping a directory's history with nobody
+there: making it a repository and committing all of it. The Git port and its real adapter, including the status,
 upstream, and integration facts the safety rules rest on.
 
 ## Does not own
@@ -54,6 +55,9 @@ presentation, or safety assessment for deletion.
   applies) before resetting tracked files and deleting only the captured untracked files.
   `applyWork` refuses a checkout with uncommitted work and falls back to a three-way merge; a
   clean application comes back unstaged. Where the patch lives is the caller's business.
+- `commitEverything` commits all of a repository that is exactly the directory it was handed, never one
+  above it, with the author it is given. It leaves a repository with a merge or a rebase in progress alone,
+  and one with a new file over the size it is told: a history keeps what it was given once. It never pushes.
 - `fastForwardBranch` is the only way a checkout moves forward: fast-forward exactly, `LeftAlone`
   with git's own reason otherwise — never a reset, never a rebase. A dirty checkout git refuses
   to clobber is `LeftAlone`; a clean one that could have moved and did not is an error.

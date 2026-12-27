@@ -411,7 +411,7 @@ dialog .hint.error {
 .local {
   display: grid;
   /* The width the edge was dragged to, as far as the room allows beside the viewer's minimum
-     (`FILES_VIEWER_MIN`, LocalPane.tsx). */
+     (`FILES_VIEWER_MIN`, file-browser/listEdge.ts). */
   grid-template-columns: min(var(--files-list-width, 340px), calc(100% - 290px)) 6px minmax(0, 1fr);
   gap: 0 2px;
   /* Fills the panel it is shown in, through the flex chain, as the plan and the workflow do: its

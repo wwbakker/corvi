@@ -2,10 +2,11 @@
 import { resolve } from "node:path";
 import { Schema } from "effect";
 
-import type { CheckoutSpecDto, RepoStateDto } from "@corvi/contracts/api";
+import { ClientError } from "@corvi/client";
+import type { ChangeWireDto, CheckoutSpecDto, RepoStateDto } from "@corvi/contracts/api";
 
 import { CliFailure, EXIT } from "../errors.ts";
-import { done, forceRefusal, inChange } from "./shared.ts";
+import { done, forceRefusal, inChange, ownProjectIn, ownWorkspace } from "./shared.ts";
 import { operation, type OperationContext, type Outcome } from "./types.ts";
 
 const NoParameters = Schema.Struct({});
@@ -19,7 +20,7 @@ export const MANUAL_PHASES = ["Ideation", "Implementation", "Verification", "Blo
 export const changeList = operation({
   name: "change.list",
   cliPath: ["change", "list"],
-  audience: { agent: "change", orchestrator: true },
+  audience: { agent: "change", orchestrator: true, project: true },
   summary: "every change",
   scope: "global",
   parameters: NoParameters,
@@ -35,7 +36,7 @@ export const changeList = operation({
 export const changeCreate = operation({
   name: "change.create",
   cliPath: ["change", "create"],
-  audience: { agent: "change", orchestrator: false },
+  audience: { agent: "change", orchestrator: false, project: true },
   summary: "make a new idea, then print the next steps",
   scope: "global",
   parameters: Schema.Struct({
@@ -45,7 +46,12 @@ export const changeCreate = operation({
       description: "the branch its checkouts use (default: the id)",
     }),
     workspace: Schema.optionalKey(Schema.String).annotate({
-      description: "the workspace it belongs to (default: the default workspace)",
+      description:
+        "the workspace it belongs to (default: a project's own in its pane, else the default workspace)",
+    }),
+    project: Schema.optionalKey(Schema.String).annotate({
+      description:
+        'the project of that workspace it belongs to, by its id; "" for none (default: a project\'s own in its pane)',
     }),
     workflow: Schema.optionalKey(Schema.String).annotate({
       description:
@@ -56,13 +62,16 @@ export const changeCreate = operation({
     }),
   }),
   cli: { positionals: ["id"] },
-  run: async ({ client, surface }, params) => {
+  run: async ({ client, surface, role }, params) => {
+    const workspace = params.workspace || ownWorkspace(role);
+    const project = params.project ?? ownProjectIn(role, workspace);
     const created = await client.changes.create({
       id: params.id,
       title: params.title,
       state: "Ideation",
       ...(params.branch === undefined || params.branch === "" ? {} : { branch: params.branch }),
-      ...(params.workspace === undefined || params.workspace === "" ? {} : { workspace: params.workspace }),
+      ...(workspace === undefined ? {} : { workspace }),
+      ...(project === undefined || project === "" ? {} : { project }),
       ...(params.workflow === undefined ? {} : { workflow: params.workflow }),
       ...(params.startAgent === true ? { startAgent: true } : {}),
     });
@@ -95,10 +104,24 @@ export const changeCreate = operation({
   },
 });
 
+/** The change's project and where its files are; the change is shown without them if it is gone. */
+const projectLine = async (
+  client: OperationContext["client"],
+  change: ChangeWireDto,
+): Promise<string | undefined> => {
+  if (change.project === undefined) return undefined;
+  const { project } = change;
+  const found = await client.projects.get(project, { change: change.id }).catch((error: unknown) => {
+    if (error instanceof ClientError && error.status === 404) return undefined;
+    throw error;
+  });
+  return found === undefined ? `${project} (gone)` : `${project} — its lasting files are in ${found.path}`;
+};
+
 export const changeShow = operation({
   name: "change.show",
   cliPath: ["change", "show"],
-  audience: { agent: "change", orchestrator: true },
+  audience: { agent: "change", orchestrator: true, project: true },
   summary: "this change's record",
   scope: "change",
   parameters: NoParameters,
@@ -108,6 +131,7 @@ export const changeShow = operation({
     // there is one to follow.
     const workflow = (await context.client.workflow.read(inChange(context))).workflow;
     const current = workflow?.steps.find((step) => step.id === workflow.current);
+    const project = await projectLine(context.client, change);
     return done(
       change,
       [
@@ -116,6 +140,7 @@ export const changeShow = operation({
         `state:   ${change.state ?? "-"}`,
         `branch:  ${change.branch}`,
         `created: ${change.createdAt}`,
+        ...(project === undefined ? [] : [`project: ${project}`]),
         ...(workflow === null || workflow === undefined
           ? []
           : [
@@ -131,7 +156,7 @@ export const changeShow = operation({
 export const changeComplete = operation({
   name: "change.complete",
   cliPath: ["change", "complete"],
-  audience: { agent: "change", orchestrator: false },
+  audience: { agent: "change", orchestrator: false, project: false },
   summary: "merge and close it",
   scope: "change",
   parameters: Schema.Struct({ force: Force }),
@@ -145,7 +170,7 @@ export const changeComplete = operation({
 export const changeCancel = operation({
   name: "change.cancel",
   cliPath: ["change", "cancel"],
-  audience: { agent: "change", orchestrator: false },
+  audience: { agent: "change", orchestrator: false, project: false },
   summary: "abandon it, keeping what others can see",
   scope: "change",
   parameters: Schema.Struct({ force: Force }),
@@ -163,7 +188,7 @@ export const changeCancel = operation({
 export const changePhase = operation({
   name: "change.phase",
   cliPath: ["change", "phase"],
-  audience: { agent: "change", orchestrator: false },
+  audience: { agent: "change", orchestrator: false, project: false },
   summary: "move it to Ideation, Implementation, Verification or Blocked",
   scope: "change",
   parameters: Schema.Struct({
@@ -189,7 +214,7 @@ const repositoryLine = (state: RepoStateDto): string => {
 export const changeRepositoryList = operation({
   name: "change.repository.list",
   cliPath: ["change", "repository", "list"],
-  audience: { agent: "change", orchestrator: false },
+  audience: { agent: "change", orchestrator: false, project: false },
   summary: "the change's repositories, with the names remove takes",
   scope: "change",
   parameters: NoParameters,
@@ -237,7 +262,7 @@ const setRepositories = async (
 export const changeRepositoryAdd = operation({
   name: "change.repository.add",
   cliPath: ["change", "repository", "add"],
-  audience: { agent: "change", orchestrator: false },
+  audience: { agent: "change", orchestrator: false, project: false },
   summary: "add a repository, or set a changed one up again",
   scope: "change",
   parameters: Schema.Struct({
@@ -309,7 +334,7 @@ export const changeRepositoryAdd = operation({
 export const changeRepositoryRemove = operation({
   name: "change.repository.remove",
   cliPath: ["change", "repository", "remove"],
-  audience: { agent: "change", orchestrator: false },
+  audience: { agent: "change", orchestrator: false, project: false },
   summary: "drop a repository by the name repository list prints",
   scope: "change",
   parameters: Schema.Struct({

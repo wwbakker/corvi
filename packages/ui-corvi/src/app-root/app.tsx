@@ -20,7 +20,8 @@ import {
 } from "./sources/sources.ts";
 import { inWorkspace, listedPages, usePages, useWorkspaces } from "../workspace/client/workspaces.ts";
 import { Wizard } from "../wizard/index.ts";
-import { applyPatch, EMPTY_DRAFT, type Draft, type DraftPatch } from "../wizard/draft.ts";
+import { applyPatch, EMPTY_DRAFT, projectPatch, type Draft, type DraftPatch } from "../wizard/draft.ts";
+import { projectOfWindowsKey } from "@corvi/contracts/projects";
 import { ChangeView } from "../change-page/client/ChangeView.tsx";
 import { PageHost } from "../integrations/client.tsx";
 import { SettingsPage } from "../settings/client/SettingsPage.tsx";
@@ -49,6 +50,15 @@ import { applyStoredMonoFont, loadSymbolsFont } from "./monoFont.ts";
 import { applyInterfaceSize, interfaceSize, useInterfaceSizeChords, useSteppedSize } from "./textSize.ts";
 import { ConfigurationPage } from "../config-files/ConfigurationPage.tsx";
 import { FeedbackPage } from "../feedback/FeedbackPage.tsx";
+import { ProjectsPage } from "../projects/ProjectsPage.tsx";
+import { ProjectView } from "../projects/ProjectView.tsx";
+import {
+  changesOfProject,
+  placeOfWorkspace,
+  PROJECT_HOME,
+  windowsKeyOf,
+  workspaceHere,
+} from "../projects/model.ts";
 import { NewFeedbackDialog } from "../feedback/NewFeedbackDialog.tsx";
 import { EventLogPage } from "../event-log/EventLogPage.tsx";
 import { QuestionsPage } from "../questions/QuestionsPage.tsx";
@@ -202,9 +212,20 @@ function App(): JSX.Element {
   // which is also the id a page's own requests carry.
   const owner = useSourceOwner();
   const pageClient = workspace?.remote ? owner.clientFor(workspace.id) : apiClient;
-  // The source the page is actually showing, so an unavailable change opened by direct link (or
-  // from "All work") banners by its own source, not only by the chosen workspace.
-  const viewedSource = view.name === "change" ? (view.source ?? "") : workspace?.remote ? workspace.id : "";
+  // Where the project on screen is; undefined on any other page, and until the workspaces are known.
+  const projectWorkspace =
+    view.name === "project" ? workspaces.find((one) => one.id === view.workspace) : undefined;
+  const projectPlace = projectWorkspace === undefined ? undefined : placeOfWorkspace(projectWorkspace);
+  // The source the page is actually showing, so an unavailable change or project opened by direct
+  // link (or from "All work") banners by its own source, not only by the chosen workspace.
+  const viewedSource =
+    view.name === "change"
+      ? (view.source ?? "")
+      : view.name === "project"
+        ? (projectPlace?.source ?? "")
+        : workspace?.remote
+          ? workspace.id
+          : "";
   const viewedName =
     workspaces.find((candidate) => (candidate.remote !== undefined ? candidate.id : "") === viewedSource)
       ?.name ?? "";
@@ -320,11 +341,20 @@ function App(): JSX.Element {
   // Keying the change page by (source, id, generation) remounts it on a retarget, clearing its
   // mounted reads and cache-backed state; a same-generation outage does not remount.
   const selectedGeneration = useSourceAvailability(selectedSource).generation;
+  const projectGeneration = useSourceAvailability(projectPlace?.source ?? "").generation;
   const change = (everything ?? []).find((c) => c.id === selected && (c.source ?? "") === selectedSource);
-  // A change's page is a frame: its terminal and the panel beside it fill what the chrome leaves,
-  // so the page gives up the padding a normal page has.
-  const onChangePage = view.name === "change";
-  // Whether the change page's terminal is on screen — alone or beside a view, not under one that
+  // A change's page is a frame, and a project's is: its terminal and the panel beside it fill what
+  // the chrome leaves, so the page gives up the padding a normal page has.
+  const framed = view.name === "change" || view.name === "project";
+  // Whose terminals that page shows: the source, and the key its windows are listed under.
+  const terminalSource = view.name === "project" ? (projectPlace?.source ?? "") : selectedSource;
+  const terminalOwner =
+    view.name === "project"
+      ? projectPlace === undefined
+        ? null
+        : windowsKeyOf(projectPlace, view.id)
+      : selected;
+  // Whether that page's terminal is on screen — alone or beside a view, not under one that
   // takes the whole page. The page reports it; until it does, nothing is assumed seen.
   const [terminalShown, setTerminalShown] = useState(false);
   // The terminals belong to the changes, not to the page you are on: the column lists every
@@ -333,15 +363,15 @@ function App(): JSX.Element {
   const terminals = useWindows();
   // Whether a window exists decides whether there is anything to attach to: a change with none
   // shows its empty terminal view instead, and nothing asks the server for a socket URL.
-  const changeWindows =
-    selected === null ? undefined : terminals.windows[changeKey(selectedSource, selected)];
+  const ownWindows =
+    terminalOwner === null ? undefined : terminals.windows[changeKey(terminalSource, terminalOwner)];
   // A change's terminal is on its page whichever view is open beside it (a full-page view only
   // hides it), so a change with a window keeps its socket for as long as it is open.
   const terminal = useTerminal(
-    selectedSource,
-    selected,
+    terminalSource,
+    terminalOwner,
     Boolean(change?.completedAt),
-    onChangePage && (changeWindows?.length ?? 0) > 0,
+    framed && (ownWindows?.length ?? 0) > 0,
   );
 
   // Spaces lights the page with the open change's own colour pair; the overview, the wizard and
@@ -439,7 +469,17 @@ function App(): JSX.Element {
   const openWindow = (source: string, change: string, windowId: string): void => {
     // An event of no change (Corvi started): raising the window was all there was to do.
     if (change === "") return;
-    setView({ name: "change", source, id: change, page: "terminals" });
+    const project = projectOfWindowsKey(change);
+    setView(
+      project === undefined
+        ? { name: "change", source, id: change, page: "terminals" }
+        : {
+            name: "project",
+            workspace: workspaceHere({ source, workspace: project.workspace }),
+            id: project.project,
+            page: "terminals",
+          },
+    );
     if (windowId === "") return;
     pickWindow(source, change, windowId);
   };
@@ -500,9 +540,36 @@ function App(): JSX.Element {
   // the task switcher read it. The page draws no title of its own — its first row is the
   // change's — so this is the one place the window says what it is showing. index.html's title
   // is what it says on the pages that are about no change.
+  const [projectTitle, setProjectTitle] = useState("");
+  const viewTitle = view.name === "project" ? projectTitle : (change?.title ?? change?.branch ?? "");
   useEffect(() => {
-    document.title = change?.title ?? change?.branch ?? "Corvi";
-  }, [change]);
+    document.title = viewTitle === "" ? "Corvi" : viewTitle;
+  }, [viewTitle]);
+
+  /** Open a project where it was left, or on one of its views. */
+  const openProject = (of: string, id: string, page?: string): void => {
+    const at = workspaces.find((one) => one.id === of);
+    const place = at === undefined ? undefined : placeOfWorkspace(at);
+    setView({
+      name: "project",
+      workspace: of,
+      id,
+      page:
+        page ??
+        (place === undefined
+          ? PROJECT_HOME
+          : lastViewOf(changeKey(place.source, windowsKeyOf(place, id)), PROJECT_HOME)),
+    });
+  };
+  /** An idea in a project: the draft gets the project and the repositories it lacks, a draft already
+   * begun included. The wizard makes a change where the switcher is, so that moves to the project. */
+  const newChangeIn = (of: string, project: string, repositories: readonly string[]): void => {
+    if (workspace !== undefined && workspace.id !== of) choose(of);
+    setDraft((d) =>
+      applyPatch(d ?? { ...EMPTY_DRAFT }, projectPatch({ workspace: of, id: project }, repositories)),
+    );
+    setView({ name: "new" });
+  };
 
   // The right-click menu is the host's to draw and the setting's to decide (packages/ui-corvi/src/app-root/contextMenu.ts).
   // Read here rather than in the settings page, because the page has to behave by it either way.
@@ -615,10 +682,10 @@ function App(): JSX.Element {
         <MenuIcon title="Navigation" />
       </button>
       <Notifier
-        change={selected}
-        source={selectedSource}
-        terminalShown={onChangePage && terminalShown}
-        windows={selected ? (terminals.windows[changeKey(selectedSource, selected)] ?? []) : []}
+        change={terminalOwner}
+        source={terminalSource}
+        terminalShown={framed && terminalShown}
+        windows={ownWindows ?? []}
         onOpen={openWindow}
       />
       <UpdateNotice
@@ -634,7 +701,7 @@ function App(): JSX.Element {
         chosen={chosen}
         onChooseWorkspace={choose}
         current={change ?? (selected ? ({ id: selected, source: selectedSource } as Change) : undefined)}
-        terminalShown={onChangePage && terminalShown}
+        terminalShown={framed && terminalShown}
         windows={terminals.windows}
         onHome={() => setView({ name: "home" })}
         onNew={() => setView({ name: "new" })}
@@ -651,6 +718,8 @@ function App(): JSX.Element {
         extPage={view.name === "ext-page" ? view.id : undefined}
         onConfiguration={() => setView({ name: "configuration" })}
         configuration={view.name === "configuration"}
+        onProjects={() => setView({ name: "projects" })}
+        projects={view.name === "projects" || view.name === "project"}
         onFeedback={() => setView({ name: "feedback" })}
         feedback={view.name === "feedback"}
         onQuestions={() => setView({ name: "questions" })}
@@ -698,7 +767,7 @@ function App(): JSX.Element {
           name={viewedName}
           onSettings={() => setView({ name: "settings" })}
         />
-        <main className={`content${onChangePage ? " flush" : ""}`}>
+        <main className={`content${framed ? " flush" : ""}`}>
           {view.name === "home" && (
             <Home
               changes={changes}
@@ -755,6 +824,65 @@ function App(): JSX.Element {
             />
           )}
           {view.name === "sandbox-file-browser" && <FileBrowserSandbox />}
+          {view.name === "projects" && (
+            <WorkspaceSourceContext.Provider value={pageSource}>
+              <fieldset
+                key={`${pageSource}\u0000${pageAvailability.generation}\u0000${pageWorkspace ?? ""}\u0000projects`}
+                className="widgets-fieldset"
+                disabled={pageAvailability.status._tag !== "available"}
+              >
+                <ProjectsPage
+                  workspace={pageWorkspace}
+                  workspaces={workspaces}
+                  changes={everything ?? []}
+                  windows={terminals.windows}
+                  onOpen={openProject}
+                  onOpenWindow={openWindow}
+                />
+              </fieldset>
+            </WorkspaceSourceContext.Provider>
+          )}
+          {view.name === "project" && projectPlace === undefined && ready && (
+            <div className="page">
+              <p className="hint">There is no workspace called {view.workspace} here.</p>
+            </div>
+          )}
+          {view.name === "project" && projectPlace !== undefined && terminalOwner !== null && (
+            <SourceContext.Provider value={projectPlace.source}>
+              <ProjectView
+                // Its reads and what is typed belong to one project of one target, as a change's do.
+                key={`${changeKey(projectPlace.source, terminalOwner)}@${projectGeneration}`}
+                place={projectPlace}
+                id={view.id}
+                page={view.page}
+                platform={platform}
+                changes={changesOfProject(
+                  everything ?? [],
+                  { workspace: view.workspace, id: view.id },
+                  workspaces,
+                )}
+                terminal={terminal}
+                windows={ownWindows ?? []}
+                windowsKnown={terminals.fresh[projectPlace.source] === true}
+                windowError={terminals.errors[changeKey(projectPlace.source, terminalOwner)]}
+                onSelectWindow={(windowId) => terminals.select(projectPlace.source, terminalOwner, windowId)}
+                onMoveWindow={(from, to) => terminals.move(projectPlace.source, terminalOwner, from, to)}
+                onRenameWindow={(windowId, title) =>
+                  terminals.rename(projectPlace.source, terminalOwner, windowId, title)
+                }
+                onCloseWindow={(windowId) => terminals.close(projectPlace.source, terminalOwner, windowId)}
+                onWindowsCreated={(windows) => terminals.adopt(projectPlace.source, terminalOwner, windows)}
+                onTerminalShown={setTerminalShown}
+                onOpenPage={(page) => setView({ ...view, page })}
+                onOpenChange={({ source, id }) => {
+                  void reload();
+                  setView({ name: "change", source, id, page: lastViewOf(changeKey(source, id)) });
+                }}
+                onNewChange={(repositories) => newChangeIn(view.workspace, view.id, repositories)}
+                onTitle={setProjectTitle}
+              />
+            </SourceContext.Provider>
+          )}
           {view.name === "feedback" && (
             <WorkspaceSourceContext.Provider value={pageSource}>
               <fieldset
@@ -765,7 +893,9 @@ function App(): JSX.Element {
                 <FeedbackPage
                   workspace={pageWorkspace}
                   changes={pageChanges}
-                  platform={platform}
+                  onOpenProject={(source, of, project) =>
+                    openProject(workspaceHere({ source, workspace: of }), project, "orchestrator")
+                  }
                   onOpenChange={(source, id) => {
                     void reload();
                     setView({ name: "change", source, id, page: "plan" });
@@ -798,6 +928,9 @@ function App(): JSX.Element {
                 workspace={pageWorkspace}
                 windows={terminals.windows}
                 onOpenChange={(source, id) => setView({ name: "change", source, id, page: "plan" })}
+                onOpenProject={(source, of, project) =>
+                  openProject(workspaceHere({ source, workspace: of }), project)
+                }
                 onOpenWindow={openWindow}
                 onNotificationSettings={() => setView({ name: "settings", section: "notifications" })}
               />
@@ -853,6 +986,9 @@ function App(): JSX.Element {
                 provision={view.provision}
                 onOpenPage={(page) => setView({ ...view, page, provision: undefined })}
                 onOpenConfigFile={(open) => setView({ name: "configuration", open })}
+                onOpenProject={(of, project) =>
+                  openProject(workspaceHere({ source: selectedSource, workspace: of }), project)
+                }
                 terminal={terminal}
                 windows={terminals.windows[changeKey(selectedSource, view.id)] ?? []}
                 // An answered list with no entry for this change means it has no windows; a source

@@ -2,8 +2,8 @@
  * The Feedback page: the selected workspace's issues, improvements and ideas — filter and triage
  * and search them, write a new one ("New", the same dialog the sidebar opens), edit an entry's
  * details, metadata and repositories, attach screenshots, comment on it, merge others into it,
- * turn it into an idea change, or mark it for automated pickup. Its second tab is the orchestrator that picks the marked entries up
- * (`OrchestratorPanel.tsx`).
+ * turn it into an idea change, or mark it for automated pickup. Its second tab has what the projects'
+ * orchestrators, which pick the marked entries up, share (`OrchestratorPanel.tsx`).
  */
 import type { EventNameDto } from "@corvi/contracts/events";
 import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -14,7 +14,6 @@ import type {
   FeedbackSource,
   FeedbackStatus,
 } from "@corvi/contracts/feedback";
-import type { Platform } from "@corvi/terminals/model";
 import type { Change, Entry, Selection } from "../app-root/api.ts";
 import { useSourceEvents } from "../app-root/events.ts";
 import { moment } from "../app-root/moment.ts";
@@ -52,9 +51,15 @@ import { OrchestratorPanel } from "./OrchestratorPanel.tsx";
 import { PageChrome } from "../app-root/ui/PageChrome.tsx";
 
 const FEEDBACK_EVENTS: readonly EventNameDto[] = ["feedback"];
+/** What moves which entries a project covers: the entries, and the projects' repositories. */
+const COVER_EVENTS: readonly EventNameDto[] = ["feedback", "projects"];
 
 /** A workflow template an entry's change can follow, as the wizard lists them. */
 type WorkflowChoice = { readonly key: string; readonly label: string };
+
+/** Why a marked entry stays where it is. */
+const UNCOVERED =
+  "No project has all of this entry's repositories, so no orchestrator picks it up: add them to one project's list.";
 
 type FeedbackTab = "entries" | "orchestrator";
 
@@ -63,8 +68,8 @@ export type FeedbackPageProps = {
   readonly workspace?: string;
   /** The changes in the selected workspace, for the optional change picker. */
   readonly changes: readonly Change[];
-  /** The server's platform: what the orchestrator's terminal assumes of the keyboard. */
-  readonly platform: Platform;
+  /** Open a project's Orchestrator view, by the project's workspace on its own server. */
+  readonly onOpenProject: (source: string, workspace: string, project: string) => void;
   /** Open a change: the one an entry was converted to, right after converting or later. */
   readonly onOpenChange: (source: string, changeId: string) => void;
 };
@@ -87,7 +92,12 @@ const imageUrlFor = (source: string, workspace: string | undefined, id: string, 
   return `${base}/api/feedback/${encodeURIComponent(id)}/images/${encodeURIComponent(name)}${query}`;
 };
 
-export function FeedbackPage({ workspace, changes, platform, onOpenChange }: FeedbackPageProps): JSX.Element {
+export function FeedbackPage({
+  workspace,
+  changes,
+  onOpenProject,
+  onOpenChange,
+}: FeedbackPageProps): JSX.Element {
   const client = useWorkspaceClient();
   const source = useWorkspaceSource();
   // Read here rather than in the detail, which starts over for every entry opened.
@@ -106,8 +116,7 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
   const [search, setSearch] = useState("");
 
   const [tab, setTab] = useState<FeedbackTab>("entries");
-  // The orchestrator's terminal keeps its attachment once opened, so the tab is mounted on its
-  // first visit and only hidden afterwards.
+  // Mounted on its first visit and only hidden afterwards, so what it read is there at once.
   const [orchestratorOpened, setOrchestratorOpened] = useState(false);
 
   // The workflow templates an entry's change can follow, for the pickup select.
@@ -147,6 +156,17 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
 
   // Live refresh when an agent or another tab writes feedback.
   useSourceEvents(source, FEEDBACK_EVENTS, load);
+
+  // The marked entries nobody picks up: no project has all of their repositories.
+  const [uncovered, setUncovered] = useState<ReadonlySet<string>>(new Set());
+  const loadCover = useCallback(() => {
+    client.orchestrator
+      .overview(workspace)
+      .then((overview) => setUncovered(new Set(overview.uncovered)))
+      .catch(() => {}); // a mark on the entries: the list stands without it
+  }, [client, workspace]);
+  useEffect(loadCover, [loadCover]);
+  useSourceEvents(source, COVER_EVENTS, loadCover);
 
   const allTags = useMemo(() => {
     const set = new Set<string>();
@@ -221,8 +241,7 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
           <OrchestratorPanel
             workspace={workspace}
             visible={tab === "orchestrator"}
-            platform={platform}
-            onOpenChange={(changeId) => onOpenChange(source, changeId)}
+            onOpenProject={(of, project) => onOpenProject(source, of, project)}
           />
         </div>
       )}
@@ -332,6 +351,11 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
                         pickup
                       </span>
                     )}
+                    {uncovered.has(entry.id) && (
+                      <span className="tag feedback-uncovered-tag" title={UNCOVERED}>
+                        no project
+                      </span>
+                    )}
                     {entry.convertedTo && (
                       <span className="tag feedback-converted-tag">→ {entry.convertedTo}</span>
                     )}
@@ -364,6 +388,7 @@ export function FeedbackPage({ workspace, changes, platform, onOpenChange }: Fee
             source={source}
             workspace={workspace}
             workflows={workflows}
+            uncovered={uncovered.has(selected.id)}
             recent={recent}
             onUpdated={replaceEntry}
             onMerged={mergedEntries}
@@ -397,6 +422,8 @@ type FeedbackDetailProps = {
   readonly workspace?: string;
   /** The workflow templates a picked-up entry's change can follow. */
   readonly workflows: readonly WorkflowChoice[];
+  /** It is marked for pickup, and no project's orchestrator will pick it up. */
+  readonly uncovered: boolean;
   /** The repositories recent changes used, offered under the repositories field. */
   readonly recent: readonly Entry[];
   readonly onUpdated: (entry: FeedbackEntryDto) => void;
@@ -414,6 +441,7 @@ function FeedbackDetail({
   source,
   workspace,
   workflows,
+  uncovered,
   recent,
   onUpdated,
   onMerged,
@@ -769,7 +797,9 @@ function FeedbackDetail({
           <p className="hint">
             {entry.convertedTo !== undefined
               ? "This entry has been turned into a change."
-              : "The orchestrator turns a marked entry into a change that follows this workflow, with an agent of its own. Save to apply."}
+              : uncovered
+                ? UNCOVERED
+                : "The orchestrator turns a marked entry into a change that follows this workflow, with an agent of its own. Save to apply."}
           </p>
         </div>
 

@@ -264,6 +264,10 @@ same checks, each tool with an `operation` field:
   Requires a change context (`CORVI_CHANGE_ID`, `--change` or a `change.json`); context metadata
   (workspace, machine, change, repositories, harness, agent, session) is filled in by the server,
   and local image paths are copied into the entry.
+- `project`: the workspace's [projects](interface.md#projects): `list` them, `show` one for its folder and
+  repositories, and `create` one. Its files are read and written as files. Also
+  `corvi project <list|show|create>` on the command line; `corvi change create --project <id>` makes a
+  change in one.
 - `inbox`: the questions for you, only in a pane of a change whose workflow said `questions: corvi` when
   the pane opened ([workflows](changes.md#questions)). `ask` posts one to four questions, each with a
   `header` of at most 12 characters, two to four `options` and `recommended: true` on exactly one, and
@@ -276,10 +280,13 @@ same checks, each tool with an `operation` field:
 The [feedback orchestrator](interface.md#automated-pickup-and-the-orchestrator)'s pane is not a
 change's, and is offered a different, smaller set: `orchestrator` (`queue`, `status`, `start`,
 `await`; its description carries the loop), `feedback` for its workspace without `convert` and
-`delete`, and `change` with `list` and `show` only. The pane's environment says which it is:
-`CORVI_ORCHESTRATOR_WORKSPACE` there, `CORVI_CHANGE_ID` in a change's pane. On the command line
-`corvi orchestrator <queue|status|start|await|screen>` works from any shell (`--workspace <id>` names the
-workspace); `start` exits `4` when no slot is free, and `await` exits `6` at its five-minute horizon.
+`delete`, and `change` with `list` and `show` only. A project's own terminals are no change's either: an
+agent there has `project`, `change` to list, show and create, and the workspace's `feedback`. The pane's
+environment says which it is: `CORVI_ORCHESTRATOR_WORKSPACE` and `CORVI_ORCHESTRATOR_PROJECT` for an
+orchestrator, `CORVI_PROJECT_WORKSPACE` and `CORVI_PROJECT_ID` in a project's terminal, `CORVI_CHANGE_ID`
+in a change's pane, where `CORVI_CHANGE_PROJECT_DIR` is the folder of the change's project. On the
+command line `corvi orchestrator <queue|status|start|await|screen>` works from any shell (`--project <id>`
+names the project, `--workspace <id>` its workspace); `start` exits `4` when no slot is free, and `await` exits `6` at its five-minute horizon.
 
 An operation acts on the pane's change unless the call names another as `change`. With the app closed, the
 tools still list and a call answers that no server answered.

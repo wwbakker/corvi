@@ -12,7 +12,7 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 
-import { env, stateDir, workspacesDataDir } from "@corvi/configuration/node";
+import { env, projectsRoot, stateDir } from "@corvi/configuration/node";
 import { childEnv } from "../../capabilities/env.ts";
 import { changeDir, readChange } from "../../change/server/index.ts";
 import type { SessionInfo } from "@corvi/terminals/node/host-connection";
@@ -44,6 +44,7 @@ const ownerVariables = (owner: TerminalOwner, dir: string): Record<string, strin
     case "change":
       return { ...paneRoleVariables(owner), [env("CHANGE_DIR")]: dir };
     case "orchestrator":
+    case "project":
       return { ...paneRoleVariables(owner) };
     default:
       return owner satisfies never;
@@ -86,17 +87,12 @@ export const paneEnv = (
   return child;
 };
 
-/** Where a workspace's orchestrator runs: a directory of its own beside the workspace's other
- * data, so its harness keeps one conversation there and no change's files are under it. */
-export const orchestratorDirectory = (workspace: string): string =>
-  join(workspacesDataDir(), workspace, "orchestrator");
-
-/** The directory an owner's windows are described against: the change's own, or the
- * orchestrator's. */
+/** The directory an owner's windows are described against: the change's own, or the project's folder. */
 export const dirOf = async (owner: TerminalOwner): Promise<string> => {
   switch (owner.role) {
     case "orchestrator":
-      return orchestratorDirectory(owner.workspace);
+    case "project":
+      return join(projectsRoot(), owner.workspace, owner.project);
     case "change": {
       const change = await Effect.runPromise(
         Effect.catch(readChange(owner.changeId), () => Effect.succeed(null)),

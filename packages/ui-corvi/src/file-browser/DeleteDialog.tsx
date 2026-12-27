@@ -1,5 +1,5 @@
 /**
- * The question before files or folders of the Files tab are deleted: what goes, and what of it
+ * The question before files or folders of a change or a project are deleted: what goes, and what of it
  * cannot be brought back, as the server sees it now. There is no trash, so the answer holds only
  * for what was shown: each delete names the revision of the assessment shown, and when the server
  * says that changed, nothing of it was deleted and the question is asked again.
@@ -23,7 +23,7 @@ const REASONS: Readonly<Record<LostPath["reason"], string | undefined>> = {
 /** What the question says above the list of what is lost, for one entry. */
 export const deletionSummary = (
   { kind, files, lost, lostCount }: DeletionAssessment,
-  inCheckout: boolean,
+  inGit: boolean,
 ): string => {
   const what =
     kind === "file"
@@ -32,7 +32,7 @@ export const deletionSummary = (
         ? "The folder is empty. "
         : `The folder and the ${files === 1 ? "file" : `${files} files`} in it are deleted. `;
   if (lostCount === 0) return files === 0 ? what.trim() : `${what}Git has it all, so it can be restored.`;
-  if (!inCheckout) return `${what}The change folder is not in git: this cannot be undone.`;
+  if (!inGit) return `${what}The change folder is not in git: this cannot be undone.`;
   if (kind === "file") {
     const reason = lost[0]?.reason;
     return reason === "modified"
@@ -43,12 +43,12 @@ export const deletionSummary = (
 };
 
 /** What the question says for several entries at once. */
-export const severalSummary = (assessments: readonly DeletionAssessment[], inCheckout: boolean): string => {
+export const severalSummary = (assessments: readonly DeletionAssessment[], inGit: boolean): string => {
   const files = assessments.reduce((n, a) => n + a.files, 0);
   const lost = assessments.reduce((n, a) => n + a.lostCount, 0);
   const what = `${assessments.length} entries and the ${files === 1 ? "file" : `${files} files`} in them are deleted. `;
   if (lost === 0) return `${what}Git has it all, so it can be restored.`;
-  if (!inCheckout) return `${what}The change folder is not in git: this cannot be undone.`;
+  if (!inGit) return `${what}The change folder is not in git: this cannot be undone.`;
   return `${what}Git cannot bring these back:`;
 };
 
@@ -120,7 +120,7 @@ export function DeleteDialog({
       });
   };
 
-  const inCheckout = targets.some(({ root }) => root._tag === "checkout");
+  const inGit = targets.some(({ root }) => root._tag === "checkout" || root._tag === "project");
   const one = assessments?.length === 1 ? assessments[0] : undefined;
   // One file's reason is in the sentence; a folder's files, and several entries', are named.
   const listed =
@@ -149,7 +149,7 @@ export function DeleteDialog({
       <h3>Delete {targets.length === 1 ? targets[0]?.name : `${targets.length} entries`}?</h3>
       {error && <div className="error-banner">{error}</div>}
       {assessments ? (
-        <p>{one ? deletionSummary(one, inCheckout) : severalSummary(assessments, inCheckout)}</p>
+        <p>{one ? deletionSummary(one, inGit) : severalSummary(assessments, inGit)}</p>
       ) : (
         error === null && <p className="hint">looking at what would be lost…</p>
       )}

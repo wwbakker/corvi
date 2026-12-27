@@ -26,7 +26,8 @@ function StubPane(props: TerminalPaneProps): JSX.Element {
       className="terminal stub-terminal"
       data-role={props.owner.role}
       data-change={props.owner.role === "change" ? props.owner.changeId : ""}
-      data-workspace={props.owner.role === "orchestrator" ? props.owner.workspace : ""}
+      data-workspace={props.owner.role === "change" ? "" : props.owner.workspace}
+      data-project={props.owner.role === "change" ? "" : props.owner.project}
       data-url={props.url ?? ""}
       data-session={props.sessionId ?? ""}
       data-visible={String(props.visible)}

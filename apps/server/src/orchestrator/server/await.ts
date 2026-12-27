@@ -31,11 +31,12 @@ const currentWorkspace = (workspace: Workspace): Workspace => {
 
 export const awaitStatusChange = (
   workspace: Workspace,
+  project: string,
   since?: string,
 ): Effect.Effect<OrchestratorAwaitResultDto, CorviError> =>
   Effect.gen(function* () {
     const deadline = Date.now() + horizonMs();
-    const first = yield* orchestratorStatus(workspace);
+    const first = yield* orchestratorStatus(workspace, project);
     const base = since ?? first.revision;
     let status = first;
     for (;;) {
@@ -45,6 +46,6 @@ export const awaitStatusChange = (
       yield* Effect.sleep(Math.min(recheckMs(), remaining));
       // The workspace as it is now, not as it was at the call: its own caps and cooldown are in
       // its settings, and a write to them (the Orchestrator tab's) is a change worth waking for.
-      status = yield* orchestratorStatus(currentWorkspace(workspace));
+      status = yield* orchestratorStatus(currentWorkspace(workspace), project);
     }
   });

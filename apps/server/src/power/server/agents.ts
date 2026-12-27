@@ -17,11 +17,17 @@ import { isAgentHeld } from "../../change-workflow/server/held-start.ts";
 import { listChangesStrict } from "../../change/server/index.ts";
 import { listSubagentsStrict } from "../../subagents/server/instances.ts";
 import { SubagentPresenceLive } from "../../subagents/server/presence.ts";
-import { inRestartGrace, listWindows } from "../../terminals/server/index.ts";
+import { inRestartGrace, listWindows, projectWindows } from "../../terminals/server/index.ts";
 import { agentStates } from "../rule.ts";
 import { changeOwner } from "../../terminals/server/owner.ts";
+import type { PresentedWindow } from "../../terminals/server/presenter.ts";
+import type { ProjectWindows } from "../../terminals/server/window-reads.ts";
 
-/** Every agent across the machine's local changes: the presented windows plus each change's
+/** A project's windows, each labelled with the project: the control lists them among the changes'. */
+const namedByProject = ({ project, windows }: ProjectWindows): readonly PresentedWindow[] =>
+  windows.map((window) => ({ ...window, label: `${project}: ${window.label}` }));
+
+/** Every agent across the machine's local changes and projects: the presented windows plus each change's
  * subagent views, folded by the shared rule. Right after a server start an agent not heard from yet
  * counts as working, so a countdown cannot start on a status the restart forgot. */
 export const localAgents = (): Effect.Effect<readonly PowerAgent[], unknown> =>
@@ -40,8 +46,11 @@ export const localAgents = (): Effect.Effect<readonly PowerAgent[], unknown> =>
     const held = changes
       .filter((change) => isAgentHeld(change.id))
       .map((change): PowerAgent => ({ label: change.title ?? change.id, working: true }));
+    // The agent of a project works on its own too. The orchestrator is left out: it waits most of the time,
+    // and what it started is a change's.
+    const projects = yield* projectWindows();
     const present = agentStates(
-      perChange.flatMap((entry) => entry.windows),
+      [...perChange.flatMap((entry) => entry.windows), ...projects.flatMap(namedByProject)],
       perChange.flatMap((entry) => entry.subagents),
       { restarting: inRestartGrace(Date.now()) },
     );

@@ -57,9 +57,9 @@ test("each read asks its own route, with the window and the lines it was given",
   expect((await run("subagent.screen", { id: "rev-1", lines: 5 }, screen)).asked).toBe(
     "/api/changes/c-1/subagents/rev-1/screen?lines=5",
   );
-  expect((await run("orchestrator.screen", { workspace: "work", lines: 5 }, screen)).asked).toBe(
-    "/api/orchestrator/pane/screen?workspace=work&lines=5",
-  );
+  expect(
+    (await run("orchestrator.screen", { workspace: "work", project: "p", lines: 5 }, screen)).asked,
+  ).toBe("/api/orchestrator/pane/screen?workspace=work&project=p&lines=5");
 });
 
 test("lines past the limit are refused before a server is asked", () => {
@@ -121,6 +121,6 @@ test("a change's pane is offered the reads as tools; the orchestrator's is not",
   expect(change).toContain("terminal.list");
   expect(change).toContain("terminal.screen");
   expect(change).toContain("subagent.screen");
-  const orchestrator = offered({ role: "orchestrator", workspace: "work" });
+  const orchestrator = offered({ role: "orchestrator", workspace: "work", project: "p" });
   expect(orchestrator.filter((name) => name.endsWith(".screen"))).toEqual([]);
 });

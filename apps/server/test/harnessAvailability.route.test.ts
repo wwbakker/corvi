@@ -111,13 +111,21 @@ test("a start on a harness turned off is refused, naming where it is turned on",
   });
   expect(resumed.status).toBe(400);
   expect(((await resumed.json()) as { error: string }).error).toContain("cannot resume a session by its id");
-  const orchestrator = await fetch(`${url}/api/orchestrator/pane?workspace=default`, { method: "POST" });
+  const project = await fetch(`${url}/api/projects`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title: "Notes" }),
+  });
+  expect(project.status).toBe(201);
+  const orchestrator = await fetch(`${url}/api/orchestrator/pane?workspace=default&project=notes`, {
+    method: "POST",
+  });
   expect(orchestrator.status).toBe(400);
   expect(((await orchestrator.json()) as { error: string }).error).toContain(
     "turned off in Settings › Harnesses",
   );
   // Refused before anything is written: nothing of the orchestrator's anywhere in the server's tree
-  // (its directory, its generated environment).
+  // (its generated environment).
   const written = (await readdir(tmp, { recursive: true })).filter((path) => path.includes("orchestrator"));
   expect(written).toEqual([]);
 });

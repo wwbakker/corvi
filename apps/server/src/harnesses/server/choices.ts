@@ -15,11 +15,12 @@ import { makeNodeShell } from "@corvi/shell/node";
 import { childEnv } from "../../capabilities/env.ts";
 import type {
   HarnessProfileChoicesResponseDto,
+  HarnessProfileListResponseDto,
   HarnessProfileSummaryDto,
 } from "@corvi/contracts/harness-profiles";
 import { workspaceConfigSources } from "../../capabilities/configFiles.ts";
-import { workspaces } from "../../workspace/server/index.ts";
-import { discoverHarnessProfilesIn, listedHarnessProfiles } from "./selection.ts";
+import { workspaceById, workspaces, type Workspace } from "../../workspace/server/index.ts";
+import { discoverHarnessProfilesIn, listedHarnessProfiles, workspaceSelection } from "./selection.ts";
 
 export type HarnessProfileChoicesQuery = {
   readonly workspace?: string;
@@ -56,6 +57,17 @@ const trackedIds = (path: string): Effect.Effect<readonly string[]> =>
 export const harnessProfileChoices = (
   query: HarnessProfileChoicesQuery,
 ): Effect.Effect<HarnessProfileChoicesResponseDto> =>
+  Effect.map(choicesAndSelection(query), ({ selection: _defaults, ...choices }) => choices);
+
+/** What a project's panes choose from: the workspace's profiles, and its default. */
+export const workspaceHarnessProfiles = (
+  workspace: Workspace,
+): Effect.Effect<HarnessProfileListResponseDto> =>
+  choicesAndSelection({ workspace: workspace.id, repositories: [] });
+
+const choicesAndSelection = (
+  query: HarnessProfileChoicesQuery,
+): Effect.Effect<HarnessProfileListResponseDto> =>
   Effect.gen(function* () {
     // The wizard may name source checkouts; every one is absolute and addressed by its basename,
     // the same name launch discovery uses for the checkout.
@@ -105,5 +117,6 @@ export const harnessProfileChoices = (
     return {
       harnessProfiles: profiles.map((profile) => withAvailability(profile, availability)),
       skipped: discovery.skipped.map((file) => ({ key: file.key, reasons: [...file.reasons] })),
+      selection: workspaceSelection(workspace ?? workspaceById(undefined), discovery),
     };
   });

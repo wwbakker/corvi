@@ -241,9 +241,10 @@ export type MissedNotice = { readonly at: number; readonly notice: NoticeDto };
 
 /** What tells two notices apart: one about a window says how it is now, whatever its words are. */
 const subjectOf = (notice: NoticeDto): string => {
-  const { change, kind, label, note, window } = notice;
+  const { kind, label, note, window } = notice;
+  const owner = notice.change ?? notice.project;
   const subject =
-    kind !== undefined && toldByWindows(kind) ? [change, window] : [kind, change, window, label, note];
+    kind !== undefined && toldByWindows(kind) ? [owner, window] : [kind, owner, window, label, note];
   return createHash("sha256").update(JSON.stringify(subject)).digest("hex").slice(0, 12);
 };
 

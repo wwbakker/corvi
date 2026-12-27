@@ -133,6 +133,7 @@ test("orchestrator await rides out a server that is out of reach for a moment", 
   let requests = 0;
   const status = {
     workspace: "w",
+    project: "p",
     maxActive: 2,
     active: 0,
     open: 0,
@@ -152,7 +153,7 @@ test("orchestrator await rides out a server that is out of reach for a moment", 
   });
   const context: OperationContext = {
     client,
-    role: { role: "orchestrator", workspace: "w" },
+    role: { role: "orchestrator", workspace: "w", project: "p" },
     env: {},
     cwd: "/",
     rediscover: async () => {},
@@ -175,7 +176,7 @@ test("orchestrator await cancelled while the server is out of reach ends on the 
   const running = orchestratorAwait.run(
     {
       client,
-      role: { role: "orchestrator", workspace: "w" },
+      role: { role: "orchestrator", workspace: "w", project: "p" },
       env: {},
       cwd: "/",
       rediscover: async () => {},
@@ -212,7 +213,7 @@ test("orchestrator await ends as unreachable once the server's park is up, with 
       .run(
         {
           client,
-          role: { role: "orchestrator", workspace: "w" },
+          role: { role: "orchestrator", workspace: "w", project: "p" },
           env: { CORVI_ORCHESTRATOR_AWAIT_MS: "1200" },
           cwd: "/",
           rediscover: async () => {},

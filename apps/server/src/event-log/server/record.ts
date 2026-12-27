@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { Effect } from "effect";
 
 import type { LoggedEventDto, NoticeDto } from "@corvi/contracts/event-log";
+import { projectWindowsKey } from "@corvi/contracts/projects";
 
 import { announce, sendNotice } from "../../capabilities/bus.ts";
 import { readChange } from "../../change/server/store.ts";
@@ -32,11 +33,14 @@ const workspaceOfChange = async (id: string): Promise<string | undefined> => {
 
 /** The notice an event that no window tells of is worth, as its workspace's settings say. */
 export const noticeOfEvent = (event: LoggedEventDto): NoticeDto | undefined => {
-  const { title, detail, change, window } = event;
+  const { title, detail, change, project, workspace, window } = event;
   return noticeFor(event.kind, event.workspace, {
     label: title,
     ...(detail === undefined ? {} : { note: detail }),
     ...(change === undefined ? {} : { change }),
+    ...(project === undefined || workspace === undefined
+      ? {}
+      : { project: projectWindowsKey(workspace, project) }),
     ...(window === undefined ? {} : { window }),
     // A terminal that ended has nothing left to open.
     ...(event.kind === "terminal.ended" ? { closed: true } : {}),

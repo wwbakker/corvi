@@ -4,7 +4,8 @@ import { TextSchema } from "@corvi/contracts/api";
 import type { LocalStatus, Selection } from "@corvi/contracts/integrations/review";
 import type { FilePlaced } from "@corvi/contracts/files";
 import { useChangeWireClient } from "../../app-root/sources/sources.ts";
-import { FileViewer } from "./FileViewer.tsx";
+import { FileViewer } from "../../file-browser/FileViewer.tsx";
+import { rootOf } from "../../file-browser/treePaths.ts";
 import { Diff } from "./LocalRows.tsx";
 import { reviewUrl } from "./reviewUrl.ts";
 import { isChangeRecord, isChangeShelf } from "@corvi/contracts/files";
@@ -177,9 +178,8 @@ export function FocusPane({
       {focus?.kind === "file" ? (
         <FileViewer
           key={`${changeKey}\n${focus.repo ?? ""}\n${focus.file}`}
-          changeId={changeId}
+          root={rootOf(changeId, focus.repo)}
           workspace={workspace}
-          repo={focus.repo}
           file={focus.file}
           readOnly={
             finished ||

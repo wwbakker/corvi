@@ -4,6 +4,7 @@ import type { Change } from "./api.ts";
 import { stateClass } from "./stateClass.ts";
 import {
   ChangesIcon,
+  ProjectsIcon,
   FeedbackIcon,
   EventsIcon,
   QuestionsIcon,
@@ -81,6 +82,8 @@ export function Sidebar({
   extPage,
   onConfiguration,
   configuration,
+  onProjects,
+  projects,
   onFeedback,
   feedback,
   onQuestions,
@@ -133,6 +136,10 @@ export function Sidebar({
   onConfiguration: () => void;
   /** Whether the Configuration view is the one open. */
   configuration: boolean;
+  /** The core's own Projects page: the places of this workspace that outlast its changes. */
+  onProjects: () => void;
+  /** Whether that page or one of its projects is open. */
+  projects: boolean;
   /** The core's own Feedback page: issues, improvements and ideas for this workspace. */
   onFeedback: () => void;
   /** Whether the Feedback page is the one open. */
@@ -206,6 +213,7 @@ export function Sidebar({
   const railRef = useRef<HTMLSpanElement>(null);
   const workspaceRef = useRef<HTMLButtonElement>(null);
   const configurationRef = useRef<HTMLButtonElement>(null);
+  const projectsRef = useRef<HTMLButtonElement>(null);
   const feedbackRef = useRef<HTMLButtonElement>(null);
   const questionsRef = useRef<HTMLButtonElement>(null);
   const eventsRef = useRef<HTMLButtonElement>(null);
@@ -358,11 +366,18 @@ export function Sidebar({
       },
       { kind: "target", element: workspaceRef.current, keep: true, align: "rail" },
       { kind: "target", element: configurationRef.current, align: "rail" },
-      ...pages.map((p) => ({
-        kind: "target" as const,
-        element: pageRefs.current.get(p.id) ?? null,
-        align: "rail" as const,
-      })),
+      // The row has ten letters and ten fixed entries, so the extensions' pages share the key of
+      // the entry under them.
+      pages.length === 0
+        ? { kind: "target", element: projectsRef.current, align: "rail" }
+        : {
+            kind: "selector",
+            align: "middle",
+            items: () => [
+              ...pages.map((p) => ({ element: pageRefs.current.get(p.id) ?? null })),
+              { element: projectsRef.current },
+            ],
+          },
       { kind: "target", element: feedbackRef.current, align: "rail" },
       { kind: "target", element: questionsRef.current, align: "rail" },
       { kind: "target", element: eventsRef.current, align: "rail" },
@@ -400,7 +415,15 @@ export function Sidebar({
       <button
         ref={changesRef}
         className={
-          current || extPage || configuration || feedback || questions || events || settings || wizard
+          current ||
+          extPage ||
+          configuration ||
+          projects ||
+          feedback ||
+          questions ||
+          events ||
+          settings ||
+          wizard
             ? "entry"
             : "entry current"
         }
@@ -518,6 +541,12 @@ export function Sidebar({
           <span className="label">{p.title}</span>
         </button>
       ))}
+      <button ref={projectsRef} className={`entry${projects ? " current" : ""}`} onClick={onProjects}>
+        <span className="ic" aria-hidden="true">
+          <ProjectsIcon title="projects" />
+        </span>
+        <span className="label">Projects</span>
+      </button>
       <button ref={feedbackRef} className={`entry${feedback ? " current" : ""}`} onClick={onFeedback}>
         <span className="ic" aria-hidden="true">
           <FeedbackIcon title="feedback" />

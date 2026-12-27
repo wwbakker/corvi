@@ -101,7 +101,7 @@ test("where a session is, named relative to its change", () => {
 });
 
 test("the file keeps owner keys under `changes`, its name from before owners existed", async () => {
-  const key = ownerKey(orchestratorOwner("REG-WS"));
+  const key = ownerKey(orchestratorOwner("REG-WS", "notes"));
   const record: registry.WindowRecord = {
     id: "w-reg-orchestrator",
     kind: "host",
@@ -117,7 +117,7 @@ test("the file keeps owner keys under `changes`, its name from before owners exi
       changes?: Record<string, { id: string }[]>;
     };
     // A server from before this name change still reads what this one writes, and the other way.
-    expect(file.changes?.["orchestrator/REG-WS"]?.map((one) => one.id)).toEqual([record.id]);
+    expect(file.changes?.["orchestrator/REG-WS/notes"]?.map((one) => one.id)).toEqual([record.id]);
     expect(registry.records(key)).toEqual([record]);
     expect(registry.owners()).toContain(key);
   } finally {

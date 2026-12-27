@@ -1,12 +1,4 @@
-import {
-  type CSSProperties,
-  type JSX,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type CSSProperties, type JSX, useCallback, useEffect, useRef, useState } from "react";
 import { ClientError } from "@corvi/client";
 import { ChangeId } from "@corvi/contracts/changes";
 import { baseName } from "@corvi/contracts/paths";
@@ -26,9 +18,11 @@ import { WindowTabs } from "../../terminals/client/WindowTabs.tsx";
 import type { ConfigFileTarget } from "../../app-root/navigation.ts";
 import type { Page } from "../../app-root/Sidebar.tsx";
 import { PanelHeader, ToolStrip } from "./ChangePanel.tsx";
+import { useChromeHeight, windowListTarget } from "./pageFrame.ts";
 import { ResizeHandle } from "../../app-root/ui/ResizeEdge.tsx";
 import { useTerminalKeyboard } from "./useTerminalKeyboard.ts";
 import { useViewPanel } from "./useViewPanel.ts";
+import { changeNav, resolveChangePage, type ResolvedChangePage, viewIdOf } from "./changeTabs.ts";
 import { seeBrowserTab, shownBrowserTabOf } from "../../app-root/remember.ts";
 import { BrowserPane, type BrowserNavigation } from "../../browser/client/BrowserPane.tsx";
 import { useBrowserTabs } from "../../browser/client/useBrowserTabs.ts";
@@ -40,6 +34,8 @@ import { ChangeControls } from "./ChangeControls.tsx";
 import { NewTerminalDialog, type NewTerminalOpener } from "../../terminals/client/NewTerminalDialog.tsx";
 import { SelectTerminalDialog } from "../../terminals/client/SelectTerminalDialog.tsx";
 import { ChangeHarnessProfilesDialog } from "../../harnesses/ChangeHarnessProfilesDialog.tsx";
+import { ChangeProjectDialog } from "../../projects/ChangeProjectDialog.tsx";
+import { useProjects } from "../../projects/useProjects.ts";
 import { ChangeDashboard } from "./ChangeDashboard.tsx";
 import { PlanPage } from "./PlanPage.tsx";
 import { WorkflowPage } from "../../workflow/WorkflowPage.tsx";
@@ -80,6 +76,7 @@ export function ChangeView({
   onCloseWindow,
   onOpenPage,
   onOpenConfigFile,
+  onOpenProject,
   onChanged,
   onWindowsCreated,
   windowPick,
@@ -127,6 +124,8 @@ export function ChangeView({
   onOpenPage: (page: Page) => void;
   /** Open a configuration file in the Configuration view. */
   onOpenConfigFile: (file: ConfigFileTarget) => void;
+  /** Open a project, by its workspace on the change's own server. */
+  onOpenProject: (workspace: string, project: string) => void;
   /** The change was renamed, completed or otherwise altered: the lists elsewhere are stale. */
   onChanged: () => void;
   /** The new-terminal dialog opened windows: its answer is the change's list, which the store
@@ -174,6 +173,7 @@ export function ChangeView({
     reopen,
     commitRename,
     moveTo,
+    moveToProject,
   } = useChangeRecord({ id, source, onChanged });
   const { Pane: TerminalPane, CheatSheet } = useTerminalSlot();
   // Null while the dialog is closed; otherwise how it was opened, which is what its key hints
@@ -182,6 +182,15 @@ export function ChangeView({
   const [selectTerminalOpen, setSelectTerminalOpen] = useState(false);
   const [harnessProfileDialogOpen, setHarnessDialogOpen] = useState(false);
   const [cheatSheet, setCheatSheet] = useState(false);
+
+  // The projects of the change's workspace: the one it is in, by name, and those it can move to.
+  const [choosingProject, setChoosingProject] = useState(false);
+  const { projects } = useProjects({ client, source, target: { change: id }, wanted: !blocked });
+  const projectId = change?.project;
+  const project = projects?.find((one) => one.id === projectId);
+  const openProject = (): void => {
+    if (project !== undefined) onOpenProject(project.workspace, project.id);
+  };
 
   const actions = changeActions({
     completing,
@@ -233,17 +242,20 @@ export function ChangeView({
     windowsKnown && !hasWindows && browser.tabs.length === 0 && shownBrowserTab === undefined;
   const bodyRef = useRef<HTMLDivElement>(null);
   // The views the strip shows, which one is open, and how it sits on the page.
+  const resolveView = (id: Page): ResolvedChangePage => resolveChangePage(id, tabs ?? [], { finished });
   const panel = useViewPanel({
-    changeKey: key,
+    memoryKey: key,
     page,
-    tabs,
-    changeKnown: change !== undefined,
-    finished,
+    nav: changeNav(tabs ?? [], { finished }),
+    resolve: (id) => viewIdOf(resolveView(id)),
+    home: "plan",
+    known: tabs !== undefined && change !== undefined,
     nothingOpen,
     body: bodyRef,
     onOpenPage,
   });
-  const { nav, active, activeId, activeTitle, layout, showMain, toggleMaximized, hide } = panel;
+  const { nav, activeId, activeTitle, layout, showMain, toggleMaximized, hide } = panel;
+  const active = resolveView(activeId);
   /** Open a workflow template where it is edited: a checkout's in this change's Files tab, any other in
    * the Configuration view. Answers why not when it cannot be. */
   const openTemplate = (change: Change, template: TemplatePlace, workspace: string): string | undefined => {
@@ -355,24 +367,8 @@ export function ChangeView({
   // row but come last, so the row keeps the keys nearest its start (app-root/keyboard/leader.tsx).
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
   const tabRowRef = useRef<HTMLDivElement>(null);
-  // The chrome's height, for the navigation column: its edge line starts where the chrome's own
-  // line runs, and the column is not a descendant that could read it. Measured, because a tab row
-  // that wraps is a taller chrome (app-root/styles/layout.css, `--column-edge-top`).
   const chromeRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const element = chromeRef.current;
-    if (element === null) return;
-    const root = document.documentElement;
-    const publish = (): void =>
-      root.style.setProperty("--change-chrome-height", `${element.getBoundingClientRect().height}px`);
-    publish();
-    const observer = new ResizeObserver(publish);
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-      root.style.removeProperty("--change-chrome-height");
-    };
-  }, []);
+  useChromeHeight(chromeRef);
   const newWindowRef = useRef<HTMLButtonElement>(null);
   /** Every new terminal goes through the dialog: the "+" tab and its leader key both land here.
    * Opening it is all this does — nothing is created, and the page does not move — so Cancel
@@ -384,16 +380,6 @@ export function ChangeView({
   const statusRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<HTMLButtonElement>(null);
   const maximizeRef = useRef<HTMLButtonElement>(null);
-  /** The element the window list's key sits on: the row's last window, because the strip around it
-   * is `display: contents` and has no box of its own to put a keycap on. With no windows there is
-   * nothing to pick, so the entry has no element and takes no key — a key that would open an empty
-   * list is the same lie as a key on a control that is not there. Read from the page rather than
-   * from the render that registered the group: the group's factory runs when the keys come up, and
-   * the windows are whatever is there then. */
-  const windowListTarget = (): HTMLElement | null => {
-    const tabs = tabRowRef.current?.querySelectorAll<HTMLElement>("nav.window-tabs [data-row-index]");
-    return tabs === null || tabs === undefined || tabs.length === 0 ? null : (tabs[tabs.length - 1] ?? null);
-  };
   // The page's keys, in the order the leader reads them: the views, "+", the window list, the title
   // row's three menus (which sit above the row but come after it), then the open view's Maximize.
   // The wizard registers the same letters under its own id: the two surfaces never mount together, so
@@ -419,7 +405,12 @@ export function ChangeView({
     },
     // The window list is one control to pick from, not a group of numbered tabs: its key opens the
     // dialog, which lists the windows with their places, one row each.
-    { kind: "target", element: windowListTarget(), align: "above", run: () => setSelectTerminalOpen(true) },
+    {
+      kind: "target",
+      element: windowListTarget(tabRowRef.current),
+      align: "above",
+      run: () => setSelectTerminalOpen(true),
+    },
     { kind: "target", element: workflowRef.current, keep: true },
     { kind: "target", element: statusRef.current, keep: true },
     { kind: "target", element: actionsRef.current, keep: true },
@@ -474,6 +465,7 @@ export function ChangeView({
               triggerRef={workflowRef}
             />
           }
+          {...(project === undefined ? {} : { project: { title: project.title, onOpen: openProject } })}
           statusRef={statusRef}
           actionsRef={actionsRef}
           change={change}
@@ -486,6 +478,14 @@ export function ChangeView({
                   {
                     label: "Harness profiles…",
                     onSelect: () => setHarnessDialogOpen(true),
+                  },
+                  ...(project === undefined
+                    ? []
+                    : [{ label: `Open project ${project.title}`, onSelect: openProject }]),
+                  {
+                    label: projectId === undefined ? "Put in a project…" : "Move to another project…",
+                    disabled: blocked,
+                    onSelect: () => setChoosingProject(true),
                   },
                 ]),
             ...runnables.entries,
@@ -670,6 +670,7 @@ export function ChangeView({
           </section>
         )}
         <ToolStrip
+          label="Change views"
           nav={nav}
           activeId={layout === "none" ? null : activeId}
           onToggle={panel.toggleView}
@@ -689,11 +690,19 @@ export function ChangeView({
           onChanged={onChanged}
         />
       )}
+      {choosingProject && (
+        <ChangeProjectDialog
+          current={projectId}
+          projects={projects}
+          onMove={moveToProject}
+          onClose={() => setChoosingProject(false)}
+        />
+      )}
       {change !== undefined && (
         <NewTerminalDialog
           open={newTerminal !== null}
           opener={newTerminal ?? "pointer"}
-          change={change}
+          of={changeId}
           client={client}
           windows={windows}
           currentDirectory={activeWindow?.cwd}

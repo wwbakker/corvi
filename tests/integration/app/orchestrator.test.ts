@@ -15,19 +15,26 @@ import {
   readFeedback,
   updateFeedback,
 } from "../../../apps/server/src/feedback/server/store.ts";
+import { createProject, readProject, updateProject } from "../../../apps/server/src/projects/server/store.ts";
 import type { OpenHarnessWindow } from "../../../apps/server/src/harnesses/server/env.ts";
 import { awaitStatusChange } from "../../../apps/server/src/orchestrator/server/await.ts";
 import {
   START_GRACE_MS,
+  overviewFrom,
   queueOf,
   standingOf,
   startRefusal,
   statusFrom,
   type ChangeObservation,
+  type WorkspaceReading,
 } from "../../../apps/server/src/orchestrator/server/model.ts";
 import { problems } from "../../../apps/server/src/settings/server/settings.ts";
 import { RESTART_GRACE_MS } from "../../../apps/server/src/terminals/server/restart-grace.ts";
-import { submitOrchestratorPrompt } from "../../../apps/server/src/orchestrator/server/pane.ts";
+import {
+  orchestratorPrompt,
+  startOrchestrator,
+  submitOrchestratorPrompt,
+} from "../../../apps/server/src/orchestrator/server/pane.ts";
 import { startEntry } from "../../../apps/server/src/orchestrator/server/start.ts";
 import { startRequestedAgent } from "../../../apps/server/src/change-workflow/server/agent.ts";
 import {
@@ -37,7 +44,10 @@ import {
   rememberStart,
   wasSeenWorking,
 } from "../../../apps/server/src/orchestrator/server/started.ts";
-import { orchestratorStatus } from "../../../apps/server/src/orchestrator/server/status.ts";
+import {
+  orchestratorOverview,
+  orchestratorStatus,
+} from "../../../apps/server/src/orchestrator/server/status.ts";
 import {
   changeOwner,
   orchestratorOwner,
@@ -86,7 +96,8 @@ const entryOf = (patch: Partial<FeedbackEntryDto> & { readonly id: string }): Fe
 const pickup = { workflow: "feature" };
 
 const observed = (list: readonly ChangeObservation[]): ReadonlyMap<string, ChangeObservation> =>
-  new Map(list.map((one) => [one.changeId, one]));
+  // The project's own, unless the test says whose.
+  new Map(list.map((one) => [one.changeId, { project: PROJECT.id, ...one }]));
 
 const statusOf = (
   entries: readonly FeedbackEntryDto[],
@@ -99,18 +110,28 @@ const statusOf = (
     readonly others?: readonly ChangeObservation[];
     readonly serverStartedAt?: number;
   } = {},
-): OrchestratorStatusDto =>
-  statusFrom({
-    workspace: "ws",
-    maxActive,
-    ...(caps.maxOpen === undefined ? {} : { maxOpen: caps.maxOpen }),
-    cooldownSeconds: caps.cooldownSeconds ?? 0,
-    entries,
-    observations: observed(observations),
-    others: caps.others ?? [],
-    now,
-    serverStartedAt: caps.serverStartedAt ?? LONG_AGO,
-  });
+): OrchestratorStatusDto => statusFrom(readingOf(entries, observations, maxActive, now, caps), PROJECT);
+
+const readingOf = (
+  entries: readonly FeedbackEntryDto[],
+  observations: readonly ChangeObservation[],
+  maxActive: number,
+  now: number,
+  caps: Parameters<typeof statusOf>[4] = {},
+): WorkspaceReading => ({
+  workspace: "ws",
+  maxActive,
+  ...(caps.maxOpen === undefined ? {} : { maxOpen: caps.maxOpen }),
+  cooldownSeconds: caps.cooldownSeconds ?? 0,
+  entries,
+  observations: observed(observations),
+  others: caps.others ?? [],
+  now,
+  serverStartedAt: caps.serverStartedAt ?? LONG_AGO,
+});
+
+/** The project whose orchestrator is asked, with the repository the entries here are about. */
+const PROJECT = { id: "notes", repositories: ["/repo"] };
 
 /** A server start long before every `now` here: no restart grace applies. */
 const LONG_AGO = -1_000_000_000;
@@ -303,7 +324,7 @@ test("a change whose agents stopped keeps its slot through the cooldown, then wa
   });
   expect(cooling.freeSlots).toBe(0);
   expect(cooling.cooldownSeconds).toBe(60);
-  expect(startRefusal(cooling, entries[1], "q")).toBe(
+  expect(startRefusal(cooling, PROJECT, entries[1], "q")).toBe(
     "no free slot: 1 of 1 changes are working (1 cooling down after their agent stopped)",
   );
 });
@@ -384,8 +405,8 @@ test("the open cap counts waiting changes too: a start needs room under both cap
   expect(capped.freeSlots).toBe(1);
   const full = statusOf(entries, waiting, 3, 1_000_000, { maxOpen: 2 });
   expect(full.freeSlots).toBe(0);
-  expect(startRefusal(full, entries[2], "q")).toBe(
-    "no free slot: 2 of 2 started changes are still open — one has to be completed or cancelled first",
+  expect(startRefusal(full, PROJECT, entries[2], "q")).toBe(
+    "no free slot: 2 of 2 changes started by orchestrators are still open — one has to be completed or cancelled first",
   );
   // The cap is part of the status's name: lowering it wakes a parked wait.
   expect(full.revision).not.toBe(capped.revision);
@@ -462,8 +483,8 @@ test("a change of yours holds a working slot while it works or cools down, and n
   // The open cap is the orchestrator's own: yours does not fill it.
   expect(working.open).toBe(1);
   expect(working.freeSlots).toBe(0);
-  expect(startRefusal({ ...working, maxOpen: 3 }, entries[1], "q")).toBe(
-    "no free slot: 2 of 2 changes are working (1 not started by the orchestrator)",
+  expect(startRefusal({ ...working, maxOpen: 3 }, PROJECT, entries[1], "q")).toBe(
+    "no free slot: 2 of 2 changes are working (1 not started by this orchestrator)",
   );
 
   const waiting = at({ ...yours, agentWorking: false });
@@ -523,30 +544,43 @@ test("a start is refused for an entry that cannot be started, and when no slot i
     1,
   );
   const queued = entryOf({ id: "q", pickup });
-  expect(startRefusal(free, queued, "q")).toBeUndefined();
-  expect(startRefusal(free, undefined, "nope")).toContain("no feedback entry nope");
-  expect(startRefusal(free, entryOf({ id: "u" }), "u")).toContain("not marked");
-  expect(startRefusal(free, entryOf({ id: "d", pickup, status: "dismissed" }), "d")).toContain("dismissed");
-  expect(startRefusal(free, entryOf({ id: "c", pickup, convertedTo: "c-1" }), "c")).toContain("already");
+  expect(startRefusal(free, PROJECT, queued, "q")).toBeUndefined();
+  expect(startRefusal(free, PROJECT, undefined, "nope")).toContain("no feedback entry nope");
+  expect(startRefusal(free, PROJECT, entryOf({ id: "u" }), "u")).toContain("not marked");
+  expect(startRefusal(free, PROJECT, entryOf({ id: "d", pickup, status: "dismissed" }), "d")).toContain(
+    "dismissed",
+  );
+  expect(startRefusal(free, PROJECT, entryOf({ id: "c", pickup, convertedTo: "c-1" }), "c")).toContain(
+    "already",
+  );
   expect(
-    startRefusal(free, entryOf({ id: "r", pickup, metadata: { workspace: "ws", repositories: [] } }), "r"),
+    startRefusal(
+      free,
+      PROJECT,
+      entryOf({ id: "r", pickup, metadata: { workspace: "ws", repositories: [] } }),
+      "r",
+    ),
   ).toContain("no repository");
-  expect(startRefusal(full, queued, "q")).toBe("no free slot: 1 of 1 changes are working");
+  expect(startRefusal(full, PROJECT, queued, "q")).toBe("no free slot: 1 of 1 changes are working");
 });
 
-test("a window's owner is a change or a workspace's orchestrator, and its key reads back as the same owner", () => {
+test("a window's owner is a change or a project's orchestrator, and its key reads back as the same owner", () => {
   expect(String(ownerKey(changeOwner("PROJ-1")))).toBe("PROJ-1");
   expect(ownerOfKey(ownerKey(changeOwner("PROJ-1")))).toEqual({ role: "change", changeId: "PROJ-1" });
   // A key stored before owners existed is a change id, and reads back as that change.
   expect(ownerOfKey(storedOwnerKey("PROJ-1"))).toEqual({ role: "change", changeId: "PROJ-1" });
-  const orchestrator = orchestratorOwner("personal");
-  expect(ownerOfKey(ownerKey(orchestrator))).toEqual({ role: "orchestrator", workspace: "personal" });
+  const orchestrator = orchestratorOwner("personal", "notes");
+  expect(ownerOfKey(ownerKey(orchestrator))).toEqual({
+    role: "orchestrator",
+    workspace: "personal",
+    project: "notes",
+  });
   // No change id can be an orchestrator's key: a change id names a directory.
   expect(ownerKey(orchestrator)).toContain("/");
 });
 
 test("the orchestrator's pane is offered its own tools, and a change's pane is not offered them", () => {
-  const orchestrator = toolDefinitions({ role: "orchestrator", workspace: "personal" });
+  const orchestrator = toolDefinitions({ role: "orchestrator", workspace: "personal", project: "notes" });
   expect(orchestrator.map((tool) => tool.name)).toEqual(["orchestrator", "feedback", "change"]);
   const operationsOf = (name: string): readonly string[] =>
     (
@@ -567,8 +601,8 @@ test("the orchestrator's pane is offered its own tools, and a change's pane is n
     "set-status",
     "merge",
   ]);
-  expect(serverInstructions({ role: "orchestrator", workspace: "personal" })).toContain(
-    "feedback orchestrator of the Corvi workspace personal",
+  expect(serverInstructions({ role: "orchestrator", workspace: "personal", project: "notes" })).toContain(
+    "feedback orchestrator of the Corvi project notes of the workspace personal",
   );
 
   for (const role of [{ role: "change", changeId: "PROJ-1" }, { role: "none" }] as const) {
@@ -623,6 +657,7 @@ test("the open cap, the cooldown and the orchestrator's harness profile are chec
 let tmp: string;
 let repo: string;
 const previousData = process.env.CORVI_WORKSPACES_DATA;
+const previousProjects = process.env.CORVI_PROJECTS;
 const previousHorizon = process.env.CORVI_ORCHESTRATOR_AWAIT_MS;
 const previousRecheck = process.env.CORVI_ORCHESTRATOR_RECHECK_MS;
 
@@ -634,11 +669,13 @@ const restore = (name: string, value: string | undefined): void => {
 beforeAll(async () => {
   tmp = await useOwnChangeRoot("orchestrator");
   process.env.CORVI_WORKSPACES_DATA = join(tmp, "workspaces-data");
+  process.env.CORVI_PROJECTS = join(tmp, "projects");
   repo = await gitRepo(tmp, "sample-repo");
 });
 
 afterAll(async () => {
   restore("CORVI_WORKSPACES_DATA", previousData);
+  restore("CORVI_PROJECTS", previousProjects);
   restore("CORVI_ORCHESTRATOR_AWAIT_MS", previousHorizon);
   restore("CORVI_ORCHESTRATOR_RECHECK_MS", previousRecheck);
   await rm(tmp, { recursive: true, force: true });
@@ -665,6 +702,10 @@ const newEntry = (
     ),
   );
 
+/** A project of the workspace with these repositories, the sample one unless told otherwise: its id. */
+const projectIn = async (workspace: string, title = "Notes", paths = [repo]): Promise<string> =>
+  (await runEffect(createProject(workspace, { title, repositories: paths }))).id;
+
 /** A window opener that opens nothing and records what it was asked for. */
 const recordingOpener = (): { readonly open: OpenHarnessWindow; readonly commands: string[] } => {
   const commands: string[] = [];
@@ -679,9 +720,9 @@ const recordingOpener = (): { readonly open: OpenHarnessWindow; readonly command
 
 test("the prompt is refused while the orchestrator is not running: there is no pane to type it into", async () => {
   await withRuntimeConfig({ workspaces: [{ id: "idle", name: "Idle" }] }, async () => {
-    await expect(runEffect(submitOrchestratorPrompt(workspaceById("idle")))).rejects.toThrow(
-      "the orchestrator is not running: start it first",
-    );
+    await expect(
+      runEffect(submitOrchestratorPrompt(workspaceById("idle"), await projectIn("idle"))),
+    ).rejects.toThrow("the orchestrator is not running: start it first");
   });
 });
 
@@ -792,7 +833,7 @@ test("an agent its user asks for opens in front on the workflow, holds no slot u
       expect(intents).toEqual(["activate"]);
       // The user's own: not one the orchestrator started, and with no agent working (the window
       // here is a fake) it holds no working slot either.
-      const status = await runEffect(orchestratorStatus(workspaceById("asked")));
+      const status = await runEffect(orchestratorStatus(workspaceById("asked"), await projectIn("asked")));
       expect(status.changes).toEqual([]);
       expect(status.others).toEqual([]);
 
@@ -813,6 +854,7 @@ test("an agent its user asks for opens in front on the workflow, holds no slot u
 test("an entry converted by hand gives its mark up, and one that is a change cannot be marked or unmarked", async () => {
   await withRuntimeConfig({ workspaces: [{ id: "byhand", name: "By hand" }] }, async () => {
     const workspace = workspaceById("byhand");
+    const project = await projectIn("byhand");
     const marked = await newEntry("byhand", "Converted by its user").then((entry) =>
       runEffect(updateFeedback("byhand", entry.id, { pickup: { workflow: "feature" } })),
     );
@@ -826,7 +868,7 @@ test("an entry converted by hand gives its mark up, and one that is a change can
     const attached = (await runEffect(workflowOf(byHand))).workflow;
     expect(attached?.template).toBe("feature");
     expect(attached?.history.map((entry) => [entry.event, entry.by])).toEqual([["start", "user"]]);
-    expect((await runEffect(orchestratorStatus(workspace))).changes).toEqual([]);
+    expect((await runEffect(orchestratorStatus(workspace, project))).changes).toEqual([]);
     await expect(
       runEffect(updateFeedback("byhand", marked.id, { pickup: { workflow: "feature" } })),
     ).rejects.toThrow("is already the change");
@@ -836,7 +878,7 @@ test("an entry converted by hand gives its mark up, and one that is a change can
     const queued = await newEntry("byhand", "Picked up").then((entry) =>
       runEffect(updateFeedback("byhand", entry.id, { pickup: { workflow: "feature" } })),
     );
-    const started = await runEffect(startEntry(workspace, queued.id, recordingOpener().open));
+    const started = await runEffect(startEntry(workspace, project, queued.id, recordingOpener().open));
     expect((await runEffect(readFeedback("byhand", queued.id))).pickup).toEqual({ workflow: "feature" });
     await expect(runEffect(updateFeedback("byhand", queued.id, { pickup: null }))).rejects.toThrow(
       "is already the change",
@@ -845,14 +887,14 @@ test("an entry converted by hand gives its mark up, and one that is a change can
     expect((await runEffect(updateFeedback("byhand", queued.id, { tags: ["kept"] }))).pickup).toEqual({
       workflow: "feature",
     });
-    expect((await runEffect(orchestratorStatus(workspace))).changes.map((one) => one.changeId)).toEqual([
-      started.changeId,
-    ]);
+    expect(
+      (await runEffect(orchestratorStatus(workspace, project))).changes.map((one) => one.changeId),
+    ).toEqual([started.changeId]);
   });
 });
 
 test("the registry's sweep of gone changes leaves an orchestrator's window alone, and it is not listed as a change", async () => {
-  const key = ownerKey(orchestratorOwner("sweep"));
+  const key = ownerKey(orchestratorOwner("sweep", "notes"));
   const record = {
     id: "w-orchestrator",
     kind: "host" as const,
@@ -877,6 +919,7 @@ test("a start turns the entry into a change on its workflow with an agent told t
     { workspaces: [{ id: "starts", name: "Starts", settings: { orchestratorMaxActive: 1 } }] },
     async () => {
       const workspace = workspaceById("starts");
+      const project = await projectIn("starts");
       const make = (description: string, at: string): Promise<FeedbackEntryDto> =>
         newEntry("starts", description, { at }).then((entry) =>
           runEffect(updateFeedback("starts", entry.id, { pickup: { workflow: "feature" } })),
@@ -884,16 +927,17 @@ test("a start turns the entry into a change on its workflow with an agent told t
       const first = await make("First fix", "2026-12-01T10:00:00.000Z");
       const second = await make("Second fix", "2026-12-01T11:00:00.000Z");
 
-      const before = await runEffect(orchestratorStatus(workspace));
+      const before = await runEffect(orchestratorStatus(workspace, project));
       expect(before.maxActive).toBe(1);
       expect(before.freeSlots).toBe(1);
       expect(before.queue.map((entry) => entry.id)).toEqual([first.id, second.id]);
 
       const opener = recordingOpener();
-      const started = await runEffect(startEntry(workspace, first.id, opener.open));
+      const started = await runEffect(startEntry(workspace, project, first.id, opener.open));
       expect(started).toMatchObject({ entryId: first.id, started: true });
       const change = (await runEffect(readChange(started.changeId)))!;
       expect(change.workspace).toBe("starts");
+      expect(change.project).toBe(project);
       // Attached once, by the start: the convert it ran attaches nothing of its own.
       expect(
         (await runEffect(workflowOf(change))).workflow?.history.map((entry) => [entry.event, entry.by]),
@@ -904,7 +948,7 @@ test("a start turns the entry into a change on its workflow with an agent told t
       expect((await runEffect(readFeedback("starts", first.id))).convertedTo).toBe(started.changeId);
 
       // Just started: it holds the one slot before any reporter has spoken.
-      const after = await runEffect(orchestratorStatus(workspace));
+      const after = await runEffect(orchestratorStatus(workspace, project));
       expect(after.changes).toEqual([
         { changeId: started.changeId, entryId: first.id, title: change.title ?? change.id, state: "working" },
       ]);
@@ -912,13 +956,15 @@ test("a start turns the entry into a change on its workflow with an agent told t
       expect(after.queue.map((entry) => entry.id)).toEqual([second.id]);
       expect(after.revision).not.toBe(before.revision);
 
-      await expect(runEffect(startEntry(workspace, second.id, opener.open))).rejects.toThrow(
+      await expect(runEffect(startEntry(workspace, project, second.id, opener.open))).rejects.toThrow(
         "no free slot: 1 of 1 changes are working",
       );
       // Refused before anything was made: the entry is still queued.
       expect((await runEffect(readFeedback("starts", second.id))).convertedTo).toBeUndefined();
-      await expect(runEffect(startEntry(workspace, first.id, opener.open))).rejects.toThrow("already");
-      await expect(runEffect(startEntry(workspace, "f-none", opener.open))).rejects.toThrow(
+      await expect(runEffect(startEntry(workspace, project, first.id, opener.open))).rejects.toThrow(
+        "already",
+      );
+      await expect(runEffect(startEntry(workspace, project, "f-none", opener.open))).rejects.toThrow(
         "no feedback entry f-none",
       );
     },
@@ -928,11 +974,12 @@ test("a start turns the entry into a change on its workflow with an agent told t
 test("a start that fails after the change was made says so, keeps the change, and takes no slot", async () => {
   await withRuntimeConfig({ workspaces: [{ id: "halfway", name: "Halfway" }] }, async () => {
     const workspace = workspaceById("halfway");
+    const project = await projectIn("halfway");
     const entry = await newEntry("halfway", "Names no such workflow").then((made) =>
       runEffect(updateFeedback("halfway", made.id, { pickup: { workflow: "no-such-workflow" } })),
     );
     const opener = recordingOpener();
-    const result = await runEffect(startEntry(workspace, entry.id, opener.open));
+    const result = await runEffect(startEntry(workspace, project, entry.id, opener.open));
     expect(result.started).toBe(false);
     // The answer names the step that failed, and why.
     expect(result.problem).toContain("attaching the workflow: ");
@@ -941,7 +988,7 @@ test("a start that fails after the change was made says so, keeps the change, an
     expect(await runEffect(readChange(result.changeId))).not.toBeNull();
 
     // The change is the orchestrator's, with no agent and no grace: it waits, and holds no slot.
-    const status = await runEffect(orchestratorStatus(workspace));
+    const status = await runEffect(orchestratorStatus(workspace, project));
     expect(status.changes.map((change) => [change.changeId, change.state])).toEqual([
       [result.changeId, "waiting"],
     ]);
@@ -963,16 +1010,17 @@ test("a start on agy without Corvi's plugin opens no window: started false, with
   try {
     await withRuntime({ config, agentExtensions: { dirs, appRoot: root, repoint: false } }, async () => {
       const workspace = workspaceById("unreported");
+      const project = await projectIn("unreported");
       const entry = await newEntry("unreported", "Would never report").then((made) =>
         runEffect(updateFeedback("unreported", made.id, { pickup: { workflow: "feature" } })),
       );
       const opener = recordingOpener();
-      const result = await runEffect(startEntry(workspace, entry.id, opener.open));
+      const result = await runEffect(startEntry(workspace, project, entry.id, opener.open));
       expect(result.started).toBe(false);
       expect(result.problem).toContain("opening the agent's window: ");
       expect(result.problem).toContain("bun run extension:install:antigravity");
       expect(opener.commands).toEqual([]);
-      const status = await runEffect(orchestratorStatus(workspace));
+      const status = await runEffect(orchestratorStatus(workspace, project));
       expect(status.active).toBe(0);
     });
   } finally {
@@ -983,23 +1031,152 @@ test("a start on agy without Corvi's plugin opens no window: started false, with
 test("await answers at once for a stale revision, when the status changes, and timeout at the horizon", async () => {
   await withRuntimeConfig({ workspaces: [{ id: "waits", name: "Waits" }] }, async () => {
     const workspace = workspaceById("waits");
+    const project = await projectIn("waits");
     process.env.CORVI_ORCHESTRATOR_RECHECK_MS = "20";
     process.env.CORVI_ORCHESTRATOR_AWAIT_MS = "150";
-    const status = await runEffect(orchestratorStatus(workspace));
+    const status = await runEffect(orchestratorStatus(workspace, project));
 
-    expect((await runEffect(awaitStatusChange(workspace, "stale"))).outcome).toBe("changed");
+    expect((await runEffect(awaitStatusChange(workspace, project, "stale"))).outcome).toBe("changed");
 
-    const quiet = await runEffect(awaitStatusChange(workspace, status.revision));
+    const quiet = await runEffect(awaitStatusChange(workspace, project, status.revision));
     expect(quiet.outcome).toBe("timeout");
     expect(quiet.status.revision).toBe(status.revision);
 
     // An entry marked while the wait is parked is what it answers with.
     process.env.CORVI_ORCHESTRATOR_AWAIT_MS = "10000";
-    const parked = runEffect(awaitStatusChange(workspace, status.revision));
+    const parked = runEffect(awaitStatusChange(workspace, project, status.revision));
     const entry = await newEntry("waits", "Arrives late");
     await runEffect(updateFeedback("waits", entry.id, { pickup: { workflow: "feature" } }));
     const woken = await parked;
     expect(woken.outcome).toBe("changed");
     expect(woken.status.queue.map((one) => one.id)).toEqual([entry.id]);
+  });
+});
+
+test("a project's queue holds the entries about its repositories only, and what no project covers is said", () => {
+  const about = (id: string, ...paths: readonly string[]): FeedbackEntryDto =>
+    entryOf({
+      id,
+      pickup,
+      metadata: {
+        workspace: "ws",
+        repositories: paths.map((path) => ({ path, location: "new", branch: { kind: "change" } })),
+      },
+    });
+  const entries = [
+    about("a", "/one"),
+    about("b", "/one", "/two/"),
+    about("c", "/two"),
+    about("d", "/one", "/three"),
+  ];
+  const reading = readingOf(entries, [], 3, 1_000_000);
+  const both = { id: "both", repositories: ["/one", "/two"] };
+  const one = { id: "one", repositories: ["/one"] };
+  const queued = (project: typeof both): readonly string[] =>
+    statusFrom(reading, project).queue.map(({ id }) => id);
+  expect(queued(both)).toEqual(["a", "b", "c"]);
+  // An entry in two projects waits for both.
+  expect(queued(one)).toEqual(["a"]);
+  expect(queued({ id: "none", repositories: [] })).toEqual([]);
+
+  const free = statusFrom(reading, one);
+  expect(startRefusal(free, one, entries[1], "b")).toBe(
+    "feedback b is also about /two/, which the project one does not have",
+  );
+  expect(overviewFrom(reading, [both, one])).toMatchObject({
+    projects: [
+      { project: "both", queued: 3, open: 0 },
+      { project: "one", queued: 1, open: 0 },
+    ],
+    uncovered: ["d"],
+  });
+  expect(overviewFrom(reading, []).uncovered).toEqual(["a", "b", "c", "d"]);
+});
+
+test("the workspace's orchestrators share its caps, and each sees its own changes", () => {
+  const entries = [
+    entryOf({ id: "a", pickup, convertedTo: "c-a" }),
+    entryOf({ id: "b", pickup, convertedTo: "c-b", createdAt: "2026-12-01T11:00:00.000Z" }),
+    entryOf({ id: "q", pickup }),
+  ];
+  const change = { open: true, agentSilent: false, agentSeenWorking: true };
+  const at = (otherWorks: boolean, maxOpen?: number): WorkspaceReading =>
+    readingOf(
+      entries,
+      [
+        { ...change, changeId: "c-a", title: "A", agentWorking: true },
+        { ...change, changeId: "c-b", title: "B", agentWorking: otherWorks, project: "other" },
+      ],
+      2,
+      1_000_000,
+      maxOpen === undefined ? {} : { maxOpen },
+    );
+  const mine = statusFrom(at(true), PROJECT);
+  expect(mine.changes.map((one) => one.changeId)).toEqual(["c-a"]);
+  expect(mine.others).toEqual([{ changeId: "c-b", title: "B" }]);
+  expect([mine.active, mine.open, mine.freeSlots]).toEqual([2, 2, 0]);
+  // From the other project it is the other way round, under the same count.
+  const theirs = statusFrom(at(true), { id: "other", repositories: ["/repo"] });
+  expect(theirs.changes.map((one) => one.changeId)).toEqual(["c-b"]);
+  expect([theirs.active, theirs.open, theirs.freeSlots]).toEqual([2, 2, 0]);
+
+  // One that waits holds no working slot, but counts as open for every project.
+  const waiting = statusFrom(at(false), PROJECT);
+  expect([waiting.others, waiting.active, waiting.freeSlots]).toEqual([[], 1, 1]);
+  const capped = statusFrom(at(false, 2), PROJECT);
+  expect(capped.freeSlots).toBe(0);
+  expect(overviewFrom(at(false, 2), [PROJECT])).toMatchObject({
+    active: 1,
+    open: 2,
+    maxOpen: 2,
+    freeSlots: 0,
+  });
+});
+
+test("an entry two projects cover starts once, in the first that asks; an archived or missing project starts none", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "shared", name: "Shared" }] }, async () => {
+    const workspace = workspaceById("shared");
+    const [first, second] = [await projectIn("shared", "First"), await projectIn("shared", "Second")];
+    const mark = async (description: string): Promise<string> => {
+      const { id } = await newEntry("shared", description);
+      await runEffect(updateFeedback("shared", id, { pickup: { workflow: "feature" } }));
+      return id;
+    };
+    const entry = await mark("Wanted by both");
+    const { open } = recordingOpener();
+    const answers = await Promise.allSettled(
+      [first, second].map((project) => runEffect(startEntry(workspace, project, entry, open))),
+    );
+    const started = answers.filter((one) => one.status === "fulfilled");
+    expect(started).toHaveLength(1);
+    expect(String(answers.find((one) => one.status === "rejected")?.reason)).toContain(
+      "is already the change",
+    );
+    const owner = answers[0]?.status === "fulfilled" ? first : second;
+    expect((await runEffect(readChange(started[0]!.value.changeId)))?.project).toBe(owner);
+
+    const waiting = await mark("Left alone");
+    const { revision } = await runEffect(readProject("shared", first));
+    await runEffect(updateProject("shared", first, { revision, archived: true }));
+    await expect(runEffect(startEntry(workspace, first, waiting, open))).rejects.toThrow("is archived");
+    await expect(runEffect(startEntry(workspace, "nope", waiting, open))).rejects.toThrow("no project nope");
+    await expect(runEffect(startOrchestrator(workspace, first))).rejects.toThrow("is archived");
+    expect((await runEffect(readFeedback("shared", waiting))).convertedTo).toBeUndefined();
+
+    const overview = await runEffect(orchestratorOverview(workspace));
+    expect(overview.projects).toEqual([
+      { project: second, title: "Second", running: false, queued: 1, open: owner === second ? 1 : 0 },
+    ]);
+    expect(overview.uncovered).toEqual([]);
+  });
+});
+
+test("the orchestrator's prompt says whose it is, and to keep what must be remembered in the project", async () => {
+  await withRuntimeConfig({ workspaces: [{ id: "told", name: "Told" }] }, async () => {
+    const project = await runEffect(readProject("told", await projectIn("told", "Long lived")));
+    const prompt = orchestratorPrompt(workspaceById("told"), project);
+    expect(prompt).toContain('the Corvi project "Long lived" (long-lived), in the workspace "Told" (told)');
+    expect(prompt).toContain("Read PROJECT.md");
+    expect(prompt).toContain("must remember goes in a file there");
   });
 });

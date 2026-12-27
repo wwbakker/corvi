@@ -45,7 +45,7 @@ export const changeIdFromDirectory = async (start: string): Promise<string | und
 };
 
 /** What a command acts as: a change's agent (or anyone naming a change), a workspace's feedback
- * orchestrator, or neither. */
+ * orchestrator, a project's agent, or none of them. */
 export type Role = PaneRole | { readonly role: "none" };
 
 export type RoleInput = {

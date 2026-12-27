@@ -73,6 +73,8 @@ export interface ChangesApi {
     patch: {
       readonly state?: NonNullable<ChangeWireDto["state"]>;
       readonly title?: string;
+      /** The project it belongs to; null takes it out of its project. */
+      readonly project?: string | null;
       /** The harness selectors; null clears one back to the default. */
       readonly userHarnessProfile?: string | null;
       readonly subagentHarnessProfile?: string | null;

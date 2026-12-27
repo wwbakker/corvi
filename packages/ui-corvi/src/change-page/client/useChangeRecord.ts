@@ -70,6 +70,8 @@ export type ChangeRecord = {
   reopen: () => void;
   commitRename: (next: string) => void;
   moveTo: (state: ChangeState) => void;
+  /** Put the change in a project of its workspace, or with `null` take it out of the one it is in. */
+  moveToProject: (project: string | null) => Promise<void>;
 };
 
 export function useChangeRecord({
@@ -325,6 +327,12 @@ export function useChangeRecord({
       });
   };
 
+  const moveToProject = (project: string | null): Promise<void> =>
+    client.changes.rename(ChangeId.make(id), { project }).then((updated) => {
+      setChange(updated);
+      onChanged();
+    });
+
   // One phase write at a time: a second click arrives with the snapshot the first is about to
   // replace, and would be refused for no reason the user can see.
   const [moving, setMoving] = useState(false);
@@ -386,5 +394,6 @@ export function useChangeRecord({
     reopen,
     commitRename,
     moveTo,
+    moveToProject,
   };
 }

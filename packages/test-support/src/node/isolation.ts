@@ -18,6 +18,8 @@ export const isolatedEnv = (root: string) =>
     CORVI_CONFIG: join(root, "config.json"),
     CORVI_ROOT: join(root, "changes"),
     CORVI_ARCHIVE_ROOT: join(root, "changes-archive"),
+    // The long-lived folders of a workspace, else under ~/corvi/projects.
+    CORVI_PROJECTS: join(root, "projects"),
     // Pid-files, logs and terminal snapshots, else under ~/.local/state.
     XDG_STATE_HOME: join(root, "state"),
     // What this machine keeps per workspace (feedback entries), else under ~/.local/share/corvi.
@@ -62,7 +64,7 @@ export const isolateGit = (
  * from a plain shell, so a run drops them all, and each test sets the ones it needs. pi's session
  * directory override is here too: it names a real store and wins over the agent directory.
  *
- * The two role names are `PANE_ROLE_VARIABLES` (`@corvi/contracts/pane-role`), written out because
+ * The role names are `PANE_ROLE_VARIABLES` (`@corvi/contracts/pane-role`), written out because
  * this package imports no workspace; tests/integration/scripts/test-isolation.test.ts pins that
  * they are all here. */
 export const PANE_VARIABLES = [
@@ -72,7 +74,11 @@ export const PANE_VARIABLES = [
   "CORVI_SESSION_INCARNATION",
   "CORVI_CHANGE_ID",
   "CORVI_ORCHESTRATOR_WORKSPACE",
+  "CORVI_ORCHESTRATOR_PROJECT",
+  "CORVI_PROJECT_WORKSPACE",
+  "CORVI_PROJECT_ID",
   "CORVI_CHANGE_DIR",
+  "CORVI_CHANGE_PROJECT_DIR",
   "CORVI_SUBAGENT_ID",
   "CORVI_QUESTIONS",
   "CORVI_SUBAGENTS",

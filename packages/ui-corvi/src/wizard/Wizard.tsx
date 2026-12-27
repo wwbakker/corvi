@@ -6,7 +6,17 @@ import { type StepInfo } from "../integrations/client.tsx";
 import { ReposField } from "../workspace/client/ReposField.tsx";
 import { addRepository, patchRepository, removeRepository } from "../workspace/client/selections.ts";
 import type { Workspace } from "../workspace/client/workspaces.ts";
-import { planPatch, seedPatch, stepContext, toChangeDraft, type Draft, type DraftPatch } from "./draft.ts";
+import {
+  planPatch,
+  projectIn,
+  seedPatch,
+  stepContext,
+  toChangeDraft,
+  type Draft,
+  type DraftPatch,
+} from "./draft.ts";
+import { byArchive } from "../projects/model.ts";
+import { useProjects } from "../projects/useProjects.ts";
 import { firstHeading, firstHeadingRange } from "./plan.ts";
 import { MarkdownEditor, type MarkdownEditorKeyboard } from "../editor/client/CodeEditor.tsx";
 import {
@@ -77,6 +87,16 @@ export function Wizard({
   const availability = useSourceAvailability(source);
   const createBlocked = availability.status._tag !== "available";
   const createGeneration = availability.generation;
+
+  // The projects the change can belong to: those of the workspace it is made in.
+  const { projects } = useProjects({
+    client,
+    source,
+    target: wireWorkspace === undefined ? {} : { workspace: wireWorkspace },
+    wanted: !createBlocked,
+  });
+  const project = projectIn(draft, chosen);
+  const { open: openProjects } = byArchive(projects ?? []);
 
   // Which steps this context has, and the plan template in effect there. Asked of the server,
   // because that is where the extensions, their enablement and the settings are known; asked
@@ -270,7 +290,7 @@ export function Wizard({
     if (workflowChoice !== "" && draft.startAgent !== undefined)
       rememberStartAgent("create", chosen, startAgent);
     client.changes
-      .create(toChangeDraft({ ...draft, startAgent }, wireWorkspace))
+      .create(toChangeDraft({ ...draft, startAgent }, wireWorkspace, project))
       .then((created) => onCreated(created.change, created.provision, source))
       .catch((e: Error) => setError(e.message))
       .finally(() => setBusy(false));
@@ -372,6 +392,35 @@ export function Wizard({
                   ? "the context the switcher is on — change it there"
                   : "which context this change belongs to"}
               </small>
+            </label>
+            <label>
+              Project
+              <select
+                aria-label="new change project"
+                value={project ?? ""}
+                onChange={(e) =>
+                  onChange({
+                    project:
+                      e.target.value === "" || chosen === undefined
+                        ? undefined
+                        : { workspace: chosen, id: e.target.value },
+                  })
+                }
+              >
+                <option value="">No project</option>
+                {/* A project that is gone or archived since stays named: creating says why it cannot be. */}
+                {project !== undefined && !openProjects.some((one) => one.id === project) && (
+                  <option value={project}>
+                    {projects?.find((one) => one.id === project)?.title ?? project}
+                  </option>
+                )}
+                {openProjects.map((one) => (
+                  <option key={one.id} value={one.id}>
+                    {one.title}
+                  </option>
+                ))}
+              </select>
+              <small>The change is listed with it, and its agents are told where its files are.</small>
             </label>
             <label>
               Title

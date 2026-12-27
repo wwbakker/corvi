@@ -3,7 +3,7 @@ import { allowedTransition } from "@corvi/changes/rules";
 import { InvalidChangeEdit } from "./errors.ts";
 
 /**
- * The two fields you may edit by hand: what a change is called, and where it stands.
+ * The fields you may edit by hand: what a change is called, where it stands, and what it belongs to.
  *
  * Here rather than in the route, so what is allowed can be tested without a server — and so the
  * one rule that matters is stated once: a change ends by being completed or cancelled, which
@@ -19,6 +19,7 @@ export function applyPatch(
   patch: {
     state?: string;
     title?: string;
+    project?: string | null;
     userHarnessProfile?: string | null;
     subagentHarnessProfile?: string | null;
   },
@@ -50,12 +51,10 @@ export function applyPatch(
     });
   }
   const title = patch.title?.trim();
-  // `undefined` leaves a harness-profile choice alone; `null` (or an empty value) stores nothing,
-  // which is the "Default" selector: later default changes still apply.
-  const harnessProfile = (
-    value: string | null | undefined,
-    current: string | undefined,
-  ): string | undefined => (value === undefined ? current : value?.trim() ? value.trim() : undefined);
+  // `undefined` leaves a choice alone; `null` (or an empty value) stores nothing: no project, or the
+  // "Default" harness profile, to which later default changes still apply.
+  const chosen = (value: string | null | undefined, current: string | undefined): string | undefined =>
+    value === undefined ? current : value?.trim() ? value.trim() : undefined;
   return {
     ...change,
     state: requested ?? change.state,
@@ -65,7 +64,8 @@ export function applyPatch(
       : title
         ? { title, titleEdited: true }
         : { title: undefined, titleEdited: undefined }),
-    userHarnessProfile: harnessProfile(patch.userHarnessProfile, change.userHarnessProfile),
-    subagentHarnessProfile: harnessProfile(patch.subagentHarnessProfile, change.subagentHarnessProfile),
+    project: chosen(patch.project, change.project),
+    userHarnessProfile: chosen(patch.userHarnessProfile, change.userHarnessProfile),
+    subagentHarnessProfile: chosen(patch.subagentHarnessProfile, change.subagentHarnessProfile),
   };
 }

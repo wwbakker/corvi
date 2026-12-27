@@ -29,13 +29,14 @@ header comment says how it works.
 | `packages/terminals/src/node/server/` | The session bridge: what a page's socket needs from a host session. It knows sessions by id, not windows or changes; the application passes those answers in. |
 | `apps/server/src/terminals/` | Windows, owners, agent status, presentation and the routes (`routes.ts`) |
 | `packages/ui-terminal/src/` | The pane. What it needs from the page comes in as props. |
-| `packages/ui-corvi/src/terminals/client/` | The tab strip and the dialogs. `ChangeView.tsx` mounts the pane through the terminal slot, which `apps/web/src/main.tsx` fills. |
+| `packages/ui-corvi/src/terminals/client/` | The tab strip and the dialogs. `ChangeView.tsx` and `ProjectView.tsx` mount the pane through the terminal slot, which `apps/web/src/main.tsx` fills. |
 
 ## The host
 
 - It knows session ids, not changes. Metadata (`change`, `window`, `subagentId`) is opaque to it and
   is how the server finds its windows again after a restart. `change` holds the window's owner key
-  (`owner.ts`): a change's id, or `orchestrator/<workspace>`.
+  (`owner.ts`): a change's id, `project/<workspace>/<project>`, or
+  `orchestrator/<workspace>/<project>`.
 - Every open of an id gets a new **incarnation**. Status, screens and offsets are keyed by
   `(sessionId, incarnation)`, so a reused id never inherits from its predecessor.
 - The build id is a hash of the host's sources, not a commit id: a change that does not touch the host
@@ -69,8 +70,11 @@ header comment says how it works.
 - A background window's dot (`output-marks.ts`) is counted from the host's `lastSeq`. An agent's output
   does not count.
 - A pane the user closed is tombstoned, so a pty that outlives the kill cannot bring it back.
-- A window belongs to a change or to a workspace's orchestrator. `window-env.ts` gives its panes the
-  environment of that role.
+- A window belongs to a change, to a project, or to a project's orchestrator, which has one window of its
+  own. `window-env.ts` gives its panes the environment of that role, and the routes under
+  `/api/changes/<id>/terminal` and `/api/projects/<id>/terminal` do the same for either.
+- The page lists a project's windows beside the changes', under the project's owner key
+  (`projectWindowsKey`).
 
 ## Agent status
 

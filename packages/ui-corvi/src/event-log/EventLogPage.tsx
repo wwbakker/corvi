@@ -12,6 +12,7 @@ import {
   type LoggedEventDto,
 } from "@corvi/contracts/event-log";
 
+import { projectOfWindowsKey, projectWindowsKey } from "@corvi/contracts/projects";
 import { gateFailureOf } from "../app-root/sources/sourceOwner.ts";
 import {
   changeKey,
@@ -30,7 +31,10 @@ export type EventLogPageProps = {
   /** Every change's terminal windows, by `changeKey`: which windows can still be opened. */
   readonly windows: Readonly<Record<string, readonly TerminalWindow[]>>;
   readonly onOpenChange: (source: string, changeId: string) => void;
-  readonly onOpenWindow: (source: string, changeId: string, windowId: string) => void;
+  /** Open the project an event is about, by its workspace on its own server. */
+  readonly onOpenProject: (source: string, workspace: string, project: string) => void;
+  /** Open a window, by the change or the project (its windows key) it is of. */
+  readonly onOpenWindow: (source: string, owner: string, windowId: string) => void;
   /** Open the settings that say which events notify. */
   readonly onNotificationSettings: () => void;
 };
@@ -38,10 +42,16 @@ export type EventLogPageProps = {
 const groupLabel = (group: EventGroup): string =>
   EVENT_GROUPS.find((one) => one.id === group)?.label ?? group;
 
+/** Whose event it is, as its windows are listed: a change's id, or a project's key. */
+const ownerOf = ({ change, project, workspace }: LoggedEventDto): string | undefined =>
+  change ??
+  (project === undefined || workspace === undefined ? undefined : projectWindowsKey(workspace, project));
+
 export function EventLogPage({
   workspace,
   windows,
   onOpenChange,
+  onOpenProject,
   onOpenWindow,
   onNotificationSettings,
 }: EventLogPageProps): JSX.Element {
@@ -118,10 +128,12 @@ export function EventLogPage({
       .finally(() => setLoadingOlder(false));
   };
 
-  const open = (event: LoggedEventDto & { readonly change: string }): void => {
-    const live = windows[changeKey(source, event.change)]?.some((window) => window.id === event.window);
-    if (event.window !== undefined && live === true) onOpenWindow(source, event.change, event.window);
-    else onOpenChange(source, event.change);
+  const open = (event: LoggedEventDto, owner: string): void => {
+    const live = windows[changeKey(source, owner)]?.some((window) => window.id === event.window);
+    const project = projectOfWindowsKey(owner);
+    if (event.window !== undefined && live === true) onOpenWindow(source, owner, event.window);
+    else if (project === undefined) onOpenChange(source, owner);
+    else onOpenProject(source, project.workspace, project.project);
   };
 
   const filtered = group !== "" || change !== "";
@@ -171,7 +183,7 @@ export function EventLogPage({
           <ol className="event-log-list">
             {events.map((event) => {
               const { label, group: of } = EVENT_KIND_INFO[event.kind];
-              const about = event.change;
+              const about = ownerOf(event);
               const row = (
                 <>
                   <time dateTime={event.at}>{timeOfDay(event.at)}</time>
@@ -182,7 +194,7 @@ export function EventLogPage({
                     <span className="event-log-title">{event.title}</span>
                     {event.detail !== undefined && <span className="event-log-detail">{event.detail}</span>}
                   </span>
-                  <span className="event-log-change">{about}</span>
+                  <span className="event-log-change">{event.change ?? event.project}</span>
                 </>
               );
               return (
@@ -190,7 +202,7 @@ export function EventLogPage({
                   {about === undefined ? (
                     <div className="event-log-row">{row}</div>
                   ) : (
-                    <button className="event-log-row" onClick={() => open({ ...event, change: about })}>
+                    <button className="event-log-row" onClick={() => open(event, about)}>
                       {row}
                     </button>
                   )}

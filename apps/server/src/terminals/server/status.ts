@@ -15,7 +15,7 @@ import { resumesById } from "../../harnesses/server/implementation.ts";
 import type { SessionStatus, WaitingReason } from "@corvi/terminal-host/protocol";
 import { envNumber } from "../../capabilities/effect/support.ts";
 import { hostClient, hostRunning } from "@corvi/terminals/node/host-connection";
-import { ownerKey, ownerOfKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
+import { eventOwner, ownerKey, ownerOfKey, sessionOwnerKey, type TerminalOwner } from "./owner.ts";
 import { saveAgentSession, withRegistryLock } from "./registry.ts";
 import { recordEvent } from "../../event-log/server/record.ts";
 import { isReportNews, wantsYou, type WantsYou } from "./attention.ts";
@@ -265,7 +265,7 @@ const recordTransition = (
   const message = capped(input.message, MESSAGE_CAP);
   recordEvent({
     kind: input.status === "working" ? "agent.working" : now === "input" ? "agent.input" : "agent.done",
-    ...(of.role === "change" ? { change: of.changeId } : { workspace: of.workspace }),
+    ...eventOwner(of),
     window: session.metadata?.window ?? session.id,
     title: `${who} ${input.status === "working" ? "is working" : now === "input" ? "needs your input" : "is done"}`,
     // While it works, the message is still the previous turn's.

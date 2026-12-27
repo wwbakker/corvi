@@ -1,7 +1,7 @@
 import { type JSX, type ReactNode, type RefObject } from "react";
 import { CHANGE_STATES, type Change, type ChangeState } from "../../app-root/api.ts";
 import { Menu, type MenuItem } from "../../app-root/ui/Menu.tsx";
-import { BranchIcon } from "../../app-root/ui/icons.tsx";
+import { BranchIcon, ProjectsIcon } from "../../app-root/ui/icons.tsx";
 import { StaleMarker } from "../../app-root/sources/RemoteAvailability.tsx";
 import { stateClass } from "../../app-root/stateClass.ts";
 import { isFinished } from "../../domain/change.ts";
@@ -30,6 +30,7 @@ export function ChangeControls({
   statusRef,
   actionsRef,
   step,
+  project,
 }: {
   /** The record, while it is still on its way: the row shows the page's shape, the fields wait. */
   change: Change | undefined;
@@ -57,6 +58,8 @@ export function ChangeControls({
   /** The workflow's current step and its quick moves, left of the phase: the two say where the
    * change is, the phase for people and the step for the agent. */
   step?: ReactNode;
+  /** The project the change is in: its name, which leads to its page. */
+  project?: { readonly title: string; readonly onOpen: () => void };
 }): JSX.Element {
   const name = change?.title ?? change?.branch ?? "";
   // The states a change may move between: every manual phase, `Ideation` included, and never
@@ -98,6 +101,17 @@ export function ChangeControls({
               <BranchIcon title="branch" />
               <span className="change-branch-name">{change.branch}</span>
             </span>
+            {project && (
+              <button
+                type="button"
+                className="change-project"
+                title={`Open the project ${project.title}`}
+                onClick={project.onOpen}
+              >
+                <ProjectsIcon title="project" />
+                <span className="change-branch-name">{project.title}</span>
+              </button>
+            )}
           </>
         )}
       </div>

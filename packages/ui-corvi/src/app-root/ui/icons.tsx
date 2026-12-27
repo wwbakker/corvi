@@ -487,6 +487,26 @@ export function PlanIcon({ title }: { title: string }): JSX.Element {
   );
 }
 
+/** Projects: a folder that is kept, with a tab. */
+export function ProjectsIcon({ title }: { title: string }): JSX.Element {
+  return (
+    <svg
+      {...size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={title}
+    >
+      <title>{title}</title>
+      <path d="M2 12.5v-9h4l1.5 2H14v7z" />
+      <path d="M5 9h6" />
+    </svg>
+  );
+}
+
 /** The dashboard: cards of different heights, laid out beside each other. */
 export function DashboardIcon({ title }: { title: string }): JSX.Element {
   return (
