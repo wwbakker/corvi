@@ -9,7 +9,7 @@ socket. It knows session ids, never windows, changes or agents.
   `host.blood` is the loop and the sessions; `request`, `osc`, `jobs` and `ring` are rules without I/O, each
   with its `*_tests.blood`. What is in it is its identity: `hostBuildId` hashes all but the tests.
 - `src/node/build.ts`: `bun run build:host` puts the program in `out/<build id>/`, and `bun run test:host`
-  runs its checks, lints and tests. It finds or fetches the compiler.
+  runs its checks, lints and tests. `@corvi/blood` gets the compiler.
 - `./protocol`: the wire protocol's types. The host has its own reading of them (`request.blood`,
   `session.blood`): change both.
 - `./node/host-client`, `./node/host-identity`: the server's end of the socket (start or adopt,
@@ -23,7 +23,7 @@ windows, agent status, delivery (`apps/server/src/terminals`).
 
 ## Invariants
 
-- No dependency on another workspace package.
+- No dependency on another workspace package, but for `@corvi/blood`, which only the build uses.
 - A trap (an index out of range, an overflow, a slice through a character) ends the host and every shell in
   it. Check what a client or a program says before it is an index or in a sum.
 - The loop never blocks: input waits in a queue per session, output in one per client, and what takes time

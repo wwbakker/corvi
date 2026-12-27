@@ -48,7 +48,8 @@ unrelated issue, build, and agent operations.
 | `configuration` | Validated configuration snapshots, workspace selection, precedence and updates | Integration execution or a mutable singleton configuration object |
 | `changes` | Change invariants, persistence, archive location and reopening, plan/notes documents, shelves and associated metadata | Git commands, terminals, provider calls, HTTP or dashboard cards |
 | `repositories` | Repository facts, branches, worktree and clone operations, safety assessment, diffs, commits and captured work (patches) | Corvi change-directory policy, persisted changes, GitHub calls or widgets |
-| `terminal-host` | The process that owns the ptys and outlives the server, its wire protocol, and the server's end of its socket (start, adopt, drive) | Windows, changes, agents, screens; any other workspace package |
+| `blood` | The Blood compiler: its one version and checksums, finding or downloading it, running it | The Blood code, and what else its builds need |
+| `terminal-host` | The process that owns the ptys and outlives the server, its wire protocol, and the server's end of its socket (start, adopt, drive) | Windows, changes, agents, screens; any other workspace package, but for the build |
 | `terminals` | The vocabulary shared by server and page (the CSI u sequences a terminal cannot encode, the command option names, the pure window presenters), and the session bridge a page's socket drives (host connection, server screens, snapshots) | Agent conversation identity, change transitions or notifications policy |
 | `agents` | Corvi-facing session identity, supported capabilities, prompts, status, the transcripts port and the layer over every harness's store (each store, and where its harness keeps its sessions, is that harness's own); and the harness contract (`@corvi/agents/harnesses`) the implementations in `integrations/<harness>/harness` fulfil; it names no harness (`bun run boundaries` checks it) | A provider's SDK types or the assumption that every agent is a terminal |
 | `scripts-and-prompts` | Script and prompt files and their vocabularies, scope precedence, placeholder rendering, delivery to terminal sessions | Terminal/session mechanics, change lifecycle, HTTP handlers or JSX |
@@ -75,7 +76,8 @@ contracts -> Effect schema/data utilities only
 configuration -> contracts
 changes -> contracts
 repositories -> contracts
-terminal-host -> nothing
+blood -> nothing
+terminal-host -> blood (its build)
 terminals -> contracts, configuration, terminal-host
 agents -> contracts, markdown
 scripts-and-prompts -> contracts, markdown, terminals
@@ -112,6 +114,7 @@ flowchart LR
   end
   subgraph packages["Capabilities"]
     agents["@corvi/agents"]
+    blood["@corvi/blood"]
     change_operations["@corvi/change-operations"]
     change_workflow["@corvi/change-workflow"]
     changes["@corvi/changes"]
@@ -146,6 +149,7 @@ flowchart LR
   subgraph tests["Tests"]
     integration_tests["@corvi/integration-tests"]
   end
+  android --> blood
   android --> contracts
   cli_and_mcp --> client
   cli_and_mcp --> configuration
@@ -178,6 +182,7 @@ flowchart LR
   pi_harness --> agents
   agents --> contracts
   agents --> markdown
+  blood --> test_support
   change_operations --> agents
   change_operations --> changes
   change_operations --> repositories
@@ -192,7 +197,7 @@ flowchart LR
   scripts_and_prompts --> markdown
   scripts_and_prompts --> terminals
   shell --> contracts
-  terminal_host --> test_support
+  terminal_host --> blood
   terminals --> configuration
   terminals --> terminal_host
   ui_corvi --> agents

@@ -53,6 +53,7 @@
       "name": "@corvi/android",
       "version": "0.0.0",
       "dependencies": {
+        "@corvi/blood": "workspace:*",
         "@corvi/contracts": "workspace:*",
         "effect": "catalog:",
       },
@@ -247,6 +248,13 @@
         "@corvi/test-support": "workspace:*",
       },
     },
+    "packages/blood": {
+      "name": "@corvi/blood",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@corvi/test-support": "workspace:*",
+      },
+    },
     "packages/change-operations": {
       "name": "@corvi/change-operations",
       "version": "0.0.0",
@@ -356,6 +364,9 @@
     "packages/terminal-host": {
       "name": "@corvi/terminal-host",
       "version": "0.0.0",
+      "dependencies": {
+        "@corvi/blood": "workspace:*",
+      },
       "devDependencies": {
         "@corvi/test-support": "workspace:*",
       },
@@ -593,6 +604,8 @@
     "@corvi/antigravity-harness": ["@corvi/antigravity-harness@workspace:integrations/antigravity/harness"],
 
     "@corvi/azure-devops": ["@corvi/azure-devops@workspace:integrations/azure-devops"],
+
+    "@corvi/blood": ["@corvi/blood@workspace:packages/blood"],
 
     "@corvi/change-operations": ["@corvi/change-operations@workspace:packages/change-operations"],
 

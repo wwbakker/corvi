@@ -66,30 +66,23 @@ jobs:
     runs-on: ubuntu-latest
     # A minute or two, mostly fetching Blood's packages.
     timeout-minutes: 10
-    env:
-      # The toolchain apps/android/workspace.blood names, and what its release's SHA256SUMS.txt says.
-      BLOOD_VERSION: 0.0.25
-      BLOOD_SHA256: 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install Blood
-        run: |
-          archive="blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
-          cd "$RUNNER_TEMP"
-          curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
-          echo "$BLOOD_SHA256  $archive" | sha256sum --check
-          mkdir blood
-          tar -xzf "$archive" -C blood
-          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/blood
-          key: blood-${{ runner.os }}-${{ hashFiles('apps/android/package.lock') }}
-      - run: blood pkg fetch
+          path: |
+            ~/.cache/corvi/blood
+            ~/.cache/blood
+          key: blood-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'apps/android/package.lock') }}
+      # It needs no `bun install`: main.ts imports nothing but Node's own modules.
+      - run: bun ../../packages/blood/src/node/main.ts pkg fetch
         working-directory: apps/android
-      - run: blood check
+      - run: bun ../../../packages/blood/src/node/main.ts check
         working-directory: apps/android/app
-      - run: blood test
+      - run: bun ../../../packages/blood/src/node/main.ts test
         working-directory: apps/android/core
 
   test:
@@ -129,7 +122,7 @@ jobs:
           path: |
             ~/.cache/corvi/blood
             ~/.cache/blood
-          key: host-${{ runner.os }}-${{ hashFiles('packages/terminal-host/host/package.*') }}
+          key: host-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*') }}
       - if: steps.select.outputs.files != '0'
         env:
           RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}
@@ -222,9 +215,10 @@ jobs:
           path: |
             ~/.cache/corvi/blood
             ~/.cache/blood
-          key: host-${{ runner.os }}-${{ hashFiles('packages/terminal-host/host/package.*') }}
+          key: host-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*') }}
       - run: >-
           bun scripts/test-run.ts unit
+          packages/blood/test/blood.test.ts
           packages/terminal-host/test/build.test.ts
           packages/terminal-host/test/host-code.test.ts
           packages/terminal-host/test/host.test.ts
@@ -333,7 +327,7 @@ jobs:
           path: |
             ~/.cache/corvi/blood
             ~/.cache/blood
-          key: host-${{ runner.os }}-${{ hashFiles('packages/terminal-host/host/package.*') }}
+          key: host-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*') }}
       - if: steps.select.outputs.files != '0'
         env:
           RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}
@@ -417,7 +411,7 @@ jobs:
           path: |
             ~/.cache/corvi/blood
             ~/.cache/blood
-          key: host-${{ runner.os }}-${{ hashFiles('packages/terminal-host/host/package.*') }}
+          key: host-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*') }}
       - if: steps.select.outputs.files != '0'
         env:
           RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}

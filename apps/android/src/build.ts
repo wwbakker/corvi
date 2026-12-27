@@ -14,13 +14,13 @@
  *   --check         whether this computer can build it: silent, or the first thing that is missing
  *   --phones        the connected phones, as JSON
  *
- * It needs Blood (`workspace.blood` names the version), a JDK, `zip`, and the Android SDK with the
- * parts in `SDK` below. The Blood compiler makes the native library; javac, d8, aapt2, zipalign and
+ * It needs a JDK, `zip`, and the Android SDK with the parts in `SDK` below. The Blood compiler, which
+ * `@corvi/blood` finds or downloads, makes the native library; javac, d8, aapt2, zipalign and
  * apksigner do the rest. Blood's own Android host files are taken from the package `package.lock`
  * pins, so they always match the Blood code compiled against them.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { copyFile, cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, join, resolve } from "node:path";
@@ -32,7 +32,8 @@ import {
   BuiltAndroidAppSchema,
   type BuiltAndroidApp,
 } from "@corvi/contracts/android-app";
-import { idOf, inputsOf, pinnedBlood } from "./inputs.ts";
+import { bloodRefusal, runBlood } from "@corvi/blood/node/blood";
+import { idOf, inputsOf } from "./inputs.ts";
 import { phonesOf, refusalOf } from "./phones.ts";
 
 const SDK = { platform: "android-35", buildTools: "35.0.0", ndk: "27.0.12077973" } as const;
@@ -97,31 +98,17 @@ const androidHome = (): string => {
   return found;
 };
 
-// Blood's installer leaves it off the PATH.
-const path = [process.env["PATH"], join(homedir(), ".blood", "bin")].join(delimiter);
-
-/** The version `workspace.blood` names. A newer Blood refuses a checkout that names an old one, unless it
- * is told that the checkout can be trusted: this one is Corvi's own, which already runs. */
-const bloodVersion = (): string =>
-  process.env["BLOOD_TOOLCHAIN"] || pinnedBlood(readFileSync(join(root, "workspace.blood"), "utf8"));
-const environment: Record<string, string | undefined> = {
-  ...process.env,
-  PATH: path,
-};
+const environment: Record<string, string | undefined> = { ...process.env };
 
 const checkTools = (): void => {
   for (const [tool, from] of [
-    ["blood", "Blood"],
     ["javac", "a JDK"],
     ["keytool", "a JDK"],
     ["zip", "zip"],
   ] as const)
-    if (Bun.which(tool, { PATH: path }) === null) throw new Error(`${from} is not installed: no ${tool}`);
-  // Of all the versions that can be installed beside each other, the build needs this one.
-  const version = bloodVersion();
-  environment["BLOOD_TOOLCHAIN"] = version;
-  const blood = Bun.spawnSync(["blood", "--version"], { cwd: root, env: environment, stderr: "pipe" });
-  if (!blood.success) throw new Error(blood.stderr.toString().trim() || `Blood ${version} does not run`);
+    if (Bun.which(tool) === null) throw new Error(`${from} is not installed: no ${tool}`);
+  const refusal = bloodRefusal();
+  if (refusal !== undefined) throw new Error(refusal);
 };
 
 /** Say what went wrong and stop: where in this script says nothing to who runs it. */
@@ -156,6 +143,9 @@ const run = async (command: readonly string[], cwd: string = root): Promise<stri
   return stdout;
 };
 
+const blood = (args: readonly string[], cwd: string): Promise<void> =>
+  runBlood(args, { cwd, env: environment, quiet: true });
+
 /** Where Blood keeps the exact contents `package.lock` pins for one of its packages. */
 const lockedPackage = async (name: string): Promise<string> => {
   const lock = await readFile(join(root, "package.lock"), "utf8");
@@ -170,7 +160,7 @@ const lockedPackage = async (name: string): Promise<string> => {
 
 /** Put Blood's Android host next to the app's own C, where the includes in it expect it. */
 const placeHost = async (): Promise<string> => {
-  await run(["blood", "pkg", "fetch"]);
+  await blood(["pkg", "fetch"], root);
   const [ui, android] = await Promise.all([lockedPackage("ui"), lockedPackage("ui.android")]);
   const [hostDirectory, macDirectory] = [join(nativePackage, "android"), join(nativePackage, "mac")];
   const headers = ["ui_host_abi.h", "ui_host_abi_gen.h", "ui_clips.h", "ui_icons.h"];
@@ -189,8 +179,8 @@ const compileNative = async (): Promise<void> => {
   const libraries = join(out, "apk", "lib", "arm64-v8a");
   await mkdir(libraries, { recursive: true });
   const library = join(libraries, "libcorvi.so");
-  await run(
-    ["blood", "build", "corvi_android", "--emit", "cdylib", "--target", "android-arm64", "-o", library],
+  await blood(
+    ["build", "corvi_android", "--emit", "cdylib", "--target", "android-arm64", "-o", library],
     nativePackage,
   );
 };

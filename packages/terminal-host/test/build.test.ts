@@ -1,16 +1,17 @@
 import { expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { hostProgram } from "../src/node/host-identity.ts";
+import { BLOOD_VERSION } from "@corvi/blood/node/blood";
+import { HOST_PACKAGE, hostProgram } from "../src/node/host-identity.ts";
 import { testTempDir } from "@corvi/test-support/temp";
 
 const SCRIPT = fileURLToPath(new URL("../src/node/build.ts", import.meta.url));
 
-/** Run the build as a user without Blood, whose `clang` ends with `clang`, or who has none. A download gets
- * a file that is not Blood: nothing here reaches the network. `kept` is whether it left anything in its cache. */
+/** Run the build as a user without Blood, whose `clang` ends with `clang`, or who has none. Nothing
+ * here reaches the network. `kept` is whether it left anything in its cache. */
 const build = async (
   args: readonly string[],
   clang?: number,
@@ -55,9 +56,8 @@ test("without Clang, or with one that only says to install it, the build says wh
   }
 });
 
-test("a compiler that is not the pinned file is refused and not kept", async () => {
-  const { code, said, kept } = await build(["--test"], 0);
-  expect(code).toBe(1);
-  expect(said).toContain("is not the file it should be: its SHA-256 is ");
-  expect(kept).toBe(false);
+test("the host's Blood code names the version it is built with", () => {
+  expect(readFileSync(join(HOST_PACKAGE, "package.blood"), "utf8")).toContain(
+    `toolchain: "${BLOOD_VERSION}"\n`,
+  );
 });

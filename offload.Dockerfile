@@ -21,5 +21,5 @@ COPY --parents --chown=node:node package.json bun.lock bunfig.toml patches **/pa
 RUN bun install --frozen-lockfile && bun run electron:install && bunx playwright install chromium
 # Leaves the compiler and its packages behind, for the build of the sources that are tested. Not Blood's workspaces: it
 # renames those folders, which a container refuses for one that is in its image.
-COPY --parents --chown=node:node packages/terminal-host/host packages/terminal-host/src ./
+COPY --parents --chown=node:node packages/blood/src packages/terminal-host/host packages/terminal-host/src ./
 RUN bun run build:host && rm -rf ~/.cache/blood/v1/ws packages/terminal-host/out

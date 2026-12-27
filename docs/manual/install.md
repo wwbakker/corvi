@@ -120,7 +120,7 @@ access as you, so revoke a lost device promptly.
 
 The Android app shows the changes in progress, lets you use their terminals, answers their agents'
 questions, makes new changes, and notifies you when an agent needs you. It is not in a store: your computer
-builds it from Corvi's source. That needs [Blood](https://github.com/anomalyco/blood), a JDK, `zip`
+builds it from Corvi's source. That needs a JDK, `zip`
 and the Android SDK with its NDK. `bun apps/android/src/build.ts --check`, in Corvi's folder, names what is missing.
 
 **The first install** goes over USB. Turn on USB debugging in the phone's developer options, connect it, and

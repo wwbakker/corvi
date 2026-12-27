@@ -9,6 +9,9 @@
     "./node/host-client": "./src/node/host-client.ts",
     "./node/host-identity": "./src/node/host-identity.ts"
   },
+  "dependencies": {
+    "@corvi/blood": "workspace:*"
+  },
   "devDependencies": {
     "@corvi/test-support": "workspace:*"
   }

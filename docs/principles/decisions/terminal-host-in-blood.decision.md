@@ -18,8 +18,8 @@ reviewed: 2026-12-27
 | The whole host is Blood (`packages/terminal-host/host`), and there is no Node host beside it | Two would have to be kept the same. The protocol, its version and the records beside the socket did not change, so an older host is adopted as before. |
 | One thread owns all state and sleeps in the poller; a thread per session waits for its program's end, and one runs `ps` | The state needs no locks. Blood cannot watch `SIGCHLD`, so the wait is a small C function (`wait_exit.c`) that leaves the child to be reaped: a pid is never signalled after it is somebody else's. |
 | Nothing a program or a client says may be an index or a sum before it is checked | In Blood an index out of range or an overflow ends the process, and with it every shell. The seeded tests feed it malformed input; run them longer with `blood test -k strange --fuzz 60s`. |
-| Built from source by `bun run build:host`, into a directory named by the build id | Corvi has no releases to carry a binary. The build uses an installed Blood of the pinned version, or fetches it into Corvi's own cache by checksum; Clang is the user's to install. A second build does nothing. |
-| Blood is pinned to one release, in `host/package.blood` and by checksum in `build.ts` | As for the [Android app](android-app-in-blood.decision.md), which has its own pin: a new release may change the language, and the two need not move together. |
+| Built from source by `bun run build:host`, into a directory named by the build id | Corvi has no releases to carry a binary. Clang is the user's to install. A second build does nothing. |
+| One package gets the compiler for the host and the [Android app](android-app-in-blood.decision.md): `packages/blood` | It has the one pinned version with its checksums, uses an installed Blood of that version or downloads it into Corvi's own cache. A new release may change the language, so moving is a change of its own, and both move together. It is the only package the host's build depends on. |
 
 ## What it brought
 

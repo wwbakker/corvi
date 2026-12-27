@@ -7,6 +7,7 @@
     "build": "bun src/build.ts"
   },
   "dependencies": {
+    "@corvi/blood": "workspace:*",
     "@corvi/contracts": "workspace:*",
     "effect": "catalog:"
   }
