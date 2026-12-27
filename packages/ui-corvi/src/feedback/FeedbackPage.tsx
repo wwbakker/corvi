@@ -46,6 +46,7 @@ import {
   updateFrom,
 } from "./edits.ts";
 import { MergeFeedbackDialog } from "./MergeFeedbackDialog.tsx";
+import { CoverDialog } from "./CoverDialog.tsx";
 import { NewFeedbackDialog } from "./NewFeedbackDialog.tsx";
 import { OrchestratorPanel } from "./OrchestratorPanel.tsx";
 import { PageChrome } from "../app-root/ui/PageChrome.tsx";
@@ -58,8 +59,7 @@ const COVER_EVENTS: readonly EventNameDto[] = ["feedback", "projects"];
 type WorkflowChoice = { readonly key: string; readonly label: string };
 
 /** Why a marked entry stays where it is. */
-const UNCOVERED =
-  "No project has all of this entry's repositories, so no orchestrator picks it up: add them to one project's list.";
+const UNCOVERED = "No project has all of this entry's repositories, so no orchestrator picks it up.";
 
 type FeedbackTab = "entries" | "orchestrator";
 
@@ -469,6 +469,7 @@ function FeedbackDetail({
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [merging, setMerging] = useState(false);
+  const [covering, setCovering] = useState(false);
   const [startAgent, setStartAgent] = useState(() => rememberedStartAgent("convert", workspace));
   const [comment, setComment] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -801,6 +802,11 @@ function FeedbackDetail({
                 ? UNCOVERED
                 : "The orchestrator turns a marked entry into a change that follows this workflow, with an agent of its own. Save to apply."}
           </p>
+          {uncovered && entry.convertedTo === undefined && (
+            <button type="button" className="feedback-cover" onClick={() => setCovering(true)}>
+              Add to a project…
+            </button>
+          )}
         </div>
 
         <section className="feedback-comments" aria-label="Comments">
@@ -973,6 +979,14 @@ function FeedbackDetail({
           </button>
         </div>
       </div>
+      {covering && (
+        <CoverDialog
+          workspace={workspace}
+          // As the entry is saved: what the orchestrators go by.
+          repositories={entry.metadata.repositories.map(({ path }) => path)}
+          onClose={() => setCovering(false)}
+        />
+      )}
       {merging && (
         <MergeFeedbackDialog
           target={entry}

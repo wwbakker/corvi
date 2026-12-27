@@ -11,6 +11,8 @@ import { changeDir, writeChange } from "../src/change/server/index.ts";
 import type { FeedbackEntryDto } from "@corvi/contracts/feedback";
 import type { OrchestratorStatusDto } from "@corvi/contracts/orchestrator";
 
+import { eventsWritten } from "../src/event-log/server/record.ts";
+import { eventsDirectory, readEvents } from "../src/event-log/server/store.ts";
 import { startRefusal } from "../src/orchestrator/server/model.ts";
 import { statusOfEntries } from "../src/orchestrator/server/status.ts";
 import { endWorkspaceOrchestrators } from "../src/orchestrator/server/workspace-wide.ts";
@@ -148,6 +150,16 @@ test("an agent window not heard from starts no cooldown: once it says it waits, 
       expect(status.freeSlots).toBe(1);
     },
   );
+}, 60_000);
+
+test("the log has whose orchestrator a window opened for is", async () => {
+  await newWindowRunningAsync(orchestratorOwner("quiet", "logged"), tmp, "sleep 600", { agent: "pi" });
+  await eventsWritten();
+  const { events } = await readEvents(eventsDirectory(), {
+    matches: (event) => event.kind === "terminal.opened" && event.project === "logged",
+    limit: 10,
+  });
+  expect(events).toEqual([expect.objectContaining({ workspace: "quiet", orchestrator: true })]);
 }, 60_000);
 
 test("the orchestrator of a whole workspace, from before projects had their own, is ended; the others go on", async () => {

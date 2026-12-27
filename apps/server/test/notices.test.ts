@@ -273,6 +273,15 @@ test("a window is told of as it is now, once, and not at all when it no longer w
     ended: [{ session: "s#1", change: "A", window: "gone-well", label: "Build" }],
     projects: [
       { workspace: "work", project: "notes", windows: [window("writes", { attentionReason: "done" })] },
+      {
+        workspace: "work",
+        project: "notes",
+        orchestrator: true,
+        windows: [
+          window("picks", { attentionReason: "input" }),
+          window("idles", { attentionReason: "done" }),
+        ],
+      },
     ],
   };
   await withRuntimeConfig({ notifications: { "question.asked": "silent" } }, () => {
@@ -292,19 +301,25 @@ test("a window is told of as it is now, once, and not at all when it no longer w
           ...event("agent.done", { window: "writes", workspace: "work", project: "notes" }),
           change: undefined,
         },
+        // Its orchestrator's: told of when it asks, and not when a turn of it is done.
+        ...["picks", "idles"].map((id) => ({
+          ...event("agent.input", { window: id, workspace: "work", project: "notes", orchestrator: true }),
+          change: undefined,
+        })),
         event("change.created"),
       ],
       now,
     );
     expect(
-      told.map(({ notice: { kind, change = "", project, label, note } }) => ({
+      told.map(({ notice: { kind, change, workspace, project, orchestrator, label, note } }) => ({
         kind,
-        of: project ?? change,
+        of: change ?? [workspace, project, ...(orchestrator === true ? ["orchestrator"] : [])].join("/"),
         label,
         note,
       })),
     ).toEqual([
-      { kind: "agent.done", of: "project/work/notes", label: "writes", note: undefined },
+      { kind: "agent.input", of: "work/notes/orchestrator", label: "picks", note: undefined },
+      { kind: "agent.done", of: "work/notes", label: "writes", note: undefined },
       { kind: "script.ended", of: "A", label: "Build", note: "finished with exit code 0" },
       { kind: "script.ended", of: "A", label: "tests", note: undefined },
       { kind: "agent.input", of: "A", label: "asks", note: "May I?" },

@@ -19,7 +19,7 @@
  * where a window is opened, `./windows.ts`).
  */
 import type { PaneRole } from "@corvi/contracts/pane-role";
-import { projectOfWindowsKey, projectWindowsKey } from "@corvi/contracts/projects";
+import { projectOfWindowsKey, projectWindowsKey, type ProjectRef } from "@corvi/contracts/projects";
 
 /** A window's owner is the role its panes are given (`@corvi/contracts/pane-role`), so a new role
  * is a compile error here and wherever an owner is switched on. */
@@ -91,12 +91,12 @@ export const ownerOfKey = (key: OwnerKey): TerminalOwner => {
 /** The owner, as an event of its terminals names it. */
 export const eventOwner = (
   owner: TerminalOwner,
-): { readonly change: string } | { readonly workspace: string; readonly project?: string } => {
+): { readonly change: string } | (ProjectRef & { readonly orchestrator?: boolean }) => {
   switch (owner.role) {
     case "change":
       return { change: owner.changeId };
     case "orchestrator":
-      return { workspace: owner.workspace };
+      return { workspace: owner.workspace, project: owner.project, orchestrator: true };
     case "project":
       return { workspace: owner.workspace, project: owner.project };
     default:

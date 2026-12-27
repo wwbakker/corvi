@@ -10,14 +10,17 @@ import { useRecentRepositories } from "../workspace/client/RecentRepositories.ts
 import { ReposField } from "../workspace/client/ReposField.tsx";
 import { addRepository, removeRepository } from "../workspace/client/selections.ts";
 
-/** Mounted while it is open: every opening starts empty. Escape and Cancel close it unsaved. */
+/** Mounted while it is open: every opening starts afresh. Escape and Cancel close it unsaved. */
 export function NewProjectDialog({
   workspace,
+  repositories = [],
   onCreated,
   onClose,
 }: {
   /** The workspace id on the server that hosts it. */
   readonly workspace?: string;
+  /** The repositories it starts with, by their paths. */
+  readonly repositories?: readonly string[];
   readonly onCreated: (project: ProjectDetailDto) => void;
   readonly onClose: () => void;
 }): JSX.Element {
@@ -35,7 +38,9 @@ export function NewProjectDialog({
     [opener],
   );
   const [title, setTitle] = useState("");
-  const [repos, setRepos] = useState<Selection[]>([]);
+  const [repos, setRepos] = useState<Selection[]>(() =>
+    repositories.reduce<Selection[]>((all, path) => addRepository(all, path), []),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

@@ -8,7 +8,13 @@ import type { EventNameDto } from "@corvi/contracts/events";
 import { projectWindowsKey } from "@corvi/contracts/projects";
 import { isAttentionEdge, wantsYou, type WantsYou } from "../terminals/server/attention.ts";
 import { endedRunNotice, windowNotice } from "../event-log/server/window-notices.ts";
-import { allWindows, endedRuns, projectWindows, type PresentedWindow } from "../terminals/server/index.ts";
+import {
+  allWindows,
+  endedRuns,
+  orchestratorWindows,
+  projectWindows,
+  type PresentedWindow,
+} from "../terminals/server/index.ts";
 import { workspaceOf } from "../workspace/server/index.ts";
 
 /**
@@ -130,6 +136,7 @@ const windowsNews = (state: Attention): Stream.Stream<News> =>
       if (!Exit.isSuccess(read)) return []; // no host yet, or a read being written as we look
       const windows = read.value;
       const projects = yield* Effect.orElseSucceed(projectWindows(), () => []);
+      const orchestrators = yield* Effect.orElseSucceed(orchestratorWindows(), () => []);
       const news: News[] = [];
       if (isNews(JSON.stringify([windows, projects]))) news.push({ event: "windows" });
       const seen = new Set<string>();
@@ -150,11 +157,12 @@ const windowsNews = (state: Attention): Stream.Stream<News> =>
           if (notice !== undefined) news.push({ event: "notify", notice });
         }
       }
-      for (const project of projects) {
+      for (const project of [...projects, ...orchestrators]) {
         for (const window of project.windows) {
+          // A window's id is its own whichever of the two it is of.
           const wants = edgeOf(projectWindowsKey(project.workspace, project.project), window);
           const notice =
-            wants === undefined ? undefined : windowNotice({ project }, project.workspace, window, wants);
+            wants === undefined ? undefined : windowNotice(project, project.workspace, window, wants);
           if (notice !== undefined) news.push({ event: "notify", notice });
         }
       }

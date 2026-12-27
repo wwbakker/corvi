@@ -270,16 +270,17 @@ export const allWindowsAsync = async (): Promise<Record<string, PresentedWindow[
   return result;
 };
 
-/** The windows of one project's agent. */
+/** The windows of one project, or of its orchestrator. */
 export type ProjectWindows = {
   readonly workspace: string;
   readonly project: string;
+  readonly orchestrator?: true;
   readonly windows: readonly PresentedWindow[];
 };
 
-/** Every project's windows, for the projects that have any: from the registry, and from the live
- * sessions in case it was lost. */
-export const projectWindowsAsync = async (): Promise<readonly ProjectWindows[]> => {
+/** The windows of every project, or of every orchestrator, that has any: from the registry, and from the
+ * live sessions in case it was lost. */
+const windowsOfEvery = async (role: "project" | "orchestrator"): Promise<readonly ProjectWindows[]> => {
   const sessions = hostRunning() ? await (await hostClient()).list() : [];
   const keys = new Set([
     ...registryOwners(),
@@ -288,12 +289,18 @@ export const projectWindowsAsync = async (): Promise<readonly ProjectWindows[]> 
   const found: ProjectWindows[] = [];
   for (const key of keys) {
     const owner = ownerOfKey(key);
-    if (owner.role !== "project") continue;
+    if (owner.role !== role) continue;
     const windows = await listWindowsAsync(owner);
-    if (windows.length > 0) found.push({ workspace: owner.workspace, project: owner.project, windows });
+    if (windows.length === 0) continue;
+    const { workspace, project } = owner;
+    found.push({ workspace, project, ...(role === "orchestrator" ? { orchestrator: true } : {}), windows });
   }
   return found;
 };
+
+export const projectWindowsAsync = (): Promise<readonly ProjectWindows[]> => windowsOfEvery("project");
+export const orchestratorWindowsAsync = (): Promise<readonly ProjectWindows[]> =>
+  windowsOfEvery("orchestrator");
 
 export type RecordExtra = Pick<WindowRecord, "command" | "label" | "keepOpen" | "notify" | "harness">;
 

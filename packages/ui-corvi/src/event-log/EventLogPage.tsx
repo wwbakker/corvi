@@ -1,6 +1,6 @@
 /** The Events page: what happened in the selected workspace, newest first, as its server recorded
- * it. It follows the log while it is open. An event opens the terminal window it is about, or its
- * change once that window is gone. */
+ * it. It follows the log while it is open. An event opens the terminal window it is about, or once that
+ * window is gone the change, the project or the orchestrator it was of. */
 import { type JSX, useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -12,7 +12,6 @@ import {
   type LoggedEventDto,
 } from "@corvi/contracts/event-log";
 
-import { projectOfWindowsKey, projectWindowsKey } from "@corvi/contracts/projects";
 import { gateFailureOf } from "../app-root/sources/sourceOwner.ts";
 import {
   changeKey,
@@ -20,6 +19,7 @@ import {
   useWorkspaceClient,
   useWorkspaceSource,
 } from "../app-root/sources/sources.ts";
+import { nameOf, whoseOf, windowsKey, type Whose } from "../app-root/whose.ts";
 import { PageChrome } from "../app-root/ui/PageChrome.tsx";
 import type { TerminalWindow } from "../domain/terminal.ts";
 import { byDay, timeOfDay, withNewest, withOlder } from "./model.ts";
@@ -30,11 +30,10 @@ export type EventLogPageProps = {
   readonly workspace?: string;
   /** Every change's terminal windows, by `changeKey`: which windows can still be opened. */
   readonly windows: Readonly<Record<string, readonly TerminalWindow[]>>;
-  readonly onOpenChange: (source: string, changeId: string) => void;
-  /** Open the project an event is about, by its workspace on its own server. */
-  readonly onOpenProject: (source: string, workspace: string, project: string) => void;
-  /** Open a window, by the change or the project (its windows key) it is of. */
-  readonly onOpenWindow: (source: string, owner: string, windowId: string) => void;
+  /** Open the change, the project or the orchestrator an event is about. */
+  readonly onOpen: (source: string, whose: Whose) => void;
+  /** Open the window it is about. */
+  readonly onOpenWindow: (source: string, whose: Whose, windowId: string) => void;
   /** Open the settings that say which events notify. */
   readonly onNotificationSettings: () => void;
 };
@@ -42,16 +41,10 @@ export type EventLogPageProps = {
 const groupLabel = (group: EventGroup): string =>
   EVENT_GROUPS.find((one) => one.id === group)?.label ?? group;
 
-/** Whose event it is, as its windows are listed: a change's id, or a project's key. */
-const ownerOf = ({ change, project, workspace }: LoggedEventDto): string | undefined =>
-  change ??
-  (project === undefined || workspace === undefined ? undefined : projectWindowsKey(workspace, project));
-
 export function EventLogPage({
   workspace,
   windows,
-  onOpenChange,
-  onOpenProject,
+  onOpen,
   onOpenWindow,
   onNotificationSettings,
 }: EventLogPageProps): JSX.Element {
@@ -128,12 +121,10 @@ export function EventLogPage({
       .finally(() => setLoadingOlder(false));
   };
 
-  const open = (event: LoggedEventDto, owner: string): void => {
-    const live = windows[changeKey(source, owner)]?.some((window) => window.id === event.window);
-    const project = projectOfWindowsKey(owner);
-    if (event.window !== undefined && live === true) onOpenWindow(source, owner, event.window);
-    else if (project === undefined) onOpenChange(source, owner);
-    else onOpenProject(source, project.workspace, project.project);
+  const open = (event: LoggedEventDto, whose: Whose): void => {
+    const live = windows[changeKey(source, windowsKey(whose))]?.some((window) => window.id === event.window);
+    if (event.window !== undefined && live === true) onOpenWindow(source, whose, event.window);
+    else onOpen(source, whose);
   };
 
   const filtered = group !== "" || change !== "";
@@ -183,7 +174,7 @@ export function EventLogPage({
           <ol className="event-log-list">
             {events.map((event) => {
               const { label, group: of } = EVENT_KIND_INFO[event.kind];
-              const about = ownerOf(event);
+              const about = whoseOf(event);
               const row = (
                 <>
                   <time dateTime={event.at}>{timeOfDay(event.at)}</time>
@@ -194,7 +185,7 @@ export function EventLogPage({
                     <span className="event-log-title">{event.title}</span>
                     {event.detail !== undefined && <span className="event-log-detail">{event.detail}</span>}
                   </span>
-                  <span className="event-log-change">{event.change ?? event.project}</span>
+                  <span className="event-log-change">{about === undefined ? undefined : nameOf(about)}</span>
                 </>
               );
               return (

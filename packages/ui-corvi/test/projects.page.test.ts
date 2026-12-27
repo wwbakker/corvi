@@ -402,7 +402,8 @@ test.skipIf(!usable)("a click on a project's notice opens the window it is about
       level: "toast",
       label: "notes shell",
       note: "All written down.",
-      project: "project/default/search",
+      workspace: "default",
+      project: "search",
       window: "@p1",
       sound: false,
     }),
@@ -412,6 +413,77 @@ test.skipIf(!usable)("a click on a project's notice opens the window it is about
   expect(await toast.textContent()).toContain("search");
   await toast.click();
   await page.waitForURL("**/projects/default/search/terminals");
+});
+
+test.skipIf(!usable)(
+  "an orchestrator's question leads to its view, from a toast and from the log",
+  async () => {
+    const projects = withProject();
+    const about = { workspace: "default", project: "search", orchestrator: true, window: "@o1" };
+    const page = await open("/events", {
+      answers: {
+        "/api/event-log": {
+          events: [
+            { id: "1", kind: "agent.input", title: "pi asks", at: "2026-12-19T10:00:00.000Z", ...about },
+          ],
+        },
+      },
+      handle: projects.handle,
+    });
+    await page.locator("button.event-log-row", { hasText: "pi asks" }).click();
+    await page.waitForURL("**/projects/default/search/orchestrator");
+    const orchestrator = page.getByRole("region", { name: "Feedback orchestrator" });
+    await orchestrator.waitFor({ timeout: budget(5_000) });
+
+    const ask = (note: string): void =>
+      fake().push(
+        "notify",
+        JSON.stringify({ kind: "agent.input", level: "toast", label: "pi", note, sound: false, ...about }),
+      );
+    await page.bringToFront();
+    ask("Seen already.");
+    await page.getByLabel("Project views").getByRole("button", { name: "Overview" }).click();
+    await page.waitForURL("**/projects/default/search");
+    const toast = page.locator(".toast");
+    expect(await toast.count()).toBe(0);
+    ask("Which first?");
+    await toast.waitFor({ timeout: budget(5_000) });
+    expect(await toast.textContent()).toContain("Which first?");
+    await toast.click();
+    await page.waitForURL("**/projects/default/search/orchestrator");
+    await orchestrator.waitFor({ timeout: budget(5_000) });
+  },
+);
+
+test.skipIf(!usable)("a project never shows under the name of the one before it", async () => {
+  const projects = withProject();
+  projects.add("docs", { title: "The docs" });
+  let answer = (): void => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  const page = await open("/projects/default/search", {
+    handle: both(async ({ method, path }) => {
+      if (method === "GET" && path === "/api/projects/docs") await held;
+      return undefined;
+    }, projects.handle),
+  });
+  await until(async () => page.title(), "Search", budget(10_000), 50);
+  await page.evaluate(() => {
+    const titles: string[] = [];
+    Object.assign(window, { titles });
+    new MutationObserver(() => titles.push(document.title)).observe(document.querySelector("title")!, {
+      childList: true,
+    });
+  });
+  await page.locator(".sidebar button.entry", { hasText: "Projects" }).click();
+  await page.locator("button.project-row", { hasText: "The docs" }).click();
+  await until(async () => page.title(), "docs", budget(5_000), 50);
+  answer();
+  await until(async () => page.title(), "The docs", budget(5_000), 50);
+  expect(await page.evaluate(() => (window as unknown as { titles: string[] }).titles)).toEqual([
+    "Corvi",
+    "docs",
+    "The docs",
+  ]);
 });
 
 test.skipIf(!usable)(

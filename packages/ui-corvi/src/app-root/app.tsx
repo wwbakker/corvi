@@ -21,7 +21,6 @@ import {
 import { inWorkspace, listedPages, usePages, useWorkspaces } from "../workspace/client/workspaces.ts";
 import { Wizard } from "../wizard/index.ts";
 import { applyPatch, EMPTY_DRAFT, projectPatch, type Draft, type DraftPatch } from "../wizard/draft.ts";
-import { projectOfWindowsKey } from "@corvi/contracts/projects";
 import { ChangeView } from "../change-page/client/ChangeView.tsx";
 import { PageHost } from "../integrations/client.tsx";
 import { SettingsPage } from "../settings/client/SettingsPage.tsx";
@@ -60,6 +59,7 @@ import {
   workspaceHere,
 } from "../projects/model.ts";
 import { NewFeedbackDialog } from "../feedback/NewFeedbackDialog.tsx";
+import { whoseOfKey, windowsKey, type Whose } from "./whose.ts";
 import { EventLogPage } from "../event-log/EventLogPage.tsx";
 import { QuestionsPage } from "../questions/QuestionsPage.tsx";
 import { useOpenQuestions } from "../questions/useOpenQuestions.ts";
@@ -346,14 +346,15 @@ function App(): JSX.Element {
   // A change's page is a frame, and a project's is: its terminal and the panel beside it fill what
   // the chrome leaves, so the page gives up the padding a normal page has.
   const framed = view.name === "change" || view.name === "project";
-  // Whose terminals that page shows: the source, and the key its windows are listed under.
+  // Whose terminals that page shows: the source, who, and the key its windows are listed under.
   const terminalSource = view.name === "project" ? (projectPlace?.source ?? "") : selectedSource;
-  const terminalOwner =
-    view.name === "project"
-      ? projectPlace === undefined
-        ? null
-        : windowsKeyOf(projectPlace, view.id)
-      : selected;
+  const terminalWhose: Whose | undefined =
+    view.name === "change"
+      ? { role: "change", change: view.id }
+      : view.name === "project" && projectPlace !== undefined
+        ? { role: "project", workspace: projectPlace.workspace, project: view.id }
+        : undefined;
+  const terminalOwner = terminalWhose === undefined ? null : windowsKey(terminalWhose);
   // Whether that page's terminal is on screen — alone or beside a view, not under one that
   // takes the whole page. The page reports it; until it does, nothing is assumed seen.
   const [terminalShown, setTerminalShown] = useState(false);
@@ -466,22 +467,20 @@ function App(): JSX.Element {
   // the notice carries: the index it had when the notification was made may belong to another
   // window by the time it is clicked, and it may have gone altogether, which the server answers
   // rather than the page guessing at a position. A notice about a window that closed names none.
-  const openWindow = (source: string, change: string, windowId: string): void => {
-    // An event of no change (Corvi started): raising the window was all there was to do.
-    if (change === "") return;
-    const project = projectOfWindowsKey(change);
-    setView(
-      project === undefined
-        ? { name: "change", source, id: change, page: "terminals" }
-        : {
-            name: "project",
-            workspace: workspaceHere({ source, workspace: project.workspace }),
-            id: project.project,
-            page: "terminals",
-          },
-    );
-    if (windowId === "") return;
-    pickWindow(source, change, windowId);
+  const openWindow = (source: string, whose: Whose | undefined, windowId: string): void => {
+    // An event of nobody's (Corvi started): raising the window was all there was to do.
+    if (whose === undefined) return;
+    if (whose.role === "change") setView({ name: "change", source, id: whose.change, page: "terminals" });
+    else
+      setView({
+        name: "project",
+        workspace: workspaceHere({ source, workspace: whose.workspace }),
+        id: whose.project,
+        page: whose.role === "orchestrator" ? "orchestrator" : "terminals",
+      });
+    // The orchestrator's page shows the one window it has.
+    if (windowId === "" || whose.role === "orchestrator") return;
+    pickWindow(source, windowsKey(whose), windowId);
   };
   const openWindowRef = useRef(openWindow);
   openWindowRef.current = openWindow;
@@ -489,8 +488,8 @@ function App(): JSX.Element {
     // The contract the host calls after a notification is clicked; the wrapper keeps the
     // registered function from going stale as the view changes. A real browser has no host, and
     // nothing to register.
-    hostOf()?.onOpenWindow((change, windowId, source) =>
-      openWindowRef.current(source ?? "", change, windowId),
+    hostOf()?.onOpenWindow((key, windowId, source) =>
+      openWindowRef.current(source ?? "", whoseOfKey(key), windowId),
     );
   }, []);
 
@@ -540,8 +539,15 @@ function App(): JSX.Element {
   // the task switcher read it. The page draws no title of its own — its first row is the
   // change's — so this is the one place the window says what it is showing. index.html's title
   // is what it says on the pages that are about no change.
-  const [projectTitle, setProjectTitle] = useState("");
-  const viewTitle = view.name === "project" ? projectTitle : (change?.title ?? change?.branch ?? "");
+  // With the project it is of: the next one shows nothing of it while its own is read.
+  const [projectTitle, setProjectTitle] = useState({ of: "", title: "" });
+  const projectShown = changeKey(terminalSource, terminalOwner ?? "");
+  const viewTitle =
+    view.name === "project"
+      ? projectTitle.of === projectShown
+        ? projectTitle.title
+        : view.id
+      : (change?.title ?? change?.branch ?? "");
   useEffect(() => {
     document.title = viewTitle === "" ? "Corvi" : viewTitle;
   }, [viewTitle]);
@@ -682,10 +688,13 @@ function App(): JSX.Element {
         <MenuIcon title="Navigation" />
       </button>
       <Notifier
-        change={terminalOwner}
-        source={terminalSource}
-        terminalShown={framed && terminalShown}
-        windows={ownWindows ?? []}
+        onScreen={{
+          source: terminalSource,
+          whose: terminalWhose,
+          terminalShown: framed && terminalShown,
+          windows: ownWindows ?? [],
+          orchestratorShown: view.name === "project" && view.page === "orchestrator",
+        }}
         onOpen={openWindow}
       />
       <UpdateNotice
@@ -879,7 +888,7 @@ function App(): JSX.Element {
                   setView({ name: "change", source, id, page: lastViewOf(changeKey(source, id)) });
                 }}
                 onNewChange={(repositories) => newChangeIn(view.workspace, view.id, repositories)}
-                onTitle={setProjectTitle}
+                onTitle={(title) => setProjectTitle({ of: projectShown, title })}
               />
             </SourceContext.Provider>
           )}
@@ -927,9 +936,14 @@ function App(): JSX.Element {
                 key={`${pageSource}\u0000${pageAvailability.generation}\u0000${pageWorkspace ?? ""}\u0000events`}
                 workspace={pageWorkspace}
                 windows={terminals.windows}
-                onOpenChange={(source, id) => setView({ name: "change", source, id, page: "plan" })}
-                onOpenProject={(source, of, project) =>
-                  openProject(workspaceHere({ source, workspace: of }), project)
+                onOpen={(source, whose) =>
+                  whose.role === "change"
+                    ? setView({ name: "change", source, id: whose.change, page: "plan" })
+                    : openProject(
+                        workspaceHere({ source, workspace: whose.workspace }),
+                        whose.project,
+                        whose.role === "orchestrator" ? "orchestrator" : undefined,
+                      )
                 }
                 onOpenWindow={openWindow}
                 onNotificationSettings={() => setView({ name: "settings", section: "notifications" })}

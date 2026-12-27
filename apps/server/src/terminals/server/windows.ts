@@ -59,6 +59,7 @@ import {
   isKeptOpen,
   liveFor,
   listWindowsAsync,
+  orchestratorWindowsAsync,
   projectWindowsAsync,
   endedRunsAsync,
   ENDED_RUN_METADATA,
@@ -849,6 +850,10 @@ export const allWindows = (): Effect.Effect<Record<string, PresentedWindow[]>, C
 /** The windows of the projects' agents. A host that cannot be read fails, as `listWindows` does. */
 export const projectWindows = (): Effect.Effect<readonly ProjectWindows[], CommandFailure> =>
   Effect.tryPromise({ try: () => projectWindowsAsync(), catch: asFailure });
+
+/** The windows of the projects' orchestrators, each with one. */
+export const orchestratorWindows = (): Effect.Effect<readonly ProjectWindows[], CommandFailure> =>
+  Effect.tryPromise({ try: () => orchestratorWindowsAsync(), catch: asFailure });
 
 export const newWindow = (
   owner: TerminalOwner,

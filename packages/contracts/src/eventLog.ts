@@ -125,6 +125,8 @@ export const LoggedEventSchema = Schema.Struct({
   change: Schema.optional(Schema.String),
   /** The project of that workspace it is about. */
   project: Schema.optional(Schema.String),
+  /** It is about that project's orchestrator. */
+  orchestrator: Schema.optional(Schema.Boolean),
   /** The terminal window it is about. It may be gone by now. */
   window: Schema.optional(Schema.String),
   /** The sentence a person reads, written when it happened: it still reads once what it names is
@@ -154,8 +156,11 @@ export const NoticeSchema = Schema.Struct({
   level: Schema.optional(NotificationLevelSchema),
   /** Absent for an event of no change. With no project either, there is nothing to open. */
   change: Schema.optional(Schema.String),
-  /** The project it is about, by its windows' key (`projectWindowsKey`). */
+  /** The project it is about, and its workspace on the server that says it: as in a logged event. */
+  workspace: Schema.optional(Schema.String),
   project: Schema.optional(Schema.String),
+  /** It is about that project's orchestrator. */
+  orchestrator: Schema.optional(Schema.Boolean),
   /** The window's backing session id, stable across reordering. */
   window: Schema.optional(Schema.String),
   /** What the window is called, or the event's sentence. */

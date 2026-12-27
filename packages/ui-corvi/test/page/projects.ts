@@ -28,6 +28,8 @@ export type FakeProjects = {
   /** A file's text as it stands now, or undefined when it is not there. */
   readonly text: (id: string, file: string) => string | undefined;
   readonly write: (id: string, file: string, text: string) => void;
+  /** Whether a project that is not archived has the repository. */
+  readonly covers: (repository: string) => boolean;
   /** Open a window in the project, as an agent would. */
   readonly openWindow: (id: string, label: string) => void;
   /** Changes of the status the orchestrator's view reads. */
@@ -215,6 +217,8 @@ export const fakeProjects = (): FakeProjects => {
       writeRecord(id, { title: id, repositories: [], archived: false, ...record }, about),
     text: (id, file) => files.text(place(id), file),
     write: (id, file, text) => files.write(place(id), file, text),
+    covers: (repository) =>
+      [...projects.values()].some((one) => !one.archived && one.repositories.includes(repository)),
     openWindow: (id, label) => void openWindow(id, label),
     status: (fields) => {
       status = { ...status, ...fields };

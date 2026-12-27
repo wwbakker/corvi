@@ -13,6 +13,7 @@ import {
   useWorkspaceClient,
   useWorkspaceSource,
 } from "../app-root/sources/sources.ts";
+import type { Whose } from "../app-root/whose.ts";
 import { PageChrome } from "../app-root/ui/PageChrome.tsx";
 import type { TerminalWindow } from "../domain/terminal.ts";
 import type { Workspace } from "../workspace/client/workspaces.ts";
@@ -52,7 +53,7 @@ export function ProjectsPage({
   readonly windows: Readonly<Record<string, readonly TerminalWindow[]>>;
   /** Open a project, by its workspace's id on this page. */
   readonly onOpen: (workspace: string, id: string, page?: string) => void;
-  readonly onOpenWindow: (source: string, windowsKey: string, windowId: string) => void;
+  readonly onOpenWindow: (source: string, whose: Whose, windowId: string) => void;
 }): JSX.Element {
   const client = useWorkspaceClient();
   const source = useWorkspaceSource();
@@ -122,7 +123,13 @@ export function ProjectsPage({
             <Activity
               windows={windows[changeKey(source, key)] ?? []}
               viewing={false}
-              onOpen={(windowId) => onOpenWindow(source, key, windowId)}
+              onOpen={(windowId) =>
+                onOpenWindow(
+                  source,
+                  { role: "project", workspace: place.workspace, project: project.id },
+                  windowId,
+                )
+              }
             />
             {orchestrator?.running === true && (
               <span

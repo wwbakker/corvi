@@ -19,6 +19,25 @@ export type ProjectState = {
 
 const isConflict = (cause: unknown): boolean => cause instanceof ClientError && cause.status === 409;
 
+/** Edit a project as it is now. */
+export const editProject = async (
+  client: CorviClient,
+  { workspace, project: id }: { readonly workspace?: string | undefined; readonly project: string },
+  edit: ProjectEdit,
+): Promise<ProjectDetailDto> => {
+  const target = workspace === undefined ? undefined : { workspace };
+  const attempt = async (): Promise<ProjectDetailDto> => {
+    const now = await client.projects.get(id, target);
+    return client.projects.update(id, { revision: now.revision, ...edit(now) }, target);
+  };
+  // `PROJECT.md` may be saved between the two (its text is typed on the project's page): once more, on
+  // the file as that left it.
+  return attempt().catch((cause: unknown) => {
+    if (isConflict(cause)) return attempt();
+    throw cause;
+  });
+};
+
 export const useProject = ({
   client,
   source,
@@ -54,16 +73,7 @@ export const useProject = ({
   useSourceEvents(source, PROJECT_EVENTS, reload);
 
   const update = async (edit: ProjectEdit): Promise<ProjectDetailDto> => {
-    const attempt = async (): Promise<ProjectDetailDto> => {
-      const now = await client.projects.get(id, { workspace });
-      return client.projects.update(id, { revision: now.revision, ...edit(now) }, { workspace });
-    };
-    // `PROJECT.md` may be saved between the two (its text is typed on the same page): once more, on
-    // the file as that left it.
-    const written = await attempt().catch((cause: unknown) => {
-      if (isConflict(cause)) return attempt();
-      throw cause;
-    });
+    const written = await editProject(client, { workspace, project: id }, edit);
     seq.current += 1;
     setProject(written);
     return written;

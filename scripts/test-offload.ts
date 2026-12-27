@@ -12,7 +12,8 @@
  * What a part printed is in `.offload/test/<part>.log`, and what a failed browser test saw in
  * `.offload/<job>/test-artifacts/`: the log names the job. The last line is the result
  * (`scripts/test-offload.ts: passed`, or `FAILED: <parts>`), and so is the exit code: 0 or 1, or 127
- * where there is no `offload`.
+ * where there is no `offload`. A part whose machine was lost says nothing about the tests: it is named
+ * apart, as `no result: <parts>`.
  *
  * It imports only Bun and `node:` modules: this checkout needs no `node_modules`.
  */
@@ -65,9 +66,36 @@ export const withoutPassed = (output: string): string =>
     .filter((line) => !line.startsWith("(pass) "))
     .join("\n");
 
+/** How a part ended. */
+export type Outcome = "passed" | "failed" | "no result";
+
+/** The test runner always ends with its own result: without one, the job ended before the tests did. */
+export const outcomeOf = (code: number, output: string): Outcome => {
+  if (code === 0) return "passed";
+  return /^scripts\/test-run\.ts: FAILED/m.test(output) ? "failed" : "no result";
+};
+
+/** The last line: every part passed, or which failed and which have no result. */
+export const resultOf = (
+  outcomes: readonly { readonly name: string; readonly outcome: Outcome }[],
+): string => {
+  const named = (outcome: Outcome): string =>
+    outcomes
+      .filter((part) => part.outcome === outcome)
+      .map((part) => part.name)
+      .join(", ");
+  const parts = [
+    ...(named("failed") === "" ? [] : [`FAILED: ${named("failed")}`]),
+    ...(named("no result") === "" ? [] : [`no result: ${named("no result")}`]),
+  ];
+  return parts.length === 0 ? "passed" : parts.join("; ");
+};
+
+const lastLine = (output: string): string => output.trimEnd().split("\n").at(-1) ?? "";
+
 const seconds = (since: number): string => `${Math.round((performance.now() - since) / 1000)} s`;
 
-const runPart = async (part: TestPart, stopping: AbortSignal): Promise<boolean> => {
+const runPart = async (part: TestPart, stopping: AbortSignal): Promise<Outcome> => {
   const start = performance.now();
   const job = Bun.spawn([...offloadCommand(part)], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   // `offload` stops the job when it is interrupted, wherever that runs.
@@ -80,11 +108,15 @@ const runPart = async (part: TestPart, stopping: AbortSignal): Promise<boolean> 
   ]);
   const log = join(RESULTS, `${part.name}.log`);
   writeFileSync(log, `${stdout}${stderr}`);
-  if (code !== 0) console.log(withoutPassed(`${stdout}${stderr}`));
-  console.log(
-    `${part.name}: ${code === 0 ? "passed" : `FAILED (exit ${code})`} in ${seconds(start)}, ${log}`,
-  );
-  return code === 0;
+  const outcome = outcomeOf(code, `${stdout}\n${stderr}`);
+  if (outcome === "failed") console.log(withoutPassed(`${stdout}${stderr}`));
+  const said = {
+    passed: "passed",
+    failed: `FAILED (exit ${code})`,
+    "no result": `no result (exit ${code}: ${lastLine(stderr) || lastLine(stdout)})`,
+  }[outcome];
+  console.log(`${part.name}: ${said} in ${seconds(start)}, ${log}`);
+  return outcome;
 };
 
 const main = async (): Promise<number> => {
@@ -96,11 +128,11 @@ const main = async (): Promise<number> => {
   const stopping = new AbortController();
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => stopping.abort());
   const start = performance.now();
-  const passed = await Promise.all(TEST_PARTS.map((part) => runPart(part, stopping.signal)));
-  const failed = TEST_PARTS.filter((_, index) => !passed[index]).map((part) => part.name);
-  const result = failed.length === 0 ? "passed" : `FAILED: ${failed.join(", ")}`;
-  console.log(`scripts/test-offload.ts: ${result} (${seconds(start)})`);
-  return failed.length === 0 ? 0 : 1;
+  const outcomes = await Promise.all(
+    TEST_PARTS.map(async (part) => ({ name: part.name, outcome: await runPart(part, stopping.signal) })),
+  );
+  console.log(`scripts/test-offload.ts: ${resultOf(outcomes)} (${seconds(start)})`);
+  return outcomes.every(({ outcome }) => outcome === "passed") ? 0 : 1;
 };
 
 if (import.meta.main) process.exit(await main());

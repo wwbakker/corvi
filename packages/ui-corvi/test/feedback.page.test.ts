@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ChangeWireDto } from "@corvi/contracts/api";
+import { PROJECT_FILE } from "@corvi/contracts/projects";
 import { budget, until } from "@corvi/test-support/wait";
 import { change, changePage } from "./page/answers.ts";
 import { usePageHarness } from "./page/harness.ts";
@@ -388,6 +389,53 @@ test.skipIf(!usable)("a marked entry no project covers says so, until one does",
   fake().push("projects");
   await mark.waitFor({ state: "detached", timeout: budget(5_000) });
 });
+
+test.skipIf(!usable)(
+  "an entry no project covers is put in one, or in a new one, from where it says so",
+  async () => {
+    const api = feedbackApi();
+    api.editElsewhere({ pickup: { workflow: WORKFLOW.key } });
+    const projects = fakeProjects();
+    projects.add("search", { title: "Search", repositories: ["/repos/search"] });
+    // What the server works out from the projects' lists.
+    const cover = (): void =>
+      api.setOverview({ uncovered: projects.covers("/repos/demo") ? [] : [FEEDBACK.id] });
+    cover();
+    const page = await open("/feedback", {
+      handle: async (request) => {
+        const answered = (await api.handle(request)) ?? (await projects.handle(request));
+        if (request.method !== "GET" && request.path.startsWith("/api/projects")) {
+          cover();
+          fake().push("projects");
+        }
+        return answered;
+      },
+    });
+    await page.locator(".feedback-row", { hasText: FEEDBACK.description }).click();
+    const mark = page.locator(".feedback-uncovered-tag");
+    const add = page.getByRole("button", { name: "Add to a project…" });
+    await add.click();
+    const dialog = page.getByRole("dialog", { name: "Add to a project" });
+    await dialog.getByRole("combobox").selectOption("search");
+    await dialog.getByText("It gets demo.").waitFor({ timeout: budget(5_000) });
+    await dialog.getByRole("button", { name: /^Add/ }).click();
+    await mark.waitFor({ state: "detached", timeout: budget(5_000) });
+    await add.waitFor({ state: "detached", timeout: budget(5_000) });
+    expect(projects.text("search", PROJECT_FILE)).toContain("- /repos/search\n  - /repos/demo");
+
+    // The project loses it again, and a new one starts with it.
+    projects.add("search", { title: "Search", repositories: ["/repos/search"] });
+    cover();
+    fake().push("projects");
+    await add.click();
+    await dialog.getByRole("button", { name: "New project…" }).click();
+    const making = page.getByRole("dialog", { name: "New project" });
+    await making.getByLabel("Title").fill("Demo things");
+    await making.getByRole("button", { name: /Create project/ }).click();
+    await mark.waitFor({ state: "detached", timeout: budget(5_000) });
+    expect(projects.text("demo-things", PROJECT_FILE)).toContain("- /repos/demo");
+  },
+);
 
 /** Two entries that report the same thing, and what the page asked of them. */
 const twoEntriesApi = (): {

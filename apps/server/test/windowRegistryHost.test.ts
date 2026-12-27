@@ -606,7 +606,7 @@ test("closing a window ends every pane in it and leaves the others; closing it a
       !(await (await hostClient()).list()).some(
         (session) => session.alive && (session.id === window.id || session.id === pane),
       ),
-    15_000,
+    budget(15_000),
   );
   await closeWindowAsync(changeOwner(changeId), window.id);
   expect((await listWindowsAsync(changeOwner(changeId))).map((entry) => entry.id)).toContain(other.id);
@@ -708,7 +708,7 @@ test("keeps a window whose other panes exit while a split is in flight", async (
   await waitFor(
     "the window's first pane to exit",
     async () => (await (await hostClient()).list()).some((entry) => entry.id === window.id && !entry.alive),
-    15_000,
+    budget(15_000),
   );
   await listWindowsAsync(changeOwner(changeId));
   const record = registry.records(keyOf(changeId)).find((entry) => entry.id === window.id)!;

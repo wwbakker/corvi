@@ -6,7 +6,13 @@ import type { LoggedEventDto, NoticeDto } from "@corvi/contracts/event-log";
 
 import type { MissedNotice } from "../../capabilities/bus.ts";
 import { wantsYou } from "../../terminals/server/attention.ts";
-import { allWindows, endedRuns, projectWindows, type PresentedWindow } from "../../terminals/server/index.ts";
+import {
+  allWindows,
+  endedRuns,
+  orchestratorWindows,
+  projectWindows,
+  type PresentedWindow,
+} from "../../terminals/server/index.ts";
 import type { EndedRun, ProjectWindows } from "../../terminals/server/window-reads.ts";
 import { toldByWindows } from "./notify.ts";
 import { eventsWritten, noticeOfEvent } from "./record.ts";
@@ -17,7 +23,7 @@ import { endedRunNotice, windowNotice } from "./window-notices.ts";
 const NEWS_FOR_MS = 60 * 60 * 1000;
 const MOST = 20;
 
-/** The windows as they are now, by change, and those of the projects. */
+/** The windows as they are now, by change, and those of the projects and their orchestrators. */
 export type WindowsNow = {
   readonly windows: Readonly<Record<string, readonly PresentedWindow[]>>;
   readonly ended: readonly EndedRun[];
@@ -31,13 +37,16 @@ const noticeNow = (event: LoggedEventDto, now: WindowsNow): NoticeDto | undefine
   const { change, window: id } = event;
   if (change === undefined) {
     const project = now.projects.find(
-      (one) => one.project === event.project && one.workspace === event.workspace,
+      (one) =>
+        one.project === event.project &&
+        one.workspace === event.workspace &&
+        (one.orchestrator === true) === (event.orchestrator === true),
     );
     const window = project?.windows.find((one) => one.id === id);
     const wants = window === undefined ? "no" : wantsYou(window);
     return project === undefined || window === undefined || wants === "no"
       ? undefined
-      : windowNotice({ project }, event.workspace, window, wants);
+      : windowNotice(project, event.workspace, window, wants);
   }
   const window = now.windows[change]?.find((one) => one.id === id);
   if (window !== undefined) {
@@ -57,8 +66,9 @@ export const noticesFor = (events: readonly LoggedEventDto[], now: WindowsNow): 
   return events
     .flatMap((event) => {
       if (toldByWindows(event.kind)) {
-        const owner = event.change ?? `${event.workspace ?? ""}/${event.project ?? ""}`;
-        const window = `${owner}\n${event.window ?? ""}`;
+        const { change, workspace, project, orchestrator } = event;
+        const owner = change ?? [workspace, project, orchestrator === true];
+        const window = JSON.stringify([owner, event.window]);
         if (told.has(window)) return [];
         told.add(window);
       }
@@ -84,5 +94,6 @@ export const missedNotices = (since: Date): Effect.Effect<readonly MissedNotice[
     const windows = yield* Effect.orElseSucceed(allWindows(), () => ({}));
     const ended = yield* Effect.orElseSucceed(endedRuns(), () => []);
     const projects = yield* Effect.orElseSucceed(projectWindows(), () => []);
-    return noticesFor(events, { windows, ended, projects });
+    const orchestrators = yield* Effect.orElseSucceed(orchestratorWindows(), () => []);
+    return noticesFor(events, { windows, ended, projects: [...projects, ...orchestrators] });
   });

@@ -17,6 +17,7 @@ export {
   listWindows,
   allWindows,
   projectWindows,
+  orchestratorWindows,
   endedRuns,
   setupRuns,
   newWindow,

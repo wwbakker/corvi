@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { offloadCommand, shardsOf, TEST_PARTS, withoutPassed } from "../../../scripts/test-offload.ts";
+import {
+  offloadCommand,
+  outcomeOf,
+  resultOf,
+  shardsOf,
+  TEST_PARTS,
+  withoutPassed,
+} from "../../../scripts/test-offload.ts";
 import { shardProblem } from "../../../scripts/test-run.ts";
 
 /** Parts that leave files out would still pass, so what they cover is pinned here. */
@@ -28,6 +35,24 @@ test("a job runs its own part", () => {
 
 test("a failure is shown without what passed", () => {
   expect(withoutPassed("(pass) one [1ms]\nerror: no\n(fail) two\n")).toBe("error: no\n(fail) two\n");
+});
+
+test("a part whose machine was lost has no result, which is not a failed test", () => {
+  const lost = "offload: on a-machine\noffload: the connection is lost, and the job goes on\n";
+  const failed = "(fail) two\nscripts/test-run.ts: FAILED (exit 1)\n";
+  expect(outcomeOf(0, "scripts/test-run.ts: passed\n")).toBe("passed");
+  expect(outcomeOf(1, failed)).toBe("failed");
+  expect(outcomeOf(1, lost)).toBe("no result");
+
+  const outcomes = [
+    { name: "unit", outcome: "failed" },
+    { name: "e2e-1", outcome: "no result" },
+    { name: "e2e-2", outcome: "passed" },
+    { name: "e2e-3", outcome: "no result" },
+  ] as const;
+  expect(resultOf(outcomes)).toBe("FAILED: unit; no result: e2e-1, e2e-3");
+  expect(resultOf([outcomes[1]])).toBe("no result: e2e-1");
+  expect(resultOf([outcomes[2]])).toBe("passed");
 });
 
 test("the container has the versions this checkout asks for", () => {

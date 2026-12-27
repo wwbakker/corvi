@@ -342,7 +342,8 @@ the orchestrator has turned an entry into a change, its mark is fixed.
 Marked entries are picked up by the **orchestrator** of a [project](#projects): an agent in a pane of its
 own, in the project's folder. Each project can run one, on its page's **Orchestrator** view. It takes
 only the entries whose repositories are all in the project's list. An entry that no project covers is
-picked up by nobody, and is tagged **no project** in the list: add its repositories to a project. One
+picked up by nobody, and is tagged **no project** in the list: **Add to a project…** on the entry puts its
+repositories in a project, or in a new one. One
 that two projects cover goes to whichever starts it first.
 
 **Start** runs the harness profile the workspace names for it (the default user profile unless one is
@@ -368,7 +369,9 @@ tab, **Orchestrator**, has one line per project with how its orchestrator stands
 cooldown and the harness profile for this workspace
 ([settings](configuration.md#workflow-templates-and-workflow-steps)).
 
-The orchestrator does not reach into a running change: a change that waits is yours to answer. Its own
+The orchestrator does not reach into a running change: a change that waits is yours to answer. When it
+needs your input itself, it notifies you as any agent does, and a click opens its view; that a turn of it is
+done does not. Its own
 agent is not counted by [Power down when done](terminals.md#power-down-when-done); the agents it
 started are.
 

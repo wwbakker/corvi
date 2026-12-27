@@ -513,6 +513,10 @@
   margin: 0;
 }
 
+.feedback-cover {
+  align-self: flex-start;
+}
+
 .feedback-orchestrator {
   display: flex;
   flex-direction: column;

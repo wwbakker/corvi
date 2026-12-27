@@ -7,9 +7,10 @@ import { join } from "node:path";
 
 import type { TerminalScreenDto, TerminalWindowDto } from "@corvi/contracts/api";
 import type { HarnessProfileListResponseDto } from "@corvi/contracts/harness-profiles";
-import type { EventLogPageDto } from "@corvi/contracts/event-log";
+import type { EventLogPageDto, NoticeDto } from "@corvi/contracts/event-log";
 import type { ProjectDetailDto } from "@corvi/contracts/projects";
 
+import { ensureHost } from "@corvi/terminal-host/node/host-client";
 import { runSh, startTestServer, stopTestServer, testTempDir, waitFor } from "./helpers.ts";
 
 let tmp: string;
@@ -99,6 +100,74 @@ test("its windows open in its folder, split, take a name, move, and close", asyn
       const windows = await ofProject(kind);
       return order.every((window) => windows.includes(window));
     });
+}, 60_000);
+
+test("its orchestrator tells the user when it needs input, and not when a turn is done", async () => {
+  const { client } = await ensureHost({
+    socket: join(tmp, "state", "corvi", "host.sock"),
+    checkout: process.cwd(),
+    buildId: "dev",
+  });
+  const said: NoticeDto[] = [];
+  const hangUp = new AbortController();
+  const stream = fetch(`${url}/api/events`, { signal: hangUp.signal })
+    .then(async (response) => {
+      let text = "";
+      for await (const part of response.body!.pipeThrough(new TextDecoderStream())) {
+        const blocks = (text + part).split("\n\n");
+        text = blocks.pop() ?? "";
+        for (const block of blocks)
+          if (block.includes("event: notify")) said.push(JSON.parse(block.split("data: ")[1]!) as NoticeDto);
+      }
+    })
+    .catch(() => undefined);
+  try {
+    // As the orchestrator's window is, without a harness to run in it.
+    const id = "w-orchestrator";
+    await client.open(id, {
+      cwd: project.path,
+      command: ["/bin/sh"],
+      cols: 80,
+      rows: 24,
+      metadata: { change: `orchestrator/default/${project.id}`, window: id, pane: id },
+    });
+    const { incarnation } = (await client.list()).find((session) => session.id === id)!;
+    const report = async (body: object): Promise<void> => {
+      const answer = await send("POST", "/api/terminals/status", {
+        sessionId: id,
+        incarnation,
+        name: "pi",
+        ...body,
+      });
+      expect(answer.status).toBe(200);
+      // The watch looks by the clock, and nothing says that it has.
+      await Bun.sleep(2500);
+    };
+    await report({ status: "working" });
+    await report({ status: "waiting", reason: "done" });
+    await report({ status: "working" });
+    expect(said).toEqual([]);
+    await report({ status: "waiting", reason: "input" });
+    await waitFor("the notice", async () => said.length > 0);
+    expect(said).toEqual([
+      expect.objectContaining({
+        kind: "agent.input",
+        workspace: "default",
+        project: project.id,
+        orchestrator: true,
+        window: id,
+      }),
+    ]);
+    const { events } = (await (await send("GET", "/api/event-log")).json()) as EventLogPageDto;
+    expect(events.find((event) => event.kind === "agent.input")).toMatchObject({
+      project: project.id,
+      orchestrator: true,
+    });
+    await client.kill(id);
+  } finally {
+    hangUp.abort();
+    await stream;
+  }
 }, 60_000);
 
 test("a pane's socket attaches to the window it has, and nothing else", async () => {
