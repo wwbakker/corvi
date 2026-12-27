@@ -220,9 +220,13 @@ const compileJava = async (bloodJava: string): Promise<void> => {
   ]);
 };
 
-/** The key debug builds are signed with. It stays in `out`, so a rebuilt app updates an installed one. */
+/** The key debug builds are signed with. Android takes an app as an update only when the same key signed
+ * it, so every checkout on this computer uses this one, and it outlives them. */
 const debugKey = async (): Promise<string> => {
-  const key = join(out, "debug.keystore");
+  const data = process.env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share");
+  const directory = join(data, "corvi", "android");
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const key = join(directory, "debug.keystore");
   if (!existsSync(key))
     await run([
       ...["keytool", "-genkeypair", "-keystore", key, "-storepass", "android", "-alias", "debug"],

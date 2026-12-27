@@ -28,6 +28,8 @@ holds to the contracts. A new part of the API gets a sample.
 
 `bun apps/android/src/build.ts --install` builds a debug APK, puts it on the connected device and opens
 it. `blood test` in `core` tests the rules; `blood check` in `app` checks the screens.
+Every checkout signs with one key, `$XDG_DATA_HOME/corvi/android/debug.keystore` (`~/.local/share` by
+default): Android refuses an update signed with another.
 
 A debug build may also reach a server without TLS on the emulator's own computer (`10.0.2.2`).
 `bun run sandbox:server --agents working,done,input --remote` starts one, and prints the address and a pairing

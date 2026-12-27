@@ -124,6 +124,10 @@ bun install
 bun apps/android/src/build.ts --install
 ```
 
+The same command updates it later, from any checkout on this computer: they share one signing key, in
+`~/.local/share/corvi/android`. Android refuses an app signed with another key, as one built on another
+computer is: uninstall the old one first, and pair again.
+
 The phone needs Tailscale, signed in to the same tailnet. Open the app, enter the published address and a
 pairing code from the steps above, and connect. The phone then stands in the device list like any other,
 and is revoked there.
