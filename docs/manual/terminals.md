@@ -58,8 +58,8 @@ size. Agents have the same two as their `terminal` tool ([agent tools](install.m
 - `--window <id>` names the window; without it, the active one. A split window is read at its focused
   pane; `--pane <id>` reads another.
 - `--lines <n>` adds up to 1000 rows of scrollback above the screen. A full-screen program has none.
-- `corvi subagent screen <id>` reads a subagent's pane, and `corvi orchestrator screen` a
-  project's feedback orchestrator's.
+- `corvi subagent screen <id>` reads a subagent's pane, and `corvi orchestrator screen` that of a
+  project's standing agent.
 
 Reading changes nothing: nothing is typed, resized or selected, and an open terminal tab stays
 attached. A window that has ended still prints what it last showed, with when and how it ended. Corvi keeps
@@ -187,7 +187,8 @@ notification names its server. Notifications need an open page, or
 **Settings → Notifications** says, per kind of [event](interface.md#events) and per workspace, how it
 tells you: not at all, with a message inside Corvi, or with a desktop notification, silent or with
 sound. An agent that needs your input, an agent that asks a [question](interface.md#questions), an agent
-that is done and a script that ended notify with sound unless you say otherwise; every other kind is off.
+that is done and a script that ended notify with sound unless you say otherwise, a scheduled run that
+failed without one; every other kind is off.
 A remote workspace's own server decides for its events. **Play a sound** turns all sound off at once.
 
 ## Power down when done

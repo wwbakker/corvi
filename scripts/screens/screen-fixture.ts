@@ -322,7 +322,12 @@ export const makeFixture = async (fixture: Fixture, url: string): Promise<void> 
     body: JSON.stringify({ title: "The interface", repositories: [repo], about: PROJECT_ABOUT }),
   });
   if (!made.ok) throw new Error(`creating the project failed: ${made.status} ${await made.text()}`);
-  const { id: project } = (await made.json()) as { id: string };
+  const { id: project, path: projectFolder } = (await made.json()) as { id: string; path: string };
+  // Turned off: when one runs next is another day in every capture, and this one never starts anything.
+  await writeFixtureFile(
+    join(projectFolder, "update-dependencies.schedule.md"),
+    "---\ntitle: Update dependencies\ncron: 0 9 * * 1\nenabled: false\n---\nUpdate every dependency.\n",
+  );
 
   await createChange(url, {
     id: CHANGE,

@@ -76,8 +76,8 @@ test("a pane the setting reached, or that is not this change's own, is told noth
     { CORVI_CHANGE_ID: "c-2" },
     // A subagent's pane: its questions are its replies to its orchestrator.
     { CORVI_CHANGE_ID: "c-1", CORVI_SUBAGENT_ID: "reviewer" },
-    // The orchestrator's pane, and no pane at all.
-    { CORVI_ORCHESTRATOR_WORKSPACE: "w", CORVI_ORCHESTRATOR_PROJECT: "p", CORVI_CHANGE_ID: "c-1" },
+    // A project's pane, and no pane at all.
+    { CORVI_PROJECT_WORKSPACE: "w", CORVI_PROJECT_ID: "p", CORVI_CHANGE_ID: "c-1" },
     {},
   ];
   for (const env of quiet) {

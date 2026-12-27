@@ -19,12 +19,13 @@ export type ProjectTarget = {
   readonly change?: string;
 };
 
-const path = (target: ProjectTarget | undefined, id?: string): string => {
+/** The path of the workspace's projects, of one of them, or of something of that one. */
+export const projectPath = (target: ProjectTarget | undefined, id?: string, rest = ""): string => {
   const params = new URLSearchParams();
   if (target?.workspace) params.set("workspace", target.workspace);
   if (target?.change) params.set("change", target.change);
   const query = params.toString();
-  return `/projects${id === undefined ? "" : `/${encodeURIComponent(id)}`}${query ? `?${query}` : ""}`;
+  return `/projects${id === undefined ? "" : `/${encodeURIComponent(id)}${rest}`}${query ? `?${query}` : ""}`;
 };
 
 export interface ProjectsApi {
@@ -46,10 +47,10 @@ export interface ProjectsApi {
 }
 
 export const makeProjectsApi = (send: Send): ProjectsApi => ({
-  list: (target, options) => request(send, "GET", path(target), ProjectListSchema, options),
-  get: (id, target, options) => request(send, "GET", path(target, id), ProjectDetailSchema, options),
+  list: (target, options) => request(send, "GET", projectPath(target), ProjectListSchema, options),
+  get: (id, target, options) => request(send, "GET", projectPath(target, id), ProjectDetailSchema, options),
   create: (body, target, options) =>
-    request(send, "POST", path(target), ProjectDetailSchema, { ...options, body }),
+    request(send, "POST", projectPath(target), ProjectDetailSchema, { ...options, body }),
   update: (id, body, target, options) =>
-    request(send, "PATCH", path(target, id), ProjectDetailSchema, { ...options, body }),
+    request(send, "PATCH", projectPath(target, id), ProjectDetailSchema, { ...options, body }),
 });

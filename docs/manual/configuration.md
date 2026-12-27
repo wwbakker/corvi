@@ -374,20 +374,20 @@ starts on, by name (`feature`) or key (`builtin:feature`, `workspace:team/daily`
 default: a change starts
 without a workflow until you choose one.
 
-The [feedback orchestrator](interface.md#automated-pickup-and-the-orchestrator) has four settings
+The [pickup of feedback](interface.md#automated-pickup-and-the-orchestrator) has four settings
 (Settings › Ideation, global or per workspace; the Feedback page's Orchestrator tab edits the
-workspace's own). A workspace's projects each have an orchestrator, and share them:
+workspace's own). A workspace's projects share them:
 
 - `orchestratorMaxActive`: how many changes of its workspace may have an agent working at the same
-  time: the ones an orchestrator started, and the ones whose agent you started yourself. A whole number, 1 or
+  time: the ones a project's agent started, and the ones whose agent you started yourself. A whole number, 1 or
   more, 3 by default.
-- `orchestratorMaxOpen`: how many of the changes the orchestrators started may be open at once, working or waiting
+- `orchestratorMaxOpen`: how many of the changes the projects' agents started from feedback may be open at once, working or waiting
   for you. A change frees its place when it is completed or cancelled. A whole number, 1 or more; no
   limit by default.
 - `orchestratorCooldownSeconds`: how long a change keeps its slot after its agent stops working, so
   an answer you type straight away does not let another change start in between. A whole number, 0
   or more (0 frees the slot at once), 60 by default.
-- `orchestratorHarnessProfile`: the harness profile an orchestrator's own pane runs, by key
+- `orchestratorHarnessProfile`: the harness profile of a project's standing agent, by key
   (`workspace:claude-opus`).
   Empty: the default user harness profile.
 
@@ -459,7 +459,7 @@ file there, because launch discovery reads that same directory.
 on the `PATH` Corvi's panes get, looked up each time the page is opened — and turns each one on or
 off, globally and per workspace (`disabledHarnesses`). A harness that is off or not installed is
 not offered: its profiles leave the selectors (one already selected stays, marked with why its
-harness cannot run, so it can be changed), and starting a window, a subagent or the orchestrator on a
+harness cannot run, so it can be changed), and starting a window, a subagent or a project's agent on a
 harness that is off is refused, naming this setting. A shell pane always opens.
 
 When nothing names a profile, a pane runs the default harness's own profile: the workspace's copy of its
@@ -547,8 +547,8 @@ in a folder's menu makes a folder of the name you type with a starting `SKILL.md
 
 Two skills of one name in one place are both marked, and neither is given to a pane. A repository's
 skill hides the workspace's of the same name, which is marked as hidden; a repository's skill
-reaches only the changes that have that repository's checkout. The panes of a project,
-its orchestrator's too, are no change's and get the workspace's skills.
+reaches only the changes that have that repository's checkout. The panes of a project
+are no change's and get the workspace's skills.
 
 ### Importing skills
 

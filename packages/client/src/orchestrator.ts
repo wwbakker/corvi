@@ -1,4 +1,4 @@
-/** The feedback orchestrator: its status, starting a queued entry, the wait, and its own pane.
+/** The feedback orchestrator: its status, starting a queued entry, the wait, and the agent that does the work.
  *
  * Every operation names the project whose orchestrator it is about, and its workspace, by id; the server
  * that hosts the workspace answers (the local server, or a remote workspace's through its gateway prefix). */
@@ -57,21 +57,17 @@ export interface OrchestratorApi {
     of: OrchestratorOf,
     options?: RequestOptions,
   ) => Promise<OrchestratorAwaitResultDto>;
-  /** The orchestrator's own pane: whether it runs, and where its terminal attaches. */
+  /** The project's standing agent, which picks feedback up: whether it runs, and in which window. */
   readonly pane: (of: OrchestratorOf, options?: RequestOptions) => Promise<OrchestratorPaneDto>;
-  /** What the orchestrator's pane shows, as text; `lines` is how many rows above the screen to
+  /** What that agent's pane shows, as text; `lines` is how many rows above the screen to
    * include (default 0). */
   readonly screen: (
     lines: number | undefined,
     of: OrchestratorOf,
     options?: RequestOptions,
   ) => Promise<TerminalScreenDto>;
-  /** Start the orchestrator's harness; one already running is answered as it is. */
+  /** Ask it to pick up feedback, starting it when it is not running. */
   readonly startPane: (of: OrchestratorOf, options?: RequestOptions) => Promise<OrchestratorPaneDto>;
-  /** Stop the orchestrator's harness. The changes it started keep running. */
-  readonly stopPane: (of: OrchestratorOf, options?: RequestOptions) => Promise<OrchestratorPaneDto>;
-  /** Type the orchestrator's prompt into its running pane and submit it. */
-  readonly submitPrompt: (of: OrchestratorOf, options?: RequestOptions) => Promise<OrchestratorPaneDto>;
   /** The caps, the cooldown and the harness profile: the workspace's own, and in effect. */
   readonly settings: (workspace?: string, options?: RequestOptions) => Promise<OrchestratorSettingsDto>;
   /** Change the workspace's own orchestrator settings; `null` makes one inherit again. */
@@ -112,10 +108,6 @@ export const makeOrchestratorApi = (send: Send): OrchestratorApi => ({
     ),
   startPane: (of, options) =>
     request(send, "POST", `/orchestrator/pane${queryOf(of)}`, OrchestratorPaneSchema, options),
-  stopPane: (of, options) =>
-    request(send, "DELETE", `/orchestrator/pane${queryOf(of)}`, OrchestratorPaneSchema, options),
-  submitPrompt: (of, options) =>
-    request(send, "POST", `/orchestrator/pane/prompt${queryOf(of)}`, OrchestratorPaneSchema, options),
   settings: (workspace, options) =>
     request(send, "GET", `/orchestrator/settings${query(workspace)}`, OrchestratorSettingsSchema, options),
   writeSettings: (patch, workspace, options) =>

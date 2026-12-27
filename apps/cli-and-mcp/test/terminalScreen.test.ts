@@ -114,13 +114,13 @@ test("list prints each window's id, and the panes of a split one", async () => {
   expect((await run("terminal.list", {}, [])).human).toBe("no terminal windows");
 });
 
-test("a change's pane is offered the reads as tools; the orchestrator's is not", () => {
+test("a change's pane is offered the reads as tools; a project's is not", () => {
   const offered = (role: Role): string[] =>
     toolDefinitions(role).flatMap((tool) => [...tool.operations.values()].map((op) => op.name));
   const change = offered({ role: "change", changeId: "c-1" });
   expect(change).toContain("terminal.list");
   expect(change).toContain("terminal.screen");
   expect(change).toContain("subagent.screen");
-  const orchestrator = offered({ role: "orchestrator", workspace: "work", project: "p" });
-  expect(orchestrator.filter((name) => name.endsWith(".screen"))).toEqual([]);
+  const project = offered({ role: "project", workspace: "work", project: "p" });
+  expect(project.filter((name) => name.endsWith(".screen"))).toEqual([]);
 });

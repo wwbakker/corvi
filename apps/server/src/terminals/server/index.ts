@@ -10,14 +10,13 @@
  * `attachments.ts` stores the files a page drops or pastes into a terminal.
  *
  * The module knows sessions, not changes: every entry point takes the windows' owner (`./owner.ts`:
- * a change, or a project or its orchestrator) and, where a path is involved, the directory its caller
+ * a change or a project) and, where a path is involved, the directory its caller
  * computed.
  */
 export {
   listWindows,
   allWindows,
   projectWindows,
-  orchestratorWindows,
   endedRuns,
   setupRuns,
   newWindow,
@@ -43,16 +42,18 @@ export {
 } from "./windows.ts";
 export type { SetupRun } from "./window-reads.ts";
 export { inRestartGrace } from "./restart-grace.ts";
-export { changeOwner, orchestratorOwner, projectOwner, type TerminalOwner } from "./owner.ts";
+export { changeOwner, projectOwner, type TerminalOwner } from "./owner.ts";
 export { presentWindow, type PresentedWindow } from "./presenter.ts";
 export { storeAttachment } from "./attachments.ts";
 export { typeIntoSession } from "./typing.ts";
 export {
   agentOfSession,
+  agentPaneState,
   idleAtPrompt,
   livePanes,
   markState,
   onWaiting,
+  type AgentPaneState,
   type LivePane,
   type WaitingReport,
 } from "./status.ts";

@@ -28,16 +28,14 @@ type McpRegistration = {
   readonly description: string;
 };
 
-/** What the server is for in this pane: a project's feedback orchestrator, a project, or a change
+/** What the server is for in this pane: a project, or a change
  * (`corvi mcp` reads the same role). Undefined outside a Corvi pane. */
 const paneDescription = (env: Record<string, string | undefined>): string | undefined => {
   const pane = paneRoleOf(env);
   if (pane === undefined) return undefined;
   switch (pane.role) {
-    case "orchestrator":
-      return `Corvi feedback orchestrator of the project ${pane.project} of the workspace ${pane.workspace}: the pickup queue, the changes it started, and feedback`;
     case "project":
-      return `Corvi project ${pane.project} of the workspace ${pane.workspace}: its projects, changes and feedback`;
+      return `Corvi project ${pane.project} of the workspace ${pane.workspace}: its projects, changes, feedback and pickup queue`;
     case "change":
       // `harness` and `none`: this pane is not offered the `subagent` tool. The values are
       // `WorkflowSubagents` in `@corvi/contracts/change-workflow`, which pi cannot import.

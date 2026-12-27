@@ -34,7 +34,7 @@ import { watch, type News } from "../src/capabilities/watch.ts";
 import { WINDOW_TITLE_MAX } from "@corvi/contracts/terminal";
 import { TerminalSessions, terminalSessionsLayer } from "../src/change/lifecycle-layer.ts";
 import { budget, testTempDir, waitFor } from "./helpers.ts";
-import { changeOwner, orchestratorOwner, ownerKey, type OwnerKey } from "../src/terminals/server/owner.ts";
+import { changeOwner, projectOwner, ownerKey, type OwnerKey } from "../src/terminals/server/owner.ts";
 
 /**
  * The registry's I/O half, against real host windows: new windows persist in order with one
@@ -101,12 +101,12 @@ test("where a session is, named relative to its change", () => {
 });
 
 test("the file keeps owner keys under `changes`, its name from before owners existed", async () => {
-  const key = ownerKey(orchestratorOwner("REG-WS", "notes"));
+  const key = ownerKey(projectOwner("REG-WS", "notes"));
   const record: registry.WindowRecord = {
-    id: "w-reg-orchestrator",
+    id: "w-reg-project",
     kind: "host",
-    panes: ["w-reg-orchestrator"],
-    activePane: "w-reg-orchestrator",
+    panes: ["w-reg-project"],
+    activePane: "w-reg-project",
     active: true,
     activity: false,
     createdAt: new Date().toISOString(),
@@ -117,7 +117,7 @@ test("the file keeps owner keys under `changes`, its name from before owners exi
       changes?: Record<string, { id: string }[]>;
     };
     // A server from before this name change still reads what this one writes, and the other way.
-    expect(file.changes?.["orchestrator/REG-WS/notes"]?.map((one) => one.id)).toEqual([record.id]);
+    expect(file.changes?.["project/REG-WS/notes"]?.map((one) => one.id)).toEqual([record.id]);
     expect(registry.records(key)).toEqual([record]);
     expect(registry.owners()).toContain(key);
   } finally {

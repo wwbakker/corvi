@@ -28,6 +28,7 @@
     "./orchestrator": "./src/orchestrator.ts",
     "./projects": "./src/projects.ts",
     "./questions": "./src/questions.ts",
+    "./schedules": "./src/schedules.ts",
     "./shelves": "./src/shelves.ts",
     "./transcripts": "./src/transcripts.ts",
     "./errors": "./src/errors.ts",

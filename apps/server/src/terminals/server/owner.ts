@@ -1,10 +1,10 @@
 /**
  * Who a terminal window belongs to.
  *
- * A window is a change's, a project's, or a project's orchestrator's. They are told apart by role,
- * never by an absent change: a change agent's owner always names its change, the other two a workspace
- * and a project of it. What depends on the role (the pane's environment, the directory its windows are
- * described against) switches on it here and in `./window-env.ts`.
+ * A window is a change's or a project's. They are told apart by role, never by an absent change: a change
+ * agent's owner always names its change, a project's a workspace and a project of it. What depends on the
+ * role (the pane's environment, the directory its windows are described against) switches on it here and in
+ * `./window-env.ts`.
  *
  * The registry file and the terminal host know an owner only as a string, its key (`OwnerKey`). A
  * change's key is its id, so every record and host session written before owners existed still
@@ -27,32 +27,25 @@ export type TerminalOwner = PaneRole;
 
 export const changeOwner = (changeId: string): TerminalOwner => ({ role: "change", changeId });
 
-export const orchestratorOwner = (workspace: string, project: string): TerminalOwner => ({
-  role: "orchestrator",
-  workspace,
-  project,
-});
-
 export const projectOwner = (workspace: string, project: string): TerminalOwner => ({
   role: "project",
   workspace,
   project,
 });
 
-/** An owner's name in the registry file and in a host session's metadata: a change id,
- * `orchestrator/<workspace>/<project>` or `project/<workspace>/<project>`. Branded so a key is never
+/** An owner's name in the registry file and in a host session's metadata: a change id, or
+ * `project/<workspace>/<project>`. Branded so a key is never
  * mistaken for a change id. */
 export type OwnerKey = string & { readonly __brand: "OwnerKey" };
 
-const ORCHESTRATOR_KEY_PREFIX = "orchestrator/";
+/** What the keys of orchestrators' own panes began with, while they had any. */
+const FORMER_ORCHESTRATOR_PREFIX = "orchestrator/";
 
 /** The owner's key. */
 export const ownerKey = (owner: TerminalOwner): OwnerKey => {
   switch (owner.role) {
     case "change":
       return owner.changeId as OwnerKey;
-    case "orchestrator":
-      return `${ORCHESTRATOR_KEY_PREFIX}${owner.workspace}/${owner.project}` as OwnerKey;
     case "project":
       return projectWindowsKey(owner.workspace, owner.project) as OwnerKey;
     default:
@@ -73,30 +66,25 @@ export const sessionOwnerKey = (session: {
   return raw === undefined || raw === "" ? undefined : storedOwnerKey(raw);
 };
 
-/** Whether the key is of a whole workspace's orchestrator, which there were before projects. What still
- * runs under one is ended (`orchestrator/server/workspace-wide.ts`). */
-export const isWorkspaceOrchestratorKey = (key: OwnerKey): boolean =>
-  key.startsWith(ORCHESTRATOR_KEY_PREFIX) && !key.slice(ORCHESTRATOR_KEY_PREFIX.length).includes("/");
+/** Whether the key is of an orchestrator's own pane, a project's or a whole workspace's: what still runs
+ * under one is ended (`orchestrator/server/former-panes.ts`). */
+export const isFormerOrchestratorKey = (key: OwnerKey): boolean => key.startsWith(FORMER_ORCHESTRATOR_PREFIX);
 
-/** The owner a key names. A workspace's orchestrator (`isWorkspaceOrchestratorKey`) has no project. */
+/** The owner a key names. A former orchestrator's is its project, under another key than the project's own. */
 export const ownerOfKey = (key: OwnerKey): TerminalOwner => {
-  if (key.startsWith(ORCHESTRATOR_KEY_PREFIX)) {
-    const [workspace = "", project = ""] = key.slice(ORCHESTRATOR_KEY_PREFIX.length).split("/");
-    return orchestratorOwner(workspace, project);
+  if (isFormerOrchestratorKey(key)) {
+    const [workspace = "", project = ""] = key.slice(FORMER_ORCHESTRATOR_PREFIX.length).split("/");
+    return projectOwner(workspace, project);
   }
   const project = projectOfWindowsKey(key);
   return project === undefined ? changeOwner(key) : projectOwner(project.workspace, project.project);
 };
 
 /** The owner, as an event of its terminals names it. */
-export const eventOwner = (
-  owner: TerminalOwner,
-): { readonly change: string } | (ProjectRef & { readonly orchestrator?: boolean }) => {
+export const eventOwner = (owner: TerminalOwner): { readonly change: string } | ProjectRef => {
   switch (owner.role) {
     case "change":
       return { change: owner.changeId };
-    case "orchestrator":
-      return { workspace: owner.workspace, project: owner.project, orchestrator: true };
     case "project":
       return { workspace: owner.workspace, project: owner.project };
     default:
@@ -109,8 +97,6 @@ export const describeOwner = (owner: TerminalOwner): string => {
   switch (owner.role) {
     case "change":
       return `change ${owner.changeId}`;
-    case "orchestrator":
-      return `the orchestrator of the project ${owner.project} of ${owner.workspace}`;
     case "project":
       return `project ${owner.project} of ${owner.workspace}`;
     default:

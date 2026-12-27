@@ -525,8 +525,13 @@
 
 .feedback-orchestrator-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
+}
+
+.feedback-orchestrator-head > :is(.summary, button) {
+  white-space: nowrap;
 }
 
 .feedback-orchestrator-head .spacer {

@@ -178,7 +178,7 @@ export function OrchestratorSettings({
       />
       <label
         className="feedback-orchestrator-setting"
-        title="The harness profile a project's orchestrator runs. One that is running keeps its own until it is started again."
+        title="The harness profile of a project's agent that picks up feedback. One that is running keeps its own until it is started again."
       >
         <span>Harness profile</span>
         <select

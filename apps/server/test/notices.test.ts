@@ -275,11 +275,10 @@ test("a window is told of as it is now, once, and not at all when it no longer w
       { workspace: "work", project: "notes", windows: [window("writes", { attentionReason: "done" })] },
       {
         workspace: "work",
-        project: "notes",
-        orchestrator: true,
+        project: "standing",
         windows: [
-          window("picks", { attentionReason: "input" }),
-          window("idles", { attentionReason: "done" }),
+          window("picks", { attentionReason: "input", standing: "picks" }),
+          window("idles", { attentionReason: "done", standing: "idles" }),
         ],
       },
     ],
@@ -301,9 +300,9 @@ test("a window is told of as it is now, once, and not at all when it no longer w
           ...event("agent.done", { window: "writes", workspace: "work", project: "notes" }),
           change: undefined,
         },
-        // Its orchestrator's: told of when it asks, and not when a turn of it is done.
+        // A standing agent's: told of when it asks, and not when a turn of it is done.
         ...["picks", "idles"].map((id) => ({
-          ...event("agent.input", { window: id, workspace: "work", project: "notes", orchestrator: true }),
+          ...event("agent.input", { window: id, workspace: "work", project: "standing" }),
           change: undefined,
         })),
         event("change.created"),
@@ -311,14 +310,14 @@ test("a window is told of as it is now, once, and not at all when it no longer w
       now,
     );
     expect(
-      told.map(({ notice: { kind, change, workspace, project, orchestrator, label, note } }) => ({
+      told.map(({ notice: { kind, change, workspace, project, label, note } }) => ({
         kind,
-        of: change ?? [workspace, project, ...(orchestrator === true ? ["orchestrator"] : [])].join("/"),
+        of: change ?? [workspace, project].join("/"),
         label,
         note,
       })),
     ).toEqual([
-      { kind: "agent.input", of: "work/notes/orchestrator", label: "picks", note: undefined },
+      { kind: "agent.input", of: "work/standing", label: "picks", note: undefined },
       { kind: "agent.done", of: "work/notes", label: "writes", note: undefined },
       { kind: "script.ended", of: "A", label: "Build", note: "finished with exit code 0" },
       { kind: "script.ended", of: "A", label: "tests", note: undefined },
