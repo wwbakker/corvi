@@ -9,6 +9,7 @@ import { BLOOD_VERSION } from "@corvi/blood/node/blood";
 import { ensureHost, type HostClient } from "@corvi/terminal-host/node/host-client";
 import { hostBuildId } from "@corvi/terminal-host/node/host-identity";
 import { testTempDir } from "@corvi/test-support/temp";
+import { waitFor } from "@corvi/test-support/wait";
 import { withHost } from "../src/host.ts";
 import { downloadedWgpu, sandboxOf, WGPU_VERSION } from "../src/wgpu.ts";
 
@@ -99,14 +100,16 @@ test("the window's host ends with the window, and leaves no process and no folde
     client.close();
     return { pid, host, folder: dirname(socket) };
   });
-  expect([isAlive(left.pid), isAlive(left.host), existsSync(left.folder)]).toEqual([false, false, false]);
+  expect([isAlive(left.host), existsSync(left.folder)]).toEqual([false, false]);
+  // The host tells its programs to end, and is gone itself before the last one is.
+  await waitFor("the program to end", async () => !isAlive(left.pid));
 });
 
 test("a window's host that ended by itself is no failure, and its folder goes too", async () => {
   const folder = await withHost(async (socket) => {
     const { client, host } = await started(socket);
     await client.shutdown();
-    while (isAlive(host)) await Bun.sleep(20);
+    await waitFor("the host to end", async () => !isAlive(host));
     client.close();
     return dirname(socket);
   });
