@@ -300,7 +300,8 @@ test("the backpressure bound closes a page that stops draining, without an exit"
 }, 30_000);
 
 test("the backpressure grace defers the close, then allows one per grace window", async () => {
-  process.env.CORVI_BACKPRESSURE_GRACE_MS = "400";
+  // The grace is read at every chunk: first one that no slow shell outlasts, then one that has passed.
+  process.env.CORVI_BACKPRESSURE_GRACE_MS = "600000";
   try {
     const session = await openShell("SNAP-BP-GRACE", dir);
     const ws = fakeSocket(session);
@@ -320,7 +321,7 @@ test("the backpressure grace defers the close, then allows one per grace window"
     );
     expect(ws.closed()).toBe(false); // deferred: the snapshot is still draining
 
-    await Bun.sleep(500); // past the grace
+    process.env.CORVI_BACKPRESSURE_GRACE_MS = "1"; // the grace is over
     session.write("echo BP_LATE\n");
     await waitFor("the socket to close after the grace", async () => ws.closed(), budget(15_000));
     expect(ws.closeCount()).toBe(1);
