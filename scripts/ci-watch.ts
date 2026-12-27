@@ -24,13 +24,13 @@ const START_MS = 120_000;
 /** How many looks in a row may go wrong, so that a short network failure does not end the wait. */
 const MAX_ERRORS = 5;
 
-/** A workflow job, or a check that another GitHub app reports. */
+/** A workflow job, a workflow run that has no job to speak for it, or a check of another GitHub app. */
 export interface Check {
   readonly name: string;
   readonly status: string;
   readonly conclusion: string | null;
   readonly url: string;
-  /** The job's id, which its log is asked by. Not there for a check of another app. */
+  /** The job's id, which its log is asked by. Only a job has one. */
   readonly jobId?: number;
   readonly steps?: readonly {
     readonly name: string;
@@ -51,18 +51,65 @@ export interface Verdict {
 
 const GREEN = new Set(["success", "skipped", "neutral"]);
 
+const isGreen = (check: Check): boolean => check.status === "completed" && GREEN.has(check.conclusion ?? "");
+
 const failureOf = (check: Check): Failure | undefined => {
+  // Before the steps: one that may fail (`continue-on-error`) leaves its job green.
+  if (isGreen(check)) return undefined;
   const step = check.steps?.find(({ conclusion }) => conclusion === "failure" || conclusion === "timed_out");
   if (step !== undefined) return { check, reason: `step failed: ${step.name}` };
-  if (check.status !== "completed" || GREEN.has(check.conclusion ?? "")) return undefined;
+  if (check.status !== "completed") return undefined;
   return { check, reason: check.conclusion ?? "no conclusion" };
+};
+
+/** What GitHub's API says of a job, a workflow run and a check alike. */
+interface RawCheck {
+  readonly id: number;
+  readonly name: string;
+  readonly status: string;
+  readonly conclusion: string | null;
+  readonly html_url: string;
+}
+
+export type RawJob = RawCheck & Pick<Check, "steps">;
+
+export interface RawRun extends RawCheck {
+  readonly workflow_id: number;
+  readonly event: string;
+}
+
+const checkOf = ({ name, status, conclusion, html_url }: RawCheck): Check => ({
+  name,
+  status,
+  conclusion,
+  url: html_url,
+});
+
+/** Of several runs of one workflow for one event, the newest: it replaces the ones before it. */
+export const newestRuns = (runs: readonly RawRun[]): readonly RawRun[] => {
+  const newest = new Map<string, RawRun>();
+  for (const workflow of runs) {
+    const key = `${workflow.workflow_id} ${workflow.event}`;
+    if (workflow.id > (newest.get(key)?.id ?? 0)) newest.set(key, workflow);
+  }
+  return [...newest.values()];
+};
+
+/** A workflow run's jobs. The run itself is there too when they do not tell how it stands: it has none
+ * yet, or it failed without one (a workflow file that GitHub cannot read). */
+export const checksOfRun = (workflow: RawRun, jobs: readonly RawJob[]): readonly Check[] => {
+  const checks = jobs.map((job) => ({ ...checkOf(job), jobId: job.id, steps: job.steps }));
+  const itself = checkOf(workflow);
+  const untold = failureOf(itself) !== undefined && !checks.some((check) => failureOf(check) !== undefined);
+  return checks.length === 0 || untold ? [...checks, itself] : checks;
 };
 
 /** What the checks say together. One failure decides it, whatever still runs. `workflowsDone` is
  * whether every workflow run is over: a job that waits for another is not in the list yet. */
 export const verdictOf = (checks: readonly Check[], workflowsDone: boolean): Verdict => {
   const failures = checks.map(failureOf).filter((failure) => failure !== undefined);
-  const running = checks.filter(({ status }) => status !== "completed");
+  const failed = new Set(failures.map(({ check }) => check));
+  const running = checks.filter((check) => check.status !== "completed" && !failed.has(check));
   if (failures.length > 0) return { state: "failed", failures, running };
   if (checks.length === 0) return { state: "none", failures, running };
   return { state: workflowsDone && running.length === 0 ? "passed" : "running", failures, running };
@@ -72,7 +119,7 @@ export const verdictOf = (checks: readonly Check[], workflowsDone: boolean): Ver
 export const reasonsIn = (log: string): readonly string[] => {
   const text = stripVTControlCharacters(log).replaceAll("\r", "");
   const tests = failedOutright(parseTestLog(text)).map(({ file, name }) => `${file}: ${name}`);
-  if (tests.length > 0) return tests;
+  if (tests.length > 0) return [...new Set(tests)];
   return text
     .split("\n")
     .filter((line) => line.includes("##[error]"))
@@ -88,32 +135,31 @@ const run = (command: string, args: readonly string[]): string => {
   return result.stdout;
 };
 
-const api = <T>(path: string): T => JSON.parse(run("gh", ["api", `repos/{owner}/{repo}/${path}`])) as T;
-
-interface RawCheck {
-  readonly id: number;
-  readonly name: string;
-  readonly status: string;
-  readonly conclusion: string | null;
-  readonly html_url: string;
-}
+/** Every page of a list that GitHub's API answers. */
+const pages = <T>(path: string): readonly T[] =>
+  JSON.parse(run("gh", ["api", "--paginate", "--slurp", `repos/{owner}/{repo}/${path}`])) as T[];
 
 const look = (sha: string): Verdict => {
-  const runs = api<{ workflow_runs: { id: number; status: string }[] }>(
-    `actions/runs?head_sha=${sha}&per_page=100`,
-  ).workflow_runs;
-  const jobs = runs.flatMap(
-    ({ id }) =>
-      api<{ jobs: (RawCheck & Pick<Check, "steps">)[] }>(`actions/runs/${id}/jobs?per_page=100`).jobs,
+  const runs = newestRuns(
+    pages<{ workflow_runs: RawRun[] }>(`actions/runs?head_sha=${sha}&per_page=100`).flatMap(
+      (page) => page.workflow_runs,
+    ),
   );
-  const others = api<{ check_runs: (RawCheck & { app: { slug: string } })[] }>(
+  const ofRuns = runs.flatMap((workflow) =>
+    checksOfRun(
+      workflow,
+      pages<{ jobs: RawJob[] }>(`actions/runs/${workflow.id}/jobs?per_page=100`).flatMap((page) => page.jobs),
+    ),
+  );
+  const others = pages<{ check_runs: (RawCheck & { app: { slug: string } | null })[] }>(
     `commits/${sha}/check-runs?per_page=100`,
-  ).check_runs.filter(({ app }) => app.slug !== "github-actions");
-  const checks = [
-    ...jobs.map((job) => ({ ...job, url: job.html_url, jobId: job.id })),
-    ...others.map(({ name, status, conclusion, html_url }) => ({ name, status, conclusion, url: html_url })),
-  ];
-  return verdictOf(checks, runs.length > 0 && runs.every(({ status }) => status === "completed"));
+  )
+    .flatMap((page) => page.check_runs)
+    .filter(({ app }) => app?.slug !== "github-actions");
+  return verdictOf(
+    [...ofRuns, ...others.map(checkOf)],
+    runs.length > 0 && runs.every(({ status }) => status === "completed"),
+  );
 };
 
 /** A job's log, or nothing while GitHub does not have it. */
@@ -131,7 +177,8 @@ const report = async ({ failures, running }: Verdict): Promise<void> => {
   if (running.length > 0) console.log(`not waited for: ${running.map(({ name }) => name).join(", ")}`);
   const end = Date.now() + LOG_WAIT_MS;
   for (const { check } of failures) {
-    if (check.jobId === undefined) continue;
+    // A job that never started, such as one cancelled in the queue, has no steps and never gets a log.
+    if (check.jobId === undefined || !check.steps?.length) continue;
     let log = logOf(check.jobId);
     while (!log && Date.now() < end) {
       await Bun.sleep(3_000);

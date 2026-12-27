@@ -1,7 +1,14 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmod, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { reasonsIn, verdictOf, type Check } from "../../../scripts/ci-watch.ts";
+import {
+  checksOfRun,
+  newestRuns,
+  reasonsIn,
+  verdictOf,
+  type Check,
+  type RawRun,
+} from "../../../scripts/ci-watch.ts";
 import { testTempDir } from "../helpers.ts";
 
 const check = (over: Partial<Check> = {}): Check => ({
@@ -39,6 +46,66 @@ test.each(["cancelled", "timed_out", "startup_failure", "action_required"])(
   },
 );
 
+test("a failed step that its job may ignore does not fail a green job", () => {
+  const steps = [{ name: "optional", conclusion: "failure" }];
+  expect(verdictOf([check({ steps })], true).state).toBe("passed");
+});
+
+test("a job that failed at a step is not also one that is not waited for", () => {
+  const steps = [{ name: "run the tests", conclusion: "failure" }];
+  const failing = check({ status: "in_progress", conclusion: null, steps });
+  expect(verdictOf([failing, queued], false).running).toEqual([queued]);
+});
+
+const workflow = (over: Partial<RawRun> = {}): RawRun => ({
+  id: 1,
+  name: "CI",
+  status: "completed",
+  conclusion: "success",
+  html_url: "https://example.com/run",
+  workflow_id: 10,
+  event: "pull_request",
+  ...over,
+});
+const job = {
+  id: 7,
+  name: "e2e",
+  status: "completed",
+  conclusion: "success",
+  html_url: "https://example.com/7",
+};
+
+test.each(["failure", "startup_failure"])(
+  "a workflow that ended in %s without a job failed",
+  (conclusion) => {
+    const checks = [check({ name: "CodeQL" }), ...checksOfRun(workflow({ conclusion }), [])];
+    expect(verdictOf(checks, true).failures.map(({ check: failed }) => failed.name)).toEqual(["CI"]);
+  },
+);
+
+test("a failed workflow is named only when none of its jobs says why", () => {
+  const names = (conclusion: string): readonly string[] =>
+    checksOfRun(workflow({ conclusion: "failure" }), [{ ...job, conclusion }]).map(({ name }) => name);
+  expect(names("failure")).toEqual(["e2e"]);
+  expect(names("success")).toEqual(["e2e", "CI"]);
+});
+
+test("a workflow that has no jobs yet is running", () => {
+  const checks = checksOfRun(workflow({ status: "queued", conclusion: null }), []);
+  expect(verdictOf(checks, false).state).toBe("running");
+});
+
+test("a newer run of a workflow replaces the one before it, per event", () => {
+  const runs = [
+    workflow({ id: 1, conclusion: "cancelled" }),
+    workflow({ id: 3 }),
+    workflow({ id: 2, conclusion: "failure" }),
+    workflow({ id: 4, event: "push" }),
+    workflow({ id: 5, workflow_id: 11 }),
+  ];
+  expect(newestRuns(runs).map(({ id }) => id)).toEqual([3, 4, 5]);
+});
+
 test("skipped and neutral checks pass, and only when every workflow is over", () => {
   const checks = [check(), check({ conclusion: "skipped" }), check({ conclusion: "neutral" })];
   expect(verdictOf(checks, true).state).toBe("passed");
@@ -55,6 +122,7 @@ test("a log's failed tests are named, and not one that passed on a later attempt
   const log = [
     "2026-12-27T17:42:38.0Z ##[group]tests/a.test.ts:",
     "2026-12-27T17:42:38.1Z \u001b[31m(fail)\u001b[0m stays broken [8.05ms]",
+    "2026-12-27T17:42:38.1Z (fail) stays broken (attempt 2) [8.05ms]",
     "2026-12-27T17:42:38.2Z (fail) recovers [8.05ms]",
     "2026-12-27T17:42:38.3Z (pass) recovers (attempt 2) [8.05ms]",
     "2026-12-27T17:42:39.0Z ##[error]Process completed with exit code 1.",
@@ -73,9 +141,9 @@ let root = "";
 /** A `gh` that knows one workflow run, with `$RUN_STATUS` and `$JOBS`. */
 const GH = `#!/bin/sh
 case "$*" in
-  *"actions/runs?"*) echo '{"workflow_runs":[{"id":1,"status":"'"$RUN_STATUS"'"}]}' ;;
+  *"actions/runs?"*) echo '[{"workflow_runs":[]},{"workflow_runs":[{"id":1,"workflow_id":1,"event":"push","status":"'"$RUN_STATUS"'","conclusion":"success"}]}]' ;;
   *"actions/runs/1/jobs"*) echo "$JOBS" ;;
-  *"check-runs"*) echo '{"check_runs":[]}' ;;
+  *"check-runs"*) echo '[{"check_runs":[{"id":2,"name":"other","status":"completed","conclusion":"success","app":null}]}]' ;;
   *"actions/jobs/7/logs"*) printf '##[group]tests/a.test.ts:\\n(fail) stays broken [8.05ms]\\n' ;;
   "pr view 286 "*) echo 0123456789abcdef ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
@@ -102,7 +170,8 @@ const watch = async (
       ...process.env,
       PATH: `${root}:${process.env.PATH ?? ""}`,
       RUN_STATUS: runStatus,
-      JOBS: JSON.stringify({ jobs }),
+      // A page per job.
+      JOBS: JSON.stringify(jobs.map((one) => ({ jobs: [one] }))),
     },
     stdout: "pipe",
     stderr: "inherit",
@@ -117,6 +186,7 @@ test("the command ends with 1 and the failed test while a job is still queued", 
     name: "e2e",
     status: "completed",
     conclusion: "failure",
+    steps: [{ name: "run", conclusion: "success" }],
     html_url: "https://example.com/7",
   };
   const waiting = {
@@ -138,6 +208,14 @@ test("the command ends with 1 and the failed test while a job is still queued", 
       "  tests/a.test.ts: stays broken",
       "",
     ].join("\n"),
+  });
+});
+
+test("a job cancelled before it started is reported without waiting for a log", async () => {
+  const cancelled = { ...job, conclusion: "cancelled", steps: [] };
+  expect(await watch(["286"], "completed", [cancelled])).toEqual({
+    code: 1,
+    output: "CI of 01234567\nFAILED  e2e (cancelled)\n  https://example.com/7\n",
   });
 });
 
