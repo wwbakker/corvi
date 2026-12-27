@@ -30,18 +30,15 @@ import { changeOwner, ownerKey } from "../src/terminals/server/owner.ts";
  * Script and prompt delivery on host sessions. A script's run opens a host window for the command
  * and the command takes effect; this is the path `deliver.ts` uses once a change's terminals are host sessions.
  *
- * The host must run on Node, so the test points the server's host client at `node`
- * (`CORVI_HOST_RUNTIME`) and shuts it down when it is done — the host outlives a server by design,
- * but a test leaves no process behind.
+ * The test shuts the host down when it is done: it outlives a server by design, but a test leaves no
+ * process behind.
  */
 const own = await testTempDir("run-host");
 // The env this file mutates, saved so a co-located test file does not inherit it (bun runs the
 // files of a run in one process) — a config path into this file's own directory, deleted
 // afterwards, would leave later files writing into nothing.
-const restoreEnv = rememberEnv("CORVI_HOST_RUNTIME", "CORVI_CONFIG");
+const restoreEnv = rememberEnv("CORVI_CONFIG");
 process.env.CORVI_CONFIG = join(own, "config.json");
-
-process.env.CORVI_HOST_RUNTIME = "node";
 /** The change's workspace's folder (the default workspace's). */
 const workspaceDir = join(own, "workspaces", "default");
 await mkdir(join(workspaceDir, "scripts"), { recursive: true });

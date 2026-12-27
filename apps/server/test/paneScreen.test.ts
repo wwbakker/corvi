@@ -22,11 +22,9 @@ import { testTempDir, waitFor } from "./helpers.ts";
  * Which pane a screen read means: the active window, one named by its window or pane id, a
  * subagent's, live or ended, and never another owner's. Against a real host, as the panes are.
  */
-const savedRuntime = process.env.CORVI_HOST_RUNTIME;
 let dir: string;
 
 beforeAll(async () => {
-  process.env.CORVI_HOST_RUNTIME = "node";
   await closeHostClient();
   dir = await testTempDir("pane-screen");
 });
@@ -39,8 +37,6 @@ afterEach(() => {
 afterAll(async () => {
   await closeHostClient();
   await rm(dir, { recursive: true, force: true });
-  if (savedRuntime === undefined) delete process.env.CORVI_HOST_RUNTIME;
-  else process.env.CORVI_HOST_RUNTIME = savedRuntime;
 });
 
 const read = (owner: TerminalOwner, target: ScreenTarget, lines = 0): Promise<TerminalScreenDto> =>

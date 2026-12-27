@@ -5,16 +5,13 @@
  * not running and reuses the one that is, whether or not that host is the one this server would
  * have started. A host from another build or checkout is reported (`hostStatus`), not replaced:
  * replacing it would end every shell and agent inside it. Only the user's restart replaces one.
- *
- * The host must run on Node (Bun never delivers pty output). The server is Node, so the runtime is
- * the server's own `process.execPath`; `CORVI_HOST_RUNTIME` overrides it for a test that runs under
- * Bun.
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { stateDir } from "@corvi/configuration/node";
 import {
   ensureHost,
+  hostUnbuilt,
   restartHost,
   type EnsureOptions,
   type HostClient,
@@ -27,7 +24,7 @@ export type { HostClient, EnsureOptions, SessionInfo };
 
 const socketPath = (): string => join(stateDir(), "host.sock");
 
-/** The identity of the host code this server runs: a hash of the modules the host process runs.
+/** The identity of the host code this server runs: a hash of what the host is made of.
  * Cached, so a `hostClient` call on every window tick does not re-read them. */
 let buildId: string | undefined;
 const buildIdOf = (): string => {
@@ -36,7 +33,7 @@ const buildIdOf = (): string => {
     buildId = hostBuildId();
   } catch (error) {
     // The build id is provenance, never compatibility: a host whose id differs is kept and
-    // reported. So a scan that fails (a module it could not read) must not take every terminal
+    // reported. So a hash that fails (a file it could not read) must not take every terminal
     // down with it; the host is described as an unknown build instead, which reads as a notice.
     logFailure("terminal host build id", error);
     buildId = "unknown";
@@ -50,12 +47,14 @@ export const hostOptions = (): EnsureOptions => ({
   socket: socketPath(),
   checkout: process.cwd(),
   buildId: buildIdOf(),
-  ...(process.env.CORVI_HOST_RUNTIME !== undefined ? { runtime: process.env.CORVI_HOST_RUNTIME } : {}),
 });
 
 /** Whether a host already exists. A read-only caller uses this to avoid starting one: the
  * navigator's window list must not spawn a pty owner just to find nothing in it. */
 export const hostRunning = (): boolean => existsSync(socketPath());
+
+/** Why a terminal cannot start here, if it cannot. */
+export const terminalUnavailable = (): string | undefined => (hostRunning() ? undefined : hostUnbuilt());
 
 let connection: Promise<HostClient> | undefined;
 

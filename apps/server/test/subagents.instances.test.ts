@@ -86,20 +86,10 @@ const hostLauncher: SubagentLauncher = (change, record: SubagentRecord) =>
     command: ["sh", "-c", "sleep 30"],
   }).pipe(Effect.mapError((failure) => new BadRequestError({ message: failure.message })));
 
-// The env this file mutates, saved so a co-located test file does not inherit it (bun runs the
-// files of a run in one process).
-const savedHostRuntime = process.env.CORVI_HOST_RUNTIME;
-const restoreEnv = (): void => {
-  if (savedHostRuntime === undefined) delete process.env.CORVI_HOST_RUNTIME;
-  else process.env.CORVI_HOST_RUNTIME = savedHostRuntime;
-};
-
 let tmp: string;
 let change: Change;
 
 beforeAll(async () => {
-  // The host owns the pty outside Bun; the tests point the server's host client at Node.
-  process.env.CORVI_HOST_RUNTIME = "node";
   tmp = await testTempDir("subagents-instances");
   change = {
     id: "PROJ-sub",
@@ -116,7 +106,6 @@ afterAll(async () => {
   // The host is the test file's only one; shutting it down kills every subagent session it owns
   // and leaves no process behind.
   await closeHostClient();
-  restoreEnv();
   await rm(tmp, { recursive: true, force: true });
 });
 

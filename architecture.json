@@ -13,8 +13,11 @@
     "@corvi/repositories": {
       "dependsOn": ["@corvi/contracts"]
     },
-    "@corvi/terminal-host": {
+    "@corvi/blood": {
       "dependsOn": []
+    },
+    "@corvi/terminal-host": {
+      "dependsOn": ["@corvi/blood"]
     },
     "@corvi/terminals": {
       "dependsOn": ["@corvi/contracts", "@corvi/configuration", "@corvi/terminal-host"]
@@ -156,7 +159,7 @@
       }
     },
     "@corvi/android": {
-      "dependsOn": ["@corvi/contracts"],
+      "dependsOn": ["@corvi/blood", "@corvi/contracts"],
       "node": true
     },
     "@corvi/markdown": {

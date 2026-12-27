@@ -655,7 +655,8 @@ const affectedRepo = async (): Promise<{ readonly root: string; readonly base: s
   const root = await testTempDir("affected-repo");
   await Bun.write(
     join(root, "package.json"),
-    JSON.stringify({ name: "fixture", workspaces: ["packages/*"] }),
+    // The runner builds the terminal host first, and there is none here.
+    JSON.stringify({ name: "fixture", workspaces: ["packages/*"], scripts: { "build:host": "true" } }),
   );
   for (const name of ["a", "b", "c"]) {
     await Bun.write(join(root, "packages", name, "package.json"), JSON.stringify({ name: `@x/${name}` }));

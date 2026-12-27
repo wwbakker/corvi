@@ -1,0 +1,12 @@
+{
+  "name": "@corvi/blood",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./node/blood": "./src/node/blood.ts"
+  },
+  "devDependencies": {
+    "@corvi/test-support": "workspace:*"
+  }
+}

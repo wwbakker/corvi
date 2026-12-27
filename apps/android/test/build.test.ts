@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { join } from "node:path";
 
-import { idOf, inputsOf, pinnedBlood } from "../src/inputs.ts";
+import { BLOOD_VERSION } from "@corvi/blood/node/blood";
+import { idOf, inputsOf } from "../src/inputs.ts";
 import { phonesOf, refusalOf } from "../src/phones.ts";
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -52,12 +52,7 @@ test("a refused install says why, without the command", () => {
   expect(refusalOf("adb: device 'A1B2' not found")).toBeUndefined();
 });
 
-test("the build uses the Blood its workspace names, which CI installs too", async () => {
-  const android = join(import.meta.dir, "..");
-  const pinned = pinnedBlood(await Bun.file(join(android, "workspace.blood")).text());
-  expect(pinned).toMatch(/^\d+\.\d+\.\d+$/);
-  expect(await Bun.file(join(android, "../../.github/workflows/ci.yml")).text()).toContain(
-    `BLOOD_VERSION: ${pinned}\n`,
-  );
-  expect(() => pinnedBlood("Workspace {}")).toThrow("names no toolchain");
+test("the app's Blood code names the version it is built with", async () => {
+  const workspace = await Bun.file(new URL("../workspace.blood", import.meta.url)).text();
+  expect(workspace).toContain(`toolchain: "${BLOOD_VERSION}"\n`);
 });

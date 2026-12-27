@@ -1,0 +1,44 @@
+namespace terminal_host
+
+priv fn all_from(ring: Ring, offset: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let at = std.num.max(offset, ring.oldest())
+    loop {
+        let piece = ring.piece_from(at)
+        if piece.len == 0 { break }
+        out.push_bytes(piece)
+        at += piece.len
+    }
+    out.into_str_lossy()
+}
+
+test "a ring keeps the last bytes, and says where they start" {
+    let ring = Ring.with_limit(5)
+    ring.push(std.bytes.of_str("abc"))
+    assert ring.oldest() == 0 && ring.end == 3 && all_from(ring, 0) == "abc" && all_from(ring, 2) == "c"
+    ring.push(std.bytes.of_str("defg"))
+    assert ring.oldest() == 2 && ring.end == 7 && all_from(ring, 0) == "cdefg" && all_from(ring, 5) == "fg"
+    // More than it can hold at once.
+    ring.push(std.bytes.of_str("0123456789"))
+    assert ring.oldest() == 12 && ring.end == 17 && all_from(ring, 0) == "56789"
+    // At the end, and past it.
+    assert ring.piece_from(17).len == 0 && ring.piece_from(1000).len == 0
+}
+
+@tag("seeded")
+test "a ring is the end of all that was printed" (seed: u64, mut t: std.Tape) {
+    let limit = 1 + t.pick(9)
+    let ring = Ring.with_limit(limit)
+    let all = std.bytes.Bytes.new()
+    for _ in 0..t.pick(8) {
+        let printed = std.bytes.of_str(t.ascii(12))
+        ring.push(printed)
+        all.push_bytes(printed)
+        let kept = std.num.min(limit, all.len())
+        assert ring.end == all.len() && ring.oldest() == all.len() - kept
+        assert std.bytes.of_str(all_from(ring, 0)).view_of() == all.view_range(all.len() - kept, all.len())
+        let from = t.pick(all.len() + 2)
+        let start = std.num.min(std.num.max(from, ring.oldest()), all.len())
+        assert std.bytes.of_str(all_from(ring, from)).view_of() == all.view_range(start, all.len())
+    }
+}

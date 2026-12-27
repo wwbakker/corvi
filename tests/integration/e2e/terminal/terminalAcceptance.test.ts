@@ -240,12 +240,18 @@ test.skipIf(!usable)(
     const page = await openTerminal(id);
     // Readiness: the prompt is printed and the cursor sits still at it.
     await typeUntilText(page, "echo WRAP-READY", "WRAP-READY");
-    let before = await terminalCursor(page);
-    await waitFor("the cursor to rest at the prompt", async () => {
-      const last = before;
-      before = await terminalCursor(page);
-      return last.x === before.x && last.y === before.y;
-    });
+    let before = { x: -1, y: -1 };
+    await waitFor(
+      "the cursor to rest at the prompt",
+      async () => {
+        const last = before;
+        before = await terminalCursor(page);
+        return last.x === before.x && last.y === before.y;
+      },
+      budget(30_000),
+      // Between two looks: a prompt that is on its way arrives in less.
+      200,
+    );
 
     const { cols } = await terminalSize(page);
     const x0 = before.x;
@@ -501,7 +507,6 @@ test.skipIf(!usable)(
       socket: join(tmp, "state", "corvi", "host.sock"),
       checkout: process.cwd(),
       buildId: hostBuildId(),
-      runtime: "node",
     });
     const incarnation = (await client.list()).find((entry) => entry.id === live!.id)?.incarnation;
     client.close();

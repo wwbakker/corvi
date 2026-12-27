@@ -1,0 +1,86 @@
+namespace terminal_host
+
+// JSON, in and out. A value of the wrong kind reads as one that is not there.
+
+/// All of `text` as one value, or nothing when it is not JSON.
+pub fn whole(text: [u8]) -> Option<std.json.Cursor> {
+    let rest = std.json.Cursor.new(text)
+    let read = try std.json.Cursor.skip_value(mut rest)
+    if read is .Ok(_) && rest.at_end() { .Some(std.json.Cursor.new(text)) } else { .None }
+}
+
+pub fn value_in(from: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    if (try from.get_field(key)) is .Ok(.Some(value)) { .Some(value) } else { .None }
+}
+
+pub fn is_kind(value: std.json.Cursor, kind: std.json.Kind) -> bool { (try value.kind()) is .Ok(found) && found == kind }
+
+pub fn text_of(value: std.json.Cursor) -> Option<str> { if is_kind(value, .Str) { (try value.as_str()).ok() } else { .None } }
+
+pub fn text_in(from: std.json.Cursor, key: str) -> Option<str> {
+    if value_in(from, key) is .Some(value) { text_of(value) } else { .None }
+}
+
+pub fn number_in(from: std.json.Cursor, key: str) -> Option<f64> {
+    if value_in(from, key) is .Some(value) && is_kind(value, .Number) { (try value.as_f64()).ok() } else { .None }
+}
+
+/// A list of nothing but text.
+pub fn texts_in(from: std.json.Cursor, key: str) -> Option<Vec<str>> {
+    let .Some(list) = value_in(from, key) else { return .None }
+    if !is_kind(list, .Array) { return .None }
+    let texts: Vec<str> = []
+    while (try list.next_elem()) is .Ok(.Some(value)) {
+        let .Some(text) = text_of(value) else { return .None }
+        texts.push(text)
+    }
+    .Some(texts)
+}
+
+/// Names with nothing but text, in the order they stand.
+pub fn pairs_in(from: std.json.Cursor, key: str) -> Option<Vec<(str, str)>> {
+    let .Some(object) = value_in(from, key) else { return .None }
+    if !is_kind(object, .Object) { return .None }
+    let pairs: Vec<(str, str)> = []
+    while (try object.next_field()) is .Ok(.Some(field)) {
+        let .Some(name) = key_of(field) else { return .None }
+        let .Some(text) = text_of(field.value) else { return .None }
+        pairs.push((name, text))
+    }
+    .Some(pairs)
+}
+
+/// A field's name without its escapes.
+priv fn key_of(field: std.json.Field) -> Option<str> {
+    if std.bytes.find_byte_opt(field.key_raw, 0x5c) is .None { return (try std.text.from_utf8_slice(field.key_raw)).ok() }
+    let quoted = std.bytes.Bytes.with_capacity(field.key_raw.len + 2)
+    quoted.push_byte(0x22)
+    quoted.push_bytes(field.key_raw)
+    quoted.push_byte(0x22)
+    text_of(std.json.Cursor.new(quoted.view_of()))
+}
+
+/// The start of a field: its name, after a comma when something stands before it.
+pub fn put_key(mut out: std.bytes.Bytes, key: str) {
+    if out.len() > 0 && out.byte(out.len() - 1) != 0x7b { out.push_byte(0x2c) }
+    std.json.push_str(mut out, key)
+    out.push_byte(0x3a)
+}
+
+pub fn put_text(mut out: std.bytes.Bytes, key: str, text: str) {
+    put_key(mut out, key)
+    std.json.push_str(mut out, text)
+}
+
+/// Nothing at all when there is no text.
+pub fn put_some(mut out: std.bytes.Bytes, key: str, text: Option<str>) { if text is .Some(text) { put_text(mut out, key, text) } }
+
+pub fn put_number(mut out: std.bytes.Bytes, key: str, number: u64) {
+    put_key(mut out, key)
+    out.push_u64(number)
+}
+
+pub fn put_flag(mut out: std.bytes.Bytes, key: str, flag: bool) {
+    put_key(mut out, key)
+    out.push_str(if flag { "true" } else { "false" })
+}

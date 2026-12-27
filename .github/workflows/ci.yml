@@ -66,30 +66,23 @@ jobs:
     runs-on: ubuntu-latest
     # A minute or two, mostly fetching Blood's packages.
     timeout-minutes: 10
-    env:
-      # The toolchain apps/android/workspace.blood names, and what its release's SHA256SUMS.txt says.
-      BLOOD_VERSION: 0.0.25
-      BLOOD_SHA256: 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install Blood
-        run: |
-          archive="blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
-          cd "$RUNNER_TEMP"
-          curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
-          echo "$BLOOD_SHA256  $archive" | sha256sum --check
-          mkdir blood
-          tar -xzf "$archive" -C blood
-          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/blood
-          key: blood-${{ runner.os }}-${{ hashFiles('apps/android/package.lock') }}
-      - run: blood pkg fetch
+          path: |
+            ~/.cache/corvi/blood
+            ~/.cache/blood
+          key: blood-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'apps/android/package.lock') }}
+      # It needs no `bun install`: main.ts imports nothing but Node's own modules.
+      - run: bun ../../packages/blood/src/node/main.ts pkg fetch
         working-directory: apps/android
-      - run: blood check
+      - run: bun ../../../packages/blood/src/node/main.ts check
         working-directory: apps/android/app
-      - run: blood test
+      - run: bun ../../../packages/blood/src/node/main.ts test
         working-directory: apps/android/core
 
   test:
@@ -122,6 +115,14 @@ jobs:
           echo "files=$(wc -l < "$RUNNER_TEMP/selected.txt")" >> "$GITHUB_OUTPUT"
       - if: steps.select.outputs.files != '0'
         run: bun run electron:install
+      # The terminal host, and the compiler that makes it. The runner has Clang.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.select.outputs.files != '0'
+        with:
+          path: |
+            ~/.cache/corvi/blood
+            ~/.cache/blood
+          key: host-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*') }}
       - if: steps.select.outputs.files != '0'
         env:
           RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}
@@ -186,11 +187,10 @@ jobs:
         working-directory: apps/server/whisper-stream
 
   test-macos:
-    # The check node-pty's pin rests on (docs/guides/testing.md), on macOS: the server and a terminal on
-    # Electron's Node, and a terminal on Node (tests/integration/app/node-runtime.test.ts). node-pty
-    # starts a shell through a spawn helper there, whose executable bit its version is pinned for, and
-    # Linux has no such helper. It runs on every change: the test boots the whole server, so almost any
-    # change selects it. It records no timings: the shards balance by Linux's.
+    # The terminal host is another program on macOS (another poller, and another way to learn that a child
+    # ended), so all of its tests run here too, and the server and a terminal on Electron's Node
+    # (tests/integration/app/node-runtime.test.ts). It runs on every change: the last boots the whole
+    # server, so almost any change selects it. It records no timings: the shards balance by Linux's.
     # With it run fileApiCase.test.ts, renames by case alone, on a case-insensitive file system; and the
     # Claude plugin's process lookups, which read `/proc` on Linux and ask `ps` here.
     runs-on: macos-latest
@@ -209,8 +209,19 @@ jobs:
           node-version-file: .tool-versions
       - run: bun install --frozen-lockfile
       - run: bun run electron:install
+      # As in `test`.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/corvi/blood
+            ~/.cache/blood
+          key: host-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*') }}
       - run: >-
           bun scripts/test-run.ts unit
+          packages/blood/test/blood.test.ts
+          packages/terminal-host/test/build.test.ts
+          packages/terminal-host/test/host-code.test.ts
+          packages/terminal-host/test/host.test.ts
           tests/integration/app/node-runtime.test.ts
           apps/server/test/fileApiCase.test.ts
           integrations/claude/test/processes.test.ts
@@ -309,6 +320,14 @@ jobs:
       # runner image has): its Electron binary, which the runner checks for when the file is selected.
       - if: steps.select.outputs.files != '0'
         run: bun run electron:install
+      # As in `test`.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.select.outputs.files != '0'
+        with:
+          path: |
+            ~/.cache/corvi/blood
+            ~/.cache/blood
+          key: host-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*') }}
       - if: steps.select.outputs.files != '0'
         env:
           RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}
@@ -385,6 +404,14 @@ jobs:
         run: scripts/ci-chromium.sh install --with-deps chromium
       - if: steps.select.outputs.files != '0' && steps.playwright-cache.outputs.cache-hit == 'true'
         run: scripts/ci-chromium.sh install-deps chromium
+      # As in `test`.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.select.outputs.files != '0'
+        with:
+          path: |
+            ~/.cache/corvi/blood
+            ~/.cache/blood
+          key: host-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*') }}
       - if: steps.select.outputs.files != '0'
         env:
           RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}

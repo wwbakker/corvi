@@ -151,7 +151,6 @@ beforeAll(async () => {
       socket: join(tmp, "state", "corvi", "host.sock"),
       checkout: process.cwd(),
       buildId: "dev",
-      runtime: "node",
     })
   ).client;
 }, 60_000);

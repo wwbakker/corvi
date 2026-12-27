@@ -1,0 +1,251 @@
+namespace terminal_host
+
+const END: str = "\u{7}"
+const ST: str = "\u{1b}\\"
+
+priv fn status(json: str) -> str { joined([STATUS_INTRO, std.enc.base64_str(std.bytes.of_str(json), .Standard)]) }
+
+priv fn working() -> str { joined([status("{\"status\":\"working\",\"name\":\"pi\"}"), END]) }
+
+priv fn waiting() -> str { joined([status("{\"status\":\"waiting\",\"name\":\"pi\"}"), END]) }
+
+/// What came of a number of chunks.
+priv struct Heard { clean: str, held: str, said: Option<Said> }
+
+priv fn hear(chunks: Vec<str>) -> Heard {
+    let reader = StatusReader {}
+    let clean = std.bytes.Bytes.new()
+    let said: Option<Said> = .None
+    for chunk in chunks {
+        if reader.read(std.bytes.of_str(chunk), mut clean) is .Some(one) { said = .Some(one.clone()) }
+    }
+    Heard { clean: clean.into_str_lossy(), held: reader.rest().into_str_lossy(), said }
+}
+
+priv fn state_of(heard: Heard) -> Option<State> { if heard.said is .Some(.Now(status)) { .Some(status.state) } else { .None } }
+
+test "ordinary output is left alone" {
+    let heard = hear(["hello world\n"])
+    assert heard.clean == "hello world\n"
+    assert heard.held == ""
+    assert heard.said is .None
+}
+
+test "half an introducer is held, then completed" {
+    assert hear(["\u{1b}]1337;cor"]).held == "\u{1b}]1337;cor"
+    let all = working()
+    let heard = hear(["\u{1b}]1337;cor", all[10..all.len()].clone()])
+    assert heard.clean == "" && heard.held == ""
+    assert state_of(heard) == .Some(.Working)
+}
+
+test "half a payload is held, then completed" {
+    let all = joined([status("{\"status\":\"waiting\",\"message\":\"choose\"}"), END])
+    let first = hear([all[0..18].clone()])
+    assert first.said is .None && first.clean == "" && first.held.len() == 18
+    let heard = hear([all[0..18].clone(), all[18..all.len()].clone()])
+    let .Some(.Now(said)) = heard.said else { assert false; return }
+    assert said.state == .Waiting && said.message == .Some("choose")
+}
+
+test "an introducer in another one starts again" {
+    let heard = hear([joined([STATUS_INTRO, "AAA", working()])])
+    assert heard.clean == "AAA"
+    assert state_of(heard) == .Some(.Working)
+}
+
+test "an introducer without base64 is ordinary output" {
+    let heard = hear([joined([STATUS_INTRO, "#ordinary\n"])])
+    assert heard.clean == "#ordinary\n"
+    assert heard.held == "" && heard.said is .None
+}
+
+test "one that goes on and on is let go" {
+    let long = std.text.repeat("A", MAX_CARRY + 1)
+    let heard = hear([joined([STATUS_INTRO, long.clone()])])
+    assert heard.clean == long && heard.held == "" && heard.said is .None
+    // And a later one is still read.
+    let later = hear([joined([STATUS_INTRO, long.clone(), waiting()])])
+    assert later.clean == long
+    assert state_of(later) == .Some(.Waiting)
+}
+
+test "a payload that is too long is dropped, and its tail is output" {
+    let long = std.text.repeat("A", MAX_PAYLOAD + 1)
+    let heard = hear([joined([STATUS_INTRO, long.clone(), END])])
+    assert heard.said is .None
+    assert heard.clean == joined([long.clone(), END])
+}
+
+test "a string terminator ends one as well" {
+    let heard = hear([joined([status("{\"status\":\"waiting\"}"), ST])])
+    assert heard.clean == ""
+    assert state_of(heard) == .Some(.Waiting)
+}
+
+test "an image of megabytes passes through, and almost nothing of it is held" {
+    // iTerm2's inline image: OSC 1337 as well, but `File=`.
+    let image = joined(["before\u{1b}]1337;File=name=c2hvdC5wbmc=;size=3000000;inline=1:", std.text.repeat("A", 4_000_000), END, "after\n"])
+    let reader = StatusReader {}
+    let clean = std.bytes.Bytes.new()
+    let bytes = std.bytes.of_str(image)
+    let at: u64 = 0
+    let widest: u64 = 0
+    while at < bytes.len() {
+        let next = std.num.min(at + 65_536, bytes.len())
+        assert reader.read(bytes[at..next], mut clean) is .None
+        widest = std.num.max(widest, reader.carry.len())
+        at = next
+    }
+    clean.push_bytes(reader.rest().view_of())
+    assert clean.view_of() == bytes.view_of()
+    assert widest < STATUS_INTRO.len()
+}
+
+priv fn said(json: str) -> Option<Said> { said_in(std.bytes.of_str(json)) }
+
+test "a status that is unknown or no status is none" {
+    assert said("{\"status\":\"exploded\"}") is .None
+    assert said("null") is .None && said("[]") is .None && said("{\"status\":5}") is .None && said("{\"status\":") is .None
+    assert said("{\"status\":\"clear\"}") is .Some(.Cleared)
+}
+
+test "what a status says is capped, by character" {
+    let .Some(.Now(long)) = said(joined(["{\"status\":\"working\",\"name\":\"", std.text.repeat("é", 999), "\",\"message\":\"\"}"])) else { assert false; return }
+    assert long.name == .Some(std.text.repeat("é", NAME_CAP))
+    assert long.message is .None
+}
+
+test "why it waits is kept with waiting only, and an unknown reason is dropped" {
+    assert said("{\"status\":\"waiting\",\"reason\":\"input\"}") == .Some(.Now(Status { state: .Waiting, reason: .Some(.Input) }))
+    assert said("{\"status\":\"waiting\",\"reason\":\"done\"}") == .Some(.Now(Status { state: .Waiting, reason: .Some(.Done) }))
+    assert said("{\"status\":\"waiting\",\"reason\":\"bored\"}") == .Some(.Now(Status { state: .Waiting }))
+    assert said("{\"status\":\"working\",\"reason\":\"input\"}") == .Some(.Now(Status { state: .Working }))
+}
+
+priv struct Named { title: Option<str>, directory: Option<str>, held: str }
+
+priv fn name(chunks: Vec<str>) -> Named {
+    let reader = NameReader {}
+    let names = Names {}
+    for chunk in chunks { reader.read(std.bytes.of_str(chunk), mut names) }
+    let Names { title, directory } = names
+    Named { title, directory, held: std.mem.take(mut reader.carry).into_str_lossy() }
+}
+
+priv fn osc(code: str, payload: str) -> str { "$OSC_INTRO$code;$payload$END" }
+
+test "the title of a tab and of a window are read" {
+    assert name([osc("1", "/tmp")]).title == .Some("/tmp")
+    assert name([osc("2", "vim - file.ts")]).title == .Some("vim - file.ts")
+    assert name([osc("0", "pi - corvi")]).title == .Some("pi - corvi")
+    assert name([joined(["\u{1b}]1;corvi", ST])]).title == .Some("corvi")
+    // A prompt sets the window's title and then the tab's: the short one is the one to show.
+    assert name([joined([osc("2", "me@host:~/corvi"), osc("1", "corvi")])]).title == .Some("corvi")
+}
+
+test "a title in two chunks is held, also after its escape" {
+    let first = name(["\u{1b}]1;co"])
+    assert first.title is .None && first.held == "\u{1b}]1;co"
+    assert name(["\u{1b}]1;co", joined(["rvi", END])]).title == .Some("corvi")
+    assert name(["\u{1b}"]).held == "\u{1b}"
+    assert name(["\u{1b}", joined(["]1;x", END])]).title == .Some("x")
+}
+
+test "other sequences are no titles" {
+    let others = joined([osc("7", "file://host/tmp"), osc("8", ";https://example.com"), osc("10", "rgb:ffff/ffff/ffff"), osc("52", "c;AAAA"), osc("133", "A"), working(), osc("7501", "state=done:app=pi")])
+    assert name([others]).title is .None
+}
+
+test "an image of megabytes is no title, and is not held" {
+    let reader = NameReader {}
+    let names = Names {}
+    reader.read(std.bytes.of_str("\u{1b}]1337;File=inline=1:"), mut names)
+    let piece = std.bytes.of_str(std.text.repeat("A", 65_536))
+    for _ in 0..60 {
+        reader.read(piece, mut names)
+        assert reader.carry.len() <= MAX_TITLE_CARRY
+    }
+    assert names.title is .None
+}
+
+test "a title is one line, and capped" {
+    assert name([osc("1", "  one\n\ttwo  ")]).title == .Some("one two")
+    assert name([osc("1", std.text.repeat("x", TITLE_CAP + 50))]).title == .Some(std.text.repeat("x", TITLE_CAP))
+}
+
+test "an empty title leaves the last real one" {
+    assert name([joined([osc("1", "corvi"), osc("1", "")])]).title == .Some("corvi")
+}
+
+test "a malformed sequence does not take the next one with it" {
+    assert name([joined(["\u{1b}]1;bad\u{1b}X", osc("2", "good")])]).title == .Some("good")
+    assert name([joined(["\u{1b}]1;never ends", osc("2", "good")])]).title == .Some("good")
+}
+
+test "the directory a shell says it is in is read" {
+    let named = name([osc("7", "file://host/Users/me/corvi%20app")])
+    assert named.directory == .Some("/Users/me/corvi app") && named.title is .None
+    assert name([joined(["\u{1b}]7;file:///tmp", ST])]).directory == .Some("/tmp")
+    assert name(["\u{1b}]7;file://host/Us", joined(["ers/me", END])]).directory == .Some("/Users/me")
+    // As a prompt sends them.
+    let prompt = name([joined([osc("2", "me@host:~/corvi"), osc("1", "corvi"), osc("7", "file://host/Users/me/corvi")])])
+    assert prompt.directory == .Some("/Users/me/corvi") && prompt.title == .Some("corvi")
+}
+
+test "what is no path of a file is no directory" {
+    for payload in ["https://example.com/x", "file://host", "file://host/%zz", "file://host/%ff", "", "file:/"] {
+        assert name([osc("7", payload)]).directory is .None
+    }
+}
+
+test "a sequence that never ends is not held" {
+    let named = name([joined(["\u{1b}]2;", std.text.repeat("A", MAX_TITLE_CARRY + 1)])])
+    assert named.title is .None && named.held == ""
+}
+
+/// Pieces of what a program can print, whole and broken.
+priv fn printed(mut t: std.Tape) -> str {
+    let pieces = ["\u{1b}", "\u{1b}]", STATUS_INTRO, END, ST, "\\", ";", "1", "7;", "file://h/a%20", "%", "é", "\n", "eyJ", "=", working(), osc("1", "t"), osc("7", "file:///x")]
+    let text = ""
+    for _ in 0..t.pick(12) { text.push(pieces[t.pick(pieces.len())]) }
+    text
+}
+
+@tag("seeded")
+test "how output is cut in chunks changes nothing" (seed: u64, mut t: std.Tape) {
+    let text = printed(mut t)
+    let bytes = std.bytes.of_str(text)
+    let (whole_reader, whole_names, whole_clean) = (StatusReader {}, Names {}, std.bytes.Bytes.new())
+    let whole_said = whole_reader.read(bytes, mut whole_clean)
+    let whole_namer = NameReader {}
+    whole_namer.read(bytes, mut whole_names)
+    whole_clean.push_bytes(whole_reader.rest().view_of())
+
+    let (reader, namer, names, clean) = (StatusReader {}, NameReader {}, Names {}, std.bytes.Bytes.new())
+    let said: Option<Said> = .None
+    let at: u64 = 0
+    while at < bytes.len() {
+        let next = std.num.min(at + 1 + t.pick(5), bytes.len())
+        if reader.read(bytes[at..next], mut clean) is .Some(one) { said = .Some(one.clone()) }
+        namer.read(bytes[at..next], mut names)
+        at = next
+    }
+    clean.push_bytes(reader.rest().view_of())
+    assert clean.view_of() == whole_clean.view_of()
+    assert said == whole_said
+    assert names.title == whole_names.title
+    assert names.directory == whole_names.directory
+}
+
+@tag("seeded")
+test "no output is too strange" (seed: u64, mut t: std.Tape) {
+    let (reader, namer, names, clean) = (StatusReader {}, NameReader {}, Names {}, std.bytes.Bytes.new())
+    for _ in 0..t.pick(4) {
+        let chunk = std.bytes.of_str(printed(mut t))
+        chunk.push_bytes(t.bytes(12))
+        let _ = reader.read(chunk, mut clean)
+        namer.read(chunk, mut names)
+        assert reader.carry.len() <= STATUS_INTRO.len() + MAX_CARRY && namer.carry.len() <= MAX_TITLE_CARRY
+    }
+}

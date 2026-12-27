@@ -20,8 +20,8 @@ finished ones.
 ## Install
 
 Corvi runs on Apple silicon macOS and on Linux (x64 and arm64); Intel Macs are not supported. It
-needs `git`, `gh` and `az` for the integrations, and [Bun](https://bun.sh) plus Node 24+ to build
-the page. The terminal host Corvi starts needs Node, which the application already bundles.
+needs `git`, `gh` and `az` for the integrations, [Bun](https://bun.sh) plus Node 24+ to build the
+page, and Clang to build the terminal host.
 
 ```bash
 git clone https://github.com/wwbakker/corvi.git

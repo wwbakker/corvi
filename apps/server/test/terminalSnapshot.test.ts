@@ -38,7 +38,6 @@ import { changeOwner } from "../src/terminals/server/owner.ts";
 // The env this file mutates, saved so a co-located test file does not inherit it (bun runs the
 // files of a run in one process).
 const savedEnv = {
-  CORVI_HOST_RUNTIME: process.env.CORVI_HOST_RUNTIME,
   CORVI_HOST_REPLAY_BYTES: process.env.CORVI_HOST_REPLAY_BYTES,
 };
 const restoreEnv = (): void => {
@@ -47,7 +46,6 @@ const restoreEnv = (): void => {
     else process.env[key] = value;
   }
 };
-process.env.CORVI_HOST_RUNTIME = "node";
 // Keep the host's replay ring small in this file: the gap and eviction cases deliberately outrun it,
 // and the production default (4 MiB) would hide the very hole they stage.
 process.env.CORVI_HOST_REPLAY_BYTES = "131072";

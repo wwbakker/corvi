@@ -54,19 +54,29 @@ const shown = (value: unknown): string => {
   return text.length > 200 ? `${text.slice(0, 200)}…` : text;
 };
 
+const FIRST_STEP = 10;
+const LONGEST_STEP = 200;
+
 /** Read until `accept` takes a value or the budget runs out, and return the last value read. The
- * 200ms step between reads is the one timer, shared by every wait rather than repeated in each
- * test; `budgetMs` is a failure deadline, never a guess at when the fact arrives. */
+ * time between reads is the one timer, shared by every wait rather than repeated in each test: short
+ * at first, so that a fact that is nearly there costs nothing, and doubling up to 200ms, so that a long
+ * wait leaves the machine alone. A given `stepMs` is kept throughout: a wait that compares two reads
+ * needs one, since the time between them is what it tests. `budgetMs` is a failure deadline, never a
+ * guess at when the fact arrives. */
 const readUntil = async <T>(
   read: () => Promise<T>,
   accept: (value: T) => boolean,
   budgetMs: number,
-  stepMs: number,
+  stepMs: number | undefined,
 ): Promise<T> => {
   const deadline = Date.now() + budgetMs;
   let last = await read();
-  while (!accept(last) && Date.now() < deadline) {
-    await sleep(stepMs);
+  for (
+    let step = FIRST_STEP;
+    !accept(last) && Date.now() < deadline;
+    step = Math.min(step * 2, LONGEST_STEP)
+  ) {
+    await sleep(stepMs ?? step);
     last = await read();
   }
   return last;
@@ -81,7 +91,7 @@ export const until = async <T>(
   read: () => Promise<T>,
   want: T,
   budgetMs = budget(30_000),
-  stepMs = 200,
+  stepMs?: number,
 ): Promise<T> => {
   // Captured up front: after the first `await` the stack no longer reaches the caller.
   const caller = new Error().stack;
@@ -105,7 +115,7 @@ export const poll = async <T>(
   read: () => Promise<T>,
   accept: (value: T) => boolean,
   budgetMs = budget(30_000),
-  stepMs = 200,
+  stepMs?: number,
 ): Promise<T> => {
   const caller = new Error().stack;
   const last = await readUntil(read, accept, budgetMs, stepMs);
@@ -124,16 +134,17 @@ export const waitFor = async (
   what: string,
   read: () => Promise<boolean>,
   budgetMs = budget(30_000),
+  stepMs?: number,
 ): Promise<void> => {
   const caller = new Error().stack;
-  if (!(await readUntil(read, Boolean, budgetMs, 200))) {
+  if (!(await readUntil(read, Boolean, budgetMs, stepMs))) {
     throw new Error(`timed out waiting for ${what} (after ${budgetMs}ms at ${callerOf(caller)})`);
   }
 };
 
 /** Write to a stream once it has gone quiet, then wait until it has grown by `grows` more. `offset`
  * reads how far the stream has come (a terminal host's emitted byte count, which only grows); it is
- * quiet when two reads in a row agree on a figure above zero. For a command typed at a shell: wait
+ * quiet when two reads 200ms apart agree on a figure above zero. For a command typed at a shell: wait
  * for the prompt to settle, write the command, and wait past its echo and its output. The settle is
  * what makes the delta unambiguous. This waits for the stream's own counter and nothing after it: a
  * caller that then reads what a consumer made of the bytes (a screen) waits for that itself. */
@@ -153,6 +164,7 @@ export const writeOnceQuiet = async (
       return stable;
     },
     budgetMs,
+    200,
   );
   write();
   await waitFor(`the stream to grow by ${grows}`, async () => (await offset()) >= previous + grows, budgetMs);

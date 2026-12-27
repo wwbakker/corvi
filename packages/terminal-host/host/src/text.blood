@@ -1,0 +1,36 @@
+namespace terminal_host
+
+const ESC: u8 = 0x1b
+const BEL: u8 = 0x07
+
+/// The first `most` characters.
+pub fn capped(text: str, most: u64) -> str {
+    // A character is one to four bytes.
+    if text.len() <= most { return text.clone() }
+    let out = ""
+    let count: u64 = 0
+    for c in text.chars() {
+        if count == most { break }
+        std.text.push_char(mut out, c)
+        count += 1
+    }
+    out
+}
+
+/// Where a control string ends: with BEL, or with ST (`ESC \`).
+@derive(Copy)
+pub enum Ending {
+    Found { at: u64, len: u64 }
+    /// It can still come.
+    Missing
+    /// An ESC that begins something else.
+    Broken { at: u64 }
+}
+
+pub fn ending_from(bytes: [u8], from: u64) -> Ending {
+    let at = std.bytes.find_byte2(bytes, std.num.min(from, bytes.len), bytes.len, BEL, ESC)
+    if at >= bytes.len { return .Missing }
+    if bytes[at] == BEL { return .Found { at, len: 1 } }
+    if at + 1 >= bytes.len { return .Missing }
+    if bytes[at + 1] == 0x5c { .Found { at, len: 2 } } else { .Broken { at } }
+}

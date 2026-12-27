@@ -1,0 +1,105 @@
+namespace terminal_host
+
+// What a client asks: one line of JSON each. The shapes are those of `../../src/protocol.ts`.
+
+pub const PROTOCOL: u64 = 2
+
+pub struct Opening {
+    pub id: str
+    pub cwd: Option<str>
+    pub command: Option<Vec<str>>
+    pub size: pty.WinSize
+    /// All the program gets. Without it the program has the host's own.
+    pub environment: Option<Vec<(str, str)>>
+    /// The server's own, which the host only keeps.
+    pub metadata: Option<Vec<(str, str)>>
+}
+
+pub enum Ask {
+    Hello { token: Option<str> }
+    Info
+    Shutdown
+    Open(Opening)
+    Attach { id: str, since: u64 }
+    Detach { id: Option<str> }
+    /// `data` is base64.
+    Write { id: Option<str>, data: Option<str> }
+    Resize { id: Option<str>, size: Option<pty.WinSize> }
+    Kill { id: Option<str> }
+    List
+}
+
+pub struct Request {
+    /// What the client called it, also when there is no such request.
+    pub kind: str
+    /// The number the answer carries, as the client wrote it.
+    pub tag: Option<str>
+    /// Nothing when the request is unknown or malformed: it is refused, never guessed at.
+    pub ask: Option<Ask>
+}
+
+/// Read one line, or nothing when it is not JSON.
+pub fn Request.parse(line: [u8]) -> Option<Request> {
+    let .Some(said) = whole(line) else { return .None }
+    let kind = text_in(said, "type")
+    .Some(Request {
+        kind: kind.clone() ?? "unknown",
+        tag: tag_in(said),
+        ask: if kind is .Some(kind) { ask_of(kind, said) } else { .None },
+    })
+}
+
+priv fn tag_in(said: std.json.Cursor) -> Option<str> {
+    let .Some(value) = value_in(said, "requestId") else { return .None }
+    if !is_kind(value, .Number) { return .None }
+    let raw = try value.raw()
+    if raw is .Ok(raw) { (try std.text.from_utf8_slice(raw)).ok() } else { .None }
+}
+
+priv fn ask_of(kind: str, said: std.json.Cursor) -> Option<Ask> {
+    let id = text_in(said, "id")
+    match kind {
+        "hello" => .Some(.Hello { token: text_in(said, "token") })
+        "host.info" => .Some(.Info)
+        "host.shutdown" => .Some(.Shutdown)
+        "session.open" => if id is .Some(id) { opening_of(id, said) } else { .None }
+        "session.attach" => {
+            let since = number_in(said, "since") ?? 0.0
+            if id is .Some(id) { .Some(.Attach { id: id.clone(), since: since.to_u64() }) } else { .None }
+        }
+        "session.detach" => .Some(.Detach { id })
+        "session.write" => .Some(.Write { id, data: text_in(said, "data") })
+        "session.resize" => .Some(.Resize { id, size: size_in(said) })
+        "session.kill" => .Some(.Kill { id })
+        "session.list" => .Some(.List)
+        _ => .None
+    }
+}
+
+priv fn opening_of(id: str, said: std.json.Cursor) -> Option<Ask> {
+    let environment: Option<Vec<(str, str)>> = .None
+    if value_in(said, "environment") is .Some(given) {
+        // One that cannot be read is refused: the program would run with the host's own.
+        let inherits: Option<bool> = if value_in(given, "inherit") is .Some(flag) { (try flag.as_bool()).ok() } else { .None }
+        if !(inherits is .Some(false)) { return .None }
+        environment = pairs_in(given, "set")
+        if environment is .None { return .None }
+    }
+    .Some(.Open(Opening {
+        id: id.clone(),
+        cwd: text_in(said, "cwd"),
+        command: texts_in(said, "command"),
+        size: pty.WinSize.new(cells(number_in(said, "rows") ?? 24.0), cells(number_in(said, "cols") ?? 80.0)),
+        environment,
+        metadata: pairs_in(said, "metadata"),
+    }))
+}
+
+priv fn size_in(said: std.json.Cursor) -> Option<pty.WinSize> {
+    let .Some(cols) = number_in(said, "cols") else { return .None }
+    let .Some(rows) = number_in(said, "rows") else { return .None }
+    .Some(pty.WinSize.new(cells(rows), cells(cols)))
+}
+
+/// What a terminal can have.
+priv fn cells(asked: f64) -> u16 { std.num.clamp(asked, 1.0, 65535.0).to_u64().to_u16() }

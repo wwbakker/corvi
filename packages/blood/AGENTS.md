@@ -1,0 +1,22 @@
+# @corvi/blood
+
+## Owns
+
+The [Blood](https://github.com/anomalyco/blood) compiler that Corvi's Blood code is built with: its one version,
+the checksums of its downloads, finding or fetching it, and running it.
+
+- `./node/blood`: `runBlood`, and `bloodRefusal` for a computer that can have none.
+- `src/node/main.ts`: the same from a shell or CI, in the directory it is called from:
+  `bun ../../../packages/blood/src/node/main.ts test`.
+
+## Does not own
+
+The Blood code and what else its builds need: Clang (`@corvi/terminal-host`), the Android SDK (`@corvi/android`).
+
+## Invariants
+
+- It imports only `node:` modules, so CI and an image can run it before `bun install`.
+- An installed Blood of this version is used, and never changed. A download goes to `~/.cache/corvi/blood`, and only
+  when its checksum is the pinned one.
+- To move to another version: change it and the checksums in `src/node/blood.ts`, and the `toolchain` in each
+  `package.blood` and `workspace.blood` that has one. The tests of the packages with Blood code find one that was forgotten.

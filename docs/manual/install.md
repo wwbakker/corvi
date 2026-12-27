@@ -4,6 +4,8 @@
 
 - Bun for dependency installation, builds, and development commands.
 - Node 24+ for the development server and test servers.
+- Clang 16 or newer, which builds the terminal host: on macOS `xcode-select --install`, on Linux the package
+  `clang`. Its compiler, [Blood](https://github.com/anomalyco/blood), is downloaded when it is not installed.
 - Git for repositories.
 - `gh` and `az` for the GitHub and Azure DevOps integrations you use.
 - Jira needs no CLI; configure its site, account, and token in Corvi.
@@ -19,7 +21,9 @@ bun run dev
 Development serves `http://127.0.0.1:4000`. The server serves the page as it was built when
 `bun run dev` started; `bun run dev:web` rebuilds it as you edit.
 
-Supported platforms are Apple silicon macOS and Linux x64/arm64. Intel Macs are not supported.
+Supported platforms are Apple silicon Macs with macOS 15 or newer, and Linux x64/arm64 with glibc 2.27 or
+newer. An x64 processor has to be an Intel Haswell (2013), an AMD Zen (2017) or newer. Intel Macs are not
+supported.
 
 ## Desktop application
 
@@ -116,7 +120,7 @@ access as you, so revoke a lost device promptly.
 
 The Android app shows the changes in progress, lets you use their terminals, answers their agents'
 questions, makes new changes, and notifies you when an agent needs you. It is not in a store: your computer
-builds it from Corvi's source. That needs [Blood](https://github.com/anomalyco/blood), a JDK, `zip`
+builds it from Corvi's source. That needs a JDK, `zip`
 and the Android SDK with its NDK. `bun apps/android/src/build.ts --check`, in Corvi's folder, names what is missing.
 
 **The first install** goes over USB. Turn on USB debugging in the phone's developer options, connect it, and

@@ -5,7 +5,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { electronBinaryVersion, electronPackageVersion, installedElectron } from "@corvi/desktop/binary";
 import { ensureHost, type HostClient } from "@corvi/terminal-host/node/host-client";
-import { hostBuildId } from "@corvi/terminal-host/node/host-identity";
+import { hostBuildId, hostProgram } from "@corvi/terminal-host/node/host-identity";
 import { waitFor } from "@corvi/test-support/wait";
 import { checkoutsOf, commitIn, gitRepo, runSh, testRun, testTempDir, waitForUrl } from "../helpers.ts";
 
@@ -22,11 +22,9 @@ import { checkoutsOf, commitIn, gitRepo, runSh, testRun, testTempDir, waitForUrl
  * (`corvi on <url>`) rather than a guess: a random port picked here once landed on a busy one, and
  * then the test said only "connection refused".
  *
- * It also proves the terminal under that runtime: the server starts its terminal host the way the
- * app's does (`process.execPath`, `ELECTRON_RUN_AS_NODE=1`), and a shell in it spawns, prints,
- * takes a resize it can read back with `stty size`, exits with its own code, and the host shuts
- * down. node-pty is a native module pinned for its prebuilds, and a successful install says nothing
- * about whether Electron's Node can drive it; the same check runs on a host under Node beside it.
+ * It also proves the terminal from there: that server starts the terminal host, and a shell in it
+ * spawns, prints, takes a resize it can read back with `stty size`, exits with its own code, and the
+ * host shuts down.
  *
  * And it proves what Electron changes in `node:fs`: an `.asar` archive must be a file to the server,
  * not the folder Electron makes of it.
@@ -79,9 +77,6 @@ beforeAll(async () => {
     XDG_STATE_HOME: join(tmp, "state"),
     // The OS picks; the readiness line reports what it picked.
     CORVI_PORT: "0",
-    // The server's host runs on the server's runtime unless this names another; other suites set it
-    // to `node` on the shared process.env, and then the pty test below would prove nothing.
-    CORVI_HOST_RUNTIME: undefined,
     // The one variable that turns Electron's binary into the Node that runs the server, which
     // is what the app's window does (apps/desktop/src/electron/main.ts).
     ELECTRON_RUN_AS_NODE: "1",
@@ -188,8 +183,7 @@ const executableOf = (pid: number): string =>
     : execFileSync("ps", ["-ww", "-o", "comm=", "-p", String(pid)], { encoding: "utf8" }).trim();
 
 /**
- * What the testing guide asks of node-pty before its pin moves, on one host: a shell spawns and its
- * output arrives; a resize from 80x24 to 100x30 reaches the pty, read back by `stty size` inside
+ * What a terminal needs of its host: a shell spawns and its output arrives; a resize from 80x24 to 100x30 reaches the pty, read back by `stty size` inside
  * it; the exit code is the shell's; and the host shuts down. The size is printed behind a marker so
  * the echoed command line cannot match.
  */
@@ -232,7 +226,7 @@ const ptyRoundTrip = async (client: HostClient, cwd: string): Promise<void> => {
   hosts.delete(pid);
 };
 
-test("a terminal runs on Electron's Node: spawn, output, resize, exit, shutdown", async () => {
+test("the server on Electron's Node has a terminal: spawn, output, resize, exit, shutdown", async () => {
   if ("problem" in runtime) throw new Error(runtime.problem);
   // The server starts its own host, as the app's does when its first terminal opens.
   const restarted = (await fetch(`${url}api/terminals/host/restart`, { method: "POST" }).then((r) =>
@@ -241,7 +235,7 @@ test("a terminal runs on Electron's Node: spawn, output, resize, exit, shutdown"
   expect(restarted.running).toBe(true);
 
   // The host is there, so this adopts it and starts nothing. Asked for with the server's own identity
-  // (its checkout is this process's directory, and its build the host modules' hash), so an empty
+  // (its checkout is this process's directory, and its build the hash of the host's sources), so an empty
   // `stale` says it is the server's host and not another one found at the socket.
   const { client, adopted, stale } = await ensureHost({
     socket: join(tmp, "state", "corvi", "host.sock"),
@@ -252,23 +246,7 @@ test("a terminal runs on Electron's Node: spawn, output, resize, exit, shutdown"
   expect(stale).toEqual([]);
   const { pid } = await client.info();
   hosts.add(pid);
-  expect(realpathSync(executableOf(pid))).toBe(realpathSync(runtime.electron));
+  expect(realpathSync(executableOf(pid))).toBe(realpathSync(hostProgram()));
 
   await ptyRoundTrip(client, tmp);
-}, 60_000);
-
-test("a terminal runs on Node: spawn, output, resize, exit, shutdown", async () => {
-  const dir = await testTempDir("node-runtime-host");
-  try {
-    const { client } = await ensureHost({
-      socket: join(dir, "host.sock"),
-      checkout: dir,
-      buildId: "node-runtime",
-      runtime: "node",
-    });
-    hosts.add((await client.info()).pid);
-    await ptyRoundTrip(client, dir);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
 }, 60_000);

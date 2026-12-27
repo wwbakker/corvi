@@ -4,8 +4,8 @@
  * Programs in a terminal (pi's footer, prompts, file listings) print Nerd Font icons from the
  * Unicode Private Use Area, which no system font draws. Corvi serves the official symbols-only
  * Nerd Font so those icons render without the user installing anything. The font is fetched
- * rather than committed (2.6 MB of binary in git) and pinned by checksum, as `electron` and
- * `node-pty` fetch their binaries at install. The licences travel beside it: `LICENSE` covers
+ * rather than committed (2.6 MB of binary in git) and pinned by checksum, as `electron`
+ * fetches its binary at install. The licences travel beside it: `LICENSE` covers
  * the patcher, the README's table lists each icon set's own licence.
  *
  * A failed fetch only warns, so an install without network still completes: the page then renders

@@ -30,8 +30,7 @@ const startServer = async (): Promise<void> => {
 const hostSocket = (): string => join(tmp, "state", "corvi", "host.sock");
 
 const hostClient = async (): Promise<HostClient> =>
-  (await ensureHost({ socket: hostSocket(), checkout: process.cwd(), buildId: "dev", runtime: "node" }))
-    .client;
+  (await ensureHost({ socket: hostSocket(), checkout: process.cwd(), buildId: "dev" })).client;
 
 /** Open a host window through the window route and return its session id and incarnation. */
 const openWindow = async (): Promise<{ sessionId: string; incarnation: number }> => {

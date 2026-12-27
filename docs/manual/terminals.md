@@ -213,7 +213,10 @@ macOS the first power-off may ask permission for System Events; approve it, or t
 A blank terminal whose session is alive points to the connection or the rendering, not to lost shells:
 the pane's own state says which. Check the server's log and the browser console. The terminal host's
 socket is `host.sock` in the state directory (`$XDG_STATE_HOME/corvi`), with the window registry
-`terminal-windows.json` beside it.
+`terminal-windows.json` beside it. What the host itself has to say, such as why it did not start, is in
+`host.sock.log` there.
+
+`Ctrl-S` stops a program's output until `Ctrl-Q`, where a shell has not turned that off.
 
 ## New terminal
 

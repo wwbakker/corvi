@@ -1,0 +1,60 @@
+namespace terminal_host
+
+// What a pty runs in the foreground, from `ps`. The kernel keeps a terminal's foreground process group: the
+// shell's own at a prompt, the job's while one runs. `tpgid` of the pty's child says which, and `comm` names it.
+
+/// One label's worth, never a whole command line.
+const JOB_NAME_CAP: u64 = 40
+
+pub struct Jobs {
+    /// The foreground process group of the terminal a process has, by its pid.
+    priv foreground_of: Map<u64, u64> = Map.new()
+    /// A group's name: its leader's, or the first member's when the leader is gone.
+    priv name_of: Map<u64, str> = Map.new()
+}
+
+/// Read `pid pgid tpgid comm` of every process.
+pub fn Jobs.parse(listing: str) -> Jobs {
+    let jobs = Jobs {}
+    for line in std.text.split_views(listing, "\n") {
+        let rest: view str = line
+        let (pid, pgid, tpgid) = (0u64, 0u64, 0i64)
+        try {
+            pid = std.num.parse_u64(next_word(mut rest))?
+            pgid = std.num.parse_u64(next_word(mut rest))?
+            tpgid = std.num.parse_i64(next_word(mut rest))?
+        } catch {
+            std.Malformed { .. } => continue,
+            std.Overflow { .. } => continue,
+        }
+        let name = capped(base_name(rest.trim()), JOB_NAME_CAP)
+        if name.is_empty() { continue }
+        // A process without a terminal has no foreground group.
+        if tpgid > 0 { jobs.foreground_of.insert(pid, tpgid.to_u64()) }
+        if pid == pgid || !jobs.name_of.contains(pgid) { jobs.name_of.insert(pgid, name) }
+    }
+    jobs
+}
+
+/// The name of what runs in the terminal of this process.
+pub fn Jobs.job_of(jobs: Jobs, pid: u64) -> Option<str> {
+    if jobs.foreground_of.lookup(pid) is .Some(group) { jobs.name_of.lookup(group) } else { .None }
+}
+
+/// Take the first word off `rest`.
+priv fn next_word(mut rest: view str) -> view str {
+    let from: u64 = 0
+    while from < rest.len() && rest.byte(from) == 0x20 { from += 1 }
+    let to = from
+    while to < rest.len() && rest.byte(to) != 0x20 { to += 1 }
+    let word: view str = rest[from..to]
+    rest = rest[to..rest.len()]
+    word
+}
+
+/// `comm` is a name, or the path a program was started from.
+priv fn base_name(path: str) -> str {
+    let from = path.len()
+    while from > 0 && path.byte(from - 1) != 0x2f { from -= 1 }
+    path[from..path.len()].clone()
+}
