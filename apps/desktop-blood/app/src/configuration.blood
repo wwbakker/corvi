@@ -1,0 +1,217 @@
+/// The configuration files, and Settings.
+namespace corvi_desktop
+
+fn configuration_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        title_bar(mut v, p, "Configuration") { mut _v => {} }
+        sheet(mut v, p) { mut v =>
+            v.col("content", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets.xy(24.0, 16.0) }) { mut v =>
+                prose(mut v, "help", "Your scripts, prompts, subagent and harness profiles, workflow steps and templates, and design principles and decisions, as files: each workspace's own, and the ones Corvi ships (Built-in, read-only: copy one to a workspace to change it).", 13.0, p.muted)
+                v.row("browser", ui.Box { w: .Fill, h: .Fill, gap: 14.0 }) { mut v =>
+                    let st = v.style(card_style(p))
+                    v.col("tree", ui.Box { w: .Fixed(290.0), h: .Fill, gap: 6.0, style: st }) { mut v =>
+                        entry(m, mut v, p, .ConfigurationFilter, "filter", "Filter", "Filter", .Fixed(32.0))
+                        v.scroll("files", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                            v.col("inside", ui.Box { gap: 1.0 }) { mut v =>
+                                folder(m, p, "Built-in", .BuiltinFolder, mut v)
+                                folder(m, p, "Default workspace", .WorkspaceFolder, mut v)
+                            }
+                        }
+                    }
+                    file_page(m, p, mut v)
+                }
+            }
+        }
+    }
+}
+
+fn FileKind.icon(k: FileKind) -> Icon {
+    match k {
+        .Folder => .Folder, .Prompt => .Bolt, .StepFile => .Plan, .Harness => .Harness, .Subagent => .Subagents
+        .WorkflowFile => .Workflow, .Principle => .Principle, .Decision => .Decision, .Skill => .Page
+    }
+}
+
+priv fn folder(m: Model, p: Palette, name: str, flag: Flag, mut v: ui.View<Msg>) {
+    let filter = m.text(.ConfigurationFilter).trim().lower()
+    // What matches the filter shows, also in a folder that is closed.
+    let open = m.has(flag) || !filter.is_empty()
+    v.col(name, ui.Box { gap: 1.0 }) { mut v =>
+        let st = v.style(ui.Style { hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(4.0, 0.0) })
+        v.row("folder", ui.Box { h: .Fixed(26.0), gap: 7.0, align: .Center, style: st }) { mut v =>
+            v.on_click(.Flip(flag))
+            v.describe(if open { ui.EXPANDED } else { 0 }, name)
+            glyph(mut v, "fold", if open { .ChevronDown } else { .ChevronRight }, 11.0, p.muted)
+            glyph(mut v, "icon", .Folder, 13.0, p.info)
+            say(mut v, "name", name, 13.0, ui.FACE_REGULAR, p.text)
+        }
+        if open {
+            v.col("files", ui.Box { pad: ui.Insets { left: 18.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                for i in 0..CONFIGURATION.len() {
+                    if CONFIGURATION[i].inside == flag && (filter.is_empty() || CONFIGURATION[i].path.lower().contains(filter)) {
+                        file_row(mut v, p, i, CONFIGURATION[i].kind.icon(), CONFIGURATION[i].path, "", m.file == .Some(i), .OpenFile(i))
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn file_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    v.col("file", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
+        if m.file is .Some(at) {
+            let builtin = CONFIGURATION[at].inside is .BuiltinFolder
+            v.row("head", ui.Box { h: .Fixed(32.0), gap: 9.0, align: .Center }) { mut v =>
+                clipped(mut v, "name", CONFIGURATION[at].path, 14.5, ui.FACE_SEMIBOLD, p.text)
+                if builtin {
+                    button(mut v, p, "copy", "Copy to Default workspace", .Plain, .Tell("Copy to Default workspace: the mockup writes no files."))
+                } else {
+                    button(mut v, p, "save", "Save", .Primary, .Tell("Save: the mockup writes no files."))
+                    button(mut v, p, "delete", "Delete", .Plain, .Tell("Delete: the mockup keeps its files."))
+                }
+            }
+            if builtin { say(mut v, "about", "Shipped with Corvi, read-only.", 12.5, ui.FACE_REGULAR, p.muted) }
+            source(mut v, p, "text", CONFIGURATION[at].text)
+        } else {
+            say(mut v, "none", "Open a file to read it.", 13.5, ui.FACE_REGULAR, p.muted)
+        }
+    }
+}
+
+const APPEARANCE: u64 = 7
+const NOTIFICATIONS: u64 = 9
+
+/// The pages of Settings, under the group each is in.
+const PAGES: [(str, str); 14] = [
+    ("Workspace", "Contexts"), ("Workspace", "Locations"), ("Workspace", "Worktrees"), ("Workspace", "Ideation")
+    ("Workspace", "Environment"), ("Workspace", "Harness profile defaults"), ("Workspace", "Harnesses")
+    ("Appearance & Behavior", "Appearance"), ("Appearance & Behavior", "Window"), ("Appearance & Behavior", "Notifications")
+    ("Extensions", "Jira"), ("Extensions", "Azure DevOps"), ("Remote", "Remote access"), ("Remote", "Devices")
+]
+
+fn settings_screen(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
+    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        title_bar(mut v, p, "Settings") { mut v => button(mut v, p, "save", "Save", .Primary, .Tell("Save: the mockup writes no files.")) }
+        sheet(mut v, p) { mut v =>
+            v.row("content", ui.Box { w: .Fill, h: .Fill, gap: 22.0, pad: ui.Insets.xy(24.0, 18.0) }) { mut v =>
+                v.scroll("pages", ui.Box { w: .Fixed(212.0), h: .Fill }) { mut v =>
+                    v.col("inside", ui.Box { gap: 2.0 }) { mut v => settings_list(m, p, page, mut v) }
+                }
+                let line = v.style(ui.Style { bg: .Some(p.line) })
+                v.rect("line", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
+                v.scroll("settings", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.col("inside", ui.Box { gap: 14.0, max_w: 720.0 }) { mut v =>
+                        let at = if page < PAGES.len() { page } else { 0 }
+                        say(mut v, "title", "${PAGES[at].0} › ${PAGES[at].1}", 14.5, ui.FACE_SEMIBOLD, p.text)
+                        settings_page(m, p, at, mut v)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn settings_list(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
+    entry(m, mut v, p, .SettingsFilter, "filter", "Filter", "Filter", .Fixed(32.0))
+    let filter = m.text(.SettingsFilter).trim().lower()
+    let group = ""
+    for i in 0..PAGES.len() {
+        if filter.is_empty() || PAGES[i].1.lower().contains(filter) {
+            if PAGES[i].0 != group {
+                group = PAGES[i].0.clone()
+                v.spacer("above-${i}", .Fill, .Fixed(6.0))
+                say(mut v, "group-${i}", group, 12.5, ui.FACE_REGULAR, p.muted)
+            }
+            let on = i == page
+            v.row_ix(i, ui.Box { pad: ui.Insets { left: 14.0, top: 0.0, right: 6.0, bottom: 0.0, specified: true } }) { mut v =>
+                let st = v.style(ui.Style {
+                    bg: .Some(if on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(if on { p.selection } else { p.hover })
+                    radius: 5.0, pad: ui.Insets.xy(8.0, 0.0), text_trim: .Cap, ..ink(12.5, ui.FACE_REGULAR, p.text)
+                })
+                v.button_box("open", PAGES[i].1, .Fill, .Fixed(26.0), st, .Go(.Settings { page: i }))
+            }
+        }
+    }
+}
+
+priv fn settings_page(m: Model, p: Palette, page: u64, mut v: ui.View<Msg>) {
+    match page {
+        0 => for i in 0..WORKSPACES.len() {
+            v.col_ix(i, ui.Box {}) { mut v =>
+                card(mut v, p, "context") { mut v => fact(mut v, p, "one", WORKSPACES[i], "its own locations, harnesses and extensions", if i == 0 { "default" } else { "" }) }
+            }
+        }
+        1 => {
+            location(p, "changes", "Changes root", "~/changes", "One directory per change: its worktrees and its change.json.", mut v)
+            location(p, "archive", "Archive root", "~/changes/archive", "Where completed changes are moved, so the changes root holds the work in flight.", mut v)
+            location(p, "repositories", "Repositories directory", "~/code", "Where the repository browser opens. It can walk anywhere on the machine from there.", mut v)
+        }
+        2 => {
+            prose(mut v, "help", "A change gets a worktree of each of its repositories, on its own branch.", 13.0, p.muted)
+            check(mut v, p, "setup", "Run the repository's setup script in a new worktree", m.has(.WorktreeSetup), .Flip(.WorktreeSetup))
+        }
+        5 => {
+            labelled(mut v, p, "agent", "Harness profile", "What a change's agent starts.") { mut v => select(m, mut v, p, .DefaultHarness, .Fixed(300.0), HARNESSES[1..HARNESSES.len()]) }
+            labelled(mut v, p, "subagent", "Subagent harness", "What a subagent starts.") { mut v => select(m, mut v, p, .DefaultSubagents, .Fixed(300.0), HARNESSES[1..HARNESSES.len()]) }
+        }
+        7 => appearance(m, p, mut v)
+        8 => check(mut v, p, "tray", "Keep Corvi in the tray when its window closes", m.has(.Tray), .Flip(.Tray))
+        9 => {
+            prose(mut v, "help", "What Corvi tells you about while you look at something else.", 13.0, p.muted)
+            check(mut v, p, "questions", "An agent asks a question", m.has(.NotifyQuestions), .Flip(.NotifyQuestions))
+            check(mut v, p, "done", "An agent is done", m.has(.NotifyDone), .Flip(.NotifyDone))
+            labelled(mut v, p, "for", "For", "") { mut v => select(m, mut v, p, .NotifyFor, .Fixed(300.0), ["Every change", "The change that is open", "Changes of a project"]) }
+        }
+        12 => {
+            prose(mut v, "help", "Your phone reaches Corvi over your own Tailscale network, and nowhere else.", 13.0, p.muted)
+            check(mut v, p, "on", "Publish Corvi to Tailscale", m.has(.RemoteOn), .Flip(.RemoteOn))
+            if m.has(.RemoteOn) { status(mut v, p, "address", "Published (in a real Corvi)", p.ok) }
+        }
+        13 => prose(mut v, "none", "No phone is paired. Publish Corvi first, then create a pairing code.", 13.0, p.muted)
+        _ => prose(mut v, "none", "${PAGES[page].1}: this page has its place in the mockup, and not its settings yet.", 13.0, p.muted)
+    }
+}
+
+priv fn location(p: Palette, key: str, name: str, value: str, help: str, mut v: ui.View<Msg>) {
+    labelled(mut v, p, key, name, help) { mut v =>
+        v.row("row", ui.Box { gap: 8.0 }) { mut v =>
+            let st = v.style(ui.Style { bg: .Some(p.well), border_w: 1.0, border: .Some(p.line), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0) })
+            v.row("value", ui.Box { h: .Fixed(30.0), align: .Center, style: st }) { mut v => clipped(mut v, "path", value, 12.5, ui.FACE_MONO, p.text) }
+            button(mut v, p, "browse", "Browse…", .Plain, .Tell("Browse: the mockup reads no directories."))
+        }
+    }
+}
+
+priv fn appearance(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    prose(mut v, "help", "The theme and the text sizes belong to this device, and a choice applies at once. There is nothing to save here.", 13.0, p.muted)
+    for i in 0..LOOKS.len() {
+        let look = LOOKS[i]
+        let on = m.look == look
+        let st = v.style(ui.Style { border: .Some(if on { p.accent } else { p.line }), hover_border: .Some(p.accent), pad: ui.Insets.all(10.0), border_w: if on { 2.0 } else { 1.0 }, ..card_style(p) })
+        v.row_ix(i, ui.Box { gap: 14.0, align: .Center, style: st }) { mut v =>
+            v.on_click(.Wear(look))
+            v.describe(if on { ui.SELECTED } else { 0 }, look.name())
+            let hues: Hues = match look {
+                .Dusk => Hues { from: 0x0a1499, to: 0xe0560f }, .Ultramarine => Hues { from: 0x0b17c4, to: 0x060a3f }
+                .Raven => Hues { from: 0x000000, to: 0x000000 }, .Spaces => Hues { from: 0x3a1fd6, to: 0xfd7b14 }
+                .Classic => Hues { from: 0x1c1f25, to: 0x316dca }
+            }
+            let swatch = v.style(ui.Style { gradient: .Some(ui.Gradient { from: rgb(hues.from), to: rgb(hues.to), vertical: look is .Dusk }), radius: 5.0 })
+            v.rect("swatch", ui.Box { w: .Fixed(116.0), h: .Fixed(52.0), style: swatch })
+            v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+                v.row("name", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    say(mut v, "text", look.name(), 13.5, ui.FACE_SEMIBOLD, p.text)
+                    if look is .Dusk { pill(mut v, "default", "default", p.muted) }
+                }
+                prose(mut v, "about", look.about(), 12.5, p.muted)
+            }
+        }
+    }
+    labelled(mut v, p, "size", "Terminal text size", "") { mut v =>
+        v.row("row", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            button(mut v, p, "smaller", "−", .Plain, .TerminalText { bigger: false })
+            say(mut v, "now", "${m.terminal_pt} px", 13.0, ui.FACE_REGULAR, p.text)
+            button(mut v, p, "bigger", "+", .Plain, .TerminalText { bigger: true })
+        }
+    }
+}

@@ -1,0 +1,70 @@
+/// The window, and the arguments it starts with.
+namespace corvi_desktop
+
+const USAGE: str = "usage: corvi-blood [--screen <name>] [--look dusk|ultramarine|raven|spaces|classic] | --list"
+
+const TITLE: str = "Corvi (Blood mockup)"
+
+priv fn ignore(mut _m: Model, move _msg: Msg, mut _cmds: ui.Cmds<Msg>) {}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let args = std.os.args()
+        for a in args {
+            if a == "--list" {
+                for scene in scenes() { std.sys.Stdio.write_out("${scene.name}\n") ?? return 1 }
+                return 0
+            }
+        }
+        let m = Model.opened()
+        if given(args, "--look") is .Some(name) {
+            let Some(look) = look_named(name) else {
+                std.sys.Stdio.eprintln(USAGE)
+                return 2
+            }
+            m.update(.Wear(look))
+        }
+        if given(args, "--screen") is .Some(name) {
+            let found = false
+            for scene in scenes() {
+                if scene.name == name {
+                    found = true
+                    for msg in scene.msgs { m.update(msg.clone()) }
+                }
+            }
+            if !found {
+                std.sys.Stdio.eprintln(USAGE)
+                return 2
+            }
+        }
+        // The library presses keys of its own while it renders without a window, which a picture should not show.
+        if given(args, "--headless-render") is .Some(_) { return ui.app.run(TITLE, 1280.0, 840.0, move m, draw, ignore) }
+        ui.app.run(TITLE, 1280.0, 840.0, move m, draw, on)
+    }
+}
+
+/// The argument after `flag`.
+priv fn given(args: Vec<str>, flag: str) -> Option<str> {
+    for i in 1..args.len() { if args[i - 1] == flag { return .Some(args[i].clone()) } }
+    .None
+}
+
+pub fn look_named(name: str) -> Option<Look> {
+    for (one, look) in [("dusk", Look.Dusk), ("ultramarine", .Ultramarine), ("raven", .Raven), ("spaces", .Spaces), ("classic", .Classic)] {
+        if one == name { return .Some(look) }
+    }
+    .None
+}
+
+/// Where the line of a new idea's plan is typed.
+fn plan_field() -> ui.Id {
+    let id = ui.key("window")
+    for part in ["body", "page", "behind", "sheet", "form", "plan", "scroll", "lines", "typing", "line"] { id = id.child(part) }
+    id
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    // Typing goes on where the line went.
+    if msg is .NextLine | .EditLine(_) | .Go(.NewIdea) | .NewIdeaIn(_) { cmds.focus(plan_field()) }
+    m.update(move msg)
+}

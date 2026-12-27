@@ -1,0 +1,11 @@
+/// Corvi as a native window drawn by Blood's own UI library: a mockup, over made-up data.
+Package {
+    name: "corvi_desktop"
+    entry: "corvi_desktop.main"
+    toolchain: "0.0.25"
+    caps: [.Env, .Stdio]
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true },
+    ]
+}

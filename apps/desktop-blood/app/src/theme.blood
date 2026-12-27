@@ -1,0 +1,141 @@
+/// The colours of Corvi's themes, as `tokens.css` in `packages/ui-corvi` has them. Linux has no blur, so what is
+/// frosted glass there is only see-through here.
+namespace corvi_desktop
+
+pub struct Palette {
+    bg: ui.Color
+    surface: ui.Color
+    /// Menus and dialogs lie over other text, so they are not see-through.
+    panel: ui.Color
+    well: ui.Color
+    text: ui.Color
+    muted: ui.Color
+    faint: ui.Color
+    accent: ui.Color
+    info: ui.Color
+    ok: ui.Color
+    warn: ui.Color
+    error: ui.Color
+    purple: ui.Color
+    ideation: ui.Color
+    line: ui.Color
+    /// A control's own face, and the row or tab that is chosen.
+    raise: ui.Color
+    hover: ui.Color
+    selection: ui.Color
+    nav: ui.Color
+    nav_text: ui.Color
+    nav_muted: ui.Color
+    nav_faint: ui.Color
+    nav_line: ui.Color
+    nav_hover: ui.Color
+    nav_current: ui.Color
+    tab_on: ui.Color
+}
+
+const ORANGE: u32 = 0xfd6701
+const ULTRAMARINE: u32 = 0x0019fc
+
+pub fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
+
+/// A light colour laid over a dark one as thinly as a browser lays it. Blood mixes light, where a browser mixes the
+/// numbers that stand for it, so the same alpha would come out much brighter here.
+pub fn tint(c: ui.Color, alpha: f32) -> ui.Color { c.with_alpha(std.f32.pow(alpha, 1.7)) }
+
+/// A dark colour laid over a brighter one as thickly as a browser lays it: `tint`, the other way around.
+pub fn shade(c: ui.Color, alpha: f32) -> ui.Color { c.with_alpha(1.0 - std.f32.pow(1.0 - alpha, 2.0)) }
+
+priv fn white(alpha: f32) -> ui.Color { tint(rgb(0xffffff), alpha) }
+
+pub fn Look.name(l: Look) -> str {
+    match l { .Dusk => "Dusk", .Ultramarine => "Ultramarine", .Raven => "Raven Black", .Spaces => "Spaces", .Classic => "Classic" }
+}
+
+pub fn Look.about(l: Look) -> str {
+    match l {
+        .Dusk => "The dusk sky behind see-through panels: ultramarine, violet and orange, with hills below."
+        .Ultramarine => "A solid ultramarine frame, a deep-navy page and translucent blue cards."
+        .Raven => "Pure black, and colour as solid blocks: ultramarine for the selection, orange for what wants you."
+        .Spaces => "Every change lights the page with its own colour."
+        .Classic => "Corvi before the redesign: graphite surfaces, one blue accent, and no sky."
+    }
+}
+
+const LOOKS: [Look; 5] = [.Dusk, .Ultramarine, .Raven, .Spaces, .Classic]
+
+@derive(Copy) pub struct Hues { from: u32, to: u32 }
+
+/// The pairs a change's colour comes from in Spaces.
+priv const SPACES: [Hues; 6] = [
+    Hues { from: 0x1f5fd6, to: 0x7ad1ff }, Hues { from: 0x0b6b3a, to: 0x8ff0a4 }, Hues { from: 0x0a7a8a, to: 0x4ff0c8 }
+    Hues { from: 0x7a1030, to: 0xff7a59 }, Hues { from: 0x8a5a10, to: 0xffd166 }, Hues { from: 0x5b1fb8, to: 0xff4fa0 }
+]
+
+/// What lights the page: the open change's pair, or Corvi's own ultramarine and orange.
+pub fn Model.hues(m: Model) -> Hues {
+    match m.open_change() { .Some(at) => SPACES[at % SPACES.len()], .None => Hues { from: ULTRAMARINE, to: ORANGE } }
+}
+
+pub fn Model.palette(m: Model) -> Palette {
+    match m.look {
+        .Dusk => Palette {
+            bg: rgb(0x07062a), surface: shade(rgb(0x090a2c), 0.78), panel: rgb(0x0b0b33), well: rgb(0x04041a)
+            text: rgb(0xeceaff), muted: rgb(0xb7b4e4), faint: rgb(0x8e8bc0), accent: rgb(0x6b7bff), info: rgb(0x8fa0ff)
+            ok: rgb(0x4ef0a0), warn: rgb(0xffcf5a), error: rgb(0xff6b8a), purple: rgb(0xb48cff), ideation: rgb(0x55f0dc)
+            line: white(0.14), raise: white(0.06), hover: white(0.12), selection: tint(rgb(0x6b7bff), 0.4)
+            nav: shade(rgb(0x080a30), 0.5), nav_text: rgb(0xe8e9ff), nav_muted: rgb(0xb8bdf0), nav_faint: rgb(0x959bdc)
+            nav_line: white(0.12), nav_hover: white(0.08), nav_current: white(0.16), tab_on: rgb(ORANGE)
+        }
+        .Ultramarine => Palette {
+            bg: rgb(0x060a3f), surface: shade(rgb(0x111a78), 0.62), panel: rgb(0x0e1566), well: rgb(0x03051f)
+            text: rgb(0xe6e8ff), muted: rgb(0xa3abec), faint: rgb(0x7c85d4), accent: rgb(0x4a5bff), info: rgb(0x8f9bff)
+            ok: rgb(0x3ee08f), warn: rgb(0xffc24d), error: rgb(0xff6b86), purple: rgb(0xb79bff), ideation: rgb(0x3fe0d0)
+            line: tint(rgb(0x8c96ff), 0.22), raise: white(0.06), hover: white(0.12)
+            selection: tint(rgb(0x4a5bff), 0.45), nav: rgb(0x0a14a6), nav_text: rgb(0xe3e6ff), nav_muted: rgb(0xc0c5ff)
+            nav_faint: rgb(0xa9b0ff), nav_line: white(0.18), nav_hover: white(0.1), nav_current: white(0.18), tab_on: rgb(ORANGE)
+        }
+        .Raven => Palette {
+            bg: rgb(0x000000), surface: rgb(0x0a0a0c), panel: rgb(0x0a0a0c), well: rgb(0x050506)
+            text: rgb(0xececf1), muted: rgb(0x8e8e9a), faint: rgb(0x6b6b76), accent: rgb(ULTRAMARINE), info: rgb(0x6f83ff)
+            ok: rgb(0x2ee68a), warn: rgb(0xffbf3c), error: rgb(0xff4d6d), purple: rgb(0xa884ff), ideation: rgb(0x22e1d0)
+            line: rgb(0x1c1c20), raise: rgb(0x17171a), hover: rgb(0x222227), selection: rgb(ULTRAMARINE), nav: rgb(0x000000)
+            nav_text: rgb(0xd9d9de), nav_muted: rgb(0x8e8e9a), nav_faint: rgb(0x6b6b76), nav_line: rgb(0x161616)
+            nav_hover: rgb(0x111114), nav_current: rgb(ULTRAMARINE), tab_on: rgb(ULTRAMARINE)
+        }
+        .Spaces => {
+            let hue = rgb(m.hues().from)
+            let accent = ui.Color.mix_srgb(white(1.0), hue, 0.55)
+            Palette {
+                bg: rgb(0x06061a), surface: ui.Color.mix_srgb(rgb(0x0a0a1e), hue, 0.12).with_alpha(0.92)
+                panel: ui.Color.mix_srgb(rgb(0x0a0a1e), hue, 0.14), well: rgb(0x03030e)
+                text: rgb(0xecebf7), muted: rgb(0xa9a7c8), faint: rgb(0x8482a0), accent, info: rgb(0x9aa6ff)
+                ok: rgb(0x3fe08f), warn: rgb(0xffc857), error: rgb(0xff6b8a), purple: rgb(0xc9a6ff), ideation: rgb(0x4de8d5)
+                line: white(0.12), raise: white(0.06), hover: white(0.12), selection: tint(hue, 0.6)
+                nav: ui.Color.mix_srgb(rgb(0x06061a), hue, 0.22).with_alpha(0.94), nav_text: rgb(0xe9e8f7)
+                nav_muted: rgb(0xb3b1d2), nav_faint: rgb(0x8e8cae), nav_line: white(0.12), nav_hover: white(0.07)
+                nav_current: tint(hue, 0.7), tab_on: rgb(ORANGE)
+            }
+        }
+        .Classic => Palette {
+            bg: rgb(0x14161a), surface: rgb(0x1c1f25), panel: rgb(0x1c1f25), well: rgb(0x0d1117)
+            text: rgb(0xdfe3ea), muted: rgb(0x8b93a1), faint: rgb(0x565f6c), accent: rgb(0x316dca), info: rgb(0x6cb6ff)
+            ok: rgb(0x3fb950), warn: rgb(0xd29922), error: rgb(0xf85149), purple: rgb(0xa371f7), ideation: rgb(0x4cc2c4)
+            line: rgb(0x2b3038), raise: rgb(0x272b32), hover: rgb(0x31363e), selection: tint(rgb(0x316dca), 0.35)
+            nav: rgb(0x1c1f25), nav_text: rgb(0xdfe3ea), nav_muted: rgb(0x8b93a1), nav_faint: rgb(0x565f6c)
+            nav_line: rgb(0x2b3038), nav_hover: rgb(0x31363e), nav_current: tint(rgb(0x316dca), 0.35)
+            tab_on: rgb(0x316dca)
+        }
+    }
+}
+
+pub fn Phase.color(ph: Phase, p: Palette) -> ui.Color {
+    match ph { .Ideation => p.ideation, .Implementation => p.warn, .Verification => p.purple, .Blocked => p.error }
+}
+
+pub fn Health.color(h: Health, p: Palette) -> ui.Color {
+    match h { .None => p.faint, .Good => p.ok, .Busy => p.warn, .Bad => p.error }
+}
+
+pub fn Agent.color(a: Agent, p: Palette) -> ui.Color {
+    match a { .None => p.faint, .Idle => p.faint, .Working => p.ok, .Waiting => p.warn }
+}

@@ -1,0 +1,369 @@
+/// A change: its header, its terminals, and the view beside them.
+namespace corvi_desktop
+
+fn change_screen(m: Model, p: Palette, at: u64, view: ChangeView, mut v: ui.View<Msg>) {
+    let own = m.terminals_of(at)
+    let split: Split = if own.is_empty() { .ViewOnly } else { m.split }
+    let st = v.style(ui.Style { bg: .Some(p.nav) })
+    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("head", ui.Box { style: st }) { mut v =>
+            change_header(m, p, at, mut v)
+            terminal_tabs(m, p, own.view_of(), split, mut v)
+        }
+        v.row("work", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            sheet(mut v, p) { mut v =>
+                v.row("panes", ui.Box { w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets.all(12.0) }) { mut v =>
+                    if split is .ViewOnly {} else { terminal_pane(m, p, mut v) }
+                    if split is .TerminalOnly {} else { view_pane(m, p, at, view, !own.is_empty(), split, mut v) }
+                }
+            }
+            v.col("views", ui.Box { w: .Fixed(74.0), h: .Fill, gap: 4.0, pad: ui.Insets.xy(4.0, 10.0), style: st }) { mut v =>
+                for (one, icon, name) in [(ChangeView.Plan, Icon.Plan, "Plan"), (.Workflow, .Workflow, "Workflow"), (.Dashboard, .Dashboard, "Dashboard"), (.Files, .Review, "Files")] {
+                    let on = one == view && !(split is .TerminalOnly)
+                    // A click on the view that is open puts it away, when there is a terminal to look at instead.
+                    let msg: Msg = if on && !own.is_empty() { .Arrange(.TerminalOnly) } else if one == view { .Arrange(.Both) } else { .Go(.Change { at, view: one }) }
+                    view_tab(mut v, p, name, icon, on, move msg)
+                }
+            }
+        }
+    }
+}
+
+/// A tab of the strip at the right edge. The web page writes its name upwards; Blood turns no text on Linux.
+fn view_tab(mut v: ui.View<Msg>, p: Palette, name: str, icon: Icon, on: bool, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(if on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(if on { p.selection } else { p.nav_hover }), radius: 7.0
+    })
+    v.stack(name, ui.Box { h: .Fixed(52.0), style: st }) { mut v =>
+        v.on_click(move msg)
+        v.describe(if on { ui.SELECTED } else { 0 }, name)
+        v.col("face", ui.Box { w: .Fill, h: .Fill, gap: 3.0, align: .Center, justify: .Center }) { mut v =>
+            glyph(mut v, "icon", icon, 15.0, if on { p.text } else { p.nav_muted })
+            say(mut v, "name", name, 10.0, ui.FACE_REGULAR, if on { p.text } else { p.nav_muted })
+        }
+        if on {
+            let line = v.style(ui.Style { bg: .Some(p.tab_on), radius: 1.5 })
+            v.rect("line", ui.Box { w: .Fixed(3.0), h: .Fill, style: line })
+        }
+    }
+}
+
+priv fn change_header(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    v.row("header", ui.Box { h: .Fixed(48.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
+        say(mut v, "title", m.changes[at].title, 15.5, ui.FACE_SEMIBOLD, p.nav_text)
+        glyph(mut v, "branch-icon", .Branch, 12.0, p.nav_muted)
+        clipped(mut v, "branch", m.changes[at].branch, 12.0, ui.FACE_MONO, p.nav_muted)
+        if m.changes[at].project is .Some(project) && project < m.projects.len() {
+            button(mut v, p, "project", m.projects[project].title, .Plain, .Go(.Project { at: project, view: .Overview }))
+        }
+        let step = m.changes[at].step
+        let phase = m.changes[at].phase
+        let names: Vec<str> = []
+        for one in STEPS { names.push(one.name.clone()) }
+        menu(m, mut v, p, .Step, STEPS[step].name, p.ok, .Hug, names.view_of(), .Some(step))
+        let phases: Vec<str> = []
+        let current: u64 = 0
+        for i in 0..PHASES.len() {
+            phases.push(PHASES[i].name())
+            if PHASES[i] == phase { current = i }
+        }
+        menu(m, mut v, p, .Phase, phase.name(), phase.color(p), .Hug, phases.view_of(), .Some(current))
+        menu(m, mut v, p, .Actions, "Actions", p.line, .Hug, ACTIONS, .None)
+    }
+}
+
+priv fn terminal_tabs(m: Model, p: Palette, own: [u64], split: Split, mut v: ui.View<Msg>) {
+    v.row("terminals", ui.Box { h: .Fixed(34.0), gap: 4.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+        for at in own {
+            let on = at == m.terminal && !(split is .ViewOnly)
+            let st = v.style(ui.Style {
+                bg: .Some(if on { p.nav_current } else { ui.Color.clear() }), hover_bg: .Some(if on { p.nav_current } else { p.nav_hover }), radius: 7.0
+                pad: ui.Insets { left: 10.0, top: 0.0, right: 4.0, bottom: 0.0, specified: true }
+            })
+            v.row_ix(at, ui.Box { w: .Hug, h: .Fixed(28.0), gap: 8.0, align: .Center, style: st }) { mut v =>
+                v.on_click(.Terminal(at))
+                v.describe(if on { ui.SELECTED } else { 0 }, m.terminals[at].name)
+                glyph(mut v, "icon", if m.terminals[at].agent { .Agent } else { .Terminal }, 13.0, if m.terminals[at].agent { p.ok } else { p.nav_muted })
+                say(mut v, "name", m.terminals[at].name, 12.5, ui.FACE_REGULAR, if on { p.text } else { p.nav_muted })
+                let close = v.style(ui.Style { hover_bg: .Some(p.hover), radius: 4.0 })
+                v.row("close", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: close }) { mut v =>
+                    v.on_click(.CloseTerminal(at))
+                    v.describe(0, "Close the terminal")
+                    glyph(mut v, "cross", .Close, 9.0, p.nav_faint)
+                }
+            }
+        }
+        icon_button(mut v, p, "new", .Plus, "New terminal", p.nav_muted, false, .Show(.NewTerminal))
+    }
+}
+
+priv fn terminal_pane(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    if m.terminal >= m.terminals.len() { return }
+    let st = v.style(well_style(p))
+    let pt = m.terminal_pt.to_f32()
+    v.col("terminal", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+        v.scroll("screen", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(12.0) }) { mut v =>
+            v.col("lines", ui.Box {}) { mut v =>
+                if m.terminals[m.terminal].fresh {
+                    code_line(mut v, p, 0, spans_of("mA terminal of the mockup: |tnothing runs in it."), pt)
+                    code_line(mut v, p, 1, spans_of("f$"), pt)
+                } else if m.terminals[m.terminal].agent {
+                    for i in 0..AGENT_SCREEN.len() { code_line(mut v, p, i, spans_of(AGENT_SCREEN[i]), pt) }
+                } else {
+                    for i in 0..SHELL_SCREEN.len() { code_line(mut v, p, i, spans_of(SHELL_SCREEN[i]), pt) }
+                }
+            }
+        }
+    }
+}
+
+priv fn view_pane(m: Model, p: Palette, at: u64, view: ChangeView, has_terminal: bool, split: Split, mut v: ui.View<Msg>) {
+    v.col("view", ui.Box { w: .Fill, h: .Fill, gap: 8.0 }) { mut v =>
+        v.row("view-head", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+            let name = match view { .Plan => "PLAN", .Workflow => "WORKFLOW", .Dashboard => "DASHBOARD", .Files => "FILES" }
+            say(mut v, "name", name, 11.5, ui.FACE_SEMIBOLD, p.muted)
+            push(mut v)
+            if view is .Plan {
+                segments(mut v, p, "mode", ["Edit", "View"], if m.has(.PlanAsPage) { 1 } else { 0 }) { i =>
+                    if (i == 1) == m.has(.PlanAsPage) { Msg.CloseMenu } else { Msg.Flip(.PlanAsPage) }
+                }
+            }
+            if has_terminal {
+                let whole = split is .ViewOnly
+                icon_button(mut v, p, "size", if whole { .Restore } else { .Maximize }, if whole { "Show the terminal too" } else { "Only this view" }, p.muted, false, .Arrange(if whole { .Both } else { .ViewOnly }))
+            }
+        }
+        match view {
+            .Plan => if m.has(.PlanAsPage) { markdown_page(mut v, p, "page", m.changes[at].plan) } else { source(mut v, p, "text", m.changes[at].plan) }
+            .Workflow => workflow_view(m, p, at, mut v)
+            .Dashboard => dashboard_view(m, p, at, mut v)
+            .Files => files_view(m, p, mut v)
+        }
+    }
+}
+
+const NODE_W: f32 = 210.0
+const NODE_H: f32 = 54.0
+const NODE_GAP: f32 = 34.0
+
+/// The steps as a graph: a node each, with the lines between them.
+priv fn workflow_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let now = m.changes[at].step
+    v.row("workflow-head", ui.Box { h: .Fixed(30.0), gap: 10.0, align: .Center }) { mut v =>
+        say(mut v, "name", "Feature", 15.0, ui.FACE_SEMIBOLD, p.text)
+        pill(mut v, "state", if m.has(.WorkflowOn) { "${STEPS[now].name} · running" } else { "off" }, if m.has(.WorkflowOn) { p.ok } else { p.faint })
+        push(mut v)
+        check(mut v, p, "on", "On", m.has(.WorkflowOn), .Flip(.WorkflowOn))
+        icon_button(mut v, p, "save", .Save, "Save as a template", p.muted, false, .Tell("Save as a template: the mockup writes no files."))
+        icon_button(mut v, p, "delete", .Trash, "Take the workflow off", p.muted, false, .Tell("Take the workflow off: the mockup keeps it."))
+    }
+    let st = v.style(ui.Style { clip_children: true, ..ui.Style { pad: ui.Insets.all(0.0), ..card_style(p) } })
+    v.row("graph", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+        v.scroll("canvas", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(0.0, 20.0) }) { mut v =>
+            v.col("middle", ui.Box { align: .Center }) { mut v =>
+                let n = STEPS.len().to_f32()
+                let tall = 30.0 * 2.0 + n * NODE_H + (n + 1.0) * NODE_GAP
+                v.stack("steps", ui.Box { w: .Fixed(NODE_W + 120.0), h: .Fixed(tall) }) { mut v =>
+                    graph_lines(p, now, tall, mut v)
+                    v.col("nodes", ui.Box { w: .Fill, h: .Fill, gap: NODE_GAP, pad: ui.Insets.xy(60.0, 0.0), align: .Center }) { mut v =>
+                        terminus(mut v, p, "Start")
+                        for i in 0..STEPS.len() { node(m, p, i, now, mut v) }
+                        terminus(mut v, p, "End")
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn graph_lines(p: Palette, now: u64, tall: f32, mut v: ui.View<Msg>) {
+    let w = NODE_W + 120.0
+    v.canvas_static("lines", ui.Size { w, h: tall }) { mut c =>
+        let x = w / 2.0
+        for i in 0..STEPS.len() + 1 {
+            let top = 30.0 + i.to_f32() * (NODE_H + NODE_GAP)
+            let done = i <= now
+            let st = ui.canvas.StrokeStyle { width: 1.5, ink: if done { p.ok } else { p.muted }, caps: ROUND }
+            c.line(ui.canvas.Pt.new(x, top), ui.canvas.Pt.new(x, top + NODE_GAP - 2.0), st)
+            c.line(ui.canvas.Pt.new(x - 4.0, top + NODE_GAP - 7.0), ui.canvas.Pt.new(x, top + NODE_GAP - 2.0), st)
+            c.line(ui.canvas.Pt.new(x + 4.0, top + NODE_GAP - 7.0), ui.canvas.Pt.new(x, top + NODE_GAP - 2.0), st)
+        }
+        // A review that asks for changes goes back to Implement.
+        let back = ui.canvas.StrokeStyle { width: 1.5, ink: p.warn, dash_period: 7.0, dash_duty: 0.6, caps: ui.CAP_DASH }
+        let right = x + NODE_W / 2.0
+        let implement = 30.0 + NODE_GAP * 2.0 + NODE_H * 1.5
+        let review = implement + NODE_H + NODE_GAP
+        c.line(ui.canvas.Pt.new(right, review), ui.canvas.Pt.new(right + 24.0, review), back)
+        c.line(ui.canvas.Pt.new(right + 24.0, review), ui.canvas.Pt.new(right + 24.0, implement), back)
+        c.line(ui.canvas.Pt.new(right + 24.0, implement), ui.canvas.Pt.new(right + 2.0, implement), back)
+    }
+}
+
+priv fn terminus(mut v: ui.View<Msg>, p: Palette, name: str) {
+    let st = v.style(ui.Style { bg: .Some(p.raise), border_w: 1.0, border: .Some(p.line), radius: 15.0 })
+    v.row(name, ui.Box { w: .Fixed(74.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: st }) { mut v =>
+        say(mut v, "name", name, 12.5, ui.FACE_REGULAR, p.muted)
+    }
+}
+
+priv fn node(m: Model, p: Palette, at: u64, now: u64, mut v: ui.View<Msg>) {
+    let here = at == now && m.has(.WorkflowOn)
+    let st = v.style(ui.Style {
+        bg: .Some(p.well), hover_border: .Some(p.accent), border_w: if here { 2.0 } else { 1.0 }, border: .Some(if here { p.ok } else { p.line })
+        radius: 8.0, pad: ui.Insets.xy(12.0, 7.0)
+    })
+    v.col_ix(at, ui.Box { w: .Fixed(NODE_W), h: .Fixed(NODE_H), gap: 3.0, justify: .Center, style: st }) { mut v =>
+        v.on_click(.Pick { choice: .Step, option: at })
+        v.describe(if here { ui.SELECTED } else { 0 }, STEPS[at].name)
+        v.row("name", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            glyph(mut v, "icon", if STEPS[at].by_user { .User } else { .Agent }, 13.0, p.text)
+            say(mut v, "text", STEPS[at].name, 13.0, ui.FACE_SEMIBOLD, p.text)
+        }
+        v.row("about", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            say(mut v, "id", STEPS[at].id, 11.0, ui.FACE_REGULAR, p.muted)
+            if here { pill(mut v, "now", "now", p.ok) } else if at < now { pill(mut v, "done", "done", p.faint) }
+        }
+    }
+}
+
+priv fn dashboard_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    v.scroll("dashboard", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("cards", ui.Box { gap: 12.0 }) { mut v =>
+            card(mut v, p, "notes") { mut v =>
+                say(mut v, "title", "Notes", 14.0, ui.FACE_SEMIBOLD, p.text)
+                entry_of(mut v, p, "entry", "Notes", "Anything worth remembering about this change.", .Fixed(34.0), true, m.changes[at].notes) { move text => Msg.Note { change: at, text } }
+            }
+            card(mut v, p, "checkouts") { mut v =>
+                say(mut v, "title", "Checkouts", 14.0, ui.FACE_SEMIBOLD, p.text)
+                fact(mut v, p, "one", "example-web", "Active", "${m.changes[at].branch} @ a9ad6aa")
+            }
+            card(mut v, p, "local") { mut v =>
+                widget_head(mut v, p, "Local changes", p.warn, "Change the widget")
+                fact(mut v, p, "one", "example-web", "3 files changed, not committed", "2 ahead of main")
+            }
+            card(mut v, p, "github") { mut v => pull_request(m, p, at, mut v) }
+            card(mut v, p, "pipelines") { mut v =>
+                widget_head(mut v, p, "Azure DevOps", p.warn, "Change the widget")
+                fact(mut v, p, "accept", "Accept", "deploying 20261120.7", "started 2 minutes ago")
+                fact(mut v, p, "production", "Production", "20261119.3", "a day ago")
+                button(mut v, p, "deploy", "Deploy…", .Plain, .Show(.Deploy))
+            }
+            card(mut v, p, "jira") { mut v =>
+                widget_head(mut v, p, "Jira", p.info, "Change the widget")
+                fact(mut v, p, "ticket", m.changes[at].id, m.changes[at].title, "In progress")
+            }
+        }
+    }
+}
+
+priv fn widget_head(mut v: ui.View<Msg>, p: Palette, title: str, color: ui.Color, about: str) {
+    v.row("head", ui.Box { gap: 9.0, align: .Center }) { mut v =>
+        dot(mut v, "dot", color)
+        say(mut v, "title", title, 14.0, ui.FACE_SEMIBOLD, p.text)
+        push(mut v)
+        icon_button(mut v, p, "edit", .Pencil, about, p.muted, false, .Tell("${title}: its settings are not in the mockup."))
+    }
+    rule(mut v, "line", p)
+}
+
+/// A name, what is so about it, and a detail at the end.
+fn fact(mut v: ui.View<Msg>, p: Palette, key: str, name: str, what: str, detail: str) {
+    v.row(key, ui.Box { h: .Fixed(24.0), gap: 10.0, align: .Center }) { mut v =>
+        say(mut v, "name", name, 13.0, ui.FACE_SEMIBOLD, p.text)
+        clipped(mut v, "what", what, 12.5, ui.FACE_REGULAR, p.muted)
+        say(mut v, "detail", detail, 11.5, ui.FACE_REGULAR, p.muted)
+    }
+}
+
+priv fn pull_request(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let health = m.changes[at].pull_request
+    widget_head(mut v, p, "GitHub", health.color(p), "Change the widget")
+    if health is .None {
+        say(mut v, "none", "No pull request yet.", 12.5, ui.FACE_REGULAR, p.muted)
+        return
+    }
+    let open = m.has(.PullRequest)
+    v.row("request", ui.Box { h: .Fixed(26.0), gap: 8.0, align: .Center }) { mut v =>
+        v.on_click(.Flip(.PullRequest))
+        v.describe(if open { ui.EXPANDED } else { 0 }, "Checks")
+        glyph(mut v, "fold", if open { .ChevronDown } else { .ChevronRight }, 12.0, p.muted)
+        dot(mut v, "dot", health.color(p))
+        clipped(mut v, "title", "#128 ${m.changes[at].title}", 13.0, ui.FACE_REGULAR, p.info)
+        say(mut v, "state", match health { .Good => "approved · checks 3/3", .Busy => "checks 2/3", _ => "checks failed" }, 12.0, ui.FACE_REGULAR, p.muted)
+    }
+    if open {
+        for (i, name, time) in [(0u64, "build", "2m 10s"), (1, "test (linux)", "5m 02s"), (2, "test (macos)", "4m 48s")] {
+            // The last one is what is still running, or what failed.
+            let own: Health = if i == 2 { health } else { .Good }
+            v.row_ix(i, ui.Box { h: .Fixed(24.0), gap: 9.0, align: .Center, pad: ui.Insets.xy(38.0, 0.0) }) { mut v =>
+                dot(mut v, "dot", own.color(p))
+                v.row("name", ui.Box { w: .Fixed(110.0) }) { mut v => say(mut v, "text", name, 13.0, ui.FACE_REGULAR, p.text) }
+                say(mut v, "time", match own { .Busy => "running", .Bad => "failed", _ => time }, 12.0, ui.FACE_REGULAR, p.muted)
+            }
+        }
+    }
+}
+
+priv fn files_view(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let shown = m.changed_file
+    v.row("files", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
+        let side = v.style(card_style(p))
+        v.col("tree", ui.Box { w: .Fixed(196.0), h: .Fill, gap: 6.0, style: side }) { mut v =>
+            v.row("tabs", ui.Box {}) { mut v =>
+                tab(mut v, p, "Git", !m.has(.FolderTree), if m.has(.FolderTree) { .Flip(.FolderTree) } else { .CloseMenu })
+                tab(mut v, p, "Files", m.has(.FolderTree), if m.has(.FolderTree) { .CloseMenu } else { .Flip(.FolderTree) })
+            }
+            if m.has(.FolderTree) {
+                entry(m, mut v, p, .ChangeFilter, "filter", "Filter", "Filter", .Fixed(32.0))
+                let filter = m.text(.ChangeFilter).trim().lower()
+                for (i, icon, name) in [(0u64, Icon.Folder, "example-web"), (1, .Page, "change.json"), (2, .Plan, "PLAN.md"), (3, .Page, "questions.json"), (4, .Workflow, "workflow.yaml")] {
+                    if filter.is_empty() || name.lower().contains(filter) {
+                        file_row(mut v, p, i, icon, name, "", false, .Tell("${name}: open it from Git's list in this mockup."))
+                    }
+                }
+            } else {
+                entry(m, mut v, p, .CommitMessage, "message", "Commit message", "What changed, in a line", .Fixed(32.0))
+                button(mut v, p, "commit", "Commit…", .Primary, .Tell("Commit: this mockup has no repository."))
+                status(mut v, p, "repository", "example-web · 3 changes", p.warn)
+                for i in 0..CHANGED.len() {
+                    file_row(mut v, p, i, .Page, last_part(CHANGED[i].path), CHANGED[i].mark, i == shown, .OpenChanged(i))
+                }
+            }
+        }
+        let st = v.style(well_style(p))
+        v.col("patch", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+            v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(12.0) }) { mut v =>
+                v.col("lines", ui.Box {}) { mut v =>
+                    for i in 0..CHANGED[shown].patch.len() { patch_line(mut v, p, i, CHANGED[shown].patch[i]) }
+                }
+            }
+        }
+    }
+}
+
+/// A line of a patch: `a` and `d` lines have their colour behind them as well.
+priv fn patch_line(mut v: ui.View<Msg>, p: Palette, at: u64, coded: str) {
+    let bg: ui.Color = match coded.byte(0) { 'a' => tint(p.ok, 0.13), 'd' => tint(p.error, 0.13), _ => ui.Color.clear() }
+    let st = v.style(ui.Style { bg: .Some(bg) })
+    v.col_ix(at, ui.Box { style: st }) { mut v => code_line(mut v, p, 0, [Span { color: coded.byte(0), text: coded[1..coded.len()].clone() }], 12.5) }
+}
+
+fn last_part(path: str) -> str {
+    let last = ""
+    for part in path.split("/") { last = part.clone() }
+    last
+}
+
+/// A file or folder in a list.
+fn file_row(mut v: ui.View<Msg>, p: Palette, at: u64, icon: Icon, name: str, mark: str, on: bool, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(if on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(if on { p.selection } else { p.hover }), radius: 5.0, pad: ui.Insets.xy(7.0, 0.0)
+    })
+    v.row_ix(at, ui.Box { h: .Fixed(25.0), gap: 8.0, align: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.describe(if on { ui.SELECTED } else { 0 }, name)
+        glyph(mut v, "icon", icon, 13.0, if icon is .Folder { p.info } else { p.muted })
+        clipped(mut v, "name", name, 12.5, ui.FACE_REGULAR, p.text)
+        if !mark.is_empty() { say(mut v, "mark", mark, 11.0, ui.FACE_MONO, p.warn) }
+    }
+}

@@ -1,0 +1,338 @@
+/// The made-up work the mockup shows.
+namespace corvi_desktop
+
+@derive(Copy, Eq, Show) pub enum Phase { Ideation, Implementation, Verification, Blocked }
+
+fn Phase.name(p: Phase) -> str {
+    match p { .Ideation => "Ideation", .Implementation => "Implementation", .Verification => "Verification", .Blocked => "Blocked" }
+}
+
+@derive(Copy, Eq, Show) pub enum Agent { None, Idle, Working, Waiting }
+/// How a build, a check or a pull request does.
+@derive(Copy, Eq, Show) pub enum Health { None, Good, Busy, Bad }
+
+@derive(Eq, Show)
+pub struct Change {
+    id: str
+    title: str
+    branch: str = ""
+    /// Its plan, as Markdown.
+    plan: str = SAMPLE_PLAN
+    notes: str = ""
+    phase: Phase
+    /// Its place in `STEPS`.
+    step: u64 = 0
+    agent: Agent = Agent.None
+    pull_request: Health = Health.None
+    pipelines: Health = Health.None
+    repositories: u64 = 1
+    created: str
+    workspace: u64 = 0
+    project: Option<u64> = Option.None
+}
+
+@derive(Eq, Show)
+pub struct Project { title: str, repository: str, about: str }
+
+@derive(Eq, Show)
+pub struct Terminal {
+    /// The change it belongs to, by its place in the model's list.
+    change: u64
+    name: str
+    agent: bool
+    /// Started in the mockup, so it has nothing on it yet.
+    fresh: bool = false
+}
+
+@derive(Eq, Show)
+pub struct Answer { label: str, about: str }
+
+@derive(Eq, Show)
+pub struct Question {
+    change: u64
+    header: str
+    text: str
+    /// The first is the agent's recommendation. The place after the last is an answer in the user's words.
+    options: Vec<Answer>
+    chosen: u64 = 0
+    own: str = ""
+    sent: bool = false
+}
+
+@derive(Copy, Eq, Show) pub enum EntryState { Open, Done, Dismissed }
+
+@derive(Eq, Show)
+pub struct Entry {
+    title: str
+    kind: str
+    source: str
+    age: str
+    state: EntryState = EntryState.Open
+    /// Marked for the orchestrator to turn into a change.
+    pickup: bool = false
+}
+
+pub struct Event { time: str, source: str, text: str, detail: str = "", change: str = "" }
+
+pub struct Step { name: str, id: str, phase: Phase, by_user: bool = false }
+
+const PHASES: [Phase; 4] = [.Ideation, .Implementation, .Verification, .Blocked]
+const ACTIONS: [str; 4] = ["Rename change", "Copy PR description", "Complete change", "Cancel change"]
+const WORKSPACES: [str; 2] = ["Default workspace", "Open source"]
+
+/// The workflow every sample change follows.
+const STEPS: [Step; 5] = [
+    Step { name: "Plan", id: "plan", phase: .Ideation },
+    Step { name: "Implement", id: "implement", phase: .Implementation },
+    Step { name: "Agent review", id: "review", phase: .Verification },
+    Step { name: "Commit, PR, checks", id: "commit-pr-checks", phase: .Verification },
+    Step { name: "Human review", id: "human-review", phase: .Verification, by_user: true },
+]
+
+const FEEDBACK_KINDS: [str; 4] = ["All kinds", "idea", "bug", "friction"]
+const FEEDBACK_SOURCES: [str; 3] = ["All sources", "user", "agent"]
+const EVENT_SOURCES: [str; 5] = ["All events", "Changes", "Questions", "Workflow", "Corvi"]
+
+fn sample_changes() -> Vec<Change> {
+    [
+        Change {
+            id: "PROJ-140", title: "A visual check for the whole interface", branch: "PROJ-140-visual-check"
+            phase: .Ideation, agent: .Waiting, repositories: 0, created: "2026-11-20 10:30", project: .Some(0)
+        }
+        Change {
+            id: "PROJ-152", title: "Offer dark and light screenshots", branch: "PROJ-152-both-schemes", phase: .Ideation
+            repositories: 0, created: "2026-11-24 14:05", workspace: 1
+        }
+        Change {
+            id: "PROJ-131", title: "Screenshot every page", branch: "PROJ-131-screenshot-every-page", phase: .Implementation
+            step: 1, agent: .Working, pull_request: .Good, pipelines: .Busy, created: "2026-11-20 09:00", project: .Some(0)
+        }
+        Change {
+            id: "PROJ-128", title: "Retry the webhook when it times out", branch: "PROJ-128-webhook-retry", phase: .Verification
+            step: 2, agent: .Working, pull_request: .Busy, pipelines: .Good, repositories: 2, created: "2026-11-18 16:42"
+            project: .Some(1)
+        }
+        Change {
+            id: "PROJ-119", title: "Show the build that is live", branch: "PROJ-119-live-build", phase: .Blocked
+            step: 3, agent: .Waiting, pull_request: .Bad, pipelines: .Bad, created: "2026-11-12 11:20"
+        }
+        Change {
+            id: "docs-quick-start", title: "A quick start of one page", branch: "docs-quick-start", phase: .Verification
+            step: 4, agent: .Idle, pull_request: .Good, created: "2026-11-23 08:15", workspace: 1
+        }
+    ]
+}
+
+fn sample_projects() -> Vec<Project> {
+    [
+        Project { title: "The interface", repository: "example-web", about: "How the pages look and what they have in common." }
+        Project { title: "Reliable deliveries", repository: "example-api", about: "Everything that is sent arrives, once." }
+    ]
+}
+
+fn sample_terminals() -> Vec<Terminal> {
+    [
+        Terminal { change: 0, name: "claude", agent: true }
+        Terminal { change: 2, name: "claude", agent: true }
+        Terminal { change: 2, name: "tests", agent: false }
+        Terminal { change: 3, name: "pi", agent: true }
+        Terminal { change: 4, name: "claude", agent: true }
+    ]
+}
+
+fn sample_questions() -> Vec<Question> {
+    [
+        Question {
+            change: 0, header: "Scope", text: "Which surfaces should the capture walk cover first?"
+            options: [
+                Answer { label: "Every page", about: "The whole catalog on each run: slower, and nothing is missed." }
+                Answer { label: "Changed pages only", about: "Faster, but a shared stylesheet can slip through." }
+            ]
+        }
+        Question {
+            change: 4, header: "Source", text: "Where should the live build number come from?"
+            options: [
+                Answer { label: "The deployment record", about: "What the pipeline wrote down when it finished." }
+                Answer { label: "The running service", about: "Asks the service itself, so it needs a route for it." }
+            ]
+        }
+    ]
+}
+
+fn sample_entries() -> Vec<Entry> {
+    [
+        Entry { title: "The new terminal button is far from the tabs", kind: "friction", source: "user", age: "2 hours ago" }
+        Entry { title: "Say why a step is halted in the change's row", kind: "idea", source: "agent", age: "5 hours ago", pickup: true }
+        Entry { title: "A renamed branch keeps its old name in the header", kind: "bug", source: "user", age: "yesterday", pickup: true }
+        Entry { title: "Copying from the diff takes the plus signs along", kind: "bug", source: "agent", age: "2 days ago" }
+        Entry { title: "Remember which view was open for each change", kind: "idea", source: "user", age: "last week", state: .Done }
+        Entry { title: "A sound when an agent is done", kind: "idea", source: "user", age: "last week", state: .Dismissed }
+    ]
+}
+
+const EVENTS: [Event; 9] = [
+    Event { time: "14:32:10", source: "Workflow", text: "Agent review started", detail: "Retry the webhook when it times out", change: "PROJ-128" },
+    Event { time: "14:21:48", source: "Questions", text: "1 question asked", detail: "Source", change: "PROJ-119" },
+    Event { time: "13:58:03", source: "Workflow", text: "Implement finished: 214 tests pass", change: "PROJ-128" },
+    Event { time: "13:40:31", source: "Changes", text: "Show the build that is live is blocked", change: "PROJ-119" },
+    Event { time: "11:12:09", source: "Questions", text: "1 question asked", detail: "Scope", change: "PROJ-140" },
+    Event { time: "10:47:55", source: "Workflow", text: "Plan finished", change: "PROJ-131" },
+    Event { time: "10:30:00", source: "Changes", text: "A visual check for the whole interface was created", change: "PROJ-140" },
+    Event { time: "09:00:00", source: "Changes", text: "Screenshot every page was created", change: "PROJ-131" },
+    Event { time: "08:59:12", source: "Corvi", text: "Corvi started" },
+]
+
+const SAMPLE_PLAN: str = "# What this change is for
+
+The stylesheet is shared by every surface, and nothing in the suite says which of them moved when it changes.
+
+## What it does
+
+- one list of surfaces, written down
+- a capture with a frozen clock and a fixture
+- a comparison of two revisions, read as pictures
+
+## What it is not
+
+A merge gate, and not a baseline: a person reads the gallery and decides."
+
+@derive(Copy, Eq, Show) pub enum FileKind { Folder, Prompt, StepFile, Harness, Subagent, WorkflowFile, Principle, Decision, Skill }
+
+/// A file or a folder of the Configuration page. `inside` is the folder it is in, by its flag.
+pub struct ConfigFile { path: str, kind: FileKind, inside: Flag, text: str }
+
+const CONFIGURATION: [ConfigFile; 11] = [
+    ConfigFile { path: "agent-review.step.md", kind: .StepFile, inside: .BuiltinFolder, text: "---
+label: Agent review
+kind: agent
+phase: Verification
+outcomes: [approved, changes-requested]
+---
+Have a subagent review the work done in this change, so the review
+comes from fresh eyes rather than from the agent that wrote it.
+
+- Choose the reviewer from the subagent profiles that are turned on.
+- Ask it to read the diff against the plan, and to look for bugs.
+- Leave each point as a note for the step that fixes it." },
+    ConfigFile { path: "claude.harness.md", kind: .Harness, inside: .BuiltinFolder, text: "---
+label: Claude Code
+harness: claude
+---" },
+    ConfigFile { path: "feature.workflow.yaml", kind: .WorkflowFile, inside: .BuiltinFolder, text: "name: Feature
+steps:
+  - plan
+  - implement
+  - agent-review
+  - commit-pr-checks" },
+    ConfigFile { path: "implement.step.md", kind: .StepFile, inside: .BuiltinFolder, text: "---
+label: Implement
+kind: agent
+phase: Implementation
+---
+Make the change the plan describes, and run the project's checks
+until they pass." },
+    ConfigFile { path: "reviewer.subagent.md", kind: .Subagent, inside: .BuiltinFolder, text: "---
+label: Reviewer
+harness: claude
+---
+You review a change you did not write." },
+    ConfigFile { path: "prompts/sharpen-plan.prompt.md", kind: .Prompt, inside: .WorkspaceFolder, text: "---
+label: Sharpen the plan
+target: agent
+start: pi
+---
+Read {plan} for {id} and ask the three questions that would change
+it most." },
+    ConfigFile { path: "prompts/summarise-changes.prompt.md", kind: .Prompt, inside: .WorkspaceFolder, text: "---
+label: Summarise the changes
+target: active
+---
+Say in five lines what changed since yesterday." },
+    ConfigFile { path: "principles/simplicity.principle.md", kind: .Principle, inside: .WorkspaceFolder, text: "---
+summary: Simpler systems are easier to change.
+---
+Prefer the shortest thing that works." },
+    ConfigFile { path: "principles/plain-files.decision.md", kind: .Decision, inside: .WorkspaceFolder, text: "---
+summary: Everything is a file you can read.
+from:
+  - id: simplicity
+    because: A file needs no tool to inspect.
+context: One machine, one user.
+---
+No database to look after." },
+    ConfigFile { path: "skills/release-notes/SKILL.md", kind: .Skill, inside: .WorkspaceFolder, text: "---
+name: release-notes
+description: Write the notes of a release from its changes.
+---
+# Release notes
+
+List what a user notices, newest first." },
+    ConfigFile { path: "workflow-templates/daily.workflow.yaml", kind: .WorkflowFile, inside: .WorkspaceFolder, text: "name: Daily
+steps:
+  - plan
+  - implement" },
+]
+
+/// A span is a letter for its colour and its text: see `Palette.span`. `|` starts the next one.
+const AGENT_SCREEN: [str; 22] = [
+    "o✻ |tWelcome back. |mThe plan is in PLAN.md, the workflow is at Implement.",
+    "",
+    "f> |tCarry out the plan, and run the checks.",
+    "",
+    "g● |tI'll write the list of surfaces first, then the capture.",
+    "",
+    "g● |BRead|m(scripts/screens.ts)",
+    "f  └ |m212 lines",
+    "",
+    "g● |BUpdate|m(scripts/screens/catalog.ts)",
+    "f  └ |mAdded 38 lines, removed 4",
+    "f    41 |d- const pages = [\"/\", \"/settings\"];",
+    "f    41 |a+ export const catalog: readonly Surface[] = [",
+    "f    42 |a+   { name: \"overview\", path: \"/\" },",
+    "f    43 |a+   { name: \"settings\", path: \"/settings\" },",
+    "",
+    "g● |BBash|m(bun test scripts/screens)",
+    "f  └ |g 24 pass  |m0 fail",
+    "",
+    "o✶ |tComparing the pictures… |m(1m 12s · esc to interrupt)",
+    "",
+    "f>",
+]
+
+const SHELL_SCREEN: [str; 10] = [
+    "g~/changes/PROJ-131/example-web |mon |pPROJ-131-screenshot-every-page",
+    "f$ |tbun test",
+    "",
+    "g✓ |tcatalog names every page |m[2.1ms]",
+    "g✓ |tthe clock stands still during a capture |m[14.0ms]",
+    "g✓ |ttwo revisions are compared by surface |m[31.7ms]",
+    "",
+    "g 214 pass",
+    "f 0 fail",
+    "f$",
+]
+
+/// A changed file, with its patch in the same spans.
+pub struct Changed { path: str, mark: str, what: str, patch: [str; 12] }
+
+const CHANGED: [Changed; 3] = [
+    Changed { path: "scripts/screens/catalog.ts", mark: "M", what: "modified", patch: [
+        "mdiff --git a/scripts/screens/catalog.ts b/scripts/screens/catalog.ts", "m--- a/scripts/screens/catalog.ts"
+        "m+++ b/scripts/screens/catalog.ts", "i@@ -41,4 +41,9 @@", "t import type { Surface } from \"./surface.ts\";"
+        "d-const pages = [\"/\", \"/settings\"];", "a+export const catalog: readonly Surface[] = ["
+        "a+  { name: \"overview\", path: \"/\" },", "a+  { name: \"settings\", path: \"/settings\" },"
+        "a+  { name: \"plan\", path: \"/change/PROJ-131\" },", "a+];", "t "
+    ] },
+    Changed { path: "scripts/screens/capture.ts", mark: "A", what: "added", patch: [
+        "mdiff --git a/scripts/screens/capture.ts b/scripts/screens/capture.ts", "mnew file mode 100644"
+        "m+++ b/scripts/screens/capture.ts", "i@@ -0,0 +1,7 @@", "a+/** Takes a picture of every surface, with a frozen clock. */"
+        "a+export const capture = async (page: Page): Promise<void> => {", "a+  await page.clock.install({ time: FROZEN });"
+        "a+  for (const surface of catalog) {", "a+    await page.goto(surface.path);"
+        "a+    await page.screenshot({ path: surface.name + \".png\" });", "a+  }", "a+};"
+    ] },
+    Changed { path: "README.md", mark: "M", what: "modified", patch: [
+        "mdiff --git a/README.md b/README.md", "m--- a/README.md", "m+++ b/README.md", "i@@ -12,3 +12,5 @@"
+        "t ## Checks", "t ", "a+Run `bun run screens` to see what a change does to every page.", "a+"
+        "t `bun test` runs the rest.", "t ", "t ", "t "
+    ] },
+]

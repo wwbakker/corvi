@@ -81,6 +81,16 @@
         "@corvi/test-support": "workspace:*",
       },
     },
+    "apps/desktop-blood": {
+      "name": "@corvi/desktop-blood",
+      "version": "0.0.0",
+      "dependencies": {
+        "@corvi/blood": "workspace:*",
+      },
+      "devDependencies": {
+        "@corvi/test-support": "workspace:*",
+      },
+    },
     "apps/server": {
       "name": "@corvi/server",
       "version": "0.0.0",
@@ -618,6 +628,8 @@
     "@corvi/contracts": ["@corvi/contracts@workspace:packages/contracts"],
 
     "@corvi/desktop": ["@corvi/desktop@workspace:apps/desktop"],
+
+    "@corvi/desktop-blood": ["@corvi/desktop-blood@workspace:apps/desktop-blood"],
 
     "@corvi/github": ["@corvi/github@workspace:integrations/github"],
 

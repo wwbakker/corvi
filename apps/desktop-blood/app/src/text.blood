@@ -1,0 +1,108 @@
+/// Text in colours, a line at a time: Blood has no text of several styles.
+namespace corvi_desktop
+
+pub struct Span { color: u8, text: str }
+
+/// The colour a span's letter stands for.
+fn Palette.span(p: Palette, letter: u8) -> ui.Color {
+    match letter {
+        'm' => p.muted, 'f' => p.faint, 'g' => p.ok, 'y' => p.warn, 'r' => p.error, 'i' | 'H' => p.info, 'p' => p.purple
+        'o' => rgb(ORANGE), 'a' => p.ok, 'd' => p.error, _ => p.text
+    }
+}
+
+/// `gdone|t and more` as its spans.
+pub fn spans_of(coded: str) -> Vec<Span> {
+    let out: Vec<Span> = []
+    for part in coded.split("|") { if part.len() > 0 { out.push(Span { color: part.byte(0), text: part[1..part.len()].clone() }) } }
+    out
+}
+
+/// A line of Markdown or YAML as its spans.
+pub fn highlighted(line: str) -> Vec<Span> {
+    if line.starts_with("#") { return [Span { color: 'H', text: line.clone() }] }
+    if line.starts_with("---") { return [Span { color: 'f', text: line.clone() }] }
+    let trimmed = line.trim_start()
+    if trimmed.starts_with("- ") {
+        let mark = line.len() - trimmed.len() + 2
+        return [Span { color: 'f', text: line[0..mark].clone() }, Span { color: 't', text: line[mark..line.len()].clone() }]
+    }
+    // A key of the front matter: one word before a colon.
+    let colon = line.find(": ") ?? 0
+    let end = if colon > 0 { colon + 1 } else if line.ends_with(":") { line.len() } else { 0 }
+    if end > 0 && !line[0..end].trim().contains(" ") {
+        return [Span { color: 'i', text: line[0..end].clone() }, Span { color: 't', text: line[end..line.len()].clone() }]
+    }
+    [Span { color: 't', text: line.clone() }]
+}
+
+/// One line of spans in the terminal's font.
+fn code_line(mut v: ui.View<Msg>, p: Palette, at: u64, spans: [Span], pt: f32) {
+    v.row_ix(at, ui.Box { h: .Fixed((pt * 1.5).round()), align: .Center }) { mut v =>
+        for i in 0..spans.len() {
+            let st = v.style(ink(pt, ui.FACE_MONO, p.span(spans[i].color)))
+            v.text("${i}", spans[i].text, st)
+        }
+    }
+}
+
+/// Markdown or YAML as text, in a scrolling well. A line that does not fit goes on under itself.
+fn source(mut v: ui.View<Msg>, p: Palette, key: str, text: str) {
+    let st = v.style(well_style(p))
+    v.col(key, ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(16.0, 12.0) }) { mut v =>
+            v.col("lines", ui.Box {}) { mut v =>
+                let at: u64 = 0
+                for line in text.split("\n") {
+                    source_line(mut v, p, at, highlighted(line))
+                    at += 1
+                }
+            }
+        }
+    }
+}
+
+fn source_line(mut v: ui.View<Msg>, p: Palette, at: u64, spans: [Span]) {
+    v.row_ix(at, ui.Box { min_h: 20.0, align: .Start }) { mut v =>
+        for i in 0..spans.len() {
+            let st = v.style(ink(13.0, ui.FACE_MONO, p.span(spans[i].color)))
+            // The last span has the room that is left, and wraps in it.
+            v.text_box("${i}", spans[i].text, if i + 1 == spans.len() { .Fill } else { .Hug }, .Hug, st)
+        }
+    }
+}
+
+/// Markdown as a page: headings, points and paragraphs.
+fn markdown_page(mut v: ui.View<Msg>, p: Palette, key: str, text: str) {
+    let st = v.style(well_style(p))
+    v.col(key, ui.Box { w: .Fill, h: .Fill, align: .Center, style: st }) { mut v =>
+        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(28.0, 20.0) }) { mut v =>
+            v.col("lines", ui.Box { gap: 8.0, max_w: 760.0 }) { mut v =>
+                let at: u64 = 0
+                for line in text.split("\n") {
+                    if !line.is_empty() { page_line(mut v, p, at, line) }
+                    at += 1
+                }
+            }
+        }
+    }
+}
+
+priv fn page_line(mut v: ui.View<Msg>, p: Palette, at: u64, line: str) {
+    v.col_ix(at, ui.Box { gap: 6.0 }) { mut v =>
+        if line.starts_with("## ") {
+            v.spacer("above", .Fill, .Fixed(8.0))
+            say(mut v, "title", line[3..line.len()], 17.0, ui.FACE_SEMIBOLD, p.text)
+            rule(mut v, "under", p)
+        } else if line.starts_with("# ") {
+            say(mut v, "title", line[2..line.len()], 23.0, ui.FACE_SEMIBOLD, p.text)
+        } else if line.starts_with("- ") {
+            v.row("point", ui.Box { gap: 10.0, align: .Start }) { mut v =>
+                say(mut v, "mark", "  •", 13.5, ui.FACE_REGULAR, p.muted)
+                prose(mut v, "text", line[2..line.len()], 13.5, p.text)
+            }
+        } else {
+            prose(mut v, "text", line, 13.5, p.text)
+        }
+    }
+}

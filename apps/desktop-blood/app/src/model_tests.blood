@@ -1,0 +1,190 @@
+namespace corvi_desktop
+
+priv fn after(msgs: [Msg]) -> Model {
+    let m = Model.opened()
+    for msg in msgs { m.update(msg.clone()) }
+    m
+}
+
+test "every screen is one message away" {
+    for scene in scenes() {
+        let to: Screen = .Changes
+        for msg in scene.msgs { if msg is .Go(screen) { to = screen } }
+        assert after(scene.msgs).screen == to
+    }
+}
+
+test "back and forward walk the screens that were open" {
+    let m = after([.Go(.Projects), .Go(.Settings { page: 0 }), .Back])
+    assert m.screen == .Projects
+    m.update(.Back)
+    assert m.screen == .Changes
+    m.update(.Back)
+    assert m.screen == .Changes
+    m.update(.Forward)
+    m.update(.Forward)
+    assert m.screen == .Settings { page: 0 }
+    m.update(.Back)
+    m.update(.Go(.Events))
+    m.update(.Forward)
+    assert m.screen == .Events
+}
+
+test "going to the screen that is open leaves nothing to go back to" {
+    let m = after([.Go(.Changes)])
+    assert m.past.is_empty()
+}
+
+test "going somewhere closes what was open over the page" {
+    let m = after([.Toggle(.Workspace), .Go(.Events)])
+    assert m.menu is .None
+    m.update(.Show(.Power))
+    m.update(.Go(.Questions))
+    assert m.dialog is .None
+}
+
+test "a menu opens, closes, and gives way to another" {
+    let m = after([.Toggle(.Workspace)])
+    assert m.menu == .Some(.Workspace)
+    m.update(.Toggle(.Phase))
+    assert m.menu == .Some(.Phase)
+    m.update(.Toggle(.Phase))
+    assert m.menu is .None
+}
+
+test "escape closes a dialog's menu before the dialog" {
+    let m = after([.Show(.NewFeedback), .Toggle(.EntryKind), .CloseDialog])
+    assert m.menu is .None
+    assert m.dialog == .Some(.NewFeedback)
+    m.update(.CloseDialog)
+    assert m.dialog is .None
+}
+
+test "the workspace picked decides which work is shown" {
+    let m = after([.Pick { choice: .Workspace, option: 2 }])
+    assert !m.shows_workspace(0)
+    assert m.shows_workspace(1)
+}
+
+test "a step picked on a change brings its phase along" {
+    let m = after([.Go(.Change { at: 2, view: .Plan }), .Pick { choice: .Step, option: 4 }])
+    assert m.changes[2].step == 4
+    assert m.changes[2].phase == .Verification
+}
+
+test "a change brings its own terminal to the front" {
+    let m = after([.Go(.Change { at: 3, view: .Plan })])
+    assert m.terminals[m.terminal].change == 3
+    m.update(.Go(.Change { at: 2, view: .Plan }))
+    m.update(.Terminal(2))
+    m.update(.Go(.Change { at: 2, view: .Files }))
+    assert m.terminal == 2
+}
+
+test "a started terminal is in front, and closing it returns to the one before" {
+    let m = after([.Go(.Change { at: 2, view: .Plan }), .Show(.NewTerminal), .StartTerminal])
+    assert m.dialog is .None
+    assert m.terminals_of(2).len() == 3
+    assert m.terminal == m.terminals.len() - 1
+    m.update(.CloseTerminal(m.terminal))
+    assert m.terminal == 2
+    m.update(.CloseTerminal(1))
+    assert m.terminals[m.terminal].name == "tests"
+    m.update(.CloseTerminal(m.terminal))
+    assert m.terminals_of(2).is_empty()
+}
+
+test "an idea is named by its plan's heading, and opens" {
+    let m = after([.Go(.NewIdea), .Type { field: .IdeaPlan, text: "Hello" }, .NextLine, .Type { field: .IdeaPlan, text: "# Faster, please" }, .CreateIdea])
+    let last = m.changes.len() - 1
+    assert m.screen == .Change { at: last, view: .Plan }
+    assert m.changes[last].title == "Faster, please"
+    assert m.changes[last].id == "faster-please"
+    assert m.changes[last].phase == .Ideation
+    assert m.changes[last].plan == "Hello\n# Faster, please"
+    assert m.idea_plan().is_empty()
+}
+
+test "a line of the plan can be taken up again, and stays where it was" {
+    let m = Model.opened()
+    for line in ["one", "two", "three"] {
+        m.update(.Type { field: .IdeaPlan, text: line.clone() })
+        m.update(.NextLine)
+    }
+    m.update(.EditLine(1))
+    assert m.text(.IdeaPlan) == "two"
+    m.update(.Type { field: .IdeaPlan, text: "2" })
+    assert m.idea_plan() == "one\n2\nthree\n"
+    m.update(.EditLine(2))
+    assert m.text(.IdeaPlan).is_empty()
+    assert m.idea_plan() == "one\n2\nthree\n"
+}
+
+test "an idea without a name is not created" {
+    let m = after([.Go(.NewIdea), .CreateIdea])
+    assert m.screen == .NewIdea
+}
+
+test "a new project opens, and new feedback leads the list" {
+    let m = after([.Type { field: .ProjectTitle, text: "Search" }, .CreateProject])
+    assert m.screen == .Project { at: 2, view: .Overview }
+    m.update(.Pick { choice: .EntryKind, option: 1 })
+    m.update(.Type { field: .EntryTitle, text: "It blinks" })
+    m.update(.AddFeedback)
+    assert m.entries[0].title == "It blinks"
+    assert m.entries[0].kind == "bug"
+    assert m.shows_entry(m.entries[0])
+}
+
+test "answers count as open until they are sent" {
+    let m = after([.Choose { question: 0, option: 1 }])
+    assert m.open_questions() == 2
+    m.update(.SendAnswers)
+    assert m.open_questions() == 0
+    assert m.questions[0].chosen == 1
+}
+
+test "the feedback list follows its filters" {
+    let m = after([.Type { field: .FeedbackSearch, text: "BRANCH" }])
+    let shown: u64 = 0
+    for e in m.entries { if m.shows_entry(e) { shown += 1 } }
+    assert shown == 1
+}
+
+test "the events follow their filters" {
+    let m = after([.Pick { choice: .EventChange, option: 5 }])
+    let shown: u64 = 0
+    for e in EVENTS { if m.shows_event(e) { shown += 1 } }
+    assert shown == 2
+    m.update(.Pick { choice: .EventSource, option: 2 })
+    assert !m.shows_event(EVENTS[3])
+}
+
+test "a slug keeps letters and digits" {
+    assert slug("  Faster: 2 x!  ") == "faster-2-x"
+    assert slug("?!") == ""
+}
+
+test "each question and each change keeps its own words" {
+    let m = after([.Answer { question: 0, text: "The menus" }, .Answer { question: 1, text: "Ask the pipeline" }, .Note { change: 2, text: "Ask first" }])
+    assert m.questions[0].own == "The menus"
+    assert m.questions[1].own == "Ask the pipeline"
+    assert m.changes[2].notes == "Ask first"
+    assert m.changes[3].notes == ""
+}
+
+test "discarding an idea leaves nothing of it, and going elsewhere keeps it" {
+    let m = after([.Go(.NewIdea), .Type { field: .IdeaPlan, text: "# Search" }, .NextLine, .Pick { choice: .IdeaWorkflow, option: 1 }, .Go(.Events), .Go(.NewIdea)])
+    assert m.idea_name() == "Search"
+    m.update(.DiscardIdea)
+    assert m.screen == .Changes
+    assert m.idea_plan() == ""
+    assert m.picked(.IdeaWorkflow) == 0
+}
+
+test "a change that is started in a project belongs to it" {
+    let m = after([.NewIdeaIn(1), .Type { field: .IdeaTitle, text: "Search" }, .CreateIdea])
+    assert m.changes[m.changes.len() - 1].project == .Some(1)
+}
+
+test "a heading keeps the signs inside it" { assert heading_of("Text\n# Use C# here") == "Use C# here" }

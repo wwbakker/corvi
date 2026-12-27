@@ -1,0 +1,48 @@
+/// Every screen, menu and dialog by name, and the messages that open it: what `--screen` takes, what the pictures
+/// are of, and what the tests draw.
+namespace corvi_desktop
+
+pub struct Scene { name: str, msgs: Vec<Msg> }
+
+priv fn change(view: ChangeView) -> Msg { .Go(.Change { at: 2, view }) }
+
+pub fn scenes() -> Vec<Scene> {
+    [
+        Scene { name: "changes", msgs: [.Go(.Changes)] }
+        Scene { name: "changes-workspace-menu", msgs: [.Toggle(.Workspace)] }
+        Scene { name: "new-idea", msgs: [.Go(.NewIdea)] }
+        Scene { name: "new-idea-written", msgs: [
+            .Go(.NewIdea), .Type { field: .IdeaPlan, text: "# Search every change" }, .NextLine, .NextLine
+            .Type { field: .IdeaPlan, text: "- find a word in all plans" }
+        ] }
+        Scene { name: "change-plan", msgs: [change(.Plan)] }
+        Scene { name: "change-plan-page", msgs: [change(.Plan), .Flip(.PlanAsPage), .Arrange(.ViewOnly)] }
+        Scene { name: "change-workflow", msgs: [change(.Workflow)] }
+        Scene { name: "change-dashboard", msgs: [change(.Dashboard)] }
+        Scene { name: "change-files", msgs: [change(.Files), .Arrange(.ViewOnly)] }
+        Scene { name: "change-files-folder", msgs: [change(.Files), .Flip(.FolderTree)] }
+        Scene { name: "change-terminal", msgs: [change(.Plan), .Arrange(.TerminalOnly)] }
+        Scene { name: "change-step-menu", msgs: [change(.Plan), .Toggle(.Step)] }
+        Scene { name: "change-actions-menu", msgs: [change(.Plan), .Toggle(.Actions)] }
+        Scene { name: "idea-without-terminal", msgs: [.Go(.Change { at: 1, view: .Dashboard })] }
+        Scene { name: "configuration", msgs: [.Go(.Configuration), .OpenFile(5)] }
+        Scene { name: "azure-devops", msgs: [.Go(.AzureDevops)] }
+        Scene { name: "leftovers", msgs: [.Go(.Leftovers), .Flip(.LeftoverContents)] }
+        Scene { name: "projects", msgs: [.Go(.Projects)] }
+        Scene { name: "project", msgs: [.Go(.Project { at: 0, view: .Overview })] }
+        Scene { name: "project-files", msgs: [.Go(.Project { at: 0, view: .Files })] }
+        Scene { name: "project-orchestrator", msgs: [.Go(.Project { at: 0, view: .Orchestrator }), .Flip(.OrchestratorRuns)] }
+        Scene { name: "feedback", msgs: [.Go(.Feedback { orchestrator: false })] }
+        Scene { name: "feedback-orchestrator", msgs: [.Go(.Feedback { orchestrator: true })] }
+        Scene { name: "questions", msgs: [.Go(.Questions)] }
+        Scene { name: "events", msgs: [.Go(.Events)] }
+        Scene { name: "settings", msgs: [.Go(.Settings { page: APPEARANCE })] }
+        Scene { name: "settings-locations", msgs: [.Go(.Settings { page: 1 })] }
+        Scene { name: "new-project", msgs: [.Go(.Projects), .Show(.NewProject)] }
+        Scene { name: "new-feedback", msgs: [.Show(.NewFeedback), .Toggle(.EntryKind)] }
+        Scene { name: "new-terminal", msgs: [change(.Plan), .Show(.NewTerminal)] }
+        Scene { name: "deploy", msgs: [.Go(.AzureDevops), .Show(.Deploy)] }
+        Scene { name: "power", msgs: [.Show(.Power)] }
+        Scene { name: "notice", msgs: [change(.Files), .Tell("Commit: this mockup has no repository.")] }
+    ]
+}

@@ -1,0 +1,200 @@
+/// Icons and the raven. An icon is an SVG path of `icons.blood`: Blood's own symbols are for macOS.
+namespace corvi_desktop
+
+const ROUND: u32 = ui.CAP_ROUND
+
+/// Reads the numbers and letters of an SVG path.
+priv struct PathReader { text: str, at: u64 = 0 }
+
+priv fn PathReader.skip(mut r: PathReader) {
+    while r.at < r.text.len() && (r.text.byte(r.at) == ' ' || r.text.byte(r.at) == ',') { r.at += 1 }
+}
+
+priv fn PathReader.is_done(mut r: PathReader) -> bool {
+    r.skip()
+    r.at >= r.text.len()
+}
+
+/// The next command letter, or none when the last one goes on.
+priv fn PathReader.command(mut r: PathReader) -> Option<u8> {
+    r.skip()
+    if r.at >= r.text.len() { return .None }
+    let b = r.text.byte(r.at)
+    if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') {
+        r.at += 1
+        .Some(b)
+    } else { .None }
+}
+
+priv fn PathReader.number(mut r: PathReader) -> f32 {
+    r.skip()
+    let sign: f32 = 1.0
+    if r.at < r.text.len() && r.text.byte(r.at) == '-' {
+        sign = -1.0
+        r.at += 1
+    }
+    let whole: f32 = 0.0
+    let scale: f32 = 1.0
+    let dotted = false
+    while r.at < r.text.len() {
+        let b = r.text.byte(r.at)
+        if b == '.' && !dotted { dotted = true }
+        else if b >= '0' && b <= '9' {
+            whole = whole * 10.0 + (b - '0').to_f32()
+            if dotted { scale *= 10.0 }
+        } else { break }
+        r.at += 1
+    }
+    sign * whole / scale
+}
+
+/// Where a pen is while it follows a path.
+priv struct Pen {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    start_x: f32 = 0.0
+    start_y: f32 = 0.0
+    /// The second control point of the last curve, which `S` goes on from.
+    bend_x: f32 = 0.0
+    bend_y: f32 = 0.0
+    unit: f32
+    st: ui.canvas.StrokeStyle
+}
+
+priv fn Pen.pt(pen: Pen, x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x * pen.unit, y * pen.unit) }
+
+priv fn Pen.line_to(mut pen: Pen, mut c: ui.canvas.Ctx, x: f32, y: f32) {
+    c.line(pen.pt(pen.x, pen.y), pen.pt(x, y), pen.st)
+    pen.x = x
+    pen.y = y
+}
+
+priv fn Pen.curve_to(mut pen: Pen, mut c: ui.canvas.Ctx, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+    c.cubic_bezier(pen.pt(pen.x, pen.y), pen.pt(x1, y1), pen.pt(x2, y2), pen.pt(x, y), pen.st)
+    pen.bend_x = x2
+    pen.bend_y = y2
+    pen.x = x
+    pen.y = y
+}
+
+/// An arc of a circle to a point, by its radius and SVG's two flags.
+priv fn Pen.arc_to(mut pen: Pen, mut c: ui.canvas.Ctx, radius: f32, large: bool, clockwise: bool, x: f32, y: f32) {
+    let dx = (x - pen.x) / 2.0
+    let dy = (y - pen.y) / 2.0
+    let half = (dx * dx + dy * dy).sqrt()
+    if half < 0.0001 { return }
+    // A radius that cannot reach is the smallest that can.
+    let r = if radius < half { half } else { radius }
+    let away = std.f32.max(r * r - half * half, 0.0).sqrt() / half
+    let side: f32 = if large == clockwise { -1.0 } else { 1.0 }
+    let cx = pen.x + dx - side * dy * away
+    let cy = pen.y + dy + side * dx * away
+    let from = std.f32.atan2(pen.y - cy, pen.x - cx)
+    let to = std.f32.atan2(y - cy, x - cx)
+    let turn = std.f32.PI * 2.0
+    if clockwise && to < from { to += turn }
+    if !clockwise && to > from { to -= turn }
+    c.arc(pen.pt(cx, cy), r * pen.unit, from, to, pen.st)
+    pen.x = x
+    pen.y = y
+}
+
+priv fn trace(mut c: ui.canvas.Ctx, path: str, unit: f32, st: ui.canvas.StrokeStyle) {
+    let r = PathReader { text: path.clone() }
+    let pen = Pen { unit, st }
+    let verb: u8 = 'M'
+    while !r.is_done() {
+        let before = r.at
+        if r.command() is .Some(next) { verb = next }
+        let relative = verb >= 'a'
+        let ox: f32 = if relative { pen.x } else { 0.0 }
+        let oy: f32 = if relative { pen.y } else { 0.0 }
+        match verb {
+            'M' | 'm' => {
+                pen.x = ox + r.number()
+                pen.y = oy + r.number()
+                pen.start_x = pen.x
+                pen.start_y = pen.y
+                // More points after a move are lines.
+                verb = if relative { 'l' } else { 'L' }
+            }
+            'L' | 'l' => {
+                let x = ox + r.number()
+                pen.line_to(mut c, x, oy + r.number())
+            }
+            'H' | 'h' => pen.line_to(mut c, ox + r.number(), pen.y)
+            'V' | 'v' => pen.line_to(mut c, pen.x, oy + r.number())
+            'C' | 'c' => {
+                let x1 = ox + r.number()
+                let y1 = oy + r.number()
+                let x2 = ox + r.number()
+                let y2 = oy + r.number()
+                let x = ox + r.number()
+                let y = oy + r.number()
+                pen.curve_to(mut c, x1, y1, x2, y2, x, y)
+            }
+            'S' | 's' => {
+                let x2 = ox + r.number()
+                let y2 = oy + r.number()
+                let x = ox + r.number()
+                let y = oy + r.number()
+                pen.curve_to(mut c, 2.0 * pen.x - pen.bend_x, 2.0 * pen.y - pen.bend_y, x2, y2, x, y)
+            }
+            'A' | 'a' => {
+                let radius = r.number()
+                let _ = r.number()
+                let _ = r.number()
+                let large = r.flag()
+                let clockwise = r.flag()
+                let x = ox + r.number()
+                pen.arc_to(mut c, radius, large, clockwise, x, oy + r.number())
+            }
+            'Z' | 'z' => pen.line_to(mut c, pen.start_x, pen.start_y)
+            // What it cannot read ends the drawing.
+            _ => return
+        }
+        if r.at == before { return }
+    }
+}
+
+/// An arc's flag is one digit, and the next number may touch it.
+priv fn PathReader.flag(mut r: PathReader) -> bool {
+    r.skip()
+    if r.at >= r.text.len() { return false }
+    let set = r.text.byte(r.at) == '1'
+    r.at += 1
+    set
+}
+
+fn glyph(mut v: ui.View<Msg>, key: str, icon: Icon, size: f32, ink: ui.Color) {
+    let square: f32 = if icon is .Gear { 24.0 } else { 16.0 }
+    let unit = size / square
+    // A light stroke at small sizes, as the web's icons have.
+    let st = ui.canvas.StrokeStyle { width: std.f32.max(1.1, 1.5 * size / 16.0), ink, caps: ROUND }
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        trace(mut c, icon.outline(), unit, st)
+        if icon is .Ci {
+            c.tri_solid(ui.canvas.Pt.new(4.0 * unit, 2.8 * unit), ui.canvas.Pt.new(13.0 * unit, 8.0 * unit), ui.canvas.Pt.new(4.0 * unit, 13.2 * unit), ink, 0)
+        }
+    }
+}
+
+fn raven(mut v: ui.View<Msg>, key: str, size: f32) {
+    let unit = size / 1000.0
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        fill(mut c, RAVEN_ORANGE, unit, rgb(ORANGE))
+        fill(mut c, RAVEN_BLUE, unit, rgb(ULTRAMARINE))
+        fill(mut c, RAVEN_EYE, unit, rgb(0x000000))
+    }
+}
+
+/// Triangles, six numbers each.
+priv fn fill(mut c: ui.canvas.Ctx, shape: [i32], unit: f32, ink: ui.Color) {
+    for i in 0..shape.len() / 6 {
+        c.tri_solid(corner(shape, i * 6, unit), corner(shape, i * 6 + 2, unit), corner(shape, i * 6 + 4, unit), ink, 0)
+    }
+}
+
+priv fn corner(shape: [i32], at: u64, unit: f32) -> ui.canvas.Pt {
+    ui.canvas.Pt.new(shape[at].to_f32() * unit, shape[at + 1].to_f32() * unit)
+}

@@ -1,0 +1,108 @@
+/// What opens over the window.
+namespace corvi_desktop
+
+fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
+    let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(shade(rgb(0x000000), 0.5)) })
+    v.stack("dialog", ui.Box { w: .Fill, h: .Fill, style: scrim }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .CloseDialog)
+        v.rect("beside", ui.Box { w: .Fill, h: .Fill })
+        v.on_click(.CloseDialog)
+        v.decorative()
+        v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            let st = v.style(ui.Style {
+                overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 12.0, pad: ui.Insets.all(20.0)
+                shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.6
+            })
+            v.col("panel", ui.Box { w: .Fixed(560.0), gap: 14.0, style: st }) { mut v =>
+                // A click in the dialog is not one beside it.
+                v.on_click(.CloseMenu)
+                v.describe_dialog()
+                match dialog {
+                    .NewProject => new_project(m, p, mut v)
+                    .NewFeedback => new_feedback(m, p, mut v)
+                    .NewTerminal => new_terminal(m, p, mut v)
+                    .Deploy => deploy(p, mut v)
+                    .Power => power(m, p, mut v)
+                }
+            }
+        }
+    }
+}
+
+priv fn title(mut v: ui.View<Msg>, p: Palette, text: str) { say(mut v, "title", text, 16.0, ui.FACE_SEMIBOLD, p.text) }
+
+/// Cancel, and the button that does it.
+priv fn actions(mut v: ui.View<Msg>, p: Palette, label: str, tone: Tone, move msg: Msg) {
+    v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+        push(mut v)
+        button(mut v, p, "cancel", "Cancel", .Plain, .CloseDialog)
+        button(mut v, p, "do", label, tone, move msg)
+    }
+}
+
+priv fn new_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "New project")
+    prose(mut v, "help", "A place in this workspace that stays: its own files with their history, terminals for shells and agents, and the changes made in it.", 13.0, p.muted)
+    labelled(mut v, p, "name", "Title", "") { mut v => entry(m, mut v, p, .ProjectTitle, "entry", "Title", "what it is called", .Fixed(34.0)) }
+    actions(mut v, p, "Create project", if m.text(.ProjectTitle).trim().is_empty() { .Off } else { .Primary }, .CreateProject)
+}
+
+priv fn new_feedback(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "New feedback")
+    labelled(mut v, p, "description", "Description", "") { mut v =>
+        entry(m, mut v, p, .EntryTitle, "entry", "Description", "What went wrong or could be better?", .Fixed(34.0))
+    }
+    labelled(mut v, p, "details", "Details", "") { mut v => entry(m, mut v, p, .EntryDetails, "entry", "Details", "Optional", .Fixed(34.0)) }
+    v.row("more", ui.Box { gap: 12.0 }) { mut v =>
+        labelled(mut v, p, "kind", "Kind", "") { mut v => select(m, mut v, p, .EntryKind, .Fill, ["idea", "bug", "friction"]) }
+        labelled(mut v, p, "change", "Change", "") { mut v =>
+            let names: Vec<str> = ["No change"]
+            for c in m.changes { names.push(c.id.clone()) }
+            select(m, mut v, p, .EntryChange, .Fill, names.view_of())
+        }
+    }
+    labelled(mut v, p, "tags", "Tags", "") { mut v => entry(m, mut v, p, .EntryTags, "entry", "Tags", "comma-separated", .Fixed(34.0)) }
+    actions(mut v, p, "Add", if m.text(.EntryTitle).trim().is_empty() { .Off } else { .Primary }, .AddFeedback)
+}
+
+priv fn new_terminal(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "New terminal")
+    v.row("choices", ui.Box { gap: 12.0 }) { mut v =>
+        labelled(mut v, p, "kind", "Runs", "") { mut v => select(m, mut v, p, .TerminalKind, .Fill, ["An agent", "A shell"]) }
+        labelled(mut v, p, "place", "In", "") { mut v => select(m, mut v, p, .TerminalPlace, .Fill, ["example-web", "The change's folder"]) }
+    }
+    labelled(mut v, p, "name", "Name", "") { mut v => entry(m, mut v, p, .TerminalName, "entry", "Name", "optional", .Fixed(34.0)) }
+    actions(mut v, p, "Start", .Primary, .StartTerminal)
+}
+
+priv fn deploy(p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "Deploy")
+    prose(mut v, "help", "Build 20261120.7 of example-api goes to Production, where 20261119.3 runs now.", 13.0, p.muted)
+    card(mut v, p, "commits") { mut v =>
+        fact(mut v, p, "one", "a9ad6aa", "Screenshot every page", "PROJ-131")
+        fact(mut v, p, "two", "51c0e2b", "Retry the webhook when it times out", "PROJ-128")
+    }
+    actions(mut v, p, "Deploy to Production", .Accent, .Tell("Deploy: this mockup has nothing to deploy."))
+}
+
+priv fn power(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let armed = m.has(.ShutdownArmed)
+    title(mut v, p, "Power")
+    prose(mut v, "help", "Shut this machine down once every agent is done.", 13.0, p.muted)
+    card(mut v, p, "machine") { mut v =>
+        fact(mut v, p, "name", "This machine", "", if armed { "armed" } else { "not armed" })
+        for i in 0..m.terminals.len() {
+            if m.terminals[i].agent {
+                let change = m.terminals[i].change
+                v.row_ix(i, ui.Box {}) { mut v =>
+                    status(mut v, p, "agent", "${m.terminals[i].name} · ${m.changes[change].title}", m.changes[change].agent.color(p))
+                }
+            }
+        }
+    }
+    v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+        push(mut v)
+        button(mut v, p, "close", "Close", .Plain, .CloseDialog)
+        button(mut v, p, "arm", if armed { "Disarm" } else { "Arm shutdown" }, if armed { .Plain } else { .Primary }, .Flip(.ShutdownArmed))
+    }
+}

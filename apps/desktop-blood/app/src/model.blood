@@ -1,0 +1,502 @@
+/// The rules of the mockup, without drawing or I/O: what is on screen, and what a click or a key does to it.
+namespace corvi_desktop
+
+@derive(Copy, Eq, Show) pub enum ChangeView { Plan, Workflow, Dashboard, Files }
+@derive(Copy, Eq, Show) pub enum ProjectView { Overview, Files, Orchestrator }
+
+/// Everything the column and the tabs lead to. A change and a project are their place in the model's lists.
+@derive(Copy, Eq, Show)
+pub enum Screen {
+    Changes
+    NewIdea
+    Change { at: u64, view: ChangeView }
+    Configuration
+    AzureDevops
+    Leftovers
+    Projects
+    Project { at: u64, view: ProjectView }
+    Feedback { orchestrator: bool }
+    Questions
+    Events
+    Settings { page: u64 }
+}
+
+@derive(Copy, Eq, Show) pub enum Look { Dusk, Ultramarine, Raven, Spaces, Classic }
+
+@derive(Copy, Eq, Show) pub enum Dialog { NewProject, NewFeedback, NewTerminal, Deploy, Power }
+
+/// How a change's page is divided over its terminals and the open view.
+@derive(Copy, Eq, Show) pub enum Split { Both, TerminalOnly, ViewOnly }
+
+/// Every menu and select. `Choice.slot` is its place in `Model.picks`.
+@derive(Copy, Eq, Show)
+pub enum Choice {
+    Workspace
+    Step
+    Phase
+    Actions
+    EventSource
+    EventChange
+    FeedbackKind
+    FeedbackSource
+    IdeaWorkspace
+    IdeaProject
+    IdeaHarness
+    IdeaSubagents
+    IdeaWorkflow
+    EntryKind
+    EntryChange
+    TerminalKind
+    TerminalPlace
+    OrchestratorHarness
+    DefaultHarness
+    DefaultSubagents
+    NotifyFor
+}
+
+const CHOICES: u64 = 21
+
+fn Choice.slot(c: Choice) -> u64 {
+    match c {
+        .Workspace => 0, .Step => 1, .Phase => 2, .Actions => 3
+        .EventSource => 4, .EventChange => 5, .FeedbackKind => 6, .FeedbackSource => 7
+        .IdeaWorkspace => 8, .IdeaProject => 9, .IdeaHarness => 10, .IdeaSubagents => 11, .IdeaWorkflow => 12
+        .EntryKind => 13, .EntryChange => 14, .TerminalKind => 15, .TerminalPlace => 16
+        .OrchestratorHarness => 17, .NotifyFor => 18, .DefaultHarness => 19, .DefaultSubagents => 20
+    }
+}
+
+/// Every text field. `Field.slot` is its place in `Model.texts`.
+@derive(Copy, Eq, Show)
+pub enum Field {
+    IdeaPlan
+    IdeaTitle
+    IdeaId
+    IdeaBranch
+    ProjectTitle
+    EntryTitle
+    EntryDetails
+    EntryTags
+    TerminalName
+    FeedbackSearch
+    SettingsFilter
+    ConfigurationFilter
+    ChangeFilter
+    ProjectFilter
+    CommitMessage
+}
+
+const FIELDS: u64 = 15
+
+fn Field.slot(f: Field) -> u64 {
+    match f {
+        .IdeaPlan => 0, .IdeaTitle => 1, .IdeaId => 2, .IdeaBranch => 3
+        .ProjectTitle => 4, .EntryTitle => 5, .EntryDetails => 6, .EntryTags => 7, .TerminalName => 8
+        .FeedbackSearch => 9, .SettingsFilter => 10, .ConfigurationFilter => 11, .ChangeFilter => 12, .ProjectFilter => 13
+        .CommitMessage => 14
+    }
+}
+
+/// Every switch, checkbox and fold. `Flag.slot` is its place in `Model.flags`.
+@derive(Copy, Eq, Show)
+pub enum Flag {
+    /// Read the plan as a page, rather than as its text.
+    PlanAsPage
+    /// A change's Files tab shows its folder, rather than what Git says changed.
+    FolderTree
+    PickupOnly
+    WorkflowOn
+    BuiltinFolder
+    WorkspaceFolder
+    LeftoverContents
+    PullRequest
+    ShutdownArmed
+    OrchestratorRuns
+    NotifyDone
+    NotifyQuestions
+    Tray
+    RemoteOn
+    WorktreeSetup
+}
+
+const FLAGS: u64 = 15
+
+fn Flag.slot(f: Flag) -> u64 {
+    match f {
+        .PlanAsPage => 0, .FolderTree => 1, .PickupOnly => 2, .WorkflowOn => 3, .BuiltinFolder => 4
+        .WorkspaceFolder => 5, .LeftoverContents => 6, .PullRequest => 7, .ShutdownArmed => 8
+        .OrchestratorRuns => 9, .NotifyDone => 10, .NotifyQuestions => 11, .Tray => 12, .RemoteOn => 13
+        .WorktreeSetup => 14
+    }
+}
+
+@derive(Eq, Show)
+pub enum Msg {
+    Go(Screen)
+    Back
+    Forward
+    /// Open this menu, or close it when it is the open one.
+    Toggle(Choice)
+    Pick { choice: Choice, option: u64 }
+    CloseMenu
+    Show(Dialog)
+    CloseDialog
+    Type { field: Field, text: str }
+    Flip(Flag)
+    Wear(Look)
+    Arrange(Split)
+    /// Bring this terminal of the open change to the front.
+    Terminal(u64)
+    CloseTerminal(u64)
+    StartTerminal
+    CreateIdea
+    /// Leave the new idea, and what was written for it.
+    DiscardIdea
+    /// Start an idea that belongs to this project.
+    NewIdeaIn(u64)
+    CreateProject
+    AddFeedback
+    FeedbackState(EntryState)
+    /// Answer question `question` with an option of its own, or with the text under it.
+    Choose { question: u64, option: u64 }
+    /// The answer to a question in the user's own words.
+    Answer { question: u64, text: str }
+    Note { change: u64, text: str }
+    SendAnswers
+    OpenFile(u64)
+    /// Show what changed in this file of `CHANGED`.
+    OpenChanged(u64)
+    /// The terminal's text size, in points, one up or down.
+    TerminalText { bigger: bool }
+    /// Enter in an idea's plan: the line is done, and the next one starts.
+    NextLine
+    /// Go back to a line of the plan that was done.
+    EditLine(u64)
+    /// What a button that would do work says instead.
+    Tell(str)
+    CloseNotice
+}
+
+pub struct Model {
+    screen: Screen = Screen.Changes
+    past: Vec<Screen> = []
+    future: Vec<Screen> = []
+    look: Look = Look.Dusk
+    menu: Option<Choice> = Option.None
+    dialog: Option<Dialog> = Option.None
+    split: Split = Split.Both
+    notice: str = ""
+    picks: Vec<u64> = []
+    texts: Vec<str> = []
+    flags: Vec<bool> = []
+    changes: Vec<Change> = []
+    projects: Vec<Project> = []
+    terminals: Vec<Terminal> = []
+    /// The terminal in front, by its place in `terminals`.
+    terminal: u64 = 0
+    questions: Vec<Question> = []
+    entries: Vec<Entry> = []
+    entry_state: Option<EntryState> = Option.None
+    /// The configuration file that is open, by its place in `CONFIGURATION`.
+    file: Option<u64> = Option.None
+    /// The file whose patch the Files view shows, by its place in `CHANGED`.
+    changed_file: u64 = 0
+    terminal_pt: u64 = 13
+    /// The lines of a new idea's plan that are done. The one being typed is the text of `Field.IdeaPlan`, and goes
+    /// before the line at `plan_line`: Blood's editor of many lines needs more of the window than a mockup has.
+    plan: Vec<str> = []
+    plan_line: u64 = 0
+}
+
+/// The app as it opens, over the sample data.
+pub fn Model.opened() -> Model {
+    let m = Model {
+        changes: sample_changes(), projects: sample_projects(), terminals: sample_terminals()
+        questions: sample_questions(), entries: sample_entries(), entry_state: .Some(.Open)
+    }
+    for _ in 0..CHOICES { m.picks.push(0) }
+    for _ in 0..FIELDS { m.texts.push("") }
+    for _ in 0..FLAGS { m.flags.push(false) }
+    for flag in [Flag.WorkflowOn, .WorkspaceFolder, .PullRequest, .NotifyDone, .NotifyQuestions, .WorktreeSetup] {
+        m.flags[flag.slot()] = true
+    }
+    m
+}
+
+pub fn Model.picked(m: Model, c: Choice) -> u64 { m.picks[c.slot()] }
+pub fn Model.text(m: Model, f: Field) -> view str from { m } { m.texts[f.slot()] }
+pub fn Model.has(m: Model, f: Flag) -> bool { m.flags[f.slot()] }
+
+/// The open change, when a change is what is on screen.
+pub fn Model.open_change(m: Model) -> Option<u64> {
+    if m.screen is .Change { at, .. } && at < m.changes.len() { .Some(at) } else { .None }
+}
+
+/// The terminals of the change at `at`, by their places in `terminals`.
+pub fn Model.terminals_of(m: Model, at: u64) -> Vec<u64> {
+    let found: Vec<u64> = []
+    for i in 0..m.terminals.len() { if m.terminals[i].change == at { found.push(i) } }
+    found
+}
+
+pub fn Model.open_questions(m: Model) -> u64 {
+    let open: u64 = 0
+    for q in m.questions { if !q.sent { open += 1 } }
+    open
+}
+
+/// Whether the workspace picked in the column shows work of `workspace`: the first option is all of them.
+pub fn Model.shows_workspace(m: Model, workspace: u64) -> bool {
+    let picked = m.picked(.Workspace)
+    picked == 0 || picked == workspace + 1
+}
+
+/// Whether an entry passes the search, the state and the selects above the list.
+pub fn Model.shows_entry(m: Model, e: Entry) -> bool {
+    if m.entry_state is .Some(state) && e.state != state { return false }
+    if m.has(.PickupOnly) && !e.pickup { return false }
+    let kind = m.picked(.FeedbackKind)
+    if kind != 0 && e.kind != FEEDBACK_KINDS[kind] { return false }
+    let source = m.picked(.FeedbackSource)
+    if source != 0 && e.source != FEEDBACK_SOURCES[source] { return false }
+    let search = m.text(.FeedbackSearch).trim().lower()
+    search.is_empty() || e.title.lower().contains(search)
+}
+
+/// Whether an event passes the selects above the list.
+pub fn Model.shows_event(m: Model, e: Event) -> bool {
+    let source = m.picked(.EventSource)
+    if source != 0 && e.source != EVENT_SOURCES[source] { return false }
+    let change = m.picked(.EventChange)
+    change == 0 || (change - 1 < m.changes.len() && e.change == m.changes[change - 1].id)
+}
+
+/// Leave the open menu and dialog, and go somewhere.
+priv fn Model.go(mut m: Model, to: Screen) {
+    m.settle()
+    if to == m.screen { return }
+    m.past.push(m.screen)
+    m.future = []
+    m.arrive(to)
+}
+
+priv fn Model.arrive(mut m: Model, to: Screen) {
+    let from = m.open_change()
+    m.screen = to
+    // Another change brings its own first terminal to the front.
+    if m.open_change() is .Some(at) && from != .Some(at) {
+        let own = m.terminals_of(at)
+        if own.len() > 0 { m.terminal = own[0] }
+        m.split = .Both
+        m.write(.CommitMessage, "")
+    }
+    // Another view of the same change shows itself, also when only the terminal was on screen.
+    if m.split is .TerminalOnly { m.split = .Both }
+}
+
+priv fn Model.settle(mut m: Model) {
+    m.menu = .None
+    m.dialog = .None
+    m.notice = ""
+}
+
+priv fn Model.write(mut m: Model, f: Field, move text: str) { m.texts[f.slot()] = move text }
+
+/// What a menu's option does, besides being remembered.
+priv fn Model.pick(mut m: Model, choice: Choice, option: u64) {
+    m.menu = .None
+    m.notice = ""
+    let at = m.open_change()
+    match choice {
+        .Step => if at is .Some(i) {
+            m.changes[i].step = option
+            m.changes[i].phase = STEPS[option].phase
+        }
+        .Phase => if at is .Some(i) { m.changes[i].phase = PHASES[option] }
+        .Actions => m.notice = "${ACTIONS[option]}: this mockup has nothing to do it to."
+        _ => m.picks[choice.slot()] = option
+    }
+}
+
+/// Everything a click, a key or typing does.
+pub fn Model.update(mut m: Model, move msg: Msg) {
+    match move msg {
+        .Go(to) => m.go(to)
+        .Back => if m.past.len() > 0 {
+            let to = m.past.pop() ?? m.screen
+            m.settle()
+            m.future.push(m.screen)
+            m.arrive(to)
+        }
+        .Forward => if m.future.len() > 0 {
+            let to = m.future.pop() ?? m.screen
+            m.settle()
+            m.past.push(m.screen)
+            m.arrive(to)
+        }
+        .Toggle(choice) => {
+            m.notice = ""
+            m.menu = if m.menu == .Some(choice) { .None } else { .Some(choice) }
+        }
+        .Pick { choice, option } => m.pick(choice, option)
+        .CloseMenu => m.menu = .None
+        .Show(dialog) => {
+            m.settle()
+            m.dialog = .Some(dialog)
+        }
+        // Escape closes the menu a dialog has open before the dialog.
+        .CloseDialog => if m.menu is .Some(_) { m.menu = .None } else { m.dialog = .None }
+        .Type { field, text } => m.write(field, move text)
+        .Flip(flag) => {
+            m.flags[flag.slot()] = !m.has(flag)
+            m.notice = ""
+        }
+        .Wear(look) => m.look = look
+        .Arrange(split) => m.split = split
+        .Terminal(at) => {
+            m.terminal = at
+            if m.split is .ViewOnly { m.split = .Both }
+        }
+        .CloseTerminal(at) => m.close_terminal(at)
+        .StartTerminal => m.start_terminal()
+        .CreateIdea => m.create_idea()
+        .DiscardIdea => {
+            m.clear_idea()
+            m.go(.Changes)
+        }
+        .NewIdeaIn(project) => {
+            m.picks[Choice.IdeaProject.slot()] = project + 1
+            m.go(.NewIdea)
+        }
+        .CreateProject => m.create_project()
+        .AddFeedback => m.add_feedback()
+        .FeedbackState(state) => m.entry_state = if m.entry_state == .Some(state) { .None } else { .Some(state) }
+        .Choose { question, option } => if question < m.questions.len() { m.questions[question].chosen = option }
+        .Answer { question, text } => if question < m.questions.len() { m.questions[question].own = move text }
+        .Note { change, text } => if change < m.changes.len() { m.changes[change].notes = move text }
+        .SendAnswers => {
+            for i in 0..m.questions.len() { m.questions[i].sent = true }
+            m.notice = "The answers are sent. The agent goes on with them."
+        }
+        .OpenFile(at) => if at < CONFIGURATION.len() { m.file = .Some(at) }
+        .OpenChanged(at) => if at < CHANGED.len() { m.changed_file = at }
+        .TerminalText { bigger } => {
+            if bigger && m.terminal_pt < 20 { m.terminal_pt += 1 }
+            if !bigger && m.terminal_pt > 9 { m.terminal_pt -= 1 }
+        }
+        .NextLine => {
+            m.plan.insert(m.plan_line, m.text(.IdeaPlan).to_owned()) ?? return
+            m.plan_line += 1
+            m.write(.IdeaPlan, "")
+        }
+        .EditLine(at) => if at < m.plan.len() {
+            let to = if at < m.plan_line { at } else { at + 1 }
+            m.plan.insert(m.plan_line, m.text(.IdeaPlan).to_owned()) ?? return
+            let line = m.plan.remove(to) ?? return
+            m.plan_line = to
+            m.write(.IdeaPlan, move line)
+        }
+        .Tell(text) => {
+            m.settle()
+            m.notice = move text
+        }
+        .CloseNotice => m.notice = ""
+    }
+}
+
+priv fn Model.close_terminal(mut m: Model, at: u64) {
+    if at >= m.terminals.len() { return }
+    let change = m.terminals[at].change
+    let _ = m.terminals.remove(at) ?? return
+    if m.terminal > at { m.terminal -= 1 }
+    let left = m.terminals_of(change)
+    if left.len() == 0 {
+        m.split = .Both
+    } else if m.terminal >= m.terminals.len() || m.terminals[m.terminal].change != change {
+        m.terminal = left[left.len() - 1]
+    }
+}
+
+priv fn Model.start_terminal(mut m: Model) {
+    m.settle()
+    let Some(at) = m.open_change() else { return }
+    let agent = m.picked(.TerminalKind) == 0
+    let typed = m.text(.TerminalName).trim()
+    let name = if !typed.is_empty() { typed } else if agent { "agent" } else { "shell" }
+    m.terminals.push(Terminal { change: at, name, agent, fresh: true })
+    m.terminal = m.terminals.len() - 1
+    if m.split is .ViewOnly { m.split = .Both }
+    m.write(.TerminalName, "")
+}
+
+/// The plan's first `# ` heading.
+pub fn heading_of(plan: str) -> str {
+    for line in plan.split("\n") { if line.starts_with("# ") { return line[2..line.len()].trim() } }
+    ""
+}
+
+/// The new idea's plan, with the line that is being typed.
+pub fn Model.idea_plan(m: Model) -> str {
+    let text = ""
+    for i in 0..m.plan.len() + 1 {
+        if i > 0 { text.push("\n") }
+        if i == m.plan_line { text.push(m.text(.IdeaPlan)) } else { text.push(m.plan[if i < m.plan_line { i } else { i - 1 }]) }
+    }
+    text
+}
+
+/// What the new idea is called: its title, else its plan's heading.
+pub fn Model.idea_name(m: Model) -> str {
+    let typed = m.text(.IdeaTitle).trim()
+    if typed.is_empty() { heading_of(m.idea_plan()) } else { typed }
+}
+
+priv fn Model.create_idea(mut m: Model) {
+    let title = m.idea_name()
+    if title.is_empty() { return }
+    let typed = m.text(.IdeaId).trim()
+    let id = if typed.is_empty() { slug(title) } else { typed }
+    let branch = m.text(.IdeaBranch).trim()
+    let project = m.picked(.IdeaProject)
+    m.changes.push(Change {
+        title, plan: m.idea_plan(), id: id.clone(), branch: if branch.is_empty() { id } else { branch }, phase: .Ideation, step: 0
+        created: "just now", workspace: m.picked(.IdeaWorkspace)
+        project: if project == 0 { .None } else { .Some(project - 1) }
+    })
+    m.clear_idea()
+    m.go(.Change { at: m.changes.len() - 1, view: .Plan })
+}
+
+priv fn Model.clear_idea(mut m: Model) {
+    for f in [Field.IdeaPlan, .IdeaTitle, .IdeaId, .IdeaBranch] { m.write(f, "") }
+    for c in [Choice.IdeaWorkspace, .IdeaProject, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] { m.picks[c.slot()] = 0 }
+    m.plan = []
+    m.plan_line = 0
+}
+
+priv fn Model.create_project(mut m: Model) {
+    let title = m.text(.ProjectTitle).trim()
+    if title.is_empty() { return }
+    m.projects.push(Project { title, repository: "example-api", about: "Say here what this project is for." })
+    m.write(.ProjectTitle, "")
+    m.go(.Project { at: m.projects.len() - 1, view: .Overview })
+}
+
+priv fn Model.add_feedback(mut m: Model) {
+    let title = m.text(.EntryTitle).trim()
+    if title.is_empty() { return }
+    m.entries.insert(0, Entry { title, kind: FEEDBACK_KINDS[m.picked(.EntryKind) + 1], source: "user", age: "just now" }) ?? return
+    for f in [Field.EntryTitle, .EntryDetails, .EntryTags] { m.write(f, "") }
+    m.entry_state = .Some(.Open)
+    m.go(.Feedback { orchestrator: false })
+}
+
+/// A name as a folder: lower case, a dash for whatever is no letter or digit.
+pub fn slug(name: str) -> str {
+    let out = ""
+    for b in std.bytes.of_str(name.lower()) {
+        if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') { out.push_byte(b) }
+        else if !out.is_empty() && !out.ends_with("-") { out.push("-") }
+    }
+    if out.ends_with("-") { out.strip_suffix("-") ?? out.clone() } else { out }
+}

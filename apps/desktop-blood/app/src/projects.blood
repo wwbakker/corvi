@@ -1,0 +1,154 @@
+/// Projects, one project, and Feedback: the places whose orchestrator turns entries into changes.
+namespace corvi_desktop
+
+fn projects_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    titled(mut v, p, "Projects", { mut v => button(mut v, p, "new", "New project", .Primary, .Show(.NewProject)) }) { mut v =>
+        for i in 0..m.projects.len() {
+            let open: u64 = 0
+            for c in m.changes { if c.project == .Some(i) { open += 1 } }
+            let st = v.style(ui.Style { hover_border: .Some(p.accent), ..card_style(p) })
+            v.col_ix(i, ui.Box { gap: 6.0, style: st }) { mut v =>
+                v.on_click(.Go(.Project { at: i, view: .Overview }))
+                v.describe(0, m.projects[i].title)
+                say(mut v, "title", m.projects[i].title, 14.0, ui.FACE_SEMIBOLD, p.text)
+                say(mut v, "about", "${open} open ${if open == 1 { "change" } else { "changes" }} · ${m.projects[i].repository}", 12.0, ui.FACE_REGULAR, p.muted)
+            }
+        }
+    }
+}
+
+priv fn project_file(one: Project) -> str {
+    "---\ntitle: ${one.title}\nrepositories:\n  - ~/code/${one.repository}\n---\n\n# ${one.title}\n\n${one.about}\n\n- Every page is captured in every theme before a release.\n- What was tried and dropped is in notes/."
+}
+
+fn project_screen(m: Model, p: Palette, at: u64, view: ProjectView, mut v: ui.View<Msg>) {
+    let nav = v.style(ui.Style { bg: .Some(p.nav) })
+    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        title_bar(mut v, p, m.projects[at].title) { mut v => button(mut v, p, "all", "All projects", .Quiet, .Go(.Projects)) }
+        v.row("work", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            sheet(mut v, p) { mut v =>
+                v.row("view", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets.all(14.0) }) { mut v =>
+                    match view {
+                        .Overview => {
+                            source(mut v, p, "file", project_file(m.projects[at]))
+                            v.col("side", ui.Box { w: .Fixed(320.0), h: .Fill, gap: 12.0 }) { mut v => project_side(m, p, at, mut v) }
+                        }
+                        .Files => {
+                            let side = v.style(card_style(p))
+                            v.col("tree", ui.Box { w: .Fixed(236.0), h: .Fill, gap: 6.0, style: side }) { mut v =>
+                                say(mut v, "root", "Project folder", 13.0, ui.FACE_SEMIBOLD, p.text)
+                                entry(m, mut v, p, .ProjectFilter, "filter", "Filter", "Filter", .Fixed(32.0))
+                                let filter = m.text(.ProjectFilter).trim().lower()
+                                if "notes".contains(filter) { file_row(mut v, p, 0, .Folder, "notes", "", false, .Tell("notes: an empty folder of the mockup.")) }
+                                if "project.md".contains(filter) { file_row(mut v, p, 1, .Plan, "PROJECT.md", "", true, .CloseMenu) }
+                            }
+                            source(mut v, p, "file", project_file(m.projects[at]))
+                        }
+                        .Orchestrator => v.col("orchestrator", ui.Box { w: .Fill, h: .Fill, gap: 12.0 }) { mut v => orchestrator(m, p, mut v) }
+                    }
+                }
+            }
+            v.col("views", ui.Box { w: .Fixed(76.0), h: .Fill, gap: 4.0, pad: ui.Insets.xy(4.0, 10.0), style: nav }) { mut v =>
+                for (one, icon, name) in [(ProjectView.Overview, Icon.Dashboard, "Overview"), (.Files, .Review, "Files"), (.Orchestrator, .Agent, "Orchestrator")] {
+                    view_tab(mut v, p, name, icon, one == view, .Go(.Project { at, view: one }))
+                }
+            }
+        }
+    }
+}
+
+priv fn project_side(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
+        button(mut v, p, "new", "New change", .Primary, .NewIdeaIn(at))
+        button(mut v, p, "archive", "Archive…", .Plain, .Tell("Archive: the mockup keeps its projects."))
+    }
+    say(mut v, "repositories", "Repositories", 12.0, ui.FACE_REGULAR, p.muted)
+    card(mut v, p, "repository") { mut v => fact(mut v, p, "one", m.projects[at].repository, "~/code/${m.projects[at].repository}", "main") }
+    say(mut v, "changes", "Changes", 12.0, ui.FACE_REGULAR, p.muted)
+    let shown: u64 = 0
+    for i in 0..m.changes.len() {
+        if m.changes[i].project == .Some(at) {
+            shown += 1
+            let st = v.style(ui.Style { bg: .Some(p.raise), hover_bg: .Some(p.hover), border_w: 1.0, border: .Some(p.line), radius: 7.0, pad: ui.Insets.xy(10.0, 0.0) })
+            v.row_ix(i, ui.Box { h: .Fixed(34.0), gap: 8.0, align: .Center, style: st }) { mut v =>
+                v.on_click(.Go(.Change { at: i, view: .Plan }))
+                clipped(mut v, "title", m.changes[i].title, 13.0, ui.FACE_REGULAR, p.text)
+                say(mut v, "phase", m.changes[i].phase.name(), 11.5, ui.FACE_REGULAR, m.changes[i].phase.color(p))
+            }
+        }
+    }
+    if shown == 0 { say(mut v, "none", "No open changes.", 12.5, ui.FACE_REGULAR, p.muted) }
+    say(mut v, "commit", "Last commit: Create ${m.projects[at].title}, 3 days ago", 12.0, ui.FACE_REGULAR, p.muted)
+}
+
+/// What an orchestrator does now, and the button that starts or stops it.
+priv fn orchestrator(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let runs = m.has(.OrchestratorRuns)
+    let queued: u64 = 0
+    for e in m.entries { if e.pickup && e.state is .Open { queued += 1 } }
+    v.row("state", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+        status(mut v, p, "working", if runs { "1 of 3 working · ${if queued > 0 { queued - 1 } else { 0 }} queued" } else { "0 of 3 working · ${queued} queued" }, if runs { p.ok } else { p.faint })
+        push(mut v)
+        button(mut v, p, "start", if runs { "Stop" } else { "Start" }, if runs { .Plain } else { .Accent }, .Flip(.OrchestratorRuns))
+    }
+    if runs {
+        let st = v.style(well_style(p))
+        v.col("screen", ui.Box { h: .Fixed(170.0), pad: ui.Insets.all(12.0), style: st }) { mut v =>
+            code_line(mut v, p, 0, spans_of("g● |tLooking at the entries that are marked for pickup."), 13.0)
+            code_line(mut v, p, 1, spans_of("g● |BCreated a change|m(Say why a step is halted in the change's row)"), 13.0)
+            code_line(mut v, p, 2, spans_of("o✶ |tWaiting for its agent… |m(24s)"), 13.0)
+        }
+    } else {
+        prose(mut v, "help", "The orchestrator is not running. Mark feedback entries for automated pickup and start it: it turns them into changes, each on its workflow with an agent of its own, and keeps at most 3 working at a time.", 13.0, p.muted)
+    }
+}
+
+fn feedback_screen(m: Model, p: Palette, orchestrates: bool, mut v: ui.View<Msg>) {
+    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        title_bar(mut v, p, "Feedback") { mut v => button(mut v, p, "new", "New feedback", .Primary, .Show(.NewFeedback)) }
+        let st = v.style(ui.Style { bg: .Some(p.nav) })
+        v.row("tabs", ui.Box { h: .Fixed(33.0), gap: 6.0, pad: ui.Insets.xy(24.0, 0.0), style: st }) { mut v =>
+            tab(mut v, p, "Entries", !orchestrates, .Go(.Feedback { orchestrator: false }))
+            tab(mut v, p, "Orchestrator", orchestrates, .Go(.Feedback { orchestrator: true }))
+        }
+        sheet(mut v, p) { mut v =>
+            v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(24.0, 18.0) }) { mut v =>
+                card(mut v, p, "content") { mut v =>
+                    if orchestrates {
+                        orchestrator(m, p, mut v)
+                        labelled(mut v, p, "harness", "Harness profile", "Each project has its own orchestrator, for the entries about its repositories.") { mut v =>
+                            select(m, mut v, p, .OrchestratorHarness, .Fixed(280.0), HARNESSES)
+                        }
+                    } else { entries(m, p, mut v) }
+                }
+            }
+        }
+    }
+}
+
+priv fn entries(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    v.row("filters", ui.Box { gap: 9.0, align: .Center }) { mut v =>
+        entry(m, mut v, p, .FeedbackSearch, "search", "Search", "Search…", .Fixed(30.0))
+        // The state that is on goes off with a second click, which shows them all.
+        let on: u64 = match m.entry_state { .Some(.Open) => 0, .Some(.Done) => 1, .Some(.Dismissed) => 2, .None => 9 }
+        segments(mut v, p, "state", ["open", "done", "dismissed"], on) { i => Msg.FeedbackState(if i == 0 { .Open } else if i == 1 { .Done } else { .Dismissed }) }
+        select(m, mut v, p, .FeedbackKind, .Hug, FEEDBACK_KINDS)
+        select(m, mut v, p, .FeedbackSource, .Hug, FEEDBACK_SOURCES)
+        check(mut v, p, "pickup", "Automated pickup", m.has(.PickupOnly), .Flip(.PickupOnly))
+    }
+    let shown: u64 = 0
+    for i in 0..m.entries.len() {
+        if m.shows_entry(m.entries[i]) {
+            rule(mut v, "line-${i}", p)
+            shown += 1
+            v.row_ix(i, ui.Box { h: .Fixed(38.0), gap: 11.0, align: .Center }) { mut v =>
+                let kind = if m.entries[i].kind == "bug" { p.error } else if m.entries[i].kind == "idea" { p.ideation } else { p.warn }
+                v.row("kind", ui.Box { w: .Fixed(62.0) }) { mut v => pill(mut v, "name", m.entries[i].kind, kind) }
+                clipped(mut v, "title", m.entries[i].title, 13.5, ui.FACE_REGULAR, p.text)
+                if m.entries[i].pickup { pill(mut v, "pickup", "pickup", p.info) }
+                say(mut v, "source", "${m.entries[i].source} · ${m.entries[i].age}", 12.0, ui.FACE_REGULAR, p.muted)
+            }
+        }
+    }
+    say(mut v, "count", if shown == 0 { "No such feedback." } else { "${shown} of ${m.entries.len()}" }, 12.0, ui.FACE_REGULAR, p.muted)
+}

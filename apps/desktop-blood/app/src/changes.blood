@@ -1,0 +1,136 @@
+/// The list of changes, and the form for a new idea.
+namespace corvi_desktop
+
+fn changes_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    titled(mut v, p, "Changes", { mut v => button(mut v, p, "new", "New", .Primary, .Go(.NewIdea)) }) { mut v =>
+        group(m, p, "IDEAS", true, mut v)
+        group(m, p, "ACTIVE CHANGES", false, mut v)
+    }
+}
+
+priv fn group(m: Model, p: Palette, title: str, ideas: bool, mut v: ui.View<Msg>) {
+    v.col(title, ui.Box { gap: 10.0 }) { mut v =>
+        say(mut v, "title", title, 13.0, ui.FACE_SEMIBOLD, p.muted)
+        let shown: u64 = 0
+        for i in 0..m.changes.len() {
+            if (m.changes[i].phase is .Ideation) == ideas && m.shows_workspace(m.changes[i].workspace) {
+                shown += 1
+                change_card(m, p, i, mut v)
+            }
+        }
+        if shown == 0 { say(mut v, "none", "Nothing here in this workspace.", 13.0, ui.FACE_REGULAR, p.muted) }
+    }
+}
+
+priv fn change_card(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { hover_border: .Some(p.accent), ..card_style(p) })
+    v.col_ix(at, ui.Box { gap: 11.0, style: st }) { mut v =>
+        v.on_click(.Go(.Change { at, view: .Plan }))
+        v.describe(0, m.changes[at].title)
+        v.row("name", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            say(mut v, "id", m.changes[at].id, 14.5, ui.FACE_SEMIBOLD, p.text)
+            say(mut v, "title", m.changes[at].title, 13.5, ui.FACE_REGULAR, p.text)
+        }
+        v.row("state", ui.Box { gap: 18.0, align: .Center }) { mut v =>
+            status(mut v, p, "agent", agent_words(m.changes[at].agent), m.changes[at].agent.color(p))
+            status(mut v, p, "pr", match m.changes[at].pull_request {
+                .None => "no pull request", .Good => "1 pull request · checks green"
+                .Busy => "1 pull request · checks running", .Bad => "1 pull request · checks failed"
+            }, m.changes[at].pull_request.color(p))
+            if m.changes[at].pipelines is .None {} else {
+                status(mut v, p, "builds", match m.changes[at].pipelines {
+                    .Busy => "2 pipelines · 1 deploying", .Bad => "1 pipeline · failed", _ => "2 pipelines"
+                }, m.changes[at].pipelines.color(p))
+            }
+            push(mut v)
+            badge(mut v, "phase", m.changes[at].phase.name(), m.changes[at].phase.color(p))
+            let n = m.changes[at].repositories
+            say(mut v, "created", "${n} ${if n == 1 { "repository" } else { "repositories" }} · created ${m.changes[at].created}", 11.5, ui.FACE_REGULAR, p.muted)
+        }
+    }
+}
+
+priv fn agent_words(a: Agent) -> str {
+    match a { .None => "no agent", .Idle => "agent idle", .Working => "agent working", .Waiting => "agent waits for you" }
+}
+
+const HARNESSES: [str; 4] = ["Default (settings default)", "Claude Code", "pi", "OpenCode"]
+
+fn idea_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        title_bar(mut v, p, "New idea") { mut v =>
+            button(mut v, p, "create", "Create idea", if m.idea_name().is_empty() { .Off } else { .Primary }, .CreateIdea)
+            button(mut v, p, "discard", "Discard", .Plain, .DiscardIdea)
+        }
+        sheet(mut v, p) { mut v =>
+            v.row("form", ui.Box { w: .Fill, h: .Fill, gap: 18.0, pad: ui.Insets.xy(24.0, 18.0) }) { mut v =>
+                plan_lines(m, p, mut v)
+                v.scroll("fields", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.col("inside", ui.Box { gap: 16.0 }) { mut v => idea_fields(m, p, mut v) }
+                }
+            }
+        }
+    }
+}
+
+/// The plan of a new idea: the lines that are done, and a field for the one being typed.
+priv fn plan_lines(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let st = v.style(well_style(p))
+    v.col("plan", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(8.0, 10.0) }) { mut v =>
+            v.col("lines", ui.Box {}) { mut v =>
+                for i in 0..m.plan_line { done_line(m, p, i, mut v) }
+                let face = v.style(ui.Style { bg: .Some(p.raise), radius: 4.0, pad: ui.Insets.xy(8.0, 2.0), ..ink(13.0, ui.FACE_MONO, p.text) })
+                v.stack("typing", ui.Box { h: .Fixed(24.0) }) { mut v =>
+                    v.field("line", "", m.text(.IdeaPlan), ui.FieldSpec { h: .Fill, style: face }) { move text => Msg.Type { field: .IdeaPlan, text } }
+                    v.describe(0, "Plan")
+                    // Only while the line has the focus: elsewhere Enter presses what has it.
+                    v.on_key(.Enter, ui.Mods {}, .NextLine)
+                    if m.plan.is_empty() && m.text(.IdeaPlan).is_empty() {
+                        let quiet = v.style(ui.Style { pad: ui.Insets.xy(9.0, 2.0), ..ink(13.0, ui.FACE_MONO, p.faint) })
+                        v.text_box("hint", "# What do you want to change?", .Fill, .Hug, quiet)
+                        v.decorative()
+                    }
+                }
+                for i in m.plan_line..m.plan.len() { done_line(m, p, i, mut v) }
+            }
+        }
+    }
+}
+
+priv fn done_line(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { pad: ui.Insets.xy(8.0, 2.0), radius: 4.0, hover_bg: .Some(p.raise) })
+    v.col_ix(at, ui.Box { min_h: 24.0, style: st }) { mut v =>
+        v.on_click(.EditLine(at))
+        source_line(mut v, p, 0, highlighted(m.plan[at]))
+    }
+}
+
+priv fn idea_fields(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    labelled(mut v, p, "workspace", "Workspace", "Which context this change belongs to.") { mut v =>
+        select(m, mut v, p, .IdeaWorkspace, .Fill, WORKSPACES)
+    }
+    labelled(mut v, p, "project", "Project", "The change is listed with it, and its agents are told where its files are.") { mut v =>
+        let names: Vec<str> = ["No project"]
+        for one in m.projects { names.push(one.title.clone()) }
+        select(m, mut v, p, .IdeaProject, .Fill, names.view_of())
+    }
+    labelled(mut v, p, "title", "Title", "Named by the plan's first # heading.") { mut v =>
+        entry(m, mut v, p, .IdeaTitle, "entry", "Title", "named by the plan's first # heading", .Fixed(34.0))
+    }
+    labelled(mut v, p, "id", "Change id", "Used as the directory name under the changes root.") { mut v =>
+        entry(m, mut v, p, .IdeaId, "entry", "Change id", "e.g. PROJ-123", .Fixed(34.0))
+    }
+    labelled(mut v, p, "branch", "Branch name", "") { mut v =>
+        entry(m, mut v, p, .IdeaBranch, "entry", "Branch name", "defaults to the change id", .Fixed(34.0))
+    }
+    labelled(mut v, p, "harness", "Harness profile", "The harness this change's shell panes start.") { mut v =>
+        select(m, mut v, p, .IdeaHarness, .Fill, HARNESSES)
+    }
+    labelled(mut v, p, "subagents", "Subagent harness", "What a new subagent starts when its profile names no harness profile.") { mut v =>
+        select(m, mut v, p, .IdeaSubagents, .Fill, HARNESSES)
+    }
+    labelled(mut v, p, "workflow", "Workflow", "The steps this change works through.") { mut v =>
+        select(m, mut v, p, .IdeaWorkflow, .Fill, ["None", "Feature", "Daily"])
+    }
+}

@@ -1,0 +1,100 @@
+/// What lies behind everything: Dusk's sky and hills, the light of Spaces, or one colour.
+namespace corvi_desktop
+
+@derive(Copy) priv struct Stop { at: f32, color: u32 }
+
+priv const DUSK: [Stop; 5] = [
+    Stop { at: 0.0, color: 0x030522 }, Stop { at: 0.34, color: 0x0a1499 }, Stop { at: 0.6, color: 0x3d1b9a }
+    Stop { at: 0.86, color: 0xa8360f }, Stop { at: 1.0, color: 0xfd7b14 }
+]
+
+/// The hills' ridge: how far along the window, and how far down their own height.
+priv const RIDGE: [(f32, f32); 9] = [
+    (0.0, 0.6), (0.1, 0.35), (0.22, 0.52), (0.35, 0.2), (0.48, 0.45), (0.6, 0.3), (0.72, 0.5), (0.85, 0.25), (1.0, 0.45)
+]
+
+/// The stars, as shares of the window.
+priv const STARS: [(f32, f32); 12] = [
+    (0.2, 0.28), (0.31, 0.06), (0.44, 0.09), (0.52, 0.17), (0.58, 0.44), (0.66, 0.05), (0.7, 0.17), (0.78, 0.3)
+    (0.86, 0.39), (0.9, 0.12), (0.95, 0.24), (0.38, 0.33)
+]
+
+const RAYS: u64 = 24
+
+/// A round light, wider than it is high by `squash`.
+@derive(Copy) priv struct Glow { at: ui.canvas.Pt, radius: f32, squash: f32, ink: ui.Color }
+
+/// The point at `share` of the radius, in the direction of ray `i`.
+priv fn Glow.point(g: Glow, i: u64, share: f32) -> ui.canvas.Pt {
+    let (s, c) = std.f32.sin_cos(std.f32.PI * 2.0 * i.to_f32() / RAYS.to_f32())
+    ui.canvas.Pt.new(g.at.x + c * g.radius * share, g.at.y + s * g.radius * share * g.squash)
+}
+
+/// Its ink in the middle, and nothing at the radius: in two rings, so that it fades fast near the middle and slowly after.
+priv fn Glow.draw(g: Glow, mut c: ui.canvas.Ctx) {
+    let mid = g.ink.scale_alpha(0.38)
+    let gone = g.ink.with_alpha(0.0)
+    for i in 0..RAYS {
+        let near = g.point(i, 0.4)
+        let next = g.point(i + 1, 0.4)
+        let far = g.point(i, 1.0)
+        let last = g.point(i + 1, 1.0)
+        c.tri(g.at, near, next, g.ink, mid, mid, 0)
+        c.tri(near, far, last, mid, gone, gone, 0)
+        c.tri(near, last, next, mid, gone, mid, 0)
+    }
+}
+
+priv fn hills(mut c: ui.canvas.Ctx, w: f32, h: f32, ink: ui.Color) {
+    let tall: f32 = 180.0
+    let top = h - tall
+    for i in 0..RIDGE.len() - 1 {
+        let (x0, y0) = RIDGE[i]
+        let (x1, y1) = RIDGE[i + 1]
+        let a = ui.canvas.Pt.new(x0 * w, top + y0 * tall)
+        let b = ui.canvas.Pt.new(x1 * w, top + y1 * tall)
+        c.tri_solid(a, b, ui.canvas.Pt.new(b.x, h), ink, 0)
+        c.tri_solid(a, ui.canvas.Pt.new(b.x, h), ui.canvas.Pt.new(a.x, h), ink, 0)
+        // A triangle's edge is jagged; a thin line over it is not.
+        c.line(a, b, ui.canvas.StrokeStyle { width: 1.5, ink, caps: ROUND })
+    }
+}
+
+fn backdrop(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let size = v.vp()
+    match m.look {
+        .Dusk => {
+            v.col("sky", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                for i in 0..DUSK.len() - 1 {
+                    let band = v.style(ui.Style {
+                        gradient: .Some(ui.Gradient { from: rgb(DUSK[i].color), to: rgb(DUSK[i + 1].color), vertical: true })
+                    })
+                    v.col_ix(i, ui.Box { w: .Fill, h: .Fixed(size.h * (DUSK[i + 1].at - DUSK[i].at)), style: band }) { mut v => v.decorative() }
+                }
+            }
+            v.canvas_static("light", size) { mut c =>
+                Glow { at: ui.canvas.Pt.new(size.w * 0.86, size.h), radius: size.w * 0.42, squash: 0.85, ink: ui.Color.from_rgb(0xff8a1f, 0.6) }.draw(mut c)
+            }
+            // Boxes, and not strokes: Blood draws every stroke over every box, so a stroke would shine through the cards.
+            let star = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xffffff, 0.4)), radius: 0.8 })
+            for i in 0..STARS.len() {
+                let (x, y) = STARS[i]
+                v.col_ix(i, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x * size.w, top: y * size.h, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                    v.decorative()
+                    v.rect("star", ui.Box { w: .Fixed(1.6), h: .Fixed(1.6), style: star })
+                }
+            }
+            v.canvas_static("ground", size) { mut c => hills(mut c, size.w, size.h, rgb(0x21093a)) }
+        }
+        .Spaces => {
+            let hues = m.hues()
+            v.canvas_static("light", size) { mut c =>
+                Glow { at: ui.canvas.Pt.new(size.w * 0.12, 0.0), radius: size.w * 0.6, squash: 0.8, ink: ui.Color.from_rgb(hues.from, 0.75) }.draw(mut c)
+            }
+            v.canvas_static("far-light", size) { mut c =>
+                Glow { at: ui.canvas.Pt.new(size.w, size.h), radius: size.w * 0.45, squash: 0.8, ink: ui.Color.from_rgb(hues.to, 0.3) }.draw(mut c)
+            }
+        }
+        _ => {}
+    }
+}

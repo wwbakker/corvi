@@ -1,0 +1,251 @@
+/// The parts every screen is made of.
+namespace corvi_desktop
+
+@derive(Copy, Eq) pub enum Tone { Plain, Primary, Accent, Quiet, Off }
+
+fn ink(size: f32, face: u8, color: ui.Color) -> ui.Style {
+    ui.Style { font: ui.Font { line_height: size * 1.45, ..ui.Font.sized(size, face) }, color: .Some(color) }
+}
+
+/// One line, as wide as it is.
+fn say(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
+    let st = v.style(ink(size, face, color))
+    v.text(key, text, st)
+}
+
+/// Text as wide as its room, on as many lines as it takes.
+fn prose(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui.Color) {
+    let st = v.style(ink(size, ui.FACE_REGULAR, color))
+    v.text_box(key, text, .Fill, .Hug, st)
+}
+
+/// One line as wide as its room, cut off with an ellipsis where it does not fit.
+fn clipped(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
+    let st = v.style(ink(size, face, color))
+    v.text_box(key, text, .Fill, .Fixed(size * 1.5), st)
+}
+
+fn heading(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) { say(mut v, key, text, 11.0, ui.FACE_SEMIBOLD, color) }
+
+fn push(mut v: ui.View<Msg>) { v.spacer("push", .Fill, .Fixed(0.0)) }
+
+fn rule(mut v: ui.View<Msg>, key: str, p: Palette) {
+    let st = v.style(ui.Style { bg: .Some(p.line) })
+    v.rect(key, ui.Box { h: .Fixed(1.0), style: st })
+}
+
+fn button(mut v: ui.View<Msg>, p: Palette, key: str, label: str, tone: Tone, move msg: Msg) {
+    let id = v.scope_id().child(key)
+    let face: ui.Color = match tone {
+        .Primary => tint(p.ok, 0.22)
+        .Accent => tint(p.accent, 0.45)
+        .Quiet => ui.Color.clear()
+        _ => p.raise
+    }
+    let edge: ui.Color = match tone { .Primary => tint(p.ok, 0.75), .Accent => p.accent, .Quiet => ui.Color.clear(), _ => p.line }
+    let text = ink(13.0, ui.FACE_REGULAR, if tone is .Off { p.faint } else if tone is .Quiet { p.muted } else { p.text })
+    let st = v.style(ui.Style {
+        bg: .Some(face), hover_bg: .Some(if tone is .Off { face } else { ui.Color.over_srgb(face, p.text, 0.12) })
+        border_w: 1.0, border: .Some(edge), radius: 6.0, pad: ui.Insets.xy(11.0, 0.0), text_align: .Some(.Center), text_trim: .Cap
+        focus_for: id, ..text
+    })
+    v.button_box(key, label, .Hug, .Fixed(30.0), st, if tone is .Off { Msg.CloseMenu } else { move msg })
+    if tone is .Off { v.describe(ui.DISABLED, "") }
+}
+
+/// A square button that is an icon.
+fn icon_button(mut v: ui.View<Msg>, p: Palette, key: str, icon: Icon, label: str, color: ui.Color, on: bool, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(if on { p.nav_current } else { ui.Color.clear() }), hover_bg: .Some(p.nav_hover), radius: 6.0
+    })
+    v.row(key, ui.Box { w: .Fixed(30.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.describe(0, label)
+        glyph(mut v, "icon", icon, 14.0, color)
+    }
+}
+
+fn dot(mut v: ui.View<Msg>, key: str, color: ui.Color) {
+    let st = v.style(ui.Style { bg: .Some(color), radius: 4.0 })
+    v.rect(key, ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: st })
+}
+
+/// A word in an outline of its own colour.
+fn badge(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) { outlined(mut v, key, text, color, 12.0, 24.0, 6.0) }
+
+fn pill(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) { outlined(mut v, key, text, color, 10.5, 17.0, 8.5) }
+
+priv fn outlined(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color, size: f32, tall: f32, radius: f32) {
+    let st = v.style(ui.Style { bg: .Some(tint(color, 0.12)), border_w: 1.0, border: .Some(tint(color, 0.75)), radius, pad: ui.Insets.xy(7.0, 0.0) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(tall), align: .Center, style: st }) { mut v => say(mut v, "text", text, size, ui.FACE_REGULAR, color) }
+}
+
+/// A dot and what it says about.
+fn status(mut v: ui.View<Msg>, p: Palette, key: str, text: str, color: ui.Color) {
+    v.row(key, ui.Box { w: .Hug, gap: 7.0, align: .Center }) { mut v =>
+        dot(mut v, "dot", color)
+        say(mut v, "text", text, 13.0, ui.FACE_REGULAR, if color == p.faint { p.muted } else { p.text })
+    }
+}
+
+fn card_style(p: Palette) -> ui.Style {
+    ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.line), radius: 10.0, pad: ui.Insets.all(14.0) }
+}
+
+fn card(mut v: ui.View<Msg>, p: Palette, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(card_style(p))
+    v.col(key, ui.Box { gap: 8.0, style: st }) { mut v => body(mut v) }
+}
+
+/// A box of text the terminal or an editor would be.
+fn well_style(p: Palette) -> ui.Style {
+    ui.Style { bg: .Some(p.well), border_w: 1.0, border: .Some(p.line), radius: 8.0, clip_children: true }
+}
+
+/// Buttons that are one control: exactly one is on.
+fn segments(mut v: ui.View<Msg>, p: Palette, key: str, names: [str], on: u64, choose: |u64| -> Msg) {
+    let frame = v.style(ui.Style { border_w: 1.0, border: .Some(p.line), radius: 6.0, bg: .Some(p.raise), clip_children: true })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), style: frame }) { mut v =>
+        for i in 0..names.len() {
+            let is_on = i == on
+            let st = v.style(ui.Style {
+                bg: .Some(if is_on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(if is_on { p.selection } else { p.hover })
+                pad: ui.Insets.xy(11.0, 0.0), text_align: .Some(.Center), text_trim: .Cap
+                ..ink(12.5, ui.FACE_REGULAR, if is_on { p.text } else { p.muted })
+            })
+            v.button_box(names[i], names[i], .Hug, .Fill, st, choose(i))
+        }
+    }
+}
+
+/// Tabs over a page, with a line under the one that is open.
+fn tab(mut v: ui.View<Msg>, p: Palette, name: str, on: bool, move msg: Msg) {
+    v.col(name, ui.Box { w: .Hug, h: .Fixed(32.0) }) { mut v =>
+        let st = v.style(ui.Style {
+            bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear())
+            pad: ui.Insets.xy(11.0, 0.0), hover_color: .Some(p.text), text_trim: .Cap
+            ..ink(13.0, ui.FACE_REGULAR, if on { p.text } else { p.muted })
+        })
+        v.button_box("open", name, .Hug, .Fill, st, move msg)
+        let under = v.style(ui.Style { bg: .Some(if on { p.tab_on } else { ui.Color.clear() }) })
+        v.rect("under", ui.Box { h: .Fixed(2.0), style: under })
+    }
+}
+
+/// A checkbox and its words.
+fn check(mut v: ui.View<Msg>, p: Palette, key: str, label: str, on: bool, move msg: Msg) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(24.0), gap: 8.0, align: .Center }) { mut v =>
+        v.on_click(move msg)
+        v.describe(if on { ui.SELECTED } else { 0 }, label)
+        let st = v.style(ui.Style {
+            bg: .Some(if on { p.accent } else { p.well }), border_w: 1.0, border: .Some(if on { p.accent } else { p.faint }), radius: 4.0
+        })
+        v.row("box", ui.Box { w: .Fixed(15.0), h: .Fixed(15.0), align: .Center, justify: .Center, style: st }) { mut v =>
+            if on { glyph(mut v, "tick", .Check, 11.0, rgb(0xffffff)) }
+        }
+        say(mut v, "label", label, 13.0, ui.FACE_REGULAR, p.text)
+    }
+}
+
+/// A text field of one line, over a text of the model.
+fn entry(m: Model, mut v: ui.View<Msg>, p: Palette, field: Field, key: str, label: str, hint: str, h: ui.Sizing) {
+    entry_of(mut v, p, key, label, hint, h, field is .EntryDetails, m.text(field)) { move text => Msg.Type { field, text } }
+}
+
+/// A text field of one line, over any text.
+fn entry_of(
+    mut v: ui.View<Msg>, p: Palette, key: str, label: str, hint: str, h: ui.Sizing, mono: bool, text: str, typed: |move str| -> Msg,
+) {
+    let face = if mono { ui.FACE_MONO } else { ui.FACE_REGULAR }
+    let st = v.style(ui.Style {
+        bg: .Some(p.well), border_w: 1.0, border: .Some(p.line), radius: 6.0, pad: ui.Insets.xy(10.0, 7.0), ..ink(13.0, face, p.text)
+    })
+    v.stack(key, ui.Box { h }) { mut v =>
+        v.field("field", "", text, ui.FieldSpec { h: .Fill, style: st }, typed)
+        v.describe(0, label)
+        if text.is_empty() {
+            let quiet = v.style(ui.Style { pad: ui.Insets.xy(11.0, 7.0), ..ink(13.0, face, p.faint) })
+            v.text_box("hint", hint, .Fill, .Hug, quiet)
+            v.decorative()
+        }
+    }
+}
+
+/// A field or a select under its name.
+fn labelled(mut v: ui.View<Msg>, p: Palette, key: str, label: str, help: str, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { gap: 5.0 }) { mut v =>
+        say(mut v, "label", label, 12.5, ui.FACE_REGULAR, p.muted)
+        body(mut v)
+        if !help.is_empty() { prose(mut v, "help", help, 11.5, p.muted) }
+    }
+}
+
+/// A button with a menu under it. `on` is the option with a tick, for a menu that remembers one.
+fn menu(
+    m: Model, mut v: ui.View<Msg>, p: Palette, choice: Choice, label: str, edge: ui.Color, w: ui.Sizing, options: [str], on: Option<u64>,
+) {
+    let open = m.menu == .Some(choice)
+    // The menu may be wider than its button, so the button's width is said, and not taken from what is in it.
+    let own: ui.Sizing = if w is .Hug { .Fixed((v.measure_text(label, ui.Font.sized(13.0, ui.FACE_REGULAR)) + 44.0).round()) } else { w }
+    let key = "menu-${choice.slot()}"
+    // Blood draws what comes later in a dialog over a menu in it, so there the menu takes its own room.
+    if m.dialog is .Some(_) {
+        v.col(key, ui.Box { w: own, gap: 4.0 }) { mut v =>
+            menu_button(mut v, p, choice, label, edge, open)
+            if open { options_panel(mut v, p, choice, options, on, .Fill) }
+        }
+        return
+    }
+    v.stack(key, ui.Box { w: own, h: .Fixed(30.0) }) { mut v =>
+        menu_button(mut v, p, choice, label, edge, open)
+        if open {
+            // At the right edge of the window or the column, a menu grows to the left.
+            let to_left = choice is .Workspace | .Step | .Phase | .Actions
+            // These are the last of a long form, where a scroll would cut off what is below them.
+            let up = choice is .IdeaHarness | .IdeaSubagents | .IdeaWorkflow
+            // Aligned to its end, a column that is too full grows over what is above it.
+            let place = ui.Box { h: if up { .Fixed(30.0) } else { .Hug }, justify: if up { .End } else { .Start }, align: if to_left { .End } else { .Start } }
+            v.col("list", place) { mut v =>
+                if !up { v.spacer("gap", .Fill, .Fixed(34.0)) }
+                options_panel(mut v, p, choice, options, on, .Fixed(if choice is .Workspace { 170.0 } else { 230.0 }))
+                if up { v.spacer("gap", .Fill, .Fixed(34.0)) }
+            }
+        }
+    }
+}
+
+priv fn menu_button(mut v: ui.View<Msg>, p: Palette, choice: Choice, label: str, edge: ui.Color, open: bool) {
+    let face = v.style(ui.Style {
+        bg: .Some(p.raise), hover_bg: .Some(p.hover), border_w: 1.0, border: .Some(edge), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0)
+    })
+    v.row("button", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center, style: face }) { mut v =>
+        v.on_click(.Toggle(choice))
+        v.describe(if open { ui.EXPANDED } else { 0 }, label)
+        clipped(mut v, "label", label, 13.0, ui.FACE_REGULAR, p.text)
+        glyph(mut v, "chevron", .ChevronDown, 12.0, p.muted)
+    }
+}
+
+priv fn options_panel(mut v: ui.View<Msg>, p: Palette, choice: Choice, options: [str], on: Option<u64>, w: ui.Sizing) {
+    let floats = !(w is .Fill)
+    let panel = v.style(ui.Style {
+        overlay: floats, blocks_input: false, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 8.0
+        pad: ui.Insets.all(4.0), shadow_blur: if floats { 18.0 } else { 0.0 }, shadow_dy: 6.0, shadow_alpha: 0.5
+    })
+    v.col("options", ui.Box { w, h: .Hug, style: panel }) { mut v =>
+        for i in 0..options.len() {
+            let is_on = on == .Some(i)
+            let st = v.style(ui.Style {
+                bg: .Some(if is_on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: 5.0
+                pad: ui.Insets.xy(9.0, 0.0), text_trim: .Cap, ..ink(13.0, ui.FACE_REGULAR, p.text)
+            })
+            v.button_box(options[i], options[i], .Fill, .Fixed(28.0), st, .Pick { choice, option: i })
+        }
+    }
+}
+
+/// A select: a menu that shows what was picked.
+fn select(m: Model, mut v: ui.View<Msg>, p: Palette, choice: Choice, w: ui.Sizing, options: [str]) {
+    let at = m.picked(choice)
+    menu(m, mut v, p, choice, options[at], p.line, w, options, .Some(at))
+}

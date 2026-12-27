@@ -30,6 +30,7 @@
   ],
   "scripts": {
     "cli": "bun apps/cli-and-mcp/src/main.ts",
+    "app:blood": "bun apps/desktop-blood/src/build.ts --run",
     "dev": "bun run build:host && bun run build:web && node --watch apps/server/src/server.ts",
     "start": "bun run build:host && NODE_ENV=production node apps/server/src/server.ts",
     "setup": "bun scripts/setup.ts",

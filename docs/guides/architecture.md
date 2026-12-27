@@ -109,6 +109,7 @@ flowchart LR
     android["@corvi/android"]
     cli_and_mcp["@corvi/cli-and-mcp"]
     desktop["@corvi/desktop"]
+    desktop_blood["@corvi/desktop-blood"]
     server["@corvi/server"]
     web["@corvi/web"]
   end
@@ -154,6 +155,7 @@ flowchart LR
   cli_and_mcp --> client
   cli_and_mcp --> configuration
   desktop --> web
+  desktop_blood --> blood
   server --> antigravity_harness
   server --> azure_devops
   server --> change_operations

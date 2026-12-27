@@ -102,13 +102,19 @@ const downloaded = async (): Promise<string> => {
   return compiler;
 };
 
-/** Run Blood in `cwd`. It fails with what Blood said, which a `quiet` one says nowhere else. */
+/** Run Blood in `cwd`. It fails with what Blood said, which a `quiet` one says nowhere else. `inside` is a
+ * command that runs the compiler given after it, such as a sandbox with a library the build needs. */
 export const runBlood = async (
   args: readonly string[],
-  options: { readonly cwd: string; readonly env?: NodeJS.ProcessEnv; readonly quiet?: boolean },
+  options: {
+    readonly cwd: string;
+    readonly env?: NodeJS.ProcessEnv;
+    readonly quiet?: boolean;
+    readonly inside?: readonly string[];
+  },
 ): Promise<void> => {
   const compiler = existsSync(installed()) ? installed() : await downloaded();
-  await run([compiler, ...args], {
+  await run([...(options.inside ?? []), compiler, ...args], {
     ...options,
     // By name: a newer Blood refuses a checkout that names an old one, unless it is told to trust it.
     env: { ...(options.env ?? process.env), BLOOD_TOOLCHAIN: BLOOD_VERSION },
