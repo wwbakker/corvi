@@ -1,5 +1,5 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
-import { mkdir, rm, symlink } from "node:fs/promises";
+import { chmod, mkdir, rename, rm, symlink } from "node:fs/promises";
 import { join, basename } from "node:path";
 import { createChange, changeDir } from "../src/change/server/index.ts";
 import {
@@ -146,6 +146,76 @@ test("untracked files ask first, naming them, and go when forced", async () => {
   const forced = await runSetRepos(change, checkoutsOf([keep]), true);
   expect("change" in forced).toBe(true);
   expect(await runEffect(checkoutFor(change, repo))).toBeUndefined();
+});
+/** What an edit reports as failed, with the change it left. */
+const failuresOf = async (
+  from: Change,
+  checkouts: ReturnType<typeof checkoutsOf>,
+): Promise<{ change: Change; errors: string[] }> => {
+  const result = await runEffect(setRepos(from, checkouts, true));
+  if (result._tag !== "Done") throw new Error("the edit asked instead of running");
+  return { change: result.change, errors: result.provision.flatMap((entry) => entry.error ?? []) };
+};
+const STILL_THERE = "its git data may still be there: to try again, add the repository back and remove it";
+test("a clone that cannot hand its commits over is never called something to delete", async () => {
+  const repo = await gitRepo(tmp, "fails-clone", { remote: true });
+  const clones = checkoutsOf([repo]).map((spec) => ({ ...spec, kind: "clone" as const }));
+  const change = await runEffect(
+    createChange({ id: "PROJ-FAILS-CLONE", branch: "PROJ-FAILS-CLONE-work", checkouts: clones }),
+  );
+  await runEffect(provisionRepositories(change));
+  const clone = (await runEffect(checkoutFor(change, repo)))!;
+  await Bun.write(join(clone, "work.txt"), "only here\n");
+  await runSh(["git", "add", "."], clone);
+  await commitIn(clone, "work nobody else has");
+  // The repository it goes back to is away, as on a disk that is not mounted.
+  await rename(repo, `${repo}-away`);
+  const { change: emptied, errors } = await failuresOf(change, []).finally(() =>
+    rename(`${repo}-away`, repo),
+  );
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toEndWith(STILL_THERE);
+  expect(await Bun.file(join(clone, "work.txt")).text()).toBe("only here\n");
+  // The advice works, and the commit ends up in the repository.
+  const back = await failuresOf(emptied, clones);
+  expect(back.errors).toEqual([]);
+  expect((await failuresOf(back.change, [])).errors).toEqual([]);
+  expect(await Bun.file(join(clone, "work.txt")).exists()).toBe(false);
+  expect((await runSh(["git", "show", `${change.branch}:work.txt`], repo)).stdout).toContain("only here");
+});
+test("a removal that fails says to add the repository back only while there is still a checkout", async () => {
+  const locked = await gitRepo(tmp, "fails-whole", { remote: true });
+  const halved = await gitRepo(tmp, "fails-halfway", { remote: true });
+  const change = await changeFor("PROJ-FAILS", [locked, halved]);
+  await runEffect(provisionRepositories(change));
+  // Git refuses a locked worktree before it deletes anything.
+  const whole = (await runEffect(checkoutFor(change, locked)))!;
+  await runSh(["git", "worktree", "lock", whole], locked);
+  // A folder that cannot be written stops the deletion, after which git forgets the worktree anyway.
+  // It was moved, so what is left is not where the change would make it.
+  const remains = join(tmp, "fails-halfway-moved");
+  await runSh(["git", "worktree", "move", (await runEffect(checkoutFor(change, halved)))!, remains], halved);
+  const stuck = join(remains, "stuck");
+  await Bun.write(join(halved, ".git", "info", "exclude"), "stuck\n");
+  await Bun.write(join(stuck, "file"), "x\n");
+  await chmod(stuck, 0o555);
+  const removed = await failuresOf(change, []).finally(() =>
+    // As root nothing is stuck and the folder is gone: the assertions below then say so.
+    chmod(stuck, 0o755).catch(() => undefined),
+  );
+  expect(removed.errors).toHaveLength(2);
+  expect(removed.errors[0]).toEndWith(STILL_THERE);
+  expect(removed.errors[1]).toEndWith(
+    `what is left is no longer a checkout: delete ${remains}, then the repository can be checked out again`,
+  );
+  // Each piece of advice works.
+  await runSh(["git", "worktree", "unlock", whole], locked);
+  await rm(remains, { recursive: true });
+  const back = await failuresOf(removed.change, checkoutsOf([locked, halved]));
+  expect(back.errors).toEqual([]);
+  expect(await runEffect(checkoutFor(back.change, halved))).toBe(join(changeDir(change), "fails-halfway"));
+  expect((await failuresOf(back.change, [])).errors).toEqual([]);
+  expect(await Bun.file(join(whole, "README.md")).exists()).toBe(false);
 });
 test("dropping a checkout used in place asks about uncommitted work instead of refusing", async () => {
   const repo = await gitRepo(tmp, "ask-in-place", { remote: true });

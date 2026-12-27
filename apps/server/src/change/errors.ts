@@ -28,11 +28,13 @@ export class InvalidChangeEdit extends Schema.TaggedError<InvalidChangeEdit>()("
 
 /** A checkout whose removal failed after its global agent extension links were already seen to:
  * `notes` says what was done to them (a repoint, or a link left to dangle), which stays true
- * whatever became of the checkout. */
+ * whatever became of the checkout. `remains` is the folder it left when that is certainly no checkout
+ * any more, and so cannot hold a commit; absent when it is one, or may be. */
 export class CheckoutRemovalFailed extends Schema.TaggedError<CheckoutRemovalFailed>()(
   "CheckoutRemovalFailed",
   {
     message: Schema.String,
     notes: Schema.Array(Schema.String),
+    remains: Schema.optionalKey(Schema.String),
   },
 ) {}

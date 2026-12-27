@@ -2,8 +2,8 @@
  * Change checkout facts, worktree inspection, branch resolution, change-directory symlinks, and
  * removal safety/execution over `@corvi/repositories` and the request's `Shell` seam.
  */
-import { basename, join } from "node:path";
-import { lstat, symlink, unlink } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
+import { lstat, readFile, stat, symlink, unlink } from "node:fs/promises";
 import { Effect } from "effect";
 
 import type { Change, CheckoutSpec } from "@corvi/changes/record";
@@ -488,13 +488,37 @@ export const gitHomeFor = (change: Change, repo: string): Effect.Effect<string> 
     return (yield* cloneAt(worktreePath(change, repo)))?.path ?? repo;
   });
 
+/** Whether the folder at `path` is there but certainly no checkout any more: its `.git` is gone, or is
+ * the link of a worktree the source repository no longer has. Read from the folder and not asked of
+ * git, whose failure could mean anything: whatever cannot be read counts as a checkout, since a clone
+ * can hold the only copy of commits. */
+const isNoCheckout = (path: string): Effect.Effect<boolean> =>
+  Effect.tryPromise(async () => {
+    const missing = (at: string): Promise<boolean> =>
+      lstat(at).then(
+        () => false,
+        (error: NodeJS.ErrnoException) => error.code === "ENOENT",
+      );
+    if (await missing(path)) return false;
+    const link = join(path, ".git");
+    if (await missing(link)) return true;
+    // A clone's `.git` is a folder, which this fails to read: it is still there, so still a checkout.
+    const target = /^gitdir: ([^\r\n]+)/.exec(await readFile(link, "utf8"))?.[1];
+    if (target === undefined) return false;
+    // `<source>/.git/worktrees/<name>`: a source that is not there says nothing about the worktree.
+    const own = resolve(path, target);
+    if (basename(dirname(own)) !== "worktrees" || !(await missing(own))) return false;
+    return (await stat(dirname(dirname(own)))).isDirectory();
+  }).pipe(Effect.orElseSucceed(() => false));
+
 /** Drop a checkout: unlink an in-place repository, or remove a linked worktree or a clone and
  * delete its Corvi-created branch when its content is provably in the default branch. A clone's
  * branches are put into the source repository before it goes. A global agent
  * extension linked into the worktree is repointed first (`preserveCheckoutExtensionLinks`); the
  * answer is what that said — a repoint, or a link a development instance leaves to dangle — one
  * sentence each, named by the checkout, for the caller's result. A removal that fails after that
- * fails with the notes (`CheckoutRemovalFailed`): the links were seen to either way. */
+ * fails with the notes (`CheckoutRemovalFailed`): the links were seen to either way. It names the
+ * folder when only remains of the checkout are left. */
 export const removeWorktree = (
   change: Change,
   repo: string,
@@ -516,7 +540,13 @@ export const removeWorktree = (
         ? removeCloneAt(path)
         : shOrThrow(["git", "worktree", "remove", "--force", path], repo);
     yield* removal.pipe(
-      Effect.mapError((error) => new CheckoutRemovalFailed({ message: error.message, notes })),
+      Effect.catch((error) =>
+        Effect.flatMap(isNoCheckout(path), (gone) =>
+          Effect.fail(
+            new CheckoutRemovalFailed({ message: error.message, notes, ...(gone ? { remains: path } : {}) }),
+          ),
+        ),
+      ),
     );
     if (spec?.branch.kind !== "change") return notes;
     const base = yield* defaultBranch(repo);

@@ -347,13 +347,18 @@ export const setRepos = (
           const removal = yield* removeWorktree(change, spec.path).pipe(Effect.result);
           if (removal._tag === "Success") notes.push(...removal.success);
           else {
-            if (removal.failure._tag === "CheckoutRemovalFailed") notes.push(...removal.failure.notes);
+            const failure = removal.failure;
+            if (failure._tag === "CheckoutRemovalFailed") notes.push(...failure.notes);
+            const remains = failure._tag === "CheckoutRemovalFailed" ? failure.remains : undefined;
+            const advice =
+              remains === undefined
+                ? "its git data may still be there: to try again, add the repository back and remove it"
+                : `what is left is no longer a checkout: delete ${remains}, then the ` +
+                  "repository can be checked out again";
             leftBehind.push({
               integration: "git",
               ok: false,
-              error:
-                `${basename(spec.path)} was left behind: ${removal.failure.message} — remove the ` +
-                `checkout yourself, or add the repository back and remove it again`,
+              error: `${basename(spec.path)} was left behind: ${failure.message} — ${advice}`,
             });
           }
         }

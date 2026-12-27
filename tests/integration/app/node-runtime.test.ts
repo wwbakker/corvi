@@ -7,7 +7,7 @@ import { electronBinaryVersion, electronPackageVersion, installedElectron } from
 import { ensureHost, type HostClient } from "@corvi/terminal-host/node/host-client";
 import { hostBuildId } from "@corvi/terminal-host/node/host-identity";
 import { waitFor } from "@corvi/test-support/wait";
-import { testRun, testTempDir, waitForUrl } from "../helpers.ts";
+import { checkoutsOf, commitIn, gitRepo, runSh, testRun, testTempDir, waitForUrl } from "../helpers.ts";
 
 /**
  * The server, on the runtime the app uses.
@@ -27,6 +27,9 @@ import { testRun, testTempDir, waitForUrl } from "../helpers.ts";
  * takes a resize it can read back with `stty size`, exits with its own code, and the host shuts
  * down. node-pty is a native module pinned for its prebuilds, and a successful install says nothing
  * about whether Electron's Node can drive it; the same check runs on a host under Node beside it.
+ *
+ * And it proves what Electron changes in `node:fs`: an `.asar` archive must be a file to the server,
+ * not the folder Electron makes of it.
  *
  * The binary is found the way the app finds it (apps/desktop/src/electron/binary.ts), not at a
  * hardcoded `dist/electron`: that path is Linux's alone. The binary is required, not optional:
@@ -125,6 +128,47 @@ test("the server runs on Electron's Node, page and all", async () => {
     workspaces: unknown[];
   };
   expect(workspaces.workspaces.length).toBeGreaterThan(0);
+}, 30_000);
+
+/** The smallest archive Electron takes for one: the header's sizes, then an index with no files. Any
+ * other content under the name would prove nothing: Electron can delete what it cannot open. */
+const emptyAsar = (): Buffer => {
+  const index = Buffer.from(JSON.stringify({ files: {} }));
+  const sizes = Buffer.alloc(16);
+  sizes.writeUInt32LE(4, 0);
+  sizes.writeUInt32LE(index.length + 8, 4);
+  sizes.writeUInt32LE(index.length + 4, 8);
+  sizes.writeUInt32LE(index.length, 12);
+  return Buffer.concat([sizes, index]);
+};
+
+test("a clone with an .asar archive in its node_modules is removed whole", async () => {
+  // An installed `electron` package has such an archive, so any project that uses it does.
+  const repo = await gitRepo(tmp, "asar");
+  await Bun.write(join(repo, ".gitignore"), "node_modules\n");
+  await runSh(["git", "add", "."], repo);
+  await commitIn(repo, "ignore node_modules");
+  const post = async (path: string, body: unknown): Promise<unknown> => {
+    const response = await fetch(`${url}${path}`, { method: "POST", body: JSON.stringify(body) });
+    const answer: unknown = await response.json();
+    if (!response.ok) throw new Error(`${path} answered ${response.status}: ${JSON.stringify(answer)}`);
+    return answer;
+  };
+  const { changeDir } = (await post("api/changes", {
+    id: "PROJ-ASAR",
+    checkouts: checkoutsOf([repo]).map((spec) => ({ ...spec, kind: "clone" })),
+  })) as { changeDir: string };
+  const clone = join(changeDir, "asar");
+  // Without a repository of its own it would be a worktree, which git deletes and not the server.
+  expect(existsSync(join(clone, ".git", "HEAD"))).toBe(true);
+  const archive = join(clone, "node_modules", "electron", "dist", "resources", "default_app.asar");
+  await Bun.write(archive, emptyAsar());
+
+  const { provision } = (await post("api/changes/PROJ-ASAR/repos", { checkouts: [] })) as {
+    provision: { ok: boolean; error?: string }[];
+  };
+  expect(provision.filter((entry) => !entry.ok)).toEqual([]);
+  expect(existsSync(clone)).toBe(false);
 }, 30_000);
 
 const alive = (pid: number): boolean => {
