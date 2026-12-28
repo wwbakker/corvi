@@ -1,15 +1,15 @@
 /// Corvi's desktop window and its server in Blood, in one workspace because packages can only share code within one.
 ///
-/// - `desktop-blood`: `core` has what the window knows and decides, `look` is what every screen is made of, `editor`
+/// - `window`: `core` has what the window knows and decides, `look` is what every screen is made of, `editor`
 ///   edits a text, `workflow` draws a workflow, `terminal` runs a terminal, and `app` draws the screens and carries it out.
-/// - `server-blood`: `tls` connects to other computers, `speech` turns speech into text, and `trials` are small proofs
+/// - `server`: `tls` connects to other computers, `speech` turns speech into text, and `trials` are small proofs
 ///   of what the server will stand on.
 Workspace {
     toolchain: "0.0.26"
     members: [
         "api",
-        "desktop-blood/core", "desktop-blood/look", "desktop-blood/editor", "desktop-blood/workflow", "desktop-blood/terminal", "desktop-blood/app",
-        "server-blood/base", "server-blood/calls", "server-blood/change-workflow", "server-blood/changes", "server-blood/command-line", "server-blood/configuration", "server-blood/devices", "server-blood/event-log", "server-blood/feedback", "server-blood/files", "server-blood/git", "server-blood/harnesses", "server-blood/hooks", "server-blood/migrations", "server-blood/orchestrator", "server-blood/power", "server-blood/projects", "server-blood/questions", "server-blood/remotes", "server-blood/schedules", "server-blood/scripts", "server-blood/server", "server-blood/settings", "server-blood/speech", "server-blood/subagents", "server-blood/tailscale", "server-blood/terminals", "server-blood/tls", "server-blood/trackers", "server-blood/trials", "server-blood/updates", "server-blood/voice", "server-blood/web",
+        "window/core", "window/look", "window/editor", "window/workflow", "window/terminal", "window/app",
+        "server/base", "server/calls", "server/change-workflow", "server/changes", "server/command-line", "server/configuration", "server/devices", "server/event-log", "server/feedback", "server/files", "server/git", "server/harnesses", "server/hooks", "server/migrations", "server/orchestrator", "server/power", "server/projects", "server/questions", "server/remotes", "server/schedules", "server/scripts", "server/server", "server/settings", "server/speech", "server/subagents", "server/tailscale", "server/terminals", "server/tls", "server/trackers", "server/trials", "server/updates", "server/voice", "server/web",
     ]
     // What the terminal pane brings along; the phone app runs on the same. It can start programs and reach the
     // network by itself, which this app does not use: the terminal host has the ptys.

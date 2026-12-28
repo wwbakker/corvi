@@ -165,11 +165,11 @@ interface, update the entry in `scripts/screens/screen-catalog.ts`, or the fixtu
 a change to the interface makes them wrong, and look at them before you commit them. The browser tests
 run it, so a change that breaks it fails its own checks.
 
-The window in Blood (`apps/desktop-blood`) has its own two, on Linux and without a screen:
+The window in Blood (`apps/window`) has its own two, on Linux and without a screen:
 
 ```sh
-bun apps/desktop-blood/src/build.ts --shots <dir>           # a picture of every screen, over made-up data
-bun apps/desktop-blood/src/drive.ts --server <url> < steps  # the real window on a sandbox, used with a pointer and keys
+bun apps/window/src/build.ts --shots <dir>           # a picture of every screen, over made-up data
+bun apps/window/src/drive.ts --server <url> < steps  # the real window on a sandbox, used with a pointer and keys
 ```
 
 Its tests press the same controls without a window, over the made-up server in `app/src/sample`: `Model.opened()` has it, and

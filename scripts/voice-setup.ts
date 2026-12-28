@@ -6,7 +6,7 @@
  *                                              every language, and hears which one is spoken
  *   bun run voice:setup --model /path/to.bin   a model that is here already, which is copied
  *
- * It builds `whisper-stream` (`apps/server-blood/speech`), which needs CMake and Clang, and puts it with the model
+ * It builds `whisper-stream` (`apps/server/speech`), which needs CMake and Clang, and puts it with the model
  * where the server looks: with the files of the installed app, whose updates leave them alone. Running it again replaces
  * both; a running Corvi uses them from the next recording on.
  */
@@ -15,7 +15,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Refusal } from "@corvi/blood/node/blood";
-import { buildSpeech } from "@corvi/server-blood/node/speech";
+import { buildSpeech } from "@corvi/server/node/speech";
 
 const MODELS = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
 

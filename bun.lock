@@ -6,7 +6,7 @@
       "name": "corvi",
       "dependencies": {
         "@corvi/blood": "workspace:*",
-        "@corvi/server-blood": "workspace:*",
+        "@corvi/server": "workspace:*",
         "@corvi/terminal-host": "workspace:*",
         "@corvi/test-support": "workspace:*",
       },
@@ -31,26 +31,26 @@
       "name": "@corvi/desktop",
       "version": "0.0.0",
       "dependencies": {
-        "@corvi/desktop-blood": "workspace:*",
+        "@corvi/window": "workspace:*",
       },
       "devDependencies": {
         "@corvi/test-support": "workspace:*",
       },
     },
-    "apps/desktop-blood": {
-      "name": "@corvi/desktop-blood",
+    "apps/window": {
+      "name": "@corvi/window",
       "version": "0.0.0",
       "dependencies": {
         "@corvi/blood": "workspace:*",
-        "@corvi/server-blood": "workspace:*",
+        "@corvi/server": "workspace:*",
         "@corvi/terminal-host": "workspace:*",
       },
       "devDependencies": {
         "@corvi/test-support": "workspace:*",
       },
     },
-    "apps/server-blood": {
-      "name": "@corvi/server-blood",
+    "apps/server": {
+      "name": "@corvi/server",
       "version": "0.0.0",
       "dependencies": {
         "@corvi/blood": "workspace:*",
@@ -114,7 +114,7 @@
       "name": "@corvi/scripts-suite",
       "version": "0.0.0",
       "devDependencies": {
-        "@corvi/server-blood": "workspace:*",
+        "@corvi/server": "workspace:*",
         "@corvi/terminal-host": "workspace:*",
         "@corvi/test-support": "workspace:*",
       },
@@ -123,7 +123,7 @@
       "name": "@corvi/server-suite",
       "version": "0.0.0",
       "devDependencies": {
-        "@corvi/server-blood": "workspace:*",
+        "@corvi/server": "workspace:*",
         "@corvi/test-support": "workspace:*",
       },
     },
@@ -181,7 +181,7 @@
 
     "@corvi/desktop": ["@corvi/desktop@workspace:apps/desktop"],
 
-    "@corvi/desktop-blood": ["@corvi/desktop-blood@workspace:apps/desktop-blood"],
+    "@corvi/window": ["@corvi/window@workspace:apps/window"],
 
     "@corvi/opencode": ["@corvi/opencode@workspace:integrations/opencode"],
 
@@ -189,7 +189,7 @@
 
     "@corvi/scripts-suite": ["@corvi/scripts-suite@workspace:tests/scripts"],
 
-    "@corvi/server-blood": ["@corvi/server-blood@workspace:apps/server-blood"],
+    "@corvi/server": ["@corvi/server@workspace:apps/server"],
 
     "@corvi/server-suite": ["@corvi/server-suite@workspace:tests/server"],
 

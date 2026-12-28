@@ -57,7 +57,7 @@ export type AgentTarget = {
 };
 
 /** Where each is installed and what it is called there; the server looks for them in the same places
- * (`apps/server-blood/updates/src/app.blood`). */
+ * (`apps/server/updates/src/app.blood`). */
 export const targets: Readonly<Record<"pi" | "opencode" | "antigravity", AgentTarget>> = {
   pi: {
     name: "pi",

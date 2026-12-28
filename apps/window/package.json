@@ -1,0 +1,20 @@
+{
+  "name": "@corvi/window",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun src/build.ts"
+  },
+  "exports": {
+    "./node/parts": "./src/parts.ts"
+  },
+  "dependencies": {
+    "@corvi/blood": "workspace:*",
+    "@corvi/server": "workspace:*",
+    "@corvi/terminal-host": "workspace:*"
+  },
+  "devDependencies": {
+    "@corvi/test-support": "workspace:*"
+  }
+}

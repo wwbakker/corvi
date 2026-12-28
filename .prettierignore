@@ -13,6 +13,6 @@ apps/android/app/mac
 apps/android/app/ui_*.h
 apps/android/out
 packages/terminal-host/out
-apps/server-blood/out
-apps/server-blood/speech/whisper
+apps/server/out
+apps/server/speech/whisper
 tests/server/expected

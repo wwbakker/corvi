@@ -22,7 +22,7 @@
     "test": "bun scripts/test-run.ts",
     "test:offload": "bun scripts/test-offload.ts",
     "test:host": "bun packages/terminal-host/src/node/build.ts --test",
-    "test:window": "bun apps/desktop-blood/src/build.ts --test",
+    "test:window": "bun apps/window/src/build.ts --test",
     "test:clean": "bun scripts/clean-test.ts",
     "ci:watch": "bun scripts/ci-watch.ts",
     "flakes": "bun scripts/ci-flakes.ts",
@@ -42,13 +42,13 @@
     "extension:uninstall:antigravity": "bun scripts/extension.ts uninstall:antigravity",
     "app:install": "bun apps/desktop/src/install.ts install",
     "app:uninstall": "bun apps/desktop/src/install.ts uninstall",
-    "app:run": "bun apps/desktop-blood/src/build.ts --run",
+    "app:run": "bun apps/window/src/build.ts --run",
     "build:host": "bun packages/terminal-host/src/node/build.ts",
-    "build:corvi": "bun apps/server-blood/src/beside.ts"
+    "build:corvi": "bun apps/server/src/beside.ts"
   },
   "dependencies": {
     "@corvi/blood": "workspace:*",
-    "@corvi/server-blood": "workspace:*",
+    "@corvi/server": "workspace:*",
     "@corvi/terminal-host": "workspace:*",
     "@corvi/test-support": "workspace:*"
   },

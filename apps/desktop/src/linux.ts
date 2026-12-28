@@ -1,7 +1,7 @@
 /**
  * Installs the Linux app: Corvi's programs in a folder, a launcher, a desktop entry and an icon.
  *
- *   ~/.local/share/corvi/app              the programs (`@corvi/desktop-blood/node/parts`)
+ *   ~/.local/share/corvi/app              the programs (`@corvi/window/node/parts`)
  *   ~/.local/bin/corvi                    `corvi start` opens the window; every other command controls Corvi
  *   ~/.local/share/applications           the entry that the launcher of the desktop shows
  *   ~/.local/share/icons/hicolor          its icon
@@ -11,7 +11,7 @@
 import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { placeParts } from "@corvi/desktop-blood/node/parts";
+import { placeParts } from "@corvi/window/node/parts";
 import { sh } from "./exec.ts";
 import { oldApp, openAfter } from "./old-app.ts";
 import { dataDir, ID, PRODUCT, stateDir } from "./names.ts";

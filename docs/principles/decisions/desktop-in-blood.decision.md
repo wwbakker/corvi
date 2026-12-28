@@ -13,7 +13,7 @@ reviewed: 2026-12-28
 
 | Decision | Reason and boundary |
 | --- | --- |
-| The window (`apps/desktop-blood`) speaks the API that the page speaks, and the server does not know which of the two asks | One server, one set of rules, and either window can be left out. [React](react.decision.md) and [Electron](typescript-electron.decision.md) stand as they are: other computers and phones need the page. |
+| The window (`apps/window`) speaks the API that the page speaks, and the server does not know which of the two asks | One server, one set of rules, and either window can be left out. [React](react.decision.md) and [Electron](typescript-electron.decision.md) stand as they are: other computers and phones need the page. |
 | What it shows and what it may do follow the page; `docs/manual/install.md` lists the differences | Two interfaces are worth having only when the one you happen to open can do your work. |
 | `core` has no drawing and no I/O, and every structure in it is compared with `packages/contracts` by a test | Blood cannot import the TypeScript contracts. A change of the API fails a test here, not a window later. |
 | Most tests press the drawn controls without a window | They take seconds for the whole interface. `src/drive.ts` uses the real window for what only that has. |
@@ -21,5 +21,5 @@ reviewed: 2026-12-28
 
 ## Leaving Blood
 
-Nothing depends on this window. If the language stops being kept up, `apps/desktop-blood` is removed and the page and the
+Nothing depends on this window. If the language stops being kept up, `apps/window` is removed and the page and the
 Electron window go on.

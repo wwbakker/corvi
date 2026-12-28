@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 const PLUGIN = join(import.meta.dir, "..");
 /** The events that `corvi hook` gives a meaning to, and how long it may take, as its own code says. */
-const HOOKS = new URL("../../../apps/server-blood/hooks/src/", import.meta.url);
+const HOOKS = new URL("../../../apps/server/hooks/src/", import.meta.url);
 const hooksSource = (name: string): string => readFileSync(new URL(name, HOOKS), "utf8");
 const HOOK_EVENTS = [
   ...new RegExp(String.raw`CLAUDE_EVENTS: [^=]*= \[([^\]]*)\]`)

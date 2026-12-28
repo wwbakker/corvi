@@ -2,7 +2,7 @@
  * Installs the macOS app: a bundle with Corvi's programs.
  *
  *   Contents/MacOS/<name>                 the window
- *   Contents/Resources/programs           every program, the window too (`@corvi/desktop-blood/node/parts`)
+ *   Contents/Resources/programs           every program, the window too (`@corvi/window/node/parts`)
  *
  * Two ways to replace a bundle, and the difference is who asked (see `InstallTarget`). From a
  * terminal the installer is not the app, so it quits the installed app first and opens the new
@@ -14,7 +14,7 @@
 import { chmod, copyFile, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { placeParts } from "@corvi/desktop-blood/node/parts";
+import { placeParts } from "@corvi/window/node/parts";
 import { isAppProcess } from "./app-process.ts";
 import { sh } from "./exec.ts";
 import { oldApp, openAfter } from "./old-app.ts";

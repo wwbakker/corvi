@@ -44,7 +44,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { type AddressInfo, createServer } from "node:net";
 import { join, resolve } from "node:path";
-import { besideIn, buildCorvi, CORVI } from "@corvi/server-blood/node/beside";
+import { besideIn, buildCorvi, CORVI } from "@corvi/server/node/beside";
 import { followServerUrl, serverEnv } from "@corvi/test-support/server";
 import { pidAlive, testTempBase } from "@corvi/test-support/temp";
 import { HostClient } from "@corvi/terminal-host/node/host-client";
@@ -516,7 +516,7 @@ sandbox:server: ${url}
       ? ""
       : `\n  remote:  http://127.0.0.1:${remote.port}, from an Android emulator http://10.0.2.2:${remote.port}\n  pairing: ${remote.code} (soon out of date; another: curl -X POST ${url}/api/devices/pairing-codes -H 'content-type: application/json' -d '{}')`
   }
-  window:  bun apps/desktop-blood/src/build.ts --run --server ${url}
+  window:  bun apps/window/src/build.ts --run --server ${url}
   stop:    Ctrl+C, or from elsewhere: bun run sandbox:server --stop ${root}`);
     if (args.json)
       console.log(

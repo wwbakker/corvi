@@ -1,6 +1,6 @@
 /** Which `corvi` the suite tests: the one built from this checkout, or another. Read here only. */
 import { join, resolve } from "node:path";
-import { besideIn, CORVI, placeCorvi as place } from "@corvi/server-blood/node/beside";
+import { besideIn, CORVI, placeCorvi as place } from "@corvi/server/node/beside";
 
 const repository = resolve(import.meta.dirname, "../../..");
 

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@corvi/desktop-blood": "workspace:*"
+    "@corvi/window": "workspace:*"
   },
   "devDependencies": {
     "@corvi/test-support": "workspace:*"

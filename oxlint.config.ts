@@ -7,8 +7,8 @@ export default defineConfig({
   ignorePatterns: [
     "node_modules/**",
     "apps/android/out/**",
-    "apps/server-blood/out/**",
-    "apps/server-blood/speech/whisper/**",
+    "apps/server/out/**",
+    "apps/server/speech/whisper/**",
   ],
   // Code that is wrong or useless. The rules below are the recommended ones oxlint files elsewhere.
   categories: { correctness: "error" },

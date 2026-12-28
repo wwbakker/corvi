@@ -16,4 +16,4 @@ reviewed: 2026-12-28
 | The server's screen (`packages/terminals`) and the page's terminal (`packages/ui-terminal`) load `@xterm/addon-unicode-graphemes` | A line that fills its row in one and not in the other wraps when the screen is sent again, and everything under it moves. |
 | Not `@xterm/addon-unicode11` | It has `✅` right, and counts `👍🏽` as four columns: it adds up the characters of a cluster. |
 | Version 0.5.0-beta.334 on both sides, also beside the server's released xterm | 0.4.0 counts the emoji of the last years (`🫠`) as one column. The page's other packages are of that beta line too: see [xterm-beta](xterm-beta.decision.md). |
-| `apps/desktop-blood/terminal/src/widths_tests.blood` lists texts with their widths | Blood's own terminal is tested against the list, and `apps/desktop-blood/test/widths.test.ts` tests the server's screen against the same one. |
+| `apps/window/terminal/src/widths_tests.blood` lists texts with their widths | Blood's own terminal is tested against the list, and `apps/window/test/widths.test.ts` tests the server's screen against the same one. |

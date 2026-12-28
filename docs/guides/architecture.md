@@ -91,7 +91,7 @@ apps/server -> change-operations, capabilities, integrations, contracts, client
 ui-* -> contracts, client, its own capability's browser entrypoints, React
 apps/web -> client, contracts, changes, terminals, scripts-and-prompts, agents, change-workflow, markdown, ui-*
 apps/desktop -> web's public host contract, contracts, configuration
-apps/desktop-blood (Corvi's window in Blood) -> blood, configuration, terminal-host
+apps/window (Corvi's window in Blood) -> blood, configuration, terminal-host
 ```
 
 ### The actual graph
@@ -110,9 +110,9 @@ flowchart LR
     android["@corvi/android"]
     cli_and_mcp["@corvi/cli-and-mcp"]
     desktop["@corvi/desktop"]
-    desktop_blood["@corvi/desktop-blood"]
+    desktop_blood["@corvi/window"]
     server["@corvi/server"]
-    server_blood["@corvi/server-blood"]
+    server_blood["@corvi/server"]
     web["@corvi/web"]
   end
   subgraph packages["Capabilities"]
@@ -234,7 +234,7 @@ flowchart LR
   server -. "serves its built bundle (apps/web/dist)" .-> web
   server_blood -. "has its shipped subagent profiles in it (packages/agents/builtins)" .-> agents
   server_blood -. "has its shipped steps and templates in it (packages/change-workflow/builtins)" .-> change_workflow
-  server_blood -. "its Blood code uses the window's YAML (apps/desktop-blood/core)" .-> desktop_blood
+  server_blood -. "its Blood code uses the window's YAML (apps/window/core)" .-> desktop_blood
   server_blood -. "has its shipped scripts and prompts in it (packages/scripts-and-prompts/builtins)" .-> scripts_and_prompts
   claude_harness -. "points Claude Code at the plugin directory" .-> claude
   pi_harness -. "adds pi's Corvi extension (src) to every generated agent directory" .-> pi
@@ -370,7 +370,7 @@ comes in as props, and it has a test page of its own. One UI package does not im
 The exception is `ui-file-browser`, which depends on no `@corvi` package at all: `ui-corvi` imports it
 directly, because a slot would have to carry all of its per-screen configuration.
 
-`apps/desktop-blood` is the desktop window in Blood: six Blood packages, and `src`, the TypeScript that builds it and finds or
+`apps/window` is the desktop window in Blood: six Blood packages, and `src`, the TypeScript that builds it and finds or
 starts the server. A package uses only the ones that its row names:
 
 | Package | What it is | Uses |

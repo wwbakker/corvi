@@ -29,5 +29,5 @@
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false
   },
-  "exclude": ["node_modules", "apps/server-blood/out"]
+  "exclude": ["node_modules", "apps/server/out"]
 }

@@ -58,7 +58,7 @@ async function build(): Promise<readonly string[]> {
   }
   console.log("building Corvi, which takes a few minutes the first time…");
   // Only now: before `bun install` this package may not be there.
-  const { buildParts } = await import("@corvi/desktop-blood/node/parts");
+  const { buildParts } = await import("@corvi/window/node/parts");
   return buildParts().catch((failure: unknown) => {
     console.error(failure instanceof Error ? failure.message : failure);
     return giveUp("Corvi could not be built; what was installed is as it was");
