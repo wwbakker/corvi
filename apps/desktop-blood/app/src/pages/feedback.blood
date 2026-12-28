@@ -139,13 +139,13 @@ priv fn Model.entries_path(m: Model) -> str {
 }
 
 fn Model.follow_feedback(mut m: Model) {
-    m.want_shown(m.entries_path(), "feedback", .Entries)
-    for id in m.shown_workspaces() { m.want("/orchestrator/overview?workspace=${corvi_core.escaped(id)}", "orchestrators", .Office(.Overview { workspace: id.clone() })) }
+    m.want_shown(m.entries_path(), .Feedback, .Entries)
+    for id in m.shown_workspaces() { m.want("/orchestrator/overview?workspace=${corvi_core.escaped(id)}", .Orchestrators, .Office(.Overview { workspace: id.clone() })) }
     let Some(one) = m.open_entry() else { return }
-    m.want("/wizard?workspace=${corvi_core.escaped(one.metadata.workspace)}", "changes", .EntryWorkflows)
+    m.want("/wizard?workspace=${corvi_core.escaped(one.metadata.workspace)}", .Changes, .EntryWorkflows)
     for name in one.images {
         let path = picture_path(one, name)
-        m.want(path, "never", .EntryPicture { path: path.clone() })
+        m.want(path, .Never, .EntryPicture { path: path.clone() })
     }
 }
 
@@ -547,7 +547,7 @@ fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
         return
     }
     m.triage.is_busy = false
-    m.outdate("feedback")
+    m.outdate(.Feedback)
     if !is_good {
         let why = corvi_core.refusal_of(status, body)
         // An entry that was closed meanwhile has no place for it.

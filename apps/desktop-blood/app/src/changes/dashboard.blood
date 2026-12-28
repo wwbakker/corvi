@@ -23,42 +23,42 @@ fn Model.follow_dashboard(mut m: Model, at: u64) {
         m.shelf.progress = .None
         m.shelf.asked.retain({ one => !one.path.starts_with("$of/c") })
     }
-    m.want("/ext/notes/changes/${corvi_core.escaped(id)}/notes", "never", .Notes { change: id.clone() })
+    m.want("/ext/notes/changes/${corvi_core.escaped(id)}/notes", .Never, .Notes { change: id.clone() })
     m.follow_subagents(id)
-    m.want("$of/checkouts", "changes", .Checkouts { change: id.clone() })
-    m.want("$of/completion/progress", "soon", .Progress { change: id.clone() })
-    m.want("$of/cards", "changes", .Cards { change: id.clone() })
+    m.want("$of/checkouts", .Changes, .Checkouts { change: id.clone() })
+    m.want("$of/completion/progress", .Soon, .Progress { change: id.clone() })
+    m.want("$of/cards", .Changes, .Cards { change: id.clone() })
     for info in m.shelf.cards.clone() {
-        if !info.per_repo { m.want("$of/cards/${info.name}", "slow", .Card { key: card_key(id, info.name, "") }) }
-        else { for spec in m.changes[at].specs.clone() { m.want("$of/cards/${info.name}/items?path=${corvi_core.escaped(spec.path)}", "slow", .CardRows { key: card_key(id, info.name, spec.path) }) } }
+        if !info.per_repo { m.want("$of/cards/${info.name}", .Slow, .Card { key: card_key(id, info.name, "") }) }
+        else { for spec in m.changes[at].specs.clone() { m.want("$of/cards/${info.name}/items?path=${corvi_core.escaped(spec.path)}", .Slow, .CardRows { key: card_key(id, info.name, spec.path) }) } }
     }
 }
 
 priv fn card_key(change: str, card: str, repo: str) -> str { "$change $card $repo" }
 
 /// What is on screen and is old after a while, without news of it.
-priv fn Model.rhythms(m: Model) -> Vec<(str, u64)> {
+priv fn Model.rhythms(m: Model) -> Vec<(corvi_core.Topic, u64)> {
     let second: u64 = 1_000_000_000
     if !m.is_real { return [] }
     let out = m.page_rhythms()
     // The web interface asks as often.
-    out.push(("summaries", if m.screen is .Changes { 15 * second } else { 30 * second }))
+    out.push((.Summaries, if m.screen is .Changes { 15 * second } else { 30 * second }))
     out
 }
 
-priv fn Model.page_rhythms(m: Model) -> Vec<(str, u64)> {
+priv fn Model.page_rhythms(m: Model) -> Vec<(corvi_core.Topic, u64)> {
     let second: u64 = 1_000_000_000
-    if m.dialog == .Some(.Deploy) { return if m.azure.deploying.has_running() { [("azure-builds", 10 * second)] } else { [] } }
+    if m.dialog == .Some(.Deploy) { return if m.azure.deploying.has_running() { [(.AzureBuilds, 10 * second)] } else { [] } }
     // A countdown and an update are looked at while they go.
-    if m.dialog == .Some(.Power) { return [("power", if m.machine.power is .Some(it) && it.phase == "counting-down" { second } else { 5 * second })] }
-    if m.machine.update is .Some(it) && it.is_running() { return [("update", second)] }
+    if m.dialog == .Some(.Power) { return [(.Power, if m.machine.power is .Some(it) && it.phase == "counting-down" { second } else { 5 * second })] }
+    if m.machine.update is .Some(it) && it.is_running() { return [(.Update, second)] }
     match m.screen {
-        .AzureDevops => [("azure-watch", 10 * second), ("azure", 60 * second)]
-        .Change { view: .Dashboard, .. } => if m.at_work.len() > 0 { [("soon", second), ("slow", 15 * second)] } else { [("slow", 15 * second), ("soon", 15 * second)] }
-        .Projects | .Project { view: .Orchestrator, .. } | .Feedback { orchestrator: true } => [("orchestrators", 5 * second)]
-        .Project { view: .Files, .. } => [("files", 15 * second)]
+        .AzureDevops => [(.AzureWatch, 10 * second), (.Azure, 60 * second)]
+        .Change { view: .Dashboard, .. } => if m.at_work.len() > 0 { [(.Soon, second), (.Slow, 15 * second)] } else { [(.Slow, 15 * second), (.Soon, 15 * second)] }
+        .Projects | .Project { view: .Orchestrator, .. } | .Feedback { orchestrator: true } => [(.Orchestrators, 5 * second)]
+        .Project { view: .Files, .. } => [(.Files, 15 * second)]
         // You work on these files while you look.
-        .Change { view: .Files, .. } => [("local", 3 * second), ("files", 15 * second)]
+        .Change { view: .Files, .. } => [(.Local, 3 * second), (.Files, 15 * second)]
         _ => []
     }
 }
@@ -69,8 +69,8 @@ fn Model.next_poll(m: Model) -> Option<u64> {
     if m.next_keep() is .Some(due) && !(next is .Some(other) && other < due) { next = .Some(due) }
     if m.next_flow() is .Some(due) && !(next is .Some(other) && other < due) { next = .Some(due) }
     if m.next_rest() is .Some(due) && !(next is .Some(other) && other < due) { next = .Some(due) }
-    for (news, every) in m.rhythms() {
-        let due = (m.beats.get(news) ?? 0) + every
+    for (topic, every) in m.rhythms() {
+        let due = (m.beats.get(topic) ?? 0) + every
         if !(next is .Some(other) && other < due) { next = .Some(due) }
     }
     next
@@ -86,10 +86,10 @@ fn Model.keep_what_is_due(mut m: Model) {
 fn Model.poll(mut m: Model) {
     m.keep_what_is_due()
     m.open_resting()
-    for (news, every) in m.rhythms() {
-        if m.now_ns < (m.beats.get(news) ?? 0) + every { continue }
-        m.beats.insert(news.clone(), m.now_ns)
-        m.outdate(news)
+    for (topic, every) in m.rhythms() {
+        if m.now_ns < (m.beats.get(topic) ?? 0) + every { continue }
+        m.beats.insert(topic, m.now_ns)
+        m.outdate(topic)
     }
 }
 

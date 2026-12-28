@@ -265,7 +265,7 @@ fn Model.bench_heard(mut m: Model, errand: BenchErrand, status: u64, body: str) 
                 m.shelf.tools = it.library.steps.clone()
                 m.shelf.nameable = it.library.nameable.clone()
             }
-            m.outdate("files")
+            m.outdate(.Files)
             // A step that was saved remembers its file now.
             m.forget("${change_path(m.bench.of)}/workflow")
         }
@@ -277,7 +277,7 @@ fn Model.bench_heard(mut m: Model, errand: BenchErrand, status: u64, body: str) 
             }
             m.settle()
             m.notice = "Saved as $key. Save this template too, to keep pointing to it."
-            m.outdate("files")
+            m.outdate(.Files)
             let next = std.mem.replace(mut m.bench.following, .None)
             if next is .Some(it) { m.follow_made(it) }
         }

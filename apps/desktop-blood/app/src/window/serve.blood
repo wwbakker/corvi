@@ -41,7 +41,7 @@ fn Session.take_in(mut s: Session, mut calls: Calls, move told: Vec<Told>) -> bo
                         is_new = true
                     }
                     if news.name == "availability" { is_new = true }
-                    s.live.m.outdate_from(source, news.name)
+                    if news.name == "open" { s.live.m.outdate_all(source) } else if corvi_core.topic_named(news.name) is .Some(topic) { s.live.m.outdate_from(source, topic) }
                     s.server.heard(source, news, mut commands)
                 }
                 .Quiet => s.server.lost(mut commands)
@@ -59,7 +59,7 @@ fn Session.take_in(mut s: Session, mut calls: Calls, move told: Vec<Told>) -> bo
                 }
             }
         }
-        for source in std.mem.take(mut s.server.renewed) { s.live.m.outdate_from(source, "open") }
+        for source in std.mem.take(mut s.server.renewed) { s.live.m.outdate_all(source) }
         waiting = []
         s.carry_out(mut calls, commands, mut waiting)
     }

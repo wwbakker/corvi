@@ -151,7 +151,7 @@ fn Model.answers_sent(mut m: Model, change: str, status: u64, body: str) {
         m.asked.problem = corvi_core.refusal_of(status, body)
         return
     }
-    m.outdate("questions")
+    m.outdate(.Questions)
     m.folds.retain({ one => !one.starts_with("question $change ") })
     let Ok(now) = try std.json.decode<corvi_core.AnsweredChange>(body) else { return }
     for one in mut m.shelf.questions.changes { if one.id == change { one.questions = now.questions.clone() } }

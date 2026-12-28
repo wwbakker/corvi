@@ -2,8 +2,8 @@
 /// news makes that old, and then it is asked for once more.
 namespace corvi_desktop
 
-/// Something a page needs, and the news it goes by.
-struct Asked { path: str, news: str }
+/// Something a page needs, and what makes it old.
+struct Asked { path: str, topic: corvi_core.Topic }
 
 pub struct Shelf {
     asked: Vec<Asked> = []
@@ -47,32 +47,40 @@ pub struct Shelf {
     profiles: Vec<corvi_core.Profile> = []
     /// What was asked for them.
     profiles_of: str = ""
-    /// What the pages that show one thing at a time asked for last, by the news it goes by.
-    shown: Map<str, str> = Map.new()
+    /// What the pages that show one thing at a time asked for last, by what makes it old.
+    shown: Map<corvi_core.Topic, str> = Map.new()
     zone: corvi_core.Zone = corvi_core.Zone {}
     now: std.time.Timestamp = std.time.Timestamp { ns: 0 }
 }
 
 /// Ask for this, unless it was asked for since the last news of its kind.
-fn Model.want(mut m: Model, path: str, news: str, move then: Then) {
+fn Model.want(mut m: Model, path: str, topic: corvi_core.Topic, move then: Then) {
     for one in m.shelf.asked { if one.path == path { return } }
     // It is asked for once its server answers again.
     if !m.answers(corvi_core.source_in(path)) { return }
-    m.shelf.asked.push(Asked { path: path.clone(), news: news.clone() })
+    m.shelf.asked.push(Asked { path: path.clone(), topic })
     m.wishes.push(Wish { request: corvi_core.Request.read(path), then: move then })
 }
 
-/// News came: what goes by it is old. What changed while nobody listened is not told, so after `open` everything is.
-fn Model.outdate(mut m: Model, news: str) {
-    if news == "open" { m.shelf.asked = [] } else { m.shelf.asked.retain({ one => one.news != news }) }
-    // A subagent is a window and a record.
-    if news == "changes" || news == "windows" { m.outdate("agents") }
+/// What goes by this is old.
+fn Model.outdate(mut m: Model, topic: corvi_core.Topic) {
+    m.shelf.asked.retain({ one => one.topic != topic })
+    if topic.is_of_agents() { m.outdate(.Agents) }
 }
 
-/// The same for news of one server; empty is this computer's own.
-fn Model.outdate_from(mut m: Model, source: str, news: str) {
-    m.shelf.asked.retain({ one => !(news == "open" || one.news == news) || !(corvi_core.source_in(one.path) == source || (news == "open" && source.is_empty())) })
-    if news == "changes" || news == "windows" { m.outdate_from(source, "agents") }
+/// The same for what one server said; empty is this computer's own.
+fn Model.outdate_from(mut m: Model, source: str, topic: corvi_core.Topic) {
+    m.shelf.asked.retain({ one => one.topic != topic || corvi_core.source_in(one.path) != source })
+    if topic.is_of_agents() { m.outdate_from(source, .Agents) }
+}
+
+/// A subagent is a window and a record.
+priv fn corvi_core.Topic.is_of_agents(t: corvi_core.Topic) -> bool { t is .Changes | .Windows }
+
+/// This server is heard again. What changed while nobody listened is not told, so all of it is old; and with this
+/// computer's own, that of the others too, which it passes on.
+fn Model.outdate_all(mut m: Model, source: str) {
+    if source.is_empty() { m.shelf.asked = [] } else { m.shelf.asked.retain({ one => corvi_core.source_in(one.path) != source }) }
 }
 
 /// Read this again, whatever the news.
@@ -102,14 +110,14 @@ fn Model.event_changes(m: Model) -> Vec<u64> {
 /// Ask for what the screen shows and is not known yet, or is old.
 fn Model.follow(mut m: Model) {
     if !m.is_real { return }
-    for source in m.answering() { m.want(corvi_core.asked_of(source, "/workflow-pointers"), "changes", .Pointers) }
-    m.want_shown(corvi_core.asked_of(m.page_source(), "/questions"), "questions", .Questions)
+    for source in m.answering() { m.want(corvi_core.asked_of(source, "/workflow-pointers"), .Changes, .Pointers) }
+    m.want_shown(corvi_core.asked_of(m.page_source(), "/questions"), .Questions, .Questions)
     m.follow_office()
     m.follow_machine()
-    m.want("/settings", "never", .Setting(.View))
+    m.want("/settings", .Never, .Setting(.View))
     if m.dialog == .Some(.Deploy) { m.follow_deploy() }
     // The column says of each change how its builds do; the overview says the rest of it too.
-    for c in m.changes.clone() { if !c.phase.is_over() { m.want("${change_path(c.id)}/summary", "summaries", .Summary { change: c.id.clone() }) } }
+    for c in m.changes.clone() { if !c.phase.is_over() { m.want("${change_path(c.id)}/summary", .Summaries, .Summary { change: c.id.clone() }) } }
     m.follow_repositories()
     m.follow_branches()
     match m.screen {
@@ -117,23 +125,23 @@ fn Model.follow(mut m: Model) {
             if at >= m.changes.len() { return }
             let id = m.changes[at].id.clone()
             let of = change_path(id)
-            if view is .Plan { m.want("$of/plan", "changes", .Plan { change: id.clone() }) }
-            m.want("$of/workflow", "changes", .Flow { change: id.clone() })
-            m.want("$of/browser", "browser", .WebTabs { change: id.clone() })
+            if view is .Plan { m.want("$of/plan", .Changes, .Plan { change: id.clone() }) }
+            m.want("$of/workflow", .Changes, .Flow { change: id.clone() })
+            m.want("$of/browser", .Browser, .WebTabs { change: id.clone() })
             if view is .Dashboard { m.follow_dashboard(at) }
             if view is .Files { m.follow_files(at) }
             if view is .Transcripts { m.follow_transcripts(id) }
-            if view is .Workflow && m.flow_known(id) is .Some(_) { m.want("$of/workflow/library", "changes", .Templates) }
+            if view is .Workflow && m.flow_known(id) is .Some(_) { m.want("$of/workflow/library", .Changes, .Templates) }
         }
         .NewIdea => m.look_up_wizard()
         .Configuration => m.follow_config()
         .AzureDevops => m.follow_azure()
         .Settings { page } => m.follow_settings(page)
-        .Events => m.want_shown(m.events_path(), "event-log", .Events { is_more: false })
+        .Events => m.want_shown(m.events_path(), .EventLog, .Events { is_more: false })
         .Feedback { .. } => m.follow_feedback()
         .Questions => if m.asked.is_plan && m.card_change() is .Some(at) {
             let id = m.changes[at].id.clone()
-            m.want("${change_path(id)}/plan", "changes", .Plan { change: id })
+            m.want("${change_path(id)}/plan", .Changes, .Plan { change: id })
         }
         _ => {}
     }
@@ -164,13 +172,13 @@ fn Model.flow_of(m: Model, at: u64) -> Option<corvi_core.Flow> {
 fn Model.shelve(mut m: Model, then: Then, body: str) {
     match then {
         .Questions => if (try std.json.decode<corvi_core.Questions>(body)) is .Ok(it) {
-            if !m.is_shown("questions") { return }
+            if !m.is_shown(.Questions) { return }
             for one in mut it.changes { one.id = m.known_as(one.id) }
             m.shelf.questions = move it
             m.asked.is_read = true
         }
         .Events { is_more } => if (try std.json.decode<corvi_core.EventPage>(body)) is .Ok(it) {
-            if !m.is_shown("event-log") { return }
+            if !m.is_shown(.EventLog) { return }
             if !is_more { m.shelf.events = [] }
             m.shelf.older = it.older.clone()
             for one in mut it.events {
@@ -181,7 +189,7 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
             }
         }
         .Entries => if (try std.json.decode<corvi_core.FeedbackList>(body)) is .Ok(it) {
-            if !m.is_shown("feedback") { return }
+            if !m.is_shown(.Feedback) { return }
             for one in mut it.entries { m.name_entry(mut one) }
             m.shelf.entries = move it.entries
             m.follow_entry()

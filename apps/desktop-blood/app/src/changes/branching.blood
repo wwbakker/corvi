@@ -17,7 +17,7 @@ fn Model.follow_branches(mut m: Model) {
     // What a project is about has no branches.
     if m.dialog == .Some(.NewProject) || (hand == 0 && !(m.screen is .NewIdea)) { return }
     let source = corvi_core.source_of(m.recent_workspace() ?? "")
-    for one in m.repos[hand].clone() { m.want(corvi_core.asked_of(source, "/repos/branches?path=${corvi_core.escaped(one.path)}"), "changes", .Branches { path: one.path.clone() }) }
+    for one in m.repos[hand].clone() { m.want(corvi_core.asked_of(source, "/repos/branches?path=${corvi_core.escaped(one.path)}"), .Changes, .Branches { path: one.path.clone() }) }
 }
 
 fn Model.branch_deed(mut m: Model, move deed: BranchDeed) {

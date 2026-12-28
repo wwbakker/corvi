@@ -46,13 +46,13 @@ pub enum Talk {
 
 fn Model.follow_transcripts(mut m: Model, id: str) {
     if m.talks.change != id { m.talks = Talks { change: id.clone(), subagents: std.mem.take(mut m.talks.subagents), subagents_of: m.talks.subagents_of.clone() } }
-    m.want("${change_path(id)}/transcripts", "changes", .Talks(.List { change: id.clone() }))
+    m.want("${change_path(id)}/transcripts", .Changes, .Talks(.List { change: id.clone() }))
     if m.talks.open.is_empty() { return }
     let open = m.talks.open.clone()
-    m.want("${change_path(id)}/transcript?id=${corvi_core.escaped(open)}", "never", .Talks(.One { change: id.clone(), id: open }))
+    m.want("${change_path(id)}/transcript?id=${corvi_core.escaped(open)}", .Never, .Talks(.One { change: id.clone(), id: open }))
 }
 
-fn Model.follow_subagents(mut m: Model, id: str) { m.want("${change_path(id)}/subagents", "agents", .Talks(.Subagents { change: id.clone() })) }
+fn Model.follow_subagents(mut m: Model, id: str) { m.want("${change_path(id)}/subagents", .Agents, .Talks(.Subagents { change: id.clone() })) }
 
 fn Model.open_talk(mut m: Model, id: str) {
     if m.talks.open == id { return }
@@ -127,7 +127,7 @@ fn Model.talk_heard(mut m: Model, talk: Talk, status: u64, body: str) {
         }
         .Called(call) => {
             m.talks.acting = ""
-            m.outdate("agents")
+            m.outdate(.Agents)
             if !is_good { m.notice = corvi_core.refusal_of(status, body) }
             // Its window is in front on the server: the terminal shows it.
             else if call is .Open { m.split = .TerminalOnly }

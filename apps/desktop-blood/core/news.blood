@@ -1,6 +1,48 @@
 /// The server's news (`/api/events`): that something changed, not how. Whoever shows it reads it again.
 namespace corvi_core
 
+/// What makes something that was read old, so that it is read again.
+@derive(Copy, Eq, Hash, Show)
+pub enum Topic {
+    // The server says so, by these names: `test/contracts.test.ts` compares them with the ones that it sends.
+    Changes
+    Windows
+    Update
+    Power
+    Feedback
+    Projects
+    Questions
+    Browser
+    EventLog
+    // It follows from other news, or from what was done in this window.
+    Agents
+    Settings
+    // The clock says so, while it is on screen.
+    Summaries
+    Soon
+    Slow
+    Orchestrators
+    Local
+    Files
+    AzureNow
+    Azure
+    AzureWatch
+    AzureBuilds
+    // It stays as it is.
+    Never
+}
+
+/// The names of the server's news. What it tells and is not in here changes nothing that is shown.
+const SERVER_TOPICS: [(str, Topic); 9] = [
+    ("changes", .Changes), ("windows", .Windows), ("update", .Update), ("power", .Power), ("feedback", .Feedback)
+    ("projects", .Projects), ("questions", .Questions), ("browser", .Browser), ("event-log", .EventLog)
+]
+
+pub fn topic_named(name: str) -> Option<Topic> {
+    for (one, topic) in SERVER_TOPICS { if one == name { return .Some(topic) } }
+    .None
+}
+
 @derive(Eq, Show)
 pub struct News { name: str, data: str = "" }
 

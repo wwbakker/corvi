@@ -19,7 +19,7 @@ test "a page asks for the web pages of its change, and once more when they are n
     m.follow()
     let asked: u64 = 0
     for w in m.wishes { if w.request.path.ends_with("/browser") { asked += 1 } }
-    m.outdate("browser")
+    m.outdate(.Browser)
     m.follow()
     for w in m.wishes { if w.request.path.ends_with("/browser") { asked += 1 } }
     // The first is still in the list the second time.

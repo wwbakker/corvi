@@ -342,3 +342,16 @@ test("every type of the API in the window is held to a contract", () => {
   const loose = [...structs.keys()].filter((name) => !reached.has(name)).toSorted();
   expect(loose).toEqual(Object.keys(WITHOUT).toSorted());
 });
+
+test("the news that makes a page of the window old is news that the server sends", () => {
+  const list = /const SERVER_TOPICS[^=]*=([\s\S]*?)\n\]/.exec(
+    readFileSync(new URL("news.blood", CORE), "utf8"),
+  )![1]!;
+  const named = [...list.matchAll(/\("([a-z-]+)", /g)].map(([, name]) => name!);
+  // `notify` is shown at once, and `browser-reads` asks for what a web page holds of a tab: this window has none.
+  expect(named.toSorted()).toEqual(
+    stream.EventNameSchema.literals
+      .filter((name) => name !== "notify" && name !== "browser-reads")
+      .toSorted(),
+  );
+});

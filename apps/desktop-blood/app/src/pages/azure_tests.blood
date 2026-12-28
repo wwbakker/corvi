@@ -42,9 +42,9 @@ test "the services are read a few at a time, each for where it was listed" {
     m.granted(.Azure(.Held { workspace: "oss", service: "api" }), 200, "{\"environments\":[{\"environment\":\"accept\",\"version\":\"20261201.2\",\"state\":\"ok\",\"detail\":\"now\"},{\"environment\":\"production\",\"version\":\"20261201.1\",\"state\":\"pending\",\"detail\":\"deploying\"}]}")
     assert m.asked_of("azure") == ["GET /ext/azure-devops/services/api/deployments?workspace=oss&organization=o&project=p%20q&pipelineId=4"]
     // The one that deploys is watched.
-    let news = ""
-    for one in m.shelf.asked { if one.path.contains("api/deployments?workspace=oss&organization") { news = one.news.clone() } }
-    assert news == "azure-watch"
+    let found: Option<corvi_core.Topic> = .None
+    for one in m.shelf.asked { if one.path.contains("api/deployments?workspace=oss&organization") { found = .Some(one.topic) } }
+    assert found == .Some(.AzureWatch)
     // Another workspace has another table, and a late answer is not put in it.
     m.update(.Pick { choice: .Workspace, option: 1 })
     m.follow()

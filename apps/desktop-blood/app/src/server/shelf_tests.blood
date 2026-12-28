@@ -39,10 +39,10 @@ test "a page asks once, and again after the news it goes by" {
     assert m.sent() == "GET /workflow-pointers \nGET /questions \nGET /projects?workspace=default \nGET /pages \nGET /power \nGET /app/update \nGET /terminals/host \nGET /settings \nGET /changes/a/summary \nGET /changes/b/summary \n"
     m.follow()
     assert m.sent() == ""
-    m.outdate("questions")
+    m.outdate(.Questions)
     m.follow()
     assert m.sent() == "GET /questions \n"
-    m.outdate("open")
+    m.outdate_all("")
     m.follow()
     assert m.sent() == "GET /workflow-pointers \nGET /questions \nGET /projects?workspace=default \nGET /pages \nGET /power \nGET /app/update \nGET /terminals/host \nGET /settings \nGET /changes/a/summary \nGET /changes/b/summary \n"
 }

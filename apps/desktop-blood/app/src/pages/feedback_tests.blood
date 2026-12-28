@@ -14,7 +14,7 @@ priv fn at_feedback(entries: str) -> Model {
 }
 
 priv fn Model.gives(mut m: Model, entries: str) {
-    m.shelf.shown.insert("feedback", "/feedback")
+    m.shelf.shown.insert(.Feedback, "/feedback")
     m.granted(.Entries, 200, "{\"entries\":[$entries]}")
 }
 

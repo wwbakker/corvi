@@ -149,8 +149,8 @@ fn Model.delete_next(mut m: Model, b: u64) {
 
 fn Model.removed(mut m: Model, path: str, status: u64, body: str) {
     m.cabinet.is_busy = false
-    m.outdate("files")
-    m.outdate("local")
+    m.outdate(.Files)
+    m.outdate(.Local)
     let total = m.cabinet.deleting.len()
     if status < 200 || status >= 300 {
         let why = corvi_core.refusal_of(status, body)

@@ -87,10 +87,10 @@ fn Model.look_for(mut m: Model, source: str) {
 }
 
 /// Ask for what one page shows at a time. When it is about something else than before, that is asked for again.
-fn Model.want_shown(mut m: Model, path: str, news: str, move then: Then) {
-    let before = m.shelf.shown.get(news) ?? ""
+fn Model.want_shown(mut m: Model, path: str, topic: corvi_core.Topic, move then: Then) {
+    let before = m.shelf.shown.get(topic) ?? ""
     if before != path {
-        m.shelf.shown.insert(news.clone(), path.clone())
+        m.shelf.shown.insert(topic, path.clone())
         m.forget(path)
         if corvi_core.source_in(before) != corvi_core.source_in(path) {
             match then {
@@ -102,7 +102,7 @@ fn Model.want_shown(mut m: Model, path: str, news: str, move then: Then) {
             m.unshelve()
         }
     }
-    m.want(path, news, move then)
+    m.want(path, topic, move then)
 }
 
 /// The servers that answer now: this computer's own first.
@@ -113,4 +113,4 @@ fn Model.answering(m: Model) -> Vec<str> {
 }
 
 /// Whether the answer that comes in is still what its page is about.
-fn Model.is_shown(m: Model, news: str) -> bool { corvi_core.source_in(m.shelf.shown.get(news) ?? "") == m.hearing }
+fn Model.is_shown(m: Model, topic: corvi_core.Topic) -> bool { corvi_core.source_in(m.shelf.shown.get(topic) ?? "") == m.hearing }

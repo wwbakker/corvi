@@ -196,13 +196,13 @@ fn Model.kept(mut m: Model, name: str, status: u64, body: str) {
         m.papers[at].kept = sent
         m.papers[at].saved = m.papers[at].sent.clone()
         if m.papers[at].is_by_hand {
-            m.outdate("files")
+            m.outdate(.Files)
             m.config_kept(true)
             return
         }
         if !m.papers[at].is_kept() { m.papers[at].due = .Some(m.now_ns + KEEP_NS) }
         else if m.papers[at].keep is .Plan { change } { for c in mut m.changes { if c.id == change { c.plan = m.papers[at].pad.text.clone() } } }
-        m.outdate("local")
+        m.outdate(.Local)
         return
     }
     if m.papers[at].is_by_hand { m.config_kept(false) }
@@ -210,7 +210,7 @@ fn Model.kept(mut m: Model, name: str, status: u64, body: str) {
         // It is read again, and then you are asked.
         match m.papers[at].keep.clone() {
             .Plan { change } => m.forget("${change_path(change)}/plan")
-            _ => m.outdate("files")
+            _ => m.outdate(.Files)
         }
         return
     }

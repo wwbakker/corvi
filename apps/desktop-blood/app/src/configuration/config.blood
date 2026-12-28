@@ -156,7 +156,7 @@ fn Model.follow_config(mut m: Model) {
     for one in m.cabinet.browses[b].mounts.clone() {
         m.follow_index(one.name, one.root)
     }
-    m.want("/harnesses", "settings", .Setting(.Harnesses { of: "" }))
+    m.want("/harnesses", .Settings, .Setting(.Harnesses { of: "" }))
     m.follow_tree(b)
     m.follow_resolved(b)
 }
@@ -165,7 +165,7 @@ priv fn index_path(root: corvi_core.FileRoot) -> str { "/config/index?${root.que
 
 /// Have what the server says of the files of a place, and the texts of those that name each other.
 fn Model.follow_index(mut m: Model, name: str, root: corvi_core.FileRoot) {
-    m.want(index_path(root), "files", .Config(.Index { of: name.clone() }))
+    m.want(index_path(root), .Files, .Config(.Index { of: name.clone() }))
 }
 
 /// The names of the indexes that hold what a file in a place of a tree sees, its own place last: the built-ins of its server, its
@@ -198,7 +198,7 @@ fn Model.follow_checkouts(mut m: Model, b: u64) {
         if is_seen || m.cabinet.browses[b].is_open(one.name) { m.follow_index(one.root.query(), one.root) }
         if !is_seen { continue }
         let source = corvi_core.source_of(one.root.change)
-        m.want(corvi_core.asked_of(source, index_path(corvi_core.FileRoot { tag: "builtin" })), "files", .Config(.Index { of: "$BUILTIN $source" }))
+        m.want(corvi_core.asked_of(source, index_path(corvi_core.FileRoot { tag: "builtin" })), .Files, .Config(.Index { of: "$BUILTIN $source" }))
         if m.workspace_root(one.root.change) is .Some(root) { m.follow_index(root.query(), root) }
     }
 }
@@ -218,7 +218,7 @@ fn Model.resolved_change(m: Model) -> str {
 fn Model.follow_resolved(mut m: Model, b: u64) {
     let change = m.resolved_change()
     if m.cabinet.browses[b].config_kind(m.open_path()) != "harness" || change.is_empty() { return }
-    m.want("/changes/${corvi_core.escaped(change)}/harness-profiles", "files", .Config(.Resolved { change: change.clone() }))
+    m.want("/changes/${corvi_core.escaped(change)}/harness-profiles", .Files, .Config(.Resolved { change: change.clone() }))
 }
 
 /// What the server said of a file of the tree of the configuration.
@@ -625,7 +625,7 @@ priv fn Model.carry_on(mut m: Model) {
 priv fn Model.carry_ends(mut m: Model, why: str) {
     m.config.carrying = .None
     m.cabinet.is_busy = false
-    m.outdate("files")
+    m.outdate(.Files)
     if m.dialog == .Some(.NameFile) { m.cabinet.problem = why.clone() } else { m.notice = m.bring_failed(why) }
 }
 
@@ -677,7 +677,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
         .TurnRead { path, on } => m.write_config(path, status, body, turned(path, read_text(body), on), "$path is turned ${if on { "on" } else { "off" }}.")
         .NameRead { path, name } => m.write_config(path, status, body, corvi_core.front_put(read_text(body), "name", .Some(std.json.encode(name))), "The skill is called $name now.")
         .Written { said } => {
-            m.outdate("files")
+            m.outdate(.Files)
             m.notice = if is_good { said.clone() } else { corvi_core.refusal_of(status, body) }
         }
         .HasActions { key } => if is_good && (try std.json.decode<corvi_core.ActionsFolder>(body)) is .Ok(it) {
@@ -686,8 +686,8 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
         }
         .Split => {
             m.cabinet.is_busy = false
-            m.outdate("files")
-            m.outdate("local")
+            m.outdate(.Files)
+            m.outdate(.Local)
             m.notice = if (try std.json.decode<corvi_core.ActionsSplit>(body)) is .Ok(it) { it.told() } else { "The move did not happen: ${corvi_core.refusal_of(status, body)}" }
         }
         .Shipped { of } => if m.config.compared == of {
@@ -740,7 +740,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
                 return
             }
             m.settle()
-            m.outdate("files")
+            m.outdate(.Files)
             m.notice = if it.paths.len() == 1 { "Imported ${it.paths[0]}." } else { "Imported ${it.paths.len()} skills." }
             if b is .Some(at) && it.paths.len() > 0 && mount < m.cabinet.browses[at].mounts.len() {
                 m.file_deed(.Focus(.File { path: "${joined(m.cabinet.browses[at].mounts[mount].name, it.paths[0])}/SKILL.md" }))
@@ -777,7 +777,7 @@ fn Model.revert_paper(mut m: Model, at: u64) {
     m.papers[at].pad.put(m.papers[at].saved)
     m.papers[at].kept = m.papers[at].pad.revision
     m.papers[at].theirs = .None
-    m.outdate("files")
+    m.outdate(.Files)
 }
 
 /// Save every edit, and leave the page once the last one is on the disk.

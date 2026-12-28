@@ -292,10 +292,10 @@ fn Model.follow_settings(mut m: Model, page: u64) {
     let of = m.prefs.saved_scope()
     let query = if of.is_empty() { "" } else { "?workspace=${corvi_core.escaped(of)}" }
     match page {
-        HARNESS_DEFAULTS => m.want("/harness-profiles$query", "settings", .Setting(.Choices { of: of.clone() }))
-        HARNESS_LIST => m.want("/harnesses$query", "settings", .Setting(.Harnesses { of: of.clone() }))
-        REMOTE => m.want("/tailscale", "settings", .Setting(.Tailscale))
-        DEVICES => m.want("/devices", "settings", .Setting(.Devices))
+        HARNESS_DEFAULTS => m.want("/harness-profiles$query", .Settings, .Setting(.Choices { of: of.clone() }))
+        HARNESS_LIST => m.want("/harnesses$query", .Settings, .Setting(.Harnesses { of: of.clone() }))
+        REMOTE => m.want("/tailscale", .Settings, .Setting(.Tailscale))
+        DEVICES => m.want("/devices", .Settings, .Setting(.Devices))
         _ => {}
     }
 }
@@ -525,7 +525,7 @@ fn Model.setting_heard(mut m: Model, errand: SettingErrand, status: u64, body: s
             if m.prefs.scope is .Some(at) && at >= m.prefs.scopes().len() { m.prefs.scope = .None }
             if !m.prefs.is_dirty() { m.lay_template() }
             // Other pages are about what was just saved.
-            for news in ["settings", "changes", "projects"] { m.outdate(news) }
+            for topic in [corvi_core.Topic.Settings, .Changes, .Projects] { m.outdate(topic) }
             m.leave_now()
         }
         .Choices { of } => if is_good && of == m.prefs.saved_scope() && (try std.json.decode<corvi_core.Profiles>(body)) is .Ok(it) { m.prefs.choices = move it.all }

@@ -58,10 +58,10 @@ pub enum AzureErrand {
 }
 
 /// A read the page can wait for: not when there are enough out.
-priv fn Model.want_azure(mut m: Model, path: str, news: str, errand: AzureErrand) {
+priv fn Model.want_azure(mut m: Model, path: str, topic: corvi_core.Topic, errand: AzureErrand) {
     if m.azure.out >= AZURE_READS { return }
     let before = m.wishes.len()
-    m.want(path, news, .Azure(errand.clone()))
+    m.want(path, topic, .Azure(errand.clone()))
     if m.wishes.len() > before { m.azure.out += 1 }
 }
 
@@ -74,20 +74,20 @@ priv fn target_query(target: Option<corvi_core.DeployTarget>) -> str {
 fn Model.follow_azure(mut m: Model) {
     let workspace = m.page_workspace()
     if m.azure.workspace != workspace { m.azure = Azure { workspace: workspace.clone(), out: m.azure.out } }
-    m.want_azure(m.in_workspace(AZURE, "refresh=1"), "azure-now", .List { workspace: workspace.clone() })
+    m.want_azure(m.in_workspace(AZURE, "refresh=1"), .AzureNow, .List { workspace: workspace.clone() })
     let .Some(listing) = m.azure.listing else { return }
-    m.want_azure(m.in_workspace(AZURE, ""), "azure", .List { workspace: workspace.clone() })
+    m.want_azure(m.in_workspace(AZURE, ""), .Azure, .List { workspace: workspace.clone() })
     for is_main in [false, true] {
         for one in listing.services {
             if is_main && !one.has_main() { continue }
             let of = "$AZURE/${corvi_core.escaped(one.name)}/${if is_main { "main-build" } else { "deployments" }}"
             let errand: AzureErrand = if is_main { .Main { workspace: workspace.clone(), service: one.name.clone() } } else { .Held { workspace: workspace.clone(), service: one.name.clone() } }
             let target = target_query(listing.target_of(one.name))
-            m.want_azure(m.in_workspace(of, "refresh=1$target"), "azure-now", errand.clone())
+            m.want_azure(m.in_workspace(of, "refresh=1$target"), .AzureNow, errand.clone())
             let row = m.azure.rows.get(one.name) ?? AzureRow {}
             // A deploy that runs is what you look at.
-            let news = if !is_main && row.is_deploying() { "azure-watch" } else { "azure" }
-            if (if is_main { row.main is .Some(_) } else { row.held is .Some(_) }) { m.want_azure(m.in_workspace(of, if target.is_empty() { "" } else { target[1..target.len()].clone() }), news, errand) }
+            let topic: corvi_core.Topic = if !is_main && row.is_deploying() { .AzureWatch } else { .Azure }
+            if (if is_main { row.main is .Some(_) } else { row.held is .Some(_) }) { m.want_azure(m.in_workspace(of, if target.is_empty() { "" } else { target[1..target.len()].clone() }), topic, errand) }
         }
     }
 }
@@ -101,7 +101,7 @@ priv fn AzureRow.is_deploying(r: AzureRow) -> bool {
 fn Model.follow_deploy(mut m: Model) {
     let of = "$AZURE/${corvi_core.escaped(m.azure.deploying.service)}"
     let service = m.azure.deploying.service.clone()
-    m.want(m.in_workspace("$of/versions", "refresh=1${target_query(m.azure.deploying.target)}"), "azure-builds", .Azure(.Versions { service }))
+    m.want(m.in_workspace("$of/versions", "refresh=1${target_query(m.azure.deploying.target)}"), .AzureBuilds, .Azure(.Versions { service }))
 }
 
 fn Deploying.has_running(d: Deploying) -> bool {
@@ -134,11 +134,11 @@ fn Deploying.hurdle(d: Deploying) -> str {
 
 fn Model.azure_deed(mut m: Model, deed: AzureDeed) {
     match deed {
-        .Refresh => for news in ["azure-now", "azure", "azure-watch"] { m.outdate(news) }
+        .Refresh => for topic in [corvi_core.Topic.AzureNow, .Azure, .AzureWatch] { m.outdate(topic) }
         .Ask { service, version, environment } => {
             let .Some(listing) = m.azure.listing else { return }
             m.settle()
-            m.outdate("azure-builds")
+            m.outdate(.AzureBuilds)
             let at: u64 = 0
             for i in 0..listing.environments.len() { if listing.environments[i] == environment { at = i } }
             let on: Vec<str> = []
@@ -196,7 +196,7 @@ fn Model.azure_heard(mut m: Model, errand: AzureErrand, status: u64, body: str) 
                 // The same name in another project is another service.
                 if m.azure.listing is .Some(old) && old.target != it.target {
                     m.azure.rows = Map.new()
-                    m.outdate("azure-now")
+                    m.outdate(.AzureNow)
                 }
                 m.azure.listing = .Some(move it)
             }

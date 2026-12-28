@@ -161,22 +161,22 @@ fn Model.want_recent(mut m: Model, workspace: str) {
         m.shelf.recent = []
         m.forget(path)
     }
-    m.want(path, "changes", .Recent)
+    m.want(path, .Changes, .Recent)
 }
 
 fn Model.follow_office(mut m: Model) {
-    for id in m.workspace_ids.clone() { m.want("/projects?workspace=${corvi_core.escaped(id)}", "projects", .Office(.Listed { workspace: id.clone() })) }
+    for id in m.workspace_ids.clone() { m.want("/projects?workspace=${corvi_core.escaped(id)}", .Projects, .Office(.Listed { workspace: id.clone() })) }
     if m.dialog is .Some(.Schedule) {
         let path = m.times_path()
-        m.want(path, "never", .Office(.Times { path: path.clone() }))
+        m.want(path, .Never, .Office(.Times { path: path.clone() }))
     }
     match m.screen {
-        .Projects => for id in m.shown_workspaces() { m.want("/orchestrator/overview?workspace=${corvi_core.escaped(id)}", "orchestrators", .Office(.Overview { workspace: id.clone() })) }
+        .Projects => for id in m.shown_workspaces() { m.want("/orchestrator/overview?workspace=${corvi_core.escaped(id)}", .Orchestrators, .Office(.Overview { workspace: id.clone() })) }
         .Feedback { orchestrator: true } => for id in m.shown_workspaces() {
             let of = "?workspace=${corvi_core.escaped(id)}"
-            m.want("/orchestrator/overview$of", "orchestrators", .Office(.Overview { workspace: id.clone() }))
-            m.want("/orchestrator/settings$of", "never", .Office(.Settings { workspace: id.clone() }))
-            if m.shown_workspaces().len() == 1 { m.want("/harness-profiles$of", "changes", .Office(.Profiles)) }
+            m.want("/orchestrator/overview$of", .Orchestrators, .Office(.Overview { workspace: id.clone() }))
+            m.want("/orchestrator/settings$of", .Never, .Office(.Settings { workspace: id.clone() }))
+            if m.shown_workspaces().len() == 1 { m.want("/harness-profiles$of", .Changes, .Office(.Profiles)) }
         }
         .Project { at, view } => if at < m.projects.len() { m.follow_project(at, view) }
         _ => {}
@@ -188,20 +188,20 @@ priv fn Model.follow_project(mut m: Model, at: u64, view: ProjectView) {
     let key = m.windows_key(.Project(at))
     let of = "/projects/${corvi_core.escaped(one.id)}"
     let whose = "workspace=${corvi_core.escaped(one.workspace)}"
-    m.want("$of?$whose", "projects", .Office(.One { key: key.clone() }))
+    m.want("$of?$whose", .Projects, .Office(.One { key: key.clone() }))
     match view {
         .Overview => {
             let root = project_root(one)
-            m.want("/files/read?${root.query()}&file=$PROJECT_FILE", "projects", .Opened { name: about_name(one), root: root.clone(), file: PROJECT_FILE, is_read_only: one.is_archived })
+            m.want("/files/read?${root.query()}&file=$PROJECT_FILE", .Projects, .Opened { name: about_name(one), root: root.clone(), file: PROJECT_FILE, is_read_only: one.is_archived })
         }
         .Files => {
             let b = m.have_project_tree(at)
             m.follow_tree(b)
         }
-        .Schedules => m.want("$of/schedules?$whose", "projects", .Office(.Schedules { key }))
+        .Schedules => m.want("$of/schedules?$whose", .Projects, .Office(.Schedules { key }))
         .Orchestrator => {
-            m.want(orchestrator_path("pane", one), "orchestrators", .Office(.Agent { key: key.clone() }))
-            m.want(orchestrator_path("status", one), "orchestrators", .Office(.Status { key }))
+            m.want(orchestrator_path("pane", one), .Orchestrators, .Office(.Agent { key: key.clone() }))
+            m.want(orchestrator_path("status", one), .Orchestrators, .Office(.Status { key }))
         }
     }
 }
@@ -496,7 +496,7 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
             m.settle()
             m.write(.ProjectTitle, "")
             m.repos[1] = []
-            m.outdate("projects")
+            m.outdate(.Projects)
             let known: Vec<corvi_core.ProjectRecord> = []
             for one in m.projects {
                 if one.workspace == it.workspace {
@@ -542,7 +542,7 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
             // Its text was kept between the two: once more, on the file as that left it.
             if status == 409 && !is_again { return m.edit_project(key, edit, true) }
             if !is_good { m.notice = corvi_core.refusal_of(status, body) }
-            m.outdate("projects")
+            m.outdate(.Projects)
         }
         .Schedules { key } => if is_good && (try std.json.decode<corvi_core.ScheduleList>(body)) is .Ok(it) {
             for s in mut it.schedules { for r in mut s.runs {
@@ -553,12 +553,12 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
         }
         .Switched => {
             if !is_good { m.notice = corvi_core.refusal_of(status, body) }
-            m.outdate("projects")
+            m.outdate(.Projects)
         }
         .Ran => {
             m.office.starting = ""
             if !is_good { m.notice = corvi_core.refusal_of(status, body) }
-            m.outdate("projects")
+            m.outdate(.Projects)
         }
         .ScheduleKept => {
             m.office.is_busy = false
@@ -567,7 +567,7 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
                 return
             }
             m.settle()
-            m.outdate("projects")
+            m.outdate(.Projects)
         }
         .Times { path } => {
             // No answer at all is asked for again.
@@ -588,7 +588,7 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
             it.window = m.known_as(it.window)
             m.office.agents.insert(key.clone(), move it)
             m.show_terminal()
-            m.outdate("orchestrators")
+            m.outdate(.Orchestrators)
         }
         .Status { key } => if is_good && (try std.json.decode<corvi_core.OrchestratorStatus>(body)) is .Ok(it) {
             for one in mut it.changes { one.id = m.known_as(one.id) }
@@ -603,7 +603,7 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
         .Set { workspace } => {
             if is_good && (try std.json.decode<corvi_core.OrchestratorSettings>(body)) is .Ok(it) { m.office.settings.insert(workspace.clone(), move it) } else { m.notice = corvi_core.refusal_of(status, body) }
             m.show_settings(workspace)
-            m.outdate("orchestrators")
+            m.outdate(.Orchestrators)
         }
         .Profiles => if is_good && (try std.json.decode<corvi_core.HarnessList>(body)) is .Ok(it) {
             m.office.profiles = move it.all

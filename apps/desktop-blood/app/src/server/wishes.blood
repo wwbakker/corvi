@@ -205,7 +205,7 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         .Flow { .. } => {
             if is_good { m.shelve(then, body) } else {
                 m.notice = corvi_core.refusal_of(status, body)
-                m.outdate("changes")
+                m.outdate(.Changes)
             }
         }
         .Ran { label, is_script } => {

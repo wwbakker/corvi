@@ -60,11 +60,11 @@ fn Model.in_workspace(m: Model, path: str, more: str) -> str {
 }
 
 fn Model.follow_machine(mut m: Model) {
-    m.want(m.in_workspace("/pages", ""), "changes", .Machine(.Pages))
-    m.want("/power", "power", .Machine(.Power))
-    m.want("/app/update", "update", .Machine(.Update))
-    m.want("/terminals/host", "windows", .Machine(.Host))
-    if m.screen is .Leftovers { m.want(m.in_workspace("/ext/leftovers/list", ""), "changes", .Machine(.Leftovers)) }
+    m.want(m.in_workspace("/pages", ""), .Changes, .Machine(.Pages))
+    m.want("/power", .Power, .Machine(.Power))
+    m.want("/app/update", .Update, .Machine(.Update))
+    m.want("/terminals/host", .Windows, .Machine(.Host))
+    if m.screen is .Leftovers { m.want(m.in_workspace("/ext/leftovers/list", ""), .Changes, .Machine(.Leftovers)) }
 }
 
 /// Whether the column lists this page of an integration.
@@ -183,13 +183,13 @@ fn Model.machine_heard(mut m: Model, errand: Errand, status: u64, body: str) {
             m.machine.is_arming = false
             m.machine.power_problem = trouble
             if is_good && (try std.json.decode<corvi_core.PowerResults>(body)) is .Ok(it) { m.machine.results = move it.results }
-            m.outdate("power")
+            m.outdate(.Power)
         }
         .Update | .Updating | .Checked => {
             if errand is .Updating { m.machine.is_updating = false }
             if errand is .Checked { m.machine.is_checking = false }
             if !(errand is .Update) { m.machine.update_problem = trouble }
-            if is_good && (try std.json.decode<corvi_core.UpdateStatus>(body)) is .Ok(it) { m.machine.update = .Some(move it) } else if errand is .Updating { m.outdate("update") }
+            if is_good && (try std.json.decode<corvi_core.UpdateStatus>(body)) is .Ok(it) { m.machine.update = .Some(move it) } else if errand is .Updating { m.outdate(.Update) }
         }
     }
 }

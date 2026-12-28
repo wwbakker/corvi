@@ -176,7 +176,7 @@ test "a row's action asks first when it says to, and its answer is the row" {
 test "a note is kept once you rest, and is not written over meanwhile" {
     let m = on_change()
     m.now_ns = 1_000_000_000
-    for news in ["soon", "slow"] { m.beats.insert(news.clone(), m.now_ns) }
+    for topic in [corvi_core.Topic.Soon, .Slow] { m.beats.insert(topic, m.now_ns) }
     m.update(.Note { change: 0, text: "Ask" })
     m.granted(.Notes { change: "a" }, 200, "{\"text\":\"\"}")
     m.adopt(one_change("Implementation"))

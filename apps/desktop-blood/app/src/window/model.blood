@@ -383,8 +383,8 @@ pub struct Model {
     note_of: str = ""
     note_due: Option<u64> = Option.None
     hunt: Hunt = Hunt {}
-    /// When what is read again by the clock was last, by its news.
-    beats: Map<str, u64> = Map.new()
+    /// When what is read again by the clock was last, by what it makes old.
+    beats: Map<corvi_core.Topic, u64> = Map.new()
     /// Addresses to open in the browser.
     opens: Vec<str> = []
     /// The window a dialog asks about.

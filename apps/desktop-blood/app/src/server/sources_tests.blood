@@ -112,7 +112,7 @@ test "what was read of a server is read again once it is back" {
     let _ = m.goes_out()
     m.follow()
     assert m.goes_out() == ""
-    m.outdate_from("acme", "open")
+    m.outdate_all("acme")
     m.follow()
     let asked = m.goes_out()
     assert asked.contains("GET /remote/acme/api/changes/a/plan ") && !asked.contains("GET /api/")

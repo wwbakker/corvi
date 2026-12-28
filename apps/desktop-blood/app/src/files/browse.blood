@@ -280,18 +280,18 @@ fn Model.follow_files(mut m: Model, at: u64) {
         m.cabinet.shelves_of = id.clone()
         m.cabinet.shelves = []
     }
-    m.want("$of/shelves", "local", .Shelves { change: id.clone() })
+    m.want("$of/shelves", .Local, .Shelves { change: id.clone() })
     for spec in m.changes[at].specs.clone() {
-        m.want("$of/local?path=${corvi_core.escaped(spec.path)}", "local", .Local { change: id.clone(), repo: spec.path.clone() })
+        m.want("$of/local?path=${corvi_core.escaped(spec.path)}", .Local, .Local { change: id.clone(), repo: spec.path.clone() })
     }
-    for path in m.patch_paths(b) { m.want(path, "files", .Patch { path: path.clone() }) }
+    for path in m.patch_paths(b) { m.want(path, .Files, .Patch { path: path.clone() }) }
     if !m.cabinet.browses[b].config_kind(m.open_path()).is_empty() {
         m.follow_resolved(b)
     }
     m.follow_checkouts(b)
     for one in m.cabinet.browses[b].mounts.clone() {
         if one.root.repo.is_empty() || m.cabinet.browses[b].is_read_only { continue }
-        m.want("/config/actions-folder?${one.root.query()}", "files", .Config(.HasActions { key: one.root.query() }))
+        m.want("/config/actions-folder?${one.root.query()}", .Files, .Config(.HasActions { key: one.root.query() }))
     }
     m.follow_tree(b)
 }
@@ -304,7 +304,7 @@ fn Model.follow_tree(mut m: Model, b: u64) {
         for dir in dirs {
             let Some((i, file)) = m.cabinet.browses[b].spot(dir) else { continue }
             let root = m.cabinet.browses[b].mounts[i].root.query()
-            m.want("/files/list?$root&dir=${corvi_core.escaped(file)}", "files", .Listing { tree: m.cabinet.browses[b].key.clone(), dir: dir.clone() })
+            m.want("/files/list?$root&dir=${corvi_core.escaped(file)}", .Files, .Listing { tree: m.cabinet.browses[b].key.clone(), dir: dir.clone() })
         }
     }
     if m.cabinet.browses[b].focus is .File { path } {
@@ -312,7 +312,7 @@ fn Model.follow_tree(mut m: Model, b: u64) {
         let Some((i, file)) = m.cabinet.browses[b].spot(path) else { return }
         let root = m.cabinet.browses[b].mounts[i].root.clone()
         let name = file_name(root, file)
-        m.want(read_path(root, file), "files", .Opened { name, root: root.clone(), file, is_read_only: m.cabinet.browses[b].is_locked(path) })
+        m.want(read_path(root, file), .Files, .Opened { name, root: root.clone(), file, is_read_only: m.cabinet.browses[b].is_locked(path) })
     }
 }
 
@@ -454,7 +454,7 @@ fn Model.filed(mut m: Model, then: Then, status: u64, body: str) {
         }
         .Local { change, repo } => if is_good && (try std.json.decode<corvi_core.LocalStatus>(body)) is .Ok(local) {
             let before = if m.local_of(change, repo) is .Some(old) { old.fingerprint() } else { "" }
-            if before != local.fingerprint() { m.outdate("files") }
+            if before != local.fingerprint() { m.outdate(.Files) }
             m.cabinet.locals.insert("$change $repo", move local)
             m.lay_patch()
         }
@@ -478,7 +478,7 @@ fn Model.filed(mut m: Model, then: Then, status: u64, body: str) {
         .ShelfBack { id } => m.shelf_back(id, status, body)
         .ShelfGone { id } => {
             m.cabinet.is_busy = false
-            m.outdate("local")
+            m.outdate(.Local)
             if !is_good { m.notice = corvi_core.refusal_of(status, body) } else { m.leave_shelf(id) }
         }
         _ => {}
@@ -634,7 +634,7 @@ fn Model.unfold(mut m: Model, b: u64, path: str) {
     m.cabinet.browses[b].cursor = path.clone()
     if m.cabinet.browses[b].is_open(path) { m.cabinet.browses[b].open.retain({ one => one != path }) } else {
         m.cabinet.browses[b].open.push(path.clone())
-        m.outdate("files")
+        m.outdate(.Files)
     }
 }
 
@@ -823,8 +823,8 @@ priv fn Model.placed_one(mut m: Model, from: str, kind: Placing, status: u64, bo
         return
     }
     if m.dialog == .Some(.NameFile) { m.settle() }
-    m.outdate("files")
-    m.outdate("local")
+    m.outdate(.Files)
+    m.outdate(.Local)
     let Some(b) = m.browse() else { return }
     let mount = match kind { .Made { mount, .. } => mount, .Moved { mount } => mount, .Copied { mount } => mount }
     if mount >= m.cabinet.browses[b].mounts.len() { return }
@@ -908,8 +908,8 @@ priv fn Model.commit(mut m: Model, b: u64) {
 
 priv fn Model.committed(mut m: Model, status: u64, body: str) {
     m.cabinet.is_busy = false
-    m.outdate("local")
-    m.outdate("files")
+    m.outdate(.Local)
+    m.outdate(.Files)
     let Ok(results) = try std.json.decode<Vec<corvi_core.CommitResult>>(body) else {
         m.cabinet.problem = corvi_core.refusal_of(status, body)
         return
@@ -949,7 +949,7 @@ priv fn Model.push_commits(mut m: Model, b: u64) {
 
 priv fn Model.pushed(mut m: Model, status: u64, body: str) {
     m.cabinet.is_busy = false
-    m.outdate("local")
+    m.outdate(.Local)
     let Ok(results) = try std.json.decode<Vec<corvi_core.CommitResult>>(body) else {
         m.notice = corvi_core.refusal_of(status, body)
         return
@@ -971,8 +971,8 @@ priv fn Model.shelve_away(mut m: Model, b: u64) {
 
 priv fn Model.shelved_away(mut m: Model, status: u64, body: str) {
     m.cabinet.is_busy = false
-    m.outdate("local")
-    m.outdate("files")
+    m.outdate(.Local)
+    m.outdate(.Files)
     let Ok(it) = try std.json.decode<corvi_core.ShelveResult>(body) else {
         m.cabinet.problem = corvi_core.refusal_of(status, body)
         return
@@ -991,8 +991,8 @@ priv fn Model.shelved_away(mut m: Model, status: u64, body: str) {
 
 priv fn Model.shelf_back(mut m: Model, id: str, status: u64, body: str) {
     m.cabinet.is_busy = false
-    m.outdate("local")
-    m.outdate("files")
+    m.outdate(.Local)
+    m.outdate(.Files)
     let Ok(it) = try std.json.decode<corvi_core.ApplyResult>(body) else {
         m.notice = corvi_core.refusal_of(status, body)
         return

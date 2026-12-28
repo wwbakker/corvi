@@ -3,7 +3,7 @@ namespace corvi_desktop
 
 priv const ICON_FONT: str = "/fonts/SymbolsNerdFontMono-Regular.ttf"
 
-fn Model.want_icons(mut m: Model) { m.want(ICON_FONT, "never", .IconFont) }
+fn Model.want_icons(mut m: Model) { m.want(ICON_FONT, .Never, .IconFont) }
 
 /// The icon font came: what was printed until now gets its icons.
 fn Model.icons_came(mut m: Model, status: u64, body: str) {
