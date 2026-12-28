@@ -1,0 +1,94 @@
+/// How orchestrators stand, from the entries, the changes and what their agents say. All of it is read strictly: that
+/// something cannot be read does not mean that nobody works there, which would free a slot.
+namespace corvi_orchestrator
+
+bundle Observing = { Memories, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_feedback.Entries, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs }
+
+fn see(change: corvi_changes.Change, windows: [corvi_api.Window], party: corvi_subagents.Party) -> Sight needs { Observing } fails { corvi_base.Refusal } {
+    let subagents = corvi_subagents.who_works(party)?
+    let is_working = windows.any({ it => it.working }) || subagents.any({ it => it.1 })
+    let memory = Memories.note(change.id, is_working)
+    Sight {
+        change: change.id.clone(), title: change.name(), project: change.project.clone(), is_working: is_working || corvi_change_workflow.Starts.is_held(change.id)
+        is_silent: corvi_terminals.Terminals.is_settling() && windows.any({ it => it.silent == .Some(true) })
+        // A subagent was made by an agent at work.
+        has_worked: memory.worked_at.is_some() || !subagents.is_empty(), started_at: memory.started_at, worked_at: memory.worked_at
+    }
+}
+
+fn read_workspace(id: str) -> Reading needs { Observing } fails { corvi_base.Refusal } {
+    let workspace = corvi_settings.Settings.now().workspace(id)
+    let entries: Vec<corvi_api.FeedbackEntry> = corvi_feedback.Entries.all(workspace.id)?.map { it => it.it.clone() }
+    let changes = corvi_changes.Changes.all()
+    // One whose record does not read is not among them, and that is not the same as gone.
+    for entry in entries {
+        if is_started(entry) && !changes.any({ it => it.id == entry.converted_to }) { let _ = corvi_changes.Changes.find(entry.converted_to)? }
+    }
+    corvi_terminals.check_owners(changes.map { it => it.id.clone() })?
+    let open: Vec<corvi_subagents.Party> = []
+    for change in changes {
+        if !change.is_finished() && corvi_settings.Settings.now().workspace(change.workspace).id == workspace.id { open.push(corvi_subagents.party_of(change)) }
+    }
+    Memories.keep(changes.filter { it => !it.is_finished() }.map { it => it.id.clone() })
+    let places: Vec<corvi_terminals.Place> = open.map { it => it.place.clone() }
+    let all = corvi_terminals.Terminals.everything(places)?
+    let sights: Vec<Sight> = []
+    for party in open {
+        let windows: Vec<corvi_api.Window> = if all.find_index({ it => it.0 == party.change.id }) is .Some(at) { all[at].1.clone() } else { [] }
+        sights.push(see(party.change, windows, party)?)
+    }
+    let scope = workspace.scope
+    Reading { workspace: workspace.id, most_active: scope.most_active, most_open: scope.most_open, cooldown: scope.cooldown, entries, sights, now: corvi_web.now_ms() }
+}
+
+/// The status of the orchestrator of one project.
+pub fn status(workspace: str, project: str) -> corvi_api.OrchestratorStatus needs { Observing } fails { corvi_base.Refusal } {
+    let project = corvi_projects.must_find(workspace, project)?
+    read_workspace(workspace)?.status(project, corvi_base.clock_ms())
+}
+
+/// Whether fewer changes of a workspace are worked on than there may be.
+pub fn has_slot(workspace: str) -> bool needs { Observing } fails { corvi_base.Refusal } {
+    let reading = read_workspace(workspace)?
+    reading.tally(corvi_base.clock_ms()).active < reading.most_active
+}
+
+/// All projects of a workspace beside each other.
+pub fn overview(workspace: str) -> corvi_api.OrchestratorOverview needs { Observing } fails { corvi_base.Refusal } {
+    let projects = corvi_projects.all_in(workspace).filter { it => !it.is_archived }
+    let reading = read_workspace(workspace)?
+    let tally = reading.tally(corvi_base.clock_ms())
+    let queue = oldest_first(reading.entries.filter { it => is_queued(it) })
+    let all: Vec<corvi_api.OrchestratorProject> = []
+    for project in projects {
+        let agent = standing_agent(project)?
+        all.push(corvi_api.OrchestratorProject {
+            project: project.id.clone(), title: project.title.clone(), running: agent.is_some(), agent_status: if agent is .Some(it) { it.status() } else { "" }
+            queued: queue.filter { it => covers(project, it) }.len(), open: tally.started.filter { it => it.project == project.id }.len()
+        })
+    }
+    let uncovered: Vec<str> = queue.filter { it => !projects.any({ project => covers(project, it) }) }.map { it => it.id.clone() }
+    corvi_api.OrchestratorOverview { workspace: reading.workspace, most_active: reading.most_active, active: tally.active, most_open: reading.most_open, open: tally.open, free: tally.free, projects: all, uncovered }
+}
+
+/// Waits until the status is another one than `since`, or than it is now without that. Nothing tells of a change in what
+/// agents do, so it looks every so often.
+pub fn await_change(mut visit: corvi_web.Visit, workspace: str, project: str, since: str) -> corvi_api.OrchestratorNews needs { Observing, std.sys.Net, std.sys.Poll } fails { corvi_base.Refusal } {
+    let places = corvi_settings.Settings.places()
+    let (longest, pace) = (set_number(places, "CORVI_ORCHESTRATOR_AWAIT_MS", 300_000), set_number(places, "CORVI_ORCHESTRATOR_RECHECK_MS", 2_000))
+    let until = corvi_web.now_ms() + longest
+    let now = status(workspace, project)?
+    let known = if since.is_empty() { now.revision.clone() } else { since.clone() }
+    loop {
+        if now.revision != known { return corvi_api.OrchestratorNews { outcome: "changed", status: now } }
+        let time = corvi_web.now_ms()
+        if time >= until || visit.next_news(std.num.min(until, time + pace)) is .Over { return corvi_api.OrchestratorNews { outcome: "timeout", status: now } }
+        now = status(workspace, project)?
+    }
+}
+
+/// Tests are less patient.
+fn set_number(places: corvi_base.Places, name: str, usual: u64) -> u64 {
+    let number = std.num.parse_u64(places.set_variable(name) ?? "") ?? 0
+    if number == 0 { usual } else { number }
+}

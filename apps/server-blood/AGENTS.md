@@ -34,6 +34,12 @@ of an installed Corvi runs from here but `speech`.
 - `subagents/` (`corvi_subagents`): agents that work for the agent of a change. `subagent.blood` is what is on disk,
   `turns.blood` and `standing.blood` the rules on it, `starting.blood` and `speaking.blood` what is done with windows and
   messages. A record is only written through `Talks`, which also wakes who waits (`next`, `await_done`).
+- `orchestrator/` (`corvi_orchestrator`): picking up feedback. `tally.blood` counts who has a slot, from entries, changes
+  and what agents say, and nothing of that is stored; the `Ledger` remembers starts and stops in memory only.
+  `standing.blood` is the standing agent of a project, which schedules use too.
+- `schedules/` (`corvi_schedules`): files in a project's folder that start an agent at set times. `timing.blood` has the
+  times, `looking.blood` what is due and `running.blood` a run. A run is claimed with a file first (`Shelf.claim`),
+  because two servers can share the folder.
 - `calls/` (`corvi_calls`): requests to other computers (`Calls`), and what others answered a moment ago (`Answers`):
   one question of several askers is asked once, and a failure keeps the last good answer.
 - `devices/`: pairing, and who a token belongs to. `tailscale/`: publishing the port for those devices. `server/src/outside.blood`

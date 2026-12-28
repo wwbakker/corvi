@@ -1,0 +1,105 @@
+/// The orchestrators, each of which turns the marked feedback of a project into changes, a few at a time.
+namespace corvi_api
+
+/// A change that an orchestrator started. One that is finished is not listed any more.
+@derive(std.Json, Eq, Show)
+pub struct OrchestratedChange {
+    @std.Json(rename: "changeId") id: str
+    @std.Json(rename: "entryId") entry: str
+    title: str
+    /// "working" or "waiting".
+    state: str
+    /// While its agents stopped and it still has its slot: until when.
+    @std.Json(rename: "coolingUntil", omit_empty) cooling_until: str = ""
+}
+
+/// Another change that is worked on, which takes a slot too.
+@derive(std.Json, Eq, Show)
+pub struct OtherChange {
+    @std.Json(rename: "changeId") id: str
+    title: str
+    @std.Json(rename: "coolingUntil", omit_empty) cooling_until: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct OrchestratorStatus {
+    workspace: str
+    project: str
+    /// How many changes of the workspace may be worked on at once, and how many are.
+    @std.Json(rename: "maxActive") most_active: u64
+    active: u64
+    /// How many of those that orchestrators started may be open, without a limit when it is left out, and how many are.
+    @std.Json(rename: "maxOpen", omit_empty) most_open: Option<u64> = .None
+    open: u64
+    /// How long a change keeps its slot after its agents stopped, in seconds.
+    @std.Json(rename: "cooldownSeconds") cooldown: u64
+    /// How many can be started now.
+    @std.Json(rename: "freeSlots") free: u64
+    /// The entries that wait, the oldest first.
+    queue: Vec<FeedbackEntry>
+    changes: Vec<OrchestratedChange>
+    others: Vec<OtherChange>
+    /// It is another one as soon as there is something for an orchestrator to do.
+    revision: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct OrchestratorProject {
+    project: str
+    title: str
+    /// Whether its standing agent runs, and "working" or "waiting" when that said so.
+    running: bool
+    @std.Json(rename: "agentStatus", omit_empty) agent_status: str = ""
+    queued: u64
+    open: u64
+}
+
+/// All projects of a workspace, which share its slots.
+@derive(std.Json, Eq, Show)
+pub struct OrchestratorOverview {
+    workspace: str
+    @std.Json(rename: "maxActive") most_active: u64
+    active: u64
+    @std.Json(rename: "maxOpen", omit_empty) most_open: Option<u64> = .None
+    open: u64
+    @std.Json(rename: "freeSlots") free: u64
+    projects: Vec<OrchestratorProject>
+    /// The entries that wait and that no project has all repositories of.
+    uncovered: Vec<str>
+}
+
+/// What came of starting an entry. The change is there, also when its agent could not start.
+@derive(std.Json, Eq, Show)
+pub struct OrchestratorStart {
+    @std.Json(rename: "changeId") change: str
+    @std.Json(rename: "entryId") entry: str
+    started: bool
+    @std.Json(omit_empty) problem: str = ""
+}
+
+/// "changed", or "timeout" when nothing did.
+@derive(std.Json, Eq, Show)
+pub struct OrchestratorNews { outcome: str, status: OrchestratorStatus }
+
+/// The standing agent of a project, which picks feedback up when the user asks it to.
+@derive(std.Json, Eq, Show)
+pub struct StandingAgent {
+    workspace: str
+    project: str
+    running: bool
+    @std.Json(omit_empty) window: str = ""
+    @std.Json(rename: "agentStatus", omit_empty) status: str = ""
+    @std.Json(omit_empty) harness: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct OrchestratorValues {
+    @std.Json(rename: "maxActive", omit_empty) most_active: Option<u64> = .None
+    @std.Json(rename: "maxOpen", omit_empty) most_open: Option<u64> = .None
+    @std.Json(rename: "cooldownSeconds", omit_empty) cooldown: Option<u64> = .None
+    @std.Json(rename: "harnessProfile", omit_empty) profile: str = ""
+}
+
+/// What a workspace says itself, and what counts there.
+@derive(std.Json, Eq, Show)
+pub struct OrchestratorSettings { workspace: str, own: OrchestratorValues, effective: OrchestratorValues }

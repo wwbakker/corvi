@@ -9,13 +9,12 @@ Workspace {
     members: [
         "api",
         "desktop-blood/core", "desktop-blood/look", "desktop-blood/editor", "desktop-blood/workflow", "desktop-blood/terminal", "desktop-blood/app",
-        "server-blood/base", "server-blood/calls", "server-blood/change-workflow", "server-blood/changes", "server-blood/configuration", "server-blood/devices", "server-blood/event-log", "server-blood/feedback", "server-blood/files", "server-blood/git", "server-blood/harnesses", "server-blood/migrations", "server-blood/power", "server-blood/projects", "server-blood/questions", "server-blood/remotes", "server-blood/scripts", "server-blood/server", "server-blood/settings", "server-blood/speech", "server-blood/subagents", "server-blood/tailscale", "server-blood/terminals", "server-blood/tls", "server-blood/trackers", "server-blood/trials", "server-blood/updates", "server-blood/voice", "server-blood/web",
+        "server-blood/base", "server-blood/calls", "server-blood/change-workflow", "server-blood/changes", "server-blood/configuration", "server-blood/devices", "server-blood/event-log", "server-blood/feedback", "server-blood/files", "server-blood/git", "server-blood/harnesses", "server-blood/migrations", "server-blood/orchestrator", "server-blood/power", "server-blood/projects", "server-blood/questions", "server-blood/remotes", "server-blood/schedules", "server-blood/scripts", "server-blood/server", "server-blood/settings", "server-blood/speech", "server-blood/subagents", "server-blood/tailscale", "server-blood/terminals", "server-blood/tls", "server-blood/trackers", "server-blood/trials", "server-blood/updates", "server-blood/voice", "server-blood/web",
     ]
     // What the terminal pane brings along; the phone app runs on the same. It can start programs and reach the
     // network by itself, which this app does not use: the terminal host has the ptys.
     grants: [
         Grant { via: ["ui.terminal", "pty"], allow_ffi: true }
-        Grant { via: ["http", "schedule"], caps: [.Clock] }
         Grant { via: ["http", "tls"], caps: [.Fs] }
         Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
     ]

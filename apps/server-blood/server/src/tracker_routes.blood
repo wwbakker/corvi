@@ -40,8 +40,14 @@ fn wizard_steps() -> Vec<corvi_api.WizardStep> {
     ]
 }
 
-fn extension_pages() -> Vec<corvi_api.ExtensionPage> {
-    [corvi_api.ExtensionPage { id: "azure-devops", title: "Azure DevOps", extension: "azure-devops" }]
+/// The pages of a workspace, from the extensions that it uses.
+fn pages_of(workspace: corvi_settings.Workspace) -> Vec<corvi_api.ExtensionPage> needs { corvi_settings.Settings, std.sys.Fs } {
+    let all: Vec<corvi_api.ExtensionPage> = []
+    if workspace.scope.has_extension("azure-devops") { all.push(corvi_api.ExtensionPage { id: "azure-devops", title: "Azure DevOps", extension: "azure-devops" }) }
+    if workspace.scope.has_extension("leftovers") {
+        all.push(corvi_api.ExtensionPage { id: "leftovers", title: "Leftovers", extension: "leftovers", empty: .Some(corvi_changes.has_no_leftovers()) })
+    }
+    all
 }
 
 fn value_of<T: std.Json>(it: T) -> std.json.Value { (try std.json.Value.parse(std.json.encode(it))).ok() ?? .Null }
@@ -67,7 +73,7 @@ fn answer_tracker(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
                     ("defaultWorkflow", corvi_base.text_value(workspace.scope.workflow))
                 ])
             }
-            PAGES => good([("pages", value_of(extension_pages().filter({ it => workspace.scope.has_extension(it.extension) })))])
+            PAGES => good([("pages", value_of(pages_of(workspace)))])
             TITLES => {
                 let titles: Vec<(str, std.json.Value)> = []
                 for (id, title) in corvi_trackers.refresh_titles() { titles.push((id.clone(), corvi_base.text_value(title))) }

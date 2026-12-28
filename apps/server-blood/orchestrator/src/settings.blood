@@ -1,0 +1,45 @@
+/// The settings of the orchestrators of a workspace, which are among those of the workspace itself.
+namespace corvi_orchestrator
+
+const KEYS: [(str, str); 4] = [("maxActive", "orchestratorMaxActive"), ("maxOpen", "orchestratorMaxOpen"), ("cooldownSeconds", "orchestratorCooldownSeconds"), ("harnessProfile", "orchestratorHarnessProfile")]
+
+pub fn settings(id: str) -> corvi_api.OrchestratorSettings needs { corvi_settings.Settings, std.sys.Fs } {
+    let workspace = corvi_settings.Settings.now().workspace(id)
+    let own = workspace.own()
+    let scope = workspace.scope
+    corvi_api.OrchestratorSettings {
+        workspace: workspace.id.clone()
+        own: corvi_api.OrchestratorValues {
+            most_active: number_in(own, "orchestratorMaxActive"), most_open: number_in(own, "orchestratorMaxOpen"), cooldown: number_in(own, "orchestratorCooldownSeconds")
+            profile: (corvi_base.text_field(own, "orchestratorHarnessProfile") ?? "").trim()
+        }
+        effective: corvi_api.OrchestratorValues {
+            most_active: .Some(scope.most_active), most_open: scope.most_open, cooldown: .Some(scope.cooldown), profile: corvi_harnesses.scene_of_folders(workspace, corvi_configuration.workspace_folders(workspace)).standing_key()
+        }
+    }
+}
+
+fn number_in(own: std.json.Value, key: str) -> Option<u64> {
+    let value = corvi_base.field(own, key) ?? return .None
+    value.as_u64()
+}
+
+/// Sets what `patch` names. Null, or an empty profile, takes one back.
+pub fn edit_settings(id: str, patch: std.json.Value) -> corvi_api.OrchestratorSettings needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    for (name, _) in KEYS {
+        let value = corvi_base.field(patch, name) ?? continue
+        let is_right = value is .Null || (if name == "harnessProfile" { value is .Str { .. } } else { value is .Number { .. } })
+        if !is_right { fail corvi_base.wrong("\"$name\" has to be ${if name == "harnessProfile" { "text" } else { "a number" }}, or null for no value of its own") }
+    }
+    corvi_settings.edit_workspace(id, { own =>
+        let next = own.clone()
+        for (name, key) in KEYS {
+            let value = corvi_base.field(patch, name) ?? continue
+            if value is .Str { value: text } { value = corvi_base.text_value(text.trim()) }
+            let is_empty = value is .Null || value == corvi_base.text_value("")
+            next = if is_empty { corvi_base.without_field(next, key) } else { corvi_base.with_field(next, key, value) }
+        }
+        next
+    })?
+    settings(id)
+}

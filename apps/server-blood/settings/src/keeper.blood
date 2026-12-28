@@ -86,6 +86,37 @@ pub fn save(next: std.json.Value) needs { Settings } fails { corvi_base.Refusal 
     Settings.edit({ stored => .Ok(saved(next, stored)) })?
 }
 
+/// Changes what a workspace says itself. One that the file does not list yet is written into it, once it says something.
+pub fn edit_workspace(id: str, change: |std.json.Value| -> std.json.Value) needs { Settings } fails { corvi_base.Refusal } {
+    let workspace = Settings.now().workspace(id)
+    if workspace.remote.is_some() { fail corvi_base.wrong("the workspace ${workspace.id} is hosted on another server: its settings are there") }
+    let places = Settings.places()
+    Settings.edit({ stored =>
+        let all: Vec<std.json.Value> = []
+        let is_listed = false
+        for one in corvi_base.items_field(stored, "workspaces") {
+            if (corvi_base.text_field(one, "id") ?? "") != workspace.id {
+                all.push(one.clone())
+                continue
+            }
+            is_listed = true
+            match (try with_own(one, change, places)) { .Ok(it) => all.push(it), .Err(refusal) => return .Err(refusal) }
+        }
+        if !is_listed {
+            let one = corvi_base.object_of([("id", corvi_base.text_value(workspace.id)), ("name", corvi_base.text_value(workspace.name))])
+            match (try with_own(one, change, places)) { .Ok(it) => { if it == one { return .Ok(stored.clone()) } else { all.push(it) } }, .Err(refusal) => return .Err(refusal) }
+        }
+        .Ok(corvi_base.with_field(stored, "workspaces", corvi_base.list_of(all)))
+    })?
+}
+
+fn with_own(workspace: std.json.Value, change: |std.json.Value| -> std.json.Value, places: corvi_base.Places) -> std.json.Value fails { corvi_base.Refusal } {
+    let own = change(corvi_base.field(workspace, "settings") ?? corvi_base.object_of([]))
+    let wrong = scope_problems(own, places)
+    if !wrong.is_empty() { fail corvi_base.wrong(std.text.join(wrong, "; ")) }
+    if corvi_base.fields_of(own).is_empty() { corvi_base.without_field(workspace, "settings") } else { corvi_base.with_field(workspace, "settings", own) }
+}
+
 /// Each workspace as clients may see it.
 pub fn workspaces_view() -> std.json.Value needs { Settings } {
     corvi_base.list_of(Settings.now().workspaces.map { one => masked_workspace(one.said) })

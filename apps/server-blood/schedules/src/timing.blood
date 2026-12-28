@@ -1,0 +1,77 @@
+/// When a schedule runs, from its cron expression and its time zone.
+namespace corvi_schedules
+
+const MINUTE_NS: i64 = 60_000_000_000
+const FIELDS: str = "five fields: minute, hour, day of the month, month and day of the week"
+
+/// Without a zone the times are those of this computer.
+struct Timing { cron: schedule.CronSchedule, zone: Option<time.TimeZone> }
+
+fn words_of(text: str) -> u64 {
+    let count: u64 = 0
+    for word in text.replace("\t", " ").split(" ") { if !word.is_empty() { count += 1 } }
+    count
+}
+
+fn field_words(field: schedule.CronField) -> str {
+    match field { .Expression => "expression", .Minute => "minute", .Hour => "hour", .DayOfMonth => "day of the month", .Month => "month", .DayOfWeek => "day of the week" }
+}
+
+/// Refuses with a reason what has no times.
+fn timing_of(cron: str, zone: str) -> Timing needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    if words_of(cron) != 5 { fail corvi_base.wrong("cron: needs $FIELDS") }
+    let parsed = match (try schedule.CronSchedule.parse(cron.trim())) {
+        .Ok(it) => it
+        .Err(error) => {
+            let field = field_words(error.field)
+            fail corvi_base.wrong(match error.kind {
+                .ImpossibleDate => "cron: this day never comes"
+                .OutOfRange => "cron: a number for the $field is out of range"
+                .ReversedRange => "cron: a range of the $field ends before it begins"
+                .InvalidStep => "cron: a step of the $field does not read"
+                _ => "cron: the $field does not read"
+            })
+        }
+    }
+    if zone.is_empty() { return Timing { cron: parsed, zone: .None } }
+    if zone == "UTC" { return Timing { cron: parsed, zone: .Some(time.TimeZone.utc()) } }
+    let found = try { time.load_system(zone)? } catch { _ => fail corvi_base.wrong("timezone: \"$zone\" is not a time zone, such as Europe/Amsterdam") }
+    Timing { cron: parsed, zone: .Some(found) }
+}
+
+/// The first time after `after`, both in nanoseconds since 1970. When the clock goes forward over a time, it is right then;
+/// when the clock goes back, a time counts once.
+fn Timing.next(timing: Timing, after: i64) -> Option<i64> needs { std.sys.Clock } {
+    if timing.zone is .Some(zone) { return timing.cron.next_after_with_offset(after, { at => zone.offset_at_timestamp(std.time.Timestamp { ns: at }).offset_secs }, .ShiftForward, .First) }
+    timing.cron.next_after_with_offset(after, { at => (std.sys.Clock.zone_offset(std.time.Timestamp { ns: at }) ?? 0).to_i32() }, .ShiftForward, .First)
+}
+
+/// The last time after `since` that is not after `now`; none when there was none.
+fn Timing.last(timing: Timing, since: i64, now: i64) -> Option<i64> needs { std.sys.Clock } {
+    let first = timing.next(since) ?? return .None
+    if first > now { return .None }
+    // Halving, for there can be a million of them: one comes after `low` and not after `now`, and none does after `high`.
+    let (low, high) = (since, now)
+    while high - low > MINUTE_NS {
+        let middle = low + (high - low) / 2
+        let next = timing.next(middle) ?? now + 1
+        if next <= now { low = middle } else { high = middle }
+    }
+    timing.next(low)
+}
+
+/// The first times of an expression from now on.
+pub fn next_times(cron: str, zone: str, count: u64) -> Vec<str> needs { std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let timing = timing_of(cron, zone)?
+    let all: Vec<str> = []
+    let at = std.time.wall_ns()
+    for _ in 0..count {
+        at = timing.next(at) ?? break
+        all.push(text_of(at))
+    }
+    all
+}
+
+fn text_of(ns: i64) -> str { corvi_base.time_text(std.time.Timestamp { ns }) }
+
+fn ns_of(text: str) -> i64 { if (try std.time.parse_rfc3339(text)) is .Ok(at) { at.ns } else { 0 } }

@@ -5,6 +5,8 @@ pub enum Errand {
     Fetch { change: str, path: str }
     /// Looks whether files of projects have to be committed.
     LookAtProjects
+    /// Runs the schedules that are due.
+    LookAtSchedules
     MakeHarnessesAgain
     Version { site: corvi_trackers.azure.Site, run: corvi_trackers.azure.Run }
     /// Types into this terminal what waits for the agent in it, when that can hear it now.
@@ -56,11 +58,13 @@ fn run_errands(shop: Shop) needs { Machine } {
     provide {
         corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner), corvi_changes.OnDisk(shop.books), corvi_projects.Watching(shop.drawer)
         corvi_calls.Remembered(shop.memory), Outfits, corvi_change_workflow.ByWorkflow, corvi_terminals.InOffice(shop.office), InPanes, corvi_subagents.AtSwitchboard(shop.switchboard)
+        corvi_harnesses.Trusting(shop.trusting), corvi_feedback.OnShelf(shop.shelf), corvi_change_workflow.InLounge(shop.lounge), corvi_orchestrator.InLedger(shop.ledger)
     } {
         while shop.basket.next() is .Some(errand) {
             match errand {
                 .Fetch { change, path } => corvi_changes.fetch_for_card(change, path)
                 .LookAtProjects => corvi_projects.look_at_all()
+                .LookAtSchedules => corvi_schedules.look_at_all(shop.diary)
                 .MakeHarnessesAgain => make_harnesses_again()
                 .Version { site, run } => corvi_trackers.azure.find_version(site, run)
                 .Tell { session } => tell_waiting(session)

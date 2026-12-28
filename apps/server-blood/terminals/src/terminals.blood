@@ -25,7 +25,8 @@ pub shareable service Terminals {
     fn status_of(session: Session) -> Option<Status>;
     /// Types into a terminal; false when there is no such one.
     fn write(id: str, bytes: [u8]) -> bool fails { corvi_base.Refusal };
-    fn report(report: Report) fails { corvi_base.Refusal };
+    /// Answers whether the turn of the agent ended with it.
+    fn report(report: Report) -> bool fails { corvi_base.Refusal };
     /// Closes all windows of an owner.
     fn stop(owner: Owner) fails { corvi_base.Refusal };
     fn still(place: Place, window: str) -> Option<corvi_api.Notice>;
@@ -138,10 +139,11 @@ pub layer InOffice(office: Office): Terminals needs { Trade, corvi_settings.Sett
         true
     }
 
-    fn report(report: Report) fails { corvi_base.Refusal } {
+    fn report(report: Report) -> bool fails { corvi_base.Refusal } {
         office.board.with_mutex { mut board =>
-            office.hear(mut board, report)?
+            let is_over = office.hear(mut board, report)?
             board.keep(office.places)
+            is_over
         }
     }
 

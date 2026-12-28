@@ -63,3 +63,38 @@ fn is_edge(before: str, now: str) -> bool { before != "" && now != "no" && (befo
 
 /// The same for what an agent reports, whose first word can be news too.
 fn is_news(before: str, now: str) -> bool { if before == "" { now == "done" || now == "input" } else { is_edge(before, now) } }
+
+/// Whether an agent is done with its turn now, after what it said before. One that asks something is not.
+fn ends_turn(before: Option<Status>, now: Status) -> bool {
+    let was = if before is .Some(before) { wants(before) } else { "" }
+    match wants(now) { "done" => was != "done", "waiting" => was == "no", _ => false }
+}
+
+/// What the agent in a terminal is at.
+@derive(Copy, Eq, Show)
+pub enum Doing {
+    /// There is no such terminal, or it ended.
+    Gone
+    /// It said nothing yet, or nothing that is still believed.
+    Unheard
+    Working
+    /// It waits for the user.
+    Asks
+    Done
+}
+
+pub fn doing(id: str) -> Doing needs { Terminals } fails { corvi_base.Refusal } {
+    let session = find_session(Terminals.sessions()?, id) ?? return .Gone
+    if !session.is_alive() { return .Gone }
+    // One that is silent since the server started can be in the middle of something.
+    let status = Terminals.status_of(session) ?? return if Terminals.is_settling() { .Working } else { .Unheard }
+    if status.is_working { .Working } else if status.reason == "input" || status.is_blocked { .Asks } else { .Done }
+}
+
+/// Refuses when a terminal runs in a change that is not among these: its record cannot be read, so nobody knows what works there.
+pub fn check_owners(changes: [str]) needs { Terminals } fails { corvi_base.Refusal } {
+    for session in Terminals.sessions()? {
+        let key = session.owner_key()
+        if session.is_alive() && !key.is_empty() && owner_of(key) is .Change { .. } && !changes.any({ it => it == key }) { fail corvi_base.broken("a terminal runs in $key, which cannot be read") }
+    }
+}

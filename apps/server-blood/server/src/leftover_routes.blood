@@ -1,0 +1,15 @@
+/// The addresses of what is left over in the folders of changes.
+namespace corvi_server
+
+const LEFTOVERS: u32 = 680
+const REMOVE_LEFTOVER: u32 = 681
+
+const LEFTOVER_PATHS: [(str, str, u32); 2] = [("GET", "/api/ext/leftovers/list", LEFTOVERS), ("DELETE", "/api/ext/leftovers/list/:name", REMOVE_LEFTOVER)]
+
+fn answer_leftovers(found: corvi_web.Found) -> corvi_web.Answer needs { corvi_base.Commands, corvi_base.News, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    if found.id == REMOVE_LEFTOVER {
+        corvi_changes.remove_leftover(found.place("name") ?? "")?
+        corvi_base.News.announce("changes")
+    }
+    corvi_base.answer_json(200, corvi_changes.leftovers_view())
+}

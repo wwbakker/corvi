@@ -48,4 +48,11 @@ pub struct WizardStep { id: str, title: str, phase: str, extension: str }
 
 /// A page that an extension has.
 @derive(std.Json, Eq, Show)
-pub struct ExtensionPage { id: str, title: str, extension: str }
+pub struct ExtensionPage {
+    id: str
+    title: str
+    extension: str
+    /// Whether there is nothing on it now, for one that can say so.
+    @std.Json(omit_empty)
+    empty: Option<bool> = .None
+}

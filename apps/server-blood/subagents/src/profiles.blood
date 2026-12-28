@@ -7,6 +7,15 @@ const AWAIT_INSTRUCTIONS: str = "Please await your initial instructions."
 /// A change with its terminals.
 pub struct Party { change: corvi_changes.Change, place: corvi_terminals.Place }
 
+pub fn party_of(change: corvi_changes.Change) -> Party needs { corvi_settings.Settings } {
+    let workspace = corvi_settings.Settings.now().workspace(change.workspace).id
+    let place = corvi_terminals.Place {
+        owner: .Change { id: change.id.clone() }, folder: change.folder.clone()
+        project_folder: if change.project.is_empty() { "" } else { "${corvi_settings.Settings.places().projects}/$workspace/${change.project}" }, workspace
+    }
+    Party { change: change.clone(), place }
+}
+
 /// Agents that are started here leave nothing to the workflow of their change.
 fn Party.scene(party: Party) -> corvi_harnesses.Scene needs { corvi_settings.Settings, std.sys.Fs } { corvi_harnesses.scene_of_change(party.change, party.place, corvi_harnesses.Manners {}) }
 

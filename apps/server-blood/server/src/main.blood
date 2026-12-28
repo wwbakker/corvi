@@ -5,6 +5,8 @@ namespace corvi_server
 const LOOK_NS: u64 = 1_500_000_000
 /// How often the files of projects are looked at, for their history.
 const PROJECTS_MS: u64 = 60_000
+/// How often is looked whether a schedule is due.
+const SCHEDULES_MS: u64 = 30_000
 const HOUR_MS: u64 = 3_600_000
 /// How long the requests that are answered may take when the server stops.
 const GRACE_MS: u64 = 5_000
@@ -29,6 +31,8 @@ struct Shop {
     hallway: corvi_web.Hallway
     switchboard: corvi_subagents.Switchboard
     shelf: corvi_feedback.Shelf
+    ledger: corvi_orchestrator.Ledger
+    diary: corvi_schedules.Diary
     /// What others said a moment ago.
     memory: corvi_calls.Memory
     office: corvi_terminals.Office
@@ -46,7 +50,7 @@ fn Shop.open(places: corvi_base.Places) -> Shop needs { std.sys.Clock, std.sys.E
     Shop {
         keeper: corvi_settings.Keeper.open(places), room: corvi_base.Newsroom.new(), writing: std.sync.Shared.new_mutex(0), trusting: std.sync.Shared.new_mutex(0)
         runner: corvi_base.Runner.new(places), books: corvi_changes.Books.new(), drawer: corvi_projects.Drawer.new(), basket: Basket.new()
-        hallway: corvi_web.Hallway.new(), switchboard: corvi_subagents.Switchboard.new(corvi_base.clock_ms()), shelf: corvi_feedback.Shelf.new(std.sys.Env.hostname() ?? ""), memory: corvi_calls.Memory.new()
+        hallway: corvi_web.Hallway.new(), switchboard: corvi_subagents.Switchboard.new(corvi_base.clock_ms()), shelf: corvi_feedback.Shelf.new(std.sys.Env.hostname() ?? ""), ledger: corvi_orchestrator.Ledger.new(), diary: corvi_schedules.Diary.new(), memory: corvi_calls.Memory.new()
         office: corvi_terminals.Office.open(places), lounge: corvi_change_workflow.Lounge.new(places), doorkeeper: corvi_devices.Doorkeeper.new(), outside: Outside.new(), booth: corvi_voice.Booth.new()
         neighbours: corvi_remotes.Neighbours.new(), switch: corvi_power.Switch.new(), workshop: corvi_updates.Workshop.new(corvi_updates.app_of(places))
         table: std.sync.Shared.new_mutex(paths())
@@ -56,14 +60,14 @@ fn Shop.open(places: corvi_base.Places) -> Shop needs { std.sys.Clock, std.sys.E
 fn Shop.share(shop: Shop) -> Shop {
     Shop {
         keeper: shop.keeper.share(), room: shop.room.share(), writing: shop.writing.share(), trusting: shop.trusting.share(), runner: shop.runner.share(), books: shop.books.share()
-        drawer: shop.drawer.share(), basket: shop.basket.share(), hallway: shop.hallway.share(), switchboard: shop.switchboard.share(), shelf: shop.shelf.share(), memory: shop.memory.share(), office: shop.office.share(), lounge: shop.lounge.share()
+        drawer: shop.drawer.share(), basket: shop.basket.share(), hallway: shop.hallway.share(), switchboard: shop.switchboard.share(), shelf: shop.shelf.share(), ledger: shop.ledger.share(), diary: shop.diary.share(), memory: shop.memory.share(), office: shop.office.share(), lounge: shop.lounge.share()
         doorkeeper: shop.doorkeeper.share(), outside: shop.outside.share(), booth: shop.booth.share()
         neighbours: shop.neighbours.share(), switch: shop.switch.share(), workshop: shop.workshop.share(), table: shop.table.share()
     }
 }
 
 fn Shop.release(move shop: Shop) needs { std.sys.Net, std.sys.Poll } {
-    let Shop { keeper, room, writing, trusting, runner, books, drawer, basket, hallway, switchboard, shelf, memory, office, lounge, doorkeeper, outside, booth, neighbours, switch, workshop, table } = move shop
+    let Shop { keeper, room, writing, trusting, runner, books, drawer, basket, hallway, switchboard, shelf, ledger, diary, memory, office, lounge, doorkeeper, outside, booth, neighbours, switch, workshop, table } = move shop
     corvi_settings.Keeper.release(move keeper)
     corvi_base.Newsroom.release(move room)
     std.sync.Shared.release_mutex(move writing)
@@ -75,6 +79,8 @@ fn Shop.release(move shop: Shop) needs { std.sys.Net, std.sys.Poll } {
     corvi_web.Hallway.release(move hallway)
     corvi_subagents.Switchboard.release(move switchboard)
     corvi_feedback.Shelf.release(move shelf)
+    corvi_orchestrator.Ledger.release(move ledger)
+    corvi_schedules.Diary.release(move diary)
     corvi_calls.Memory.release(move memory)
     corvi_terminals.Office.release(move office)
     corvi_change_workflow.Lounge.release(move lounge)
@@ -95,7 +101,7 @@ fn attend(move guest: Guest) needs { Machine } {
     provide {
         corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner)
         corvi_changes.OnDisk(shop.books), corvi_calls.Remembered(shop.memory), corvi_trackers.Linked, Sent(shop.basket), Finding(shop.basket), Outfits, corvi_harnesses.Trusting(shop.trusting)
-        corvi_change_workflow.ByWorkflow, corvi_terminals.InOffice(shop.office), InTerminals, InWindows, InPanes, AtTheBell(shop.hallway, shop.basket), corvi_subagents.AtSwitchboard(shop.switchboard), corvi_subagents.OfSubagents, corvi_change_workflow.InLounge(shop.lounge), AsUser
+        corvi_change_workflow.ByWorkflow, corvi_terminals.InOffice(shop.office), InTerminals, InWindows, InPanes, AtTheBell(shop.hallway, shop.basket), corvi_subagents.AtSwitchboard(shop.switchboard), corvi_subagents.OfSubagents, corvi_change_workflow.InLounge(shop.lounge), corvi_orchestrator.InLedger(shop.ledger), AsUser
         corvi_feedback.OnShelf(shop.shelf), ForEntries
         corvi_projects.Known, corvi_projects.Watching(shop.drawer)
         corvi_devices.AtTheDoor(shop.doorkeeper), Second(shop.outside), corvi_voice.InBooth(shop.booth, shop.keeper.places)
@@ -292,6 +298,7 @@ fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher, shop: Shop)
     needs { Machine, corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_devices.Devices, corvi_event_log.EventLog, corvi_remotes.Remotes, corvi_settings.Settings, SecondPort, corvi_terminals.Outfitter, corvi_terminals.PaneRules, std.sys.Signals } {
     let forget_at: u64 = 0
     let projects_at: u64 = 0
+    let schedules_at: u64 = 0
     let seen = ""
     let watch = corvi_terminals.Watch {}
     loop {
@@ -304,6 +311,10 @@ fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher, shop: Shop)
         if corvi_web.now_ms() >= projects_at {
             projects_at = corvi_web.now_ms() + PROJECTS_MS
             shop.basket.add(.LookAtProjects)
+        }
+        if corvi_web.now_ms() >= schedules_at {
+            schedules_at = corvi_web.now_ms() + SCHEDULES_MS
+            shop.basket.add(.LookAtSchedules)
         }
         match (try std.sys.Signals.wait(signals, .Some(LOOK_NS))) {
             .Ok(.None) => {

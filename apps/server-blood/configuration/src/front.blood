@@ -16,3 +16,6 @@ pub fn with_front(text: str, name: str, value: Option<std.json.Value>) -> Option
     let written: Option<str> = if value is .Some(it) { .Some(it.encode()) } else { .None }
     corvi_core.front_put(text, name, written)
 }
+
+/// The file with another text under its fields.
+pub fn with_body(text: str, body: str) -> str { corvi_core.body_put(text, body) }

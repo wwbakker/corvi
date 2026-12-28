@@ -17,6 +17,9 @@ pub struct Workspace {
     priv said: std.json.Value
 }
 
+/// What it says itself, as the file has it.
+pub fn Workspace.own(workspace: Workspace) -> std.json.Value { corvi_base.field(workspace.said, "settings") ?? corvi_base.object_of([]) }
+
 /// Another device that may use this server.
 @derive(std.Json, Eq, Show)
 pub struct Device {

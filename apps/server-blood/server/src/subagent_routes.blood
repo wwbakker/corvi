@@ -28,8 +28,6 @@ fn longest_wait() -> u64 needs { corvi_settings.Settings } {
     if asked == 0 { WAIT_MS } else { asked }
 }
 
-fn party_of(change: corvi_changes.Change) -> corvi_subagents.Party needs { corvi_settings.Settings } { corvi_subagents.Party { change: change.clone(), place: place_of_change(change) } }
-
 /// A text that may be left out.
 fn text_or(body: std.json.Value, key: str, otherwise: str) -> str fails { corvi_base.Refusal } { if corvi_base.field(body, key).is_some() { needed(body, key)? } else { otherwise.clone() } }
 
@@ -55,7 +53,7 @@ fn answer_subagent(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
         corvi_base.News, corvi_changes.Changes, corvi_event_log.EventLog, corvi_harnesses.Trust, corvi_settings.Settings, corvi_subagents.Talks, corvi_terminals.Terminals
         std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
     } fails { corvi_base.Refusal } {
-    let party = party_of(corvi_changes.must_find(found.place("id") ?? "")?)
+    let party = corvi_subagents.party_of(corvi_changes.must_find(found.place("id") ?? "")?)
     let id = found.place("subagent") ?? ""
     let key = ask.header("idempotency-key") ?? ""
     match found.id {
@@ -108,7 +106,7 @@ fn attend_subagents(mut visit: corvi_web.Visit, found: corvi_web.Found) -> corvi
         corvi_changes.Changes, corvi_settings.Settings, corvi_subagents.Talks, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process
     } {
     let answer: Result<corvi_web.Answer, corvi_base.Refusal> = try {
-        let party = party_of(corvi_changes.must_find(found.place("id") ?? "")?)
+        let party = corvi_subagents.party_of(corvi_changes.must_find(found.place("id") ?? "")?)
         let longest = longest_wait()
         if found.id == NEXT_MESSAGE {
             let after = (try std.num.parse_u64(visit.ask.query_value("after") ?? "")).ok()
@@ -139,7 +137,7 @@ fn tell_waiting(session: str)
         if one.id != session || !one.is_alive() { continue }
         if one.fact(corvi_terminals.SUBAGENT) is .Some(id) {
             let .Change { id: change } = corvi_terminals.owner_of(one.owner_key()) else { return }
-            if (corvi_changes.Changes.find(change) ?? .None) is .Some(it) { corvi_subagents.deliver(party_of(it), id) }
+            if (corvi_changes.Changes.find(change) ?? .None) is .Some(it) { corvi_subagents.deliver(corvi_subagents.party_of(it), id) }
             return
         }
     }

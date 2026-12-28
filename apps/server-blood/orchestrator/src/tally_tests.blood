@@ -1,0 +1,70 @@
+namespace corvi_orchestrator
+
+const NOW: u64 = 1_000_000
+
+fn entry(id: str, change: str, repositories: Vec<str>) -> corvi_api.FeedbackEntry {
+    corvi_api.FeedbackEntry {
+        id: id.clone(), kind: .Idea, status: if change.is_empty() { .Open } else { .Done }, source: .User, description: "About $id", tags: [], images: [], converted_to: change.clone(), pickup: .Some(corvi_api.FeedbackPickup { workflow: "feature" })
+        metadata: corvi_api.FeedbackOrigin { workspace: "alpha", repositories: repositories.map { it => corvi_base.object_of([("path", corvi_base.text_value(it))]) } }, created_at: "2026-01-02T03:04:05.000Z", updated_at: "2026-01-02T03:04:05.000Z"
+    }
+}
+
+fn sight(change: str, project: str, is_working: bool) -> Sight { Sight { change: change.clone(), title: change.clone(), project: project.clone(), is_working } }
+
+fn shop() -> corvi_projects.Project { corvi_projects.Project { id: "shop", workspace: "alpha", folder: "/p/shop", title: "Shop", repositories: ["/r/web", "/r/api"], is_archived: false, revision: "" } }
+
+fn reading(entries: Vec<corvi_api.FeedbackEntry>, sights: Vec<Sight>) -> Reading { Reading { workspace: "alpha", most_active: 2, most_open: .Some(3), cooldown: 60, entries: entries.clone(), sights: sights.clone(), now: NOW } }
+
+test "a change keeps its slot while its agent works, starts, or stopped a moment ago" {
+    let one = sight("ONE", "", false)
+    std.test.assert_eq("nobody was seen", one.standing(NOW, 60_000), Standing { is_working: false })
+    one.started_at = .Some(NOW - START_MS + 1)
+    std.test.assert_eq("just started", one.standing(NOW, 60_000), Standing { is_working: true })
+    one.started_at = .Some(NOW - START_MS)
+    std.test.assert_eq("started too long ago", one.standing(NOW, 60_000), Standing { is_working: false })
+    one.has_worked = true
+    one.worked_at = .Some(NOW - 59_000)
+    std.test.assert_eq("cooling down", one.standing(NOW, 60_000), Standing { is_working: true, until: .Some(NOW + 1_000) })
+    one.worked_at = .Some(NOW - 60_000)
+    std.test.assert_eq("cooled down", one.standing(NOW, 60_000), Standing { is_working: false })
+    one.started_at = .Some(NOW)
+    std.test.assert_eq("a start does not count for one that worked", one.standing(NOW, 0), Standing { is_working: false })
+    one.is_silent = true
+    std.test.assert_eq("not heard since the server started", one.standing(NOW, 60_000), Standing { is_working: true })
+}
+
+test "others take a slot while they are worked on, and only what was started counts as open" {
+    let started: Vec<corvi_api.FeedbackEntry> = [entry("a", "A", ["/r/web"]), entry("b", "B", ["/r/web"]), entry("gone", "GONE", ["/r/web"])]
+    let tally = reading(started, [sight("A", "shop", true), sight("B", "shop", false), sight("MINE", "", true), sight("IDLE", "", false)]).tally(0)
+    std.test.assert_eq("counts", (tally.active, tally.open, tally.free), (2u64, 2u64, 0u64))
+    std.test.assert_eq("others", tally.others.map { it => it.id.clone() }, ["MINE"])
+    // Two may still be worked on, but only one more be open.
+    std.test.assert_eq("the smaller of both", reading(started, [sight("A", "shop", false), sight("B", "shop", false)]).tally(0).free, 1)
+    // The user started that agent, and not an orchestrator: it has no time to come up.
+    let mine = sight("MINE", "", false)
+    mine.started_at = .Some(NOW)
+    std.test.assert_eq("no start for others", reading([], [mine]).tally(0).active, 0)
+}
+
+test "a project has what is about its repositories only, and the changes of another take a slot in its status" {
+    let entries: Vec<corvi_api.FeedbackEntry> = [entry("web", "", ["/r/web/"]), entry("both", "", ["/r/web", "/r/other"]), entry("none", "", []), entry("a", "A", ["/r/web"]), entry("b", "B", ["/r/other"])]
+    let status = reading(entries, [sight("A", "shop", true), sight("B", "other", true)]).status(shop(), 0)
+    std.test.assert_eq("queue", status.queue.map { it => it.id.clone() }, ["web"])
+    std.test.assert_eq("changes", (status.changes.map { it => it.id.clone() }, status.others.map { it => it.id.clone() }), (["A"], ["B"]))
+    std.test.assert_eq("no slot", obstacle(status, shop(), entries[0]), "no free slot: 2 of 2 changes are working (1 not started by this orchestrator)")
+    std.test.assert_eq("foreign", obstacle(status, shop(), entries[1]), "feedback both is also about /r/other, which the project shop does not have")
+    std.test.assert_eq("nothing to work in", obstacle(status, shop(), entries[2]).starts_with("feedback none names no repository"), true)
+    std.test.assert_eq("started", obstacle(status, shop(), entries[3]), "feedback a is already the change A")
+}
+
+test "a change that begins to cool down is no news, and one that stops is" {
+    let entries: Vec<corvi_api.FeedbackEntry> = [entry("a", "A", ["/r/web"])]
+    let cooling = sight("A", "shop", false)
+    cooling.has_worked = true
+    cooling.worked_at = .Some(NOW - 1_000)
+    let working = reading(entries, [sight("A", "shop", true)]).status(shop(), 0)
+    let resting = reading(entries, [cooling]).status(shop(), 5_000)
+    std.test.assert_eq("until when", resting.changes[0].cooling_until, "1970-01-01T00:01:04.000Z")
+    std.test.assert_eq("no news", resting.revision, working.revision)
+    std.test.assert_eq("news", reading(entries, [sight("A", "shop", false)]).status(shop(), 0).revision == working.revision, false)
+}

@@ -141,7 +141,7 @@ fn first_window(change: corvi_changes.Change, prompt: str, is_behind: bool) -> (
 }
 
 layer AsUser: corvi_change_workflow.Agents
-    needs { corvi_harnesses.Trust, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    needs { corvi_orchestrator.Memories, corvi_harnesses.Trust, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
     fn check(change: corvi_changes.Change, is_behind: bool) fails { corvi_base.Refusal } {
         let (scene, wish) = first_window(change, "", is_behind)
         let _ = scene.check(wish)?
@@ -150,6 +150,7 @@ layer AsUser: corvi_change_workflow.Agents
     fn open(change: corvi_changes.Change, prompt: str, is_behind: bool) fails { corvi_base.Refusal } {
         let (scene, wish) = first_window(change, prompt, is_behind)
         let _ = scene.open(wish)?
+        if is_behind { corvi_orchestrator.Memories.note_start(change.id) }
     }
 }
 
@@ -158,6 +159,6 @@ fn make_harnesses_again() needs { corvi_changes.Changes, corvi_settings.Settings
     for change in corvi_changes.Changes.all() {
         if change.is_finished() { continue }
         scene_for(change).make_again()
-        corvi_subagents.make_again(party_of(change))
+        corvi_subagents.make_again(corvi_subagents.party_of(change))
     }
 }

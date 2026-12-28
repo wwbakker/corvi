@@ -120,6 +120,10 @@ fn create_change(body: std.json.Value) -> corvi_web.Answer
     let change = corvi_changes.create(body)?
     let plan = corvi_base.text_field(body, "plan") ?? ""
     if !plan.is_empty() { corvi_changes.save_plan(change, plan, .None)? }
+    // Before anything slow: the next run of a schedule looks at whether its last agent made a change.
+    if !change.project.is_empty() && corvi_base.text_field(body, "session") is .Some(session) {
+        if corvi_schedules.note_change(corvi_settings.Settings.now().workspace(change.workspace).id, change.project, session, change.id)? { corvi_base.News.announce("projects") }
+    }
     let made = corvi_changes.provision(change, .None)?
     let results = made.results.clone()
     results.append_cloned(corvi_trackers.assign(change))
