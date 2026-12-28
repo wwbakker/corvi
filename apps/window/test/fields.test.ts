@@ -61,7 +61,8 @@ const without = (fields: Fields, ...names: readonly string[]): Fields =>
 
 test("a form has every field and every choice that the server reads", () => {
   // Read to say that it belongs to the other kind.
-  expect({ ...without(asked("script"), "submit"), notify: "false true on-failure" }).toEqual(shown("script"));
+  const script: Fields = { ...without(asked("script"), "submit"), notify: "false true on-failure" };
+  expect(script).toEqual(shown("script"));
   expect(without(asked("prompt"), "notify", "keepOpen", "onCreate")).toEqual(shown("prompt"));
   // Which efforts there are is the harness's.
   const effort = "off minimal low medium high xhigh max";
