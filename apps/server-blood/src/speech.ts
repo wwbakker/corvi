@@ -51,7 +51,13 @@ export const whisperSource = async (): Promise<string> => {
   await rm(fresh, { recursive: true, force: true });
   await mkdir(fresh, { recursive: true });
   run("git", ["init", "--quiet", fresh]);
-  run("git", ["-C", fresh, "fetch", "--quiet", "--depth", "1", REPOSITORY, COMMIT]);
+  // The one step that needs the network, which can drop a connection halfway.
+  const fetch = ["-C", fresh, "fetch", "--quiet", "--depth", "1", REPOSITORY, COMMIT];
+  try {
+    run("git", fetch);
+  } catch {
+    run("git", fetch);
+  }
   run("git", ["-C", fresh, "-c", "advice.detachedHead=false", "checkout", "--quiet", COMMIT]);
   await rename(fresh, directory);
   return directory;
