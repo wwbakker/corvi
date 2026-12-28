@@ -14,6 +14,8 @@ server in Blood has to do as the one in TypeScript does, so both run them.
   CORVI_SUITE_SERVER=<program> bun run test:unit tests/server/test   # another
   ```
 
+  `CORVI_SUITE_CLI` does the same for the `corvi` command.
+
 - Start one server a file with `suite(label)`, and ask it through `api`: that is what counts which
   routes the suite reaches. `bun tests/server/src/coverage.ts` runs the suite and names the routes that
   nothing asked for.

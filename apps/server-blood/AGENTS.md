@@ -90,9 +90,11 @@ The Blood workspace is `apps/workspace.blood`, with the window's packages: only 
 `tests/server` is what it has to do, for any server. To see how far this one is:
 
 ```sh
-bun apps/server-blood/src/build.ts --program corvi_server.main /tmp/corvi-server
-CORVI_SUITE_SERVER=/tmp/corvi-server bun run test:unit tests/server/test/settings.test.ts
+bun apps/server-blood/src/build.ts --program corvi_server.main /tmp/corvi
+CORVI_SUITE_SERVER=/tmp/corvi CORVI_SUITE_CLI=/tmp/corvi bun run test:unit tests/server/test
 ```
+
+It is one program: `corvi serve` is the server, and anything else is a command for it.
 
 `test/server.test.ts` has what is this server's own: whom it answers, what it survives, how it starts and stops.
 

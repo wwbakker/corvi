@@ -105,12 +105,10 @@ const sourceFiles = (packageDir: string): readonly string[] => {
 
 test("every workspace package's sources match a glob of the explicit-type rules", () => {
   expect(lintPatterns.length).toBeGreaterThan(0);
-  const uncovered = workspacePackages().filter(
-    (packageDir) =>
-      !sourceFiles(packageDir).some((file) => {
-        const path = relative(root, file);
-        return lintPatterns.some((pattern) => pattern.test(path));
-      }),
-  );
+  // A package in Blood alone has none.
+  const uncovered = workspacePackages().filter((packageDir) => {
+    const paths = sourceFiles(packageDir).map((file) => relative(root, file));
+    return paths.length > 0 && !paths.some((path) => lintPatterns.some((pattern) => pattern.test(path)));
+  });
   expect(uncovered).toEqual([]);
 });
