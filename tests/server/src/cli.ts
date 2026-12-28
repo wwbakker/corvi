@@ -1,7 +1,7 @@
 /** The `corvi` command under test, as a shell or an agent's hook runs it, and its MCP server. */
 import { budget, waitFor } from "@corvi/test-support/wait";
 import { environment } from "./isolation.ts";
-import { cliCommand } from "./under-test.ts";
+import { corvi } from "./under-test.ts";
 
 export type Ran = { readonly code: number; readonly out: string; readonly err: string };
 
@@ -19,7 +19,7 @@ const PORT = { CORVI_PORT: "1" };
 export const corviIn =
   (root: () => string) =>
   async (args: readonly string[], options: RunOptions = {}): Promise<Ran> => {
-    const run = Bun.spawn([...cliCommand, ...args], {
+    const run = Bun.spawn([corvi, ...args], {
       cwd: options.cwd ?? root(),
       env: environment(root(), { ...PORT, ...options.env }),
       stdin: options.input === undefined ? "ignore" : new Blob([options.input]),
@@ -58,7 +58,7 @@ export type Mcp = {
 };
 
 export const mcpIn = (root: string, options: Omit<RunOptions, "input"> = {}): Mcp => {
-  const run = Bun.spawn([...cliCommand, "mcp"], {
+  const run = Bun.spawn([corvi, "mcp"], {
     cwd: options.cwd ?? root,
     env: environment(root, { ...PORT, ...options.env }),
     stdin: "pipe",

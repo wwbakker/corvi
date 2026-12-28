@@ -1,20 +1,11 @@
 # The server's suite
 
 Tests of a Corvi server from the outside: a real process, asked over HTTP, its event stream, its
-WebSockets, the `corvi` command and MCP, and looked at through the files it leaves. They hold what the
-server in Blood has to do as the one in TypeScript does, so both run them.
+WebSockets, the `corvi` command and MCP, and looked at through the files it leaves.
 
 - Import nothing of a server, a package it is made of, or `packages/contracts`: write out what is
   expected. `@corvi/test-support` is allowed.
-- Which server is tested is a setting, read in `src/under-test.ts` only. Without one it is the one in
-  TypeScript:
-
-  ```sh
-  bun run test:unit tests/server/test                            # the server in TypeScript
-  CORVI_SUITE_SERVER=<program> bun run test:unit tests/server/test   # another
-  ```
-
-  `CORVI_SUITE_CLI` does the same for the `corvi` command.
+- It tests `apps/server-blood/out/corvi`, or the program that `CORVI_SUITE_PROGRAM` names (`src/under-test.ts`).
 
 - Start one server a file with `suite(label)`, and ask it through `api`: that is what counts which
   routes the suite reaches. `bun tests/server/src/coverage.ts` runs the suite and names the routes that

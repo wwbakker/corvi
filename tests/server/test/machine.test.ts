@@ -14,7 +14,6 @@ import { powerOffCalls, powerOffDenied } from "../src/isolation.ts";
 import { standIn } from "../src/programs.ts";
 import { openSocket, type Socket } from "../src/sockets.ts";
 import { suite } from "../src/suite.ts";
-import { startFolder } from "../src/under-test.ts";
 
 const corvi = suite("suite-machine", {
   config: { notifications: { "change.created": "silent", "change.cancelled": "toast" } },
@@ -354,7 +353,7 @@ test("a phone is offered the Android app that was built from this server's sourc
   await nothing();
   const bytes = "the app";
   const app = { id: "abc", sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length };
-  const offer = { ...app, root: startFolder(corvi.root()), builtAt: "2026-01-01T00:00:00.000Z" };
+  const offer = { ...app, root: corvi.root(), builtAt: "2026-01-01T00:00:00.000Z" };
   await corvi.write("data/corvi/android/corvi.apk", bytes);
   await corvi.write("data/corvi/android/offer.json", { ...offer, root: "/another/checkout" });
   await nothing();

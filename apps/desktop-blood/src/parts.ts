@@ -4,7 +4,6 @@
  * installer fills one with the same.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { copyFile, cp, lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,11 +18,8 @@ const OUT = fileURLToPath(new URL("../out", import.meta.url));
 /** The window as it is built, and as it is called in the folder. */
 export const WINDOW = join(OUT, "corvi-window");
 
-/** The folders with what a harness loads from Corvi: each of them has a part that says what that harness is. */
-const forHarnesses = async (): Promise<readonly string[]> => {
-  const names = await readdir(join(CHECKOUT, "integrations"));
-  return names.filter((name) => existsSync(join(CHECKOUT, "integrations", name, "harness")));
-};
+/** What each harness loads from Corvi. */
+const FOR_HARNESSES = ["antigravity", "claude", "opencode", "pi"];
 /** What is in them for whoever works on them. */
 const LEFT_OUT = new Set(["AGENTS.md", "harness", "node_modules", "test"]);
 
@@ -48,7 +44,7 @@ export const placeParts = async (parts: readonly string[], folder: string): Prom
   const fresh = await mkdtemp(`${folder}.`);
   try {
     for (const path of parts) await copyFile(path, join(fresh, basename(path)));
-    for (const name of await forHarnesses())
+    for (const name of FOR_HARNESSES)
       await cp(join(CHECKOUT, "integrations", name), join(fresh, "integrations", name), {
         recursive: true,
         filter: (path) => !LEFT_OUT.has(basename(path)),

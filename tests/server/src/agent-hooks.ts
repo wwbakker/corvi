@@ -1,8 +1,8 @@
 /** An agent that runs Corvi's hooks, and a server that notes what they and their reporter tell it. */
-import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { waitFor } from "@corvi/test-support/wait";
-import { cliCommand, hookCommand } from "./under-test.ts";
+import { hookCommand, placeCorvi } from "./under-test.ts";
 
 export type AgentKind = "claude" | "antigravity";
 type Hook = { readonly event: string; readonly input: unknown };
@@ -69,7 +69,6 @@ export const startAgent = async (
 ): Promise<Agent & AsyncDisposable> => {
   const dir = join(root, name);
   const bin = join(dir, "bin");
-  await mkdir(bin, { recursive: true });
   const statuses: Heard[] = [];
   const turns: Heard[] = [];
   const refused: Heard[] = [];
@@ -102,9 +101,7 @@ export const startAgent = async (
       );
     },
   });
-  const words = cliCommand.map((word) => `'${word}'`).join(" ");
-  await writeFile(join(bin, "corvi"), `#!/bin/sh\nexec ${words} "$@"\n`);
-  await chmod(join(bin, "corvi"), 0o755);
+  await placeCorvi(bin);
   await writeFile(join(dir, "agent.ts"), AGENT);
   const agent = Bun.spawn(["bun", join(dir, "agent.ts"), dir, ...hookCommand(kind)], {
     env: {

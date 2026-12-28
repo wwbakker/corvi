@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { pidAlive, testTempDir } from "@corvi/test-support/temp";
 import { waitFor } from "@corvi/test-support/wait";
 import { startServer, suite } from "../src/suite.ts";
-import { isBuilt } from "../src/under-test.ts";
 
 const corvi = suite("suite-base");
 
@@ -72,7 +71,7 @@ test("a running server has a record that says where it is, and takes it away whe
 });
 
 // The app in TypeScript stops its server itself.
-test.skipIf(!isBuilt)("a server ends when the window that started it is gone", async () => {
+test("a server ends when the window that started it is gone", async () => {
   const window = Bun.spawn(["sleep", "60"]);
   const root = await realpath(await testTempDir("suite-window"));
   try {

@@ -1,6 +1,5 @@
 /** Builds a program of the server's packages. */
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,35 +9,18 @@ import { Refusal, runBlood } from "@corvi/blood/node/blood";
 /** `apps/`, whose workspace has the window too. */
 export const WORKSPACE = fileURLToPath(new URL("../..", import.meta.url));
 
-/** What Corvi ships of configuration, which its program has in it. */
-const SHIPPED = [
-  "packages/scripts-and-prompts/builtins",
-  "packages/agents/builtins",
-  "packages/change-workflow/builtins/workflow-steps",
-  "packages/change-workflow/builtins/workflow-templates",
-];
+/** What Corvi ships of configuration, which its program has in it: every file, by its name alone. */
+const SHIPPED = fileURLToPath(new URL("../builtins", import.meta.url));
 
 /** Blood cannot take in a file by itself, so they are written as text in its code. */
 const ship = async (): Promise<void> => {
-  const root = fileURLToPath(new URL("../../..", import.meta.url));
-  // Each harness brings a profile of its own.
-  const ofHarnesses = (await readdir(join(root, "integrations")))
-    .map((name) => join("integrations", name, "harness/profiles"))
-    .filter((folder) => existsSync(join(root, folder)));
-  const files = (
-    await Promise.all(
-      [...SHIPPED, ...ofHarnesses].map(async (folder) =>
-        Promise.all(
-          (await readdir(join(root, folder))).map(async (name) => ({
-            name,
-            text: await readFile(join(root, folder, name), "utf8"),
-          })),
-        ),
-      ),
-    )
-  )
-    .flat()
-    .sort((a, b) => (a.name < b.name ? -1 : 1));
+  const entries = await readdir(SHIPPED, { recursive: true, withFileTypes: true });
+  const files = await Promise.all(
+    entries
+      .filter((entry) => entry.isFile())
+      .sort((a, b) => (a.name < b.name ? -1 : 1))
+      .map(async ({ name, parentPath }) => ({ name, text: await readFile(join(parentPath, name), "utf8") })),
+  );
   const rows = files.map(
     ({ name, text }) => `    (${JSON.stringify(name)}, ${JSON.stringify(text).replaceAll("$", "$$$$")})\n`,
   );

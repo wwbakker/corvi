@@ -7,6 +7,8 @@ of an installed Corvi runs from here but `speech`.
 
 - `server/` (`corvi_server`): the program. `routes.blood` has every address and who answers it, `main.blood` starts and
   stops it and has the state that all threads share (`Shop`), `record.blood` lets others find it.
+- `builtins/`: the texts that Corvi ships (prompts, subagents, steps, workflows, harness profiles). `src/program.ts` writes
+  them into `configuration/src/shipped.blood`, by their file names alone.
 - `base/` (`corvi_base`): what every subject uses: the folders (`Places`), files, the log, JSON of any shape, why
   something is refused (`Refusal`, a status of HTTP each) and what clients are told by themselves (`News`).
 - `settings/`: the config file, what is in effect for a workspace (`Scope`), and the rules of a save. Everything that
@@ -91,11 +93,11 @@ The Blood workspace is `apps/workspace.blood`, with the window's packages: only 
 
 ## Verification
 
-`tests/server` is what it has to do, for any server. To see how far this one is:
+`tests/server` is what it has to do, seen from the outside:
 
 ```sh
-bun apps/server-blood/src/build.ts --program corvi_server.main /tmp/corvi
-CORVI_SUITE_SERVER=/tmp/corvi CORVI_SUITE_CLI=/tmp/corvi bun run test:unit tests/server/test
+bun apps/server-blood/src/build.ts --program corvi_server.main apps/server-blood/out/corvi
+bun run test:unit tests/server/test
 ```
 
 It is one program: `corvi serve` is the server, and anything else is a command for it.
