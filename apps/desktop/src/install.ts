@@ -14,7 +14,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { isLinux, isMac } from "@corvi/configuration/node";
 import {
   electronBinaryVersion,
   electronPackageVersion,
@@ -22,6 +21,7 @@ import {
   type ElectronPackage,
 } from "./electron/binary.ts";
 import { sh } from "./exec.ts";
+import { isLinux, isMac } from "./names.ts";
 
 /** Why the downloaded binary cannot serve this package, or `undefined` when it can. An upgrade
  * can leave the previous package's binary behind, and it starts the app and the tests on the

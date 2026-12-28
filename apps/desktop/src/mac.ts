@@ -14,11 +14,11 @@
 import { chmod, copyFile, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { ID, PRODUCT } from "@corvi/configuration/node";
 import { placeParts } from "@corvi/desktop-blood/node/parts";
 import { isAppProcess } from "./app-process.ts";
 import { sh } from "./exec.ts";
 import { oldApp, openAfter } from "./old-app.ts";
+import { ID, PRODUCT } from "./names.ts";
 
 const NAME = PRODUCT;
 /** The bundle identifier macOS keys permissions, notifications and Apple Events by. */

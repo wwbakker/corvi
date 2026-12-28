@@ -1,8 +1,15 @@
 /** The phones `adb` sees. */
-import type { ConnectedPhoneDto } from "@corvi/contracts/android-app";
+
+/** A phone on a USB cable, or an emulator. */
+export type Phone = {
+  readonly serial: string;
+  readonly name: string;
+  /** Whether it lets this computer install: its user is asked once. */
+  readonly allowed: boolean;
+};
 
 /** Reads `adb devices -l`: a serial, a state, and `key:value` details. One that is `offline` is not there. */
-export const phonesOf = (listed: string): readonly ConnectedPhoneDto[] =>
+export const phonesOf = (listed: string): readonly Phone[] =>
   listed
     .split("\n")
     .map((line) => line.trim().split(/\s+/))

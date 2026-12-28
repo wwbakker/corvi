@@ -13,6 +13,8 @@ import { suite } from "../src/suite.ts";
 import { shellEnv, view, windowsOf } from "../src/terminals.ts";
 
 const PATIENCE = 2500;
+/** What it answers to a request that waits. */
+const PARKED = { status: "timeout", outcomes: [] };
 
 const there = secondServer(
   "suite-remote-there",
@@ -83,7 +85,7 @@ const odd = Bun.serve({
     if (pathname.endsWith("/subagents/await")) {
       // Longer than an ordinary read may take.
       await Bun.sleep(PATIENCE * 1.5);
-      return Response.json({ parked: true });
+      return Response.json(PARKED);
     }
     const body = await request.text();
     asked.push({
@@ -345,7 +347,7 @@ test("a server that sends on, says nothing or is not there is not waited for", a
   expect(absent.status).toBe(502);
   expect([hangingSocket, absentSocket]).toEqual([502, 502]);
   // A request that is meant to wait is given its time.
-  expect(parked.body).toEqual({ parked: true });
+  expect(parked.body).toEqual(PARKED);
   // One that failed says nothing about another workspace.
   expect(await state("far")).toBe("available");
 });

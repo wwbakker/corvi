@@ -1,10 +1,19 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-import { CORVI_MCP_SERVER } from "@corvi/agents/node";
-import { HOOK_EVENTS } from "../src/agent-state.ts";
-import { relayBudgetMs } from "../src/node/turn-outbox.ts";
+/** The events that `corvi hook` gives a meaning to, and how long it may take, as its own code says. */
+const HOOKS = new URL("../../../apps/server-blood/hooks/src/", import.meta.url);
+const hooksSource = (name: string): string => readFileSync(new URL(name, HOOKS), "utf8");
+const HOOK_EVENTS = [
+  ...new RegExp(String.raw`ANTIGRAVITY_EVENTS: [^=]*= \[([^\]]*)\]`)
+    .exec(hooksSource("antigravity.blood"))![1]!
+    .matchAll(/"(\w+)"/g),
+].map(([, name]) => name!);
+const BUDGET_MS = Number(
+  /BUDGET_MS: u64 = ([\d_]+)/.exec(hooksSource("hook.blood"))![1]!.replaceAll("_", ""),
+);
 
 /**
  * Corvi's Antigravity plugin as agy loads it from `~/.gemini/config/plugins/corvi`: a manifest,
@@ -38,7 +47,7 @@ test("the plugin's hooks are the events the reporter knows, each running the shi
   // A stop relays a subagent's turn, retrying for at most its budget before it leaves the turn to
   // the reporter: the hook outlives that budget with room to spare, or agy would kill it mid-retry.
   const [stop] = events.Stop ?? [];
-  expect((stop?.timeout ?? 0) * 1000).toBeGreaterThanOrEqual(relayBudgetMs({}) + 5_000);
+  expect((stop?.timeout ?? 0) * 1000).toBeGreaterThanOrEqual(BUDGET_MS + 5_000);
   await access(join(dir, "bin", "hook"));
   // agy runs the command itself, so the shim must be executable as committed.
   expect((await stat(join(dir, "bin", "hook"))).mode & 0o111).not.toBe(0);
@@ -49,7 +58,7 @@ test("the plugin carries Corvi's MCP server: corvi mcp, from the pane's own PATH
     mcpServers: Record<string, { command: string; args: string[]; timeoutSeconds: number }>;
   };
   expect(config.mcpServers).toEqual({
-    [CORVI_MCP_SERVER]: { command: "corvi", args: ["mcp"], timeoutSeconds: expect.any(Number) },
+    corvi: { command: "corvi", args: ["mcp"], timeoutSeconds: expect.any(Number) },
   });
 });
 

@@ -1,5 +1,5 @@
-/// The fields of Corvi's configuration files. Written by `bun scripts/blood-fields.ts` from the packages that own
-/// them: change them there.
+/// The fields of Corvi's configuration files, as a form shows them. What the server makes of them is in
+/// `corvi_configuration` and the packages of each kind.
 namespace corvi_core
 
 pub const FIELDS: [FieldSpec; 64] = [

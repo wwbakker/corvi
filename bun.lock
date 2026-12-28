@@ -53,8 +53,9 @@
       "version": "0.0.0",
       "dependencies": {
         "@corvi/blood": "workspace:*",
-        "@corvi/contracts": "workspace:*",
-        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@corvi/test-support": "workspace:*",
       },
     },
     "apps/cli-and-mcp": {

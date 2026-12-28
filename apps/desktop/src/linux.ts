@@ -11,10 +11,10 @@
 import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { dataDir, ID, PRODUCT, stateDir } from "@corvi/configuration/node";
 import { placeParts } from "@corvi/desktop-blood/node/parts";
 import { sh } from "./exec.ts";
 import { oldApp, openAfter } from "./old-app.ts";
+import { dataDir, ID, PRODUCT, stateDir } from "./names.ts";
 
 const local = (...path: readonly string[]): string => join(homedir(), ".local", ...path);
 const LAUNCHER = local("bin", ID);
