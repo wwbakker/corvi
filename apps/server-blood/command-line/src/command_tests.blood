@@ -1,0 +1,71 @@
+namespace corvi_command
+
+fn split(line: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for word in line.split(" ") { if !word.is_empty() { all.push(word.clone()) } }
+    all
+}
+
+test "flags are told from words by what they take" {
+    let it = read_arguments(split("--json change show --change A-1 --plan=a=b -- --not-a-flag"))
+    std.test.assert_eq("words", it.words, ["change", "show", "--not-a-flag"])
+    std.test.assert_eq("json", it.is_on("json"), true)
+    std.test.assert_eq("change", it.value("change"), "A-1")
+    std.test.assert_eq("plan", it.value("plan"), "a=b")
+    // A flag is never the value of another.
+    std.test.assert_eq("missing", read_arguments(split("change list --change --json")).flag("change"), .Some(.None))
+}
+
+test "every operation is found by its words and its name, and no two are the same" {
+    let seen: Vec<str> = []
+    let wrong: Vec<str> = []
+    for operation in operations() {
+        if has(seen, operation.name) { wrong.push("twice: ${operation.name}") }
+        seen.push(operation.name.clone())
+        match operation_at(words_in(operation)) {
+            .Some((found, _)) => { if found.name != operation.name { wrong.push("${operation.words} is ${found.name}") } }
+            .None => wrong.push("not found: ${operation.words}")
+        }
+        if group_help(words_in(operation)[0]).is_none() { wrong.push("no help: ${operation.words}") }
+        for place in operation.places { if operation.field(place).is_none() { wrong.push("${operation.name} has no $place") } }
+    }
+    std.test.assert_eq("wrong", wrong, [])
+}
+
+test "what cannot be is refused with what can" {
+    std.test.assert_eq("command", no_operation(split("change nothing")).message().starts_with("unknown command: change nothing — change takes list, create, show"), true)
+    std.test.assert_eq("halfway", no_operation(split("change repository")).message(), "change repository needs a command: list, add, remove")
+    let operation = named("subagent.await") ?? fail unknown("subagent.await")
+    let given = [("turn", number(1)), ("ids", corvi_base.texts_value(["a", "b"]))]
+    let refused = match (try prepare(operation, given, .Tool, true)) { .Ok(_) => "", .Err(why) => why.message() }
+    std.test.assert_eq("one subagent", refused.contains("turn"), true)
+}
+
+test "a next step reads as a command, or as a call of the tool" {
+    let given = [("ids", corvi_base.texts_value(["a-1"])), ("turn", number(3))]
+    std.test.assert_eq("shell", Face.Shell.call("subagent.await", given), "corvi subagent await a-1 --turn 3")
+    std.test.assert_eq("tool", Face.Tool.call("subagent.await", given), "subagent {\"operation\":\"await\",\"ids\":[\"a-1\"],\"turn\":3}")
+}
+
+test "a pane has the tools that are its to use" {
+    let change = Pane { role: .Change { id: "A-1" } }
+    std.test.assert_eq("change", has(change.tools(), "subagent") && !has(change.tools(), "inbox"), true)
+    change.subagents = "none"
+    change.asks = true
+    std.test.assert_eq("told so", !has(change.tools(), "subagent") && has(change.tools(), "inbox"), true)
+    std.test.assert_eq("project", Pane { role: .Project { workspace: "w", id: "p" } }.tools(), ["project", "orchestrator", "feedback", "change"])
+}
+
+test "how the questions stand is a line, also when nobody answered" {
+    let question = std.json.Value.parse("{\"id\":1,\"state\":\"open\",\"header\":\"H\",\"question\":\"Q?\",\"options\":[{\"label\":\"A\",\"recommended\":true}]}")?
+    std.test.assert_eq("open", questions_standing([question.clone()], "list"), "Questions: 1 open (not answered yet: keep to your recommendation). list lists each one.")
+    std.test.assert_eq("none", questions_standing([], "list"), "")
+    let answered = corvi_base.with_field(question, "state", str_value("answered"))
+    answered = corvi_base.with_field(answered, "answer", object([("kind", str_value("option")), ("label", str_value("A"))]))
+    std.test.assert_eq("confirmed", question_line(answered), "1\tanswered\tH\tQ?\n\tthe user's answer: A (your recommendation, confirmed)")
+}
+
+test "a time is told in words" {
+    std.test.assert_eq("times", [duration(5), duration(120), duration(270)], ["5s", "2m", "4m 30s"])
+    std.test.assert_eq("line", one_line("a\n\n b\tc"), "a b c")
+}

@@ -107,8 +107,7 @@ test("the help says what it said", async () => {
       .map(([group, text]) => `=== ${group}\n${text}`)
       .join("\n")
       // The server in Blood has no browser tabs.
-      .replaceAll(/^ {2}browser .*\n/gm, "")
-      .replace(/\n\n\n/, "\n\n")
+      .replaceAll(/(?:^ {2}browser .*\n)+\n/gm, "")
       .replace(" corvi browser,", ""),
   );
 });

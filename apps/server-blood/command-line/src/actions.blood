@@ -1,0 +1,136 @@
+/// The scripts and prompts of a change, and its terminals, to read.
+namespace corvi_command
+
+fn script_operations() -> Vec<Operation> {
+    [
+        Operation {
+            name: "script.list", words: "script list", tool: "script", summary: "the scripts this change may run (their keys)"
+        }
+        Operation {
+            name: "script.run", words: "script run", tool: "script", summary: "run one script, optionally in a named window"
+            takes: [
+                text("key", "the script's key, as script list prints it").filled().needed()
+                text("window", "the window to run it in (default: the script's own)")
+            ]
+            places: ["key"]
+        }
+    ]
+}
+
+fn prompt_operations() -> Vec<Operation> {
+    [
+        Operation {
+            name: "prompt.list", words: "prompt list", tool: "prompt", summary: "the prompts this change may send (their keys)"
+        }
+        Operation {
+            name: "prompt.run", words: "prompt run", tool: "prompt", summary: "send one prompt, optionally into a named window"
+            takes: [
+                text("key", "the prompt's key, as prompt list prints it").filled().needed()
+                text("window", "the window to send it to (default: the prompt's own)")
+            ]
+            places: ["key"]
+        }
+    ]
+}
+
+fn terminal_operations() -> Vec<Operation> {
+    [
+        Operation {
+            name: "terminal.list", words: "terminal list", tool: "terminal", summary: "this change's terminal windows: id, name, what runs in each, and which is active"
+        }
+        Operation {
+            name: "terminal.screen", words: "terminal screen", tool: "terminal", summary: "what a terminal window shows now, as text (or last showed, when it ended recently)"
+            takes: [
+                text("window", "the window's id, as terminal list prints it (default: the active window)").filled()
+                text("pane", "one pane of a split window, by its id (a window alone reads its focused pane)").filled()
+                whole("lines", "how many rows of scrollback to print above the screen, 0 to 1000 (default 0: the screen alone)", 0, 1000)
+            ]
+        }
+    ]
+}
+
+fn run_action(name: str, mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let key = given.text("key") ?? ""
+    match name {
+        "script.list" => list_actions(context, "/scripts")?
+        "prompt.list" => list_actions(context, "/prompts")?
+        "script.files" | "prompt.files" => list_files(context, name[..6].clone())?
+        "script.run" => {
+            let answer = run_one(context, "/scripts", given)?
+            let window = window_of(answer)
+            done(answer, "ran $key${if window.is_empty() { "" } else { " in $window" }}")
+        }
+        "prompt.run" => {
+            let answer = run_one(context, "/prompts", given)?
+            let window = window_of(answer)
+            done(answer, "sent $key${if window.is_empty() { "" } else { " to $window" }}${if is_true(answer, "submitted") { "" } else { " (not submitted)" }}")
+        }
+        "terminal.list" => {
+            let windows = context.get(context.of_change("/terminal/windows")?)?
+            let lines: Vec<str> = []
+            for it in corvi_base.items_in(windows) {
+                let panes = corvi_base.texts_in(corvi_base.field(it, "panes") ?? .Null)
+                let more = if panes.len() > 1 { "\tpanes ${std.text.join(panes, ",")}" } else { "" }
+                lines.push("${shown(it, "id")}\t${shown(it, "label")}\t${shown(it, "detail")}${if is_true(it, "active") { "\tactive" } else { "" }}$more")
+            }
+            done(windows, if lines.is_empty() { "no terminal windows" } else { std.text.join(lines, "\n") })
+        }
+        "terminal.screen" => {
+            let which = query([("window", given.text("window") ?? ""), ("pane", given.text("pane") ?? ""), ("lines", lines_wanted(given))])
+            let screen = context.get("${context.of_change("/terminal/screen")?}$which")?
+            done(screen, screen_text(screen))
+        }
+        _ => fail unknown(name)
+    }
+}
+
+fn list_actions(context: Context, path: str) -> Outcome needs { Asking } fails { Failure } {
+    let all = context.get(context.of_change(path)?)?
+    done(all, std.text.join([ "${shown(it, "key")}\t${shown(it, "label")}" for it in corvi_base.items_in(all)], "\n"))
+}
+
+fn run_one(context: Context, path: str, given: Given) -> std.json.Value needs { Asking } fails { Failure } {
+    context.post(context.of_change(path)?, object(given.all))?
+}
+
+fn window_of(answer: std.json.Value) -> str {
+    let window = corvi_base.field(answer, "window") ?? return ""
+    corvi_base.text_field(window, "label") ?? shown(window, "id")
+}
+
+/// The files of one type that the change sees, as they are written, with what is wrong with them.
+fn list_files(context: Context, kind: str) -> Outcome needs { Asking } fails { Failure } {
+    let index = context.get(context.of_change("/config/index")?)?
+    let files = corvi_base.items_field(index, "files").filter { it => shown(it, "type") == kind }
+    let lines: Vec<str> = []
+    for file in files {
+        let off = if corvi_base.flag_field(file, "enabled") == .Some(false) { "\t(off)" } else { "" }
+        let problems = corvi_base.texts_in(corvi_base.field(file, "problems") ?? .Null)
+        let warnings = corvi_base.texts_in(corvi_base.field(file, "warnings") ?? .Null)
+        let wrong = if problems.is_empty() { "" } else { "\t${std.text.join(problems, "; ")}" }
+        lines.push("${shown(file, "key")}\t${shown(file, "label")}$off$wrong${if warnings.is_empty() { "" } else { "\twarnings: ${std.text.join(warnings, "; ")}" }}")
+    }
+    done(object([("files", corvi_base.list_of(files))]), std.text.join(lines, "\n"))
+}
+
+/// Which pane it is, and what is on it.
+fn screen_text(screen: std.json.Value) -> str {
+    let window = shown(screen, "window")
+    let pane = if shown(screen, "pane") == window { "" } else { " pane ${shown(screen, "pane")}" }
+    let rows = corvi_base.texts_in(corvi_base.field(screen, "scrollback") ?? .Null)
+    let above = ((corvi_base.field(screen, "scrollbackRows") ?? .Null).as_u64() ?? 0).saturating_sub(rows.len())
+    let more = if above > 0 { ", $above more rows above" } else { "" }
+    let ended = if corvi_base.field(screen, "ended") is .Some(ended) {
+        ", ended${if is_set(ended, "at") { " at ${shown(ended, "at")}" } else { "" }}${end_cause(ended)}: its last screen"
+    } else { "" }
+    rows.append_cloned(corvi_base.texts_in(corvi_base.field(screen, "screen") ?? .Null))
+    if rows.is_empty() { rows.push("(the screen is empty)") }
+    "window $window$pane (${shown(screen, "cols")}x${shown(screen, "rows")}$more)$ended\n${std.text.join(rows, "\n")}"
+}
+
+/// How a terminal ended, for as far as it is known. It has signal 0 when it ended by itself.
+fn end_cause(ended: std.json.Value) -> str {
+    let signal = shown(ended, "signal")
+    if !signal.is_empty() && signal != "0" { return " (signal $signal)" }
+    if is_set(ended, "exitCode") { " (exit code ${shown(ended, "exitCode")})" } else { "" }
+}

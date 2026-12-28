@@ -1,0 +1,233 @@
+/// The subagents of a change: making them, giving them work, and what they answered.
+namespace corvi_command
+
+fn subagent_operations() -> Vec<Operation> {
+    [
+        Operation {
+            name: "subagent.list", words: "subagent list", tool: "subagent", summary: "the change's subagents and their state"
+        }
+        Operation {
+            name: "subagent.show", words: "subagent show", tool: "subagent", summary: "one subagent"
+            takes: [
+                text("id", "the subagent's id, as list prints it").filled().needed()
+            ]
+            places: ["id"], aliases: [("subagent", "id")]
+        }
+        Operation {
+            name: "subagent.screen", words: "subagent screen", tool: "subagent", summary: "what a subagent's pane shows now, as text, or last showed when its window ended"
+            takes: [
+                text("id", "the subagent's id, as list prints it").filled().needed()
+                whole("lines", "how many rows of scrollback to print above the screen, 0 to 1000 (default 0: the screen alone)", 0, 1000)
+            ]
+            places: ["id"], aliases: [("subagent", "id")]
+        }
+        Operation {
+            name: "subagent.create", words: "subagent create", tool: "subagent", summary: "create a subagent from a profile, open it and send the first message"
+            takes: [
+                text("profile", "the subagent profile's key, as setup subagent.profile.list prints it (e.g. workspace:reviewer)").filled().needed()
+                text("prompt", "the first message, after the profile's own initial prompt")
+                text("idempotencyKey", "a key that makes a retried call a no-op: the same key answers the first call's result")
+            ]
+            places: ["profile"]
+        }
+        Operation {
+            name: "subagent.open", words: "subagent open", tool: "subagent", summary: "open a subagent's window; it starts only on a message still waiting for it"
+            takes: [
+                text("id", "the subagent's id, as list prints it").filled().needed()
+            ]
+            places: ["id"], aliases: [("subagent", "id")]
+        }
+        Operation {
+            name: "subagent.close", words: "subagent close", tool: "subagent", summary: "close a subagent's window (presence only; never starts work)"
+            takes: [
+                text("id", "the subagent's id, as list prints it").filled().needed()
+            ]
+            places: ["id"], aliases: [("subagent", "id")]
+        }
+        Operation {
+            name: "subagent.send", words: "subagent send", tool: "subagent", summary: "append a message and deliver it as a turn; answers the message number to await"
+            takes: [
+                text("id", "the subagent's id, as list prints it").filled().needed()
+                text("text", "the message to deliver").filled().needed()
+                text("idempotencyKey", "a key that makes a retried call a no-op: the same key answers the first call's result")
+            ]
+            places: ["id", "text"], aliases: [("subagent", "id"), ("prompt", "text")]
+        }
+        Operation {
+            name: "subagent.await", words: "subagent await", tool: "subagent", summary: "wait until one (or all) of the subagents can be processed, or one named turn is settled (its reply follows); a timeout lists how each stands"
+            takes: [
+                words("ids", "the subagents to wait for (none: every subagent of the change)").filled().of_each("the subagent's id, as list prints it")
+                flag("all", "true to wait until all of them can be processed, not just one")
+                flag("any", "true to wait until any one of them can be processed (the default)")
+                whole("turn", "the message number of the turn to wait for, with exactly one subagent (a positive integer)", 1, 9007199254740991)
+                whole("waitSeconds", "how long to wait in seconds, 0 to 1800 (0: report how they stand now); 300 on the command line and 1800 as a tool when not given", 0, 1800)
+            ]
+            places: ["ids"], aliases: [("subagent", "ids")]
+        }
+        Operation {
+            name: "subagent.result", words: "subagent result", tool: "subagent", summary: "the latest subagent message, or the reply to one turn"
+            takes: [
+                text("id", "the subagent's id, as list prints it").filled().needed()
+                whole("turn", "the message number of the turn whose reply to read (a positive integer)", 1, 9007199254740991)
+            ]
+            places: ["id"], aliases: [("subagent", "id")]
+        }
+        Operation {
+            name: "subagent.next", words: "subagent next", tool: "", summary: "the relay: await the next inbound message"
+            takes: [
+                text("id", "the subagent's id, as list prints it").filled().needed()
+                whole("after", "the last message number already handled", 0, 9007199254740991)
+            ]
+            places: ["id"], aliases: [("subagent", "id")]
+        }
+        Operation {
+            name: "subagent.turn", words: "subagent turn", tool: "", summary: "the relay: post a settled reply, naming the inbound message it answers"
+            takes: [
+                text("id", "the subagent's id, as list prints it").filled().needed()
+                text("text", "the settled reply's text").needed()
+                whole("inReplyTo", "the message number of the inbound message it answers (a positive integer)", 1, 9007199254740991)
+                text("failed", "the turn failed, and this is why (one line): the text is then not an answer")
+                text("idempotencyKey", "a key that makes a retried call a no-op: the same key answers the first call's result")
+            ]
+            places: ["id", "text"], aliases: [("subagent", "id")]
+        }
+    ]
+}
+
+fn run_subagent(name: str, mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+    let id = given.text("id") ?? ""
+    let one = "/subagents/${encoded(id)}"
+    let key = given.text("idempotencyKey") ?? ""
+    match name {
+        "subagent.list" => {
+            let all = corvi_base.field(context.get(context.of_change("/subagents")?)?, "instances") ?? .Null
+            let lines: Vec<str> = []
+            for it in corvi_base.items_in(all) {
+                let reply = if corvi_base.flag_field(it, "awaitingReply") == .Some(true) { "\treply" } else { "" }
+                let why = if corvi_base.text_field(it, "failed") is .Some(why) { "\t$why" } else { "" }
+                lines.push("${shown(it, "id")}\t${shown(it, "presence")}\t${state_word(it)}$reply$why")
+            }
+            done(all, std.text.join(lines, "\n"))
+        }
+        "subagent.show" => show_subagent(context, context.get(context.of_change(one)?)?)
+        "subagent.screen" => {
+            let screen = context.get("${context.of_change("$one/screen")?}${query([("lines", lines_wanted(given))])}")?
+            done(screen, screen_text(screen))
+        }
+        "subagent.create" => {
+            let body: Vec<(str, std.json.Value)> = [("profile", str_value(given.text("profile") ?? ""))]
+            put_text(mut body, "prompt", given.text("prompt"))
+            let made = context.send("POST", context.of_change("/subagents")?, .Some(object(body)), key)?
+            let messages = corvi_base.items_field(made, "messages")
+            let number = if messages.is_empty() { "" } else { shown(messages[0], "number") }
+            done(made, "created ${shown(made, "id")} (message ${if number.is_empty() { "?" } else { number }})${await_hint(context, shown(made, "id"), number)}")
+        }
+        "subagent.open" => done(context.send("POST", context.of_change("$one/open")?, .None, "")?, "opened $id")
+        "subagent.close" => done(context.send("POST", context.of_change("$one/close")?, .None, "")?, "closed $id")
+        "subagent.send" => {
+            let body = object([("text", str_value(given.text("text") ?? ""))])
+            let message = context.send("POST", context.of_change("$one/messages")?, .Some(body), key)?
+            let number = shown(message, "number")
+            done(message, "sent to $id (message $number)${await_hint(context, id, number)}")
+        }
+        "subagent.await" => await_subagents(mut context, given)?
+        "subagent.result" => show_result(context, id, given.whole("turn"))?
+        "subagent.next" => {
+            let after = if given.whole("after") is .Some(number) { "$number" } else { "" }
+            let answer = context.get("${context.of_change("$one/next")?}${query([("after", after)])}")?
+            let status = shown(answer, "status")
+            Outcome { value: answer, text: status.clone(), code: if status == "interrupted" { LOST } else { 0 } }
+        }
+        "subagent.turn" => {
+            let body: Vec<(str, std.json.Value)> = [("text", str_value(given.text("text") ?? ""))]
+            if given.value("inReplyTo") is .Some(number) { body.push(("inReplyTo", number.clone())) }
+            put_text(mut body, "failed", given.text("failed"))
+            let message = context.send("POST", context.of_change("$one/turn")?, .Some(object(body)), key)?
+            done(message, "relayed turn ${shown(message, "number")}")
+        }
+        _ => fail unknown(name)
+    }
+}
+
+fn lines_wanted(given: Given) -> str { if given.whole("lines") is .Some(lines) { "$lines" } else { "" } }
+
+fn is_true(value: std.json.Value, key: str) -> bool { corvi_base.flag_field(value, key) == .Some(true) }
+
+fn state_word(subagent: std.json.Value) -> str {
+    if is_true(subagent, "interrupted") { "interrupted" } else if corvi_base.text_field(subagent, "failed").is_some() { "failed" } else { shown(subagent, "activity") }
+}
+
+/// The number is that of the message, and not of how many turns there were.
+fn await_hint(context: Context, id: str, number: str) -> str {
+    let turn = std.num.parse_u64(number) ?? return ""
+    "; await its reply with ${context.face.call("subagent.await", [("ids", corvi_base.texts_value([id.clone()])), ("turn", std.json.Value.from_u64(turn))])}"
+}
+
+fn show_subagent(context: Context, it: std.json.Value) -> Outcome needs { std.sys.Clock } {
+    let id = shown(it, "id")
+    let lines: Vec<str> = ["$id\t${shown(it, "presence")}\t${state_word(it)}"]
+    if corvi_base.text_field(it, "failed") is .Some(why) { lines.push("its latest turn failed: $why") }
+    lines.push("harness profile: ${harness_profile(it)}")
+    if corvi_base.field(it, "pane") is .Some(pane) { lines.push(pane_line(pane)) }
+    if corvi_base.field(it, "windowEnded") is .Some(ended) { lines.push(window_ended(context, id, ended)) }
+    if corvi_base.field(it, "replyOverdue") is .Some(late) { lines.push(late_line(context, id, late)) }
+    done(it, std.text.join(lines, "\n"))
+}
+
+/// With which profile it runs, and who decided that.
+fn harness_profile(it: std.json.Value) -> str {
+    if corvi_base.text_field(it, "harnessProfileKey") is .Some(key) {
+        return if corvi_base.text_field(it, "harnessProfileFrom") is .Some(from) { "$key ($from)" } else { key.clone() }
+    }
+    if corvi_base.text_field(it, "currentHarnessProfileProblem") is .Some(why) { return "none — its next start will be refused: $why" }
+    let key = corvi_base.text_field(it, "currentHarnessProfileKey") ?? return "${shown(it, "harness")} (the settings default decides)"
+    let from = match shown(it, "currentHarnessProfileFrom") { "profile" => "its profile's base", "change" => "the change's selector", _ => "the settings default" }
+    "$key (not pinned: $from decides at each start)"
+}
+
+/// What its pane last said about itself: that tells a slow agent from one that no longer reports.
+fn pane_line(pane: std.json.Value) -> str needs { std.sys.Clock } {
+    let state = if is_true(pane, "blocked") { "waiting on a prompt of its own" } else { shown(pane, "status") }
+    let age = ago(shown(pane, "at"))
+    "its pane reported $state${if age.is_empty() { "" } else { " $age" }}${if is_set(pane, "message") { ": ${shown(pane, "message")}" } else { "" }}"
+}
+
+fn window_ended(context: Context, id: str, ended: std.json.Value) -> str {
+    let at = if is_set(ended, "at") { " at ${shown(ended, "at")}" } else { "" }
+    "its window ended$at${end_cause(ended)}; ${context.face.call("subagent.screen", [("id", str_value(id))])} shows its last screen, if Corvi still has it"
+}
+
+/// One whose turn seems over without a reply, or that has said nothing for long.
+fn late_line(context: Context, id: str, late: std.json.Value) -> str {
+    let turn = shown(late, "turn")
+    let screen = context.face.call("subagent.screen", [("id", str_value(id))])
+    if corvi_base.text_field(late, "quietSince") is .Some(since) {
+        return "$id: turn $turn reported working until $since and has reported nothing since — it may be busy in one long call, or its reports stopped reaching Corvi. Read its pane ($screen): it shows whether it is still at work. Do not spawn another while it is."
+    }
+    if corvi_base.text_field(late, "silentSince") is .Some(since) {
+        let cause = if corvi_base.text_field(late, "cause") is .Some(cause) { " ($cause)" } else { "" }
+        return "$id: turn $turn was sent at $since and its agent has reported nothing since — Corvi's extension is likely not loaded in it, so its reply will never arrive$cause. Read its pane ($screen), then close it and create a new subagent once the extension is fixed."
+    }
+    let since = shown(late, "waitingSince")
+    if is_true(late, "blocked") {
+        return "$id: turn $turn is blocked on a prompt in its pane since $since — it goes on once the prompt is answered there. Ask the user to answer it ($screen shows it); do not spawn another."
+    }
+    "$id: turn $turn has been waiting since $since with no recorded reply — its reply may not have reached Corvi, or it is asking a question. Read its pane ($screen) before you spawn another."
+}
+
+fn show_result(context: Context, id: str, turn: Option<i64>) -> Outcome needs { Asking } fails { Failure } {
+    let one = context.of_change("/subagents/${encoded(id)}")?
+    let number = if turn is .Some(turn) { "$turn" } else { "" }
+    let message = context.get("$one/result${query([("turn", number.clone())])}")?
+    if message == .Null {
+        let said = if number.is_empty() { "(no reply yet)" } else { "(no reply for turn $number yet)" }
+        let late = corvi_base.field((try context.get(one)).ok() ?? .Null, "replyOverdue") ?? .Null
+        let is_about = late != .Null && (number.is_empty() || number == shown(late, "turn"))
+        return done(message, if is_about { "$said\n${late_line(context, id, late)}" } else { said })
+    }
+    let why = corvi_base.text_field(message, "failed")
+    let head = "reply ${shown(message, "number")}"
+    if is_set(message, "inReplyTo") { head = "$head (${if why.is_some() { "turn ${shown(message, "inReplyTo")} failed" } else { "answers turn ${shown(message, "inReplyTo")}" }})" }
+    if why is .Some(why) { head = "$head\nfailed, with no answer: $why" }
+    done(message, "$head\n${shown(message, "body")}")
+}

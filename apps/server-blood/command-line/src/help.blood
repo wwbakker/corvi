@@ -1,0 +1,195 @@
+/// What `corvi` says about itself, made from the operations, so that it cannot differ from what is accepted.
+namespace corvi_command
+
+/// Where the summaries start.
+const COLUMN: u64 = 38
+
+struct Group { name: str, title: str, notes: Vec<str> = [] }
+
+fn groups() -> Vec<Group> {
+    [
+        Group { name: "change", title: "this change's record and lifecycle" }
+        Group { name: "script", title: "the scripts this change may run: shell commands, each a <name>.script.md file", notes: [
+            "A repository's scripts are in the change's checkout, under <checkout>/.corvi/ in any folder;"
+            "they show up in 'script list' unless their frontmatter says enabled: false, which turns them off."
+            "'script files' lists every script file with its problems. Files are made, edited and moved in the"
+            "Configuration view (a checkout's in the change's Files tab), or with your own tools."
+        ] }
+        Group { name: "prompt", title: "the prompts this change may send to an agent, each a <name>.prompt.md file", notes: [
+            "A repository's prompts are in the change's checkout, under <checkout>/.corvi/ in any folder;"
+            "they show up in 'prompt list' unless their frontmatter says enabled: false, which turns them off."
+            "'prompt files' lists every prompt file with its problems. Files are made, edited and moved in the"
+            "Configuration view (a checkout's in the change's Files tab), or with your own tools."
+        ] }
+        Group { name: "terminal", title: "this change's terminal windows, to read", notes: [
+            "screen prints a window as text: the rows as they are drawn, with --lines <n> for the scrollback above"
+            "them. It only looks: nothing is typed or resized, and a page that has the terminal open keeps it. Without"
+            "--window it reads the active window. A window that ended still prints what it last showed: Corvi keeps"
+            "that for the 64 that ended last, until it restarts. For a subagent's pane: corvi subagent screen <id>;"
+            "for a project's standing agent: corvi orchestrator screen."
+        ] }
+        Group { name: "subagent", title: "persistent subagents for this change", notes: [
+            "A subagent can be named by --subagent <id> wherever it is a positional. await waits up to"
+            "--wait-seconds (300 by default, 1800 at most, 0 to check how they stand now), then answers timeout"
+            "(exit 6) with how each subagent stands: one still working is normal, so await again. A harness"
+            "cuts a foreground shell command off long before 1800 seconds (some after 600). Where yours"
+            "runs a shell in the background and wakes you when it exits, run the await there with"
+            "--wait-seconds 1800; otherwise keep each wait under your shell's limit and await again. Run it"
+            "unpiped: `| tail` ends with its own exit code, so a timeout would read as an answer."
+            ""
+            "To delegate work:"
+            ""
+            "  corvi subagent profile list"
+            "  corvi subagent create reviewer --prompt \"Review the plan and the diff\"  # prints (message n)"
+            "  corvi subagent send <id> \"…\"          # or --prompt \"…\"; prints (message n): the turn to await"
+            "  corvi subagent await <id> --turn <n>  # until turn n is settled (or its window is lost)"
+            "  corvi subagent result <id> --turn <n> # the reply that answers turn n"
+            ""
+            "  Await the turn you sent: n is the message number create or send printed (and the await call"
+            "  they print), not a count of turns. await <id> without --turn waits for the latest message sent."
+            "  Do not poll show/result with sleeps. An await keeps waiting through a server that is briefly"
+            "  out of reach."
+            "  failed (exit 5) is a turn that gave no answer, with the harness's reason (a usage limit, an API"
+            "  error): use another profile, or send again once the cause is gone."
+            ""
+            "A profile is one Markdown file (frontmatter: label, harness; body: the initial prompt)."
+            "enabled: false turns a profile off: it is not listed here and create refuses it."
+            "A profile file is <name>.subagent.md; a repository's are in the change's checkout, under"
+            "<checkout>/.corvi/ in any folder. Files are made and edited in the Configuration view (a"
+            "checkout's in the change's Files tab), or with your own tools."
+        ] }
+        Group { name: "harness", title: "the programs a pane can run, and the profiles that configure them", notes: [
+            "A harness is the program a pane runs; 'harness list' names the ones this server has, their"
+            "built-in profiles, and which can run on its machine (installed, and not turned off in Settings ›"
+            "Harnesses). A harness profile is one Markdown file describing an environment: frontmatter for it"
+            "(harness, basedOnHarnessProfile, model, effort, enabledModels, instructions,"
+            "extensions/skills/packages/mcp, enabled), the body for notes. enabled: false keeps a profile out of"
+            "the selectors; it still works as another profile's base. A profile file is <name>.harness.md, a"
+            "repository's anywhere under <checkout>/.corvi/. A harness that reads a generated directory gets one"
+            "for its profile, and 'profile show' prints what it will contain; the others take what their"
+            "command line takes, and 'profile show' warns about a field one ignores."
+        ] }
+        Group { name: "workflow", title: "this change's workflow: the steps to follow, where it is, and the graph", notes: [
+            "Read 'workflow show' once for the whole workflow and 'workflow step' for the step you are at;"
+            "finish a step with 'workflow done [outcome] \"note\"', which moves on (or halts, if the next step"
+            "waits for a person) and answers with the step it leads to, as 'workflow proceed' does: no need to"
+            "call 'workflow step' after them. On a step without named outcomes, 'workflow done \"…\"' takes the text"
+            "as the note. Edits to the graph (add, remove, connect, disconnect, instructions) apply to this"
+            "change's own copy, never to the template it came from. 'workflow off' sets it aside while the user"
+            "works by hand — it keeps its place and history — and 'workflow on' picks it up again."
+        ] }
+        Group { name: "workspace", title: "configured local and remote workspaces" }
+        Group { name: "setup", title: "the reusable workflow template and workflow step files" }
+        Group { name: "events", title: "what happened: agents, terminals, changes, workflows, questions and feedback" }
+        Group { name: "feedback", title: "issues, improvements and ideas for this workspace" }
+        Group { name: "inbox", title: "this change's questions for its user, and the answers that come back", notes: [
+            "For a change whose workflow says questions: corvi. ask posts questions and returns at once: go on"
+            "working on your recommendations. The questions are JSON, from --from <file> or stdin:"
+            ""
+            "  [{ \"question\": \"Which store?\", \"header\": \"Store\","
+            "     \"options\": [{ \"label\": \"SQLite\", \"description\": \"One file.\", \"recommended\": true },"
+            "                 { \"label\": \"Postgres\", \"description\": \"A server to run.\" }] }]"
+            ""
+            "One to four questions, two to four options each, exactly one recommended. A header is a short label,"
+            "at most 12 characters. The user answers on Corvi's Questions page. An answer that differs from"
+            "your recommendation is announced after a later command's output; 'inbox read' prints the unread"
+            "answers and marks them read."
+        ] }
+        Group { name: "orchestrator", title: "the feedback orchestrator: the pickup queue, the changes it started, and the cap", notes: [
+            "Each project has its own queue: the entries that are only about its repositories. The project's"
+            "standing agent picks them up once you start that from the project's page, and any other agent of the"
+            "project does when asked. These are the operations it works"
+            "with, and they work from any shell. An entry is queued by marking it for automated pickup on the"
+            "Feedback page, which names the workflow its change follows. start turns one into a change, attaches"
+            "that workflow and starts an agent on it, and is refused (exit 4) when no slot is free: at most"
+            "orchestratorMaxActive (a setting, 3 unless set) of the workspace's changes may have an agent working,"
+            "and at most orchestratorMaxOpen (no limit unless set) of those its orchestrators started may be open,"
+            "working or waiting: the workspace's projects share both. Outside a project's pane, name the project with"
+            "--project. A change whose"
+            "agent stopped keeps its slot for orchestratorCooldownSeconds (60 unless set)."
+            "await answers timeout (exit 6) after five minutes; pass --since the revision status printed, so a"
+            "change between the two is not missed."
+        ] }
+        Group { name: "project", title: "a workspace's projects: long-lived folders of files, beside its changes", notes: [
+            "A project is a folder with a PROJECT.md: its frontmatter holds the title, the repositories it is"
+            "about and whether it is archived; the text below says what it is about. 'project show' prints the folder:"
+            "read and write the files there as files. Corvi commits them to the project's own repository once they"
+            "have been quiet for a minute, and never pushes. Give --repositories (or --repository) once for each one."
+        ] }
+        Group { name: "status", title: "report this host session's agent status", notes: [
+            "The session id and incarnation come from the environment (CORVI_SESSION_ID,"
+            "CORVI_SESSION_INCARNATION); outside a Corvi host session there is nothing to report to."
+        ] }
+    ]
+}
+
+/// What follows the words of an operation: `<id> [--force]`.
+fn synopsis(operation: Operation) -> str {
+    let parts: Vec<str> = []
+    for key in operation.places {
+        let field = operation.field(key) ?? continue
+        let name = "<${dashed(key)}>"
+        parts.push(if field.kind == .Words { "[$name…]" } else if field.is_needed { name } else { "[$name]" })
+    }
+    for field in operation.takes {
+        if operation.has_place(field.key) { continue }
+        if field.key == operation.text {
+            parts.push("[--from <file>]")
+            continue
+        }
+        let name = dashed(field.key)
+        let value = if field.kind == .Flag { "" } else if field.values.is_empty() { " <$name>" } else { " ${std.text.join(field.values, "|")}" }
+        parts.push(if field.is_needed { "--$name$value" } else { "[--$name$value]" })
+    }
+    std.text.join(parts, " ")
+}
+
+fn usage_line(words: str, operation: Operation) -> str {
+    let command = "  ${"$words ${synopsis(operation)}".trim()}"
+    let summary = if operation.tool.is_empty() { "${operation.summary} (integrations)" } else { operation.summary.clone() }
+    if command.char_count() < COLUMN - 1 { "$command${" ".repeat(COLUMN - command.char_count())}$summary" } else { "$command\n${" ".repeat(COLUMN)}$summary" }
+}
+
+fn operations_in(group: str) -> Vec<Operation> { operations().filter { it => it.words == group || it.words.starts_with("$group ") } }
+
+/// The help of one group, or nothing for what is none.
+fn group_help(name: str) -> Option<str> {
+    for group in groups() {
+        if group.name != name { continue }
+        let own = operations_in(name)
+        let is_command = own.len() == 1 && own[0].words == name
+        let lines: Vec<str> = ["corvi $name — ${group.title}", "", "usage: corvi $name ${if is_command { "[args]" } else { "<command> [args]" }}", ""]
+        for it in own { lines.push(usage_line(if is_command { "" } else { it.words[name.len() + 1..].clone() }, it)) }
+        if !group.notes.is_empty() {
+            lines.push("")
+            lines.append_cloned(group.notes)
+        }
+        lines.push("")
+        return .Some(std.text.join(lines, "\n"))
+    }
+    .None
+}
+
+fn usage() -> str {
+    let lines: Vec<str> = ["corvi — control a change from the command line", "", "usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]", ""]
+    for group in groups() {
+        for it in operations_in(group.name) { lines.push(usage_line(it.words, it)) }
+        lines.push("")
+    }
+    let names = groups().map { it => "corvi ${it.name}" }
+    let rest: Vec<str> = [
+        "  mcp                                 serve the agent operations as an MCP server over stdio"
+        "                                      (Corvi's harness integrations start it in every pane)"
+        ""
+        "Each group prints its own usage: ${std.text.join(names, ", ")}."
+        ""
+        "  --json            machine-readable output (one JSON value)"
+        "  --change <id>     the change; defaults to CORVI_CHANGE_ID, then the nearest change.json"
+        "  --server <url>    the server; defaults to CORVI_URL, the app's record, then 127.0.0.1:4000"
+        ""
+        "exit codes: 0 ok · 1 failure · 2 usage · 3 no server · 4 refused · 5 lost · 6 timeout"
+        ""
+    ]
+    lines.append_cloned(rest)
+    std.text.join(lines, "\n")
+}

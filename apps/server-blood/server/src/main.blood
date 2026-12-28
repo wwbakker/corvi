@@ -104,7 +104,7 @@ fn attend(move guest: Guest) needs { Machine } {
         corvi_change_workflow.ByWorkflow, corvi_terminals.InOffice(shop.office), InTerminals, InWindows, InPanes, AtTheBell(shop.hallway, shop.basket), corvi_subagents.AtSwitchboard(shop.switchboard), corvi_subagents.OfSubagents, corvi_change_workflow.InLounge(shop.lounge), corvi_orchestrator.InLedger(shop.ledger), AsUser
         corvi_feedback.OnShelf(shop.shelf), ForEntries
         corvi_projects.Known, corvi_projects.Watching(shop.drawer)
-        corvi_devices.AtTheDoor(shop.doorkeeper), Second(shop.outside), corvi_voice.InBooth(shop.booth, shop.keeper.places)
+        corvi_devices.AtTheDoor(shop.doorkeeper), Second(shop.outside, shop.basket), corvi_voice.InBooth(shop.booth, shop.keeper.places)
         corvi_remotes.Nearby(shop.neighbours), AtWork, corvi_power.AtHand(shop.switch), corvi_updates.InWorkshop(shop.workshop), Front(shop.table)
     } {
         if is_outside { provide { Paired } { corvi_web.receive(move arrival) } } else { provide { Inside } { corvi_web.receive(move arrival) } }
@@ -183,8 +183,10 @@ fn hire(duty: Duty, shop: Shop) -> Option<std.sys.Thread<()>> needs { Machine } 
 
 /// `corvi_server`: everything about it is in its environment. It says `corvi on <address>` once it answers.
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, corvi_tls.Curl, http.DnsLookup, corvi_calls.Outside, std.os.Libc, corvi_terminals.UnixSocket } {
+    provide { std.sys.Host, std.sys.FsSys, std.sys.Threads.Live, std.tasks.PoolTasks, corvi_tls.Curl, http.DnsLookup, corvi_calls.Outside, std.os.Libc, corvi_terminals.UnixSocket } {
         std.sys.Process.ignore_sigpipe()
+        // One program is all of Corvi outside its window: the server, and what a person, a script or an agent asks of it.
+        if (std.sys.Env.arg(0) ?? "") != "serve" { return corvi_command.command() }
         match (try run()) {
             .Ok(status) => status
             .Err(error) => {
@@ -212,7 +214,7 @@ fn run() -> u8
     defer Shop.release(move shop)
     provide {
         corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner)
-        corvi_devices.AtTheDoor(shop.doorkeeper), Second(shop.outside), corvi_remotes.Nearby(shop.neighbours)
+        corvi_devices.AtTheDoor(shop.doorkeeper), Second(shop.outside, shop.basket), corvi_remotes.Nearby(shop.neighbours)
     } {
         // What an earlier version left is converted before anything reads it.
         let reports = corvi_migrations.migrate()

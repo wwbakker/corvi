@@ -1,0 +1,178 @@
+/// The words after `corvi`, and what they ask.
+namespace corvi_command
+
+/// A flag without a value is a switch, or misses it.
+@derive(Eq, Show)
+struct Arguments { words: Vec<str> = [], flags: Vec<(str, Option<str>)> = [] }
+
+/// Those that every command takes, with what each needs.
+const GLOBAL: [(str, str); 3] = [("change", "the change's id"), ("server", "the server's URL"), ("from", "the path of the file to read")]
+const SWITCHES: [str; 2] = ["json", "help"]
+
+/// Every flag of an operation, with what it gives. What has a place has a flag too, as the tools name it so.
+fn flags_of(operation: Operation) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = []
+    for field in operation.takes { if field.key != operation.text { all.push((dashed(field.key), field.key.clone())) } }
+    all.append_cloned(operation.aliases)
+    all
+}
+
+/// Whether there is such a flag anywhere, and if so whether it takes a value: `--json change` is no value.
+fn takes_value(flag: str) -> Option<bool> {
+    for (name, _) in GLOBAL { if name == flag { return .Some(true) } }
+    for name in SWITCHES { if name == flag { return .Some(false) } }
+    for operation in operations() {
+        for (name, key) in flags_of(operation) {
+            if name == flag { return .Some(operation.field(key).map({ move it => it.kind != .Flag }) ?? true) }
+        }
+    }
+    .None
+}
+
+fn has(all: [str], one: str) -> bool {
+    for it in all { if it == one { return true } }
+    false
+}
+
+fn read_arguments(given: [str]) -> Arguments {
+    let all = Arguments {}
+    let at: u64 = 0
+    while at < given.len() {
+        let word = given[at].clone()
+        at += 1
+        if word == "--" {
+            for rest in given[at..] { all.words.push(rest.clone()) }
+            break
+        }
+        if !word.starts_with("--") {
+            all.words.push(word)
+            continue
+        }
+        if word.contains("=") {
+            let parts = word.split_once("=") ?? continue
+            let name = parts.before[2..].clone()
+            all.set(name, .Some(parts.after.clone()))
+            continue
+        }
+        let name = word[2..].clone()
+        if at < given.len() && !given[at].starts_with("-") && takes_value(name) == .Some(true) {
+            all.set(name, .Some(given[at].clone()))
+            at += 1
+        } else { all.set(name, .None) }
+    }
+    all
+}
+
+/// The last one counts.
+fn Arguments.set(mut all: Arguments, name: str, value: Option<str>) {
+    for i in 0..all.flags.len() {
+        if all.flags[i].0 == name {
+            all.flags[i].1 = value.clone()
+            return
+        }
+    }
+    all.flags.push((name.clone(), value.clone()))
+}
+
+/// `.Some(.None)` for one without a value.
+fn Arguments.flag(all: Arguments, name: str) -> Option<Option<str>> {
+    for (key, value) in all.flags { if key == name { return .Some(value.clone()) } }
+    .None
+}
+
+fn Arguments.value(all: Arguments, name: str) -> str { (all.flag(name) ?? .None) ?? "" }
+
+fn Arguments.is_on(all: Arguments, name: str) -> bool { all.flag(name) is .Some(value) && (value ?? "true") == "true" }
+
+fn words_in(operation: Operation) -> Vec<str> {
+    let all: Vec<str> = []
+    for word in operation.words.split(" ") { all.push(word.clone()) }
+    all
+}
+
+/// The operation that the first words name, and how many words that took.
+fn operation_at(words: [str]) -> Option<(Operation, u64)> {
+    for operation in operations() {
+        let count = words_in(operation).len()
+        if words.len() >= count && std.text.join(std.slice.to_vec(words[..count]), " ") == operation.words { return .Some((operation.clone(), count)) }
+    }
+    .None
+}
+
+/// The words that can follow these.
+fn words_after(path: [str]) -> Vec<str> {
+    let all: Vec<str> = []
+    for operation in operations() {
+        let words = words_in(operation)
+        if words.len() <= path.len() { continue }
+        let is_under = true
+        for i in 0..path.len() { if words[i] != path[i] { is_under = false } }
+        if is_under && !has(all, words[path.len()]) { all.push(words[path.len()].clone()) }
+    }
+    all
+}
+
+/// Says which flags there are, so that the next try can be right.
+fn accepted(operation: Operation) -> str {
+    let own = flags_of(operation).map { it => "--${it.0}" }
+    if !operation.text.is_empty() { own.push("--from") }
+    "${operation.words} takes ${if own.is_empty() { "no flags of its own" } else { std.text.join(own, ", ") }}; every command takes --change, --server, --json, --help"
+}
+
+/// What the arguments give to an operation, not checked yet.
+fn given_to(operation: Operation, count: u64, arguments: Arguments) -> Vec<(str, std.json.Value)> fails { Failure } {
+    let raw: Vec<(str, std.json.Value)> = []
+    let flags = flags_of(operation)
+    for (flag, value) in arguments.flags {
+        if has(["change", "server", "json", "help"], flag) || (flag == "from" && !operation.text.is_empty()) { continue }
+        let found: Option<Field> = .None
+        for (name, key) in flags { if name == flag { found = operation.field(key) } }
+        let field = found ?? fail mistake("${operation.words} does not take --$flag — ${accepted(operation)}")
+        // Said now, before a word that is left over is taken for something else.
+        if value.is_none() && field.kind != .Flag { fail mistake("${operation.words} needs --$flag: ${field.about}") }
+        raw.push((field.key.clone(), read_as(field, value ?? "true")))
+    }
+    let rest = std.slice.to_vec(arguments.words[count..])
+    for key in operation.places {
+        if raw.any({ it => it.0 == key }) { continue }
+        let field = operation.field(key) ?? continue
+        if field.kind == .Words {
+            raw.push((key.clone(), corvi_base.texts_value(rest)))
+            rest = []
+            break
+        }
+        if rest.is_empty() { continue }
+        raw.push((key.clone(), read_as(field, rest[0])))
+        rest = std.slice.to_vec(rest[1..])
+    }
+    if !rest.is_empty() { fail mistake("${operation.words} takes no more arguments: ${std.text.join(rest, " ")}") }
+    raw
+}
+
+/// A word as what the field takes. One that cannot be read so stays text, and is refused later.
+fn read_as(field: Field, word: str) -> std.json.Value {
+    match field.kind {
+        .Flag => match word { "true" => corvi_base.flag_value(true), "false" => corvi_base.flag_value(false), _ => corvi_base.text_value(word) }
+        .Whole => {
+            let number = std.json.Value.parse(word) ?? corvi_base.text_value(word)
+            if whole_in(number).is_some() { number } else { corvi_base.text_value(word) }
+        }
+        .Words => corvi_base.texts_value([word.clone()])
+        _ => corvi_base.text_value(word)
+    }
+}
+
+/// Why words name no operation.
+fn no_operation(words: [str]) -> Failure {
+    let path: Vec<str> = []
+    for word in words {
+        let next = words_after(path)
+        if !has(next, word) {
+            if path.is_empty() { return mistake("unknown command: $word") }
+            let so_far = std.text.join(path, " ")
+            return mistake("unknown command: $so_far $word — $so_far takes ${std.text.join(next, ", ")}")
+        }
+        path.push(word.clone())
+    }
+    mistake("${std.text.join(path, " ")} needs a command: ${std.text.join(words_after(path), ", ")}")
+}

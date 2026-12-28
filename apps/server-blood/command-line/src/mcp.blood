@@ -1,0 +1,271 @@
+/// `corvi mcp`: the tools over MCP, on the standard input and output. A harness starts it in a pane with the variables of
+/// that pane, and it ends when its input does. What tools there are it knows by itself, so a harness also starts while
+/// Corvi does not run. Each call looks for the server, and has a thread of its own.
+namespace corvi_command
+
+/// The one where each request says by itself what it needs to be understood.
+const NEWEST: str = "2026-07-28"
+/// Those that begin with a greeting, the newest first.
+const GREETED: [str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
+const VERSION: str = "io.modelcontextprotocol/protocolVersion"
+
+/// How often a call tells that it still runs. After 60 seconds of silence pi gives one up.
+const SIGN_MS: u64 = 20_000
+
+const NOT_JSON: i64 = -32_700
+const NO_REQUEST: i64 = -32_600
+const NO_METHOD: i64 = -32_601
+const WRONG_FIELDS: i64 = -32_602
+const NO_VERSION: i64 = -32_022
+
+/// A call that runs. Its thread and the one that reads share what says whether it was cancelled, and whether it is over.
+linear struct Running {
+    id: std.json.Value
+    /// What the harness wants to be told of its progress with, or null.
+    token: std.json.Value
+    next: u64
+    told: u64 = 0
+    stopped: std.sync.Shared<std.sync.Atomic<bool>>
+    over: std.sync.Shared<std.sync.Atomic<bool>>
+    thread: std.sys.Thread<()>
+}
+
+linear struct Work {
+    id: std.json.Value
+    is_new: bool
+    pane: Pane
+    tool: str
+    given: std.json.Value
+    places: corvi_base.Places
+    folder: str
+    stopped: std.sync.Shared<std.sync.Atomic<bool>>
+    over: std.sync.Shared<std.sync.Atomic<bool>>
+    /// Whoever writes a line holds this.
+    desk: std.sync.Shared<Mutex<u64>>
+}
+
+fn Work.release(move work: Work) {
+    let Work { stopped, over, desk, .. } = move work
+    std.sync.Shared.release(move stopped)
+    std.sync.Shared.release(move over)
+    std.sync.Shared.release_mutex(move desk)
+}
+
+fn Work.do(move work: Work) needs { Asking, std.sys.Stdio } {
+    let said = call_tool(work.pane, work.tool, work.given, work.places, work.folder, work.stopped)
+    let content = corvi_base.list_of([object([("type", str_value("text")), ("text", str_value(said.text))])])
+    let line = answered(work.id, completed(work.is_new, false, [("content", content), ("isError", corvi_base.flag_value(said.is_failed))]))
+    let is_stopped = work.stopped.with { it => it.load(.Acquire) }
+    work.desk.with_mutex { mut _ =>
+        // Nobody listens any more to one that was cancelled.
+        if !is_stopped { say(line) }
+        work.over.with { it => it.store(true, .Release) }
+    }
+    Work.release(move work)
+}
+
+/// Whoever is served, and what runs for it.
+linear struct Desk {
+    pane: Pane
+    places: corvi_base.Places
+    folder: str
+    every: u64
+    pen: std.sync.Shared<Mutex<u64>>
+    running: Vec<Running>
+}
+
+/// Serves until the input ends, and answers how the program ends.
+pub fn serve_tools(places: corvi_base.Places) -> u8 needs { Asking, std.sys.FsSys, std.sys.Poll, std.sys.Stdio, std.sys.Threads } {
+    let folder = std.sys.cwd() ?? "/"
+    let every = std.num.parse_u64(places.set_variable("CORVI_MCP_PROGRESS_MS") ?? "") ?? SIGN_MS
+    let desk = Desk {
+        pane: Pane.of(role_of("", places, folder), places), places: places.clone(), folder, every: if every == 0 { SIGN_MS } else { every }
+        pen: std.sync.Shared.new_mutex(0), running: []
+    }
+    desk.serve()
+    // A call can still wait for the server, for minutes. Nobody is left to hear of it, so it is not waited for.
+    if desk.running.is_empty() { Desk.release(move desk) } else {
+        std.sys.Process.exit(0)
+        Desk.release(move desk)
+    }
+    0
+}
+
+fn Desk.release(move desk: Desk) {
+    let Desk { pen, running, .. } = move desk
+    std.Vec.drain_with(move running) { move it => Running.release(move it) }
+    std.sync.Shared.release_mutex(move pen)
+}
+
+fn Running.release(move it: Running) {
+    let Running { stopped, over, thread, .. } = move it
+    std.sys.Thread.join(move thread)
+    std.sync.Shared.release(move stopped)
+    std.sync.Shared.release(move over)
+}
+
+fn Desk.serve(mut desk: Desk) needs { Asking, std.sys.Poll, std.sys.Stdio, std.sys.Threads } {
+    let poller = std.sys.Poll.open() ?? return
+    // A file cannot be waited for, and does not have to be.
+    let is_watched = (try std.sys.Poll.register(mut poller, 0, std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))).is_ok()
+    let events: Vec<std.sys.PollEvent> = []
+    let heard = std.bytes.Bytes.new()
+    let searched: u64 = 0
+    loop {
+        if is_watched {
+            if (try std.sys.Poll.wait(mut poller, mut events, desk.quiet())) is .Err(_) { return }
+            desk.look_after()
+            if events.is_empty() { continue }
+        }
+        let count = std.sys.Stdio.read_in(mut heard) ?? 0
+        if count == 0 { return }
+        loop {
+            let end = std.bytes.find_byte(heard.view_of(), searched, heard.len(), 10)
+            if end >= heard.len() {
+                searched = heard.len()
+                break
+            }
+            let line = std.text.from_utf8_lossy(heard.view_range(0, end))
+            heard.consume(end + 1)
+            searched = 0
+            if !line.trim().is_empty() { desk.hear(line) }
+        }
+    }
+}
+
+/// For how long there is nothing to tell, or `.None` when there is nothing at all.
+fn Desk.quiet(desk: Desk) -> Option<u64> needs { std.sys.Clock } {
+    let next: Option<u64> = .None
+    for it in desk.running { if it.token != .Null && !it.is_over() { next = .Some(std.num.min(next ?? it.next, it.next)) } }
+    let next = next ?? return .None
+    .Some(std.num.max(left(next), 1) * 1_000_000)
+}
+
+fn Running.is_over(it: Running) -> bool { it.over.with { over => over.load(.Acquire) } || it.stopped.with { stopped => stopped.load(.Acquire) } }
+
+/// Says of those that run that they do, and lets go of those that are done.
+fn Desk.look_after(mut desk: Desk) needs { std.sys.Clock, std.sys.Stdio } {
+    let now = corvi_web.now_ms()
+    let at: u64 = 0
+    while at < desk.running.len() {
+        if desk.running[at].thread.is_finished() {
+            if move (try desk.running.swap_remove(at)) is .Ok(done) { Running.release(move done) }
+            continue
+        }
+        if desk.running[at].token != .Null && now >= desk.running[at].next && !desk.running[at].is_over() {
+            desk.running[at].told += 1
+            desk.running[at].next = now + desk.every
+            let params = object([
+                ("progressToken", desk.running[at].token.clone()), ("progress", std.json.Value.from_u64(desk.running[at].told)), ("message", str_value("still running"))
+            ])
+            let line = object([("jsonrpc", str_value("2.0")), ("method", str_value("notifications/progress")), ("params", params)]).encode()
+            // It can have answered just now, and after that nothing is said of it.
+            desk.pen.with_mutex { mut _ => if !desk.running[at].is_over() { say(line) } }
+        }
+        at += 1
+    }
+}
+
+fn Desk.say(desk: Desk, line: str) needs { std.sys.Stdio } { desk.pen.with_mutex { mut _ => say(line) } }
+
+fn answered(id: std.json.Value, result: std.json.Value) -> str { object([("jsonrpc", str_value("2.0")), ("id", id.clone()), ("result", result.clone())]).encode() }
+
+fn refused(id: std.json.Value, code: i64, why: str, data: std.json.Value) -> str {
+    let error: Vec<(str, std.json.Value)> = [("code", number(code)), ("message", str_value(why))]
+    if data != .Null { error.push(("data", data.clone())) }
+    object([("jsonrpc", str_value("2.0")), ("id", id.clone()), ("error", object(error))]).encode()
+}
+
+/// A result as the protocol of the request wants it. What can be kept by the harness says for how long: not at all, as
+/// the pane decides about it.
+fn completed(is_new: bool, is_kept: bool, all: [(str, std.json.Value)]) -> std.json.Value {
+    let result: Vec<(str, std.json.Value)> = []
+    if is_new {
+        result.push(("_meta", object([("io.modelcontextprotocol/serverInfo", server_info())])))
+        result.push(("resultType", str_value("complete")))
+        if is_kept { result.append_cloned([("ttlMs", std.json.Value.from_u64(0)), ("cacheScope", str_value("private"))]) }
+    }
+    for it in all { result.push(it.clone()) }
+    object(result)
+}
+
+fn server_info() -> std.json.Value { object([("name", str_value("corvi")), ("version", str_value("1.0.0"))]) }
+
+fn versions() -> Vec<str> {
+    let all: Vec<str> = [NEWEST]
+    for it in GREETED { all.push(it.clone()) }
+    all
+}
+
+/// Answers one line.
+fn Desk.hear(mut desk: Desk, line: str) needs { Asking, std.sys.Stdio, std.sys.Threads } {
+    let request: std.json.Value = std.json.Value.parse(line) ?? {
+        desk.say(refused(.Null, NOT_JSON, "Parse error", .Null))
+        return
+    }
+    if request is .List { .. } {
+        desk.say(refused(.Null, NO_REQUEST, "JSON-RPC batches are not supported", .Null))
+        return
+    }
+    // One without a method is an answer, and nothing was asked.
+    let method = corvi_base.text_field(request, "method") ?? return
+    let params = corvi_base.field(request, "params") ?? .Null
+    let id = corvi_base.field(request, "id") ?? {
+        if method == "notifications/cancelled" { desk.cancel(corvi_base.field(params, "requestId") ?? .Null) }
+        return
+    }
+    let meta = corvi_base.field(params, "_meta") ?? .Null
+    let version = corvi_base.text_field(meta, VERSION) ?? ""
+    let is_new = version == NEWEST
+    if !version.is_empty() && !has(versions(), version) {
+        let data = object([("supported", corvi_base.texts_value(versions())), ("requested", str_value(version))])
+        desk.say(refused(id, NO_VERSION, "Unsupported protocol version '$version'; supported versions: ${std.text.join(versions(), ", ")}", data))
+        return
+    }
+    let abilities = ("capabilities", object([("tools", object([]))]))
+    let greeting = ("instructions", str_value(instructions(desk.pane)))
+    if method == "initialize" && !is_new {
+        let asked = corvi_base.text_field(params, "protocolVersion") ?? ""
+        let spoken = GREETED[0].clone()
+        for it in GREETED { if it == asked { spoken = asked.clone() } }
+        desk.say(answered(id, object([("protocolVersion", str_value(spoken)), abilities, ("serverInfo", server_info()), greeting])))
+    } else if method == "server/discover" && is_new {
+        desk.say(answered(id, completed(true, true, [("supportedVersions", corvi_base.texts_value(versions())), abilities, greeting])))
+    } else if method == "ping" && !is_new {
+        desk.say(answered(id, object([])))
+    } else if method == "tools/list" {
+        let tools = desk.pane.tools().map { it => desk.pane.tool(it) }
+        desk.say(answered(id, completed(is_new, true, [("tools", corvi_base.list_of(tools))])))
+    } else if method == "tools/call" {
+        let tool = corvi_base.text_field(params, "name") ?? ""
+        if tool.is_empty() { desk.say(refused(id, WRONG_FIELDS, "Invalid method parameters", .Null)) }
+        else if !has(desk.pane.tools(), tool) { desk.say(refused(id, WRONG_FIELDS, "Tool '$tool' not found", .Null)) }
+        else { desk.start(id, is_new, tool, corvi_base.field(params, "arguments") ?? .Null, corvi_base.field(meta, "progressToken") ?? .Null) }
+    } else { desk.say(refused(id, NO_METHOD, "Method not found: $method", .Null)) }
+}
+
+/// It goes on until it next looks, but says nothing any more.
+fn Desk.cancel(desk: Desk, id: std.json.Value) {
+    for it in desk.running { if it.id == id { it.stopped.with { stopped => stopped.store(true, .Release) } } }
+}
+
+fn Desk.start(mut desk: Desk, id: std.json.Value, is_new: bool, tool: str, given: std.json.Value, token: std.json.Value) needs { Asking, std.sys.Stdio, std.sys.Threads } {
+    let stopped = std.sync.Shared.new(std.sync.Atomic.new(false))
+    let over = std.sync.Shared.new(std.sync.Atomic.new(false))
+    let work = Work {
+        id: id.clone(), is_new, pane: desk.pane.clone(), tool: tool.clone(), given: given.clone(), places: desk.places.clone(), folder: desk.folder.clone()
+        stopped: stopped.share(), over: over.share(), desk: desk.pen.share()
+    }
+    match move std.sys.Thread.spawn(move work, { move work => work.do() }) {
+        .Ok(thread) => desk.running.push(Running {
+            id: id.clone(), token: token.clone(), next: corvi_web.now_ms() + desk.every, stopped: move stopped, over: move over, thread: move thread
+        })
+        .Err(failed) => {
+            let std.sys.Thread.SpawnError { arg, .. } = move failed
+            Work.release(move arg)
+            std.sync.Shared.release(move stopped)
+            std.sync.Shared.release(move over)
+            desk.say(refused(id, -32_603, "no thread is left for this call", .Null))
+        }
+    }
+}

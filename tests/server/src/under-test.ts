@@ -11,8 +11,10 @@ const program = (name: string): readonly string[] | undefined => {
   return path ? [resolve(path)] : undefined;
 };
 
-/** How the server is started; its settings are all in its environment. */
-export const serverCommand = program("CORVI_SUITE_SERVER") ?? [
+/** How the server is started; its settings are all in its environment. The program is `corvi`, which is the command line
+ * too: both variables can name the same one. */
+const built = program("CORVI_SUITE_SERVER");
+export const serverCommand = (built && [...built, "serve"]) ?? [
   "node",
   resolve(repository, "apps/server/src/server.ts"),
 ];

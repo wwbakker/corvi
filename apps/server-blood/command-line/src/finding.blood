@@ -1,0 +1,108 @@
+/// Finding the server. The app takes another port each time it starts, so nobody can be told one: there are hints, and
+/// what they name is asked. A hint is never more than that, so one that is wrong costs a moment and is no mistake.
+namespace corvi_command
+
+const USUAL_PORT: u64 = 4000
+const PROBE_MS: u64 = 750
+/// For one whose process is there: it can be busy for a moment.
+const PATIENT_PROBE_MS: u64 = 2_000
+
+/// How it was found, the surest first.
+@derive(Copy, Eq, Show)
+enum Hint { Flag, Variable, Record, Usual }
+
+@derive(Eq, Show)
+struct Candidate { url: str, hint: Hint, patience_ms: u64 = PROBE_MS }
+
+/// Whoever called named it, so nothing else will do.
+fn Candidate.is_named(candidate: Candidate) -> bool { candidate.hint == .Flag || candidate.hint == .Variable }
+
+fn candidates(flag: str, places: corvi_base.Places) -> Vec<Candidate> needs { std.sys.Fs, std.sys.Process } {
+    let all: Vec<Candidate> = []
+    if !flag.is_empty() { add(mut all, Candidate { url: flag.clone(), hint: .Flag }) }
+    if places.set_variable("CORVI_URL") is .Some(url) { add(mut all, Candidate { url: url.clone(), hint: .Variable }) }
+    let records: Vec<(u64, str)> = []
+    let ports: Vec<u64> = []
+    for name in corvi_base.names_in(places.state) ?? [] {
+        if !name.starts_with("corvi-app-") { continue }
+        let text = (corvi_base.read_if_there("${places.state}/$name") ?? .None) ?? continue
+        if name.ends_with(".json") {
+            let record = std.json.Value.parse(text) ?? continue
+            let url = corvi_base.text_field(record, "url") ?? continue
+            if is_running((corvi_base.field(record, "pid") ?? .Null).as_u64() ?? 0) {
+                records.push(((corvi_base.field(record, "port") ?? .Null).as_u64() ?? 0, url))
+            }
+        } else if name.ends_with(".pid") {
+            let port = std.num.parse_u64(name["corvi-app-".len()..name.len() - 4]) ?? continue
+            if is_running(std.num.parse_u64(text.trim()) ?? 0) { ports.push(port) }
+        }
+    }
+    records.sort()
+    ports.sort()
+    for (_, url) in records { add(mut all, Candidate { url: url.clone(), hint: .Record, patience_ms: PATIENT_PROBE_MS }) }
+    for port in ports { add(mut all, Candidate { url: "http://127.0.0.1:$port", hint: .Record }) }
+    let usual = std.num.parse_u64(places.set_variable("CORVI_PORT") ?? "") ?? USUAL_PORT
+    add(mut all, Candidate { url: "http://127.0.0.1:$usual", hint: .Usual })
+    all
+}
+
+/// The first hint to an address counts.
+fn add(mut all: Vec<Candidate>, candidate: Candidate) {
+    let next = candidate.clone()
+    while next.url.ends_with("/") { next.url = next.url[..next.url.len() - 1].clone() }
+    if !all.any({ it => it.url == next.url }) { all.push(next) }
+}
+
+/// Somebody else's process is there too.
+fn is_running(pid: u64) -> bool needs { std.sys.Process } {
+    if pid == 0 { return false }
+    match (try std.sys.Process.kill(pid, 0)) {
+        .Ok(_) => true
+        .Err(error) => error.code == std.os.EPERM
+    }
+}
+
+/// The changes that a server knows, or none when no Corvi answers there.
+fn changes_at(candidate: Candidate) -> Option<Vec<str>> needs { corvi_calls.Calls } {
+    let heard = (try corvi_calls.Calls.send(corvi_calls.Call { url: "${candidate.url}/api/identity", timeout_ms: candidate.patience_ms })).ok() ?? return .None
+    if !heard.is_ok() { return .None }
+    let ids = corvi_base.field(std.json.Value.parse(heard.body) ?? .Null, "changeIds") ?? return .None
+    .Some(corvi_base.texts_in(ids))
+}
+
+/// The server to ask. When it is about a change, that is the one that has it, unless a server was named.
+fn find_server(all: [Candidate], change: str) -> Candidate needs { corvi_calls.Calls } fails { Failure } {
+    let answered: Vec<(Candidate, bool)> = []
+    for candidate in all {
+        let known = changes_at(candidate) ?? continue
+        if change.is_empty() || candidate.is_named() { return candidate.clone() }
+        answered.push((candidate.clone(), has(known, change)))
+    }
+    if answered.is_empty() {
+        fail .Own { why: "no Corvi server answered (tried ${all.len()} address(es); set CORVI_URL to name one, or start the app)", code: NO_SERVER }
+    }
+    let knowing = answered.filter { it => it.1 }
+    if knowing.len() == 1 { return knowing[0].0.clone() }
+    if knowing.is_empty() {
+        // The only one there is may say by itself that it does not know the change.
+        if answered.len() == 1 { return answered[0].0.clone() }
+        fail .Own { why: "no server owns change \"$change\" (answered: ${urls_of(answered)}); set CORVI_URL to name one", code: NO_SERVER }
+    }
+    fail .Own { why: "several servers own change \"$change\" (${urls_of(knowing)}); set CORVI_URL to choose one", code: NO_SERVER }
+}
+
+fn urls_of(all: Vec<(Candidate, bool)>) -> str { std.text.join(all.map { it => it.0.url.clone() }, ", ") }
+
+/// Where a server that no longer answers went, when that is certain. Another one that happens to be there, such as
+/// that of a developer, does not have what was waited for.
+fn find_again(all: [Candidate], change: str) -> Option<Candidate> needs { corvi_calls.Calls } {
+    let found: Option<Candidate> = .None
+    for candidate in all {
+        if change.is_empty() && candidate.hint == .Usual { continue }
+        let known = changes_at(candidate) ?? continue
+        if !change.is_empty() && !has(known, change) { continue }
+        if found.is_some() { return .None }
+        found = .Some(candidate.clone())
+    }
+    found
+}

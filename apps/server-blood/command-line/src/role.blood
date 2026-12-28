@@ -1,0 +1,44 @@
+/// Whom a command is for, without being told.
+namespace corvi_command
+
+@derive(Eq, Show)
+enum Role { Change { id: str }, Project { workspace: str, id: str }, Nobody }
+
+/// The pane this runs in says it with its variables.
+fn pane_role(places: corvi_base.Places) -> Role {
+    if places.set_variable("CORVI_PROJECT_WORKSPACE") is .Some(workspace) {
+        if places.set_variable("CORVI_PROJECT_ID") is .Some(id) { return .Project { workspace: workspace.clone(), id: id.clone() } }
+    }
+    if places.set_variable("CORVI_CHANGE_ID") is .Some(id) { return .Change { id: id.clone() } }
+    .Nobody
+}
+
+/// The change that is named, else that of the pane, else that of the folder one stands in.
+fn role_of(named: str, places: corvi_base.Places, folder: str) -> Role needs { std.sys.Fs } {
+    if !named.is_empty() { return .Change { id: named.clone() } }
+    match pane_role(places) {
+        .Nobody => if change_above(folder) is .Some(id) { .Change { id: id.clone() } } else { .Nobody }
+        it => it
+    }
+}
+
+fn change_above(folder: str) -> Option<str> needs { std.sys.Fs } {
+    let at = folder.clone()
+    loop {
+        let record = std.json.Value.parse((corvi_base.read_if_there("$at/change.json") ?? .None) ?? "") ?? .Null
+        let id = corvi_base.text_field(record, "id") ?? ""
+        if !id.is_empty() { return .Some(id) }
+        let above = std.path.parent(at) ?? return .None
+        if above.is_empty() || above == at { return .None }
+        at = above.clone()
+    }
+}
+
+/// The workspace of the pane of a project.
+fn Role.workspace(role: Role) -> Option<str> { if role is .Project { workspace, .. } { .Some(workspace.clone()) } else { .None } }
+
+/// The project of the pane, for as long as it is about the pane's own workspace: another one has other projects.
+fn Role.project_in(role: Role, workspace: Option<str>) -> Option<str> {
+    if role is .Project { workspace: own, id } { if workspace == .Some(own.clone()) { return .Some(id.clone()) } }
+    .None
+}
