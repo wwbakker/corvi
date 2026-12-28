@@ -373,8 +373,8 @@ starts the server. A package uses only the ones that its row names:
 | `look` | Themes, icons, and the parts every screen is made of | none |
 | `core` | What the window knows and decides, without drawing or I/O: the server's JSON as types, a workflow's edits, a Markdown file's blocks | none |
 
-`editor`, `workflow` and `terminal` do not know the window. They keep their own state and answer with what they want done
-(`PadAsk`, `BenchSays`, `Ask`); `app` does it. All but `core` share the namespace `corvi_desktop`, so a name needs no prefix, and what is not
+`editor`, `workflow` and `terminal` do not know the window. They keep their own state and answer with what they want done or
+what they heard (`PadAsk`, `BenchSays`, `Said`); `app` does it, and says to the connections what a terminal wants (`Ask`). All but `core` share the namespace `corvi_desktop`, so a name needs no prefix, and what is not
 `pub` stays inside its package. The folders of `app/src` are for people: Blood ignores them.
 
 Blood cannot import `packages/contracts`, so `test/contracts.test.ts` compares each structure with its schema, and

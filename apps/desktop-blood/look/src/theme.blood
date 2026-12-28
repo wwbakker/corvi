@@ -36,7 +36,7 @@ pub struct Palette {
 }
 
 pub const ORANGE: u32 = 0xfd6701
-pub const ULTRAMARINE: u32 = 0x0019fc
+const ULTRAMARINE: u32 = 0x0019fc
 
 pub fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
 

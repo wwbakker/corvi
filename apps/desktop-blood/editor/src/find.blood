@@ -29,7 +29,7 @@ priv fn low(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
 priv fn is_letter(b: u8) -> bool { b >= 0x80 || b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
 
 /// Where these words are in a text; none lies over another.
-pub fn found_in(text: str, words: str, is_case: bool, is_words: bool) -> Vec<u64> {
+fn found_in(text: str, words: str, is_case: bool, is_words: bool) -> Vec<u64> {
     let out: Vec<u64> = []
     let n = words.len()
     if n == 0 || n > text.len() { return out }

@@ -14,7 +14,7 @@ pub enum Chosen {
 
 /// What the pointer holds.
 @derive(Eq, Show)
-pub enum Grip {
+enum Grip {
     Nothing
     Steps { id: str, from: Spot, dx: f32, dy: f32 }
     /// A way out that is being drawn, from a step or from Start, which has no name.
@@ -198,7 +198,7 @@ pub fn Bench.pick_out(mut b: Bench, what: Chosen) {
     b.chosen = what.clone()
 }
 
-pub fn Bench.is_chosen(b: Bench, id: str) -> bool { b.chosen is .Steps(ids) && ids.contains(id) }
+fn Bench.is_chosen(b: Bench, id: str) -> bool { b.chosen is .Steps(ids) && ids.contains(id) }
 
 /// The one step that is chosen.
 pub fn Bench.step(b: Bench) -> Option<corvi_core.FlowStep> {
@@ -249,7 +249,7 @@ pub fn Bench.shape(b: Bench, flow: corvi_core.Flow) -> BenchMap {
 fn Bench.held_with(b: Bench, id: str) -> Vec<str> { if b.is_chosen(id) && b.chosen is .Steps(ids) { ids.clone() } else { [id.clone()] } }
 
 /// The way that is being drawn as it would run if it was let go here, and the step it would lead to, or End without a name.
-pub fn Bench.way_to_be(b: Bench, given: corvi_core.Flow, map: BenchMap) -> Option<(Road, str)> {
+fn Bench.way_to_be(b: Bench, given: corvi_core.Flow, map: BenchMap) -> Option<(Road, str)> {
     let .Way { from, at } = b.grip else { return .None }
     let to = match map.hit(given, at, from) {
         .Step(id) => id

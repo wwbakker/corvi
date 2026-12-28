@@ -1,7 +1,7 @@
 /// The text cursor of what is typed in, on and off. The terminal's own does the same by itself, in the same rhythm.
 namespace corvi_desktop
 
-pub const BLINK_NS: u64 = 530_000_000
+const BLINK_NS: u64 = 530_000_000
 /// After this long without a key or a click it stays on, so that a window that is left alone does nothing.
 const BLINK_IDLE_NS: u64 = 60_000_000_000
 

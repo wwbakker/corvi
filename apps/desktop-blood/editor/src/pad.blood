@@ -53,7 +53,7 @@ pub struct Pad {
     pub is_held: bool = false
     /// Where the scrollbar was taken, from the top of its thumb, while it is dragged.
     pub bar_grip: Option<f32> = Option.None
-    pub composing: str = ""
+    composing: str = ""
     pub has_focus: bool = false
     pub is_read_only: bool = false
     pub has_numbers: bool = false
@@ -103,7 +103,7 @@ pub fn Pad.selection(p: Pad) -> (u64, u64) { if p.anchor < p.caret { (p.anchor, 
 // --- Letters, lines and rows
 
 /// How many cells the letter from `at` takes in a monospaced font.
-pub fn cells_at(text: str, at: u64) -> u64 {
+fn cells_at(text: str, at: u64) -> u64 {
     let b = text.byte(at)
     if b < 0x80 { return 1 }
     let size: u64 = if b >= 0xF0 { 4 } else if b >= 0xE0 { 3 } else { 2 }
@@ -117,7 +117,7 @@ pub fn cells_at(text: str, at: u64) -> u64 {
 }
 
 /// The cells of the letter at `at`, when `col` cells are before it in its row.
-pub fn width_at(text: str, at: u64, col: u64) -> u64 { if text.byte(at) == '\t' { TAB - col % TAB } else { cells_at(text, at) } }
+fn width_at(text: str, at: u64, col: u64) -> u64 { if text.byte(at) == '\t' { TAB - col % TAB } else { cells_at(text, at) } }
 
 /// Where the rows of a line start, from the start of the line. It is broken after a space when there is one.
 pub fn wraps(line: str, cols: u64) -> Vec<u64> {
@@ -208,7 +208,7 @@ pub fn Pad.spot(p: Pad, at: u64) -> (u64, u64) {
 }
 
 /// The place at a row and a column, or the nearest there is.
-pub fn Pad.at_spot(p: Pad, row: u64, col: u64) -> u64 {
+fn Pad.at_spot(p: Pad, row: u64, col: u64) -> u64 {
     let last = p.rows[p.rows.len() - 1] - 1
     let row = if row > last { last } else { row }
     let i = last_before(p.rows[0..p.starts.len()], row)
@@ -233,7 +233,7 @@ pub fn Pad.at_spot(p: Pad, row: u64, col: u64) -> u64 {
 
 // --- What is on screen
 
-pub fn Pad.margin(p: Pad, grid: Grid) -> f32 {
+fn Pad.margin(p: Pad, grid: Grid) -> f32 {
     if !p.has_numbers { return PAD_EDGE_X }
     let digits: u64 = 1
     let n = p.starts.len()
@@ -265,7 +265,7 @@ pub fn Pad.fit(mut p: Pad, w: f32, h: f32, grid: Grid) -> bool {
 }
 
 /// How many cells the letters of a row take.
-pub fn Pad.width_of_row(p: Pad, row: u64) -> u64 {
+fn Pad.width_of_row(p: Pad, row: u64) -> u64 {
     let line = p.line_at_row(row)
     let text = p.line(line)
     let breaks = wraps(text, p.cols)
@@ -280,7 +280,7 @@ pub fn Pad.width_of_row(p: Pad, row: u64) -> u64 {
     col
 }
 
-pub fn Pad.line_at_row(p: Pad, row: u64) -> u64 { last_before(p.rows[0..p.starts.len()], row) }
+fn Pad.line_at_row(p: Pad, row: u64) -> u64 { last_before(p.rows[0..p.starts.len()], row) }
 
 /// How far it can be scrolled.
 pub fn Pad.furthest(p: Pad, grid: Grid) -> f32 {
@@ -299,7 +299,7 @@ priv fn Pad.hold_top(mut p: Pad, grid: Grid) {
 }
 
 /// Bring the caret on screen.
-pub fn Pad.show_caret(mut p: Pad, grid: Grid) {
+fn Pad.show_caret(mut p: Pad, grid: Grid) {
     let y = p.spot(p.caret).0.to_f32() * grid.h
     if y < p.top { p.top = y }
     if y + grid.h + PAD_EDGE_Y * 2.0 > p.top + p.height { p.top = y + grid.h + PAD_EDGE_Y * 2.0 - p.height }
@@ -622,7 +622,7 @@ priv fn Pad.press(mut p: Pad, key: ui.KeyIn, mods: ui.Mods, ns: u64, grid: Grid)
 // --- Its colours
 
 /// How a line starts: in the middle of a comment, of code within Markdown, or of the keys at the top of a file.
-pub struct LineState { lexer: syntax.Lexer, is_code: bool = false, is_front: bool = false, is_span: bool = false }
+struct LineState { lexer: syntax.Lexer, is_code: bool = false, is_front: bool = false, is_span: bool = false }
 
 /// Know how the lines start as far as the bottom of the screen, and a screen further.
 priv fn Pad.look_ahead(mut p: Pad) {

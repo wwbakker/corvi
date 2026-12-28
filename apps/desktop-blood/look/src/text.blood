@@ -4,7 +4,7 @@ namespace corvi_desktop
 pub struct Span { pub color: u8, pub text: str }
 
 /// The colour a span's letter stands for.
-pub fn Palette.span(p: Palette, letter: u8) -> ui.Color {
+fn Palette.span(p: Palette, letter: u8) -> ui.Color {
     match letter {
         'm' => p.muted, 'f' => p.faint, 'g' => p.ok, 'y' => p.warn, 'r' => p.error, 'i' | 'H' => p.info, 'p' => p.purple
         'o' => rgb(ORANGE), 'a' => p.ok, 'd' => p.error, _ => p.text
