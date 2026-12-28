@@ -1,0 +1,50 @@
+/// What `tailscale` says about what it publishes on this computer.
+namespace corvi_tailscale
+
+/// The computer itself, as Tailscale knows it.
+@derive(Eq, Show)
+struct Own { is_running: bool, name: str }
+
+fn own_in(status: std.json.Value) -> Own {
+    let name = corvi_base.text_field(corvi_base.field(status, "Self") ?? .Null, "DNSName") ?? ""
+    Own { is_running: corvi_base.text_field(status, "BackendState") == .Some("Running"), name: if name.ends_with(".") { name[0..name.len() - 1].clone() } else { name } }
+}
+
+/// The port of this computer that something goes to, such as `http://127.0.0.1:4110`.
+fn target_in(proxy: str) -> Option<u16> {
+    match (try std.url.parse(proxy)) {
+        .Ok(url) => url.port
+        .Err(_) => .None
+    }
+}
+
+/// Where all that is published on port 443 goes to: `.None` for what is no port of this computer.
+fn targets_in(serving: std.json.Value) -> Vec<Option<u16>> {
+    let all: Vec<Option<u16>> = []
+    for (address, entry) in corvi_base.fields_of(corvi_base.field(serving, "Web") ?? .Null) {
+        if !address.ends_with(":443") { continue }
+        for (_, handler) in corvi_base.fields_of(corvi_base.field(entry, "Handlers") ?? .Null) {
+            all.push(target_in(corvi_base.text_field(handler, "Proxy") ?? ""))
+        }
+    }
+    let plain = corvi_base.field(corvi_base.field(serving, "TCP") ?? .Null, "443") ?? .Null
+    if corvi_base.field(plain, "TCPForward").is_some() { all.push(.None) }
+    all
+}
+
+/// Whose port 443 is.
+@derive(Eq, Show)
+enum Holder {
+    Nobody
+    Ours
+    /// Something else is there too, and taking ours away would take that away.
+    Shared { others: str }
+    Theirs { others: str }
+}
+
+fn holder_of(targets: [Option<u16>], port: u16) -> Holder {
+    let others: Vec<str> = []
+    for target in targets { if target != .Some(port) { others.push(if target is .Some(other) { "port $other" } else { "something else" }) } }
+    let said = std.text.join(others, ", ")
+    if targets.is_empty() { .Nobody } else if others.is_empty() { .Ours } else if others.len() < targets.len() { .Shared { others: said } } else { .Theirs { others: said } }
+}

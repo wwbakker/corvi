@@ -1,0 +1,93 @@
+/// What this server is of the app, and every path and command with which the app is built and installed.
+namespace corvi_updates
+
+/// Known when the server starts, and as it is until that ends.
+@derive(Eq, Show)
+pub struct App {
+    /// The checkout it runs from.
+    root: str
+    /// Whether this is the server of the installed app. Another one has no business changing its checkout or installing anything.
+    is_installed: bool
+    /// Where the app is installed, when it is one bundle.
+    bundle: str
+    /// Where the Android app is left for phones, outside the checkouts: one that is removed does not take it along.
+    android: str
+    journal: str
+    /// In milliseconds since 1970. What finished before it is what this server runs.
+    started: u64
+    /// Where the extensions of agents are linked that find them only in a folder of their own.
+    extensions: Vec<Extension>
+}
+
+/// `variable` names the folder to whoever installs it, and `file` is what the link in it is called.
+@derive(Eq, Show)
+struct Extension { name: str, variable: str, folder: str, file: str }
+
+pub fn app_of(places: corvi_base.Places) -> App needs { std.sys.Clock, std.sys.Fs } {
+    App {
+        root: std.sys.Fs.resolve(".") ?? "/", is_installed: places.variable("CORVI_APP_KIND") == .Some("app"), bundle: places.set_variable("CORVI_APP_BUNDLE") ?? ""
+        android: "${places.data}/android", journal: "${places.state}/app-update.json", started: corvi_base.clock_ms()
+        extensions: [
+            extension(places, "opencode", "OPENCODE_PLUGIN_DIR", ".config/opencode/plugin", "corvi.ts")
+            extension(places, "antigravity", "ANTIGRAVITY_PLUGIN_DIR", ".gemini/config/plugins", "corvi")
+        ]
+    }
+}
+
+fn extension(places: corvi_base.Places, name: str, variable: str, usual: str, file: str) -> Extension {
+    Extension { name: name.clone(), variable: variable.clone(), folder: places.set_variable(variable) ?? "${places.home}/$usual", file: file.clone() }
+}
+
+/// Whether that is the checkout this server runs from, also by another name.
+fn App.runs_from(app: App, checkout: str) -> bool needs { std.sys.Fs } { real_path(checkout) == app.root }
+
+/// Without links; as it is when nothing is there.
+fn real_path(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.resolve(path) ?? path.clone() }
+
+fn App.offer_path(app: App) -> str { "${app.android}/offer.json" }
+
+fn App.package_path(app: App) -> str { "${app.android}/corvi.apk" }
+
+const INSTALL_DEPENDENCIES: [str; 2] = ["bun", "install"]
+const ANDROID_SCRIPT: str = "apps/android/src/build.ts"
+/// Building fetches much after an upgrade. One that hangs still has to end with a message.
+const BUILD_SECONDS: u64 = 600
+/// A compiler can say a lot, and a dialog has room for how it begins.
+const MOST_SAID: u64 = 500
+
+/// An app that is one bundle is replaced where it is, and goes on running: to quit it would end this server, and with it the update.
+fn App.install_command(app: App) -> Vec<str> {
+    if app.bundle.is_empty() { ["bun", "run", "app:install"] } else { ["bun", "apps/desktop/src/install.ts", "install", "--in-place", app.bundle.clone()] }
+}
+
+fn extension_command(name: str) -> Vec<str> { ["bun", "scripts/extension.ts", "install:$name"] }
+
+fn android_command(args: [str]) -> Vec<str> {
+    let words: Vec<str> = ["bun", ANDROID_SCRIPT]
+    for arg in args { words.push(arg.clone()) }
+    words
+}
+
+struct Failed { why: str }
+
+/// Runs one of them in a checkout.
+fn build(checkout: str, words: [str], env: [(str, str)]) -> str needs { corvi_base.Commands } fails { Failed } {
+    let ran = corvi_base.Commands.run(corvi_base.Order { words: std.slice.to_vec(words), folder: checkout.clone(), env: std.slice.to_vec(env), seconds: .Some(BUILD_SECONDS) })
+    if ran.is_ok() { return ran.out }
+    let said = ran.complaint()
+    if said.is_empty() { fail Failed { why: "${std.text.join(std.slice.to_vec(words), " ")} failed" } }
+    fail Failed { why: if said.len() > MOST_SAID { "${said[0..said.floor_char_boundary(MOST_SAID)]}…" } else { said } }
+}
+
+/// The extensions that Corvi linked, also those whose link leads nowhere any more. A real file there is somebody else's.
+fn App.linked_extensions(app: App) -> Vec<str> needs { std.sys.Fs } {
+    let all: Vec<str> = []
+    for one in app.extensions { if (try std.sys.Fs.read_link("${one.folder}/${one.file}")) is .Ok(_) { all.push(one.name.clone()) } }
+    all
+}
+
+/// Links it to what is in this checkout, where it was looked for.
+fn App.link_extension(app: App, checkout: str, name: str) needs { corvi_base.Commands } fails { Failed } {
+    let env = app.extensions.map { it => (it.variable.clone(), it.folder.clone()) }
+    let _ = build(checkout, extension_command(name), env)?
+}

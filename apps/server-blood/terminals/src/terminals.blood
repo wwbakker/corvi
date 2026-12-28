@@ -9,6 +9,8 @@ pub shareable service Terminals {
     /// Answers the id of the new window, which is that of its first terminal too.
     fn open(place: Place, opening: Opening) -> str fails { corvi_base.Refusal };
     fn screen(place: Place, target: Target, above: u64) -> corvi_api.TerminalScreen fails { corvi_base.Refusal };
+    /// Whether the server started so short ago that an agent which is `silent` can well be working.
+    fn is_settling() -> bool;
     /// Every terminal the host knows, also those that ended.
     fn sessions() -> Vec<Session> fails { corvi_base.Refusal };
     /// Types into a terminal; false when there is no such one.
@@ -72,6 +74,8 @@ pub layer InOffice(office: Office): Terminals needs { Trade, corvi_settings.Sett
         let session = office.board.with_mutex { mut board => office.find(mut board, place, target)? }
         office.screen(session, above)?
     }
+
+    fn is_settling() -> bool { corvi_web.now_ms() < office.started_at + SETTLING_MS }
 
     fn sessions() -> Vec<Session> fails { corvi_base.Refusal } { office.lead.sessions()? }
 

@@ -108,8 +108,8 @@ pub fn Answer.with(move answer: Answer, name: str, value: str) -> Answer {
     answer
 }
 
-/// A header of ours cannot break the answer: what may not stand in one is left out.
-fn push_header(mut out: std.bytes.Bytes, name: str, value: str) {
+/// A header of ours cannot break the message it is in: what may not stand in one is left out.
+pub fn push_header(mut out: std.bytes.Bytes, name: str, value: str) {
     out.push_str(name)
     out.push_str(": ")
     for byte in std.bytes.of_str(value) {
@@ -119,7 +119,9 @@ fn push_header(mut out: std.bytes.Bytes, name: str, value: str) {
 }
 
 fn push_head(mut out: std.bytes.Bytes, status: u16, headers: [(str, str)]) {
-    out.push_str(http.status_line(status))
+    let line = http.status_line(status)
+    // Another server's answer can have one without a usual name.
+    out.push_str(if line.is_empty() { "HTTP/1.1 $status \r\n" } else { line })
     for (name, value) in headers { push_header(mut out, name, value) }
 }
 
@@ -150,7 +152,38 @@ fn text_of(bytes: [u8], span: std.bytes.Span) -> Option<str> {
 }
 
 /// How far a body in parts was read, so that what arrived is read once.
-struct Parts { decoder: http.ChunkedDecoder, body: std.bytes.Bytes, used: u64 = 0 }
+struct Parts {
+    decoder: http.ChunkedDecoder
+    body: std.bytes.Bytes
+    used: u64 = 0
+    /// How large the body may be, once there is a head to tell by.
+    room: Option<u64> = .None
+}
+
+/// What the head says, without its body. None when it is not well written.
+fn ask_of(bytes: [u8], head: http.RequestHead) -> Option<Ask> {
+    let target = text_of(bytes, head.target) ?? return .None
+    let split = head.path_len.to_u64()
+    if !target.starts_with("/") || split > target.len() || !target.is_char_boundary(split) { return .None }
+    let lines = text_of(bytes, head.headers) ?? return .None
+    let headers: Vec<(str, str)> = []
+    for line in lines.split("\r\n") {
+        let at = std.text.find_byte_in(line, 0, line.len(), 58)
+        if at < line.len() { headers.push((line[0..at].clone(), line[at + 1..line.len()].trim().clone())) }
+    }
+    .Some(Ask {
+        method: head.method.name().clone()
+        path: target[0..split].clone()
+        query: if split < target.len() { target[split + 1..target.len()].clone() } else { "" }
+        headers
+    })
+}
+
+/// The next request as far as its head, when all of that is there.
+fn read_head(bytes: [u8]) -> Option<Ask> {
+    let scan: u64 = 0
+    if http.next_head(bytes, mut scan) is .Whole { head, .. } { ask_of(bytes, head) } else { .None }
+}
 
 /// The next request at the front of `bytes`. `parts` is of this request alone, and kept while more of it arrives.
 fn read_ask(bytes: [u8], has_answered: bool, mut parts: Parts) -> Step {
@@ -160,10 +193,11 @@ fn read_ask(bytes: [u8], has_answered: bool, mut parts: Parts) -> Step {
         .Refused { status, .. } => return .Refused { status }
         .Whole { head, end } => (head, end)
     }
-    let body: Vec<u8> = []
+    let ask = ask_of(bytes, head) ?? return .Refused { status: 400 }
+    let room = parts.room ?? LARGEST_BODY
     let used = end
     if head.chunked {
-        let count = try { parts.decoder.feed_bounded(bytes[end + parts.used..bytes.len()], mut parts.body, LARGEST_BODY)? } catch {
+        let count = try { parts.decoder.feed_bounded(bytes[end + parts.used..bytes.len()], mut parts.body, room)? } catch {
             http.BodyTooLarge { .. } => return .Refused { status: 413 }
             http.BadReply { .. } => return .Refused { status: 400 }
         }
@@ -171,27 +205,13 @@ fn read_ask(bytes: [u8], has_answered: bool, mut parts: Parts) -> Step {
         if parts.used > parts.body.len() + MOST_AROUND { return .Refused { status: 413 } }
         used += parts.used
         if !parts.decoder.is_done() { return if head.expect_continue && !has_answered { .Expects } else { .More } }
-        body = std.mem.take(mut parts.body).into_vec()
+        ask.body = std.mem.take(mut parts.body).into_vec()
     } else {
-        if head.content_length > LARGEST_BODY { return .Refused { status: 413 } }
+        if head.content_length > room { return .Refused { status: 413 } }
         if bytes.len() - end < head.content_length { return if head.expect_continue && !has_answered { .Expects } else { .More } }
-        body = std.slice.to_vec(bytes[end..end + head.content_length])
+        ask.body = std.slice.to_vec(bytes[end..end + head.content_length])
         used += head.content_length
     }
-    let target = text_of(bytes, head.target) ?? return .Refused { status: 400 }
-    let split = head.path_len.to_u64()
-    if !target.starts_with("/") || split > target.len() || !target.is_char_boundary(split) { return .Refused { status: 400 } }
-    let lines = text_of(bytes, head.headers) ?? return .Refused { status: 400 }
-    let headers: Vec<(str, str)> = []
-    for line in lines.split("\r\n") {
-        let at = std.text.find_byte_in(line, 0, line.len(), 58)
-        if at < line.len() { headers.push((line[0..at].clone(), line[at + 1..line.len()].trim().clone())) }
-    }
-    let ask = Ask {
-        method: head.method.name().clone()
-        path: target[0..split].clone()
-        query: if split < target.len() { target[split + 1..target.len()].clone() } else { "" }
-        headers, body
-    }
-    .Whole { ask, used, is_last: !head.keep_alive }
+    // Who wants another protocol and does not get it may not be understood after that.
+    .Whole { ask, used, is_last: !head.keep_alive || ask.header("upgrade").is_some() }
 }

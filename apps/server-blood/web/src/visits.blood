@@ -14,6 +14,8 @@ const LARGEST_MESSAGE: u64 = 16_777_216
 /// Answers the requests. It runs on the thread of the connection, so it may wait.
 pub shareable service Site {
     fn visit(mut visit: Visit) -> Reply;
+    /// How large the body may be that comes after this head. Whoever may not ask anything should not fill the memory.
+    fn room(_head: Ask) -> u64 { LARGEST_BODY }
 }
 
 pub enum Reply {
@@ -43,14 +45,38 @@ pub fn Visit.postbox(visit: Visit) -> Postbox { visit.line.post.share() }
 
 /// Starts an answer without an end, such as events. What others send is written as it is. `HEAD` gets the head of it.
 pub fn Visit.stream(mut visit: Visit, headers: [(str, str)]) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
-    visit.is_streaming = true
-    push_head(mut visit.line.out, 200, headers)
-    visit.line.out.push_str("connection: close\r\n\r\n")
+    visit.begin(200, headers)
     visit.is_head_only = visit.ask.method == "HEAD"
     visit.line.flush() && !visit.is_head_only
 }
 
+/// The head of an answer whose body the caller writes as it goes over the line, until the connection ends.
+pub fn Visit.begin(mut visit: Visit, status: u16, headers: [(str, str)]) {
+    visit.is_streaming = true
+    push_head(mut visit.line.out, status, headers)
+    visit.line.out.push_str("connection: close\r\n\r\n")
+}
+
+/// From now on `pause` and `listen` also tell of this other connection, by its descriptor. It has to be let go with
+/// `unwatch` before it is closed.
+pub fn Visit.watch(mut visit: Visit, fd: i32, for_reading: bool, for_writing: bool) needs { std.sys.Poll } {
+    visit.line.watch(if for_reading || for_writing { .Some(Watched { fd, for_reading, for_writing }) } else { .None })
+}
+
+pub fn Visit.unwatch(mut visit: Visit) needs { std.sys.Poll } { visit.line.watch(.None) }
+
+/// Whether so much waits for the client that nothing should be added to it.
+pub fn Visit.owes_much(visit: Visit) -> bool { visit.line.owes_much() }
+
+/// Waits until the client took what there is for it; false when it is gone. The other connection is not watched any more.
+pub fn Visit.settle(mut visit: Visit) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    visit.unwatch()
+    visit.line.flush()
+}
+
 /// More of that answer.
+pub fn Visit.write_bytes(mut visit: Visit, bytes: [u8]) { if !visit.is_head_only { visit.line.out.push_bytes(bytes) } }
+
 pub fn Visit.write(mut visit: Visit, text: str) { if !visit.is_head_only { visit.line.out.push_str(text) } }
 
 /// What there was while waiting.
@@ -58,6 +84,8 @@ pub fn Visit.write(mut visit: Visit, text: str) { if !visit.is_head_only { visit
 pub enum Heard {
     Text { text: str }
     Bytes { bytes: Vec<u8> }
+    /// There may be something to do with the connection that `watch` was told of.
+    Other
     /// Nothing until the time that was given.
     Late
     /// The client is gone, or this server ends the connection.
@@ -83,6 +111,7 @@ pub fn Visit.pause(mut visit: Visit, until: u64) -> Heard needs { std.sys.Clock,
         if visit.is_streaming && visit.line.heard.len() > READ_AT_ONCE { return .Over }
         match visit.line.turn(until) {
             .Went => { if now_ms() >= until { return .Late } }
+            .Other => return .Other
             .Late => return .Late
             .Over => return .Over
         }
@@ -104,6 +133,7 @@ pub fn Visit.next_news(mut visit: Visit, until: u64) -> Heard needs { std.sys.Cl
         if visit.line.heard.len() > READ_AT_ONCE { return .Over }
         match visit.line.turn(until) {
             .Went => { if now_ms() >= until { return .Late } }
+            .Other => return .Other
             .Late => return .Late
             .Over => return .Over
         }
@@ -166,6 +196,7 @@ pub fn Visit.listen(mut visit: Visit, until: u64) -> Heard needs { std.sys.Clock
         let look = std.num.min(until, std.num.min(visit.heard_at + GONE_MS, std.num.max(visit.heard_at, visit.pinged_at) + PING_MS))
         match visit.line.turn(look) {
             .Over => return .Over
+            .Other => return .Other
             _ => { if now_ms() >= until { return .Late } }
         }
     }
@@ -253,12 +284,13 @@ pub fn receive(move arrival: Arrival) needs { Site, std.sys.Clock, std.sys.Net, 
 }
 
 /// The next request, and whether the client wants no other. None when there is none, or it was refused.
-fn Line.next_ask(mut line: Line) -> Option<(Ask, bool)> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+fn Line.next_ask(mut line: Line) -> Option<(Ask, bool)> needs { Site, std.sys.Clock, std.sys.Net, std.sys.Poll } {
     let has_answered = false
     let parts = Parts { decoder: http.ChunkedDecoder.new(), body: std.bytes.Bytes.new() }
     line.most_heard = MOST_REQUEST
     defer { line.most_heard = MOST_HEARD }
     loop {
+        if parts.room.is_none() { if read_head(line.heard.view_of()) is .Some(head) { parts.room = .Some(Site.room(head)) } }
         match read_ask(line.heard.view_of(), has_answered, mut parts) {
             .Whole { ask, used, is_last } => {
                 line.use_up(used)
@@ -281,7 +313,7 @@ fn Line.next_ask(mut line: Line) -> Option<(Ask, bool)> needs { std.sys.Clock, s
         let until = now_ms() + (if is_idle { IDLE_MS } else { SILENT_MS })
         while line.heard.len() == before {
             match line.turn(until) {
-                .Went => { if line.owes() || line.heard.len() == before && now_ms() < until { continue } }
+                .Went | .Other => { if line.owes() || line.heard.len() == before && now_ms() < until { continue } }
                 .Late => {
                     if !is_idle {
                         push_answer(mut line.out, Answer.empty(408), false, true)

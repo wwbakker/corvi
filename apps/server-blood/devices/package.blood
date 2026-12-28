@@ -1,0 +1,11 @@
+/// Other devices that may use this server: how one is paired, what it proves itself with, and how that ends.
+Package {
+    name: "corvi_devices"
+    src: "src"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "corvi_base", source: .Path { path: "../base" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "corvi_settings", source: .Path { path: "../settings" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "corvi_web", source: .Path { path: "../web" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}

@@ -1,0 +1,86 @@
+namespace corvi_remotes
+
+/// An answer that comes in a few bytes at a time.
+fn heard(text: str, size: u64) -> Reply {
+    let reply = Reply {}
+    let bytes = std.bytes.of_str(text)
+    let at: u64 = 0
+    while at < bytes.len() {
+        let next = std.num.min(at + size, bytes.len())
+        reply.hear(bytes[at..next])
+        at = next
+    }
+    reply
+}
+
+fn body_of(reply: Reply) -> str { std.text.from_utf8_lossy(reply.body.view_of()) }
+
+test "an answer is the same however it is cut" {
+    for size in [1u64, 2, 7, 1000] {
+        let sized = heard("HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhelloand more", size)
+        assert sized.state == .Whole
+        assert body_of(sized) == "hello"
+        let in_parts = heard("HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n3\r\nhel\r\n2\r\nlo\r\n0\r\n\r\n", size)
+        assert in_parts.state == .Whole
+        assert body_of(in_parts) == "hello"
+        let after = heard("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 204 No Content\r\n\r\n", size)
+        assert after.state == .Whole
+        assert after.head.map({ move it => it.status }) == .Some(204)
+    }
+}
+
+test "an answer that breaks off is not whole" {
+    let sized = heard("HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhel", 1000)
+    sized.end()
+    assert sized.state == .Broken
+    let in_parts = heard("HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n3\r\nhel\r\n", 1000)
+    in_parts.end()
+    assert in_parts.state == .Broken
+    let open = heard("HTTP/1.1 200 OK\r\n\r\nhello", 1000)
+    assert open.state == .Open
+    open.end()
+    assert open.state == .Whole
+    assert heard("SSH-2.0-OpenSSH\r\n\r\n", 1000).state == .Broken
+}
+
+test "a head without an end is given up" {
+    let reply = Reply {}
+    let line = std.bytes.of_str("x: 0123456789012345678901234567890123456789012345678901234567890\r\n")
+    for _ in 0..2000 { reply.hear(line) }
+    assert reply.state == .Broken
+}
+
+test "a body in parts says how long each is" {
+    assert hex(0) == "0"
+    assert hex(15) == "f"
+    assert hex(16) == "10"
+    assert hex(65_536) == "10000"
+}
+
+test "what a browser says of this Corvi stays here" {
+    let ask = corvi_web.Ask {
+        method: "GET", path: "/", query: "", body: []
+        headers: [
+            ("Host", "here"), ("Cookie", "a=b"), ("Authorization", "Bearer mine"), ("Origin", "http://here"), ("Sec-Fetch-Site", "same-origin")
+            ("Connection", "keep-alive, X-Hop"), ("X-Hop", "1"), ("Accept", "text/html")
+        ]
+    }
+    assert passed_headers(ask) == [("accept", "text/html")]
+}
+
+test "only reads that wait for news may take long" {
+    for path in ["/api/orchestrator/await", "/api/changes/A/inbox/next", "/api/changes/A/subagents/await", "/api/changes/A/subagents/one/next"] { assert may_wait(path) }
+    for path in ["/api/changes", "/api/changes/A/inbox", "/api/changes/A/inbox/1/next", "/api/changes/A/scripts/next"] { assert !may_wait(path) }
+}
+
+fn at(url: str) -> Option<(bool, u16, str, str)> {
+    let target = target_of(corvi_settings.Remote { url: url.clone(), workspace: "", token: .None }) ?? return .None
+    .Some((target.is_safe, target.port, target.authority, target.base))
+}
+
+test "the address of another Corvi can have a port and a path" {
+    assert at("https://desk.example/") == .Some((true, 443, "desk.example", ""))
+    assert at("http://desk.example:4001/corvi/") == .Some((false, 4001, "desk.example:4001", "/corvi"))
+    assert at("ftp://desk.example") == .None
+    assert at("desk") == .None
+}

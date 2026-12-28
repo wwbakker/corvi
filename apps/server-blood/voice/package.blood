@@ -1,0 +1,10 @@
+/// Speech to text for a client that records it, such as a phone. `whisper-stream` (`../speech`) does the listening.
+Package {
+    name: "corvi_voice"
+    src: "src"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "corvi_base", source: .Path { path: "../base" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "corvi_web", source: .Path { path: "../web" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}

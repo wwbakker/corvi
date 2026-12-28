@@ -1,0 +1,10 @@
+/// Publishing the port for other devices with Tailscale: `https://<this computer>.<its network>.ts.net/` goes to it.
+/// Tailscale decides who can reach that. What it publishes for something else is never touched.
+Package {
+    name: "corvi_tailscale"
+    src: "src"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "corvi_base", source: .Path { path: "../base" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+    ]
+}

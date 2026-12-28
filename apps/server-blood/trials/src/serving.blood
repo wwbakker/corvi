@@ -60,7 +60,7 @@ layer Front: corvi_web.Site needs { Hall, std.sys.Clock, std.sys.Net, std.sys.Po
                     match visit.listen(corvi_web.now_ms() + 60_000) {
                         .Text { text } => visit.say(.Text { text })
                         .Bytes { bytes } => visit.say(.Bytes { bytes })
-                        .Late => {}
+                        .Late | .Other => {}
                         .Over => break
                     }
                 }

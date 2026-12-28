@@ -1,0 +1,41 @@
+/// For a thread that no client has: it waits for a connection of its own, for a time, and for others that wake it.
+namespace corvi_web
+
+pub linear struct Lookout { poller: std.sys.Poller, post: Postbox, watched: Option<Watched> = .None, events: Vec<std.sys.PollEvent> = [] }
+
+pub fn Lookout.open() -> Lookout needs { std.sys.Poll } fails { std.sys.IoError } {
+    let poller = std.sys.Poll.open()?
+    match move (try poller.waker(std.sys.Token { raw: NEWS })) {
+        .Ok(waker) => Lookout { poller: move poller, post: Postbox.new(.Some(move waker)) }
+        .Err(error) => {
+            let _ = try std.sys.Poll.close(mut poller)
+            fail error
+        }
+    }
+}
+
+/// With this others wake it, and close it when it should stop. Whoever asks for it releases it.
+pub fn Lookout.postbox(lookout: Lookout) -> Postbox { lookout.post.share() }
+
+pub fn Lookout.is_closed(lookout: Lookout) -> bool { lookout.post.is_closed() }
+
+/// Until `until`, until there may be something to read from `fd` or room to write to it, or until it is woken.
+pub fn Lookout.wait(mut lookout: Lookout, fd: Option<i32>, for_writing: bool, until: u64) needs { std.sys.Clock, std.sys.Poll } {
+    let next: Option<Watched> = if fd is .Some(fd) { .Some(Watched { fd, for_reading: true, for_writing }) } else { .None }
+    let can_watch = watch_other(mut lookout.poller, mut lookout.watched, next)
+    let now = now_ms()
+    if now >= until || lookout.is_closed() { return }
+    // Without what it should watch it looks again soon.
+    let wait = if can_watch { std.num.min(until - now, 3_600_000) } else { std.num.min(until - now, 100) }
+    let _ = try std.sys.Poll.wait(mut lookout.poller, mut lookout.events, .Some(wait * 1_000_000))
+}
+
+/// Lets go of the connection, which has to be done before that is closed.
+pub fn Lookout.unwatch(mut lookout: Lookout) needs { std.sys.Poll } { let _ = watch_other(mut lookout.poller, mut lookout.watched, .None) }
+
+pub fn Lookout.close(move lookout: Lookout) needs { std.sys.Poll } {
+    let Lookout { poller, post, .. } = move lookout
+    post.close()
+    Postbox.release(move post)
+    let _ = try std.sys.Poll.close(mut poller)
+}

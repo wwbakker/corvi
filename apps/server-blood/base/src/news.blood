@@ -12,6 +12,8 @@ struct Use { page: str, at: u64, has_left: bool }
 pub shareable service News {
     /// Tells everyone that something changed.
     fn announce(name: str);
+    /// The same, with what is to be known of it.
+    fn tell(name: str, data: str);
     /// Tells the windows and the phones that listen; they decide whether they show it.
     fn notify(notice: corvi_api.Notice);
     /// Everyone who follows the changes.
@@ -53,6 +55,8 @@ pub fn event_text(name: str, data: str) -> str { "event: $name\ndata: $data\n\n"
 pub layer Telling(room: Newsroom): News needs { std.sys.Clock } {
     fn announce(name: str) { let _ = room.everyone.tell(.Text { text: event_text(name, "") }) }
 
+    fn tell(name: str, data: str) { let _ = room.everyone.tell(.Text { text: event_text(name, data) }) }
+
     fn notify(notice: corvi_api.Notice) {
         let text = std.json.encode(notice)
         let _ = room.everyone.tell(.Text { text: event_text("notify", text) })
@@ -76,6 +80,8 @@ pub layer Telling(room: Newsroom): News needs { std.sys.Clock } {
                 if use.page == report.page { last = .Some(Use { page: use.page.clone(), at: if now >= use.at && now - use.at <= REPORT_MS { now } else { use.at }, has_left: true }) }
             }
         }
+        // What happens next has a later time than this, so that nobody takes it for seen.
+        if !report.using { std.sys.Clock.sleep(std.time.millis(1)) }
     }
 
     fn last_use() -> u64 { room.desk.with_mutex { mut last => if last is .Some(use) { use.at } else { 0 } } }

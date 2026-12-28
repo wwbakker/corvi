@@ -95,17 +95,37 @@ fn Door.reap(mut door: Door) {
     }
 }
 
-/// Ends every connection, and waits for their threads.
-pub fn Door.close(move door: Door) needs { std.sys.Net, std.sys.Poll } {
+/// Who came in through a door that is shut. Their connections end, which can take until what they asked is done.
+pub linear struct Leavers { priv guests: Vec<Guest> }
+
+pub fn Leavers.none() -> Leavers { Leavers { guests: [] } }
+
+/// Waits until all are gone.
+pub fn Leavers.wait(move leavers: Leavers) {
+    let Leavers { guests } = move leavers
+    Vec.drain_with<Guest>(move guests) { move guest => Guest.leave(move guest) }
+}
+
+/// Sees them out while the next door is open.
+pub fn Door.take(mut door: Door, move leavers: Leavers) {
+    let Leavers { guests } = move leavers
+    Vec.drain_with<Guest>(move guests) { move guest => door.guests.push(move guest) }
+}
+
+/// Lets nobody in any more and ends every connection, without waiting for that.
+pub fn Door.shut(move door: Door) -> Leavers needs { std.sys.Net, std.sys.Poll } {
     let Door { listener, poller, post, guests, entering, .. } = move door
     std.sys.Net.close_quiet(move listener)
     post.close()
     Postbox.release(move post)
     if move entering is .Some(unkept) { Postbox.release(move unkept) }
     for guest in guests { guest.post.close() }
-    Vec.drain_with<Guest>(move guests) { move guest => Guest.leave(move guest) }
     let _ = try std.sys.Poll.close(mut poller)
+    Leavers { guests: move guests }
 }
+
+/// Ends every connection, and waits for their threads.
+pub fn Door.close(move door: Door) needs { std.sys.Net, std.sys.Poll } { Leavers.wait(Door.shut(move door)) }
 
 /// For an arrival that no thread could be made for.
 pub fn Arrival.turn_away(move arrival: Arrival) needs { std.sys.Net } {

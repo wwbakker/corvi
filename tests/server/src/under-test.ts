@@ -27,9 +27,6 @@ export const cliCommand = program("CORVI_SUITE_CLI") ?? [
   resolve(repository, "apps/cli-and-mcp/bin/corvi"),
 ];
 
-/** The checkout that the server in TypeScript runs from, which it tells its clients. */
-export const serverDirectory = repository;
-
 /** What a server that is a program of its own needs beside it, and does not have where it was built: the terminal
  * host, and `corvi` for the terminals. Answers the variables that say where. */
 export const programsBeside = async (root: string): Promise<Record<string, string>> => {

@@ -1,0 +1,139 @@
+/// Following the events of another Corvi.
+namespace corvi_remotes
+
+/// What a Corvi tells of itself. The rest, such as what it hears from others, is not passed on.
+const PASSED_ON: [str; 11] = ["changes", "windows", "notify", "update", "power", "feedback", "projects", "questions", "browser", "browser-reads", "event-log"]
+const FIRST_REST_MS: u64 = 500
+const LONGEST_REST_MS: u64 = 30_000
+
+/// How long the other one may take, in milliseconds.
+@derive(Copy)
+struct Limits {
+    /// To answer.
+    answer: u64
+    /// To say something after that.
+    first: u64
+    /// Between two things it says. A Corvi says every few seconds that it is still there.
+    silence: u64
+}
+
+fn number_of(places: corvi_base.Places, name: str, usual: u64) -> u64 { std.num.parse_u64(places.set_variable(name) ?? "") ?? usual }
+
+fn limits(places: corvi_base.Places) -> Limits {
+    Limits {
+        answer: number_of(places, "CORVI_REMOTE_CONNECT_MS", 10_000), first: number_of(places, "CORVI_REMOTE_FIRST_SIGNAL_MS", 10_000)
+        silence: number_of(places, "CORVI_REMOTE_STALL_MS", 20_000)
+    }
+}
+
+/// Why following ended, and whether it went well before that.
+struct Ended { status: Status, was_there: bool }
+
+fn unavailable(kind: str, message: str) -> Status { .Unavailable { kind: kind.clone(), message: message.clone() } }
+
+fn Trouble.status(trouble: Trouble) -> Status {
+    match trouble {
+        .NotFound => unavailable("notFound", trouble.message())
+        .Refused => unavailable("refused", trouble.message())
+        .Unanswered => unavailable("unanswered", "the remote did not answer within the health check bound")
+        .Unreachable => unavailable("unreachable", trouble.message())
+    }
+}
+
+/// Why this answer is no stream of events; none when it is one.
+fn objection(head: http.ReplyHead) -> Option<Status> {
+    if is_redirect(head.status) { return .Some(unavailable("configuration", "the remote event stream redirected; configure the final address")) }
+    if head.status == 401 || head.status == 403 { return .Some(unavailable("authentication", "the remote refused this device token")) }
+    if head.status != 200 { return .Some(unavailable("unreachable", "the remote event stream answered ${head.status}")) }
+    for (name, value) in headers_of(head) { if name == "content-type" && value.lower().contains("text/event-stream") { return .None } }
+    .Some(unavailable("configuration", "the remote did not answer with an event stream"))
+}
+
+/// Follows the one with this number for as long as it is in the settings. It has a thread of its own.
+pub fn Neighbours.follow(all: Neighbours, number: u64)
+    needs { corvi_base.News, corvi_settings.Settings, corvi_tls.Curl, http.HostLookup, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Stdio } {
+    let lookout = match move (try corvi_web.Lookout.open()) {
+        .Ok(lookout) => move lookout
+        .Err(error) => return corvi_base.complain("could not follow another Corvi: ${corvi_base.io_failure(error)}")
+    }
+    defer corvi_web.Lookout.close(move lookout)
+    let (source, remote) = all.take(number, lookout.postbox()) ?? return
+    let rest = FIRST_REST_MS
+    let has_complained = false
+    while !lookout.is_closed() {
+        let _ = all.is_asked(number)
+        let ended = all.follow_once(number, remote, limits(corvi_settings.Settings.places()), mut lookout)
+        if lookout.is_closed() { return }
+        if ended.status is .Unavailable { message, .. } {
+            if !has_complained { corvi_base.complain("could not follow the events of \"$source\": $message; trying again") }
+            has_complained = true
+        }
+        all.set(number, ended.status)
+        rest = if ended.was_there { FIRST_REST_MS } else { std.num.min(rest * 2, LONGEST_REST_MS) }
+        let until = corvi_web.now_ms() + rest
+        while !lookout.is_closed() && !all.is_asked(number) && corvi_web.now_ms() < until { lookout.wait(.None, false, until) }
+    }
+}
+
+fn Neighbours.follow_once(all: Neighbours, number: u64, remote: corvi_settings.Remote, limits: Limits, mut lookout: corvi_web.Lookout) -> Ended
+    needs { corvi_base.News, corvi_tls.Curl, http.HostLookup, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let until = corvi_web.now_ms() + limits.answer
+    let target = target_of(remote) ?? return Ended { status: unavailable("configuration", "the remote workspace's url is not http or https"), was_there: false }
+    match move (try Exchange.start(target, "GET", "/api/events", [("accept", "text/event-stream")], [], limits.answer)) {
+        .Err(unreached) => Ended { status: unreached.trouble.status(), was_there: false }
+        .Ok(exchange) => {
+            let ended = all.hear_events(number, mut exchange, until, limits, mut lookout)
+            lookout.unwatch()
+            Exchange.close(move exchange)
+            ended
+        }
+    }
+}
+
+fn Neighbours.hear_events(all: Neighbours, number: u64, mut exchange: Exchange, until: u64, limits: Limits, mut lookout: corvi_web.Lookout) -> Ended
+    needs { corvi_base.News, corvi_tls.Curl, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let parser = http.SseParser.new()
+    let has_answered = false
+    let is_there = false
+    let until = until
+    while !lookout.is_closed() {
+        let has_moved = exchange.go_on()
+        if !has_answered && exchange.reply.head is .Some(head) {
+            if objection(head) is .Some(status) { return Ended { status, was_there: false } }
+            has_answered = true
+            until = corvi_web.now_ms() + limits.first
+        }
+        if exchange.reply.body.len() > 0 {
+            if !is_there { all.set(number, .Available) }
+            is_there = true
+            until = corvi_web.now_ms() + limits.silence
+            let heard = std.mem.replace(mut exchange.reply.body, std.bytes.Bytes.new())
+            if !all.pass_events(number, mut parser, heard) {
+                return Ended { status: unavailable("unreachable", "the remote event stream sent a frame larger than the bound"), was_there: true }
+            }
+        }
+        if exchange.reply.state != .Open {
+            let message = if has_answered { "the remote closed the event stream" } else { "the remote server could not be reached" }
+            return Ended { status: unavailable("unreachable", message), was_there: is_there }
+        }
+        if has_moved { continue }
+        if corvi_web.now_ms() >= until {
+            if !has_answered { return Ended { status: Trouble.Unanswered.status(), was_there: false } }
+            return Ended { status: unavailable("stalled", if is_there { "the remote stopped sending events" } else { "the remote sent nothing after answering" }), was_there: is_there }
+        }
+        lookout.wait(.Some(exchange.wire.fd()), exchange.outbox.count() > 0, until)
+    }
+    Ended { status: .Checking, was_there: is_there }
+}
+
+/// False when it says something that is too long.
+fn Neighbours.pass_events(all: Neighbours, number: u64, mut parser: http.SseParser, heard: std.bytes.Bytes) -> bool needs { corvi_base.News } {
+    let at: u64 = 0
+    loop {
+        match (try parser.step(heard.view_of(), mut at)) {
+            .Ok(.Some(event)) => { if PASSED_ON.any({ it => it == event.event }) { all.pass_on(number, event.event, event.data) } }
+            .Ok(.None) => return true
+            .Err(_) => return false
+        }
+    }
+}

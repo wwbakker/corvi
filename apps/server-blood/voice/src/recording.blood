@@ -1,0 +1,113 @@
+/// The program that listens to one recording, which ends with it. Neither the sound nor the words are kept or logged.
+namespace corvi_voice
+
+const LOOK_NS: u64 = 50_000_000
+const READ_NS: u64 = 1_000_000_000
+
+/// What the client says, for the program.
+pub enum Part { Sound { bytes: Vec<u8> }, Stop }
+
+/// `parts` closes when nobody waits for the text any more. `post` gets the text, and the end after the last of it.
+pub struct Recording { program: str, model: str, env: Vec<(str, str)>, parts: std.sync.Shared<std.sync.Channel<Part>>, post: corvi_web.Postbox }
+
+fn Recording.release(move recording: Recording) {
+    let Recording { parts, post, .. } = move recording
+    std.sync.Shared.release_with(move parts) { move all => std.sync.Channel.release(move all) }
+    corvi_web.Postbox.release(move post)
+}
+
+fn failure(message: str) -> str { corvi_base.object_of([("error", corvi_base.text_value(message))]).encode() }
+
+/// The last thing a program said was wrong.
+fn last_line(text: str) -> str {
+    let last = ""
+    for line in text.split("\n") { if !line.trim().is_empty() { last = line.trim().clone() } }
+    last
+}
+
+/// A line of the program for the client, and whether it is the last one.
+fn message_in(line: str) -> Option<(str, bool)> {
+    let value = std.json.Value.parse(line) ?? return .None
+    let text = corvi_base.text_field(value, "text") ?? return .None
+    let is_done = corvi_base.flag_field(value, "done") ?? return .None
+    .Some((corvi_base.object_of([("text", corvi_base.text_value(text)), ("done", corvi_base.flag_value(is_done))]).encode(), is_done))
+}
+
+fn Recording.tell(recording: Recording, text: str) { let _ = recording.post.send(.Text { text: text.clone() }) }
+
+/// Runs the program until it said its last word, or nobody waits for it any more.
+fn Recording.run(move recording: Recording) needs { std.sys.Process } {
+    let command = std.sys.command(recording.program)
+    command.args.push(recording.model.clone())
+    command.env = .Some(recording.env.map { it => "${it.0}=${it.1}" })
+    match move (try std.sys.spawn_io(command, std.sys.SpawnOptions.piped())) {
+        .Ok(child) => {
+            recording.listen(mut child)
+            std.sys.IoChild.abort(move child)
+        }
+        .Err(error) => recording.tell(failure("Voice could not start: ${error.kind.message()}"))
+    }
+    let _ = recording.post.send(.End)
+    recording.release()
+}
+
+fn Recording.listen(recording: Recording, mut child: std.sys.IoChild) needs { std.sys.Process } {
+    let unsent: Vec<u8> = []
+    let is_whole = false
+    let said = std.bytes.Bytes.new()
+    loop {
+        loop {
+            match (recording.parts.with { all => all.try_recv() }) {
+                .Ok(.Sound { bytes }) => unsent.push_bytes(bytes)
+                .Ok(.Stop) => { is_whole = true }
+                .Err(why) => {
+                    if why is .Closed { return }
+                    break
+                }
+            }
+        }
+        if !unsent.is_empty() {
+            match (try child.write_some(unsent)) {
+                .Ok(count) => { unsent = std.slice.to_vec(unsent.view_of()[count..unsent.len()]) }
+                // How the program ended says what is wrong.
+                .Err(error) => { if error.kind != .WouldBlock { unsent.clear() } }
+            }
+        }
+        if is_whole && unsent.is_empty() { child.close_stdin() }
+        match (try child.read_stdout_within(mut said, LOOK_NS)) {
+            .Ok(0) => {
+                recording.tell(failure(ending_of(mut child)))
+                return
+            }
+            .Ok(_) => { if recording.pass_on(mut said) { return } }
+            .Err(error) => {
+                if error.kind != .TimedOut {
+                    recording.tell(failure("Voice failed: ${error.kind.message()}"))
+                    return
+                }
+            }
+        }
+    }
+}
+
+/// Every whole line for the client. True after the last one.
+fn Recording.pass_on(recording: Recording, mut said: std.bytes.Bytes) -> bool {
+    loop {
+        let at = std.bytes.find_byte(said.view_of(), 0, said.len(), '\n')
+        if at >= said.len() { return false }
+        let line = std.text.from_utf8_lossy(said.view_of()[0..at])
+        said.consume(at + 1)
+        if message_in(line) is .Some((text, is_last)) {
+            recording.tell(text)
+            if is_last { return true }
+        }
+    }
+}
+
+/// Why it ended without a last word.
+fn ending_of(mut child: std.sys.IoChild) -> str {
+    let wrong = std.bytes.Bytes.new()
+    while ((try child.read_stderr_within(mut wrong, READ_NS)).ok() ?? 0) > 0 {}
+    let last = last_line(std.text.from_utf8_lossy(wrong.view_of()))
+    if last.is_empty() { "Voice stopped by itself." } else { "Voice failed: $last" }
+}

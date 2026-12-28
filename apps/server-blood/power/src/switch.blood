@@ -1,0 +1,113 @@
+/// The switch: when the computer is powered off.
+namespace corvi_power
+
+const COUNTDOWN_MS: u64 = 60_000
+/// How often it is looked at whether agents work.
+const LOOK_NS: u64 = 1_000_000_000
+
+@derive(Copy, Eq, Show)
+enum Phase {
+    Disarmed
+    /// Waits until no agent works.
+    Armed
+    /// None works. When none does until then, in milliseconds since 1970, the computer is powered off.
+    CountingDown { until: u64 }
+}
+
+@derive(Eq, Show)
+struct Stand {
+    phase: Phase = .Disarmed
+    /// Why the computer could not be powered off, until somebody arms or disarms it again.
+    error: str = ""
+    /// Which time it was armed or disarmed. What was found out for an earlier one does not count.
+    turn: u64 = 0
+}
+
+/// What the threads of the server share. It is gone when the server stops: nobody expects it to be armed after that.
+pub struct Switch {
+    stand: std.sync.Shared<std.sync.Mutex<Stand>>
+    /// Says that it was armed.
+    calls: std.sync.Shared<std.sync.Channel<u64>>
+}
+
+pub fn Switch.new() -> Switch { Switch { stand: std.sync.Shared.new_mutex(Stand {}), calls: std.sync.Shared.new(std.sync.Channel.unbounded<u64>()) } }
+
+pub fn Switch.share(switch: Switch) -> Switch { Switch { stand: switch.stand.share(), calls: switch.calls.share() } }
+
+pub fn Switch.release(move switch: Switch) {
+    let Switch { stand, calls } = move switch
+    std.sync.Shared.release_mutex(move stand)
+    std.sync.Shared.release_with(move calls) { move all => std.sync.Channel.release(move all) }
+}
+
+/// Nothing is powered off any more.
+pub fn Switch.close(switch: Switch) {
+    switch.stand.with_mutex { mut stand => stand = Stand { turn: stand.turn + 1 } }
+    switch.calls.with { all => all.close() }
+}
+
+fn Switch.at(switch: Switch) -> Stand { switch.stand.with_mutex { mut stand => stand.clone() } }
+
+fn Switch.turn_to(switch: Switch, phase: Phase) needs { corvi_base.News } {
+    let turn = switch.stand.with_mutex { mut stand =>
+        stand = Stand { phase, turn: stand.turn + 1 }
+        stand.turn
+    }
+    corvi_base.News.announce("power")
+    if phase == .Armed { switch.calls.with { all => { let _ = all.send(turn) } } }
+}
+
+/// Changes what was found out for this turn, unless somebody armed or disarmed it meanwhile. True when it did.
+fn Switch.change(switch: Switch, turn: u64, next: Stand) -> bool needs { corvi_base.News } {
+    let has_changed = switch.stand.with_mutex { mut stand =>
+        if stand.turn != turn || stand == next { return false }
+        stand = next.clone()
+        true
+    }
+    if has_changed { corvi_base.News.announce("power") }
+    has_changed
+}
+
+/// What comes after `phase`, by whether no agent works. None when it is time to power off.
+fn next_phase(phase: Phase, is_quiet: bool, now: u64, countdown: u64) -> Option<Phase> {
+    match phase {
+        .Disarmed => .Some(.Disarmed)
+        .Armed => .Some(if is_quiet { .CountingDown { until: now + countdown } } else { .Armed })
+        .CountingDown { until } => {
+            if !is_quiet { return .Some(.Armed) }
+            if now >= until { .None } else { .Some(phase) }
+        }
+    }
+}
+
+/// Waits until it is armed, and then for the agents, until the server stops. It has a thread of its own.
+pub fn Switch.attend(switch: Switch, countdown: u64) needs { Agents, corvi_base.Commands, corvi_base.News, std.sys.Clock } {
+    while (switch.calls.with { all => try all.recv() }) is .Ok(_) {
+        while switch.at().phase != .Disarmed {
+            switch.look(countdown)
+            if (switch.calls.with { all => all.recv_timeout(LOOK_NS) }) is .Err(.Closed) { return }
+        }
+    }
+}
+
+fn Switch.look(switch: Switch, countdown: u64) needs { Agents, corvi_base.Commands, corvi_base.News, std.sys.Clock } {
+    let stand = switch.at()
+    // Not to know what works is no reason to power off.
+    let agents = (try Agents.all()).ok() ?? return
+    let is_quiet = !agents.any({ it => it.is_working })
+    if next_phase(stand.phase, is_quiet, corvi_base.clock_ms(), countdown) is .Some(phase) {
+        switch.change(stand.turn, Stand { phase, error: stand.error, turn: stand.turn })
+        return
+    }
+    // It is disarmed first, so that it happens once.
+    if !switch.change(stand.turn, Stand { phase: .Disarmed, turn: stand.turn }) { return }
+    let ran = corvi_base.Commands.run(corvi_base.Order { words: power_off() })
+    if !ran.is_ok() { let _ = switch.change(stand.turn, Stand { error: "could not power this computer off: ${ran.complaint()}", turn: stand.turn }) }
+}
+
+fn power_off() -> Vec<str> {
+    if std.os.macos() { ["osascript", "-e", "tell application \"System Events\" to shut down"] } else { ["systemctl", "poweroff"] }
+}
+
+/// How long the countdown takes, in milliseconds.
+pub fn countdown(places: corvi_base.Places) -> u64 { std.num.parse_u64(places.set_variable("CORVI_POWER_COUNTDOWN_MS") ?? "") ?? COUNTDOWN_MS }

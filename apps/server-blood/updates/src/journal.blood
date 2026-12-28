@@ -1,0 +1,87 @@
+/// What an update did, step by step. It is kept in a file, so that one that was cut off is not taken for running, and
+/// can go on from where it stopped.
+namespace corvi_updates
+
+const WAITING: str = "waiting"
+const RUNNING: str = "running"
+const DONE: str = "done"
+const FAILED: str = "failed"
+
+@derive(std.Json, Eq, Show)
+struct Step { id: str, label: str, state: str, @std.Json(omit_empty) detail: str = "" }
+
+@derive(std.Json, Eq, Show)
+struct Journal {
+    @std.Json(rename: "startedAt") started_at: str
+    @std.Json(rename: "finishedAt", omit_empty) finished_at: str = ""
+    steps: Vec<Step>
+    /// Why it stopped before its end.
+    @std.Json(omit_empty) error: str = ""
+    /// The checkout that was chosen to install from; empty for an update.
+    @std.Json(omit_empty) worktree: str = ""
+    @std.Json(omit_empty) extensions: Option<bool> = .None
+}
+
+const ANDROID: str = "android"
+
+fn step(id: str, label: str) -> Step { Step { id: id.clone(), label: label.clone(), state: WAITING } }
+
+/// The steps from a checkout that is as it should be to an app that runs what is in it. What Corvi works without comes last.
+fn steps_of(is_update: bool, has_extensions: bool, has_android: bool) -> Vec<Step> {
+    let all: Vec<Step> = []
+    if is_update { all.push(step("pull", "pull the latest code")) }
+    all.push(step("install", "install dependencies"))
+    all.push(step("reinstall", "rebuild and reinstall the app"))
+    if has_extensions { all.push(step("extensions", "update agent extensions")) }
+    if has_android { all.push(step(ANDROID, "build the Android app")) }
+    all
+}
+
+/// Whether there is something left of it to do.
+fn Journal.is_unfinished(journal: Journal) -> bool { journal.finished_at.is_empty() || !journal.error.is_empty() }
+
+/// Takes over what an earlier run of the same did already.
+fn Journal.go_on_from(mut journal: Journal, before: Journal) {
+    for i in 0..journal.steps.len() {
+        if before.steps.any({ it => it.id == journal.steps[i].id && it.state == DONE }) { journal.steps[i].state = DONE }
+    }
+}
+
+/// None when there is none, or when it cannot be understood.
+fn read_journal(path: str) -> Option<Journal> needs { std.sys.Fs } {
+    let text = (corvi_base.read_if_there(path) ?? .None) ?? return .None
+    (try std.json.decode<Journal>(text)).ok()
+}
+
+fn write_journal(path: str, journal: Journal) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if (try std.path.parent(path)) is .Ok(folder) { std.sys.Fs.make_dir_all(folder)? }
+    corvi_base.write_private(path, "${corvi_base.pretty(std.json.Value.parse(std.json.encode(journal)) ?? .Null)}\n")?
+}
+
+/// Ends what ran when the server stopped: it does not run any more. To be done before anybody can start another.
+pub fn App.close_interrupted(app: App) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    if !app.is_installed { return }
+    let journal = read_journal(app.journal) ?? return
+    if !journal.finished_at.is_empty() { return }
+    journal.error = "the update was interrupted"
+    for i in 0..journal.steps.len() {
+        if journal.steps[i].state != RUNNING { continue }
+        journal.steps[i].state = FAILED
+        journal.steps[i].detail = journal.error.clone()
+    }
+    journal.finished_at = corvi_base.now_text()
+    note(app.journal, journal)
+}
+
+/// Writes how far it got. The work itself does not stop when that fails.
+fn note(path: str, journal: Journal) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    if (try write_journal(path, journal)) is .Err(error) { corvi_base.complain("could not write how the update goes: ${corvi_base.io_failure(error)}") }
+}
+
+/// In milliseconds since 1970; 0 for what is no time.
+fn moment_of(text: str) -> u64 {
+    match (try std.time.parse_rfc3339(text)) {
+        .Ok(it) => if it.ns > 0 { (it.ns / 1_000_000).to_u64() } else { 0 }
+        .Err(_) => 0
+    }
+}

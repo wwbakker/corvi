@@ -32,6 +32,7 @@ pub fn show_terminal(mut visit: corvi_web.Visit, place: Place) -> corvi_web.Repl
                 Terminals.resize(session, std.num.clamp(cols, 1, LARGEST_SIDE), std.num.clamp(rows, 1, LARGEST_SIDE))
             }
             .Late => {}
+            .Other => {}
             .Over => break
         }
     }

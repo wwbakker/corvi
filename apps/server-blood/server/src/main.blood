@@ -11,7 +11,8 @@ const GRACE_MS: u64 = 5_000
 
 /// What the server needs of the computer.
 bundle Machine = {
-    corvi_calls.Calls, corvi_terminals.Socket, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Threads
+    corvi_calls.Calls, corvi_terminals.Socket, corvi_tls.Curl, http.HostLookup, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio,
+    std.sys.Threads, std.tasks.Tasks
 }
 
 /// What all threads of the server share.
@@ -26,14 +27,21 @@ struct Shop {
     /// What others said a moment ago.
     memory: corvi_calls.Memory
     office: corvi_terminals.Office
+    doorkeeper: corvi_devices.Doorkeeper
+    outside: Outside
+    booth: corvi_voice.Booth
+    neighbours: corvi_remotes.Neighbours
+    switch: corvi_power.Switch
+    workshop: corvi_updates.Workshop
     table: std.sync.Shared<std.sync.Mutex<Vec<corvi_web.Path>>>
 }
 
-fn Shop.open(places: corvi_base.Places) -> Shop needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+fn Shop.open(places: corvi_base.Places) -> Shop needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
     Shop {
         keeper: corvi_settings.Keeper.open(places), room: corvi_base.Newsroom.new(), writing: std.sync.Shared.new_mutex(0)
         runner: corvi_base.Runner.new(places), books: corvi_changes.Books.new(), drawer: corvi_projects.Drawer.new(), basket: Basket.new(), memory: corvi_calls.Memory.new()
-        office: corvi_terminals.Office.open(places)
+        office: corvi_terminals.Office.open(places), doorkeeper: corvi_devices.Doorkeeper.new(), outside: Outside.new(), booth: corvi_voice.Booth.new()
+        neighbours: corvi_remotes.Neighbours.new(), switch: corvi_power.Switch.new(), workshop: corvi_updates.Workshop.new(corvi_updates.app_of(places))
         table: std.sync.Shared.new_mutex(paths())
     }
 }
@@ -41,12 +49,14 @@ fn Shop.open(places: corvi_base.Places) -> Shop needs { std.sys.Clock, std.sys.F
 fn Shop.share(shop: Shop) -> Shop {
     Shop {
         keeper: shop.keeper.share(), room: shop.room.share(), writing: shop.writing.share(), runner: shop.runner.share(), books: shop.books.share()
-        drawer: shop.drawer.share(), basket: shop.basket.share(), memory: shop.memory.share(), office: shop.office.share(), table: shop.table.share()
+        drawer: shop.drawer.share(), basket: shop.basket.share(), memory: shop.memory.share(), office: shop.office.share()
+        doorkeeper: shop.doorkeeper.share(), outside: shop.outside.share(), booth: shop.booth.share()
+        neighbours: shop.neighbours.share(), switch: shop.switch.share(), workshop: shop.workshop.share(), table: shop.table.share()
     }
 }
 
 fn Shop.release(move shop: Shop) needs { std.sys.Net, std.sys.Poll } {
-    let Shop { keeper, room, writing, runner, books, drawer, basket, memory, office, table } = move shop
+    let Shop { keeper, room, writing, runner, books, drawer, basket, memory, office, doorkeeper, outside, booth, neighbours, switch, workshop, table } = move shop
     corvi_settings.Keeper.release(move keeper)
     corvi_base.Newsroom.release(move room)
     std.sync.Shared.release_mutex(move writing)
@@ -56,61 +66,103 @@ fn Shop.release(move shop: Shop) needs { std.sys.Net, std.sys.Poll } {
     Basket.release(move basket)
     corvi_calls.Memory.release(move memory)
     corvi_terminals.Office.release(move office)
+    corvi_devices.Doorkeeper.release(move doorkeeper)
+    Outside.release(move outside)
+    corvi_voice.Booth.release(move booth)
+    corvi_remotes.Neighbours.release(move neighbours)
+    corvi_power.Switch.release(move switch)
+    corvi_updates.Workshop.release(move workshop)
     std.sync.Shared.release_mutex(move table)
 }
 
-linear struct Guest { arrival: corvi_web.Arrival, shop: Shop }
+linear struct Guest { arrival: corvi_web.Arrival, shop: Shop, is_outside: bool }
 
 /// A connection, on its own thread.
-fn attend(move guest: Guest)
-    needs { Machine } {
-    let Guest { arrival, shop } = move guest
+fn attend(move guest: Guest) needs { Machine } {
+    let Guest { arrival, shop, is_outside } = move guest
     provide {
         corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner)
         corvi_changes.OnDisk(shop.books), corvi_calls.Remembered(shop.memory), corvi_trackers.Linked, Sent(shop.basket), Finding(shop.basket), NoHarnesses
-        corvi_terminals.InOffice(shop.office), InTerminals, InWindows, corvi_projects.Known, corvi_projects.Watching(shop.drawer), Front(shop.table)
+        corvi_terminals.InOffice(shop.office), InTerminals, InWindows
+        corvi_projects.Known, corvi_projects.Watching(shop.drawer)
+        corvi_devices.AtTheDoor(shop.doorkeeper), Second(shop.outside), corvi_voice.InBooth(shop.booth, shop.keeper.places)
+        corvi_remotes.Nearby(shop.neighbours), AtWork, corvi_power.AtHand(shop.switch), corvi_updates.InWorkshop(shop.workshop), Front(shop.table)
     } {
-        corvi_web.receive(move arrival)
+        if is_outside { provide { Paired } { corvi_web.receive(move arrival) } } else { provide { Inside } { corvi_web.receive(move arrival) } }
     }
     Shop.release(move shop)
 }
 
-linear struct Porter { door: corvi_web.Door, shop: Shop }
-
-/// Lets everyone in until the door closes, and then sees them out.
-fn Porter.work(move porter: Porter)
-    needs { Machine } {
-    let Porter { door, shop } = move porter
+/// Lets everyone in until the door closes.
+fn let_in(mut door: corvi_web.Door, shop: Shop, is_outside: bool) needs { Machine } {
     while move door.next() is .Some(arrival) {
-        match move std.sys.Thread.spawn(Guest { arrival: move arrival, shop: shop.share() }, { move guest => attend(move guest) }) {
+        match move std.sys.Thread.spawn(Guest { arrival: move arrival, shop: shop.share(), is_outside }, { move guest => attend(move guest) }) {
             .Ok(thread) => door.keep(move thread)
             .Err(refused) => {
                 let std.sys.Thread.SpawnError { arg, .. } = move refused
-                let Guest { arrival, shop } = move arg
+                let Guest { arrival, shop, .. } = move arg
                 arrival.turn_away()
                 Shop.release(move shop)
             }
         }
     }
+}
+
+linear struct Porter { door: corvi_web.Door, shop: Shop }
+
+/// Attends to the port for this computer, and sees everyone out at the end.
+fn Porter.work(move porter: Porter) needs { Machine } {
+    let Porter { door, shop } = move porter
+    let_in(mut door, shop, false)
     corvi_web.Door.close(move door)
     Shop.release(move shop)
 }
 
-linear struct Helper { shop: Shop, is_follower: bool }
+/// What has a thread of its own for as long as the server runs. Several do errands at the same time.
+@derive(Copy)
+enum Duty { Errands, Terminals, SecondPort, Speech, Power, Neighbours, Updates }
 
-fn Helper.work(move helper: Helper) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.sys.Threads } {
-    let Helper { shop, is_follower } = move helper
-    if is_follower {
-        shop.office.follow()
-        Shop.release(move shop)
-    } else {
-        run_errands(move shop)
+linear struct Helper { duty: Duty, shop: Shop }
+
+fn Helper.work(move helper: Helper) needs { Machine } {
+    let Helper { duty, shop } = move helper
+    match duty {
+        .Errands => run_errands(shop)
+        .Terminals => shop.office.follow()
+        .SecondPort => attend_outside(shop)
+        .Speech => shop.booth.attend()
+        .Power => attend_switch(shop)
+        .Neighbours => attend_neighbours(shop)
+        .Updates => attend_updates(shop)
+    }
+    Shop.release(move shop)
+}
+
+/// Gives it a thread. When there is none, nobody should wait for what it would do.
+fn hire(duty: Duty, shop: Shop) -> Option<std.sys.Thread<()>> needs { Machine } {
+    match move std.sys.Thread.spawn(Helper { duty, shop: shop.share() }, { move helper => helper.work() }) {
+        .Ok(thread) => .Some(move thread)
+        .Err(refused) => {
+            let std.sys.Thread.SpawnError { arg, .. } = move refused
+            let Helper { shop, .. } = move arg
+            match duty {
+                .Errands => {}
+                .Terminals => shop.office.close()
+                .SecondPort => shop.outside.close()
+                .Speech => shop.booth.close()
+                .Power => shop.switch.close()
+                .Neighbours => shop.neighbours.close()
+                .Updates => shop.workshop.close()
+            }
+            Shop.release(move shop)
+            .None
+        }
     }
 }
 
 /// `corvi_server`: everything about it is in its environment. It says `corvi on <address>` once it answers.
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.sys.Threads.Live, corvi_tls.Curl, http.DnsLookup, corvi_calls.Outside, std.os.Libc, corvi_terminals.UnixSocket } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks, corvi_tls.Curl, http.DnsLookup, corvi_calls.Outside, std.os.Libc, corvi_terminals.UnixSocket } {
         std.sys.Process.ignore_sigpipe()
         match (try run()) {
             .Ok(status) => status
@@ -137,7 +189,10 @@ fn run() -> u8
     let port = port_of(places)?
     let shop = Shop.open(places)
     defer Shop.release(move shop)
-    provide { corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing) } {
+    provide {
+        corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner)
+        corvi_devices.AtTheDoor(shop.doorkeeper), Second(shop.outside), corvi_remotes.Nearby(shop.neighbours)
+    } {
         // What an earlier version left is converted before anything reads it.
         let reports = corvi_migrations.migrate()
         warn_of_extensions()
@@ -158,21 +213,21 @@ fn run() -> u8
             }
         }
         let helpers: Vec<std.sys.Thread<()>> = []
-        for i in 0..RUNNERS + 1 {
-            let is_follower = i == RUNNERS
-            match move std.sys.Thread.spawn(Helper { shop: shop.share(), is_follower }, { move helper => helper.work() }) {
-                .Ok(helper) => helpers.push(move helper)
-                .Err(refused) => {
-                    let std.sys.Thread.SpawnError { arg, .. } = move refused
-                    let Helper { shop, .. } = move arg
-                    Shop.release(move shop)
-                }
-            }
+        for duty in [Duty.Errands, .Errands, .Errands, .Terminals, .SecondPort, .Speech, .Power] {
+            if move hire(duty, shop) is .Some(helper) { helpers.push(move helper) }
         }
+        shop.workshop.app.close_interrupted()
+        // These can take long to see that the server stops, and have nothing to finish.
+        let patient: Vec<std.sys.Thread<()>> = []
+        for duty in [Duty.Neighbours, .Updates] {
+            if move hire(duty, shop) is .Some(helper) { patient.push(move helper) }
+        }
+        SecondPort.apply(true)
+        corvi_remotes.Remotes.apply()
         sweep_records(places)
-        write_record(places, port)
+        write_record(places, port, SecondPort.status().url())
         corvi_base.say("corvi on http://127.0.0.1:$port/")
-        provide { corvi_base.Running(shop.runner), corvi_changes.OnDisk(shop.books), NoHarnesses } {
+        provide { corvi_changes.OnDisk(shop.books), NoHarnesses } {
             shop.office.log_ended(is_new_log)
             tend(places, signals, shop)
         }
@@ -180,6 +235,11 @@ fn run() -> u8
         bell.close()
         shop.basket.close()
         shop.office.close()
+        shop.outside.close()
+        shop.booth.close()
+        shop.switch.close()
+        shop.neighbours.close()
+        shop.workshop.close()
         let until = corvi_web.now_ms() + GRACE_MS
         while !(thread.is_finished() && are_finished(helpers)) && corvi_web.now_ms() < until { std.sys.Clock.sleep(std.time.millis(2)) }
         if !thread.is_finished() || !are_finished(helpers) {
@@ -190,8 +250,20 @@ fn run() -> u8
         std.sys.Thread.join(move thread)
         std.Vec.drain_with(move helpers) { move helper => std.sys.Thread.join(move helper) }
         shop.office.save_last()
+        let_go(move patient)
     }
     0
+}
+
+/// One can still try to reach another Corvi that does not answer. Another can install the app, which is what stops this
+/// server then: that goes on without it.
+fn let_go(move patient: Vec<std.sys.Thread<()>>) needs { std.sys.Clock, std.sys.Process } {
+    let until = corvi_web.now_ms() + 250
+    while !are_finished(patient) {
+        if corvi_web.now_ms() >= until { std.sys.Process.exit(0) }
+        std.sys.Clock.sleep(std.time.millis(2))
+    }
+    std.Vec.drain_with(move patient) { move helper => std.sys.Thread.join(move helper) }
 }
 
 fn are_finished(threads: [std.sys.Thread<()>]) -> bool {
@@ -201,7 +273,7 @@ fn are_finished(threads: [std.sys.Thread<()>]) -> bool {
 
 /// What is done now and then, until a signal ends the server.
 fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher, shop: Shop)
-    needs { Machine, corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, std.sys.Signals } {
+    needs { Machine, corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_devices.Devices, corvi_event_log.EventLog, corvi_remotes.Remotes, corvi_settings.Settings, SecondPort, corvi_terminals.Outfitter, std.sys.Signals } {
     let forget_at: u64 = 0
     let projects_at: u64 = 0
     let seen = ""
@@ -218,7 +290,12 @@ fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher, shop: Shop)
             shop.basket.add(.LookAtProjects)
         }
         match (try std.sys.Signals.wait(signals, .Some(LOOK_NS))) {
-            .Ok(.None) => corvi_settings.Settings.look()
+            .Ok(.None) => {
+                corvi_settings.Settings.look()
+                corvi_devices.Devices.look()
+                SecondPort.apply(false)
+                corvi_remotes.Remotes.apply()
+            }
             _ => return
         }
         shop.office.log_ended(false)

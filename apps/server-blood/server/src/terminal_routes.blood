@@ -153,3 +153,30 @@ layer InTerminals: corvi_changes.Sessions needs { corvi_terminals.Terminals } {
     fn let_go(folder: str) -> Vec<str> fails { corvi_base.Refusal } { [] }
     fn forget(change: corvi_changes.Change) {}
 }
+
+/// Which agents work here, for powering this computer off.
+layer AtWork: corvi_power.Agents needs { corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals } {
+    fn all() -> Vec<corvi_power.Agent> fails { corvi_base.Refusal } {
+        let is_settling = corvi_terminals.Terminals.is_settling()
+        let agents: Vec<corvi_power.Agent> = []
+        let owners: Vec<str> = []
+        for (key, windows) in corvi_terminals.Terminals.everything(places_of_changes())? {
+            owners.push(key.clone())
+            for window in windows {
+                let is_working = window.working || is_settling && window.silent == .Some(true)
+                if !window.agent && !is_working { continue }
+                match corvi_terminals.owner_of(key) {
+                    .Change { .. } => agents.push(corvi_power.Agent { label: window.label.clone(), is_working })
+                    // The standing agent waits most of the time, and what it started is a change's.
+                    .Project { id, .. } => { if window.standing.is_empty() { agents.push(corvi_power.Agent { label: "$id: ${window.label}", is_working }) } }
+                }
+            }
+        }
+        // The record of its change cannot be read now, so nobody knows what works in there.
+        for session in corvi_terminals.Terminals.sessions()? {
+            let key = session.owner_key()
+            if session.is_alive() && !key.is_empty() && corvi_terminals.owner_of(key) is .Change { .. } && !owners.any({ it => it == key }) { fail corvi_base.broken("a terminal runs in $key, which cannot be read") }
+        }
+        agents
+    }
+}

@@ -20,6 +20,12 @@ of an installed Corvi runs from here but `speech`.
   and `Terminals` the service that the rest uses. Their locks are taken in the order board, lead, wall.
 - `calls/` (`corvi_calls`): requests to other computers (`Calls`), and what others answered a moment ago (`Answers`):
   one question of several askers is asked once, and a failure keeps the last good answer.
+- `devices/`: pairing, and who a token belongs to. `tailscale/`: publishing the port for those devices. `server/src/outside.blood`
+  opens and closes that port as the settings say.
+- `remotes/`: other Corvis: what a client asks of one through this one (`relay`, and `bridge` for WebSockets), and whether
+  each can be reached, by following its events (`following`).
+- `power/`: powering off once no agent works. `updates/`: the installed app that renews itself, and the Android app;
+  `app.blood` has all of their paths and commands. `voice/`: speech for clients, by the program of `speech/`.
 - `../api` (`corvi_api`): the shapes that the server and its clients share.
 - `trials/`: proofs of what the server will stand on, each a program or a test: `fields` (a value deep in YAML changed, all else as written), `remote` (TLS by libcurl) and `serving` (requests, events and WebSockets of many at once).
   A trial goes when the server has the same in use and under test.
@@ -27,7 +33,7 @@ of an installed Corvi runs from here but `speech`.
   (`Connection`); over it goes Blood's own HTTP (`Live`, with `http.HttpStream.open_tls`) or `http.WsClient`.
 - `web/` (`corvi_web`): HTTP and WebSockets, knowing nothing of Corvi. A `Door` gives each connection a thread
   (`receive`), so what answers may wait; a `Postbox` is how another thread sends to a connection or ends it.
-- `speech/`: `whisper-stream`, which `bun run voice:setup` builds (`src/speech.ts`) and `apps/server/src/voice` starts.
+- `speech/`: `whisper-stream`, which `bun run voice:setup` builds (`src/speech.ts`) and `voice/` starts.
   `dictation.blood` is all of it that needs no whisper.cpp.
 
 The Blood workspace is `apps/workspace.blood`, with the window's packages: only packages of one workspace share code.
@@ -41,8 +47,10 @@ The Blood workspace is `apps/workspace.blood`, with the window's packages: only 
   `Shop` and provided on the thread of each connection (`attend`).
 - A file with things this Corvi does not know is read and written as `std.json.Value`, so that it keeps them.
 - The local port answers to this computer's own names only, and nothing of another website (`is_same_site`).
-- A thread that provides layers with state, as that of a request does, cannot start others. What needs a thread is
-  handed to one that `main` started, as `Wall.hire` is.
+- The port for paired devices answers only pairing to who has no token of a device that was not revoked, and believes
+  no header about who asks. A revoked device loses its open connections at once.
+- A thread that answers a request cannot start another one. What has to go on after the answer is handed to a helper
+  that has a thread from the start (`Duty` in `main.blood`).
 - The terminal host outlives the server and is never replaced while it lives: every terminal would end. A host that
   cannot be reached is an error, not an empty list, or the windows' names and order would be lost.
 - A layer over C (`corvi_tls.Live`) is provided in `main`; the rest asks for the service.

@@ -3,6 +3,7 @@ namespace corvi_web
 
 const CLIENT: u64 = 1
 const NEWS: u64 = 2
+const OTHER: u64 = 3
 const READ_AT_ONCE: u64 = 65_536
 /// What waits to be sent, before a client that reads too slowly is let go.
 const MOST_WAITING: u64 = 16_777_216
@@ -69,6 +70,9 @@ pub fn Postbox.send(p: Postbox, move message: Message) -> bool {
     }
 }
 
+/// Wakes the thread that waits, and leaves nothing for it.
+pub fn Postbox.wake(p: Postbox) { p.box.with_mutex { mut box => if box.waker is .Some(waker) { waker.wake() } } }
+
 /// Ends the connection, whatever its thread waits for.
 pub fn Postbox.close(p: Postbox) {
     p.box.with_mutex { mut box =>
@@ -82,9 +86,13 @@ pub fn Postbox.waiting(p: Postbox) -> u64 { p.box.with_mutex { mut box => box.si
 
 pub fn Postbox.is_closed(p: Postbox) -> bool { p.box.with_mutex { mut box => box.is_closed } }
 
-/// Why a wait ended.
+/// Why a wait ended. `Other` when something can be done with the other connection that is watched.
 @derive(Copy, Eq, Show)
-enum Turn { Went, Late, Over }
+enum Turn { Went, Other, Late, Over }
+
+/// Another connection that is watched besides the client's.
+@derive(Copy, Eq, Show)
+struct Watched { fd: i32, for_reading: bool, for_writing: bool }
 
 /// A connection, which belongs to the thread that answers it.
 linear struct Line {
@@ -105,6 +113,7 @@ linear struct Line {
     /// What the poller looks for.
     asks_to_read: bool = true
     asks_to_write: bool = false
+    other: Option<Watched> = .None
     /// When it last took something, or had nothing to take.
     took_at: u64 = 0
     events: Vec<std.sys.PollEvent> = []
@@ -150,6 +159,7 @@ fn Line.open(move arrival: Arrival) -> Option<Line> needs { std.sys.Clock, std.s
 /// Closes it, after what still waits is sent if the client takes it soon.
 fn Line.close(move line: Line) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
     let until = now_ms() + 2_000
+    line.watch(.None)
     while line.owes() && !line.is_over && line.turn(until) == .Went {}
     let Line { fd, poller, post, .. } = move line
     post.close()
@@ -198,7 +208,9 @@ fn Line.turn(mut line: Line, until: u64) -> Turn needs { std.sys.Clock, std.sys.
         return .Over
     }
     let went = events.len() > 0
+    let is_other = false
     for event in events {
+        if event.token.raw == OTHER { is_other = true }
         if event.token.raw == CLIENT {
             if event.writable { line.push() }
             if can_hear {
@@ -208,8 +220,30 @@ fn Line.turn(mut line: Line, until: u64) -> Turn needs { std.sys.Clock, std.sys.
     }
     line.events = events
     if line.has_ended() { return .Over }
+    if is_other { return .Other }
     if !went && now_ms() >= until { return .Late }
     .Went
+}
+
+/// Watches another connection too, or no longer, for as long as nothing else is said.
+fn Line.watch(mut line: Line, other: Option<Watched>) needs { std.sys.Poll } {
+    if !watch_other(mut line.poller, mut line.other, other) { line.is_over = true }
+}
+
+/// Has the poller tell of `next` in place of `now`. False when that cannot be done.
+fn watch_other(mut poller: std.sys.Poller, mut now: Option<Watched>, next: Option<Watched>) -> bool needs { std.sys.Poll } {
+    if now == next { return true }
+    let before: Option<i32> = if now is .Some(it) { .Some(it.fd) } else { .None }
+    let after: Option<i32> = if next is .Some(it) { .Some(it.fd) } else { .None }
+    now = next
+    if before is .Some(fd) { if after != before { let _ = try std.sys.Poll.deregister(mut poller, fd) } }
+    let .Some(it) = next else { return true }
+    let interest = std.sys.Interest.empty()
+    if it.for_reading { interest = interest.with(.Readable) }
+    if it.for_writing { interest = interest.with(.Writable) }
+    let token = std.sys.Token { raw: OTHER }
+    let done = if after == before { try std.sys.Poll.modify(mut poller, it.fd, token, interest) } else { try std.sys.Poll.register(mut poller, it.fd, token, interest) }
+    done is .Ok(_)
 }
 
 fn Line.hear(mut line: Line) needs { std.sys.Net } {
@@ -252,9 +286,10 @@ fn Line.push(mut line: Line) needs { std.sys.Clock, std.sys.Net } {
     }
 }
 
-/// Everything to the client before going on, or false when it is gone.
+/// Everything to the client before going on, or false when it is gone. Nothing else is watched meanwhile.
 fn Line.flush(mut line: Line) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
     line.push()
+    if line.owes() { line.watch(.None) }
     while line.owes() && line.turn(now_ms() + STUCK_MS) != .Over {}
     !line.owes() && !line.is_over
 }

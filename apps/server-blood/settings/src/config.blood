@@ -24,8 +24,8 @@ pub struct Device {
     name: str
     @std.Json(rename: "tokenHash") token_hash: str
     @std.Json(rename: "createdAt") created_at: str
-    @std.Json(rename: "lastSeenAt") last_seen_at: Option<str> = .None
-    @std.Json(rename: "revokedAt") revoked_at: Option<str> = .None
+    @std.Json(rename: "lastSeenAt", omit_empty) last_seen_at: Option<str> = .None
+    @std.Json(rename: "revokedAt", omit_empty) revoked_at: Option<str> = .None
 }
 
 /// The second port, for devices that are paired.

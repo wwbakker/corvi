@@ -1,6 +1,9 @@
 /// The terminals of everyone: opening, arranging, looking into and closing them.
 namespace corvi_terminals
 
+/// After a start, agents that work have not all said so again.
+const SETTLING_MS: u64 = 60_000
+
 /// What is shared by all threads of the server.
 pub struct Office {
     places: corvi_base.Places
@@ -8,15 +11,16 @@ pub struct Office {
     wall: Wall
     /// Held for as long as something is done to windows. Always taken before the locks of `lead` and `wall`.
     board: std.sync.Shared<std.sync.Mutex<Board>>
+    started_at: u64
 }
 
-pub fn Office.open(places: corvi_base.Places) -> Office needs { std.sys.Fs, std.sys.Process } {
+pub fn Office.open(places: corvi_base.Places) -> Office needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let text = (corvi_base.read_if_there("${places.state}/$BOARD_FILE") ?? .None) ?? ""
-    Office { places: places.clone(), lead: Lead.new(places), wall: Wall.new(places), board: std.sync.Shared.new_mutex(board_in(text)) }
+    Office { places: places.clone(), lead: Lead.new(places), wall: Wall.new(places), board: std.sync.Shared.new_mutex(board_in(text)), started_at: corvi_web.now_ms() }
 }
 
 pub fn Office.share(office: Office) -> Office {
-    Office { places: office.places.clone(), lead: office.lead.share(), wall: office.wall.share(), board: office.board.share() }
+    Office { places: office.places.clone(), lead: office.lead.share(), wall: office.wall.share(), board: office.board.share(), started_at: office.started_at }
 }
 
 pub fn Office.release(move office: Office) needs { std.sys.Net, std.sys.Poll } {

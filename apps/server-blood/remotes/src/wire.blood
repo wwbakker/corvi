@@ -1,0 +1,154 @@
+/// A connection to another Corvi, with or without TLS, that never waits once it is made.
+namespace corvi_remotes
+
+/// Where another Corvi is, and what this one proves itself with there.
+@derive(Eq, Show)
+struct Target {
+    is_safe: bool
+    host: str
+    port: u16
+    /// The host and the port as its address has them.
+    authority: str
+    /// The path in front of all of its own, without a slash at the end.
+    base: str
+    token: str
+}
+
+/// None when that is no address of a website.
+fn target_of(remote: corvi_settings.Remote) -> Option<Target> {
+    let url = (try std.url.parse(remote.url)).ok() ?? return .None
+    if url.scheme != "http" && url.scheme != "https" || url.host.is_empty() { return .None }
+    let is_safe = url.scheme == "https"
+    let base = url.path.clone()
+    while base.ends_with("/") { base = base[0..base.len() - 1].clone() }
+    .Some(Target {
+        is_safe, host: url.host.clone(), port: url.port ?? (if is_safe { 443 } else { 80 })
+        authority: if url.port is .Some(port) { "${url.host}:$port" } else { url.host.clone() }
+        base, token: if remote.token is .Some(token) { token.clone() } else { "" }
+    })
+}
+
+/// Why there is no connection.
+@derive(Copy, Eq, Show)
+enum Trouble { NotFound, Refused, Unanswered, Unreachable }
+
+/// What people read of it, who only see the other Corvi through this one.
+fn Trouble.message(trouble: Trouble) -> str {
+    match trouble {
+        .NotFound => "the remote's address did not resolve"
+        .Refused => "the remote refused the connection; nothing is serving at its address"
+        .Unanswered => "the remote did not answer in time"
+        .Unreachable => "the remote server could not be reached"
+    }
+}
+
+struct Unreached { trouble: Trouble }
+
+enum Wire { Plain { fd: std.os.Fd }, Safe { connection: corvi_tls.Connection } }
+
+/// Connects within `patience` milliseconds. It waits that long at most, but for a name that is slow to look up.
+fn Wire.open(target: Target, patience: u64) -> Wire needs { corvi_tls.Curl, http.HostLookup, std.sys.Clock, std.sys.Net } fails { Unreached } {
+    let until = corvi_web.now_ms() + patience
+    let addresses = (try http.HostLookup.resolve(target.host)).ok() ?? []
+    if addresses.is_empty() { fail Unreached { trouble: .NotFound } }
+    if !target.is_safe { return .Plain { fd: dial(addresses, target.port, until)? } }
+    match move (try corvi_tls.Connection.open(target.host, target.port, "", left(until))) {
+        .Ok(connection) => .Safe { connection: move connection }
+        .Err(.Request { kind: .Timeout { .. }, .. }) => fail Unreached { trouble: .Unanswered }
+        // It does not say whether nothing is there, which connecting once more does.
+        .Err(.Request { kind: .Connect { .. }, .. }) => {
+            std.sys.Net.close_quiet(dial(addresses, target.port, until)?)
+            fail Unreached { trouble: .Unreachable }
+        }
+        .Err(_) => fail Unreached { trouble: .Unreachable }
+    }
+}
+
+fn left(until: u64) -> u64 needs { std.sys.Clock } {
+    let now = corvi_web.now_ms()
+    if now < until { until - now } else { 1 }
+}
+
+/// The first of the addresses that answers. What most says why none did, is that one refused.
+fn dial(addresses: [str], port: u16, until: u64) -> std.os.Fd needs { std.sys.Clock, std.sys.Net } fails { Unreached } {
+    let trouble = Trouble.Unreachable
+    for address in addresses {
+        let place = (try std.sys.SocketAddr.parse_ip(address, port)).ok() ?? continue
+        match move (try connect(place, left(until))) {
+            .Ok(fd) => return move fd
+            .Err(error) => {
+                if error.kind == (std.sys.IoKind.Other { code: std.os.ECONNREFUSED }) { trouble = .Refused }
+                if error.kind == .TimedOut && trouble != .Refused { trouble = .Unanswered }
+            }
+        }
+    }
+    fail Unreached { trouble }
+}
+
+fn connect(place: std.sys.SocketAddr, patience: u64) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
+    let fd = std.sys.Net.connect(place, .Some(std.os.Timespec { sec: (patience / 1000).to_i64(), nsec: (patience % 1000 * 1_000_000).to_i64() }))?
+    if (try std.sys.Net.set_nonblocking(fd, true)) is .Err(error) {
+        std.sys.Net.close_quiet(move fd)
+        fail error
+    }
+    fd
+}
+
+/// What to watch it by. Something can wait inside: read until there is nothing before you watch.
+fn Wire.fd(wire: Wire) -> i32 needs { corvi_tls.Curl } {
+    match wire {
+        .Plain { fd } => fd.borrow().raw_fd()
+        .Safe { connection } => connection.socket()
+    }
+}
+
+const READ_AT_ONCE: u64 = 65_536
+
+fn Wire.read(wire: Wire) -> corvi_tls.Heard needs { corvi_tls.Curl, std.sys.Net } {
+    match wire {
+        .Safe { connection } => connection.read(READ_AT_ONCE)
+        .Plain { fd } => {
+            let into = std.bytes.Bytes.new()
+            match (try std.sys.Net.recv_upto(fd, mut into, READ_AT_ONCE)) {
+                .Ok(0) => .End
+                .Ok(_) => .Bytes(into.into_vec())
+                .Err(error) => if error.kind == .WouldBlock { .Nothing } else { .Failed }
+            }
+        }
+    }
+}
+
+/// How many of the bytes from `sent` on were taken, 0 when none can be now; none when the connection failed.
+fn Wire.write(wire: Wire, out: std.bytes.Bytes, sent: u64) -> Option<u64> needs { corvi_tls.Curl, std.sys.Net } {
+    match wire {
+        .Safe { connection } => connection.write(out.view_of()[sent..out.len()])
+        .Plain { fd } => match (try std.sys.Net.send_from(fd, out, sent)) {
+            .Ok(count) => .Some(count)
+            .Err(error) => if error.kind == .WouldBlock { .Some(0) } else { .None }
+        }
+    }
+}
+
+fn Wire.close(move wire: Wire) needs { corvi_tls.Curl, std.sys.Net } {
+    match move wire {
+        .Plain { fd } => std.sys.Net.close_quiet(move fd)
+        .Safe { connection } => corvi_tls.Connection.close(move connection)
+    }
+}
+
+/// What is still to be sent over a wire.
+struct Outbox { all: std.bytes.Bytes = std.bytes.Bytes.new(), sent: u64 = 0 }
+
+fn Outbox.count(outbox: Outbox) -> u64 { outbox.all.len() - outbox.sent }
+
+/// Sends what the wire takes now. False when the connection failed.
+fn Outbox.push(mut outbox: Outbox, wire: Wire) -> bool needs { corvi_tls.Curl, std.sys.Net } {
+    while outbox.count() > 0 {
+        let count = wire.write(outbox.all, outbox.sent) ?? return false
+        if count == 0 { return true }
+        outbox.sent += count
+    }
+    outbox.all = std.bytes.Bytes.new()
+    outbox.sent = 0
+    true
+}

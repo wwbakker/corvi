@@ -1,0 +1,163 @@
+/// A WebSocket of a client that goes on to another Corvi, such as a terminal there.
+namespace corvi_remotes
+
+const LARGEST_MESSAGE: u64 = 16_777_216
+/// What may wait for the other one before the client is not heard any more, and how long that may take.
+const MOST_WAITING: u64 = 1_048_576
+const STUCK_MS: u64 = 30_000
+/// The other one is asked whether it is still there when it says nothing, and later given up.
+const PING_MS: u64 = 30_000
+const GONE_MS: u64 = 90_000
+
+linear struct Bridge {
+    wire: Wire
+    outbox: Outbox
+    far: http.WsClient
+    /// What the other one said and the client was not told yet.
+    events: Vec<http.WsEvent>
+    heard_at: u64
+    pinged_at: u64
+}
+
+fn mask() -> [u8; 4] needs { std.sys.Random } {
+    let mask: [u8; 4] = [0; 4]
+    if (try std.sys.Random.bytes(4)) is .Ok(bytes) { for i in 0..4 { mask[i] = bytes[i] } }
+    mask
+}
+
+fn nonce() -> [u8; 16] needs { std.sys.Random } {
+    let nonce: [u8; 16] = [0; 16]
+    if (try std.sys.Random.bytes(16)) is .Ok(bytes) { for i in 0..16 { nonce[i] = bytes[i] } }
+    nonce
+}
+
+fn refused(status: u16) -> Relayed { failed(502, "the remote refused the socket ($status)") }
+
+/// The other one comes first: when it refuses, the client can still be told so.
+fn bridge(mut visit: corvi_web.Visit, target: Target, path: str, patience: u64) -> Relayed
+    needs { corvi_tls.Curl, http.HostLookup, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random } {
+    let until = corvi_web.now_ms() + patience
+    let whole = if visit.ask.query.is_empty() { "${target.base}$path" } else { "${target.base}$path?${visit.ask.query}" }
+    let headers: Vec<(str, str)> = if target.token.is_empty() { [] } else { [("authorization", "Bearer ${target.token}")] }
+    let config = http.WsClientConfig { max_frame_bytes: LARGEST_MESSAGE, max_message_bytes: LARGEST_MESSAGE }
+    let far = (try http.WsClient.connect(target.authority, whole, nonce(), headers, .None, config)).ok() ?? return refused(502)
+    match move (try Wire.open(target, patience)) {
+        .Err(_) => refused(502)
+        .Ok(wire) => {
+            let now = corvi_web.now_ms()
+            let bridge = Bridge { wire: move wire, outbox: Outbox {}, far, events: [], heard_at: now, pinged_at: now }
+            let relayed = bridge.carry(mut visit, until)
+            visit.unwatch()
+            let Bridge { wire, .. } = move bridge
+            Wire.close(move wire)
+            relayed
+        }
+    }
+}
+
+fn Bridge.carry(mut bridge: Bridge, mut visit: corvi_web.Visit, until: u64) -> Relayed needs { corvi_tls.Curl, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random } {
+    while bridge.far.phase() == .Handshaking {
+        match bridge.hear() {
+            .Went => continue
+            .Over { status } => return refused(status)
+            .Nothing => {}
+        }
+        bridge.watch(mut visit, true)
+        match visit.pause(until) {
+            .Late => return refused(502)
+            .Over => return Relayed { reply: .Done, is_doubtful: false }
+            _ => {}
+        }
+    }
+    if visit.upgrade() is .Err(answer) { return Relayed { reply: .Answer { answer }, is_doubtful: false } }
+    if bridge.pass_on(mut visit) { visit.say(.End) }
+    // The other one hears it too, if it still listens.
+    if (try bridge.far.close(http.WsClose.normal(), mask())) is .Ok(_) { bridge.send() }
+    Relayed { reply: .Done, is_doubtful: false }
+}
+
+/// Both ways, until either of them ends it. True when the client is still there.
+fn Bridge.pass_on(mut bridge: Bridge, mut visit: corvi_web.Visit) -> bool needs { corvi_tls.Curl, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random } {
+    loop {
+        for event in std.mem.take(mut bridge.events) {
+            match event {
+                .Message(.Text(text)) => visit.say(.Text { text: text.clone() })
+                .Message(.Binary(bytes)) => visit.say(.Bytes { bytes: bytes.clone() })
+                .Closed(_) => return true
+                _ => {}
+            }
+        }
+        // While the client is slow the other one has to wait.
+        let can_hear = !visit.owes_much()
+        if can_hear {
+            match bridge.hear() {
+                .Went => continue
+                .Over { .. } => return true
+                .Nothing => {}
+            }
+        } else if !visit.settle() { return false }
+        let now = corvi_web.now_ms()
+        if now >= bridge.heard_at + GONE_MS { return true }
+        if now >= bridge.pinged_at + PING_MS {
+            bridge.pinged_at = now
+            let _ = try bridge.far.send_ping([], mask())
+            bridge.send()
+        }
+        bridge.watch(mut visit, can_hear)
+        match visit.listen(bridge.pinged_at + PING_MS) {
+            .Text { text } => { let _ = try bridge.far.send_text(text, mask()) }
+            .Bytes { bytes } => { let _ = try bridge.far.send_binary(bytes, mask()) }
+            .Over => return false
+            .Late | .Other => {}
+        }
+        if !bridge.make_room() { return true }
+    }
+}
+
+fn Bridge.watch(bridge: Bridge, mut visit: corvi_web.Visit, can_hear: bool) needs { corvi_tls.Curl, std.sys.Poll } {
+    visit.watch(bridge.wire.fd(), can_hear, bridge.outbox.count() > 0)
+}
+
+@derive(Copy)
+enum Move { Went, Nothing, Over { status: u16 } }
+
+/// Hears what there is and answers what only concerns the connection.
+fn Bridge.hear(mut bridge: Bridge) -> Move needs { corvi_tls.Curl, std.sys.Clock, std.sys.Net, std.sys.Random } {
+    bridge.send()
+    match bridge.wire.read() {
+        .Nothing => .Nothing
+        .End | .Failed => .Over { status: 502 }
+        .Bytes(bytes) => {
+            bridge.heard_at = corvi_web.now_ms()
+            let heard = try bridge.far.receive(bytes, mut bridge.events)
+            while bridge.far.has_pending_reply() && bridge.far.encode_next_reply(mask()) {}
+            bridge.send()
+            match heard {
+                .Ok(_) => .Went
+                .Err(.BadUpgrade { status, .. }) => .Over { status }
+                // What came before it is still for the client.
+                .Err(_) => if bridge.events.is_empty() { .Over { status: 502 } } else { .Went }
+            }
+        }
+    }
+}
+
+/// False when the connection failed.
+fn Bridge.send(mut bridge: Bridge) -> bool needs { corvi_tls.Curl, std.sys.Net } {
+    if bridge.far.has_tx() {
+        let count = bridge.far.tx_view().len()
+        bridge.outbox.all.push_bytes(bridge.far.tx_view())
+        bridge.far.consume_tx(count)
+    }
+    bridge.outbox.push(bridge.wire)
+}
+
+/// Waits while too much is still to be sent. False when that does not get better.
+fn Bridge.make_room(mut bridge: Bridge) -> bool needs { corvi_tls.Curl, std.sys.Clock, std.sys.Net } {
+    let until = corvi_web.now_ms() + STUCK_MS
+    loop {
+        if !bridge.send() || corvi_web.now_ms() >= until { return false }
+        if bridge.outbox.count() <= MOST_WAITING { return true }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+}

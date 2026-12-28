@@ -1,0 +1,19 @@
+namespace corvi_tailscale
+
+fn json(text: str) -> std.json.Value { std.json.Value.parse(text.replace("'", "\"")) ?? .Null }
+
+fn holder(text: str) -> Holder { holder_of(targets_in(json(text)), 4110) }
+
+test "whose port 443 is" {
+    assert holder("null") == .Nobody
+    assert holder("{'Web': {'a:8443': {'Handlers': {'/': {'Proxy': 'http://127.0.0.1:1'}}}}}") == .Nobody
+    assert holder("{'TCP': {'443': {'HTTPS': true}}, 'Web': {'a:443': {'Handlers': {'/': {'Proxy': 'http://127.0.0.1:4110'}}}}}") == .Ours
+    assert holder("{'Web': {'a:443': {'Handlers': {'/': {'Proxy': 'http://127.0.0.1:4110'}, '/x': {'Text': 'x'}}}}}") == .Shared { others: "something else" }
+    assert holder("{'Web': {'a:443': {'Handlers': {'/': {'Proxy': 'http://127.0.0.1:1'}, '/x': {'Path': '/tmp'}}}}}") == .Theirs { others: "port 1, something else" }
+    assert holder("{'TCP': {'443': {'TCPForward': '127.0.0.1:22'}}}") == .Theirs { others: "something else" }
+}
+
+test "a computer is known by its name without the last dot" {
+    assert own_in(json("{'BackendState': 'Running', 'Self': {'DNSName': 'a.b.ts.net.'}}")) == Own { is_running: true, name: "a.b.ts.net" }
+    assert own_in(json("{'BackendState': 'Stopped'}")) == Own { is_running: false, name: "" }
+}

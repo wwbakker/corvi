@@ -1,9 +1,6 @@
 /// What is done while nobody waits for it, on threads of its own.
 namespace corvi_server
 
-/// As many at once.
-const RUNNERS: u64 = 3
-
 pub enum Errand {
     Fetch { change: str, path: str }
     /// Looks whether files of projects have to be committed.
@@ -41,7 +38,7 @@ layer Finding(basket: Basket): corvi_trackers.azure.Finders {
 }
 
 /// Does one after the other until there will be no more.
-fn run_errands(move shop: Shop) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+fn run_errands(shop: Shop) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
     provide {
         corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner), corvi_changes.OnDisk(shop.books), corvi_projects.Watching(shop.drawer)
         corvi_calls.Remembered(shop.memory)
@@ -54,5 +51,4 @@ fn run_errands(move shop: Shop) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, 
             }
         }
     }
-    Shop.release(move shop)
 }
