@@ -75,9 +75,7 @@ test("a server serves what an earlier one left in today's shape", async () => {
 
 test("what could not be converted is told, once", async () => {
   const told = async (): Promise<{ title: string }[]> =>
-    (await api.get("/api/event-log?kinds=migration.failed")).body.events.filter(
-      ({ kind }: { kind: string }) => kind === "migration.failed",
-    );
+    (await api.get("/api/event-log?kind=migration.failed")).body.events;
   await until(async () => (await told()).length, 1);
   expect((await told())[0]?.title).toContain("Tests");
 });

@@ -221,7 +221,8 @@ test("an agent that waits for news gets an answer once, and only when it sits at
   let settled = false;
   void parked.then(() => (settled = true));
   await answer(path, choose(1, "A database"));
-  // It works, so nothing is handed out: the call waits.
+  // It works, so nothing is handed out: the call waits, also after the server has answered another.
+  await api.get(`${path}/questions`);
   expect(await item()).not.toHaveProperty("notifiedAt");
   expect(settled).toBe(false);
   await agent.report("waiting", { name: "pi" });

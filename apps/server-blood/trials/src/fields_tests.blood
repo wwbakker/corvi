@@ -12,6 +12,7 @@ test "a value deep in YAML is set where it is written" {
     std.test.assert_eq("a number", set(text, ["steps", "2", "step"], "four") ?? "no", text.replace("step: 3", "step: four"))
     std.test.assert_eq("what reads as something else", set(text, ["label"], "true") ?? "no", text.replace("label: plan", "label: \"true\""))
     std.test.assert_eq("what would end the value", set(text, ["steps", "0", "step"], "a, b: c") ?? "no", text.replace("step: plan }", "step: \"a, b: c\" }"))
+    std.test.assert_eq("after a letter of two bytes", set("# éa\nstep: a\n", ["step"], "yes") ?? "no", "# éa\nstep: \"yes\"\n")
     std.test.assert_eq("the same", set(text, ["label"], "plan") ?? "no", text)
 }
 

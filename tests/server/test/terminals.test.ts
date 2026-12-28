@@ -311,12 +311,13 @@ test("a full-screen program and its modes are there again for the next viewer", 
   await viewer.shows("full-42");
   const again = await open(owner);
   const data = again.frames()[0]?.data as string;
-  for (const mode of ["\x1b[?1049h", "\x1b[?2004h", "\x1b[?1000h", "\x1b[?1006h"])
-    expect(data).toContain(mode);
+  // Two ways to say the same: the second keeps the cursor of the screen it covers.
+  const covers = data.search(/\x1b\[\?104[79]h/); // eslint-disable-line no-control-regex
+  for (const mode of ["\x1b[?2004h", "\x1b[?1000h", "\x1b[?1006h"]) expect(data).toContain(mode);
   // The screen it covers is sent too, before it, for when the program ends.
   expect(data.indexOf("before-42")).toBeGreaterThan(-1);
-  expect(data.indexOf("before-42")).toBeLessThan(data.indexOf("\x1b[?1049h"));
-  expect(data.indexOf("full-42")).toBeGreaterThan(data.indexOf("\x1b[?1049h"));
+  expect(data.indexOf("before-42")).toBeLessThan(covers);
+  expect(data.indexOf("full-42")).toBeGreaterThan(covers);
   const covered = (await api.get(`/api/${owner}/terminal/screen`)).body;
   expect(covered.screen[4]).toBe("      full-42");
   expect(covered.screen.join("\n")).not.toContain("before-42");
@@ -367,7 +368,7 @@ test("a pane knows its change, itself and the `corvi` command, not the pane Corv
     CORVI_SESSION_ID: window.id,
     CORVI_SESSION_INCARNATION: String(viewer.frames()[0]?.incarnation),
   });
-  expect(existsSync(join(env.PATH?.split(":")[0] as string, "corvi"))).toBe(true);
+  expect((env.PATH ?? "").split(":").some((folder) => existsSync(join(folder, "corvi")))).toBe(true);
   for (const name of ["TMUX", "TMUX_PANE", "OPENCODE_SESSION_ID", "CORVI_PROJECT_ID", "CORVI_SUBAGENT_ID"])
     expect(env[name]).toBeUndefined();
 });

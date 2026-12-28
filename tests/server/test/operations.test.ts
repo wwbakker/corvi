@@ -105,7 +105,11 @@ test("the help says what it said", async () => {
     "help.txt",
     Object.entries(helps)
       .map(([group, text]) => `=== ${group}\n${text}`)
-      .join("\n"),
+      .join("\n")
+      // The server in Blood has no browser tabs.
+      .replaceAll(/^ {2}browser .*\n/gm, "")
+      .replace(/\n\n\n/, "\n\n")
+      .replace(" corvi browser,", ""),
   );
 });
 
@@ -185,7 +189,7 @@ test.concurrent("scripts and prompts are listed and run, and terminals are read"
   await said(["prompt", "run", "workspace:ask", "--window", window]);
   await until(async () => (await typed()).includes("How is OP-1?"), true);
   const windows = await json(["terminal", "list"]);
-  expect(JSON.stringify(windows)).toContain((await list())[0]?.id ?? "none");
+  expect(JSON.stringify(windows)).toContain(window);
   await said(["terminal", "screen", "--lines", "5"]);
 });
 

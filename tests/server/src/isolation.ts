@@ -10,8 +10,15 @@ import { standIn } from "./programs.ts";
 const OUT_OF_REACH = [
   ...["systemctl", "loginctl", "poweroff", "shutdown", "halt", "reboot", "osascript", "tailscale", "adb"],
   ...["gh", "az", "acli"],
-  ...["pi", "claude", "opencode", "agy"],
+  ...["pi", "claude", "opencode", "agy", "omarchy-agent-account-home"],
+  // An installed Corvi, and what opens a file or page on the screen.
+  ...["corvi", "open", "xdg-open", "gio", "idea", "code"],
 ];
+
+/** What a server gets of the environment of whoever runs the suite: nothing that lets it into an account,
+ * a session or a screen. */
+const PASSED_ON =
+  /^(PATH|LANG|LC_\w+|TERM|TMPDIR|SHELL|USER|LOGNAME|TZ|CI|GIT_CONFIG_\w+|NODE_\w+|BUN_\w+|CORVI_TEST_\w+)$/;
 
 const programsOf = (root: string): string => join(root, "programs");
 
@@ -56,6 +63,9 @@ export const environment = (root: string, extra: Record<string, string> = {}): R
     ...extra,
   });
   return Object.fromEntries(
-    Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+    Object.entries(env).filter(
+      (entry): entry is [string, string] =>
+        entry[1] !== undefined && (entry[1] !== process.env[entry[0]] || PASSED_ON.test(entry[0])),
+    ),
   );
 };

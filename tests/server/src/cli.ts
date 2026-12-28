@@ -11,13 +11,17 @@ export type RunOptions = {
   readonly input?: string;
 };
 
+/** `corvi` finds the server by its record. Without one it tries a port: one nobody listens on, not the
+ * usual one, where whoever runs the suite may have a server. */
+const PORT = { CORVI_PORT: "1" };
+
 /** Run `corvi` with the folders of the server in `root`, which it finds as it does for a user. */
 export const corviIn =
   (root: () => string) =>
   async (args: readonly string[], options: RunOptions = {}): Promise<Ran> => {
     const run = Bun.spawn([...cliCommand, ...args], {
       cwd: options.cwd ?? root(),
-      env: environment(root(), options.env),
+      env: environment(root(), { ...PORT, ...options.env }),
       stdin: options.input === undefined ? "ignore" : new Blob([options.input]),
       stdout: "pipe",
       stderr: "pipe",
@@ -56,7 +60,7 @@ export type Mcp = {
 export const mcpIn = (root: string, options: Omit<RunOptions, "input"> = {}): Mcp => {
   const run = Bun.spawn([...cliCommand, "mcp"], {
     cwd: options.cwd ?? root,
-    env: environment(root, options.env),
+    env: environment(root, { ...PORT, ...options.env }),
     stdin: "pipe",
     stdout: "pipe",
     stderr: "ignore",

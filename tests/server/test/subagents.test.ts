@@ -321,6 +321,7 @@ test("claude starts on its first message, and later ones are typed into it one a
   await report("working", "--name", "claude");
   await send("Second,\nin two lines.");
   await send("Third.");
+  await show();
   expect(await run.typed()).toBe("");
   // The reply does not say which message it answers: it is the one that was being worked on.
   await report("waiting", "--name", "claude", "--reason", "done");

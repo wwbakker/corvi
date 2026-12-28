@@ -30,12 +30,6 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
   terminal screen [--window <window>] [--pane <pane>] [--lines <lines>]
                                       what a terminal window shows now, as text (or last showed, when it ended recently)
 
-  browser list                        this change's browser tabs: id, name and address
-  browser open <url>                  open a web page as a tab of this change, for the user to see
-  browser close <id>                  close one of this change's browser tabs
-  browser screenshot <id>             save a picture of a tab's page and print the PNG's path (the Corvi app must show this change; localhost pages only)
-  browser text <id>                   print a tab's page as text (the Corvi app must show this change; localhost pages only)
-
   subagent list                       the change's subagents and their state
   subagent show <id>                  one subagent
   subagent screen <id> [--lines <lines>]
@@ -145,7 +139,7 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
   mcp                                 serve the agent operations as an MCP server over stdio
                                       (Corvi's harness integrations start it in every pane)
 
-Each group prints its own usage: corvi change, corvi script, corvi prompt, corvi terminal, corvi browser, corvi subagent, corvi harness, corvi workflow, corvi workspace, corvi setup, corvi events, corvi feedback, corvi inbox, corvi orchestrator, corvi project, corvi status.
+Each group prints its own usage: corvi change, corvi script, corvi prompt, corvi terminal, corvi subagent, corvi harness, corvi workflow, corvi workspace, corvi setup, corvi events, corvi feedback, corvi inbox, corvi orchestrator, corvi project, corvi status.
 
   --json            machine-readable output (one JSON value)
   --change <id>     the change; defaults to CORVI_CHANGE_ID, then the nearest change.json

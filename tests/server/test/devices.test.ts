@@ -39,15 +39,20 @@ const stored = async (id: string): Promise<Stored | undefined> =>
   ((await corvi.json("config.json")).devices as Stored[]).find((device) => device.id === id);
 
 /** An event stream on the port for other machines; `ended` settles when the server ends it. */
-const follow = async (headers: Record<string, string>): Promise<{ ended: Promise<void> }> => {
+const follow = async (
+  headers: Record<string, string>,
+): Promise<{ ended: Promise<void>; text: () => string }> => {
   const response = await fetch(`${externalUrl()}/api/events`, { headers });
   expect(response.status).toBe(200);
   const reader = response.body!.getReader();
   await reader.read();
+  let text = "";
+  const decoder = new TextDecoder();
   const ended = (async (): Promise<void> => {
-    while (!(await reader.read()).done);
+    for (let read = await reader.read(); !read.done; read = await reader.read())
+      text += decoder.decode(read.value, { stream: true });
   })().catch(() => undefined);
-  return { ended };
+  return { ended, text: () => text };
 };
 
 beforeAll(async () => {
@@ -273,9 +278,9 @@ test("revoking a device ends what it has open and may ask, and nothing of anothe
   expect(await statusWith({ cookie: `corvi_device=${lost.token}` })).toBe(401);
   expect(await upgradeStatus(externalUrl(), "/api/voice/socket", bearer(lost.token))).toBe(401);
   expect(await statusWith(bearer(kept.token))).toBe(200);
-  expect(
-    await Promise.race([keptStream.ended.then(() => "ended"), api.get("/api/devices").then(() => "open")]),
-  ).toBe("open");
+  // The other one's stream is still there when something happens next.
+  expect((await api.post("/api/changes", { id: "STILL-OPEN", state: "Ideation" })).status).toBe(201);
+  await until(() => Promise.resolve(keptStream.text().includes("event: changes")), true);
   // A code given out before is not worth anything any more.
   expect((await outside.post(REDEEM, { code: waiting })).status).toBe(400);
 

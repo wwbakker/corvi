@@ -11,7 +11,7 @@ import { startServer, stopHost, type RunningServer } from "./suite.ts";
 
 /** Below the range a system picks from for port 0, so that no other server gets it meanwhile. */
 const FIRST_PORT = 20_000;
-const LAST_PORT = 32_000;
+const PORTS = 60;
 const reserved = new Set<number>();
 
 const isFree = (port: number): Promise<boolean> =>
@@ -24,7 +24,8 @@ const isFree = (port: number): Promise<boolean> =>
 /** A port nothing listens on: a setting that names a port cannot say "any". */
 export const reservePort = async (): Promise<number> => {
   for (let attempt = 0; attempt < 100; attempt++) {
-    const port = FIRST_PORT + Math.floor(Math.random() * (LAST_PORT - FIRST_PORT));
+    // Each file of the suite runs in a process of its own, so each has its own ports to pick from.
+    const port = FIRST_PORT + (process.pid % 200) * PORTS + Math.floor(Math.random() * PORTS);
     if (reserved.has(port) || !(await isFree(port))) continue;
     reserved.add(port);
     return port;

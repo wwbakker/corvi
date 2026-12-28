@@ -21,7 +21,7 @@ pub fn set(text: str, path: [str], value: str) -> Option<str> {
             let from = at + (text[at..text.len()].find(own) ?? break)
             at = from + own.len()
             // Other readers know more words and numbers than this one, which then have to be in quotes.
-            let is_bare = new == value && !(from > 0 && "'\"".contains(text[from - 1..from]))
+            let is_bare = new == value && !(from > 0 && (text.byte(from - 1) == 34 || text.byte(from - 1) == 39))
             if is_bare && !corvi_core.yaml_is_plain(value) { continue }
             let done = "${text[0..from]}$new${text[from + own.len()..text.len()]}"
             if corvi_core.yaml_json(done) == .Some(wanted.clone()) { return .Some(done) }

@@ -9,7 +9,14 @@ const program = (name: string): readonly string[] | undefined => {
 };
 
 /** How the server is started; its settings are all in its environment. */
-export const serverCommand = program("CORVI_SUITE_SERVER") ?? ["node", "apps/server/src/server.ts"];
+export const serverCommand = program("CORVI_SUITE_SERVER") ?? [
+  "node",
+  resolve(repository, "apps/server/src/server.ts"),
+];
+
+/** Where a server is started: in its own folder, but the one in TypeScript finds its page from the checkout. */
+export const startFolder = (root: string): string =>
+  process.env.CORVI_SUITE_SERVER?.trim() ? root : repository;
 
 /** How `corvi` is started, before its own arguments. */
 export const cliCommand = program("CORVI_SUITE_CLI") ?? [
@@ -17,5 +24,5 @@ export const cliCommand = program("CORVI_SUITE_CLI") ?? [
   resolve(repository, "apps/cli-and-mcp/bin/corvi"),
 ];
 
-/** Where the server is started: the one in TypeScript finds its page and its sources from here. */
+/** The checkout that the server in TypeScript runs from, which it tells its clients. */
 export const serverDirectory = repository;

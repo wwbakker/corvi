@@ -109,7 +109,7 @@ int32_t corvi_tls_socket(uint64_t handle) { return (int32_t)of(handle)->socket; 
 
 /* Encryption can need the other direction first, and says only "not now". So when the socket was ready for this one and it
  * is refused all the same, the next wait is for the other. */
-static void note(corvi_tls *t, int for_writing, CURLcode code) {
+static void note(corvi_tls *t, int for_writing, CURLcode code) { /* one_at_a_time is held */
     t->way[for_writing].is_turned = code == CURLE_AGAIN && t->way[for_writing].was_ready;
     t->way[for_writing].was_ready = 0;
 }
@@ -120,8 +120,8 @@ int64_t corvi_tls_read(uint64_t handle, uint8_t *into, size_t room) {
     size_t count = 0;
     pthread_mutex_lock(&t->one_at_a_time);
     CURLcode code = curl_easy_recv(t->curl, into, room, &count);
-    pthread_mutex_unlock(&t->one_at_a_time);
     note(t, 0, code);
+    pthread_mutex_unlock(&t->one_at_a_time);
     if (code == CURLE_AGAIN) return -1;
     return code == CURLE_OK ? (int64_t)count : -2;
 }
@@ -132,8 +132,8 @@ int64_t corvi_tls_write(uint64_t handle, const uint8_t *from, size_t length) {
     size_t count = 0;
     pthread_mutex_lock(&t->one_at_a_time);
     CURLcode code = curl_easy_send(t->curl, from, length, &count);
-    pthread_mutex_unlock(&t->one_at_a_time);
     note(t, 1, code);
+    pthread_mutex_unlock(&t->one_at_a_time);
     if (code == CURLE_AGAIN) return -1;
     return code == CURLE_OK ? (int64_t)count : -2;
 }
@@ -141,11 +141,16 @@ int64_t corvi_tls_write(uint64_t handle, const uint8_t *from, size_t length) {
 /* Waits until there may be something to read, or room to write. Whatever comes of it, the caller tries again. */
 void corvi_tls_wait(uint64_t handle, int32_t for_writing, int32_t timeout_ms) {
     corvi_tls *t = of(handle);
-    int is_turned = t->way[for_writing].is_turned;
-    struct pollfd one = {.fd = t->socket, .events = (for_writing != 0) != is_turned ? POLLOUT : POLLIN};
+    int way = for_writing != 0;
+    pthread_mutex_lock(&t->one_at_a_time);
+    int is_turned = t->way[way].is_turned;
+    pthread_mutex_unlock(&t->one_at_a_time);
+    struct pollfd one = {.fd = t->socket, .events = way != is_turned ? POLLOUT : POLLIN};
     int ready = poll(&one, 1, timeout_ms);
-    t->way[for_writing].is_turned = 0;
-    t->way[for_writing].was_ready = ready > 0 && !is_turned;
+    pthread_mutex_lock(&t->one_at_a_time);
+    t->way[way].is_turned = 0;
+    t->way[way].was_ready = ready > 0 && !is_turned;
+    pthread_mutex_unlock(&t->one_at_a_time);
 }
 
 void corvi_tls_close(uint64_t handle) {
