@@ -27,6 +27,7 @@ pub enum Topic {
     Azure
     AzureWatch
     AzureBuilds
+    Phones
     // It stays as it is.
     Never
 }

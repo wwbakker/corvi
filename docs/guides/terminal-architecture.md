@@ -108,5 +108,5 @@ while takes an agent that it did not hear of yet for one that works.
   not in it.
 - A screen that is opened at another size is wrapped again.
 - Children that ignore HUP, or run with `setsid` or `nohup`, outlive the host.
-- What an agent said has no end of its own: a reporter that dies in the middle leaves `working` until the terminal ends.
+- A `working` is believed for a minute, and a reporter repeats it: one that dies in the middle is found out only then.
 - Any program in a terminal can say something for that terminal. A token per window is where that would change.

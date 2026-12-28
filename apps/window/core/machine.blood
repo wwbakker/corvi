@@ -133,6 +133,67 @@ pub fn UpdateStatus.title(s: UpdateStatus) -> str {
 @derive(std.Json, Eq, Show)
 pub struct WorktreeInstall { path: str, extensions: bool }
 
+@derive(std.Json, Eq, Show)
+pub struct ConnectedPhone {
+    serial: str
+    name: str
+    /// Whether it trusts this computer.
+    allowed: bool
+}
+
+@derive(std.Json, Eq, Show)
+pub struct PhoneInstall {
+    serial: str
+    /// "building", "installing", "done" or "failed".
+    state: str
+    @std.Json(omit_empty) reason: str
+}
+
+/// The phones on this computer's cables, and how the last install on one went.
+@derive(std.Json, Eq, Show)
+pub struct Phones {
+    /// Whether this computer can build the Android app.
+    available: bool
+    phones: Vec<ConnectedPhone>
+    install: Option<PhoneInstall>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct InstallOnPhone { serial: str }
+
+pub fn Phones.is_installing(p: Phones) -> bool { if p.install is .Some(it) { it.state == "building" || it.state == "installing" } else { false } }
+
+/// Those that trust this computer, or those that do not yet.
+pub fn Phones.that(p: Phones, allowed: bool) -> Vec<ConnectedPhone> {
+    let out: Vec<ConnectedPhone> = []
+    for one in p.phones { if one.allowed == allowed { out.push(one.clone()) } }
+    out
+}
+
+/// What to call each of these: two of the same name are told apart.
+pub fn phone_names(phones: Vec<ConnectedPhone>) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in phones {
+        let same: u64 = 0
+        for other in phones { if other.name == one.name { same += 1 } }
+        out.push(if same > 1 { "${one.name} (${one.serial})" } else { one.name.clone() })
+    }
+    out
+}
+
+/// How the last install goes or went; empty when there was none.
+pub fn Phones.told(p: Phones) -> str {
+    let .Some(it) = p.install else { return "" }
+    let name = "the phone"
+    for one in p.phones { if one.serial == it.serial { name = one.name.clone() } }
+    match it.state {
+        "building" => "Building the app…"
+        "installing" => "Installing on $name. The phone may ask you to allow it."
+        "done" => "Installed on $name. Pair it with a code from Settings → Remote."
+        _ => "Not installed: ${if it.reason.is_empty() { "it failed" } else { it.reason }}"
+    }
+}
+
 /// The program that runs the terminals, when another checkout or another build of Corvi started it.
 @derive(Eq, Show)
 pub struct HostAge {

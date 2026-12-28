@@ -10,9 +10,7 @@ import { accessSync, constants, mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { isolatedEnv, withoutPaneVariables } from "./isolation.ts";
 
-/** The programs of the harnesses Corvi ships, as their implementations declare them
- * (`integrations/<harness>/harness/src`): this package imports no workspace, so they are written
- * out, and apps/server/test/harnessAvailability.test.ts pins them to the server's registry. */
+/** The programs of the harnesses that Corvi knows. */
 export const HARNESS_PROGRAMS = ["pi", "claude", "opencode", "agy"] as const;
 
 const onPath = (program: string, path: string): boolean =>
@@ -61,7 +59,7 @@ export const serverEnv = (
   ...extra,
 });
 
-/** The line a server prints once it listens: `corvi on <url>/` (apps/server/src/server.ts). */
+/** The line a server prints once it listens: `corvi on <url>/`. */
 const READY_LINE = /corvi on (http:\/\/127\.0\.0\.1:\d+)\//;
 
 /** Follow a spawned server's stdout and resolve with where it listens, without a trailing slash,

@@ -36,6 +36,17 @@ bun run lint --quiet   # [no](link.md)
   expect(await problemsOf("README.md", page)).toEqual([]);
 });
 
+test("what only a build made is not there", async () => {
+  const root = await testTempDir("references");
+  writeFileSync(join(root, "package.json"), "{}");
+  mkdirSync(join(root, "apps/server/out"), { recursive: true });
+  writeFileSync(join(root, "apps/server/out/corvi"), "");
+  writeFileSync(join(root, "README.md"), "`apps/server/out/corvi`\n");
+  expect(problemsIn(root, ["package.json", "README.md"])).toEqual([
+    "README.md:1: `apps/server/out/corvi` is not there",
+  ]);
+});
+
 test("each kind of pointer to nothing is found, with its line", async () => {
   const page = `[gone](docs/gone.md)
 [part](docs/guide.md#nowhere)

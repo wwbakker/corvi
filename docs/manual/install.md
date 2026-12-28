@@ -45,8 +45,9 @@ The app starts its own server on a free port and stops it when you close the win
 are there when you open it again. A server that crashes is started again.
 
 An installed Corvi runs by itself, but [updates](#updates) itself from the repository that it was installed from: leave
-that where it is, or install again after moving it. `app:install` replaces an app that runs and opens the new one. The terminal
-host is left running, so your shells survive it.
+that where it is, or install again after moving it. On macOS, `app:install` quits an app that
+runs and opens the new one. On Linux one that runs goes on, and the next start is the new one. The terminal host is left
+running, so your shells survive it.
 
 The app takes its environment from your login shell, so it finds the tools and variables that you have there. If an integration
 works in a terminal but not in the app, look at what that shell sets.

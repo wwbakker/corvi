@@ -159,8 +159,8 @@ guessed: the file pointing to it is marked, with the candidates, until it says w
 from a starting text. Rename and move are the tree's own — the menu, `F2`, a drag, Cut and Paste —
 and when files point to what moves (a template's `step:` or `workflow:`, a subagent's
 `basedOnHarnessProfile:`, a workspace setting such as `defaultWorkflow`, or a change's harness
-profile selections) Corvi lists them first: **Rewrite** updates them in the same move, keeping the
-form each used; **Move only** leaves them pointing to the old name, marked until they are fixed.
+profile selections) Corvi lists them first: **Move and rewrite** updates them in the same move, keeping the
+form each used; **Move, leave them** leaves them pointing to the old name, marked until they are fixed.
 **Copy to** another place, in a file's menu, copies it there under the same path. A file that
 does not read is marked with why, as is one whose references do not resolve.
 
@@ -180,7 +180,7 @@ yours to edit or turn off (`builtin:<name>` still names the shipped one).
 
 A workspace file that hides a built-in is marked **copy** while its text is still the shipped one and
 **edited** once changed. A later version's text never reaches your copy. Its menu has **Compare with the
-built-in**, **Open the built-in**, and **Reset to built-in**, which deletes your copy; a choice that stored
+built-in**, **Open the built-in**, and **Reset to the built-in…**, which deletes your copy; a choice that stored
 the file's own `workspace:` key then names nothing, and the question says so.
 
 **Compare with the built-in** (also a link above the file's editor) has two layouts, and Corvi remembers
@@ -344,7 +344,7 @@ missing or cannot be used is not offered either.
 On the graph editor:
 
 - A step that points to a file is read-only, with **Edit step file** and **Make a copy**, which writes it
-  out in this template. A step written out is tagged **copy**; **Save to catalogue…** writes the step file
+  out in this template. A step written out is tagged **copy**; **Save to the catalogue…** writes the step file
   and points to it.
 - Drag one of the toolbox's **Workflows** onto the canvas to add it as a block. **Open template** opens
   the inner one, and **Write out here** replaces the block with its steps.
@@ -498,7 +498,7 @@ More ceremony up front, in exchange for never guessing where I/O happens.
 - `priority` (a principle's): where principles trade off, the lower number wins.
 - `reviewed`: when `context` was last checked against how things are (`YYYY-MM-DD`). A node with a
   context never reviewed, or not for a year, is marked (a warning, never an error): does its
-  context still hold? **Mark reviewed** on the card sets it to today.
+  context still hold? **It still holds: reviewed today** on the card sets it.
 - The body: a short trade-off, and links to the guides and code that carry it out.
 
 A workspace's principles and decisions live anywhere in its folder; a repository's live under its
@@ -548,7 +548,7 @@ are no change's and get the workspace's skills.
 
 ### Importing skills
 
-**Import skill…**, in a folder's menu in a workspace (or in a checkout's `.corvi/` in the Files
+**Import skills…**, in a folder's menu in a workspace (or in a checkout's `.corvi/` in the Files
 tab), copies skills you already have into it. It lists, by the folder they are in, the skills each
 program keeps on the machine that serves the workspace — `~/.claude/skills` (or
 `$CLAUDE_CONFIG_DIR/skills`), pi's `~/.pi/agent/skills` and `~/.agents/skills` — and those in a

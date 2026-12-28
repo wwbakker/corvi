@@ -25,6 +25,10 @@ fn sample_update() -> corvi_core.UpdateStatus {
     }
 }
 
+fn sample_phones() -> corvi_core.Phones {
+    corvi_core.Phones { available: true, install: .None, phones: [corvi_core.ConnectedPhone { serial: "1A2B3C", name: "Pixel 9", allowed: true }] }
+}
+
 fn sample_schedules() -> Vec<corvi_core.Schedule> {
     [
         corvi_core.Schedule {

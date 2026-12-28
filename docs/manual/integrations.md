@@ -107,7 +107,7 @@ file opens it on the right:
   with its dimensions underneath.
 - A text file opens in the source editor, colored when its language is one the plan editor knows.
   It saves shortly after you stop typing, like the plan. A file that changed on disk since it was
-  read, for example because an agent wrote it, is not overwritten: a banner offers **Reload** or
+  read, for example because an agent wrote it, is not overwritten: a banner offers **Take theirs** or
   **Keep mine**. A Markdown file can also be [read as a document](interface.md#reading-markdown).
 - A binary file, a text file over 1 MB, or an image over 10 MB is described but not opened.
 

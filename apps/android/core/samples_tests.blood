@@ -1,5 +1,5 @@
 /// What the server and the app say to each other, in the server's words. `test/samples.test.ts`
-/// decodes each of these with `packages/contracts`, so a sample cannot drift from the contract, and
+/// holds each of these to `apps/api/shapes.json`, so a sample cannot drift from the API, and
 /// the tests here read them with the app's own types.
 namespace corvi
 

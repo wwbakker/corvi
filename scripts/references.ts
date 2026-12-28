@@ -13,8 +13,8 @@
  * Tests are not read, since theirs are examples, and neither are the pages of `docs/principles`, whose map
  * `bun run principles` makes.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 
 const EXTENSIONS = ["", ".ts", ".md", ".json", ".blood"];
 const TOP = "apps|assets|docs|integrations|packages|scripts|tests|\\.github";
@@ -75,16 +75,22 @@ export const problemsIn = (root: string, files: readonly string[]): readonly str
       .map(({ name = "", exports = {} }) => [name, exports]),
   );
 
+  // Not what the disk has: a build leaves files there that a fresh checkout is without.
+  const known = new Set(files);
+  const folders = new Set(["."]);
+  for (const file of files)
+    for (let folder = dirname(file); !folders.has(folder); folder = dirname(folder)) folders.add(folder);
   const isThere = (path: string): boolean => {
-    if (path.endsWith("/")) return existsSync(path) && statSync(path).isDirectory();
-    return EXTENSIONS.some((extension) => existsSync(path + extension));
+    const named = relative(root, path) || ".";
+    if (folders.has(named)) return true;
+    return !path.endsWith("/") && EXTENSIONS.some((extension) => known.has(named + extension));
   };
   const linkProblem = (file: string, target: string): string | undefined => {
     // One with a scheme is of the web, and `/path` is an address of the server.
     if (/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(target)) return undefined;
     const [path = "", anchor] = target.split("#", 2);
     const named = path === "" ? file : resolve(dirname(file), decodeURIComponent(path));
-    if (!existsSync(named)) return `the link \`${target}\` names no file`;
+    if (!isThere(named)) return `the link \`${target}\` names no file`;
     if (anchor === undefined || !named.endsWith(".md")) return undefined;
     return anchorsOf(readFileSync(named, "utf8")).has(anchor)
       ? undefined

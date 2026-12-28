@@ -30,3 +30,38 @@ test "the foot of the column keeps the update within reach" {
     assert d.click("body/column/bottom/update")
     assert d.m.dialog == .Some(.Update)
 }
+
+test "the Android app is put on the phone that is picked, and followed until it is there" {
+    let m = Model.empty()
+    m.update(.Machine(.ShowUpdate))
+    m.wishes = []
+    m.follow()
+    assert m.sent().contains("GET /android-app/phones")
+    let two = "{\"available\":true,\"phones\":[{\"serial\":\"a\",\"name\":\"Pixel\",\"allowed\":true},{\"serial\":\"b\",\"name\":\"Pixel\",\"allowed\":true},{\"serial\":\"c\",\"name\":\"Old\",\"allowed\":false}],\"install\":"
+    m.machine_heard(.Phones, 200, "${two}null}")
+    let .Some(found) = m.machine.phones else { assert false }
+    std.test.assert_eq("names", corvi_core.phone_names(found.that(true)), ["Pixel (a)", "Pixel (b)"])
+    m.picks[Choice.Phone.slot()] = 1
+    m.update(.Machine(.InstallOnPhone))
+    m.update(.Machine(.InstallOnPhone))
+    assert m.sent().trim() == "POST /android-app/install {\"serial\":\"b\"}"
+    m.machine_heard(.SentToPhone, 202, "{\"serial\":\"b\",\"state\":\"building\"}")
+    let .Some(now) = m.machine.phones else { assert false }
+    assert now.is_installing() && now.told() == "Building the app…"
+    assert m.page_rhythms() == [(.Phones, 1_000_000_000)]
+    // The first one was pulled out meanwhile: the picked one stays picked.
+    m.machine_heard(.Phones, 200, "{\"available\":true,\"phones\":[{\"serial\":\"b\",\"name\":\"Pixel\",\"allowed\":true}],\"install\":{\"serial\":\"b\",\"state\":\"failed\",\"reason\":\"no room\"}}")
+    let .Some(after) = m.machine.phones else { assert false }
+    assert m.picked(.Phone) == 0 && after.told() == "Not installed: no room" && !after.is_installing()
+    m.update(.Machine(.InstallOnPhone))
+    m.machine_heard(.SentToPhone, 409, "{\"error\":\"It is not connected any more.\"}")
+    assert m.machine.phone_problem == "It is not connected any more." && !m.machine.is_sending
+}
+
+test "a computer that cannot build the Android app does not offer it" {
+    let d = Desk.opened([.Machine(.ShowUpdate)])
+    assert d.w.rect_of(place_of("dialog/middle/panel/phone")) is .Some(_)
+    d.m.machine.phones = .Some(corvi_core.Phones { available: false, phones: [], install: .None })
+    d.show()
+    assert d.w.rect_of(place_of("dialog/middle/panel/phone")) is .None
+}

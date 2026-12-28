@@ -11,7 +11,7 @@
  * Tests start servers and terminal hosts, and a run that is cut off leaves them behind. From the outside they look just
  * like those of the Corvi that is used, and ending those costs somebody their terminals. So a process is only ever taken
  * for a test's by the name of the run in its command line: in `--corvi-test-run=<name>`, or in the path of a folder
- * that the run made (`/tmp/corvi-<name>-…`). The name is `<base36>.<base36>`, and the dot tells it from the other words in
+ * that the run made in the temporary directory (`/tmp/corvi-<name>-…`). The name is `<base36>.<base36>`, and the dot tells it from the other words in
  * such a path. What has no name is left alone, whatever is asked.
  *
  * Whether a run still goes on is read from the process id in `/tmp/corvi-<name>.pid`, and that can be wrong: with several
@@ -35,7 +35,7 @@ export const testRoots = async (): Promise<string[]> => {
 };
 
 const MARK = new RegExp(`--corvi-test-run=(${RUN_TOKEN_PATTERN})(?=\\s|$)`);
-const FOLDER = new RegExp(`(?:^|/)corvi-(${RUN_TOKEN_PATTERN})(?=[-/]|$)`);
+const FOLDER = new RegExp(`^corvi-(${RUN_TOKEN_PATTERN})(?=-|$)`);
 const PID_FILE = new RegExp(`^corvi-(${RUN_TOKEN_PATTERN})\\.pid$`);
 
 /** The run that a folder in the temporary directory is of, or a file with a process id. */
@@ -46,9 +46,23 @@ export const runOfEntry = (name: string): string | undefined =>
 const isOurs = (command: string): boolean =>
   /(?:^|\/)corvi[a-z-]*(?: --corvi-test-run=\S+)? serve(?: |$)|\/corvi-terminal-host --socket /.test(command);
 
-/** The run that started a process, when it is one of ours and says so. */
-export const runOf = (command: string): string | undefined =>
-  isOurs(command) ? (MARK.exec(command) ?? FOLDER.exec(command.replace(/\/{2,}/g, "/")))?.[1] : undefined;
+/** The run that started a process, when it is one of ours and says so. A folder counts directly under one of `roots` alone:
+ * a checkout can be called `corvi-1.2`. */
+export const runOf = (command: string, roots: readonly string[]): string | undefined => {
+  if (!isOurs(command)) return undefined;
+  const marked = MARK.exec(command)?.[1];
+  if (marked !== undefined) return marked;
+  const said = command.replace(/\/{2,}/g, "/");
+  for (const root of roots) {
+    const start = `${root.replace(/\/{2,}/g, "/").replace(/\/$/, "")}/`;
+    for (let at = said.indexOf(start); at !== -1; at = said.indexOf(start, at + 1)) {
+      const name = said.slice(at + start.length).split("/", 1)[0]!;
+      const run = at === 0 || said[at - 1] === " " ? FOLDER.exec(name)?.[1] : undefined;
+      if (run !== undefined) return run;
+    }
+  }
+  return undefined;
+};
 
 type Asked = { readonly all: boolean; readonly run: string | undefined };
 
@@ -87,6 +101,11 @@ const main = async (): Promise<number> => {
   const args = process.argv.slice(2);
   const all = args.includes("--all");
   const run = args.find((arg) => arg.startsWith("--run="))?.slice("--run=".length);
+  const unknown = args.find((arg) => !/^--(?:all|run=.+|prune|kill|quiet)$/.test(arg));
+  if (unknown !== undefined) {
+    console.error(`test:clean: ${unknown} is nothing it knows; a run is named as --run=<name>`);
+    return 2;
+  }
   const isPruning = args.includes("--prune");
   const isEnding = isPruning || args.includes("--kill");
   const isQuiet = args.includes("--quiet");
@@ -96,7 +115,7 @@ const main = async (): Promise<number> => {
   }
   const roots = await testRoots();
   const found = running().flatMap(({ pid, command }) => {
-    const of = runOf(command);
+    const of = runOf(command, roots);
     if (of === undefined) return [];
     const isAlive = goesOn(of, roots);
     return [{ pid, command, of, isAlive, isChosen: all || (run === undefined ? !isAlive : of === run) }];

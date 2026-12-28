@@ -52,7 +52,7 @@ so a control that is not there takes no key.
   | --- | --- |
   | `A`, then a number | A view: `1` **Plan**, `2` **Workflow**, `3` **Dashboard**, `4` **Files**, then any others |
   | `S` | **+**, a new terminal |
-  | `D` | **Select terminal**: the change's windows, by number, arrows or `Enter` |
+  | `D` | A terminal of the change, by number |
   | `F`, `G`, `H` | The workflow step, the state, and the **Actions** menu |
   | `J` | **Maximize** or **Restore** the open view |
 
@@ -385,7 +385,7 @@ in a sibling directory: `~/.local/share/corvi/workspaces/<workspace-id>/feedback
 
 Below Feedback sits **Questions**, a built-in page for every workspace, with the
 number of questions still waiting for you beside its name. It is where an agent's questions go
-when its change's workflow says so (**Questions: In Corvi** on the workflow, `questions: corvi` in
+when its change's workflow says so (**Questions** on the workflow, set to **In Corvi, without stopping the agent**, `questions: corvi` in
 its file; see [workflows](changes.md#questions)): the agent posts them, each with a few options
 and the one it recommends, and keeps working on its recommendations instead of stopping in its
 terminal.

@@ -1,0 +1,16 @@
+#!/bin/sh
+# `corvi` in a terminal that a Corvi of before opened, whose server was in TypeScript.
+#
+# Such a terminal has this folder on its PATH, and it goes on after the update. An agent in it then still says how it is
+# doing, and can still use Corvi. Nothing else needs this file: a terminal of today finds the installed program.
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd -P)
+for PROGRAM in \
+    "${XDG_DATA_HOME:-$HOME/.local/share}/corvi/app/corvi" \
+    "$HOME/Applications/Corvi.app/Contents/Resources/programs/corvi" \
+    "$ROOT/apps/server/out/corvi"; do
+    [ -x "$PROGRAM" ] && exec "$PROGRAM" "$@"
+done
+echo "corvi: Corvi is not installed. Run 'bun run app:install' in $ROOT." >&2
+exit 1

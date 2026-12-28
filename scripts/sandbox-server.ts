@@ -404,7 +404,8 @@ const seedAgents = async (
     if (AGENT_REPORTS[agent].status === "working") reports.push(report);
   }
   return async () => {
-    for (const report of reports) await post("/api/terminals/status", report);
+    // One whose window was closed is refused, which is no matter to the others.
+    await Promise.allSettled(reports.map((report) => post("/api/terminals/status", report)));
   };
 };
 
@@ -504,8 +505,7 @@ const main = async (): Promise<void> => {
         ? "no change seeded (--empty)"
         : `change: ${SEEDED} (feature workflow, out of Ideation)`;
     const repeat = await seedAgents(url, socket, args.agents);
-    // One whose window was closed is refused, which is no matter.
-    setInterval(() => void repeat().catch(() => undefined), REPEAT_MS).unref();
+    setInterval(() => void repeat(), REPEAT_MS).unref();
     const remote = args.remote ? await openRemote(url) : undefined;
 
     say(`

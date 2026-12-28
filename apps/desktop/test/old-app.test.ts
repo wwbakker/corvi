@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { testTempDir } from "@corvi/test-support/temp";
@@ -45,4 +45,24 @@ test("the new window opens once the old app ended, without what that told its se
   old.kill();
   await waitFor("the new window", async () => (await readFile(said, "utf8").catch(() => "")) !== "");
   expect(await readFile(said, "utf8")).toBe("start []\n");
+});
+
+test("a terminal that the old app opened finds the installed Corvi", async () => {
+  const home = await testTempDir("old-app");
+  // The folder that the old server put on the PATH of its terminals.
+  const corvi = join(import.meta.dir, "../../cli-and-mcp/bin/corvi");
+  for (const installed of [
+    ".local/share/corvi/app/corvi",
+    "Applications/Corvi.app/Contents/Resources/programs/corvi",
+  ]) {
+    const own = await mkdir(join(home, installed, ".."), { recursive: true }).then(() =>
+      join(home, installed),
+    );
+    await writeFile(own, '#!/bin/sh\necho "$0: $*"\n', { mode: 0o755 });
+    const { stdout } = Bun.spawnSync([corvi, "hook", "claude", "two words"], {
+      env: { HOME: home, PATH: "/usr/bin:/bin" },
+    });
+    expect(stdout.toString()).toBe(`${own}: hook claude two words\n`);
+    await Bun.file(own).delete();
+  }
 });

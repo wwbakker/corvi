@@ -141,6 +141,7 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
         ] }))
         "power" => .Some(std.json.encode(sample_power()))
         "app" => .Some(std.json.encode(sample_update()))
+        "android-app" => .Some(std.json.encode(sample_phones()))
         // The terminals are run by this Corvi's own host.
         "terminals" => .Some("{}")
         "settings" => .Some(SAMPLE_SETTINGS)

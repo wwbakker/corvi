@@ -20,6 +20,10 @@ pub struct Machine {
     is_checking: bool = false
     /// The newest commit whose notice was answered.
     update_seen: str = ""
+    /// The phones on the cables; none before they were looked for.
+    phones: Option<corvi_core.Phones> = Option.None
+    phone_problem: str = ""
+    is_sending: bool = false
     /// The terminal host, when it is of another Corvi.
     host: Option<corvi_core.HostAge> = Option.None
     host_problem: str = ""
@@ -37,6 +41,9 @@ pub enum MachineDeed {
     CheckUpdate
     TakeUpdate
     InstallWorktree
+    LookForPhones
+    /// Build the Android app and put it on the picked phone.
+    InstallOnPhone
     /// Go on with the update that stopped, the way it was started.
     UpdateAgain
     AskHost
@@ -46,7 +53,9 @@ pub enum MachineDeed {
 }
 
 @derive(Eq, Show)
-pub enum Errand { Pages, Leftovers, Deleted, Power, Armed, Update, Updating, Checked, Host, HostRestarted }
+pub enum Errand { Pages, Leftovers, Deleted, Power, Armed, Update, Updating, Checked, Phones, SentToPhone, Host, HostRestarted }
+
+const PHONES: str = "/android-app/phones"
 
 /// The workspace a page of an integration is read for; empty for all of them.
 fn Model.page_workspace(m: Model) -> str {
@@ -66,6 +75,8 @@ fn Model.follow_machine(mut m: Model) {
     m.want("/power", .Power, .Machine(.Power))
     m.want("/app/update", .Update, .Machine(.Update))
     m.want("/terminals/host", .Windows, .Machine(.Host))
+    // Nothing tells when one is plugged in: they are looked for as the dialog opens, and when you ask.
+    if m.dialog == .Some(.Update) { m.want(PHONES, .Phones, .Machine(.Phones)) }
     if m.screen is .Leftovers { m.want(m.in_workspace("/ext/leftovers/list", ""), .Changes, .Machine(.Leftovers)) }
 }
 
@@ -113,6 +124,7 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
             m.machine.update_problem = ""
             m.picks[Choice.Worktree.slot()] = 0
             if m.machine.update is .Some(it) { for i in 0..it.worktrees.len() { if it.worktrees[i].current { m.picks[Choice.Worktree.slot()] = i } } }
+            m.machine_deed(.LookForPhones)
             m.dialog = .Some(.Update)
         }
         .DismissUpdate => m.see_update()
@@ -127,6 +139,15 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
         }
         .InstallWorktree => if m.machine.update is .Some(it) && m.picked(.Worktree) < it.worktrees.len() {
             m.install(it.worktrees[m.picked(.Worktree)].path, it.extensions.len() > 0 && !m.has(.LeaveExtensions))
+        }
+        .LookForPhones => {
+            m.machine.phone_problem = ""
+            m.forget(PHONES)
+        }
+        .InstallOnPhone => if m.phone_picked() is .Some(phone) && !m.machine.is_sending {
+            m.machine.is_sending = true
+            m.machine.phone_problem = ""
+            m.post("/android-app/install", std.json.encode(corvi_core.InstallOnPhone { serial: phone.serial }), .SentToPhone)
         }
         .AskHost => {
             m.settle()
@@ -145,6 +166,14 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
     }
 }
 
+/// The phone an install is for: the picked one of those that trust this computer.
+priv fn Model.phone_picked(m: Model) -> Option<corvi_core.ConnectedPhone> {
+    let .Some(it) = m.machine.phones else { return .None }
+    let ready = it.that(true)
+    if ready.is_empty() { return .None }
+    .Some(ready[if m.picked(.Phone) < ready.len() { m.picked(.Phone) } else { 0 }].clone())
+}
+
 priv fn Model.start_update(mut m: Model) {
     m.machine.is_updating = true
     m.machine.update_problem = ""
@@ -159,7 +188,7 @@ priv fn Model.see_update(mut m: Model) { if m.machine.update is .Some(it) { m.ma
 
 fn Model.machine_heard(mut m: Model, errand: Errand, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
-    let trouble = if is_good || status == 0 && errand is .Pages | .Leftovers | .Power | .Update { "" } else { corvi_core.refusal_of(status, body) }
+    let trouble = if is_good || status == 0 && errand is .Pages | .Leftovers | .Power | .Update | .Phones { "" } else { corvi_core.refusal_of(status, body) }
     match errand {
         .Pages => if is_good && (try std.json.decode<corvi_core.ExtensionPages>(body)) is .Ok(it) { m.machine.pages = .Some(move it.pages) }
         .Leftovers | .Deleted => {
@@ -169,6 +198,24 @@ fn Model.machine_heard(mut m: Model, errand: Errand, status: u64, body: str) {
             }
             if is_good && (try std.json.decode<Vec<corvi_core.Leftover>>(body)) is .Ok(it) { m.machine.leftovers = .Some(move it) }
             m.machine.leftover_problem = trouble
+        }
+        .Phones => if is_good && (try std.json.decode<corvi_core.Phones>(body)) is .Ok(it) {
+            // The one that was picked, though another was plugged in or pulled out.
+            let picked = m.phone_picked()
+            m.machine.phones = .Some(move it)
+            m.picks[Choice.Phone.slot()] = 0
+            if picked is .Some(phone) && m.machine.phones is .Some(now) {
+                let ready = now.that(true)
+                for i in 0..ready.len() { if ready[i].serial == phone.serial { m.picks[Choice.Phone.slot()] = i } }
+            }
+        }
+        .SentToPhone => {
+            m.machine.is_sending = false
+            m.machine.phone_problem = trouble
+            if is_good && (try std.json.decode<corvi_core.PhoneInstall>(body)) is .Ok(it) && m.machine.phones is .Some(now) {
+                m.machine.phones = .Some(corvi_core.Phones { available: now.available, phones: now.phones.clone(), install: .Some(it.clone()) })
+            }
+            m.forget(PHONES)
         }
         .Host | .HostRestarted => {
             if errand is .HostRestarted {
@@ -430,6 +477,7 @@ fn update_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
         }
         if it.extensions.len() > 0 { check(mut v, p, "extensions", "Also update installed extensions (${std.text.join(it.extensions, ", ")})", !m.has(.LeaveExtensions), .Flip(.LeaveExtensions)) }
     }
+    phone_install(m, p, mut v)
     v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
         push(mut v)
         button(mut v, p, "close", "Close", .Plain, .CloseDialog)
@@ -439,4 +487,31 @@ fn update_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
         else if it.eligible && it.behind > 0 && it.refusal.is_empty() { button(mut v, p, "take", "Update now", .Primary, .Machine(.TakeUpdate)) }
         else if it.eligible && it.behind == 0 { button(mut v, p, "check", if m.machine.is_checking { "Checking…" } else { "Check again" }, if m.machine.is_checking { .Off } else { .Primary }, .Machine(.CheckUpdate)) }
     }
+}
+
+/// The first install of the Android app, on a phone with a cable; a phone that is paired gets the later ones by itself.
+/// Only on a computer that can build it.
+priv fn phone_install(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let .Some(it) = m.machine.phones else { return }
+    if !it.available { return }
+    let is_busy = m.machine.is_sending || it.is_installing()
+    let ready = it.that(true)
+    labelled(mut v, p, "phone", "Android app", "") { mut v =>
+        v.row("both", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            if ready.is_empty() {
+                say(mut v, "none", "No phone connected", 13.0, ui.FACE_REGULAR, p.muted)
+                push(mut v)
+            } else {
+                select(m, mut v, p, .Phone, .Fill, corvi_core.phone_names(ready).view_of())
+                button(mut v, p, "install", if is_busy { "Installing…" } else { "Install on connected phone" }, if is_busy { .Off } else { .Plain }, .Machine(.InstallOnPhone))
+            }
+            button(mut v, p, "look", "Look again", if is_busy { .Off } else { .Plain }, .Machine(.LookForPhones))
+        }
+    }
+    let locked = it.that(false)
+    for i in 0..locked.len() { v.row_ix(i, ui.Box { h: .Hug }) { mut v => prose(mut v, "locked", "${locked[i].name} does not trust this computer yet: allow USB debugging on its screen, then look again.", 12.5, p.warn) } }
+    let told = it.told()
+    if !told.is_empty() { prose(mut v, "told", told, 12.5, if it.install is .Some(last) && last.state == "failed" { p.error } else { p.muted }) }
+    else if it.phones.is_empty() { prose(mut v, "how", "For the first install, connect a phone by USB and turn on USB debugging in its developer options. After that, the app offers its own updates.", 12.5, p.muted) }
+    if !m.machine.phone_problem.is_empty() { prose(mut v, "refused", m.machine.phone_problem, 12.5, p.error) }
 }

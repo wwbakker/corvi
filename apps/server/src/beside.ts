@@ -1,7 +1,7 @@
 /** The server as this checkout builds it, for tests and for a sandbox. */
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { chmod, mkdir, symlink, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, rename, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,21 +24,28 @@ export const buildCorvi = async (): Promise<void> => {
   await buildProgram("corvi_server.main", CORVI);
 };
 
+/** Make a file and move it to `path`, over what is there: a server that runs can be using that. */
+const replace = async (path: string, make: (path: string) => Promise<void>): Promise<void> => {
+  const made = `${path}.${process.pid}-${randomUUID()}`;
+  await make(made);
+  await rename(made, path);
+};
+
 /** Put a `corvi` in `folder` that is this program. */
 export const placeCorvi = async (folder: string, corvi = CORVI): Promise<void> => {
   await mkdir(folder, { recursive: true });
-  await writeFile(join(folder, "corvi"), `#!/bin/sh\nexec '${corvi}' "$@"\n`);
-  await chmod(join(folder, "corvi"), 0o755);
+  await replace(join(folder, "corvi"), (path) =>
+    writeFile(path, `#!/bin/sh\nexec '${corvi}' "$@"\n`, { mode: 0o755 }),
+  );
 };
 
 /** Make `folder` what a server finds beside itself once it is installed: the terminal host, Corvi's parts for the
- * harnesses, and `corvi` for the terminals. Answers the variable that says so. */
+ * harnesses, and `corvi` for the terminals. What it had is replaced, so that a folder that is kept goes along with the
+ * build. Answers the variable that says so. */
 export const besideIn = async (folder: string, corvi = CORVI): Promise<Record<string, string>> => {
-  if (!existsSync(folder)) {
-    await placeCorvi(folder, corvi);
-    await symlink(hostProgram(), join(folder, HOST_PROGRAM));
-    await symlink(join(CHECKOUT, "integrations"), join(folder, "integrations"));
-  }
+  await placeCorvi(folder, corvi);
+  await replace(join(folder, HOST_PROGRAM), (path) => symlink(hostProgram(), path));
+  await replace(join(folder, "integrations"), (path) => symlink(join(CHECKOUT, "integrations"), path));
   return { CORVI_PROGRAMS: folder };
 };
 
