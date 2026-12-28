@@ -58,11 +58,6 @@ const corvi = suite("suite-app-update", {
   before: async (root) => {
     await guardedGit(root);
     await guardedBun(root);
-    // The server in TypeScript is started in the real checkout: move it before it reads anything.
-    await Bun.write(join(root, "move.mjs"), `process.chdir(${JSON.stringify(root)});\n`);
-    // The installed app does not run without its page.
-    await put(root, { [inFolder("web", "dist/index.html")]: "<!doctype html>\n<title>Corvi</title>\n" });
-    env.NODE_OPTIONS = `--import=${join(root, "move.mjs")}`;
     await repositoryWithRemote(root, "app");
     await pushedByColleague(root, "app", {
       [inFolder("android", "src/build.ts")]: "throw new Error('never run');\n",

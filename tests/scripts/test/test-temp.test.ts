@@ -29,8 +29,7 @@ const darwinTemp = "/var/folders/xx/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/T";
  * call: the scan would read this comment as a label. */
 const shippedLabels = (): string[] => {
   const labels: string[] = [];
-  // Every TypeScript file the repository tracks: tests, their helpers (a sandbox, the screens
-  // tool) and anything else that names a fixture.
+  // Every TypeScript file the repository tracks: tests, their helpers and anything else that names a fixture.
   const root = join(import.meta.dir, "..", "..", "..");
   const tracked = execFileSync("git", ["ls-files", "-z", "--", "*.ts", "*.tsx"], {
     cwd: root,

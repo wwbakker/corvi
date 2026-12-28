@@ -105,10 +105,7 @@ test("the help says what it said", async () => {
     "help.txt",
     Object.entries(helps)
       .map(([group, text]) => `=== ${group}\n${text}`)
-      .join("\n")
-      // The server in Blood has no browser tabs.
-      .replaceAll(/(?:^ {2}browser .*\n)+\n/gm, "")
-      .replace(" corvi browser,", ""),
+      .join("\n"),
   );
 });
 
@@ -126,7 +123,7 @@ test("the tools of each kind of pane are described as they were", async () => {
     const { tools } = (await mcp.request("tools/list", {})).result;
     answers[name] = {
       instructions,
-      tools: tools.filter((tool: { name: string }) => tool.name !== "browser"),
+      tools,
     };
     await mcp.end();
   }

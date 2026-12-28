@@ -54,8 +54,6 @@ test("the identity is the ids of the changes the server has", async () => {
   expect((await corvi.api.get("/api/identity")).body.changeIds).toContain("BASE-1");
 });
 
-// The last test here: the server in TypeScript asks itself for its page when it starts, and one that is
-// stopped in that moment ends with 1.
 test("a running server has a record that says where it is, and takes it away when it stops", async () => {
   const folder = join(corvi.root(), "state", "corvi");
   const { url, pid } = corvi.server();
@@ -70,7 +68,6 @@ test("a running server has a record that says where it is, and takes it away whe
   await corvi.restart();
 });
 
-// The app in TypeScript stops its server itself.
 test("a server ends when the window that started it is gone", async () => {
   const window = Bun.spawn(["sleep", "60"]);
   const root = await realpath(await testTempDir("suite-window"));

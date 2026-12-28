@@ -194,6 +194,17 @@ test("no way to write a path gets around the token", async () => {
   expect((await outside.post(`${REDEEM}/`, { code: "0000000000000001" })).status).toBe(400);
 });
 
+test("a host that is no name is refused before anything else is looked at", async () => {
+  for (const host of ["[", "a b", "]:1", "[::1"]) {
+    const lines = ["GET /api/devices HTTP/1.1", `Host: ${host}`, "Connection: close"];
+    expect([host, await sendLines(externalUrl(), lines)]).toEqual([
+      host,
+      expect.stringMatching(/^HTTP\/1\.1 400 /),
+    ]);
+  }
+  expect((await outside.get("/api/devices")).status).toBe(401);
+});
+
 test("a token does not let another website in", async () => {
   const { token } = await pairDevice(api, "Browser");
   const cookie = `corvi_device=${token}`;

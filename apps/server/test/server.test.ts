@@ -85,6 +85,10 @@ test("it answers to the names of this computer only", async () => {
     "10.0.0.1",
   ])
     expect([host, await status(port, host)]).toEqual([host, "403"]);
+  // A name that is none, and another one whose page asks for itself.
+  for (const host of ["[", "a b", "]:1", "a:b:c", `localhost:${port}x`, "\u0000", ""])
+    expect([host, await status(port, host)]).toEqual([host, "400"]);
+  expect(await status(port, `example.com:${port}`, `Origin: http://example.com:${port}\r\n`)).toBe("403");
   expect(await status(port, `localhost:${port}`, `Origin: http://localhost:${port}\r\n`)).toBe("200");
   expect(await status(port, `localhost:${port}`, `Origin: HTTP://LOCALHOST:${port}\r\n`)).toBe("200");
   const own = `Origin: http://localhost:${port}\r\n`;
