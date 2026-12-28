@@ -1,10 +1,10 @@
 /// Text in colours, a line at a time: Blood has no text of several styles.
 namespace corvi_desktop
 
-pub struct Span { color: u8, text: str }
+pub struct Span { pub color: u8, pub text: str }
 
 /// The colour a span's letter stands for.
-fn Palette.span(p: Palette, letter: u8) -> ui.Color {
+pub fn Palette.span(p: Palette, letter: u8) -> ui.Color {
     match letter {
         'm' => p.muted, 'f' => p.faint, 'g' => p.ok, 'y' => p.warn, 'r' => p.error, 'i' | 'H' => p.info, 'p' => p.purple
         'o' => rgb(ORANGE), 'a' => p.ok, 'd' => p.error, _ => p.text
@@ -37,7 +37,7 @@ pub fn highlighted(line: str) -> Vec<Span> {
 }
 
 /// One line of spans in the terminal's font.
-fn code_line(mut v: ui.View<Msg>, p: Palette, at: u64, spans: [Span], pt: f32) {
+pub fn code_line<Msg>(mut v: ui.View<Msg>, p: Palette, at: u64, spans: [Span], pt: f32) {
     v.row_ix(at, ui.Box { h: .Fixed((pt * 1.5).round()), align: .Center }) { mut v =>
         for i in 0..spans.len() {
             let st = v.style(ink(pt, ui.FACE_MONO, p.span(spans[i].color)))
@@ -47,7 +47,7 @@ fn code_line(mut v: ui.View<Msg>, p: Palette, at: u64, spans: [Span], pt: f32) {
 }
 
 /// Markdown or YAML as text, in a scrolling well. A line that does not fit goes on under itself.
-fn source(mut v: ui.View<Msg>, p: Palette, key: str, text: str) {
+pub fn source<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, text: str) {
     let st = v.style(well_style(p))
     v.col(key, ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
         v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(16.0, 12.0) }) { mut v =>
@@ -62,7 +62,7 @@ fn source(mut v: ui.View<Msg>, p: Palette, key: str, text: str) {
     }
 }
 
-fn source_line(mut v: ui.View<Msg>, p: Palette, at: u64, spans: [Span]) {
+pub fn source_line<Msg>(mut v: ui.View<Msg>, p: Palette, at: u64, spans: [Span]) {
     v.row_ix(at, ui.Box { min_h: 20.0, align: .Start }) { mut v =>
         for i in 0..spans.len() {
             let st = v.style(ink(13.0, ui.FACE_MONO, p.span(spans[i].color)))

@@ -4,39 +4,39 @@ namespace corvi_desktop
 
 pub struct Palette {
     /// The text cursor, when that is not the text's own colour: while it is off.
-    caret: Option<ui.Color> = Option.None
-    bg: ui.Color
-    surface: ui.Color
+    pub caret: Option<ui.Color> = Option.None
+    pub bg: ui.Color
+    pub surface: ui.Color
     /// Menus and dialogs lie over other text, so they are not see-through.
-    panel: ui.Color
-    well: ui.Color
-    text: ui.Color
-    muted: ui.Color
-    faint: ui.Color
-    accent: ui.Color
-    info: ui.Color
-    ok: ui.Color
-    warn: ui.Color
-    error: ui.Color
-    purple: ui.Color
-    ideation: ui.Color
-    line: ui.Color
+    pub panel: ui.Color
+    pub well: ui.Color
+    pub text: ui.Color
+    pub muted: ui.Color
+    pub faint: ui.Color
+    pub accent: ui.Color
+    pub info: ui.Color
+    pub ok: ui.Color
+    pub warn: ui.Color
+    pub error: ui.Color
+    pub purple: ui.Color
+    pub ideation: ui.Color
+    pub line: ui.Color
     /// A control's own face, and the row or tab that is chosen.
-    raise: ui.Color
-    hover: ui.Color
-    selection: ui.Color
-    nav: ui.Color
-    nav_text: ui.Color
-    nav_muted: ui.Color
-    nav_faint: ui.Color
-    nav_line: ui.Color
-    nav_hover: ui.Color
-    nav_current: ui.Color
-    tab_on: ui.Color
+    pub raise: ui.Color
+    pub hover: ui.Color
+    pub selection: ui.Color
+    pub nav: ui.Color
+    pub nav_text: ui.Color
+    pub nav_muted: ui.Color
+    pub nav_faint: ui.Color
+    pub nav_line: ui.Color
+    pub nav_hover: ui.Color
+    pub nav_current: ui.Color
+    pub tab_on: ui.Color
 }
 
-const ORANGE: u32 = 0xfd6701
-const ULTRAMARINE: u32 = 0x0019fc
+pub const ORANGE: u32 = 0xfd6701
+pub const ULTRAMARINE: u32 = 0x0019fc
 
 pub fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
 
@@ -48,6 +48,8 @@ pub fn tint(c: ui.Color, alpha: f32) -> ui.Color { c.with_alpha(std.f32.pow(alph
 pub fn shade(c: ui.Color, alpha: f32) -> ui.Color { c.with_alpha(1.0 - std.f32.pow(1.0 - alpha, 2.0)) }
 
 priv fn white(alpha: f32) -> ui.Color { tint(rgb(0xffffff), alpha) }
+
+@derive(Copy, Eq, Show) pub enum Look { Dusk, Ultramarine, Raven, Spaces, Classic }
 
 pub fn Look.name(l: Look) -> str {
     match l { .Dusk => "Dusk", .Ultramarine => "Ultramarine", .Raven => "Raven Black", .Spaces => "Spaces", .Classic => "Classic" }
@@ -63,9 +65,9 @@ pub fn Look.about(l: Look) -> str {
     }
 }
 
-const LOOKS: [Look; 5] = [.Dusk, .Ultramarine, .Raven, .Spaces, .Classic]
+pub const LOOKS: [Look; 5] = [.Dusk, .Ultramarine, .Raven, .Spaces, .Classic]
 
-@derive(Copy) pub struct Hues { from: u32, to: u32 }
+@derive(Copy) pub struct Hues { pub from: u32, pub to: u32 }
 
 /// The pairs a change's colour comes from in Spaces.
 priv const SPACES: [Hues; 6] = [
@@ -73,13 +75,14 @@ priv const SPACES: [Hues; 6] = [
     Hues { from: 0x7a1030, to: 0xff7a59 }, Hues { from: 0x8a5a10, to: 0xffd166 }, Hues { from: 0x5b1fb8, to: 0xff4fa0 }
 ]
 
-/// What lights the page: the open change's pair, or Corvi's own ultramarine and orange.
-pub fn Model.hues(m: Model) -> Hues {
-    match m.open_change() { .Some(at) => SPACES[at % SPACES.len()], .None => Hues { from: ULTRAMARINE, to: ORANGE } }
+/// What lights the page: the pair of the change that is open, by its place in the list, or Corvi's own ultramarine and orange.
+pub fn hues_of(change: Option<u64>) -> Hues {
+    match change { .Some(at) => SPACES[at % SPACES.len()], .None => Hues { from: ULTRAMARINE, to: ORANGE } }
 }
 
-pub fn Model.palette(m: Model) -> Palette {
-    match m.look {
+/// The colours of a theme. Only Spaces takes some of them from `hues`.
+pub fn Look.palette(l: Look, hues: Hues) -> Palette {
+    match l {
         .Dusk => Palette {
             bg: rgb(0x07062a), surface: shade(rgb(0x090a2c), 0.78), panel: rgb(0x0b0b33), well: rgb(0x04041a)
             text: rgb(0xeceaff), muted: rgb(0xb7b4e4), faint: rgb(0x8e8bc0), accent: rgb(0x6b7bff), info: rgb(0x8fa0ff)
@@ -105,7 +108,7 @@ pub fn Model.palette(m: Model) -> Palette {
             nav_hover: rgb(0x111114), nav_current: rgb(ULTRAMARINE), tab_on: rgb(ULTRAMARINE)
         }
         .Spaces => {
-            let hue = rgb(m.hues().from)
+            let hue = rgb(hues.from)
             let accent = ui.Color.mix_srgb(white(1.0), hue, 0.55)
             Palette {
                 bg: rgb(0x06061a), surface: ui.Color.mix_srgb(rgb(0x0a0a1e), hue, 0.12).with_alpha(0.92)
@@ -128,16 +131,4 @@ pub fn Model.palette(m: Model) -> Palette {
             tab_on: rgb(0x316dca)
         }
     }
-}
-
-pub fn Phase.color(ph: Phase, p: Palette) -> ui.Color {
-    match ph { .Ideation => p.ideation, .Implementation => p.warn, .Verification => p.purple, .Blocked => p.error, .Completed => p.ok, .Cancelled => p.faint }
-}
-
-pub fn Health.color(h: Health, p: Palette) -> ui.Color {
-    match h { .None => p.faint, .Good => p.ok, .Busy => p.warn, .Bad => p.error }
-}
-
-pub fn Agent.color(a: Agent, p: Palette) -> ui.Color {
-    match a { .None => p.faint, .Idle => p.faint, .Working => p.ok, .Waiting => p.warn }
 }

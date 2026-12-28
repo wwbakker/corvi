@@ -5,7 +5,7 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
     let p = Palette { caret: if m.blink.is_off { .Some(ui.Color.clear()) } else { .None }, ..m.palette() }
     let base = v.style(ui.Style { bg: .Some(p.bg) })
     v.stack("window", ui.Box { w: .Fill, h: .Fill, style: base }) { mut v =>
-        backdrop(m, p, mut v)
+        backdrop(m.look, m.hues(), mut v)
         let above = if m.lost_source() is .Some(_) { LOST_LINE } else { 0.0f32 }
         v.row("body", ui.Box { w: m.body_width(), h: .Fill, pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
             if m.is_narrow() && !m.drawer { rail(p, mut v) } else {

@@ -60,9 +60,10 @@ priv fn hills(mut c: ui.canvas.Ctx, w: f32, h: f32, ink: ui.Color) {
     }
 }
 
-fn backdrop(m: Model, p: Palette, mut v: ui.View<Msg>) {
+/// What lies behind the whole window in this theme.
+pub fn backdrop<Msg>(look: Look, hues: Hues, mut v: ui.View<Msg>) {
     let size = v.vp()
-    match m.look {
+    match look {
         .Dusk => {
             v.col("sky", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 for i in 0..DUSK.len() - 1 {
@@ -87,7 +88,6 @@ fn backdrop(m: Model, p: Palette, mut v: ui.View<Msg>) {
             v.canvas_static("ground", size) { mut c => hills(mut c, size.w, size.h, rgb(0x21093a)) }
         }
         .Spaces => {
-            let hues = m.hues()
             v.canvas_static("light", size) { mut c =>
                 Glow { at: ui.canvas.Pt.new(size.w * 0.12, 0.0), radius: size.w * 0.6, squash: 0.8, ink: ui.Color.from_rgb(hues.from, 0.75) }.draw(mut c)
             }

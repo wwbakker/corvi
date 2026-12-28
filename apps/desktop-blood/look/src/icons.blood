@@ -48,7 +48,7 @@ namespace corvi_desktop
 }
 
 /// The outline, in a square of 16 (`Gear` in one of 24).
-fn Icon.outline(i: Icon) -> str {
+pub fn Icon.outline(i: Icon) -> str {
     match i {
         .Terminal => "M2.5 4l3.5 4-3.5 4M8.5 12.5h5.5"
         .Update => "M8 11.5V3M4.5 6.5 8 3l3.5 3.5M3 13.2h10"

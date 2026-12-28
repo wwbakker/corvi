@@ -3,38 +3,39 @@ namespace corvi_desktop
 
 @derive(Copy, Eq) pub enum Tone { Plain, Primary, Accent, Quiet, Off }
 
-fn ink(size: f32, face: u8, color: ui.Color) -> ui.Style {
+pub fn ink(size: f32, face: u8, color: ui.Color) -> ui.Style {
     ui.Style { font: ui.Font { line_height: size * 1.45, ..ui.Font.sized(size, face) }, color: .Some(color) }
 }
 
 /// One line, as wide as it is.
-fn say(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
+pub fn say<Msg>(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
     let st = v.style(ink(size, face, color))
     v.text(key, text, st)
 }
 
 /// Text as wide as its room, on as many lines as it takes.
-fn prose(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui.Color) {
+pub fn prose<Msg>(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui.Color) {
     let st = v.style(ink(size, ui.FACE_REGULAR, color))
     v.text_box(key, text, .Fill, .Hug, st)
 }
 
 /// One line as wide as its room, cut off with an ellipsis where it does not fit.
-fn clipped(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
+pub fn clipped<Msg>(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
     let st = v.style(ink(size, face, color))
     v.text_box(key, text, .Fill, .Fixed(size * 1.5), st)
 }
 
-fn heading(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) { say(mut v, key, text, 11.0, ui.FACE_SEMIBOLD, color) }
+pub fn heading<Msg>(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) { say(mut v, key, text, 11.0, ui.FACE_SEMIBOLD, color) }
 
-fn push(mut v: ui.View<Msg>) { v.spacer("push", .Fill, .Fixed(0.0)) }
+pub fn push<Msg>(mut v: ui.View<Msg>) { v.spacer("push", .Fill, .Fixed(0.0)) }
 
-fn rule(mut v: ui.View<Msg>, key: str, p: Palette) {
+pub fn rule<Msg>(mut v: ui.View<Msg>, key: str, p: Palette) {
     let st = v.style(ui.Style { bg: .Some(p.line) })
     v.rect(key, ui.Box { h: .Fixed(1.0), style: st })
 }
 
-fn button(mut v: ui.View<Msg>, p: Palette, key: str, label: str, tone: Tone, move msg: Msg) {
+/// A button. One that is off sends its message all the same, so that has to be one that does nothing.
+pub fn button_with<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, label: str, tone: Tone, move msg: Msg) {
     let id = v.scope_id().child(key)
     let face: ui.Color = match tone {
         .Primary => tint(p.ok, 0.22)
@@ -49,12 +50,12 @@ fn button(mut v: ui.View<Msg>, p: Palette, key: str, label: str, tone: Tone, mov
         border_w: 1.0, border: .Some(edge), radius: 6.0, pad: ui.Insets.xy(11.0, 0.0), text_align: .Some(.Center), text_trim: .Cap
         focus_for: id, ..text
     })
-    v.button_box(key, label, .Hug, .Fixed(30.0), st, if tone is .Off { Msg.CloseMenu } else { move msg })
+    v.button_box(key, label, .Hug, .Fixed(30.0), st, move msg)
     if tone is .Off { v.describe(ui.DISABLED, "") }
 }
 
 /// A square button that is an icon.
-fn icon_button(mut v: ui.View<Msg>, p: Palette, key: str, icon: Icon, label: str, color: ui.Color, on: bool, move msg: Msg) {
+pub fn icon_button<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, icon: Icon, label: str, color: ui.Color, on: bool, move msg: Msg) {
     let st = v.style(ui.Style {
         bg: .Some(if on { p.nav_current } else { ui.Color.clear() }), hover_bg: .Some(p.nav_hover), radius: 6.0
     })
@@ -65,45 +66,45 @@ fn icon_button(mut v: ui.View<Msg>, p: Palette, key: str, icon: Icon, label: str
     }
 }
 
-fn dot(mut v: ui.View<Msg>, key: str, color: ui.Color) {
+pub fn dot<Msg>(mut v: ui.View<Msg>, key: str, color: ui.Color) {
     let st = v.style(ui.Style { bg: .Some(color), radius: 4.0 })
     v.rect(key, ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: st })
 }
 
 /// A word in an outline of its own colour.
-fn badge(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) { outlined(mut v, key, text, color, 12.0, 24.0, 6.0) }
+pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) { outlined(mut v, key, text, color, 12.0, 24.0, 6.0) }
 
-fn pill(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) { outlined(mut v, key, text, color, 10.5, 17.0, 8.5) }
+pub fn pill<Msg>(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color) { outlined(mut v, key, text, color, 10.5, 17.0, 8.5) }
 
-priv fn outlined(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color, size: f32, tall: f32, radius: f32) {
+priv fn outlined<Msg>(mut v: ui.View<Msg>, key: str, text: str, color: ui.Color, size: f32, tall: f32, radius: f32) {
     let st = v.style(ui.Style { bg: .Some(tint(color, 0.12)), border_w: 1.0, border: .Some(tint(color, 0.75)), radius, pad: ui.Insets.xy(7.0, 0.0) })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(tall), align: .Center, style: st }) { mut v => say(mut v, "text", text, size, ui.FACE_REGULAR, color) }
 }
 
 /// A dot and what it says about.
-fn status(mut v: ui.View<Msg>, p: Palette, key: str, text: str, color: ui.Color) {
+pub fn status<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, text: str, color: ui.Color) {
     v.row(key, ui.Box { w: .Hug, gap: 7.0, align: .Center }) { mut v =>
         dot(mut v, "dot", color)
         say(mut v, "text", text, 13.0, ui.FACE_REGULAR, if color == p.faint { p.muted } else { p.text })
     }
 }
 
-fn card_style(p: Palette) -> ui.Style {
+pub fn card_style(p: Palette) -> ui.Style {
     ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.line), radius: 10.0, pad: ui.Insets.all(14.0) }
 }
 
-fn card(mut v: ui.View<Msg>, p: Palette, key: str, body: |mut ui.View<Msg>| -> ()) {
+pub fn card<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, body: |mut ui.View<Msg>| -> ()) {
     let st = v.style(card_style(p))
     v.col(key, ui.Box { gap: 8.0, style: st }) { mut v => body(mut v) }
 }
 
 /// A box of text the terminal or an editor would be.
-fn well_style(p: Palette) -> ui.Style {
+pub fn well_style(p: Palette) -> ui.Style {
     ui.Style { bg: .Some(p.well), border_w: 1.0, border: .Some(p.line), radius: 8.0, clip_children: true }
 }
 
 /// Buttons that are one control: exactly one is on.
-fn segments(mut v: ui.View<Msg>, p: Palette, key: str, names: [str], on: u64, choose: |u64| -> Msg) {
+pub fn segments<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, names: [str], on: u64, choose: |u64| -> Msg) {
     let frame = v.style(ui.Style { border_w: 1.0, border: .Some(p.line), radius: 6.0, bg: .Some(p.raise), clip_children: true })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(28.0), style: frame }) { mut v =>
         for i in 0..names.len() {
@@ -119,7 +120,7 @@ fn segments(mut v: ui.View<Msg>, p: Palette, key: str, names: [str], on: u64, ch
 }
 
 /// Tabs over a page, with a line under the one that is open.
-fn tab(mut v: ui.View<Msg>, p: Palette, name: str, on: bool, move msg: Msg) {
+pub fn tab<Msg>(mut v: ui.View<Msg>, p: Palette, name: str, on: bool, move msg: Msg) {
     v.col(name, ui.Box { w: .Hug, h: .Fixed(32.0) }) { mut v =>
         let st = v.style(ui.Style {
             bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear())
@@ -133,7 +134,7 @@ fn tab(mut v: ui.View<Msg>, p: Palette, name: str, on: bool, move msg: Msg) {
 }
 
 /// A checkbox and its words.
-fn check(mut v: ui.View<Msg>, p: Palette, key: str, label: str, on: bool, move msg: Msg) {
+pub fn check<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, label: str, on: bool, move msg: Msg) {
     v.row(key, ui.Box { w: .Hug, h: .Fixed(24.0), gap: 8.0, align: .Center }) { mut v =>
         v.on_click(move msg)
         v.describe(if on { ui.SELECTED } else { 0 }, label)
@@ -147,13 +148,8 @@ fn check(mut v: ui.View<Msg>, p: Palette, key: str, label: str, on: bool, move m
     }
 }
 
-/// A text field of one line, over a text of the model.
-fn entry(m: Model, mut v: ui.View<Msg>, p: Palette, field: Field, key: str, label: str, hint: str, h: ui.Sizing) {
-    entry_of(mut v, p, key, label, hint, h, false, m.text(field)) { move text => Msg.Type { field, text } }
-}
-
 /// A text field of one line, over any text.
-fn entry_of(
+pub fn entry_of<Msg>(
     mut v: ui.View<Msg>, p: Palette, key: str, label: str, hint: str, h: ui.Sizing, mono: bool, text: str, typed: |move str| -> Msg,
 ) {
     let face = if mono { ui.FACE_MONO } else { ui.FACE_REGULAR }
@@ -173,7 +169,7 @@ fn entry_of(
 }
 
 /// A field or a select under its name.
-fn labelled(mut v: ui.View<Msg>, p: Palette, key: str, label: str, help: str, body: |mut ui.View<Msg>| -> ()) {
+pub fn labelled<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, label: str, help: str, body: |mut ui.View<Msg>| -> ()) {
     v.col(key, ui.Box { gap: 5.0 }) { mut v =>
         say(mut v, "label", label, 12.5, ui.FACE_REGULAR, p.muted)
         body(mut v)
@@ -181,27 +177,12 @@ fn labelled(mut v: ui.View<Msg>, p: Palette, key: str, label: str, help: str, bo
     }
 }
 
-/// A button with a menu under it. `on` is the option with a tick, for a menu that remembers one.
-fn menu(
-    m: Model, mut v: ui.View<Msg>, p: Palette, choice: Choice, label: str, edge: ui.Color, w: ui.Sizing, options: [str], on: Option<u64>,
-) {
-    // The button's width is said, and not taken from what is in it.
-    let own: ui.Sizing = if w is .Hug { .Fixed((v.measure_text(label, ui.Font.sized(13.0, ui.FACE_REGULAR)) + 44.0).round()) } else { w }
-    let key = choice_key(choice)
-    v.stack(key, ui.Box { w: own, h: .Fixed(30.0) }) { mut v =>
-        let from = HungFrom.Control(v.scope_id().child("button"))
-        // Some of them the model can list by itself, also for a key that opens one.
-        let msg: Msg = if m.options_of(choice).is_empty() { .Hang(Hung { key: key.clone(), from, items: choice_items(choice, options, on), choice: .Some(choice) }) } else { .Toggle(choice) }
-        menu_button(mut v, p, label, edge, m.hangs(key), move msg)
-    }
-}
-
-fn menu_item(mut v: ui.View<Msg>, p: Palette, name: str, move msg: Msg) {
+pub fn menu_item<Msg>(mut v: ui.View<Msg>, p: Palette, name: str, move msg: Msg) {
     let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(9.0, 0.0), text_trim: .Cap, ..ink(13.0, ui.FACE_REGULAR, p.text) })
     v.button_box(name, name, .Fill, .Fixed(28.0), st, move msg)
 }
 
-fn menu_button(mut v: ui.View<Msg>, p: Palette, label: str, edge: ui.Color, open: bool, move msg: Msg) {
+pub fn menu_button<Msg>(mut v: ui.View<Msg>, p: Palette, label: str, edge: ui.Color, open: bool, move msg: Msg) {
     let face = v.style(ui.Style {
         bg: .Some(p.raise), hover_bg: .Some(p.hover), border_w: 1.0, border: .Some(edge), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0)
     })
@@ -211,10 +192,4 @@ fn menu_button(mut v: ui.View<Msg>, p: Palette, label: str, edge: ui.Color, open
         clipped(mut v, "label", label, 13.0, ui.FACE_REGULAR, p.text)
         glyph(mut v, "chevron", .ChevronDown, 12.0, p.muted)
     }
-}
-
-/// A select: a menu that shows what was picked.
-fn select(m: Model, mut v: ui.View<Msg>, p: Palette, choice: Choice, w: ui.Sizing, options: [str]) {
-    let at = m.picked(choice)
-    menu(m, mut v, p, choice, options[if at < options.len() { at } else { 0 }], p.line, w, options, .Some(at))
 }

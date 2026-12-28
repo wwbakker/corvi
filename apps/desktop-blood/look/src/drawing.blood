@@ -166,7 +166,7 @@ priv fn PathReader.flag(mut r: PathReader) -> bool {
     set
 }
 
-fn glyph(mut v: ui.View<Msg>, key: str, icon: Icon, size: f32, ink: ui.Color) {
+pub fn glyph<Msg>(mut v: ui.View<Msg>, key: str, icon: Icon, size: f32, ink: ui.Color) {
     let square: f32 = if icon is .Gear { 24.0 } else { 16.0 }
     let unit = size / square
     // A light stroke at small sizes, as the web's icons have.
@@ -179,7 +179,7 @@ fn glyph(mut v: ui.View<Msg>, key: str, icon: Icon, size: f32, ink: ui.Color) {
     }
 }
 
-fn raven(mut v: ui.View<Msg>, key: str, size: f32) {
+pub fn raven<Msg>(mut v: ui.View<Msg>, key: str, size: f32) {
     let unit = size / 1000.0
     v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
         fill(mut c, RAVEN_ORANGE, unit, rgb(ORANGE))

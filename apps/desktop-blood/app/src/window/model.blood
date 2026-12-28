@@ -21,7 +21,6 @@ pub enum Screen {
     Settings { page: u64 }
 }
 
-@derive(Copy, Eq, Show) pub enum Look { Dusk, Ultramarine, Raven, Spaces, Classic }
 
 @derive(Copy, Eq, Show) pub enum Dialog { NewProject, ArchiveProject, ChangeProject, ChangeProfiles, Schedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, RenameWebTab, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, RenameChange, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
 
