@@ -20,18 +20,19 @@ const WORKSPACE = fileURLToPath(new URL("../..", import.meta.url));
 const CORE = fileURLToPath(new URL("../../desktop-blood/core", import.meta.url));
 const OWN = [
   "api",
-  ...["base", "event-log", "migrations", "server", "settings", "speech", "tls", "trials", "web"].map(
+  ...["base", "event-log", "git", "migrations", "server", "settings", "speech", "tls", "trials", "web"].map(
     (name) => `server-blood/${name}`,
   ),
 ];
 /** Those with tests that need nothing but Blood. */
-const TESTED = ["base", "event-log", "migrations", "settings", "trials", "web"].map(
+const TESTED = ["base", "event-log", "git", "migrations", "settings", "trials", "web"].map(
   (name) => `server-blood/${name}`,
 );
 
-/** With a store of its own: two that run at once in one workspace, such as this and the window's, stop each other. */
-const blood = (args: readonly string[], quiet: boolean): Promise<void> =>
-  runBlood([...args, "--slot", "server"], { cwd: WORKSPACE, quiet });
+/** Two that run at once in one workspace and store stop each other: the window, the checks and each program have
+ * a store of their own. */
+const blood = (args: readonly string[], quiet: boolean, slot = "server"): Promise<void> =>
+  runBlood([...args, "--slot", slot], { cwd: WORKSPACE, quiet });
 
 const prepare = async (): Promise<void> => {
   if (spawnSync("clang", ["--version"], { stdio: "ignore" }).status !== 0)
@@ -53,7 +54,7 @@ const test = async (): Promise<void> => {
 const program = async (main: string, path: string): Promise<void> => {
   await prepare();
   await mkdir(dirname(resolve(path)), { recursive: true });
-  await blood(["build", main, "-o", resolve(path)], true);
+  await blood(["build", main, "-o", resolve(path)], true, main.replace(/\..*/, "").replaceAll("_", "-"));
 };
 
 const [mode, main, path] = process.argv.slice(2);

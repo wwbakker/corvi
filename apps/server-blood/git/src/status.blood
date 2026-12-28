@@ -1,0 +1,141 @@
+/// What is not committed in a checkout.
+namespace corvi_git
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Changed, Renamed, Conflicted, Untracked, Ignored }
+
+/// One path that is not as in the last commit.
+@derive(Eq, Show)
+pub struct Entry {
+    path: str
+    kind: Kind
+    /// Git's letters for what is staged and what is only in the working tree; `.` for nothing.
+    staged: str = "?"
+    unstaged: str = "?"
+    /// Where a renamed file was before.
+    from: str = ""
+}
+
+@derive(Eq, Show)
+pub struct Status {
+    entries: Vec<Entry> = []
+    /// What the branch follows, such as `origin/work`; empty for nothing.
+    upstream: str = ""
+    /// `.None` when it follows nothing, or something that is not here.
+    ahead: Option<u64> = .None
+    behind: u64 = 0
+}
+
+pub fn Status.is_clean(status: Status) -> bool { status.entries.is_empty() }
+
+pub fn status(folder: str) -> Status needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    status_in(must(folder, ["status", "--porcelain=v2", "--branch", "-z"])?)
+}
+
+/// The same with every file of a folder that git does not know, instead of the folder alone.
+pub fn status_of_files(folder: str) -> Status needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    status_in(must(folder, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"])?)
+}
+
+/// What comes after so many fields. A path is the last one, and can have spaces of its own.
+fn after_fields(entry: str, fields: u64) -> str {
+    let at: u64 = 0
+    for _ in 0..fields {
+        while at < entry.len() && entry.byte(at) != ' ' { at += 1 }
+        if at < entry.len() { at += 1 }
+    }
+    entry[at..entry.len()].clone()
+}
+
+fn status_in(said: str) -> Status {
+    let status = Status {}
+    let parts = said.split("\0")
+    let i: u64 = 0
+    while i < parts.len() {
+        let part = parts[i].clone()
+        i += 1
+        if part.starts_with("# branch.upstream ") { status.upstream = part[18..part.len()].clone() }
+        if part.starts_with("# branch.ab +") {
+            let numbers = part[13..part.len()].clone()
+            let counts = numbers.split(" ")
+            if counts.len() == 2 {
+                let ahead: Option<u64> = try std.num.parse_u64(counts[0])
+                status.ahead = ahead
+                status.behind = std.num.parse_u64(counts[1].replace("-", "")) ?? 0
+            }
+        }
+        if part.starts_with("? ") { status.entries.push(Entry { path: part[2..part.len()].clone(), kind: .Untracked }) }
+        if part.starts_with("! ") { status.entries.push(Entry { path: part[2..part.len()].clone(), kind: .Ignored }) }
+        let (kind, fields): (Kind, u64) = if part.starts_with("1 ") { (.Changed, 8) } else if part.starts_with("2 ") { (.Renamed, 9) } else if part.starts_with("u ") { (.Conflicted, 10) } else { continue }
+        if part.len() < 4 { continue }
+        let entry = Entry { path: after_fields(part, fields), kind, staged: letter(part, 2), unstaged: letter(part, 3) }
+        if kind == .Renamed && i < parts.len() {
+            entry.from = parts[i].clone()
+            i += 1
+        }
+        status.entries.push(entry)
+    }
+    status.entries.sort_by_key({ it => it.path.clone() })
+    status
+}
+
+fn letter(part: str, at: u64) -> str {
+    let byte = part.byte(at)
+    for one in [".", "M", "T", "A", "D", "R", "C", "U"] { if one.byte(0) == byte { return one.clone() } }
+    "?"
+}
+
+/// What happened to a file, in the words that shelves and their clients use.
+pub fn Entry.change(entry: Entry) -> str {
+    match entry.kind {
+        .Untracked | .Ignored => "untracked"
+        .Renamed => "renamed"
+        .Conflicted => "conflicted"
+        .Changed => if entry.staged == "D" || entry.unstaged == "D" { "deleted" } else if entry.staged == "A" { "added" } else { "modified" }
+    }
+}
+
+/// Paths for in a sentence: the first three, and how many more there are.
+pub fn some_paths(paths: [str]) -> str {
+    let shown: Vec<str> = []
+    for path in paths { if shown.len() < 3 { shown.push(path.clone()) } }
+    let text = std.text.join(shown, ", ")
+    if paths.len() > 3 { "$text and ${paths.len() - 3} more" } else { text }
+}
+
+/// Every file under a folder of the checkout that git knows or would add, sorted. The folder is a plain path.
+pub fn files_under(folder: str, under: str) -> Vec<str> needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let where = if under.is_empty() { "." } else { ":(literal)$under" }
+    // A file that was deleted is still in the index.
+    let gone: Vec<str> = must(folder, ["ls-files", "-z", "--deleted", "--full-name", "--", where.clone()])?.split("\0").map { it => it.clone() }
+    let all: Vec<str> = []
+    for path in must(folder, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--full-name", "--", where.clone()])?.split("\0") {
+        if !path.is_empty() && (gone.len() < 2 || !gone.contains(path)) { all.push(path.clone()) }
+    }
+    all.sort()
+    // One with a conflict is in the index more than once.
+    let kept: Vec<str> = []
+    for path in all { if kept.is_empty() || kept[kept.len() - 1] != path { kept.push(path.clone()) } }
+    kept
+}
+
+/// Whether git would leave a path out.
+pub fn is_ignored(folder: str, path: str) -> bool needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    answers(folder, ["check-ignore", "-q", "--", path.clone()])?
+}
+
+/// What of a path is only in the working tree, and would be lost with it: the path, and why.
+pub fn unrecoverable(folder: str, under: str) -> Vec<(str, str)> needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let said = must(folder, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored=matching", "--", ":(literal)$under"])?
+    let all: Vec<(str, str)> = []
+    for entry in status_in(said).entries {
+        let path = if entry.path.ends_with("/") { entry.path[0..entry.path.len() - 1].clone() } else { entry.path.clone() }
+        match entry.kind {
+            .Untracked => all.push((path, "untracked"))
+            // Git names the ignored folder that a path is in.
+            .Ignored => all.push((if under.starts_with("$path/") { under.clone() } else { path }, "ignored"))
+            _ => if entry.kind == .Conflicted || (entry.unstaged != "." && entry.unstaged != "D") { all.push((path, "modified")) }
+        }
+    }
+    all
+}

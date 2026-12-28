@@ -1,0 +1,181 @@
+/// Moving work: commits, pushes and pulls, and changes that are put aside as a patch.
+namespace corvi_git
+
+pub fn fetch(folder: str, remote: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let _ = must(folder, ["fetch", "--quiet", remote.clone()])?
+}
+
+pub fn pull(folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let _ = must(folder, ["pull", "--ff-only"])?
+}
+
+/// What moving a branch forward did. It is never rewritten.
+@derive(Eq, Show)
+pub enum Forward {
+    Current
+    Advanced { to: str }
+    LeftAlone { reason: str }
+}
+
+pub fn fast_forward(folder: str, to: str) -> Forward needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let before = head(folder)
+    let merged = run(folder, ["merge", "--ff-only", to.clone()])
+    if merged.is_ok() { return if head(folder) == before { .Current } else { .Advanced { to: to.clone() } } }
+    let said: Vec<str> = []
+    for one in lines_of(merged.err) { if !one.starts_with("hint:") { said.push(one.clone()) } }
+    let reason = if said.is_empty() { "git merge --ff-only failed" } else { std.text.join(said, " ") }
+    // No is an answer. But a clean checkout that could have moved and did not is broken.
+    if is_ancestor(folder, "HEAD", to) && (status(folder) ?? Status { entries: [Entry { path: "", kind: .Changed }] }).is_clean() { fail corvi_base.wrong(reason) }
+    .LeftAlone { reason }
+}
+
+/// How a file differs, as text. Staged or not, or as a whole for a file that git does not know.
+pub fn diff_of(folder: str, path: str, is_staged: bool, is_untracked: bool) -> str needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let args: Vec<str> = if is_untracked { ["diff", "--no-index", "--", "/dev/null", path.clone()] } else if is_staged { ["diff", "--cached", "--", ":(literal)$path"] } else { ["diff", "--", ":(literal)$path"] }
+    let ran = run(folder, args)
+    // 1 says that there is a difference.
+    if ran.code > 1 { fail corvi_base.wrong(ran.complaint()) }
+    ran.out
+}
+
+/// Commits these paths and nothing else, and answers the commit. For a renamed file both its names are asked for.
+pub fn commit(folder: str, message: str, paths: [str]) -> Option<str> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    // A commit of paths takes what changed and what is gone, but a new file has to be added first. One that is gone cannot be.
+    let there: Vec<str> = []
+    let all: Vec<str> = []
+    for path in paths {
+        all.push(":(literal)$path")
+        if (try std.sys.Fs.lstat("$folder/$path")) is .Ok(_) { there.push(":(literal)$path") }
+    }
+    if !there.is_empty() { let _ = must(folder, with_paths(["add", "--"], there))? }
+    let _ = must(folder, with_paths(["commit", "-m", message.clone(), "--"], all))?
+    line(folder, ["rev-parse", "--short", "HEAD"])
+}
+
+fn with_paths(args: Vec<str>, paths: [str]) -> Vec<str> {
+    let all = args.clone()
+    for path in paths { all.push(path.clone()) }
+    all
+}
+
+/// Commits all there is, as somebody else and without the user's hooks or signature: for a repository of Corvi's own.
+pub fn commit_all(folder: str, message: str, name: str, email: str) -> Option<str> needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let _ = must(folder, ["add", "--all", "--", "."])?
+    let _ = must(folder, [
+        "-c", "user.name=$name", "-c", "user.email=$email", "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null"
+        "commit", "--quiet", "--no-verify", "-m", message.clone()
+    ])?
+    line(folder, ["rev-parse", "--short", "HEAD"])
+}
+
+/// Pushes the branch to `origin`, and answers git's last line about it.
+pub fn push(folder: str, branch: str) -> str needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let ran = run(folder, ["push", "-u", "origin", branch.clone()])
+    if !ran.is_ok() { fail corvi_base.wrong(if ran.complaint().is_empty() { "git push failed" } else { ran.complaint() }) }
+    let said = lines_of(ran.complaint())
+    if said.is_empty() { "" } else { said[said.len() - 1].clone() }
+}
+
+/// Whatever the user configured about diffs, a patch has to read back as it was.
+const PATCH: [str; 8] = ["--binary", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/"]
+
+/// A file that was changed, with its size on disk.
+@derive(Eq, Show, std.Json)
+pub struct ChangedFile { path: str, change: str, bytes: u64 }
+
+@derive(Eq, Show)
+pub enum Captured {
+    Clean
+    /// Files with a conflict cannot be put aside.
+    Conflicted { files: Vec<str> }
+    /// `branch` is empty when none is checked out.
+    Work { base: str, branch: str, files: Vec<ChangedFile>, bytes: u64 }
+}
+
+fn changed_files(folder: str) -> Vec<ChangedFile> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let all: Vec<ChangedFile> = []
+    for entry in status_of_files(folder)?.entries {
+        let change = entry.change()
+        let bytes: u64 = if change == "deleted" { 0 } else if (try std.sys.Fs.lstat("$folder/${entry.path}")) is .Ok(it) { it.len } else { 0 }
+        all.push(ChangedFile { path: entry.path.clone(), change, bytes })
+    }
+    all
+}
+
+/// Writes everything that is not committed into a patch, ignored files left out. The checkout stays as it is.
+pub fn capture(folder: str, patch: str) -> Captured needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let files = changed_files(folder)?
+    if files.is_empty() { return .Clean }
+    let conflicted: Vec<str> = files.filter({ it => it.change == "conflicted" }).map { it => it.path.clone() }
+    if !conflicted.is_empty() { return .Conflicted { files: conflicted } }
+    let base = head(folder) ?? fail corvi_base.wrong("nothing is committed yet: there is no commit to capture the work against")
+    // Git writes the file itself, because a patch without its last end of line does not apply.
+    let args: Vec<str> = ["diff"]
+    for option in PATCH { args.push(option.clone()) }
+    let _ = must(folder, with_paths(args.clone(), ["--output=$patch", "HEAD", "--"]))?
+    let part = "$patch.part"
+    defer { let _ = try std.sys.Fs.remove(part) }
+    args.push("--no-index")
+    for file in files {
+        if file.change != "untracked" { continue }
+        let ran = run(folder, with_paths(args.clone(), ["--output=$part", "--", "/dev/null", file.path.clone()]))
+        if ran.code > 1 { fail corvi_base.wrong(ran.complaint()) }
+        let added: Result<(), std.sys.IoError> = try {
+            let bytes = std.sys.Fs.read(part)?
+            let fd = std.sys.Fs.open(patch, .Append)?
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.write_all(fd, bytes)?
+        }
+        if added is .Err(error) { fail corvi_base.broken("could not extend the patch: ${corvi_base.io_failure(error)}") }
+    }
+    let bytes: u64 = if (try std.sys.Fs.stat(patch)) is .Ok(it) { it.len } else { fail corvi_base.broken("the patch is not there: $patch") }
+    .Work { base, branch: branch(folder) ?? "", files, bytes }
+}
+
+/// Takes captured work out of the checkout; refuses, with why, when it does not have exactly that work any more.
+pub fn discard(folder: str, patch: str, files: [ChangedFile]) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let now = changed_files(folder)?
+    let more: Vec<str> = []
+    for file in now {
+        let is_known = false
+        for one in files { if one.path == file.path { is_known = true } }
+        if !is_known { more.push(file.path.clone()) }
+    }
+    if !more.is_empty() { fail corvi_base.conflict("changed since it was captured: ${some_paths(more)}") }
+    if !run(folder, ["apply", "--check", "--reverse", patch.clone()]).is_ok() { fail corvi_base.conflict("the checkout no longer holds exactly the captured work") }
+    let _ = must(folder, ["reset", "--hard", "--quiet", "HEAD"])?
+    let some: Vec<str> = []
+    for file in now {
+        if file.change != "untracked" { continue }
+        some.push(":(literal)${file.path}")
+        if some.len() < 200 { continue }
+        let _ = must(folder, with_paths(["clean", "--force", "--quiet", "--"], some))?
+        some.clear()
+    }
+    if !some.is_empty() { let _ = must(folder, with_paths(["clean", "--force", "--quiet", "--"], some))? }
+}
+
+@derive(Eq, Show)
+pub enum Applied {
+    Done
+    /// There is other work in the checkout; nothing was done.
+    NotClean { files: Vec<str> }
+    /// These files have conflicts now.
+    Conflicts { files: Vec<str> }
+    /// Git took nothing of it.
+    Rejected { reason: str }
+}
+
+/// Puts the work of a patch into a clean checkout, uncommitted.
+pub fn apply(folder: str, patch: str) -> Applied needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let before = status_of_files(folder)?
+    if !before.is_clean() { return .NotClean { files: before.entries.map { it => it.path.clone() } } }
+    let ran = run(folder, ["apply", "--3way", "--whitespace=nowarn", patch.clone()])
+    if ran.is_ok() {
+        // It went through the index, and was never staged by the user.
+        let _ = must(folder, ["reset", "--quiet"])?
+        return .Done
+    }
+    let files: Vec<str> = status_of_files(folder)?.entries.filter({ it => it.kind == .Conflicted }).map { it => it.path.clone() }
+    if files.is_empty() { .Rejected { reason: ran.complaint() } } else { .Conflicts { files } }
+}

@@ -48,17 +48,22 @@ pub fn Door.next(mut door: Door) -> Option<Arrival> needs { std.sys.Clock, std.s
     let events: Vec<std.sys.PollEvent> = []
     while !door.post.is_closed() {
         door.reap()
-        if door.guests.len() < MOST_GUESTS {
-            if move (try std.sys.Net.accept(door.listener)) is .Ok(fd) {
-                let post = Postbox.new(.None)
-                let unkept: Option<Postbox> = std.mem.replace(mut door.entering, .Some(post.share()))
-                if move unkept is .Some(unkept) { Postbox.release(move unkept) }
-                return .Some(Arrival { fd: move fd, post: move post })
+        // With a full house, or when there are no more files, who stands at the door keeps standing there.
+        let is_full = door.guests.len() >= MOST_GUESTS
+        if !is_full {
+            match move (try std.sys.Net.accept(door.listener)) {
+                .Ok(fd) => {
+                    let post = Postbox.new(.None)
+                    let unkept: Option<Postbox> = std.mem.replace(mut door.entering, .Some(post.share()))
+                    if move unkept is .Some(unkept) { Postbox.release(move unkept) }
+                    return .Some(Arrival { fd: move fd, post: move post })
+                }
+                .Err(error) => { is_full = error.kind != .WouldBlock }
             }
         }
-        // Looks now and then too: a thread that ended does not say so. A full house, or no more files, is looked at sooner.
+        // Looks now and then too: a thread that ended does not say so.
         let _ = try std.sys.Poll.wait(mut door.poller, mut events, .Some(2_000_000_000))
-        if events.len() > 0 && door.guests.len() >= MOST_GUESTS { std.sys.Clock.sleep(std.time.millis(20)) }
+        if is_full { std.sys.Clock.sleep(std.time.millis(20)) }
     }
     .None
 }

@@ -3,6 +3,10 @@ namespace corvi_web
 
 /// The largest body of a request.
 pub const LARGEST_BODY: u64 = 268_435_456
+/// What a body in parts may have around its parts.
+const MOST_AROUND: u64 = 16_777_216
+/// The most bytes that a request can be.
+const MOST_REQUEST: u64 = LARGEST_BODY + 2 * MOST_AROUND
 
 @derive(Eq, Show)
 pub struct Ask {
@@ -21,6 +25,13 @@ pub fn Ask.header(ask: Ask, name: str) -> Option<str> {
     .None
 }
 
+/// Every header with this name, for when more than the first counts.
+pub fn Ask.headers_named(ask: Ask, name: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for (key, value) in ask.headers { if std.bytes.eq_ignore_ascii_case(key, 0, key.len(), name) { all.push(value.clone()) } }
+    all
+}
+
 /// Whether a header that is a list of words has this one, such as `Connection: keep-alive, Upgrade`.
 pub fn Ask.header_has(ask: Ask, name: str, word: str) -> bool {
     let value = ask.header(name) ?? return false
@@ -31,13 +42,15 @@ pub fn Ask.header_has(ask: Ask, name: str, word: str) -> bool {
     false
 }
 
-/// A value of the query. The first one counts, and one that is not well written is none.
+/// A value of the query. The first one counts, and one that is not well written is given as it stands there: it is
+/// refused then, and not overlooked.
 pub fn Ask.query_value(ask: Ask, name: str) -> Option<str> {
     for pair in ask.query.split("&") {
         let at = std.text.find_byte_in(pair, 0, pair.len(), 61)
         let key = decoded(pair[0..at], true) ?? continue
         if key != name { continue }
-        return if at < pair.len() { decoded(pair[at + 1..pair.len()], true) } else { .Some("") }
+        let raw = if at < pair.len() { pair[at + 1..pair.len()].clone() } else { "" }
+        return .Some(decoded(raw, true) ?? raw)
     }
     .None
 }
@@ -47,8 +60,9 @@ pub fn Ask.query_values(ask: Ask, name: str) -> Vec<str> {
     let all: Vec<str> = []
     for pair in ask.query.split("&") {
         let at = std.text.find_byte_in(pair, 0, pair.len(), 61)
-        if (decoded(pair[0..at], true) ?? "") != name || at == pair.len() { continue }
-        if decoded(pair[at + 1..pair.len()], true) is .Some(value) { all.push(value) }
+        if (decoded(pair[0..at], true) ?? "") != name { continue }
+        let raw = if at < pair.len() { pair[at + 1..pair.len()].clone() } else { "" }
+        all.push(decoded(raw, true) ?? raw)
     }
     all
 }
@@ -135,8 +149,11 @@ fn text_of(bytes: [u8], span: std.bytes.Span) -> Option<str> {
     }
 }
 
-/// The next request at the front of `bytes`.
-fn read_ask(bytes: [u8], has_answered: bool) -> Step {
+/// How far a body in parts was read, so that what arrived is read once.
+struct Parts { decoder: http.ChunkedDecoder, body: std.bytes.Bytes, used: u64 = 0 }
+
+/// The next request at the front of `bytes`. `parts` is of this request alone, and kept while more of it arrives.
+fn read_ask(bytes: [u8], has_answered: bool, mut parts: Parts) -> Step {
     let scan: u64 = 0
     let (head, end) = match http.next_head(bytes, mut scan) {
         .More => return .More
@@ -146,15 +163,15 @@ fn read_ask(bytes: [u8], has_answered: bool) -> Step {
     let body: Vec<u8> = []
     let used = end
     if head.chunked {
-        let decoder = http.ChunkedDecoder.new()
-        let out = std.bytes.Bytes.new()
-        let count = try { decoder.feed_bounded(bytes[end..bytes.len()], mut out, LARGEST_BODY)? } catch {
+        let count = try { parts.decoder.feed_bounded(bytes[end + parts.used..bytes.len()], mut parts.body, LARGEST_BODY)? } catch {
             http.BodyTooLarge { .. } => return .Refused { status: 413 }
             http.BadReply { .. } => return .Refused { status: 400 }
         }
-        used += count
-        if !decoder.is_done() { return if head.expect_continue && !has_answered { .Expects } else { .More } }
-        body = out.into_vec()
+        parts.used += count
+        if parts.used > parts.body.len() + MOST_AROUND { return .Refused { status: 413 } }
+        used += parts.used
+        if !parts.decoder.is_done() { return if head.expect_continue && !has_answered { .Expects } else { .More } }
+        body = std.mem.take(mut parts.body).into_vec()
     } else {
         if head.content_length > LARGEST_BODY { return .Refused { status: 413 } }
         if bytes.len() - end < head.content_length { return if head.expect_continue && !has_answered { .Expects } else { .More } }

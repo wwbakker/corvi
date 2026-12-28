@@ -31,13 +31,14 @@ fn host_of(authority: str) -> str {
 /// This port is for this computer alone, and answers to its own names only.
 fn is_own_name(host: str) -> bool { host == "127.0.0.1" || host == "localhost" || host == "[::1]" }
 
-/// Whether the request is not of another website. Browsers say where one came from; programs say nothing.
+/// Whether the request is not of another website. Browsers say where one came from; programs say nothing. Whatever says
+/// it more than once has to say this site each time.
 fn is_same_site(ask: corvi_web.Ask) -> bool {
-    let host = ask.header("host") ?? ""
+    let host = std.text.ascii_lower_str(ask.header("host") ?? "")
     if !is_own_name(host_of(host)) { return false }
-    if ask.header("sec-fetch-site") is .Some(site) { if site != "same-origin" && site != "none" { return false } }
-    let origin = ask.header("origin") ?? return true
-    origin == "http://$host"
+    let sites = ask.headers_named("sec-fetch-site")
+    if !sites.all({ it => it == "same-origin" || it == "none" }) { return false }
+    ask.headers_named("origin").all({ it => std.text.ascii_lower_str(it) == "http://$host" })
 }
 
 /// Answers every request, for as long as nothing more special does.

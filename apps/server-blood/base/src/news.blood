@@ -73,7 +73,7 @@ pub layer Telling(room: Newsroom): News needs { std.sys.Clock } {
             } else if last is .Some(use) {
                 // From one window to another, the one that is left can report last. A window is also left when the
                 // screen locks, long after the user went: only soon after a use did they leave it themselves.
-                if use.page == report.page { last = .Some(Use { page: use.page.clone(), at: if now - use.at <= REPORT_MS { now } else { use.at }, has_left: true }) }
+                if use.page == report.page { last = .Some(Use { page: use.page.clone(), at: if now >= use.at && now - use.at <= REPORT_MS { now } else { use.at }, has_left: true }) }
             }
         }
     }

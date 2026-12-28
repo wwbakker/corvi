@@ -35,8 +35,11 @@ test "a path is found by what is literally there" {
     assert place.place("half") is .None
 }
 
+fn nothing_read() -> Parts { Parts { decoder: http.ChunkedDecoder.new(), body: std.bytes.Bytes.new() } }
+
 fn read(text: str) -> str {
-    match read_ask(std.bytes.of_str(text), false) {
+    let parts = nothing_read()
+    match read_ask(std.bytes.of_str(text), false, mut parts) {
         .More => "more"
         .Expects => "expects"
         .Refused { status } => "$status"
@@ -82,11 +85,27 @@ test "no bytes at all end the server" (_seed: u64, mut tape: std.Tape) {
         let at = tape.pick(pieces.len() + 1)
         if at < pieces.len() { bytes.push_bytes(std.bytes.of_str(pieces[at])) } else { bytes.push(tape.pick(256).to_u8()) }
     }
-    let used = match read_ask(bytes, false) {
+    let parts = nothing_read()
+    let used = match read_ask(bytes, false, mut parts) {
         .Whole { used, .. } => used
         _ => 0
     }
     assert used <= bytes.len()
+    // It says the same when the bytes come one after another.
+    let parts = nothing_read()
+    for end in 0..bytes.len() + 1 {
+        match read_ask(bytes[0..end], false, mut parts) {
+            .More => {}
+            .Whole { used: again, .. } => {
+                assert again == used
+                break
+            }
+            _ => {
+                assert used == 0
+                break
+            }
+        }
+    }
 }
 
 test "a query says what stands in it" {
@@ -94,9 +113,11 @@ test "a query says what stands in it" {
     assert ask.query_value("a") == .Some("1")
     assert ask.query_value("b") == .Some("x y z")
     assert ask.query_value("c") == .Some("")
-    assert ask.query_value("d") is .None
+    assert ask.query_value("d") == .Some("%zz")
     assert ask.query_value("f") is .None
     assert ask.query_value("é") == .Some("1")
+    assert ask.query_values("a") == ["1", "2"]
+    assert ask.query_values("c") == [""] && ask.query_values("d") == ["%zz"] && ask.query_values("f").is_empty()
 }
 
 test "an answer cannot say more than its headers" {

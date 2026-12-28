@@ -67,10 +67,10 @@ test "what cannot be saved says why" {
 }
 
 test "a save clears what it does not name, and keeps what is not the client's" {
-    let stored = json("{'planTemplate': 'x', 'later': {'a': null}, 'devices': [1], 'migrations': ['m'], 'workspaces': [{'id': 'a', 'name': 'A'}]}")
+    let stored = json("{'planTemplate': 'x', 'later': {'a': null}, 'newer': {'b': 1}, 'devices': [1], 'migrations': ['m'], 'workspaces': [{'id': 'a', 'name': 'A'}]}")
     let after = saved(json("{'contextMenu': false, 'env': {}, 'defaultWorkflow': '', 'devices': [2], 'migrations': []}"), stored)
-    std.test.assert_eq("kept", after.encode(), quoted("{'contextMenu':false,'workspaces':[{'id':'a','name':'A'}],'devices':[1],'migrations':['m']}"))
-    std.test.assert_eq("cleared", saved(json("{'workspaces': []}"), stored).encode(), quoted("{'workspaces':[],'devices':[1],'migrations':['m']}"))
+    std.test.assert_eq("kept", after.encode(), quoted("{'newer':{'b':1},'contextMenu':false,'workspaces':[{'id':'a','name':'A'}],'devices':[1],'migrations':['m']}"))
+    std.test.assert_eq("cleared", saved(json("{'workspaces': []}"), stored).encode(), quoted("{'newer':{'b':1},'workspaces':[],'devices':[1],'migrations':['m']}"))
     std.test.assert_eq("nothing", saved(json("{}"), json("{}")).encode(), quoted("{}"))
 }
 

@@ -85,7 +85,7 @@ pub fn read_events(folder: str, query: Query) -> corvi_api.EventLogPage needs { 
             if day == before.day { until = before.line }
         }
         // What a day holds happened then or earlier.
-        if query.after.len() >= 10 && day < query.after[0..10] { break }
+        if query.after.len() >= 10 && query.after.is_char_boundary(10) && day < query.after[0..10] { break }
         let all = read_day(folder, day)?
         let at = all.len()
         while at > 0 {
@@ -113,5 +113,9 @@ pub fn has_event(folder: str, id: str) -> bool needs { std.sys.Fs } fails { std.
 /// Removes the days that are older than the log keeps.
 pub fn forget_old(folder: str, now: std.time.Timestamp) needs { std.sys.Fs } fails { std.sys.IoError } {
     let oldest = day_of(std.time.Timestamp { ns: now.ns - KEPT_DAYS * DAY_NS })
-    for day in days(folder)? { if day < oldest { std.sys.Fs.remove_tree("$folder/$day.jsonl")? } }
+    for day in days(folder)? {
+        if day >= oldest { continue }
+        // Another server can do the same at this moment.
+        if (try std.sys.Fs.remove("$folder/$day.jsonl")) is .Err(error) { if error.kind != .NotFound { fail error } }
+    }
 }

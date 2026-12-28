@@ -4,7 +4,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 
 import { testTempDir } from "@corvi/test-support/temp";
-import { BUILD, build, firstLine, run } from "./programs.ts";
+import { allOf, BUILD, build, firstLine, run } from "./programs.ts";
 
 /** The trials (`trials/`) are programs, used here as their users would be: over TLS, and by many at once. */
 
@@ -207,15 +207,24 @@ test("whatever a client sends, the server answers the next one", async () => {
     expect(await send("GET /%zz HTTP/1.1\r\nHost: a\r\n\r\n")).toStartWith("HTTP/1.1 400");
     expect(await send("GET /%c3 HTTP/1.1\r\nHost: a\r\n\r\n")).toStartWith("HTTP/1.1 404");
     // Not masked, of a length that is more than there can be, a piece without a start, a reason that is no text.
-    for (const frames of [
-      [0x81, 1, 65],
-      [0x82, 0xff, 0x7f, 255, 255, 255, 255, 255, 255, 255, 1, 2, 3, 4],
-      [0x80, 0x81, 0, 0, 0, 0, 65],
-      [0x88, 0x84, 0, 0, 0, 0, 3, 232, 0xff, 0xfe],
-      [0x81, 0x81, 0, 0, 0, 0, 0xff],
-      [0xf1, 0x80, 0, 0, 0, 0],
-    ])
-      expect(await send(upgrade(frames))).toStartWith("HTTP/1.1 101");
+    for (const [code, frames] of [
+      [1002, [0x81, 1, 65]],
+      [1002, [0x82, 0xff, 0xff, 255, 255, 255, 255, 255, 255, 255, 1, 2, 3, 4]],
+      [1009, [0x82, 0xff, 0, 0, 0, 0, 255, 255, 255, 255, 1, 2, 3, 4]],
+      [1002, [0x80, 0x81, 0, 0, 0, 0, 65]],
+      [1002, [0x88, 0x84, 0, 0, 0, 0, 3, 232, 0xff, 0xfe]],
+      [1002, [0x81, 0x81, 0, 0, 0, 0, 0xff]],
+      [1002, [0xf1, 0x80, 0, 0, 0, 0]],
+    ] as const) {
+      const said = await allOf(port, upgrade(frames));
+      const close = said.subarray(said.indexOf("\r\n\r\n") + 4);
+      expect([said.toString("latin1").slice(0, 12), ...close.subarray(0, 2), close.readUInt16BE(2)]).toEqual([
+        "HTTP/1.1 101",
+        0x88,
+        2,
+        code,
+      ]);
+    }
     expect(await (await fetch(`http://127.0.0.1:${port}/health`)).text()).toBe("ok");
     // A message in pieces, with a sign of life between them.
     const socket = connect(port, "127.0.0.1");

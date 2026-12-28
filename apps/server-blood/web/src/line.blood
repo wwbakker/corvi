@@ -6,6 +6,8 @@ const NEWS: u64 = 2
 const READ_AT_ONCE: u64 = 65_536
 /// What waits to be sent, before a client that reads too slowly is let go.
 const MOST_WAITING: u64 = 16_777_216
+/// What a client may say before it is used, when it is no request or message that is read. Then nothing more is read.
+const MOST_HEARD: u64 = 131_072
 /// How long a client may take none of what waits for it.
 const STUCK_MS: u64 = 30_000
 
@@ -91,7 +93,14 @@ linear struct Line {
     /// What it is still to be sent, from `sent` on.
     out: std.bytes.Bytes = std.bytes.Bytes.new()
     sent: u64 = 0
+    /// How much of `heard` may wait.
+    most_heard: u64 = MOST_HEARD
+    /// The client closed its side. It may still read an answer.
+    has_said_all: bool = false
+    /// Nothing can be sent any more.
     is_over: bool = false
+    /// What the poller looks for.
+    asks_to_read: bool = true
     asks_to_write: bool = false
     /// When it last took something, or had nothing to take.
     took_at: u64 = 0
@@ -148,14 +157,26 @@ fn Line.close(move line: Line) needs { std.sys.Clock, std.sys.Net, std.sys.Poll 
 
 fn Line.owes(line: Line) -> bool { line.sent < line.out.len() }
 
+/// Whether so much waits for the client that nothing should be added to it.
+fn Line.owes_much(line: Line) -> bool { line.out.len() - line.sent > 1_048_576 }
+
+/// Whether there is no one to go on for. Who closed its side still gets what it is owed.
+fn Line.has_ended(line: Line) -> bool { line.is_over || line.post.is_closed() || line.has_said_all && !line.owes() }
+
 /// Sends what it can and hears what there is. When there is neither, it waits until `until`, for the client or for a message.
 fn Line.turn(mut line: Line, until: u64) -> Turn needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let has_owed = line.owes()
     line.push()
-    if line.is_over || line.post.is_closed() { return .Over }
+    if line.has_ended() { return .Over }
+    // There can be room now for what the caller held back.
+    if has_owed && !line.owes() { return .Went }
     let now = now_ms()
-    if line.owes() != line.asks_to_write {
+    let can_hear = !line.has_said_all && line.heard.len() < line.most_heard
+    if line.owes() != line.asks_to_write || can_hear != line.asks_to_read {
         line.asks_to_write = line.owes()
-        let interest = std.sys.Interest.of(.Readable)
+        line.asks_to_read = can_hear
+        let interest = std.sys.Interest.empty()
+        if line.asks_to_read { interest = interest.with(.Readable) }
         if line.asks_to_write { interest = interest.with(.Writable) }
         if (try std.sys.Poll.modify_fd(mut line.poller, line.fd.borrow(), std.sys.Token { raw: CLIENT }, interest)) is .Err(_) {
             line.is_over = true
@@ -177,20 +198,32 @@ fn Line.turn(mut line: Line, until: u64) -> Turn needs { std.sys.Clock, std.sys.
     for event in events {
         if event.token.raw == CLIENT {
             if event.writable { line.push() }
-            if event.readable || event.hangup || event.error { line.hear() }
+            if can_hear {
+                if event.readable || event.hangup || event.error { line.hear() }
+            } else if event.hangup || event.error { line.is_over = true }
         }
     }
     line.events = events
-    if line.is_over || line.post.is_closed() { return .Over }
+    if line.has_ended() { return .Over }
     if !went && now_ms() >= until { return .Late }
     .Went
 }
 
 fn Line.hear(mut line: Line) needs { std.sys.Net } {
     match (try std.sys.Net.recv_upto(line.fd, mut line.heard, READ_AT_ONCE)) {
-        .Ok(0) => { line.is_over = true }
+        .Ok(0) => { line.has_said_all = true }
         .Ok(_) => {}
         .Err(error) => { if error.kind != .WouldBlock { line.is_over = true } }
+    }
+}
+
+/// Uses up the front of what was heard. A large request should not keep its memory for as long as the connection lasts.
+fn Line.use_up(mut line: Line, count: u64) {
+    line.heard.consume(count)
+    if count > 1_048_576 {
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(line.heard.view_of())
+        line.heard = rest
     }
 }
 
@@ -219,15 +252,13 @@ fn Line.push(mut line: Line) needs { std.sys.Clock, std.sys.Net } {
 /// Everything to the client before going on, or false when it is gone.
 fn Line.flush(mut line: Line) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
     line.push()
-    while line.owes() && !line.is_over {
-        if line.turn(now_ms() + STUCK_MS) == .Over { return false }
-    }
-    !line.is_over
+    while line.owes() && line.turn(now_ms() + STUCK_MS) != .Over {}
+    !line.owes() && !line.is_over
 }
 
 /// The messages others left, oldest first. None as long as the client has much to take: they wait in the box, which has its limit.
 fn Line.collect(mut line: Line) -> Vec<Message> {
-    if line.out.len() - line.sent > 1_048_576 { return [] }
+    if line.owes_much() { return [] }
     line.post.box.with_mutex { mut box =>
         let messages = std.mem.take(mut box.messages)
         box.size = 0

@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { testTempDir } from "@corvi/test-support/temp";
 import { until } from "@corvi/test-support/wait";
-import { build, firstLine } from "./programs.ts";
+import { allOf, build, firstLine } from "./programs.ts";
 
 /** What is the server's own way of working. What clients depend on is in `tests/server`, for any server. */
 
@@ -69,7 +69,13 @@ const status = async (port: number, host: string, more = ""): Promise<string> =>
 
 test("it answers to the names of this computer only", async () => {
   const { port, stop } = await start("{}");
-  for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`, "localhost"])
+  for (const host of [
+    `127.0.0.1:${port}`,
+    `localhost:${port}`,
+    `LocalHost:${port}`,
+    `[::1]:${port}`,
+    "localhost",
+  ])
     expect([host, await status(port, host)]).toEqual([host, "200"]);
   for (const host of [
     "example.com",
@@ -80,7 +86,16 @@ test("it answers to the names of this computer only", async () => {
   ])
     expect([host, await status(port, host)]).toEqual([host, "403"]);
   expect(await status(port, `localhost:${port}`, `Origin: http://localhost:${port}\r\n`)).toBe("200");
-  expect(await status(port, `localhost:${port}`, `Origin: http://127.0.0.1:${port}\r\n`)).toBe("403");
+  expect(await status(port, `localhost:${port}`, `Origin: HTTP://LOCALHOST:${port}\r\n`)).toBe("200");
+  const own = `Origin: http://localhost:${port}\r\n`;
+  const same = "Sec-Fetch-Site: same-origin\r\n";
+  for (const other of [
+    `Origin: http://127.0.0.1:${port}\r\n`,
+    `${own}Origin: https://example.com\r\n`,
+    "Sec-Fetch-Site: cross-site\r\n",
+    `${same}Sec-Fetch-Site: cross-site\r\n`,
+  ])
+    expect([other, await status(port, `localhost:${port}`, other)]).toEqual([other, "403"]);
   expect(await stop()).toBe(0);
 });
 
@@ -114,6 +129,13 @@ test("whatever is sent to any address, it answers the next request and stops wel
         await answer.arrayBuffer();
         expect([method, path, answer.status < 500]).toEqual([method, path, true]);
       }
+  // An answer without an end has one when only its head is asked for.
+  for (const path of ["/api/events", "/api/notices"]) {
+    const ask = `HEAD ${path} HTTP/1.1\r\nHost: localhost\r\n\r\n`;
+    expect((await allOf(server.port, ask)).toString()).toMatch(/^HTTP\/1\.1 200 [^]*\r\n\r\n$/);
+    for (const method of ["POST", "PUT", "DELETE"])
+      expect((await fetch(base + path, { method })).status).toBe(405);
+  }
   for (const query of [
     "kind",
     "limit=-1",
@@ -122,7 +144,10 @@ test("whatever is sent to any address, it answers the next request and stops wel
     "before=2026-01-01:18446744073709551616",
     "&&==&",
   ])
-    expect((await fetch(`${base}/api/event-log?${query}`)).status).toBeLessThan(500);
+    expect([query, (await fetch(`${base}/api/event-log?${query}`)).status]).toEqual([
+      query,
+      query === "&&==&" ? 200 : 400,
+    ]);
   expect((await fetch(`${base}/api/notices`, { headers: { "last-event-id": "\u00ff" } })).status).toBe(400);
   for (const id of ["x@y@z", "2026 @", "2026-01-01T00:00:00.000Z a@99999999999999999999"]) {
     const stream = await fetch(`${base}/api/notices`, { headers: { "last-event-id": id } });
@@ -133,6 +158,17 @@ test("whatever is sent to any address, it answers the next request and stops wel
   expect(await readFile(join(server.folder, "config.json"), "utf8")).toContain("migrations");
   expect(await server.stop()).toBe(0);
 }, 30_000);
+
+test("who has said all it had to say still gets the whole answer", async () => {
+  const planTemplate = "x".repeat(4_000_000);
+  const { port, stop } = await start(JSON.stringify({ planTemplate }));
+  const ask = "GET /api/settings HTTP/1.1\r\nHost: localhost\r\n\r\n";
+  const said = (await allOf(port, ask + ask, true)).toString();
+  expect(said.split(planTemplate).length - 1).toBeGreaterThanOrEqual(2);
+  expect(said.split("HTTP/1.1 200").length - 1).toBe(2);
+  expect(said).toEndWith("}");
+  expect(await stop()).toBe(0);
+});
 
 test("it stops at once, also when somebody listens, and leaves no record", async () => {
   const server = await start(undefined);

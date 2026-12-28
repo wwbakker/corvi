@@ -22,6 +22,12 @@ pub fn write_with(path: str, text: [u8], mode: u32) needs { std.sys.Fs } fails {
     }
 }
 
+/// Makes a folder that only its owner can look into, and those above it that are not there as usual.
+pub fn make_private_folder(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if (try std.path.parent(path)) is .Ok(above) { std.sys.Fs.make_dir_all(above)? }
+    if (try std.sys.Fs.create_dir_mode(path, 0o700)) is .Err(error) { if error.kind != .Exists { fail error } }
+}
+
 /// Adds to the end of a file, which is made when it is not there, for its owner alone.
 pub fn append_private(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Append, 0o600)?

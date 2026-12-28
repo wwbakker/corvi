@@ -34,3 +34,22 @@ export const firstLine = (port: number, bytes: string | Uint8Array): Promise<str
     socket.on("error", () => undefined);
     socket.on("close", () => resolve(said.split("\r\n")[0] ?? ""));
   });
+
+/** All that a server says to these bytes until it closes. With `end`, the client says at once that it is done. */
+export const allOf = (port: number, bytes: string | Uint8Array, end = false): Promise<Buffer> =>
+  new Promise((resolve, reject) => {
+    const said: Buffer[] = [];
+    const socket = connect({ port, host: "127.0.0.1", allowHalfOpen: true }, () =>
+      end ? socket.end(bytes) : socket.write(bytes),
+    );
+    socket.setTimeout(10_000, () => {
+      socket.destroy();
+      reject(new Error(`still open after ${Buffer.concat(said).length} bytes`));
+    });
+    socket.on("data", (data) => said.push(data));
+    socket.on("end", () => {
+      socket.destroy();
+      resolve(Buffer.concat(said));
+    });
+    socket.on("error", reject);
+  });

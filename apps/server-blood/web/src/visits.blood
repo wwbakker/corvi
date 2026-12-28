@@ -27,6 +27,8 @@ pub linear struct Visit {
     ask: Ask
     priv line: Line
     priv is_streaming: bool = false
+    /// It was asked with `HEAD`: the answer has no body, so there is nothing to wait for either.
+    priv is_head_only: bool = false
     priv is_socket: bool = false
     /// The parts of a message that is not whole yet, and whether it is text.
     priv parts: Vec<u8> = []
@@ -39,16 +41,17 @@ pub linear struct Visit {
 /// Where other threads leave messages for this client. The caller releases it.
 pub fn Visit.postbox(visit: Visit) -> Postbox { visit.line.post.share() }
 
-/// Starts an answer without an end, such as events. What others send is written as it is.
+/// Starts an answer without an end, such as events. What others send is written as it is. `HEAD` gets the head of it.
 pub fn Visit.stream(mut visit: Visit, headers: [(str, str)]) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
     visit.is_streaming = true
     push_head(mut visit.line.out, 200, headers)
     visit.line.out.push_str("connection: close\r\n\r\n")
-    visit.line.flush()
+    visit.is_head_only = visit.ask.method == "HEAD"
+    visit.line.flush() && !visit.is_head_only
 }
 
 /// More of that answer.
-pub fn Visit.write(mut visit: Visit, text: str) { visit.line.out.push_str(text) }
+pub fn Visit.write(mut visit: Visit, text: str) { if !visit.is_head_only { visit.line.out.push_str(text) } }
 
 /// What there was while waiting.
 @derive(Eq, Show)
@@ -64,6 +67,7 @@ pub enum Heard {
 /// Until `until`, or until the client hangs up. Messages of others wake it too, and are sent on when this is a stream.
 /// Use it for a request that waits: `.Late` when there is time to look again.
 pub fn Visit.pause(mut visit: Visit, until: u64) -> Heard needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    if visit.is_head_only { return .Over }
     loop {
         for message in visit.line.collect() {
             match message {
@@ -87,6 +91,7 @@ pub fn Visit.pause(mut visit: Visit, until: u64) -> Heard needs { std.sys.Clock,
 
 /// What another thread left for this client, for a stream that decides itself what it says of it. `.Late` at `until`.
 pub fn Visit.next_news(mut visit: Visit, until: u64) -> Heard needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    if visit.is_head_only { return .Over }
     loop {
         if visit.news.is_empty() { visit.news = visit.line.collect() }
         if (try visit.news.remove(0)) is .Ok(message) {
@@ -109,7 +114,7 @@ pub fn Visit.next_news(mut visit: Visit, until: u64) -> Heard needs { std.sys.Cl
 pub fn Visit.upgrade(mut visit: Visit) -> Result<(), Answer> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
     let key = visit.ask.header("sec-websocket-key") ?? ""
     let accept = http.websocket_accept_key(key)
-    if !visit.ask.header_has("upgrade", "websocket") || !visit.ask.header_has("connection", "upgrade") || accept.is_empty() {
+    if visit.ask.method != "GET" || !visit.ask.header_has("upgrade", "websocket") || !visit.ask.header_has("connection", "upgrade") || accept.is_empty() {
         return .Err(Answer.text(400, "this is a WebSocket"))
     }
     if visit.ask.header("sec-websocket-version") != .Some("13") {
@@ -118,6 +123,7 @@ pub fn Visit.upgrade(mut visit: Visit) -> Result<(), Answer> needs { std.sys.Clo
     push_head(mut visit.line.out, 101, [("upgrade", "websocket"), ("connection", "Upgrade"), ("sec-websocket-accept", accept)])
     visit.line.out.push_str("\r\n")
     visit.is_socket = true
+    visit.line.most_heard = LARGEST_MESSAGE + MOST_HEARD
     visit.heard_at = now_ms()
     visit.pinged_at = visit.heard_at
     visit.line.flush()
@@ -168,6 +174,8 @@ pub fn Visit.listen(mut visit: Visit, until: u64) -> Heard needs { std.sys.Clock
 /// A whole message that has arrived, if there is one. What concerns only the connection is dealt with here.
 fn Visit.next_frame(mut visit: Visit) -> Option<Heard> needs { std.sys.Clock } {
     loop {
+        // Who does not take its answers gets no more of them.
+        if visit.line.owes_much() { return .None }
         match http.ws_decode_frame(visit.line.heard.view_of(), LARGEST_MESSAGE) {
             .Incomplete => return .None
             .TooLarge { .. } => {
@@ -179,7 +187,7 @@ fn Visit.next_frame(mut visit: Visit) -> Option<Heard> needs { std.sys.Clock } {
                 return .Some(.Over)
             }
             .Frame { frame, consumed } => {
-                visit.line.heard.consume(consumed)
+                visit.line.use_up(consumed)
                 visit.heard_at = now_ms()
                 let opcode = frame.opcode
                 let is_first = opcode == 1 || opcode == 2
@@ -247,10 +255,13 @@ pub fn receive(move arrival: Arrival) needs { Site, std.sys.Clock, std.sys.Net, 
 /// The next request, and whether the client wants no other. None when there is none, or it was refused.
 fn Line.next_ask(mut line: Line) -> Option<(Ask, bool)> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
     let has_answered = false
+    let parts = Parts { decoder: http.ChunkedDecoder.new(), body: std.bytes.Bytes.new() }
+    line.most_heard = MOST_REQUEST
+    defer { line.most_heard = MOST_HEARD }
     loop {
-        match read_ask(line.heard.view_of(), has_answered) {
+        match read_ask(line.heard.view_of(), has_answered, mut parts) {
             .Whole { ask, used, is_last } => {
-                line.heard.consume(used)
+                line.use_up(used)
                 return .Some((ask, is_last))
             }
             .Refused { status } => {
@@ -268,7 +279,7 @@ fn Line.next_ask(mut line: Line) -> Option<(Ask, bool)> needs { std.sys.Clock, s
         let before = line.heard.len()
         let is_idle = before == 0
         let until = now_ms() + (if is_idle { IDLE_MS } else { SILENT_MS })
-        while line.heard.len() == before && !line.is_over {
+        while line.heard.len() == before {
             match line.turn(until) {
                 .Went => { if line.owes() || line.heard.len() == before && now_ms() < until { continue } }
                 .Late => {

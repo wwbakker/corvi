@@ -74,7 +74,7 @@ pub layer Written(writing: std.sync.Shared<std.sync.Mutex<u64>>): EventLog
                 window: event.window.clone(), title: event.title.clone(), detail: event.detail.clone()
             }
             try {
-                std.sys.Fs.make_dir_all(folder)?
+                corvi_base.make_private_folder(folder)?
                 append(folder, logged, std.time.Timestamp { ns: std.time.wall_ns() })?
                 logged
             }
