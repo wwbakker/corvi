@@ -57,10 +57,16 @@ pub fn Dictation.look(mut d: Dictation) -> Option<str> needs { Ear } {
 pub fn Dictation.finish(d: Dictation) -> Option<str> needs { Ear } { heard_in(d.all) }
 
 priv fn heard_in(sound: [f32]) -> Option<str> needs { Ear } {
-    if sound.len() == 0 { return .Some("") }
+    // A microphone that is switched off gives nothing but zeros, and in those whisper hears "you".
+    if !has_sound(sound) { return .Some("") }
     let padded: Vec<f32> = Vec.filled(std.num.max(sound.len(), SHORTEST), 0.0)
     for i in 0..sound.len() { padded[i] = sound[i] }
     .Some(spoken(Ear.hear(padded) ?? return .None))
+}
+
+priv fn has_sound(sound: [f32]) -> bool {
+    for sample in sound { if sample != 0.0 { return true } }
+    false
 }
 
 /// The words alone, on one line: whisper names what is no speech in brackets, as `[BLANK_AUDIO]` or `(upbeat music)`.

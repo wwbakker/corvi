@@ -14,7 +14,10 @@ static void quiet(enum ggml_log_level level, const char *text, void *data) {
 uint64_t corvi_speech_load(const char *path) {
     whisper_log_set(quiet, NULL);
     ggml_log_set(quiet, NULL);
-    return (uint64_t)(uintptr_t)whisper_init_from_file_with_params(path, whisper_context_default_params());
+    struct whisper_context_params params = whisper_context_default_params();
+    /* On a processor it takes a quarter longer, and hears a little less well. */
+    params.flash_attn = false;
+    return (uint64_t)(uintptr_t)whisper_init_from_file_with_params(path, params);
 }
 
 /* Turns sound into text. How many parts it has, or below 0 when it failed. A model for English alone knows no other

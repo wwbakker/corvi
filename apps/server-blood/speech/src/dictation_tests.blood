@@ -3,7 +3,7 @@ namespace corvi_speech
 /// Hears how much sound it was given, in tenths of a second.
 layer Counting: Ear { fn hear(sound: [f32]) -> Option<str> { .Some("${sound.len() * 10 / SECOND} [noise]") } }
 
-fn seconds(count: u64) -> Vec<u8> { Vec.filled(count * SECOND * 2, 0u8) }
+fn seconds(count: u64) -> Vec<u8> { Vec.filled(count * SECOND * 2, 1u8) }
 
 test "a sample split over two reads is whole" {
     let d = Dictation {}
@@ -19,7 +19,7 @@ test "what was heard ten seconds ago is kept, and the last look takes everything
         let d = Dictation {}
         d.take(seconds(1).view_of()[0..2 * SECOND - 2])
         assert(!d.has_step())
-        d.take([0, 0])
+        d.take([1, 1])
         assert(d.has_step())
         // Less than whisper needs is filled up.
         assert(d.look() == .Some("11"))
@@ -32,7 +32,14 @@ test "what was heard ten seconds ago is kept, and the last look takes everything
     }
 }
 
-test "a recording without sound has no text" { provide { Counting } { assert(Dictation {}.finish() == .Some("")) } }
+test "a recording without sound has no text" {
+    provide { Counting } {
+        assert(Dictation {}.finish() == .Some(""))
+        let muted = Dictation {}
+        muted.take(Vec.filled(3 * SECOND * 2, 0u8))
+        assert(muted.look() == .Some("") && muted.finish() == .Some(""))
+    }
+}
 
 test "what is no speech is left out and what is said about it is not" {
     assert(spoken(" [BLANK_AUDIO]\n (upbeat music) ") == "")
