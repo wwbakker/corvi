@@ -82,6 +82,7 @@ It has the pages, terminals and keys of the application. What differs:
 - Finding in a text has no regular expressions, and the comparison with a built-in is changed in the file, not in the
   comparison.
 - The interface goes up to 150% on Linux. Another monospace font cannot be chosen on macOS.
+- Emoji in a terminal have no colour on Linux.
 - Screen readers do not see it on Linux, and input methods do not work under Wayland.
 
 ### macOS

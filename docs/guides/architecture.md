@@ -361,10 +361,23 @@ comes in as props, and it has a test page of its own. One UI package does not im
 The exception is `ui-file-browser`, which depends on no `@corvi` package at all: `ui-corvi` imports it
 directly, because a slot would have to carry all of its per-screen configuration.
 
-`apps/desktop-blood` is the desktop window in Blood, three packages in one: `core` is what the window works with and has no
-drawing or I/O (the server's JSON as types, a workflow's edits, a Markdown file's blocks), `app` draws it, asks the server and
-starts the desktop's helpers, and `src` is the TypeScript that builds it and finds or starts the server. Blood cannot
-import `packages/contracts`, so `test/contracts.test.ts` compares each structure with its schema, and
+`apps/desktop-blood` is the desktop window in Blood: six Blood packages, and `src`, the TypeScript that builds it and finds or
+starts the server. A package uses only the ones that its row names:
+
+| Package | What it is | Uses |
+|---|---|---|
+| `app` | The window: its pages and dialogs, what it asks the server, and the desktop's helpers | all |
+| `editor` | A text that is edited: its lines, cursor, undo, finding, and how it is drawn | `look` |
+| `workflow` | The drawing of a workflow, and what the pointer and the keys do to it | `look`, `core` |
+| `terminal` | A terminal that runs: its pane, icons and symbols, keys, and connection to the server | `look`, `core` |
+| `look` | Themes, icons, and the parts every screen is made of | none |
+| `core` | What the window knows and decides, without drawing or I/O: the server's JSON as types, a workflow's edits, a Markdown file's blocks | none |
+
+`editor`, `workflow` and `terminal` do not know the window. They keep their own state and answer with what they want done
+(`PadAsk`, `BenchSays`, `Ask`); `app` does it. All but `core` share the namespace `corvi_desktop`, so a name needs no prefix, and what is not
+`pub` stays inside its package. The folders of `app/src` are for people: Blood ignores them.
+
+Blood cannot import `packages/contracts`, so `test/contracts.test.ts` compares each structure with its schema, and
 `test/fields.test.ts` the fields of typed files.
 
 ## Composition and execution
