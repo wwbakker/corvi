@@ -26,7 +26,7 @@ const start = async (config: string | undefined, port = "0", folder?: string): P
   await mkdir(join(at, "home"), { recursive: true });
   if (config !== undefined) await writeFile(join(at, "config.json"), config);
   let output = "";
-  const child = Bun.spawn([program], {
+  const child = Bun.spawn([program, "serve"], {
     cwd: at,
     env: {
       HOME: join(at, "home"),
