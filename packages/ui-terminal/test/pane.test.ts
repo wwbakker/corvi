@@ -78,6 +78,11 @@ type BrowserTerminal = {
   focus(): void;
   write(data: string): void;
 };
+/** What the test of the widths needs of it. */
+type CountedTerminal = {
+  readonly buffer: { readonly active: { readonly cursorX: number } };
+  write(data: string, parsed: () => void): void;
+};
 const terminalText = (page: Page): Promise<string> =>
   page.evaluate(() => {
     const element = document.querySelector(".terminal-screen") as
@@ -1376,6 +1381,27 @@ test.skipIf(!usable)(
     await page.close();
   },
   90_000,
+);
+
+test.skipIf(!usable)(
+  "an emoji takes two columns, also one of several characters",
+  async () => {
+    const { page } = await openTerminal(MAIN);
+    // Written to the page's terminal itself: a shell counts for itself how wide its line is.
+    const columns = await page.evaluate(async () => {
+      const term = (document.querySelector(".terminal-screen") as { corviTerminal?: CountedTerminal } | null)
+        ?.corviTerminal;
+      const taken: number[] = [];
+      for (const text of ["a", "✅", "👍🏽", "👩‍🚀", "⚠️", "🫠"]) {
+        await new Promise<void>((done) => term?.write(`\r${text}`, done));
+        taken.push(term?.buffer.active.cursorX ?? 0);
+      }
+      return taken;
+    });
+    expect(columns).toEqual([1, 2, 2, 2, 2, 2]);
+    await page.close();
+  },
+  60_000,
 );
 
 test.skipIf(!usable)(

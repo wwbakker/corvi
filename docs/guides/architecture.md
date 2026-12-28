@@ -156,8 +156,7 @@ flowchart LR
   cli_and_mcp --> client
   cli_and_mcp --> configuration
   desktop --> web
-  desktop_blood --> configuration
-  desktop_blood --> terminal_host
+  desktop_blood --> terminals
   server --> antigravity_harness
   server --> azure_devops
   server --> change_operations
@@ -378,7 +377,8 @@ what they heard (`PadAsk`, `BenchSays`, `Said`); `app` does it, and says to the 
 `pub` stays inside its package. The folders of `app/src` are for people: Blood ignores them.
 
 Blood cannot import `packages/contracts`, so `test/contracts.test.ts` compares each structure with its schema, and
-`test/fields.test.ts` the fields of typed files.
+`test/fields.test.ts` the fields of typed files. The news of the server that makes something old is an enum (`Topic` in
+`core/news.blood`), compared with the server's names in the same way.
 
 ## Composition and execution
 

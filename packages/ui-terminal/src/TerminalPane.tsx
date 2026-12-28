@@ -14,6 +14,7 @@ import { Terminal } from "@xterm/xterm";
 import { ClipboardAddon } from "@xterm/addon-clipboard";
 import { ImageAddon } from "@xterm/addon-image";
 import { SearchAddon } from "@xterm/addon-search";
+import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { csiuFor, textSizeChord, type Platform } from "@corvi/terminals/model";
@@ -269,7 +270,11 @@ export function TerminalPane({
       // Not a console line with the whole parser state for every invalid sequence: a binary printed
       // to the terminal has hundreds of thousands, and logging them is far slower than parsing.
       logLevel: "off",
+      // The grapheme addon sets `unicode`, a proposed API.
+      allowProposedApi: true,
     });
+    // An emoji takes two columns, also one of several characters, as on the server's screen.
+    term.loadAddon(new UnicodeGraphemesAddon());
     // A program (or a login script) can send its copy as OSC 52; xterm ignores it without this
     // addon, which writes the system clipboard.
     term.loadAddon(new ClipboardAddon(undefined, new QuietClipboardProvider()));

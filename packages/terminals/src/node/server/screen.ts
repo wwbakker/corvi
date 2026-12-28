@@ -25,6 +25,7 @@
  */
 import { createRequire } from "node:module";
 import { SerializeAddon } from "@xterm/addon-serialize";
+import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import type { Terminal as XTerm } from "@xterm/headless";
 import { SNAPSHOT_MAX_BYTES } from "./snapshots.ts";
 
@@ -36,7 +37,7 @@ const { Terminal } = require("@xterm/headless") as {
     readonly cols: number;
     readonly rows: number;
     readonly scrollback?: number;
-    /** The serialize addon reads `buffer.normal`, a proposed API. */
+    /** The serialize addon reads `buffer.normal`, and the grapheme addon `unicode`: proposed APIs. */
     readonly allowProposedApi?: boolean;
     readonly logLevel?: "off";
   }) => XTerm;
@@ -130,6 +131,9 @@ export const makeScreen = (size: { readonly cols: number; readonly rows: number 
   });
   const addon = new SerializeAddon();
   term.loadAddon(addon);
+  // How many columns a character takes, counted as the page and the Blood window count it: a line
+  // that fills its row would otherwise wrap differently when the screen is sent again.
+  term.loadAddon(new UnicodeGraphemesAddon());
 
   /** The host offset of the last byte the parser has applied. Monotonic: a ring byte that lands
    * behind an earlier (seeded) offset must not pull it back, or the regressed high-water would be

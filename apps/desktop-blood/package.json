@@ -13,6 +13,7 @@
   },
   "devDependencies": {
     "@corvi/contracts": "workspace:*",
+    "@corvi/terminals": "workspace:*",
     "@corvi/test-support": "workspace:*",
     "effect": "catalog:"
   }

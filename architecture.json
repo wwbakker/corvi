@@ -123,6 +123,7 @@
         "@xterm/addon-clipboard",
         "@xterm/addon-image",
         "@xterm/addon-search",
+        "@xterm/addon-unicode-graphemes",
         "@xterm/addon-web-links",
         "@xterm/addon-webgl"
       ]
