@@ -8,9 +8,12 @@
   },
   "dependencies": {
     "@corvi/blood": "workspace:*",
+    "@corvi/configuration": "workspace:*",
     "@corvi/terminal-host": "workspace:*"
   },
   "devDependencies": {
-    "@corvi/test-support": "workspace:*"
+    "@corvi/contracts": "workspace:*",
+    "@corvi/test-support": "workspace:*",
+    "effect": "catalog:"
   }
 }

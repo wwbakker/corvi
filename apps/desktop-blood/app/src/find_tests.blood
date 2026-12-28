@@ -1,0 +1,56 @@
+namespace corvi_desktop
+
+test "words are found in any case, in their own case, and as whole words" {
+    let text = "Tab tables, tab; stab é Tab"
+    assert found_in(text, "tab", false, false) == [0, 4, 12, 18, 25]
+    assert found_in(text, "Tab", true, false) == [0, 25]
+    assert found_in(text, "tab", false, true) == [0, 12, 25]
+    assert found_in("aaaa", "aa", false, false) == [0, 2]
+    assert found_in("ab", "", false, false).len() == 0 && found_in("ab", "abc", false, false).len() == 0
+}
+
+test "Ctrl+F in a text looks for what is selected, Enter goes round, and all are replaced as one change" {
+    let d = Desk.opened([.Go(.Change { at: 0, view: .Plan })])
+    let name = plan_name(d.m.changes[0].id)
+    let at = d.m.paper(name) ?? 0
+    d.m.papers[at].pad.put("one two one\nthree one")
+    d.m.papers[at].pad.anchor = 0
+    d.m.papers[at].pad.caret = 3
+    d.show()
+    assert d.click_on(d.m.words_place(name, "pad"))
+    d.m.papers[at].pad.anchor = 0
+    d.m.papers[at].pad.caret = 3
+    d.show()
+    d.send(.Key { key: .Char { ch: 'f' }, mods: ui.Mods { cmd: true } })
+    assert d.m.hunt.paper == name && d.m.text(.FindText) == "one" && d.m.hunt.found.len() == 3
+    d.send(.Key { key: .Enter, mods: ui.Mods {} })
+    assert d.m.papers[at].pad.selection() == (8, 11)
+    d.send(.Key { key: .Enter, mods: ui.Mods { shift: true } })
+    d.send(.Key { key: .Enter, mods: ui.Mods { shift: true } })
+    assert d.m.papers[at].pad.selection() == (18, 21)
+    d.m.write(.ReplaceText, "1")
+    d.m.update(.Hunt(.Replace { cell: 7.8 }))
+    assert d.m.words(name) == "one two one\nthree 1" && d.m.papers[at].pad.selection() == (0, 3)
+    d.m.update(.Hunt(.ReplaceAll))
+    assert d.m.words(name) == "1 two 1\nthree 1" && d.m.hunt.found.len() == 0
+    d.show()
+    d.send(.Key { key: .Escape, mods: ui.Mods {} })
+    assert d.m.hunt.paper.is_empty()
+    // The text has the keyboard again: one undo brings all of them back.
+    d.send(.Key { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true } })
+    assert d.m.words(name) == "one two one\nthree 1"
+}
+
+test "notes have lines, and are kept once you rest" {
+    let m = real()
+    m.granted(.Notes { change: "a" }, 200, "{\"text\":\"first\"}")
+    m.update(.Pad { name: "notes a", input: .Text("Ask\n"), room: Room {} })
+    assert m.changes[0].notes == "Ask\nfirst" && m.note_due is .Some(_)
+    let _ = m.sent()
+    m.update(.Pad { name: "notes a", input: .Focus(false), room: Room {} })
+    m.poll()
+    assert m.sent().contains("PUT /ext/notes/changes/a/notes {\"text\":\"Ask\\nfirst\"}")
+    // What is read later takes its place.
+    m.granted(.Notes { change: "a" }, 200, "{\"text\":\"other\"}")
+    assert m.words("notes a") == "other"
+}

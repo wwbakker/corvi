@@ -149,7 +149,7 @@ fn check(mut v: ui.View<Msg>, p: Palette, key: str, label: str, on: bool, move m
 
 /// A text field of one line, over a text of the model.
 fn entry(m: Model, mut v: ui.View<Msg>, p: Palette, field: Field, key: str, label: str, hint: str, h: ui.Sizing) {
-    entry_of(mut v, p, key, label, hint, h, field is .EntryDetails, m.text(field)) { move text => Msg.Type { field, text } }
+    entry_of(mut v, p, key, label, hint, h, false, m.text(field)) { move text => Msg.Type { field, text } }
 }
 
 /// A text field of one line, over any text.
@@ -162,13 +162,14 @@ fn entry_of(
     })
     v.stack(key, ui.Box { h }) { mut v =>
         v.field("field", "", text, ui.FieldSpec { h: .Fill, style: st }, typed)
-        v.describe(0, label)
         if text.is_empty() {
             let quiet = v.style(ui.Style { pad: ui.Insets.xy(11.0, 7.0), ..ink(13.0, face, p.faint) })
             v.text_box("hint", hint, .Fill, .Hug, quiet)
             v.decorative()
         }
     }
+    // The name is on the box: on the field itself, Blood 0.0.25 keeps the cursor within the length of the name.
+    v.describe(0, label)
 }
 
 /// A field or a select under its name.
@@ -191,13 +192,13 @@ fn menu(
     // Blood draws what comes later in a dialog over a menu in it, so there the menu takes its own room.
     if m.dialog is .Some(_) {
         v.col(key, ui.Box { w: own, gap: 4.0 }) { mut v =>
-            menu_button(mut v, p, choice, label, edge, open)
-            if open { options_panel(mut v, p, choice, options, on, .Fill) }
+            menu_button(mut v, p, label, edge, open, .Toggle(choice))
+            if open { options_panel(mut v, p, options, on, .Fill) { option => Msg.Pick { choice, option } } }
         }
         return
     }
     v.stack(key, ui.Box { w: own, h: .Fixed(30.0) }) { mut v =>
-        menu_button(mut v, p, choice, label, edge, open)
+        menu_button(mut v, p, label, edge, open, .Toggle(choice))
         if open {
             // At the right edge of the window or the column, a menu grows to the left.
             let to_left = choice is .Workspace | .Step | .Phase | .Actions
@@ -207,26 +208,26 @@ fn menu(
             let place = ui.Box { h: if up { .Fixed(30.0) } else { .Hug }, justify: if up { .End } else { .Start }, align: if to_left { .End } else { .Start } }
             v.col("list", place) { mut v =>
                 if !up { v.spacer("gap", .Fill, .Fixed(34.0)) }
-                options_panel(mut v, p, choice, options, on, .Fixed(if choice is .Workspace { 170.0 } else { 230.0 }))
+                options_panel(mut v, p, options, on, .Fixed(if choice is .Workspace { 170.0 } else { 230.0 })) { option => Msg.Pick { choice, option } }
                 if up { v.spacer("gap", .Fill, .Fixed(34.0)) }
             }
         }
     }
 }
 
-priv fn menu_button(mut v: ui.View<Msg>, p: Palette, choice: Choice, label: str, edge: ui.Color, open: bool) {
+fn menu_button(mut v: ui.View<Msg>, p: Palette, label: str, edge: ui.Color, open: bool, move msg: Msg) {
     let face = v.style(ui.Style {
         bg: .Some(p.raise), hover_bg: .Some(p.hover), border_w: 1.0, border: .Some(edge), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0)
     })
     v.row("button", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center, style: face }) { mut v =>
-        v.on_click(.Toggle(choice))
+        v.on_click(move msg)
         v.describe(if open { ui.EXPANDED } else { 0 }, label)
         clipped(mut v, "label", label, 13.0, ui.FACE_REGULAR, p.text)
         glyph(mut v, "chevron", .ChevronDown, 12.0, p.muted)
     }
 }
 
-priv fn options_panel(mut v: ui.View<Msg>, p: Palette, choice: Choice, options: [str], on: Option<u64>, w: ui.Sizing) {
+fn options_panel(mut v: ui.View<Msg>, p: Palette, options: [str], on: Option<u64>, w: ui.Sizing, pick: |u64| -> Msg) {
     let floats = !(w is .Fill)
     let panel = v.style(ui.Style {
         overlay: floats, blocks_input: false, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 8.0
@@ -239,13 +240,22 @@ priv fn options_panel(mut v: ui.View<Msg>, p: Palette, choice: Choice, options: 
                 bg: .Some(if is_on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: 5.0
                 pad: ui.Insets.xy(9.0, 0.0), text_trim: .Cap, ..ink(13.0, ui.FACE_REGULAR, p.text)
             })
-            v.button_box(options[i], options[i], .Fill, .Fixed(28.0), st, .Pick { choice, option: i })
+            v.button_box(options[i], options[i], .Fill, .Fixed(28.0), st, pick(i))
         }
     }
+}
+
+/// The options of a menu in the room it takes itself, which scrolls when there are many.
+fn long_options(mut v: ui.View<Msg>, p: Palette, options: [str], on: u64, pick: |u64| -> Msg) {
+    if options.len() <= 8 {
+        options_panel(mut v, p, options, .Some(on), .Fill, pick)
+        return
+    }
+    v.scroll("many", ui.Box { w: .Fill, h: .Fixed(236.0) }) { mut v => options_panel(mut v, p, options, .Some(on), .Fill, pick) }
 }
 
 /// A select: a menu that shows what was picked.
 fn select(m: Model, mut v: ui.View<Msg>, p: Palette, choice: Choice, w: ui.Sizing, options: [str]) {
     let at = m.picked(choice)
-    menu(m, mut v, p, choice, options[at], p.line, w, options, .Some(at))
+    menu(m, mut v, p, choice, options[if at < options.len() { at } else { 0 }], p.line, w, options, .Some(at))
 }

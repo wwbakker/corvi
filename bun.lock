@@ -8,6 +8,7 @@
         "@corvi/agents": "workspace:*",
         "@corvi/antigravity-harness": "workspace:*",
         "@corvi/azure-devops": "workspace:*",
+        "@corvi/change-workflow": "workspace:*",
         "@corvi/changes": "workspace:*",
         "@corvi/client": "workspace:*",
         "@corvi/configuration": "workspace:*",
@@ -86,10 +87,13 @@
       "version": "0.0.0",
       "dependencies": {
         "@corvi/blood": "workspace:*",
+        "@corvi/configuration": "workspace:*",
         "@corvi/terminal-host": "workspace:*",
       },
       "devDependencies": {
+        "@corvi/contracts": "workspace:*",
         "@corvi/test-support": "workspace:*",
+        "effect": "catalog:",
       },
     },
     "apps/server": {

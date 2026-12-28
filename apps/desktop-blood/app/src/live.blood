@@ -1,19 +1,18 @@
-/// The window's loop when the terminals run: `ui.app.run` hears only the window, and this one hears the terminal
-/// host too. An idle window sleeps: it wakes for what is pressed, for output, and for the cursor's blink.
+/// What the window does with the terminals each time it wakes: their size, their pictures, and the clipboard.
 namespace corvi_desktop
 
-/// When to try again to send what the host was too busy to take.
-priv const RETRY_NS: u64 = 5_000_000
+/// When to try again to send what the server was too busy to take.
+const RETRY_NS: u64 = 5_000_000
 
-priv struct Live {
+struct Live {
     m: Model
-    /// The host's socket, while it is there.
-    fd: Option<i32>
     /// Something was drawn whose place on screen is not looked at yet.
     is_unsettled: bool = true
     is_behind: bool = false
     measured_pt: u64 = 0
     measured_at: f32 = 0.0
+    /// The size of the interface the window has now, in percent.
+    scaled: u64 = 100
     window: Option<ui.WindowInfo> = Option.None
 }
 
@@ -40,9 +39,115 @@ priv fn Live.measure(mut s: Live, handle: u64) needs { ui.WindowHost } {
     })
 }
 
+/// Give the texts on screen the room they got. True when one lies otherwise now.
+priv fn Live.fit_pads(mut s: Live, slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool needs { ui.WindowHost } {
+    let pads = s.m.pads_on_screen()
+    if pads.is_empty() { return false }
+    let width = ui.WindowHost.measure_text(slot.sh.host_handle(), std.bytes.of_str("MMMMMMMMMM").view_of(), PAD_PT, ui.FACE_MONO.to_u64(), [])
+    if !std.f32.is_finite(width) || width <= 0.0 { return false }
+    let has_changed = false
+    for (name, area) in pads {
+        let .Some(rect) = slot.session.scene.rect_of(area.child("pad")) else { continue }
+        let .Some(at) = s.m.paper(name) else { continue }
+        if s.m.papers[at].pad.fit(rect.w, rect.h, Room { cell: width / 10.0 }.grid()) { has_changed = true }
+    }
+    has_changed
+}
+
+/// Say how wide the page on screen is, scroll it to where it has to be, and note where it was scrolled to.
+priv fn Live.follow_page(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool needs { ui.WindowHost } {
+    let .Some((name, area)) = s.m.page_on_screen() else {
+        s.m.reading.name = ""
+        return false
+    }
+    if s.m.open_reading(name) { return true }
+    let scroll = area.child("scroll")
+    let lines = scroll.child("lines")
+    let .Some(all) = slot.session.scene.rect_of(lines) else { return true }
+    let .Some(sight) = slot.session.scene.rect_of(scroll) else { return true }
+    if all.w != s.m.reading.width {
+        s.m.reading.width = all.w
+        s.m.reading.heights = []
+        return true
+    }
+    if s.m.reading.heights.is_empty() {
+        let heights: Vec<f32> = []
+        for i in 0..s.m.reading.blocks.len() {
+            let .Some(one) = slot.session.scene.rect_of(lines.index(i)) else { return true }
+            heights.push(one.h)
+        }
+        s.m.reading.heights = heights
+    }
+    let top = sight.y + 18.0 - all.y
+    if s.m.reading.goal is .Some(block) {
+        s.m.reading.goal = .None
+        if block < s.m.reading.blocks.len() { s.m.reading.line = s.m.reading.blocks[block].line }
+        let to = if block == 0 { 0.0 } else { s.m.reading.start_of(block) + 12.0 }
+        let most = if all.h + 36.0 > sight.h { all.h + 36.0 - sight.h } else { 0.0 }
+        s.m.reading.top = if to > most { most } else { to }
+        s.m.reading.sight = sight.h
+        let _ = slot.session.scene.eph.scroll_by(scroll, to - top, most, s.m.now_ns)
+        return true
+    }
+    s.m.read_on(s.m.reading.block_in_sight(top))
+    let gone = top - s.m.reading.top
+    if sight.h == s.m.reading.sight && gone < sight.h / 2.0 && gone > sight.h / -2.0 { return false }
+    s.m.reading.top = top
+    s.m.reading.sight = sight.h
+    true
+}
+
+/// Show the pictures that came in, and let go of those before the last few.
+priv fn Live.show_pictures(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool needs { ui.WindowHost } {
+    let has_new = false
+    for i in 0..s.m.cabinet.pictures.len() {
+        if s.m.cabinet.pictures[i].id is .Some(_) || !s.m.cabinet.pictures[i].problem.is_empty() { continue }
+        has_new = true
+        let Ok(bytes) = try std.enc.base64_decode_vec(std.bytes.of_str(s.m.cabinet.pictures[i].base64), .Standard) else {
+            s.m.cabinet.pictures[i].problem = "This picture could not be read."
+            continue
+        }
+        let Ok(it) = try image.decode(bytes, image.Caps {}) else {
+            s.m.cabinet.pictures[i].problem = "This window cannot show this kind of picture."
+            continue
+        }
+        let (pixels, w, h) = if s.m.cabinet.pictures[i].is_of_feedback() { shrunk(it.pixels, it.w.to_u64(), it.h.to_u64(), 1400) } else { (it.pixels.clone(), it.w.to_u64(), it.h.to_u64()) }
+        s.m.cabinet.pictures[i].w = w
+        s.m.cabinet.pictures[i].h = h
+        s.m.cabinet.pictures[i].id = .Some(slot.sh.upload_image(pixels, w, h))
+        if s.m.cabinet.pictures[i].is_of_feedback() {
+            let (less, less_w, less_h) = shrunk(pixels, w, h, 300)
+            s.m.cabinet.pictures[i].small = .Some(slot.sh.upload_image(less, less_w, less_h))
+        }
+        // It is on the screen's side now.
+        s.m.cabinet.pictures[i].base64 = ""
+    }
+    while s.m.picture_too_many() is .Some(at) {
+        let old = s.m.cabinet.pictures.remove(at) ?? break
+        if old.is_of_feedback() { s.m.forget(old.name) }
+        for one in [old.id, old.small] { if one is .Some(id) { slot.sh.release_image(id) } }
+    }
+    has_new
+}
+
 /// Look at the window after a turn: the room the terminal got, its pictures, and the clipboard. True when it has to
 /// be drawn again.
-priv fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool needs { ui.WindowHost } {
+fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool needs { ui.WindowHost } {
+    let is_scaled = false
+    if s.scaled != s.m.habits.interface_size {
+        let was = s.scaled
+        s.scaled = s.m.habits.interface_size
+        // On Linux the scaled window would grow over its edges, until something else resizes it: it holds less instead.
+        if slot.sh.set_ui_scale(s.scaled * 10) && !std.os.macos() && s.window is .Some(it) {
+            let less = was.to_f32() / s.scaled.to_f32()
+            let (w, h) = ((it.w * less).round(), (it.h * less).round())
+            slot.sh.set_logical_size(w.to_u32(), h.to_u32())
+            slot.session.scene.slab.v.vw = w
+            slot.session.scene.slab.v.vh = h
+            is_scaled = true
+        }
+        s.is_unsettled = true
+    }
     s.measure(slot.sh.host_handle())
     for i in 0..s.m.gone.len() { s.m.gone[i].pane.release_gpu_media(mut slot.sh) }
     s.m.gone = []
@@ -52,82 +157,88 @@ priv fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) ->
     s.m.copied = .None
     if s.m.wants_paste {
         s.m.wants_paste = false
-        if slot.sh.clipboard_read() is .Some(text) { s.m.press(.Paste(text)) }
+        let text = slot.sh.clipboard_read() ?? ""
+        if text.is_empty() || may_be_files(text, std.os.macos()) {
+            s.m.unsure = text
+            s.m.wants_picture = true
+        } else { s.m.press(.Paste(text)) }
     }
+    if !s.m.pastes_into.is_empty() {
+        let name = std.mem.take(mut s.m.pastes_into)
+        let text = slot.sh.clipboard_read() ?? ""
+        if (name == ENTRY_DETAILS || name == ENTRY_COMMENT || name == NEW_DETAILS) && (text.is_empty() || may_be_files(text, std.os.macos())) {
+            s.m.triage.unsure = text
+            s.m.triage.unsure_on = name
+            s.m.triage.wants_picture = true
+        } else if !text.is_empty() { s.m.write_on(name, .Paste(text), Room {}) }
+        s.is_unsettled = true
+    }
+    let is_fit = s.fit_pads(slot) || is_scaled
+    if s.show_pictures(mut slot) { is_fit = true }
+    if slot.session.scene.rect_of(panes_area()) is .Some(rect) && rect.w != s.m.habits.panes_w {
+        s.m.habits.panes_w = rect.w
+        is_fit = true
+    }
+    if slot.session.scene.rect_of(shown_area()) is .Some(rect) && (rect.w != s.m.shown_room.w || rect.h != s.m.shown_room.h) {
+        s.m.shown_room = Room { w: rect.w, h: rect.h }
+        is_fit = true
+    }
+    if s.follow_page(mut slot) { is_fit = true }
+    if s.m.has_bench() {
+        if slot.session.scene.rect_of(s.m.bench_area(["graph", "canvas"])) is .Some(rect) {
+            s.m.bench.sight = Area { x: rect.x, y: rect.y, w: rect.w, h: rect.h }
+            if rect.w != s.m.bench.room.w || rect.h != s.m.bench.room.h {
+                s.m.bench.room = Room { w: rect.w, h: rect.h }
+                is_fit = true
+            }
+        }
+        if slot.session.scene.rect_of(s.m.bench_area([])) is .Some(rect) && rect.w != s.m.bench.width {
+            s.m.bench.width = rect.w
+            is_fit = true
+        }
+        if slot.session.scene.rect_of(s.m.bench_area(["graph", "canvas", "middle", "steps"])) is .Some(rect) { s.m.bench.corner = Spot { x: rect.x, y: rect.y } }
+    }
+    if s.m.find_caps(slot.session.scene) { is_fit = true }
     let asked = s.m.asks.len()
-    if slot.session.scene.rect_of(pane_area()) is .Some(room) { s.m.fit(room.w, room.h) }
-    let .Some(at) = s.m.front() else { return false }
+    if slot.session.scene.rect_of(s.m.pane_area()) is .Some(room) { s.m.fit(room.w, room.h) }
+    let .Some(at) = s.m.front() else { return is_fit }
     let has_pictures = s.m.consoles[at].pane.has_pending_media_sync()
     if has_pictures { s.m.consoles[at].pane.sync_gpu_media(mut slot.sh) }
-    has_pictures || s.m.asks.len() != asked
+    is_fit || has_pictures || s.m.asks.len() != asked
 }
 
-/// Run the window until it closes. False when it could not be opened.
-pub fn run_live(title: str, move m: Model, move link: Link) -> bool needs { ui.WindowHost, std.sys.Net } {
-    let r = ui.app.Runner.open<ui.app.Main, Msg>()
-    defer r.close()
-    defer link.close()
-    let s = Live { m: move m, fd: .Some(link.handle()) }
-    for i in 0..s.m.start.faces.len() { r.font(ui.FACE_USER + i.to_u8(), s.m.start.faces[i]) }
-    let has_opened = false
-    // The first turn draws, and the next one starts the terminal in the room it got.
-    r.wake_now()
-    while r.next(
-        mut s,
-        { s, mut shell =>
-            shell.window(ui.app.MAIN, title, 1280.0, 840.0)
-            if s.fd is .Some(fd) { shell.fd(fd, .Listen) }
-            if s.m.next_tick() is .Some(deadline) { shell.at("terminal", deadline, .Wake) }
-            if s.is_behind { shell.at("host", s.m.now_ns + RETRY_NS, .Wake) }
-        },
-        { _id, s, mut v => draw(s.m, mut v) },
-        { mut s, move msg, mut cmds =>
-            if !(msg is .Listen | .Wake) { s.is_unsettled = true }
-            s.m.now_ns = ui.WindowHost.now_ns()
-            on(mut s.m, move msg, mut cmds)
-        },
-    ) {
-        if !has_opened && !r.is_open(ui.app.MAIN) { return false }
-        has_opened = true
-        let said: Vec<Said> = []
-        let has_more = if s.fd is .Some(_) { link.hear(mut said) } else { false }
-        s.m.tick(r.now_ns())
-        for one in said { s.m.hear(one) }
-        // Before the pictures: they are taken from what is on screen.
-        s.m.refresh()
-        let window = r.window(ui.app.MAIN)
-        if window != s.window {
-            s.window = window
-            s.is_unsettled = true
+/// Which picture to let go of: files are shown one at a time, and the pictures of feedback several, but smaller.
+fn Model.picture_too_many(m: Model) -> Option<u64> {
+    for (is_small, most) in [(false, 6u64), (true, 24)] {
+        let count: u64 = 0
+        let first: Option<u64> = .None
+        for i in 0..m.cabinet.pictures.len() {
+            if m.cabinet.pictures[i].is_of_feedback() != is_small { continue }
+            count += 1
+            if first is .None { first = .Some(i) }
         }
-        let Some(at) = r.find_slot(ui.app.MAIN) else { continue }
-        let Some(slot) = r.take_slot(at) else { continue }
-        let has_changed = s.look(mut slot)
-        s.m.refresh()
-        if has_changed || said.len() > 0 || s.m.take_stale() { slot.session.invalidate() }
-        r.restore_slot(at, move slot)
-        let has_started = false
-        for ask in std.mem.take(mut s.m.asks) {
-            if ask is .Open { .. } { has_started = true }
-            if s.fd is .Some(_) { link.ask(ask) }
-        }
-        if has_started { let _ = r.send(mut s.m, ui.app.MAIN, .TypeHere, on) }
-        if s.fd is .Some(_) { link.send() }
-        s.is_behind = link.is_behind()
-        if link.is_gone && s.fd is .Some(_) {
-            s.fd = .None
-            s.m.notice = "The terminal host is gone, and the terminals with it."
-            r.invalidate(ui.app.MAIN)
-            s.is_unsettled = true
-        }
-        // What was drawn last is looked at once more before the window sleeps.
-        if s.is_unsettled || has_changed || has_more {
-            s.is_unsettled = false
-            r.wake_now()
+        if count > most { return first }
+    }
+    .None
+}
+
+/// A picture of at most this many points on its longest side: each point is the mean of those it stands for.
+fn shrunk(pixels: Vec<u8>, w: u64, h: u64, most: u64) -> (Vec<u8>, u64, u64) {
+    let longest = if w > h { w } else { h }
+    if longest <= most { return (pixels.clone(), w, h) }
+    let (to_w, to_h) = ((w * most + longest - 1) / longest, (h * most + longest - 1) / longest)
+    let out: Vec<u8> = Vec.with_capacity(to_w * to_h * 4)
+    for y in 0..to_h {
+        let (top, bottom) = (y * h / to_h, (y + 1) * h / to_h)
+        for x in 0..to_w {
+            let (left, right) = (x * w / to_w, (x + 1) * w / to_w)
+            let count = (bottom - top) * (right - left)
+            for part in 0..4u64 {
+                let sum: u64 = 0
+                for row in top..bottom { for col in left..right { sum += pixels[(row * w + col) * 4 + part].to_u64() } }
+                out.push((sum / count).to_u8())
+            }
         }
     }
-    // The host is this window's own: what still runs in it ends with the window.
-    for console in s.m.consoles { if !console.has_ended { link.ask(.Kill { id: session_of(console.serial) }) } }
-    link.send()
-    has_opened
+    (out, to_w, to_h)
 }

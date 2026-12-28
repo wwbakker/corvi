@@ -28,15 +28,17 @@ fn Desk.send(mut d: Desk, ev: ui.Input) {
 }
 
 /// The node at the end of a path of keys, from the window down.
-priv fn place_of(path: str) -> ui.Id {
+fn place_of(path: str) -> ui.Id {
     let id = ui.key("window")
     for part in path.split("/") { id = id.child(part) }
     id
 }
 
 /// Press the pointer in the middle of a node, whatever lies over it.
-fn Desk.click(mut d: Desk, path: str) -> bool {
-    let .Some(at) = d.w.rect_of(place_of(path)) else { return false }
+fn Desk.click(mut d: Desk, path: str) -> bool { d.click_on(place_of(path)) }
+
+fn Desk.click_on(mut d: Desk, id: ui.Id) -> bool {
+    let .Some(at) = d.w.rect_of(id) else { return false }
     d.click_at(at.x + at.w / 2.0, at.y + at.h / 2.0)
     true
 }
@@ -108,10 +110,10 @@ test "a change opens from its row, and its views from the strip" {
 
 test "the cross on a terminal's tab closes it, and does not select it" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
-    let cross = place_of("body/page/head/terminals").index(2).child("close")
+    let cross = place_of("body/page/head/terminals").index(2).child("tab").child("close")
     let .Some(at) = d.w.rect_of(cross) else { assert false; return }
     d.click_at(at.x + 9.0, at.y + 9.0)
-    assert d.m.terminals_of(2).len() == 1
+    assert d.m.terminals_of(.Change(2)).len() == 1
     assert d.m.terminal == 1
 }
 
@@ -174,7 +176,7 @@ test "the keyboard goes back and forward" {
 test "a new idea takes typing at once, and Enter starts the next line" {
     let d = Desk.opened([])
     assert d.click("$LIST/ideas/new")
-    let .Some(_) = d.w.rect_of(plan_field()) else { assert false; return }
+    let .Some(_) = d.w.rect_of(idea_field()) else { assert false; return }
     d.send(.Commit { text: "# Search" })
     d.send(.Key { key: .Enter })
     d.send(.Commit { text: "Because." })
@@ -196,24 +198,32 @@ test "Enter on a button of the new idea presses it, and in another field adds no
     assert d.click("body/page/behind/sheet/form/fields/inside/title/entry/field")
     d.send(.Commit { text: "Search" })
     d.send(.Key { key: .Enter })
-    assert d.m.plan.is_empty()
+    assert d.m.idea_plan().is_empty()
     d.w.input_with(mut d.m, .Focus { id: place_of("body/page/title-bar/create") }, draw, answer)
     d.send(.Key { key: .Enter })
-    assert d.m.plan.is_empty()
+    assert d.m.idea_plan().is_empty()
     assert d.m.changes[d.m.changes.len() - 1].title == "Search"
 }
 
 test "a click on another view brings the panel back with it" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan }), .Arrange(.TerminalOnly)])
+    assert d.click("body/page/work/views/Workflow")
+    assert d.m.screen == .Change { at: 2, view: .Workflow }
+    assert d.m.split == .Both
+}
+
+test "Files takes the whole page, and the terminal is back after it" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
     assert d.click("body/page/work/views/Files")
-    assert d.m.screen == .Change { at: 2, view: .Files }
+    assert d.m.split == .ViewOnly
+    assert d.click("body/page/work/views/Workflow")
     assert d.m.split == .Both
 }
 
 test "every option of the new idea's selects is in the window" {
     for choice in [Choice.IdeaWorkspace, .IdeaProject, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] {
         let d = Desk.opened([.Go(.NewIdea), .Toggle(choice)])
-        let row = match choice { .IdeaWorkspace => "workspace", .IdeaProject => "project", .IdeaHarness => "harness", .IdeaSubagents => "subagents", _ => "workflow" }
+        let row = match choice { .IdeaWorkspace => "workspace", .IdeaProject => "project", .IdeaHarness => "harnesses/left/harness", .IdeaSubagents => "harnesses/right/subagents", _ => "workflow" }
         let .Some(at) = d.w.rect_of(place_of("body/page/behind/sheet/form/fields/inside/$row/menu-${choice.slot()}/list/options")) else { assert false; return }
         assert at.y > 48.0 && at.y + at.h < 840.0
         // The last of them, in the panel's own edge of 4 and half a row up.
@@ -221,4 +231,61 @@ test "every option of the new idea's selects is in the window" {
         assert d.m.menu is .None
         assert d.m.picked(choice) > 0
     }
+}
+
+test "a click on a tab brings its terminal to the front, and a drag does not" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
+    d.m.is_real = true
+    let own = d.m.terminals_of(.Change(2))
+    assert own.len() == 2
+    let tab = place_of("body/page/head/terminals").index(own[1])
+    let .Some(at) = d.w.rect_of(tab) else { assert false; return }
+    d.click_at(at.x + 40.0, at.y + 12.0)
+    assert d.m.terminal == own[1]
+    d.m.wishes = []
+    d.send(.Down { x: at.x + 40.0, y: at.y + 12.0 })
+    d.send(.Move { x: at.x - 30.0, y: at.y + 12.0 })
+    d.send(.Up { x: at.x - 30.0, y: at.y + 12.0 })
+    assert d.m.wishes.len() == 1 && d.m.wishes[0].request.body == "{\"action\":\"move\",\"from\":1,\"to\":0}"
+}
+
+/// Type into the field that has the focus, a letter at a time. Shown: the window draws after each.
+priv fn Desk.type_in(mut d: Desk, text: str, is_shown: bool) {
+    for b in std.bytes.of_str(text) {
+        let ev = ui.Input.Key { key: ui.KeyIn.Char { ch: b.to_u32() } }
+        if is_shown { d.send(ev) } else { d.w.input_with(mut d.m, ev, draw, answer) }
+    }
+    d.show()
+}
+
+// A field that is named by itself loses its place after as many letters as the name has.
+test "what is typed into a field stays in order" {
+    for is_shown in [true, false] {
+        let d = Desk.opened([.Go(.NewIdea)])
+        assert d.click("body/page/behind/sheet/form/fields/inside/title/entry/field")
+        d.type_in("abcdefghijklmnopqrstuvwxyz", is_shown)
+        assert d.m.text(.IdeaTitle) == "abcdefghijklmnopqrstuvwxyz"
+    }
+}
+
+test "Ctrl+Enter confirms a dialog with a text of several lines, and Enter does not" {
+    let d = Desk.opened([.Go(.Project { at: 0, view: .Schedules }), .Project(.AskSchedule("update-dependencies"))])
+    assert d.click("dialog/middle/panel/asks/paper/pad")
+    d.send(.Key { key: .Enter })
+    assert d.m.dialog == .Some(.Schedule) && d.m.words("schedule").contains("\n")
+    d.send(.Key { key: .Enter, mods: ui.Mods { ctrl: true } })
+    assert d.m.dialog is .None
+}
+
+test "Escape closes a dialog, also one that was opened with a button and has no field" {
+    let d = Desk.opened([.Go(.Settings { page: LOCATIONS })])
+    assert d.click("body/page/behind/sheet/content/settings/inside/archiveRoot/row/browse")
+    assert d.m.dialog == .Some(.ChooseDirectory)
+    d.send(.Key { key: .Escape })
+    assert d.m.dialog is .None
+    assert d.click("body/page/behind/sheet/content/settings/inside/archiveRoot/row/browse")
+    // A click in the dialog leaves the focus nowhere.
+    assert d.click("dialog/middle/panel/hidden")
+    d.send(.Key { key: .Escape })
+    assert d.m.dialog is .None
 }

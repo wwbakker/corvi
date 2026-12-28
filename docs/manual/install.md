@@ -58,6 +58,32 @@ The application starts through an interactive login shell so tools and exported 
 be found. If an integration works in a terminal but not the app, check the environment provided by
 that shell. Do not put credentials into logs when diagnosing it.
 
+### The window in Blood
+
+Beside the application there is a second window on the same Corvi, written in
+[Blood](../principles/decisions/desktop-in-blood.decision.md) and drawn without a browser. It is not installed; it runs from
+the checkout:
+
+```sh
+bun run app:blood                                 # on the Corvi that runs here, or on one it starts
+bun run app:blood --server http://127.0.0.1:43117 # on the Corvi that runs there
+```
+
+It needs Clang, and on Linux a Vulkan driver and the development files of Wayland, XCB, xkbcommon, FreeType,
+HarfBuzz and Fontconfig, and `bwrap` and `unzip` when wgpu-native is not installed. The first start builds it, which takes a minute or so. Both windows can be open at once. A
+terminal is live in one of them at a time, as between two browsers.
+
+It has the pages, terminals and keys of the application. What differs:
+
+- A browser tab keeps its place in the row, and a click opens the page in your own browser. An agent cannot read or
+  drive a page there: for that, open the change in the application.
+- Dropping a file on a terminal does nothing. Paste a picture, or type the path.
+- In the text of a configuration file, problems stand above it. Nothing is completed or underlined as you type.
+- Finding in a text has no regular expressions, and the comparison with a built-in is changed in the file, not in the
+  comparison.
+- The interface goes up to 150% on Linux. Another monospace font cannot be chosen on macOS.
+- Screen readers do not see it on Linux, and input methods do not work under Wayland.
+
 ### macOS
 
 Logs are written to `~/Library/Logs/corvi.log`. The window supports native traffic lights,

@@ -1,0 +1,165 @@
+namespace corvi_core
+
+priv fn read_in_pieces(answer: str, size: u64) -> Reader {
+    let r = Reader {}
+    let bytes = std.bytes.of_str(answer).view_of()
+    let at: u64 = 0
+    while at < bytes.len() {
+        let to = if at + size < bytes.len() { at + size } else { bytes.len() }
+        r.push(bytes[at..to])
+        at = to
+    }
+    r
+}
+
+test "an answer is read the same in pieces of any size" {
+    let sized = "HTTP/1.1 404 Not Found\r\nContent-Length: 5\r\n\r\nhello"
+    let chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nhel\r\nA;x=1\r\nlo, world!\r\n0\r\n\r\n"
+    for size in 1..80u64 {
+        let a = read_in_pieces(sized, size)
+        assert a.is_done() && a.status == 404 && a.text() == "hello"
+        let b = read_in_pieces(chunked, size)
+        assert b.is_done() && b.status == 200 && b.text() == "hello, world!"
+    }
+}
+
+test "an answer that ends early or is no HTTP is broken" {
+    let cut = read_in_pieces("HTTP/1.1 200 OK\r\ncontent-length: 9\r\n\r\nhalf", 7)
+    cut.end()
+    assert cut.is_broken()
+    assert read_in_pieces("SSH-2.0-OpenSSH\r\n", 4).is_broken()
+    let open = read_in_pieces("HTTP/1.1 200 OK\r\n\r\nall of it", 4)
+    open.end()
+    assert open.is_done() && open.text() == "all of it"
+}
+
+test "a request names its host, and its body when it has one" {
+    let r = Request { method: "POST", path: "/changes", body: "{}" }
+    let text = std.text.from_utf8_lossy(r.bytes("127.0.0.1:1", false).view_of())
+    assert text == "POST /api/changes HTTP/1.1\r\nhost: 127.0.0.1:1\r\nconnection: close\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}"
+}
+
+test "news is taken when it is complete, and comments are skipped" {
+    let r = Reader { part: .UntilEnd }
+    r.push(std.bytes.of_str(": ping\n\nevent: open\ndata: \n\nevent: source\ndata: {\"a\":1}\n\neve").view_of())
+    let first = r.take_news()
+    assert first == [News { name: "open" }, News { name: "source", data: "{\"a\":1}" }]
+    r.push(std.bytes.of_str("nt: changes\ndata: \n\n").view_of())
+    assert r.take_news() == [News { name: "changes" }]
+    assert r.take_news().len() == 0
+}
+
+test "news that comes while an answer is on its way is read once more" {
+    let s = Server {}
+    let out: Vec<Command> = []
+    s.heard("", News { name: "open" }, mut out)
+    assert out.len() == RESOURCES.len() && s.reach is .Here
+    out = []
+    s.heard("", News { name: "changes" }, mut out)
+    s.heard("", News { name: "changes" }, mut out)
+    assert out.len() == 0
+    s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"createdAt\":\"x\"}]", mut out)
+    assert out == [Command.Read { what: .Changes, of: "" }] && s.changes[0].id == "a"
+}
+
+test "a server that went away is looked for, less often as it stays away" {
+    let s = Server {}
+    let out: Vec<Command> = []
+    s.heard("", News { name: "open" }, mut out)
+    out = []
+    for _ in 0..8 { s.lost(mut out) }
+    assert s.reach is .Away
+    assert out[0] == .Listen { after_ms: 250 } && out[1] == .Listen { after_ms: 500 } && out[7] == .Listen { after_ms: 5_000 }
+}
+
+test "an answer the window does not understand keeps what was there" {
+    let s = Server {}
+    let out: Vec<Command> = []
+    s.answered(.Changes, "", 200, "[{\"id\":\"kept\",\"createdAt\":\"x\"}]", mut out)
+    s.answered(.Changes, "", 200, "{\"error\":1}", mut out)
+    assert s.changes.len() == 1 && !s.problem.is_empty()
+}
+
+test "times are shown as they were here, also from before the clocks changed" {
+    let zone = Zone { shifts: [(0, 7200), (1_793_000_000_000_000_000, 3600)] }
+    assert zone.minute("2026-12-28T00:03:05.870Z") == "2026-12-28 01:03"
+    assert zone.second("2026-07-01T00:03:05Z") == "02:03:05"
+    assert zone.day("2026-12-06T23:30:00Z") == "Monday, December 7, 2026"
+    assert zone.minute("soon") == "soon" && zone.day("soon") == ""
+}
+
+test "an age is in the largest unit that fits" {
+    let now = std.time.parse_rfc3339("2026-12-28T12:00:00Z")?
+    for (at, said) in [("2026-12-28T11:59:30Z", "just now"), ("2026-12-28T11:59:00Z", "1 minute ago"), ("2026-12-28T09:00:00Z", "3 hours ago"), ("2026-12-26T12:00:00Z", "2 days ago"), ("2026-12-29T12:00:00Z", "just now")] {
+        assert age(at, now) == said
+    }
+}
+
+test "a file is found by letters of its name, in their order" {
+    let paths = ["review/files.ts", "review/server.ts", "src/refile.ts", "docs/overfull.md", "files.ts"]
+    assert rank_paths("rvfl", paths, 5)[0] == "review/files.ts"
+    assert rank_paths("files", paths, 5)[0] == "files.ts"
+    assert rank_paths("", paths, 2) == ["files.ts", "src/refile.ts"]
+    assert rank_paths("zz", paths, 5).is_empty()
+}
+
+test "a root is named as the server reads it" {
+    let root = FileRoot { tag: "checkout", change: "a", repo: "/r/a b" }
+    assert root.query() == "root=checkout&change=a&repo=%2Fr%2Fa%20b"
+    assert std.json.encode(FileMove { root: root.clone(), from: "a", to: "b" }) == "{\"root\":{\"_tag\":\"checkout\",\"change\":\"a\",\"repo\":\"/r/a b\"},\"from\":\"a\",\"to\":\"b\"}"
+    assert size_of(900) == "900 B" && size_of(1536) == "1.5 KB" && size_of(5 * 1024 * 1024) == "5 MB"
+}
+
+test "a schedule's times are pickers when they can be, and the expression when not" {
+    for (cron, told) in [
+        ("0 9 * * 1", "Every Monday at 09:00"), ("30 7 * * *", "Every day at 07:30"), ("5 22 * * 1-5", "Every weekday at 22:05")
+        ("0 9 * * 7", "Every Sunday at 09:00"), ("15 6 31 * *", "Day 31 of every month at 06:15"), ("*/5 * * * *", "*/5 * * * *"), ("0 9 1 1 *", "0 9 1 1 *"), ("0 24 * * *", "0 24 * * *")
+    ] {
+        assert timing_of(cron).told() == told
+    }
+    for cron in ["0 9 * * 1", "30 7 * * *", "5 22 * * 1-5", "15 6 31 * *", "*/5 * * * *"] { assert timing_of(cron).expression() == cron }
+    // What is still being typed is no time, and is not made into one.
+    assert (Timing { repeat: .Day, time: "9" }).expression() == "9 * * *"
+    assert (Timing { repeat: .Day, time: "25:00" }).expression() == "00 25 * * *"
+}
+
+test "an orchestrator's setting is a number, or empty for the global one" {
+    assert setting_patch("maxOpen", " 4 ", 1) == .Some("{\"maxOpen\":4}")
+    assert setting_patch("maxOpen", "", 1) == .Some("{\"maxOpen\":null}")
+    for typed in ["0", "-1", "two", "1.5"] { assert setting_patch("maxOpen", typed, 1) is .None }
+    assert slots_told(1, 3, 4, .None, 2) == "1 of 3 working · 2 queued"
+    assert slots_told(1, 3, 4, .Some(5), 2) == "1 of 3 working · 4 of 5 open · 2 queued"
+}
+
+test "a time zone that is taken out of a schedule is written as null" {
+    let edit = ScheduleUpdate { revision: "r", title: "t", cron: "0 9 * * 1", text: "x", timezone: .None, waits: false, agent: "new" }
+    assert std.json.encode(edit).contains("\"timezone\":null")
+    assert std.json.encode(ProjectUpdate { revision: "r", archived: .Some(false) }) == "{\"revision\":\"r\",\"archived\":false}"
+    assert std.json.encode(ProjectMove { project: .None }) == "{\"project\":null}"
+}
+
+test "the bytes of a file go out as they are" {
+    let r = Request { method: "POST", path: "/x", data: [0, 255, 10] }
+    let sent = r.bytes("127.0.0.1:1", false).view_of()
+    let head = std.text.from_utf8_lossy(sent)
+    assert head.contains("content-length: 3\r\n") && head.contains("content-type: application/octet-stream\r\n")
+    assert sent[sent.len() - 3] == 0 && sent[sent.len() - 2] == 255 && sent[sent.len() - 1] == 10
+}
+
+test "an edit of feedback says what goes out of it, and nothing of what stays" {
+    std.test.assert_eq("status", std.json.encode(EntryPatch { status: "done" }), "{\"status\":\"done\"}")
+    let edit = EntryPatch { details: .Some(.None), pickup: .Some(.None), tags: .Some([]), metadata: .Some(OriginPatch { machine: .Some(.None), agent: .Some(.Some("pi")) }) }
+    std.test.assert_eq("edit", std.json.encode(edit), "{\"details\":null,\"tags\":[],\"metadata\":{\"machine\":null,\"agent\":\"pi\"},\"pickup\":null}")
+    std.test.assert_eq("pickup", std.json.encode(EntryPatch { pickup: .Some(.Some(Pickup { workflow: "builtin:feature" })) }), "{\"pickup\":{\"workflow\":\"builtin:feature\"}}")
+    std.test.assert_eq("convert", std.json.encode(Convert {}), "{}")
+}
+
+test "feedback is found by its words, its tags and what was said about it" {
+    let one = FeedbackEntry {
+        id: "e1", kind: "idea", status: "open", source: "user", description: "Faster lists", details: "They **blink**", tags: ["ui"], created_at: "x"
+        metadata: EntryOrigin { workspace: "default" }, comments: [Comment { id: "c", source: "user", agent: "", text: "Not on macOS", status: "", created_at: "x" }]
+    }
+    for words in ["", " LISTS ", "blink", "ui", "macos", "e1"] { assert one.says(words) }
+    assert !one.says("terminal") && one.can_merge()
+    assert tags_in(" ui, , list,ui ") == ["ui", "list"]
+}

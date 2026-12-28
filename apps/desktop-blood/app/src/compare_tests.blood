@@ -1,0 +1,55 @@
+namespace corvi_desktop
+
+/// Take every difference, from the last or the first; what is left has to be the built-in's text.
+fn Model.all_taken(mut m: Model, own: str, shipped: str) -> str {
+    let name = m.cabinet.browses[0].name_of("web/a.ts")
+    m.papers.retain({ one => one.pad.name != name })
+    m.lay_out(name, "", own)
+    m.config.shipped = .Some(shipped.clone())
+    for _i in 0..9 { if m.words(name) != shipped { m.take_shipped(0) } }
+    m.words(name).clone()
+}
+
+test "taking what the built-in says at each difference gives its text, wherever they are" {
+    let m = on_files()
+    m.update(.Files(.Focus(.File { path: "web/a.ts" })))
+    for (own, shipped) in [
+        ("a\nb\nc\n", "a\nx\nc\n"), ("a\nb\nc\n", "x\nb\nc\n"), ("a\nb\nc", "a\nb\nx"), ("a\nb\nc", "a\nb"), ("a\nb", "a\nb\nc"), ("a\nb", "a\nb\n")
+        ("a\nb\n", "a\nb"), ("", "a\nb\n"), ("a\nb\nc\nd\n", "b\nc\ny\nd\nz\n"), ("a", ""), ("a\n\n\nb", "a\n\nb")
+    ] { assert m.all_taken(own, shipped) == shipped }
+}
+
+test "one of two differences is taken, and one undo brings it back" {
+    let m = on_files()
+    m.update(.Files(.Focus(.File { path: "web/a.ts" })))
+    let name = m.cabinet.browses[0].name_of("web/a.ts")
+    m.lay_out(name, "", "one\nb\ntwo\n")
+    m.config.shipped = .Some("1\nb\n2\n")
+    m.update(.Config(.TakeShipped(1)))
+    assert m.words(name) == "one\nb\n2\n"
+    m.update(.Pad { name: name.clone(), input: .Key { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true } }, room: Room {} })
+    assert m.words(name) == "one\nb\ntwo\n"
+}
+
+test "a comparison folds what is the same, and puts a changed line beside what it was" {
+    let left = "1\n2\n3\n4\n5\n6\n7\n8\n9\nold\nz"
+    let right = "1\n2\n3\n4\n5\n6\n7\n8\n9\nnew\nmore\nz"
+    let lines = corvi_core.compare_lines(left, right)
+    let rows = compare_rows(lines.view_of(), true)
+    assert rows[0].skipped == 6 && rows.len() == 7
+    assert rows[4].left == .Some("old") && rows[4].right == .Some("new") && rows[4].starts == .Some(0)
+    assert rows[5].left is .None && rows[5].right == .Some("more")
+    assert compare_rows(lines.view_of(), false).len() == 8
+}
+
+test "a checkout with an old actions folder says so, and has it split" {
+    let m = on_files()
+    m.follow()
+    assert m.sent().contains("GET /config/actions-folder?root=checkout&change=a&repo=%2Fr%2Fweb \n")
+    m.granted(.Config(.HasActions { key: "root=checkout&change=a&repo=%2Fr%2Fweb" }), 200, "{\"present\":true}")
+    assert m.config.old_actions.len() == 1
+    m.update(.Config(.SplitActions { mount: 0 }))
+    assert m.sent() == "POST /config/actions-folder {\"root\":{\"_tag\":\"checkout\",\"change\":\"a\",\"repo\":\"/r/web\"}}\n"
+    m.granted(.Config(.Split), 200, "{\"moved\":[{\"from\":\"actions/a.script.md\",\"to\":\"scripts/a.script.md\"}],\"left\":[{\"path\":\"actions/b\",\"why\":\"its place is taken\"}]}")
+    assert m.notice == "Moved 1 file into scripts/ and prompts/. Left where they are: actions/b (its place is taken)."
+}

@@ -1,0 +1,90 @@
+/// The sessions kept with a change that ended, its subagents, and its harness profiles.
+namespace corvi_desktop
+
+priv fn with_state(state: str) -> Model {
+    let m = Model.opened()
+    m.is_real = true
+    let s = corvi_core.Server {}
+    let out: Vec<corvi_core.Command> = []
+    s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"$state\",\"createdAt\":\"x\",\"subagentHarnessProfile\":\"builtin:pi\"}]", mut out)
+    m.adopt(s)
+    m
+}
+
+const TWO_SESSIONS: str = "[{\"id\":\"pi/one.jsonl\",\"harness\":\"pi\",\"sessionId\":\"one\",\"cwd\":\"/c\",\"where\":\"\",\"title\":\"Faster\",\"entries\":300},{\"id\":\"pi/two.jsonl\",\"harness\":\"pi\",\"sessionId\":\"two\",\"cwd\":\"/c/subagents/r\",\"where\":\"subagents/r\",\"entries\":1}]"
+
+test "a change that ended shows the first of its sessions, a page at a time" {
+    let m = with_state("Completed")
+    m.update(.Go(.Change { at: 0, view: .Transcripts }))
+    m.follow()
+    assert m.sent().contains("GET /changes/a/transcripts \n")
+    m.granted(.Talks(.List { change: "a" }), 200, TWO_SESSIONS)
+    m.follow()
+    assert m.sent() == "GET /changes/a/transcript?id=pi%2Fone.jsonl \n"
+    let steps: Vec<str> = []
+    for i in 0u64..130 { steps.push("{\"_tag\":\"Message\",\"role\":\"assistant\",\"text\":\"$i\"}") }
+    let body = "{\"summary\":{\"id\":\"pi/one.jsonl\",\"harness\":\"pi\",\"sessionId\":\"one\",\"cwd\":\"/c\",\"where\":\"\",\"entries\":130},\"entries\":[${std.text.join(steps, ",")}]}"
+    m.granted(.Talks(.One { change: "a", id: "pi/one.jsonl" }), 200, body)
+    assert m.talks.is_read && m.talks.entries.len() == 130
+    m.update(.Talks(.Turn(1)))
+    // The other one is asked for, and the late answer of the first is not taken for it.
+    m.update(.Talks(.Open("pi/two.jsonl")))
+    m.follow()
+    assert m.sent() == "GET /changes/a/transcript?id=pi%2Ftwo.jsonl \n" && m.talks.page == 0
+    m.granted(.Talks(.One { change: "a", id: "pi/one.jsonl" }), 200, body)
+    assert !m.talks.is_read
+    // Back at the first: it is read again.
+    m.update(.Talks(.Open("pi/one.jsonl")))
+    m.follow()
+    assert m.sent() == "GET /changes/a/transcript?id=pi%2Fone.jsonl \n"
+}
+
+priv fn step_of(json: str) -> corvi_core.TranscriptEntry { std.json.decode<corvi_core.TranscriptEntry>(json) ?? corvi_core.TranscriptEntry { kind: "", role: "", text: "", name: "", input: "", output: "", error: .None, at: "" } }
+
+test "what an agent thought and ran is folded away, and what it said is not" {
+    let thought = step_of("{\"_tag\":\"Thinking\",\"text\":\"hm\"}")
+    assert thought.head() == "thinking" && thought.body() == "hm"
+    let result = step_of("{\"_tag\":\"ToolResult\",\"name\":\"bash\",\"output\":\"no\",\"error\":true}")
+    assert result.head() == "bash failed" && result.body() == "no"
+    assert step_of("{\"_tag\":\"Message\",\"role\":\"system\",\"text\":\"You are\"}").head() == "system prompt"
+    let said = step_of("{\"_tag\":\"Message\",\"role\":\"user\",\"text\":\"Hi\"}")
+    assert said.head().is_empty()
+}
+
+test "a subagent is opened, closed and told to go on from the dashboard" {
+    let m = with_state("Implementation")
+    m.update(.Go(.Change { at: 0, view: .Dashboard }))
+    m.follow()
+    assert m.sent().contains("GET /changes/a/subagents \n")
+    m.granted(.Talks(.Subagents { change: "a" }), 200, "{\"instances\":[{\"id\":\"r-1\",\"changeId\":\"a\",\"profile\":\"w:r\",\"label\":\"R\",\"harness\":\"pi\",\"currentHarnessProfileKey\":\"builtin:pi\",\"currentHarnessProfileFrom\":\"change\",\"presence\":\"detached\",\"activity\":\"idle\",\"interrupted\":true,\"awaitingReply\":false}]}")
+    assert m.talks.subagents[0].runs_in() == "builtin:pi · change"
+    m.update(.Talks(.Call { id: "r-1", call: .GoOn }))
+    assert m.sent().starts_with("POST /changes/a/subagents/r-1/messages {\"text\":\"The machine was interrupted")
+    // One thing at a time.
+    m.update(.Talks(.Call { id: "r-1", call: .Open }))
+    assert m.sent() == ""
+    m.granted(.Talks(.Called(.GoOn)), 409, "{\"error\":\"its window is gone\"}")
+    assert m.notice == "its window is gone"
+    m.update(.Talks(.Call { id: "r-1", call: .Open }))
+    assert m.sent() == "POST /changes/a/subagents/r-1/open \n"
+    m.granted(.Talks(.Called(.Open)), 200, "{}")
+    assert m.split is .TerminalOnly
+    // A window that came or went is news of the subagents.
+    m.follow()
+    assert m.sent().contains("/subagents ")
+}
+
+test "a change has harness profiles of its own, and one that is off is offered only to who has it" {
+    let m = with_state("Implementation")
+    m.update(.Go(.Change { at: 0, view: .Plan }))
+    let offers = m.offers(0)
+    for i in 0..offers.len() { if offers[i].label == "Harness profiles…" { m.carry(i) } }
+    assert m.sent().contains("GET /changes/a/harness-profiles?views=0 ")
+    m.granted(.Profiles, 200, "{\"harnessProfiles\":[{\"key\":\"builtin:claude\",\"label\":\"Claude\",\"enabled\":false},{\"key\":\"builtin:pi\",\"label\":\"Pi\",\"enabled\":false},{\"key\":\"w:mine\",\"label\":\"Mine\"}],\"selection\":{\"userDefault\":\"w:mine\",\"subagentDefault\":\"w:mine\"}}")
+    assert m.profiles.all.len() == 2 && m.profiles.all[0].told() == "Pi (off)"
+    assert m.picked(.ShellProfile) == 0 && m.picked(.SubagentProfile) == 1
+    m.update(.Pick { choice: .ShellProfile, option: 2 })
+    m.update(.Pick { choice: .SubagentProfile, option: 0 })
+    m.update(.Talks(.KeepProfiles))
+    assert m.sent() == "PATCH /changes/a {\"userHarnessProfile\":\"w:mine\",\"subagentHarnessProfile\":null}\n"
+}

@@ -1,0 +1,439 @@
+/// What is done to a change as a whole: its menu, making one, its repositories, and ending it.
+namespace corvi_desktop
+
+/// What an entry of a change's menu does.
+@derive(Eq, Show)
+pub enum Deed {
+    Rename
+    CopyDescription
+    Repositories
+    Project
+    Profiles
+    Complete
+    Cancel
+    Run { key: str, label: str, is_script: bool }
+    CheatSheet
+}
+
+/// An entry, and why it cannot be used now.
+pub struct Offer { label: str, deed: Deed, why_not: str = "" }
+
+/// What a dialog asks before a change ends or loses a repository.
+@derive(Copy, Eq, Show)
+pub enum Ending { Complete, Cancel, Repositories }
+
+pub struct Asking {
+    ending: Ending = Ending.Cancel
+    change: str = ""
+    hurdle: Option<corvi_core.Hurdle> = Option.None
+    /// What you said yes to: every reason of a completion by itself, and all of another at once.
+    agreed: Vec<bool> = []
+}
+
+fn Phase.is_over(p: Phase) -> bool { p is .Completed | .Cancelled }
+
+/// The entries of the open change's menu.
+fn Model.offers(m: Model, at: u64) -> Vec<Offer> {
+    let id = m.changes[at].id.clone()
+    let out: Vec<Offer> = [Offer { label: "Rename change…", deed: .Rename }, Offer { label: "Copy PR description", deed: .CopyDescription }]
+    if m.changes[at].phase.is_over() { return out }
+    let is_busy = m.at_work.contains(id)
+    let busy = if is_busy { "It is already ending." } else { "" }
+    out.push(Offer { label: "Repositories…", deed: .Repositories, why_not: busy.clone() })
+    out.push(Offer { label: "Project…", deed: .Project, why_not: busy.clone() })
+    out.push(Offer { label: "Harness profiles…", deed: .Profiles })
+    out.push(Offer { label: if is_busy { "Ending…" } else { "Complete change" }, deed: .Complete, why_not: busy.clone() })
+    out.push(Offer { label: "Cancel change…", deed: .Cancel, why_not: busy })
+    let in_front = m.terminal < m.terminals.len() && m.terminals[m.terminal].owner == .Change(at)
+    let is_agent = in_front && m.terminals[m.terminal].agent
+    for one in m.shelf.scripts {
+        let why = if one.target == "active" && is_agent { "Switch to a shell first: this script runs in the terminal in front." } else { "" }
+        out.push(Offer { label: name_of(one), deed: .Run { key: one.key.clone(), label: one.label.clone(), is_script: true }, why_not: why })
+    }
+    for one in m.shelf.prompts {
+        let why = if one.target == "active" && !is_agent { "Switch to an agent's terminal first: this prompt goes into the one in front." } else { "" }
+        out.push(Offer { label: name_of(one), deed: .Run { key: one.key.clone(), label: one.label.clone(), is_script: false }, why_not: why })
+    }
+    out.push(Offer { label: "Terminal cheat sheet", deed: .CheatSheet })
+    out
+}
+
+/// A repository's own says whose it is: two checkouts may have one of the same name.
+priv fn name_of(r: corvi_core.Runnable) -> str {
+    if r.source == "repository" { "${r.label} — ${if r.source_label.is_empty() { r.source.clone() } else { r.source_label.clone() }}" } else { r.label.clone() }
+}
+
+/// The menu opens: which scripts and prompts there are is looked up then, as their files may be new.
+fn Model.look_up_runnables(mut m: Model) {
+    let Some(at) = m.open_change() else { return }
+    let of = change_path(m.changes[at].id)
+    m.wishes.push(Wish { request: corvi_core.Request.read("$of/scripts"), then: .Scripts })
+    m.wishes.push(Wish { request: corvi_core.Request.read("$of/prompts"), then: .Prompts })
+}
+
+fn Model.carry(mut m: Model, option: u64) {
+    let Some(at) = m.open_change() else { return }
+    let offers = m.offers(at)
+    if option >= offers.len() { return }
+    if !offers[option].why_not.is_empty() {
+        m.notice = offers[option].why_not.clone()
+        return
+    }
+    let id = m.changes[at].id.clone()
+    match offers[option].deed {
+        .Rename => {
+            m.write(.ChangeName, m.changes[at].title.clone())
+            m.dialog = .Some(.RenameChange)
+        }
+        .CopyDescription => m.wishes.push(Wish { request: corvi_core.Request.read("${change_path(id)}/description"), then: .Description })
+        .Repositories => {
+            m.ask_repositories(at)
+        }
+        .Project => m.ask_project(at)
+        .Profiles => {
+            m.offer()
+            m.pick_profiles()
+            m.dialog = .Some(.ChangeProfiles)
+        }
+        .CheatSheet => m.dialog = .Some(.CheatSheet)
+        .Complete => m.end_change(.Complete, id, false)
+        .Cancel => {
+            m.asking = Asking { ending: .Cancel, change: id }
+            m.dialog = .Some(.EndChange)
+        }
+        .Run { key, label, is_script } => {
+            let window = if m.terminal < m.terminals.len() && m.terminals[m.terminal].owner == .Change(at) { m.terminals[m.terminal].window.clone() } else { "" }
+            m.wishes.push(Wish {
+                request: corvi_core.Request {
+                    method: "POST", path: "${change_path(id)}/${if is_script { "scripts" } else { "prompts" }}"
+                    body: std.json.encode(corvi_core.RunRequest { key: key.clone(), window })
+                }
+                then: .Ran { label: label.clone(), is_script }
+            })
+        }
+    }
+}
+
+fn Model.rename_change(mut m: Model) {
+    let Some(at) = m.open_change() else { return }
+    let title = m.text(.ChangeName).trim()
+    m.dialog = .None
+    if title.is_empty() || title == m.changes[at].title { return }
+    let path = change_path(m.changes[at].id)
+    m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path, body: std.json.encode(corvi_core.ChangePatch { title }) }, then: .Told })
+}
+
+/// Ask the server to end the change, or to give it other repositories.
+priv fn Model.end_change(mut m: Model, ending: Ending, id: str, force: bool) {
+    let forced: Option<bool> = if force { .Some(true) } else { .None }
+    let body = if ending is .Repositories { std.json.encode(corvi_core.ReposRequest { checkouts: m.repos[1].clone(), force: forced }) } else { std.json.encode(corvi_core.Force { force: forced }) }
+    let name = match ending { .Complete => "complete", .Cancel => "cancel", .Repositories => "repos" }
+    if !(ending is .Repositories) && !m.at_work.contains(id) { m.at_work.push(id.clone()) }
+    m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "${change_path(id)}/$name", body }, then: .Ended { change: id.clone(), ending } })
+}
+
+/// The button of the dialog that asks.
+fn Model.end_anyway(mut m: Model) {
+    if !m.asking.is_agreed() { return }
+    let force = m.asking.hurdle is .Some(_)
+    let ending = m.asking.ending
+    m.dialog = .None
+    m.end_change(ending, m.asking.change.clone(), force)
+}
+
+/// Run a completion that stopped again, the way it was started: what was waived is not asked twice.
+fn Model.complete_again(mut m: Model) {
+    let Some(at) = m.open_change() else { return }
+    let is_forced = if m.shelf.progress is .Some(p) { p.forced ?? false } else { false }
+    m.end_change(.Complete, m.changes[at].id.clone(), is_forced)
+}
+
+fn Model.ask_repositories(mut m: Model, at: u64) {
+    m.write(.RepositoryPath, "")
+    m.dialog = .Some(.Repositories)
+    m.repos[1] = m.changes[at].specs.clone()
+}
+
+fn Model.save_repositories(mut m: Model) {
+    let Some(at) = m.open_change() else { return }
+    m.take_typed_repository()
+    m.dialog = .None
+    m.end_change(.Repositories, m.changes[at].id.clone(), false)
+}
+
+fn Model.reopen_change(mut m: Model) {
+    let Some(at) = m.open_change() else { return }
+    let id = m.changes[at].id.clone()
+    m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "${change_path(id)}/reopen", body: "{}" }, then: .Provisioned { is_new: false } })
+}
+
+fn Asking.is_agreed(a: Asking) -> bool {
+    let .Some(hurdle) = a.hurdle else { return true }
+    if a.ending is .Complete { for one in hurdle.reasons { if one.kind == "hard" { return false } } }
+    if a.agreed.len() == 0 { return false }
+    for one in a.agreed { if !one { return false } }
+    true
+}
+
+/// How an ending went.
+fn Model.ended(mut m: Model, change: str, ending: Ending, status: u64, body: str) {
+    m.at_work.retain({ one => one != change })
+    if status >= 200 && status < 300 {
+        if ending is .Repositories {
+            m.told_provision(body)
+            return
+        }
+        let said = if ending is .Complete { "Completed." } else { "Cancelled. The branches, the pull requests and the ticket are as they were." }
+        if (try std.json.decode<corvi_core.Ended>(body)) is .Ok(it) {
+            for one in it.notes { said.push(" $one") }
+            if it.loose.len() > 0 { said.push(" Still open: ${std.text.join(it.loose, ", ")}.") }
+        }
+        m.notice = move said
+        return
+    }
+    if corvi_core.hurdle_of(status, body) is .Some(hurdle) {
+        let agreed: Vec<bool> = [false]
+        if ending is .Complete { for _ in 1..hurdle.reasons.len() { agreed.push(false) } }
+        m.settle()
+        m.asking = Asking { ending, change: change.clone(), hurdle: .Some(hurdle), agreed: move agreed }
+        m.dialog = .Some(.EndChange)
+    } else { m.notice = corvi_core.refusal_of(status, body) }
+}
+
+/// Say what did not work while a change's parts were made.
+priv fn Model.told_provision(mut m: Model, body: str) {
+    let Ok(it) = try std.json.decode<corvi_core.Provisioned>(body) else { return }
+    let trouble = it.trouble()
+    if !trouble.is_empty() { m.notice = "Not everything worked: $trouble" }
+}
+
+fn Model.provisioned(mut m: Model, is_new: bool, status: u64, body: str) {
+    m.is_making = false
+    if status < 200 || status >= 300 {
+        m.notice = corvi_core.refusal_of(status, body)
+        return
+    }
+    if is_new && (try std.json.decode<corvi_core.Provisioned>(body)) is .Ok(it) {
+        m.awaited = m.known_as(it.change.id)
+        m.clear_idea()
+    }
+    m.told_provision(body)
+}
+
+// --- The repositories picked for an idea or a change
+
+/// Whose repositories are being picked: those of the new idea, of the change or project a dialog is about, of the open
+/// feedback entry, or of a new one.
+fn Model.hand(m: Model) -> u64 {
+    if m.dialog is .Some(.Repositories | .NewProject) { 1 } else if m.dialog is .Some(.NewFeedback) { 3 } else if m.screen is .Feedback { .. } { 2 } else { 0 }
+}
+
+/// The workspace they are picked in, when repositories are being picked.
+fn Model.recent_workspace(m: Model) -> Option<str> {
+    match m.dialog {
+        .Some(.Repositories) => return if m.open_change() is .Some(at) { .Some(m.workspace_id(m.changes[at].workspace)) } else { .None }
+        .Some(.NewProject) => return .Some(m.new_project_workspace())
+        .Some(.NewFeedback) => {
+            let all = m.entry_changes()
+            let change = m.picked(.EntryChange)
+            return .Some(if change > 0 && change <= all.len() { m.workspace_id(m.changes[all[change - 1]].workspace) } else { m.page_workspace() })
+        }
+        _ => {}
+    }
+    match m.screen {
+        .NewIdea => .Some(m.idea_workspace())
+        .Feedback { orchestrator: false } => if m.open_entry() is .Some(one) { .Some(one.metadata.workspace.clone()) } else { .None }
+        .Project { at, view: .Overview } => if at < m.projects.len() { .Some(m.projects[at].workspace.clone()) } else { .None }
+        _ => .None
+    }
+}
+
+/// Read which repositories were used lately where they are picked. It is said in one place: only the last list is kept.
+fn Model.follow_repositories(mut m: Model) { if m.recent_workspace() is .Some(workspace) { m.want_recent(workspace) } }
+
+/// Take a repository with these picks, on the change's own branch, or drop it when it was there.
+fn Model.toggle_repository(mut m: Model, path: str) {
+    for one in m.repos[m.hand()] {
+        if one.path == path {
+            m.repos[m.hand()].retain({ r => r.path != path })
+            return
+        }
+    }
+    m.repos[m.hand()].push(corvi_core.CheckoutSpec { path: path.clone() })
+}
+
+/// The path that was typed counts as picked.
+fn Model.take_typed_repository(mut m: Model) {
+    let path = m.text(.RepositoryPath).trim()
+    if path.is_empty() { return }
+    m.write(.RepositoryPath, "")
+    for one in m.repos[m.hand()] { if one.path == path { return } }
+    m.repos[m.hand()].push(corvi_core.CheckoutSpec { path })
+}
+
+// --- A new idea
+
+/// Read what the form offers in the workspace it is for.
+fn Model.look_up_wizard(mut m: Model) {
+    let query = if m.idea_workspace().is_empty() { "" } else { "?workspace=${corvi_core.escaped(m.idea_workspace())}" }
+    m.want("/wizard$query", "changes", .Wizard)
+    // A repository has profiles of its own; a checkout of the change's own has those that are committed.
+    let asked: Vec<str> = []
+    if !m.idea_workspace().is_empty() { asked.push("workspace=${corvi_core.escaped(m.idea_workspace())}") }
+    for one in m.repos[0] { asked.push("repository=${corvi_core.escaped(one.path)}") }
+    for one in m.repos[0] { if one.location == "new" { asked.push("trackedRepository=${corvi_core.escaped(one.path)}") } }
+    let path = "/harness-profiles${if asked.is_empty() { "" } else { "?" }}${std.text.join(asked, "&")}"
+    // Going back to repositories that were there before asks again: only the last list is kept.
+    if m.shelf.profiles_of != path { m.forget(path) }
+    m.shelf.profiles_of = path.clone()
+    m.want(path, "changes", .IdeaProfiles)
+}
+
+/// The profiles that can be picked now: what was picked stays when it is still among them.
+fn Model.take_profiles(mut m: Model, move all: Vec<corvi_core.Profile>) {
+    for choice in [Choice.IdeaHarness, .IdeaSubagents] {
+        let key = m.profile_picked(choice)
+        m.picks[choice.slot()] = 0
+        for i in 0..all.len() { if !key.is_empty() && all[i].key == key { m.picks[choice.slot()] = i + 1 } }
+    }
+    m.shelf.profiles = move all
+}
+
+fn Model.idea_workspace(m: Model) -> str {
+    let at = m.picked(.IdeaWorkspace)
+    if at < m.workspace_ids.len() { m.workspace_ids[at].clone() } else { "" }
+}
+
+/// The place of the workflow a new change follows by itself; the first is none.
+priv fn usual_workflow(wizard: corvi_core.Wizard) -> u64 {
+    if wizard.default_workflow.is_empty() { return 0 }
+    for i in 0..wizard.workflows.len() { if wizard.workflows[i].id == wizard.default_workflow || wizard.workflows[i].key == wizard.default_workflow { return i + 1 } }
+    0
+}
+
+/// The form's template fills a plan that has nothing in it, and its workflow is picked.
+fn Model.take_wizard(mut m: Model, move wizard: corvi_core.Wizard) {
+    if m.paper("idea") is .Some(at) {
+        let is_untouched = m.papers[at].pad.text.trim().is_empty() || m.papers[at].pad.text == m.shelf.wizard.plan
+        if is_untouched && m.papers[at].pad.text != wizard.plan {
+            m.papers[at].pad.put(wizard.plan)
+            // You start where its heading ends.
+            let end = m.papers[at].pad.line(0).len()
+            m.papers[at].pad.anchor = end
+            m.papers[at].pad.caret = end
+        }
+    }
+    // Read again, it does not take back what you picked.
+    let usual = usual_workflow(m.shelf.wizard)
+    let now = m.picked(.IdeaWorkflow)
+    let is_mine = m.shelf.wizard != corvi_core.Wizard {} && now != usual
+    let key = if now > 0 && now <= m.shelf.wizard.workflows.len() { m.shelf.wizard.workflows[now - 1].key.clone() } else { "" }
+    let next = if is_mine && now == 0 { 0u64 } else { usual_workflow(wizard) }
+    if is_mine { for i in 0..wizard.workflows.len() { if wizard.workflows[i].key == key { next = i + 1 } } }
+    m.picks[Choice.IdeaWorkflow.slot()] = next
+    m.shelf.wizard = move wizard
+}
+
+priv fn Model.profile_picked(m: Model, choice: Choice) -> str {
+    let at = m.picked(choice)
+    if at > 0 && at <= m.shelf.profiles.len() { m.shelf.profiles[at - 1].key.clone() } else { "" }
+}
+
+/// The id of the new idea: the one that was typed or that its issue gave, else its name.
+fn Model.idea_id(m: Model) -> str {
+    let typed = m.text(.IdeaId).trim()
+    if typed.is_empty() { corvi_core.slug(m.idea_name()) } else { typed }
+}
+
+fn Model.post_idea(mut m: Model) {
+    let title = m.idea_name()
+    let id = m.idea_id()
+    // Without a title of its own, its issue gives it one.
+    if id.is_empty() || m.is_making { return }
+    m.take_typed_repository()
+    let workflow = m.picked(.IdeaWorkflow)
+    let body = corvi_core.NewChange {
+        id, title, branch: m.text(.IdeaBranch).trim(), checkouts: m.repos[0].clone(), workspace: m.idea_workspace()
+        user_harness: m.profile_picked(.IdeaHarness), subagent_harness: m.profile_picked(.IdeaSubagents), plan: m.idea_plan(), project: m.idea_project()
+        workflow: if workflow > 0 && workflow <= m.shelf.wizard.workflows.len() { m.shelf.wizard.workflows[workflow - 1].key.clone() } else { "" }
+        start_agent: if m.has(.StartAgent) && workflow > 0 { .Some(true) } else { .None }, extensions: m.idea_links()
+    }
+    m.is_making = true
+    m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "/changes", body: std.json.encode(body) }, then: .Provisioned { is_new: true } })
+}
+
+// --- The dialogs
+
+fn end_change_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let id = corvi_core.plain(m.asking.change)
+    let is_hard = false
+    if m.asking.ending is .Complete && m.asking.hurdle is .Some(h) { for one in h.reasons { if one.kind == "hard" { is_hard = true } } }
+    let (name, about, label) = match m.asking.ending {
+        .Complete => (
+            "Complete $id anyway?",
+            if is_hard { "These requirements cannot be overridden. Resolve them first, then complete." } else { "The change is not ready to complete. Saying yes to each requirement completes it without them: pull requests that are not merged stay that way, and commits that are not pushed stay on the branch." },
+            "Complete anyway",
+        )
+        .Cancel => (
+            "Cancel $id?",
+            "The worktrees and the terminals go. Work that is not committed is kept in the change, and reopening it puts everything back. The branches, the pull requests and the ticket are left alone.",
+            "Cancel change",
+        )
+        .Repositories => ("Take the repository out of $id?", "This would be lost with its checkout.", "Take it out")
+    }
+    title(mut v, p, name)
+    prose(mut v, "help", about, 13.0, p.muted)
+    if m.asking.hurdle is .Some(hurdle) {
+        if hurdle.to_merge.len() > 0 {
+            let names: Vec<str> = []
+            for one in hurdle.to_merge { names.push("#${one.number} ${last_part(one.repo)}") }
+            prose(mut v, "merges", "These pull requests will still be merged: ${std.text.join(names, ", ")}.", 13.0, p.muted)
+        }
+        v.col("reasons", ui.Box { gap: 6.0 }) { mut v =>
+            for i in 0..hurdle.reasons.len() {
+                let one = hurdle.reasons[i].clone()
+                let text = if one.repository.is_empty() { one.text.clone() } else { "${one.repository}: ${one.text}" }
+                if m.asking.ending is .Complete && one.kind != "hard" {
+                    check(mut v, p, "reason-$i", text, i < m.asking.agreed.len() && m.asking.agreed[i], .Agree(i))
+                } else { prose(mut v, "reason-$i", "• $text", 13.0, if one.kind == "hard" { p.error } else { p.text }) }
+            }
+        }
+        if !(m.asking.ending is .Complete) {
+            check(mut v, p, "ack", if m.asking.ending is .Cancel { "Go ahead: the commits stay on the branch." } else { "Go ahead." }, m.asking.agreed.len() > 0 && m.asking.agreed[0], .Agree(0))
+        }
+    }
+    actions(m, mut v, p, label, if m.asking.is_agreed() { .Accent } else { .Off }, .EndAnyway)
+}
+
+fn repositories_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "Repositories of this change")
+    prose(mut v, "help", "A checkout is made for each one that is added. One that is taken out loses its checkout; its branch stays.", 13.0, p.muted)
+    v.scroll("scroll", ui.Box { w: .Fill, h: .Fixed(440.0) }) { mut v => repository_picker(m, p, true, mut v) }
+    actions(m, mut v, p, "Save", .Primary, .SaveRepositories)
+}
+
+/// The repositories that take part and how, and those that could.
+fn repository_picker(m: Model, p: Palette, has_place: bool, mut v: ui.View<Msg>) {
+    v.col("repositories", ui.Box { gap: 8.0 }) { mut v =>
+        for i in 0..m.repos[m.hand()].len() {
+            let path = m.repos[m.hand()][i].path.clone()
+            if has_place {
+                repository_row(m, p, i, mut v)
+                continue
+            }
+            v.row("picked-$i", ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center }) { mut v =>
+                clipped(mut v, "name", last_part(path), 13.0, ui.FACE_SEMIBOLD, p.text)
+                push(mut v)
+                icon_button(mut v, p, "drop", .Close, "Take ${last_part(path)} out", p.muted, false, .ToggleRepository(path.clone()))
+            }
+        }
+        for i in 0..m.shelf.recent.len() {
+            let one = m.shelf.recent[i].clone()
+            let is_picked = false
+            for r in m.repos[m.hand()] { if r.path == one.path { is_picked = true } }
+            if is_picked || !one.is_repo { continue }
+            check(mut v, p, "recent-$i", "${one.name}  ·  ${one.path}", false, .ToggleRepository(one.path.clone()))
+        }
+        repository_finder(m, p, m.recent_workspace() ?? "", .TakeRepository, mut v)
+    }
+}

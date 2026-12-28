@@ -1,0 +1,748 @@
+/// Text of many lines that is edited: its words, its selection, its undo, and which part of it is on screen.
+/// Nothing here draws. Places are bytes in the text; a row is a line, or a part of one that did not fit.
+namespace corvi_desktop
+
+/// What is done to a pad.
+@derive(Eq, Show)
+pub enum PadInput {
+    Key { key: ui.KeyIn, mods: ui.Mods }
+    Text(str)
+    /// What an input method is putting together, before it is text.
+    Compose(str)
+    Paste(str)
+    /// The pointer went down here, once, twice or three times.
+    Point { x: f32, y: f32, extend: bool, clicks: u32 }
+    Drag { x: f32, y: f32 }
+    Release
+    Wheel { dy: f32 }
+    Focus(bool)
+}
+
+/// What a pad asks of the window.
+@derive(Eq, Show)
+pub enum PadAsk { Nothing, Copy(str), Paste, Save }
+
+priv struct Edit { at: u64, removed: str, inserted: str, was: (u64, u64), ns: u64, is_typing: bool }
+
+pub struct Pad {
+    /// What the text is of: a plan, a file, a new idea.
+    name: str
+    /// What it is written in, for its colours: a language, "markdown" or "yaml".
+    language: str = ""
+    text: str = ""
+    anchor: u64 = 0
+    caret: u64 = 0
+    /// Where each line starts, and at which row; the last row is how many there are.
+    starts: Vec<u64> = [0]
+    rows: Vec<u64> = [0, 1]
+    /// How each line starts in the eyes of the colours, as far as was needed.
+    states: Vec<LineState> = []
+    undo: Vec<Edit> = []
+    redo: Vec<Edit> = []
+    /// The columns and the points it has on screen, and the first point that shows.
+    cols: u64 = 80
+    width: f32 = 0.0
+    height: f32 = 480.0
+    top: f32 = 0.0
+    /// The column that going up and down keeps.
+    goal: Option<u64> = Option.None
+    /// The word or line a drag started on.
+    held_from: u64 = 0
+    held_to: u64 = 0
+    clicks: u32 = 1
+    is_held: bool = false
+    composing: str = ""
+    has_focus: bool = false
+    is_read_only: bool = false
+    has_numbers: bool = false
+    /// Goes up with every change of the text.
+    revision: u64 = 0
+}
+
+/// The size of a letter and a row, in points.
+@derive(Copy)
+pub struct Grid { w: f32, h: f32 }
+
+const PAD_EDGE_X: f32 = 14.0
+const PAD_EDGE_Y: f32 = 10.0
+priv const NOWHERE: u64 = 0xFFFF_FFFF_FFFF_FFFF
+priv const TAB: u64 = 4
+priv const PAUSE_NS: u64 = 1_000_000_000
+
+pub fn Pad.of(name: str, language: str, text: str) -> Pad {
+    let p = Pad { name: name.clone(), language: language.clone() }
+    p.put(text)
+    p
+}
+
+/// Another text takes the place of this one, as when its file changed. The caret stays where it was, as well as it can.
+pub fn Pad.put(mut p: Pad, text: str) {
+    p.text = text.replace("\r\n", "\n")
+    p.undo = []
+    p.redo = []
+    p.revision += 1
+    p.anchor = p.whole(p.anchor)
+    p.caret = p.whole(p.caret)
+    p.states = []
+    p.lay()
+}
+
+/// The start of the letter at or before this place.
+priv fn Pad.whole(p: Pad, at: u64) -> u64 {
+    let to = if at > p.text.len() { p.text.len() } else { at }
+    while to > 0 && to < p.text.len() && p.text.byte(to) & 0xC0 == 0x80 { to -= 1 }
+    to
+}
+
+pub fn Pad.selection(p: Pad) -> (u64, u64) { if p.anchor < p.caret { (p.anchor, p.caret) } else { (p.caret, p.anchor) } }
+
+// --- Letters, lines and rows
+
+/// How many cells the letter from `at` takes in a monospaced font.
+fn cells_at(text: str, at: u64) -> u64 {
+    let b = text.byte(at)
+    if b < 0x80 { return 1 }
+    let size: u64 = if b >= 0xF0 { 4 } else if b >= 0xE0 { 3 } else { 2 }
+    if at + size > text.len() { return 1 }
+    let code: u32 = (b & (if size == 4 { 0x07 } else if size == 3 { 0x0F } else { 0x1F })).to_u32()
+    for i in 1..size { code = (code << 6) | (text.byte(at + i) & 0x3F).to_u32() }
+    for (from, to) in [(0x1100u32, 0x115Fu32), (0x2E80, 0xA4CF), (0xAC00, 0xD7A3), (0xF900, 0xFAFF), (0xFE30, 0xFE6F), (0xFF00, 0xFF60), (0xFFE0, 0xFFE6), (0x1F300, 0x1FAFF), (0x20000, 0x3FFFD)] {
+        if code >= from && code <= to { return 2 }
+    }
+    1
+}
+
+/// The cells of the letter at `at`, when `col` cells are before it in its row.
+fn width_at(text: str, at: u64, col: u64) -> u64 { if text.byte(at) == '\t' { TAB - col % TAB } else { cells_at(text, at) } }
+
+/// Where the rows of a line start, from the start of the line. It is broken after a space when there is one.
+fn wraps(line: str, cols: u64) -> Vec<u64> {
+    let out: Vec<u64> = [0]
+    // A letter has at least as many bytes as cells, but for a tab.
+    if line.len() <= cols && !line.contains("\t") { return out }
+    let col: u64 = 0
+    let from: u64 = 0
+    let space: u64 = 0
+    let at: u64 = 0
+    while at < line.len() {
+        let w = width_at(line, at, col)
+        if col + w > cols && at > from {
+            let to = if space > from { space } else { at }
+            out.push(to)
+            from = to
+            space = to
+            at = to
+            col = 0
+            continue
+        }
+        let next = line.next_grapheme(at)
+        if line.byte(at) == ' ' { space = next }
+        col += w
+        at = next
+    }
+    out
+}
+
+fn Pad.line_count(p: Pad) -> u64 { p.starts.len() }
+
+/// The line at this place in the list of lines, without its end.
+fn Pad.line(p: Pad, i: u64) -> view str from { p } {
+    let to = if i + 1 < p.starts.len() { p.starts[i + 1] - 1 } else { p.text.len() }
+    p.text[p.starts[i]..to]
+}
+
+/// The last of these that is not past `at`.
+priv fn last_before(list: [u64], at: u64) -> u64 {
+    let low: u64 = 0
+    let high = list.len()
+    while low + 1 < high {
+        let middle = (low + high) / 2
+        if list[middle] <= at { low = middle } else { high = middle }
+    }
+    low
+}
+
+fn Pad.line_of(p: Pad, at: u64) -> u64 { last_before(p.starts.view_of(), at) }
+
+/// Find the lines again, and the rows they take.
+priv fn Pad.lay(mut p: Pad) {
+    p.starts.clear()
+    p.starts.push(0)
+    let at: u64 = 0
+    for b in std.bytes.of_str(p.text) {
+        at += 1
+        if b == '\n' { p.starts.push(at) }
+    }
+    p.lay_rows()
+}
+
+priv fn Pad.lay_rows(mut p: Pad) {
+    let rows: Vec<u64> = [0]
+    let total: u64 = 0
+    for i in 0..p.starts.len() {
+        total += wraps(p.line(i), p.cols).len()
+        rows.push(total)
+    }
+    p.rows = move rows
+    p.look_ahead()
+}
+
+/// The row and the column of a place.
+fn Pad.spot(p: Pad, at: u64) -> (u64, u64) {
+    let i = p.line_of(at)
+    let line = p.line(i)
+    let within = at - p.starts[i]
+    let breaks = wraps(line, p.cols)
+    let row = last_before(breaks.view_of(), within)
+    let col: u64 = 0
+    let k = breaks[row]
+    while k < within {
+        col += width_at(line, k, col)
+        k = line.next_grapheme(k)
+    }
+    (p.rows[i] + row, col)
+}
+
+/// The place at a row and a column, or the nearest there is.
+fn Pad.at_spot(p: Pad, row: u64, col: u64) -> u64 {
+    let last = p.rows[p.rows.len() - 1] - 1
+    let row = if row > last { last } else { row }
+    let i = last_before(p.rows[0..p.starts.len()], row)
+    let line = p.line(i)
+    let breaks = wraps(line, p.cols)
+    let n = row - p.rows[i]
+    let to = if n + 1 < breaks.len() { breaks[n + 1] } else { line.len() }
+    let k = breaks[n]
+    let c: u64 = 0
+    while k < to {
+        let w = width_at(line, k, c)
+        // The nearer side of a letter.
+        if c * 2 + w > col * 2 { break }
+        let next = line.next_grapheme(k)
+        // The end of a row that goes on is the start of the next one.
+        if next == to && n + 1 < breaks.len() { break }
+        c += w
+        k = next
+    }
+    p.starts[i] + k
+}
+
+// --- What is on screen
+
+fn Pad.margin(p: Pad, grid: Grid) -> f32 {
+    if !p.has_numbers { return PAD_EDGE_X }
+    let digits: u64 = 1
+    let n = p.starts.len()
+    while n > 9 {
+        n = n / 10
+        digits += 1
+    }
+    PAD_EDGE_X + (digits + 2).to_f32() * grid.w
+}
+
+/// The room it got. True when it lies otherwise now.
+fn Pad.fit(mut p: Pad, w: f32, h: f32, grid: Grid) -> bool {
+    if w <= 0.0 || h <= 0.0 { return false }
+    let is_new = p.height != h
+    p.height = h
+    let room = ((w - p.margin(grid) - PAD_EDGE_X) / grid.w).floor()
+    let cols: u64 = if room < 10.0 { 10 } else { room.to_u64() }
+    p.width = w
+    if cols != p.cols {
+        // What was on top stays on top.
+        let kept = p.at_spot((p.top / grid.h).to_u64(), 0)
+        p.cols = cols
+        p.lay_rows()
+        if p.top > 0.0 { p.top = p.spot(kept).0.to_f32() * grid.h }
+        is_new = true
+    }
+    if is_new { p.hold_top(grid) }
+    is_new
+}
+
+/// How many cells the letters of a row take.
+fn Pad.width_of_row(p: Pad, row: u64) -> u64 {
+    let line = p.line_at_row(row)
+    let text = p.line(line)
+    let breaks = wraps(text, p.cols)
+    let n = row - p.rows[line]
+    let to = if n + 1 < breaks.len() { breaks[n + 1] } else { text.len() }
+    let col: u64 = 0
+    let k = breaks[n]
+    while k < to {
+        col += width_at(text, k, col)
+        k = text.next_grapheme(k)
+    }
+    col
+}
+
+fn Pad.line_at_row(p: Pad, row: u64) -> u64 { last_before(p.rows[0..p.starts.len()], row) }
+
+/// How far it can be scrolled.
+fn Pad.furthest(p: Pad, grid: Grid) -> f32 {
+    let all = p.rows[p.rows.len() - 1].to_f32() * grid.h + PAD_EDGE_Y * 2.0
+    if all > p.height { all - p.height } else { 0.0 }
+}
+
+priv fn Pad.hold_top(mut p: Pad, grid: Grid) {
+    let most = p.furthest(grid)
+    if p.top > most { p.top = most }
+    if p.top < 0.0 { p.top = 0.0 }
+    p.look_ahead()
+}
+
+/// Bring the caret on screen.
+fn Pad.show_caret(mut p: Pad, grid: Grid) {
+    let y = p.spot(p.caret).0.to_f32() * grid.h
+    if y < p.top { p.top = y }
+    if y + grid.h + PAD_EDGE_Y * 2.0 > p.top + p.height { p.top = y + grid.h + PAD_EDGE_Y * 2.0 - p.height }
+    p.hold_top(grid)
+}
+
+// --- Changing it
+
+/// Put `insert` in the place of what is between two places, and the caret after it.
+fn Pad.change(mut p: Pad, from: u64, to: u64, insert: str, ns: u64, is_typing: bool) {
+    if p.is_read_only || (from == to && insert.is_empty()) { return }
+    let removed = p.text[from..to].clone()
+    let was = (p.anchor, p.caret)
+    p.redo = []
+    let n = p.undo.len()
+    // Typing on is one thing to undo, until you rest or start a line.
+    if is_typing && removed.is_empty() && n > 0 && p.undo[n - 1].is_typing && p.undo[n - 1].at + p.undo[n - 1].inserted.len() == from
+        && ns - p.undo[n - 1].ns < PAUSE_NS && insert != "\n" {
+        p.undo[n - 1].inserted.push(insert)
+        p.undo[n - 1].ns = ns
+    } else { p.undo.push(Edit { at: from, removed: move removed, inserted: insert.clone(), was, ns, is_typing: is_typing && insert != "\n" }) }
+    p.splice(from, to, insert)
+    p.caret = from + insert.len()
+    p.anchor = p.caret
+}
+
+priv fn Pad.splice(mut p: Pad, from: u64, to: u64, insert: str) {
+    let out = std.text.with_capacity(p.text.len() + insert.len())
+    out.push(p.text[0..from])
+    out.push(insert)
+    out.push(p.text[to..p.text.len()])
+    let line = p.line_of(from)
+    p.text = move out
+    p.revision += 1
+    p.goal = .None
+    if p.states.len() > line + 1 { p.states.truncate(line + 1) }
+    p.lay()
+}
+
+priv fn Pad.go_back(mut p: Pad) {
+    let edit = p.undo.pop() ?? return
+    p.splice(edit.at, edit.at + edit.inserted.len(), edit.removed)
+    p.anchor = edit.was.0
+    p.caret = edit.was.1
+    p.redo.push(move edit)
+}
+
+priv fn Pad.go_forth(mut p: Pad) {
+    let edit = p.redo.pop() ?? return
+    p.splice(edit.at, edit.at + edit.removed.len(), edit.inserted)
+    p.caret = edit.at + edit.inserted.len()
+    p.anchor = p.caret
+    p.undo.push(move edit)
+}
+
+priv fn Pad.move_to(mut p: Pad, to: u64, extend: bool) {
+    p.caret = to
+    if !extend { p.anchor = to }
+    p.goal = .None
+}
+
+/// 0 for a space, 1 for what words are made of, 2 for a sign.
+priv fn class_of(b: u8) -> u8 {
+    if b == ' ' || b == '\t' || b == '\n' { return 0 }
+    if b >= 0x80 || b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') { 1 } else { 2 }
+}
+
+priv fn Pad.word_left(p: Pad, from: u64) -> u64 {
+    let at = from
+    while at > 0 && class_of(p.text.byte(at - 1)) == 0 { at -= 1 }
+    if at == 0 { return 0 }
+    let class = class_of(p.text.byte(at - 1))
+    while at > 0 && class_of(p.text.byte(at - 1)) == class { at -= 1 }
+    at
+}
+
+priv fn Pad.word_right(p: Pad, from: u64) -> u64 {
+    let at = from
+    let n = p.text.len()
+    while at < n && class_of(p.text.byte(at)) == 0 { at += 1 }
+    if at == n { return n }
+    let class = class_of(p.text.byte(at))
+    while at < n && class_of(p.text.byte(at)) == class { at += 1 }
+    at
+}
+
+/// The word, or the run of signs or spaces, around a place.
+priv fn Pad.word_at(p: Pad, at: u64) -> (u64, u64) {
+    let n = p.text.len()
+    if n == 0 { return (0, 0) }
+    let k = if at < n && p.text.byte(at) != '\n' { at } else if at > 0 { at - 1 } else { at }
+    if k >= n || p.text.byte(k) == '\n' { return (at, at) }
+    let class = class_of(p.text.byte(k))
+    let from = k
+    let to = k
+    while from > 0 && p.text.byte(from - 1) != '\n' && class_of(p.text.byte(from - 1)) == class { from -= 1 }
+    while to < n && p.text.byte(to) != '\n' && class_of(p.text.byte(to)) == class { to += 1 }
+    (from, to)
+}
+
+/// The line around a place, with its end.
+priv fn Pad.line_at(p: Pad, at: u64) -> (u64, u64) {
+    let i = p.line_of(at)
+    (p.starts[i], if i + 1 < p.starts.len() { p.starts[i + 1] } else { p.text.len() })
+}
+
+/// Move the lines of the selection two spaces in, or out.
+priv fn Pad.shift_lines(mut p: Pad, out: bool, ns: u64) {
+    let (from, to) = p.selection()
+    let first = p.line_of(from)
+    let last = p.line_of(if to > from && to == p.starts[p.line_of(to)] { to - 1 } else { to })
+    let made = ""
+    for i in first..last + 1 {
+        if i > first { made.push("\n") }
+        let line = p.line(i)
+        if !out {
+            if !line.is_empty() { made.push("  ") }
+            made.push(line)
+        } else if line.starts_with("  ") { made.push(line[2..line.len()]) }
+        else if line.starts_with(" ") || line.starts_with("\t") { made.push(line[1..line.len()]) }
+        else { made.push(line) }
+    }
+    let start = p.starts[first]
+    let has_more = first != last || from != to
+    let end = p.starts[last] + p.line(last).len()
+    let caret = p.caret
+    let size = made.len()
+    if p.text[start..end] == made { return }
+    let grown = size.to_i64() - (end - start).to_i64()
+    p.change(start, end, made, ns, false)
+    if has_more {
+        p.anchor = start
+        p.caret = start + size
+    } else {
+        let moved = caret.to_i64() + grown
+        p.caret = p.whole(if moved < start.to_i64() { start } else { moved.to_u64() })
+        p.anchor = p.caret
+    }
+}
+
+/// A new line starts under the one before it, after the same mark when that is a point of a list.
+priv fn Pad.break_line(mut p: Pad, ns: u64) {
+    let (from, to) = p.selection()
+    let i = p.line_of(from)
+    let before = p.text[p.starts[i]..from].clone()
+    let lead = before[0..before.len() - before.trim_start().len()].clone()
+    if p.language == "markdown" {
+        for mark in ["- [ ] ", "- [x] ", "- ", "* "] {
+            if !before.trim_start().starts_with(mark) { continue }
+            // A point with nothing in it ends the list.
+            if before.trim_start() == mark && from == to {
+                p.change(p.starts[i], from, "", ns, false)
+                return
+            }
+            lead.push(if mark == "- [x] " { "- [ ] " } else { mark })
+            break
+        }
+    }
+    p.change(from, to, "\n$lead", ns, false)
+}
+
+/// What a key or the pointer does. True for `is_main` when the key that commands go with is down.
+pub fn Pad.take(mut p: Pad, input: PadInput, ns: u64, grid: Grid) -> PadAsk {
+    match input {
+        .Focus(on) => {
+            p.has_focus = on
+            if !on { p.composing = "" }
+            return .Nothing
+        }
+        .Release => {
+            p.is_held = false
+            return .Nothing
+        }
+        .Wheel { dy } => {
+            p.top -= dy
+            p.hold_top(grid)
+            return .Nothing
+        }
+        .Compose(text) => p.composing = text.clone()
+        .Text(text) => {
+            p.composing = ""
+            let (from, to) = p.selection()
+            p.change(from, to, text, ns, true)
+        }
+        .Paste(text) => {
+            let (from, to) = p.selection()
+            p.change(from, to, text.replace("\r\n", "\n"), ns, false)
+        }
+        .Point { x, y, extend, clicks } => {
+            let at = p.under(x, y, grid)
+            p.clicks = clicks
+            p.is_held = true
+            p.goal = .None
+            let (from, to) = if clicks == 2 { p.word_at(at) } else if clicks >= 3 { p.line_at(at) } else { (at, at) }
+            p.held_from = from
+            p.held_to = to
+            if extend && clicks == 1 { p.caret = at } else {
+                p.anchor = p.held_from
+                p.caret = p.held_to
+            }
+            return .Nothing
+        }
+        .Drag { x, y } => {
+            let at = p.under(x, y, grid)
+            let (from, to) = if p.clicks == 2 { p.word_at(at) } else if p.clicks >= 3 { p.line_at(at) } else { (at, at) }
+            if p.clicks > 1 && from < p.held_from {
+                p.anchor = p.held_to
+                p.caret = from
+            } else {
+                if p.clicks > 1 { p.anchor = p.held_from }
+                p.caret = if p.clicks > 1 && to < p.held_to { p.held_to } else { to }
+            }
+            if y < 0.0 || y > p.height { p.show_caret(grid) }
+            return .Nothing
+        }
+        .Key { key, mods } => {
+            let ask = p.press(key, mods, ns, grid)
+            p.show_caret(grid)
+            return ask
+        }
+    }
+    p.show_caret(grid)
+    .Nothing
+}
+
+priv fn Pad.under(p: Pad, x: f32, y: f32, grid: Grid) -> u64 {
+    let row = (y + p.top - PAD_EDGE_Y) / grid.h
+    let col = ((x - p.margin(grid)) / grid.w).round()
+    if row < 0.0 { return 0 }
+    if row.floor().to_u64() >= p.rows[p.rows.len() - 1] { return p.text.len() }
+    p.at_spot(row.floor().to_u64(), if col < 0.0 { 0 } else { col.to_u64() })
+}
+
+/// Up or down by rows, keeping the column.
+priv fn Pad.climb(mut p: Pad, rows: i64, extend: bool) {
+    let (row, col) = p.spot(p.caret)
+    let goal = p.goal ?? col
+    let to = row.to_i64() + rows
+    let last = p.rows[p.rows.len() - 1].to_i64() - 1
+    let at = if to < 0 { 0 } else if to > last { p.text.len() } else { p.at_spot(to.to_u64(), goal) }
+    p.move_to(at, extend)
+    p.goal = .Some(goal)
+}
+
+priv fn Pad.press(mut p: Pad, key: ui.KeyIn, mods: ui.Mods, ns: u64, grid: Grid) -> PadAsk {
+    // Blood says command for the key that commands go with on a Mac, and Linux has control for it.
+    let main = mods.cmd || mods.ctrl
+    let by_word = mods.opt || mods.ctrl
+    let (from, to) = p.selection()
+    let extend = mods.shift
+    match key {
+        .Left => {
+            let at = if mods.cmd { p.starts[p.line_of(p.caret)] } else if by_word { p.word_left(p.caret) } else if from != to && !extend { from } else if p.caret > 0 { p.text.prev_grapheme(p.caret) } else { 0 }
+            p.move_to(at, extend)
+        }
+        .Right => {
+            let at = if mods.cmd { p.starts[p.line_of(p.caret)] + p.line(p.line_of(p.caret)).len() } else if by_word { p.word_right(p.caret) } else if from != to && !extend { to } else if p.caret < p.text.len() { p.text.next_grapheme(p.caret) } else { p.caret }
+            p.move_to(at, extend)
+        }
+        .Up => if mods.cmd { p.move_to(0, extend) } else { p.climb(-1, extend) }
+        .Down => if mods.cmd { p.move_to(p.text.len(), extend) } else { p.climb(1, extend) }
+        .PageUp => p.climb(1 - (p.height / grid.h).to_i64(), extend)
+        .PageDown => p.climb((p.height / grid.h).to_i64() - 1, extend)
+        .Home => {
+            let start = p.starts[p.line_of(p.caret)]
+            let line = p.line(p.line_of(p.caret))
+            let words = start + line.len() - line.trim_start().len()
+            p.move_to(if main { 0 } else if p.caret == words { start } else { words }, extend)
+        }
+        .End => p.move_to(if main { p.text.len() } else { p.starts[p.line_of(p.caret)] + p.line(p.line_of(p.caret)).len() }, extend)
+        .Backspace => {
+            let start = if from != to { from } else if from == 0 { 0 } else if mods.cmd { p.starts[p.line_of(from)] } else if by_word { p.word_left(from) } else { p.text.prev_grapheme(from) }
+            p.change(start, to, "", ns, false)
+        }
+        .Delete => {
+            let end = if from != to { to } else if to == p.text.len() { to } else if by_word { p.word_right(to) } else { p.text.next_grapheme(to) }
+            p.change(from, end, "", ns, false)
+        }
+        .Enter => p.break_line(ns)
+        .Space => p.change(from, to, " ", ns, true)
+        .Tab => if extend || p.line_of(from) != p.line_of(to) { p.shift_lines(extend, ns) } else { p.change(from, to, "  ", ns, true) }
+        .Char { ch } => {
+            if !main || ch >= 128 { return .Nothing }
+            let letter = ch.to_u8()
+            if letter == 'a' {
+                p.anchor = 0
+                p.caret = p.text.len()
+            } else if letter == 'z' { if mods.shift { p.go_forth() } else { p.go_back() } }
+            else if letter == 'Z' || letter == 'y' { p.go_forth() }
+            else if letter == 's' { return .Save }
+            else if letter == 'v' { return .Paste }
+            else if letter == 'c' || letter == 'x' {
+                if from == to { return .Nothing }
+                let taken = p.text[from..to].clone()
+                if letter == 'x' { p.change(from, to, "", ns, false) }
+                return .Copy(move taken)
+            }
+        }
+        _ => {}
+    }
+    .Nothing
+}
+
+// --- Its colours
+
+/// How a line starts: in the middle of a comment, of code within Markdown, or of the keys at the top of a file.
+pub struct LineState { lexer: syntax.Lexer, is_code: bool = false, is_front: bool = false, is_span: bool = false }
+
+/// Know how the lines start as far as the bottom of the screen, and a screen further.
+priv fn Pad.look_ahead(mut p: Pad) {
+    let is_text = p.language == "markdown" || p.language == "yaml"
+    if p.states.len() == 0 { p.states.push(LineState { lexer: syntax.start(if is_text { "" } else { p.language.clone() }) }) }
+    // A row is never less than ten points.
+    let until = last_before(p.rows[0..p.starts.len()], ((p.top + p.height * 2.0) / 10.0).to_u64()) + 1
+    while p.states.len() < until && p.states.len() < p.starts.len() {
+        let i = p.states.len() - 1
+        let state = p.states[i].clone()
+        let _ = p.tones_from(i, mut state)
+        p.states.push(move state)
+    }
+}
+
+/// The colours of a line, by the bytes in it.
+fn Pad.tones(p: Pad, i: u64) -> Vec<syntax.Span> {
+    if i >= p.states.len() { return [] }
+    let state = p.states[i].clone()
+    p.tones_from(i, mut state)
+}
+
+priv fn Pad.tones_from(p: Pad, i: u64, mut state: LineState) -> Vec<syntax.Span> {
+    let line = p.line(i)
+    let out: Vec<syntax.Span> = []
+    if line.len() > 4000 { return out }
+    if p.language == "diff" { return patch_tones(line) }
+    if p.language != "markdown" && p.language != "yaml" {
+        syntax.lex_line(mut state.lexer, line, mut out)
+        return out
+    }
+    if p.language == "yaml" { return key_tones(line) }
+    if line.starts_with("---") && (i == 0 || state.is_front) {
+        state.is_front = i == 0
+        return [syntax.Span { start: 0, end: line.len(), tone: .Comment }]
+    }
+    if state.is_front { return key_tones(line) }
+    if line.trim_start().starts_with("```") {
+        state.is_code = !state.is_code
+        let name = line.trim_start()
+        if state.is_code { state.lexer = syntax.start(name[3..name.len()].trim()) }
+        return [syntax.Span { start: 0, end: line.len(), tone: .Comment }]
+    }
+    if state.is_code {
+        syntax.lex_line(mut state.lexer, line, mut out)
+        return out
+    }
+    prose_tones(line, mut state.is_span, p.span_ends(i))
+}
+
+/// Whether code that starts in this line ends in one of the next, within the same paragraph.
+priv fn Pad.span_ends(p: Pad, i: u64) -> bool {
+    for k in i + 1..p.line_count() {
+        let line = p.line(k)
+        let start = line.trim_start()
+        if start.is_empty() || is_heading(line) || k > i + 20 { return false }
+        for mark in ["- ", "* ", "> ", "```", "|"] { if start.starts_with(mark) { return false } }
+        if line.contains("`") { return true }
+    }
+    false
+}
+
+/// A line of a patch is of one colour, by how it starts.
+priv fn patch_tones(line: str) -> Vec<syntax.Span> {
+    let tone: syntax.Tone = .Plain
+    for (start, one) in [("+++", syntax.Tone.Comment), ("---", .Comment), ("@@", .Info), ("+", .Addition), ("-", .Deletion), ("diff ", .Comment), ("index ", .Comment), ("new ", .Comment), ("deleted ", .Comment)] {
+        if line.starts_with(start) {
+            tone = one
+            break
+        }
+    }
+    [syntax.Span { start: 0, end: line.len(), tone }]
+}
+
+/// A key before a colon, a comment, or a point of a list, as YAML has them.
+fn key_tones(line: str) -> Vec<syntax.Span> {
+    let trimmed = line.trim_start()
+    let lead = line.len() - trimmed.len()
+    if trimmed.starts_with("#") { return [syntax.Span { start: lead, end: line.len(), tone: .Comment }] }
+    let from = if trimmed.starts_with("- ") { lead + 2 } else { lead }
+    let out: Vec<syntax.Span> = []
+    if from > lead { out.push(syntax.Span { start: lead, end: from, tone: .Punctuation }) }
+    let rest = line[from..line.len()]
+    let colon = rest.find(": ") ?? if rest.ends_with(":") { rest.len() - 1 } else { 0 }
+    if colon > 0 && !rest[0..colon].contains(" ") { out.push(syntax.Span { start: from, end: from + colon + 1, tone: .Property }) }
+    out
+}
+
+priv fn is_heading(line: str) -> bool {
+    for mark in ["# ", "## ", "### ", "#### ", "##### ", "###### "] { if line.starts_with(mark) { return true } }
+    false
+}
+
+/// Headings, quotes, points, and within a line code, links and what is bold.
+priv fn prose_tones(line: str, mut is_span: bool, ends_later: bool) -> Vec<syntax.Span> {
+    let trimmed = line.trim_start()
+    let lead = line.len() - trimmed.len()
+    let at = lead
+    let out: Vec<syntax.Span> = []
+    if is_span {
+        // Code goes on from the line before.
+        let end = (line.find("`") ?? line.len() - 1) + 1
+        is_span = !line.contains("`")
+        out.push(syntax.Span { start: 0, end, tone: .StringLit })
+        at = end
+    } else if is_heading(line) { return [syntax.Span { start: 0, end: line.len(), tone: .Keyword }] }
+    else if trimmed.starts_with("> ") || trimmed.starts_with("<!--") { return [syntax.Span { start: 0, end: line.len(), tone: .Comment }] }
+    for mark in ["- [ ] ", "- [x] ", "- ", "* "] {
+        if at == lead && trimmed.starts_with(mark) {
+            out.push(syntax.Span { start: lead, end: lead + mark.len(), tone: .Punctuation })
+            at = lead + mark.len()
+            break
+        }
+    }
+    while at < line.len() {
+        let b = line.byte(at)
+        let (close, tone) = if b == '`' { ("`", syntax.Tone.StringLit) } else if b == '*' && line[at..line.len()].starts_with("**") { ("**", syntax.Tone.Type) } else if b == '[' { (")", syntax.Tone.Function) } else { ("", syntax.Tone.Plain) }
+        if close.is_empty() {
+            at += 1
+            continue
+        }
+        let after = at + (if close == ")" { 1 } else { close.len() })
+        let rest = line[after..line.len()]
+        // `[words](place)`; a bracket by itself is only that.
+        let middle = if close == ")" { rest.find("](") ?? NOWHERE } else { 0 }
+        let end = if middle == NOWHERE { NOWHERE } else { rest[middle..rest.len()].find(close) ?? NOWHERE }
+        if end != NOWHERE {
+            let length = middle + end
+            out.push(syntax.Span { start: at, end: after + length + close.len(), tone })
+            at = after + length + close.len()
+        } else if b == '`' && ends_later {
+            is_span = true
+            out.push(syntax.Span { start: at, end: line.len(), tone })
+            at = line.len()
+        } else { at = after }
+    }
+    out
+}
+
+/// What a file of this name is written in.
+fn language_of(path: str) -> str {
+    let name = last_part(path)
+    let end = ""
+    for part in name.split(".") { end = part.lower() }
+    match end { "md" | "markdown" | "mdx" => "markdown", "yml" | "yaml" => "yaml", _ => end }
+}

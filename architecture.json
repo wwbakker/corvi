@@ -163,8 +163,11 @@
       "node": true
     },
     "@corvi/desktop-blood": {
-      "dependsOn": ["@corvi/blood", "@corvi/terminal-host"],
-      "node": true
+      "dependsOn": ["@corvi/blood", "@corvi/configuration", "@corvi/terminal-host"],
+      "node": true,
+      "runtime": {
+        "@corvi/server": "starts the server process (apps/server/src/server.ts) when none runs"
+      }
     },
     "@corvi/markdown": {
       "dependsOn": [],

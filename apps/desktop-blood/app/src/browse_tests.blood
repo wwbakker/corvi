@@ -1,0 +1,259 @@
+/// The tree of a change's files, what is done in it, and its commits and shelves, without a server.
+namespace corvi_desktop
+
+/// The Files view of a change with one checkout, whose lists were read.
+priv fn on_files() -> Model {
+    let m = on_change()
+    m.changes[0].specs = [corvi_core.CheckoutSpec { path: "/r/web" }]
+    m.update(.Go(.Change { at: 0, view: .Files }))
+    m.follow()
+    m.update(.Files(.Side(true)))
+    m.follow()
+    m.granted(.Listing { tree: "change a", dir: "" }, 200, "{\"entries\":[{\"name\":\"notes\",\"path\":\"notes\",\"kind\":\"directory\"},{\"name\":\"PLAN.md\",\"path\":\"PLAN.md\",\"kind\":\"file\"},{\"name\":\"change.json\",\"path\":\"change.json\",\"kind\":\"file\"}]}")
+    m.update(.Files(.Unfold("web")))
+    let _ = m.sent()
+    m.follow()
+    m.granted(.Listing { tree: "change a", dir: "web" }, 200, "{\"entries\":[{\"name\":\"src\",\"path\":\"src\",\"kind\":\"directory\"},{\"name\":\"a.ts\",\"path\":\"a.ts\",\"kind\":\"file\"}]}")
+    m
+}
+
+priv fn names(m: Model) -> str {
+    let out: Vec<str> = []
+    for row in m.cabinet.browses[0].rows(m.text(.FileFilter)) { out.push("${row.depth}${row.path}") }
+    std.text.join(out, " ")
+}
+
+const STATUS: str = "{\"repo\":\"/r/web\",\"name\":\"web\",\"files\":[{\"path\":\"a.ts\",\"index\":\"M\",\"worktree\":\"M\",\"staged\":true,\"unstaged\":true,\"untracked\":false},{\"path\":\"b.ts\",\"index\":\"?\",\"worktree\":\"?\",\"staged\":false,\"unstaged\":false,\"untracked\":true}],\"unpushed\":2,\"tracked\":true}"
+
+test "a checkout is a folder in the change's tree, and each is read from its own root" {
+    let m = on_files()
+    assert m.sent().contains("GET /files/list?root=checkout&change=a&repo=%2Fr%2Fweb&dir= \n")
+    assert names(m) == "0web 1web/src 1web/a.ts 0notes 0PLAN.md 0change.json"
+    m.update(.Type { field: .FileFilter, text: "a.t" })
+    assert names(m) == "0web 1web/a.ts"
+}
+
+test "keys go through the tree and open a file, which is read" {
+    let m = on_files()
+    let _ = m.sent()
+    for key in [ui.KeyIn.Down, .Down, .Enter] { m.update(.Files(.Key { key, mods: ui.Mods {} })) }
+    assert m.cabinet.browses[0].focus == .File { path: "web/a.ts" }
+    m.follow()
+    assert m.sent().contains("GET /files/read?root=checkout&change=a&repo=%2Fr%2Fweb&file=a.ts \n")
+    let name = m.cabinet.browses[0].shown()
+    let root = m.cabinet.browses[0].mounts[0].root.clone()
+    m.granted(.Opened { name: name.clone(), root, file: "a.ts", is_read_only: false }, 200, "{\"_tag\":\"Text\",\"text\":\"let a\",\"revision\":\"r1\",\"bytes\":5}")
+    assert m.words(name) == "let a"
+    m.update(.Pad { name: name.clone(), input: .Text("// "), room: Room {} })
+    m.now_ns = 10_000_000_000
+    m.keep_papers()
+    assert m.sent() == "PUT /files/save {\"root\":{\"_tag\":\"checkout\",\"change\":\"a\",\"repo\":\"/r/web\"},\"file\":\"a.ts\",\"text\":\"// let a\",\"baseRevision\":\"r1\"}\n"
+}
+
+test "a file is made, renamed with what is open, copied into a checkout, and deleted once it was assessed" {
+    let m = on_files()
+    let _ = m.sent()
+    m.update(.Files(.AskNew { dir: "web/src", is_folder: false }))
+    m.update(.Type { field: .FileName, text: "b.ts" })
+    m.update(.Files(.Name))
+    assert m.sent() == "POST /files/create {\"root\":{\"_tag\":\"checkout\",\"change\":\"a\",\"repo\":\"/r/web\"},\"file\":\"src/b.ts\",\"kind\":\"file\"}\n"
+    m.granted(.Placed { from: "", kind: .Made { mount: 0, is_folder: false } }, 409, "{\"error\":\"There is one.\"}")
+    assert m.dialog == .Some(.NameFile) && m.cabinet.problem == "There is one."
+    m.granted(.Placed { from: "", kind: .Made { mount: 0, is_folder: false } }, 200, "{\"file\":\"src/b.ts\"}")
+    assert m.dialog is .None && m.cabinet.browses[0].focus == .File { path: "web/src/b.ts" } && m.cabinet.browses[0].is_open("web/src")
+    m.update(.Files(.AskRename("web/src")))
+    assert m.text(.FileName) == "src"
+    m.update(.Type { field: .FileName, text: "lib" })
+    m.update(.Files(.Name))
+    assert m.sent() == "POST /files/move {\"root\":{\"_tag\":\"checkout\",\"change\":\"a\",\"repo\":\"/r/web\"},\"from\":\"src\",\"to\":\"lib\"}\n"
+    m.granted(.Placed { from: "web/src", kind: .Moved { mount: 0 } }, 200, "{\"file\":\"lib\"}")
+    assert m.cabinet.browses[0].focus == .File { path: "web/lib/b.ts" }
+    m.update(.Files(.Take { path: "PLAN.md", is_cut: false }))
+    m.update(.Files(.Paste("web")))
+    assert m.sent() == "POST /files/copy {\"root\":{\"_tag\":\"change\",\"change\":\"a\"},\"from\":\"PLAN.md\",\"to\":\"PLAN.md\",\"toRoot\":{\"_tag\":\"checkout\",\"change\":\"a\",\"repo\":\"/r/web\"}}\n"
+    m.update(.Files(.AskDelete("web/a.ts")))
+    m.update(.Files(.Delete))
+    assert m.sent() == "GET /files/deletion?root=checkout&change=a&repo=%2Fr%2Fweb&file=a.ts \n"
+    m.granted(.Assessed { path: "web/a.ts" }, 200, "{\"file\":\"a.ts\",\"kind\":\"file\",\"files\":1,\"lost\":[],\"lostCount\":0,\"revision\":\"d1\"}")
+    m.update(.Files(.Delete))
+    assert m.sent() == "DELETE /files?root=checkout&change=a&repo=%2Fr%2Fweb&file=a.ts&revision=d1 \n"
+}
+
+test "records of a change and its checkouts stay where they are" {
+    let m = on_files()
+    let b = m.cabinet.browses[0].clone()
+    assert b.is_locked("change.json") && b.is_locked("web") && b.is_locked("shelves/x.patch") && b.is_closed("shelves")
+    assert !b.is_locked("web/change.json") && !b.is_locked("PLAN.md") && !b.is_closed("")
+    m.update(.Files(.AskRename("change.json")))
+    assert m.dialog is .None
+}
+
+test "a file is found by a few letters over the whole change" {
+    let m = on_files()
+    let _ = m.sent()
+    m.update(.Files(.GoTo))
+    assert m.sent() == "GET /files/all?root=checkout&change=a&repo=%2Fr%2Fweb \nGET /files/all?root=change&change=a \n"
+    m.granted(.AllFiles { mount: 0 }, 200, "{\"files\":[\"src/server.ts\",\"src/client.ts\"],\"truncated\":false}")
+    m.granted(.AllFiles { mount: 1 }, 200, "{\"files\":[\"PLAN.md\"],\"truncated\":false}")
+    m.update(.Type { field: .FileQuery, text: "sts" })
+    m.update(.Files(.OpenFound(.None)))
+    assert m.dialog is .None && m.cabinet.browses[0].focus == .File { path: "web/src/server.ts" }
+}
+
+test "a commit takes what is staged, and each repository is told of by itself" {
+    let m = on_files()
+    m.granted(.Local { change: "a", repo: "/r/web" }, 200, STATUS)
+    let _ = m.sent()
+    m.update(.Files(.AskCommit))
+    assert m.cabinet.ticked == [tick_key("/r/web", "a.ts")] && m.words("commit") == "a A"
+    m.update(.Files(.Tick(tick_key("/r/web", "b.ts"))))
+    m.update(.Files(.Commit))
+    assert m.sent() == "POST /ext/review/changes/a/commit {\"message\":\"a A\",\"files\":{\"/r/web\":[\"a.ts\",\"b.ts\"]}}\n"
+    m.granted(.Committed, 200, "[{\"repo\":\"/r/web\",\"name\":\"web\",\"ok\":false,\"error\":\"no name\"}]")
+    assert m.dialog == .Some(.Commit) && m.cabinet.results[0].error == "no name"
+    m.granted(.Committed, 200, "[{\"repo\":\"/r/web\",\"name\":\"web\",\"ok\":true,\"hash\":\"abc\"}]")
+    assert m.dialog is .None && m.notice == "Committed web: abc."
+    m.update(.Files(.Push))
+    assert m.sent() == "POST /ext/review/changes/a/push {\"repos\":[\"/r/web\"]}\n"
+}
+
+test "the patches of a whole repository are one text, staged first" {
+    let m = on_files()
+    m.granted(.Local { change: "a", repo: "/r/web" }, 200, STATUS)
+    m.update(.Files(.Focus(.Repository { repo: "/r/web" })))
+    let paths = m.patch_paths(0)
+    assert paths.len() == 3 && paths[0].contains("file=a.ts&staged=1") && paths[2].contains("file=b.ts&staged=0&untracked=1")
+    for i in 0..3 { m.granted(.Patch { path: paths[i].clone() }, 200, "{\"text\":\"@@ $i @@\\n+a\"}") }
+    let name = m.cabinet.browses[0].shown()
+    assert m.words(name) == "@@ 0 @@\n+a\n@@ 1 @@\n+a\n@@ 2 @@\n+a"
+    assert m.paper(name) is .Some(at) && m.papers[at].pad.is_read_only && m.papers[at].pad.tones(1)[0].tone == .Addition
+}
+
+test "a shelf that is too large is asked about once more, and one is applied" {
+    let m = on_files()
+    let _ = m.sent()
+    m.update(.Files(.AskShelve("web")))
+    m.update(.Files(.ShelveAway))
+    assert m.sent() == "POST /ext/review/changes/a/shelves {\"repository\":\"web\"}\n"
+    m.granted(.ShelvedAway, 200, "{\"_tag\":\"TooLarge\",\"patchBytes\":60000000,\"limitBytes\":52428800,\"largest\":[{\"path\":\"dist\",\"change\":\"untracked\",\"bytes\":5}]}")
+    m.update(.Files(.ShelveAway))
+    assert m.sent() == "POST /ext/review/changes/a/shelves {\"repository\":\"web\",\"allowLarge\":true}\n"
+    let shelf = "{\"id\":\"web/1\",\"repository\":\"web\",\"name\":\"later\",\"reason\":\"manual\",\"createdAt\":\"x\",\"base\":\"b\",\"files\":[],\"patchBytes\":5}"
+    m.granted(.ShelvedAway, 200, "{\"_tag\":\"Shelved\",\"shelf\":$shelf}")
+    assert m.dialog is .None && m.notice == "web: 0 files shelved as “later”."
+    m.granted(.Shelves { change: "a" }, 200, "[$shelf]")
+    m.update(.Files(.Unshelve("web/1")))
+    m.granted(.ShelfBack { id: "web/1" }, 200, "{\"_tag\":\"Applied\"}")
+    assert m.notice == "web: “later” is back."
+}
+
+test "a picture in a patch is named, not written out" {
+    let patch = "diff --git a/dot.png b/dot.png\nGIT binary patch\nliteral 9\nzcmeAS@N\n\ndiff --git a/a.txt b/a.txt\n+one\n"
+    assert without_binaries(patch) == "diff --git a/dot.png b/dot.png\nA binary file: its contents are not shown.\ndiff --git a/a.txt b/a.txt\n+one\n"
+    assert without_binaries("+one\n") == "+one\n"
+}
+
+test "a file is dragged into a folder, which opens when it is rested on; a folder does not go into itself" {
+    let m = on_files()
+    let _ = m.sent()
+    m.now_ns = 1_000
+    let rows = m.cabinet.browses[0].rows("")
+    let (from, into): (u64, u64) = (0, 0)
+    for i in 0..rows.len() {
+        if rows[i].path == "web/a.ts" { from = i }
+        if rows[i].path == "web/src" { into = i }
+    }
+    let (y_from, y_into) = (100.0 + from.to_f32() * TREE_ROW, 100.0 + into.to_f32() * TREE_ROW)
+    m.update(.Files(.Carry { path: "web/a.ts", from_y: y_from, y: .Some(y_into + 5.0) }))
+    assert m.cabinet.takes("web/src") && !m.cabinet.takes("web/a.ts")
+    assert m.next_poll() is .Some(_)
+    m.now_ns += REST_NS
+    m.poll()
+    assert m.cabinet.browses[0].is_open("web/src")
+    // The rows moved: another one is under the press now, and what is dragged is the same.
+    m.update(.Files(.Carry { path: "PLAN.md", from_y: y_from, y: .Some(y_into + 5.0) }))
+    assert m.cabinet.carried is .Some(held) && held.path == "web/a.ts"
+    // Beside the tree it lands nowhere.
+    m.update(.Files(.Carry { path: "web/a.ts", from_y: y_from, y: .None }))
+    assert !m.cabinet.takes("web/src")
+    m.update(.Files(.Carry { path: "web/a.ts", from_y: y_from, y: .Some(y_into + 5.0) }))
+    let _ = m.sent()
+    m.update(.Files(.LetGo))
+    assert m.sent().contains("POST /files/move {\"root\":{\"_tag\":\"checkout\",\"change\":\"a\",\"repo\":\"/r/web\"},\"from\":\"a.ts\",\"to\":\"src/a.ts\"}")
+    assert m.cabinet.carried is .None && m.cabinet.clip.is_empty()
+    m.update(.Files(.Carry { path: "web/src", from_y: y_into, y: .Some(y_into + 5.0) }))
+    m.update(.Files(.LetGo))
+    assert m.sent().is_empty()
+}
+
+test "files opened long ago are closed, but not one with typing in it, and are read again" {
+    let m = on_files()
+    let root = m.cabinet.browses[0].mounts[0].root.clone()
+    for i in 0..40 {
+        let file = "f$i.ts"
+        m.granted(.Opened { name: file_name(root, file), root: root.clone(), file: file.clone(), is_read_only: false }, 200, "{\"_tag\":\"Text\",\"text\":\"x\",\"revision\":\"r1\",\"bytes\":1}")
+        if i == 1 { m.update(.Pad { name: file_name(root, file), input: .Text("mine"), room: Room {} }) }
+    }
+    assert m.papers.len() == 30
+    assert m.paper(file_name(root, "f0.ts")) is .None && m.words(file_name(root, "f1.ts")) == "minex"
+    assert m.paper(file_name(root, "f39.ts")) is .Some(_)
+}
+
+/// `web/a.ts` is open, with something typed that is not kept.
+priv fn with_typing(file: str, text: str) -> (Model, str) {
+    let m = on_files()
+    m.update(.Files(.Focus(.File { path: file.clone() })))
+    let name = m.cabinet.browses[0].shown()
+    let (i, own) = m.cabinet.browses[0].spot(file) ?? (0, "")
+    m.granted(.Opened { name: name.clone(), root: m.cabinet.browses[0].mounts[i].root.clone(), file: own, is_read_only: false }, 200, std.json.encode(corvi_core.FileContent { tag: "Text", text: text.clone(), revision: "r1", bytes: 3 }))
+    m.update(.Pad { name: name.clone(), input: .Text("new "), room: Room {} })
+    let _ = m.sent()
+    (m, name)
+}
+
+test "what was typed goes along with a file that moves, and is kept there" {
+    let (m, name) = with_typing("web/src/a.ts", "old")
+    assert m.is_keeping() && m.words(name) == "new old"
+    m.granted(.Placed { from: "web/src", kind: .Moved { mount: 0 } }, 200, "{\"file\":\"lib\"}")
+    assert m.paper(name) is .None && m.words(m.cabinet.browses[0].shown()) == "new old"
+    m.keep_what_is_due()
+    let sent = m.sent()
+    assert sent.contains("PUT /files/save") && sent.contains("\"file\":\"lib/a.ts\"") && sent.contains("\"baseRevision\":\"r1\"")
+}
+
+test "a file that is deleted takes its text along, and one that is gone is not saved again and again" {
+    let (m, name) = with_typing("web/a.ts", "old")
+    m.cabinet.deleting = ["web/a.ts"]
+    m.granted(.Removed { path: "web/a.ts" }, 200, "{}")
+    assert m.paper(name) is .None && !m.is_keeping()
+    let (gone, other) = with_typing("web/a.ts", "old")
+    gone.hasten()
+    gone.keep_what_is_due()
+    assert gone.sent().contains("PUT /files/save")
+    gone.granted(.Kept { name: other.clone() }, 404, "{\"error\":\"no such file\"}")
+    assert gone.next_keep() is .None
+    assert gone.notice == "no such file" && gone.words(other) == "new old"
+}
+
+const DECISION: str = "---\nsummary: Plain files.\nfrom:\n  - id: simple\n    because: Easy to read.\n---\nNo database.\n"
+
+test "a decision in a checkout stands among the reasons of its checkout, its workspace and the built-ins" {
+    let m = on_files()
+    m.workspace_ids = ["w"]
+    m.workspaces = ["Work"]
+    m.changes[0].workspace = 0
+    m.update(.Files(.Focus(.File { path: "web/docs/principles/files.decision.md" })))
+    m.follow()
+    let asked = m.sent()
+    assert asked.contains("GET /config/index?root=checkout&change=a&repo=%2Fr%2Fweb&textOf=") && asked.contains("GET /config/index?root=workspace&workspace=w&textOf=") && asked.contains("GET /config/index?root=builtin&textOf=")
+    let seen = m.seen_from(0, 0)
+    let shipped = corvi_core.ConfigFile { path: "principles/simple.principle.md", kind: "principle", id: "principles/simple", key: "builtin:principles/simple", text: .Some("---\nsummary: Less.\n---\n") }
+    let own = corvi_core.ConfigFile { path: "docs/principles/files.decision.md", kind: "decision", id: "principles/files", key: "repository:web:principles/files", text: .Some(DECISION), warnings: ["Not reviewed."] }
+    m.config_heard(.Index { of: seen[0].clone() }, 200, std.json.encode(corvi_core.ConfigIndex { files: [shipped] }))
+    m.config_heard(.Index { of: seen[2].clone() }, 200, std.json.encode(corvi_core.ConfigIndex { files: [own] }))
+    m.lay_form()
+    assert m.config_entry(0, "web/docs/principles/files.decision.md") is .Some(_)
+    assert m.config.grounds.len() == 2 && m.own_ground() is .Some(_)
+    m.update(.Reason(.Open("builtin:principles/simple")))
+    assert m.screen == .Configuration && m.open_path() == "$BUILTIN/principles/simple.principle.md"
+}

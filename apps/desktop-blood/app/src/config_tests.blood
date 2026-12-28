@@ -1,0 +1,182 @@
+/// The configuration files: their tree and marks, edits that are kept when you say so, the form, and moves of what
+/// other files name.
+namespace corvi_desktop
+
+const PROMPT: str = "---\n# Mine\nlabel: Hello\ntarget: agent\n---\n\nSay hello.\n"
+
+priv fn text_of(text: str, revision: str) -> str { std.json.encode(corvi_core.FileContent { tag: "Text", text: text.clone(), revision: revision.clone(), bytes: text.len() }) }
+
+/// The page with one workspace that has a prompt, a copy of a built-in step and a skill.
+priv fn on_config() -> Model {
+    let m = Model.opened()
+    m.is_real = true
+    m.workspaces = ["Work/own"]
+    m.workspace_ids = ["w"]
+    m.config = Config {}
+    m.update(.Go(.Configuration))
+    m.follow()
+    m.config_heard(.Index { of: BUILTIN }, 200, "{\"files\":[{\"path\":\"plan.step.md\",\"type\":\"step\",\"id\":\"plan\",\"key\":\"builtin:plan\"}]}")
+    m.config_heard(.Index { of: "Work-own" }, 200, "{\"files\":[{\"path\":\"hello.prompt.md\",\"type\":\"prompt\",\"id\":\"hello\",\"key\":\"workspace:hello\",\"enabled\":false,\"problems\":[\"no\"]},{\"path\":\"plan.step.md\",\"type\":\"step\",\"id\":\"plan\",\"key\":\"workspace:plan\",\"shadows\":{\"key\":\"builtin:plan\",\"same\":false}}],\"skills\":[{\"path\":\"skills/review\",\"id\":\"skills/review\",\"name\":\"review\",\"key\":\"workspace:skills/review\"}]}")
+    let _ = m.sent()
+    m
+}
+
+priv fn Model.open_prompt(mut m: Model) -> str {
+    m.update(.Files(.Focus(.File { path: "Work-own/hello.prompt.md" })))
+    m.follow()
+    let name = m.cabinet.browses[0].shown()
+    let (_, file) = m.cabinet.browses[0].spot("Work-own/hello.prompt.md") ?? (0, "")
+    m.granted(.Opened { name: name.clone(), root: m.cabinet.browses[0].mounts[1].root.clone(), file, is_read_only: false }, 200, text_of(PROMPT, "r1"))
+    m.lay_form()
+    let _ = m.sent()
+    name
+}
+
+test "the built-ins are locked, a workspace's files are not, and each row says what is with it" {
+    let m = on_config()
+    let p = m.palette()
+    assert m.cabinet.browses[0].is_locked("Built-in/plan.step.md") && m.cabinet.browses[0].is_closed("Built-in")
+    assert !m.cabinet.browses[0].is_locked("Work-own/plan.step.md") && m.cabinet.browses[0].is_locked("Work-own")
+    let marks = ""
+    for path in ["Built-in/plan.step.md", "Work-own/hello.prompt.md", "Work-own/plan.step.md"] {
+        let (mark, _, is_faint) = m.config_mark(0, TreeRow { path: path.clone(), name: "", depth: 1, is_folder: false, is_open: false, is_mount: false }, p)
+        marks.push("$mark$is_faint ")
+    }
+    assert marks == "true 1true editedfalse "
+    assert m.hiders(0, "builtin:plan") == ["Work-own/plan.step.md"]
+}
+
+test "a row's menu closes with Escape and with a click in the text" {
+    let m = on_config()
+    let name = m.open_prompt()
+    for close in [Msg.CloseMenu, .Pad { name: name.clone(), input: .Text(""), room: Room {} }] {
+        m.update(.Files(.Menu("Work-own/hello.prompt.md")))
+        assert !m.cabinet.browses[0].menu.is_empty()
+        m.update(close.clone())
+        assert m.cabinet.browses[0].menu.is_empty()
+    }
+}
+
+test "an edit waits for Save, and is undone by Revert" {
+    let m = on_config()
+    let name = m.open_prompt()
+    m.update(.Pad { name: name.clone(), input: .Text("x"), room: Room {} })
+    m.now_ns = 60_000_000_000
+    m.keep_papers()
+    assert m.sent().is_empty() && m.is_unkept(name)
+    m.update(.Config(.Revert))
+    assert m.words(name) == PROMPT && !m.is_unkept(name)
+    m.update(.Config(.Field { name: "label", value: .Some("\"Bye\"") }))
+    m.update(.Config(.Save))
+    assert m.sent().starts_with("PUT /files/save?workspace=w {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"w\"},\"file\":\"hello.prompt.md\"")
+    m.granted(.Kept { name: name.clone() }, 200, "{\"revision\":\"r2\"}")
+    assert !m.is_unkept(name) && m.words(name) == PROMPT.replace("Hello", "Bye")
+    // A save that is refused leaves the edit, and Revert goes back to what is on the disk.
+    m.update(.Config(.Field { name: "submit", value: .Some("true") }))
+    m.update(.Config(.Save))
+    m.granted(.Kept { name: name.clone() }, 500, "{\"error\":\"Full.\"}")
+    assert m.is_unkept(name) && m.notice == "Full."
+    m.update(.Config(.Revert))
+    assert m.words(name) == PROMPT.replace("Hello", "Bye")
+}
+
+test "the form and the text are one file" {
+    let m = on_config()
+    let name = m.open_prompt()
+    m.update(.Config(.Mode(0)))
+    let body = part_name("body", name)
+    assert m.words(body) == "Say hello."
+    m.update(.Pad { name: body.clone(), input: .Key { key: .End, mods: ui.Mods { ctrl: true } }, room: Room {} })
+    m.update(.Pad { name: body.clone(), input: .Text(" Twice.\n"), room: Room {} })
+    assert m.words(name) == PROMPT.replace("hello.", "hello. Twice.") && m.words(body) == "Say hello. Twice.\n"
+    m.update(.Config(.Field { name: "target", value: .None }))
+    assert m.words(name) == "---\n# Mine\nlabel: Hello\n---\n\nSay hello. Twice.\n"
+    // Back to the text, the form's own papers are gone.
+    m.update(.Config(.Mode(1)))
+    assert m.paper(body) is .None
+}
+
+test "leaving with edits asks, and saves them on the way" {
+    let m = on_config()
+    let name = m.open_prompt()
+    m.update(.Config(.Field { name: "label", value: .Some("\"Bye\"") }))
+    m.update(.Go(.Changes))
+    assert m.dialog == .Some(.Unsaved) && m.unsaved() == "Unsaved changes to hello.prompt.md" && m.screen is .Configuration
+    m.update(.Setting(.SaveAndLeave))
+    assert m.sent().starts_with("PUT /files/save") && m.screen is .Configuration
+    m.granted(.Kept { name }, 200, "{\"revision\":\"r2\"}")
+    assert m.screen is .Changes && m.dialog is .None
+    let again = on_config()
+    let other = again.open_prompt()
+    again.update(.Config(.Field { name: "label", value: .Some("\"Bye\"") }))
+    again.update(.Go(.Changes))
+    again.update(.Setting(.DiscardAndLeave))
+    assert again.screen is .Changes && again.words(other) == PROMPT
+}
+
+test "a move asks when other files name what moves, and a skill gets its folder's name" {
+    let m = on_config()
+    m.update(.Files(.AskRename("Work-own/skills/review")))
+    m.update(.Type { field: .FileName, text: "skills/check" })
+    m.update(.Files(.Name))
+    assert m.sent() == "GET /config/references?root=workspace&workspace=w&from=skills%2Freview&to=skills%2Fcheck \n"
+    m.config_heard(.References, 200, "{\"references\":[{\"holder\":\"file\",\"where\":\"a.harness.md\",\"value\":\"review\",\"rewritten\":\"check\"}]}")
+    assert m.dialog == .Some(.MoveReferences) && m.sent().is_empty()
+    m.update(.Config(.Move { rewrite: true }))
+    assert m.sent() == "POST /config/move?workspace=w {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"w\"},\"from\":\"skills/review\",\"to\":\"skills/check\",\"rewrite\":true}\n"
+    m.config_heard(.Moved { from: "Work-own/skills/review", mount: 1 }, 200, "{\"file\":\"skills/check\",\"rewritten\":1}")
+    assert m.sent().contains("GET /files/read?root=workspace&workspace=w&file=skills%2Fcheck%2FSKILL.md \n")
+    m.config_heard(.NameRead { path: "Work-own/skills/check/SKILL.md", name: "check" }, 200, text_of("---\nname: review\n---\nDo.\n", "r1"))
+    assert m.sent().contains("\"text\":\"---\\nname: check\\n---\\nDo.\\n\",\"baseRevision\":\"r1\"")
+}
+
+test "a file that nothing names moves at once, and one is turned off, copied and made" {
+    let m = on_config()
+    m.update(.Files(.AskRename("Work-own/hello.prompt.md")))
+    m.update(.Type { field: .FileName, text: "hi.prompt.md" })
+    m.update(.Files(.Name))
+    let _ = m.sent()
+    m.config_heard(.References, 200, "{\"references\":[]}")
+    assert m.sent().contains("\"to\":\"hi.prompt.md\",\"rewrite\":false}")
+    m.update(.Config(.Turn { path: "Work-own/hello.prompt.md", on: false }))
+    let _ = m.sent()
+    m.config_heard(.TurnRead { path: "Work-own/hello.prompt.md", on: false }, 200, text_of(PROMPT, "r1"))
+    assert m.sent().contains("target: agent\\nenabled: false\\n---")
+    m.update(.Config(.CopyTo { path: "Built-in/plan.step.md", mount: 1 }))
+    assert m.sent() == "GET /files/read?root=builtin&file=plan.step.md \n"
+    m.config_heard(.CarryRead { file: "plan.step.md", to: "plan.step.md" }, 200, text_of("Plan.\n", "r1"))
+    assert m.sent().contains("\"file\":\"plan.step.md\",\"kind\":\"file\",\"content\":\"Plan.\\n\"}")
+    m.config_heard(.CarryMade, 200, "{\"file\":\"plan.step.md\"}")
+    assert m.cabinet.browses[0].focus == .File { path: "Work-own/plan.step.md" } && m.config.carrying is .None
+    m.update(.Files(.AskNew { dir: "Work-own", is_folder: false }))
+    m.picks[Choice.NewKind.slot()] = 2
+    m.update(.Type { field: .FileName, text: "notes/greet" })
+    m.update(.Files(.Name))
+    assert m.sent().contains("\"file\":\"notes/greet.prompt.md\",\"kind\":\"file\",\"content\":\"---\\nlabel: greet\\n")
+}
+
+test "a folder goes to another workspace file by file, and the original is deleted last" {
+    let m = on_config()
+    m.workspaces.push("Home")
+    m.workspace_ids.push("h")
+    m.follow()
+    m.cabinet.browses[0].folders = [Folder { path: "Work-own/skills", entries: [corvi_core.TreeEntry { name: "review", path: "Work-own/skills/review", kind: "directory" }] }]
+    m.update(.Files(.Take { path: "Work-own/skills/review", is_cut: true }))
+    m.update(.Files(.Paste("Home")))
+    let _ = m.sent()
+    m.config_heard(.References, 200, "{\"references\":[]}")
+    assert m.sent() == "GET /files/deletion?root=workspace&workspace=w&file=skills%2Freview \n"
+    m.config_heard(.CarryAssessed, 200, "{\"file\":\"skills/review\",\"kind\":\"directory\",\"files\":1,\"lost\":[],\"lostCount\":0,\"revision\":\"d1\"}")
+    assert m.sent() == "POST /files/create?workspace=h {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"h\"},\"file\":\"review\",\"kind\":\"folder\"}\n"
+    m.config_heard(.CarryFolder { file: "skills/review", to: "review" }, 200, "{\"file\":\"review\"}")
+    assert m.sent() == "GET /files/list?root=workspace&workspace=w&dir=skills%2Freview \n"
+    m.config_heard(.CarryListed { to: "review" }, 200, "{\"entries\":[{\"name\":\"SKILL.md\",\"path\":\"skills/review/SKILL.md\",\"kind\":\"file\"}]}")
+    assert m.sent() == "GET /files/read?root=workspace&workspace=w&file=skills%2Freview%2FSKILL.md \n"
+    m.config_heard(.CarryRead { file: "skills/review/SKILL.md", to: "review/SKILL.md" }, 200, text_of("Do.", "r1"))
+    let _ = m.sent()
+    m.config_heard(.CarryMade, 200, "{\"file\":\"review/SKILL.md\"}")
+    assert m.sent() == "DELETE /files?root=workspace&workspace=w&file=skills%2Freview&revision=d1 \n"
+    // What could not be deleted is said; the copy stays.
+    m.config_heard(.CarryDeleted, 409, "{\"error\":\"It changed.\"}")
+    assert m.notice == "It is copied, and the original is kept: It changed." && m.config.carrying is .None && !m.cabinet.is_busy
+}

@@ -1,0 +1,152 @@
+/// Workspaces that another computer's Corvi has. This computer's Corvi passes requests on to it, under
+/// `/remote/<workspace>`, and its news back.
+///
+/// Two servers can give two things one id. So what comes from another one carries the workspace it comes from in front
+/// of its own id, everywhere in the window; it is taken off again where a request goes out, which is how the request
+/// finds its way.
+namespace corvi_core
+
+/// Between the workspace and the id. No id has it.
+const MARK: str = "\u{1}"
+/// The same in an address, and in JSON.
+priv const MARK_ESCAPED: str = "%01"
+priv const MARK_IN_JSON: str = "\\u0001"
+
+/// An id as the window knows it. `source` is empty for this computer's own server.
+pub fn marked(source: str, id: str) -> str { if source.is_empty() || id.is_empty() { id.clone() } else { "$source$MARK$id" } }
+
+/// The same for the name of whose terminals these are: a change, or `project/<workspace>/<id>`.
+pub fn marked_owner(source: str, key: str) -> str {
+    if key.starts_with("project/") { "project/${marked(source, key[8..key.len()].clone())}" } else { marked(source, key) }
+}
+
+/// The id as its own server has it, which is how it is shown.
+pub fn plain(id: str) -> str { last_of(id, MARK) }
+
+priv fn last_of(text: str, by: str) -> str {
+    let parts = text.split(by)
+    parts[parts.len() - 1].clone()
+}
+
+/// The workspace an id comes from; empty for this computer's own.
+pub fn source_of(id: str) -> str {
+    let parts = id.split(MARK)
+    if parts.len() < 2 { "" } else { last_of(parts[0], "/") }
+}
+
+/// A question to one server that names nothing of it.
+pub fn asked_of(source: str, path: str) -> str { if source.is_empty() { path.clone() } else { "${escaped(source)}$MARK_ESCAPED$path" } }
+
+/// What is before the last of `ends`, and what comes after it.
+priv fn cut(text: str, ends: str) -> (str, str) {
+    let at = text.len()
+    let bytes = std.bytes.of_str(text)
+    let stops = std.bytes.of_str(ends)
+    while at > 0 && !stops.contains(bytes[at - 1]) { at -= 1 }
+    (text[0..at].clone(), text[at..text.len()].clone())
+}
+
+/// The path without marks, and the workspace they named.
+pub fn routed(path: str) -> (str, str) {
+    let parts = path.split(MARK_ESCAPED)
+    let source = ""
+    let out = ""
+    for i in 0..parts.len() {
+        if i + 1 == parts.len() { out.push(parts[i]) } else {
+            let (before, name) = cut(parts[i], "/=&?")
+            out.push(before)
+            if source.is_empty() { source = name }
+        }
+    }
+    (out, source)
+}
+
+/// The same for a request's JSON.
+priv fn routed_body(body: str) -> (str, str) {
+    let parts = body.split(MARK_IN_JSON)
+    let source = ""
+    let out = ""
+    for i in 0..parts.len() {
+        if i + 1 == parts.len() { out.push(parts[i]) } else {
+            let (before, name) = cut(parts[i], "\"")
+            // What somebody typed can have this sign too.
+            if before.is_empty() || name.is_empty() || name != escaped(name) || !(source.is_empty() || source == name) {
+                out.push("${parts[i]}$MARK_IN_JSON")
+                continue
+            }
+            out.push(before)
+            source = name
+        }
+    }
+    (out, source)
+}
+
+/// The request as the server it is for has to get it, and that server.
+pub fn Request.routed(r: Request) -> (Request, str) {
+    let (path, source) = routed(r.path)
+    let (body, named) = routed_body(r.body)
+    (Request { method: r.method.clone(), path, body, data: r.data.clone() }, if source.is_empty() { named } else { source })
+}
+
+pub fn Request.source(r: Request) -> str {
+    let (_, source) = r.routed()
+    source
+}
+
+/// Where a server's API is, on this computer's server.
+pub fn api_of(source: str) -> str { if source.is_empty() { "/api" } else { "/remote/$source/api" } }
+
+// --- Whether they answer
+
+@derive(std.Json, Eq, Show)
+pub struct WhyNot { @std.Json(omit_empty) message: str }
+
+@derive(std.Json, Eq, Show)
+pub struct Answering { @std.Json(rename: "_tag") tag: str, @std.Json(omit_empty) reason: Option<WhyNot> }
+
+/// Whether one of them answers now, as this computer's server sees it.
+@derive(std.Json, Eq, Show)
+pub struct Availability {
+    source: str
+    status: Answering
+    /// Another one when the workspace lives somewhere else than before.
+    generation: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Availabilities {
+    /// This run of the server, and how many times it told.
+    instance: str
+    revision: u64
+    availability: Vec<Availability>
+}
+
+pub fn Availability.is_there(a: Availability) -> bool { a.status.tag == "available" }
+
+/// News of another server, as this computer's passes it on.
+@derive(std.Json, Eq, Show)
+pub struct PassedOn { source: str, event: str, @std.Json(omit_empty) data: str }
+
+/// Whose news it is, and what it says.
+pub fn News.opened(n: News) -> (str, News) {
+    if n.name != "source" { return ("", n.clone()) }
+    let Ok(it) = try std.json.decode<PassedOn>(n.data) else { return ("", News { name: "" }) }
+    (it.source.clone(), News { name: it.event.clone(), data: it.data.clone() })
+}
+
+/// The server a path is about.
+pub fn source_in(path: str) -> str {
+    let (_, source) = routed(path)
+    source
+}
+
+/// Whether the workspace lives elsewhere and that server does not answer. While it is looked for, that is not known.
+pub fn Server.is_lost(s: Server, w: Workspace) -> bool { s.why_lost(w.source()) is .Some(_) }
+
+/// Why this server does not answer, when it does not.
+pub fn Server.why_lost(s: Server, source: str) -> Option<str> {
+    for one in s.availability.availability {
+        if one.source == source && one.status.tag == "unavailable" { return .Some(if one.status.reason is .Some(it) { it.message.clone() } else { "it does not answer" }) }
+    }
+    .None
+}

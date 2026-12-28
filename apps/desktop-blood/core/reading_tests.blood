@@ -1,0 +1,55 @@
+namespace corvi_core
+
+priv fn ReadBlock.told(b: ReadBlock) -> str {
+    let kind = match b.kind {
+        .Heading { level, name } => "h$level#$name"
+        .Words => "p"
+        .Code { language, text } => "code($language)[${text.replace("\n", "|")}]"
+        .Rule => "rule"
+        .Table { rows, .. } => "table${rows.len()}x${rows[0].len()}"
+    }
+    let words = ""
+    for one in b.pieces {
+        let looks = "${if one.is_code { "c" } else { "" }}${if one.is_strong { "b" } else { "" }}${if one.is_leaning { "i" } else { "" }}${if one.is_struck { "s" } else { "" }}"
+        words.push(if looks.is_empty() && one.link.is_empty() { one.text.clone() } else { "<$looks${if one.link.is_empty() { "" } else { "→${one.link}" }}:${one.text}>" })
+        if one.breaks { words.push("/") }
+    }
+    let done = if b.done is .Some(is_done) { if is_done { "[x]" } else { "[ ]" } } else { "" }
+    "${b.line} d${b.depth}q${b.quotes} ${b.mark}$done${if b.is_tight { "~" } else { "" }} $kind $words".trim()
+}
+
+priv fn reads(text: str) -> str {
+    let all = ""
+    for one in read_blocks(text) { all.push("${one.told()}\n") }
+    all
+}
+
+test "a document is read as blocks, with what is bold, code or a link" {
+    std.test.assert_eq("words", reads("# The *plan*\n\nSome **bold** and `code`,\nsee [it](docs/a.md) or https://x.y/z.\n\n---\n\n## The plan\n"),
+        "0 d0q0  h1#the-plan The <i:plan>\n2 d0q0  p Some <b:bold> and <c:code>, see <→docs/a.md:it> or <→https://x.y/z:https://x.y/z>.\n5 d0q0  rule\n7 d0q0  h2#the-plan-1 The plan\n")
+}
+
+test "lists keep their marks, their depth and what is done" {
+    std.test.assert_eq("lists", reads("- one\n- two\n  1. deep\n  2. deeper\n- [x] done\n- [ ] to do\n\nAfter.\n\n3. three\n\n4. four\n"),
+        "0 d1q0 • p one\n1 d1q0 •~ p two\n2 d2q0 1.~ p deep\n3 d2q0 2.~ p deeper\n4 d1q0 •[x]~ p done\n5 d1q0 •[ ]~ p to do\n7 d0q0  p After.\n9 d1q0 3. p three\n11 d1q0 4. p four\n")
+}
+
+test "quotes, code, settings and HTML are shown as they are" {
+    std.test.assert_eq("rest", reads("---\nid: a\n---\n\n> said\n\n```ts\nlet a = 1;\n\nb();\n```\n\n<b>x</b>\n\n![a view](p.png)\n"),
+        "0 d0q0  code(yaml)[id: a] \n4 d0q1  p said\n6 d0q0  code(ts)[let a = 1;||b();] \n12 d0q0  p <b>x</b>\n14 d0q0  p <→p.png:a view>\n".replace("] \n", "]\n"))
+}
+
+test "a table has its names, its rows and its sides" {
+    let blocks = read_blocks("| Name | `n` |\n|:--|--:|\n| **a** | 1 |\n| b |\n")
+    let .Table { rows, sides } = blocks[0].kind else { std.test.fail_msg("no table"); return }
+    assert blocks.len() == 1 && rows.len() == 3 && sides[1] is .Right
+    assert said_by(rows[0][1].view_of()) == "n" && rows[0][1][0].is_code && rows[1][0][0].is_strong
+    assert said_by(rows[1][1].view_of()) == "1" && rows[2][1].is_empty()
+}
+
+test "a link leads to the web, a heading or a file" {
+    assert leads_to("https://a.b", "x") == .Web("https://a.b") && leads_to("//a.b", "x") == .Web("https://a.b")
+    assert leads_to("#The%20plan", "x") == .Heading("the plan")
+    assert leads_to("../b/c.md#top", "docs/a/d.md") == .File("docs/b/c.md") && leads_to("/r.md", "docs/a.md") == .File("r.md")
+    assert leads_to("../../../x", "docs/a.md") is .Nowhere && leads_to("javascript:alert(1)", "x") is .Nowhere && leads_to("", "a/b") is .Nowhere
+}

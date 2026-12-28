@@ -1,0 +1,350 @@
+/// Workflow templates and workflow steps as files: how their text reads, what their references name, and how an edited
+/// graph is written back. `packages/change-workflow/src/model.ts` and `discovery.ts` say how.
+namespace corvi_core
+
+/// A text that was read, and why it does not read.
+pub struct FlowRead { flow: Flow, reasons: Vec<str> }
+
+/// A field as text; a number or a yes or no reads as it is written.
+priv fn word(json: str, name: str) -> str {
+    let raw = json_at(json, [name.clone()]) ?? return ""
+    if raw == "null" || raw.starts_with("{") || raw.starts_with("[") { "" } else { (json_text(raw, []) ?? raw).trim() }
+}
+
+priv fn step_names(json: str, at: str, mut reasons: Vec<str>) -> Vec<str> {
+    let raw = json_at(json, ["outcomes"]) ?? "null"
+    if raw == "null" { return [] }
+    let out: Vec<str> = []
+    let is_list = raw.starts_with("[")
+    for (_, one) in json_members(raw) {
+        let name = (json_text(one, []) ?? "").trim()
+        if name.is_empty() { is_list = false } else if out.contains(name) { reasons.push("${at}outcomes: \"$name\" is listed twice") } else { out.push(name) }
+    }
+    if !is_list { reasons.push("${at}outcomes: a list of names") }
+    out
+}
+
+priv fn is_phase(name: str) -> bool {
+    for one in FLOW_PHASES { if one == name { return true } }
+    false
+}
+
+/// What a step says of itself, in a template or in a file of its own.
+priv fn step_fields(json: str, at: str, mut step: FlowStep, mut reasons: Vec<str>) {
+    step.kind = word(json, "kind")
+    if step.kind.is_empty() { step.kind = "agent" }
+    if step.kind != "agent" && step.kind != "user" { reasons.push("${at}kind: agent or user") }
+    let halt = word(json, "halt")
+    if !halt.is_empty() && halt != "true" && halt != "false" { reasons.push("${at}halt: true or false") }
+    step.halt = halt == "true"
+    step.phase = word(json, "phase")
+    if !step.phase.is_empty() && !is_phase(step.phase) { reasons.push("${at}phase: Ideation, Implementation, Verification, Blocked or none") }
+    step.outcomes = step_names(json, at, mut reasons)
+}
+
+priv const REFERENCED: [str; 6] = ["label", "kind", "halt", "phase", "outcomes", "instructions"]
+
+priv fn read_step(json: str, i: u64, mut reasons: Vec<str>) -> FlowStep {
+    let at = "steps[$i]."
+    let step = FlowStep {
+        id: word(json, "id"), step: word(json, "step"), workflow: word(json, "workflow"), block: word(json, "block"), label: "", kind: "agent", halt: false, phase: ""
+        outcomes: [], instructions: "", position: Position { x: 0.0, y: i.to_f64() * 140.0 }
+    }
+    if step.id.is_empty() { reasons.push("${at}id: required") }
+    else if !is_step_id(step.id) { reasons.push("${at}id: \"${step.id}\" is not a name Corvi can use (letters, digits, . _ -)") }
+    if json_at(json, ["position"]) is .Some(raw) && raw != "null" {
+        if (try std.json.decode<Position>(raw)) is .Ok(it) { step.position = it } else { reasons.push("${at}position: { x: <number>, y: <number> }") }
+    }
+    if !step.step.is_empty() && !step.workflow.is_empty() { reasons.push("steps[$i]: step or workflow, not both (a workflow step, or a whole workflow template)") }
+    if !step.step.is_empty() || !step.workflow.is_empty() {
+        // What it does is said by the file it points to.
+        let of = if step.workflow.is_empty() { "step (it comes from the workflow step \"${step.step}\")" } else { "workflow (it comes from the workflow template \"${step.workflow}\")" }
+        for name in REFERENCED { if (json_at(json, [name.clone()]) ?? "null") != "null" { reasons.push("$at$name: not allowed with $of") } }
+        step.label = if step.workflow.is_empty() { step.step.clone() } else { step.workflow.clone() }
+        return step
+    }
+    step.label = word(json, "label")
+    if step.label.is_empty() { step.label = step.id.clone() }
+    step.instructions = word(json, "instructions")
+    step_fields(json, at, mut step, mut reasons)
+    step
+}
+
+/// Read a workflow template. A step that points to a file comes back with only its id, what it points to and its place.
+pub fn flow_in(text: str, id: str) -> FlowRead {
+    let flow = Flow { label: id.clone(), start: "", steps: [], edges: [], current: "", status: "", active: true, history: [] }
+    let json = yaml_json(text) ?? return FlowRead { flow, reasons: ["this does not read as YAML"] }
+    if !json.starts_with("{") { return FlowRead { flow, reasons: ["a YAML mapping (label, instructions, questions, subagents, start, steps, edges)"] } }
+    let reasons: Vec<str> = []
+    if !word(json, "label").is_empty() { flow.label = word(json, "label") }
+    flow.instructions = word(json, "instructions")
+    flow.questions = word(json, "questions")
+    if flow.questions == "harness" { flow.questions = "" }
+    if !flow.questions.is_empty() && flow.questions != "corvi" { reasons.push("questions: corvi or harness") }
+    flow.subagents = word(json, "subagents")
+    if !flow.subagents.is_empty() && flow.subagents != "corvi" && flow.subagents != "harness" && flow.subagents != "none" { reasons.push("subagents: corvi, harness or none") }
+    for name in ["steps", "edges", "blocks"] {
+        let raw = json_at(json, [name.clone()]) ?? "null"
+        if raw != "null" && !raw.starts_with("[") { reasons.push("$name: a list") }
+    }
+    let steps = json_members(json_at(json, ["steps"]) ?? "[]")
+    for i in 0..steps.len() { flow.steps.push(read_step(steps[i].1, i, mut reasons)) }
+    let edges = json_members(json_at(json, ["edges"]) ?? "[]")
+    for i in 0..edges.len() {
+        let one = FlowEdge { from: word(edges[i].1, "from"), to: word(edges[i].1, "to"), outcome: word(edges[i].1, "outcome") }
+        if one.from.is_empty() { reasons.push("edges[$i].from: required") }
+        flow.edges.push(one)
+    }
+    let blocks = json_members(json_at(json, ["blocks"]) ?? "[]")
+    for i in 0..blocks.len() {
+        let raw = blocks[i].1.clone()
+        let one = FlowBlock { id: word(raw, "id"), workflow: word(raw, "workflow"), label: word(raw, "label"), instructions: word(raw, "instructions"), block: word(raw, "block") }
+        if one.id.is_empty() { reasons.push("blocks[$i].id: required") }
+        if one.workflow.is_empty() { reasons.push("blocks[$i].workflow: required") }
+        if one.label.is_empty() { one.label = one.id.clone() }
+        flow.blocks.push(one)
+    }
+    flow.start = word(json, "start")
+    if flow.start.is_empty() && flow.steps.len() > 0 { flow.start = flow.steps[0].id.clone() }
+    FlowRead { flow, reasons }
+}
+
+/// Read a workflow step file, and why it does not read.
+pub fn step_in(text: str) -> (FlowStep, Vec<str>) {
+    let step = FlowStep { id: "", label: "", kind: "agent", halt: false, phase: "", outcomes: [], instructions: body_of(text), position: Position { x: 0.0, y: 0.0 } }
+    let reasons: Vec<str> = []
+    let fields: Option<str> = if text.starts_with("---") { front_of(text) } else { .None }
+    let .Some(json) = fields else { return (step, ["the fields at the top are missing, or do not read"]) }
+    step.label = word(json, "label")
+    if step.label.is_empty() { reasons.push("label: required, a string") }
+    step_fields(json, "", mut step, mut reasons)
+    (step, reasons)
+}
+
+// --- What references name
+
+/// A workflow template or workflow step that a template can see.
+pub struct FlowFile {
+    key: str
+    path: str
+    /// "step" or "workflow".
+    kind: str
+    id: str
+    source: str
+    origin: str
+    label: str
+    text: str
+    is_on: bool
+}
+
+pub fn flow_files(files: [ConfigFile]) -> Vec<FlowFile> {
+    let out: Vec<FlowFile> = []
+    for one in files {
+        if one.kind != "step" && one.kind != "workflow" { continue }
+        let (source, origin) = key_parts(one.key)
+        out.push(FlowFile {
+            key: one.key.clone(), path: one.path.clone(), kind: one.kind.clone(), id: one.id.clone(), source, origin
+            label: one.label.clone(), text: one.text.clone() ?? "", is_on: one.enabled != .Some(false)
+        })
+    }
+    out
+}
+
+/// The one file of this kind that a reference in another names; none when it names none or several.
+pub fn flow_named(files: [FlowFile], from: u64, kind: str, reference: str) -> Option<u64> {
+    let p = Pointing.read(reference)
+    let of = (files[from].source.clone(), files[from].origin.clone())
+    let fits: Vec<(str, u64)> = []
+    for one in files { fits.push((one.source.clone(), if one.kind == kind { p.fits(one.id, one.source, one.origin, of) } else { 0 })) }
+    let found = p.choose(fits)
+    if found.len() == 1 { .Some(found[0]) } else { .None }
+}
+
+/// The shortest reference in a file that names another.
+pub fn flow_reference(files: [FlowFile], from: u64, to: u64) -> str {
+    let name = last_name(files[to].id)
+    if flow_named(files, from, files[to].kind, name) == .Some(to) { name } else { files[to].id.clone() }
+}
+
+/// A step whose reference has no content here, and why.
+@derive(Eq, Show)
+pub struct Gap { step: str, why: str, reason: str }
+
+/// A template with what its references name filled in.
+pub struct Filled { flow: Flow, insides: Insides, gaps: Vec<Gap> }
+
+pub fn flow_filled(files: [FlowFile], at: u64, move flow: Flow, path: [u64]) -> Filled {
+    let insides = Insides { all: [] }
+    let gaps: Vec<Gap> = []
+    for i in 0..flow.steps.len() {
+        let step = flow.steps[i].clone()
+        if !step.workflow.is_empty() {
+            let (inner, why) = flow_inside(files, at, step.workflow, path)
+            if why.is_empty() {
+                flow.steps[i].label = inner.label.clone()
+                insides.all.push((step.workflow.clone(), inner))
+                continue
+            }
+            let is_there = why[0] != MISSING
+            let because = std.text.join(why, "; ")
+            gaps.push(Gap {
+                step: step.id.clone(), reason: "steps[$i].workflow: the workflow template \"${step.workflow}\" ${if is_there { "cannot be used: $because" } else { "is missing" }}"
+                why: if is_there { "The workflow template “${step.workflow}” cannot be used here: $because. Until that is fixed no change can use this template." }
+                    else { "No workflow template “${step.workflow}” here, or several: name one by its path, create it, or delete this block. Until then no change can use this template." }
+            })
+            continue
+        }
+        if step.step.is_empty() { continue }
+        let found: Option<FlowStep> = .None
+        if flow_named(files, at, "step", step.step) is .Some(to) {
+            let (one, wrong) = step_in(files[to].text)
+            if wrong.is_empty() { found = .Some(one) }
+        }
+        let .Some(one) = found else {
+            gaps.push(Gap {
+                step: step.id.clone(), reason: "steps[$i].step: no workflow step \"${step.step}\""
+                why: "No workflow step “${step.step}” here, or several: name one by its path, create it, or delete this step. Until then no change can use this template."
+            })
+            continue
+        }
+        flow.steps[i].label = one.label.clone()
+        flow.steps[i].kind = one.kind.clone()
+        flow.steps[i].halt = one.halt
+        flow.steps[i].phase = one.phase.clone()
+        flow.steps[i].outcomes = one.outcomes.clone()
+        flow.steps[i].instructions = one.instructions.clone()
+    }
+    Filled { flow, insides, gaps }
+}
+
+priv const MISSING: str = "missing"
+
+/// The template a block names, with all it points to written out, or why it cannot be used.
+pub fn flow_inside(files: [FlowFile], from: u64, reference: str, path: [u64]) -> (Flow, Vec<str>) {
+    let none = Flow { label: "", start: "", steps: [], edges: [], current: "", status: "", active: true, history: [] }
+    let .Some(at) = flow_named(files, from, "workflow", reference) else { return (none, [MISSING]) }
+    let round: Vec<str> = []
+    for one in path { if one == at || round.len() > 0 { round.push(files[one].id.clone()) } }
+    if round.len() > 0 { return (none, ["it contains itself (${std.text.join(round, " → ")} → ${files[at].id})"]) }
+    let read = flow_in(files[at].text, files[at].id)
+    if read.reasons.len() > 0 { return (none, read.reasons.clone()) }
+    let further: Vec<u64> = []
+    for one in path { further.push(one) }
+    further.push(at)
+    let filled = flow_filled(files, at, read.flow.clone(), further)
+    if filled.gaps.len() > 0 {
+        let reasons: Vec<str> = []
+        for one in filled.gaps { reasons.push(one.reason.clone()) }
+        return (none, reasons)
+    }
+    let wrong = filled.flow.check().errors
+    if wrong.len() > 0 { return (none, wrong) }
+    let (whole, misfits) = filled.flow.expand(filled.insides, "")
+    let problems = if misfits.is_empty() { whole.check().errors } else { misfits }
+    (whole, problems)
+}
+
+// --- Writing
+
+priv fn round_json(n: f64) -> str { "${n.round().to_i64()}" }
+
+priv fn put_text(mut to: Vec<(str, str)>, name: str, value: str) { if !value.is_empty() { to.push((name.clone(), std.json.encode(value))) } }
+
+priv fn texts_json(all: [str]) -> str {
+    let out: Vec<str> = []
+    for one in all { out.push(std.json.encode(one)) }
+    json_list(out)
+}
+
+/// The fields of a workflow in the order a person reads them. In a template a step that points to a file says only that.
+priv fn Flow.fields(f: Flow, is_template: bool) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    if !is_template { put_text(mut out, "template", f.template) }
+    out.push(("label", std.json.encode(f.label)))
+    put_text(mut out, "instructions", f.instructions)
+    put_text(mut out, "questions", f.questions)
+    put_text(mut out, "subagents", f.subagents)
+    out.push(("start", std.json.encode(f.start)))
+    let steps: Vec<str> = []
+    for one in f.steps {
+        let own: Vec<(str, str)> = [("id", std.json.encode(one.id))]
+        let points = is_template && (!one.step.is_empty() || !one.workflow.is_empty())
+        if one.workflow.is_empty() { put_text(mut own, "step", one.step) } else { put_text(mut own, "workflow", one.workflow) }
+        put_text(mut own, "block", one.block)
+        if !points {
+            own.push(("label", std.json.encode(one.label)))
+            own.push(("kind", std.json.encode(one.kind)))
+            if one.halt { own.push(("halt", "true")) }
+            put_text(mut own, "phase", one.phase)
+            if one.outcomes.len() > 0 { own.push(("outcomes", texts_json(one.outcomes))) }
+        }
+        own.push(("position", json_object([("x", round_json(one.position.x)), ("y", round_json(one.position.y))])))
+        if !points { put_text(mut own, "instructions", one.instructions) }
+        steps.push(json_object(own))
+    }
+    out.push(("steps", json_list(steps)))
+    let edges: Vec<str> = []
+    for one in f.edges {
+        let own: Vec<(str, str)> = [("from", std.json.encode(one.from))]
+        put_text(mut own, "to", one.to)
+        put_text(mut own, "outcome", one.outcome)
+        edges.push(json_object(own))
+    }
+    out.push(("edges", json_list(edges)))
+    // Only the blocks that still hold a step.
+    let used: Vec<u64> = []
+    for step in f.steps { for at in f.blocks_around(step.id) { if !used.contains(at) { used.push(at) } } }
+    let blocks: Vec<str> = []
+    for i in 0..f.blocks.len() {
+        if !used.contains(i) { continue }
+        let own: Vec<(str, str)> = [("id", std.json.encode(f.blocks[i].id)), ("workflow", std.json.encode(f.blocks[i].workflow))]
+        put_text(mut own, "block", f.blocks[i].block)
+        own.push(("label", std.json.encode(f.blocks[i].label)))
+        put_text(mut own, "instructions", f.blocks[i].instructions)
+        blocks.push(json_object(own))
+    }
+    if blocks.len() > 0 { out.push(("blocks", json_list(blocks))) }
+    out
+}
+
+/// A change's workflow as it is sent: the server writes the file. JSON is YAML too.
+pub fn Flow.written(f: Flow) -> str {
+    let out = f.fields(false)
+    out.push(("current", std.json.encode(f.current)))
+    out.push(("status", std.json.encode(f.status)))
+    if !f.active { out.push(("active", "false")) }
+    json_object(out)
+}
+
+/// A new template's text.
+pub fn Flow.template_text(f: Flow) -> str {
+    let out = ""
+    for (name, raw) in f.fields(true) { out.push("$name:${yaml_block(raw, 0)}\n") }
+    out
+}
+
+/// A template's text with this graph in it: what did not change stays as it was written, and so do the remarks around it.
+pub fn Flow.put_in(f: Flow, text: str, id: str) -> str {
+    let was = flow_in(text, id).flow.fields(true)
+    let now = f.fields(true)
+    let out = text.clone()
+    for name in ["label", "instructions", "questions", "subagents", "start", "steps", "edges", "blocks"] {
+        let old: Option<str> = .None
+        for (one, raw) in was { if one == name { old = .Some(raw.clone()) } }
+        let new: Option<str> = .None
+        for (one, raw) in now { if one == name { new = .Some(raw.clone()) } }
+        if old == new { continue }
+        out = yaml_put(out, name, new, false) ?? return f.template_text()
+    }
+    out
+}
+
+/// A workflow step file's text.
+pub fn FlowStep.file_text(s: FlowStep) -> str {
+    let out = "---\nlabel:${yaml_block(std.json.encode(s.label), 0)}\nkind: ${s.kind}\n"
+    if s.halt { out.push("halt: true\n") }
+    if !s.phase.is_empty() { out.push("phase: ${s.phase}\n") }
+    if s.outcomes.len() > 0 { out.push("outcomes:${yaml_block(texts_json(s.outcomes), 0)}\n") }
+    let body = s.instructions.trim()
+    "$out---\n${if body.is_empty() { "" } else { "$body\n" }}"
+}

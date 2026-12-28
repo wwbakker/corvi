@@ -1,8 +1,8 @@
-/// The rules of the mockup, without drawing or I/O: what is on screen, and what a click or a key does to it.
+/// The rules of the window, without drawing or I/O: what is on screen, and what a click or a key does to it.
 namespace corvi_desktop
 
-@derive(Copy, Eq, Show) pub enum ChangeView { Plan, Workflow, Dashboard, Files }
-@derive(Copy, Eq, Show) pub enum ProjectView { Overview, Files, Orchestrator }
+@derive(Copy, Eq, Show) pub enum ChangeView { Plan, Workflow, Dashboard, Files, Transcripts }
+@derive(Copy, Eq, Show) pub enum ProjectView { Overview, Files, Schedules, Orchestrator }
 
 /// Everything the column and the tabs lead to. A change and a project are their place in the model's lists.
 @derive(Copy, Eq, Show)
@@ -23,7 +23,7 @@ pub enum Screen {
 
 @derive(Copy, Eq, Show) pub enum Look { Dusk, Ultramarine, Raven, Spaces, Classic }
 
-@derive(Copy, Eq, Show) pub enum Dialog { NewProject, NewFeedback, NewTerminal, Deploy, Power }
+@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ArchiveProject, ChangeProject, ChangeProfiles, Schedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, RenameWebTab, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, RenameChange, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
 
 /// How a change's page is divided over its terminals and the open view.
 @derive(Copy, Eq, Show) pub enum Split { Both, TerminalOnly, ViewOnly }
@@ -39,6 +39,7 @@ pub enum Choice {
     EventChange
     FeedbackKind
     FeedbackSource
+    FeedbackTag
     IdeaWorkspace
     IdeaProject
     IdeaHarness
@@ -48,13 +49,27 @@ pub enum Choice {
     EntryChange
     TerminalKind
     TerminalPlace
+    TerminalSession
+    FlowTemplate
     OrchestratorHarness
-    DefaultHarness
-    DefaultSubagents
-    NotifyFor
+    ProjectWorkspace
+    ChangeProject
+    ScheduleRepeat
+    ScheduleWeekday
+    ScheduleAgent
+    ShellProfile
+    SubagentProfile
+    PipelineBranch
+    /// The folder of Corvi the app is installed from.
+    Worktree
+    /// The select of Settings that `Preferences.open` names.
+    Setting
+    /// The select of a form that `Config.open` names, and the kind of a new configuration file.
+    ConfigField
+    NewKind
 }
 
-const CHOICES: u64 = 21
+const CHOICES: u64 = 33
 
 fn Choice.slot(c: Choice) -> u64 {
     match c {
@@ -62,38 +77,67 @@ fn Choice.slot(c: Choice) -> u64 {
         .EventSource => 4, .EventChange => 5, .FeedbackKind => 6, .FeedbackSource => 7
         .IdeaWorkspace => 8, .IdeaProject => 9, .IdeaHarness => 10, .IdeaSubagents => 11, .IdeaWorkflow => 12
         .EntryKind => 13, .EntryChange => 14, .TerminalKind => 15, .TerminalPlace => 16
-        .OrchestratorHarness => 17, .NotifyFor => 18, .DefaultHarness => 19, .DefaultSubagents => 20
+        .OrchestratorHarness => 17, .PipelineBranch => 18, .Worktree => 19, .Setting => 20, .TerminalSession => 21, .FlowTemplate => 22
+        .ProjectWorkspace => 23, .ChangeProject => 24, .ScheduleRepeat => 25, .ScheduleWeekday => 26, .ScheduleAgent => 27, .ShellProfile => 28, .SubagentProfile => 29, .ConfigField => 30, .NewKind => 31, .FeedbackTag => 32
     }
 }
 
 /// Every text field. `Field.slot` is its place in `Model.texts`.
 @derive(Copy, Eq, Show)
 pub enum Field {
-    IdeaPlan
     IdeaTitle
     IdeaId
     IdeaBranch
     ProjectTitle
     EntryTitle
-    EntryDetails
     EntryTags
     TerminalName
     FeedbackSearch
     SettingsFilter
-    ConfigurationFilter
     ChangeFilter
     ProjectFilter
-    CommitMessage
+    MergeSearch
+    ChangeName
+    RepositoryPath
+    FileName
+    FileFilter
+    FileQuery
+    ShelfName
+    ScheduleTitle
+    ScheduleTime
+    ScheduleDay
+    ScheduleCron
+    ScheduleZone
+    OrchestratorActive
+    OrchestratorOpen
+    OrchestratorCooldown
+    PipelineBranch
+    PairingCode
+    DeviceName
+    ReasonFilter
+    /// What a workflow or a step of it is saved as.
+    FlowId
+    IssueFilter
+    IssueTitle
+    MonoFont
+    /// The address of a web page that is kept with a change.
+    WebAddress
+    FindText
+    ReplaceText
 }
 
-const FIELDS: u64 = 15
+const FIELDS: u64 = 37
 
 fn Field.slot(f: Field) -> u64 {
     match f {
-        .IdeaPlan => 0, .IdeaTitle => 1, .IdeaId => 2, .IdeaBranch => 3
-        .ProjectTitle => 4, .EntryTitle => 5, .EntryDetails => 6, .EntryTags => 7, .TerminalName => 8
-        .FeedbackSearch => 9, .SettingsFilter => 10, .ConfigurationFilter => 11, .ChangeFilter => 12, .ProjectFilter => 13
-        .CommitMessage => 14
+        .IdeaTitle => 0, .TerminalName => 1, .IdeaId => 2, .IdeaBranch => 3
+        .ProjectTitle => 4, .EntryTitle => 5, .MonoFont => 6, .EntryTags => 7, .ShelfName => 8
+        .FeedbackSearch => 9, .SettingsFilter => 10, .DeviceName => 11, .ChangeFilter => 12, .ProjectFilter => 13
+        .MergeSearch => 14, .ChangeName => 15, .RepositoryPath => 16
+        .FileName => 17, .FileFilter => 18, .FileQuery => 19
+        .ScheduleTitle => 20, .ScheduleTime => 21, .ScheduleDay => 22, .ScheduleCron => 23, .ScheduleZone => 24
+        .OrchestratorActive => 25, .OrchestratorOpen => 26, .OrchestratorCooldown => 27, .PipelineBranch => 28, .PairingCode => 29, .ReasonFilter => 30, .FlowId => 31
+        .IssueFilter => 32, .IssueTitle => 33, .WebAddress => 34, .FindText => 35, .ReplaceText => 36
     }
 }
 
@@ -102,36 +146,41 @@ fn Field.slot(f: Field) -> u64 {
 pub enum Flag {
     /// Read the plan as a page, rather than as its text.
     PlanAsPage
-    /// A change's Files tab shows its folder, rather than what Git says changed.
-    FolderTree
     PickupOnly
     WorkflowOn
-    BuiltinFolder
-    WorkspaceFolder
-    LeftoverContents
+    /// A configuration file is shown as a form, and without what its fields are for beside it.
+    AsForm
+    HideDocs
+    /// What the fields are for is beside a principle or a decision, in the place of the tree of reasons.
+    FieldsBeside
+    /// Leave the installed extensions as they are when the app is installed from a folder.
+    LeaveExtensions
     PullRequest
-    ShutdownArmed
-    OrchestratorRuns
-    NotifyDone
-    NotifyQuestions
-    Tray
-    RemoteOn
-    WorktreeSetup
+    /// A schedule waits while the workspace has as many changes working as it may.
+    ScheduleWaits
+    StartAgent
+    /// The same for a change that is made of feedback.
+    ConvertAgent
+    /// The list beside a file is put away.
+    HideList
+    /// A file and the built-in it hides are next to each other, rather than one text.
+    CompareBeside
 }
 
-const FLAGS: u64 = 15
+const FLAGS: u64 = 13
 
 fn Flag.slot(f: Flag) -> u64 {
     match f {
-        .PlanAsPage => 0, .FolderTree => 1, .PickupOnly => 2, .WorkflowOn => 3, .BuiltinFolder => 4
-        .WorkspaceFolder => 5, .LeftoverContents => 6, .PullRequest => 7, .ShutdownArmed => 8
-        .OrchestratorRuns => 9, .NotifyDone => 10, .NotifyQuestions => 11, .Tray => 12, .RemoteOn => 13
-        .WorktreeSetup => 14
+        .PlanAsPage => 0, .HideList => 1, .PickupOnly => 2, .WorkflowOn => 3, .AsForm => 4
+        .HideDocs => 5, .CompareBeside => 12, .LeaveExtensions => 6, .PullRequest => 7, .StartAgent => 8
+        .ScheduleWaits => 9, .FieldsBeside => 10, .ConvertAgent => 11
     }
 }
 
 @derive(Eq, Show)
 pub enum Msg {
+    /// Look at once whether this workspace answers.
+    LookFor(str)
     Go(Screen)
     Back
     Forward
@@ -149,29 +198,87 @@ pub enum Msg {
     Terminal(u64)
     CloseTerminal(u64)
     StartTerminal
+    /// Close the terminal the dialog asks about, with what runs in it.
+    EndTerminal
+    /// Open the menu of the tab at this place, or close it.
+    TabMenu(Option<u64>)
+    AskName(u64)
+    RenameTerminal
+    /// Put the tab at a place of the open change's row in another place.
+    /// By their places in the row, web pages included.
+    MoveTab { from: u64, to: u64 }
+    Web(WebDeed)
+    Drawer(bool)
+    Read(ReadDeed)
+    Asked(AskedDeed)
+    Opening(OpeningDeed)
+    /// Show a terminal here that another window of Corvi shows.
+    TakeBack
     CreateIdea
     /// Leave the new idea, and what was written for it.
     DiscardIdea
     /// Start an idea that belongs to this project.
     NewIdeaIn(u64)
     CreateProject
+    Project(ProjectDeed)
+    Talks(TalkDeed)
+    Machine(MachineDeed)
+    Azure(AzureDeed)
+    Setting(SettingDeed)
     AddFeedback
-    FeedbackState(EntryState)
+    /// Show the entries in this state; none is all of them.
+    FeedbackState(Option<EntryState>)
+    Triage(TriageDeed)
+    /// Open a feedback entry, or close it with an empty id.
+    OpenEntry(str)
+    MarkEntry(str)
+    CommentEntry
+    DeleteEntry
+    ConvertEntry
+    MoreEvents
+    /// Something done to the workflow that is drawn.
+    Bench(BenchDeed)
+    Operate(corvi_core.FlowOperation)
+    AttachFlow
+    RenameChange
+    /// Say yes to a reason, or take it back.
+    Agree(u64)
+    EndAnyway
+    CompleteAgain
+    Reopen
+    /// Take a repository with the picks, or drop it; and the path that was typed.
+    ToggleRepository(str)
+    Branching(BranchDeed)
+    Issue(IssueDeed)
+    TakeRepository
+    PlaceRepository { at: u64, place: u64 }
+    AskRepositories
+    SaveRepositories
+    /// Fold a row of a card, open its menu, and do what it offers.
+    Fold(str)
+    RowMenu(str)
+    ActOnCard(CardDeed)
+    OpenUrl(str)
+    /// Show what an event is about: its terminal, or else its change.
+    OpenEvent(u64)
+    /// By the server's name of the window.
+    OpenTerminal(str)
     /// Answer question `question` with an option of its own, or with the text under it.
     Choose { question: u64, option: u64 }
     /// The answer to a question in the user's own words.
     Answer { question: u64, text: str }
     Note { change: u64, text: str }
     SendAnswers
-    OpenFile(u64)
-    /// Show what changed in this file of `CHANGED`.
-    OpenChanged(u64)
-    /// The terminal's text size, in points, one up or down.
-    TerminalText { bigger: bool }
-    /// Enter in an idea's plan: the line is done, and the next one starts.
-    NextLine
-    /// Go back to a line of the plan that was done.
-    EditLine(u64)
+    Habit(HabitDeed)
+    Pointed(PointedDeed)
+    Files(FileDeed)
+    Config(ConfigDeed)
+    Reason(ReasonDeed)
+    /// Something typed or pointed at a text that is edited.
+    Hunt(HuntDeed)
+    Pad { name: str, input: PadInput, room: Room }
+    /// It changed on disk while you typed: which of the two stays.
+    SettlePaper { name: str, is_mine: bool }
     /// What a button that would do work says instead.
     Tell(str)
     CloseNotice
@@ -179,7 +286,8 @@ pub enum Msg {
     Press(ui.terminal.PaneInput)
     /// The wheel, with what is left of a line it did not finish.
     Scroll { input: ui.terminal.PaneInput, left: f32 }
-    /// The host has something to say.
+    /// The server has something to say.
+    Leader(LeaderDeed)
     Listen
     /// The terminal in front asked to be woken.
     Wake
@@ -200,46 +308,127 @@ pub struct Model {
     texts: Vec<str> = []
     flags: Vec<bool> = []
     changes: Vec<Change> = []
+    workspaces: Vec<str> = []
+    /// By the ids of the window, as every id here: one of another server is marked with it.
+    workspace_ids: Vec<str> = []
+    /// The workspaces that live on another computer, and whose answer is being taken in; empty for this one's.
+    sources: Vec<Source> = []
+    hearing: str = ""
+    /// The highest number a terminal got.
+    last_serial: u64 = 0
     projects: Vec<Project> = []
     terminals: Vec<Terminal> = []
     /// The terminal in front, by its place in `terminals`.
     terminal: u64 = 0
     questions: Vec<Question> = []
-    entries: Vec<Entry> = []
+    triage: Triage = Triage {}
     entry_state: Option<EntryState> = Option.None
-    /// The configuration file that is open, by its place in `CONFIGURATION`.
-    file: Option<u64> = Option.None
-    /// The file whose patch the Files view shows, by its place in `CHANGED`.
-    changed_file: u64 = 0
+    side_w: f32 = LIST_W
+    /// The room beside that list, for a picture to fit in.
+    shown_room: Room = Room {}
     terminal_pt: u64 = 13
-    /// The lines of a new idea's plan that are done. The one being typed is the text of `Field.IdeaPlan`, and goes
-    /// before the line at `plan_line`: Blood's editor of many lines needs more of the window than a mockup has.
-    plan: Vec<str> = []
-    plan_line: u64 = 0
-    /// How a terminal starts, when they run at all; the rest is in `terminal.blood`.
-    start: Start = Start {}
+    /// The texts that are open to be edited.
+    papers: Vec<Paper> = []
+    cabinet: Cabinet = Cabinet {}
+    config: Config = Config {}
+    /// The text that asked for what is on the clipboard.
+    pastes_into: str = ""
+    /// The changes and terminals are those of a Corvi server, rather than made up.
+    is_real: bool = false
+    /// The server's terminal windows, by whose they are.
+    windows: Map<str, Vec<corvi_core.Window>> = Map.new()
+    office: Office = Office {}
+    talks: Talks = Talks {}
+    machine: Machine = Machine {}
+    azure: Azure = Azure {}
+    prefs: Preferences = Preferences {}
+    walk: Walk = Walk {}
+    wishes: Vec<Wish> = []
+    plans: Vec<Plan> = []
+    shelf: Shelf = Shelf {}
+    events: Vec<Event> = []
+    /// The feedback entry that is open, by its id.
+    entry: str = ""
+    bench: Bench = Bench {}
+    /// Workflows of changes with edits on their way to the server.
+    flow_drafts: Vec<FlowDraft> = []
+    /// The change to go to once the server lists it.
+    awaited: str = ""
+    /// Changes that are being completed or cancelled now.
+    at_work: Vec<str> = []
+    asking: Asking = Asking {}
+    /// The repositories picked for the new idea, in the dialog of a change, for the open feedback entry, and for a new one.
+    repos: Vec<Vec<corvi_core.CheckoutSpec>> = [[], [], [], []]
+    /// Which menu of one of them is open.
+    branch_menu: str = ""
+    /// The issues the new idea is about, one of a tracker; and the dialog they are picked in.
+    idea_issues: Vec<Linked> = []
+    tracking: Tracking = Tracking {}
+    is_making: bool = false
+    /// What a card's row does, while a dialog asks whether to.
+    card_deed: Option<CardDeed> = Option.None
+    /// The rows of cards that are folded otherwise than they start, and the one whose menu is open.
+    folds: Vec<str> = []
+    row_menu: str = ""
+    /// The change whose note was typed, and when it is kept.
+    note_of: str = ""
+    note_due: Option<u64> = Option.None
+    hunt: Hunt = Hunt {}
+    /// When what is read again by the clock was last, by its news.
+    beats: Map<str, u64> = Map.new()
+    /// Addresses to open in the browser.
+    opens: Vec<str> = []
+    /// The window a dialog asks about.
+    ending: str = ""
+    /// The tab whose menu is open.
+    tab_menu: Option<u64> = Option.None
+    /// The web page whose tab has its menu open, and the one that gets another name.
+    web_menu: str = ""
+    web_named: str = ""
+    /// In a narrow window: whether the column is there.
+    drawer: bool = false
+    reading: Reading = Reading {}
+    asked: AskedPage = AskedPage {}
+    opening: Opening = Opening {}
+    profiles: corvi_core.Profiles = corvi_core.Profiles {}
+    sessions: Vec<corvi_core.AgentSession> = []
+    leader: Leader = Leader {}
+    habits: Habitual = Habitual {}
+    /// What was clicked with the right button, while its menu is open.
+    pointed: Option<Pointed> = Option.None
+    reach: corvi_core.Reach = corvi_core.Reach.Looking
+    /// Font files for bold, italic, and both. Without all three a terminal has one face, as Blood has by itself.
+    faces: Vec<str> = []
     consoles: Vec<Console> = []
     cell: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
     now_ns: u64 = 0
-    /// What the window's loop has to do: ask the host, fill the clipboard, and read it.
+    /// What the window's loop has to do: ask the server, fill the clipboard, and read it.
     asks: Vec<Ask> = []
     /// Terminals whose tab is gone, for the loop to let go of their pictures.
     gone: Vec<Console> = []
     copied: Option<str> = Option.None
     wants_paste: bool = false
+    /// There is no text on the clipboard, but there may be a picture. Or there is, and `unsure` is it.
+    wants_picture: bool = false
+    /// Text that is pasted unless files were copied: it is then only what the file manager says of them.
+    unsure: str = ""
 }
 
 /// The app as it opens, over the sample data.
 pub fn Model.opened() -> Model {
     let m = Model {
-        changes: sample_changes(), projects: sample_projects(), terminals: sample_terminals()
-        questions: sample_questions(), entries: sample_entries(), entry_state: .Some(.Open)
+        workspaces: ["Default workspace", "Open source"], changes: sample_changes(), projects: sample_projects(), terminals: sample_terminals()
+        office: sample_office(), machine: sample_machine(), azure: sample_azure(), prefs: sample_preferences(), questions: sample_questions(), events: sample_events(), entry_state: .Some(.Open)
     }
     for i in 0..m.terminals.len() { m.terminals[i].serial = i + 1 }
+    m.last_serial = m.terminals.len()
+    m.shelf.entries = sample_entries()
+    m.shelf.web_tabs.insert(m.changes[2].id.clone(), [corvi_core.BrowserTab { id: "b1", url: "http://localhost:5173/", page_title: "Corvi" }])
+    m.shelf.now = std.time.parse_rfc3339(SAMPLE_NOW) ?? m.shelf.now
     for _ in 0..CHOICES { m.picks.push(0) }
     for _ in 0..FIELDS { m.texts.push("") }
     for _ in 0..FLAGS { m.flags.push(false) }
-    for flag in [Flag.WorkflowOn, .WorkspaceFolder, .PullRequest, .NotifyDone, .NotifyQuestions, .WorktreeSetup] {
+    for flag in [Flag.WorkflowOn, .PullRequest] {
         m.flags[flag.slot()] = true
     }
     m
@@ -254,16 +443,31 @@ pub fn Model.open_change(m: Model) -> Option<u64> {
     if m.screen is .Change { at, .. } && at < m.changes.len() { .Some(at) } else { .None }
 }
 
-/// The terminals of the change at `at`, by their places in `terminals`.
-pub fn Model.terminals_of(m: Model, at: u64) -> Vec<u64> {
+pub fn Model.open_project(m: Model) -> Option<u64> {
+    if m.screen is .Project { at, .. } && at < m.projects.len() { .Some(at) } else { .None }
+}
+
+/// Whose terminals are on screen.
+pub fn Model.open_owner(m: Model) -> Option<Owner> {
+    if m.open_change() is .Some(at) { return .Some(.Change(at)) }
+    if m.open_project() is .Some(at) { .Some(.Project(at)) } else { .None }
+}
+
+fn Model.title_of(m: Model, owner: Owner) -> str { match owner { .Change(at) => m.changes[at].title.clone(), .Project(at) => m.projects[at].title.clone() } }
+
+/// What the step a change is at is called.
+fn Model.step_name(m: Model, at: u64) -> str { if m.is_real { m.changes[at].step_name.clone() } else { STEPS[m.changes[at].step].name } }
+
+/// The terminals of a change or a project, by their places in `terminals`.
+pub fn Model.terminals_of(m: Model, owner: Owner) -> Vec<u64> {
     let found: Vec<u64> = []
-    for i in 0..m.terminals.len() { if m.terminals[i].change == at { found.push(i) } }
+    for i in 0..m.terminals.len() { if m.terminals[i].owner == owner { found.push(i) } }
     found
 }
 
 pub fn Model.open_questions(m: Model) -> u64 {
     let open: u64 = 0
-    for q in m.questions { if !q.sent { open += 1 } }
+    for q in m.questions { if !q.sent && !q.withdrawn && m.shows_workspace(m.changes[q.change].workspace) { open += 1 } }
     open
 }
 
@@ -273,28 +477,21 @@ pub fn Model.shows_workspace(m: Model, workspace: u64) -> bool {
     picked == 0 || picked == workspace + 1
 }
 
-/// Whether an entry passes the search, the state and the selects above the list.
-pub fn Model.shows_entry(m: Model, e: Entry) -> bool {
-    if m.entry_state is .Some(state) && e.state != state { return false }
-    if m.has(.PickupOnly) && !e.pickup { return false }
-    let kind = m.picked(.FeedbackKind)
-    if kind != 0 && e.kind != FEEDBACK_KINDS[kind] { return false }
-    let source = m.picked(.FeedbackSource)
-    if source != 0 && e.source != FEEDBACK_SOURCES[source] { return false }
-    let search = m.text(.FeedbackSearch).trim().lower()
-    search.is_empty() || e.title.lower().contains(search)
-}
-
 /// Whether an event passes the selects above the list.
 pub fn Model.shows_event(m: Model, e: Event) -> bool {
     let source = m.picked(.EventSource)
+    // The server was asked for what passes.
+    if m.is_real { return true }
     if source != 0 && e.source != EVENT_SOURCES[source] { return false }
     let change = m.picked(.EventChange)
     change == 0 || (change - 1 < m.changes.len() && e.change == m.changes[change - 1].id)
 }
 
+/// Whether this is a view of files, which takes the whole page.
+priv fn Screen.is_files(s: Screen) -> bool { s is .Change { view: .Files, .. } | .Project { view: .Files, .. } }
+
 /// Leave the open menu and dialog, and go somewhere.
-priv fn Model.go(mut m: Model, to: Screen) {
+fn Model.go(mut m: Model, to: Screen) {
     m.settle()
     if to == m.screen { return }
     m.past.push(m.screen)
@@ -303,26 +500,54 @@ priv fn Model.go(mut m: Model, to: Screen) {
 }
 
 priv fn Model.arrive(mut m: Model, to: Screen) {
-    let from = m.open_change()
+    let from = m.open_owner()
+    let was_files = m.screen.is_files()
+    let was_settings = m.screen is .Settings { .. }
     m.screen = to
-    // Another change brings its own first terminal to the front.
-    if m.open_change() is .Some(at) && from != .Some(at) {
-        let own = m.terminals_of(at)
-        if own.len() > 0 { m.terminal = own[0] }
-        m.split = .Both
-        m.write(.CommitMessage, "")
+    m.keep_view()
+    // What is on this page is only of use when it is of now.
+    if to is .AzureDevops { m.azure_deed(.Refresh) }
+    if to is .Settings { .. } && !was_settings { m.arrive_settings() }
+    if to is .NewIdea { m.lay_out("idea", "markdown", "") }
+    if to is .Questions { m.settle_card() }
+    // A made-up plan is there at once; one of the server is read.
+    if !m.is_real && m.open_change() is .Some(at) {
+        m.lay_out(plan_name(m.changes[at].id), "markdown", m.changes[at].plan.clone())
+        m.sample_files(at)
     }
+    if !m.is_real && to is .Configuration { m.sample_configuration() }
+    if !m.is_real && to is .Change { view: .Workflow, .. } { m.shelf.tools = sample_tools() }
+    if !m.is_real && m.open_project() is .Some(at) {
+        m.lay_out(about_name(m.projects[at]), "markdown", project_file(m.projects[at]))
+        let _ = m.have_project_tree(at)
+    }
+    // Another change or project brings its own first terminal to the front.
+    if m.open_owner() is .Some(owner) && from != .Some(owner) {
+        let own = m.terminals_of(owner)
+        if own.len() > 0 { m.terminal = own[0] }
+        for one in own { if m.terminals[one].active { m.terminal = one } }
+        m.split = .Both
+    }
+    // Files takes the whole page, and the terminals come back after it.
+    if to.is_files() { m.split = .ViewOnly } else if was_files { m.split = .Both }
     // Another view of the same change shows itself, also when only the terminal was on screen.
     if m.split is .TerminalOnly { m.split = .Both }
 }
 
-priv fn Model.settle(mut m: Model) {
+fn Model.settle(mut m: Model) {
+    m.pointed = .None
+    m.tab_menu = .None
+    m.web_menu = ""
+    m.drawer = false
+    m.row_menu = ""
     m.menu = .None
     m.dialog = .None
     m.notice = ""
+    m.branch_menu = ""
+    if m.is_looking() { m.walk.destination = .None }
 }
 
-priv fn Model.write(mut m: Model, f: Field, move text: str) { m.texts[f.slot()] = move text }
+fn Model.write(mut m: Model, f: Field, move text: str) { m.texts[f.slot()] = move text }
 
 /// What a menu's option does, besides being remembered.
 priv fn Model.pick(mut m: Model, choice: Choice, option: u64) {
@@ -331,19 +556,62 @@ priv fn Model.pick(mut m: Model, choice: Choice, option: u64) {
     let at = m.open_change()
     match choice {
         .Step => if at is .Some(i) {
+            if m.is_real {
+                if m.flow_of(i) is .Some(flow) {
+                    let moves = flow.moves()
+                    if option < moves.len() { if moves[option].1.op == "done" { m.ask_finish(moves[option].0, moves[option].1.outcome) } else { m.operate(moves[option].1) } }
+                }
+                return
+            }
             m.changes[i].step = option
             m.changes[i].phase = STEPS[option].phase
         }
-        .Phase => if at is .Some(i) { m.changes[i].phase = PHASES[option] }
-        .Actions => m.notice = "${ACTIONS[option]}: this mockup has nothing to do it to."
+        .Phase => if at is .Some(i) { if m.is_real { m.set_phase(i, PHASES[option]) } else { m.changes[i].phase = PHASES[option] } }
+        .Actions => if m.is_real { m.carry(option) } else { m.notice = "${ACTIONS[option]}: this example has nothing to do it to." }
+        .OrchestratorHarness => {
+            m.picks[choice.slot()] = option
+            if m.is_real { m.pick_orchestrator_harness(option) }
+        }
+        // Another server has other changes to filter the events by.
+        .Workspace => {
+            let source = m.page_source()
+            m.picks[choice.slot()] = option
+            if m.page_source() != source { m.picks[Choice.EventChange.slot()] = 0 }
+        }
+        // The projects are those of the workspace.
+        .IdeaWorkspace => {
+            m.picks[choice.slot()] = option
+            m.picks[Choice.IdeaProject.slot()] = 0
+            m.recall_start()
+        }
+        .ScheduleRepeat => {
+            // The expression starts as what the pickers said.
+            if corvi_core.REPEATS[option] is .Cron { m.write(.ScheduleCron, m.timing().expression()) }
+            m.picks[choice.slot()] = option
+        }
+        .FeedbackTag => {
+            let tags = m.entry_tags()
+            m.triage.tag = if option > 0 && option <= tags.len() { tags[option - 1].clone() } else { "" }
+        }
+        .EntryChange => m.pick_entry_change(option)
         _ => m.picks[choice.slot()] = option
     }
 }
 
+/// Close the menus that lie in a list.
+fn Model.close_row_menus(mut m: Model) {
+    m.row_menu = ""
+    for i in 0..m.cabinet.browses.len() { m.cabinet.browses[i].menu = "" }
+}
+
 /// Everything a click, a key or typing does.
 pub fn Model.update(mut m: Model, move msg: Msg) {
+    if m.is_held(msg) { return }
     match move msg {
         .Go(to) => m.go(to)
+        // The window takes these: they are about what has the keyboard.
+        .Leader(_) => {}
+        .LookFor(source) => m.look_for(source)
         .Back => if m.past.len() > 0 {
             let to = m.past.pop() ?? m.screen
             m.settle()
@@ -359,18 +627,44 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
         .Toggle(choice) => {
             m.notice = ""
             m.menu = if m.menu == .Some(choice) { .None } else { .Some(choice) }
+            if m.is_real && m.menu == .Some(.Actions) { m.look_up_runnables() }
         }
-        .Pick { choice, option } => m.pick(choice, option)
-        .CloseMenu => m.menu = .None
+        .Pick { choice, option } => {
+            m.pick(choice, option)
+            if m.dialog == .Some(.NewTerminal) { m.suit_session() }
+        }
+        .CloseMenu => {
+            m.menu = .None
+            m.tab_menu = .None
+            m.web_menu = ""
+            m.pointed = .None
+            m.close_row_menus()
+        }
         .Show(dialog) => {
             m.settle()
             m.dialog = .Some(dialog)
+            if dialog is .NewTerminal { m.begin_terminal() }
+            if dialog is .NewFeedback { m.begin_feedback() }
+            if dialog is .NewProject {
+                m.repos[1] = []
+                m.office.problem = ""
+                m.office.is_busy = false
+            }
         }
         // Escape closes the menu a dialog has open before the dialog.
-        .CloseDialog => if m.menu is .Some(_) { m.menu = .None } else { m.dialog = .None }
-        .Type { field, text } => m.write(field, move text)
+        .CloseDialog => if m.menu is .Some(_) { m.menu = .None } else {
+            m.dialog = .None
+            m.cabinet.queue = .None
+        }
+        .Type { field, text } => {
+            if field is .FileQuery { m.cabinet.found = 0 }
+            m.write(field, move text)
+            m.look()
+        }
         .Flip(flag) => {
             m.flags[flag.slot()] = !m.has(flag)
+            if flag is .StartAgent { m.remember_start() }
+            if flag is .ConvertAgent { m.remember_convert() }
             m.notice = ""
         }
         .Wear(look) => {
@@ -380,47 +674,97 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
         .Arrange(split) => m.split = split
         .Terminal(at) => {
             m.terminal = at
-            if m.split is .ViewOnly { m.split = .Both }
+            m.tab_menu = .None
+            m.show_terminal()
+            if m.is_real { m.select_window(at) }
         }
-        .CloseTerminal(at) => m.close_terminal(at)
-        .StartTerminal => m.start_terminal()
-        .CreateIdea => m.create_idea()
+        .TabMenu(at) => m.tab_menu = at
+        .AskName(at) => if at < m.terminals.len() {
+            m.settle()
+            m.ending = m.terminals[at].window.clone()
+            m.write(.TerminalName, m.terminals[at].name.clone())
+            m.dialog = .Some(.RenameTerminal)
+        }
+        .RenameTerminal => m.rename_window()
+        .MoveTab { from, to } => m.move_tab(from, to)
+        .Web(deed) => m.web_deed(deed)
+        .Drawer(is_open) => m.drawer = is_open
+        .Read(deed) => m.read_deed(deed)
+        .TakeBack => m.take_back()
+        .CloseTerminal(at) => if m.is_real { m.close_window(at) } else { m.close_terminal(at) }
+        .StartTerminal => m.start_new()
+        .Opening(deed) => m.opening_deed(deed)
+        .EndTerminal => m.end_window(m.ending.clone())
+        .CreateIdea => if m.is_real { m.post_idea() } else { m.create_idea() }
         .DiscardIdea => {
             m.clear_idea()
             m.go(.Changes)
         }
         .NewIdeaIn(project) => {
-            m.picks[Choice.IdeaProject.slot()] = project + 1
-            m.go(.NewIdea)
+            m.settle()
+            m.idea_in(project)
         }
-        .CreateProject => m.create_project()
-        .AddFeedback => m.add_feedback()
-        .FeedbackState(state) => m.entry_state = if m.entry_state == .Some(state) { .None } else { .Some(state) }
+        .CreateProject => if m.is_real { m.post_project() } else { m.create_project() }
+        .Project(deed) => m.project_deed(deed)
+        .Talks(deed) => m.talk_deed(deed)
+        .Machine(deed) => m.machine_deed(deed)
+        .Azure(deed) => m.azure_deed(deed)
+        .Setting(deed) => m.setting_deed(deed)
+        .AddFeedback => m.save_entry()
+        .FeedbackState(state) => m.entry_state = state
+        .Triage(deed) => m.triage_deed(move deed)
         .Choose { question, option } => if question < m.questions.len() { m.questions[question].chosen = option }
-        .Answer { question, text } => if question < m.questions.len() { m.questions[question].own = move text }
-        .Note { change, text } => if change < m.changes.len() { m.changes[change].notes = move text }
-        .SendAnswers => {
-            for i in 0..m.questions.len() { m.questions[i].sent = true }
-            m.notice = "The answers are sent. The agent goes on with them."
+        .Answer { question, text } => if question < m.questions.len() {
+            m.questions[question].own = move text
+            m.questions[question].chosen = m.questions[question].options.len()
         }
-        .OpenFile(at) => if at < CONFIGURATION.len() { m.file = .Some(at) }
-        .OpenChanged(at) => if at < CHANGED.len() { m.changed_file = at }
-        .TerminalText { bigger } => {
-            if bigger && m.terminal_pt < 20 { m.terminal_pt += 1 }
-            if !bigger && m.terminal_pt > 9 { m.terminal_pt -= 1 }
+        .Note { change, text } => m.note(change, move text)
+        .OpenEntry(id) => m.look_at_entry(id)
+        .MarkEntry(status) => m.mark_entry(status)
+        .CommentEntry => m.comment_entry()
+        .DeleteEntry => m.delete_entry()
+        .ConvertEntry => m.convert_entry()
+        .MoreEvents => m.more_events()
+        .Bench(deed) => m.bench_deed(deed)
+        .Issue(deed) => m.issue_deed(move deed)
+        .Branching(deed) => m.branch_deed(move deed)
+        .Operate(operation) => {
+            m.settle()
+            m.operate(operation)
         }
-        .NextLine => {
-            m.plan.insert(m.plan_line, m.text(.IdeaPlan).to_owned()) ?? return
-            m.plan_line += 1
-            m.write(.IdeaPlan, "")
+        .RenameChange => m.rename_change()
+        .Agree(at) => if at < m.asking.agreed.len() { m.asking.agreed[at] = !m.asking.agreed[at] }
+        .EndAnyway => m.end_anyway()
+        .CompleteAgain => m.complete_again()
+        .Reopen => m.reopen_change()
+        .ToggleRepository(path) => m.toggle_repository(path)
+        .TakeRepository => m.take_typed_repository()
+        .PlaceRepository { at, place } => m.place_repository(at, place)
+        .AskRepositories => if m.open_change() is .Some(at) {
+            m.settle()
+            m.ask_repositories(at)
         }
-        .EditLine(at) => if at < m.plan.len() {
-            let to = if at < m.plan_line { at } else { at + 1 }
-            m.plan.insert(m.plan_line, m.text(.IdeaPlan).to_owned()) ?? return
-            let line = m.plan.remove(to) ?? return
-            m.plan_line = to
-            m.write(.IdeaPlan, move line)
+        .SaveRepositories => m.save_repositories()
+        .Fold(key) => if m.folds.contains(key) { m.folds.retain({ one => one != key }) } else { m.folds.push(move key) }
+        .RowMenu(key) => m.row_menu = if m.row_menu == key { "" } else { move key }
+        .ActOnCard(deed) => m.act_on_card(move deed)
+        .OpenUrl(url) => if m.click_does("pageLinkClick") != "none" { m.opens.push(move url) }
+        .AttachFlow => m.attach_flow()
+        .OpenEvent(at) => m.open_event(at)
+        .OpenTerminal(window) => m.open_terminal(window)
+        .SendAnswers => m.send_answers()
+        .Asked(deed) => m.asked_deed(deed)
+        .Habit(deed) => m.habit_deed(deed)
+        .Pointed(deed) => m.pointed_deed(deed)
+        .Files(deed) => m.file_deed(move deed)
+        .Config(deed) => m.config_deed(deed)
+        .Reason(deed) => m.reason_deed(deed)
+        .Pad { name, input, room } => {
+            m.close_row_menus()
+            m.write_on(name, input, room)
         }
+        .Hunt(deed) => m.hunt_deed(deed)
+        .SettlePaper { name, is_mine } => m.settle_paper(name, is_mine)
         .Tell(text) => {
             m.settle()
             m.notice = move text
@@ -431,37 +775,34 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
         // The window's loop does what these are about.
         .Listen | .Wake | .TypeHere => {}
     }
+    m.lay_form()
 }
 
 fn Model.close_terminal(mut m: Model, at: u64) {
     if at >= m.terminals.len() { return }
-    let change = m.terminals[at].change
+    let owner = m.terminals[at].owner
     let _ = m.terminals.remove(at) ?? return
     if m.terminal > at { m.terminal -= 1 }
     m.sweep()
     // One of another change ended by itself: what is on screen stays.
-    if m.open_change() != .Some(change) { return }
-    let left = m.terminals_of(change)
+    if m.open_owner() != .Some(owner) { return }
+    let left = m.terminals_of(owner)
     if left.len() == 0 {
         m.split = .Both
-    } else if m.terminal >= m.terminals.len() || m.terminals[m.terminal].change != change {
+    } else if m.terminal >= m.terminals.len() || m.terminals[m.terminal].owner != owner {
         m.terminal = left[left.len() - 1]
     }
 }
 
-priv fn Model.start_terminal(mut m: Model) {
-    m.settle()
-    let Some(at) = m.open_change() else { return }
-    let agent = m.picked(.TerminalKind) == 0
-    let typed = m.text(.TerminalName).trim()
-    let name = if !typed.is_empty() { typed } else if agent { "agent" } else { "shell" }
+/// A terminal of the example, with nothing in it.
+fn Model.start_painted(mut m: Model, name: str, agent: bool) {
+    let Some(owner) = m.open_owner() else { return }
     let serial: u64 = 1
     for t in m.terminals { if t.serial >= serial { serial = t.serial + 1 } }
     for c in m.consoles { if c.serial >= serial { serial = c.serial + 1 } }
-    m.terminals.push(Terminal { change: at, name, agent, fresh: true, serial })
+    m.terminals.push(Terminal { owner, name: name.clone(), agent, fresh: true, serial })
     m.terminal = m.terminals.len() - 1
-    if m.split is .ViewOnly { m.split = .Both }
-    m.write(.TerminalName, "")
+    m.show_terminal()
 }
 
 /// The plan's first `# ` heading.
@@ -470,15 +811,8 @@ pub fn heading_of(plan: str) -> str {
     ""
 }
 
-/// The new idea's plan, with the line that is being typed.
-pub fn Model.idea_plan(m: Model) -> str {
-    let text = ""
-    for i in 0..m.plan.len() + 1 {
-        if i > 0 { text.push("\n") }
-        if i == m.plan_line { text.push(m.text(.IdeaPlan)) } else { text.push(m.plan[if i < m.plan_line { i } else { i - 1 }]) }
-    }
-    text
-}
+/// The new idea's plan.
+pub fn Model.idea_plan(m: Model) -> str { m.words("idea") }
 
 /// What the new idea is called: its title, else its plan's heading.
 pub fn Model.idea_name(m: Model) -> str {
@@ -490,48 +824,77 @@ priv fn Model.create_idea(mut m: Model) {
     let title = m.idea_name()
     if title.is_empty() { return }
     let typed = m.text(.IdeaId).trim()
-    let id = if typed.is_empty() { slug(title) } else { typed }
+    let id = if typed.is_empty() { corvi_core.slug(title) } else { typed }
     let branch = m.text(.IdeaBranch).trim()
-    let project = m.picked(.IdeaProject)
     m.changes.push(Change {
         title, plan: m.idea_plan(), id: id.clone(), branch: if branch.is_empty() { id } else { branch }, phase: .Ideation, step: 0
         created: "just now", workspace: m.picked(.IdeaWorkspace)
-        project: if project == 0 { .None } else { .Some(project - 1) }
+        project: m.idea_project()
     })
     m.clear_idea()
     m.go(.Change { at: m.changes.len() - 1, view: .Plan })
 }
 
-priv fn Model.clear_idea(mut m: Model) {
-    for f in [Field.IdeaPlan, .IdeaTitle, .IdeaId, .IdeaBranch] { m.write(f, "") }
+fn Model.clear_idea(mut m: Model) {
+    m.repos[0] = []
+    m.idea_issues = []
+    // The form reads its template again.
+    m.shelf.wizard = corvi_core.Wizard {}
+    m.shelf.asked.retain({ one => !one.path.starts_with("/wizard") })
+    for f in [Field.IdeaTitle, .IdeaId, .IdeaBranch, .RepositoryPath] { m.write(f, "") }
     for c in [Choice.IdeaWorkspace, .IdeaProject, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] { m.picks[c.slot()] = 0 }
-    m.plan = []
-    m.plan_line = 0
+    m.papers.retain({ one => one.pad.name != "idea" })
 }
 
 priv fn Model.create_project(mut m: Model) {
     let title = m.text(.ProjectTitle).trim()
     if title.is_empty() { return }
-    m.projects.push(Project { title, repository: "example-api", about: "Say here what this project is for." })
+    m.projects.push(Project { id: corvi_core.slug(title), title, about: "Say here what this project is for." })
     m.write(.ProjectTitle, "")
     m.go(.Project { at: m.projects.len() - 1, view: .Overview })
 }
 
-priv fn Model.add_feedback(mut m: Model) {
-    let title = m.text(.EntryTitle).trim()
-    if title.is_empty() { return }
-    m.entries.insert(0, Entry { title, kind: FEEDBACK_KINDS[m.picked(.EntryKind) + 1], source: "user", age: "just now" }) ?? return
-    for f in [Field.EntryTitle, .EntryDetails, .EntryTags] { m.write(f, "") }
-    m.entry_state = .Some(.Open)
-    m.go(.Feedback { orchestrator: false })
+/// Go to the terminal an event is about, or to its change once that terminal is gone.
+priv fn Model.open_event(mut m: Model, at: u64) {
+    if at >= m.events.len() { return }
+    let event = m.events[at].clone()
+    let .Some(change) = m.place_of(event.change) else { return }
+    m.go(.Change { at: change, view: .Plan })
+    m.open_terminal(event.window)
 }
 
-/// A name as a folder: lower case, a dash for whatever is no letter or digit.
-pub fn slug(name: str) -> str {
-    let out = ""
-    for b in std.bytes.of_str(name.lower()) {
-        if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') { out.push_byte(b) }
-        else if !out.is_empty() && !out.ends_with("-") { out.push("-") }
+/// Bring a window to the front, on the page it belongs to.
+priv fn Model.open_terminal(mut m: Model, window: str) {
+    if window.is_empty() { return }
+    for i in 0..m.terminals.len() {
+        if m.terminals[i].window != window { continue }
+        if m.open_owner() != .Some(m.terminals[i].owner) {
+            match m.terminals[i].owner {
+                .Change(at) => m.go(.Change { at, view: m.view_kept(at) })
+                .Project(at) => m.go(.Project { at, view: m.project_view_kept(at) })
+            }
+        }
+        m.update(.Terminal(i))
+        return
     }
-    if out.ends_with("-") { out.strip_suffix("-") ?? out.clone() } else { out }
 }
+
+/// The window of a change that matters most: an agent before a terminal, and of those one that waits for you, one
+/// that works, or the one in front.
+fn Model.busiest(m: Model, change: u64) -> Option<u64> {
+    let own = m.terminals_of(.Change(change))
+    let best: Option<u64> = .None
+    let most: u64 = 0
+    for i in own {
+        let t = m.terminals[i].clone()
+        if t.window.is_empty() { continue }
+        let state: u64 = if t.agent && t.agent_state is .Waiting { 3 } else if if t.agent { t.agent_state is .Working } else { t.busy } { 2 } else if t.active { 1 } else { 0 }
+        let weight = state + (if t.agent { 11 } else { 1 })
+        if weight > most {
+            most = weight
+            best = .Some(i)
+        }
+    }
+    best
+}
+

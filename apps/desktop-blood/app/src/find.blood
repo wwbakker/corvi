@@ -1,0 +1,179 @@
+/// Finding in a text, and putting something else in the place of what is found.
+namespace corvi_desktop
+
+@derive(Eq, Show)
+pub enum HuntDeed {
+    Open(str)
+    Close
+    /// To the one after or before the caret. `cell` is how wide a letter is, to bring it into sight.
+    Go { is_back: bool, cell: f32 }
+    Case
+    Words
+    Replace { cell: f32 }
+    ReplaceAll
+}
+
+/// What is looked for, in which paper, and where it is.
+struct Hunt {
+    /// The name of the paper; empty when nothing is looked for.
+    paper: str = ""
+    is_case: bool = false
+    is_words: bool = false
+    found: Vec<u64> = []
+    size: u64 = 0
+    /// What `found` is of: it is looked for again when one of these is another.
+    key: str = ""
+}
+
+priv fn low(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+priv fn is_letter(b: u8) -> bool { b >= 0x80 || b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+/// Where these words are in a text; none lies over another.
+fn found_in(text: str, words: str, is_case: bool, is_words: bool) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let n = words.len()
+    if n == 0 || n > text.len() { return out }
+    let first = if is_case { words.byte(0) } else { low(words.byte(0)) }
+    let at: u64 = 0
+    while at + n <= text.len() {
+        let is_same = (if is_case { text.byte(at) } else { low(text.byte(at)) }) == first
+        let i: u64 = 1
+        while is_same && i < n {
+            let (a, b) = (text.byte(at + i), words.byte(i))
+            if a != b && (is_case || low(a) != low(b)) { is_same = false }
+            i += 1
+        }
+        if is_same && is_words {
+            if at > 0 && is_letter(text.byte(at - 1)) && is_letter(text.byte(at)) { is_same = false }
+            if at + n < text.len() && is_letter(text.byte(at + n)) && is_letter(text.byte(at + n - 1)) { is_same = false }
+        }
+        if is_same { out.push(at) }
+        at += if is_same { n } else { 1 }
+    }
+    out
+}
+
+/// Look again when the text or the words are others.
+fn Model.look(mut m: Model) {
+    if m.hunt.paper.is_empty() { return }
+    let Some(at) = m.paper(m.hunt.paper) else {
+        m.hunt = Hunt { is_case: m.hunt.is_case, is_words: m.hunt.is_words }
+        return
+    }
+    let words = m.text(.FindText).to_owned()
+    let key = "${m.papers[at].pad.revision} ${m.hunt.is_case} ${m.hunt.is_words} $words"
+    if key == m.hunt.key { return }
+    m.hunt.found = found_in(m.papers[at].pad.text, words, m.hunt.is_case, m.hunt.is_words)
+    m.hunt.size = words.len()
+    m.hunt.key = key
+}
+
+/// Which of those found is the selection of its text.
+priv fn Model.hunted(m: Model, at: u64) -> Option<u64> {
+    let (from, to) = m.papers[at].pad.selection()
+    for i in 0..m.hunt.found.len() { if m.hunt.found[i] == from && from + m.hunt.size == to { return .Some(i) } }
+    .None
+}
+
+fn Model.hunt_deed(mut m: Model, deed: HuntDeed) {
+    match deed {
+        .Open(name) => {
+            let Some(at) = m.paper(name) else { return }
+            let (from, to) = m.papers[at].pad.selection()
+            // What is selected is looked for, when it is no more than a line.
+            if from < to && !m.papers[at].pad.text[from..to].contains("\n") { m.write(.FindText, m.papers[at].pad.text[from..to].clone()) }
+            m.hunt.paper = name.clone()
+        }
+        .Close => m.hunt.paper = ""
+        .Case => m.hunt.is_case = !m.hunt.is_case
+        .Words => m.hunt.is_words = !m.hunt.is_words
+        .Go { is_back, cell } => m.hunt_on(is_back, cell)
+        .Replace { cell } => {
+            m.look()
+            let Some(at) = m.paper(m.hunt.paper) else { return }
+            if m.hunted(at) is .Some(i) && !m.papers[at].pad.is_read_only {
+                let from = m.hunt.found[i]
+                m.papers[at].pad.change(from, from + m.hunt.size, m.text(.ReplaceText).to_owned(), m.now_ns, false)
+                m.pad_typed(at)
+            }
+            m.hunt_on(false, cell)
+        }
+        .ReplaceAll => {
+            m.look()
+            let Some(at) = m.paper(m.hunt.paper) else { return }
+            let n = m.hunt.found.len()
+            if n == 0 || m.papers[at].pad.is_read_only { return }
+            // One change, so that one undo brings all of it back.
+            let (first, last) = (m.hunt.found[0], m.hunt.found[n - 1] + m.hunt.size)
+            let with = m.text(.ReplaceText).to_owned()
+            let out = ""
+            for i in 0..n {
+                out.push(with)
+                if i + 1 < n { out.push(m.papers[at].pad.text[m.hunt.found[i] + m.hunt.size..m.hunt.found[i + 1]]) }
+            }
+            m.papers[at].pad.change(first, last, out, m.now_ns, false)
+            m.pad_typed(at)
+        }
+    }
+    m.look()
+}
+
+priv fn Model.hunt_on(mut m: Model, is_back: bool, cell: f32) {
+    m.look()
+    let n = m.hunt.found.len()
+    let Some(at) = m.paper(m.hunt.paper) else { return }
+    if n == 0 { return }
+    let (from, to) = m.papers[at].pad.selection()
+    let next = if is_back { m.hunt.found[n - 1] } else { m.hunt.found[0] }
+    if is_back { for one in m.hunt.found { if one + m.hunt.size <= from { next = one } } }
+    else { for i in 0..n { if m.hunt.found[n - 1 - i] >= to { next = m.hunt.found[n - 1 - i] } } }
+    m.papers[at].pad.anchor = next
+    m.papers[at].pad.caret = next + m.hunt.size
+    m.papers[at].pad.show_caret(Room { cell }.grid())
+}
+
+/// The keys of finding, on the text and in the bar.
+fn hunt_key(name: str, key: ui.KeyIn, mods: ui.Mods, cell: f32, is_open: bool) -> Option<HuntDeed> {
+    let is_main = mods.cmd || mods.ctrl
+    match key {
+        .Char { ch } => if is_main && !mods.opt && ch == 'f' { return .Some(.Open(name.clone())) } else if is_main && is_open && (ch == 'g' || ch == 'G') { return .Some(.Go { is_back: mods.shift, cell }) }
+        .F { n: 3 } => if is_open { return .Some(.Go { is_back: mods.shift, cell }) }
+        .Escape => if is_open { return .Some(.Close) }
+        _ => {}
+    }
+    .None
+}
+
+fn hunt_field() -> str { "find/first/words/field" }
+
+/// The bar over a text that something is looked for in.
+fn hunt_bar(m: Model, p: Palette, at: u64, cell: f32, mut v: ui.View<Msg>) {
+    let bar = v.style(ui.Style { bg: .Some(p.raise), pad: ui.Insets.xy(8.0, 6.0) })
+    let n = m.hunt.found.len()
+    v.col("find", ui.Box { gap: 6.0, style: bar }) { mut v =>
+        v.key(.Enter, ui.Mods {}, .Hunt(.Go { is_back: false, cell }))
+        v.key(.Enter, ui.Mods { shift: true }, .Hunt(.Go { is_back: true, cell }))
+        v.key(.Escape, ui.Mods {}, .Hunt(.Close))
+        v.key(.F { n: 3 }, ui.Mods {}, .Hunt(.Go { is_back: false, cell }))
+        v.key(.F { n: 3 }, ui.Mods { shift: true }, .Hunt(.Go { is_back: true, cell }))
+        v.row("first", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            entry(m, mut v, p, .FindText, "words", "Find", "Find", .Fixed(30.0))
+            let count = if m.text(.FindText).is_empty() { "" } else if n == 0 { "none" } else if m.hunted(at) is .Some(i) { "${i + 1} of $n" } else { "$n" }
+            if !count.is_empty() { say(mut v, "count", count, 11.5, ui.FACE_REGULAR, if n == 0 { p.warn } else { p.muted }) }
+            icon_button(mut v, p, "back", .Back, "The one before (Shift+Enter)", p.muted, false, .Hunt(.Go { is_back: true, cell }))
+            icon_button(mut v, p, "next", .Forward, "The next one (Enter)", p.muted, false, .Hunt(.Go { is_back: false, cell }))
+            icon_button(mut v, p, "close", .Close, "Close (Esc)", p.muted, false, .Hunt(.Close))
+        }
+        v.row("second", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            check(mut v, p, "case", "Match case", m.hunt.is_case, .Hunt(.Case))
+            check(mut v, p, "whole", "Whole words", m.hunt.is_words, .Hunt(.Words))
+        }
+        if !m.papers[at].pad.is_read_only {
+            v.row("third", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                entry(m, mut v, p, .ReplaceText, "with", "Replace with", "Replace with", .Fixed(30.0))
+                button(mut v, p, "one", "Replace", if n > 0 { .Plain } else { .Off }, .Hunt(.Replace { cell }))
+                button(mut v, p, "all", "All", if n > 0 { .Plain } else { .Off }, .Hunt(.ReplaceAll))
+            }
+        }
+    }
+}

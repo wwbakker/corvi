@@ -71,38 +71,3 @@ fn source_line(mut v: ui.View<Msg>, p: Palette, at: u64, spans: [Span]) {
         }
     }
 }
-
-/// Markdown as a page: headings, points and paragraphs.
-fn markdown_page(mut v: ui.View<Msg>, p: Palette, key: str, text: str) {
-    let st = v.style(well_style(p))
-    v.col(key, ui.Box { w: .Fill, h: .Fill, align: .Center, style: st }) { mut v =>
-        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(28.0, 20.0) }) { mut v =>
-            v.col("lines", ui.Box { gap: 8.0, max_w: 760.0 }) { mut v =>
-                let at: u64 = 0
-                for line in text.split("\n") {
-                    if !line.is_empty() { page_line(mut v, p, at, line) }
-                    at += 1
-                }
-            }
-        }
-    }
-}
-
-priv fn page_line(mut v: ui.View<Msg>, p: Palette, at: u64, line: str) {
-    v.col_ix(at, ui.Box { gap: 6.0 }) { mut v =>
-        if line.starts_with("## ") {
-            v.spacer("above", .Fill, .Fixed(8.0))
-            say(mut v, "title", line[3..line.len()], 17.0, ui.FACE_SEMIBOLD, p.text)
-            rule(mut v, "under", p)
-        } else if line.starts_with("# ") {
-            say(mut v, "title", line[2..line.len()], 23.0, ui.FACE_SEMIBOLD, p.text)
-        } else if line.starts_with("- ") {
-            v.row("point", ui.Box { gap: 10.0, align: .Start }) { mut v =>
-                say(mut v, "mark", "  •", 13.5, ui.FACE_REGULAR, p.muted)
-                prose(mut v, "text", line[2..line.len()], 13.5, p.text)
-            }
-        } else {
-            prose(mut v, "text", line, 13.5, p.text)
-        }
-    }
-}

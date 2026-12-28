@@ -1,0 +1,51 @@
+/// Pasting a picture into a terminal.
+namespace corvi_desktop
+
+test "a pasted picture is stored, and its path is typed where it was asked for" {
+    let d = Desk.with_shell()
+    let _ = d.sent()
+    let serial = d.m.consoles[0].serial
+    d.m.attach([137, 80, 78, 71])
+    let wish = d.m.wishes[d.m.wishes.len() - 1].clone()
+    assert wish.request.method == "POST" && wish.request.path.contains("/terminal/attachments?name=paste-") && wish.request.data.len() == 4
+    assert wish.then == .Attached { serial }
+    d.m.granted(wish.then, 200, "{\"path\":\"/tmp/it's here/a.png\"}")
+    std.test.assert_eq("typed", d.sent(), "'/tmp/it'\\''s here/a.png' ")
+    d.m.granted(.Attached { serial }, 400, "{\"error\":\"this change's directory is gone\"}")
+    assert d.m.notice == "The picture could not be pasted: this change's directory is gone" && d.sent().is_empty()
+    d.m.granted(.Attached { serial: 900 }, 200, "{\"path\":\"/tmp/a.png\"}")
+    assert d.m.notice.contains("/tmp/a.png")
+}
+
+test "paths of files are words for a shell" {
+    let paths: [str; 3] = ["/a/b-c.txt", "/a/b c", ""]
+    std.test.assert_eq("words", pasted_paths(paths), "/a/b-c.txt '/a/b c' '' ")
+}
+
+test "copied files are pasted as paths, and text that only looks like them as it is" {
+    assert may_be_files("file:///a/b%20c", false) && may_be_files("/a/b c", false) && may_be_files("b c", true)
+    assert !may_be_files("see file:///a", false)
+    let d = Desk.with_shell()
+    let _ = d.sent()
+    d.m.unsure = "file:///a/b%20c"
+    d.m.paste_found([], false)
+    assert d.sent().is_empty()
+    d.m.paste_found(["/a/b c"], false)
+    std.test.assert_eq("files", d.sent(), "'/a/b c' ")
+    d.m.paste_found([], true)
+    assert d.sent().is_empty()
+    d.m.unsure = "/usr/bin"
+    d.m.paste_found([], true)
+    std.test.assert_eq("text", d.sent(), "/usr/bin")
+}
+
+test "text pasted in feedback stays text when no picture's file was copied" {
+    let m = Model.opened()
+    m.lay_out(NEW_DETAILS, "markdown", "")
+    m.triage.unsure = "/usr/bin"
+    m.triage.unsure_on = NEW_DETAILS
+    m.paste_no_picture()
+    assert m.words(NEW_DETAILS) == "/usr/bin" && m.triage.problem.is_empty() && m.triage.unsure.is_empty()
+    m.paste_no_picture()
+    assert m.words(NEW_DETAILS) == "/usr/bin" && m.triage.problem == "There is no picture on the clipboard."
+}

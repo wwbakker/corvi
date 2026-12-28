@@ -1,5 +1,5 @@
 /// The terminals that run: Blood's terminal pane for each, what goes into it and what it wants done. Nothing here
-/// reaches outside: the window's loop carries out `Model.asks`, and gives back what the host said.
+/// reaches outside: the window's loop carries out `Model.asks`, and gives back what the server said.
 namespace corvi_desktop
 
 /// A terminal that runs, by the serial number of its tab.
@@ -11,36 +11,21 @@ pub struct Console {
     width: f32 = 0.0
     height: f32 = 0.0
     has_ended: bool = false
+    link: Joining = Joining.Joined
+    /// How often the connection was lost since a screen came.
+    tries: u64 = 0
 }
 
-/// What a terminal starts with. Empty: the terminals of the mockup are painted.
-pub struct Start {
-    command: Vec<str> = []
-    cwd: str = "/"
-    environment: Vec<(str, str)> = []
-    /// Font files for bold, italic, and both. Without all three the terminal has one face, as Blood has by itself.
-    faces: Vec<str> = []
-}
-
-/// Variables that are of the terminal this window was started from.
-priv const OWN: [str; 10] = [
-    "AI_AGENT", "OPENCODE_CONFIG_CONTENT", "PI_CODING_AGENT_DIR", "TMUX", "TMUX_PANE"
-    "TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "COLORTERM", "PWD"
-]
-
-/// A shell in the user's home, with the user's environment. Corvi's own variables stay behind: a shell that had them
-/// would act for the change this window was started from.
-fn start_of(environment: Vec<(str, str)>) -> Start {
-    let start = Start { command: ["/bin/sh"], environment: [("TERM", "xterm-256color"), ("COLORTERM", "truecolor"), ("TERM_PROGRAM", "corvi")] }
-    // pi cannot tell that pictures are drawn here, so Corvi says it, unless the user chose something else.
-    if !environment.any({ own => own.0 == "PI_IMAGE_PROTOCOL" }) { start.environment.push(("PI_IMAGE_PROTOCOL", "kitty")) }
-    for (name, value) in environment {
-        if name == "SHELL" && !value.is_empty() { start.command = [value.clone()] }
-        if name == "HOME" && !value.is_empty() { start.cwd = value.clone() }
-        if name.starts_with("CORVI_") || name.starts_with("CLAUDE") || OWN.any({ own => own == name }) { continue }
-        start.environment.push((name.clone(), value.clone()))
-    }
-    start
+/// How a terminal of the server is connected.
+@derive(Copy, Eq, Show)
+pub enum Joining {
+    Joined
+    /// The connection was lost, and is made again at this time.
+    Lost { again_ns: u64 }
+    /// Another window shows it.
+    Elsewhere
+    /// Its shell has ended.
+    Ended
 }
 
 fn session_of(serial: u64) -> str { "terminal-${serial}" }
@@ -122,9 +107,11 @@ fn heard_by(c: Console, e: ui.InputEvent) -> Option<ui.terminal.PaneInput> {
 
 /// The terminal on screen, by its number: one of the open change.
 priv fn Model.shown(m: Model) -> Option<u64> {
-    if !m.runs() || m.split is .ViewOnly || m.terminal >= m.terminals.len() { return .None }
+    if !m.runs() { return .None }
+    if m.screen is .Questions { return if m.asker_terminal() is .Some(at) { .Some(m.terminals[at].serial) } else { .None } }
+    if m.split_now() is .ViewOnly || m.terminal >= m.terminals.len() { return .None }
     let terminal = m.terminals[m.terminal]
-    if m.open_change() == .Some(terminal.change) { .Some(terminal.serial) } else { .None }
+    if m.open_owner() == .Some(terminal.owner) { .Some(terminal.serial) } else { .None }
 }
 
 /// The running terminal in front, by its place in `consoles`.
@@ -133,13 +120,52 @@ fn Model.front(m: Model) -> Option<u64> {
     m.console_of(serial)
 }
 
-priv fn Model.console_of(m: Model, serial: u64) -> Option<u64> {
+fn Model.console_of(m: Model, serial: u64) -> Option<u64> {
     for i in 0..m.consoles.len() { if m.consoles[i].serial == serial { return .Some(i) } }
     .None
 }
 
 /// Whether the terminals run, rather than being painted.
-fn Model.runs(m: Model) -> bool { m.start.command.len() > 0 }
+fn Model.runs(m: Model) -> bool { m.is_real }
+
+priv fn Model.fresh_pane(m: Model, rows: u64, cols: u64) -> ui.terminal.PaneState {
+    let pane = ui.terminal.PaneState.with_platform(rows, cols, .Dark, ui.terminal.HostPlatform.current())
+    pane.set_metrics(m.cell, m.terminal_pt.to_f32())
+    pane.set_custom_theme(theme_of(m.palette()), .Dark)
+    if m.faces.len() == 3 {
+        pane.bold_face = ui.FACE_USER
+        pane.italic_face = ui.FACE_USER + 1
+        pane.bold_italic_face = ui.FACE_USER + 2
+    }
+    pane
+}
+
+/// Ask Corvi's server for this terminal, in the size it has here.
+priv fn Model.join(mut m: Model, at: u64, rows: u64, cols: u64) {
+    let serial = m.consoles[at].serial
+    for t in m.terminals { if t.serial == serial && !m.answers(corvi_core.source_of(m.windows_key(t.owner))) {
+        // Its server does not answer now, which the window says at its top.
+        m.consoles[at].link = .Lost { again_ns: m.now_ns + 1_000_000_000 }
+        return
+    } }
+    m.consoles[at].link = .Joined
+    for t in m.terminals {
+        if t.serial == serial {
+            let path = "${m.socket_path(t.owner)}?session=${corvi_core.escaped(t.pane)}"
+            m.asks.push(.Join { id: session_of(serial), path, cols, rows })
+        }
+    }
+}
+
+/// How the terminal in front is connected.
+fn Model.link_in_front(m: Model) -> Option<Joining> { if m.front() is .Some(at) { .Some(m.consoles[at].link) } else { .None } }
+
+/// Take a terminal back that another window shows.
+fn Model.take_back(mut m: Model) {
+    let .Some(at) = m.front() else { return }
+    let size = m.consoles[at].pane.term.size()
+    m.join(at, size.rows, size.cols)
+}
 
 /// Give the terminal in front the room it was laid out in. The first time starts its session, in that size.
 fn Model.fit(mut m: Model, width: f32, height: f32) {
@@ -148,19 +174,9 @@ fn Model.fit(mut m: Model, width: f32, height: f32) {
     let at = match m.console_of(serial) {
         .Some(at) => at
         .None => {
-            let pane = ui.terminal.PaneState.with_platform(size.rows, size.cols, .Dark, ui.terminal.HostPlatform.current())
-            pane.set_metrics(m.cell, m.terminal_pt.to_f32())
-            pane.set_custom_theme(theme_of(m.palette()), .Dark)
-            if m.start.faces.len() == 3 {
-                pane.bold_face = ui.FACE_USER
-                pane.italic_face = ui.FACE_USER + 1
-                pane.bold_italic_face = ui.FACE_USER + 2
-            }
-            m.consoles.push(Console { serial, pane })
-            let id = session_of(serial)
-            m.asks.push(.Open { id: id.clone(), cwd: m.start.cwd.clone(), command: m.start.command.clone(), cols: size.cols, rows: size.rows, environment: m.start.environment.clone() })
-            m.asks.push(.Attach { id })
-            m.consoles.len() - 1
+            m.consoles.push(Console { serial, pane: m.fresh_pane(size.rows, size.cols) })
+            m.join(m.consoles.len() - 1, size.rows, size.cols)
+            return
         }
     }
     if m.consoles[at].width == width && m.consoles[at].height == height { return }
@@ -195,13 +211,13 @@ fn Model.scroll(mut m: Model, input: ui.terminal.PaneInput, left: f32) {
     if input is .Scroll { delta_lines, .. } && delta_lines != 0 { m.give(at, input) }
 }
 
-priv fn Model.give(mut m: Model, at: u64, input: ui.terminal.PaneInput) {
+fn Model.give(mut m: Model, at: u64, input: ui.terminal.PaneInput) {
     let wanted: Vec<ui.terminal.PaneAction> = []
     m.consoles[at].pane.handle_input(input, m.now_ns, mut wanted)
     m.perform(at, wanted)
 }
 
-/// What the host said, of any terminal.
+/// What was heard of any terminal.
 fn Model.hear(mut m: Model, said: Said) {
     match said {
         .Printed { id, data } => {
@@ -213,19 +229,37 @@ fn Model.hear(mut m: Model, said: Said) {
                 }
             }
         }
-        // The shell ended by itself: its tab goes, as in Corvi.
-        .Ended { id, .. } => {
-            for at in 0..m.consoles.len() { if session_of(m.consoles[at].serial) == id { m.consoles[at].has_ended = true } }
-            for i in 0..m.terminals.len() {
-                if session_of(m.terminals[i].serial) == id {
-                    m.close_terminal(i)
-                    break
-                }
-            }
+        .Ended { id } => if m.console_named(id) is .Some(at) {
+            m.consoles[at].has_ended = true
+            m.consoles[at].link = .Ended
         }
-        .Refused { request, message } => m.notice = "The terminal host refused ${request}: ${message}"
-        .Nothing => {}
+        .Screen { id, data } => {
+            let .Some(at) = m.console_named(id) else { return }
+            let size = m.consoles[at].pane.term.size()
+            let fresh = m.fresh_pane(size.rows, size.cols)
+            let old = std.mem.replace(mut m.consoles[at].pane, move fresh)
+            // What a replayed screen asks for was answered long ago.
+            let ignored: Vec<ui.terminal.PaneAction> = []
+            m.consoles[at].pane.feed_deferred(std.bytes.of_str(data).view_of(), m.now_ns, mut ignored)
+            m.consoles[at].width = 0.0
+            m.consoles[at].tries = 0
+            // Its pictures are let go of by the loop.
+            m.gone.push(Console { serial: 0, pane: move old })
+        }
+        .Detached { id } => if m.console_named(id) is .Some(at) { m.consoles[at].link = .Elsewhere }
+        .Dropped { id } => if m.console_named(id) is .Some(at) {
+            m.consoles[at].tries += 1
+            let wait: u64 = 500_000_000
+            for _ in 1..m.consoles[at].tries { if wait < 5_000_000_000 { wait *= 2 } }
+            if wait > 5_000_000_000 { wait = 5_000_000_000 }
+            m.consoles[at].link = .Lost { again_ns: m.now_ns + wait }
+        }
     }
+}
+
+priv fn Model.console_named(m: Model, id: str) -> Option<u64> {
+    for at in 0..m.consoles.len() { if session_of(m.consoles[at].serial) == id { return .Some(at) } }
+    .None
 }
 
 /// Take the output that was heard onto the screen: once for all that came together.
@@ -246,13 +280,19 @@ fn Model.tick(mut m: Model, now_ns: u64) {
         let wanted: Vec<ui.terminal.PaneAction> = []
         m.consoles[at].pane.tick(now_ns, mut wanted)
         m.perform(at, wanted)
+        if m.consoles[at].link is .Lost { again_ns } && now_ns >= again_ns {
+            let size = m.consoles[at].pane.term.size()
+            m.join(at, size.rows, size.cols)
+        }
     }
 }
 
 /// When the terminal in front wants its next tick.
 fn Model.next_tick(m: Model) -> Option<u64> {
     let .Some(at) = m.front() else { return .None }
-    m.consoles[at].pane.next_tick_deadline_ns(m.now_ns)
+    let own = m.consoles[at].pane.next_tick_deadline_ns(m.now_ns)
+    let .Lost { again_ns } = m.consoles[at].link else { return own }
+    if own is .Some(sooner) && sooner < again_ns { own } else { .Some(again_ns) }
 }
 
 fn bytes_in(from: [u8]) -> Vec<u8> {
@@ -270,28 +310,41 @@ priv fn Model.perform(mut m: Model, at: u64, wanted: Vec<ui.terminal.PaneAction>
             .ResizePty { size, .. } => m.asks.push(.Resize { id: id.clone(), cols: size.cols, rows: size.rows })
             .CopyText(text) => m.copied = .Some(text.clone())
             .RequestPaste => m.wants_paste = true
-            .OpenLink(_) => m.notice = "The mockup opens no links."
+            .OpenLink(target) => match target {
+                .Url(url) => if m.click_does("terminalLinkClick") != "none" { m.opens.push(url.clone()) }
+                .File { path, .. } => m.notice = path.clone()
+            }
             _ => {}
         }
     }
 }
 
-/// Forget the consoles whose tab is gone, and end what ran in them.
+/// Forget the consoles whose tab is gone.
 fn Model.sweep(mut m: Model) {
     let at: u64 = 0
     while at < m.consoles.len() {
         let serial = m.consoles[at].serial
         if m.terminals.any({ t => t.serial == serial }) { at += 1; continue }
-        if !m.consoles[at].has_ended { m.asks.push(.Kill { id: session_of(serial) }) }
+        m.asks.push(.Leave { id: session_of(serial) })
         m.gone.push(m.consoles.remove(at) ?? return)
     }
 }
 
 /// Where the running terminal in front is laid out.
-fn pane_area() -> ui.Id {
+fn Model.pane_area(m: Model) -> ui.Id { (if m.screen is .Questions { m.card_box() } else { panes_area() }).child("terminal").child("pane") }
+
+/// Where a terminal and the view beside it share the page.
+fn panes_area() -> ui.Id {
     let id = ui.key("window")
-    for part in ["body", "page", "work", "behind", "sheet", "panes", "terminal", "pane"] { id = id.child(part) }
+    for part in ["body", "page", "work", "behind", "sheet", "panes"] { id = id.child(part) }
     id
+}
+
+/// The change of the terminal's text a chord asks for: Ctrl or Command with +, − or 0.
+priv fn size_step(e: ui.InputEvent) -> Option<corvi_core.SizeStep> {
+    if !(e.mods.ctrl || e.mods.cmd) || e.mods.opt { return .None }
+    let .Key { key: .Char { ch }, .. } = e.kind else { return .None }
+    match ch { '+' | '=' => .Some(.Larger), '-' => if e.mods.shift { .None } else { .Some(.Smaller) }, '0' => if e.mods.shift { .None } else { .Some(.Normal) }, _ => .None }
 }
 
 fn running_pane(m: Model, mut v: ui.View<Msg>) {
@@ -299,6 +352,13 @@ fn running_pane(m: Model, mut v: ui.View<Msg>) {
     v.col("pane", ui.Box { w: .Fill, h: .Fill }) { mut v => if front is .Some(at) { ui.terminal.view_pane(m.consoles[at].pane, mut v) } }
     let .Some(at) = front else { return }
     v.on_input { move e =>
+        // With Ctrl it is the leader's.
+        if e.kind is .Key { key: .Space, .. } && (e.mods.ctrl || e.mods.cmd) { return .Pass }
+        if size_step(e) is .Some(step) { return .Send(.Habit(.Terminal(step))) }
+        // On Linux the pane itself wants Shift with this one too.
+        if e.kind is .Key { key: .Char { ch: 'f' }, .. } && (e.mods.cmd || e.mods.ctrl) && !e.mods.opt { return .Send(.Press(.OpenFind)) }
+        if m.has_menus() && e.kind is .Down { button: .Right, .. } { return .Send(.Pointed(.Ask { x: e.rect.x + e.x, y: e.rect.y + e.y, url: "" })) }
+        if m.has_menus() && e.kind is .Up { button: .Right } { return .Pass }
         let .Some(input) = heard_by(m.consoles[at], e) else { return .Pass }
         if e.kind is .Wheel { dy, precise, .. } {
             let lines = m.consoles[at].lines(dy, precise)

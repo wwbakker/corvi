@@ -1,0 +1,143 @@
+namespace corvi_desktop
+
+const STEPS_OF_IDEA: str = "{\"steps\":[{\"id\":\"jira\",\"title\":\"Jira\",\"phase\":\"issue\",\"extension\":\"jira\"},{\"id\":\"g\",\"title\":\"GitHub issue\",\"phase\":\"repos\",\"extension\":\"github-issues\"}],\"planTemplate\":\"# \\n\\nWhy:\",\"workflows\":[{\"key\":\"builtin:a\",\"id\":\"a\",\"label\":\"A\"},{\"key\":\"builtin:b\",\"id\":\"b\",\"label\":\"B\"}],\"defaultWorkflow\":\"a\"}"
+const BOARD: str = "{\"issues\":[{\"key\":\"P-7\",\"summary\":\"Faster search\",\"assignee\":\"\",\"status\":\"To do\",\"type\":\"Story\",\"sprint\":\"\"}],\"sprints\":[],\"baseUrl\":\"https://jira\"}"
+
+priv fn on_idea() -> Model {
+    let m = on_change()
+    m.update(.Go(.NewIdea))
+    m.follow()
+    m.granted(.Wizard, 200, STEPS_OF_IDEA)
+    let _ = m.sent()
+    m
+}
+
+test "an issue names the idea that has no name yet, and goes with it" {
+    let m = on_idea()
+    m.update(.Issue(.Ask { tracker: "jira", is_idea: true }))
+    assert m.sent() == "GET /ext/jira/issues?workspace=default \n" && m.dialog == .Some(.Issues)
+    m.granted(.Issues(.Board), 200, BOARD)
+    assert !m.tracking.is_changed()
+    m.update(.Issue(.Choose(from_ticket(m.tracking.board.issues[0]))))
+    m.update(.Issue(.Use))
+    assert m.dialog is .None && m.idea_name() == "Faster search" && m.idea_id() == "P-7" && m.text(.IdeaBranch) == "P-7-faster-search"
+    m.update(.CreateIdea)
+    assert m.sent().contains("\"extensions\":{\"jira\":{\"key\":\"P-7\"}}")
+}
+
+test "an issue leaves a title you wrote alone, and can be taken away again" {
+    let m = on_idea()
+    m.update(written("My own words"))
+    m.update(.Issue(.Ask { tracker: "jira", is_idea: true }))
+    m.granted(.Issues(.Board), 200, BOARD)
+    let row = Msg.Issue(.Choose(from_ticket(m.tracking.board.issues[0])))
+    m.update(row.clone())
+    m.update(.Issue(.Use))
+    assert m.idea_name() == "My own words"
+    m.update(.Issue(.Ask { tracker: "jira", is_idea: true }))
+    m.update(move row)
+    m.update(.Issue(.Use))
+    assert m.idea_issue("jira") is .None
+}
+
+test "a GitHub issue is looked for in the repositories that were picked, and a new one is picked at once" {
+    let m = on_idea()
+    m.update(.Issue(.Ask { tracker: "github-issues", is_idea: true }))
+    assert m.sent() == "" && m.tracking.repos.is_empty()
+    m.update(.CloseDialog)
+    m.update(.ToggleRepository("/r/web"))
+    m.update(.ToggleRepository("/r/api"))
+    m.update(.Issue(.Ask { tracker: "github-issues", is_idea: true }))
+    m.update(.Issue(.Repo("/r/api")))
+    assert m.sent() == "GET /ext/github-issues/issues?repo=%2Fr%2Fweb&workspace=default \nGET /ext/github-issues/issues?repo=%2Fr%2Fapi&workspace=default \n"
+    // The answer about the one that is no longer on show is late.
+    m.granted(.Issues(.Listing { repo: "/r/web" }), 200, "{\"repository\":\"o/web\",\"issues\":[]}")
+    assert m.tracking.listing is .None
+    m.granted(.Issues(.Listing { repo: "/r/api" }), 200, "{\"repository\":\"o/api\",\"issues\":[]}")
+    m.update(.Issue(.New(true)))
+    m.update(.Type { field: .IssueTitle, text: "Say why" })
+    m.update(.Issue(.Make))
+    assert m.sent() == "POST /ext/github-issues/issues?workspace=default {\"repo\":\"/r/api\",\"title\":\"Say why\",\"description\":\"\"}\n"
+    m.granted(.Issues(.Made), 201, "{\"repository\":\"o/api\",\"issue\":{\"number\":9,\"title\":\"Say why\",\"state\":\"open\",\"assignees\":[],\"labels\":[]}}")
+    m.update(.Issue(.Use))
+    assert m.idea_id() == "issue-9" && m.idea_issue("github-issues") is .Some(it) && it.label == "o/api#9"
+}
+
+test "a card links its change to another issue, and a refusal stays in the dialog" {
+    let m = on_change()
+    m.changes[0].links = corvi_core.Links { jira: .Some(corvi_core.TicketLink { key: "P-1" }) }
+    let _ = m.sent()
+    m.update(.Issue(.Ask { tracker: "jira", is_idea: false }))
+    m.granted(.Issues(.Board), 200, BOARD)
+    let _ = m.sent()
+    m.update(.Issue(.Use))
+    assert m.sent() == ""
+    m.update(.Issue(.Choose(from_ticket(m.tracking.board.issues[0]))))
+    m.update(.Issue(.Use))
+    assert m.sent() == "PUT /ext/jira/changes/a/link {\"key\":\"P-7\"}\n"
+    m.granted(.Issues(.Linked { change: "a" }), 400, "{\"error\":\"It is finished.\"}")
+    assert m.tracking.problem == "It is finished." && m.dialog == .Some(.Issues)
+    m.update(.Issue(.Use))
+    m.granted(.Issues(.Linked { change: "a" }), 200, "{}")
+    assert m.dialog is .None
+}
+
+test "a branch that is there is offered from the repository's own, and only one in place stays where it is" {
+    let m = on_idea()
+    m.update(.ToggleRepository("/r/web"))
+    m.follow()
+    assert m.sent().contains("GET /repos/branches?path=%2Fr%2Fweb \n")
+    m.granted(.Branches { path: "/r/web" }, 200, "{\"branches\":[\"origin/main\",\"origin/next\"],\"default\":\"origin/main\"}")
+    m.update(.Branching(.Kind { at: 0, kind: "existing" }))
+    assert m.repos[0][0].branch.name == "origin/main"
+    m.update(.Branching(.Name { at: 0, name: "origin/next" }))
+    m.update(.Branching(.Target { at: 0, name: "origin/main" }))
+    assert m.repos[0][0].branch.name == "origin/next" && m.repos[0][0].target == "origin/main"
+    m.update(.PlaceRepository { at: 0, place: 2 })
+    m.update(.Branching(.Kind { at: 0, kind: "current" }))
+    m.update(.PlaceRepository { at: 0, place: 1 })
+    assert m.repos[0][0].branch == corvi_core.Branch {} && m.repos[0][0].kind == "clone"
+}
+
+test "a repository is taken from the disk by a click on it" {
+    let m = on_idea()
+    m.update(.Setting(.Browse { destination: .Repository, from: "", workspace: "default" }))
+    assert m.is_looking() && m.dialog is .None
+    let _ = m.sent()
+    m.granted(.Setting(.Walked { at: "" }), 400, "{\"error\":\"gone\"}")
+    assert m.sent().contains("path=%2F")
+    m.update(m.taking("/r/web"))
+    assert m.is_picked("/r/web") && m.is_looking()
+    m.update(.Go(.Changes))
+    assert !m.is_looking()
+}
+
+test "reading the form again keeps the workflow and the profile you picked" {
+    let m = on_idea()
+    assert m.picked(.IdeaWorkflow) == 1
+    m.update(.Pick { choice: .IdeaWorkflow, option: 2 })
+    m.granted(.Wizard, 200, STEPS_OF_IDEA)
+    assert m.picked(.IdeaWorkflow) == 2
+    m.update(.Pick { choice: .IdeaWorkflow, option: 0 })
+    m.granted(.Wizard, 200, STEPS_OF_IDEA)
+    assert m.picked(.IdeaWorkflow) == 0
+}
+
+test "a new GitHub issue is made with the account of the workspace" {
+    let m = on_idea()
+    m.tracking = Tracking { tracker: "github-issues", workspace: "client", repo: "/r/web" }
+    m.write(.IssueTitle, "Slow")
+    m.update(.Issue(.Make))
+    assert m.sent().starts_with("POST /ext/github-issues/issues?workspace=client {")
+}
+
+test "the description of a new issue has room on its pad" {
+    let m = on_idea()
+    m.tracking = Tracking { tracker: "github-issues", workspace: "client", repo: "/r/web" }
+    m.dialog = .Some(.Issues)
+    m.update(.Issue(.New(true)))
+    let d = Desk { m: move m, w: ui.Scene.open<Msg>(4096, 1280.0, 840.0), shell: ui.FakeShell {} }
+    d.show()
+    let pads = d.m.pads_on_screen()
+    assert pads.len() == 1 && pads[0].0 == ISSUE_WORDS && d.w.rect_of(pads[0].1) is .Some(_)
+}

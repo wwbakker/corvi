@@ -1,0 +1,164 @@
+/// Workspaces on other computers, on screen: their work beside yours, and what happens while one does not answer.
+namespace corvi_desktop
+
+priv const PLACES: str = "{\"workspaces\":[{\"id\":\"default\",\"name\":\"Home\"},{\"id\":\"acme\",\"name\":\"Acme\",\"remote\":{\"url\":\"https://x\",\"workspace\":\"main\",\"token\":\"\"}}]}"
+
+priv fn acme(is_there: bool, revision: u64) -> str {
+    let status = if is_there { "{\"_tag\":\"available\"}" } else { "{\"_tag\":\"unavailable\",\"reason\":{\"_tag\":\"refused\",\"message\":\"nothing is serving\"}}" }
+    "{\"instance\":\"i\",\"revision\":$revision,\"availability\":[{\"source\":\"acme\",\"status\":$status,\"generation\":\"g\",\"revision\":$revision}]}"
+}
+
+priv fn two_servers() -> corvi_core.Server {
+    let s = corvi_core.Server {}
+    let out: Vec<corvi_core.Command> = []
+    s.answered(.Workspaces, "", 200, PLACES, mut out)
+    s.answered(.Availability, "", 200, acme(true, 1), mut out)
+    s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"Here\",\"state\":\"Implementation\",\"createdAt\":\"x\",\"workspace\":\"default\"}]", mut out)
+    s.answered(.Changes, "acme", 200, "[{\"id\":\"a\",\"title\":\"There\",\"state\":\"Implementation\",\"createdAt\":\"x\",\"workspace\":\"main\"}]", mut out)
+    s.answered(.Terminals, "acme", 200, "{\"a\":[{\"id\":\"w1\",\"label\":\"one\",\"attention\":false,\"active\":true,\"panes\":[\"w1\"],\"activePane\":\"w1\"}]}", mut out)
+    s
+}
+
+priv fn both() -> Model {
+    let m = Model.opened()
+    m.is_real = true
+    m.adopt(two_servers())
+    m
+}
+
+/// What goes over the connections, as the servers get it.
+priv fn Model.goes_out(mut m: Model) -> str {
+    let out = ""
+    for wish in std.mem.take(mut m.wishes) {
+        if m.is_kept_back(wish) { continue }
+        let (request, source) = wish.request.routed()
+        out.push("${request.method} ${corvi_core.api_of(source)}${request.path} ${request.body}\n")
+    }
+    out
+}
+
+test "a change elsewhere is worked on through its own server" {
+    let m = both()
+    assert m.changes.len() == 2 && m.changes[1].title == "There" && m.changes[1].workspace == 1 && m.workspaces == ["Home", "Acme"]
+    m.go(.Change { at: 1, view: .Plan })
+    m.follow()
+    let asked = m.goes_out()
+    for one in ["GET /remote/acme/api/changes/a/plan ", "GET /remote/acme/api/changes/a/workflow ", "GET /remote/acme/api/workflow-pointers ", "GET /api/workflow-pointers ", "GET /remote/acme/api/projects?workspace=main "] {
+        assert asked.contains(one)
+    }
+    m.set_phase(1, .Verification)
+    m.select_window(0)
+    let out = m.goes_out()
+    assert out.contains("PATCH /remote/acme/api/changes/a {\"state\":\"Verification\"}\n") && out.contains("POST /remote/acme/api/changes/a/terminal/windows {\"action\":\"select\",\"window\":\"w1\"}\n")
+}
+
+test "a page is about the server of the workspace that is picked" {
+    let m = both()
+    m.go(.Questions)
+    m.follow()
+    assert m.goes_out().contains("GET /api/questions ")
+    m.granted(.Questions, 200, "{\"changes\":[{\"id\":\"a\",\"title\":\"Here\",\"mode\":\"corvi\",\"questions\":[]}]}")
+    m.picks[Choice.Workspace.slot()] = 2
+    m.follow()
+    assert m.goes_out().contains("GET /remote/acme/api/questions ") && m.shelf.questions.changes.is_empty()
+    // An answer of the page before comes too late.
+    m.granted(.Questions, 200, "{\"changes\":[{\"id\":\"a\",\"title\":\"Here\",\"mode\":\"corvi\",\"questions\":[]}]}")
+    assert m.shelf.questions.changes.is_empty()
+    m.hearing = "acme"
+    m.granted(.Questions, 200, "{\"changes\":[{\"id\":\"a\",\"title\":\"There\",\"mode\":\"corvi\",\"questions\":[]}]}")
+    assert m.place_of(m.shelf.questions.changes[0].id) == .Some(1)
+    // Back again: what is there now is asked, not what was read then.
+    m.picks[Choice.Workspace.slot()] = 0
+    m.follow()
+    assert m.goes_out().contains("GET /api/questions ")
+}
+
+test "a new idea is made where its workspace lives" {
+    let m = both()
+    m.go(.NewIdea)
+    m.picks[Choice.IdeaWorkspace.slot()] = 1
+    m.write(.IdeaTitle, "Far")
+    m.follow()
+    let asked = m.goes_out()
+    assert asked.contains("GET /remote/acme/api/wizard?workspace=main ") && asked.contains("GET /remote/acme/api/repos/recent?workspace=main ")
+    m.update(.CreateIdea)
+    let out = m.goes_out()
+    assert out.contains("POST /remote/acme/api/changes ") && out.contains("\"workspace\":\"main\"")
+}
+
+test "nothing is sent to a server that does not answer, and the window says so" {
+    let s = two_servers()
+    let m = both()
+    m.go(.Change { at: 1, view: .Plan })
+    let out: Vec<corvi_core.Command> = []
+    s.heard("", corvi_core.News { name: "availability", data: acme(false, 2) }, mut out)
+    m.adopt(s)
+    m.follow()
+    assert !m.goes_out().contains("acme") && m.changes.len() == 2 && m.workspaces[1] == "Acme (Unavailable)"
+    m.set_phase(1, .Verification)
+    assert m.goes_out() == "" && m.notice == "Acme is unavailable: nothing was sent."
+    let d = Desk.opened([])
+    d.m = move m
+    d.show()
+    assert d.click("unavailable/retry")
+    assert d.m.goes_out().contains("POST /api/remotes/acme/availability/retry ")
+}
+
+test "what was read of a server is read again once it is back" {
+    let s = two_servers()
+    let m = both()
+    m.go(.Change { at: 1, view: .Plan })
+    m.follow()
+    let _ = m.goes_out()
+    m.follow()
+    assert m.goes_out() == ""
+    m.outdate_from("acme", "open")
+    m.follow()
+    let asked = m.goes_out()
+    assert asked.contains("GET /remote/acme/api/changes/a/plan ") && !asked.contains("GET /api/")
+    let _ = s
+}
+
+test "a notice of another server is of its own change" {
+    let m = both()
+    m.call("acme", "{\"change\":\"a\",\"window\":\"w1\",\"label\":\"one\",\"sound\":false,\"reason\":\"done\"}")
+    let Some(it) = m.habits.called.clone() else { assert false; return }
+    assert m.called_from(it) == "There"
+    m.update(.Habit(.OpenCalled))
+    assert m.open_change() == .Some(1)
+}
+
+test "a window that another server names is found among the terminals here" {
+    let m = both()
+    m.hearing = "acme"
+    m.granted(.WebTabs { change: corvi_core.marked("acme", "a") }, 200, "{\"tabs\":[{\"id\":\"b1\",\"url\":\"https://x\",\"after\":\"w1\"},{\"id\":\"b2\",\"url\":\"https://y\",\"after\":null}]}")
+    let tabs = m.web_tabs_of(.Change(1))
+    assert tabs[0].after == .Some(.Some(corvi_core.marked("acme", "w1"))) && tabs[1].after == .Some(.None)
+    assert m.row_of(m.terminals_of(.Change(1)).view_of(), tabs.view_of()) == [corvi_core.RowTab.Web(1), .Window(0), .Web(0)]
+    m.office_heard(.Agent { key: "p" }, 200, "{\"running\":true,\"window\":\"w1\"}")
+    assert (m.office.agents.get_view("p") ?? return std.test.fail_msg("no agent")).window == m.terminals[0].window
+    m.office_heard(.Schedules { key: "p" }, 200, "{\"schedules\":[{\"id\":\"s\",\"file\":\"s.schedule.md\",\"title\":\"S\",\"cron\":\"0 9 * * *\",\"enabled\":true,\"text\":\"\",\"revision\":\"r\",\"runs\":[{\"at\":\"x\",\"outcome\":\"started\",\"window\":\"w1\"}]}]}")
+    assert (m.office.schedules.get_view("p") ?? return std.test.fail_msg("no schedules"))[0].runs[0].window == m.terminals[0].window
+}
+
+test "events are filtered by the changes of the server that is asked" {
+    let m = both()
+    m.go(.Events)
+    m.follow()
+    let _ = m.goes_out()
+    assert m.event_changes() == [0]
+    m.update(.Pick { choice: .EventChange, option: 1 })
+    m.follow()
+    assert m.goes_out().contains("/event-log?limit=200&change=a")
+    // Another server has other changes, so the pick does not go along.
+    m.update(.Pick { choice: .Workspace, option: 2 })
+    assert m.event_changes() == [1] && m.picked(.EventChange) == 0
+}
+
+test "a file of the configuration is looked for in the workspace of the change you are at" {
+    let m = both()
+    m.shelf.flow_workspace = "elsewhere"
+    m.go(.Change { at: 0, view: .Files })
+    m.open_config("workspace:steps/x")
+    assert m.config.awaited_in == m.workspace_ids[m.changes[0].workspace] && m.config.awaited_in != "elsewhere"
+}

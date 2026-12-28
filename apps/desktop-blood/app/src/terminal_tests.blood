@@ -1,11 +1,12 @@
-/// The running terminal in the real window, without a screen and without a host: what the host would hear is in
+/// The running terminal in the real window, without a screen and without a server: what the server would hear is in
 /// `Model.asks`.
 namespace corvi_desktop
 
 /// The window on a change with one terminal that runs.
-priv fn Desk.with_shell() -> Desk {
+fn Desk.with_shell() -> Desk {
     let d = Desk.opened([])
-    d.m.start = Start { command: ["sh"], cwd: "/tmp" }
+    d.m.is_real = true
+    for t in mut d.m.terminals { t.window = "w${t.serial}"; t.pane = "p${t.serial}" }
     d.m.update(.Go(.Change { at: 2, view: .Plan }))
     d.m.update(.Arrange(.TerminalOnly))
     d.room()
@@ -13,9 +14,9 @@ priv fn Desk.with_shell() -> Desk {
 }
 
 /// Lay out, and tell the terminal its room, as the window's loop does.
-priv fn Desk.room(mut d: Desk) {
+fn Desk.room(mut d: Desk) {
     d.show()
-    if d.w.rect_of(pane_area()) is .Some(at) { d.m.fit(at.w, at.h) }
+    if d.w.rect_of(d.m.pane_area()) is .Some(at) { d.m.fit(at.w, at.h) }
     d.show()
 }
 
@@ -26,8 +27,8 @@ priv fn Desk.prints(mut d: Desk, text: str) {
     d.show()
 }
 
-/// What was typed into the host since the last time.
-priv fn Desk.sent(mut d: Desk) -> str {
+/// What was typed into the terminal since the last time.
+fn Desk.sent(mut d: Desk) -> str {
     let out = ""
     for ask in std.mem.take(mut d.m.asks) { if ask is .Write { data, .. } { out.push(std.text.from_utf8_lossy(data.view_of())) } }
     out
@@ -39,17 +40,16 @@ priv fn Desk.row(d: Desk, row: u64) -> str {
     out.trim_end()
 }
 
-test "a terminal starts once, in the size it is laid out in" {
+test "a terminal is joined once, in the size it is laid out in" {
     let d = Desk.with_shell()
     assert d.m.consoles.len() == 1
     let size = d.m.consoles[0].pane.term.size()
     assert size.cols > 60 && size.rows > 20
-    assert d.m.asks[0] is .Open { cols, rows, cwd, .. } && cols == size.cols && rows == size.rows && cwd == "/tmp"
-    assert d.m.asks[1] is .Attach { .. }
+    let serial = d.m.consoles[0].serial
+    let path = "/changes/${d.m.changes[2].id}/terminal/socket?session=p$serial"
+    assert d.m.asks == [.Join { id: session_of(serial), path, cols: size.cols, rows: size.rows }]
     d.room()
-    let opened: u64 = 0
-    for ask in d.m.asks { if ask is .Open { .. } { opened += 1 } }
-    assert opened == 1
+    assert d.m.asks.len() == 1
 }
 
 test "output is on the screen" {
@@ -76,7 +76,7 @@ const PANE: str = "body/page/work/behind/sheet/panes/terminal/pane"
 
 /// Where a cell of the terminal is in the window.
 priv fn Desk.cell(d: Desk, col: u64, row: u64) -> (f32, f32) {
-    let .Some(at) = d.w.rect_of(pane_area()) else { return (0.0, 0.0) }
+    let .Some(at) = d.w.rect_of(d.m.pane_area()) else { return (0.0, 0.0) }
     let cell = d.m.cell
     (at.x + cell.pad_x + (col.to_f32() + 0.5) * cell.cell_w, at.y + cell.pad_y + (row.to_f32() + 0.5) * cell.cell_h)
 }
@@ -162,28 +162,58 @@ test "the program hears of a new size, once it has settled" {
     assert told == 1
 }
 
-test "a closed tab ends its program, and one that ended by itself takes its tab along" {
+test "a tab that is gone lets go of its terminal, and one whose shell ended says so" {
     let d = Desk.with_shell()
-    let count = d.m.terminals.len()
     let serial = d.m.terminals[d.m.terminal].serial
-    d.m.asks = []
-    d.m.update(.CloseTerminal(d.m.terminal))
-    assert d.m.asks == [.Kill { id: session_of(serial) }]
-    assert d.m.consoles.len() == 0
+    d.m.hear(.Ended { id: session_of(serial) })
     d.room()
-    let next = d.m.terminals[d.m.terminal].serial
-    assert next != serial
+    assert d.m.link_in_front() == .Some(.Ended)
+    assert d.w.rect_of(place_of("body/page/work/behind/sheet/panes/terminal/ended")) is .Some(_)
     d.m.asks = []
-    d.m.hear(.Ended { id: session_of(next), code: 0 })
-    assert d.m.asks.len() == 0
-    assert d.m.terminals.len() == count - 2
+    let _ = d.m.terminals.remove(d.m.terminal)?
+    d.m.sweep()
+    assert d.m.asks == [.Leave { id: session_of(serial) }]
+    assert d.m.consoles.len() == 0
+}
+
+test "a lost connection is made again after a while, and a terminal shown elsewhere is taken back" {
+    let d = Desk.with_shell()
+    let id = session_of(d.m.terminals[d.m.terminal].serial)
+    d.m.asks = []
+    d.m.now_ns = 1_000
+    d.m.hear(.Dropped { id: id.clone() })
+    d.m.tick(2_000)
+    assert d.m.asks.len() == 0 && d.m.next_tick() is .Some(_)
+    d.m.tick(600_000_000)
+    assert d.m.asks.len() == 1 && d.m.asks[0] is .Join { .. } && d.m.link_in_front() == .Some(.Joined)
+    // The next wait is longer, until a screen comes.
+    d.m.hear(.Dropped { id: id.clone() })
+    let .Some(.Lost { again_ns }) = d.m.link_in_front() else { assert false; return }
+    assert again_ns == 1_600_000_000
+    d.m.hear(.Screen { id: id.clone(), data: "back" })
+    assert d.m.consoles[0].tries == 0
+    d.m.asks = []
+    d.m.hear(.Detached { id: id.clone() })
+    d.room()
+    assert d.click("body/page/work/behind/sheet/panes/terminal/joining/take")
+    assert d.m.asks.len() == 1 && d.m.link_in_front() == .Some(.Joined)
+}
+
+test "a screen that comes again replaces what was there" {
+    let d = Desk.with_shell()
+    d.prints("old")
+    d.m.hear(.Screen { id: session_of(d.m.terminals[d.m.terminal].serial), data: "new" })
+    d.room()
+    d.m.refresh()
+    assert d.row(0) == "new"
 }
 
 test "each tab has a terminal of its own, which goes on while it is out of sight" {
     let d = Desk.with_shell()
     let first = d.m.terminal
     let id = session_of(d.m.terminals[first].serial)
-    d.m.update(.StartTerminal)
+    d.m.terminals.push(Terminal { owner: .Change(2), name: "more", agent: false, serial: 99, window: "w99", pane: "p99" })
+    d.m.update(.Terminal(d.m.terminals.len() - 1))
     d.room()
     assert d.m.consoles.len() == 2
     d.m.hear(.Printed { id, data: bytes_in(std.bytes.of_str("behind").view_of()) })
@@ -195,21 +225,9 @@ test "each tab has a terminal of its own, which goes on while it is out of sight
     assert d.m.front() == .Some(0)
 }
 
-test "a shell gets the user's environment, without what is Corvi's or this terminal's" {
-    let start = start_of([
-        ("SHELL", "/bin/zsh"), ("HOME", "/home/me"), ("LANG", "nl_NL.UTF-8"), ("TERMINAL", "foot"), ("TERM", "dumb")
-        ("CORVI_CHANGE_ID", "a"), ("CLAUDECODE", "1"), ("AI_AGENT", "x"), ("PWD", "/x")
-    ])
-    assert start.command == ["/bin/zsh"]
-    assert start.cwd == "/home/me"
-    let names = ""
-    for (name, _v) in start.environment { names.push("$name ") }
-    assert names == "TERM COLORTERM TERM_PROGRAM PI_IMAGE_PROTOCOL SHELL HOME LANG TERMINAL "
-}
-
-test "without a host the terminals are painted, and nothing is asked" {
+test "without a server the terminals are painted, and nothing is asked" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan }), .Arrange(.TerminalOnly)])
-    assert d.w.rect_of(pane_area()) is .None
+    assert d.w.rect_of(d.m.pane_area()) is .None
     assert d.m.asks.len() == 0
 }
 
@@ -244,8 +262,8 @@ test "a terminal of another change that ends leaves the one on screen alone" {
     d.m.update(.Arrange(.TerminalOnly))
     d.room()
     let shown = d.m.terminals[d.m.terminal].serial
-    assert d.m.terminals[d.m.terminal].change == 3
-    d.m.hear(.Ended { id: behind, code: 0 })
+    assert d.m.terminals[d.m.terminal].owner == .Change(3)
+    d.m.hear(.Ended { id: behind })
     d.room()
     assert d.m.terminals[d.m.terminal].serial == shown
     assert d.m.split == .TerminalOnly
@@ -257,24 +275,11 @@ test "a change without terminals shows and starts none" {
     let d = Desk.with_shell()
     let count = d.m.consoles.len()
     let empty: u64 = 0
-    for at in 0..d.m.changes.len() { if d.m.terminals_of(at).len() == 0 { empty = at } }
-    assert d.m.terminals_of(empty).len() == 0
+    for at in 0..d.m.changes.len() { if d.m.terminals_of(.Change(at)).len() == 0 { empty = at } }
+    assert d.m.terminals_of(.Change(empty)).len() == 0
     d.m.update(.Go(.Change { at: empty, view: .Plan }))
     d.room()
     assert d.m.front() is .None
     d.m.fit(500.0, 500.0)
     assert d.m.consoles.len() == count
-}
-
-test "a shell without a SHELL or a HOME still starts" {
-    let start = start_of([("SHELL", ""), ("HOME", "")])
-    assert start.command == ["/bin/sh"]
-    assert start.cwd == "/"
-}
-
-test "pi is told that pictures are drawn, unless the user chose otherwise" {
-    let chosen = start_of([("PI_IMAGE_PROTOCOL", "none")])
-    let said = ""
-    for (name, value) in chosen.environment { if name == "PI_IMAGE_PROTOCOL" { said.push(value) } }
-    assert said == "none"
 }

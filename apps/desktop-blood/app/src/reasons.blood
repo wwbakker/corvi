@@ -1,0 +1,258 @@
+/// The tree of reasons beside a principle or a decision: everything the file sees, with what the open one follows
+/// from lit, and a new decision that follows from it.
+namespace corvi_desktop
+
+@derive(Eq, Show)
+pub enum ReasonDeed {
+    /// Put what follows from this one away, or show it again.
+    Fold(str)
+    Open(str)
+    Key(ui.KeyIn)
+    AddChild
+    /// The fields' documentation instead of the tree, or back.
+    Fields(bool)
+}
+
+priv fn is_reason(kind: str) -> bool { kind == "principle" || kind == "decision" }
+
+/// Every principle and decision the open file sees, once one of them is open.
+fn Model.lay_reasons(mut m: Model) {
+    let .Some(b) = m.browse() else { return }
+    let path = m.open_path()
+    if !is_reason(m.cabinet.browses[b].config_kind(path)) {
+        m.config.grounds = []
+        m.config.grounds_of = ""
+        return
+    }
+    let .Some((i, _)) = m.cabinet.browses[b].spot(path) else { return }
+    let draft = m.words(m.cabinet.browses[b].name_of(path))
+    let of = "$path ${m.config.round}\n$draft"
+    if m.config.grounds_of == of { return }
+    let files: Vec<corvi_core.ConfigFile> = []
+    for key in m.seen_from(b, i) {
+        if m.config.indexes.get_view(key) is .Some(index) { for one in index.files { if is_reason(one.kind) { files.push(one.clone()) } } }
+    }
+    let open = if m.config_entry(b, path) is .Some(one) { one.key.clone() } else { "" }
+    m.config.grounds = corvi_core.reasons_of(files, open, draft)
+    m.config.grounds_of = of
+}
+
+/// The open file's own place among the reasons.
+fn Model.own_ground(m: Model) -> Option<u64> {
+    let .Some(b) = m.browse() else { return .None }
+    let .Some(one) = m.config_entry(b, m.open_path()) else { return .None }
+    for i in 0..m.config.grounds.len() { if m.config.grounds[i].key == one.key && m.config.grounds[i].kind == one.kind { return .Some(i) } }
+    .None
+}
+
+/// Where a reason's file is in the tree that is on screen; empty when it is on another page.
+priv fn Model.ground_path(m: Model, b: u64, one: corvi_core.Ground) -> str {
+    if m.cabinet.browses[b].key == "configuration" {
+        if one.source == "builtin" { return joined(BUILTIN, one.path) }
+        let .Some((i, _)) = m.cabinet.browses[b].spot(m.open_path()) else { return "" }
+        return joined(m.cabinet.browses[b].mounts[i].name, one.path)
+    }
+    if one.source == "repository" { joined(one.origin, one.path) } else { "" }
+}
+
+/// The rows on screen: with a filter, what matches and what it is under; else what is not folded away.
+fn Model.ground_rows(m: Model) -> Vec<corvi_core.ReasonRow> {
+    let rows = corvi_core.reason_tree(m.config.grounds)
+    let typed = m.text(.ReasonFilter).trim().lower()
+    let out: Vec<corvi_core.ReasonRow> = []
+    let keep: Vec<u64> = []
+    if !typed.is_empty() {
+        for row in rows {
+            let one = m.config.grounds[row.at].clone()
+            if !"${one.name()} ${one.summary}".lower().contains(typed) { continue }
+            let at = Option.Some(row.at)
+            while at is .Some(up) && !keep.contains(up) {
+                keep.push(up)
+                at = .None
+                for other in rows { if other.at == up { at = other.under } }
+            }
+        }
+    }
+    let hidden: Vec<u64> = []
+    for row in rows {
+        if !typed.is_empty() {
+            if keep.contains(row.at) { out.push(row.clone()) }
+            continue
+        }
+        if row.under is .Some(up) && (hidden.contains(up) || m.config.folded.contains(m.config.grounds[up].key)) {
+            hidden.push(row.at)
+            continue
+        }
+        out.push(row.clone())
+    }
+    out
+}
+
+fn Model.reason_deed(mut m: Model, deed: ReasonDeed) {
+    let .Some(b) = m.browse() else { return }
+    match deed {
+        .Fold(key) => if m.config.folded.contains(key) { m.config.folded.retain({ one => one != key }) } else { m.config.folded.push(key.clone()) }
+        .Fields(is_on) => m.flags[Flag.FieldsBeside.slot()] = is_on
+        .Open(key) => {
+            for one in m.config.grounds.clone() {
+                if one.key != key { continue }
+                let path = m.ground_path(b, one)
+                m.config.reason_at = key.clone()
+                if !path.is_empty() {
+                    if path != m.open_path() { m.config_deed(.Follow(path)) }
+                    return
+                }
+                // A built-in or a workspace's, seen from a change: it is on the Configuration page.
+                let at = m.open_change() ?? return
+                let place = if one.source == "builtin" { 0 } else { m.changes[at].workspace + 1 }
+                m.go(.Configuration)
+                let page = m.have_config_tree()
+                if place < m.cabinet.browses[page].mounts.len() { m.file_deed(.Focus(.File { path: joined(m.cabinet.browses[page].mounts[place].name, one.path) })) }
+                return
+            }
+        }
+        .Key(key) => {
+            let rows = m.ground_rows()
+            if rows.is_empty() { return }
+            let at: u64 = 0
+            for i in 0..rows.len() { if m.config.grounds[rows[i].at].key == m.config.reason_at { at = i } }
+            let own = m.config.grounds[rows[at].at].key.clone()
+            let is_folded = m.config.folded.contains(own)
+            let to = at
+            match key {
+                .Up => if at > 0 { to = at - 1 }
+                .Down => if at + 1 < rows.len() { to = at + 1 }
+                .Home => to = 0
+                .End => to = rows.len() - 1
+                .Left => if rows[at].children > 0 && !is_folded { m.reason_deed(.Fold(own.clone())) } else if rows[at].under is .Some(up) { for i in 0..rows.len() { if rows[i].at == up { to = i } } }
+                .Right => if is_folded { m.reason_deed(.Fold(own.clone())) } else if at + 1 < rows.len() && rows[at + 1].under == .Some(rows[at].at) { to = at + 1 }
+                .Enter => return m.reason_deed(.Open(own))
+                _ => return
+            }
+            m.config.reason_at = m.config.grounds[rows[to].at].key.clone()
+        }
+        .AddChild => {
+            let path = m.open_path()
+            let .Some(own) = m.own_ground() else {
+                m.notice = "This file does not read yet: fix it first."
+                return
+            }
+            let reference = corvi_core.reference_to(m.config.grounds, own)
+            let dir = parent_of(path)
+            m.file_deed(.AskNew { dir: if m.config.grounds[own].kind == "principle" { "$dir/decisions" } else { dir }, is_folder: false })
+            m.config.child_of = .Some((reference, m.config.grounds[own].name()))
+        }
+    }
+}
+
+/// What a decision that follows from another starts with.
+fn child_text(reference: str, name: str) -> str {
+    "---\nsummary: What was decided, in one sentence.\nfrom:\n  - id: $reference\n    because: Why it follows from $name.\n---\n"
+}
+
+// --- On screen
+
+fn reasons_beside(m: Model, p: Palette, is_locked: bool, mut v: ui.View<Msg>) {
+    let own = m.own_ground()
+    let open = if own is .Some(at) { m.config.grounds[at].key.clone() } else { "" }
+    let above = if own is .Some(at) { corvi_core.reasons_above(m.config.grounds, at) } else { [] }
+    v.col("reasons", ui.Box { w: .Fixed(330.0), h: .Fill, gap: 7.0, style: v.style(list_style(p)) }) { mut v =>
+        beside_switch(m, p, "Reasons", mut v)
+        entry(m, mut v, p, .ReasonFilter, "filter", "Filter the principles and decisions", "Filter", .Fixed(30.0))
+        if !is_locked { v.row("add", ui.Box {}) { mut v => button(mut v, p, "child", "Add child decision…", .Quiet, .Reason(.AddChild)) } }
+        let rows = m.ground_rows()
+        v.stack("tree", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.col("rows", ui.Box { gap: 1.0 }) { mut v =>
+                    for row in rows { ground_row(m, p, row, m.config.grounds[row.at].key == open, above.contains(row.at), mut v) }
+                }
+            }
+        }
+        v.on_input { move e => heard_by_reasons(e) }
+    }
+}
+
+/// Keys go to what was pressed: a row, or the room below them.
+priv fn heard_by_reasons(e: ui.InputEvent) -> ui.Reply<Msg> {
+    if e.kind is .Key { key, .. } && (key == .Up || key == .Down || key == .Left || key == .Right || key == .Home || key == .End || key == .Enter) { .Send(.Reason(.Key(key))) } else { .Pass }
+}
+
+/// What is beside the file: what follows from it, or what its fields are for.
+fn beside_switch(m: Model, p: Palette, name: str, mut v: ui.View<Msg>) {
+    v.row("beside", ui.Box {}) { mut v => segments(mut v, p, "what", [name.clone(), "Fields"], if m.has(.FieldsBeside) { 1 } else { 0 }) { i => Msg.Reason(.Fields(i == 1)) } }
+}
+
+priv fn ground_row(m: Model, p: Palette, row: corvi_core.ReasonRow, is_open: bool, is_above: bool, mut v: ui.View<Msg>) {
+    let one = m.config.grounds[row.at].clone()
+    let is_folded = m.config.folded.contains(one.key)
+    let is_at = m.config.reason_at == one.key
+    let st = v.style(ui.Style {
+        bg: .Some(if is_open { p.selection } else if is_above { tint(p.info, 0.14) } else { ui.Color.clear() }), hover_bg: .Some(if is_open { p.selection } else { p.hover }), radius: 5.0
+        border_w: 1.0, border: .Some(if is_at { p.faint } else { ui.Color.clear() })
+    })
+    v.row("${one.kind} ${one.key}", ui.Box { gap: 6.0, style: st, pad: ui.Insets { left: 4.0 + row.depth.to_f32() * 13.0, top: 4.0, right: 5.0, bottom: 4.0, specified: true } }) { mut v =>
+        v.on_click(.Reason(.Open(one.key.clone())))
+        v.describe(if is_open { ui.SELECTED } else { 0 }, "${one.name()}: ${one.summary}")
+        if row.children > 0 { icon_button(mut v, p, "fold", if is_folded { .ChevronRight } else { .ChevronDown }, if is_folded { "Show what follows from ${one.name()}" } else { "Put away what follows from ${one.name()}" }, p.muted, false, .Reason(.Fold(one.key.clone()))) }
+        else { v.spacer("fold", .Fixed(28.0), .Fixed(1.0)) }
+        v.col("lines", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+            v.row("name", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                glyph(mut v, "icon", if one.kind == "principle" { .Principle } else { .Decision }, 12.0, if one.kind == "principle" { p.warn } else { p.muted })
+                clipped(mut v, "text", one.name(), 12.5, if one.kind == "principle" { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, p.text)
+                if one.problems.len() > 0 { say(mut v, "wrong", "${one.problems.len()}", 11.0, ui.FACE_MONO, p.error) } else if one.warnings.len() > 0 { say(mut v, "look", "?", 11.0, ui.FACE_MONO, p.warn) }
+            }
+            clipped(mut v, "summary", one.summary, 11.5, ui.FACE_REGULAR, p.muted)
+            if row.also.len() > 0 {
+                let names: Vec<str> = []
+                for other in row.also { names.push(m.config.grounds[other].name()) }
+                clipped(mut v, "also", "also from ${std.text.join(names, ", ")}", 11.0, ui.FACE_REGULAR, p.faint)
+            }
+        }
+    }
+    v.on_input { move e => heard_by_reasons(e) }
+}
+
+/// What a decision follows from: each link names a principle or a decision, and says why it leads here.
+fn links_control(m: Model, p: Palette, raw: str, paper: str, is_locked: bool, mut v: ui.View<Msg>) {
+    let all = corvi_core.json_members(raw)
+    let own = m.own_ground()
+    let source = if own is .Some(at) { (m.config.grounds[at].source.clone(), m.config.grounds[at].origin.clone()) } else { ("workspace", "") }
+    for i in 0..all.len() {
+        let id = corvi_core.json_text(all[i].1, ["id"]) ?? ""
+        let names = corvi_core.reason_named(m.config.grounds, id, source.0, source.1)
+        let st = v.style(ui.Style { border_w: 1.0, border: .Some(p.line), radius: 8.0, pad: ui.Insets.all(9.0) })
+        v.col("link-$i", ui.Box { gap: 7.0, style: st }) { mut v =>
+            v.row("id", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                entry_of(mut v, p, "entry", "What it follows from, ${i + 1}", "a principle or a decision", .Fixed(32.0), true, id) { move text => put("from", .Some(corvi_core.json_put(raw, ["$i", "id"], .Some(std.json.encode(text)))), is_locked) }
+                if names.len() == 1 { button(mut v, p, "open", "Open", .Quiet, .Reason(.Open(m.config.grounds[names[0]].key.clone()))) }
+                if !is_locked { icon_button(mut v, p, "remove", .Close, "Remove it", p.muted, false, put("from", .Some(corvi_core.json_put(raw, ["$i"], .None)), false)) }
+            }
+            if names.len() == 1 { prose(mut v, "says", m.config.grounds[names[0]].summary, 11.5, p.muted) } else if !is_locked { choices_for(m, p, raw, i, id, names.len() > 1, mut v) }
+            v.col("text", ui.Box { h: .Fixed(74.0) }) { mut v => paper_view(m, p, part_name("because $i", paper), "because… why does this follow from it?", mut v) }
+        }
+    }
+    if is_locked { return }
+    let items: Vec<str> = []
+    for (_, one) in all { items.push(one.clone()) }
+    items.push("{\"id\":\"\",\"because\":\"\"}")
+    v.row("more", ui.Box {}) { mut v => button(mut v, p, "add", "+ Add what it follows from", .Quiet, put("from", .Some(corvi_core.json_list(items)), false)) }
+}
+
+/// What a half-typed name may mean.
+priv fn choices_for(m: Model, p: Palette, raw: str, link: u64, id: str, is_shared: bool, mut v: ui.View<Msg>) {
+    prose(mut v, "none", if is_shared { "Several files have this name: pick one." } else if id.is_empty() { "Type a part of its name or summary." } else { "It names nothing yet." }, 11.5, p.warn)
+    let typed = id.trim().lower()
+    if typed.is_empty() { return }
+    let n: u64 = 0
+    let own = m.own_ground()
+    for i in 0..m.config.grounds.len() {
+        let one = m.config.grounds[i].clone()
+        if own == .Some(i) || n == 6 || !"${one.name()} ${one.summary}".lower().contains(typed) { continue }
+        let reference = corvi_core.reference_to(m.config.grounds, i)
+        n += 1
+        v.row_ix(n, ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            link_to(mut v, p, "pick", reference, put("from", .Some(corvi_core.json_put(raw, ["$link", "id"], .Some(std.json.encode(reference)))), false))
+            clipped(mut v, "summary", one.summary, 11.5, ui.FACE_REGULAR, p.faint)
+        }
+    }
+}

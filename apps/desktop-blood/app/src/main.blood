@@ -1,14 +1,14 @@
 /// The window, and the arguments it starts with.
 namespace corvi_desktop
 
-const USAGE: str = "usage: corvi-blood [--screen <name>] [--look dusk|ultramarine|raven|spaces|classic] [--host <socket>] | --list"
+const USAGE: str = "usage: corvi-blood [--screen <name>] [--look dusk|ultramarine|raven|spaces|classic] [--server <url> [--memory <file>]] | --list"
 
-const TITLE: str = "Corvi (Blood mockup)"
+const TITLE: str = "Corvi"
 
 priv fn ignore(mut _m: Model, move _msg: Msg, mut _cmds: ui.Cmds<Msg>) {}
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost } {
+    provide { std.sys.Host, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
         let args = std.os.args()
         for a in args {
             if a == "--list" {
@@ -39,16 +39,19 @@ pub fn main() -> u8 {
         }
         // The library presses keys of its own while it renders without a window, which a picture should not show.
         if given(args, "--headless-render") is .Some(_) { return ui.app.run(TITLE, 1280.0, 840.0, move m, draw, ignore) }
-        let Some(socket) = given(args, "--host") else { return ui.app.run(TITLE, 1280.0, 840.0, move m, draw, on) }
-        m.start = start_of(std.sys.Env.vars())
-        for flag in ["--bold", "--italic", "--bold-italic"] {
-            if given(args, flag) is .Some(file) { m.start.faces.push(file) }
+        if given(args, "--server") is .Some(url) {
+            let Some(host) = host_in(url) else {
+                std.sys.Stdio.eprintln("not the address of a Corvi on this computer: $url")
+                return 2
+            }
+            for flag in ["--bold", "--italic", "--bold-italic"] {
+                if given(args, flag) is .Some(file) { m.faces.push(file) }
+            }
+            m.changes = []
+            m.terminals = []
+            return if run_served("Corvi", move m, host, given(args, "--memory") ?? "") { 0 } else { 2 }
         }
-        let Some(link) = Link.open(socket) else {
-            std.sys.Stdio.eprintln("no terminal host answers at $socket")
-            return 1
-        }
-        if run_live(TITLE, move m, move link) { 0 } else { 2 }
+        ui.app.run(TITLE, 1280.0, 840.0, move m, draw, on)
     }
 }
 
@@ -59,23 +62,58 @@ priv fn given(args: Vec<str>, flag: str) -> Option<str> {
 }
 
 pub fn look_named(name: str) -> Option<Look> {
-    for (one, look) in [("dusk", Look.Dusk), ("ultramarine", .Ultramarine), ("raven", .Raven), ("spaces", .Spaces), ("classic", .Classic)] {
-        if one == name { return .Some(look) }
-    }
+    for (one, look) in LOOK_IDS { if one == name { return .Some(look) } }
     .None
 }
 
-/// Where the line of a new idea's plan is typed.
-fn plan_field() -> ui.Id {
+const LOOK_IDS: [(str, Look); 5] = [("dusk", Look.Dusk), ("ultramarine", .Ultramarine), ("raven", .Raven), ("spaces", .Spaces), ("classic", .Classic)]
+
+fn look_id(look: Look) -> str {
+    for (one, it) in LOOK_IDS { if it == look { return one.clone() } }
+    ""
+}
+
+/// Where a new idea's plan is typed.
+fn idea_field() -> ui.Id {
     let id = ui.key("window")
-    for part in ["body", "page", "behind", "sheet", "form", "plan", "scroll", "lines", "typing", "line"] { id = id.child(part) }
+    for part in ["body", "page", "behind", "sheet", "form", "plan", "paper", "pad"] { id = id.child(part) }
     id
 }
 
 pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    if msg is .Leader(deed) {
+        led(mut m, deed, mut cmds)
+        return
+    }
+    if m.leader.is_on {
+        // The server may bring these at any time. All else is a click somewhere.
+        if msg is .TypeHere { return }
+        if !(msg is .Listen | .Wake | .Press(_) | .Pad { .. }) { m.leader.is_on = false }
+    }
     // Typing goes into the terminal that came to the front.
-    if m.runs() && msg is .Terminal(_) | .StartTerminal | .Go(.Change { .. }) | .Arrange(_) | .TypeHere { cmds.focus(pane_area()) }
-    // Typing goes on where the line went.
-    if msg is .NextLine | .EditLine(_) | .Go(.NewIdea) | .NewIdeaIn(_) { cmds.focus(plan_field()) }
+    if m.runs() && msg is .Terminal(_) | .StartTerminal | .Opening(.StartSession(_)) | .Go(.Change { .. } | .Project { .. }) | .OpenTerminal(_) | .Arrange(_) | .TypeHere | .TakeBack | .MoveTab { .. } | .RenameTerminal | .EndTerminal | .Pointed(.Copy | .Paste | .SelectAll | .Clear | .Find) { cmds.focus(m.pane_area()) }
+    if msg is .Go(.NewIdea) | .NewIdeaIn(_) { cmds.focus(idea_field()) }
+    if msg is .AskName(_) | .Web(.AskName(_)) { cmds.focus(dialog_field("name")) }
+    if msg is .Files(.AskNew { .. }) | .Files(.AskRename(_)) | .Files(.GoTo) | .Files(.AskShelve(_)) { cmds.focus(dialog_field("name")) }
+    if msg is .Files(.AskCommit) { cmds.focus(paper_area(["dialog", "middle", "panel", "message"]).child("pad")) }
+    if msg is .Opening(.Kind(kind) | .Start(kind)) { cmds.focus(if kind is .Page { dialog_field("address") } else { new_choices() }) }
+    if msg is .Issue(.New(true)) { cmds.focus(dialog_field("name")) }
+    if msg is .Show(.NewProject) { cmds.focus(dialog_field("name")) }
+    if msg is .Project(.AskSchedule(_)) { cmds.focus(dialog_field("name")) }
+    if msg is .Show(.NewFeedback) { cmds.focus(dialog_field("description")) }
+    if msg is .Pick { choice: .Actions, .. } { cmds.focus(dialog_field("name")) }
+    if msg is .Hunt(.Open(name)) { cmds.focus(m.words_place(name, hunt_field())) }
+    if msg is .Hunt(.Close) { cmds.focus(m.words_place(m.hunt.paper, "pad")) }
+    let had_dialog = m.dialog is .Some(_)
     m.update(move msg)
+    if !had_dialog && m.dialog == .Some(.NewTerminal) { cmds.focus(if m.opening.kind is .Page { dialog_field("address") } else { new_choices() }) }
+    if !had_dialog && m.dialog == .Some(.Issues) { cmds.focus(dialog_field("filters")) }
+    if !had_dialog && m.dialog == .Some(.Bench) {
+        if m.bench.ask is .Finish { .. } { cmds.focus(paper_area(["dialog", "middle", "panel", "message"]).child("pad")) }
+        if m.bench.ask is .Save { .. } { cmds.focus(dialog_field("id")) }
+        if m.bench.ask is .Outcome { outcomes, .. } && outcomes.is_empty() { cmds.focus(dialog_field("this")) }
+    }
+    // Once a dialog is gone you type where you typed before it.
+    if had_dialog && m.dialog is .None && m.has_bench() { cmds.focus(m.bench_area(["graph", "canvas", "middle", "steps"])) }
+    else if had_dialog && m.dialog is .None && m.runs() && m.open_owner() is .Some(_) { cmds.focus(m.pane_area()) }
 }

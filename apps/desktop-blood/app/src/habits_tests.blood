@@ -1,0 +1,173 @@
+/// What the window remembers, the sizes of its text and parts, and the notices the server sends.
+namespace corvi_desktop
+
+test "the window is again as it was left" {
+    let m = Model.opened()
+    std.test.assert_eq("nothing to keep", corvi_core.Habits { update_seen: "", ..m.habits_now() }, corvi_core.Habits.nothing())
+    m.update(.Wear(.Raven))
+    m.update(.Habit(.Terminal(.Larger)))
+    m.update(.Habit(.Interface(.Larger)))
+    m.widen(.Column, 300.4)
+    m.widen(.Terminal, 35.0)
+    m.widen(.List, 310.0)
+    m.update(.Flip(.HideList))
+    m.update(.Type { field: .MonoFont, text: "Iosevka" })
+    let kept = m.habits_now()
+    let next = Model.opened()
+    next.recall(corvi_core.habits_in(std.json.encode(kept)))
+    std.test.assert_eq("again", next.habits_now(), kept)
+    assert next.look is .Raven && next.terminal_pt == 14 && next.habits.interface_size == 110 && next.habits.column_w == 300.0 && next.has(.HideList)
+}
+
+test "a file with odd values still gives a window that can be used" {
+    let m = Model.opened()
+    m.recall(corvi_core.habits_in("{\"theme\":\"pink\",\"terminal_text\":900,\"interface_size\":1,\"column\":9000,\"terminal_share\":0}"))
+    assert m.look is .Dusk && m.terminal_pt == 32 && m.habits.interface_size == 80 && m.habits.column_w == 420.0 && m.habits.share == 20.0
+}
+
+test "the workspace of the last time is picked once it is known" {
+    let m = Model.opened()
+    m.recall(corvi_core.Habits { workspace: "home", ..corvi_core.Habits.nothing() })
+    assert m.habits_now().workspace == "home"
+    m.workspace_ids = ["work", "home"]
+    m.recall_workspace()
+    assert m.picked(.Workspace) == 2 && m.habits_now().workspace == "home"
+    m.picks[Choice.Workspace.slot()] = 0
+    m.recall_workspace()
+    assert m.picked(.Workspace) == 0 && m.habits_now().workspace.is_empty()
+}
+
+test "whether an idea starts an agent is remembered for its workspace" {
+    let m = Model.opened()
+    m.workspace_ids = ["work", "home"]
+    m.update(.Flip(.StartAgent))
+    m.update(.Pick { choice: .IdeaWorkspace, option: 1 })
+    assert !m.has(.StartAgent)
+    m.update(.Pick { choice: .IdeaWorkspace, option: 0 })
+    assert m.has(.StartAgent)
+}
+
+test "a change comes back on the view it had" {
+    let m = Model.opened()
+    m.update(.Go(.Change { at: 1, view: .Dashboard }))
+    m.update(.Go(.Changes))
+    assert m.view_kept(1) is .Dashboard && m.view_kept(0) is .Plan
+    m.update(.Go(.Project { at: 0, view: .Schedules }))
+    assert m.project_view_kept(0) is .Schedules
+}
+
+priv fn a_notice(more: str) -> str { "{\"change\":\"capture-walk\",\"window\":\"w1\",\"label\":\"Claude\",\"note\":\"Which one?\",\"reason\":\"input\",\"sound\":true$more}" }
+
+/// A window over a server, with one change whose terminal in front is `w1`.
+priv fn with_window() -> Model {
+    let m = Model.opened()
+    m.changes[0].id = "capture-walk"
+    m.terminals[0].owner = .Change(0)
+    m.terminals[0].window = "w1"
+    m.update(.Go(.Changes))
+    m
+}
+
+test "a notice shows itself, goes to the desktop, and opens what it is about" {
+    let m = with_window()
+    m.call("", a_notice(""))
+    assert m.habits.called is .Some(_) && m.habits.calls.len() == 1
+    m.update(.Habit(.OpenCalled))
+    assert m.habits.called is .None && m.open_change() == .Some(0) && m.terminals[m.terminal].window == "w1"
+}
+
+test "the desktop stays quiet for a toast, and for what you look at" {
+    let m = with_window()
+    m.call("", a_notice(",\"level\":\"toast\""))
+    assert m.habits.called is .Some(_) && m.habits.calls.is_empty()
+    m.update(.Habit(.DropCalled))
+    m.update(.OpenTerminal("w1"))
+    m.habits.is_focused = true
+    m.call("", a_notice(""))
+    assert m.habits.called is .None && m.habits.calls.is_empty()
+    // The window is not the one you type in.
+    m.habits.is_focused = false
+    m.call("", a_notice(""))
+    assert m.habits.called is .Some(_)
+}
+
+test "a notice of a window that closed opens its change" {
+    let m = with_window()
+    m.call("", a_notice(",\"closed\":true"))
+    let .Some(it) = m.habits.called.clone() else {
+        assert false
+        return
+    }
+    m.answer_call(it.key())
+    assert m.habits.called is .None && m.open_change() == .Some(0)
+    m.call("", "not a notice")
+    assert m.habits.called is .None
+}
+
+test "a notification is one of the desktop's own" {
+    let .Some(it) = corvi_core.notice_in(a_notice("")) else {
+        assert false
+        return
+    }
+    let command = notify_command(it, "Capture walk", "7")
+    assert command[0] == "notify-send" && command.contains("--replace-id=7") && command.contains("Claude")
+    assert command[command.len() - 1] == "Capture walk\nNeeds your input: Which one?"
+    assert heard_from("12\nopened\n") == ("12", true) && heard_from("12\n") == ("12", false) && heard_from("oops") == ("", false)
+}
+
+test "Ctrl with plus and minus sizes the terminal you type in, or else the interface" {
+    let d = Desk.with_shell()
+    let _ = d.click("body/page/work/behind/sheet/panes/terminal/pane")
+    let _ = d.sent()
+    d.send(.Key { key: .Char { ch: '=' }, mods: ui.Mods { cmd: true } })
+    d.send(.Key { key: .Char { ch: '+' }, mods: ui.Mods { ctrl: true, shift: true } })
+    assert d.m.terminal_pt == 15 && d.m.habits.interface_size == 100 && d.sent().is_empty()
+    d.send(.Key { key: .Char { ch: '0' }, mods: ui.Mods { cmd: true } })
+    assert d.m.terminal_pt == 13
+    let out = Desk.opened([.Go(.Changes)])
+    out.send(.Key { key: .Char { ch: '-' }, mods: ui.Mods { cmd: true } })
+    out.send(.Key { key: .Char { ch: '-' }, mods: ui.Mods { ctrl: true } })
+    assert out.m.habits.interface_size == 80 && out.m.terminal_pt == 13
+    out.send(.Key { key: .Char { ch: '0' }, mods: ui.Mods { cmd: true } })
+    assert out.m.habits.interface_size == 100
+}
+
+test "an edge goes as far as it is dragged" {
+    let d = Desk.opened([.Go(.Changes)])
+    let .Some(at) = d.w.rect_of(place_of("body/column-edge")) else {
+        assert false
+        return
+    }
+    let y = at.y + 300.0
+    d.send(.Move { x: at.x + 2.0, y })
+    d.send(.Down { x: at.x + 2.0, y })
+    for by in [20.0f32, 45.0, 30.0] { d.send(.Move { x: at.x + 2.0 + by, y }) }
+    d.send(.Up { x: at.x + 32.0, y })
+    std.test.assert_eq("width", d.m.habits.column_w, 254.0)
+}
+
+test "a new terminal offers what the last one was" {
+    let m = Model.opened()
+    m.is_real = true
+    m.update(.Go(.Change { at: 0, view: .Plan }))
+    m.recall(corvi_core.Habits { terminal_kind: "agent", terminal_profile: "builtin:claude", terminal_place: "change", ..corvi_core.Habits.nothing() })
+    m.update(.Show(.NewTerminal))
+    m.granted(.Profiles, 200, "{\"harnessProfiles\":[{\"key\":\"builtin:pi\",\"label\":\"Pi\",\"harness\":\"pi\"},{\"key\":\"builtin:claude\",\"label\":\"Claude\",\"harness\":\"claude\"}],\"selection\":{}}")
+    assert m.opening.kind is .Agent && m.picked(.TerminalKind) == 2 && m.picked(.TerminalPlace) == 1
+    m.update(.Opening(.Start(.Shell)))
+    assert m.habits_now().terminal_kind == "shell" && m.habits_now().terminal_profile == "builtin:claude" && m.habits_now().terminal_place == "change"
+    // A project keeps no web pages.
+    m.habits.terminal_kind = PAGE_KIND.clone()
+    m.update(.Go(.Project { at: 0, view: .Overview }))
+    m.update(.Show(.NewTerminal))
+    assert m.opening.kind is .Shell
+}
+
+test "Ctrl+Enter in the plan makes the idea" {
+    let d = Desk.opened([.Go(.NewIdea)])
+    let _ = d.click("body/page/behind/sheet/form/plan/paper/pad")
+    d.send(.Commit { text: "# Faster search" })
+    let before = d.m.changes.len()
+    d.send(.Key { key: .Enter, mods: ui.Mods { cmd: true } })
+    assert d.m.changes.len() == before + 1
+}

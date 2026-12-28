@@ -161,6 +161,16 @@ interface, update the entry in `scripts/screens/screen-catalog.ts`, or the fixtu
 a change to the interface makes them wrong, and look at them before you commit them. The browser tests
 run it, so a change that breaks it fails its own checks.
 
+The window in Blood (`apps/desktop-blood`) has its own two, on Linux and without a screen:
+
+```sh
+bun apps/desktop-blood/src/build.ts --shots <dir>           # a picture of every screen, over made-up data
+bun apps/desktop-blood/src/drive.ts --server <url> < steps  # the real window on a sandbox, used with a pointer and keys
+```
+
+Its tests press the same controls without a window. Try the real one when a change is about what has the keyboard, or about
+what is under the pointer: `drive.ts` says in its header which steps it knows.
+
 Neither captures the native macOS title bar. `bun run app:run`, `app:drive` and `app:sandbox` work on
 the desktop app. **Never test against the installed app.** A desktop sandbox must have its own
 identity: a copied bundle with the same application identifier can address the wrong running app.

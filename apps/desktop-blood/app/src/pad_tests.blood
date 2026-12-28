@@ -1,0 +1,176 @@
+/// The editor's text by itself, and how texts are kept.
+namespace corvi_desktop
+
+const GRID: Grid = Grid { w: 10.0, h: 20.0 }
+
+/// What typing or pasting this into a new idea is.
+fn written(text: str) -> Msg { .Pad { name: "idea", input: .Text(text.clone()), room: Room {} } }
+
+priv fn Pad.press_key(mut p: Pad, key: ui.KeyIn, mods: ui.Mods) -> PadAsk { p.take(.Key { key, mods }, 0, GRID) }
+
+priv fn Pad.write(mut p: Pad, text: str, ns: u64) { let _ = p.take(.Text(text.clone()), ns, GRID) }
+
+const PLAIN: ui.Mods = ui.Mods {}
+const CTRL: ui.Mods = ui.Mods { ctrl: true }
+const SHIFT: ui.Mods = ui.Mods { shift: true }
+
+test "typing goes where the caret is, and undo takes a run of it back at once" {
+    let p = Pad.of("a", "", "")
+    p.write("H", 1)
+    p.write("i", 2)
+    let _ = p.press_key(.Enter, PLAIN)
+    p.write("you", 3)
+    assert p.text == "Hi\nyou" && p.line_count() == 2 && p.spot(p.caret) == (1, 3)
+    let _ = p.press_key(.Char { ch: 'z' }, CTRL)
+    assert p.text == "Hi\n"
+    let _ = p.press_key(.Char { ch: 'z' }, CTRL)
+    let _ = p.press_key(.Char { ch: 'z' }, CTRL)
+    assert p.text == "" && p.caret == 0
+    for _ in 0..3 { let _ = p.press_key(.Char { ch: 'y' }, CTRL) }
+    assert p.text == "Hi\nyou" && p.caret == 6
+}
+
+test "the caret goes by letters, words, lines and the whole text" {
+    let p = Pad.of("a", "", "één two\n  three")
+    let _ = p.press_key(.Right, PLAIN)
+    assert p.caret == 2
+    let _ = p.press_key(.Right, CTRL)
+    assert p.caret == 5
+    let _ = p.press_key(.End, PLAIN)
+    assert p.caret == 9
+    let _ = p.press_key(.Down, PLAIN)
+    assert p.spot(p.caret) == (1, 7)
+    let _ = p.press_key(.Home, PLAIN)
+    assert p.spot(p.caret) == (1, 2)
+    let _ = p.press_key(.Home, PLAIN)
+    assert p.spot(p.caret) == (1, 0)
+    let _ = p.press_key(.Home, CTRL)
+    let _ = p.press_key(.End, ui.Mods { ctrl: true, shift: true })
+    assert p.selection() == (0, p.text.len())
+}
+
+test "copying and cutting give what is selected, and pasting takes its place" {
+    let p = Pad.of("a", "", "one two")
+    let _ = p.press_key(.Right, ui.Mods { ctrl: true, shift: true })
+    assert p.press_key(.Char { ch: 'c' }, CTRL) == .Copy("one")
+    assert p.press_key(.Char { ch: 'x' }, CTRL) == .Copy("one")
+    assert p.text == " two"
+    assert p.press_key(.Char { ch: 'v' }, CTRL) == .Paste
+    let _ = p.take(.Paste("1\r\n2"), 0, GRID)
+    assert p.text == "1\n2 two" && p.caret == 3
+    assert p.press_key(.Char { ch: 's' }, CTRL) == .Save
+}
+
+test "a long line takes more rows, is broken after a space, and its places are found again" {
+    let p = Pad.of("a", "", "aaaa bbbb cccc dddd\nxxxxxxxxxxxxxxx\n\u{4F60}\u{597D}")
+    // Room for ten letters.
+    assert p.fit(10.0 * 10.0 + PAD_EDGE_X * 2.0, 100.0, GRID)
+    assert p.rows == [0, 2, 4, 5]
+    assert p.spot(10) == (1, 0) && p.spot(9) == (0, 9)
+    for at in [0u64, 4, 9, 10, 18, 19, 20, 29, 30, 35, 36, 39, 42] {
+        let (row, col) = p.spot(at)
+        assert p.at_spot(row, col) == at
+    }
+    assert p.spot(39) == (4, 2)
+}
+
+test "clicks select a word and a line, and a drag goes on by them" {
+    let p = Pad.of("a", "", "one two three\nfour")
+    let x = PAD_EDGE_X + 50.0
+    let _ = p.take(.Point { x, y: 15.0, extend: false, clicks: 2 }, 0, GRID)
+    assert p.selection() == (4, 7)
+    let _ = p.take(.Drag { x: PAD_EDGE_X + 90.0, y: 15.0 }, 0, GRID)
+    assert p.selection() == (4, 13)
+    let _ = p.take(.Drag { x: PAD_EDGE_X, y: 15.0 }, 0, GRID)
+    assert p.selection() == (0, 7)
+    let _ = p.take(.Point { x, y: 15.0, extend: false, clicks: 3 }, 0, GRID)
+    assert p.selection() == (0, 14)
+    let _ = p.take(.Point { x: 0.0, y: 900.0, extend: false, clicks: 1 }, 0, GRID)
+    assert p.selection() == (18, 18)
+}
+
+test "Enter goes on with a list, and ends it on an empty point; Tab moves lines" {
+    let p = Pad.of("a", "markdown", "  - [x] one")
+    let _ = p.press_key(.End, PLAIN)
+    let _ = p.press_key(.Enter, PLAIN)
+    assert p.text == "  - [x] one\n  - [ ] "
+    let _ = p.press_key(.Enter, PLAIN)
+    assert p.text == "  - [x] one\n"
+    p.put("a\nb")
+    let _ = p.press_key(.Char { ch: 'a' }, CTRL)
+    let _ = p.press_key(.Tab, PLAIN)
+    assert p.text == "  a\n  b"
+    let _ = p.press_key(.Tab, SHIFT)
+    assert p.text == "a\nb"
+}
+
+test "code within Markdown has the colours of its language" {
+    let p = Pad.of("a", "markdown", "# Name\n```ts\nconst a = 1\n```\nand `code`")
+    assert p.tones(0)[0].tone == .Keyword
+    assert p.tones(2)[0].tone == .Keyword && p.tones(2)[0].end == 5
+    let last = p.tones(4)
+    assert last.len() == 1 && last[0].start == 4 && last[0].tone == .StringLit
+}
+
+test "a text of twenty thousand lines takes a letter within a frame" {
+    let text = ""
+    for i in 0..20_000 { text.push("- line $i of a long plan, with some words in it\n") }
+    let p = Pad.of("a", "markdown", text)
+    let _ = p.press_key(.End, CTRL)
+    let _ = p.press_key(.PageUp, PLAIN)
+    p.write("x", 1)
+    assert p.line_count() == 20_001 && p.top > 0.0
+}
+
+test "a plan is kept when typing rests, on what it was made from" {
+    let m = Model.opened()
+    m.is_real = true
+    m.now_ns = 1
+    m.plan_read("a", corvi_core.PlanDoc { text: "# A", revision: "r1" })
+    let name = plan_name("a")
+    m.update(.Pad { name: name.clone(), input: .Key { key: .End, mods: PLAIN }, room: Room {} })
+    m.update(.Pad { name: name.clone(), input: .Text("b"), room: Room {} })
+    m.keep_papers()
+    assert m.sent() == ""
+    let .Some(due) = m.next_keep() else { assert false; return }
+    m.now_ns = due
+    m.keep_papers()
+    assert m.sent() == "PUT /changes/a/plan {\"text\":\"# Ab\",\"baseRevision\":\"r1\"}\n"
+    // What is typed while it is on its way goes after it.
+    m.update(.Pad { name: name.clone(), input: .Text("c"), room: Room {} })
+    assert m.next_keep() is .None
+    m.kept(plan_name("a"), 200, "{\"text\":\"# Ab\",\"revision\":\"r2\"}")
+    let .Some(next) = m.next_keep() else { assert false; return }
+    m.now_ns = next
+    m.keep_papers()
+    assert m.sent() == "PUT /changes/a/plan {\"text\":\"# Abc\",\"baseRevision\":\"r2\"}\n"
+}
+
+test "a plan that changed on disk is taken over, unless you typed: then you say which stays" {
+    let m = Model.opened()
+    m.is_real = true
+    let name = plan_name("a")
+    m.plan_read("a", corvi_core.PlanDoc { text: "one", revision: "r1" })
+    m.plan_read("a", corvi_core.PlanDoc { text: "two", revision: "r2" })
+    assert m.words(name) == "two"
+    m.update(.Pad { name: name.clone(), input: .Text("my "), room: Room {} })
+    m.plan_read("a", corvi_core.PlanDoc { text: "three", revision: "r3" })
+    assert m.words(name) == "my two" && m.next_keep() is .None
+    m.update(.SettlePaper { name: name.clone(), is_mine: true })
+    assert m.sent() == "PUT /changes/a/plan {\"text\":\"my two\"}\n"
+    m.kept(plan_name("a"), 200, "{\"text\":\"my two\",\"revision\":\"r4\"}")
+    m.update(.Pad { name: name.clone(), input: .Text("x"), room: Room {} })
+    m.plan_read("a", corvi_core.PlanDoc { text: "four", revision: "r5" })
+    m.update(.SettlePaper { name: name.clone(), is_mine: false })
+    assert m.words(name) == "four"
+}
+
+test "code in a paragraph goes on over the end of its line, and a lone mark colours nothing" {
+    let p = Pad.of("a", "markdown", "Run `one\ntwo` now\n\nA lone ` here\n\nand on")
+    p.fit(800.0, 600.0, Room {}.grid())
+    let first = p.tones(0)
+    assert first.len() == 1 && first[0].start == 4 && first[0].end == 8 && first[0].tone == .StringLit
+    let second = p.tones(1)
+    assert second.len() == 1 && second[0].end == 4 && second[0].tone == .StringLit
+    assert p.tones(3).len() == 0 && p.tones(5).len() == 0
+}

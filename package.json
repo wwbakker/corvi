@@ -89,6 +89,7 @@
     "@corvi/agents": "workspace:*",
     "@corvi/antigravity-harness": "workspace:*",
     "@corvi/azure-devops": "workspace:*",
+    "@corvi/change-workflow": "workspace:*",
     "@corvi/changes": "workspace:*",
     "@corvi/client": "workspace:*",
     "@corvi/configuration": "workspace:*",

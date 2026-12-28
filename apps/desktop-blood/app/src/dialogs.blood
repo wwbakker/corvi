@@ -13,96 +13,134 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
                 overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 12.0, pad: ui.Insets.all(20.0)
                 shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.6
             })
-            v.col("panel", ui.Box { w: .Fixed(560.0), gap: 14.0, style: st }) { mut v =>
+            v.col("panel", ui.Box { w: .Fixed(if dialog is .Issues | .Repositories | .NewFeedback | .EntryPicture | .NewTerminal { 780.0 } else { 560.0 }), gap: 14.0, style: st }) { mut v =>
                 // A click in the dialog is not one beside it.
                 v.on_click(.CloseMenu)
                 v.describe_dialog()
                 match dialog {
                     .NewProject => new_project(m, p, mut v)
+                    .ArchiveProject => archive_project(m, p, mut v)
+                    .ChangeProject => change_project(m, p, mut v)
+                    .ChangeProfiles => change_profiles(m, p, mut v)
+                    .Schedule => schedule_dialog(m, p, mut v)
                     .NewFeedback => new_feedback(m, p, mut v)
                     .NewTerminal => new_terminal(m, p, mut v)
-                    .Deploy => deploy(p, mut v)
-                    .Power => power(m, p, mut v)
+                    .EndTerminal => end_terminal(m, p, mut v)
+                    .RenameTerminal => rename_terminal(m, p, mut v)
+                    .RenameWebTab => rename_web_tab(m, p, mut v)
+                    .DeleteEntry => delete_entry(m, p, mut v)
+                    .MergeEntries => merge_entries(m, p, mut v)
+                    .CoverEntry => cover_entry(m, p, mut v)
+                    .EntryPicture => entry_picture(m, p, mut v)
+                    .RenameChange => rename_change(m, p, mut v)
+                    .EndChange => end_change_dialog(m, p, mut v)
+                    .Repositories => repositories_dialog(m, p, mut v)
+                    .CardAction => card_action_dialog(m, p, mut v)
+                    .NameFile => name_file_dialog(m, p, mut v)
+                    .DeleteFile => delete_file_dialog(m, p, mut v)
+                    .GoToFile => go_to_file_dialog(m, p, mut v)
+                    .Commit => commit_dialog(m, p, mut v)
+                    .Shelve => shelve_dialog(m, p, mut v)
+                    .MoveReferences => move_references_dialog(m, p, mut v)
+                    .ImportSkills => import_skills_dialog(m, p, mut v)
+                    .Bench => bench_dialog(m, p, mut v)
+                    .Issues => issues_dialog(m, p, mut v)
+                    .Deploy => deploy_dialog(m, p, mut v)
+                    .Power => power_dialog(m, p, mut v)
+                    .Update => update_dialog(m, p, mut v)
+                    .DeleteLeftover => delete_leftover(m, p, mut v)
+                    .RestartHost => restart_host_dialog(m, p, mut v)
+                    .CheatSheet => cheat_sheet(p, mut v)
+                    .Unsaved => unsaved_dialog(m, p, mut v)
+                    .ChooseDirectory => directory_dialog(m, p, mut v)
                 }
             }
         }
     }
 }
 
-priv fn title(mut v: ui.View<Msg>, p: Palette, text: str) { say(mut v, "title", text, 16.0, ui.FACE_SEMIBOLD, p.text) }
+fn title(mut v: ui.View<Msg>, p: Palette, text: str) { say(mut v, "title", text, 16.0, ui.FACE_SEMIBOLD, p.text) }
 
-/// Cancel, and the button that does it.
-priv fn actions(mut v: ui.View<Msg>, p: Palette, label: str, tone: Tone, move msg: Msg) {
+/// The field of a dialog that is typed in first.
+fn dialog_field(name: str) -> ui.Id {
+    let id = ui.key("window")
+    for part in ["dialog", "middle", "panel", name.clone(), "entry", "field"] { id = id.child(part) }
+    id
+}
+
+/// Ctrl+Enter does this, also from a text of several lines.
+fn confirms(mut v: ui.View<Msg>, msg: Msg) {
+    v.key(.Enter, ui.Mods { cmd: true }, msg.clone())
+    v.key(.Enter, ui.Mods { ctrl: true }, msg.clone())
+}
+
+/// Cancel, and the button that does it, which Enter does too.
+fn actions(m: Model, mut v: ui.View<Msg>, p: Palette, label: str, tone: Tone, move msg: Msg) {
     v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
         push(mut v)
-        button(mut v, p, "cancel", "Cancel", .Plain, .CloseDialog)
+        button(mut v, p, "cancel", if m.dialog == .Some(.EndChange) && m.asking.ending is .Cancel { "Keep working" } else { "Cancel" }, .Plain, .CloseDialog)
+        v.on_key(.Enter, ui.Mods {}, .CloseDialog)
+        if !(tone is .Off) && m.menu is .None {
+            v.key(.Enter, ui.Mods {}, msg.clone())
+            confirms(mut v, msg)
+        }
         button(mut v, p, "do", label, tone, move msg)
     }
 }
 
+fn trouble_with_it(m: Model, p: Palette, mut v: ui.View<Msg>) { if !m.office.problem.is_empty() { prose(mut v, "problem", m.office.problem, 13.0, p.error) } }
+
 priv fn new_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "New project")
     prose(mut v, "help", "A place in this workspace that stays: its own files with their history, terminals for shells and agents, and the changes made in it.", 13.0, p.muted)
+    trouble_with_it(m, p, mut v)
     labelled(mut v, p, "name", "Title", "") { mut v => entry(m, mut v, p, .ProjectTitle, "entry", "Title", "what it is called", .Fixed(34.0)) }
-    actions(mut v, p, "Create project", if m.text(.ProjectTitle).trim().is_empty() { .Off } else { .Primary }, .CreateProject)
+    if m.shown_workspaces().len() > 1 { labelled(mut v, p, "workspace", "Workspace", "") { mut v => select(m, mut v, p, .ProjectWorkspace, .Fill, m.workspaces.view_of()) } }
+    labelled(mut v, p, "about", "Repositories", "Which ones it is about, when it is about any.") { mut v => repository_picker(m, p, false, mut v) }
+    actions(m, mut v, p, if m.office.is_busy { "Creating…" } else { "Create project" }, if m.text(.ProjectTitle).trim().is_empty() || m.office.is_busy { .Off } else { .Primary }, .CreateProject)
 }
 
-priv fn new_feedback(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    title(mut v, p, "New feedback")
-    labelled(mut v, p, "description", "Description", "") { mut v =>
-        entry(m, mut v, p, .EntryTitle, "entry", "Description", "What went wrong or could be better?", .Fixed(34.0))
-    }
-    labelled(mut v, p, "details", "Details", "") { mut v => entry(m, mut v, p, .EntryDetails, "entry", "Details", "Optional", .Fixed(34.0)) }
-    v.row("more", ui.Box { gap: 12.0 }) { mut v =>
-        labelled(mut v, p, "kind", "Kind", "") { mut v => select(m, mut v, p, .EntryKind, .Fill, ["idea", "bug", "friction"]) }
-        labelled(mut v, p, "change", "Change", "") { mut v =>
-            let names: Vec<str> = ["No change"]
-            for c in m.changes { names.push(c.id.clone()) }
-            select(m, mut v, p, .EntryChange, .Fill, names.view_of())
-        }
-    }
-    labelled(mut v, p, "tags", "Tags", "") { mut v => entry(m, mut v, p, .EntryTags, "entry", "Tags", "comma-separated", .Fixed(34.0)) }
-    actions(mut v, p, "Add", if m.text(.EntryTitle).trim().is_empty() { .Off } else { .Primary }, .AddFeedback)
+priv fn archive_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let Some(at) = m.open_project() else { return }
+    title(mut v, p, "Archive ${m.projects[at].title}?")
+    prose(mut v, "help", "Its files and their history stay, to read. No terminal opens in it, its feedback is not picked up and its schedules do not run, until you take it out of the archive.", 13.0, p.muted)
+    let open = m.open_in(at)
+    if open > 0 { prose(mut v, "open", if open == 1 { "1 of its changes is still open. Archiving leaves it as it is." } else { "$open of its changes are still open. Archiving leaves them as they are." }, 13.0, p.text) }
+    actions(m, mut v, p, "Archive", .Primary, .Project(.Edit(.Archive(true))))
 }
 
-priv fn new_terminal(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    title(mut v, p, "New terminal")
-    v.row("choices", ui.Box { gap: 12.0 }) { mut v =>
-        labelled(mut v, p, "kind", "Runs", "") { mut v => select(m, mut v, p, .TerminalKind, .Fill, ["An agent", "A shell"]) }
-        labelled(mut v, p, "place", "In", "") { mut v => select(m, mut v, p, .TerminalPlace, .Fill, ["example-web", "The change's folder"]) }
-    }
-    labelled(mut v, p, "name", "Name", "") { mut v => entry(m, mut v, p, .TerminalName, "entry", "Name", "optional", .Fixed(34.0)) }
-    actions(mut v, p, "Start", .Primary, .StartTerminal)
+priv fn change_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let Some(at) = m.open_change() else { return }
+    title(mut v, p, "Project")
+    prose(mut v, "help", "A change in a project is listed with it, and the agents it starts from now on are told where the project's files are.", 13.0, p.muted)
+    trouble_with_it(m, p, mut v)
+    let own = m.projects_in(m.workspace_id(m.changes[at].workspace))
+    let names: Vec<str> = ["No project"]
+    for one in own { names.push(m.projects[one].title.clone()) }
+    // The one it is in may be archived or gone: it stays the choice until another is made.
+    let is_listed = m.changes[at].project.is_empty()
+    for one in own { if m.projects[one].id == m.changes[at].project { is_listed = true } }
+    if !is_listed { names.push(if m.project_of(at) is .Some(it) { m.projects[it].title.clone() } else { m.changes[at].project.clone() }) }
+    labelled(mut v, p, "project", "Project", if own.is_empty() { "This workspace has no projects: make one on the Projects page." } else { "" }) { mut v => select(m, mut v, p, .ChangeProject, .Fill, names.view_of()) }
+    actions(m, mut v, p, if m.office.is_busy { "Moving…" } else { "OK" }, if m.office.is_busy { .Off } else { .Primary }, .Project(.Move))
 }
 
-priv fn deploy(p: Palette, mut v: ui.View<Msg>) {
-    title(mut v, p, "Deploy")
-    prose(mut v, "help", "Build 20261120.7 of example-api goes to Production, where 20261119.3 runs now.", 13.0, p.muted)
-    card(mut v, p, "commits") { mut v =>
-        fact(mut v, p, "one", "a9ad6aa", "Screenshot every page", "PROJ-131")
-        fact(mut v, p, "two", "51c0e2b", "Retry the webhook when it times out", "PROJ-128")
-    }
-    actions(mut v, p, "Deploy to Production", .Accent, .Tell("Deploy: this mockup has nothing to deploy."))
+priv fn end_terminal(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let name = ""
+    for t in m.terminals { if t.window == m.ending { name = t.name.clone() } }
+    title(mut v, p, "Close “$name”?")
+    prose(mut v, "help", "Something still runs in this terminal. Closing it ends that.", 13.0, p.muted)
+    actions(m, mut v, p, "Close terminal", .Accent, .EndTerminal)
 }
 
-priv fn power(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let armed = m.has(.ShutdownArmed)
-    title(mut v, p, "Power")
-    prose(mut v, "help", "Shut this machine down once every agent is done.", 13.0, p.muted)
-    card(mut v, p, "machine") { mut v =>
-        fact(mut v, p, "name", "This machine", "", if armed { "armed" } else { "not armed" })
-        for i in 0..m.terminals.len() {
-            if m.terminals[i].agent {
-                let change = m.terminals[i].change
-                v.row_ix(i, ui.Box {}) { mut v =>
-                    status(mut v, p, "agent", "${m.terminals[i].name} · ${m.changes[change].title}", m.changes[change].agent.color(p))
-                }
-            }
-        }
-    }
-    v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
-        push(mut v)
-        button(mut v, p, "close", "Close", .Plain, .CloseDialog)
-        button(mut v, p, "arm", if armed { "Disarm" } else { "Arm shutdown" }, if armed { .Plain } else { .Primary }, .Flip(.ShutdownArmed))
-    }
+priv fn rename_change(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "Rename the change")
+    labelled(mut v, p, "name", "Name", "A name of your own. The ticket's summary is only a suggestion.") { mut v => entry(m, mut v, p, .ChangeName, "entry", "Name", "", .Fixed(34.0)) }
+    actions(m, mut v, p, "Rename", if m.text(.ChangeName).trim().is_empty() { .Off } else { .Primary }, .RenameChange)
+}
+
+priv fn rename_terminal(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "Rename the terminal")
+    labelled(mut v, p, "name", "Name", "Empty gives it back its own name.") { mut v => entry(m, mut v, p, .TerminalName, "entry", "Name", "", .Fixed(34.0)) }
+    actions(m, mut v, p, "Rename", .Primary, .RenameTerminal)
 }

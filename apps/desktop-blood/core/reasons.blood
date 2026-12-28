@@ -1,0 +1,232 @@
+/// The design principles and decisions a file sees, as the tree of reasons a reader walks. What is wrong with them the
+/// server says in its index; `packages/principles/src/graph.ts` and `packages/markdown/src/scoped.ts` say how a
+/// reference names a file.
+namespace corvi_core
+
+priv const SOURCES: [str; 3] = ["repository", "workspace", "builtin"]
+
+pub struct Because { id: str, why: str }
+
+pub struct Ground {
+    key: str
+    path: str
+    /// "principle" or "decision".
+    kind: str
+    id: str
+    /// "repository", "workspace" or "builtin", and which repository.
+    source: str
+    origin: str
+    summary: str
+    priority: Option<i64>
+    from: Vec<Because>
+    problems: Vec<str>
+    warnings: Vec<str>
+}
+
+/// A row: a reason by its place, under the first it follows from.
+@derive(Eq, Show)
+pub struct ReasonRow {
+    at: u64
+    depth: u64
+    under: Option<u64>
+    why: str
+    /// What it follows from besides that.
+    also: Vec<u64>
+    children: u64
+}
+
+/// The parts of a key: `repository:corvi:principles/simplicity`, `workspace:tone`.
+fn key_parts(key: str) -> (str, str) {
+    let parts = key.split(":")
+    if parts.len() > 2 && parts[0] == "repository" { (parts[0].clone(), parts[1].clone()) } else { (parts[0].clone(), "") }
+}
+
+/// The principles and decisions among these files, the one being written as its text reads now. One that does not
+/// read is left out, as the server leaves it out.
+pub fn reasons_of(files: [ConfigFile], open: str, draft: str) -> Vec<Ground> {
+    let out: Vec<Ground> = []
+    let has_draft = !summary_in(draft).is_empty()
+    for one in files {
+        if one.kind != "principle" && one.kind != "decision" { continue }
+        let found = if has_draft && one.key == open { ground_in(one, draft) } else { ground_in(one, one.text ?? "") }
+        if found is .Some(it) { out.push(it) }
+    }
+    out
+}
+
+priv fn ground_in(one: ConfigFile, text: str) -> Option<Ground> {
+    let summary = summary_in(text)
+    if summary.is_empty() { return .None }
+    let fields = front_of(text) ?? "{}"
+    let from: Vec<Because> = []
+    for (_, link) in json_members(json_at(fields, ["from"]) ?? "[]") {
+        let id = (json_text(link, ["id"]) ?? "").trim()
+        if !id.is_empty() { from.push(Because { id, why: (json_text(link, ["because"]) ?? "").trim() }) }
+    }
+    let (source, origin) = key_parts(one.key)
+    .Some(Ground {
+        key: one.key.clone(), path: one.path.clone(), kind: one.kind.clone(), id: one.id.clone(), source, origin, summary
+        priority: whole(json_at(fields, ["priority"]) ?? ""), from, problems: one.problems.clone(), warnings: one.warnings.clone()
+    })
+}
+
+priv fn summary_in(text: str) -> str { (json_text(front_of(text) ?? "{}", ["summary"]) ?? "").trim() }
+
+priv fn whole(text: str) -> Option<i64> {
+    let is_below = text.starts_with("-")
+    let own = if is_below { text[1..text.len()].clone() } else { text.clone() }
+    let n: i64 = 0
+    if own.is_empty() || own.len() > 9 { return .None }
+    for i in 0..own.len() {
+        let ch = own.byte(i)
+        if ch < '0' || ch > '9' { return .None }
+        n = n * 10 + (ch - '0').to_i64()
+    }
+    .Some(if is_below { 0 - n } else { n })
+}
+
+pub fn Ground.name(r: Ground) -> str { last_name(r.id) }
+
+/// A reference in its parts: a key, a path or a bare name.
+pub struct Pointing { of: str, within: str, rest: str }
+
+pub fn Pointing.read(reference: str) -> Pointing {
+    let p = Pointing { of: "", within: "", rest: reference.trim() }
+    for one in SOURCES {
+        if !p.rest.starts_with("$one:") { continue }
+        p.of = one.clone()
+        p.rest = p.rest[one.len() + 1..p.rest.len()].clone()
+        let parts = p.rest.split(":")
+        if parts.len() > 1 && one != "builtin" {
+            if one == "repository" { p.within = parts[0].clone() }
+            p.rest = p.rest[parts[0].len() + 1..p.rest.len()].clone()
+        }
+        break
+    }
+    p
+}
+
+/// How a reference in a file of this source names a file: not, by its name, or by its path.
+pub fn Pointing.fits(p: Pointing, id: str, source: str, origin: str, from: (str, str)) -> u64 {
+    // A checkout's file never reads another checkout's.
+    if p.rest.is_empty() || (source == "repository" && from.0 == "repository" && origin != from.1) || (!p.within.is_empty() && origin != p.within) { return 0 }
+    if id == p.rest && (!p.of.is_empty() || p.rest.contains("/")) { return 2 }
+    if !p.rest.contains("/") && last_name(id) == p.rest { 1 } else { 0 }
+}
+
+/// Which files a reference names, out of how it fits each and their sources: a repository's before a workspace's
+/// before a built-in, and by path before by name.
+pub fn Pointing.choose(p: Pointing, fits: [(str, u64)]) -> Vec<u64> {
+    for one in SOURCES {
+        if !p.of.is_empty() && p.of != one { continue }
+        for how in [2u64, 1] {
+            let found: Vec<u64> = []
+            for i in 0..fits.len() { if fits[i].0 == one && fits[i].1 == how { found.push(i) } }
+            if found.len() > 0 { return found }
+        }
+    }
+    []
+}
+
+/// What a reference in a file of this source names: a repository's before a workspace's before a built-in, by name,
+/// by path, or by a key.
+pub fn reason_named(all: [Ground], reference: str, source: str, origin: str) -> Vec<u64> {
+    let p = Pointing.read(reference)
+    let from = (source.clone(), origin.clone())
+    let fits: Vec<(str, u64)> = []
+    for one in all { fits.push((one.source.clone(), p.fits(one.id, one.source, one.origin, from))) }
+    p.choose(fits)
+}
+
+/// The reason a link of another names, when it names one alone.
+pub fn followed(all: [Ground], at: u64, link: u64) -> Option<u64> {
+    let found = reason_named(all, all[at].from[link].id, all[at].source, all[at].origin)
+    if found.len() == 1 { .Some(found[0]) } else { .None }
+}
+
+/// What others write to name this one: its name when it has that alone, else its key.
+pub fn reference_to(all: [Ground], at: u64) -> str {
+    let n: u64 = 0
+    for one in all { if one.name() == all[at].name() { n += 1 } }
+    if n == 1 { all[at].name() } else { all[at].key.clone() }
+}
+
+/// Every reason once, under the first it follows from: principles by their priority, then by name.
+pub fn reason_tree(all: [Ground]) -> Vec<ReasonRow> {
+    let under: Vec<Option<u64>> = []
+    let why: Vec<str> = []
+    for i in 0..all.len() {
+        under.push(.None)
+        why.push("")
+        for link in 0..all[i].from.len() {
+            if followed(all, i, link) is .Some(at) {
+                under[i] = .Some(at)
+                why[i] = all[i].from[link].why.clone()
+                break
+            }
+        }
+    }
+    let order: Vec<u64> = []
+    for i in 0..all.len() {
+        let at = order.len()
+        order.push(i)
+        while at > 0 && goes_before(all, i, order[at - 1]) {
+            order[at] = order[at - 1]
+            at -= 1
+        }
+        order[at] = i
+    }
+    let out: Vec<ReasonRow> = []
+    let placed: Vec<bool> = Vec.filled(all.len(), false)
+    // First what follows from nothing, then what is left: the ones that go round in a circle.
+    for is_rest in [false, true] {
+        for root in order {
+            if placed[root] || (!is_rest && under[root] is .Some(_)) { continue }
+            let todo: Vec<(u64, u64)> = [(root, 0)]
+            while todo.len() > 0 {
+                let (at, depth) = todo.pop() ?? break
+                if placed[at] { continue }
+                placed[at] = true
+                let children: u64 = 0
+                for back in 0..order.len() {
+                    let one = order[order.len() - 1 - back]
+                    if under[one] == .Some(at) && !placed[one] {
+                        todo.push((one, depth + 1))
+                        children += 1
+                    }
+                }
+                let also: Vec<u64> = []
+                for link in 0..all[at].from.len() {
+                    if followed(all, at, link) is .Some(other) && under[at] != .Some(other) && !also.contains(other) { also.push(other) }
+                }
+                out.push(ReasonRow { at, depth, under: if depth == 0 { .None } else { under[at] }, why: if depth == 0 { "" } else { why[at].clone() }, also, children })
+            }
+        }
+    }
+    out
+}
+
+priv fn goes_before(all: [Ground], one: u64, other: u64) -> bool {
+    let is_root = all[one].kind == "principle"
+    if is_root != (all[other].kind == "principle") { return is_root }
+    let a = all[one].priority ?? 1_000_000_000
+    let b = all[other].priority ?? 1_000_000_000
+    if a != b { return a < b }
+    if all[one].name() != all[other].name() { all[one].name() < all[other].name() } else { all[one].key < all[other].key }
+}
+
+/// Everything a reason follows from, all the way up.
+pub fn reasons_above(all: [Ground], at: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let todo: Vec<u64> = [at]
+    while todo.len() > 0 {
+        let next = todo.pop() ?? break
+        for link in 0..all[next].from.len() {
+            if followed(all, next, link) is .Some(up) && !out.contains(up) {
+                out.push(up)
+                todo.push(up)
+            }
+        }
+    }
+    out
+}

@@ -1,0 +1,257 @@
+/// Corvi's configuration as files: which kinds there are, what the server says about each, and what a new one says.
+/// `packages/contracts/src/configFiles.ts` defines these.
+namespace corvi_core
+
+/// A kind of file: its name in the API, the end of its files' names, and what it is called.
+pub const FILE_KINDS: [(str, str, str); 8] = [
+    ("script", ".script.md", "script"), ("prompt", ".prompt.md", "prompt"), ("harness", ".harness.md", "harness profile")
+    ("subagent", ".subagent.md", "subagent profile"), ("step", ".step.md", "workflow step"), ("workflow", ".workflow.yaml", "workflow template")
+    ("principle", ".principle.md", "design principle"), ("decision", ".decision.md", "design decision")
+]
+
+fn last_name(path: str) -> str {
+    let from: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { from = i + 1 } }
+    path[from..path.len()].clone()
+}
+
+/// What kind of file a path is, by its name; "skill" for the file a skill opens as, and empty for any other.
+pub fn kind_of(path: str) -> str {
+    let name = last_name(path)
+    for (kind, ending, _) in FILE_KINDS { if name.len() > ending.len() && name.ends_with(ending) { return kind.clone() } }
+    if name == "SKILL.md" && path.contains("/") { "skill" } else { "" }
+}
+
+pub fn kind_label(kind: str) -> str {
+    for (one, _, label) in FILE_KINDS { if one == kind { return label.clone() } }
+    kind.clone()
+}
+
+/// The path without the end that says its kind: what others name the file by.
+pub fn identity_of(path: str) -> str {
+    for (_, ending, _) in FILE_KINDS { if path.ends_with(ending) { return path[0..path.len() - ending.len()].clone() } }
+    path.clone()
+}
+
+/// Whether a file of a checkout is configuration: under `.corvi/` all but the principles and decisions, which are
+/// under `docs/`.
+pub fn is_checkout_config(path: str) -> bool {
+    let kind = kind_of(path)
+    let is_reason = kind == "principle" || kind == "decision"
+    if kind.is_empty() { false } else if is_reason { path.starts_with("docs/") } else { path.starts_with(".corvi/") && path != ".corvi/SKILL.md" }
+}
+
+/// The built-in file that a workspace's own hides, and whether it says the same.
+@derive(std.Json, Eq, Show)
+pub struct Shadow { key: str, same: bool }
+
+@derive(std.Json, Eq, Show)
+pub struct ConfigFile {
+    path: str
+    @std.Json(rename: "type") kind: str
+    id: str
+    key: str
+    @std.Json(omit_empty) label: str = ""
+    enabled: Option<bool> = Option.None
+    @std.Json(omit_empty) problems: Vec<str> = []
+    @std.Json(omit_empty) warnings: Vec<str> = []
+    shadows: Option<Shadow> = Option.None
+    text: Option<str> = Option.None
+}
+
+/// A folder with a SKILL.md.
+@derive(std.Json, Eq, Show)
+pub struct Skill {
+    path: str
+    id: str
+    name: str
+    key: str
+    @std.Json(omit_empty) description: str = ""
+    @std.Json(omit_empty) problems: Vec<str> = []
+    @std.Json(omit_empty) warnings: Vec<str> = []
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ConfigIndex { files: Vec<ConfigFile>, @std.Json(omit_empty) skills: Vec<Skill> = [] }
+
+/// One place that names a file: how it reads now, and after the file moved.
+@derive(std.Json, Eq, Show)
+pub struct Reference { holder: str, @std.Json(rename: "where") place: str, value: str, rewritten: str }
+
+@derive(std.Json, Eq, Show)
+pub struct References { references: Vec<Reference> }
+
+@derive(std.Json, Eq, Show)
+pub struct ConfigMove { root: FileRoot, from: str, to: str, rewrite: bool, @std.Json(omit_empty) git: Option<bool> = Option.None }
+
+@derive(std.Json, Eq, Show)
+pub struct ConfigMoved { file: str, ignored: Option<bool> = Option.None, rewritten: u64 }
+
+@derive(std.Json, Eq, Show)
+pub struct ImportableSkill {
+    folder: str
+    @std.Json(rename: "folderLabel") folder_label: str
+    name: str
+    @std.Json(omit_empty) description: str = ""
+    @std.Json(omit_empty) problems: Vec<str> = []
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ImportableSkills { skills: Vec<ImportableSkill> }
+
+@derive(std.Json, Eq, Show)
+pub struct SkillPick { folder: str, name: str }
+
+@derive(std.Json, Eq, Show)
+pub struct SkillImport { root: FileRoot, into: str, skills: Vec<SkillPick> }
+
+@derive(std.Json, Eq, Show)
+pub struct SkillsImported { paths: Vec<str> }
+
+/// A field of a kind of file: what it is for, and what it takes. `kind` is "text", "toggle", "choice", "choices",
+/// "list", "section" or "body"; the choices are words with spaces between them.
+pub struct FieldSpec {
+    of: str
+    name: str
+    kind: str
+    about: str
+    is_required: bool = false
+    is_long: bool = false
+    fallback: str = ""
+    note: str = ""
+    choices: str = ""
+    /// The toggle whose value this one takes when it is left out.
+    follows: str = ""
+}
+
+/// The fields of a kind of file, by their places in `FIELDS`.
+pub fn fields_of(kind: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..FIELDS.len() { if FIELDS[i].of == kind { out.push(i) } }
+    out
+}
+
+/// What a new file of a kind says.
+pub fn starter(kind: str, name: str) -> str {
+    match kind {
+        "script" => "---\nlabel: $name\ntarget: new\nnotify: on-failure\n---\necho \"$name\"\n"
+        "prompt" => "---\nlabel: $name\ntarget: active\n---\nWhat to tell the agent.\n"
+        "step" => "---\nlabel: $name\nkind: agent\n---\nWhat to do in this step, and when it is done.\n"
+        "workflow" => "label: $name\nstart: plan\nsteps:\n  - id: plan\n    label: Plan\n    kind: agent\n    halt: false\n    instructions: \"\"\n    position:\n      x: 0\n      y: 0\nedges: []\n"
+        "principle" => "---\nsummary: What this principle values, in one sentence.\n---\n"
+        "decision" => "---\nsummary: What was decided, in one sentence.\nfrom: []\n---\n\n## Trade-off\n\nWhat it costs.\n"
+        "skill" => "---\nname: $name\ndescription: What this skill does, and when an agent should use it.\n---\n\nWhat the agent does when it uses this skill.\n"
+        _ => "---\nlabel: $name\n---\n"
+    }
+}
+
+/// Why a path cannot be of a configuration file; empty when it can.
+pub fn config_path_problem(path: str) -> str { if path.contains(":") { "A configuration file's path cannot contain “:”: references use it." } else { "" } }
+
+// --- Two texts beside each other
+
+/// Where a line is: in both texts, or in only one of them.
+@derive(Copy, Eq, Show) pub enum Side { Both, Left, Right }
+
+/// The lines of two texts in one list: those of only the left before those of only the right that took their place.
+pub fn compare_lines(left: str, right: str) -> Vec<(Side, str)> {
+    let a = left.split("\n")
+    let b = right.split("\n")
+    let head: u64 = 0
+    while head < a.len() && head < b.len() && a[head] == b[head] { head += 1 }
+    let tail: u64 = 0
+    while tail < a.len() - head && tail < b.len() - head && a[a.len() - 1 - tail] == b[b.len() - 1 - tail] { tail += 1 }
+    let n = a.len() - head - tail
+    let m = b.len() - head - tail
+    let out: Vec<(Side, str)> = []
+    for i in 0..head { out.push((.Both, a[i].clone())) }
+    // How many lines the rests from here have in common; two texts too long for that are shown one after the other.
+    let is_long = n * m > 4_000_000
+    let common: Vec<u32> = Vec.filled((n + 1) * (if is_long { 1 } else { m + 1 }), 0)
+    if !is_long {
+        for up in 0..n {
+            let i = n - 1 - up
+            for back in 0..m {
+                let j = m - 1 - back
+                let down = common[(i + 1) * (m + 1) + j]
+                let across = common[i * (m + 1) + j + 1]
+                common[i * (m + 1) + j] = if a[head + i] == b[head + j] { common[(i + 1) * (m + 1) + j + 1] + 1 } else if down >= across { down } else { across }
+            }
+        }
+    }
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < n || j < m {
+        if i < n && j < m && !is_long && a[head + i] == b[head + j] {
+            out.push((.Both, a[head + i].clone()))
+            i += 1
+            j += 1
+        } else if i < n && (j == m || is_long || common[(i + 1) * (m + 1) + j] >= common[i * (m + 1) + j + 1]) {
+            out.push((.Left, a[head + i].clone()))
+            i += 1
+        } else {
+            out.push((.Right, b[head + j].clone()))
+            j += 1
+        }
+    }
+    for k in a.len() - tail..a.len() { out.push((.Both, a[k].clone())) }
+    out
+}
+
+// --- What a harness profile comes to
+
+/// Something a session gets or not: `state` is "included" or "excluded", and `origin` says by whom.
+@derive(std.Json, Eq, Show)
+pub struct ResolvedItem {
+    name: str
+    state: str
+    origin: str
+    @std.Json(rename: "byCorvi") by_corvi: Option<bool> = Option.None
+    @std.Json(omit_empty) location: str = ""
+    @std.Json(omit_empty) source: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ResolvedSection { mode: str, items: Vec<ResolvedItem> }
+
+@derive(std.Json, Eq, Show)
+pub struct ResolvedSections { extensions: ResolvedSection, skills: ResolvedSection, packages: ResolvedSection, mcp: ResolvedSection }
+
+@derive(std.Json, Eq, Show)
+pub struct ProfileLink { key: str, id: str }
+
+@derive(std.Json, Eq, Show)
+pub struct ResolvedFrom { origin: str }
+
+@derive(std.Json, Eq, Show)
+pub struct ResolvedModel { id: str }
+
+@derive(std.Json, Eq, Show)
+pub struct ResolvedWarning { message: str }
+
+/// The environment a terminal with this profile starts in, as the server would make it for a change.
+@derive(std.Json, Eq, Show)
+pub struct Resolved {
+    label: str
+    key: str
+    harness: str
+    chain: Vec<ProfileLink>
+    @std.Json(rename: "generatedDir") folder: str
+    instructions: ResolvedFrom
+    model: Option<ResolvedModel> = Option.None
+    @std.Json(omit_empty) effort: str = ""
+    sections: ResolvedSections
+    @std.Json(omit_empty) warnings: Vec<ResolvedWarning> = []
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ResolvedProfile {
+    key: str
+    @std.Json(omit_empty) id: str = ""
+    @std.Json(omit_empty) problem: str = ""
+    @std.Json(omit_empty) unavailable: str = ""
+    view: Option<Resolved> = Option.None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ResolvedProfiles { @std.Json(rename: "harnessProfiles") all: Vec<ResolvedProfile> }

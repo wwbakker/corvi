@@ -1,170 +1,47 @@
-/// The pages of the workspace that are one list: Azure DevOps, Leftovers, Questions and Events.
+/// The Events page.
 namespace corvi_desktop
-
-fn azure_screen(p: Palette, mut v: ui.View<Msg>) {
-    titled(mut v, p, "Azure DevOps", { mut v => icon_button(mut v, p, "refresh", .Refresh, "Refresh", p.nav_muted, false, .Tell("Refresh: these builds are made up.")) }) { mut v =>
-        let st = v.style(ui.Style { pad: ui.Insets.xy(14.0, 6.0), ..card_style(p) })
-        v.col("services", ui.Box { style: st }) { mut v =>
-            v.row("head", ui.Box { h: .Fixed(32.0), gap: 12.0, align: .Center }) { mut v =>
-                cell(mut v, "service", 170.0) { mut v => heading(mut v, "name", "SERVICE", p.muted) }
-                v.row("accept", ui.Box {}) { mut v => heading(mut v, "name", "ACCEPT", p.muted) }
-                v.row("production", ui.Box {}) { mut v => heading(mut v, "name", "PRODUCTION", p.muted) }
-                v.spacer("deploy", .Fixed(80.0), .Fixed(0.0))
-            }
-            service(mut v, p, 0, "example-api", ("20261120.7", "deploying", Health.Busy), ("20261119.3", "a day ago", .Good), true)
-            service(mut v, p, 1, "example-web", ("20261120.6", "3 hours ago", .Good), ("20261120.6", "2 hours ago", .Good), false)
-            service(mut v, p, 2, "example-worker", ("20261120.2", "failed, 20261119.8 runs", .Bad), ("20261118.1", "2 days ago", .Good), true)
-        }
-        prose(mut v, "help", "The newest run per environment, as Azure DevOps recorded it, including one that failed, which leaves the previous version running and says so. New marks an environment behind the newest build of the default branch.", 12.5, p.muted)
-    }
-}
-
-priv fn cell(mut v: ui.View<Msg>, key: str, w: f32, body: |mut ui.View<Msg>| -> ()) {
-    v.row(key, ui.Box { w: .Fixed(w), align: .Center }) { mut v => body(mut v) }
-}
-
-priv fn service(mut v: ui.View<Msg>, p: Palette, at: u64, name: str, accept: (str, str, Health), production: (str, str, Health), behind: bool) {
-    rule(mut v, "line-${at}", p)
-    v.row_ix(at, ui.Box { h: .Fixed(46.0), gap: 12.0, align: .Center }) { mut v =>
-        cell(mut v, "service", 170.0) { mut v => say(mut v, "name", name, 13.5, ui.FACE_MEDIUM, p.text) }
-        build(mut v, p, "accept", accept, false)
-        build(mut v, p, "production", production, behind)
-        cell(mut v, "deploy", 80.0) { mut v => button(mut v, p, "button", "Deploy…", .Plain, .Show(.Deploy)) }
-    }
-}
-
-priv fn build(mut v: ui.View<Msg>, p: Palette, key: str, run: (str, str, Health), behind: bool) {
-    v.row(key, ui.Box { gap: 8.0, align: .Center }) { mut v =>
-        dot(mut v, "dot", run.2.color(p))
-        say(mut v, "number", run.0, 12.0, ui.FACE_MONO, p.info)
-        if behind { pill(mut v, "new", "New", p.info) }
-        clipped(mut v, "when", run.1, 11.5, ui.FACE_REGULAR, p.muted)
-        if run.2 is .Busy { meter(mut v, p, "progress", 0.35) }
-    }
-}
-
-priv fn meter(mut v: ui.View<Msg>, p: Palette, key: str, share: f32) {
-    let track = v.style(ui.Style { bg: .Some(p.line), radius: 2.5 })
-    let fill = v.style(ui.Style { bg: .Some(p.warn), radius: 2.5 })
-    v.stack(key, ui.Box { w: .Fixed(70.0), h: .Fixed(5.0), style: track }) { mut v => v.rect("done", ui.Box { w: .Fixed(70.0 * share), h: .Fill, style: fill }) }
-}
-
-fn leftovers_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    titled(mut v, p, "Leftovers", { mut _v => {} }) { mut v =>
-        card(mut v, p, "left") { mut v =>
-            v.row("head", ui.Box { align: .Center }) { mut v =>
-                say(mut v, "title", "Left behind", 14.0, ui.FACE_SEMIBOLD, p.text)
-                push(mut v)
-                say(mut v, "count", "1 directory from changes that are done", 12.0, ui.FACE_REGULAR, p.muted)
-            }
-            let open = m.has(.LeftoverContents)
-            v.row("one", ui.Box { gap: 10.0, align: .Center }) { mut v =>
-                icon_button(mut v, p, "fold", if open { .ChevronDown } else { .ChevronRight }, "What is in it", p.muted, false, .Flip(.LeftoverContents))
-                say(mut v, "name", "example-api-2f4c", 13.5, ui.FACE_MEDIUM, p.text)
-                clipped(mut v, "about", "8 kB · 2 items · ~/changes/example-api-2f4c", 12.5, ui.FACE_REGULAR, p.muted)
-                button(mut v, p, "delete", "Delete", .Plain, .Tell("Delete: there is no such directory to delete."))
-            }
-            if open {
-                v.col("contents", ui.Box { pad: ui.Insets.xy(40.0, 0.0) }) { mut v =>
-                    for (i, name) in [(0u64, "notes.md"), (1, "output.log")] { file_row(mut v, p, i, .Page, name, "", false, .Tell("${name} is made up.")) }
-                }
-            }
-        }
-    }
-}
-
-fn questions_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    titled(mut v, p, "Questions", { mut _v => {} }) { mut v =>
-        prose(mut v, "help", "What the agents of your changes asked. Each is already working on its recommendation: confirm it, or answer otherwise and the agent redoes what your answer changes.", 13.0, p.muted)
-        for i in 0..m.questions.len() { question(m, p, i, mut v) }
-        if m.open_questions() == 0 {
-            say(mut v, "none", "Every question is answered.", 13.0, ui.FACE_REGULAR, p.muted)
-        } else {
-            v.row("send", ui.Box { gap: 14.0, align: .Center }) { mut v =>
-                clipped(mut v, "what", "Sends ${m.open_questions()} answers: an untouched question confirms the agent's recommendation.", 12.5, ui.FACE_REGULAR, p.muted)
-                button(mut v, p, "button", "Send answers", .Accent, .SendAnswers)
-            }
-        }
-    }
-}
-
-priv fn question(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
-    let sent = m.questions[at].sent
-    let change = m.questions[at].change
-    let st = v.style(ui.Style { border: .Some(if sent { p.line } else { tint(p.warn, 0.7) }), ..card_style(p) })
-    v.col_ix(at, ui.Box { gap: 8.0, style: st }) { mut v =>
-        v.row("head", ui.Box { gap: 10.0, align: .Center }) { mut v =>
-            pill(mut v, "about", m.questions[at].header, p.muted)
-            say(mut v, "text", m.questions[at].text, 14.0, ui.FACE_SEMIBOLD, p.text)
-            push(mut v)
-            button(mut v, p, "open", "Open change", .Quiet, .Go(.Change { at: change, view: .Plan }))
-        }
-        let state = if sent { "answered" } else { "open · the agent is working on its recommendation" }
-        say(mut v, "state", "${m.changes[change].title} · ${state}", 11.5, ui.FACE_REGULAR, p.muted)
-        for i in 0..m.questions[at].options.len() {
-            let label = m.questions[at].options[i].label.clone()
-            option(mut v, p, i, m.questions[at].chosen == i, label, .Choose { question: at, option: i }) { mut v =>
-                if i == 0 { say(mut v, "recommended", "recommended", 11.0, ui.FACE_REGULAR, p.ok) }
-            }
-            v.row("about-${i}", ui.Box { pad: ui.Insets.xy(25.0, 0.0) }) { mut v => prose(mut v, "text", m.questions[at].options[i].about, 12.5, p.muted) }
-        }
-        let own = m.questions[at].options.len()
-        option(mut v, p, own, m.questions[at].chosen == own, "Your own answer", .Choose { question: at, option: own }) { mut _v => {} }
-        if m.questions[at].chosen == own { 
-            entry_of(mut v, p, "own", "Your own answer", "Your own answer", .Fixed(34.0), false, m.questions[at].own) { move text => Msg.Answer { question: at, text } }
-        }
-    }
-}
-
-/// One of several of which one is chosen.
-priv fn option(mut v: ui.View<Msg>, p: Palette, at: u64, on: bool, label: str, move msg: Msg, more: |mut ui.View<Msg>| -> ()) {
-    v.row_ix(at, ui.Box { h: .Fixed(26.0), gap: 10.0, align: .Center }) { mut v =>
-        v.on_click(move msg)
-        v.describe(if on { ui.SELECTED } else { 0 }, label)
-        let ring = v.style(ui.Style { bg: .Some(p.well), border_w: 1.0, border: .Some(if on { p.accent } else { p.faint }), radius: 7.5 })
-        v.row("ring", ui.Box { w: .Fixed(15.0), h: .Fixed(15.0), align: .Center, justify: .Center, style: ring }) { mut v => if on { dot(mut v, "dot", p.info) } }
-        say(mut v, "label", label, 13.5, ui.FACE_REGULAR, p.text)
-        more(mut v)
-    }
-}
 
 fn events_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
     titled(mut v, p, "Events", { mut _v => {} }) { mut v =>
         v.row("filters", ui.Box { gap: 10.0, align: .Center }) { mut v =>
-            select(m, mut v, p, .EventSource, .Hug, EVENT_SOURCES)
+            let sources: Vec<str> = ["All events"]
+            if m.is_real { for group in corvi_core.event_groups() { sources.push(group.name.clone()) } } else { for one in EVENT_SOURCES[1..EVENT_SOURCES.len()] { sources.push(one.clone()) } }
+            select(m, mut v, p, .EventSource, .Hug, sources.view_of())
             let names: Vec<str> = ["All changes"]
-            for c in m.changes { names.push(c.id.clone()) }
+            for at in m.event_changes() { names.push(corvi_core.plain(m.changes[at].id)) }
             select(m, mut v, p, .EventChange, .Hug, names.view_of())
             say(mut v, "kept", "Kept for 30 days.", 12.5, ui.FACE_REGULAR, p.muted)
             button(mut v, p, "notify", "Choose which events notify you", .Quiet, .Go(.Settings { page: NOTIFICATIONS }))
         }
-        say(mut v, "day", "Friday, November 20, 2026", 14.5, ui.FACE_SEMIBOLD, p.text)
         v.col("list", ui.Box {}) { mut v =>
             let shown: u64 = 0
-            for i in 0..EVENTS.len() {
-                if m.shows_event(EVENTS[i]) {
-                    if shown > 0 { rule(mut v, "line-${i}", p) }
+            let day = ""
+            for i in 0..m.events.len() {
+                if m.shows_event(m.events[i]) {
+                    if m.events[i].day != day {
+                        day = m.events[i].day.clone()
+                        v.row("day-$i", ui.Box { h: .Fixed(38.0), align: .Center }) { mut v => say(mut v, "name", day, 14.5, ui.FACE_SEMIBOLD, p.text) }
+                    } else if shown > 0 { rule(mut v, "line-${i}", p) }
                     shown += 1
                     event(m, p, i, mut v)
                 }
             }
             if shown == 0 { say(mut v, "none", "No such events.", 13.0, ui.FACE_REGULAR, p.muted) }
         }
+        if !m.shelf.older.is_empty() { button(mut v, p, "older", "Older events", .Plain, .MoreEvents) }
     }
 }
 
 priv fn event(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let st = v.style(ui.Style { pad: ui.Insets.xy(8.0, 8.0), hover_bg: .Some(p.hover), radius: 5.0 })
-    let target: Screen = .Events
-    for i in 0..m.changes.len() { if m.changes[i].id == EVENTS[at].change { target = .Change { at: i, view: .Dashboard } } }
     v.row_ix(at, ui.Box { gap: 14.0, align: .Start, style: st }) { mut v =>
-        v.on_click(.Go(target))
-        cell(mut v, "time", 72.0) { mut v => say(mut v, "text", EVENTS[at].time, 12.5, ui.FACE_REGULAR, p.muted) }
-        cell(mut v, "source", 84.0) { mut v => say(mut v, "text", EVENTS[at].source, 12.5, ui.FACE_REGULAR, p.muted) }
+        v.on_click(.OpenEvent(at))
+        cell(mut v, "time", 72.0) { mut v => say(mut v, "text", m.events[at].time, 12.5, ui.FACE_REGULAR, p.muted) }
+        cell(mut v, "source", 84.0) { mut v => say(mut v, "text", m.events[at].source, 12.5, ui.FACE_REGULAR, p.muted) }
         v.col("what", ui.Box { gap: 2.0 }) { mut v =>
-            say(mut v, "text", EVENTS[at].text, 13.0, ui.FACE_REGULAR, p.text)
-            if !EVENTS[at].detail.is_empty() { say(mut v, "detail", EVENTS[at].detail, 12.0, ui.FACE_REGULAR, p.muted) }
+            say(mut v, "text", m.events[at].text, 13.0, ui.FACE_REGULAR, p.text)
+            if !m.events[at].detail.is_empty() { say(mut v, "detail", m.events[at].detail, 12.0, ui.FACE_REGULAR, p.muted) }
         }
-        say(mut v, "change", EVENTS[at].change, 12.5, ui.FACE_REGULAR, p.muted)
+        say(mut v, "change", corvi_core.plain(m.events[at].change), 12.5, ui.FACE_REGULAR, p.muted)
     }
 }

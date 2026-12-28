@@ -1,0 +1,108 @@
+/// The server's answers on screen: what is open stays open when the lists change.
+namespace corvi_desktop
+
+priv fn told(ids: [str], windows: str) -> corvi_core.Server {
+    let s = corvi_core.Server {}
+    let out: Vec<corvi_core.Command> = []
+    let changes = "["
+    for id in ids {
+        if changes.len() > 1 { changes.push(",") }
+        changes.push("{\"id\":\"$id\",\"title\":\"T $id\",\"state\":\"Implementation\",\"createdAt\":\"2026-12-28T00:03:05.870Z\"}")
+    }
+    changes.push(",{\"id\":\"ended\",\"state\":\"Completed\",\"createdAt\":\"x\"}]")
+    s.answered(.Workspaces, "", 200, "{\"workspaces\":[{\"id\":\"default\",\"name\":\"Default\"}]}", mut out)
+    s.answered(.Changes, "", 200, changes, mut out)
+    s.answered(.Terminals, "", 200, windows, mut out)
+    s
+}
+
+priv fn window(id: str, more: str) -> str {
+    "{\"id\":\"$id\",\"label\":\"L $id\",\"attention\":false,\"active\":false,\"panes\":[\"$id\"],\"activePane\":\"$id\"$more}"
+}
+
+test "changes are shown with what their agents do, also those that ended" {
+    let m = Model.opened()
+    m.adopt(told(["a", "b"], "{\"b\":[${window("w1", ",\"icon\":\"agent\",\"state\":\"ok\"")}]}"))
+    assert m.changes.len() == 3 && m.changes[2].phase is .Completed && m.changes[0].title == "T a" && m.changes[0].created == "2026-12-28 00:03"
+    assert m.changes[0].agent is .None && m.changes[1].agent is .Working
+    assert m.terminals.len() == 1 && m.terminals[0].owner == .Change(1) && m.terminals[0].name == "L w1"
+}
+
+test "the open change and its terminal stay open when others come and go" {
+    let m = Model.opened()
+    m.adopt(told(["a", "b"], "{\"b\":[${window("w1", "")},${window("w2", "")}]}"))
+    m.update(.Go(.Change { at: 1, view: .Workflow }))
+    m.update(.Terminal(1))
+    let serial = m.terminals[1].serial
+    m.adopt(told(["new", "a", "b"], "{\"a\":[${window("w0", "")}],\"b\":[${window("w2", "")}]}"))
+    assert m.screen == .Change { at: 2, view: .Workflow }
+    assert m.terminals[m.terminal].window == "w2" && m.terminals[m.terminal].serial == serial
+    m.adopt(told(["a"], "{}"))
+    assert m.screen is .Changes
+}
+
+priv fn at_work() -> Model {
+    let m = Model.opened()
+    m.is_real = true
+    m.adopt(told(["a b"], "{\"a b\":[${window("w1", "")},${window("w2", ",\"busy\":true")}]}"))
+    m.update(.Go(.Change { at: 0, view: .Plan }))
+    m
+}
+
+test "the plan of the open change is asked for once, and shown" {
+    let m = at_work()
+    m.follow()
+    m.follow()
+    let asked: u64 = 0
+    for wish in m.wishes { if wish.request == corvi_core.Request.read("/changes/a%20b/plan") { asked += 1 } }
+    assert asked == 1
+    m.wishes = []
+    m.granted(.Plan { change: "a b" }, 200, "{\"text\":\"# Real\",\"revision\":\"r1\"}")
+    assert m.changes[0].plan == "# Real"
+    m.follow()
+    assert m.wishes.len() == 0
+    m.adopt(told(["a b"], "{}"))
+    assert m.changes[0].plan == "# Real"
+}
+
+test "a terminal closes at once, or after a question when something runs in it" {
+    let m = at_work()
+    m.update(.CloseTerminal(0))
+    assert m.dialog is .None && m.wishes[0].request.body == "{\"action\":\"close\",\"window\":\"w1\"}"
+    m.update(.CloseTerminal(1))
+    assert m.dialog == .Some(.EndTerminal) && m.wishes.len() == 1
+    m.update(.EndTerminal)
+    assert m.dialog is .None && m.wishes[1].request.body == "{\"action\":\"close\",\"window\":\"w2\"}"
+    // The tab stays until the server says that it is gone.
+    assert m.terminals.len() == 2
+}
+
+test "the terminal that comes to the front on the server does here too, and a refusal is said" {
+    let m = at_work()
+    m.update(.StartTerminal)
+    assert m.wishes[0].request.body == "{\"action\":\"new\",\"directory\":\"current\"}"
+    let on = window("w3", "").replace("\"active\":false", "\"active\":true")
+    m.adopt(told(["a b"], "{\"a b\":[${window("w1", "")},$on]}"))
+    assert m.terminals[m.terminal].window == "w3"
+    // A click is here at once; news from before it does not take it back.
+    m.update(.Terminal(0))
+    assert m.wishes[1].request.body == "{\"action\":\"select\",\"window\":\"w1\"}"
+    m.adopt(told(["a b"], "{\"a b\":[${window("w1", "")},$on]}"))
+    assert m.terminals[m.terminal].window == "w1"
+    m.granted(.Told, 409, "{\"error\":\"The change is finished.\"}")
+    assert m.notice == "The change is finished."
+}
+
+test "a tab gets another name and another place" {
+    let m = at_work()
+    m.update(.AskName(1))
+    assert m.dialog == .Some(.RenameTerminal) && m.text(.TerminalName) == "L w2"
+    m.update(.Type { field: .TerminalName, text: "" })
+    m.update(.RenameTerminal)
+    assert m.wishes[0].request.body == "{\"action\":\"rename\",\"window\":\"w2\",\"title\":\"\"}"
+    m.update(.MoveTab { from: 1, to: 0 })
+    assert m.wishes[1].request.body == "{\"action\":\"move\",\"from\":1,\"to\":0}"
+    let widths: Vec<f32> = [100.0, 50.0, 80.0]
+    assert tab_under(widths.view_of(), 0, 0.0, 10.0) == 0 && tab_under(widths.view_of(), 0, 100.0, 10.0) == 1
+    assert tab_under(widths.view_of(), 2, -500.0, 10.0) == 0 && tab_under(widths.view_of(), 0, 900.0, 10.0) == 2
+}

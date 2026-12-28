@@ -91,7 +91,7 @@ apps/server -> change-operations, capabilities, integrations, contracts, client
 ui-* -> contracts, client, its own capability's browser entrypoints, React
 apps/web -> client, contracts, changes, terminals, scripts-and-prompts, agents, change-workflow, markdown, ui-*
 apps/desktop -> web's public host contract, contracts, configuration
-apps/desktop-blood (a mockup in Blood) -> blood, terminal-host
+apps/desktop-blood (Corvi's window in Blood) -> blood, configuration, terminal-host
 ```
 
 ### The actual graph
@@ -156,6 +156,7 @@ flowchart LR
   cli_and_mcp --> client
   cli_and_mcp --> configuration
   desktop --> web
+  desktop_blood --> configuration
   desktop_blood --> terminal_host
   server --> antigravity_harness
   server --> azure_devops
@@ -221,6 +222,7 @@ flowchart LR
   integration_tests --> server
   desktop -. "the Linux launcher runs bin/corvi" .-> cli_and_mcp
   desktop -. "starts the server process (apps/server/src/server.ts)" .-> server
+  desktop_blood -. "starts the server process (apps/server/src/server.ts) when none runs" .-> server
   server -. "builds the Android app, and installs it on a connected phone (apps/android/src/build.ts)" .-> android
   server -. "puts its bin on the panes' PATH" .-> cli_and_mcp
   server -. "runs its installer (install.ts) to apply an update" .-> desktop
@@ -358,6 +360,12 @@ comes in as props, and it has a test page of its own. One UI package does not im
 `ui-corvi` declares a slot (`@corvi/ui-corvi/terminal-slot`) that `apps/web` fills with `ui-terminal`.
 The exception is `ui-file-browser`, which depends on no `@corvi` package at all: `ui-corvi` imports it
 directly, because a slot would have to carry all of its per-screen configuration.
+
+`apps/desktop-blood` is the desktop window in Blood, three packages in one: `core` is what the window works with and has no
+drawing or I/O (the server's JSON as types, a workflow's edits, a Markdown file's blocks), `app` draws it, asks the server and
+starts the desktop's helpers, and `src` is the TypeScript that builds it and finds or starts the server. Blood cannot
+import `packages/contracts`, so `test/contracts.test.ts` compares each structure with its schema, and
+`test/fields.test.ts` the fields of typed files.
 
 ## Composition and execution
 

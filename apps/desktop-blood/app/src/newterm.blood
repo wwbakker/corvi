@@ -1,0 +1,352 @@
+/// The dialog of a new terminal: a shell, an agent with a harness profile, or a web page kept with the change. An agent
+/// can also go on with a session one ran here before, and a session that is open in a terminal is shown instead of
+/// opened twice.
+namespace corvi_desktop
+
+@derive(Copy, Eq, Show) pub enum NewKind { Shell, Agent, Page }
+
+struct Opening {
+    kind: NewKind = NewKind.Shell
+    /// Opened with a key, so it shows its keys.
+    by_key: bool = false
+    /// The sessions were read, and could not be.
+    is_read: bool = false
+    is_bad: bool = false
+    problem: str = ""
+}
+
+@derive(Eq, Show)
+pub enum OpeningDeed {
+    Kind(NewKind)
+    /// Up or down through the kinds, and through the sessions.
+    Step(i64)
+    SessionStep(i64)
+    /// The session at this place, from 1; none for 0. The second also starts it.
+    Session(u64)
+    StartSession(u64)
+    /// What a digit asks for.
+    Start(NewKind)
+}
+
+/// How it is remembered that the last terminal was a shell or a web page. No profile has these keys.
+const SHELL_KIND: str = "shell"
+const PAGE_KIND: str = "web"
+
+/// A project keeps no web pages.
+priv fn Model.new_kinds(m: Model) -> Vec<NewKind> { if m.open_change() is .Some(_) { [.Shell, .Agent, .Page] } else { [.Shell, .Agent] } }
+
+/// Open the dialog as it was used the last time, and read what it offers.
+fn Model.begin_terminal(mut m: Model) {
+    let last = m.habits.terminal_kind.clone()
+    let kind: NewKind = if last.is_empty() || last == SHELL_KIND { .Shell } else if last == PAGE_KIND { .Page } else { .Agent }
+    m.opening = Opening { kind: if m.new_kinds().contains(kind) { kind } else { .Shell } }
+    m.write(.WebAddress, m.habits.terminal_address.clone())
+    m.picks[Choice.TerminalSession.slot()] = 0
+    m.picks[Choice.TerminalPlace.slot()] = 0
+    let places = m.new_places()
+    for i in 0..places.len() { if places[i].0 == m.habits.terminal_place { m.picks[Choice.TerminalPlace.slot()] = i } }
+    if !m.is_real {
+        m.profiles = sample_profiles()
+        m.sessions = sample_sessions()
+        m.opening.is_read = true
+        return
+    }
+    m.offer()
+}
+
+/// Read which profiles there are, and which sessions can go on.
+fn Model.offer(mut m: Model) {
+    let .Some(owner) = m.open_owner() else { return }
+    m.profiles = corvi_core.Profiles {}
+    m.sessions = []
+    m.picks[Choice.TerminalKind.slot()] = 0
+    m.wishes.push(Wish { request: corvi_core.Request.read(m.owner_path(owner, "harness-profiles", "views=0")), then: .Profiles })
+    m.wishes.push(Wish { request: corvi_core.Request.read(m.owner_path(owner, "harness-sessions", "")), then: .Sessions })
+}
+
+/// The profiles came: the one of the last time is picked, when it is still offered.
+fn Model.recall_profile(mut m: Model) {
+    m.picks[Choice.TerminalKind.slot()] = 0
+    for i in 0..m.profiles.all.len() { if m.profiles.all[i].key == m.habits.terminal_profile { m.picks[Choice.TerminalKind.slot()] = i + 1 } }
+    m.suit_session()
+}
+
+/// Where a terminal can start: what the server calls it, and what the list says.
+priv fn Model.new_places(m: Model) -> Vec<(str, str)> {
+    let own = m.open_owner()
+    let front = ""
+    if m.terminal < m.terminals.len() && own == .Some(m.terminals[m.terminal].owner) { front = m.terminals[m.terminal].cwd.clone() }
+    let out: Vec<(str, str)> = [("current", if front.is_empty() { "Current pane" } else { "Current pane ($front)" }), ("change", if m.open_project() is .Some(_) { "Project folder" } else { "Change root" })]
+    if m.open_change() is .Some(at) { for path in m.changes[at].checkouts { out.push((path.clone(), path.clone())) } }
+    out
+}
+
+/// The profile that runs when none is picked.
+priv fn Model.default_profile(m: Model) -> str { if m.profiles.selection.user_profile.is_empty() { m.profiles.selection.user_default.clone() } else { m.profiles.selection.user_profile.clone() } }
+
+/// The profile that is picked; empty when it is not known yet.
+priv fn Model.new_profile(m: Model) -> str {
+    let picked = m.picked(.TerminalKind)
+    if picked > 0 && picked <= m.profiles.all.len() { m.profiles.all[picked - 1].key.clone() } else { m.default_profile() }
+}
+
+priv fn Model.profile_called(m: Model, key: str) -> Option<corvi_core.Profile> {
+    for one in m.profiles.all { if one.key == key { return .Some(one.clone()) } }
+    .None
+}
+
+priv fn Model.runs_harness(m: Model, key: str, harness: str) -> bool { if m.profile_called(key) is .Some(one) { one.harness == harness && one.problem.is_empty() } else { false } }
+
+/// The place in the list of the profile a session goes on with: the picked one when it runs the same program, else the
+/// default, else that program's own.
+priv fn Model.profile_for(m: Model, harness: str) -> Option<u64> {
+    if m.runs_harness(m.new_profile(), harness) { return .Some(m.picked(.TerminalKind)) }
+    if m.runs_harness(m.default_profile(), harness) { return .Some(0) }
+    for key in ["workspace:$harness", "builtin:$harness"] {
+        for i in 0..m.profiles.all.len() { if m.profiles.all[i].key == key && m.runs_harness(key, harness) { return .Some(i + 1) } }
+    }
+    for i in 0..m.profiles.all.len() { if m.runs_harness(m.profiles.all[i].key, harness) { return .Some(i + 1) } }
+    .None
+}
+
+priv fn Model.new_session(m: Model) -> Option<corvi_core.AgentSession> {
+    let picked = m.picked(.TerminalSession)
+    if m.opening.kind is .Agent && picked > 0 && picked <= m.sessions.len() { .Some(m.sessions[picked - 1].clone()) } else { .None }
+}
+
+/// The terminal that has this session open, by its place, and the pane in it.
+priv fn Model.session_open_in(m: Model, one: corvi_core.AgentSession) -> Option<(u64, str)> {
+    let .Some(owner) = m.open_owner() else { return .None }
+    for at in m.terminals_of(owner) {
+        for open in m.terminals[at].sessions { if open.harness == one.harness && open.id == one.id { return .Some((at, open.pane.clone())) } }
+    }
+    .None
+}
+
+/// Pick a profile that can go on with the picked session.
+fn Model.suit_session(mut m: Model) {
+    m.opening.problem = ""
+    let .Some(one) = m.new_session() else { return }
+    if m.session_open_in(one) is .Some(_) || m.profiles.all.is_empty() { return }
+    if m.profile_for(one.harness) is .Some(profile) { m.picks[Choice.TerminalKind.slot()] = profile }
+    else { m.opening.problem = "No harness profile runs ${one.harness}." }
+}
+
+fn Model.opening_deed(mut m: Model, deed: OpeningDeed) {
+    m.menu = .None
+    match deed {
+        .Kind(kind) => {
+            m.opening.kind = kind
+            m.opening.problem = ""
+            if !(kind is .Agent) { m.picks[Choice.TerminalSession.slot()] = 0 }
+        }
+        .Step(by) => {
+            let kinds = m.new_kinds()
+            for i in 0..kinds.len() { if kinds[i] == m.opening.kind { return m.opening_deed(.Kind(kinds[(i + (if by > 0 { 1 } else { kinds.len() - 1 })) % kinds.len()])) } }
+        }
+        .Session(at) => {
+            m.opening.kind = .Agent
+            m.picks[Choice.TerminalSession.slot()] = at
+            m.suit_session()
+        }
+        .SessionStep(by) => {
+            let at = m.picked(.TerminalSession)
+            if by > 0 && at < m.sessions.len() { m.opening_deed(.Session(at + 1)) }
+            if by < 0 && at > 0 { m.opening_deed(.Session(at - 1)) }
+        }
+        .StartSession(at) => {
+            m.opening_deed(.Session(at))
+            m.start_new()
+        }
+        .Start(kind) => {
+            m.opening_deed(.Kind(kind))
+            // A page needs its address first.
+            if !(kind is .Page) { m.start_new() }
+        }
+    }
+}
+
+/// Whether what the dialog shows can be started.
+priv fn Model.can_start(m: Model) -> bool {
+    match m.opening.kind {
+        .Shell => true
+        .Page => !m.text(.WebAddress).trim().is_empty()
+        .Agent => {
+            if m.new_session() is .Some(one) { return m.session_open_in(one) is .Some(_) || m.runs_harness(m.new_profile(), one.harness) }
+            if m.profile_called(m.new_profile()) is .Some(profile) { profile.problem.is_empty() } else { !m.new_profile().is_empty() }
+        }
+    }
+}
+
+/// Start what the dialog shows.
+fn Model.start_new(mut m: Model) {
+    let .Some(owner) = m.open_owner() else { return }
+    if !m.can_start() { return }
+    let kind = m.opening.kind
+    if kind is .Page {
+        m.habits.terminal_kind = PAGE_KIND.clone()
+        m.habits.terminal_address = m.text(.WebAddress).trim()
+        return m.open_web(m.text(.WebAddress).trim())
+    }
+    let session = m.new_session()
+    if session is .Some(one) && m.session_open_in(one) is .Some((at, pane)) {
+        m.settle()
+        m.terminal = at
+        m.show_terminal()
+        if m.is_real { m.act(owner, corvi_core.WindowAction { action: "focus-pane", window: m.terminals[at].window.clone(), pane }) }
+        return
+    }
+    let places = m.new_places()
+    let picked = m.picked(.TerminalPlace)
+    let directory = places[if picked < places.len() { picked } else { 0 }].0.clone()
+    let profile = m.new_profile()
+    // Where a session goes on, and with what, is the session's: no choice to remember.
+    if session is .None {
+        m.habits.terminal_kind = if kind is .Shell { SHELL_KIND.clone() } else { "agent" }
+        m.habits.terminal_place = directory.clone()
+        if kind is .Agent { m.habits.terminal_profile = if m.picked(.TerminalKind) == 0 { "" } else { profile.clone() } }
+    }
+    m.settle()
+    if !m.is_real { return m.start_painted(if kind is .Agent { "claude" } else { "shell" }, kind is .Agent) }
+    m.show_terminal()
+    if kind is .Shell { return m.act(owner, corvi_core.WindowAction { action: "new", directory }) }
+    let start = corvi_core.AgentStart { profile, directory }
+    if session is .Some(one) {
+        start.directory = one.cwd.clone()
+        start.resume = .Some(corvi_core.Resume { harness: one.harness.clone(), id: one.id.clone() })
+    }
+    m.wishes.push(Wish {
+        request: corvi_core.Request { method: "POST", path: m.owner_path(owner, "harness-window", ""), body: std.json.encode(start) }
+        then: .Told
+    })
+}
+
+// --- How it is drawn
+
+/// Where the keyboard is while the dialog is open.
+fn new_choices() -> ui.Id {
+    let id = ui.key("window")
+    for part in ["dialog", "middle", "panel", "choices"] { id = id.child(part) }
+    id
+}
+
+fn new_terminal(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "New terminal")
+    let noun = if m.open_project() is .Some(_) { "project" } else { "change" }
+    let kinds = m.new_kinds()
+    v.row("choices", ui.Box { gap: 10.0 }) { mut v =>
+        for i in 0..kinds.len() {
+            let (name, about) = match kinds[i] {
+                .Shell => ("Shell", "a shell with the $noun's user harness profile")
+                .Agent => ("Harness profile", "start the program with a harness profile, in a new window named after it")
+                .Page => ("Web page", "a page kept as a tab of the change, such as its dev server; it opens in your browser")
+            }
+            kind_card(mut v, p, name, about, if m.opening.by_key { "${i + 1}" } else { "" }, kinds[i], m.opening.kind == kinds[i])
+            let own = kinds[i]
+            v.on_input { move e => if e.kind is .Down { button: .Left, clicks: 2 } { .Send(.Opening(.Start(own))) } else { heard_by_choices(e, kinds.len()) } }
+        }
+    }
+    v.on_input { move e => heard_by_choices(e, kinds.len()) }
+    v.describe(0, "What to open")
+    let session = m.new_session()
+    let open: Option<(u64, str)> = if session is .Some(one) { m.session_open_in(one) } else { .None }
+    if m.opening.kind is .Page { labelled(mut v, p, "address", "Address", "") { mut v => entry(m, mut v, p, .WebAddress, "entry", "Address", "localhost:3000", .Fixed(34.0)) } }
+    else {
+        v.row("where", ui.Box { gap: 12.0, align: .Start }) { mut v =>
+            labelled(mut v, p, "place", "Directory", "") { mut v =>
+                if session is .Some(one) { fixed_choice(mut v, p, "Where the session ran (${one.cwd})") } else {
+                    let names: Vec<str> = []
+                    for (_, name) in m.new_places() { names.push(name.clone()) }
+                    select(m, mut v, p, .TerminalPlace, .Fill, names.view_of())
+                }
+            }
+            labelled(mut v, p, "kind", "Harness profile", "") { mut v =>
+                let fallback = if noun == "project" { "Workspace default" } else { "Change default" }
+                let names: Vec<str> = [if m.default_profile().is_empty() { fallback } else { "$fallback (${m.default_profile()})" }]
+                for one in m.profiles.all { names.push("${one.told()}${if one.harness.is_empty() || one.harness == one.label { "" } else { " · ${one.harness}" }}") }
+                // A shell always goes by the change's own.
+                if m.opening.kind is .Shell || open is .Some(_) { fixed_choice(mut v, p, names[if m.opening.kind is .Shell || m.picked(.TerminalKind) >= names.len() { 0 } else { m.picked(.TerminalKind) }]) }
+                else { select(m, mut v, p, .TerminalKind, .Fill, names.view_of()) }
+            }
+        }
+        session_list(m, p, noun, mut v)
+    }
+    let problem = if !m.opening.problem.is_empty() { m.opening.problem.clone() } else if m.opening.kind is .Agent && m.profile_called(m.new_profile()) is .Some(one) { one.problem.clone() } else { "" }
+    if !problem.is_empty() { prose(mut v, "problem", problem, 13.0, p.error) }
+    if m.opening.by_key { say(mut v, "keys", "1 shell · 2 harness ·${if kinds.len() > 2 { " 3 web page ·" } else { "" }} Enter open · Esc close", 12.0, ui.FACE_REGULAR, p.muted) }
+    let label = match m.opening.kind { .Page => "Open page", .Shell => "Open shell", .Agent => if open is .Some(_) { "Switch to window" } else if session is .Some(_) { "Resume session" } else { "Start harness" } }
+    actions(m, mut v, p, label, if m.can_start() { .Primary } else { .Off }, .StartTerminal)
+}
+
+/// A digit starts a kind, and an arrow goes to the next one.
+priv fn heard_by_choices(e: ui.InputEvent, count: u64) -> ui.Reply<Msg> {
+    let kinds: [NewKind; 3] = [.Shell, .Agent, .Page]
+    match e.kind {
+        .Text { text } => for i in 0..count { if text == "${i + 1}" { return .Send(.Opening(.Start(kinds[i]))) } }
+        .Key { key: .Right | .Down, .. } => return .Send(.Opening(.Step(1)))
+        .Key { key: .Left | .Up, .. } => return .Send(.Opening(.Step(-1)))
+        _ => {}
+    }
+    .Pass
+}
+
+priv fn kind_card(mut v: ui.View<Msg>, p: Palette, name: str, about: str, key: str, kind: NewKind, on: bool) {
+    let st = v.style(ui.Style { bg: .Some(if on { p.selection } else { p.raise }), hover_bg: .Some(if on { p.selection } else { p.hover }), border_w: 1.0, border: .Some(if on { p.accent } else { p.line }), radius: 8.0, pad: ui.Insets.xy(11.0, 9.0) })
+    v.col(name, ui.Box { w: .Fill, h: .Fixed(88.0), gap: 6.0, style: st }) { mut v =>
+        v.on_click(.Opening(.Kind(kind)))
+        v.describe(if on { ui.SELECTED } else { 0 }, name)
+        v.row("name", ui.Box { gap: 7.0, align: .Center }) { mut v =>
+            if !key.is_empty() { pill(mut v, "key", key, p.warn) }
+            say(mut v, "text", name, 13.5, ui.FACE_SEMIBOLD, p.text)
+        }
+        prose(mut v, "about", about, 11.5, p.muted)
+    }
+}
+
+/// A choice that is made for you.
+priv fn fixed_choice(mut v: ui.View<Msg>, p: Palette, text: str) {
+    let st = v.style(ui.Style { bg: .Some(p.raise), border_w: 1.0, border: .Some(p.line), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0) })
+    v.row("fixed", ui.Box { h: .Fixed(30.0), align: .Center, style: st }) { mut v => clipped(mut v, "text", text, 12.5, ui.FACE_REGULAR, p.faint) }
+}
+
+priv fn session_list(m: Model, p: Palette, noun: str, mut v: ui.View<Msg>) {
+    heading(mut v, "resume", "RESUME A SESSION", p.muted)
+    let st = v.style(well_style(p))
+    let rows = m.sessions.len() + 1
+    let tall: f32 = 8.0 + 34.0 + (if rows > 6 { 5.0 } else { (rows - 1).to_f32() }) * 40.0 + (if rows == 1 { 28.0 } else { 0.0 })
+    v.scroll("sessions", ui.Box { h: .Fixed(tall), pad: ui.Insets.all(4.0), style: st }) { mut v =>
+        v.col("rows", ui.Box {}) { mut v =>
+            resume_row(mut v, p, 0, m.picked(.TerminalSession) == 0, "New session", "", "")
+            for i in 0..m.sessions.len() {
+                let one = m.sessions[i].clone()
+                let name = if one.title.trim().is_empty() { "Untitled session" } else { one.title.trim() }
+                let about = if one.where_.is_empty() { one.harness.clone() } else { "${one.harness} · ${one.where_}" }
+                if m.session_open_in(one) is .Some((at, _)) { about.push(if m.terminals[at].name == name { " · open in a window" } else { " · open in ${m.terminals[at].name}" }) }
+                resume_row(mut v, p, i + 1, m.picked(.TerminalSession) == i + 1, name, about, corvi_core.age(one.updated_at, m.shelf.now))
+            }
+            let note = if m.opening.is_bad { "Sessions could not be read." } else if !m.opening.is_read { "Looking for sessions…" } else if m.sessions.is_empty() { "No sessions in this $noun yet." } else { "" }
+            if !note.is_empty() { v.row("note", ui.Box { h: .Fixed(28.0), align: .Center, pad: ui.Insets.xy(9.0, 0.0) }) { mut v => say(mut v, "text", note, 12.0, ui.FACE_REGULAR, p.muted) } }
+        }
+    }
+}
+
+priv fn resume_row(mut v: ui.View<Msg>, p: Palette, at: u64, on: bool, name: str, about: str, when: str) {
+    let st = v.style(ui.Style { bg: .Some(if on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(if on { p.selection } else { p.hover }), radius: 5.0, pad: ui.Insets.xy(9.0, 0.0) })
+    v.row_ix(at, ui.Box { h: .Fixed(if at == 0 { 34.0 } else { 40.0 }), gap: 10.0, align: .Center, style: st }) { mut v =>
+        v.on_click(.Opening(.Session(at)))
+        v.describe(if on { ui.SELECTED } else { 0 }, name)
+        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+            clipped(mut v, "name", name, 13.0, ui.FACE_SEMIBOLD, p.text)
+            if !about.is_empty() { clipped(mut v, "about", about, 11.5, ui.FACE_REGULAR, p.muted) }
+        }
+        if !when.is_empty() { say(mut v, "when", when, 11.5, ui.FACE_REGULAR, p.muted) }
+    }
+    v.on_input { move e =>
+        match e.kind {
+            .Down { button: .Left, clicks: 2 } => .Send(.Opening(.StartSession(at)))
+            .Key { key: .Down, .. } => .Send(.Opening(.SessionStep(1)))
+            .Key { key: .Up, .. } => .Send(.Opening(.SessionStep(-1)))
+            _ => .Pass
+        }
+    }
+}

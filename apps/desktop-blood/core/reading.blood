@@ -1,0 +1,276 @@
+/// A Markdown document as blocks to read. They are one after another instead of inside each other: each says how deep
+/// it is in lists and quotes. What a document holds is only ever words here, so its HTML is shown as it is written.
+namespace corvi_core
+
+/// Words of one look.
+@derive(Eq, Show)
+pub struct Piece {
+    text: str
+    is_code: bool = false
+    is_strong: bool = false
+    is_leaning: bool = false
+    is_struck: bool = false
+    /// Where it leads, as the document has it; empty when it leads nowhere.
+    link: str = ""
+    /// A new line starts after it.
+    breaks: bool = false
+}
+
+@derive(Eq, Show)
+pub enum ReadKind {
+    /// The name is what a `#` link says.
+    Heading { level: u64, name: str }
+    Words
+    /// The language may be empty.
+    Code { language: str, text: str }
+    Rule
+    /// The first row has the names of the columns.
+    Table { rows: Vec<Vec<Vec<Piece>>>, sides: Vec<CellSide> }
+}
+
+/// Which side of its column a cell keeps to.
+@derive(Copy, Eq, Show)
+pub enum CellSide { Left, Middle, Right }
+
+@derive(Eq, Show)
+pub struct ReadBlock {
+    kind: ReadKind
+    pieces: Vec<Piece> = []
+    /// The line of the document it starts on, from 0.
+    line: u64 = 0
+    /// How many lists and quotes it is in.
+    depth: u64 = 0
+    quotes: u64 = 0
+    /// What is before the first words of an item: a bullet or a number.
+    mark: str = ""
+    /// For an item that can be done.
+    done: Option<bool> = Option.None
+    /// Close to the block before it, as the items of a list without empty lines are.
+    is_tight: bool = false
+}
+
+priv struct PageReader {
+    out: Vec<ReadBlock> = []
+    /// The next number of every list it is in; none for one with bullets.
+    lists: Vec<Option<u64>> = []
+    quotes: u64 = 0
+    is_tight: bool = false
+    is_first: bool = false
+    mark: str = ""
+    done: Option<bool> = Option.None
+}
+
+/// Give the block its place, and the mark of the item it starts.
+priv fn PageReader.add(mut r: PageReader, move kind: ReadKind, move pieces: Vec<Piece>, line: u64) {
+    let mark = std.mem.take(mut r.mark)
+    let done = r.done
+    r.done = .None
+    let is_tight = r.is_tight && r.lists.len() > 0 && !r.is_first
+    r.is_first = false
+    r.out.push(ReadBlock { kind, pieces, line, depth: r.lists.len(), quotes: r.quotes, mark, done, is_tight })
+}
+
+/// An item without words still has its mark.
+priv fn PageReader.end_item(mut r: PageReader, line: u64) { if !r.mark.is_empty() || r.done is .Some(_) { r.add(.Words, [], line) } }
+
+pub fn read_blocks(text: str) -> Vec<ReadBlock> {
+    let r = PageReader {}
+    let from: u64 = 0
+    // The settings a typed file starts with are no Markdown.
+    if text.starts_with("---\n") {
+        let end = text[4..text.len()].find("\n---") ?? 0
+        if end > 0 {
+            r.add(.Code { language: "yaml", text: text[4..4 + end].clone() }, [], 0)
+            from = 4 + end + 4
+        }
+    }
+    let rest = text[from..text.len()].clone()
+    let lines: Vec<u64> = [0]
+    let all = std.bytes.of_str(rest)
+    for i in 0..all.len() { if rest.byte(i) == '\n' { lines.push(i + 1) } }
+    let before: u64 = 0
+    for i in 0..from { if text.byte(i) == '\n' { before += 1 } }
+    let stream = md.EventStream.new(.Gfm)
+    stream.feed(all.view_of(), |batch, mut inlines| read_batch(mut r, batch, mut inlines, lines.view_of(), before))
+    stream.finish(|batch, mut inlines| read_batch(mut r, batch, mut inlines, lines.view_of(), before))
+    name_headings(mut r.out)
+    r.out.clone()
+}
+
+priv fn line_at_byte(lines: [u64], at: u64) -> u64 {
+    let (low, high) = (0u64, lines.len)
+    while low + 1 < high {
+        let middle = (low + high) / 2
+        if lines[middle] <= at { low = middle } else { high = middle }
+    }
+    low
+}
+
+priv fn read_batch(mut r: PageReader, batch: md.Batch, mut inlines: md.Inlines, lines: [u64], before: u64) {
+    for i in 0..batch.events.len {
+        let line = before + line_at_byte(lines, batch.sources[i].start)
+        match batch.events[i] {
+            .Quote { count } => {
+                r.quotes += count
+                r.is_first = true
+            }
+            .EndQuote { count } => r.quotes -= count
+            .Item { kind, position, task } => {
+                r.end_item(line)
+                if position is .First { fit } {
+                    r.lists.push(if kind is .Ordered { start } { .Some(start) } else { .None })
+                    // The first item of a list inside another is as close as its items are.
+                    r.is_first = r.lists.len() == 1
+                    r.is_tight = fit is .Tight
+                }
+                let last = r.lists.len() - 1
+                if r.lists[last] is .Some(number) {
+                    r.mark = "$number."
+                    r.lists[last] = .Some(number + 1)
+                } else { r.mark = "•" }
+                r.done = match task { .None => .None, .Checked => .Some(true), .Unchecked => .Some(false) }
+            }
+            .EndItem => r.end_item(line)
+            .EndList { count, .. } => {
+                r.end_item(line)
+                for _ in 0..count { let _ = try r.lists.pop() }
+            }
+            .Heading { level, text } => r.add(.Heading { level, name: "" }, pieces_of(batch.text[text.start..text.end], mut inlines, false), line)
+            .Para { text, .. } => r.add(.Words, pieces_of(batch.text[text.start..text.end], mut inlines, false), line)
+            .Rule => r.add(.Rule, [], line)
+            .Code { info, text } => {
+                let said = std.text.from_utf8_lossy(batch.text[info.start..info.end]).trim()
+                r.add(.Code { language: said.split(" ")[0].clone(), text: without_end(std.text.from_utf8_lossy(batch.text[text.start..text.end])) }, [], line)
+            }
+            .Raw { text } => r.add(.Code { language: "html", text: without_end(std.text.from_utf8_lossy(batch.text[text.start..text.end])) }, [], line)
+            .Table { text, layout } => {
+                let whole = batch.text[text.start..text.end]
+                let sides: Vec<CellSide> = []
+                let names: Vec<Vec<Piece>> = []
+                for c in layout.start..layout.end {
+                    let one = batch.columns[c]
+                    sides.push(match one.align { .Center => .Middle, .Right => .Right, _ => .Left })
+                    names.push(pieces_of(whole[one.cell.start..one.cell.end], mut inlines, true))
+                }
+                let rows: Vec<Vec<Vec<Piece>>> = [names]
+                let at = layout.body
+                while at < whole.len {
+                    let end = at
+                    while end < whole.len && whole[end] != '\n' { end += 1 }
+                    let cells: Vec<md.Span> = []
+                    md.split_table_row(whole[at..end], mut cells)
+                    let row: Vec<Vec<Piece>> = []
+                    for c in 0..sides.len() { row.push(if c < cells.len() { pieces_of(whole[at..end][cells[c].start..cells[c].end], mut inlines, true) } else { [] }) }
+                    rows.push(row)
+                    at = end + 1
+                }
+                r.add(.Table { rows, sides }, [], line)
+            }
+        }
+    }
+}
+
+priv fn without_end(text: str) -> str { if text.ends_with("\n") { text[0..text.len() - 1].clone() } else { text.clone() } }
+
+/// What is said on one line or more, as words of one look each.
+priv fn pieces_of(text: [u8], mut inlines: md.Inlines, is_cell: bool) -> Vec<Piece> {
+    let g = Gathered { look: Piece { text: "" } }
+    if is_cell { inlines.parse_cell(text, |one| g.take(one)) } else { inlines.parse(text, |one| g.take(one)) }
+    g.out.clone()
+}
+
+priv struct Gathered { out: Vec<Piece> = [], look: Piece, is_picture: bool = false }
+
+priv fn Gathered.take(mut g: Gathered, one: md.Inline) {
+    match one {
+        .Text { text } | .Html { text } => g.out.push(Piece { text: std.text.from_utf8_lossy(text), ..g.look.clone() })
+        .Code { text } => g.out.push(Piece { text: std.text.from_utf8_lossy(text), is_code: true, ..g.look.clone() })
+        .Autolink { kind, text, .. } => {
+            let said = std.text.from_utf8_lossy(text)
+            let link = match kind { .Email => "mailto:$said", .Www => "http://$said", _ => said.clone() }
+            g.out.push(Piece { text: said, link, ..g.look.clone() })
+        }
+        .Open { tag } => g.wear(tag, true)
+        .Close { tag } => g.wear(tag, false)
+        .Link { dest, .. } => g.look.link = std.text.from_utf8_lossy(dest)
+        .EndLink => g.look.link = ""
+        // A picture is a link to it: reading a document fetches nothing.
+        .Image { dest, .. } => if g.look.link.is_empty() {
+            g.look.link = std.text.from_utf8_lossy(dest)
+            g.is_picture = true
+        }
+        .EndImage => if g.is_picture {
+            if g.out.is_empty() || g.out[g.out.len() - 1].link != g.look.link { g.out.push(Piece { text: g.look.link.clone(), ..g.look.clone() }) }
+            g.look.link = ""
+            g.is_picture = false
+        }
+        .Break { kind } => if kind is .Hard && g.out.len() > 0 { g.out[g.out.len() - 1].breaks = true } else { g.out.push(Piece { text: " ", ..g.look.clone() }) }
+    }
+}
+
+priv fn Gathered.wear(mut g: Gathered, tag: md.Tag, on: bool) {
+    match tag { .Em => g.look.is_leaning = on, .Strong => g.look.is_strong = on, .Del => g.look.is_struck = on }
+}
+
+/// What the pieces say, without how.
+pub fn said_by(pieces: [Piece]) -> str {
+    let all = ""
+    for one in pieces {
+        all.push(one.text)
+        if one.breaks { all.push(" ") }
+    }
+    all
+}
+
+/// Give every heading its name, as GitHub does: `## Files, and more` is `files-and-more`, and a second one gets `-1`.
+priv fn name_headings(mut blocks: Vec<ReadBlock>) {
+    let seen: Map<str, u64> = Map.new()
+    for one in mut blocks {
+        let .Heading { level, .. } = one.kind else { continue }
+        let name = heading_name(said_by(one.pieces.view_of()))
+        let count = seen.get(name) ?? 0
+        seen.insert(name.clone(), count + 1)
+        one.kind = .Heading { level, name: if count == 0 { name } else { "$name-$count" } }
+    }
+}
+
+fn heading_name(said: str) -> str {
+    let out = ""
+    for c in std.text.chars(said.trim().lower()) {
+        if c == ' ' || c == '\t' { out.push("-") } else if c == '-' || c == '_' || c >= 0x80 || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') { out.push(std.text.from_scalar(c)) }
+    }
+    out
+}
+
+fn unescaped(text: str) -> str {
+    let out = ""
+    std.enc.push_percent_decode_lossy(mut out, text)
+    out
+}
+
+/// Where a link of a document leads.
+@derive(Eq, Show)
+pub enum Leads { Web(str), Heading(str), File(str), Nowhere }
+
+/// `from` is the document's own path, from the root its files are under.
+pub fn leads_to(link: str, from: str) -> Leads {
+    let low = link.lower()
+    for scheme in ["http:", "https:", "mailto:"] { if low.starts_with(scheme) { return .Web(link.clone()) } }
+    if link.starts_with("//") { return .Web("https:$link") }
+    if link.starts_with("#") { return .Heading(unescaped(link[1..link.len()]).lower()) }
+    let path = link.split("#")[0].split("?")[0].clone()
+    // Another scheme: a colon before the first slash.
+    if path.split("/")[0].contains(":") { return .Nowhere }
+    let steps: Vec<str> = []
+    if !path.starts_with("/") {
+        let folders = from.split("/")
+        for i in 0..folders.len() - 1 { steps.push(folders[i].clone()) }
+    }
+    if path.is_empty() { return .Nowhere }
+    let decoded = unescaped(path)
+    for one in decoded.split("/") {
+        if one.is_empty() || one == "." { continue }
+        if one != ".." { steps.push(one.clone()) } else if steps.is_empty() { return .Nowhere } else { let _ = try steps.pop() }
+    }
+    if steps.is_empty() { .Nowhere } else { .File(std.text.join(steps, "/")) }
+}

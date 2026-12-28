@@ -1,0 +1,82 @@
+namespace corvi_desktop
+
+priv fn with_web_page() -> Model {
+    let m = Model.opened()
+    m.is_real = true
+    m.terminals = []
+    let windows: [(str, u64); 2] = [("w1", 1), ("w2", 2)]
+    for (id, serial) in windows { m.terminals.push(Terminal { owner: .Change(0), name: id.clone(), window: id.clone(), agent: false, serial }) }
+    m.update(.Go(.Change { at: 0, view: .Plan }))
+    m.granted(.WebTabs { change: m.changes[0].id.clone() }, 200, "{\"tabs\":[{\"id\":\"b1\",\"url\":\"http://localhost:3000/\",\"after\":\"w1\"}]}")
+    m.wishes = []
+    m
+}
+
+test "a page asks for the web pages of its change, and once more when they are news" {
+    let m = with_web_page()
+    m.wishes = []
+    m.shelf.asked = []
+    m.follow()
+    let asked: u64 = 0
+    for w in m.wishes { if w.request.path.ends_with("/browser") { asked += 1 } }
+    m.outdate("browser")
+    m.follow()
+    for w in m.wishes { if w.request.path.ends_with("/browser") { asked += 1 } }
+    // The first is still in the list the second time.
+    assert asked == 3
+}
+
+test "a web page is kept with the change, and opens in the browser" {
+    let m = with_web_page()
+    m.update(.Show(.NewTerminal))
+    m.update(.Opening(.Kind(.Page)))
+    m.wishes = []
+    m.update(.Type { field: .WebAddress, text: " localhost:4000 " })
+    m.update(.StartTerminal)
+    assert m.wishes[0].request.method == "POST" && m.wishes[0].request.body == "{\"url\":\"localhost:4000\"}"
+    m.granted(m.wishes[0].then.clone(), 400, "{\"error\":\"not an address\"}")
+    assert m.opening.problem == "not an address" && m.dialog == .Some(.NewTerminal)
+    m.granted(m.wishes[0].then.clone(), 201, "{\"tab\":{\"id\":\"b2\",\"url\":\"http://localhost:4000/\"},\"tabs\":[{\"id\":\"b2\",\"url\":\"http://localhost:4000/\"}]}")
+    assert m.dialog is .None && m.opens == ["http://localhost:4000/"]
+    assert m.web_tabs_of(.Change(0)).len() == 1
+    // The dialog starts with what was opened last.
+    m.update(.Show(.NewTerminal))
+    assert m.opening.kind is .Page && m.text(.WebAddress) == "localhost:4000"
+}
+
+test "a web page gets a name, another place, and closes" {
+    let m = with_web_page()
+    m.update(.Web(.AskName("b1")))
+    assert m.dialog == .Some(.RenameWebTab) && m.text(.TerminalName) == "localhost:3000"
+    m.update(.Type { field: .TerminalName, text: "Shop" })
+    m.update(.Web(.Rename))
+    assert m.wishes[0].request.method == "PATCH" && m.wishes[0].request.body == "{\"title\":\"Shop\"}" && m.dialog is .None
+    // The row is w1, b1, w2: the page goes to the front.
+    m.update(.MoveTab { from: 1, to: 0 })
+    assert m.wishes[1].request.path.ends_with("/browser/place") && m.wishes[1].request.body == "{\"order\":[{\"id\":\"b1\",\"after\":null}]}"
+    // A window past both.
+    m.update(.MoveTab { from: 0, to: 2 })
+    assert m.wishes[2].request.body == "{\"action\":\"move\",\"from\":0,\"to\":1}"
+    m.update(.Web(.Close("b1")))
+    assert m.wishes[m.wishes.len() - 1].request.method == "DELETE"
+}
+
+test "a link is kept with the change from its menu, and not with one that is finished" {
+    let m = with_web_page()
+    m.update(.Pointed(.Ask { x: 10.0, y: 10.0, url: "https://example.com/a" }))
+    m.update(.Pointed(.KeepLink))
+    assert m.wishes[0].request.body == "{\"url\":\"https://example.com/a\"}"
+    m.changes[0].phase = .Completed
+    assert !m.keeps_web()
+    m.open_web("https://example.com/b")
+    assert m.wishes.len() == 1
+}
+
+test "a click on a web page's tab opens it" {
+    let d = Desk.opened([])
+    d.m.shelf.web_tabs.insert(d.m.changes[2].id.clone(), [corvi_core.BrowserTab { id: "b1", url: "http://localhost:3000/" }])
+    d.m.update(.Go(.Change { at: 2, view: .Plan }))
+    d.show()
+    assert d.click("body/page/head/terminals/web-b1/tab")
+    assert d.m.opens == ["http://localhost:3000/"]
+}

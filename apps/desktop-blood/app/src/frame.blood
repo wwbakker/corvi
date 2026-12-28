@@ -1,23 +1,49 @@
 /// The window: the column on the left, the page beside it, and what opens over both.
 namespace corvi_desktop
 
-const COLUMN_W: f32 = 224.0
-
 pub fn draw(m: Model, mut v: ui.View<Msg>) {
     let p = m.palette()
     let base = v.style(ui.Style { bg: .Some(p.bg) })
     v.stack("window", ui.Box { w: .Fill, h: .Fill, style: base }) { mut v =>
         backdrop(m, p, mut v)
-        if m.menu is .Some(_) && m.dialog is .None { catcher(mut v) }
-        v.row("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            column(m, p, mut v)
+        if (m.menu is .Some(_) || m.tab_menu is .Some(_) || !m.web_menu.is_empty()) && m.dialog is .None { catcher(mut v) }
+        let above = if m.lost_source() is .Some(_) { LOST_LINE } else { 0.0f32 }
+        v.row("body", ui.Box { w: m.body_width(), h: .Fill, pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            if m.is_narrow() && !m.drawer { rail(p, mut v) } else {
+                column(m, p, mut v)
+                column_edge(p, mut v)
+            }
             page(m, p, mut v)
         }
+        if m.is_narrow() && m.drawer { beside_drawer(m, mut v) }
+        lost_banner(m, p, mut v)
         if m.dialog is .Some(dialog) { dialog_over(m, p, dialog, mut v) }
-        if !m.notice.is_empty() { notice(m, p, mut v) }
+        if !m.notice.is_empty() { notice(m, p, mut v) } else if m.reach is .Away { away(p, mut v) } else if m.habits.called is .Some(call) { called_notice(m, p, call, mut v) } else { update_notice(m, p, mut v) }
+        if m.pointed is .Some(it) {
+            catcher(mut v)
+            pointed_menu(m, p, it, mut v)
+        }
+        if m.leader.is_on && m.dialog is .None { leader_over(m, p, mut v) }
     }
+    // Blood calls Ctrl `cmd` on Linux.
+    v.key(.Space, ui.Mods { ctrl: true }, .Leader(.Toggle))
+    v.key(.Space, ui.Mods { cmd: true }, .Leader(.Toggle))
+    let is_listed = !m.row_menu.is_empty() || (m.browse() is .Some(b) && !m.cabinet.browses[b].menu.is_empty())
+    if m.dialog is .None && is_listed { v.key(.Escape, ui.Mods {}, .CloseMenu) }
+    size_keys(mut v)
+    if m.reads_or_writes() { for mods in [ui.Mods { cmd: true }, ui.Mods { ctrl: true }] { v.key(.Char { ch: 'e' }, mods, .Read(.Turn)) } }
     v.key(.Char { ch: '[' }, ui.Mods { cmd: true }, .Back)
     v.key(.Char { ch: ']' }, ui.Mods { cmd: true }, .Forward)
+}
+
+/// The keys for the size of the whole interface. A terminal takes them for its own text before they get here.
+priv fn size_keys(mut v: ui.View<Msg>) {
+    let keys: [(u32, corvi_core.SizeStep); 4] = [('+', .Larger), ('=', .Larger), ('-', .Smaller), ('0', .Normal)]
+    for mods in [ui.Mods { cmd: true }, ui.Mods { ctrl: true }] {
+        for (key, step) in keys { v.key(.Char { ch: key }, mods, .Habit(.Interface(step))) }
+        v.key(.Char { ch: '+' }, ui.Mods { shift: true, ..mods }, .Habit(.Interface(.Larger)))
+        v.key(.Char { ch: '=' }, ui.Mods { shift: true, ..mods }, .Habit(.Interface(.Larger)))
+    }
 }
 
 /// Under an open menu, over everything else: a click beside the menu closes it.
@@ -32,32 +58,44 @@ fn catcher(mut v: ui.View<Msg>) {
 }
 
 priv fn notice(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    toast(p, "notice", mut v) { mut v =>
+        say(mut v, "text", m.notice, 13.0, ui.FACE_REGULAR, p.text)
+        icon_button(mut v, p, "close", .Close, "Close the notice", p.muted, false, .CloseNotice)
+    }
+}
+
+/// A box in the corner over the page.
+fn toast(p: Palette, key: str, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
     let layer = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets.all(18.0) })
-    v.col("notice", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, style: layer }) { mut v =>
+    v.col(key, ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, style: layer }) { mut v =>
         let st = v.style(ui.Style {
             overlay: true, blocks_input: false, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.accent), radius: 8.0
             pad: ui.Insets { left: 14.0, top: 8.0, right: 8.0, bottom: 8.0, specified: true }
             shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.5
         })
-        v.row("toast", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center, style: st }) { mut v =>
-            say(mut v, "text", m.notice, 13.0, ui.FACE_REGULAR, p.text)
-            icon_button(mut v, p, "close", .Close, "Close the notice", p.muted, false, .CloseNotice)
-        }
+        v.row("toast", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center, style: st }) { mut v => body(mut v) }
     }
+}
+
+/// The edge of the column, to drag.
+priv fn column_edge(p: Palette, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(p.nav) })
+    v.stack("column-edge", ui.Box { w: .Fixed(6.0), h: .Fill, style: st }) { mut v => edge_to_drag(mut v, .Column, "Resize the column") }
 }
 
 priv fn column(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let st = v.style(ui.Style { bg: .Some(p.nav), pad: ui.Insets.xy(10.0, 0.0) })
-    v.col("column", ui.Box { w: .Fixed(COLUMN_W), h: .Fill, style: st }) { mut v =>
+    v.col("column", ui.Box { w: .Fixed(m.habits.column_w), h: .Fill, style: st }) { mut v =>
         let brand = v.style(ui.Style { pad: ui.Insets.xy(4.0, 0.0) })
         v.row("brand", ui.Box { h: .Fixed(52.0), gap: 10.0, align: .Center, style: brand }) { mut v =>
+            if m.is_narrow() { icon_button(mut v, p, "drawer", .Back, "Close the menu", p.nav_muted, false, .Drawer(false)) }
             raven(mut v, "raven", 26.0)
             say(mut v, "name", "Corvi", 15.0, ui.FACE_SEMIBOLD, p.nav_text)
         }
         v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("inside", ui.Box { gap: 2.0 }) { mut v =>
                 let shown: u64 = 0
-                for c in m.changes { if m.shows_workspace(c.workspace) { shown += 1 } }
+                for c in m.changes { if m.shows_workspace(c.workspace) && !c.phase.is_over() { shown += 1 } }
                 place(mut v, p, "changes", .Changes, "Changes", m.screen is .Changes, "${shown}", false, .Go(.Changes))
                 section(mut v, "ideas", 10.0) { mut v =>
                     heading(mut v, "title", "IDEAS", p.nav_faint)
@@ -72,14 +110,14 @@ priv fn column(m: Model, p: Palette, mut v: ui.View<Msg>) {
                         glyph(mut v, "plus", .Plus, 12.0, p.nav_text)
                     }
                 }
-                if m.screen is .NewIdea { draft(p, mut v) }
+                if m.screen is .NewIdea || m.paper("idea") is .Some(_) { draft(m, p, mut v) }
                 rows(m, p, true, mut v)
                 section(mut v, "work", 12.0) { mut v => heading(mut v, "title", "CHANGES", p.nav_faint) }
                 rows(m, p, false, mut v)
                 section(mut v, "workspace", 12.0) { mut v =>
                     heading(mut v, "title", "WORKSPACE", p.nav_faint)
                     push(mut v)
-                    select(m, mut v, p, .Workspace, .Hug, ["All work", "Default workspace", "Open source"])
+                    select(m, mut v, p, .Workspace, .Hug, m.options_of(.Workspace).view_of())
                 }
                 places(m, p, mut v)
             }
@@ -88,7 +126,12 @@ priv fn column(m: Model, p: Palette, mut v: ui.View<Msg>) {
         v.row("bottom", ui.Box { h: .Fixed(44.0), gap: 4.0, align: .Center }) { mut v =>
             icon_button(mut v, p, "settings", .Gear, "Settings", p.nav_muted, m.screen is .Settings { .. }, .Go(.Settings { page: APPEARANCE }))
             icon_button(mut v, p, "feedback", .Feedback, "New feedback", p.nav_muted, false, .Show(.NewFeedback))
-            icon_button(mut v, p, "power", .Power, "Power", if m.has(.ShutdownArmed) { p.warn } else { p.nav_muted }, false, .Show(.Power))
+            icon_button(mut v, p, "power", .Power, "Power", if m.machine.power is .Some(it) && it.is_armed() { p.warn } else { p.nav_muted }, false, .Show(.Power))
+            if m.machine.host is .Some(it) { icon_button(mut v, p, "host", .Refresh, it.brief(), p.warn, false, .Machine(.AskHost)) }
+            if m.has_update_icon() {
+                let (told, waits) = m.update_told()
+                icon_button(mut v, p, "update", .Update, told, if waits { p.ok } else { p.nav_muted }, false, .Machine(.ShowUpdate))
+            }
             push(mut v)
             icon_button(mut v, p, "back", .Back, "Back", if m.past.is_empty() { p.nav_line } else { p.nav_muted }, false, .Back)
             icon_button(mut v, p, "forward", .Forward, "Forward", if m.future.is_empty() { p.nav_line } else { p.nav_muted }, false, .Forward)
@@ -100,8 +143,8 @@ priv fn column(m: Model, p: Palette, mut v: ui.View<Msg>) {
 priv fn places(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let asked = m.open_questions()
     place(mut v, p, "configuration", .Gear, "Configuration", m.screen is .Configuration, "", false, .Go(.Configuration))
-    place(mut v, p, "azure-devops", .Page, "Azure DevOps", m.screen is .AzureDevops, "", false, .Go(.AzureDevops))
-    place(mut v, p, "leftovers", .Leftovers, "Leftovers", m.screen is .Leftovers, "", false, .Go(.Leftovers))
+    if m.has_page("azure-devops") { place(mut v, p, "azure-devops", .Page, "Azure DevOps", m.screen is .AzureDevops, "", false, .Go(.AzureDevops)) }
+    if m.has_page("leftovers") { place(mut v, p, "leftovers", .Leftovers, "Leftovers", m.screen is .Leftovers, "", false, .Go(.Leftovers)) }
     place(mut v, p, "projects", .Projects, "Projects", m.screen is .Projects | .Project { .. }, "", false, .Go(.Projects))
     place(mut v, p, "feedback", .Feedback, "Feedback", m.screen is .Feedback { .. }, "", false, .Go(.Feedback { orchestrator: false }))
     place(mut v, p, "questions", .Questions, "Questions", m.screen is .Questions, if asked == 0 { "" } else { "${asked}" }, true, .Go(.Questions))
@@ -136,41 +179,54 @@ priv fn place(mut v: ui.View<Msg>, p: Palette, key: str, icon: Icon, name: str, 
 }
 
 /// The idea that is being written, while it is.
-priv fn draft(p: Palette, mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style { pad: ui.Insets.xy(7.0, 6.0), ..row_style(p, true) })
+priv fn draft(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let on = m.screen is .NewIdea
+    let name = if m.idea_name().is_empty() { "New idea" } else { m.idea_name() }
+    let st = v.style(ui.Style { pad: ui.Insets.xy(7.0, 6.0), ..row_style(p, on) })
     v.row("draft", ui.Box { h: .Fixed(30.0), gap: 9.0, align: .Center, style: st }) { mut v =>
+        v.on_click(.Go(.NewIdea))
+        v.describe(if on { ui.SELECTED } else { 0 }, name)
         let bar = v.style(ui.Style { bg: .Some(p.ideation), radius: 1.5 })
         v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fixed(17.0), style: bar })
-        say(mut v, "name", "New idea", 12.5, ui.FACE_REGULAR, p.text)
+        clipped(mut v, "name", name, 12.5, ui.FACE_REGULAR, if on { p.text } else { p.nav_text })
     }
 }
 
-/// The changes that are ideas, or those that are not.
+/// The changes in the column that are ideas, or those that are not.
+fn Model.listed(m: Model, is_idea: bool) -> Vec<u64> {
+    let rows: Vec<u64> = []
+    for i in 0..m.changes.len() { if !m.changes[i].phase.is_over() && (m.changes[i].phase is .Ideation) == is_idea && m.shows_workspace(m.changes[i].workspace) { rows.push(i) } }
+    rows
+}
+
 priv fn rows(m: Model, p: Palette, ideas: bool, mut v: ui.View<Msg>) {
     v.col(if ideas { "idea-rows" } else { "change-rows" }, ui.Box { gap: 2.0 }) { mut v =>
-        for i in 0..m.changes.len() {
-            if (m.changes[i].phase is .Ideation) == ideas && m.shows_workspace(m.changes[i].workspace) { change_row(m, p, i, mut v) }
-        }
+        for at in m.listed(ideas) { change_row(m, p, at, mut v) }
     }
 }
 
 priv fn change_row(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let on = m.open_change() == .Some(at)
     let st = v.style(ui.Style { pad: ui.Insets.xy(7.0, 6.0), ..row_style(p, on) })
-    // The view that is open stays open on the next change.
-    let view = if m.screen is .Change { view, .. } { view } else { ChangeView.Plan }
     v.row_ix(at, ui.Box { h: .Fixed(47.0), gap: 9.0, align: .Center, style: st }) { mut v =>
-        v.on_click(.Go(.Change { at, view }))
+        v.on_click(.Go(.Change { at, view: m.view_kept(at) }))
         v.describe(if on { ui.SELECTED } else { 0 }, m.changes[at].title)
         let bar = v.style(ui.Style { bg: .Some(m.changes[at].phase.color(p)), radius: 1.5 })
         v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: bar })
         v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
             clipped(mut v, "title", m.changes[at].title, 12.5, ui.FACE_REGULAR, p.nav_text)
             v.row("state", ui.Box { h: .Hug, gap: 7.0, align: .Center }) { mut v =>
-                if m.changes[at].agent is .None {} else { glyph(mut v, "agent", .Agent, 11.0, m.changes[at].agent.color(p)) }
+                if m.busiest(at) is .Some(one) {
+                    v.row("agent", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+                        v.on_click(.OpenTerminal(m.terminals[one].window.clone()))
+                        v.describe(0, "Open ${m.terminals[one].name}")
+                        glyph(mut v, "icon", if m.terminals[one].agent { .Agent } else { .Terminal }, 11.0, if m.terminals[one].agent { m.changes[at].agent.color(p) } else if m.terminals[one].busy { p.ok } else { p.nav_faint })
+                    }
+                } else if !(m.changes[at].agent is .None) { glyph(mut v, "agent", .Agent, 11.0, m.changes[at].agent.color(p)) }
                 glyph(mut v, "builds", .Ci, 9.0, m.changes[at].pipelines.color(p))
-                let step = STEPS[m.changes[at].step].name
-                pill(mut v, "step", step, if m.changes[at].agent is .Waiting { p.warn } else if m.changes[at].agent is .Working { p.ok } else { p.nav_faint })
+                let step = m.step_name(at)
+                if step.is_empty() { return }
+                pill(mut v, "step", step, if m.changes[at].is_halted { p.warn } else if step == "done" { p.nav_faint } else { p.ok })
             }
         }
     }
@@ -183,7 +239,7 @@ priv fn page(m: Model, p: Palette, mut v: ui.View<Msg>) {
         .NewIdea => idea_screen(m, p, mut v)
         .Change { at, view } => if at < m.changes.len() { change_screen(m, p, at, view, mut v) }
         .Configuration => configuration_screen(m, p, mut v)
-        .AzureDevops => azure_screen(p, mut v)
+        .AzureDevops => azure_screen(m, p, mut v)
         .Leftovers => leftovers_screen(m, p, mut v)
         .Projects => projects_screen(m, p, mut v)
         .Project { at, view } => if at < m.projects.len() { project_screen(m, p, at, view, mut v) }

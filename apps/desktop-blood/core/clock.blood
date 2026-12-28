@@ -1,0 +1,56 @@
+/// Times as a person here reads them. The server writes them in UTC.
+namespace corvi_core
+
+/// From when this computer has which distance to UTC, the oldest first: summer time makes there be several.
+@derive(Eq, Show)
+pub struct Zone { shifts: Vec<(i64, i64)> = [] }
+
+priv fn Zone.at(z: Zone, time: std.time.Timestamp) -> i64 {
+    let offset: i64 = if z.shifts.len() > 0 { z.shifts[0].1 } else { 0 }
+    for (from, distance) in z.shifts { if time.ns >= from { offset = distance } }
+    offset
+}
+
+priv fn Zone.told(z: Zone, iso: str, pattern: str) -> str {
+    let Ok(time) = try std.time.parse_rfc3339(iso) else { return iso.clone() }
+    std.time.format_civil(std.time.at_offset(time, z.at(time)), pattern)
+}
+
+/// `2026-12-28 01:03`
+pub fn Zone.minute(z: Zone, iso: str) -> str { z.told(iso, "%Y-%m-%d %H:%M") }
+
+/// `20261228-010305`, for the name of a file.
+pub fn Zone.stamp(z: Zone, now: std.time.Timestamp) -> str { std.time.format_civil(std.time.at_offset(now, z.at(now)), "%Y%m%d-%H%M%S") }
+
+/// `01:03:05`
+pub fn Zone.second(z: Zone, iso: str) -> str { z.told(iso, "%H:%M:%S") }
+
+/// `Mon 28 Dec, 09:00`
+pub fn Zone.moment(z: Zone, iso: str) -> str {
+    let Ok(time) = try std.time.parse_rfc3339(iso) else { return iso.clone() }
+    let here = std.time.at_offset(time, z.at(time))
+    let number = std.time.format_civil(here, "%d")
+    let day = if number.starts_with("0") { number[1..number.len()].clone() } else { number }
+    "${std.time.weekday_long(std.time.weekday(here.date))[0..3]} $day ${std.time.month_long(here.date.month)[0..3]}, ${std.time.format_civil(here, "%H:%M")}"
+}
+
+/// `Monday, December 28, 2026`
+pub fn Zone.day(z: Zone, iso: str) -> str {
+    let Ok(time) = try std.time.parse_rfc3339(iso) else { return "" }
+    let here = std.time.at_offset(time, z.at(time))
+    let number = std.time.format_civil(here, "%d")
+    let day = if number.starts_with("0") { number[1..number.len()].clone() } else { number }
+    "${std.time.weekday_long(std.time.weekday(here.date))}, ${std.time.month_long(here.date.month)} $day, ${here.date.year}"
+}
+
+/// How long ago it was, in the largest unit that fits.
+pub fn age(iso: str, now: std.time.Timestamp) -> str {
+    let Ok(time) = try std.time.parse_rfc3339(iso) else { return "" }
+    let minutes = (now.ns - time.ns) / 60_000_000_000
+    if minutes < 1 { return "just now" }
+    for (size, name) in [(525_600i64, "year"), (43_200, "month"), (1_440, "day"), (60, "hour"), (1, "minute")] {
+        let count = minutes / size
+        if count > 0 { return "$count $name${if count == 1 { "" } else { "s" }} ago" }
+    }
+    "just now"
+}

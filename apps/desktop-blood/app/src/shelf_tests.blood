@@ -1,0 +1,139 @@
+/// What was read for the pages: when it is asked for, what it looks like, and what your answers send.
+namespace corvi_desktop
+
+priv fn real() -> Model {
+    let m = Model.opened()
+    m.is_real = true
+    m.adopt(lists())
+    m
+}
+
+/// Two changes, `a` with a terminal.
+fn lists() -> corvi_core.Server {
+    let s = corvi_core.Server {}
+    let out: Vec<corvi_core.Command> = []
+    s.answered(.Workspaces, "", 200, "{\"workspaces\":[{\"id\":\"default\",\"name\":\"Default\"}]}", mut out)
+    s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"Implementation\",\"createdAt\":\"x\"},{\"id\":\"b\",\"title\":\"B\",\"state\":\"Ideation\",\"createdAt\":\"x\"}]", mut out)
+    s.answered(.Terminals, "", 200, "{\"a\":[{\"id\":\"w1\",\"label\":\"one\",\"attention\":false,\"active\":true,\"panes\":[\"w1\"],\"activePane\":\"w1\"},{\"id\":\"w2\",\"label\":\"two\",\"attention\":false,\"active\":false,\"panes\":[\"w2\"],\"activePane\":\"w2\"}]}", mut out)
+    s
+}
+
+fn Model.reads(mut m: Model, then: Then, body: str) {
+    m.granted(then, 200, body)
+    m.adopt(lists())
+}
+
+/// What was asked of the server since the last time.
+fn Model.sent(mut m: Model) -> str {
+    let out = ""
+    for wish in std.mem.take(mut m.wishes) { out.push("${wish.request.method} ${wish.request.path} ${wish.request.body}\n") }
+    out
+}
+
+const TWO: str = "{\"changes\":[{\"id\":\"a\",\"title\":\"A\",\"mode\":\"corvi\",\"questions\":[{\"id\":1,\"question\":\"Done?\",\"header\":\"H\",\"options\":[{\"label\":\"Yes\",\"description\":\"y\",\"recommended\":true},{\"label\":\"No\",\"description\":\"n\"}],\"state\":\"answered\",\"answer\":{\"kind\":\"option\",\"label\":\"No\",\"at\":\"x\"},\"createdAt\":\"x\",\"updatedAt\":\"x\"},{\"id\":2,\"question\":\"Which?\",\"header\":\"H\",\"options\":[{\"label\":\"All\",\"description\":\"a\"},{\"label\":\"Some\",\"description\":\"s\",\"recommended\":true}],\"wait\":true,\"state\":\"open\",\"createdAt\":\"x\",\"updatedAt\":\"x\"}]}],\"open\":1}"
+
+test "a page asks once, and again after the news it goes by" {
+    let m = real()
+    m.update(.Go(.Questions))
+    m.follow()
+    assert m.sent() == "GET /workflow-pointers \nGET /questions \nGET /projects?workspace=default \nGET /pages \nGET /power \nGET /app/update \nGET /terminals/host \nGET /settings \nGET /changes/a/summary \nGET /changes/b/summary \n"
+    m.follow()
+    assert m.sent() == ""
+    m.outdate("questions")
+    m.follow()
+    assert m.sent() == "GET /questions \n"
+    m.outdate("open")
+    m.follow()
+    assert m.sent() == "GET /workflow-pointers \nGET /questions \nGET /projects?workspace=default \nGET /pages \nGET /power \nGET /app/update \nGET /terminals/host \nGET /settings \nGET /changes/a/summary \nGET /changes/b/summary \n"
+}
+
+test "questions show what is recommended or was answered, those that wait for you first" {
+    let m = real()
+    m.reads(.Questions, TWO)
+    assert m.open_questions() == 1
+    assert m.questions[0].text == "Which?" && m.questions[0].chosen == 1 && m.questions[0].waits
+    assert m.questions[1].text == "Done?" && m.questions[1].chosen == 1 && m.questions[1].sent
+}
+
+test "what was picked stays while the questions are read again, and is sent with the untouched ones" {
+    let m = real()
+    m.update(.Go(.Questions))
+    let _ = m.sent()
+    m.reads(.Questions, TWO)
+    m.update(.Choose { question: 0, option: 2 })
+    // Your own words that are not there yet are no answer.
+    m.update(.SendAnswers)
+    assert m.sent() == ""
+    m.update(.Answer { question: 0, text: " Only two " })
+    m.reads(.Questions, TWO)
+    assert m.questions[0].own == " Only two "
+    m.update(.SendAnswers)
+    assert m.sent() == "POST /changes/a/questions/answers {\"answers\":[{\"id\":2,\"kind\":\"text\",\"text\":\"Only two\"}]}\n"
+    m.asked.is_sending = false
+    // One that was answered is sent again only when it moved.
+    m.update(.Choose { question: 0, option: 1 })
+    m.update(.Choose { question: 1, option: 0 })
+    m.update(.SendAnswers)
+    assert m.sent() == "POST /changes/a/questions/answers {\"answers\":[{\"id\":2,\"kind\":\"option\",\"label\":\"Some\"},{\"id\":1,\"kind\":\"option\",\"label\":\"Yes\"}]}\n"
+}
+
+test "events are asked for by group and change, page by page, and lead to their terminal" {
+    let m = real()
+    m.shelf.zone = corvi_core.Zone { shifts: [(0, 3600)] }
+    m.update(.Go(.Events))
+    m.follow()
+    assert m.sent().ends_with("GET /event-log?limit=200 \n")
+    m.reads(.Events { is_more: false }, "{\"events\":[{\"id\":\"1\",\"at\":\"2026-12-27T23:30:05.000Z\",\"kind\":\"terminal.opened\",\"change\":\"a\",\"window\":\"w2\",\"title\":\"A terminal opened\"}],\"older\":\"t 1\"}")
+    assert m.events[0].time == "00:30:05" && m.events[0].day == "Monday, December 28, 2026" && m.events[0].source == "Terminals"
+    m.update(.MoreEvents)
+    assert m.sent() == "GET /event-log?limit=200&before=t%201 \n"
+    m.reads(.Events { is_more: true }, "{\"events\":[{\"id\":\"0\",\"at\":\"2026-12-27T10:00:00.000Z\",\"kind\":\"server.started\",\"title\":\"Corvi started\"}]}")
+    assert m.events.len() == 2 && m.shelf.older == ""
+    m.update(.Pick { choice: .EventSource, option: 9 })
+    m.update(.Pick { choice: .EventChange, option: 1 })
+    m.follow()
+    assert m.sent() == "GET /event-log?limit=200&kind=server.started&kind=migration.failed&change=a \n"
+    m.update(.OpenEvent(0))
+    assert m.open_change() == .Some(0) && m.terminals[m.terminal].window == "w2"
+}
+
+const FLOW: str = "{\"workflow\":{\"label\":\"Feature\",\"instructions\":\"\",\"start\":\"plan\",\"steps\":[{\"id\":\"plan\",\"label\":\"Plan\",\"kind\":\"agent\",\"halt\":false,\"instructions\":\"Think.\",\"position\":{\"x\":0,\"y\":0}},{\"id\":\"review\",\"label\":\"Review\",\"kind\":\"user\",\"halt\":true,\"instructions\":\"\",\"position\":{\"x\":0,\"y\":160}}],\"edges\":[{\"from\":\"plan\",\"to\":\"review\"},{\"from\":\"review\",\"to\":\"plan\",\"outcome\":\"again\"},{\"from\":\"review\",\"outcome\":\"good\"}],\"current\":\"review\",\"status\":\"running\",\"active\":true,\"history\":[{\"event\":\"done\",\"step\":\"plan\",\"to\":\"review\",\"by\":\"agent\",\"at\":\"x\"}]},\"text\":\"\",\"revision\":\"r\"}"
+
+test "the step's menu finishes it by each way out, jumps, and puts the workflow aside" {
+    let m = real()
+    m.update(.Go(.Change { at: 0, view: .Workflow }))
+    m.reads(.Flow { change: "a" }, FLOW)
+    let .Some(flow) = m.flow_of(0) else { assert false; return }
+    let names = ""
+    for (name, _) in flow.moves() { names.push("$name\n") }
+    assert names == "Finish: again → Plan\nFinish: good → the end\nGo to Plan\nDisable the workflow\n"
+    let _ = m.sent()
+    m.update(.Pick { choice: .Step, option: 0 })
+    m.update(.Pad { name: "finish", input: .Text("Look at the names."), room: Room {} })
+    m.update(.Bench(.Do))
+    m.update(.Pick { choice: .Step, option: 2 })
+    m.update(.Pick { choice: .Step, option: 3 })
+    assert m.sent() == "POST /changes/a/workflow/operations {\"operation\":{\"op\":\"done\",\"outcome\":\"again\",\"note\":\"Look at the names.\"},\"by\":\"user\"}\nPOST /changes/a/workflow/operations {\"operation\":{\"op\":\"jump\",\"step\":\"plan\"},\"by\":\"user\"}\nPOST /changes/a/workflow/operations {\"operation\":{\"op\":\"active\",\"on\":false},\"by\":\"user\"}\n"
+    m.granted(.Flow { change: "a" }, 409, "{\"error\":\"It moved.\",\"reason\":\"invalid\"}")
+    assert m.notice == "It moved."
+}
+
+test "a change without a workflow offers the templates" {
+    let m = real()
+    m.update(.Go(.Change { at: 0, view: .Workflow }))
+    m.reads(.Flow { change: "a" }, "{\"workflow\":null,\"text\":\"\",\"revision\":\"r\"}")
+    assert m.flow_of(0) is .None
+    let _ = m.sent()
+    m.follow()
+    assert m.sent().contains("GET /changes/a/workflow/library \n")
+    m.reads(.Templates, "{\"templates\":[{\"key\":\"builtin:feature\",\"label\":\"Feature\"}],\"steps\":[]}")
+    m.update(.AttachFlow)
+    assert m.sent().contains("POST /changes/a/workflow/attach {\"template\":\"builtin:feature\",\"by\":\"user\"}\n")
+}
+
+test "a step's name comes from where the server says the change is" {
+    let m = real()
+    m.reads(.Pointers, "{\"a\":{\"step\":\"plan\",\"label\":\"Plan\",\"status\":\"waiting\"}}")
+    assert m.step_name(0) == "Plan" && m.changes[0].is_halted
+    assert m.step_name(1) == ""
+}

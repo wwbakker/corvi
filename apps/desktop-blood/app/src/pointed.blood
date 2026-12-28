@@ -1,0 +1,120 @@
+/// What a right click offers in a terminal and on a link, where the pointer is.
+namespace corvi_desktop
+
+struct Pointed {
+    x: f32
+    y: f32
+    is_terminal: bool
+    /// The address under the pointer; empty when there is none.
+    url: str
+}
+
+@derive(Eq, Show)
+pub enum PointedDeed {
+    /// In the window's own points. Without an address it is a terminal, which looks what is under the pointer.
+    Ask { x: f32, y: f32, url: str }
+    Copy
+    Paste
+    SelectAll
+    Clear
+    Find
+    OpenLink
+    /// Keep it with the change, in the row of its terminals.
+    KeepLink
+    CopyLink
+}
+
+/// Whether a right click shows a menu, as the settings say.
+fn Model.has_menus(m: Model) -> bool { corvi_core.json_flag(m.prefs.view, ["effective", "contextMenu"]) ?? true }
+
+/// Offer what can be done with the link that was just drawn.
+fn on_link(m: Model, mut v: ui.View<Msg>, url: str) {
+    if !m.has_menus() { return }
+    v.on_input { move e => if e.kind is .Down { button: .Right, .. } { .Send(.Pointed(.Ask { x: e.rect.x + e.x, y: e.rect.y + e.y, url: url.clone() })) } else { .Pass } }
+}
+
+fn Model.pointed_deed(mut m: Model, deed: PointedDeed) {
+    if deed is .Ask { x, y, url } {
+        m.settle()
+        m.pointed = .Some(Pointed { x, y, is_terminal: url.is_empty(), url: if url.is_empty() { m.address_in_front() } else { url.clone() } })
+        return
+    }
+    let .Some(it) = std.mem.take(mut m.pointed) else { return }
+    match deed {
+        .OpenLink => if !it.url.is_empty() { m.opens.push(it.url.clone()) }
+        .KeepLink => m.open_web(it.url)
+        .CopyLink => m.copied = .Some(it.url.clone())
+        .Copy => m.press(.Copy)
+        .Paste => m.wants_paste = true
+        .Find => m.press(.OpenFind)
+        .SelectAll => if m.front() is .Some(at) {
+            let last = m.consoles[at].pane.term.total_rows() - 1
+            let cols = m.consoles[at].pane.term.size().cols
+            let all = vt.Selection { anchor: vt.AbsPoint { abs_row: 0, col: 0 }, focus: vt.AbsPoint { abs_row: last, col: cols - 1 }, kind: .Char }
+            m.consoles[at].pane.term.set_selection(all)
+            m.consoles[at].pane.selection = .Some(all)
+        }
+        .Clear => if m.front() is .Some(at) && !m.consoles[at].pane.term.is_alt_screen() {
+            // The line you are on goes to the top, and what was above it is gone.
+            let up = m.consoles[at].pane.term.cursor().row
+            if up > 0 {
+                let ignored: Vec<ui.terminal.PaneAction> = []
+                m.consoles[at].pane.feed_deferred(std.bytes.of_str("\u{1b}[${up}S\u{1b}[${up}A").view_of(), m.now_ns, mut ignored)
+            }
+            m.consoles[at].pane.clear_scrollback()
+            m.refresh()
+        }
+        .Ask { .. } => {}
+    }
+}
+
+/// The web address under the pointer in the terminal in front, or else the one that is selected.
+priv fn Model.address_in_front(m: Model) -> str {
+    let .Some(at) = m.front() else { return "" }
+    if m.consoles[at].pane.hover is .Some(link) && link.target is .Url(url) { return url.clone() }
+    let selected = m.selected_in(at)
+    if (selected.starts_with("http://") || selected.starts_with("https://")) && !selected.contains(" ") && !selected.contains("\n") { selected } else { "" }
+}
+
+/// What is selected in a terminal, asked of the pane as a copy, which it makes without the clipboard.
+fn Model.selected_in(m: Model, at: u64) -> str {
+    let .Some(it) = m.consoles[at].pane.selection else { return "" }
+    // A program that has the whole screen, such as an editor, has a screen of its own.
+    let is_whole = m.consoles[at].pane.term.is_alt_screen()
+    (if is_whole { vt.selection_extract_text(m.consoles[at].pane.term.alt, it) } else { vt.selection_extract_text(m.consoles[at].pane.term.primary, it) }).trim()
+}
+
+fn pointed_menu(m: Model, p: Palette, it: Pointed, mut v: ui.View<Msg>) {
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false })
+    let wide: f32 = 200.0
+    let can_keep = !it.url.is_empty() && m.keeps_web()
+    let count: f32 = (if it.is_terminal { 8.0 } else { 0.0 }) + (if it.url.is_empty() { 0.0 } else { 2.0 }) + (if can_keep { 1.0 } else { 0.0 })
+    let high = count * 28.0 + 10.0
+    // Beside the pointer, and inside the window.
+    let room = m.habits.window
+    let x = if room.w > 0.0 && it.x + wide > room.w { room.w - wide } else { it.x }
+    let y = if room.h > 0.0 && it.y + high > room.h { room.h - high } else { it.y }
+    v.col("pointed", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true }, style: layer }) { mut v =>
+        let panel = v.style(ui.Style {
+            overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 8.0
+            pad: ui.Insets.all(4.0), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.5
+        })
+        v.col("items", ui.Box { w: .Fixed(wide), h: .Hug, style: panel }) { mut v =>
+            if !it.url.is_empty() {
+                menu_item(mut v, p, "Open in the browser", .Pointed(.OpenLink))
+                if can_keep { menu_item(mut v, p, "Keep with the change", .Pointed(.KeepLink)) }
+                menu_item(mut v, p, "Copy link", .Pointed(.CopyLink))
+            }
+            if !it.is_terminal { return }
+            menu_item(mut v, p, "Copy", .Pointed(.Copy))
+            menu_item(mut v, p, "Paste", .Pointed(.Paste))
+            menu_item(mut v, p, "Select all", .Pointed(.SelectAll))
+            menu_item(mut v, p, "Clear", .Pointed(.Clear))
+            menu_item(mut v, p, "Find", .Pointed(.Find))
+            // These leave the menu open: several steps are several clicks.
+            menu_item(mut v, p, "Larger text", .Habit(.Terminal(.Larger)))
+            menu_item(mut v, p, "Smaller text", .Habit(.Terminal(.Smaller)))
+            menu_item(mut v, p, "Reset text size", .Habit(.Terminal(.Normal)))
+        }
+    }
+}

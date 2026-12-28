@@ -1,0 +1,158 @@
+/// Projects: what is read of them, what is done to them, and that what is open is found again.
+namespace corvi_desktop
+
+priv fn server(windows: str) -> corvi_core.Server {
+    let s = corvi_core.Server {}
+    let out: Vec<corvi_core.Command> = []
+    s.answered(.Workspaces, "", 200, "{\"workspaces\":[{\"id\":\"home\",\"name\":\"Home\"},{\"id\":\"oss\",\"name\":\"Open\"}]}", mut out)
+    s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"Implementation\",\"workspace\":\"oss\",\"project\":\"web\",\"createdAt\":\"x\"},{\"id\":\"b\",\"title\":\"B\",\"state\":\"Completed\",\"workspace\":\"oss\",\"project\":\"web\",\"createdAt\":\"x\"}]", mut out)
+    s.answered(.Terminals, "", 200, "{\"project/oss/web\":[$windows]}", mut out)
+    s
+}
+
+priv fn window_of(id: str, is_active: bool) -> str {
+    "{\"id\":\"$id\",\"label\":\"L $id\",\"attention\":false,\"active\":$is_active,\"panes\":[\"$id\"],\"activePane\":\"$id\"}"
+}
+
+priv fn record_of(id: str, title: str, more: str) -> str {
+    "{\"id\":\"$id\",\"workspace\":\"oss\",\"path\":\"/p/$id\",\"title\":\"$title\",\"repositories\":[\"/r/web\"],\"archived\":false,\"revision\":\"r1\"$more}"
+}
+
+/// A server with the project Web, which has a terminal.
+priv fn with_web() -> Model {
+    let m = Model.opened()
+    m.is_real = true
+    m.projects = []
+    m.adopt(server(window_of("p1", true)))
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("web", "Web", "")}]}")
+    m
+}
+
+priv fn on_web(view: ProjectView) -> Model {
+    let m = with_web()
+    m.update(.Go(.Project { at: 0, view }))
+    m.follow()
+    let _ = m.sent()
+    m
+}
+
+test "a project has its own changes and terminals, and is found again when others come before it" {
+    let m = on_web(.Overview)
+    assert m.changes_in(0).len() == 2 && m.open_in(0) == 1
+    assert m.project_of(0) == .Some(0)
+    assert m.terminals.len() == 1 && m.terminals[0].owner == .Project(0)
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("web", "Web", "")},${record_of("api", "Api", "")}]}")
+    assert m.open_project() == .Some(1) && m.terminals[m.terminal].owner == .Project(1)
+    // It is renamed in its file: the list has another order.
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("web", "A web", "")},${record_of("api", "Api", "")}]}")
+    assert m.open_project() == .Some(0)
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[]}")
+    assert m.screen == .Projects
+}
+
+test "a project's terminals are asked for by the project" {
+    let m = on_web(.Overview)
+    m.update(.Show(.NewTerminal))
+    assert m.sent() == "GET /projects/web/harness-profiles?views=0&workspace=oss \nGET /projects/web/harness-sessions?workspace=oss \n"
+    m.update(.StartTerminal)
+    assert m.sent() == "POST /projects/web/terminal/windows?workspace=oss {\"action\":\"new\",\"directory\":\"current\"}\n"
+    assert m.socket_path(.Project(0)) == "/projects/oss/web/terminal/socket" && m.socket_path(.Change(0)) == "/changes/a/terminal/socket"
+    // The new one comes to the front.
+    m.adopt(server("${window_of("p1", false)},${window_of("p2", true)}"))
+    assert m.terminals[m.terminal].window == "p2"
+}
+
+test "a repository is added to what the record holds now, and once more when it was kept meanwhile" {
+    let m = on_web(.Overview)
+    let key = "project/oss/web"
+    m.update(.Project(.Edit(.Add("/r/api"))))
+    assert m.sent() == "GET /projects/web?workspace=oss \n"
+    m.granted(.Office(.Read { key, edit: .Add("/r/api"), is_again: false }), 200, record_of("web", "Web", ""))
+    assert m.sent() == "PATCH /projects/web?workspace=oss {\"revision\":\"r1\",\"repositories\":[\"/r/web\",\"/r/api\"]}\n"
+    m.granted(.Office(.Edited { key: "project/oss/web", edit: .Add("/r/api"), is_again: false }), 409, "{\"error\":\"changed\"}")
+    assert m.notice.is_empty() && m.sent() == "GET /projects/web?workspace=oss \n"
+    m.granted(.Office(.Edited { key: "project/oss/web", edit: .Add("/r/api"), is_again: true }), 409, "{\"error\":\"changed\"}")
+    assert m.notice == "changed"
+}
+
+test "a schedule is edited in pickers, and kept with what the dialog holds" {
+    let m = on_web(.Schedules)
+    m.office_heard(.Schedules { key: "project/oss/web" }, 200, "{\"schedules\":[{\"id\":\"deps\",\"file\":\"deps.schedule.md\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"timezone\":\"Europe/Amsterdam\",\"enabled\":true,\"text\":\"Update\",\"revision\":\"s1\",\"runs\":[]}]}")
+    m.update(.Project(.AskSchedule("deps")))
+    assert m.timing().told() == "Every weekday at 07:30" && m.words("schedule") == "Update"
+    m.follow()
+    assert m.sent() == "GET /schedules/next?cron=30%207%20%2A%20%2A%201-5&timezone=Europe%2FAmsterdam \n"
+    // The expression starts as what the pickers said.
+    m.update(.Pick { choice: .ScheduleRepeat, option: 4 })
+    assert m.text(.ScheduleCron) == "30 7 * * 1-5"
+    m.update(.Type { field: .ScheduleZone, text: "" })
+    m.update(.Project(.KeepSchedule))
+    assert m.sent() == "PATCH /projects/web/schedules/deps?workspace=oss {\"revision\":\"s1\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"text\":\"Update\",\"timezone\":null,\"waitForSlot\":false,\"agent\":\"new\"}\n"
+    m.granted(.Office(.ScheduleKept), 400, "{\"error\":\"no such time\"}")
+    assert m.dialog == .Some(.Schedule) && m.office.problem == "no such time" && !m.office.is_busy
+    m.granted(.Office(.ScheduleKept), 200, "{}")
+    assert m.dialog is .None
+}
+
+test "a new schedule needs a title and a text" {
+    let m = on_web(.Schedules)
+    m.update(.Project(.AskSchedule("")))
+    m.update(.Type { field: .ScheduleTitle, text: "Tidy" })
+    m.update(.Project(.KeepSchedule))
+    assert m.sent() == ""
+    m.write_on("schedule", .Text("Tidy up"), Room { w: 500.0, h: 200.0 })
+    m.update(.Project(.KeepSchedule))
+    assert m.sent().starts_with("POST /projects/web/schedules?workspace=oss {\"title\":\"Tidy\",\"cron\":\"0 9 * * 1\",\"text\":\"Tidy up\"")
+}
+
+test "a change goes to another project of its workspace, and out of one" {
+    let m = with_web()
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("web", "Web", "")},${record_of("api", "Api", "")}]}")
+    m.update(.Go(.Change { at: 0, view: .Plan }))
+    m.ask_project(0)
+    // Api comes first by its name; the change is in Web.
+    assert m.picked(.ChangeProject) == 2
+    let _ = m.sent()
+    m.update(.Pick { choice: .ChangeProject, option: 1 })
+    m.update(.Project(.Move))
+    assert m.sent() == "PATCH /changes/a {\"project\":\"api\"}\n"
+    m.update(.Pick { choice: .ChangeProject, option: 0 })
+    m.update(.Project(.Move))
+    assert m.sent() == "PATCH /changes/a {\"project\":null}\n"
+}
+
+test "an idea that starts in a project has its workspace and repositories, and a list that moves does not change its project" {
+    let m = with_web()
+    m.update(.NewIdeaIn(0))
+    assert m.screen == .NewIdea && m.idea_workspace() == "oss" && m.idea_project() == "web"
+    assert m.repos[0].len() == 1 && m.repos[0][0].path == "/r/web"
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("web", "Web", "")},${record_of("api", "Api", "")}]}")
+    assert m.idea_project() == "web"
+    m.update(.Pick { choice: .IdeaWorkspace, option: 0 })
+    assert m.idea_project() == ""
+}
+
+test "the caps of a workspace are kept when they are numbers, and go back when not" {
+    let m = with_web()
+    m.picks[Choice.Workspace.slot()] = 2
+    m.update(.Go(.Feedback { orchestrator: true }))
+    m.office_heard(.Settings { workspace: "oss" }, 200, "{\"workspace\":\"oss\",\"own\":{\"maxOpen\":4},\"effective\":{\"maxActive\":3,\"maxOpen\":4,\"cooldownSeconds\":60,\"harnessProfile\":\"builtin:claude\"}}")
+    assert m.text(.OrchestratorOpen) == "4" && m.text(.OrchestratorActive) == ""
+    m.update(.Type { field: .OrchestratorOpen, text: "" })
+    m.update(.Type { field: .OrchestratorActive, text: "none" })
+    m.update(.Project(.KeepSettings))
+    assert m.sent() == "PATCH /orchestrator/settings?workspace=oss {\"maxOpen\":null}\n"
+    assert m.text(.OrchestratorActive) == ""
+}
+
+test "a project is made in the workspace that is picked, and opens" {
+    let m = with_web()
+    m.picks[Choice.Workspace.slot()] = 2
+    m.update(.Show(.NewProject))
+    m.update(.Type { field: .ProjectTitle, text: "Api" })
+    m.update(.ToggleRepository("/r/api"))
+    m.update(.CreateProject)
+    assert m.sent() == "POST /projects?workspace=oss {\"title\":\"Api\",\"repositories\":[\"/r/api\"]}\n"
+    m.granted(.Office(.Made), 201, record_of("api", "Api", ",\"history\":{\"uncommitted\":1}"))
+    assert m.open_project() == .Some(0) && m.projects[0].id == "api" && m.projects.len() == 2
+}

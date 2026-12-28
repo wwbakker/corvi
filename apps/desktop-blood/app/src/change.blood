@@ -1,30 +1,94 @@
 /// A change: its header, its terminals, and the view beside them.
 namespace corvi_desktop
 
-fn change_screen(m: Model, p: Palette, at: u64, view: ChangeView, mut v: ui.View<Msg>) {
-    let own = m.terminals_of(at)
-    let split: Split = if own.is_empty() { .ViewOnly } else { m.split }
+/// A page of terminals with a view beside them, and the strip to pick the view from.
+struct WorkPage { own: Vec<u64>, split: Split, has_tabs: bool, can_open: bool, title: str, is_page: Option<bool>, tabs: Vec<(str, Icon, bool, Msg)> }
+
+fn Model.split_of(m: Model, own: [u64]) -> Split { if own.len() == 0 { .ViewOnly } else { m.split_now() } }
+
+/// What a click on a view of the strip does: the view that is open is put away, when there is a terminal to look at instead.
+fn strip_msg(is_on: bool, is_open: bool, has_terminal: bool, move to: Msg) -> Msg {
+    if is_on && has_terminal { .Arrange(.TerminalOnly) } else if is_open { .Arrange(.Both) } else { move to }
+}
+
+fn work_page(m: Model, p: Palette, page: WorkPage, mut v: ui.View<Msg>, head: |mut ui.View<Msg>| -> (), view: |mut ui.View<Msg>| -> ()) {
     let st = v.style(ui.Style { bg: .Some(p.nav) })
+    let split = page.split
     v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("head", ui.Box { style: st }) { mut v =>
-            change_header(m, p, at, mut v)
-            terminal_tabs(m, p, own.view_of(), split, mut v)
+            head(mut v)
+            if page.has_tabs { terminal_tabs(m, p, page.own.view_of(), split, page.can_open, mut v) }
         }
         v.row("work", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             sheet(mut v, p) { mut v =>
-                v.row("panes", ui.Box { w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets.all(12.0) }) { mut v =>
-                    if split is .ViewOnly {} else { terminal_pane(m, p, mut v) }
-                    if split is .TerminalOnly {} else { view_pane(m, p, at, view, !own.is_empty(), split, mut v) }
+                v.row("panes", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(12.0) }) { mut v =>
+                    if split is .ViewOnly {} else { terminal_pane(m, p, split is .Both, mut v) }
+                    if split is .TerminalOnly { return }
+                    if split is .Both { share_edge(mut v) }
+                    v.col("view", ui.Box { w: .Fill, h: .Fill, gap: 8.0 }) { mut v =>
+                        view_head(m, p, page, mut v)
+                        view(mut v)
+                    }
                 }
             }
-            v.col("views", ui.Box { w: .Fixed(74.0), h: .Fill, gap: 4.0, pad: ui.Insets.xy(4.0, 10.0), style: st }) { mut v =>
-                for (one, icon, name) in [(ChangeView.Plan, Icon.Plan, "Plan"), (.Workflow, .Workflow, "Workflow"), (.Dashboard, .Dashboard, "Dashboard"), (.Files, .Review, "Files")] {
-                    let on = one == view && !(split is .TerminalOnly)
-                    // A click on the view that is open puts it away, when there is a terminal to look at instead.
-                    let msg: Msg = if on && !own.is_empty() { .Arrange(.TerminalOnly) } else if one == view { .Arrange(.Both) } else { .Go(.Change { at, view: one }) }
-                    view_tab(mut v, p, name, icon, on, move msg)
-                }
+            v.col("views", ui.Box { w: .Fixed(76.0), h: .Fill, gap: 4.0, pad: ui.Insets.xy(4.0, 10.0), style: st }) { mut v =>
+                for (name, icon, on, msg) in page.tabs { view_tab(mut v, p, name, icon, on, msg.clone()) }
             }
+        }
+    }
+}
+
+/// Between a terminal and the view beside it, to drag.
+priv fn share_edge(mut v: ui.View<Msg>) {
+    v.stack("edge", ui.Box { w: .Fixed(12.0), h: .Fill }) { mut v => edge_to_drag(mut v, .Terminal, "Resize the terminal") }
+}
+
+priv fn view_head(m: Model, p: Palette, page: WorkPage, mut v: ui.View<Msg>) {
+    v.row("view-head", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+        say(mut v, "name", page.title.upper(), 11.5, ui.FACE_SEMIBOLD, p.muted)
+        push(mut v)
+        if page.is_page is .Some(as_page) {
+            read_switch(mut v, p, as_page)
+        }
+        if page.own.len() > 0 {
+            let whole = page.split is .ViewOnly
+            icon_button(mut v, p, "size", if whole { .Restore } else { .Maximize }, if whole { m.terminal_back() } else { "Only this view" }, p.muted, false, .Arrange(m.size_after(page.split)))
+        }
+    }
+}
+
+const CHANGE_VIEWS: [(ChangeView, Icon, str); 5] = [(ChangeView.Plan, Icon.Plan, "Plan"), (.Workflow, .Workflow, "Workflow"), (.Dashboard, .Dashboard, "Dashboard"), (.Files, .Review, "Files"), (.Transcripts, .Agent, "Transcripts")]
+
+/// The strip of a change's views: name, icon, whether it is open, and what a click does.
+fn Model.change_strip(m: Model, at: u64, view: ChangeView) -> Vec<(str, Icon, bool, Msg)> {
+    let own = m.terminals_of(.Change(at))
+    let split = m.split_of(own.view_of())
+    let tabs: Vec<(str, Icon, bool, Msg)> = []
+    for (one, icon, name) in CHANGE_VIEWS {
+        // What agents said is kept when a change ends.
+        if one is .Transcripts && !m.changes[at].phase.is_over() { continue }
+        let on = one == view && !(split is .TerminalOnly)
+        tabs.push((name.clone(), icon, on, strip_msg(on, one == view, own.len() > 0, .Go(.Change { at, view: one }))))
+    }
+    tabs
+}
+
+fn change_screen(m: Model, p: Palette, at: u64, view: ChangeView, mut v: ui.View<Msg>) {
+    let own = m.terminals_of(.Change(at))
+    let has_terminal = own.len() > 0
+    let split = m.split_of(own.view_of())
+    let title = ""
+    for (one, _, name) in CHANGE_VIEWS { if one == view { title = name.clone() } }
+    // One that ended has no terminals to start.
+    let is_over = m.changes[at].phase.is_over()
+    let page = WorkPage { split, has_tabs: !is_over || has_terminal || !m.web_tabs_of(.Change(at)).is_empty(), can_open: !is_over, own: move own, title, is_page: if view is .Plan { .Some(m.has(.PlanAsPage)) } else { .None }, tabs: m.change_strip(at, view) }
+    work_page(m, p, page, mut v, { mut v => change_header(m, p, at, mut v) }) { mut v =>
+        match view {
+            .Plan => if m.has(.PlanAsPage) { markdown_page(m, mut v, p, plan_name(m.changes[at].id), "") } else { v.col("text", ui.Box { w: .Fill, h: .Fill }) { mut v => paper_view(m, p, plan_name(m.changes[at].id), "", mut v) } }
+            .Workflow => if m.flow_of(at) is .Some(flow) { workflow_view(m, p, at, flow, mut v) } else { no_workflow(m, p, at, mut v) }
+            .Dashboard => if m.is_real { real_dashboard(m, p, at, mut v) } else { dashboard_view(m, p, at, mut v) }
+            .Files => files_view(m, p, mut v)
+            .Transcripts => transcripts_view(m, p, mut v)
         }
     }
 }
@@ -53,65 +117,140 @@ priv fn change_header(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         say(mut v, "title", m.changes[at].title, 15.5, ui.FACE_SEMIBOLD, p.nav_text)
         glyph(mut v, "branch-icon", .Branch, 12.0, p.nav_muted)
         clipped(mut v, "branch", m.changes[at].branch, 12.0, ui.FACE_MONO, p.nav_muted)
-        if m.changes[at].project is .Some(project) && project < m.projects.len() {
+        if m.project_of(at) is .Some(project) {
             button(mut v, p, "project", m.projects[project].title, .Plain, .Go(.Project { at: project, view: .Overview }))
         }
-        let step = m.changes[at].step
-        let phase = m.changes[at].phase
-        let names: Vec<str> = []
-        for one in STEPS { names.push(one.name.clone()) }
-        menu(m, mut v, p, .Step, STEPS[step].name, p.ok, .Hug, names.view_of(), .Some(step))
-        let phases: Vec<str> = []
-        let current: u64 = 0
-        for i in 0..PHASES.len() {
-            phases.push(PHASES[i].name())
-            if PHASES[i] == phase { current = i }
+        if !m.is_real {
+            menu(m, mut v, p, .Step, STEPS[m.changes[at].step].name, p.ok, .Hug, m.options_of(.Step).view_of(), .Some(m.changes[at].step))
+        } else if m.flow_of(at) is .Some(flow) {
+            let label = if !flow.active { "Workflow disabled" } else if flow.status == "finished" { "Finished" } else { flow.name_of(flow.current) }
+            menu(m, mut v, p, .Step, label, if !flow.active { p.line } else if flow.status == "waiting" { p.warn } else { p.ok }, .Hug, m.options_of(.Step).view_of(), .None)
         }
-        menu(m, mut v, p, .Phase, phase.name(), phase.color(p), .Hug, phases.view_of(), .Some(current))
-        menu(m, mut v, p, .Actions, "Actions", p.line, .Hug, ACTIONS, .None)
+        let phase = m.changes[at].phase
+        let current: u64 = 0
+        for i in 0..PHASES.len() { if PHASES[i] == phase { current = i } }
+        if phase.is_over() {
+            badge(mut v, "phase", phase.name(), phase.color(p))
+            if phase is .Cancelled { button(mut v, p, "reopen", "Reopen", .Plain, .Reopen) }
+        } else { menu(m, mut v, p, .Phase, phase.name(), phase.color(p), .Hug, m.options_of(.Phase).view_of(), .Some(current)) }
+        menu(m, mut v, p, .Actions, "Actions", p.line, .Hug, m.options_of(.Actions).view_of(), .None)
     }
 }
 
-priv fn terminal_tabs(m: Model, p: Palette, own: [u64], split: Split, mut v: ui.View<Msg>) {
-    v.row("terminals", ui.Box { h: .Fixed(34.0), gap: 4.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
-        for at in own {
-            let on = at == m.terminal && !(split is .ViewOnly)
-            let st = v.style(ui.Style {
-                bg: .Some(if on { p.nav_current } else { ui.Color.clear() }), hover_bg: .Some(if on { p.nav_current } else { p.nav_hover }), radius: 7.0
-                pad: ui.Insets { left: 10.0, top: 0.0, right: 4.0, bottom: 0.0, specified: true }
-            })
-            v.row_ix(at, ui.Box { w: .Hug, h: .Fixed(28.0), gap: 8.0, align: .Center, style: st }) { mut v =>
-                v.on_click(.Terminal(at))
-                v.describe(if on { ui.SELECTED } else { 0 }, m.terminals[at].name)
-                glyph(mut v, "icon", if m.terminals[at].agent { .Agent } else { .Terminal }, 13.0, if m.terminals[at].agent { p.ok } else { p.nav_muted })
-                say(mut v, "name", m.terminals[at].name, 12.5, ui.FACE_REGULAR, if on { p.text } else { p.nav_muted })
-                let close = v.style(ui.Style { hover_bg: .Some(p.hover), radius: 4.0 })
-                v.row("close", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: close }) { mut v =>
-                    v.on_click(.CloseTerminal(at))
-                    v.describe(0, "Close the terminal")
-                    glyph(mut v, "cross", .Close, 9.0, p.nav_faint)
+const TAB_GAP: f32 = 4.0
+
+fn terminal_tabs(m: Model, p: Palette, own: [u64], split: Split, can_open: bool, mut v: ui.View<Msg>) {
+    // How wide each tab is, for a tab that is dragged to know which one it is over.
+    let widths: Vec<f32> = []
+    let pages = if m.open_owner() is .Some(owner) { m.web_tabs_of(owner) } else { [] }
+    let row = m.row_of(own, pages.view_of())
+    for one in row {
+        let (name, more): (str, f32) = match one {
+            .Window(i) => (m.terminals[own[i]].name.clone(), if m.terminals[own[i]].printed { 78.0 } else { 62.0 })
+            .Web(i) => (pages[i].label(), 62.0)
+        }
+        widths.push((v.measure_text(name, ui.Font.sized(12.5, ui.FACE_REGULAR)) + more).round().min(240.0))
+    }
+    fit_tabs(mut widths, m.tabs_room(can_open))
+    v.row("terminals", ui.Box { h: .Fixed(34.0), gap: TAB_GAP, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+        if can_open { icon_button(mut v, p, "new", .Plus, "New terminal", p.nav_muted, false, .Show(.NewTerminal)) }
+        for i in 0..row.len() {
+            match row[i] {
+                .Window(w) => v.stack_ix(own[w], ui.Box { w: .Fixed(widths[i]), h: .Fixed(28.0) }) { mut v =>
+                    let at = own[w]
+                    terminal_tab(m, p, at, at == m.terminal && !(split is .ViewOnly), i, widths.view_of(), mut v)
+                    if m.tab_menu == .Some(at) { tab_menu(p, i, row.len(), .AskName(at), .CloseTerminal(at), mut v) }
+                }
+                .Web(w) => v.stack("web-${pages[w].id}", ui.Box { w: .Fixed(widths[i]), h: .Fixed(28.0) }) { mut v =>
+                    web_tab(m, p, pages[w], can_open, i, widths.view_of(), mut v)
+                    if m.web_menu == pages[w].id { tab_menu(p, i, row.len(), .Web(.AskName(pages[w].id.clone())), .Web(.Close(pages[w].id.clone())), mut v) }
                 }
             }
         }
-        icon_button(mut v, p, "new", .Plus, "New terminal", p.nav_muted, false, .Show(.NewTerminal))
     }
 }
 
-priv fn terminal_pane(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    if m.terminal >= m.terminals.len() { return }
+/// The tab a dragged one is over: `within` is where it was taken, from its left edge.
+fn tab_under(widths: [f32], from: u64, moved: f32, within: f32) -> u64 {
+    let x = within + moved
+    for i in 0..from { x += widths[i] + TAB_GAP }
+    let edge: f32 = 0.0
+    for i in 0..widths.len() {
+        edge += widths[i] + TAB_GAP
+        if x < edge { return i }
+    }
+    widths.len() - 1
+}
+
+priv fn terminal_tab(m: Model, p: Palette, at: u64, on: bool, place: u64, widths: [f32], mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style {
+        bg: .Some(if on { p.nav_current } else { ui.Color.clear() }), hover_bg: .Some(if on { p.nav_current } else { p.nav_hover }), radius: 7.0
+        pad: ui.Insets { left: 10.0, top: 0.0, right: 4.0, bottom: 0.0, specified: true }
+    })
+    v.row("tab", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, style: st }) { mut v =>
+        v.on_click(.Terminal(at))
+        // Blood gives a release to the drag alone, also when nothing moved: that is a click.
+        v.on_drag { e =>
+            if !(e.kind is .End) { return .None }
+            if !m.is_real || (e.x - e.start_x).abs() < 4.0 { return .Some(.Terminal(at)) }
+            let to = tab_under(widths, place, e.x - e.start_x, e.start_x - e.rect.x)
+            if to == place { .None } else { .Some(.MoveTab { from: place, to }) }
+        }
+        v.describe(if on { ui.SELECTED } else { 0 }, m.terminals[at].name)
+        glyph(mut v, "icon", if m.terminals[at].agent { .Agent } else { .Terminal }, 13.0, if m.terminals[at].agent { m.terminals[at].agent_state.color(p) } else { p.nav_muted })
+        clipped(mut v, "name", m.terminals[at].name, 12.5, ui.FACE_REGULAR, if on { p.text } else { p.nav_muted })
+        if m.terminals[at].printed && !on { dot(mut v, "printed", p.info) }
+        let close = v.style(ui.Style { hover_bg: .Some(p.hover), radius: 4.0 })
+        v.row("close", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: close }) { mut v =>
+            v.on_click(.CloseTerminal(at))
+            v.describe(0, "Close the terminal")
+            glyph(mut v, "cross", .Close, 9.0, p.nav_faint)
+        }
+    }
+    v.on_input { move e => if e.kind is .Down { button: .Right, .. } && m.is_real && m.has_menus() { .Send(.TabMenu(.Some(at))) } else { .Pass } }
+}
+
+/// What a right click on a tab offers, under the tab.
+priv fn tab_menu(p: Palette, place: u64, count: u64, move rename: Msg, move close: Msg, mut v: ui.View<Msg>) {
+    v.col("menu", ui.Box { h: .Hug }) { mut v =>
+        v.spacer("gap", .Fill, .Fixed(32.0))
+        let panel = v.style(ui.Style {
+            overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 8.0
+            pad: ui.Insets.all(4.0), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.5
+        })
+        v.col("items", ui.Box { w: .Fixed(170.0), h: .Hug, style: panel }) { mut v =>
+            menu_item(mut v, p, "Rename…", move rename)
+            if place > 0 { menu_item(mut v, p, "Move left", .MoveTab { from: place, to: place - 1 }) }
+            if place + 1 < count { menu_item(mut v, p, "Move right", .MoveTab { from: place, to: place + 1 }) }
+            menu_item(mut v, p, "Close", move close)
+        }
+    }
+}
+
+fn menu_item(mut v: ui.View<Msg>, p: Palette, name: str, move msg: Msg) {
+    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(9.0, 0.0), text_trim: .Cap, ..ink(13.0, ui.FACE_REGULAR, p.text) })
+    v.button_box(name, name, .Fill, .Fixed(28.0), st, move msg)
+}
+
+fn terminal_pane(m: Model, p: Palette, has_view: bool, mut v: ui.View<Msg>) {
+    let at = if m.screen is .Questions { m.asker_terminal() ?? m.terminals.len() } else { m.terminal }
+    if at >= m.terminals.len() { return }
     let st = v.style(well_style(p))
     let pt = m.terminal_pt.to_f32()
-    v.col("terminal", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+    // Until the page was measured, both are as wide.
+    let room = m.habits.panes_w - 36.0
+    v.col("terminal", ui.Box { w: if has_view && room > 0.0 { .Fixed(room * m.habits.share / 100.0) } else { .Fill }, h: .Fill, style: st }) { mut v =>
         if m.runs() {
             running_pane(m, mut v)
+            joining(m, p, mut v)
             return
         }
         v.scroll("screen", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(12.0) }) { mut v =>
             v.col("lines", ui.Box {}) { mut v =>
-                if m.terminals[m.terminal].fresh {
-                    code_line(mut v, p, 0, spans_of("mA terminal of the mockup: |tnothing runs in it."), pt)
+                if m.terminals[at].fresh {
+                    code_line(mut v, p, 0, spans_of("mAn example of a terminal: |tnothing runs in it."), pt)
                     code_line(mut v, p, 1, spans_of("f$"), pt)
-                } else if m.terminals[m.terminal].agent {
+                } else if m.terminals[at].agent {
                     for i in 0..AGENT_SCREEN.len() { code_line(mut v, p, i, spans_of(AGENT_SCREEN[i]), pt) }
                 } else {
                     for i in 0..SHELL_SCREEN.len() { code_line(mut v, p, i, spans_of(SHELL_SCREEN[i]), pt) }
@@ -121,112 +260,22 @@ priv fn terminal_pane(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn view_pane(m: Model, p: Palette, at: u64, view: ChangeView, has_terminal: bool, split: Split, mut v: ui.View<Msg>) {
-    v.col("view", ui.Box { w: .Fill, h: .Fill, gap: 8.0 }) { mut v =>
-        v.row("view-head", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
-            let name = match view { .Plan => "PLAN", .Workflow => "WORKFLOW", .Dashboard => "DASHBOARD", .Files => "FILES" }
-            say(mut v, "name", name, 11.5, ui.FACE_SEMIBOLD, p.muted)
+/// What is so about the connection of the terminal in front, when it is not simply there.
+priv fn joining(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let .Some(link) = m.link_in_front() else { return }
+    if link is .Joined { return }
+    if link is .Ended {
+        let st = v.style(ui.Style { bg: .Some(p.raise), pad: ui.Insets.xy(12.0, 0.0) })
+        v.row("ended", ui.Box { h: .Fixed(40.0), align: .Center, style: st }) { mut v => say(mut v, "text", "This shell has ended.", 12.5, ui.FACE_REGULAR, p.muted) }
+        return
+    }
+    let st = v.style(ui.Style { bg: .Some(p.raise), pad: ui.Insets.xy(12.0, 0.0) })
+    v.row("joining", ui.Box { h: .Fixed(40.0), gap: 10.0, align: .Center, style: st }) { mut v =>
+        if link is .Elsewhere {
+            say(mut v, "text", "This terminal is open in another window.", 12.5, ui.FACE_REGULAR, p.muted)
             push(mut v)
-            if view is .Plan {
-                segments(mut v, p, "mode", ["Edit", "View"], if m.has(.PlanAsPage) { 1 } else { 0 }) { i =>
-                    if (i == 1) == m.has(.PlanAsPage) { Msg.CloseMenu } else { Msg.Flip(.PlanAsPage) }
-                }
-            }
-            if has_terminal {
-                let whole = split is .ViewOnly
-                icon_button(mut v, p, "size", if whole { .Restore } else { .Maximize }, if whole { "Show the terminal too" } else { "Only this view" }, p.muted, false, .Arrange(if whole { .Both } else { .ViewOnly }))
-            }
-        }
-        match view {
-            .Plan => if m.has(.PlanAsPage) { markdown_page(mut v, p, "page", m.changes[at].plan) } else { source(mut v, p, "text", m.changes[at].plan) }
-            .Workflow => workflow_view(m, p, at, mut v)
-            .Dashboard => dashboard_view(m, p, at, mut v)
-            .Files => files_view(m, p, mut v)
-        }
-    }
-}
-
-const NODE_W: f32 = 210.0
-const NODE_H: f32 = 54.0
-const NODE_GAP: f32 = 34.0
-
-/// The steps as a graph: a node each, with the lines between them.
-priv fn workflow_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
-    let now = m.changes[at].step
-    v.row("workflow-head", ui.Box { h: .Fixed(30.0), gap: 10.0, align: .Center }) { mut v =>
-        say(mut v, "name", "Feature", 15.0, ui.FACE_SEMIBOLD, p.text)
-        pill(mut v, "state", if m.has(.WorkflowOn) { "${STEPS[now].name} · running" } else { "off" }, if m.has(.WorkflowOn) { p.ok } else { p.faint })
-        push(mut v)
-        check(mut v, p, "on", "On", m.has(.WorkflowOn), .Flip(.WorkflowOn))
-        icon_button(mut v, p, "save", .Save, "Save as a template", p.muted, false, .Tell("Save as a template: the mockup writes no files."))
-        icon_button(mut v, p, "delete", .Trash, "Take the workflow off", p.muted, false, .Tell("Take the workflow off: the mockup keeps it."))
-    }
-    let st = v.style(ui.Style { clip_children: true, ..ui.Style { pad: ui.Insets.all(0.0), ..card_style(p) } })
-    v.row("graph", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
-        v.scroll("canvas", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(0.0, 20.0) }) { mut v =>
-            v.col("middle", ui.Box { align: .Center }) { mut v =>
-                let n = STEPS.len().to_f32()
-                let tall = 30.0 * 2.0 + n * NODE_H + (n + 1.0) * NODE_GAP
-                v.stack("steps", ui.Box { w: .Fixed(NODE_W + 120.0), h: .Fixed(tall) }) { mut v =>
-                    graph_lines(p, now, tall, mut v)
-                    v.col("nodes", ui.Box { w: .Fill, h: .Fill, gap: NODE_GAP, pad: ui.Insets.xy(60.0, 0.0), align: .Center }) { mut v =>
-                        terminus(mut v, p, "Start")
-                        for i in 0..STEPS.len() { node(m, p, i, now, mut v) }
-                        terminus(mut v, p, "End")
-                    }
-                }
-            }
-        }
-    }
-}
-
-priv fn graph_lines(p: Palette, now: u64, tall: f32, mut v: ui.View<Msg>) {
-    let w = NODE_W + 120.0
-    v.canvas_static("lines", ui.Size { w, h: tall }) { mut c =>
-        let x = w / 2.0
-        for i in 0..STEPS.len() + 1 {
-            let top = 30.0 + i.to_f32() * (NODE_H + NODE_GAP)
-            let done = i <= now
-            let st = ui.canvas.StrokeStyle { width: 1.5, ink: if done { p.ok } else { p.muted }, caps: ROUND }
-            c.line(ui.canvas.Pt.new(x, top), ui.canvas.Pt.new(x, top + NODE_GAP - 2.0), st)
-            c.line(ui.canvas.Pt.new(x - 4.0, top + NODE_GAP - 7.0), ui.canvas.Pt.new(x, top + NODE_GAP - 2.0), st)
-            c.line(ui.canvas.Pt.new(x + 4.0, top + NODE_GAP - 7.0), ui.canvas.Pt.new(x, top + NODE_GAP - 2.0), st)
-        }
-        // A review that asks for changes goes back to Implement.
-        let back = ui.canvas.StrokeStyle { width: 1.5, ink: p.warn, dash_period: 7.0, dash_duty: 0.6, caps: ui.CAP_DASH }
-        let right = x + NODE_W / 2.0
-        let implement = 30.0 + NODE_GAP * 2.0 + NODE_H * 1.5
-        let review = implement + NODE_H + NODE_GAP
-        c.line(ui.canvas.Pt.new(right, review), ui.canvas.Pt.new(right + 24.0, review), back)
-        c.line(ui.canvas.Pt.new(right + 24.0, review), ui.canvas.Pt.new(right + 24.0, implement), back)
-        c.line(ui.canvas.Pt.new(right + 24.0, implement), ui.canvas.Pt.new(right + 2.0, implement), back)
-    }
-}
-
-priv fn terminus(mut v: ui.View<Msg>, p: Palette, name: str) {
-    let st = v.style(ui.Style { bg: .Some(p.raise), border_w: 1.0, border: .Some(p.line), radius: 15.0 })
-    v.row(name, ui.Box { w: .Fixed(74.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: st }) { mut v =>
-        say(mut v, "name", name, 12.5, ui.FACE_REGULAR, p.muted)
-    }
-}
-
-priv fn node(m: Model, p: Palette, at: u64, now: u64, mut v: ui.View<Msg>) {
-    let here = at == now && m.has(.WorkflowOn)
-    let st = v.style(ui.Style {
-        bg: .Some(p.well), hover_border: .Some(p.accent), border_w: if here { 2.0 } else { 1.0 }, border: .Some(if here { p.ok } else { p.line })
-        radius: 8.0, pad: ui.Insets.xy(12.0, 7.0)
-    })
-    v.col_ix(at, ui.Box { w: .Fixed(NODE_W), h: .Fixed(NODE_H), gap: 3.0, justify: .Center, style: st }) { mut v =>
-        v.on_click(.Pick { choice: .Step, option: at })
-        v.describe(if here { ui.SELECTED } else { 0 }, STEPS[at].name)
-        v.row("name", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-            glyph(mut v, "icon", if STEPS[at].by_user { .User } else { .Agent }, 13.0, p.text)
-            say(mut v, "text", STEPS[at].name, 13.0, ui.FACE_SEMIBOLD, p.text)
-        }
-        v.row("about", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-            say(mut v, "id", STEPS[at].id, 11.0, ui.FACE_REGULAR, p.muted)
-            if here { pill(mut v, "now", "now", p.ok) } else if at < now { pill(mut v, "done", "done", p.faint) }
-        }
+            button(mut v, p, "take", "Take over", .Primary, .TakeBack)
+        } else { say(mut v, "text", "The connection was lost. Trying again…", 12.5, ui.FACE_REGULAR, p.warn) }
     }
 }
 
@@ -250,7 +299,7 @@ priv fn dashboard_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
                 widget_head(mut v, p, "Azure DevOps", p.warn, "Change the widget")
                 fact(mut v, p, "accept", "Accept", "deploying 20261120.7", "started 2 minutes ago")
                 fact(mut v, p, "production", "Production", "20261119.3", "a day ago")
-                button(mut v, p, "deploy", "Deploy…", .Plain, .Show(.Deploy))
+                button(mut v, p, "deploy", "Deploy…", .Plain, .Go(.AzureDevops))
             }
             card(mut v, p, "jira") { mut v =>
                 widget_head(mut v, p, "Jira", p.info, "Change the widget")
@@ -265,7 +314,7 @@ priv fn widget_head(mut v: ui.View<Msg>, p: Palette, title: str, color: ui.Color
         dot(mut v, "dot", color)
         say(mut v, "title", title, 14.0, ui.FACE_SEMIBOLD, p.text)
         push(mut v)
-        icon_button(mut v, p, "edit", .Pencil, about, p.muted, false, .Tell("${title}: its settings are not in the mockup."))
+        icon_button(mut v, p, "edit", .Pencil, about, p.muted, false, .Tell("${title}: its settings are not in the example."))
     }
     rule(mut v, "line", p)
 }
@@ -308,43 +357,6 @@ priv fn pull_request(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn files_view(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let shown = m.changed_file
-    v.row("files", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
-        let side = v.style(card_style(p))
-        v.col("tree", ui.Box { w: .Fixed(196.0), h: .Fill, gap: 6.0, style: side }) { mut v =>
-            v.row("tabs", ui.Box {}) { mut v =>
-                tab(mut v, p, "Git", !m.has(.FolderTree), if m.has(.FolderTree) { .Flip(.FolderTree) } else { .CloseMenu })
-                tab(mut v, p, "Files", m.has(.FolderTree), if m.has(.FolderTree) { .CloseMenu } else { .Flip(.FolderTree) })
-            }
-            if m.has(.FolderTree) {
-                entry(m, mut v, p, .ChangeFilter, "filter", "Filter", "Filter", .Fixed(32.0))
-                let filter = m.text(.ChangeFilter).trim().lower()
-                for (i, icon, name) in [(0u64, Icon.Folder, "example-web"), (1, .Page, "change.json"), (2, .Plan, "PLAN.md"), (3, .Page, "questions.json"), (4, .Workflow, "workflow.yaml")] {
-                    if filter.is_empty() || name.lower().contains(filter) {
-                        file_row(mut v, p, i, icon, name, "", false, .Tell("${name}: open it from Git's list in this mockup."))
-                    }
-                }
-            } else {
-                entry(m, mut v, p, .CommitMessage, "message", "Commit message", "What changed, in a line", .Fixed(32.0))
-                button(mut v, p, "commit", "Commit…", .Primary, .Tell("Commit: this mockup has no repository."))
-                status(mut v, p, "repository", "example-web · 3 changes", p.warn)
-                for i in 0..CHANGED.len() {
-                    file_row(mut v, p, i, .Page, last_part(CHANGED[i].path), CHANGED[i].mark, i == shown, .OpenChanged(i))
-                }
-            }
-        }
-        let st = v.style(well_style(p))
-        v.col("patch", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
-            v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(12.0) }) { mut v =>
-                v.col("lines", ui.Box {}) { mut v =>
-                    for i in 0..CHANGED[shown].patch.len() { patch_line(mut v, p, i, CHANGED[shown].patch[i]) }
-                }
-            }
-        }
-    }
-}
-
 /// A line of a patch: `a` and `d` lines have their colour behind them as well.
 priv fn patch_line(mut v: ui.View<Msg>, p: Palette, at: u64, coded: str) {
     let bg: ui.Color = match coded.byte(0) { 'a' => tint(p.ok, 0.13), 'd' => tint(p.error, 0.13), _ => ui.Color.clear() }
@@ -352,6 +364,7 @@ priv fn patch_line(mut v: ui.View<Msg>, p: Palette, at: u64, coded: str) {
     v.col_ix(at, ui.Box { style: st }) { mut v => code_line(mut v, p, 0, [Span { color: coded.byte(0), text: coded[1..coded.len()].clone() }], 12.5) }
 }
 
+/// The name at the end of a path.
 fn last_part(path: str) -> str {
     let last = ""
     for part in path.split("/") { last = part.clone() }

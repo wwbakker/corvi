@@ -1,0 +1,24 @@
+/// What a terminal on screen asks of its connection to the server, and what it hears from it.
+namespace corvi_desktop
+
+@derive(Eq, Show)
+pub enum Ask {
+    /// Show the terminal at this address of Corvi's server, and stop showing it. Neither starts or ends a shell.
+    Join { id: str, path: str, cols: u64, rows: u64 }
+    Leave { id: str }
+    Write { id: str, data: Vec<u8> }
+    Resize { id: str, cols: u64, rows: u64 }
+}
+
+@derive(Eq, Show)
+pub enum Said {
+    /// The whole screen, before what is printed from now on.
+    Screen { id: str, data: str }
+    Printed { id: str, data: Vec<u8> }
+    /// The shell is gone.
+    Ended { id: str }
+    /// Another window shows it now.
+    Detached { id: str }
+    /// The connection was lost, not the terminal.
+    Dropped { id: str }
+}

@@ -1,0 +1,33 @@
+/// The terminal host, and the foot of the column.
+namespace corvi_desktop
+
+test "a terminal host of another Corvi is told, and only replaced when you say so" {
+    let m = Model.opened()
+    m.is_real = true
+    m.machine_heard(.Host, 200, "{\"running\":true,\"identity\":null,\"stale\":[]}")
+    assert m.machine.host is .None
+    let old = "{\"running\":true,\"identity\":null,\"stale\":[{\"kind\":\"build\",\"theirs\":\"a1\",\"ours\":\"b2\"},{\"kind\":\"protocol\",\"theirs\":3,\"ours\":4}],\"sessions\":{\"live\":3,\"working\":1}}"
+    m.machine_heard(.Host, 200, old)
+    let .Some(it) = m.machine.host else { return }
+    std.test.assert_eq("told", it.told, ["It runs build a1. This Corvi is build b2.", "It speaks version 3 of the protocol. This Corvi speaks 4."])
+    std.test.assert_eq("brief", it.brief(), "Terminal host running another build and speaking another protocol: restart it")
+    std.test.assert_eq("cost", it.cost(), "3 terminals will be closed with it. 1 of them runs an agent that is working, and loses its turn.")
+    m.wishes = []
+    m.update(.Machine(.AskHost))
+    assert m.dialog == .Some(.RestartHost) && m.wishes.is_empty()
+    m.update(.Machine(.RestartHost))
+    m.update(.Machine(.RestartHost))
+    assert m.wishes.len() == 1 && m.wishes[0].request.path == "/terminals/host/restart"
+    m.machine_heard(.HostRestarted, 500, "{\"error\":\"It did not stop.\"}")
+    assert m.machine.host_problem == "It did not stop." && m.dialog == .Some(.RestartHost)
+    m.update(.Machine(.RestartHost))
+    m.machine_heard(.HostRestarted, 200, "{\"running\":true,\"identity\":null,\"stale\":[]}")
+    assert m.machine.host is .None && m.dialog is .None
+}
+
+test "the foot of the column keeps the update within reach" {
+    let d = Desk.opened([.Machine(.DismissUpdate)])
+    assert d.m.update_told().0 == "Update: 2 new commits"
+    assert d.click("body/column/bottom/update")
+    assert d.m.dialog == .Some(.Update)
+}

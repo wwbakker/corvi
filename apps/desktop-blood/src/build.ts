@@ -1,27 +1,30 @@
 /**
- * Builds the mockup of Corvi in Blood, a native window (`app/`).
+ * Builds Corvi's window in Blood (`app/`).
  *
- *   bun run app:blood                                # build it and open it
- *   bun run app:blood --screen settings --look raven # opened on a screen, in a theme
- *   bun run app:blood --drawn                        # with painted terminals, which run nothing
+ *   bun run app:blood                                # build it and open it on the Corvi that runs here, or on a new one
+ *   bun run app:blood --server http://127.0.0.1:43117 # on the Corvi that runs there
+ *   bun run app:blood --drawn --screen settings --look raven
+ *                                                    # over made-up data, on a screen and in a theme; no server
  *   bun apps/desktop-blood/src/build.ts              # only build it, in apps/desktop-blood/out
  *   bun apps/desktop-blood/src/build.ts --check      # its types and lints instead, which need no Clang
- *   bun apps/desktop-blood/src/build.ts --test       # those, and its tests, one of them against a real terminal host
+ *   bun apps/desktop-blood/src/build.ts --test       # those, and its tests, some of them against a real server
  *   bun apps/desktop-blood/src/build.ts --shots <dir> [--look <theme>]
  *                                                    # a picture of every screen, without a window
  *
  * `@corvi/blood` finds or downloads the compiler. Clang has to be there, and on Linux a Vulkan driver and
- * the development files of Wayland, XCB, xkbcommon, FreeType, HarfBuzz and Fontconfig. The terminals run in a
- * terminal host of the window's own, so `bun run build:host` comes first.
+ * the development files of Wayland, XCB, xkbcommon, FreeType, HarfBuzz and Fontconfig. A server
+ * needs `bun run build:host` first.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { mkdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { access, mkdir } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Refusal, runBlood } from "@corvi/blood/node/blood";
+import { ID, stateDir } from "@corvi/configuration/node";
 import { hostUnbuilt } from "@corvi/terminal-host/node/host-client";
-import { withHost } from "./host.ts";
+import { withInterfaceFont } from "./fonts.ts";
+import { withCorvi, withSandbox } from "./server.ts";
 import { findWgpu, type Wgpu } from "./wgpu.ts";
 
 const APP = fileURLToPath(new URL("../app", import.meta.url));
@@ -58,15 +61,23 @@ const test = async (): Promise<void> => {
   await check();
   const unbuilt = hostUnbuilt();
   if (unbuilt === undefined)
-    return withHost((socket) =>
-      runBlood(["test"], { cwd: APP, env: { ...process.env, BLOOD_MOCKUP_HOST: socket } }),
+    return withSandbox(({ url, change, pane }) =>
+      runBlood(["test"], {
+        cwd: APP,
+        env: {
+          ...process.env,
+          BLOOD_CORVI_URL: url,
+          BLOOD_CORVI_CHANGE: change,
+          BLOOD_CORVI_PANE: pane,
+        },
+      }),
     );
-  console.error(`the test against a real terminal host is skipped: ${unbuilt}`);
-  return runBlood(["test", "--skip-tag", "host"], { cwd: APP });
+  console.error(`the tests against a real server are skipped: ${unbuilt}`);
+  return runBlood(["test", "--skip-tag", "server"], { cwd: APP });
 };
 
 /** The files of the monospace font's other faces: Blood finds only the regular one by itself. */
-const monospaceFaces = (): readonly string[] => {
+const monospaceFaces = (env: NodeJS.ProcessEnv): readonly string[] => {
   const faces = [
     ["--bold", "monospace:bold"],
     ["--italic", "monospace:italic"],
@@ -76,15 +87,32 @@ const monospaceFaces = (): readonly string[] => {
     ([flag, pattern]) =>
       [
         flag,
-        spawnSync("fc-match", ["--format=%{file}", pattern], { encoding: "utf8" }).stdout ?? "",
+        spawnSync("fc-match", ["--format=%{file}", pattern], { encoding: "utf8", env }).stdout ?? "",
       ] as const,
   );
   return found.every(([, file]) => file !== "") ? found.flat() : [];
 };
 
+/** Where the window keeps its theme, sizes and layout for the next time it opens. */
+const MEMORY = join(stateDir(), `${ID}-window`, "window.json");
+
+/** The environment with the monospace font that was chosen: the window writes Fontconfig's file for it. */
+const withFonts = async (): Promise<NodeJS.ProcessEnv> => {
+  const file = join(dirname(MEMORY), "fonts.conf");
+  const isThere = await access(file).then(
+    () => true,
+    () => false,
+  );
+  return isThere ? { ...process.env, FONTCONFIG_FILE: file } : process.env;
+};
+
 /** Start the program and wait for it to end. */
-const start = async (args: readonly string[], wgpu: Wgpu): Promise<void> => {
-  const child = spawn(PROGRAM, args, { stdio: "inherit", env: { ...process.env, ...wgpu.env } });
+const start = async (
+  args: readonly string[],
+  wgpu: Wgpu,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> => {
+  const child = spawn(PROGRAM, args, { stdio: "inherit", env: { ...env, ...wgpu.env } });
   let isEnding = false;
   const end = (): void => {
     isEnding = true;
@@ -120,10 +148,15 @@ const main = async ([mode, ...rest]: readonly string[]): Promise<void> => {
       const others = rest.filter((flag) => flag !== "--drawn");
       return start(others, await build());
     }
-    const unbuilt = hostUnbuilt();
-    if (unbuilt !== undefined) throw new Refusal(`${unbuilt}, or add --drawn for painted terminals`);
     const wgpu = await build();
-    return withHost((socket) => start([...rest, "--host", socket, ...monospaceFaces()], wgpu));
+    const open = async (args: readonly string[], fonts: NodeJS.ProcessEnv): Promise<void> => {
+      const env = await withInterfaceFont(fonts, OUT);
+      return start([...args, ...monospaceFaces(env)], wgpu, env);
+    };
+    // A server that was named is one to try things on: the window leaves nothing behind then.
+    if (rest.includes("--server")) return open(rest, process.env);
+    const env = await withFonts();
+    return withCorvi((url) => open([...rest, "--server", url, "--memory", MEMORY], env));
   }
   const wgpu = await build();
   if (mode === "--shots") {
@@ -136,7 +169,7 @@ const main = async ([mode, ...rest]: readonly string[]): Promise<void> => {
 
 await main(process.argv.slice(2)).catch((failure: unknown) => {
   console.error(
-    failure instanceof Refusal ? `the Blood mockup cannot be built or shown: ${failure.message}` : failure,
+    failure instanceof Refusal ? `the Blood window cannot be built or shown: ${failure.message}` : failure,
   );
   process.exitCode = 1;
 });

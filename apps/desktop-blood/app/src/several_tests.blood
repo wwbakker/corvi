@@ -1,0 +1,102 @@
+namespace corvi_desktop
+
+priv fn with_two() -> Model {
+    let m = on_files()
+    let _ = m.sent()
+    // A row is added to the one the cursor is on.
+    m.cabinet.browses[0].cursor = "PLAN.md"
+    m.update(.Files(.Pick { path: "web/a.ts", is_range: false }))
+    m
+}
+
+test "Ctrl adds rows and takes them out, Shift takes all between, and what is in a chosen folder goes along" {
+    let m = on_files()
+    m.update(.Files(.Pick { path: "web", is_range: false }))
+    m.update(.Files(.Pick { path: "web/a.ts", is_range: false }))
+    m.update(.Files(.Pick { path: "PLAN.md", is_range: false }))
+    assert m.cabinet.picked.len() == 3 && m.targets(0, "PLAN.md") == ["web", "PLAN.md"]
+    m.update(.Files(.Pick { path: "web", is_range: false }))
+    assert m.targets(0, "PLAN.md") == ["web/a.ts", "PLAN.md"]
+    // Another row is one by itself.
+    assert m.targets(0, "notes") == ["notes"]
+    m.update(.Files(.Pick { path: "web/src", is_range: true }))
+    assert m.cabinet.picked == ["web", "web/src"]
+    m.update(.Files(.Key { key: .Escape, mods: ui.Mods {} }))
+    assert m.cabinet.picked.len() == 0
+    m.update(.Files(.Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } }))
+    assert m.cabinet.picked.len() == m.cabinet.browses[0].rows("").len()
+}
+
+test "several are moved one after the other, and it stops at the one that fails" {
+    let m = with_two()
+    m.update(.Files(.Take { path: "PLAN.md", is_cut: false }))
+    assert m.cabinet.clip_more.len() == 1
+    m.update(.Files(.Paste("web/src")))
+    let first = m.sent()
+    assert first.contains("POST /files/copy") && first.contains("\"from\":\"a.ts\"") && !first.contains("PLAN.md")
+    m.granted(.Placed { from: "web/a.ts", kind: .Copied { mount: 0 } }, 200, "{\"file\":\"src/a.ts\"}")
+    assert m.sent().contains("\"from\":\"PLAN.md\"")
+    m.granted(.Placed { from: "PLAN.md", kind: .Copied { mount: 0 } }, 409, "{\"error\":\"There is one.\"}")
+    std.test.assert_eq("notice", m.notice.clone(), "Copied 1 of 2. PLAN.md failed: There is one.")
+    assert m.cabinet.queue is .None
+}
+
+test "deleting several says what all of them lose, and does it in turn" {
+    let m = with_two()
+    m.update(.Files(.AskDelete("web/a.ts")))
+    assert m.dialog == .Some(.DeleteFile) && m.cabinet.deleting.len() == 2
+    let _ = m.sent()
+    m.update(.Files(.Delete))
+    assert m.sent().is_empty()
+    m.granted(.Assessed { path: "web/a.ts" }, 200, "{\"file\":\"a.ts\",\"kind\":\"file\",\"files\":1,\"lost\":[],\"lostCount\":0,\"revision\":\"r1\"}")
+    assert m.cabinet.deletion() is .None && m.sent().contains("GET /files/deletion?")
+    m.granted(.Assessed { path: "PLAN.md" }, 200, "{\"file\":\"PLAN.md\",\"kind\":\"file\",\"files\":1,\"lost\":[{\"path\":\"PLAN.md\",\"reason\":\"untracked\"}],\"lostCount\":1,\"revision\":\"r2\"}")
+    let Some(all) = m.cabinet.deletion() else { std.test.fail_msg("nothing assessed"); return }
+    assert all.files == 2 && all.lost_count == 1
+    m.update(.Files(.Delete))
+    assert m.sent().contains("revision=r1")
+    m.granted(.Removed { path: "web/a.ts" }, 200, "{}")
+    assert m.sent().contains("revision=r2")
+    m.granted(.Removed { path: "PLAN.md" }, 200, "{}")
+    assert m.dialog is .None && m.notice == "2 entries are deleted."
+}
+
+test "chosen files are dragged together, also when one of them is there already" {
+    let m = with_two()
+    let rows = m.cabinet.browses[0].rows("")
+    let (from, into): (u64, u64) = (0, 0)
+    for i in 0..rows.len() {
+        if rows[i].path == "PLAN.md" { from = i }
+        if rows[i].path == "web" { into = i }
+    }
+    m.update(.Files(.Carry { path: "PLAN.md", from_y: from.to_f32() * TREE_ROW, y: .Some(into.to_f32() * TREE_ROW + 5.0) }))
+    m.update(.Files(.LetGo))
+    let sent = m.sent()
+    assert sent.contains("\"from\":\"PLAN.md\"") && !sent.contains("a.ts")
+}
+
+test "after a click on a row the keys go through the tree" {
+    let d = Desk.opened([.Go(.Change { at: 0, view: .Files }), .Files(.Side(true))])
+    let b = d.m.browse() ?? 0
+    let rows = d.m.tree_rows(b)
+    assert rows.len() > 2
+    let list = place_of("body/page/work/behind/sheet/panes/view/files/side/tree/scroll/rows")
+    assert d.click_on(list.index(1))
+    let at = d.m.cabinet.browses[b].cursor.clone()
+    assert at == rows[1].path
+    d.send(.Key { key: .Down, mods: ui.Mods { shift: true } })
+    assert d.m.cabinet.picked.len() == 2
+    d.send(.Key { key: .Up, mods: ui.Mods {} })
+    assert d.m.cabinet.picked.len() == 0
+    d.send(.Key { key: .Delete, mods: ui.Mods {} })
+    assert d.m.dialog == .Some(.DeleteFile) || d.m.cabinet.browses[b].is_locked(d.m.cabinet.browses[b].cursor)
+}
+
+test "an answer about what was asked before does not count for this" {
+    let m = on_files()
+    m.update(.Files(.AskDelete("web/a.ts")))
+    m.update(.CloseDialog)
+    m.update(.Files(.AskDelete("PLAN.md")))
+    m.granted(.Assessed { path: "web/a.ts" }, 200, "{\"file\":\"a.ts\",\"kind\":\"file\",\"files\":1,\"lost\":[],\"lostCount\":0,\"revision\":\"r1\"}")
+    assert m.cabinet.deletion() is .None
+}

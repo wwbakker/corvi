@@ -1,0 +1,262 @@
+/// The fields of Corvi's configuration files. Written by `bun scripts/blood-fields.ts` from the packages that own
+/// them: change them there.
+namespace corvi_core
+
+pub const FIELDS: [FieldSpec; 64] = [
+    FieldSpec {
+        of: "script", name: "label", kind: "text", is_required: true, note: "free text"
+        about: "How the menu names it."
+    }
+    FieldSpec {
+        of: "script", name: "target", kind: "choice", fallback: "active", choices: "active new"
+        about: "Where it runs: the shell you are on (active), or a new window of its own (new)."
+    }
+    FieldSpec {
+        of: "script", name: "phases", kind: "choices", fallback: "every phase", choices: "Ideation Implementation Verification Blocked Completed Cancelled"
+        about: "When the script is offered: a list of the change's phases."
+    }
+    FieldSpec {
+        of: "script", name: "notify", kind: "choice", fallback: "false", choices: "false true on-failure"
+        about: "Let the command call you when it ends, or with on-failure only when it fails. A failed run keeps its window; true also keeps a successful one's, unless keepOpen is false."
+    }
+    FieldSpec {
+        of: "script", name: "keepOpen", kind: "toggle", fallback: "on when notify is true", follows: "notify"
+        about: "Freeze the pane over its output instead of closing the window at the end. Turned off with notify on (or on-failure), the window closes when the command succeeds and stays when it fails."
+    }
+    FieldSpec {
+        of: "script", name: "onCreate", kind: "toggle", fallback: "false"
+        about: "Into a new window only: also run it once by itself when a change is created, after its checkouts are made — to set a fresh worktree up."
+    }
+    FieldSpec {
+        of: "script", name: "enabled", kind: "toggle", fallback: "true"
+        about: "Whether the script is offered. Turned off, it leaves the menu but still shadows the less specific files of its id."
+    }
+    FieldSpec {
+        of: "script", name: "body", kind: "body", note: "a shell command — {id}, {title}, {branch}, {plan}, {state}, {dir}, {repos} and {checkout} (a repository script's own checkout) are filled in, shell-quoted, when it runs"
+        about: "The shell command: everything below the frontmatter."
+    }
+    FieldSpec {
+        of: "prompt", name: "label", kind: "text", is_required: true, note: "free text"
+        about: "How the menu names it."
+    }
+    FieldSpec {
+        of: "prompt", name: "target", kind: "choice", fallback: "active", choices: "active agent new"
+        about: "Where it goes: the agent you are on (active), the window an agent runs in (agent), or a new window (new)."
+    }
+    FieldSpec {
+        of: "prompt", name: "start", kind: "text", fallback: "none", note: "a shell command line"
+        about: "What a started window runs. Required for a prompt into a new window — otherwise the text would land in a shell. The fallback for an agent window with none running; without it, such a prompt has nowhere to go."
+    }
+    FieldSpec {
+        of: "prompt", name: "submit", kind: "toggle", fallback: "false"
+        about: "Press Enter after pasting. Without it the text waits in the agent's editor."
+    }
+    FieldSpec {
+        of: "prompt", name: "phases", kind: "choices", fallback: "every phase", choices: "Ideation Implementation Verification Blocked Completed Cancelled"
+        about: "When the prompt is offered: a list of the change's phases."
+    }
+    FieldSpec {
+        of: "prompt", name: "enabled", kind: "toggle", fallback: "true"
+        about: "Whether the prompt is offered. Turned off, it leaves the menu but still shadows the less specific files of its id."
+    }
+    FieldSpec {
+        of: "prompt", name: "body", kind: "body", note: "free text — {id}, {title}, {branch}, {plan}, {state}, {dir}, {repos} and {checkout} (a repository prompt's own checkout) are filled in when it is sent"
+        about: "What the agent is sent: everything below the frontmatter."
+    }
+    FieldSpec {
+        of: "harness", name: "label", kind: "text", is_required: true, note: "free text"
+        about: "How the Harness profiles page and the selectors name it."
+    }
+    FieldSpec {
+        of: "harness", name: "harness", kind: "text", fallback: "the program of the built-in the chain ends at", note: "a harness id"
+        about: "The program the environment runs, by its harness id (Settings › Harnesses lists them). Only a built-in chain end declares it; every other file inherits it, and a file that switches it is an error."
+    }
+    FieldSpec {
+        of: "harness", name: "basedOnHarnessProfile", kind: "text", fallback: "the built-in of this file's name, when a workspace's file hides one; else the default harness's built-in profile", note: "a harness profile id or key"
+        about: "The harness profile this file inherits from, by id or key (`builtin:<id>`). The chain ends at one of the built-in profiles; a user file may name one by id or key."
+    }
+    FieldSpec {
+        of: "harness", name: "model", kind: "text", fallback: "the harness profile's own default", note: "a model id, e.g. zai/glm-5.3-flash"
+        about: "The model passed to the harness. An id the harness does not know fails at first launch, not here — model catalogs change."
+    }
+    FieldSpec {
+        of: "harness", name: "effort", kind: "choice", fallback: "the harness profile's own default", choices: "off minimal low medium high xhigh max"
+        about: "How hard the harness thinks, mapped to the harness's own setting. A level a harness does not take is a warning on the profile."
+    }
+    FieldSpec {
+        of: "harness", name: "enabledModels", kind: "list", fallback: "the harness profile's own list", note: "a model id"
+        about: "The model ids a session may switch between, for a harness whose environment Corvi generates."
+    }
+    FieldSpec {
+        of: "harness", name: "instructions", kind: "text", fallback: "the harness profile's instructions", note: "free Markdown", is_long: true
+        about: "Markdown that replaces the base AGENTS.md instructions; an empty value clears them."
+    }
+    FieldSpec {
+        of: "harness", name: "extensions", kind: "section", fallback: "the harness profile's section", choices: "all none", note: "include and exclude name extensions"
+        about: "Which extensions to load, for a harness whose environment Corvi generates. `mode: all|none` replaces the harness profile's section; `include`/`exclude` names add to its lists."
+    }
+    FieldSpec {
+        of: "harness", name: "skills", kind: "section", fallback: "the harness profile's section", choices: "all harness corvi none", note: "include and exclude name skills"
+        about: "Which skills the pane gets: the harness's own, Corvi's (the workspace's and the change's repositories'), both or neither. `mode: all|harness|corvi|none` replaces the harness profile's section (`all`, both, is the default); `include` adds a skill back from a source that is off, `exclude` takes one out. A harness that cannot hide its own skills keeps them, with a warning, under `corvi` and `none`."
+    }
+    FieldSpec {
+        of: "harness", name: "packages", kind: "section", fallback: "the harness profile's section", choices: "all none", note: "include and exclude name packages"
+        about: "Which packages to load. `mode: all|none` replaces the harness profile's section; `include`/`exclude` names add to its lists."
+    }
+    FieldSpec {
+        of: "harness", name: "mcp", kind: "section", fallback: "the harness profile's section", choices: "all none", note: "include and exclude name MCP servers"
+        about: "Which MCP servers to load. `mode: all|none` replaces the harness profile's section; `include`/`exclude` names add to its lists."
+    }
+    FieldSpec {
+        of: "harness", name: "enabled", kind: "toggle", fallback: "true"
+        about: "Whether the selectors offer it. Turned off, it still resolves as another profile's base, and a selection that already names it keeps working."
+    }
+    FieldSpec {
+        of: "harness", name: "body", kind: "body", note: "free text"
+        about: "Free-form notes for the reader. Corvi ignores the body of a harness profile file."
+    }
+    FieldSpec {
+        of: "subagent", name: "label", kind: "text", is_required: true, note: "free text"
+        about: "How the Subagents page and the menu name it."
+    }
+    FieldSpec {
+        of: "subagent", name: "harness", kind: "text", fallback: "the harness profile's own program", note: "a harness id"
+        about: "The program this subagent runs, by its harness id (Settings › Harnesses lists them). It must agree with the harness profile it is based on; a value that disagrees is an error."
+    }
+    FieldSpec {
+        of: "subagent", name: "basedOnHarnessProfile", kind: "text", fallback: "the change's subagent selector, then the settings default, then the default harness's own profile (the workspace's copy of its built-in, or the built-in)", note: "a harness profile id or key, e.g. subagents-base"
+        about: "The harness profile this subagent is layered on, by id (`subagents-base`) or key (`workspace:subagents-base`). Its environment comes from that profile; this file's fields overlay it."
+    }
+    FieldSpec {
+        of: "subagent", name: "model", kind: "text", fallback: "the harness profile's own default", note: "a model id, e.g. zai/glm-5.3-flash"
+        about: "The model passed to the harness. An id the harness does not know fails at first launch, not here — model catalogs change."
+    }
+    FieldSpec {
+        of: "subagent", name: "effort", kind: "choice", fallback: "the harness profile's own default", choices: "off minimal low medium high xhigh max"
+        about: "How hard the harness thinks, mapped to the harness's own setting. A level a harness does not take is a warning on the profile."
+    }
+    FieldSpec {
+        of: "subagent", name: "enabledModels", kind: "list", fallback: "the harness profile's own list", note: "a model id"
+        about: "The model ids a session may switch between, for a harness whose environment Corvi generates."
+    }
+    FieldSpec {
+        of: "subagent", name: "instructions", kind: "text", fallback: "the harness profile's instructions", note: "free Markdown", is_long: true
+        about: "Markdown that replaces the base AGENTS.md instructions; an empty value clears them."
+    }
+    FieldSpec {
+        of: "subagent", name: "extensions", kind: "section", fallback: "the harness profile's section", choices: "all none", note: "include and exclude name extensions"
+        about: "Which extensions to load, for a harness whose environment Corvi generates. `mode: all|none` replaces the harness profile's section; `include`/`exclude` names add to its lists."
+    }
+    FieldSpec {
+        of: "subagent", name: "skills", kind: "section", fallback: "the harness profile's section", choices: "all harness corvi none", note: "include and exclude name skills"
+        about: "Which skills the pane gets: the harness's own, Corvi's (the workspace's and the change's repositories'), both or neither. `mode: all|harness|corvi|none` replaces the harness profile's section (`all`, both, is the default); `include` adds a skill back from a source that is off, `exclude` takes one out. A harness that cannot hide its own skills keeps them, with a warning, under `corvi` and `none`."
+    }
+    FieldSpec {
+        of: "subagent", name: "packages", kind: "section", fallback: "the harness profile's section", choices: "all none", note: "include and exclude name packages"
+        about: "Which packages to load. `mode: all|none` replaces the harness profile's section; `include`/`exclude` names add to its lists."
+    }
+    FieldSpec {
+        of: "subagent", name: "mcp", kind: "section", fallback: "the harness profile's section", choices: "all none", note: "include and exclude name MCP servers"
+        about: "Which MCP servers to load. `mode: all|none` replaces the harness profile's section; `include`/`exclude` names add to its lists."
+    }
+    FieldSpec {
+        of: "subagent", name: "phases", kind: "choices", fallback: "every phase", choices: "Ideation Implementation Verification Blocked Completed Cancelled"
+        about: "When the profile is offered: a list of the change's phases."
+    }
+    FieldSpec {
+        of: "subagent", name: "enabled", kind: "toggle", fallback: "true"
+        about: "Whether the profile is offered. Turned off, it leaves the create menu and the profile lists but still shadows the less specific files of its id."
+    }
+    FieldSpec {
+        of: "subagent", name: "body", kind: "body", note: "free text — {id}, {title}, {branch}, {plan}, {state}, {dir}, {repos} and {prompt}"
+        about: "The initial prompt: everything below the frontmatter. When it contains {prompt} the orchestrator's task text is substituted there; otherwise the task is appended as a final `## Task` section. With no task, {prompt} becomes \"Please await your initial instructions.\" (a body-less profile sends that text alone)."
+    }
+    FieldSpec {
+        of: "step", name: "label", kind: "text", is_required: true, note: "any text"
+        about: "What the step is called on the canvas, in the step button and in the agent's guide."
+    }
+    FieldSpec {
+        of: "step", name: "kind", kind: "choice", fallback: "agent", choices: "agent user"
+        about: "Who may finish the step: the agent or the user, or only the user."
+    }
+    FieldSpec {
+        of: "step", name: "halt", kind: "toggle", fallback: "false"
+        about: "Halt before entering: a workflow arriving here waits until the user says continue. Dropping a step copies it, so editing this file changes workflows made afterwards, not running ones."
+    }
+    FieldSpec {
+        of: "step", name: "phase", kind: "choice", choices: "Ideation Implementation Verification Blocked"
+        about: "The change's phase while the workflow is at this step: arriving here — a finished step's move, a jump, an attach — moves the change to it. Without it the phase is left alone."
+    }
+    FieldSpec {
+        of: "step", name: "outcomes", kind: "list", note: "a name, such as approved"
+        about: "The results the step can finish with. Each workflow connects them: an arrow says where one leads, and several may lead to the same step or to the end. The instructions say when to pick which. Without any, the step is just done, unless a workflow names its arrows itself."
+    }
+    FieldSpec {
+        of: "step", name: "enabled", kind: "toggle", fallback: "true"
+        about: "Whether the library offers the step. Turned off, it leaves the toolbox and `workflow library` but still shadows the less specific files of its id; workflows that already copied it are unaffected."
+    }
+    FieldSpec {
+        of: "step", name: "body", kind: "body", note: "free Markdown — {id}, {title}, {branch}, {plan}, {state}, {dir} and {repos}"
+        about: "The step's instructions: everything below the frontmatter. Placeholders like {plan} and {id} are filled when the agent reads it."
+    }
+    FieldSpec {
+        of: "principle", name: "summary", kind: "text", is_required: true, note: "one sentence"
+        about: "One sentence: what the map lists and the tree shows for this node."
+    }
+    FieldSpec {
+        of: "principle", name: "context", kind: "text", note: "a few sentences", is_long: true
+        about: "What is true now — constraints, scale, experience, environment — that leads here. Not a guess at the future: when reality stops matching this, the node needs rethinking. Leave it out when nothing in particular does."
+    }
+    FieldSpec {
+        of: "principle", name: "priority", kind: "text", note: "a number, 1 first"
+        about: "Where principles trade off, the lower number wins; the map and the tree list roots in this order."
+    }
+    FieldSpec {
+        of: "principle", name: "reviewed", kind: "text", note: "YYYY-MM-DD"
+        about: "When `context` was last checked against how things are (`YYYY-MM-DD`). A node with a context never reviewed, or not for a year, is marked: does its context still hold?"
+    }
+    FieldSpec {
+        of: "principle", name: "body", kind: "body", note: "free Markdown"
+        about: "Below the frontmatter: a short `## Trade-off`, and links to the guides, rules and code that carry it out. Keep it scannable."
+    }
+    FieldSpec {
+        of: "decision", name: "summary", kind: "text", is_required: true, note: "one sentence"
+        about: "One sentence: what the map lists and the tree shows for this node."
+    }
+    FieldSpec {
+        of: "decision", name: "from", kind: "list", is_required: true, note: "{ id, because }"
+        about: "What this follows from: each entry names a principle or decision (`id`: a name, a path or a prefixed key) and says why it leads here (`because`, never empty). The first is its place in the tree."
+    }
+    FieldSpec {
+        of: "decision", name: "context", kind: "text", note: "a few sentences", is_long: true
+        about: "What is true now — constraints, scale, experience, environment — that leads here. Not a guess at the future: when reality stops matching this, the node needs rethinking. Leave it out when nothing in particular does."
+    }
+    FieldSpec {
+        of: "decision", name: "reviewed", kind: "text", note: "YYYY-MM-DD"
+        about: "When `context` was last checked against how things are (`YYYY-MM-DD`). A node with a context never reviewed, or not for a year, is marked: does its context still hold?"
+    }
+    FieldSpec {
+        of: "decision", name: "body", kind: "body", note: "free Markdown"
+        about: "Below the frontmatter: a short `## Trade-off`, and links to the guides, rules and code that carry it out. Keep it scannable."
+    }
+    FieldSpec {
+        of: "skill", name: "name", kind: "text", is_required: true, note: "the folder's name"
+        about: "The skill's name, which is its folder's name: a harness lists the skill by it. Lowercase letters, digits and single hyphens, at most 64 characters. Renaming the folder in the tree rewrites it."
+    }
+    FieldSpec {
+        of: "skill", name: "description", kind: "text", is_required: true, note: "one or two sentences", is_long: true
+        about: "What the skill does and when an agent should use it: the agent reads this to decide whether to load the rest. At most 1024 characters."
+    }
+    FieldSpec {
+        of: "skill", name: "license", kind: "text", note: "a license name or file"
+        about: "The license the skill is shared under, by name or by a file beside it."
+    }
+    FieldSpec {
+        of: "skill", name: "allowed-tools", kind: "list", note: "tool names"
+        about: "Tools the skill may use without asking, where the harness supports it. Harnesses that do not, ignore it."
+    }
+    FieldSpec {
+        of: "skill", name: "body", kind: "body", note: "Markdown"
+        about: "The instructions the agent follows once it uses the skill. Files beside SKILL.md in the folder (scripts, references) can be named here by their path in the folder. Any other frontmatter (such as a `metadata` mapping for tools that read it) is kept as written; edit it in the text."
+    }
+]

@@ -129,7 +129,7 @@ pub fn Model.palette(m: Model) -> Palette {
 }
 
 pub fn Phase.color(ph: Phase, p: Palette) -> ui.Color {
-    match ph { .Ideation => p.ideation, .Implementation => p.warn, .Verification => p.purple, .Blocked => p.error }
+    match ph { .Ideation => p.ideation, .Implementation => p.warn, .Verification => p.purple, .Blocked => p.error, .Completed => p.ok, .Cancelled => p.faint }
 }
 
 pub fn Health.color(h: Health, p: Palette) -> ui.Color {
