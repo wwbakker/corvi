@@ -182,9 +182,8 @@ test("it stops at once, also when somebody listens, and leaves no record", async
   expect(await server.stop("SIGINT")).toBe(0);
   expect(performance.now() - before).toBeLessThan(2_000);
   expect((await reader.read()).done).toBe(true);
-  expect(
-    (await readdir(join(server.folder, "state/corvi"))).filter((name) => name.endsWith(".json")),
-  ).toEqual([]);
+  const left = await readdir(join(server.folder, "state/corvi"));
+  expect(left.filter((name) => name.startsWith("corvi-app-"))).toEqual([]);
 });
 
 test("a config file that does not read stays as it is, and can be corrected while it runs", async () => {

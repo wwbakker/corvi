@@ -87,9 +87,9 @@ jobs:
   test:
     # Everything that needs no browser: unit and integration tests.
     runs-on: ubuntu-latest
-    # The suite takes a couple of minutes, and the Electron binary it needs is downloaded first;
-    # ten is the budget before a hang is a failure.
-    timeout-minutes: 10
+    # Up to twelve minutes while there are two servers: the one in Blood is compiled first, which takes four without
+    # the cache, and the files run one at a time. Twenty is the budget before a hang is a failure.
+    timeout-minutes: 20
     env:
       # One test process: a worker whose teardown stalls has hung this job, and a hang here is the
       # job timeout, so the files run one at a time instead. Each file still gets its own module
