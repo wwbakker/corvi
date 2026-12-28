@@ -226,9 +226,9 @@ jobs:
     # With it run fileApiCase.test.ts, renames by case alone, on a case-insensitive file system; and the
     # Claude plugin's process lookups, which read `/proc` on Linux and ask `ps` here.
     runs-on: macos-latest
-    # The Electron binary is downloaded first, as in `test`; ten is the budget before a hang is a
-    # failure.
-    timeout-minutes: 10
+    # The Electron binary is downloaded first, as in `test`, and without a cache Blood's interface library
+    # is compiled; fifteen is the budget before a hang is a failure.
+    timeout-minutes: 15
     env:
       CORVI_TEST_SERIAL: "1"
     steps:

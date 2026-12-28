@@ -4,6 +4,8 @@ namespace corvi_desktop
 
 /// A move that waits for an answer: other files, settings or changes name what it moves.
 pub struct Moving {
+    /// The tree it is moved in, by its key.
+    of: str
     /// Where it is and goes in the tree, and what the server is asked for that.
     from: str
     mount: u64
@@ -18,6 +20,8 @@ pub struct Moving {
 
 /// Files on their way from one place to another.
 pub struct Carrying {
+    /// The tree they are carried in, by its key.
+    of: str
     from: str
     mount: u64
     to_mount: u64
@@ -31,6 +35,13 @@ pub struct Carrying {
 pub struct Moves {
     moving: Option<Moving> = Option.None
     carrying: Option<Carrying> = Option.None
+}
+
+/// Whether what waits or is on its way belongs to this tree. The places it goes between are those of its own.
+fn Moves.is_in(s: Moves, b: Browse) -> bool {
+    if s.moving is .Some(it) && it.of != b.key { return false }
+    if s.carrying is .Some(it) && it.of != b.key { return false }
+    true
 }
 
 /// How far files on their way are.
@@ -65,7 +76,7 @@ fn Moves.look(mut s: Moves, b: Browse, from: str, to_mount: u64, to: str, git: b
     let is_leaving = mount != to_mount || (root.tag == "checkout" && (area_of(file) == file || area_of(file) != area_of(to)))
     let asked = "/config/references?${root.query()}&from=${corvi_core.escaped(file)}"
     if !is_leaving { asked.push("&to=${corvi_core.escaped(to)}") }
-    s.moving = .Some(Moving { from: from.clone(), mount, file, to_mount, to: to.clone(), git, is_leaving, references: [] })
+    s.moving = .Some(Moving { of: b.key.clone(), from: from.clone(), mount, file, to_mount, to: to.clone(), git, is_leaving, references: [] })
     out.push(sent("GET", asked, "", .Config(.References)))
 }
 
@@ -98,7 +109,7 @@ fn Moves.carry(mut s: Moves, b: Browse, from: str, mount: u64, file: str, to_mou
     if s.carrying is .Some(_) { return .Going }
     let is_folder = false
     if b.entries(parent_of(from)) is .Some(at) { for one in b.folders[at].entries { if one.path == from { is_folder = one.kind == "directory" } } }
-    s.carrying = .Some(Carrying { from: from.clone(), mount, to_mount, to: to.clone(), revision: .None, todo: [(file.clone(), to.clone(), is_folder)] })
+    s.carrying = .Some(Carrying { of: b.key.clone(), from: from.clone(), mount, to_mount, to: to.clone(), revision: .None, todo: [(file.clone(), to.clone(), is_folder)] })
     if !is_move { return s.carry_on(b, mut out) }
     // What is deleted is what was copied: a save made meanwhile changes the revision.
     out.push(sent("GET", "/files/deletion?${b.mounts[mount].root.query()}&file=${corvi_core.escaped(file)}", "", .Config(.CarryAssessed)))

@@ -182,3 +182,22 @@ test "a folder goes to another workspace file by file, and the original is delet
     m.config_heard(.CarryDeleted, 409, "{\"error\":\"It changed.\"}")
     assert m.notice == "It is copied, and the original is kept: It changed." && m.config.moves.carrying is .None && !m.cabinet.work.is_busy
 }
+
+test "files on their way stop when another tree is on screen" {
+    let m = on_config()
+    m.workspaces.push("Home")
+    m.workspace_ids.push("h")
+    m.follow()
+    m.cabinet.browses[0].folders = [Folder { path: "Work-own/skills", entries: [corvi_core.TreeEntry { name: "review", path: "Work-own/skills/review", kind: "directory" }] }]
+    m.update(.Files(.Take { path: "Work-own/skills/review", is_cut: true }))
+    m.update(.Files(.Paste("Home")))
+    m.config_heard(.References, 200, "{\"references\":[]}")
+    assert m.config.moves.carrying is .Some(_) && m.cabinet.work.is_busy
+    // The other tree has the same places, and other files in them.
+    m.cabinet.browses[0].key = "change w-1"
+    m.notice = "Said before."
+    let _ = m.sent()
+    m.config_heard(.CarryAssessed, 200, "{\"file\":\"skills/review\",\"kind\":\"directory\",\"files\":1,\"lost\":[],\"lostCount\":0,\"revision\":\"d1\"}")
+    assert m.sent().is_empty() && m.notice == "Said before."
+    assert m.config.moves.carrying is .None && !m.cabinet.work.is_busy
+}

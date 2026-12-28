@@ -251,6 +251,8 @@ priv fn Sample.read_files(s: Sample, q: Query) -> Option<str> {
         }
         "files/deletion" => .Some(std.json.encode(corvi_core.Deletion { file: q.get("file"), kind: "file", files: 1, lost: [], lost_count: 0, revision: "1" }))
         "config/index" => .Some(std.json.encode(index_of(s.files, root)))
+        "config/references" => .Some(std.json.encode(corvi_core.References { references: [] }))
+        "config/skills/importable" => .Some(std.json.encode(corvi_core.ImportableSkills { skills: [] }))
         "config/actions-folder" => .Some(std.json.encode(corvi_core.ActionsFolder { present: false }))
         _ => .None
     }

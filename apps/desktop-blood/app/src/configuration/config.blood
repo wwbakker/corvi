@@ -263,6 +263,20 @@ fn Model.carry_file(mut m: Model, b: u64, from: str, mount: u64, file: str, to_m
     m.stepped(step)
 }
 
+/// The tree on screen, when it is the one that files are moved in.
+priv fn Model.moving_in(m: Model) -> Option<u64> {
+    let .Some(b) = m.browse() else { return .None }
+    if m.config.moves.is_in(m.cabinet.browses[b]) { .Some(b) } else { .None }
+}
+
+/// Its tree is no longer on screen: what is there already stays, the original too, and the rest does not go.
+priv fn Model.leave_moves(mut m: Model) {
+    m.config.moves = Moves {}
+    m.cabinet.work.queue = .None
+    m.cabinet.work.is_busy = false
+    m.outdate(.Files)
+}
+
 /// Files on their way came a step further.
 priv fn Model.stepped(mut m: Model, step: Progress) {
     match step {
@@ -295,7 +309,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             m.config.resolved_of = change.clone()
         }
         .References => {
-            let .Some(at) = b else { return }
+            let .Some(at) = m.moving_in() else { return m.leave_moves() }
             if m.config.moves.moving is .None { return }
             let Ok(it) = try std.json.decode<corvi_core.References>(body) else {
                 m.config.moves.moving = .None
@@ -345,10 +359,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             }
         }
         .CarryAssessed | .CarryFolder { .. } | .CarryListed { .. } | .CarryRead { .. } | .CarryMade | .CarryDeleted => {
-            let .Some(at) = b else {
-                m.config.moves.carrying = .None
-                return m.stepped(.Stopped(""))
-            }
+            let .Some(at) = m.moving_in() else { return m.leave_moves() }
             let asks: Vec<WindowAsk> = []
             let step = m.config.moves.heard(m.cabinet.browses[at], errand, status, body, mut asks)
             m.do_asked(move asks)

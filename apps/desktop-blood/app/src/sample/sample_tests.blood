@@ -27,3 +27,11 @@ test "a path is read back as it was written" {
     let (status, body) = s.answer(corvi_core.Request.read("/files/read?${folder_of("PROJ-131", "/repositories/example-web").query()}&file=scripts%2Fscreens%2Fcapture.ts"))
     assert status == 200 && body.contains("export const capture")
 }
+
+test "what the dialogs of the configuration ask is in the made-up work" {
+    for path in ["/config/skills/importable?root=workspace&workspace=work", "/config/references?root=workspace&workspace=work&from=a.step.md"] {
+        let s = Sample.made_up()
+        let (status, _) = s.answer(corvi_core.Request.read(path))
+        assert status == 200 && s.missed.is_empty()
+    }
+}
