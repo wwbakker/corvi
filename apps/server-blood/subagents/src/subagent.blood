@@ -151,10 +151,13 @@ fn failure_line(text: str) -> str {
     "${out.trim_end()}…"
 }
 
+/// Nothing in the lines over a message can end them.
+fn one_line(text: str) -> str { text.replace("\r", " ").replace("\n", " ") }
+
 fn Message.text(message: Message) -> str {
     let head = "from: ${message.from}\nat: ${message.at}\n"
-    if !message.pane.is_empty() { head.push("pane: ${message.pane}\n") }
-    if !message.key.is_empty() { head.push("key: ${message.key}\n") }
+    if !message.pane.is_empty() { head.push("pane: ${one_line(message.pane)}\n") }
+    if !message.key.is_empty() { head.push("key: ${one_line(message.key)}\n") }
     if message.replies_to > 0 { head.push("in_reply_to: ${message.replies_to}\n") }
     if !message.failed.is_empty() { head.push("failed: ${message.failed}\n") }
     "---\n$head---\n${message.body}\n"
@@ -165,7 +168,7 @@ fn read_message(text: str, number: u64, from: str) -> Option<Message> {
     let text = text.replace("\r\n", "\n")
     if !text.starts_with("---\n") { return .None }
     let rest = text[4..text.len()].clone()
-    let end = (try rest.find("\n---")).ok() ?? return .None
+    let end = (try rest.find("\n---\n")).ok() ?? (if rest.ends_with("\n---") { rest.len() - 4 } else { return .None })
     let message = Message { number, from: from.clone(), at: "", body: if end + 5 <= rest.len() { rest[end + 5..rest.len()].trim().clone() } else { "" } }
     let head = rest[0..end].clone()
     for line in head.split("\n") {

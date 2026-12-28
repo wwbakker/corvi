@@ -69,7 +69,8 @@ pub fn yaml_is_plain(text: str) -> bool {
     if text.is_empty() || text.trim() != text || is_number(text) { return false }
     let low = text.lower()
     for word in ["true", "false", "null", "yes", "no", "on", "off", "~"] { if low == word { return false } }
-    if "-?:,[]{}#&*!|>'\"%@`=".contains(text[0..1]) && !(text.len() > 1 && (text.byte(0) == '-' || text.byte(0) == ':') && text.byte(1) != ' ' && text.byte(1) != '-') { return false }
+    let first = text.byte(0)
+    if std.bytes.of_str("-?:,[]{}#&*!|>'\"%@`=").any({ b => b == first }) && !(text.len() > 1 && (text.byte(0) == '-' || text.byte(0) == ':') && text.byte(1) != ' ' && text.byte(1) != '-') { return false }
     if text.contains(": ") || text.contains(" #") || text.ends_with(":") { return false }
     for b in std.bytes.of_str(text) { if b < 0x20 || b == 0x7f { return false } }
     // Something like +1, .5 or 0x1f is a number to other readers.
@@ -254,6 +255,8 @@ pub fn yaml_set(text: str, path: [str], value: str) -> Option<str> {
 priv struct Parts { fields: str, rest: str }
 
 priv fn parts_of(text: str) -> Option<Parts> {
+    // Files from Windows have other line ends. What is written back to one has them again.
+    if text.starts_with("---\r\n") { return parts_of(text.replace("\r\n", "\n")) }
     if !text.starts_with("---\n") { return .None }
     let at: u64 = 4
     let under = text[4..text.len()].clone()
@@ -265,6 +268,9 @@ priv fn parts_of(text: str) -> Option<Parts> {
     }
     .None
 }
+
+/// A new text with the line ends that the file had.
+priv fn ended_as(before: str, text: str) -> str { if before.starts_with("---\r\n") { text.replace("\r\n", "\n").replace("\n", "\r\n") } else { text.clone() } }
 
 /// What a file says over its text, as JSON; none when that does not read.
 pub fn front_of(text: str) -> Option<str> {
@@ -284,14 +290,14 @@ pub fn front_put(text: str, name: str, value: Option<str>) -> Option<str> {
     let fields = yaml_put(parts.fields, name, value, false) ?? return .None
     while fields.ends_with("\n") { fields = fields[0..fields.len() - 1].clone() }
     if fields.starts_with("\n") && parts.fields.is_empty() { fields = fields[1..fields.len()].clone() }
-    .Some("---\n$fields\n---${parts.rest}")
+    .Some(ended_as(text, "---\n$fields\n---${parts.rest}"))
 }
 
 /// The same for a text in the fields over a file.
 pub fn front_set(text: str, path: [str], value: str) -> Option<str> {
     let parts = parts_of(text) ?? return .None
     let fields = yaml_set(parts.fields, path, value) ?? return .None
-    .Some("---\n$fields\n---${parts.rest}")
+    .Some(ended_as(text, "---\n$fields\n---${parts.rest}"))
 }
 
 /// The file with another text under its fields; the blank line between the two stays as it was.
@@ -301,5 +307,5 @@ pub fn body_put(text: str, body: str) -> str {
     let own = body.clone()
     while own.starts_with("\n") { own = own[1..own.len()].clone() }
     let rest = if own.is_empty() { "\n" } else if own.ends_with("\n") { "$above$own" } else { "$above$own\n" }
-    "---\n${parts.fields}\n---$rest"
+    ended_as(text, "---\n${parts.fields}\n---$rest")
 }

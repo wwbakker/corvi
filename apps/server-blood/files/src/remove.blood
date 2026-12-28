@@ -20,7 +20,7 @@ fn survey_of(asked: str, folder: str) -> Survey needs { std.sys.Fs } fails { cor
     while at < pending.len() {
         let inside = pending[at].clone()
         at += 1
-        for entry in on_disk(asked, try std.sys.Fs.list(joined(folder, inside)))? {
+        for entry in entries_in(asked, joined(folder, inside))? {
             if entry.name == ".git" {
                 survey.repository = .Some(inside)
                 return survey

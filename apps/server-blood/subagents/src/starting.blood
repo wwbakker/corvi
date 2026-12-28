@@ -152,7 +152,9 @@ fn Party.create_now(party: Party, wish: Wish) -> str needs { Work } fails { corv
             fail refusal
         }
     }
-    corvi_event_log.EventLog.record(corvi_event_log.Happening { kind: "subagent.created", title: "Subagent $id was created", change: party.change.id.clone(), window })
+    corvi_event_log.EventLog.record(corvi_event_log.Happening {
+        kind: "subagent.created", title: "Subagent $id was created", change: party.change.id.clone(), workspace: corvi_settings.Settings.now().workspace(party.change.workspace).id, window
+    })
     id
 }
 

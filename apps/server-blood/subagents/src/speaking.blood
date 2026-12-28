@@ -63,7 +63,8 @@ pub fn settle(party: Party, id: str, answer: Answer) -> Message needs { Work } f
     if !is_new { return message }
     Talks.wake(party.change.id)
     corvi_event_log.EventLog.record(corvi_event_log.Happening {
-        kind: "subagent.replied", change: party.change.id.clone(), title: if message.failed.is_empty() { "Subagent $id replied" } else { "Subagent $id failed" }, detail: message.failed.clone()
+        kind: "subagent.replied", change: party.change.id.clone(), workspace: corvi_settings.Settings.now().workspace(party.change.workspace).id
+        title: if message.failed.is_empty() { "Subagent $id replied" } else { "Subagent $id failed" }, detail: message.failed.clone()
     })
     corvi_base.News.announce("changes")
     if corvi_harnesses.is_typed_to(now.harness) {

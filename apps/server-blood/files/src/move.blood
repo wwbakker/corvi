@@ -71,13 +71,14 @@ fn Trip.drop_source(trip: Trip, target: str) needs { std.sys.Fs } fails { corvi_
 fn Trip.by_copy(trip: Trip, target: str, links: [str]) needs { std.sys.Fs } fails { corvi_base.Refusal } {
     let load = trip.load()?
     let before = trip.looks_of(load)
+    let is_ours = false
     let done: Result<(), corvi_base.Refusal> = try {
-        trip.unload(load, target)?
+        trip.unload(load, target, mut is_ours)?
         trip.links_must_fit(links, target)?
         if trip.load()? != load || trip.looks_of(load) != before { fail corvi_base.conflict("${trip.from} changed while it was moved: it is not moved") }
     }
     if done is .Err(refusal) {
-        let _ = try std.sys.Fs.remove_tree(target)
+        if is_ours { let _ = try std.sys.Fs.remove_tree(target) }
         fail refusal
     }
     if !trip.source.is_folder() { return trip.drop_source(target)? }

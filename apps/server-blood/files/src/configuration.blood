@@ -138,6 +138,11 @@ pub fn import_skills(root: Root, into: str, skills: [(str, str)]) -> Vec<str>
     }
     for (from, path, target) in planned {
         let there = make_way(path, target)?
+        // Another request can have made it just now, and then it is not for this one to remove.
+        if (try std.sys.Fs.create_dir_mode(target, 0o777)) is .Err(error) {
+            unmake_way(there, target)
+            fail (if error.kind == .Exists { corvi_base.conflict("a skill named \"${std.path.file_name(path) ?? path}\" is already in $goal") } else { disk(path, error) })
+        }
         if (try copy_whole(path, from, target, 0)) is .Err(refusal) {
             let _ = try std.sys.Fs.remove_tree(target)
             unmake_way(there, target)
@@ -150,15 +155,17 @@ pub fn import_skills(root: Root, into: str, skills: [(str, str)]) -> Vec<str>
 /// Links in a folder of links can go round.
 const MOST_DEEP: u64 = 16
 
-/// Copies a folder with what its links lead to in their place.
+/// Copies what is in a folder into another, with what its links lead to in their place.
 fn copy_whole(what: str, from: str, to: str, depth: u64) needs { std.sys.Fs } fails { corvi_base.Refusal } {
     if depth > MOST_DEEP { fail corvi_base.wrong("$what has too many folders in each other") }
-    on_disk(what, try std.sys.Fs.create_dir_mode(to, 0o777))?
-    for entry in on_disk(what, try std.sys.Fs.list(from))? {
+    for entry in entries_in(what, from)? {
         let inside = "$what/${entry.name}"
         let real = on_disk(inside, try std.sys.Fs.resolve("$from/${entry.name}"))?
         match on_disk(inside, try corvi_base.stat_of(real))?.kind {
-            .Dir => copy_whole(inside, real, "$to/${entry.name}", depth + 1)?
+            .Dir => {
+                on_disk(inside, try std.sys.Fs.create_dir_mode("$to/${entry.name}", 0o777))?
+                copy_whole(inside, real, "$to/${entry.name}", depth + 1)?
+            }
             .File => { let _ = on_disk(inside, try std.sys.Fs.copy_file_with(real, "$to/${entry.name}", std.sys.CopyOptions { overwrite: .FailIfExists }))? }
             _ => fail corvi_base.wrong("$inside is neither a file nor a folder: it is not copied")
         }

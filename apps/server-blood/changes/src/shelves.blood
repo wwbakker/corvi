@@ -159,13 +159,14 @@ fn shelve_now(change: Change, repository: str, name: str, reason: str, can_be_la
     let called = if name.trim().is_empty() { "$kind ${minute.replace("T", " ")}" } else { name.trim().clone() }
     let id = new_shelf(change, repository, called, at)?
     let folder = "${change.folder}/shelves/$id"
-    let filled = try fill_shelf(place, folder, id, repository, called, reason, at, can_be_large)
-    let is_kept = if filled is .Ok(.Shelved { .. }) { true } else { false }
+    let is_kept = false
+    let filled = try fill_shelf(place, folder, id, repository, called, reason, at, can_be_large, mut is_kept)
     if !is_kept { let _ = try std.sys.Fs.remove_tree(folder) }
     filled?
 }
 
-fn fill_shelf(place: str, folder: str, id: str, repository: str, name: str, reason: str, at: str, can_be_large: bool) -> Shelved
+/// `is_kept` becomes true once the shelf can have the only copy of the work.
+fn fill_shelf(place: str, folder: str, id: str, repository: str, name: str, reason: str, at: str, can_be_large: bool, mut is_kept: bool) -> Shelved
     needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     let patch = "$folder/changes.patch"
     let (base, branch, files, bytes) = match corvi_git.capture(place, patch)? {
@@ -183,9 +184,16 @@ fn fill_shelf(place: str, folder: str, id: str, repository: str, name: str, reas
     // Described before anything is taken out of the checkout, so that a stop between the two loses nothing.
     if (try corvi_base.write_with("$folder/shelf.json", corvi_base.pretty(as_value(shelf)), 0o644)) is .Err(error) { fail corvi_base.broken("could not record the shelf $id: ${corvi_base.io_failure(error)}") }
     match (try corvi_git.discard(place, patch, shelf.files)) {
-        .Ok(_) => .Shelved { shelf }
+        .Ok(_) => {
+            is_kept = true
+            .Shelved { shelf }
+        }
+        // It was refused before anything was taken out.
         .Err(.Conflict { message, .. }) => .Changed { reason: message }
-        .Err(refusal) => fail refusal
+        .Err(refusal) => {
+            is_kept = true
+            fail corvi_base.broken("${refusal.message()} — part of the work can be gone from the checkout, and all of it is in the shelf \"$name\"")
+        }
     }
 }
 

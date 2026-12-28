@@ -91,11 +91,12 @@ pub fn let_go_of(folder: str) -> Vec<str> needs { corvi_settings.Settings, std.s
             _ => continue
         }
         if !is_within(real(folder), real(to)) { continue }
-        if is_within(real(folder), real(extension.source)) { fail corvi_base.wrong("Corvi runs from $folder, and Corvi's ${extension.harness} extension link points into it: switch the app to another checkout first") }
-        if !(std.sys.Fs.exists(extension.source) ?? false) {
+        // Only the installed app changes what the user's harnesses load.
+        if places.variable("CORVI_APP_KIND") != .Some("app") || !(std.sys.Fs.exists(extension.source) ?? false) {
             notes.push("Corvi's ${extension.harness} extension link points into $folder and will dangle once it is removed: run `bun run extension:install:${extension.harness}` from another checkout")
             continue
         }
+        if is_within(real(folder), real(extension.source)) { fail corvi_base.wrong("Corvi runs from $folder, and Corvi's ${extension.harness} extension link points into it: switch the app to another checkout first") }
         if (try link_to(std.path.parent(extension.link) ?? "/", last_part(extension.link), extension.source)) is .Err(error) {
             fail corvi_base.wrong("could not repoint Corvi's ${extension.harness} extension away from $folder: ${corvi_base.io_failure(error)}")
         }

@@ -34,9 +34,43 @@ fn timing_of(cron: str, zone: str) -> Timing needs { std.sys.Fs } fails { corvi_
         }
     }
     if zone.is_empty() { return Timing { cron: parsed, zone: .None } }
-    if zone == "UTC" { return Timing { cron: parsed, zone: .Some(time.TimeZone.utc()) } }
-    let found = try { time.load_system(zone)? } catch { _ => fail corvi_base.wrong("timezone: \"$zone\" is not a time zone, such as Europe/Amsterdam") }
+    if zone.lower() == "utc" { return Timing { cron: parsed, zone: .Some(time.TimeZone.utc()) } }
+    if offset_of(zone) is .Some(seconds) { return Timing { cron: parsed, zone: .Some(time.TimeZone.fixed(seconds, zone)) } }
+    let found = try { time.load_system(spelled(zone))? } catch { _ => fail corvi_base.wrong("timezone: \"$zone\" is not a time zone, such as Europe/Amsterdam") }
     Timing { cron: parsed, zone: .Some(found) }
+}
+
+/// The seconds of `+02:00`, `-0330` or `+2`.
+fn offset_of(zone: str) -> Option<i32> {
+    if !zone.starts_with("+") && !zone.starts_with("-") { return .None }
+    let given = zone[1..zone.len()].clone()
+    let digits = given.replace(":", "")
+    if digits.is_empty() || digits.len() > 4 { return .None }
+    let number = (try std.num.parse_u64(digits)).ok() ?? return .None
+    let (hours, minutes): (u64, u64) = if digits.len() <= 2 { (number, 0) } else { (number / 100, number % 100) }
+    if hours > 23 || minutes > 59 { return .None }
+    let seconds = (hours * 3_600 + minutes * 60).to_i32()
+    .Some(if zone.starts_with("-") { -seconds } else { seconds })
+}
+
+/// The name of a zone as this system writes it: `europe/amsterdam` is the same one.
+fn spelled(zone: str) -> str needs { std.sys.Fs } {
+    let folder = time.DEFAULT_ZONEINFO_DIR
+    let parts: Vec<str> = []
+    for part in zone.split("/") {
+        let found = part.clone()
+        for name in corvi_base.names_in(folder) ?? [] {
+            // The name as it is goes before one that only looks like it.
+            if name == part {
+                found = name.clone()
+                break
+            }
+            if name.lower() == part.lower() { found = name.clone() }
+        }
+        folder = "$folder/$found"
+        parts.push(found)
+    }
+    std.text.join(parts, "/")
 }
 
 /// The first time after `after`, both in nanoseconds since 1970. When the clock goes forward over a time, it is right then;

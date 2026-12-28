@@ -33,6 +33,8 @@ pub struct Outside {
     bell: std.sync.Shared<std.sync.Mutex<Option<corvi_web.Postbox>>>
     orders: std.sync.Shared<std.sync.Channel<Option<u16>>>
     answers: std.sync.Shared<std.sync.Channel<Opened>>
+    /// Held by whoever asks Tailscale something, which can take long.
+    asking: std.sync.Shared<std.sync.Mutex<u64>>
 }
 
 struct Opened { port: Option<u16>, error: str }
@@ -44,21 +46,24 @@ fn Outside.new() -> Outside {
         applied: std.sync.Shared.new_mutex(nothing), status: std.sync.Shared.new_mutex(PortStatus { is_wanted: false, port: .None, error: "" })
         bell: std.sync.Shared.new_mutex(move silent)
         orders: std.sync.Shared.new(std.sync.Channel.unbounded<Option<u16>>()), answers: std.sync.Shared.new(std.sync.Channel.unbounded<Opened>())
+        asking: std.sync.Shared.new_mutex(0)
     }
 }
 
 fn Outside.share(outside: Outside) -> Outside {
     Outside {
         applied: outside.applied.share(), status: outside.status.share(), bell: outside.bell.share(), orders: outside.orders.share(), answers: outside.answers.share()
+        asking: outside.asking.share()
     }
 }
 
 fn release_bell(move bell: Option<corvi_web.Postbox>) { if move bell is .Some(bell) { corvi_web.Postbox.release(move bell) } }
 
 fn Outside.release(move outside: Outside) {
-    let Outside { applied, status, bell, orders, answers } = move outside
+    let Outside { applied, status, bell, orders, answers, asking } = move outside
     std.sync.Shared.release_mutex(move applied)
     std.sync.Shared.release_mutex(move status)
+    std.sync.Shared.release_mutex(move asking)
     std.sync.Shared.release_mutex_with(move bell) { move bell => release_bell(move bell) }
     std.sync.Shared.release_with(move orders) { move all => std.sync.Channel.release(move all) }
     std.sync.Shared.release_with(move answers) { move all => std.sync.Channel.release(move all) }
@@ -88,13 +93,20 @@ fn Outside.open(outside: Outside, port: Option<u16>) -> Opened {
 
 fn Outside.answer(outside: Outside, opened: Opened) { outside.answers.with { all => { let _ = all.send(opened.clone()) } } }
 
+/// Has Tailscale lead to the port as it is now.
+fn Outside.follow_tailscale(outside: Outside) needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    outside.asking.with_mutex { mut _asking =>
+        corvi_tailscale.follow(corvi_settings.Settings.places(), corvi_tailscale.Port { listening: outside.at().port, wanted: corvi_settings.Settings.now().remote_access.port })
+    }
+}
+
 fn Outside.at(outside: Outside) -> PortStatus { outside.status.with_mutex { mut status => status.clone() } }
 
-pub layer Second(outside: Outside): SecondPort needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+pub layer Second(outside: Outside, basket: Basket): SecondPort needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     fn apply(is_again: bool) {
-        outside.applied.with_mutex { mut applied =>
+        let is_new = outside.applied.with_mutex { mut applied =>
             let wanted = corvi_settings.Settings.now().remote_access
-            if !is_again && applied == .Some(wanted) { return }
+            if !is_again && applied == .Some(wanted) { return false }
             applied = .Some(wanted)
             let port: Option<u16> = if wanted.enabled { .Some(wanted.port) } else { .None }
             if port.is_none() || outside.at().port != port {
@@ -102,15 +114,17 @@ pub layer Second(outside: Outside): SecondPort needs { corvi_base.Commands, corv
                 outside.status.with_mutex { mut status => status = PortStatus { is_wanted: wanted.enabled, port, error: error.clone() } }
                 if !error.is_empty() { corvi_base.complain("no other device can use Corvi: $error") }
             }
-            corvi_tailscale.follow(corvi_settings.Settings.places(), corvi_tailscale.Port { listening: outside.at().port, wanted: wanted.port })
+            true
         }
+        // It asks a program that can take long, and whoever applies this has more to do.
+        if is_new { basket.add(.FollowTailscale) }
     }
 
     fn status() -> PortStatus { outside.at() }
 
     fn tailscale(wish: Wish) -> corvi_tailscale.Status fails { corvi_base.Refusal } {
         let places = corvi_settings.Settings.places()
-        let done: Result<corvi_tailscale.Status, corvi_base.Refusal> = outside.applied.with_mutex { mut _applied =>
+        let done: Result<corvi_tailscale.Status, corvi_base.Refusal> = outside.asking.with_mutex { mut _asking =>
             let port = corvi_tailscale.Port { listening: outside.at().port, wanted: corvi_settings.Settings.now().remote_access.port }
             try {
                 match wish {

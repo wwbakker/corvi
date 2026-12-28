@@ -74,9 +74,12 @@ fn count(value: std.json.Value, key: str, least: u64) -> Option<u64> {
     if number < least { .None } else { .Some(number) }
 }
 
+/// The largest whole number that every reader of JSON has exactly. Seconds counted in milliseconds still fit then.
+const LARGEST: u64 = 9_007_199_254_740_991
+
 /// A whole number, also when it is written as `3.0`.
 fn whole(value: std.json.Value) -> Option<u64> {
-    if value.as_u64() is .Some(number) { return .Some(number) }
+    if value.as_u64() is .Some(number) { return if number <= LARGEST { .Some(number) } else { .None } }
     let number = value.as_f64() ?? return .None
     if number >= 0.0 && number <= 9_007_199_254_740_991.0 && number.floor() == number { .Some(number.to_u64()) } else { .None }
 }

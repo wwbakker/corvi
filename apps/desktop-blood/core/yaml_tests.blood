@@ -83,3 +83,14 @@ test "aliases that would make a few lines endless do not read, and a few do" {
     assert yaml_json(text) is .None
     assert json_at(yaml_json("a: &a [1, 2]\nb: [*a, *a]\n") ?? "no", ["b", "1", "0"]) == .Some("1")
 }
+
+test "a file from Windows reads, and keeps its line ends" {
+    let text = "---\r\nlabel: Hello\r\nother: kept\r\n---\r\n\r\nThe text.\r\n"
+    std.test.assert_eq("read", (front_of(text) ?? "no", body_of(text)), ("{\"label\":\"Hello\",\"other\":\"kept\"}", "The text."))
+    std.test.assert_eq("a field", front_put(text, "label", .Some("\"Bye\"")) ?? "no", text.replace("Hello", "Bye"))
+    std.test.assert_eq("the text", body_put(text, "New.\n"), text.replace("The text.", "New."))
+}
+
+test "a text can begin with any letter" {
+    std.test.assert_eq("plain", [ yaml_is_plain(it) for it in ["\u{c9}\u{e9}n", "\u{65e5}\u{672c}", "- a", "@b", "-a"]], [true, true, false, false, true])
+}

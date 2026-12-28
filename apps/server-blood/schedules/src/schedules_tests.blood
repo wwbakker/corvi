@@ -12,6 +12,13 @@ test "a time that the clock skips is right after it, and one that comes twice co
     }
 }
 
+test "a zone is known in any letters, and by its distance" {
+    provide { std.sys.Host } {
+        std.test.assert_eq("spelled", [spelled("europe/amsterdam"), spelled("AMERICA/NEW_YORK")], ["Europe/Amsterdam", "America/New_York"])
+        std.test.assert_eq("distances", [offset_of("+02:00"), offset_of("-0330"), offset_of("+2"), offset_of("+25"), offset_of("CET")], [.Some(7_200), .Some(-12_600), .Some(7_200), .None, .None])
+    }
+}
+
 test "one time stands for all that passed" {
     provide { std.sys.Host } {
         let hourly = timing_of("0 * * * *", "UTC")?

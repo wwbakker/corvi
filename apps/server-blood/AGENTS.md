@@ -40,6 +40,8 @@ of an installed Corvi runs from here but `speech`.
 - `schedules/` (`corvi_schedules`): files in a project's folder that start an agent at set times. `timing.blood` has the
   times, `looking.blood` what is due and `running.blood` a run. A run is claimed with a file first (`Shelf.claim`),
   because two servers can share the folder.
+- `command-line/` (`corvi_command`): the `corvi` command and `corvi mcp`. Each operation is written down once, in the
+  table of its group, and the arguments, the help and the tools for agents are made from that.
 - `calls/` (`corvi_calls`): requests to other computers (`Calls`), and what others answered a moment ago (`Answers`):
   one question of several askers is asked once, and a failure keeps the last good answer.
 - `devices/`: pairing, and who a token belongs to. `tailscale/`: publishing the port for those devices. `server/src/outside.blood`

@@ -8,6 +8,8 @@ pub enum Errand {
     /// Runs the schedules that are due.
     LookAtSchedules
     MakeHarnessesAgain
+    /// Has Tailscale lead to the port for other devices, or not any more.
+    FollowTailscale
     Version { site: corvi_trackers.azure.Site, run: corvi_trackers.azure.Run }
     /// Types into this terminal what waits for the agent in it, when that can hear it now.
     Tell { session: str }
@@ -66,6 +68,7 @@ fn run_errands(shop: Shop) needs { Machine } {
                 .LookAtProjects => corvi_projects.look_at_all()
                 .LookAtSchedules => corvi_schedules.look_at_all(shop.diary)
                 .MakeHarnessesAgain => make_harnesses_again()
+                .FollowTailscale => shop.outside.follow_tailscale()
                 .Version { site, run } => corvi_trackers.azure.find_version(site, run)
                 .Tell { session } => tell_waiting(session)
             }

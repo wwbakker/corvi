@@ -75,6 +75,9 @@ test "a program runs, says how it ended, and gets no input" {
         let late = Commands.run(order(["sh", "-c", "sleep 30 & sleep 30"]))
         assert late.code == 124
         std.test.assert_eq("late", late.err, "sh -c sleep 30 & sleep 30 timed out after 1 seconds")
+        // One that opens a window is only looked at.
+        std.test.assert_eq("failed", Commands.run(Order { words: ["sh", "-c", "exit 4"], may_stay: true }).complaint(), "sh ended with code 4")
+        std.test.assert_eq("stayed", Commands.run(Order { words: ["sleep", "4"], may_stay: true }).code, 0)
         assert Commands.run(order(["sh", "-c", "head -c 300000 /dev/zero | tr '\\000' x"])).out.len() == 300_000
     }
 }

@@ -378,7 +378,8 @@ pub fn set_checkouts(change: Change, wanted: [Checkout], can_force: bool) -> Cho
         let place = change.place_of(one)
         let removed: Result<(), corvi_base.Refusal> = try {
             for note in remove(change, one)? { notes.push(note.clone()) }
-            let _ = drop_branch(change, one)?
+            // One in place stays as it is, with its branches.
+            if one.is_new { let _ = drop_branch(change, one)? }
         }
         if removed is .Err(refusal) {
             let advice = if one.is_new && is_no_checkout(place) {

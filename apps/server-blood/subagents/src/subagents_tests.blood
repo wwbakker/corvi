@@ -46,6 +46,12 @@ test "what is written reads the same" {
     }
 }
 
+test "nothing in a message ends its head" {
+    let it = Message { number: 2, from: "subagent", at: AT, pane: "a\n---\u{e9}", body: "\u{e9}" }
+    std.test.assert_eq("read back", (read_message(it.text(), 2, "subagent") ?? it).pane, "a ---\u{e9}")
+    std.test.assert_eq("by hand", read_message("---\nat: $AT\n---\u{e9}", 1, "user"), .None)
+}
+
 test "a turn is given once, and again only to who missed it" {
     let one = asked("pi")
     std.test.assert_eq("given", one.claim(AT, .None, .None) is .Given { .. }, true)

@@ -157,10 +157,12 @@ fn Lead.ask(lead: Lead, can_start: bool, kind: str, fields: [(str, std.json.Valu
             }
             let answer: Result<std.json.Value, corvi_base.Refusal> = try link.ask(kind, fields)
             let is_over = link.is_over
+            // One that is only slow can still do what it was asked, and would then do it twice.
+            let can_repeat = is_over && !link.is_late && is_kept && !is_again
             if is_over { Link.close(move link) } else { put_back(mut held, move link) }
             match answer {
                 .Ok(value) => return .Some(value)
-                .Err(refusal) => { if !(is_over && is_kept && !is_again) { fail refusal } }
+                .Err(refusal) => { if !can_repeat { fail refusal } }
             }
         }
         .None

@@ -22,6 +22,14 @@ fn on_disk<T>(what: str, move done: Result<T, std.sys.IoError>) -> T fails { cor
     match move done { .Ok(it) => it, .Err(error) => fail disk(what, error) }
 }
 
+/// What is in a folder. A name that is no UTF-8 cannot be shown or asked about, and is never left out in silence: what
+/// was not seen would be lost by a move or a deletion.
+fn entries_in(what: str, path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let all = on_disk(what, try std.sys.Fs.list_lossless(path))?
+    if !all.invalid.is_empty() { fail corvi_base.wrong("$what holds a name that is not UTF-8 (${std.text.from_utf8_lossy(all.invalid[0])}): rename it first") }
+    all.entries.clone()
+}
+
 /// A path that a client sent, with `.` and `..` worked out; `""` for the place itself.
 pub fn relative(path: str) -> str fails { corvi_base.Refusal } {
     if path.starts_with("/") || path.contains("\0") { fail corvi_base.wrong("not a path inside the folder: $path") }

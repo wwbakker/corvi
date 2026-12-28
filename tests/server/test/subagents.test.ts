@@ -195,6 +195,10 @@ test("the relay takes a message once, and its reply answers that message", async
     outcomes: [{ id, status: "ready", reason: "replied", turn: 1, reply: 2 }],
   });
   expect((await result()).body).toMatchObject({ number: 2, body: "Found it." });
+  // Whatever an agent calls its pane, its reply can be read again.
+  const strange = await start("checker", "Odd.");
+  expect((await strange.turn("Done.", { inReplyTo: 1, pane: "a\n---é" })).status).toBeLessThan(500);
+  expect((await strange.show()).id).toBe(strange.id);
   // Nothing new: the ask is held open, then answered with nothing.
   expect(await next(1)).toEqual({ status: "none" });
   expect((await send("Two.")).body).toMatchObject({ number: 3, role: "orchestrator", body: "Two." });

@@ -38,6 +38,8 @@ linear struct Link {
     count: u64 = 0
     /// Nothing more can come of it.
     is_over: bool = false
+    /// It was asked something that it can still do.
+    is_late: bool = false
 }
 
 /// What there was when waiting for a line.
@@ -186,6 +188,7 @@ fn Link.ask(mut link: Link, kind: str, fields: [(str, std.json.Value)]) -> std.j
             .Late => {
                 // The answer can still come, and would be taken for another one.
                 link.is_over = true
+                link.is_late = true
                 fail corvi_base.broken("the terminal host does not answer ($kind)")
             }
             .Over => fail corvi_base.broken("the terminal host is gone")

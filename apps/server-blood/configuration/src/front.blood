@@ -3,7 +3,7 @@ namespace corvi_configuration
 
 /// The fields over a text; none when there is no such block, or when it does not read.
 pub fn fields_of(text: str) -> Option<std.json.Value> {
-    if !text.starts_with("---\n") { return .None }
+    if !text.starts_with("---\n") && !text.starts_with("---\r\n") { return .None }
     let json = corvi_core.front_of(text) ?? return .None
     if (try std.json.decode<std.json.Value>(json)) is .Ok(value) { .Some(value) } else { .None }
 }

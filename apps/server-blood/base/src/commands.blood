@@ -12,6 +12,9 @@ pub struct Order {
     env: Vec<(str, str)> = []
     /// How long it may take: `.None` for what is usual, 0 for as long as it wants.
     seconds: Option<u64> = .None
+    /// Whether it may go on after this: a program that opens a window for the user. It is only looked at for a moment, to
+    /// see whether it fails, and what it says is not kept.
+    may_stay: bool = false
 }
 
 /// How a program ended. One that could not be started ended with 127, as a shell says, and one that took too long
@@ -113,6 +116,7 @@ fn run_now(order: Order, environment: Vec<(str, str)>, usual: u64) -> Ran needs 
     command.env = .Some(env.map { it => "${it.0}=${it.1}" })
     let seconds = order.seconds ?? usual
     command.timeout_ns = seconds * 1_000_000_000
+    if order.may_stay { return leave_running(order.words[0], command) }
     let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true, detached: true }
     let ended = try {
         let child = std.sys.spawn_io(command, options)?
@@ -125,6 +129,34 @@ fn run_now(order: Order, environment: Vec<(str, str)>, usual: u64) -> Ran needs 
             Ran { code: 127, out: "", err: "could not run ${order.words[0]}: ${error.kind.message()}" }
         }
     }
+}
+
+/// How long a program that may stay is looked at, to see whether it fails.
+const LOOK_AT_NS: u64 = 3_000_000_000
+
+fn leave_running(name: str, command: std.sys.Command) -> Ran needs { std.sys.Process } {
+    let order = command.clone()
+    order.timeout_ns = 0
+    // It outlives this, so nothing of it is read.
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    let ended = try {
+        let child = std.sys.spawn_io(order, options)?
+        if (try child.wait_within(LOOK_AT_NS)) is .Ok(.Some(exit)) {
+            let _ = try std.sys.IoChild.close_exit(move child)
+            let code = code_of(exit)
+            Ran { code, out: "", err: if code == 0 { "" } else { "$name ended with code $code" } }
+        } else {
+            match move std.sys.IoChild.detach(move child) {
+                .Ok(_) => {}
+                .Err(kept) => {
+                    let std.sys.IoDetachError { child, .. } = move kept
+                    std.sys.IoChild.abort(move child)
+                }
+            }
+            Ran { code: 0, out: "", err: "" }
+        }
+    }
+    match ended { .Ok(ran) => ran, .Err(error) => Ran { code: 127, out: "", err: "could not run $name: ${error.kind.message()}" } }
 }
 
 fn code_of(exit: std.sys.Exit) -> u64 {

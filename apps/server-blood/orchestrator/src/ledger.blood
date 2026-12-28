@@ -76,7 +76,7 @@ pub layer InLedger(ledger: Ledger): Memories needs { std.sys.Clock } {
     fn give(pane: str) {
         let now = corvi_web.now_ms()
         ledger.pages.with_mutex { mut pages =>
-            pages.given.retain({ it => it.pane != pane && now - it.at < TAKES_UP_MS })
+            pages.given.retain({ it => it.pane != pane && std.u64.saturating_sub(now, it.at) < TAKES_UP_MS })
             pages.given.push(Given { pane: pane.clone(), at: now })
         }
     }
@@ -85,6 +85,6 @@ pub layer InLedger(ledger: Ledger): Memories needs { std.sys.Clock } {
 
     fn takes_up(pane: str) -> bool {
         let now = corvi_web.now_ms()
-        ledger.pages.with_mutex { mut pages => pages.given.any({ it => it.pane == pane && now - it.at < TAKES_UP_MS }) }
+        ledger.pages.with_mutex { mut pages => pages.given.any({ it => it.pane == pane && std.u64.saturating_sub(now, it.at) < TAKES_UP_MS }) }
     }
 }

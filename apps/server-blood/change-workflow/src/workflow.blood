@@ -92,12 +92,13 @@ fn existing(text: str) -> corvi_core.Flow fails { corvi_base.Refusal } {
 fn phase_of(flow: corvi_core.Flow) -> str { if step_at(flow, flow.current) is .Some(step) { if flow.active && flow.status == "running" { return step.phase.clone() } }; "" }
 
 /// Writes down that work on a step began, or that the workflow waits before one.
-fn record_move(change: corvi_changes.Change, before: corvi_core.Flow, after: corvi_core.Flow) needs { corvi_event_log.EventLog } {
+fn record_move(change: corvi_changes.Change, before: corvi_core.Flow, after: corvi_core.Flow) needs { corvi_event_log.EventLog, corvi_settings.Settings } {
     let is_halt = has_halted(before, after)
     if !is_halt && !has_arrived(before, after) { return }
     let name = after.name_of(after.current)
     corvi_event_log.EventLog.record(corvi_event_log.Happening {
-        kind: if is_halt { "workflow.halted" } else { "workflow.step" }, change: change.id.clone(), title: if is_halt { "The workflow halted before \"$name\"" } else { "The workflow is at \"$name\"" }
+        kind: if is_halt { "workflow.halted" } else { "workflow.step" }, change: change.id.clone(), workspace: corvi_settings.Settings.now().workspace(change.workspace).id
+        title: if is_halt { "The workflow halted before \"$name\"" } else { "The workflow is at \"$name\"" }
     })
 }
 

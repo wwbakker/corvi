@@ -85,6 +85,11 @@ fn goes_to_clone(key: str) -> bool {
 pub fn add_clone(source: str, folder: str, wanted: Wanted) -> bool needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     let from = must_be_repository(source)?
     if repository_at(folder).is_some() { return false }
+    // Refused before anything is made: what is in the folder is the user's.
+    if !(corvi_base.names_in(folder) ?? []).is_empty() { fail corvi_base.wrong("$folder is not empty") }
+    if remotes(from.top).contains(SOURCE_REMOTE) {
+        fail corvi_base.wrong("the repository has a remote named $SOURCE_REMOTE, which a clone needs for the repository itself: rename that remote, or use a worktree")
+    }
     // Decided before anything is made, so that a branch that is nowhere leaves nothing behind.
     let chosen = if wanted.can_create { Chosen { branch: wanted.branch.clone() } } else { choose(source, wanted.branch)? }
     let is_local = has_branch(source, chosen.branch)?
@@ -95,21 +100,15 @@ pub fn add_clone(source: str, folder: str, wanted: Wanted) -> bool needs { corvi
     }
     if done is .Err(refusal) {
         // It has only what the source has. One that is half made would stand in the way of the next try.
-        if !refusal.message().ends_with(NOT_EMPTY) { let _ = try std.sys.Fs.remove_tree(folder) }
+        let _ = try std.sys.Fs.remove_tree(folder)
         fail refusal
     }
     true
 }
 
-const NOT_EMPTY: str = "is not empty"
-
 /// Clones without checking anything out, and answers what the source is called in it.
 fn clone(source: Repository, folder: str) -> str needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     let names = remotes(source.top)
-    if names.contains(SOURCE_REMOTE) {
-        fail corvi_base.wrong("the repository has a remote named $SOURCE_REMOTE, which a clone needs for the repository itself: rename that remote, or use a worktree")
-    }
-    if !(corvi_base.names_in(folder) ?? []).is_empty() { fail corvi_base.wrong("$folder $NOT_EMPTY") }
     // Work is measured against `origin`, and pushed to it. That is the source when it has no remote.
     let called = if names.is_empty() { "origin" } else { SOURCE_REMOTE }
     let _ = must(source.top, ["clone", "--quiet", "--local", "--no-checkout", "--origin", called.clone(), source.top.clone(), folder.clone()])?

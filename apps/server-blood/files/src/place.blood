@@ -143,7 +143,7 @@ fn Trip.take(trip: Trip, path: str, mut load: Load) needs { std.sys.Fs } fails {
         .Dir => {
             let _ = trip.place.name_for(shown, at)?
             load.folders.push(path.clone())
-            for entry in on_disk(shown, try std.sys.Fs.list(at))? {
+            for entry in entries_in(shown, at)? {
                 if entry.name == ".git" { fail corvi_base.wrong("$shown is a repository of its own: it is not ${trip.verb}") }
                 trip.take(if path.is_empty() { entry.name.clone() } else { "$path/${entry.name}" }, mut load)?
             }
@@ -153,14 +153,22 @@ fn Trip.take(trip: Trip, path: str, mut load: Load) needs { std.sys.Fs } fails {
     }
 }
 
-/// Puts the load at its goal. The first of it is refused when something is there.
-fn Trip.unload(trip: Trip, load: Load, target: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
-    for folder in load.folders { on_disk(joined(trip.to, folder), try std.sys.Fs.create_dir_mode(joined(target, folder), 0o777))? }
+/// Puts the load at its goal. The first of it is refused when something is there, which another request can have made
+/// just now: `is_ours` says whether what is there is of this trip, and may be removed when the rest fails.
+fn Trip.unload(trip: Trip, load: Load, target: str, mut is_ours: bool) needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    for folder in load.folders {
+        on_disk(joined(trip.to, folder), try std.sys.Fs.create_dir_mode(joined(target, folder), 0o777))?
+        is_ours = true
+    }
     for file in load.files {
         let options = std.sys.CopyOptions { overwrite: .FailIfExists }
         let _ = on_disk(joined(trip.to, file), try std.sys.Fs.copy_file_with(joined(trip.source.path, file), joined(target, file), options))?
+        is_ours = true
     }
-    for (link, to) in load.links { on_disk(joined(trip.to, link), try std.sys.Fs.symlink(to, joined(target, link)))? }
+    for (link, to) in load.links {
+        on_disk(joined(trip.to, link), try std.sys.Fs.symlink(to, joined(target, link)))?
+        is_ours = true
+    }
 }
 
 /// Refuses when a link that was fine before leads elsewhere from its new place.
@@ -178,16 +186,15 @@ pub fn copy(root: Root, from: str, to: str, to_root: Option<Root>) -> Placed
     let target = trip.target()?
     let load = trip.load()?
     let there = make_way(trip.to, target.path)?
+    let is_ours = false
     let done: Result<(), corvi_base.Refusal> = try {
-        trip.unload(load, target.path)?
+        trip.unload(load, target.path, mut is_ours)?
         let links: Vec<str> = []
         for (link, _) in load.links { links.push(link.clone()) }
-        if (try trip.links_must_fit(links, target.path)) is .Err(refusal) {
-            let _ = try std.sys.Fs.remove_tree(target.path)
-            fail refusal
-        }
+        trip.links_must_fit(links, target.path)?
     }
     if done is .Err(refusal) {
+        if is_ours { let _ = try std.sys.Fs.remove_tree(target.path) }
         unmake_way(there, target.path)
         fail refusal
     }
