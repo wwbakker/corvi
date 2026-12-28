@@ -28,6 +28,18 @@ test("a new project is a folder with PROJECT.md and a first commit", async () =>
   expect((await api.get("/api/projects")).body.projects[0]).toEqual(project);
 });
 
+test("what was edited in its folder is counted until the history has it", async () => {
+  const { path } = (await api.post("/api/projects", { title: "Edited" })).body;
+  const history = async (): Promise<object> => (await api.get("/api/projects/edited")).body.history;
+  expect(await history()).toMatchObject({ uncommitted: 0 });
+  await Bun.write(join(path, "notes.md"), "One.\n");
+  await Bun.write(join(path, "research", "one.md"), "Two.\n");
+  expect(await history()).toMatchObject({ uncommitted: 2, latest: { subject: "Create Edited" } });
+  await git(path, "add", "--all");
+  await git(path, "commit", "--quiet", "-m", "By hand");
+  expect(await history()).toMatchObject({ uncommitted: 0, latest: { subject: "By hand" } });
+});
+
 test("a taken name, a title that names no folder and a relative repository are refused", async () => {
   expect((await api.post("/api/projects", { title: "web shop" })).status).toBe(409);
   for (const body of [{ title: " " }, { title: "!!!" }, { title: "Other", repositories: ["here"] }, {}])

@@ -10,15 +10,20 @@ import type { EventStream, ServerEvent } from "../src/events.ts";
 import { bearer, pairDevice, reservePort, secondServer, upgradeStatus } from "../src/machines.ts";
 import { openSocket } from "../src/sockets.ts";
 import { suite } from "../src/suite.ts";
+import { shellEnv, view, windowsOf } from "../src/terminals.ts";
 
 const PATIENCE = 2500;
 
-const there = secondServer("suite-remote-there", {
-  workspaces: [
-    { id: "work", name: "Work" },
-    { id: "side", name: "Side" },
-  ],
-});
+const there = secondServer(
+  "suite-remote-there",
+  {
+    workspaces: [
+      { id: "work", name: "Work" },
+      { id: "side", name: "Side" },
+    ],
+  },
+  shellEnv,
+);
 // How long this server waits for another one: short, for the ones here that never answer.
 const env = {
   CORVI_GATEWAY_READ_HEADERS_MS: `${PATIENCE}`,
@@ -223,6 +228,40 @@ test("a socket goes through whole: the first word, bytes and text both ways, and
   expect(JSON.parse(socket.received.at(-1) as string)).toEqual({ text: "70005", done: true });
   expect(await upgradeStatus(corvi.server().url, path, { Origin: "https://example.com" })).toBe(403);
   expect(await upgradeStatus(corvi.server().url, "/remote/nobody/api/voice/socket")).toBe(404);
+});
+
+test("a terminal there is watched and typed in through this server", async () => {
+  await windowsOf(there.api, "changes/FAR-1").open();
+  const path = "/remote/far/api/changes/FAR-1/terminal/socket";
+  // Its size goes along in the query.
+  const socket = await openSocket(corvi.server().url, `${path}?cols=91&rows=17`);
+  await socket.until("the first frame", ({ received }) => received.length > 0);
+  expect(JSON.parse(socket.received[0] as string)).toMatchObject({ type: "snapshot" });
+  const bytes = new TextEncoder();
+  const says = (keys: string, answer: string): Promise<void> => {
+    socket.send(bytes.encode(`${keys}\r`));
+    return socket.until(answer, ({ text }) => text().includes(answer));
+  };
+  await says("echo size $(stty size)", "size 17 91");
+  // Keys are bytes, also those that are no text by themselves.
+  const [first, ...rest] = bytes.encode("é");
+  socket.send(bytes.encode("printf '<%s>\\n' "));
+  socket.send(new Uint8Array([first!]));
+  socket.send(new Uint8Array(rest));
+  await says("", "<é>");
+  expect(socket.received.slice(1).some((data) => typeof data !== "string")).toBe(true);
+  // A frame of text is a word to the server, not something typed.
+  socket.send(JSON.stringify({ type: "resize", cols: 102, rows: 31 }));
+  await says("echo now $(stty size)", "now 31 102");
+  expect(socket.text()).not.toContain("resize");
+
+  // Someone else opens it there: this one is told, in words.
+  const other = await view(there.server().url, "changes/FAR-1");
+  await socket.until("the word", ({ text }) => text().includes('"type":"detached"'));
+  other.close();
+  // A socket the far server refuses is told as its failure, whatever its reason.
+  const nothing = "/remote/far/api/changes/NOTHING/terminal/socket";
+  expect(await upgradeStatus(corvi.server().url, nothing)).toBe(502);
 });
 
 test("only a remote workspace is reached that way", async () => {

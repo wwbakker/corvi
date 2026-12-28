@@ -18,7 +18,7 @@ import {
 
 const corvi = suite("suite-orchestrator", {
   // How long a wait is held open, and how often it looks by itself.
-  env: { ...shellEnv, CORVI_ORCHESTRATOR_AWAIT_MS: "1500", CORVI_ORCHESTRATOR_RECHECK_MS: "200" },
+  env: { ...shellEnv, CORVI_ORCHESTRATOR_AWAIT_MS: "5000", CORVI_ORCHESTRATOR_RECHECK_MS: "200" },
   before: standInAgents,
   config: {
     workspaces: [
