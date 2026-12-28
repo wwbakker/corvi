@@ -269,9 +269,14 @@ const main = async (args: readonly string[]): Promise<void> => {
         : installedIn(home, outside);
     pointer = await Pointer.on(join(directory, "wayland-1"));
     app = spawn(program, words, { env: inside, stdio: ["ignore", "inherit", "inherit"] });
+    const opening = app;
     await until(
       "the window",
-      () => run("swaymsg", ["-t", "get_tree"], inside).includes('"name": "Corvi"'),
+      () => {
+        if (opening.exitCode !== null || opening.signalCode !== null)
+          throw new Error("the window ended before it was shown");
+        return run("swaymsg", ["-t", "get_tree"], inside).includes('"name": "Corvi"');
+      },
       120_000,
     );
     // What it shows first is read from the server.
