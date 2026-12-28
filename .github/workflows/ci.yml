@@ -114,6 +114,9 @@ jobs:
           echo "files=$(wc -l < "$RUNNER_TEMP/selected.txt")" >> "$GITHUB_OUTPUT"
       - if: steps.select.outputs.files != '0'
         run: bun run electron:install
+      # What the server in Blood links with (apps/server-blood).
+      - if: steps.select.outputs.files != '0'
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends libcurl4-openssl-dev
       # The terminal host, and the compiler that makes it. The runner has Clang.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.select.outputs.files != '0'
@@ -121,7 +124,7 @@ jobs:
           path: |
             ~/.cache/corvi/blood
             ~/.cache/blood
-          key: host-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*') }}
+          key: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}
       - if: steps.select.outputs.files != '0'
         env:
           RECORD: ${{ github.event_name == 'push' && format('--record-timings={0}/timings.json', runner.temp) || '' }}
@@ -164,14 +167,14 @@ jobs:
           path: |
             ~/.cache/corvi/blood
             ~/.cache/blood
-          key: window-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/desktop-blood/package.lock') }}
+          key: window-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}
       # The server of the tests has a terminal.
       - run: bun run build:host
       - run: bun apps/desktop-blood/src/build.ts --test
 
   voice:
     # The program that turns speech into text, which nothing else here builds: set up as the manual says,
-    # on both systems it is for. The model is an empty file, because only the build is of interest.
+    # on both systems it is for, and given a recording to hear with whisper.cpp's smallest model.
     # whisper.cpp is compiled with it, which takes minutes, so a pull request that leaves it alone skips it.
     name: voice (${{ matrix.os }})
     strategy:
@@ -190,7 +193,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ -n "$BASE" ] && git diff --quiet "$BASE...HEAD" -- \
-            apps/server/whisper-stream apps/server/src/voice/server/places.ts \
+            apps/server-blood/speech apps/server-blood/src apps/server/src/voice/server/places.ts packages/blood/src \
             scripts/voice-setup.ts .github/workflows/ci.yml; then
             echo "yes=false" >> "$GITHUB_OUTPUT"
           else
@@ -204,18 +207,17 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.cargo/registry
-            apps/server/whisper-stream/target
-          key: voice-${{ runner.os }}-${{ hashFiles('apps/server/whisper-stream/Cargo.lock') }}
+            ~/.cache/corvi/blood
+            ~/.cache/blood
+            ~/voice-model.bin
+          key: voice-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'apps/package.lock') }}
       - if: steps.changed.outputs.yes == 'true'
         run: |
           bun install --frozen-lockfile
-          touch "$RUNNER_TEMP/none.bin"
-          bun run voice:setup --model "$RUNNER_TEMP/none.bin"
-      # Its tests are about text alone, the same on both.
-      - if: steps.changed.outputs.yes == 'true' && runner.os == 'Linux'
-        run: cargo test --release --locked
-        working-directory: apps/server/whisper-stream
+          [ -s ~/voice-model.bin ] || curl -fsSL --retry 3 -o ~/voice-model.bin \
+            https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin
+          bun run voice:setup --model ~/voice-model.bin
+          bun apps/server-blood/src/speech-check.ts ~/voice-model.bin
 
   test-macos:
     # The terminal host is another program on macOS (another poller, and another way to learn that a child
@@ -223,6 +225,7 @@ jobs:
     # (tests/integration/app/node-runtime.test.ts). It runs on every change: the last boots the whole
     # server, so almost any change selects it. It records no timings: the shards balance by Linux's.
     # The window in Blood is another program here too (apps/desktop-blood: AppKit and Metal), so its tests run on both.
+    # So are the trials of the server in Blood (apps/server-blood), which use this system's libcurl and poller.
     # With it run fileApiCase.test.ts, renames by case alone, on a case-insensitive file system; and the
     # Claude plugin's process lookups, which read `/proc` on Linux and ask `ps` here.
     runs-on: macos-latest
@@ -247,7 +250,7 @@ jobs:
           path: |
             ~/.cache/corvi/blood
             ~/.cache/blood
-          key: host-window-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/desktop-blood/package.lock') }}
+          key: host-window-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}
       - run: >-
           bun scripts/test-run.ts unit
           packages/blood/test/blood.test.ts
@@ -259,6 +262,7 @@ jobs:
           integrations/claude/test/processes.test.ts
           integrations/claude/test/children.test.ts
           apps/desktop-blood/test/window.test.ts
+          apps/server-blood/test/trials.test.ts
 
   e2e-plan:
     # The timings both e2e shards split by, read once: CI's newest merged copy from the cache (a

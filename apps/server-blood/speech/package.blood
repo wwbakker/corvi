@@ -1,0 +1,23 @@
+/// `whisper-stream`: speech on stdin to text on stdout, while it is spoken. whisper.cpp does the work, built as static
+/// libraries in `whisper/` first (`bun run voice:setup`), so this is a program of its own that the rest does without.
+Package {
+    name: "corvi_speech"
+    src: "src"
+    entry: "corvi_speech.stream.main"
+    caps: [.Env, .Scheduler, .Stdio]
+    test_caps: [.Scheduler]
+    ffi: Ffi {
+        symbols: ["corvi_speech_*"]
+        common: Link {
+            c_sources: ["src/whisper.c"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra"]
+            include_dirs: ["whisper/include"]
+            lib_dirs: ["whisper/lib"]
+        }
+        linux: Link { libs: ["whisper", "ggml", "ggml-cpu", "ggml-base", "stdc++", "m"], ld_flags: ["-pthread"] }
+        macos: Link {
+            libs: ["whisper", "ggml", "ggml-cpu", "ggml-metal", "ggml-blas", "ggml-base", "c++"]
+            frameworks: ["Accelerate", "Foundation", "Metal", "MetalKit"]
+        }
+    }
+}

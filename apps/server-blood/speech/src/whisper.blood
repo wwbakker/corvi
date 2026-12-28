@@ -1,0 +1,38 @@
+namespace corvi_speech
+
+extern service Whisper {
+    fn load(@ptr path: [u8]) -> u64 = "corvi_speech_load";
+    fn hear(model: u64, sound: [f32], threads: i32) -> i32 = "corvi_speech_hear";
+    fn text(model: u64, part: i32, mut into: [u8]) -> i64 = "corvi_speech_text";
+    fn free(model: u64) = "corvi_speech_free";
+}
+
+pub linear struct Model { priv raw: u64 }
+
+pub fn Model.load(path: str) -> Option<Model> needs { Whisper } {
+    let raw = Whisper.load(std.bytes.of_str("$path\0"))
+    if raw == 0 { .None } else { .Some(Model { raw }) }
+}
+
+pub fn Model.close(move m: Model) needs { Whisper } {
+    let Model { raw } = move m
+    Whisper.free(raw)
+}
+
+/// Everything whisper makes of the sound, what is no speech included.
+pub fn Model.hear(m: Model, sound: [f32], threads: u64) -> Option<str> needs { Whisper } {
+    let parts = Whisper.hear(m.raw, sound, std.num.min(threads, 8).to_i32())
+    if parts < 0 { return .None }
+    let out: Vec<str> = []
+    for part in 0..parts {
+        let into: Vec<u8> = Vec.filled(4_096, 0u8)
+        let length = Whisper.text(m.raw, part, mut into).to_u64()
+        if length > into.len() {
+            into = Vec.filled(length, 0u8)
+            let _ = Whisper.text(m.raw, part, mut into)
+        }
+        // A letter can be cut in two where one part ends and the next begins.
+        out.push(std.text.from_utf8_lossy(into.view_of()[0..length]))
+    }
+    .Some(std.text.join(out, " "))
+}

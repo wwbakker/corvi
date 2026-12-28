@@ -8,6 +8,7 @@
         "@corvi/agents": "workspace:*",
         "@corvi/antigravity-harness": "workspace:*",
         "@corvi/azure-devops": "workspace:*",
+        "@corvi/blood": "workspace:*",
         "@corvi/change-workflow": "workspace:*",
         "@corvi/changes": "workspace:*",
         "@corvi/client": "workspace:*",
@@ -21,6 +22,7 @@
         "@corvi/principles": "workspace:*",
         "@corvi/repositories": "workspace:*",
         "@corvi/scripts-and-prompts": "workspace:*",
+        "@corvi/server-blood": "workspace:*",
         "@corvi/shell": "workspace:*",
         "@corvi/terminal-host": "workspace:*",
         "@corvi/terminals": "workspace:*",
@@ -124,6 +126,16 @@
         "@corvi/terminals": "workspace:*",
         "effect": "catalog:",
         "ws": "^8.23.4",
+      },
+      "devDependencies": {
+        "@corvi/test-support": "workspace:*",
+      },
+    },
+    "apps/server-blood": {
+      "name": "@corvi/server-blood",
+      "version": "0.0.0",
+      "dependencies": {
+        "@corvi/blood": "workspace:*",
       },
       "devDependencies": {
         "@corvi/test-support": "workspace:*",
@@ -662,6 +674,8 @@
     "@corvi/scripts-and-prompts": ["@corvi/scripts-and-prompts@workspace:packages/scripts-and-prompts"],
 
     "@corvi/server": ["@corvi/server@workspace:apps/server"],
+
+    "@corvi/server-blood": ["@corvi/server-blood@workspace:apps/server-blood"],
 
     "@corvi/shell": ["@corvi/shell@workspace:packages/shell"],
 

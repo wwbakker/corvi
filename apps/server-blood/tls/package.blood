@@ -1,0 +1,13 @@
+/// TLS connections to other computers, by the libcurl of the system: it has been looked at by many, trusts what the system
+/// trusts, and is updated with it. Blood's own TLS is young and unaudited. Only the connection is libcurl's; what goes
+/// over it is Blood's own HTTP and WebSocket.
+Package {
+    name: "corvi_tls"
+    src: "src"
+    caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }]
+    ffi: Ffi {
+        symbols: ["corvi_tls_*"]
+        common: Link { c_sources: ["src/tls.c"], c_flags: ["-std=c11", "-Wall", "-Wextra"], libs: ["curl"], ld_flags: ["-pthread"] }
+    }
+}

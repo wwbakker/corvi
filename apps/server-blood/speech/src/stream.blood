@@ -1,0 +1,72 @@
+namespace corvi_speech.stream
+
+/// One line of the answer.
+@derive(std.Json)
+struct Line { done: bool, text: str }
+
+layer Whispered(model: corvi_speech.Model, threads: u64): corvi_speech.Ear needs { corvi_speech.Whisper } {
+    fn hear(sound: [f32]) -> Option<str> { model.hear(sound, threads) }
+}
+
+/// `whisper-stream MODEL` reads 16 kHz mono sound in signed 16-bit little-endian samples, and prints a JSON line whenever
+/// it has heard more: `{"done":false,"text":"…"}`, with everything said so far. When stdin ends it goes over the whole
+/// recording once more, and prints that as its last line: `{"done":true,"text":"…"}`.
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, corvi_speech.Whisper } {
+        let args = std.os.args()
+        if args.len() != 1 {
+            std.sys.Stdio.eprintln("usage: whisper-stream <model>")
+            return 1
+        }
+        let Some(model) = move corvi_speech.Model.load(args[0]) else {
+            std.sys.Stdio.eprintln("the speech model could not be loaded: ${args[0]}")
+            return 1
+        }
+        defer corvi_speech.Model.close(move model)
+        let is_done: bool = provide { Whispered(model, std.os.cpu_count()) } { listen() }
+        if !is_done {
+            std.sys.Stdio.eprintln("the speech could not be turned into text")
+            return 1
+        }
+        0
+    }
+}
+
+/// False when whisper failed. Stdin is read on a thread of its own, so that the sender never waits.
+fn listen() -> bool needs { corvi_speech.Ear, std.sys.Stdio, std.tasks.Tasks } {
+    let sound = std.sync.Channel.unbounded<Vec<u8>>()
+    defer std.sync.Channel.release(move sound)
+    scope {
+        let reader = fork {
+            loop {
+                let bytes = std.bytes.Bytes.new()
+                if ((try std.sys.Stdio.read_in(mut bytes)).ok() ?? 0) == 0 { break }
+                if (sound.send(std.bytes.Bytes.into_vec(move bytes))) is .Err(_) { break }
+            }
+            sound.close()
+        }
+        let is_done = follow(sound)
+        sound.close()
+        reader.join_ok()
+        is_done
+    }
+}
+
+fn follow(sound: std.sync.Channel<Vec<u8>>) -> bool needs { corvi_speech.Ear, std.sys.Stdio } {
+    let dictation = corvi_speech.Dictation {}
+    loop {
+        let Ok(bytes) = try sound.recv() else { break }
+        dictation.take(bytes)
+        // What came while it was busy is heard at once.
+        while sound.try_recv() is .Ok(more) { dictation.take(more) }
+        if !dictation.has_step() { continue }
+        say(dictation.look() ?? return false, false)
+    }
+    say(dictation.finish() ?? return false, true)
+    true
+}
+
+/// Nobody reading any more is the end of it, which the closed stdin says too.
+fn say(text: str, done: bool) needs { std.sys.Stdio } {
+    let _ = try std.sys.Stdio.write_out("${std.json.encode(Line { done, text: text.clone() })}\n")
+}

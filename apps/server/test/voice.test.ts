@@ -17,7 +17,7 @@ import { closeVoice, type VoiceSocket, voiceSockets } from "../src/voice/server/
 import { testTempDir, waitFor } from "./helpers.ts";
 
 /** Speech to text over its socket. The program is a stand-in that says how much sound it got: what
- * the real one hears is its own tests' (`apps/server/whisper-stream`). */
+ * the real one hears is its own tests' (`apps/server-blood/speech`). */
 let server: Serving;
 const dataBefore = process.env.XDG_DATA_HOME;
 

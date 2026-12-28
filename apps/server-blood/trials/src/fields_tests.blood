@@ -1,0 +1,23 @@
+namespace corvi_trials.fields
+
+test "a value deep in YAML is set where it is written" {
+    let text = "# the shipped feature: plan\nlabel: plan\nsteps:\n  - { id: plan, step: plan } # plan\n  - id: review\n    step: 'it''s' # block\n  - id: \"a \\\"b\\\"\"\n    step: 3\n"
+    std.test.assert_eq("in braces", set(text, ["steps", "0", "step"], "steps/plan") ?? "no", text.replace("step: plan }", "step: steps/plan }"))
+    std.test.assert_eq("in quotes", set(text, ["steps", "1", "step"], "strict") ?? "no", text.replace("'it''s'", "\"strict\""))
+    std.test.assert_eq("in quotes with others in it", set(text, ["steps", "2", "id"], "a b") ?? "no", text.replace("\"a \\\"b\\\"\"", "\"a b\""))
+    std.test.assert_eq("a number", set(text, ["steps", "2", "step"], "four") ?? "no", text.replace("step: 3", "step: four"))
+    std.test.assert_eq("what reads as something else", set(text, ["label"], "true") ?? "no", text.replace("label: plan", "label: \"true\""))
+    std.test.assert_eq("what would end the value", set(text, ["steps", "0", "step"], "a, b: c") ?? "no", text.replace("step: plan }", "step: \"a, b: c\" }"))
+    std.test.assert_eq("the same", set(text, ["label"], "plan") ?? "no", text)
+}
+
+test "a value deep in YAML that is not there, or no value, changes nothing" {
+    assert set("a: [unclosed", ["a"], "x") is .None
+    let text = "steps:\n  - id: a\nboth: &x one\nagain: *x\nlong: >\n  two\n  lines\n"
+    assert set(text, ["steps"], "x") is .None
+    assert set(text, ["steps", "4", "id"], "x") is .None
+    assert set(text, ["steps", "0", "id", "b"], "x") is .None
+    // Another value would change with it, or it is over more lines.
+    assert set(text, ["both"], "x") is .None
+    assert set(text, ["long"], "x") is .None
+}

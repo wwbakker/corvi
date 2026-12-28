@@ -39,7 +39,8 @@ export default defineConfig({
     "shots/**",
     "apps/web/dist/**",
     "apps/android/out/**",
-    "apps/server/whisper-stream/target/**",
+    "apps/server-blood/out/**",
+    "apps/server-blood/speech/whisper/**",
   ],
   // Code that is wrong or useless. The rules below are the recommended ones oxlint files elsewhere.
   categories: { correctness: "error" },

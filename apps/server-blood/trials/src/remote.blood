@@ -1,0 +1,139 @@
+namespace corvi_trials.remote
+
+const TIMEOUT_MS: u64 = 5_000
+const USAGE: str = "usage: remote get|events|socket HOST PORT PATH CA"
+
+/// Why a trial ended early.
+struct Stopped { why: str }
+
+/// `remote get|events|socket HOST PORT PATH CA`: talks to a server over TLS and prints what it hears. `CA` is a file of
+/// certificates to trust, or `system` for those of the system.
+///
+/// - `get` prints the status and the body.
+/// - `events` prints each server-sent event when it comes, until the server ends the stream.
+/// - `socket` sends each line of what it is given on stdin over a WebSocket, waits for one answer to each, and closes.
+pub fn main() -> u8 {
+    let issue = corvi_tls.Issue.new()
+    provide { std.sys.Host, corvi_tls.Curl, corvi_tls.Live(issue) } {
+        std.sys.Process.ignore_sigpipe()
+        let args = std.os.args()
+        if args.len() != 5 {
+            std.sys.Stdio.eprintln(USAGE)
+            return 2
+        }
+        try { talk(args, issue)? } catch {
+            Stopped { why } => {
+                std.sys.Stdio.eprintln(why)
+                return 1
+            }
+        }
+        0
+    }
+}
+
+fn talk(args: Vec<str>, issue: corvi_tls.Issue)
+    needs { corvi_tls.Curl, http.Tls, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio }
+    fails { Stopped }
+{
+    let (kind, host, path) = (args[0].clone(), args[1].clone(), args[3].clone())
+    let port = (try std.num.parse_u64(args[2])).ok() ?? 0
+    if port == 0 || port > 65_535 { fail Stopped { why: "not a port: ${args[2]}" } }
+    let trusted = if args[4] == "system" { "" } else { args[4].clone() }
+    let connection = match move (try corvi_tls.Connection.open(host, port.to_u16(), trusted, TIMEOUT_MS)) {
+        .Ok(connection) => move connection
+        .Err(error) => fail Stopped { why: "$error" }
+    }
+    if kind == "socket" { return socket(move connection, host, path)? }
+    let request = http.ClientRequest.get("https://$host:$port$path").with_timeout(http.ClientTimeout.streaming())
+    if (try read(corvi_tls.Connection.into_stream(move connection, issue), request, kind == "events")) is .Err(error) {
+        fail Stopped { why: "$error" }
+    }
+}
+
+fn read(move from_: http.TlsStream, request: http.ClientRequest, are_events: bool)
+    needs { http.Tls, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Stdio } fails { http.ClientError }
+{
+    let stream = http.HttpStream.open_tls(move from_, request, http.StreamConfig {})?
+    defer http.HttpStream.close(move stream)
+    if are_events {
+        let parser = http.SseParser.new()
+        while stream.next_sse(mut parser)? is .Some(event) { say("${event.event}: ${event.data}") }
+        return
+    }
+    say("${stream.status()}")
+    let body = std.bytes.Bytes.new()
+    while stream.next_chunk()? is .Some(chunk) { body.push_bytes(chunk.view_of()) }
+    say("${body.len()} ${std.bytes.to_str(body.view_of()) ?? "not text"}")
+}
+
+/// Printed at once, because whoever tests this looks at when it comes.
+fn say(line: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out("$line\n") }
+
+fn random(count: u64) -> Vec<u8> needs { std.sys.Random } fails { Stopped } {
+    (try std.sys.Random.bytes(count)).ok() ?? fail Stopped { why: "no random numbers" }
+}
+
+fn mask() -> [u8; 4] needs { std.sys.Random } fails { Stopped } {
+    let bytes = random(4)?
+    [bytes[0], bytes[1], bytes[2], bytes[3]]
+}
+
+/// `http.WsConn` can only have Blood's own TLS under it. The protocol itself, `http.WsClient`, asks for no connection.
+fn socket(move connection: corvi_tls.Connection, host: str, path: str)
+    needs { corvi_tls.Curl, std.sys.Random, std.sys.Stdio } fails { Stopped }
+{
+    defer corvi_tls.Connection.close(move connection)
+    let nonce: [u8; 16] = [0; 16]
+    let bytes = random(16)?
+    for i in 0..16 { nonce[i] = bytes[i] }
+    let client = match move (try http.WsClient.connect(host, path, nonce, [], .None, http.WsClientConfig {})) {
+        .Ok(client) => move client
+        .Err(error) => fail Stopped { why: "$error" }
+    }
+    let given = std.bytes.Bytes.new()
+    while ((try std.sys.Stdio.read_in(mut given)).ok() ?? 0) > 0 {}
+    let waiting = [line.clone() for line in (std.bytes.to_str(given.view_of()) ?? "").split("\n") if line.len() > 0]
+    let next: u64 = 0
+    loop {
+        while client.has_tx() {
+            match connection.write(client.tx_view()) {
+                .None => fail Stopped { why: "the connection broke" }
+                .Some(0) => connection.wait(true, 50)
+                .Some(count) => client.consume_tx(count)
+            }
+        }
+        let events: Vec<http.WsEvent> = []
+        match connection.read(65_536) {
+            .Bytes(bytes) => if (try client.receive(bytes.view_of(), mut events)) is .Err(error) { fail Stopped { why: "$error" } }
+            .Nothing => connection.wait(false, 50)
+            .End => client.on_eof(mut events)
+            .Failed => fail Stopped { why: "the connection broke" }
+        }
+        for event in events {
+            let is_turn = match event {
+                .Opened { .. } => true
+                .Message(.Text(text)) => {
+                    say(if text.len() > 100 { "${text.len()} long" } else { text.clone() })
+                    true
+                }
+                .Closed(.Clean(_)) => {
+                    say("closed")
+                    return
+                }
+                .Closed(.Abnormal) => fail Stopped { why: "closed without a word" }
+                _ => false
+            }
+            if !is_turn { continue }
+            if next < waiting.len() {
+                // A big one too: it does not fit in what the connection takes at once.
+                let line = if waiting[next] == "big" { std.text.repeat("x", 1_000_000) } else { waiting[next].clone() }
+                if (try client.send_text(line, mask()?)) is .Err(error) { fail Stopped { why: "$error" } }
+            } else {
+                let key = mask()?
+                if (try client.close(.Status { code: 1000, reason: "" }, key)) is .Err(error) { fail Stopped { why: "$error" } }
+            }
+            next += 1
+        }
+        while client.has_pending_reply() { if !client.encode_next_reply(mask()?) { break } }
+    }
+}

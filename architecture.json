@@ -170,6 +170,10 @@
         "@corvi/server": "starts the server process (apps/server/src/server.ts) when none runs"
       }
     },
+    "@corvi/server-blood": {
+      "dependsOn": ["@corvi/blood"],
+      "node": true
+    },
     "@corvi/markdown": {
       "dependsOn": [],
       "external": ["yaml"]

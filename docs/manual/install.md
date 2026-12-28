@@ -198,7 +198,7 @@ speech into text, and nothing is sent anywhere else. Set that up once, in Corvi'
 bun run voice:setup
 ```
 
-It builds a small program, for which it needs [Rust](https://rustup.rs), CMake and Clang, and downloads a
+It builds a small program, for which it needs CMake and Clang, and downloads a
 speech model for English. `--model <name>` takes another of
 [Whisper's models](https://huggingface.co/ggerganov/whisper.cpp): a larger one makes fewer mistakes and is
 slower, and one without `.en` in its name, such as `small`, understands other languages.

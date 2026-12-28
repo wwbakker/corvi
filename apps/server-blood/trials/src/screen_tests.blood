@@ -1,0 +1,57 @@
+namespace corvi_trials.screen
+
+/// Something a full-screen program could write: text, colours, moves, wide characters, other modes.
+priv fn piece(mut tape: std.Tape) -> str {
+    match tape.pick(14) {
+        0 => "hello world ",
+        1 => "\r\n",
+        2 => "\x1b[${tape.pick(12) + 1};${tape.pick(40) + 1}H",
+        3 => "\x1b[1;3${tape.pick(8)}m",
+        4 => "\x1b[0m",
+        5 => "\x1b[2K",
+        6 => "🎉漢字",
+        7 => "\x1b[?1049h",
+        8 => "\x1b[?1049l",
+        9 => "\x1b[?2004h\x1b[?1002h\x1b[?1006h",
+        10 => "a line that is longer than the screen is wide, so it wraps",
+        11 => "\x1b[48;2;${tape.pick(256)};10;20m x \x1b[49m",
+        12 => "\x1b[J",
+        _ => "\x1b[${tape.pick(4) + 1}A",
+    }
+}
+
+@tag("seeded")
+test "a screen drawn again is the same screen" (seed: u64, mut tape: std.Tape) {
+    let first = fresh(12, 40)
+    for _ in 0..tape.pick(60) { first.feed_str(piece(mut tape)) }
+    let again = fresh(12, 40)
+    again.feed_str(redraw(mut first))
+    assert text(again) == text(first)
+    assert again.cursor().row == first.cursor().row
+    assert again.cursor().col == first.cursor().col
+    assert again.is_alt_screen() == first.is_alt_screen()
+    for r in 0..12u64 { for c in 0..40u64 { assert again.style_at(r, c) == first.style_at(r, c) } }
+    assert again.modes() == first.modes()
+    // And the screen under a full-screen program, once that ends.
+    first.feed_str("\x1b[?1049l")
+    again.feed_str("\x1b[?1049l")
+    assert text(again) == text(first)
+}
+
+test "the rows above the screen come along" {
+    let first = fresh(4, 20)
+    for i in 0..100u64 { first.feed_str("row $i\r\n") }
+    let again = fresh(4, 20)
+    again.feed_str(redraw(mut first))
+    assert again.scrollback_len() == first.scrollback_len()
+    assert again.scrollback_row_text(0).trim_end() == "row 0"
+    assert text(again) == text(first)
+}
+
+test "what a mouse and a paste do comes along" {
+    let first = fresh(4, 20)
+    first.feed_str("\x1b[?1002h\x1b[?1006h\x1b[?2004h\x1b[?25l")
+    let again = fresh(4, 20)
+    again.feed_str(redraw(mut first))
+    assert again.modes() == first.modes()
+}

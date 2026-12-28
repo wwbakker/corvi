@@ -112,6 +112,7 @@ flowchart LR
     desktop["@corvi/desktop"]
     desktop_blood["@corvi/desktop-blood"]
     server["@corvi/server"]
+    server_blood["@corvi/server-blood"]
     web["@corvi/web"]
   end
   subgraph packages["Capabilities"]
@@ -168,6 +169,7 @@ flowchart LR
   server --> pi_harness
   server --> principles
   server --> scripts_and_prompts
+  server_blood --> blood
   web --> ui_corvi
   web --> ui_terminal
   antigravity --> agents

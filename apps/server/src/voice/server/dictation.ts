@@ -1,5 +1,5 @@
 /** One recording to text while it is spoken, by a `whisper-stream` process of its own
- * (`apps/server/whisper-stream`). Neither the sound nor the words are stored or logged. */
+ * (`apps/server-blood/speech`). Neither the sound nor the words are stored or logged. */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createInterface } from "node:readline";

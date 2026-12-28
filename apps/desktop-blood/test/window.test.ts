@@ -44,7 +44,7 @@ test.skipIf(!canBuild)(
 );
 
 test("the window is written for the Blood that Corvi runs", () => {
-  expect(readFileSync(at("../workspace.blood"), "utf8")).toContain(`toolchain: "${BLOOD_VERSION}"`);
+  expect(readFileSync(at("../../workspace.blood"), "utf8")).toContain(`toolchain: "${BLOOD_VERSION}"`);
 });
 
 test("the sandbox puts the copy of wgpu-native where Blood looks for it, and leaves it read-only", () => {

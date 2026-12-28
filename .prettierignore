@@ -16,3 +16,5 @@ apps/android/app/mac
 apps/android/app/ui_*.h
 apps/android/out
 packages/terminal-host/out
+apps/server-blood/out
+apps/server-blood/speech/whisper
