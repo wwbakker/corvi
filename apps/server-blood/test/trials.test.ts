@@ -1,5 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -166,7 +167,7 @@ test("one server has many streams, WebSockets and slow requests at once", async 
         });
       }),
     );
-    // Each of these takes a worker 200 ms, and there are 16.
+    // Each of these takes 200 ms.
     const slow = Array.from({ length: 48 }, async () => (await ask("/work")).text());
     let isWorking = true;
     const worked = Promise.all(slow).finally(() => (isWorking = false));
@@ -204,4 +205,58 @@ test("one server has many streams, WebSockets and slow requests at once", async 
     leave.abort();
     child.kill("SIGKILL");
   }
+}, 30_000);
+
+test("whatever a client sends, the server answers the next one", async () => {
+  const child = Bun.spawn([serving], { stdout: "pipe", stderr: "inherit" });
+  const port = Number(new TextDecoder().decode((await child.stdout.getReader().read()).value));
+  /** What it says to these bytes until it closes, or until it said something. */
+  const send = (bytes: string | Uint8Array): Promise<string> =>
+    new Promise((resolve) => {
+      let said = "";
+      const socket = connect(port, "127.0.0.1", () => socket.write(bytes));
+      socket.on("data", (data) => {
+        said += data.toString("latin1");
+        if (said.includes("\r\n\r\n")) socket.destroy();
+      });
+      socket.on("error", () => undefined);
+      socket.on("close", () => resolve(said.split("\r\n")[0] ?? ""));
+    });
+  const upgrade = (frames: readonly number[]): Uint8Array =>
+    Buffer.concat([
+      Buffer.from(
+        "GET /socket HTTP/1.1\r\nHost: a\r\nConnection: keep-alive, Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+      ),
+      Buffer.from(frames),
+    ]);
+  try {
+    for (const host of ["[", "a b", "", "a\r\nHost: b"])
+      expect(await send(`GET /health HTTP/1.1\r\nHost: ${host}\r\n\r\n`)).toStartWith("HTTP/1.1 400");
+    expect(await send(new Uint8Array([22, 3, 1, 0, 200, 13, 10, 13, 10]))).toStartWith("HTTP/1.1 400");
+    expect(await send(`GET /${"a".repeat(200_000)} HTTP/1.1\r\n\r\n`)).toMatch(/^HTTP\/1\.1 4\d\d/);
+    expect(await send("GET /%zz HTTP/1.1\r\nHost: a\r\n\r\n")).toStartWith("HTTP/1.1 400");
+    expect(await send("GET /%c3 HTTP/1.1\r\nHost: a\r\n\r\n")).toStartWith("HTTP/1.1 404");
+    // Not masked, of a length that is more than there can be, a piece without a start, a reason that is no text.
+    for (const frames of [
+      [0x81, 1, 65],
+      [0x82, 0xff, 0x7f, 255, 255, 255, 255, 255, 255, 255, 1, 2, 3, 4],
+      [0x80, 0x81, 0, 0, 0, 0, 65],
+      [0x88, 0x84, 0, 0, 0, 0, 3, 232, 0xff, 0xfe],
+      [0x81, 0x81, 0, 0, 0, 0, 0xff],
+      [0xf1, 0x80, 0, 0, 0, 0],
+    ])
+      expect(await send(upgrade(frames))).toStartWith("HTTP/1.1 101");
+    expect(await (await fetch(`http://127.0.0.1:${port}/health`)).text()).toBe("ok");
+    // A message in pieces, with a sign of life between them.
+    const socket = connect(port, "127.0.0.1");
+    let said = Buffer.alloc(0);
+    socket.on("data", (data) => (said = Buffer.concat([said, data])));
+    socket.write(upgrade([0x01, 0x81, 0, 0, 0, 0, 65, 0x89, 0x80, 0, 0, 0, 0, 0x80, 0x81, 0, 0, 0, 0, 66]));
+    for (let i = 0; i < 200 && !said.includes("AB"); i++) await Bun.sleep(10);
+    expect([...said.subarray(said.indexOf("\r\n\r\n") + 4)]).toEqual([0x8a, 0, 0x81, 2, 65, 66]);
+    socket.destroy();
+  } finally {
+    child.kill("SIGTERM");
+  }
+  expect(await child.exited).toBe(0);
 }, 30_000);

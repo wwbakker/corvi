@@ -1,0 +1,236 @@
+/// One connection of a client, and the box in which other threads leave what it is to be sent.
+namespace corvi_web
+
+const CLIENT: u64 = 1
+const NEWS: u64 = 2
+const READ_AT_ONCE: u64 = 65_536
+/// What waits to be sent, before a client that reads too slowly is let go.
+const MOST_WAITING: u64 = 16_777_216
+/// How long a client may take none of what waits for it.
+const STUCK_MS: u64 = 30_000
+
+/// Something for a client, from another thread.
+@derive(Eq, Show)
+pub enum Message {
+    Text { text: str }
+    Bytes { bytes: Vec<u8> }
+    /// The last one: the connection ends after it.
+    End
+}
+
+fn Message.size(message: Message) -> u64 {
+    match message {
+        .Text { text } => text.len()
+        .Bytes { bytes } => bytes.len()
+        .End => 0
+    }
+}
+
+struct Box { messages: Vec<Message> = [], size: u64 = 0, is_closed: bool = false, waker: Option<std.sys.Waker> = .None }
+
+/// Where any thread leaves messages for one client. Each holder has its own.
+pub struct Postbox { box: std.sync.Shared<std.sync.Mutex<Box>> }
+
+fn Postbox.new(move waker: Option<std.sys.Waker>) -> Postbox {
+    Postbox { box: std.sync.Shared.new_mutex(Box { waker: move waker }) }
+}
+
+/// From now on, who leaves something wakes the thread that waits.
+fn Postbox.wake_with(p: Postbox, move waker: std.sys.Waker) {
+    let old: Option<std.sys.Waker> = p.box.with_mutex { mut box => std.mem.replace(mut box.waker, .Some(waker.share())) }
+    std.sys.Waker.release(move waker)
+    if move old is .Some(old) { std.sys.Waker.release(move old) }
+}
+
+pub fn Postbox.share(p: Postbox) -> Postbox { Postbox { box: p.box.share() } }
+
+pub fn Postbox.release(move p: Postbox) {
+    let Postbox { box } = move p
+    std.sync.Shared.release_mutex_with(move box, { move last =>
+        let Box { waker, .. } = move last
+        if move waker is .Some(waker) { std.sys.Waker.release(move waker) }
+    })
+}
+
+/// False once the client is gone, or has too much waiting, which ends it.
+pub fn Postbox.send(p: Postbox, move message: Message) -> bool {
+    p.box.with_mutex { mut box =>
+        if box.is_closed { return false }
+        box.size += message.size()
+        if box.size > MOST_WAITING {
+            box.is_closed = true
+        } else {
+            box.messages.push(message)
+        }
+        if box.waker is .Some(waker) { waker.wake() }
+        !box.is_closed
+    }
+}
+
+/// Ends the connection, whatever its thread waits for.
+pub fn Postbox.close(p: Postbox) {
+    p.box.with_mutex { mut box =>
+        box.is_closed = true
+        if box.waker is .Some(waker) { waker.wake() }
+    }
+}
+
+pub fn Postbox.is_closed(p: Postbox) -> bool { p.box.with_mutex { mut box => box.is_closed } }
+
+/// Why a wait ended.
+@derive(Copy, Eq, Show)
+enum Turn { Went, Late, Over }
+
+/// A connection, which belongs to the thread that answers it.
+linear struct Line {
+    fd: std.os.Fd
+    poller: std.sys.Poller
+    post: Postbox
+    /// What the client said and was not used yet.
+    heard: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// What it is still to be sent, from `sent` on.
+    out: std.bytes.Bytes = std.bytes.Bytes.new()
+    sent: u64 = 0
+    is_over: bool = false
+    asks_to_write: bool = false
+    /// When it last took something, or had nothing to take.
+    took_at: u64 = 0
+    events: Vec<std.sys.PollEvent> = []
+}
+
+pub fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
+/// A poller that tells of `fd`, and what wakes it from another thread.
+fn watch(fd: std.os.Fd) -> (std.sys.Poller, std.sys.Waker) needs { std.sys.Poll } fails { std.sys.IoError } {
+    let poller = std.sys.Poll.open()?
+    let waker: Result<std.sys.Waker, std.sys.IoError> = try {
+        std.sys.Poll.register_fd(mut poller, fd.borrow(), std.sys.Token { raw: CLIENT }, std.sys.Interest.of(.Readable))?
+        poller.waker(std.sys.Token { raw: NEWS })?
+    }
+    match move waker {
+        .Ok(waker) => (move poller, move waker)
+        .Err(error) => {
+            let _ = try std.sys.Poll.close(mut poller)
+            fail error
+        }
+    }
+}
+
+fn Line.open(move arrival: Arrival) -> Option<Line> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let ready: Result<(std.sys.Poller, std.sys.Waker), std.sys.IoError> = try {
+        std.sys.Net.set_nonblocking(arrival.fd, true)?
+        watch(arrival.fd)?
+    }
+    match move ready {
+        .Ok(it) => {
+            let (poller, waker) = move it
+            let Arrival { fd, post } = move arrival
+            post.wake_with(move waker)
+            .Some(Line { fd: move fd, poller: move poller, post: move post, took_at: now_ms() })
+        }
+        .Err(_) => {
+            arrival.turn_away()
+            .None
+        }
+    }
+}
+
+/// Closes it, after what still waits is sent if the client takes it soon.
+fn Line.close(move line: Line) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let until = now_ms() + 2_000
+    while line.owes() && !line.is_over && line.turn(until) == .Went {}
+    let Line { fd, poller, post, .. } = move line
+    post.close()
+    Postbox.release(move post)
+    let _ = try std.sys.Poll.close(mut poller)
+    std.sys.Net.close_quiet(move fd)
+}
+
+fn Line.owes(line: Line) -> bool { line.sent < line.out.len() }
+
+/// Sends what it can and hears what there is. When there is neither, it waits until `until`, for the client or for a message.
+fn Line.turn(mut line: Line, until: u64) -> Turn needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    line.push()
+    if line.is_over || line.post.is_closed() { return .Over }
+    let now = now_ms()
+    if line.owes() != line.asks_to_write {
+        line.asks_to_write = line.owes()
+        let interest = std.sys.Interest.of(.Readable)
+        if line.asks_to_write { interest = interest.with(.Writable) }
+        if (try std.sys.Poll.modify_fd(mut line.poller, line.fd.borrow(), std.sys.Token { raw: CLIENT }, interest)) is .Err(_) {
+            line.is_over = true
+            return .Over
+        }
+    }
+    let end = if line.owes() { std.num.min(until, line.took_at + STUCK_MS) } else { until }
+    if now >= end && until > end {
+        line.is_over = true
+        return .Over
+    }
+    let wait = if end > now { std.num.min(end - now, 3_600_000) * 1_000_000 } else { 0 }
+    let events = std.mem.take(mut line.events)
+    if (try std.sys.Poll.wait(mut line.poller, mut events, .Some(wait))) is .Err(_) {
+        line.is_over = true
+        return .Over
+    }
+    let went = events.len() > 0
+    for event in events {
+        if event.token.raw == CLIENT {
+            if event.writable { line.push() }
+            if event.readable || event.hangup || event.error { line.hear() }
+        }
+    }
+    line.events = events
+    if line.is_over || line.post.is_closed() { return .Over }
+    if !went && now_ms() >= until { return .Late }
+    .Went
+}
+
+fn Line.hear(mut line: Line) needs { std.sys.Net } {
+    match (try std.sys.Net.recv_upto(line.fd, mut line.heard, READ_AT_ONCE)) {
+        .Ok(0) => { line.is_over = true }
+        .Ok(_) => {}
+        .Err(error) => { if error.kind != .WouldBlock { line.is_over = true } }
+    }
+}
+
+fn Line.push(mut line: Line) needs { std.sys.Clock, std.sys.Net } {
+    while line.owes() && !line.is_over {
+        match (try std.sys.Net.send_from(line.fd, line.out, line.sent)) {
+            .Ok(0) => { line.is_over = true }
+            .Ok(count) => {
+                line.sent += count
+                line.took_at = now_ms()
+            }
+            .Err(error) => {
+                if error.kind != .WouldBlock { line.is_over = true }
+                return
+            }
+        }
+    }
+    if !line.owes() {
+        // One large answer should not keep its memory for as long as the connection lasts.
+        if line.out.len() > 1_048_576 { line.out = std.bytes.Bytes.new() } else { line.out.clear() }
+        line.sent = 0
+        line.took_at = now_ms()
+    }
+}
+
+/// Everything to the client before going on, or false when it is gone.
+fn Line.flush(mut line: Line) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    line.push()
+    while line.owes() && !line.is_over {
+        if line.turn(now_ms() + STUCK_MS) == .Over { return false }
+    }
+    !line.is_over
+}
+
+/// The messages others left, oldest first. None as long as the client has much to take: they wait in the box, which has its limit.
+fn Line.collect(mut line: Line) -> Vec<Message> {
+    if line.out.len() - line.sent > 1_048_576 { return [] }
+    line.post.box.with_mutex { mut box =>
+        let messages = std.mem.take(mut box.messages)
+        box.size = 0
+        messages
+    }
+}

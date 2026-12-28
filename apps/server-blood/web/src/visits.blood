@@ -1,0 +1,264 @@
+/// A connection from its first request to its last, and what an answer can be made of.
+namespace corvi_web
+
+/// How long a connection may be silent between two requests.
+const IDLE_MS: u64 = 120_000
+/// How long a request may take to arrive while nothing of it comes.
+const SILENT_MS: u64 = 60_000
+/// A client that has said nothing for so long is asked whether it is still there, and later given up.
+const PING_MS: u64 = 30_000
+const GONE_MS: u64 = 90_000
+/// The longest message a client may send over a WebSocket.
+const LARGEST_MESSAGE: u64 = 16_777_216
+
+/// Answers the requests. It runs on the thread of the connection, so it may wait.
+pub shareable service Site {
+    fn visit(mut visit: Visit) -> Reply;
+}
+
+pub enum Reply {
+    Answer { answer: Answer }
+    /// It answered by itself, with `stream` or `upgrade`, and the connection ends.
+    Done
+}
+
+/// One request, and the connection it came over.
+pub linear struct Visit {
+    ask: Ask
+    priv line: Line
+    priv is_streaming: bool = false
+    priv is_socket: bool = false
+    /// The parts of a message that is not whole yet, and whether it is text.
+    priv parts: Vec<u8> = []
+    priv part_kind: u8 = 0
+    priv heard_at: u64 = 0
+    priv pinged_at: u64 = 0
+}
+
+/// Where other threads leave messages for this client. The caller releases it.
+pub fn Visit.postbox(visit: Visit) -> Postbox { visit.line.post.share() }
+
+/// Starts an answer without an end, such as events. What others send is written as it is.
+pub fn Visit.stream(mut visit: Visit, headers: [(str, str)]) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    visit.is_streaming = true
+    push_head(mut visit.line.out, 200, headers)
+    visit.line.out.push_str("connection: close\r\n\r\n")
+    visit.line.flush()
+}
+
+/// More of that answer.
+pub fn Visit.write(mut visit: Visit, text: str) { visit.line.out.push_str(text) }
+
+/// What there was while waiting.
+@derive(Eq, Show)
+pub enum Heard {
+    Text { text: str }
+    Bytes { bytes: Vec<u8> }
+    /// Nothing until the time that was given.
+    Late
+    /// The client is gone, or this server ends the connection.
+    Over
+}
+
+/// Until `until`, or until the client hangs up. Messages of others wake it too, and are sent on when this is a stream.
+/// Use it for a request that waits: `.Late` when there is time to look again.
+pub fn Visit.pause(mut visit: Visit, until: u64) -> Heard needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    loop {
+        for message in visit.line.collect() {
+            match message {
+                .Text { text } => { if visit.is_streaming { visit.line.out.push_str(text) } }
+                .Bytes { bytes } => { if visit.is_streaming { visit.line.out.push_bytes(bytes) } }
+                .End => {
+                    visit.line.flush()
+                    return .Over
+                }
+            }
+        }
+        // Whoever follows a stream has nothing more to say.
+        if visit.is_streaming && visit.line.heard.len() > READ_AT_ONCE { return .Over }
+        match visit.line.turn(until) {
+            .Went => { if now_ms() >= until { return .Late } }
+            .Late => return .Late
+            .Over => return .Over
+        }
+    }
+}
+
+/// Makes a WebSocket of the connection, or says why not.
+pub fn Visit.upgrade(mut visit: Visit) -> Result<(), Answer> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let key = visit.ask.header("sec-websocket-key") ?? ""
+    let accept = http.websocket_accept_key(key)
+    if !visit.ask.header_has("upgrade", "websocket") || !visit.ask.header_has("connection", "upgrade") || accept.is_empty() {
+        return .Err(Answer.text(400, "this is a WebSocket"))
+    }
+    if visit.ask.header("sec-websocket-version") != .Some("13") {
+        return .Err(Answer.text(426, "version 13 of WebSocket is wanted").with("sec-websocket-version", "13"))
+    }
+    push_head(mut visit.line.out, 101, [("upgrade", "websocket"), ("connection", "Upgrade"), ("sec-websocket-accept", accept)])
+    visit.line.out.push_str("\r\n")
+    visit.is_socket = true
+    visit.heard_at = now_ms()
+    visit.pinged_at = visit.heard_at
+    visit.line.flush()
+    .Ok(())
+}
+
+/// Sends a message over the WebSocket.
+pub fn Visit.say(mut visit: Visit, message: Message) {
+    match message {
+        .Text { text } => http.ws_encode_frame_into(mut visit.line.out, true, 1, std.bytes.of_str(text), .None)
+        .Bytes { bytes } => http.ws_encode_frame_into(mut visit.line.out, true, 2, bytes, .None)
+        .End => visit.hang_up(1000)
+    }
+}
+
+fn Visit.hang_up(mut visit: Visit, code: u16) {
+    http.ws_encode_frame_into(mut visit.line.out, true, 8, [(code >> 8).to_u8(), (code & 255).to_u8()], .None)
+}
+
+/// The next message of the client over the WebSocket. Meanwhile it sends what others left, and sees whether the client is still there.
+pub fn Visit.listen(mut visit: Visit, until: u64) -> Heard needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    loop {
+        for message in visit.line.collect() {
+            visit.say(message)
+            if message == .End {
+                visit.line.flush()
+                return .Over
+            }
+        }
+        if visit.next_frame() is .Some(heard) {
+            if heard == .Over { visit.line.flush() }
+            return heard
+        }
+        let now = now_ms()
+        if now >= visit.heard_at + GONE_MS { return .Over }
+        if now >= std.num.max(visit.heard_at, visit.pinged_at) + PING_MS {
+            visit.pinged_at = now
+            http.ws_encode_frame_into(mut visit.line.out, true, 9, [], .None)
+        }
+        let look = std.num.min(until, std.num.min(visit.heard_at + GONE_MS, std.num.max(visit.heard_at, visit.pinged_at) + PING_MS))
+        match visit.line.turn(look) {
+            .Over => return .Over
+            _ => { if now_ms() >= until { return .Late } }
+        }
+    }
+}
+
+/// A whole message that has arrived, if there is one. What concerns only the connection is dealt with here.
+fn Visit.next_frame(mut visit: Visit) -> Option<Heard> needs { std.sys.Clock } {
+    loop {
+        match http.ws_decode_frame(visit.line.heard.view_of(), LARGEST_MESSAGE) {
+            .Incomplete => return .None
+            .TooLarge { .. } => {
+                visit.hang_up(1009)
+                return .Some(.Over)
+            }
+            .Malformed => {
+                visit.hang_up(1002)
+                return .Some(.Over)
+            }
+            .Frame { frame, consumed } => {
+                visit.line.heard.consume(consumed)
+                visit.heard_at = now_ms()
+                let opcode = frame.opcode
+                let is_first = opcode == 1 || opcode == 2
+                if !frame.masked || is_first && visit.part_kind != 0 || opcode == 0 && visit.part_kind == 0 {
+                    visit.hang_up(1002)
+                    return .Some(.Over)
+                }
+                if opcode == 8 {
+                    visit.hang_up(1000)
+                    return .Some(.Over)
+                }
+                if opcode == 9 { http.ws_encode_frame_into(mut visit.line.out, true, 10, frame.payload, .None) }
+                if opcode > 2 { continue }
+                if is_first { visit.part_kind = opcode }
+                if visit.parts.len() + frame.payload.len() > LARGEST_MESSAGE {
+                    visit.hang_up(1009)
+                    return .Some(.Over)
+                }
+                visit.parts.push_bytes(frame.payload)
+                if !frame.fin { continue }
+                let bytes = std.mem.take(mut visit.parts)
+                let is_text = visit.part_kind == 1
+                visit.part_kind = 0
+                if !is_text { return .Some(.Bytes { bytes }) }
+                match (try std.bytes.to_str(bytes)) {
+                    .Ok(text) => return .Some(.Text { text: text.clone() })
+                    .Err(_) => {
+                        visit.hang_up(1007)
+                        return .Some(.Over)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Answers all that a client asks over one connection, until either ends it.
+pub fn receive(move arrival: Arrival) needs { Site, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let line = match move Line.open(move arrival) {
+        .Some(line) => move line
+        .None => return
+    }
+    loop {
+        let (ask, is_last) = line.next_ask() ?? break
+        let is_head = ask.method == "HEAD"
+        let visit = Visit { ask, line: move line }
+        let reply = Site.visit(mut visit)
+        let Visit { line: back, is_streaming, is_socket, .. } = move visit
+        line = move back
+        match reply {
+            .Done => {
+                line.flush()
+                break
+            }
+            .Answer { answer } => {
+                if is_streaming || is_socket { break }
+                push_answer(mut line.out, answer, is_head, is_last)
+                if !line.flush() || is_last { break }
+            }
+        }
+    }
+    Line.close(move line)
+}
+
+/// The next request, and whether the client wants no other. None when there is none, or it was refused.
+fn Line.next_ask(mut line: Line) -> Option<(Ask, bool)> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let has_answered = false
+    loop {
+        match read_ask(line.heard.view_of(), has_answered) {
+            .Whole { ask, used, is_last } => {
+                line.heard.consume(used)
+                return .Some((ask, is_last))
+            }
+            .Refused { status } => {
+                push_answer(mut line.out, Answer.empty(status), false, true)
+                line.flush()
+                return .None
+            }
+            .Expects => {
+                has_answered = true
+                line.out.push_str("HTTP/1.1 100 Continue\r\n\r\n")
+            }
+            .More => {}
+        }
+        // A body of many parts is only looked at again once there is more of it.
+        let before = line.heard.len()
+        let is_idle = before == 0
+        let until = now_ms() + (if is_idle { IDLE_MS } else { SILENT_MS })
+        while line.heard.len() == before && !line.is_over {
+            match line.turn(until) {
+                .Went => { if line.owes() || line.heard.len() == before && now_ms() < until { continue } }
+                .Late => {
+                    if !is_idle {
+                        push_answer(mut line.out, Answer.empty(408), false, true)
+                        line.flush()
+                    }
+                    return .None
+                }
+                .Over => return .None
+            }
+        }
+    }
+}

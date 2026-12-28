@@ -1,8 +1,5 @@
-/// One program that answers requests, follows many event streams and holds many WebSockets, as Corvi's server does.
-///
-/// - One thread, the server's own, reads and answers. What takes long is done by the workers.
-/// - Events go to every stream that is open, whoever says them.
-/// - A WebSocket leaves the server once it is one. A thread of its own polls them all.
+/// One program that answers requests, follows many event streams and holds many WebSockets, as Corvi's server does,
+/// with a thread for each connection (`corvi_web`).
 namespace corvi_trials.serving
 
 const HEALTH: u32 = 1
@@ -11,91 +8,101 @@ const EVENTS: u32 = 3
 const SAY: u32 = 4
 const SOCKET: u32 = 5
 
-const MAX_CONNECTIONS: u64 = 4_096
-const WORKERS: u64 = 16
-const LARGEST_MESSAGE: u64 = 8_388_608
-/// The token that says there are new WebSockets.
-const NEWS: u64 = 0xffff_ffff
-const TOPIC: str = "all"
+/// A connection on its way to its thread.
+linear struct Guest { arrival: corvi_web.Arrival, followers: corvi_web.Crowd }
 
-/// A connection that has become a WebSocket, and what it sent already.
-linear struct Upgraded { fd: std.os.Fd, early: std.bytes.Bytes }
+shareable service Hall { fn followers() -> corvi_web.Crowd; }
 
-/// Where the server leaves new WebSockets.
-linear struct Door { arrivals: std.sync.Sink<Upgraded>, waker: std.sys.Waker }
+layer Open(followers: corvi_web.Crowd): Hall { fn followers() -> corvi_web.Crowd { followers.share() } }
 
-layer Front(door: Door): http.Exchange needs { http.SseHub, std.sys.Net } {
-    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
-        b.add_with_plan(.Get, "/health", HEALTH, http.BodyPlan.Discard)?
-        b.add_with_plan(.Get, "/work", WORK, http.BodyPlan.Worker {})?
-        b.add_with_plan(.Get, "/events", EVENTS, http.BodyPlan.Discard)?
-        b.add_with_plan(.Post, "/say", SAY, http.BodyPlan.Worker {})?
-        b.add_with_plan(.Get, "/socket", SOCKET, http.BodyPlan.Discard)?
-    }
+fn paths() -> Vec<corvi_web.Path> {
+    [
+        corvi_web.Path { method: "GET", path: "/health", id: HEALTH }
+        corvi_web.Path { method: "GET", path: "/work", id: WORK }
+        corvi_web.Path { method: "GET", path: "/events", id: EVENTS }
+        corvi_web.Path { method: "POST", path: "/say", id: SAY }
+        corvi_web.Path { method: "GET", path: "/socket", id: SOCKET }
+    ]
+}
 
-    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
-        match meta.route_id {
-            HEALTH => .Reply(http.Response.text(200, "ok"))
+layer Front: corvi_web.Site needs { Hall, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    fn visit(mut visit: corvi_web.Visit) -> corvi_web.Reply {
+        let found = match corvi_web.find_path(paths(), visit.ask.method, visit.ask.path) {
+            .Found { found } => found
+            .Nowhere => return .Answer { answer: corvi_web.Answer.empty(404) }
+            .WrongMethod { allowed } => return .Answer { answer: corvi_web.Answer.empty(405).with("allow", std.text.join(allowed, ", ")) }
+        }
+        match found.id {
+            HEALTH => .Answer { answer: corvi_web.Answer.text(200, "ok") }
+            WORK => {
+                // As long as git can take.
+                std.sys.Clock.sleep(std.time.millis(200))
+                .Answer { answer: corvi_web.Answer.text(200, "done") }
+            }
+            SAY => {
+                let text = visit.ask.text() ?? return .Answer { answer: corvi_web.Answer.empty(400) }
+                let followers = Hall.followers()
+                let count = followers.tell(.Text { text: "event: said\ndata: $text\n\n" })
+                corvi_web.Crowd.release(move followers)
+                .Answer { answer: corvi_web.Answer.text(200, "$count") }
+            }
             EVENTS => {
-                let _ = http.SseHub.subscribe(meta.conn_id, TOPIC)
-                .Sse { head: http.ResponseHead.sse(), config: http.SseConfig { heartbeat_ms: 15_000 } }
+                let followers = Hall.followers()
+                followers.join(visit.postbox())
+                corvi_web.Crowd.release(move followers)
+                visit.stream([("content-type", "text/event-stream")])
+                while visit.pause(corvi_web.now_ms() + 15_000) == .Late { visit.write(": still here\n\n") }
+                .Done
             }
-            SOCKET => {
-                let accept = http.websocket_accept_key(req.header("Sec-WebSocket-Key") ?? "")
-                if accept.is_empty() { return .Reply(http.Response.status(400)) }
-                let head = http.ResponseHead.new(101)
-                let _ = try head.headers.set("Upgrade", "websocket")
-                let _ = try head.headers.set("Connection", "Upgrade")
-                let _ = try head.headers.set("Sec-WebSocket-Accept", accept)
-                .Upgrade { head }
+            _ => {
+                if visit.upgrade() is .Err(answer) { return .Answer { answer } }
+                loop {
+                    match visit.listen(corvi_web.now_ms() + 60_000) {
+                        .Text { text } => visit.say(.Text { text })
+                        .Bytes { bytes } => visit.say(.Bytes { bytes })
+                        .Late => {}
+                        .Over => break
+                    }
+                }
+                .Done
             }
-            _ => .Reply(http.Response.status(meta.match_status))
         }
     }
-
-    fn on_upgrade(_meta: http.RequestMeta, _flight: http.FlightId, move detached: http.DetachedConn) -> Option<http.DetachedConn> {
-        let (fd, early) = http.DetachedConn.into_fd(move detached)
-        if move door.arrivals.send(Upgraded { fd: move fd, early }) is .Err(refused) { turned_away(move refused) }
-        door.waker.wake()
-        .None
-    }
 }
 
-fn turned_away(move refused: std.sync.SendError<Upgraded>) needs { std.sys.Net } {
-    match move refused {
-        .Full { item } => close(move item)
-        .Closed { item } => close(move item)
-    }
+fn attend(move guest: Guest) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let Guest { arrival, followers } = move guest
+    provide { Open(followers), Front } { corvi_web.receive(move arrival) }
+    corvi_web.Crowd.release(move followers)
 }
 
-fn close(move upgraded: Upgraded) needs { std.sys.Net } {
-    let Upgraded { fd, .. } = move upgraded
-    std.sys.Net.close_quiet(move fd)
-}
+linear struct Porter { door: corvi_web.Door, followers: corvi_web.Crowd }
 
-layer Work: http.WorkerHandler needs { http.SseHub, std.sys.Clock } {
-    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
-        if meta.route_id == SAY {
-            let text = (try std.bytes.to_str(req.body_bytes())).ok() ?? return .Reply(http.Response.status(400))
-            return .Reply(http.Response.text(200, "${http.SseHub.publish(TOPIC, http.SseFrame { event: "said", data: text })}"))
+/// Lets everyone in until the door closes.
+fn Porter.work(move porter: Porter) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Threads } {
+    let Porter { door, followers } = move porter
+    while move door.next() is .Some(arrival) {
+        match move std.sys.Thread.spawn(Guest { arrival: move arrival, followers: followers.share() }, { move guest => attend(move guest) }) {
+            .Ok(thread) => door.keep(move thread)
+            .Err(refused) => {
+                let std.sys.Thread.SpawnError { arg, .. } = move refused
+                let Guest { arrival, followers } = move arg
+                arrival.turn_away()
+                corvi_web.Crowd.release(move followers)
+            }
         }
-        // As long as git can take.
-        std.sys.Clock.sleep(std.time.millis(200))
-        .Reply(http.Response.text(200, "done"))
     }
+    corvi_web.Door.close(move door)
+    corvi_web.Crowd.release(move followers)
 }
 
 /// `serving`: serves on a free port of this computer, which it prints, until a signal ends it.
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.sys.Threads.Live, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.Threads.Live } {
         std.sys.Process.ignore_sigpipe()
         try { serve()? } catch {
             std.sys.IoError { kind, path } => {
                 std.sys.Stdio.eprintln("$path: ${kind.message()}")
-                return 1
-            }
-            http.WorkerLimitExceeded { requested, limit } => {
-                std.sys.Stdio.eprintln("$requested workers, and this computer has room for $limit")
                 return 1
             }
         }
@@ -103,173 +110,24 @@ pub fn main() -> u8 {
     }
 }
 
-fn serve()
-    needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Signals, std.sys.Stdio, std.sys.Threads, std.tasks.Tasks }
-    fails { std.sys.IoError, http.WorkerLimitExceeded }
-{
+fn serve() needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Signals, std.sys.Stdio, std.sys.Threads } fails { std.sys.IoError } {
     let signals = std.sys.Signals.open([.Int, .Term])?
     defer { let _ = try std.sys.Signals.close(move signals) }
-    let pool = http.WorkerPool.new(http.WorkerConfig { workers: WORKERS, offload: http.OffloadOptions { max_in_flight: 1_024 } })?
-    defer http.WorkerPool.release(move pool)
-    let poller = std.sys.Poll.open()?
-    let waker = match move (try poller.waker(std.sys.Token { raw: NEWS })) {
-        .Ok(waker) => move waker
-        .Err(error) => {
-            let _ = try std.sys.Poll.close(mut poller)
-            fail error
-        }
-    }
-    let arrivals = std.sync.Channel.unbounded<Upgraded>()
-    let door = Door { arrivals: arrivals.sink(), waker: move waker }
-    defer {
-        let Door { arrivals, waker } = move door
-        std.sync.Sink.release(move arrivals)
-        std.sys.Waker.release(move waker)
-    }
-    let hall = Hall { poller: move poller, arrivals: move arrivals }
-    let holder = match move std.sys.Thread.spawn(move hall, std.sys.Thread.Options { name: .Some("sockets") }, { move hall => hall.hold() }) {
-        .Ok(holder) => move holder
+    let door = corvi_web.Door.open(std.sys.SocketAddr.localhost(0))?
+    let _ = try std.sys.Stdio.write_out("${door.port}\n")
+    let bell = door.postbox()
+    defer corvi_web.Postbox.release(move bell)
+    let porter = Porter { door: move door, followers: corvi_web.Crowd.new() }
+    let thread = match move std.sys.Thread.spawn(move porter, { move porter => porter.work() }) {
+        .Ok(thread) => move thread
         .Err(refused) => {
             let std.sys.Thread.SpawnError { arg, error } = move refused
-            // Nobody holds the door open, so this only puts things away.
-            door.arrivals.close()
-            arg.hold()
+            bell.close()
+            arg.work()
             fail error
         }
     }
-    defer {
-        door.arrivals.close()
-        door.waker.wake()
-        std.sys.Thread.join(move holder)
-    }
-    provide { http.SseHub.Memory(http.SseHubConfig {}) } {
-        scope {
-            let workers = fork { provide { Work } { pool.run() } }
-            defer {
-                pool.close()
-                workers.join_ok()
-            }
-            provide { http.WorkerLane.FromPool(pool), Front(door), http.Ticker.None, http.PipeLane.None } {
-                let (server, handle) = http.BoundServer.bind(http.ServerConfig { max_conns: MAX_CONNECTIONS })?
-                let _ = try std.sys.Stdio.write_out("${handle.port()}\n")
-                http.ServerHandle.release(move handle)
-                let ended: Option<()> = try http.BoundServer.run_on_signals(move server, signals)
-                if ended is .None { std.sys.Stdio.eprintln("the server stopped") }
-            }
-        }
-    }
-}
-
-// --- the WebSockets
-
-/// Where the WebSockets are, and what comes in.
-linear struct Hall { poller: std.sys.Poller, arrivals: std.sync.Channel<Upgraded> }
-
-linear struct Socket { fd: std.os.Fd, rx: std.bytes.Bytes, tx: std.bytes.Bytes = std.bytes.Bytes.new(), is_waiting: bool = false, is_over: bool = false }
-
-/// Says back what every WebSocket says, until the door closes.
-fn Hall.hold(move hall: Hall) needs { std.sys.Net, std.sys.Poll } {
-    let Hall { poller, arrivals } = move hall
-    let sockets = std.SlotMap.new<Socket>()
-    let events: Vec<std.sys.PollEvent> = []
-    while !arrivals.is_closed() {
-        let _ = try std.sys.Poll.wait(mut poller, mut events, .None)
-        while move arrivals.try_recv() is .Ok(upgraded) {
-            let Upgraded { fd, early } = move upgraded
-            let key = sockets.insert(Socket { fd: move fd, rx: early })
-            attend(mut sockets, key, mut poller, true)
-        }
-        for event in events {
-            if std.SlotMap.Key.from_raw<Socket>(event.token.raw) is .Some(key) { attend(mut sockets, key, mut poller, false) }
-        }
-    }
-    Vec.drain_with<Socket>(std.SlotMap.into_values(move sockets)) { move socket =>
-        let Socket { fd, .. } = move socket
-        std.sys.Net.close_quiet(move fd)
-    }
-    std.sync.Channel.close_drain(move arrivals) { move upgraded => close(move upgraded) }
-    let _ = try std.sys.Poll.close(mut poller)
-}
-
-fn attend(mut sockets: std.SlotMap<Socket>, key: std.SlotMap.Key<Socket>, mut poller: std.sys.Poller, is_new: bool) needs { std.sys.Net, std.sys.Poll } {
-    let is_over = true
-    let _ = try sockets.update(key) { mut socket =>
-        socket.hear()
-        socket.answer()
-        socket.send()
-        let is_waiting = socket.tx.len() > 0
-        // One that does not read is not read either, so what waits for it stays small.
-        let interest = std.sys.Interest.of(if is_waiting { .Writable } else { .Readable })
-        let token = std.sys.Token { raw: key.raw() }
-        if is_new {
-            if (try std.sys.Poll.register_fd(mut poller, socket.fd.borrow(), token, interest)) is .Err(_) { socket.is_over = true }
-        } else if is_waiting != socket.is_waiting {
-            if (try std.sys.Poll.modify_fd(mut poller, socket.fd.borrow(), token, interest)) is .Err(_) { socket.is_over = true }
-        }
-        socket.is_waiting = is_waiting
-        is_over = socket.is_over && !is_waiting
-    }
-    if !is_over { return }
-    if move sockets.remove(key) is .Some(socket) {
-        let Socket { fd, .. } = move socket
-        let _ = try std.sys.Poll.deregister_fd(mut poller, fd.borrow())
-        std.sys.Net.close_quiet(move fd)
-    }
-}
-
-/// Read what is there, up to a megabyte: the others wait.
-fn Socket.hear(mut s: Socket) needs { std.sys.Net } {
-    if s.is_over || s.tx.len() > 0 { return }
-    for _ in 0..16 {
-        match (try std.sys.Net.recv_upto(s.fd, mut s.rx, 65_536)) {
-            .Ok(0) => {
-                s.is_over = true
-                return
-            }
-            .Ok(_) => {}
-            .Err(error) => {
-                if error.kind != .WouldBlock { s.is_over = true }
-                return
-            }
-        }
-    }
-}
-
-fn Socket.answer(mut s: Socket) {
-    loop {
-        match http.ws_decode_frame(s.rx.view_of(), LARGEST_MESSAGE) {
-            .Incomplete => return
-            .Frame { frame, consumed } => {
-                s.rx.consume(consumed)
-                let answer: Option<u8> = match frame.opcode {
-                    8 => {
-                        s.is_over = true
-                        .Some(8)
-                    }
-                    9 => .Some(10)
-                    10 => .None
-                    same => .Some(same)
-                }
-                if answer is .Some(opcode) { http.ws_encode_frame_into(mut s.tx, frame.fin, opcode, frame.payload, .None) }
-                if s.is_over { return }
-            }
-            _ => {
-                s.is_over = true
-                return
-            }
-        }
-    }
-}
-
-fn Socket.send(mut s: Socket) needs { std.sys.Net } {
-    while s.tx.len() > 0 {
-        match (try std.sys.Net.send_from(s.fd, s.tx, 0)) {
-            .Ok(count) => s.tx.consume(count)
-            .Err(error) => {
-                if error.kind == .WouldBlock { return }
-                s.is_over = true
-                s.tx.clear()
-            }
-        }
-    }
+    while (try std.sys.Signals.wait(signals, .None)) is .Ok(.None) {}
+    bell.close()
+    std.sys.Thread.join(move thread)
 }

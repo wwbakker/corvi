@@ -1,0 +1,169 @@
+/// What a client asks, and what it is answered.
+namespace corvi_web
+
+/// The largest body of a request.
+pub const LARGEST_BODY: u64 = 268_435_456
+
+@derive(Eq, Show)
+pub struct Ask {
+    method: str
+    /// As it was sent: a `%2F` in a name is not yet a `/`.
+    path: str
+    query: str = ""
+    headers: Vec<(str, str)> = []
+    body: Vec<u8> = []
+}
+
+pub fn Ask.header(ask: Ask, name: str) -> Option<str> {
+    for (key, value) in ask.headers {
+        if std.bytes.eq_ignore_ascii_case(key, 0, key.len(), name) { return .Some(value.clone()) }
+    }
+    .None
+}
+
+/// Whether a header that is a list of words has this one, such as `Connection: keep-alive, Upgrade`.
+pub fn Ask.header_has(ask: Ask, name: str, word: str) -> bool {
+    let value = ask.header(name) ?? return false
+    for part in value.split(",") {
+        let part = part.trim()
+        if std.bytes.eq_ignore_ascii_case(part, 0, part.len(), word) { return true }
+    }
+    false
+}
+
+/// A value of the query. The first one counts, and one that is not well written is none.
+pub fn Ask.query_value(ask: Ask, name: str) -> Option<str> {
+    for pair in ask.query.split("&") {
+        let at = std.text.find_byte_in(pair, 0, pair.len(), 61)
+        let key = decoded(pair[0..at], true) ?? continue
+        if key != name { continue }
+        return if at < pair.len() { decoded(pair[at + 1..pair.len()], true) } else { .Some("") }
+    }
+    .None
+}
+
+/// The body, when it is text.
+pub fn Ask.text(ask: Ask) -> Option<str> {
+    match (try std.bytes.to_str(ask.body)) {
+        .Ok(text) => .Some(text.clone())
+        .Err(_) => .None
+    }
+}
+
+/// What stands in a URL for this text; none when it is not well written. In a query a `+` is a space.
+pub fn decoded(text: str, is_query: bool) -> Option<str> {
+    let out = ""
+    let result: Result<(), std.Malformed> = if is_query { try std.url.decode_component(text, mut out) } else { try std.url.decode_segment(text, mut out) }
+    match result {
+        .Ok(()) => .Some(out)
+        .Err(_) => .None
+    }
+}
+
+@derive(Eq, Show)
+pub struct Answer {
+    status: u16
+    headers: Vec<(str, str)> = []
+    body: Vec<u8> = []
+}
+
+pub fn Answer.empty(status: u16) -> Answer { Answer { status } }
+
+pub fn Answer.text(status: u16, text: str) -> Answer {
+    Answer { status, headers: [("content-type", "text/plain;charset=UTF-8")], body: std.slice.to_vec(std.bytes.of_str(text)) }
+}
+
+/// `text` is JSON already.
+pub fn Answer.json(status: u16, text: str) -> Answer {
+    Answer { status, headers: [("content-type", "application/json;charset=utf-8")], body: std.slice.to_vec(std.bytes.of_str(text)) }
+}
+
+pub fn Answer.with(move answer: Answer, name: str, value: str) -> Answer {
+    answer.headers.push((name.clone(), value.clone()))
+    answer
+}
+
+/// A header of ours cannot break the answer: what may not stand in one is left out.
+fn push_header(mut out: std.bytes.Bytes, name: str, value: str) {
+    out.push_str(name)
+    out.push_str(": ")
+    for byte in std.bytes.of_str(value) {
+        if byte >= 32 && byte != 127 || byte == 9 { out.push_byte(byte) }
+    }
+    out.push_str("\r\n")
+}
+
+fn push_head(mut out: std.bytes.Bytes, status: u16, headers: [(str, str)]) {
+    out.push_str(http.status_line(status))
+    for (name, value) in headers { push_header(mut out, name, value) }
+}
+
+/// The whole answer. One to `HEAD` has the length of the body, and not the body.
+fn push_answer(mut out: std.bytes.Bytes, answer: Answer, is_head: bool, is_last: bool) {
+    push_head(mut out, answer.status, answer.headers)
+    if answer.status != 204 && answer.status != 304 { push_header(mut out, "content-length", "${answer.body.len()}") }
+    if is_last { push_header(mut out, "connection", "close") }
+    out.push_str("\r\n")
+    if !is_head { out.push_bytes(answer.body) }
+}
+
+/// What the client's bytes hold.
+enum Step {
+    More
+    Whole { ask: Ask, used: u64, is_last: bool }
+    /// The head is there, and the client waits for a word before it sends the body.
+    Expects
+    Refused { status: u16 }
+}
+
+fn text_of(bytes: [u8], span: std.bytes.Span) -> Option<str> {
+    let start = span.off.to_u64()
+    match (try http.text(bytes, start, start + span.len.to_u64())) {
+        .Ok(text) => .Some(text)
+        .Err(_) => .None
+    }
+}
+
+/// The next request at the front of `bytes`.
+fn read_ask(bytes: [u8], has_answered: bool) -> Step {
+    let scan: u64 = 0
+    let (head, end) = match http.next_head(bytes, mut scan) {
+        .More => return .More
+        .Refused { status, .. } => return .Refused { status }
+        .Whole { head, end } => (head, end)
+    }
+    let body: Vec<u8> = []
+    let used = end
+    if head.chunked {
+        let decoder = http.ChunkedDecoder.new()
+        let out = std.bytes.Bytes.new()
+        let count = try { decoder.feed_bounded(bytes[end..bytes.len()], mut out, LARGEST_BODY)? } catch {
+            http.BodyTooLarge { .. } => return .Refused { status: 413 }
+            http.BadReply { .. } => return .Refused { status: 400 }
+        }
+        used += count
+        if !decoder.is_done() { return if head.expect_continue && !has_answered { .Expects } else { .More } }
+        body = out.into_vec()
+    } else {
+        if head.content_length > LARGEST_BODY { return .Refused { status: 413 } }
+        if bytes.len() - end < head.content_length { return if head.expect_continue && !has_answered { .Expects } else { .More } }
+        body = std.slice.to_vec(bytes[end..end + head.content_length])
+        used += head.content_length
+    }
+    let target = text_of(bytes, head.target) ?? return .Refused { status: 400 }
+    let split = head.path_len.to_u64()
+    if !target.starts_with("/") || split > target.len() || !target.is_char_boundary(split) { return .Refused { status: 400 } }
+    let lines = text_of(bytes, head.headers) ?? return .Refused { status: 400 }
+    let headers: Vec<(str, str)> = []
+    for line in lines.split("\r\n") {
+        let at = std.text.find_byte_in(line, 0, line.len(), 58)
+        if at < line.len() { headers.push((line[0..at].clone(), line[at + 1..line.len()].trim().clone())) }
+    }
+    let ask = Ask {
+        method: head.method.name().clone()
+        path: target[0..split].clone()
+        query: if split < target.len() { target[split + 1..target.len()].clone() } else { "" }
+        headers, body
+    }
+    .Whole { ask, used, is_last: !head.keep_alive }
+}

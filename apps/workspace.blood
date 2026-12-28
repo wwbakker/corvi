@@ -8,7 +8,7 @@ Workspace {
     toolchain: "0.0.25"
     members: [
         "desktop-blood/core", "desktop-blood/look", "desktop-blood/editor", "desktop-blood/workflow", "desktop-blood/terminal", "desktop-blood/app",
-        "server-blood/speech", "server-blood/tls", "server-blood/trials",
+        "server-blood/speech", "server-blood/tls", "server-blood/trials", "server-blood/web",
     ]
     // What the terminal pane brings along; the phone app runs on the same. It can start programs and reach the
     // network by itself, which this app does not use: the terminal host has the ptys.

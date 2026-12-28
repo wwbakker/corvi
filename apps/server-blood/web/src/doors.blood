@@ -1,0 +1,111 @@
+/// Where connections come in, each of which gets a thread of its own.
+namespace corvi_web
+
+/// More than one user and their agents have. A thread for each stays affordable up to here.
+const MOST_GUESTS: u64 = 2_048
+
+/// A connection that just came in.
+pub linear struct Arrival { fd: std.os.Fd, post: Postbox }
+
+linear struct Guest { thread: std.sys.Thread<()>, post: Postbox }
+
+/// A port that is listened on, and who came in through it.
+pub linear struct Door {
+    pub port: u16
+    priv listener: std.os.Fd
+    priv poller: std.sys.Poller
+    priv post: Postbox
+    priv guests: Vec<Guest> = []
+    /// The box of the one that `next` gave last.
+    priv entering: Option<Postbox> = .None
+}
+
+pub fn Door.open(address: std.sys.SocketAddr) -> Door needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(address, std.sys.ListenOptions {})?
+    let ready: Result<(std.sys.Poller, std.sys.Waker, u16), std.sys.IoError> = try {
+        std.sys.Net.set_nonblocking(listener, true)?
+        let port = std.sys.Net.local_port(listener)?
+        let (poller, waker) = watch(listener)?
+        (move poller, move waker, port)
+    }
+    match move ready {
+        .Ok(it) => {
+            let (poller, waker, port) = move it
+            Door { port, listener: move listener, poller: move poller, post: Postbox.new(.Some(move waker)) }
+        }
+        .Err(error) => {
+            std.sys.Net.close_quiet(move listener)
+            fail error
+        }
+    }
+}
+
+/// What closes the door from any other thread.
+pub fn Door.postbox(door: Door) -> Postbox { door.post.share() }
+
+/// The next connection, once there is one. None when the door is closed.
+pub fn Door.next(mut door: Door) -> Option<Arrival> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let events: Vec<std.sys.PollEvent> = []
+    while !door.post.is_closed() {
+        door.reap()
+        if door.guests.len() < MOST_GUESTS {
+            if move (try std.sys.Net.accept(door.listener)) is .Ok(fd) {
+                let post = Postbox.new(.None)
+                let unkept: Option<Postbox> = std.mem.replace(mut door.entering, .Some(post.share()))
+                if move unkept is .Some(unkept) { Postbox.release(move unkept) }
+                return .Some(Arrival { fd: move fd, post: move post })
+            }
+        }
+        // Looks now and then too: a thread that ended does not say so. A full house, or no more files, is looked at sooner.
+        let _ = try std.sys.Poll.wait(mut door.poller, mut events, .Some(2_000_000_000))
+        if events.len() > 0 && door.guests.len() >= MOST_GUESTS { std.sys.Clock.sleep(std.time.millis(20)) }
+    }
+    .None
+}
+
+/// Keeps the thread that attends to what `next` gave last.
+pub fn Door.keep(mut door: Door, move thread: std.sys.Thread<()>) {
+    let entering: Option<Postbox> = std.mem.replace(mut door.entering, .None)
+    let post = match move entering {
+        .Some(post) => move post
+        .None => Postbox.new(.None)
+    }
+    door.guests.push(Guest { thread: move thread, post: move post })
+}
+
+fn Guest.leave(move guest: Guest) {
+    let Guest { thread, post } = move guest
+    std.sys.Thread.join(move thread)
+    Postbox.release(move post)
+}
+
+fn Door.reap(mut door: Door) {
+    let at: u64 = 0
+    while at < door.guests.len() {
+        if !door.guests[at].thread.is_finished() {
+            at += 1
+        } else if move (try door.guests.swap_remove(at)) is .Ok(guest) {
+            Guest.leave(move guest)
+        }
+    }
+}
+
+/// Ends every connection, and waits for their threads.
+pub fn Door.close(move door: Door) needs { std.sys.Net, std.sys.Poll } {
+    let Door { listener, poller, post, guests, entering, .. } = move door
+    std.sys.Net.close_quiet(move listener)
+    post.close()
+    Postbox.release(move post)
+    if move entering is .Some(unkept) { Postbox.release(move unkept) }
+    for guest in guests { guest.post.close() }
+    Vec.drain_with<Guest>(move guests) { move guest => Guest.leave(move guest) }
+    let _ = try std.sys.Poll.close(mut poller)
+}
+
+/// For an arrival that no thread could be made for.
+pub fn Arrival.turn_away(move arrival: Arrival) needs { std.sys.Net } {
+    let Arrival { fd, post } = move arrival
+    std.sys.Net.close_quiet(move fd)
+    post.close()
+    Postbox.release(move post)
+}

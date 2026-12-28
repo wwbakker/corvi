@@ -18,7 +18,7 @@ import { Refusal, runBlood } from "@corvi/blood/node/blood";
 const WORKSPACE = fileURLToPath(new URL("../..", import.meta.url));
 /** The window's reader of YAML, which this uses too. */
 const CORE = fileURLToPath(new URL("../../desktop-blood/core", import.meta.url));
-const OWN = ["speech", "tls", "trials"].map((name) => `server-blood/${name}`);
+const OWN = ["speech", "tls", "trials", "web"].map((name) => `server-blood/${name}`);
 
 /** With a store of its own: two that run at once in one workspace, such as this and the window's, stop each other. */
 const blood = (args: readonly string[], quiet: boolean): Promise<void> =>
@@ -37,6 +37,8 @@ const test = async (): Promise<void> => {
   await blood(["test", "server-blood/trials"], false);
   // As the programs run, with every use of memory watched. What a seed drives runs only in Blood's own way.
   await blood(["test", "server-blood/trials", "--asan", "--skip-tag", "seeded"], false);
+  await blood(["test", "server-blood/web"], false);
+  await blood(["test", "server-blood/web", "--asan", "--skip-tag", "seeded"], false);
   // Without whisper.cpp, which only `bun run voice:setup` builds: these tests are about what surrounds it.
   await blood(["test", "server-blood/speech", "--engine", "vm"], false);
 };
