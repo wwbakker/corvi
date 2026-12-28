@@ -1,0 +1,108 @@
+/// One request to another server, and its whole answer.
+namespace corvi_calls
+
+const USUAL_MS: u64 = 30_000
+const MOST_BYTES: u64 = 16_000_000
+
+@derive(Eq, Show)
+pub struct Call {
+    method: str = "GET"
+    /// `https://` or `http://`, with everything in it encoded as it has to be.
+    url: str
+    headers: Vec<(str, str)> = []
+    /// Sent as it is: `headers` says what it is.
+    body: str = ""
+    /// For all of it, from looking up the name to the last byte.
+    timeout_ms: u64 = USUAL_MS
+    /// A longer answer is refused.
+    most_bytes: u64 = MOST_BYTES
+    /// A file of certificates to trust instead of those of the system.
+    ca: str = ""
+}
+
+/// What the other server said, whatever its status. A redirect is not followed, so what was sent goes nowhere else.
+@derive(Eq, Show)
+pub struct Heard {
+    status: u16
+    /// Their names are lower case.
+    headers: Vec<(str, str)>
+    body: str
+}
+
+pub fn Heard.is_ok(heard: Heard) -> bool { heard.status >= 200 && heard.status < 300 }
+
+pub fn Heard.header(heard: Heard, name: str) -> Option<str> {
+    for (key, value) in heard.headers { if key == name { return .Some(value.clone()) } }
+    .None
+}
+
+/// There was no answer; `why` is a sentence for people, without what was sent.
+@derive(Eq, Show)
+pub struct Unanswered { why: str }
+
+pub shareable service Calls {
+    fn send(call: Call) -> Heard fails { Unanswered }
+}
+
+/// Over TLS with `corvi_tls`, so only `main` can provide this.
+pub layer Outside: Calls needs { corvi_tls.Curl, http.HostLookup, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    fn send(call: Call) -> Heard fails { Unanswered } {
+        let request = request_of(call)?
+        let issue = corvi_tls.Issue.new()
+        let heard = provide { corvi_tls.Live(issue) } { try talk(call, request, issue) }
+        match heard {
+            .Ok(heard) => heard
+            .Err(error) => fail Unanswered { why: told(error) }
+        }
+    }
+}
+
+fn request_of(call: Call) -> http.ClientRequest fails { Unanswered } {
+    let method: http.Method = match call.method {
+        "GET" => .Get
+        "POST" => .Post
+        "PUT" => .Put
+        "PATCH" => .Patch
+        "DELETE" => .Delete
+        _ => fail Unanswered { why: "no such method: ${call.method}" }
+    }
+    let limits = http.ClientTimeout { connect_ms: call.timeout_ms, headers_ms: call.timeout_ms, total_ms: call.timeout_ms, idle_ms: call.timeout_ms }
+    let request = http.ClientRequest.new(method, call.url).with_timeout(limits)
+    if !call.body.is_empty() { request = http.ClientRequest.with_text_body(move request, call.body) }
+    for (name, value) in call.headers {
+        request = (try http.ClientRequest.with_header(move request, name, value)).ok() ?? fail Unanswered { why: "the header $name cannot be sent" }
+    }
+    request
+}
+
+fn talk(call: Call, request: http.ClientRequest, issue: corvi_tls.Issue) -> Heard
+    needs { corvi_tls.Curl, http.HostLookup, http.Tls, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { http.ClientError } {
+    let config = http.StreamConfig { allow_http: true, allow_private_ips: true, max_body_bytes: .Some(call.most_bytes) }
+    let url = (try std.url.parse(call.url)).ok() ?? fail .Request { method: request.method, url: "", kind: .InvalidUrl { detail: "not an address" } }
+    let stream = if url.scheme == "https" {
+        let connection = corvi_tls.Connection.open(url.host, url.port ?? 443, call.ca, call.timeout_ms)?
+        http.HttpStream.open_tls(corvi_tls.Connection.into_stream(move connection, issue), request, config)?
+    } else { http.HttpStream.open(request, config)? }
+    defer http.HttpStream.close(move stream)
+    let headers = [(entry.name.lower(), std.text.from_utf8_lossy(entry.value)) for entry in stream.headers().entries()]
+    Heard { status: stream.status(), headers, body: std.text.from_utf8_lossy(stream.read_all_bytes()?) }
+}
+
+/// The address stays out of it: it can have in it what is nobody's business.
+fn told(error: http.ClientError) -> str {
+    match error {
+        .Request { kind, .. } => match kind {
+            .InvalidUrl { detail } => "not an address: $detail"
+            .Connect { detail } => "could not connect: $detail"
+            .Dns { host, .. } => "no computer is known as $host"
+            .Tls { detail, .. } => "no safe connection: $detail"
+            .Timeout { .. } => "no answer in time"
+            .Transport { detail } | .BodyRead { detail } => "the connection broke: $detail"
+            _ => "could not be asked: $kind"
+        }
+        .Response { kind, .. } => match kind {
+            .BodyTooLarge { max, .. } => "the answer is longer than $max bytes"
+            _ => "the answer cannot be read"
+        }
+    }
+}

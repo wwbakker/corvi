@@ -21,6 +21,7 @@ fn paths() -> Vec<corvi_web.Path> {
     for (method, path, id) in FILE_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in CONFIGURATION_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in PROJECT_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in TRACKER_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in CHANGE_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     all
 }
@@ -49,8 +50,8 @@ fn is_same_site(ask: corvi_web.Ask) -> bool {
 /// Answers every request, for as long as nothing more special does.
 layer Front(table: std.sync.Shared<std.sync.Mutex<Vec<corvi_web.Path>>>): corvi_web.Site
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
-        corvi_event_log.EventLog, corvi_projects.Desk, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio
+        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
+        corvi_event_log.EventLog, corvi_projects.Desk, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio, corvi_trackers.azure.Finders
     } {
     fn visit(mut visit: corvi_web.Visit) -> corvi_web.Reply {
         if !is_same_site(visit.ask) { return .Answer { answer: corvi_web.Answer.text(403, "not for another site") } }
@@ -87,9 +88,10 @@ layer Front(table: std.sync.Shared<std.sync.Mutex<Vec<corvi_web.Path>>>): corvi_
 
 fn answer(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
-        corvi_event_log.EventLog, corvi_projects.Desk, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
+        corvi_event_log.EventLog, corvi_projects.Desk, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
     } fails { corvi_base.Refusal } {
+    if found.id >= TRACKERS { return answer_tracker(found, ask)? }
     if found.id >= PROJECTS && found.id <= EDIT_PROJECT { return answer_project(found, ask)? }
     if found.id >= LIST_FILES && found.id <= DELETE_FILE { return answer_file(found.id, ask)? }
     if found.id >= CONFIGURATION && found.id <= MOVE_CONFIGURATION { return answer_configuration(found.id, ask)? }

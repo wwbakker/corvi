@@ -69,6 +69,9 @@ fn present(change: Change, checkout: Checkout) -> Option<corvi_git.Repository> n
     corvi_git.repository_at(place)
 }
 
+/// Whether the checkout is there.
+pub fn has_checkout(change: Change, checkout: Checkout) -> bool needs { corvi_base.Commands, std.sys.Fs } { present(change, checkout).is_some() }
+
 /// Where git is asked about the branches of a checkout: a clone knows its own, everything else shares the repository's.
 pub fn home_of(change: Change, checkout: Checkout) -> str needs { corvi_base.Commands, std.sys.Fs } {
     if checkout.is_clone && present(change, checkout).is_some() { change.place_of(checkout) } else { checkout.path.clone() }

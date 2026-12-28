@@ -79,8 +79,8 @@ fn plan_value(text: str) -> std.json.Value {
 /// Does something with programs that run as they do in a workspace.
 fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
-        corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
+        corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
     } fails { corvi_base.Refusal } {
     match found.id {
         CHANGES => {
@@ -112,28 +112,31 @@ fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
 
 fn create_change(body: std.json.Value) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings
+        corvi_base.Commands, corvi_base.News, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings
         std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     let change = corvi_changes.create(body)?
     let plan = corvi_base.text_field(body, "plan") ?? ""
     if !plan.is_empty() { corvi_changes.save_plan(change, plan, .None)? }
     let made = corvi_changes.provision(change, .None)?
+    let results = made.results.clone()
+    results.append_cloned(corvi_trackers.assign(change))
     corvi_base.News.announce("changes")
     corvi_base.answer_json(201, corvi_base.object_of([
-        ("change", change.record.clone()), ("provision", corvi_base.list_of(made.results)), ("refresh", corvi_base.list_of(made.refresh)), ("changeDir", corvi_base.text_value(change.folder))
+        ("change", change.record.clone()), ("provision", corvi_base.list_of(results)), ("refresh", corvi_base.list_of(made.refresh)), ("changeDir", corvi_base.text_value(change.folder))
     ]))
 }
 
 fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
+        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
         corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     match id {
         CHANGE => corvi_base.answer_json(200, change.record)
         EDIT_CHANGE => {
             let edited = corvi_changes.edit(change, corvi_base.object_body(ask)?)?
+            if edited.has_started { corvi_trackers.start(edited.change) }
             if edited.change.revision != change.revision { corvi_base.News.announce("changes") }
             corvi_base.answer_json(200, edited.change.record)
         }

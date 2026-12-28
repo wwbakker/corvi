@@ -1,0 +1,76 @@
+namespace corvi_trackers.azure
+
+fn run(id: u64, result: str, version: str, environment: str) -> Run {
+    let parameters = corvi_base.object_of([("environment", corvi_base.text_value(environment)), ("tag", corvi_base.text_value(version))])
+    Run {
+        id, number: "$id", status: if result.is_empty() { "inProgress" } else { "completed" }, result: .Some(result.clone()), parameters
+        started_at: .Some("2026-09-01T09:00:00Z"), finished_at: .Some("2026-09-01T09:${10 + id}:00Z")
+    }
+}
+
+fn shop() -> Service {
+    Service {
+        site: Site { workspace: "", organization: "https://dev.azure.com/acme", project: "My Shop" }, conventions: Conventions {}, name: "web"
+        pipeline: Definition { id: 7, name: "deploy-web" }, build: .None
+    }
+}
+
+test "a build says its version in one of three ways" {
+    assert version_in("2026-09-01 Version is: '1.2.3'") == .Some("1.2.3")
+    assert version_in("pushing manifest for acme.azurecr.io/web:20260818.4 done") == .Some("20260818.4")
+    assert version_in("Built and pushed image as acme/web:20260818.12") == .Some("20260818.12")
+    for line in ["Version is: ''", "pushing manifest for acme/web:latest", "20260818.4", "pushing manifest for acme/web:20260818.4a"] { assert version_in(line) is .None }
+}
+
+test "what an environment holds is what its last run says" {
+    let service = shop()
+    let held = service.held([run(3, "failed", "v3", "accept"), run(2, "succeeded", "v2", "accept"), run(1, "succeeded", "v1", "production")], "accept", 0)
+    assert held.state == "error"
+    assert held.version == "v2"
+    assert held.detail.starts_with("v3 failed")
+    assert held.url == "https://dev.azure.com/acme/My%20Shop/_build/results?buildId=3"
+    assert service.held([run(4, "", "v4", "accept")], "accept", 0).detail == "deploying v4"
+    assert service.held([], "accept", 0).detail == "never deployed"
+}
+
+fn is_tried(runs: [Run], environment: str) -> bool { (try shop().must_be_tried(runs, "v2", environment, 0)) is .Ok(_) }
+
+test "production gets only what went well on what is before it" {
+    assert is_tried([], "accept")
+    assert is_tried([run(2, "succeeded", "v2", "accept")], "production")
+    assert !is_tried([], "production")
+    assert !is_tried([run(3, "succeeded", "v3", "accept"), run(2, "succeeded", "v2", "accept")], "production")
+    assert !is_tried([run(3, "failed", "v2", "accept"), run(2, "succeeded", "v2", "accept")], "production")
+    assert !is_tried([run(3, "", "v2", "accept")], "production")
+}
+
+test "how long a run takes is the middle of those that went well" {
+    assert usual_time([run(1, "succeeded", "", ""), run(3, "succeeded", "", ""), run(40, "succeeded", "", ""), run(2, "failed", "", "")]) == .Some(780_000)
+    assert usual_time([run(2, "failed", "", "")]) is .None
+}
+
+test "versions of one kind can be put in order without their builds" {
+    assert kind_of("20260818.4") == "count"
+    assert kind_of("20261201_145352_119a132") == "time"
+    for version in ["v1.2", "20260818", "2026.4", ""] { assert kind_of(version) == "" }
+}
+
+test "a pull request is named by its number" {
+    let one = run(1, "succeeded", "", "")
+    for (source, name) in [("refs/pull/169/merge", "PR #169"), ("refs/heads/team/work", "team/work"), ("refs/tags/v1", "refs/tags/v1")] {
+        one.source = .Some(source.clone())
+        assert one.branch() == name
+    }
+}
+
+/// Nothing is there to find, and nobody helps.
+layer Alone: Finders { fn find(site: Site, run: Run) {} }
+layer NoAz: corvi_base.Commands { fn run(order: corvi_base.Order) -> corvi_base.Ran { corvi_base.Ran { code: 1, out: "", err: "ERROR: login expired\nmore" } } }
+
+test "without runs nothing is asked, and what az says is told in one line" {
+    let memory = corvi_calls.Memory.new()
+    let (versions, listed) = provide { std.sys.Host, NoAz, Alone, corvi_calls.Remembered(memory) } { (shop().site.versions_of([]), try shop().site.all_pipelines(false)) }
+    corvi_calls.Memory.release(move memory)
+    assert versions.is_empty()
+    assert listed == .Err(corvi_base.wrong("az pipelines list failed: ERROR: login expired"))
+}

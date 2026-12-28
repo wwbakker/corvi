@@ -23,6 +23,7 @@ const OWN = [
   "api",
   ...[
     "base",
+    "calls",
     "changes",
     "configuration",
     "event-log",
@@ -34,6 +35,7 @@ const OWN = [
     "settings",
     "speech",
     "tls",
+    "trackers",
     "trials",
     "web",
   ].map((name) => `server-blood/${name}`),
@@ -41,6 +43,7 @@ const OWN = [
 /** Those with tests that need nothing but Blood. */
 const TESTED = [
   "base",
+  "calls",
   "changes",
   "configuration",
   "event-log",
@@ -49,6 +52,7 @@ const TESTED = [
   "migrations",
   "projects",
   "settings",
+  "trackers",
   "trials",
   "web",
 ].map((name) => `server-blood/${name}`);

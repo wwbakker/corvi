@@ -43,6 +43,19 @@ test "the environment decides over a workspace, a workspace over the rest" {
     std.test.assert_eq("without it", config(text).scope.changes_root, "/home/me/all")
 }
 
+/// A setting of Jira in a workspace whose own ones are these.
+fn inherited(own: str, key: str) -> Option<str> {
+    let all = "{'extensionSettings': {'jira': {'server': 'all', 'token': 'secret'}}, 'workspaces': [{'id': 'one', 'name': 'One', 'settings': {'extensionSettings': {'jira': $own}}}]}"
+    config(all).workspace("one").scope.extension_text(places([]), "jira", key)
+}
+
+test "a workspace inherits what it leaves empty, but no secret when it names its own" {
+    assert inherited("{'server': ''}", "server") == .Some("all")
+    assert inherited("{'server': 'own'}", "token") == .Some("secret")
+    assert inherited("{'tokenEnv': 'MINE'}", "token") is .None
+    assert inherited("{'tokenEnv': 'MINE', 'token': 'own'}", "token") == .Some("own")
+}
+
 test "one wrong part does not cost the rest" {
     let it = config("{'planTemplate': '# Rest', 'remoteAccess': {'enabled': true, 'port': 'many'}, 'later': 1, 'devices': ['none', {'id': 'half'}, {'id': 'd', 'name': 'D', 'tokenHash': 'h', 'createdAt': 't'}, {'id': 'e', 'name': 'E', 'tokenHash': 'h', 'createdAt': 't', 'role': 'x'}], 'workspaces': ['none', {'id': 'nameless'}, {'id': 'good', 'name': 'Good', 'settings': {'repositoriesDirectory': 'relative'}}, {'id': 'odd', 'name': 'Odd', 'remote': {'url': 1}}]}")
     std.test.assert_eq("rest", it.scope.plan_template, "# Rest")

@@ -11,10 +11,22 @@ const CARD_PATHS: [(str, str, u32); 4] = [
     ("POST", "/api/changes/:id/cards/:card/actions/:action", CARD_ACTION)
 ]
 
-fn cards() -> Vec<corvi_api.CardInfo> { [corvi_api.CardInfo { name: "git", title: "Local changes", per_repo: true, editable: true }] }
+/// In the order they are shown in.
+fn cards() -> Vec<corvi_api.CardInfo> {
+    [
+        corvi_api.CardInfo { name: "git", title: "Local changes", per_repo: true, editable: true }
+        corvi_api.CardInfo { name: "github", title: "GitHub", per_repo: true }
+        corvi_api.CardInfo { name: "jira", title: "Jira", per_repo: false, editable: true }
+        corvi_api.CardInfo { name: "github-issues", title: "GitHub issues", per_repo: false, editable: true }
+        corvi_api.CardInfo { name: "azure-devops", title: "Azure DevOps", per_repo: true }
+    ]
+}
 
 fn answer_card(id: u32, change: corvi_changes.Change, found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
-    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Errands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    needs {
+        corvi_base.Commands, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Errands, corvi_settings.Settings
+        std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
+    } fails { corvi_base.Refusal } {
     if id == CARDS {
         let scope = corvi_settings.Settings.now().workspace(change.workspace).scope
         return corvi_web.Answer.json(200, std.json.encode(cards().filter({ it => scope.has_extension(it.name) })))
@@ -28,16 +40,44 @@ fn answer_card(id: u32, change: corvi_changes.Change, found: corvi_web.Found, as
         if change.is_finished() { fail corvi_base.conflict("${change.id} is finished") }
         let body = corvi_base.object_body(ask)?
         if corvi_base.field(body, "arg").is_some() { path = needed(body, "arg")? }
-        let _ = corvi_changes.run_card(change, found.place("action") ?? "", path)?
+        act(card[0], change, found.place("action") ?? "", path)?
     }
-    if card[0].per_repo && path.is_empty() {
-        let refused = corvi_api.Card { integration: name, title: card[0].title.clone(), state: "error", summary: "${card[0].title} reports per repository" }
-        return corvi_web.Answer.json(200, std.json.encode(refused))
+    if card[0].per_repo && path.is_empty() { return whole(corvi_api.Card { integration: name, title: card[0].title.clone(), state: "error", summary: "${card[0].title} reports per repository" }) }
+    if !card[0].per_repo {
+        let card = if name == "jira" { corvi_trackers.jira.ticket_card(change) } else { corvi_trackers.github.issue_card(change) }
+        if change.is_finished() { card.items = corvi_api.read_only(card.items) }
+        return whole(card)
     }
-    corvi_changes.freshen(change, path)
-    let items: Vec<corvi_api.CardItem> = match (try corvi_changes.card_item(change, path)) {
-        .Ok(item) => [item]
+    let items: Vec<corvi_api.CardItem> = match move (try items_of(name, change, path)) {
+        .Ok(items) => items
         .Err(refusal) => [corvi_api.CardItem { label: corvi_changes.last_part(path), detail: refusal.message(), state: "error" }]
     }
     corvi_web.Answer.json(200, std.json.encode(corvi_api.CardItems { items: if change.is_finished() { corvi_api.read_only(items) } else { items } }))
+}
+
+fn whole(card: corvi_api.Card) -> corvi_web.Answer { corvi_web.Answer.json(200, std.json.encode(card)) }
+
+fn checkout_at(change: corvi_changes.Change, path: str) -> corvi_changes.Checkout fails { corvi_base.Refusal } {
+    change.checkout(path) ?? fail corvi_base.wrong("$path is no repository of ${change.id}")
+}
+
+/// Does what a button of a card asks.
+fn act(card: corvi_api.CardInfo, change: corvi_changes.Change, action: str, path: str)
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    match card.name {
+        "git" => { let _ = corvi_changes.run_card(change, action, path)? }
+        "github" => corvi_trackers.github.run_card(change, checkout_at(change, path)?, action)?
+        _ => fail corvi_base.wrong("${card.title} has no actions")
+    }
+}
+
+/// The rows of one repository.
+fn items_of(card: str, change: corvi_changes.Change, path: str) -> Vec<corvi_api.CardItem>
+    needs {
+        corvi_base.Commands, corvi_calls.Answers, corvi_changes.Changes, corvi_changes.Errands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, corvi_trackers.azure.Finders
+    } fails { corvi_base.Refusal } {
+    if card == "github" { return [corvi_trackers.github.card_item(change, checkout_at(change, path)?)] }
+    if card == "azure-devops" { return corvi_trackers.azure.card_items(change, checkout_at(change, path)?) }
+    corvi_changes.freshen(change, path)
+    [corvi_changes.card_item(change, path)?]
 }

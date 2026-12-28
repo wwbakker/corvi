@@ -1,0 +1,69 @@
+namespace corvi_trackers.jira
+
+test "a server is typed in many ways, and only a web address is one" {
+    assert address_of("acme.atlassian.net") == .Some("https://acme.atlassian.net")
+    assert address_of("https://acme.atlassian.net/jira/browse") == .Some("https://acme.atlassian.net")
+    assert address_of("http://127.0.0.1:8080") == .Some("http://127.0.0.1:8080")
+    assert address_of("ftp://acme") is .None
+}
+
+test "only a key is used as one" {
+    for key in ["SHOP-1", "A_B2-120"] { assert is_key(key) }
+    for text in ["", "SHOP", "SHOP-", "-1", "SHOP-1/../..", "SHOP-1 OR 1", "SHOP-1?x"] { assert !is_key(text) }
+}
+
+test "what Jira finds wrong is told in one line" {
+    assert explanation("{\"errorMessages\":[\"No.\"],\"errors\":{\"summary\":\"Too long.\"}}") == "No.; Too long."
+    assert explanation("<html>\nBad") == "<html>"
+}
+
+fn refused(result: Result<Option<u64>, corvi_base.Refusal>) -> str { if result is .Err(refusal) { refusal.message() } else { "" } }
+
+fn showing(boards: [Board]) -> Result<Option<u64>, corvi_base.Refusal> {
+    match (try choose_showing("SHOP", boards)) {
+        .Ok(id) => .Ok(.Some(id))
+        .Err(refusal) => .Err(refusal)
+    }
+}
+
+test "the board of a project is the only one it has, and never the one of another project" {
+    let own = Board { id: 4, name: "Shop", project: "SHOP" }
+    let other = Board { id: 5, name: "Site", project: "SITE" }
+    assert (try only_one("SHOP", [own.clone()])) == .Ok(.Some(4))
+    assert refused(try only_one("SHOP", [own.clone(), Board { id: 6, name: "Old" }])).contains("Shop (4), Old (6)")
+    assert showing([other.clone(), own.clone()]) == .Ok(.Some(4))
+    assert refused(showing([other])).contains("Site (5) in SITE")
+    assert refused(showing([])).starts_with("no board in project SHOP")
+}
+
+/// A Jira where SHOP-1 waits in the backlog, and that writes down what it is asked to do.
+layer Backlog(done: std.sync.Shared<std.sync.Mutex<Vec<str>>>): corvi_calls.Calls {
+    fn send(call: corvi_calls.Call) -> corvi_calls.Heard fails { corvi_calls.Unanswered } {
+        let path = call.url[("http://jira.test".len())..call.url.len()].clone()
+        if call.method != "GET" { done.with_mutex { mut all => all.push("${call.method} $path ${call.body}") } }
+        let answers: [(str, str); 5] = [
+            ("/rest/api/3/myself", "{\"accountId\":\"me\"}"), ("/rest/api/3/issue/SHOP-1/transitions", "{\"transitions\":[{\"id\":\"11\",\"name\":\"Begin\",\"to\":{\"name\":\"In progress\"}}]}")
+            ("/rest/api/3/issue/SHOP-1?", "{\"key\":\"SHOP-1\",\"fields\":{\"summary\":\"It breaks\",\"status\":{\"name\":\"To Do\"}}}"), ("/rest/api/3/search/jql", "{\"issues\":[{\"key\":\"SHOP-1\"}]}")
+            ("/rest/agile/1.0/board/4/sprint", "{\"values\":[{\"id\":8,\"name\":\"New\",\"startDate\":\"2026-09-08\"},{\"id\":9,\"name\":\"Old\",\"startDate\":\"2026-09-01\"}]}")
+        ]
+        for (start, body) in answers { if call.method == "GET" && path.starts_with(start) { return corvi_calls.Heard { status: 200, headers: [], body: body.clone() } } }
+        corvi_calls.Heard { status: 204, headers: [], body: "" }
+    }
+}
+
+test "a ticket from the backlog goes to the sprint that began last" {
+    let done = std.sync.Shared.new_mutex(Vec.new<str>())
+    let memory = corvi_calls.Memory.new()
+    let site = Site { address: "http://jira.test", authorization: "", project: "SHOP", board: "4", key: "x" }
+    let said = provide { std.sys.Host, Backlog(done), corvi_calls.Remembered(memory) } {
+        try {
+            site.move_ticket("SHOP-1", "In Progress")?
+            site.plan_ticket("SHOP-1")?
+        }
+    }
+    corvi_calls.Memory.release(move memory)
+    let asked = done.with_mutex { mut all => all.clone() }
+    std.sync.Shared.release_mutex(move done)
+    assert said == .Ok("moved to New")
+    assert asked == ["POST /rest/api/3/issue/SHOP-1/transitions {\"transition\":{\"id\":\"11\"}}", "POST /rest/agile/1.0/sprint/8/issue {\"issues\":[\"SHOP-1\"]}"]
+}

@@ -1,20 +1,21 @@
 namespace corvi_trials.remote
 
 const TIMEOUT_MS: u64 = 5_000
-const USAGE: str = "usage: remote get|events|socket HOST PORT PATH CA"
+const USAGE: str = "usage: remote get|call|events|socket HOST PORT PATH CA"
 
 /// Why a trial ended early.
 struct Stopped { why: str }
 
-/// `remote get|events|socket HOST PORT PATH CA`: talks to a server over TLS and prints what it hears. `CA` is a file of
+/// `remote get|call|events|socket HOST PORT PATH CA`: talks to a server over TLS and prints what it hears. `CA` is a file of
 /// certificates to trust, or `system` for those of the system.
 ///
 /// - `get` prints the status and the body.
+/// - `call` does so with what the server itself asks others with.
 /// - `events` prints each server-sent event when it comes, until the server ends the stream.
 /// - `socket` sends each line of what it is given on stdin over a WebSocket, waits for one answer to each, and closes.
 pub fn main() -> u8 {
     let issue = corvi_tls.Issue.new()
-    provide { std.sys.Host, corvi_tls.Curl, corvi_tls.Live(issue) } {
+    provide { std.sys.Host, corvi_tls.Curl, corvi_tls.Live(issue), http.DnsLookup, corvi_calls.Outside } {
         std.sys.Process.ignore_sigpipe()
         let args = std.os.args()
         if args.len() != 5 {
@@ -32,13 +33,20 @@ pub fn main() -> u8 {
 }
 
 fn talk(args: Vec<str>, issue: corvi_tls.Issue)
-    needs { corvi_tls.Curl, http.Tls, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio }
+    needs { corvi_calls.Calls, corvi_tls.Curl, http.Tls, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio }
     fails { Stopped }
 {
     let (kind, host, path) = (args[0].clone(), args[1].clone(), args[3].clone())
     let port = (try std.num.parse_u64(args[2])).ok() ?? 0
     if port == 0 || port > 65_535 { fail Stopped { why: "not a port: ${args[2]}" } }
     let trusted = if args[4] == "system" { "" } else { args[4].clone() }
+    if kind == "call" {
+        match (try corvi_calls.Calls.send(corvi_calls.Call { url: "https://$host:$port$path", timeout_ms: TIMEOUT_MS, ca: trusted })) {
+            .Ok(heard) => say("${heard.status}\n${heard.body.len()} ${heard.body}")
+            .Err(refused) => fail Stopped { why: refused.why }
+        }
+        return
+    }
     let connection = match move (try corvi_tls.Connection.open(host, port.to_u16(), trusted, TIMEOUT_MS)) {
         .Ok(connection) => move connection
         .Err(error) => fail Stopped { why: "$error" }

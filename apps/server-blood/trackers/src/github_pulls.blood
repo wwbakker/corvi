@@ -1,0 +1,161 @@
+/// The pull request of a checkout: finding it, whether it can be merged, and making one.
+namespace corvi_trackers.github
+
+const PULL_SECONDS: u64 = 30
+/// Threads and stacks change slowly, and asking for them can cost two calls.
+const DETAILS_SECONDS: u64 = 120
+const BRANCHES_SECONDS: u64 = 120
+const PULL_FIELDS: str = "number,title,url,state,isDraft,reviewDecision,mergeable,statusCheckRollup"
+
+/// How one check ended: checks have a conclusion, statuses of commits a state.
+@derive(std.Json, Eq, Show)
+struct Outcome { conclusion: Option<str>, state: Option<str> }
+
+@derive(std.Json, Eq, Show)
+struct Pull {
+    number: u64
+    title: str
+    url: str
+    /// `OPEN`, `MERGED` or `CLOSED`.
+    state: str
+    @std.Json(rename: "isDraft") is_draft: bool = false
+    @std.Json(rename: "reviewDecision") review: Option<str>
+    mergeable: Option<str>
+    @std.Json(rename: "statusCheckRollup") outcomes: Option<Vec<Outcome>>
+}
+
+fn Pull.is_open(pull: Pull) -> bool { pull.state == "OPEN" }
+
+/// What was found of a checkout: its branch, what that is called on the remote, and the pull request for it.
+@derive(std.Json, Eq, Show)
+struct Found { branch: str, head: str, pull: Option<Pull> }
+
+fn hub_of(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> Hub needs { corvi_settings.Settings } {
+    Hub { workspace: corvi_trackers.workspace_of(change), folder: change.place_of(checkout) }
+}
+
+fn pull_key(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> str { "gh:pr:${change.id}:${checkout.path}" }
+
+fn branch_name(change: corvi_changes.Change, checkout: corvi_changes.Checkout, home: str) -> str needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    if corvi_changes.branch_of(change, checkout, home) is .Some(name) { return name }
+    if checkout.branch is .Existing { name } { fail corvi_base.wrong("could not resolve existing branch $name in ${checkout.path}") }
+    change.branch.clone()
+}
+
+/// What the branch is called where it was pushed: a pull request belongs to that name. One that only follows the
+/// default branch was not pushed.
+fn head_of(branch: str, upstream: str, default_branch: str) -> str {
+    if upstream.is_empty() || upstream == default_branch { return branch.clone() }
+    let name = upstream[(upstream.find("/") ?? return branch.clone()) + 1..upstream.len()]
+    if name.is_empty() { branch.clone() } else { name.clone() }
+}
+
+/// Asks GitHub now.
+fn find_pull(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> Found
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let hub = hub_of(change, checkout)
+    let home = corvi_changes.home_of(change, checkout)
+    let branch = branch_name(change, checkout, home)?
+    let followed = corvi_git.run(hub.folder, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "$branch@{upstream}"])
+    let head = head_of(branch, if followed.is_ok() { followed.text() } else { "" }, corvi_git.default_remote_branch(home) ?? "")
+    let said = hub.must(["pr", "list", "--head", head.clone(), "--state", "all", "--limit", "1", "--json", PULL_FIELDS])?
+    let pulls = match (try std.json.decode<Vec<Pull>>(said)) {
+        .Ok(pulls) => pulls
+        .Err(bad) => fail corvi_base.wrong("gh pr list said what cannot be read: ${bad.format()}")
+    }
+    Found { branch, head, pull: if pulls.is_empty() { .None } else { .Some(pulls[0].clone()) } }
+}
+
+/// What was found a moment ago, which is good enough to show.
+fn known_pull(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> Found
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let text = corvi_calls.Answers.remember(pull_key(change, checkout), PULL_SECONDS, { =>
+        match (try find_pull(change, checkout)) {
+            .Ok(found) => .Ok(std.json.encode(found))
+            .Err(refusal) => .Err(refusal)
+        }
+    })?
+    (try std.json.decode<Found>(text)).ok() ?? fail corvi_base.broken("what was known of a pull request cannot be read")
+}
+
+/// Forgets what was known of the pull requests of a change, after something was done with them.
+fn forget_pull(change: corvi_changes.Change, checkout: corvi_changes.Checkout) needs { corvi_calls.Answers } {
+    corvi_calls.Answers.forget(pull_key(change, checkout))
+    corvi_calls.Answers.forget("gh:details:")
+}
+
+/// Where work lands, as git calls it at home; `""` when nobody knows.
+fn landing_of(checkout: corvi_changes.Checkout, home: str) -> str needs { corvi_base.Commands, std.sys.Fs } {
+    let name = if checkout.landing().is_empty() { corvi_git.default_branch(home) ?? "" } else { checkout.landing() }
+    if checkout.is_clone && !name.is_empty() { corvi_git.ref_in_clone(home, name) } else { name }
+}
+
+fn not_yet(reason: str) -> corvi_changes.Readiness { .NotYet { reason: reason.clone(), is_hard: false } }
+
+/// Whether the work of a checkout can land now. A limit on the token is no fault of the repository, and nobody can wave
+/// it away.
+pub fn readiness(change: corvi_changes.Change, checkout: corvi_changes.Checkout, is_fresh: bool) -> corvi_changes.Readiness
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    if !corvi_changes.has_checkout(change, checkout) { return not_yet("no worktree") }
+    let home = corvi_changes.home_of(change, checkout)
+    let found: Result<Found, corvi_base.Refusal> = if is_fresh {
+        forget_pull(change, checkout)
+        // The branch can have landed seconds ago. Without the remote, what is known here decides.
+        let _ = try corvi_git.fetch(home, "origin")
+        try find_pull(change, checkout)
+    } else if hub_of(change, checkout).refusal("graphql") is .Some(refusal) { .Err(refusal) } else { try known_pull(change, checkout) }
+    match found {
+        .Ok(found) => verdict(checkout, home, found)
+        .Err(refusal) => {
+            if !is_limit(refusal) { fail corvi_base.wrong("${checkout.name()}: ${refusal.message()}") }
+            .NotYet { reason: refusal.message(), is_hard: true }
+        }
+    }
+}
+
+fn verdict(checkout: corvi_changes.Checkout, home: str, found: Found) -> corvi_changes.Readiness needs { corvi_base.Commands, std.sys.Fs } {
+    if found.pull is .Some(pull) {
+        if pull.state == "MERGED" { return .Merged }
+        if pull.state != "CLOSED" {
+            if pull.is_draft { return not_yet("pull request is a draft") }
+            if pull.mergeable == .Some("CONFLICTING") { return not_yet("conflicts") }
+            let review = pull.review ?? ""
+            // GitHub only says so when the repository asks for a review.
+            if review == "REVIEW_REQUIRED" || review == "CHANGES_REQUESTED" { return not_yet("not approved (${review.lower().replace("_", " ")})") }
+            return .Ready { number: pull.number }
+        }
+    }
+    // The work can have landed some other way.
+    let landing = landing_of(checkout, home)
+    if !landing.is_empty() && corvi_git.has_landed(home, found.branch, landing, true) { return .Merged }
+    not_yet(if found.pull.is_some() { "pull request is closed" } else { "no pull request" })
+}
+
+/// Pushes the branch and makes a pull request of what its commits say.
+fn create_pull(change: corvi_changes.Change, checkout: corvi_changes.Checkout)
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    if !corvi_changes.has_checkout(change, checkout) { fail corvi_base.wrong("no worktree for ${change.branch} in ${checkout.path}") }
+    let hub = hub_of(change, checkout)
+    let home = corvi_changes.home_of(change, checkout)
+    let _ = corvi_git.push(hub.folder, branch_name(change, checkout, home)?)?
+    defer forget_pull(change, checkout)
+    // Work on top of another branch is compared with that branch. GitHub moves the pull request along when that lands.
+    let landing = checkout.landing()
+    let is_stacked = !landing.is_empty() && landing != (corvi_git.default_remote_branch(home) ?? "")
+    let words: Vec<str> = ["pr", "create", "--fill"]
+    let below = if landing.starts_with("origin/") { landing["origin/".len()..landing.len()].clone() } else { landing }
+    if is_stacked { words.append_cloned(["--base", below.clone()]) }
+    let _ = hub.must(words)?
+    if !is_stacked { return }
+    let number = std.num.parse_u64(hub.maybe(["pr", "view", "--json", "number", "-q", ".number"])) ?? 0
+    if number > 0 { hub.stack_on(below, number) }
+}
+
+/// The branches of a repository of GitHub's, by name.
+pub fn branches_of(workspace: str, repository: str) -> Vec<str> needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } fails { corvi_base.Refusal } {
+    let hub = Hub { workspace: workspace.clone() }
+    let text = corvi_calls.Answers.remember("gh:branches:$workspace:$repository", BRANCHES_SECONDS, { =>
+        try hub.must(["api", "repos/$repository/branches?per_page=100", "--paginate", "--jq", ".[].name"])
+    })?
+    corvi_git.lines_of(text)
+}

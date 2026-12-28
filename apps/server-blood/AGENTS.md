@@ -12,6 +12,10 @@ of an installed Corvi runs from here but `speech`.
 - `settings/`: the config file, what is in effect for a workspace (`Scope`), and the rules of a save. Everything that
   changes the file does it through `Settings.edit`, one after another.
 - `event-log/`: what happened, by day, and the notices of it. `migrations/`: what an earlier Corvi left, converted once.
+- `trackers/` (`corvi_trackers`): GitHub (`.github`, with its issues), Jira (`.jira`) and Azure DevOps (`.azure`): their
+  cards, the issue of a change, merging and deploying. `Linked` is what completing and cancelling a change ask of them.
+- `calls/` (`corvi_calls`): requests to other computers (`Calls`), and what others answered a moment ago (`Answers`):
+  one question of several askers is asked once, and a failure keeps the last good answer.
 - `../api` (`corvi_api`): the shapes that the server and its clients share.
 - `trials/`: proofs of what the server will stand on, each a program or a test: `screen` (a terminal's screen drawn
   again, by Blood's `vt`), `fields` (a value deep in YAML changed, all else as written), `remote` (TLS by libcurl) and `serving` (requests, events and WebSockets of many at once).
@@ -37,6 +41,10 @@ The Blood workspace is `apps/workspace.blood`, with the window's packages: only 
 - A layer over C (`corvi_tls.Live`) is provided in `main`; the rest asks for the service.
 - Until it replaces the other server, start it only with folders of its own (`HOME`, `CORVI_CONFIG`, `XDG_STATE_HOME`):
   two servers must not write the same files.
+
+- `gh` and `az` are only run in `corvi_trackers`, with the environment of a workspace. What is remembered has the
+  workspace, or the site it was asked of, in its key: two workspaces get different answers to one question.
+- A deploy is decided on what Azure DevOps says at that moment, never on an answer that was remembered.
 
 ## Verification
 

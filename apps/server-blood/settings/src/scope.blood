@@ -132,7 +132,9 @@ fn Scope.with(scope: Scope, places: corvi_base.Places, own: std.json.Value) -> S
     if corvi_base.field(own, "extensionSettings") is .Some(bags) {
         for (name, bag) in corvi_base.fields_of(bags) {
             let merged = corvi_base.field(next.bags, name) ?? corvi_base.object_of([])
-            for (key, value) in corvi_base.fields_of(bag) { merged = corvi_base.with_field(merged, key, value) }
+            // Who says where its secret comes from does not get the one of the rest.
+            if corvi_base.field(bag, "tokenEnv").is_some() { merged = corvi_base.without_field(merged, "token") }
+            for (key, value) in corvi_base.fields_of(bag) { if value != corvi_base.text_value("") { merged = corvi_base.with_field(merged, key, value) } }
             next.bags = corvi_base.with_field(next.bags, name, merged)
         }
     }
@@ -158,17 +160,31 @@ pub fn Scope.has_extension(scope: Scope, name: str) -> bool {
     if scope.extensions is .Some(names) { names.contains(name) } else { true }
 }
 
-/// One text of an extension's settings; `.None` when it is not set. The environment wins, but for a secret.
-pub fn Scope.extension_text(scope: Scope, places: corvi_base.Places, extension: str, key: str) -> Option<str> {
+/// What the environment says for a setting of an extension.
+fn decided(places: corvi_base.Places, extension: str, key: str) -> Option<str> {
     for one in extensions() {
         if one.name != extension { continue }
-        for setting in one.settings {
-            if setting.key == key && !setting.env.is_empty() { if places.variable(setting.env) is .Some(it) { return .Some(it) } }
-        }
+        for setting in one.settings { if setting.key == key && !setting.env.is_empty() { return places.variable(setting.env) } }
     }
+    .None
+}
+
+/// One text of an extension's settings; `.None` when it is not set. The environment wins, but for a secret.
+pub fn Scope.extension_text(scope: Scope, places: corvi_base.Places, extension: str, key: str) -> Option<str> {
+    if decided(places, extension, key) is .Some(it) { return .Some(it) }
     let bag = corvi_base.field(scope.bags, extension) ?? return .None
     let text = corvi_base.text_field(bag, key) ?? return .None
     if text.trim().is_empty() { .None } else { .Some(text) }
+}
+
+/// The same for a list, which the environment writes with commas; empty when it is not set.
+pub fn Scope.extension_list(scope: Scope, places: corvi_base.Places, extension: str, key: str) -> Vec<str> {
+    if decided(places, extension, key) is .Some(it) {
+        let all: Vec<str> = []
+        for word in it.split(",") { if !word.trim().is_empty() { all.push(word.trim().clone()) } }
+        return all
+    }
+    words(corvi_base.field(scope.bags, extension) ?? .Null, key) ?? []
 }
 
 fn pairs_value(pairs: [(str, str)]) -> std.json.Value {

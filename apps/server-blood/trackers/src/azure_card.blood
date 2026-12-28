@@ -1,0 +1,112 @@
+/// The pipelines that build the repositories of a change, on its branch.
+namespace corvi_trackers.azure
+
+const BRANCH_SECONDS: u64 = 10
+
+@derive(std.Json, Eq, Show)
+struct Definitions { value: Vec<Definition> }
+
+/// The pipelines that build a repository of GitHub's. A run does not say which repository it was for.
+fn Site.pipelines_of(site: Site, folder: str) -> Vec<Definition> needs { corvi_base.Commands, corvi_calls.Answers } fails { corvi_base.Refusal } {
+    let repository = corvi_trackers.github.repository_of(folder) ?? return []
+    if site.project.is_empty() { return [] }
+    let words = site.invoking("build", "definitions", [], ["repositoryId=$repository", "repositoryType=GitHub"])
+    let text = corvi_calls.Answers.remember(site.key("builds:$repository"), DEFINITIONS_SECONDS, { => try az_json<Definitions>(words, "{\"value\":[]}") })?
+    decoded<Definitions>(text)?.value
+}
+
+/// The runs on a branch, of all repositories: what is asked for one of them is known for the others.
+fn Site.branch_runs(site: Site, branch: str, pull: Option<u64>) -> Vec<Run> needs { corvi_base.Commands, corvi_calls.Answers } fails { corvi_base.Refusal } {
+    let refs: Vec<str> = ["refs/heads/$branch"]
+    // For a pull request what is built is what would be there after merging.
+    if pull is .Some(number) { refs.push("refs/pull/$number/merge") }
+    let all: Vec<Run> = []
+    for ref in refs {
+        let words = site.asking(["pipelines", "runs", "list", "--branch", ref.clone(), "--top", "50"])
+        let text = corvi_calls.Answers.remember(site.key("branch:$ref"), BRANCH_SECONDS, { => try az_json<Vec<Run>>(words, "[]") })?
+        for run in decoded<Vec<Run>>(text)? { if !all.any({ it => it.id == run.id }) { all.push(run.clone()) } }
+    }
+    newest_first(all)
+}
+
+/// A checkout can be on another branch than the one of the change.
+fn branch_built(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> str needs { corvi_base.Commands, std.sys.Fs } {
+    corvi_changes.branch_of(change, checkout, corvi_changes.home_of(change, checkout)) ?? change.branch.clone()
+}
+
+fn pull_number(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> Option<u64>
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    if !corvi_changes.has_checkout(change, checkout) { return .None }
+    let found = (try corvi_trackers.github.known_pull(change, checkout)).ok() ?? return .None
+    if found.pull is .Some(pull) { .Some(pull.number) } else { .None }
+}
+
+fn Run.state(run: Run) -> str {
+    if !run.is_over() { return "pending" }
+    match run.result ?? "" {
+        "succeeded" => "ok"
+        "partiallySucceeded" | "canceled" => "warn"
+        _ => "error"
+    }
+}
+
+fn Site.run_item(site: Site, run: Run, version: str, usual: Option<u64>) -> corvi_api.CardItem {
+    let is_over = run.is_over()
+    let word = if is_over { run.result ?? "completed" } else { run.status }
+    let start = run.start()
+    let item = corvi_api.CardItem { label: run.number.clone(), detail: corvi_trackers.joined([word.clone(), version.clone()]), url: site.run_url(run.id), state: run.state() }
+    if is_over { item.at = if run.finish().is_empty() { start } else { run.finish() } } else if !start.is_empty() {
+        // A bar counts the time of one that runs.
+        item.progress = .Some(corvi_api.CardProgress { started_at: start, expected_ms: usual })
+    }
+    item
+}
+
+fn Site.pipeline_item(site: Site, pipeline: Definition, runs: [Run], has_pull: bool) -> corvi_api.CardItem
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, Finders } {
+    let most = std.num.parse_u64(corvi_settings.Settings.places().set_variable("CORVI_AZURE_RUNS") ?? "") ?? 3
+    let own = std.slice.to_vec(runs).filter({ it => it.pipeline() == .Some(pipeline.id) })
+    let usual: Option<u64> = if own.any({ it => !it.is_over() }) { site.usual_time_of(pipeline.id) } else { .None }
+    own.truncate(most)
+    if own.is_empty() {
+        let where = if has_pull { "this pull request or branch" } else { "this branch" }
+        return corvi_api.CardItem { label: pipeline.name.clone(), detail: "no runs for $where", state: "none" }
+    }
+    let versions = site.versions_of(own)
+    let children: Vec<corvi_api.CardItem> = []
+    for i in 0..own.len() { children.push(site.run_item(own[i], versions[i], usual)) }
+    // What failed before the last run is repaired by it.
+    corvi_api.CardItem { label: pipeline.name.clone(), state: children[0].state.clone(), children }
+}
+
+/// The row of a repository; none for one that no pipeline builds.
+pub fn card_items(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> Vec<corvi_api.CardItem>
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, Finders } {
+    let pull = pull_number(change, checkout)
+    let site = site_of(corvi_trackers.workspace_of(change), false)
+    let read = try {
+        let pipelines = site.pipelines_of(checkout.path)?
+        if pipelines.is_empty() { return [] }
+        (pipelines, site.branch_runs(branch_built(change, checkout), pull)?)
+    }
+    let rows: Vec<corvi_api.CardItem> = match read {
+        .Err(refusal) => [corvi_api.CardItem { label: "pipelines", detail: refusal.message(), state: "error" }]
+        .Ok((pipelines, runs)) => pipelines.map { it => site.pipeline_item(it, runs, pull.is_some()) }
+    }
+    let states: Vec<str> = rows.map { it => it.state.clone() }
+    [corvi_api.CardItem { label: checkout.name(), state: corvi_trackers.worst(states), children: rows }]
+}
+
+/// How many runs for a change are not over yet; none when Azure DevOps does not say.
+pub fn running(change: corvi_changes.Change) -> Option<u64>
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    let site = site_of(corvi_trackers.workspace_of(change), false)
+    let count: u64 = 0
+    for checkout in change.checkouts {
+        let pipelines = (try site.pipelines_of(checkout.path)).ok() ?? return .None
+        if pipelines.is_empty() { continue }
+        let runs = (try site.branch_runs(branch_built(change, checkout), pull_number(change, checkout))).ok() ?? return .None
+        count += runs.filter({ run => !run.is_over() && pipelines.any({ it => run.pipeline() == .Some(it.id) }) }).len()
+    }
+    .Some(count)
+}

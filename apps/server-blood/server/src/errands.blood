@@ -8,6 +8,7 @@ pub enum Errand {
     Fetch { change: str, path: str }
     /// Looks whether files of projects have to be committed.
     LookAtProjects
+    Version { site: corvi_trackers.azure.Site, run: corvi_trackers.azure.Run }
 }
 
 /// What is still to be done.
@@ -35,15 +36,21 @@ layer Sent(basket: Basket): corvi_changes.Errands {
     fn fetch(change: str, path: str) { basket.add(.Fetch { change: change.clone(), path: path.clone() }) }
 }
 
+layer Finding(basket: Basket): corvi_trackers.azure.Finders {
+    fn find(site: corvi_trackers.azure.Site, run: corvi_trackers.azure.Run) { basket.add(.Version { site: site.clone(), run: run.clone() }) }
+}
+
 /// Does one after the other until there will be no more.
 fn run_errands(move shop: Shop) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
     provide {
         corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner), corvi_changes.OnDisk(shop.books), corvi_projects.Watching(shop.drawer)
+        corvi_calls.Remembered(shop.memory)
     } {
         while shop.basket.next() is .Some(errand) {
             match errand {
                 .Fetch { change, path } => corvi_changes.fetch_for_card(change, path)
                 .LookAtProjects => corvi_projects.look_at_all()
+                .Version { site, run } => corvi_trackers.azure.find_version(site, run)
             }
         }
     }

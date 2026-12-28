@@ -1,6 +1,6 @@
 namespace corvi_tls
 
-extern service Curl {
+shareable extern service Curl {
     fn open(@ptr url: [u8], @ptr host: [u8], @ptr ca: [u8], timeout_ms: u64, mut handle: u64, mut said: [u8]) -> i32 = "corvi_tls_open";
     fn read(handle: u64, mut into: [u8]) -> i64 = "corvi_tls_read";
     fn write(handle: u64, from_: [u8]) -> i64 = "corvi_tls_write";

@@ -79,6 +79,9 @@ test("libcurl carries requests, events and WebSockets over TLS, and refuses who 
       `200\n21 hello localhost:${port}\n`,
     );
     expect((await run([remote, "get", "localhost", port, "/large", ca])).out).toStartWith("200\n3000000 yyy");
+    expect((await run([remote, "call", "localhost", port, "/large", ca])).out).toStartWith(
+      "200\n3000000 yyy",
+    );
     expect((await run([remote, "events", "localhost", port, "/events", ca])).out).toBe(
       "tick: 1 é\ntick: 2 é\ntick: 3 é\n",
     );
@@ -95,6 +98,9 @@ test("libcurl carries requests, events and WebSockets over TLS, and refuses who 
       const refused = await run([remote, "get", host, port, "/", trusted]);
       expect({ code: refused.code, out: refused.out }).toEqual({ code: 1, out: "" });
       expect(refused.error).toContain("certificate");
+      const called = await run([remote, "call", host, port, "/", trusted]);
+      expect({ code: called.code, out: called.out }).toEqual({ code: 1, out: "" });
+      expect(called.error).toContain("certificate");
     }
     // More than a name would be read as another part of the URL: another host, or another port.
     for (const host of [

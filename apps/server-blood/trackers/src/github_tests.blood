@@ -1,0 +1,45 @@
+namespace corvi_trackers.github
+
+test "a repository of GitHub's is known by its remote, however that is written" {
+    for url in ["git@github.com:acme/shop.git", "https://github.com/acme/shop", "ssh://git@github.com/acme/shop.git", "https://token@github.com/acme/shop.git\n"] {
+        assert repository_at(url) == .Some("acme/shop")
+    }
+    for url in ["git@gitlab.com:acme/shop.git", "https://notgithub.com/acme/shop", "https://github.com.example.org/acme/shop", "/srv/git/shop.git", "shop", ""] {
+        assert repository_at(url) is .None
+    }
+}
+
+test "a branch is looked for under the name it was pushed as" {
+    assert head_of("work", "", "origin/main") == "work"
+    assert head_of("work", "origin/main", "origin/main") == "work"
+    assert head_of("work", "origin/team/other", "origin/main") == "team/other"
+}
+
+test "a limit is told from other failures, and which one it is" {
+    assert limit_in("GraphQL: API rate limit already exceeded for user", "core") == .Some("graphql")
+    assert limit_in("HTTP 403: API rate limit exceeded", "core") == .Some("core")
+    assert limit_in("You have exceeded a secondary rate limit", "core") == .Some("secondary")
+    assert limit_in("could not resolve host: github.com", "core") is .None
+    assert budget_of(["api", "repos/a/b"]) == "core"
+    assert budget_of(["api", "graphql"]) == "graphql"
+    assert budget_of(["pr", "list"]) == "graphql"
+    assert limit_text(1_788_264_000_000, 1_788_264_000_000 - 90_000).contains("(in 2 minutes)")
+}
+
+test "a comment waits when somebody else had the last word" {
+    let threads = corvi_trackers.read_json("[{\"isResolved\":true},{\"isResolved\":false,\"comments\":{\"nodes\":[{\"author\":{\"login\":\"me\"}}]}},{\"isResolved\":false,\"comments\":{\"nodes\":[{\"author\":{\"login\":\"you\"}}]}}]")
+    assert waiting_threads(corvi_base.items_in(threads), "me") == 1
+    assert waiting_threads(corvi_base.items_in(threads), "") == 2
+}
+
+test "the jobs of a build are one row" {
+    let rows = grouped([
+        Check { name: "build (linux)", state: "SUCCESS", bucket: "pass", link: "a" }, Check { name: "lint", state: "SUCCESS", bucket: "pass", link: "b" }
+        Check { name: "build (mac)", state: "FAILURE", bucket: "fail", link: "c" }
+    ])
+    assert rows.map { it => it.label.clone() } == ["build", "lint"]
+    assert rows[0].state == "error"
+    assert rows[0].detail == "2 checks · 1 failing"
+    assert rows[0].children.map { it => it.label.clone() } == ["linux", "mac"]
+    assert rows[1].url == "b"
+}

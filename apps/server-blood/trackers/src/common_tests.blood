@@ -1,0 +1,19 @@
+namespace corvi_trackers
+
+test "how long ago something was is told in one unit" {
+    let now = moment_ms("2026-09-01T12:00:00Z") ?? 0
+    assert now > 0
+    std.test.assert_eq("a few seconds", ago("2026-09-01T11:59:40Z", now), "just now")
+    std.test.assert_eq("minutes", ago("2026-09-01T11:15:00.1234567+00:00", now), "45m ago")
+    std.test.assert_eq("hours", ago("2026-09-01T02:10:00Z", now), "10h ago")
+    std.test.assert_eq("days", ago("2026-08-29T12:00:00Z", now), "3d ago")
+    std.test.assert_eq("another clock", ago("2026-09-01T12:05:00Z", now), "just now")
+    std.test.assert_eq("no moment", ago("", now), "")
+}
+
+test "the worst state of several is what counts" {
+    assert worst([]) == "none"
+    assert worst(["ok", "none"]) == "ok"
+    assert worst(["ok", "warn", "pending"]) == "pending"
+    assert worst(["pending", "error", "ok"]) == "error"
+}

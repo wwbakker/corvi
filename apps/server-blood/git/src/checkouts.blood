@@ -204,9 +204,10 @@ fn return_branches(clone: str, source: str) needs { corvi_base.Commands } fails 
     }
 }
 
-/// Removes a worktree with all that is in it. `folder` can be the worktree itself.
+/// Removes a worktree with all that is in it. `folder` can be the worktree itself. That git cannot is not the fault of
+/// who asked.
 pub fn remove_worktree(source: str, folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
-    let _ = must(source, ["worktree", "remove", "--force", folder.clone()])?
+    if (try must(source, ["worktree", "remove", "--force", folder.clone()])) is .Err(refusal) { fail corvi_base.broken(refusal.message()) }
 }
 
 /// Deletes a branch when all it has is in the default branch. Whether it is still there.

@@ -1,0 +1,246 @@
+/// What the card of GitHub says of a checkout: its pull request, and under it the checks.
+namespace corvi_trackers.github
+
+const CHECKS_SECONDS: u64 = 60
+
+/// What the pull request itself does not say.
+struct Details { unresolved: u64 = 0, stack: Option<Stack> = .None }
+
+fn details_query(with_stack: bool) -> str {
+    let stack = if with_stack { " stack{number size} stackEntry{position}" } else { "" }
+    let threads = "reviewThreads(first:100){nodes{isResolved comments(last:1){nodes{author{login}}}}}"
+    "query($$owner:String!,$$name:String!,$$number:Int!){viewer{login} repository(owner:$$owner,name:$$name){pullRequest(number:$$number){$threads$stack}}}"
+}
+
+/// The owner and the name in the address of a pull request.
+fn repository_in(url: str) -> Option<(str, str)> {
+    let start = (url.find("github.com/") ?? return .None) + "github.com/".len()
+    let rest = url[start..url.len()].clone()
+    let parts = rest.split("/")
+    if parts.len() > 3 && parts[2] == "pull" { .Some((parts[0].clone(), parts[1].clone())) } else { .None }
+}
+
+/// Threads that wait for the user: not resolved, and somebody else had the last word.
+fn waiting_threads(threads: [std.json.Value], me: str) -> u64 {
+    let count: u64 = 0
+    for thread in threads {
+        if corvi_base.flag_field(thread, "isResolved") ?? false { continue }
+        let comments = corvi_base.items_in(corvi_trackers.at(thread, ["comments", "nodes"]))
+        let last = if comments.is_empty() { "" } else { corvi_trackers.text_at(comments[comments.len() - 1], ["author", "login"]) }
+        if me.is_empty() || last != me { count += 1 }
+    }
+    count
+}
+
+fn Hub.ask_details(hub: Hub, pull: Pull) -> str needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } fails { corvi_base.Refusal } {
+    let (owner, name) = repository_in(pull.url) ?? return ""
+    // Where there are no stacks, the whole question fails.
+    for with_stack in [true, false] {
+        let ran = hub.run(["api", "graphql", "-f", "query=${details_query(with_stack)}", "-F", "owner=$owner", "-F", "name=$name", "-F", "number=${pull.number}"])?
+        if ran.is_ok() { return ran.out }
+    }
+    ""
+}
+
+fn Hub.details(hub: Hub, pull: Pull) -> Details needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } {
+    let said = corvi_calls.Answers.remember("gh:details:${pull.url}", DETAILS_SECONDS, { => try hub.ask_details(pull) }) ?? return Details {}
+    let data = corvi_trackers.at(corvi_trackers.read_json(said), ["data"])
+    let found = corvi_trackers.at(data, ["repository", "pullRequest"])
+    let threads = corvi_base.items_in(corvi_trackers.at(found, ["reviewThreads", "nodes"]))
+    let position = corvi_trackers.number_at(found, ["stackEntry", "position"]) ?? 0
+    let stack: Option<Stack> = if position == 0 { .None } else {
+        .Some(Stack { number: corvi_trackers.number_at(found, ["stack", "number"]) ?? 0, size: corvi_trackers.number_at(found, ["stack", "size"]) ?? 0, position })
+    }
+    Details { unresolved: waiting_threads(threads, corvi_trackers.text_at(data, ["viewer", "login"])), stack }
+}
+
+/// What an open pull request waits for, and in which tone that is said.
+fn waits_for(pull: Pull, unresolved: u64) -> (str, str) {
+    let comments = if unresolved == 0 { "" } else { corvi_trackers.counted(unresolved, "unresolved comment") }
+    let (text, tone): (str, str) = if pull.mergeable == .Some("CONFLICTING") { ("conflicts", "error") } else {
+        match pull.review ?? "" {
+            "APPROVED" => if unresolved > 0 { ("approved", "") } else { ("ready to merge", "ok") }
+            "CHANGES_REQUESTED" => ("changes requested", "warn")
+            "REVIEW_REQUIRED" => ("review required", "")
+            _ => ("no review required", "")
+        }
+    }
+    (corvi_trackers.joined([comments, text]), if unresolved > 0 { "warn" } else { tone })
+}
+
+fn is_one_of(word: str, words: [str]) -> bool { std.slice.to_vec(words).contains(word) }
+
+fn Outcome.word(outcome: Outcome) -> str {
+    let conclusion = outcome.conclusion ?? ""
+    if !conclusion.is_empty() { return conclusion.clone() }
+    let state = outcome.state ?? ""
+    state.clone()
+}
+
+fn checks_state(pull: Pull) -> str {
+    if pull.state == "MERGED" { return "ok" }
+    let outcomes = pull.outcomes ?? []
+    if outcomes.is_empty() { return if pull.is_draft { "pending" } else { "ok" } }
+    let words: Vec<str> = outcomes.map { it => it.word() }
+    if words.any({ it => is_one_of(it, ["FAILURE", "ERROR", "TIMED_OUT"]) }) { return "error" }
+    if words.any({ it => is_one_of(it, ["PENDING", "IN_PROGRESS", "QUEUED", ""]) }) { "pending" } else { "ok" }
+}
+
+fn pull_item(pull: Pull, found: Found, details: Details) -> corvi_api.CardItem {
+    let (text, tone): (str, str) = if pull.is_open() { waits_for(pull, details.unresolved) } else { ("", "") }
+    let detail = corvi_trackers.joined([
+        if pull.is_draft { "draft" } else if pull.is_open() { "" } else { pull.state.lower() }
+        if found.head == found.branch { "" } else { "pushed as ${found.head}" }
+        text
+        if details.stack is .Some(stack) { stack.text() } else { "" }
+    ])
+    corvi_api.CardItem { label: "#${pull.number} ${pull.title}", detail, detail_tone: tone, url: pull.url.clone(), state: checks_state(pull) }
+}
+
+fn row(checkout: corvi_changes.Checkout, move item: corvi_api.CardItem) -> corvi_api.CardItem {
+    corvi_api.CardItem { label: checkout.name(), state: item.state.clone(), children: [move item] }
+}
+
+/// The row of a repository.
+pub fn card_item(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> corvi_api.CardItem
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    if !corvi_changes.has_checkout(change, checkout) { return row(checkout, corvi_api.CardItem { label: "pull request", detail: "no worktree", state: "none" }) }
+    let found = match (try known_pull(change, checkout)) {
+        .Ok(found) => found
+        .Err(refusal) => return row(checkout, corvi_api.CardItem { label: "pull request", detail: refusal.message(), state: "error" })
+    }
+    let pull = found.pull.clone() ?? return row(checkout, corvi_api.CardItem {
+        label: "no pull request", detail: "not pushed yet", state: "none"
+        actions: [corvi_api.CardAction { id: "create", label: "Push & create PR", arg: checkout.path.clone() }]
+    })
+    let hub = hub_of(change, checkout)
+    // What was known before a limit would read as if it were so now.
+    let item = if hub.refusal("graphql") is .Some(refusal) {
+        corvi_api.CardItem { label: "#${pull.number} ${pull.title}", detail: refusal.message(), url: pull.url.clone(), state: "warn" }
+    } else { pull_item(pull, found, hub.details(pull)) }
+    item.children = hub.check_items(change, checkout, pull.number)
+    let states: Vec<str> = item.children.map { it => it.state.clone() }
+    states.push(item.state.clone())
+    corvi_api.CardItem { label: checkout.name(), state: corvi_trackers.worst(states), children: [item] }
+}
+
+@derive(std.Json, Eq, Show)
+struct Check {
+    name: str
+    state: str
+    /// `pass`, `fail`, `pending`, `skipping` or `cancel`: the only words that all kinds of checks share.
+    bucket: str
+    link: str = ""
+    @std.Json(rename: "startedAt") started_at: str = ""
+}
+
+fn Check.shown(check: Check) -> str {
+    match check.bucket {
+        "pass" => "ok"
+        "fail" => "error"
+        "pending" => "pending"
+        "cancel" => "warn"
+        _ => "none"
+    }
+}
+
+fn Hub.check_items(hub: Hub, change: corvi_changes.Change, checkout: corvi_changes.Checkout, number: u64) -> Vec<corvi_api.CardItem>
+    needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } {
+    // It ends as a failure when a check failed or still runs, and says which all the same.
+    let said = try corvi_calls.Answers.remember("gh:checks:${hub.workspace}:${checkout.path}:$number", CHECKS_SECONDS, { => try hub.output(["pr", "checks", "$number", "--json", "name,state,bucket,link,startedAt,completedAt"]) })
+    match said {
+        .Ok(text) => grouped((try std.json.decode<Vec<Check>>(text)).ok() ?? [])
+        .Err(refusal) => [corvi_api.CardItem { label: "checks", detail: refusal.message(), state: "warn" }]
+    }
+}
+
+/// The jobs of one build are called `build (job)`: together they are one row that opens.
+fn grouped(checks: [Check]) -> Vec<corvi_api.CardItem> {
+    let groups: Vec<(str, Vec<Check>)> = []
+    for check in checks {
+        let name = check.name[0..check.name.find(" (") ?? check.name.len()].clone()
+        let is_new = true
+        for i in 0..groups.len() {
+            if groups[i].0 == name {
+                groups[i].1.push(check.clone())
+                is_new = false
+            }
+        }
+        if is_new { groups.push((name, [check.clone()])) }
+    }
+    groups.map { it => group_item(it.0, it.1) }
+}
+
+fn group_item(name: str, checks: [Check]) -> corvi_api.CardItem {
+    let states: Vec<str> = std.slice.to_vec(checks).map { it => it.shown() }
+    let failed = states.filter({ it => it == "error" }).len()
+    let running = states.filter({ it => it == "pending" }).len()
+    let detail = corvi_trackers.joined([
+        corvi_trackers.counted(checks.len(), "check"), if failed > 0 { "$failed failing" } else { "" }, if running > 0 { "$running running" } else { "" }
+    ])
+    // One that was stopped says nothing about the others.
+    let state = corvi_trackers.worst(states.filter({ it => it != "warn" }))
+    let item = corvi_api.CardItem { label: name.clone(), detail, state }
+    if checks.len() == 1 { item.url = checks[0].link.clone() } else {
+        for check in checks {
+            let job = check.name[name.len()..check.name.len()].clone()
+            if job.starts_with(" (") { job = job[2..if job.ends_with(")") { job.len() - 1 } else { job.len() }].clone() }
+            let progress: Option<corvi_api.CardProgress> =
+                if check.bucket == "pending" && !check.started_at.is_empty() { .Some(corvi_api.CardProgress { started_at: check.started_at.clone() }) } else { .None }
+            item.children.push(corvi_api.CardItem {
+                label: if job.is_empty() { "overall" } else { job }, detail: check.state.lower(), url: check.link.clone(), state: check.shown(), progress
+            })
+        }
+    }
+    item
+}
+
+pub fn run_card(change: corvi_changes.Change, checkout: corvi_changes.Checkout, action: str)
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    if action != "create" { fail corvi_base.wrong("unknown github action: $action") }
+    create_pull(change, checkout)?
+}
+
+/// A pull request in a few words, for lists of changes.
+pub struct Summary {
+    /// None for no pull request.
+    number: Option<u64> = .None
+    unresolved: u64 = 0
+    checks: str = "none"
+    /// Why the rest is not known, when GitHub was asked too much.
+    limit: str = ""
+}
+
+pub fn summary(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> Summary
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    let hub = hub_of(change, checkout)
+    let summary = Summary {}
+    let pull: Option<Pull> = if !corvi_changes.has_checkout(change, checkout) { .None } else if (try known_pull(change, checkout)) is .Ok(found) { found.pull } else { .None }
+    if pull is .Some(pull) {
+        summary.number = .Some(pull.number)
+        summary.checks = checks_state(pull)
+        if pull.is_open() { summary.unresolved = hub.details(pull).unresolved }
+    }
+    if hub.refusal("graphql") is .Some(refusal) {
+        summary.checks = "warn"
+        summary.limit = refusal.message()
+    }
+    summary
+}
+
+/// Where the pull request is; none without one.
+pub fn address(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> Option<str>
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    if !corvi_changes.has_checkout(change, checkout) { return .None }
+    let found = (try known_pull(change, checkout)).ok() ?? return .None
+    if found.pull is .Some(pull) { .Some(pull.url) } else { .None }
+}
+
+/// The pull request that would stay open.
+pub fn loose_end(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> Option<str>
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    if !corvi_changes.has_checkout(change, checkout) { return .None }
+    let pull = (try known_pull(change, checkout)).ok() ?? return .None
+    let pull = pull.pull ?? return .None
+    if pull.is_open() { .Some("${checkout.name()} #${pull.number} is still open") } else { .None }
+}
