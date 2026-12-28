@@ -310,9 +310,17 @@ fn are_finished(threads: [std.sys.Thread<()>]) -> bool {
     true
 }
 
+/// Whether the window that started this server is gone without ending it, as one that crashed is. Without a window there is
+/// nothing that it is for.
+fn is_left(places: corvi_base.Places) -> bool needs { std.sys.Process } {
+    let said: Option<u64> = try std.num.parse_u64(places.set_variable("CORVI_WINDOW") ?? "")
+    let window = said ?? return false
+    !is_running(window)
+}
+
 /// What is done now and then, until a signal ends the server.
 fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher, shop: Shop)
-    needs { Machine, corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_devices.Devices, corvi_event_log.EventLog, corvi_remotes.Remotes, corvi_settings.Settings, SecondPort, corvi_terminals.Outfitter, corvi_terminals.PaneRules, std.sys.Signals } {
+    needs { Machine, corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_devices.Devices, corvi_event_log.EventLog, corvi_remotes.Remotes, corvi_settings.Settings, SecondPort, corvi_terminals.Outfitter, corvi_terminals.PaneRules, std.sys.Process, std.sys.Signals } {
     let forget_at: u64 = 0
     let projects_at: u64 = 0
     let schedules_at: u64 = 0
@@ -341,6 +349,10 @@ fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher, shop: Shop)
                 corvi_remotes.Remotes.apply()
             }
             _ => return
+        }
+        if is_left(places) {
+            corvi_base.say("the window is gone, so this server ends")
+            return
         }
         shop.office.log_ended(false)
         shop.office.save()

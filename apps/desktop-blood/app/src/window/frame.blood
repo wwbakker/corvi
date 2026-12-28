@@ -118,7 +118,8 @@ priv fn column(m: Model, p: Palette, mut v: ui.View<Msg>) {
             }
         }
         rule(mut v, "line", Palette { line: p.nav_line, ..p })
-        v.row("bottom", ui.Box { h: .Fixed(44.0), gap: 4.0, align: .Center }) { mut v =>
+        // The seventh, which is there now and then, takes the room between the others.
+        v.row("bottom", ui.Box { h: .Fixed(44.0), gap: if m.machine.host is .Some(_) { 0.0 } else { 4.0 }, align: .Center }) { mut v =>
             icon_button(mut v, p, "settings", .Gear, "Settings", p.nav_muted, m.screen is .Settings { .. }, .Go(.Settings { page: APPEARANCE }))
             icon_button(mut v, p, "feedback", .Feedback, "New feedback", p.nav_muted, false, .Show(.NewFeedback))
             icon_button(mut v, p, "power", .Power, "Power", if m.machine.power is .Some(it) && it.is_armed() { p.warn } else { p.nav_muted }, false, .Show(.Power))

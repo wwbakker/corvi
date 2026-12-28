@@ -65,8 +65,8 @@ Beside the application there is a second window on the same Corvi, written in
 the checkout:
 
 ```sh
-bun run app:blood                                 # on the Corvi that runs here, or on one it starts
-bun run app:blood --server http://127.0.0.1:43117 # on the Corvi that runs there
+bun run app:run                                 # with a server of its own
+bun run app:run --server http://127.0.0.1:43117 # on the Corvi that runs there
 ```
 
 It needs Clang, and on Linux a Vulkan driver and the development files of Wayland, XCB, xkbcommon, FreeType,

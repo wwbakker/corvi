@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 
 import { BLOOD_VERSION } from "@corvi/blood/node/blood";
 import { testTempDir } from "@corvi/test-support/temp";
-import { runningCorvi } from "../src/server.ts";
 import { downloadedWgpu, sandboxOf, WGPU_VERSION } from "../src/wgpu.ts";
 
 const at = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
@@ -68,28 +67,5 @@ test("a wgpu-native that is not the pinned file is refused and not kept, and one
     expect(await downloadedWgpu(cache, other)).toBe(join(cache, WGPU_VERSION));
   } finally {
     await rm(cache, { recursive: true, force: true });
-  }
-});
-
-test("a Corvi that runs is found by what it wrote about itself, the newest first", async () => {
-  const state = await testTempDir("state");
-  const servers = [1, 2].map(() =>
-    Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() }),
-  );
-  const urls = servers.map(({ port }) => `http://127.0.0.1:${port}`);
-  const write = (name: string, url: string | undefined, startedAt: string, pid = process.pid): void =>
-    writeFileSync(join(state, `corvi-app-${name}.json`), JSON.stringify({ url, port: 1, pid, startedAt }));
-  try {
-    expect(await runningCorvi(join(state, "none"))).toBeUndefined();
-    write("1", urls[0], "2026-01-01T00:00:00Z");
-    write("2", urls[1], "2026-01-02T00:00:00Z");
-    // Newer, but one that answers nothing, one whose process is gone, and one that is no record.
-    write("3", "http://127.0.0.1:1", "2026-01-03T00:00:00Z");
-    write("4", urls[0], "2026-01-04T00:00:00Z", 2 ** 30);
-    writeFileSync(join(state, "corvi-app-5.json"), "{");
-    expect(await runningCorvi(state)).toBe(urls[1]!);
-  } finally {
-    await Promise.all(servers.map((server) => server.stop(true)));
-    await rm(state, { recursive: true, force: true });
   }
 });

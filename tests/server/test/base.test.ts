@@ -1,8 +1,11 @@
 /** The server itself: starting, saying where it is, whom it answers, and stopping. */
 import { expect, test } from "bun:test";
-import { readdir } from "node:fs/promises";
+import { readdir, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { suite } from "../src/suite.ts";
+import { pidAlive, testTempDir } from "@corvi/test-support/temp";
+import { waitFor } from "@corvi/test-support/wait";
+import { startServer, suite } from "../src/suite.ts";
+import { isBuilt } from "../src/under-test.ts";
 
 const corvi = suite("suite-base");
 
@@ -66,4 +69,19 @@ test("a running server has a record that says where it is, and takes it away whe
   expect(await corvi.server().stop()).toBe(0);
   expect((await readdir(folder)).filter((name) => name.startsWith("corvi-app-"))).toEqual([]);
   await corvi.restart();
+});
+
+// The app in TypeScript stops its server itself.
+test.skipIf(!isBuilt)("a server ends when the window that started it is gone", async () => {
+  const window = Bun.spawn(["sleep", "60"]);
+  const root = await realpath(await testTempDir("suite-window"));
+  try {
+    const server = await startServer(root, { CORVI_WINDOW: String(window.pid) });
+    window.kill();
+    await waitFor("the end of the server", async () => !pidAlive(server.pid));
+    expect(await server.stop()).toBe(0);
+  } finally {
+    window.kill();
+    await rm(root, { recursive: true, force: true });
+  }
 });

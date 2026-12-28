@@ -379,6 +379,9 @@ pub struct Model {
     hunt: Hunt = Hunt {}
     /// When what is read again by the clock was last, by what it makes old.
     beats: Map<corvi_core.Topic, u64> = Map.new()
+    /// Whether the window has a server of its own, and can begin again with the version that was installed.
+    can_restart: bool = false
+    wants_restart: bool = false
     /// Addresses to open in the browser.
     opens: Vec<str> = []
     /// The window a dialog asks about.

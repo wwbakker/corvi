@@ -1,0 +1,133 @@
+/// Corvi's server, which the window starts beside itself. It runs for as long as the window does: one that ends by itself is
+/// started again, on the same port, so the window goes on where it was. The terminals are not the server's, and stay.
+namespace corvi_desktop
+
+/// Where the parts of this Corvi are.
+struct Beside {
+    /// The folder with `corvi` and the other programs: that of the window, or on macOS the one in the app.
+    programs: str
+    /// The app, on macOS; empty when this is none.
+    bundle: str
+    /// The window's own program. It is asked for when the window starts: an update puts another one in its place.
+    window: str
+}
+
+/// `program` is the window's own path.
+fn beside_of(program: str) -> Beside {
+    let folder = std.path.parent(program) ?? "/"
+    if !folder.ends_with(".app/Contents/MacOS") { return Beside { programs: folder, bundle: "", window: program.clone() } }
+    let bundle = folder[0..folder.len() - "/Contents/MacOS".len()].clone()
+    Beside { programs: "$bundle/Contents/Resources/programs", bundle, window: program.clone() }
+}
+
+/// The checkout that this Corvi was built from, which its updates come through. The installer writes it down.
+priv fn Beside.checkout(beside: Beside) -> str needs { std.sys.Fs } {
+    let path = (std.sys.Fs.read_text("${beside.programs}/checkout") ?? "").trim()
+    if !path.is_empty() && (std.sys.Fs.exists(path) ?? false) { path } else { beside.programs.clone() }
+}
+
+/// Where the server writes what it does.
+priv fn log_path(places: corvi_base.Places) -> str { if std.os.macos() { "${places.home}/Library/Logs/corvi.log" } else { "${places.state}/log" } }
+
+/// A server that ends sooner than this did not start.
+const STARTED_NS: u64 = 10_000_000_000
+/// How often it is looked whether a server that starts is there.
+const LOOK_AGAIN_MS: u64 = 60
+/// How long it may take to stop. It gives its own work five seconds.
+const STOP_NS: u64 = 8_000_000_000
+
+/// The server that the window is over.
+linear struct Served {
+    beside: Beside
+    places: corvi_base.Places
+    /// Whether the window started it, and looks after it.
+    is_own: bool = true
+    /// As `127.0.0.1:43117`.
+    host: str
+    port: u16
+    /// The process, when there is one.
+    child: Vec<std.sys.IoChild> = []
+    began_ns: u64 = 0
+    /// How many in a row ended before they were there.
+    failures: u64 = 0
+}
+
+/// A port that nothing listens on.
+priv fn free_port() -> u16 needs { std.sys.Net } fails { std.sys.IoError } {
+    let socket = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move socket)
+    std.sys.Net.local_port(socket)?
+}
+
+fn Served.start(beside: Beside, places: corvi_base.Places) -> Served needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } fails { std.sys.IoError } {
+    let port = free_port()?
+    let served = Served { beside: beside.clone(), places: places.clone(), host: "127.0.0.1:$port", port }
+    served.begin()
+    move served
+}
+
+/// One that runs already.
+fn Served.elsewhere(beside: Beside, places: corvi_base.Places, host: str) -> Served { Served { beside: beside.clone(), places: places.clone(), is_own: false, host: host.clone(), port: 0 } }
+
+priv fn quoted(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
+
+/// What the shell runs. It is the login shell of whoever uses the window: started from an icon there are no variables, and
+/// the programs and tokens that Corvi needs are made known in the files that this shell reads.
+fn server_line(beside: Beside, port: u16, window: u32, fonts: Option<str>) -> str {
+    let line = "exec env"
+    // The window has fonts arranged for itself, which are nothing for what runs in a terminal.
+    if fonts is .Some(before) {
+        line.push(" -u $FONTS_BEFORE")
+        line.push(if before.is_empty() { " -u $FONTS" } else { " $FONTS=${quoted(before)}" })
+    }
+    line.push(" CORVI_PORT=$port CORVI_APP_KIND=app CORVI_WINDOW=$window")
+    if !beside.bundle.is_empty() { line.push(" CORVI_APP_BUNDLE=${quoted(beside.bundle)}") }
+    line.push(" ${quoted("${beside.programs}/corvi")} serve")
+    line
+}
+
+priv fn Served.begin(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let log = log_path(served.places)
+    if (try std.path.parent(log)) is .Ok(folder) { let _ = try std.sys.Fs.make_dir_all(folder) }
+    let shell = served.places.set_variable("SHELL") ?? (if std.os.macos() { "/bin/zsh" } else { "/bin/bash" })
+    let command = std.sys.command("/bin/sh")
+    let line = server_line(served.beside, served.port, std.sys.Process.pid(), served.places.variable(FONTS_BEFORE))
+    for word in ["-c", "exec \"$$1\" -ilc \"$$2\" >>\"$$3\" 2>&1", "corvi", shell, line, log] { std.sys.arg(mut command, word) }
+    std.sys.in_dir(mut command, served.beside.checkout())
+    served.began_ns = std.sys.Clock.now()
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    if (try std.sys.spawn_io(command, options)) is .Ok(child) { served.child.push(move child) }
+}
+
+/// Looks after the server when it does not answer. Answers when to look for it again, or nothing to leave that to the
+/// window.
+fn Served.look_after(mut served: Served) -> Option<u64> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if !served.is_own { return .None }
+    let age = std.sys.Clock.now() - served.began_ns
+    if served.is_there() { return if age < STARTED_NS { .Some(LOOK_AGAIN_MS) } else { .None } }
+    served.failures = if age < STARTED_NS { served.failures + 1 } else { 0 }
+    // One that does not start is tried again as often as the window looks for it: now and then.
+    if served.failures > 1 && age < served.failures * 1_000_000_000 { return .None }
+    served.begin()
+    if served.failures == 0 { .Some(LOOK_AGAIN_MS) } else { .None }
+}
+
+/// What to say when it does not start.
+fn Served.trouble(served: Served) -> str { if served.failures < 2 { "" } else { "Corvi's server does not start. Why is in its log: ${log_path(served.places)}" } }
+
+/// Whether the process runs; one that ended is let go of.
+priv fn Served.is_there(mut served: Served) -> bool needs { std.sys.Process } {
+    if served.child.is_empty() { return false }
+    if (try served.child[0].try_wait()) is .Ok(.None) { return true }
+    if (try served.child.pop_linear()) is .Ok(child) { let _ = try child.close_exit() }
+    false
+}
+
+/// Asks it to end, and waits for that: what it does is finished first. The window is gone by then.
+fn Served.end(move served: Served) needs { std.sys.Process } {
+    let Served { child, .. } = move served
+    child.drain_with({ move child =>
+        let _ = try std.sys.Process.kill(child.pid().to_u64(), 15)
+        if (try child.wait_within(STOP_NS)) is .Ok(.Some(_)) { let _ = try child.close_exit() } else { child.abort() }
+    })
+}

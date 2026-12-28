@@ -6,9 +6,12 @@
   "scripts": {
     "build": "bun src/build.ts"
   },
+  "exports": {
+    "./node/parts": "./src/parts.ts"
+  },
   "dependencies": {
     "@corvi/blood": "workspace:*",
-    "@corvi/configuration": "workspace:*",
+    "@corvi/server-blood": "workspace:*",
     "@corvi/terminal-host": "workspace:*"
   },
   "devDependencies": {

@@ -88,6 +88,33 @@ pub fn fonts_file(family: str, system: str) -> str {
     "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"fonts.dtd\">\n<fontconfig>\n  <include ignore_missing=\"yes\">$system</include>\n$alias</fontconfig>\n"
 }
 
+/// The families that a font of the desktop's own settings can be of, the longest first. The setting is a family, perhaps a
+/// style, and a size: `'Adwaita Sans Medium 11'`.
+pub fn families_in(setting: str) -> Vec<str> {
+    let words: Vec<str> = []
+    for word in setting.replace("'", "").replace(",", " ").trim().split(" ") { if !word.is_empty() { words.push(word.clone()) } }
+    if words.len() > 0 { if (try std.num.parse_f64(words[words.len() - 1])).is_ok() { let _ = try words.pop() } }
+    let all: Vec<str> = []
+    while !words.is_empty() {
+        all.push(std.text.join(words, " "))
+        let _ = try words.pop()
+    }
+    all
+}
+
+/// Whether Fontconfig has that family: `found` is what it takes for it, by all its names.
+pub fn is_family(found: str, family: str) -> bool { found.split(",").any({ name => name.trim().lower() == family.lower() }) }
+
+priv fn in_xml(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }
+
+/// Fontconfig's file that puts `family` in front of the system's sans-serif font, over the settings in `base`. Those may put
+/// another family in the place of "sans-serif", so what asked for it is marked before they are read.
+pub fn interface_file(family: str, base: str) -> str {
+    let mark = "  <match target=\"pattern\"><test name=\"family\"><string>sans-serif</string></test><edit name=\"corviasks\" mode=\"assign\"><string>interface</string></edit></match>\n"
+    let take = "  <match target=\"pattern\"><test name=\"corviasks\"><string>interface</string></test><edit name=\"family\" mode=\"prepend_first\" binding=\"strong\"><string>${in_xml(family)}</string></edit></match>\n"
+    "<?xml version=\"1.0\"?>\n<!DOCTYPE fontconfig SYSTEM \"fonts.dtd\">\n<fontconfig>\n$mark  <include ignore_missing=\"yes\">${in_xml(base)}</include>\n$take</fontconfig>\n"
+}
+
 // --- Notices
 
 /// Something to tell you, as the server decided it.

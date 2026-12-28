@@ -10,21 +10,23 @@
  *
  * The steps, one on a line: `move x y`, `down`, `up`, `click x y [ctrl|shift]`, `right x y`, `wheel n`, `type words`,
  * `key [ctrl+|shift+|alt+]Name` (as XKB names it: Return, Escape, Down, F2, a), `wait seconds`, `shot file.png`, `copy file`
- * (puts a file on the clipboard, as a file manager does), `copy-text words` and `close` (closes the window). The desktop is 1400 by 900 points.
+ * (puts a file on the clipboard, as a file manager does), `copy-text words`, `run command` (a shell command, which has the
+ * window's environment) and `close` (closes the window). The desktop is 1400 by 900 points.
  * After every step it rests a moment, since the window answers when it is drawn; `now` before a step leaves that out.
  *
  * The tests in `app/` press the same controls without a window, and are quicker. This is for what only a real one has:
  * what has the keyboard, what is under the pointer while the rows move, and how it looks.
  *
  * A server has to be named, one made to try things on (`bun run sandbox:server`): every step is really done there, power
- * and publishing included. It needs `sway`, `wtype`, `grim` and `wl-copy`.
+ * and publishing included. Or a home folder that an app was installed in to try it, whose window starts its own server:
+ * `HOME=<folder> bun run app:install`, and then `--home <folder>` here. It needs `sway`, `wtype`, `grim` and `wl-copy`.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const WIDTH = 1400;
@@ -194,6 +196,9 @@ const act = async (step: string, pointer: Pointer, env: NodeJS.ProcessEnv): Prom
       if (args[0] === undefined) throw new Error("shot wants the file to write");
       run("grim", [args[0]], env);
       return;
+    case "run":
+      console.log(run("sh", ["-c", step.slice(4)], env).trimEnd());
+      return;
     default:
       throw new Error(`unknown step "${step}"`);
   }
@@ -206,9 +211,26 @@ const ended = async (child: ChildProcess | undefined): Promise<void> => {
   await gone;
 };
 
+/** Corvi as it is installed in the folder `home`, with nothing of whoever tries it: no accounts, and no Corvi of theirs. */
+const installedIn = (
+  home: string,
+  env: NodeJS.ProcessEnv,
+): readonly [string, readonly string[], NodeJS.ProcessEnv] => {
+  if (resolve(home) === homedir()) throw new Error("that is your own home folder, with your own Corvi");
+  const kept = ["PATH", "LANG", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "SWAYSOCK"];
+  const own = Object.fromEntries(kept.map((name) => [name, env[name]]));
+  return [
+    join(resolve(home), ".local/bin/corvi"),
+    ["start"],
+    { ...own, HOME: resolve(home), SHELL: "/bin/bash" },
+  ];
+};
+
 const main = async (args: readonly string[]): Promise<void> => {
   if (process.platform !== "linux") throw new Error("the desktop that nobody sees is sway's, so Linux only");
-  if (!args.includes("--server")) throw new Error("name a server to try it on: --server <url>");
+  const home = args[0] === "--home" ? args[1] : undefined;
+  if (home === undefined && !args.includes("--server"))
+    throw new Error("name a server to try it on: --server <url>, or --home <folder>");
   const steps = (await Bun.stdin.text())
     .split("\n")
     .map((step) => step.trim())
@@ -240,9 +262,13 @@ const main = async (args: readonly string[]): Promise<void> => {
     const isMissing = new Promise<never>((_, fail) => desktop?.once("error", fail));
     await Promise.race([until("sway", () => existsSync(join(directory, "wayland-1")), 10_000), isMissing]);
     const socket = (await readdir(directory)).find((name) => name.startsWith("sway-ipc."));
-    const inside = { ...env, WAYLAND_DISPLAY: "wayland-1", SWAYSOCK: join(directory, socket ?? "") };
+    const outside = { ...env, WAYLAND_DISPLAY: "wayland-1", SWAYSOCK: join(directory, socket ?? "") };
+    const [program, words, inside] =
+      home === undefined
+        ? (["bun", [BUILD, "--run", ...args], outside] as const)
+        : installedIn(home, outside);
     pointer = await Pointer.on(join(directory, "wayland-1"));
-    app = spawn("bun", [BUILD, "--run", ...args], { env: inside, stdio: ["ignore", "inherit", "inherit"] });
+    app = spawn(program, words, { env: inside, stdio: ["ignore", "inherit", "inherit"] });
     await until(
       "the window",
       () => run("swaymsg", ["-t", "get_tree"], inside).includes('"name": "Corvi"'),

@@ -12,6 +12,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { Refusal } from "@corvi/blood/node/blood";
 
@@ -32,12 +33,14 @@ const RELEASES: Readonly<Record<string, { readonly target: string; readonly sha2
 
 const INSTALL = `install wgpu-native ${WGPU_VERSION} (on Arch Linux the AUR has \`wgpu-native\`)`;
 
-/** How to build and start a program that draws with it. */
+/** How to build a program that draws with it. */
 export type Wgpu = {
   /** The command the compiler runs inside, if any. */
   readonly inside: readonly string[];
-  /** What the program's environment needs besides. */
+  /** What the compiler's environment has besides. */
   readonly env: Readonly<Record<string, string>>;
+  /** The library, which has to be beside the program; none when it is installed. */
+  readonly library?: string;
 };
 
 /** The sandbox that has the copy in `directory` at `/usr/local`, and is the computer itself otherwise. What
@@ -116,9 +119,9 @@ export const findWgpu = async (): Promise<Wgpu> => {
       `bubblewrap (\`bwrap\`) is missing, or cannot cover /usr/local here: install it, or ${INSTALL}`,
     );
   const directory = await downloadedWgpu(join(homedir(), ".cache", "corvi", "wgpu-native"));
-  const libraries = [join(directory, "lib"), process.env.LD_LIBRARY_PATH ?? ""];
   return {
     inside: sandboxOf(directory),
-    env: { LD_LIBRARY_PATH: libraries.filter((path) => path !== "").join(":") },
+    env: { BLOOD_CC: fileURLToPath(new URL("beside-clang", import.meta.url)) },
+    library: join(directory, "lib", "libwgpu_native.so"),
   };
 };

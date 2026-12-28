@@ -1,0 +1,4 @@
+#!/bin/sh
+# Clang for a program that finds a library beside itself: a package of Blood cannot ask for that by itself yet. Blood knows a
+# Clang by the end of its name.
+exec clang -Wl,-rpath,'$ORIGIN' "$@"

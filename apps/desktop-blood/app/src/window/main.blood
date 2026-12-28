@@ -1,23 +1,29 @@
-/// The window, and the arguments it starts with.
+/// The window, and the arguments it starts with. Without any it is Corvi: the window with a server of its own.
 namespace corvi_desktop
 
-const USAGE: str = "usage: corvi-blood [--screen <name>] [--look dusk|ultramarine|raven|spaces|classic] [--server <url> [--memory <file>]] | --list"
+const USAGE: str = "usage: corvi-blood [--screen <name>] [--look dusk|ultramarine|raven|spaces|classic] [--drawn | --server <url> [--memory <folder>]] | --list"
 
 const TITLE: str = "Corvi"
 
 priv fn ignore(mut _m: Model, move _msg: Msg, mut _cmds: ui.Cmds<Msg>) {}
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+    provide { std.sys.Host, std.sys.ProcSys, ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
         let args = std.os.args()
+        // An update puts another program in the place of this one, so this is asked first.
+        let beside = beside_of(std.sys.Process.self_path() ?? "corvi-window")
         for a in args {
             if a == "--list" {
                 for scene in scenes() { std.sys.Stdio.write_out("${scene.name}\n") ?? return 1 }
                 return 0
             }
         }
-        // Without a server the window is over made-up work.
-        let m = if given(args, "--server") is .Some(_) { Model.empty() } else { Model.opened() }
+        let is_drawn = args.contains("--drawn") || given(args, "--headless-render") is .Some(_)
+        let places = corvi_base.places_of(std.sys.Env.vars())
+        // A server that was named is one to try things on: the window leaves nothing behind then.
+        let memory = given(args, "--memory") ?? (if given(args, "--server") is .Some(_) { "" } else { "${places.state}/corvi-window" })
+        if !is_drawn { arrange_fonts(beside.window, places, memory) }
+        let m = if is_drawn { Model.opened() } else { Model.empty() }
         if given(args, "--look") is .Some(name) {
             let Some(look) = look_named(name) else {
                 std.sys.Stdio.eprintln(USAGE)
@@ -41,20 +47,44 @@ pub fn main() -> u8 {
         m.place_hung()
         // The library presses keys of its own while it renders without a window, which a picture should not show.
         if given(args, "--headless-render") is .Some(_) { return ui.app.run(TITLE, 1280.0, 840.0, move m, draw, ignore) }
-        if given(args, "--server") is .Some(url) {
-            let Some(host) = host_in(url) else {
+        if is_drawn { return ui.app.run(TITLE, 1280.0, 840.0, move m, draw, on_drawn) }
+        m.find_faces()
+        if (try std.sys.Fs.read("${beside.programs}/$SYMBOLS")) is .Ok(data) { m.icon_font.marks = corvi_core.Symbols.of(move data) }
+        let served = match given(args, "--server") {
+            .Some(url) => Served.elsewhere(beside, places, host_in(url) ?? {
                 std.sys.Stdio.eprintln("not the address of a Corvi on this computer: $url")
                 return 2
+            })
+            .None => match move (try Served.start(beside, places)) {
+                .Ok(own) => move own
+                .Err(error) => {
+                    std.sys.Stdio.eprintln("Corvi's server cannot be started: ${corvi_base.io_failure(error)}")
+                    return 1
+                }
             }
-            for flag in ["--bold", "--italic", "--bold-italic"] {
-                if given(args, flag) is .Some(file) { m.faces.push(file) }
-            }
-            m.icon_font.is_needless = args.contains("--icons-in-font")
-            if given(args, "--symbols") is .Some(file) && (try std.sys.Fs.read(file)) is .Ok(data) { m.icon_font.marks = corvi_core.Symbols.of(move data) }
-            return if run_served("Corvi", move m, host, given(args, "--memory") ?? "") { 0 } else { 2 }
         }
-        ui.app.run(TITLE, 1280.0, 840.0, move m, draw, on_drawn)
+        let path = if memory.is_empty() { "" } else { "$memory/window.json" }
+        match run_served(TITLE, move m, move served, path) {
+            .Unopened => 2
+            .Closed => 0
+            .Restart => begin_again(beside, places)
+        }
     }
+}
+
+/// The font with the marks that the window draws in a terminal by itself, beside the program.
+const SYMBOLS: str = "CorviSymbols.ttf"
+
+/// Starts what was installed in the place of this program. It returns only when that fails.
+priv fn begin_again(beside: Beside, places: corvi_base.Places) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio } {
+    if !beside.bundle.is_empty() {
+        let open = std.sys.command("/usr/bin/open")
+        for word in ["-n", beside.bundle.clone()] { std.sys.arg(mut open, word) }
+        return if (try std.sys.Process.run_status(open)) is .Ok(_) { 0 } else { 1 }
+    }
+    begin_as(beside.window, without_fonts(places))
+    std.sys.Stdio.eprintln("Corvi cannot be started again: ${beside.window}")
+    1
 }
 
 /// What a click does in the window over made-up data.

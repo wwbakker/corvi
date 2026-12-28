@@ -163,3 +163,11 @@ test "feedback is found by its words, its tags and what was said about it" {
     assert !one.says("terminal") && one.can_merge()
     assert tags_in(" ui, , list,ui ") == ["ui", "list"]
 }
+
+test "the desktop's interface font is a family, without its style and size" {
+    std.test.assert_eq("families", families_in("'Adwaita Sans Medium 10.5'\n"), ["Adwaita Sans Medium", "Adwaita Sans", "Adwaita"])
+    std.test.assert_eq("none", families_in("''"), [])
+    std.test.assert_eq("found", [is_family("Inter,Inter Medium", "inter"), is_family("Liberation Sans", "Inter")], [true, false])
+    let file = interface_file("A & B", "/home/me/fonts.conf")
+    assert file.contains("<string>A &amp; B</string>") && file.contains(">/home/me/fonts.conf</include>")
+}

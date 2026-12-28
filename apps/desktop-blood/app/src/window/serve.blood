@@ -12,6 +12,8 @@ struct Session {
     /// When to keep what changed of the window, and when to ask the desktop whether a notification was clicked.
     keep_ns: Option<u64> = Option.None
     ask_ns: Option<u64> = Option.None
+    /// The stream of news ended, or never opened.
+    is_unheard: bool = false
 }
 
 /// Carry out what the core asks for.
@@ -44,7 +46,10 @@ fn Session.take_in(mut s: Session, mut calls: Calls, move told: Vec<Told>) -> bo
                     if news.name == "open" { s.live.m.outdate_all(source) } else if corvi_core.topic_named(news.name) is .Some(topic) { s.live.m.outdate_from(source, topic) }
                     s.server.heard(source, news, mut commands)
                 }
-                .Quiet => s.server.lost(mut commands)
+                .Quiet => {
+                    s.is_unheard = true
+                    s.server.lost(mut commands)
+                }
                 .Granted { then, source, status, body } => {
                     s.live.m.hearing = source.clone()
                     s.live.m.granted(then, status, body)
@@ -108,10 +113,22 @@ priv fn zone_here() -> corvi_core.Zone needs { std.sys.Clock } {
     zone
 }
 
-/// Run the window over the server at `host` until it closes. False when the window could not be opened.
+/// How the window ended.
+@derive(Copy, Eq, Show)
+pub enum Ended {
+    /// It could not be opened.
+    Unopened
+    Closed
+    /// To begin again, with the version that was installed meanwhile.
+    Restart
+}
+
+/// Run the window over that server until it closes. A server of its own ends after the window is gone.
 ///
 /// `memory` is the file with what the window remembers of the last time; without one it starts fresh, and keeps nothing.
-pub fn run_served(title: str, move m: Model, host: str, memory: str) -> bool needs { ui.WindowHost, ui.desktop.Host, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random } {
+pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -> Ended needs { ui.WindowHost, ui.desktop.Host, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random } {
+    let host = served.host.clone()
+    defer served.end()
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     let calls = Calls { host: host.clone() }
@@ -122,6 +139,7 @@ pub fn run_served(title: str, move m: Model, host: str, memory: str) -> bool nee
     defer outside.close()
     let keeper = Keeper.at(memory)
     m.recall(keeper.kept)
+    m.can_restart = served.is_own
     m.shelf.zone = zone_here()
     m.shelf.now = std.sys.Clock.wall()
     let s = Session { live: Live { m: move m } }
@@ -152,8 +170,9 @@ pub fn run_served(title: str, move m: Model, host: str, memory: str) -> bool nee
             s.live.m.paint_marks()
         },
     ) {
-        if !has_opened && !r.is_open(ui.app.MAIN) { return false }
+        if !has_opened && !r.is_open(ui.app.MAIN) { return .Unopened }
         has_opened = true
+        if s.live.m.wants_restart { break }
         s.live.m.tick(r.now_ns())
         if s.live.m.blink.turn(s.live.m.now_ns) { r.invalidate(ui.app.MAIN) }
         s.live.m.poll()
@@ -170,7 +189,20 @@ pub fn run_served(title: str, move m: Model, host: str, memory: str) -> bool nee
             calls.start(corvi_core.Request.read("/events"), .News, mut told)
         }
         let has_more = calls.turn(mut told)
-        if s.take_in(mut calls, move told) {
+        let is_told = s.take_in(mut calls, move told)
+        if std.mem.take(mut s.is_unheard) {
+            if served.look_after() is .Some(soon_ms) { s.listen_ns = .Some(s.live.m.now_ns + soon_ms * 1_000_000) }
+            let trouble = served.trouble()
+            if !trouble.is_empty() && s.live.m.notice != trouble {
+                s.live.m.notice = trouble
+                r.invalidate(ui.app.MAIN)
+            }
+        }
+        if s.server.reach is .Here && served.failures > 0 {
+            if s.live.m.notice == served.trouble() { s.live.m.notice = "" }
+            served.failures = 0
+        }
+        if is_told {
             s.live.m.adopt(s.server)
             r.invalidate(ui.app.MAIN)
             s.live.is_unsettled = true
@@ -260,5 +292,5 @@ pub fn run_served(title: str, move m: Model, host: str, memory: str) -> bool nee
     // What changed in the last moment is kept too.
     s.finish(mut calls)
     keeper.keep(s.live.m.habits_now())
-    has_opened
+    if !has_opened { .Unopened } else if s.live.m.wants_restart { .Restart } else { .Closed }
 }

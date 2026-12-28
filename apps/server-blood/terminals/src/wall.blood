@@ -421,7 +421,7 @@ fn Wall.show(wall: Wall, session: Session, cols: u64, rows: u64, move post: corv
                 return (.None, number, false)
             }
         }
-        if held.panes[at].rows.is_none() { held.panes[at].terminal.resize(rows, cols) }
+        held.panes[at].resize(cols, rows)
         let drawn = if held.panes[at].received == 0 { "" } else { held.panes[at].drawn() }
         let first = corvi_base.object_of([
             ("type", corvi_base.text_value(if drawn.is_empty() { "reset" } else { "snapshot" })), ("sessionId", corvi_base.text_value(session.id)), ("incarnation", std.json.Value.from_u64(session.incarnation))
@@ -454,9 +454,17 @@ fn Wall.leave(wall: Wall, key: str, number: u64) {
 fn Wall.resize(wall: Wall, key: str, cols: u64, rows: u64) {
     wall.held.with_mutex { mut held =>
         let at = held.at(key) ?? return
-        if held.panes[at].rows.is_none() { held.panes[at].terminal.resize(rows, cols) }
-        held.panes[at].is_dirty = true
+        held.panes[at].resize(cols, rows)
     }
+}
+
+/// What is printed from now on is for that size, and drawn wrong in another: so it is written down without waiting, for a
+/// server that takes over from one that crashed.
+fn Pane.resize(mut pane: Pane, cols: u64, rows: u64) {
+    if pane.size() == (cols, rows) { return }
+    if pane.rows.is_none() { pane.terminal.resize(rows, cols) }
+    pane.is_dirty = true
+    pane.saved_at = 0
 }
 
 fn Wall.rows(wall: Wall, key: str, above: u64) -> Option<Rows> {

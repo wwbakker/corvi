@@ -157,7 +157,9 @@ flowchart LR
   android --> contracts
   cli_and_mcp --> client
   cli_and_mcp --> configuration
+  desktop --> desktop_blood
   desktop --> web
+  desktop_blood --> server_blood
   desktop_blood --> terminals
   server --> antigravity_harness
   server --> azure_devops
@@ -225,9 +227,7 @@ flowchart LR
   server_suite --> cli_and_mcp
   server_suite --> server
   server_suite --> server_blood
-  desktop -. "the Linux launcher runs bin/corvi" .-> cli_and_mcp
   desktop -. "starts the server process (apps/server/src/server.ts)" .-> server
-  desktop_blood -. "starts the server process (apps/server/src/server.ts) when none runs" .-> server
   server -. "builds the Android app, and installs it on a connected phone (apps/android/src/build.ts)" .-> android
   server -. "puts its bin on the panes' PATH" .-> cli_and_mcp
   server -. "runs its installer (install.ts) to apply an update" .-> desktop

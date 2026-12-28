@@ -152,11 +152,10 @@
       "dependsOn": ["@corvi/ui-corvi", "@corvi/ui-terminal"]
     },
     "@corvi/desktop": {
-      "dependsOn": ["@corvi/web", "@corvi/contracts", "@corvi/configuration"],
+      "dependsOn": ["@corvi/web", "@corvi/contracts", "@corvi/configuration", "@corvi/desktop-blood"],
       "node": true,
       "runtime": {
-        "@corvi/server": "starts the server process (apps/server/src/server.ts)",
-        "@corvi/cli-and-mcp": "the Linux launcher runs bin/corvi"
+        "@corvi/server": "starts the server process (apps/server/src/server.ts)"
       }
     },
     "@corvi/android": {
@@ -164,11 +163,8 @@
       "node": true
     },
     "@corvi/desktop-blood": {
-      "dependsOn": ["@corvi/blood", "@corvi/configuration", "@corvi/terminal-host"],
-      "node": true,
-      "runtime": {
-        "@corvi/server": "starts the server process (apps/server/src/server.ts) when none runs"
-      }
+      "dependsOn": ["@corvi/blood", "@corvi/server-blood", "@corvi/terminal-host"],
+      "node": true
     },
     "@corvi/server-blood": {
       "dependsOn": ["@corvi/blood"],

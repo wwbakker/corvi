@@ -41,6 +41,8 @@ pub enum MachineDeed {
     UpdateAgain
     AskHost
     RestartHost
+    /// Close the window, and open the version that was installed.
+    BeginAgain
 }
 
 @derive(Eq, Show)
@@ -136,6 +138,7 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
             m.machine.host_problem = ""
             m.post("/terminals/host/restart", "", .HostRestarted)
         }
+        .BeginAgain => m.wants_restart = true
         .UpdateAgain => if m.machine.update is .Some(it) {
             if it.installing.is_empty() { m.machine_deed(.TakeUpdate) } else { m.install(it.installing, it.installs_extensions ?? false) }
         }
@@ -412,7 +415,7 @@ fn update_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
         step_rows(p, progress.steps.view_of(), mut v)
         if !progress.error.is_empty() { prose(mut v, "stopped", "Stopped: ${progress.error} Everything before this step is done; running it again picks up what is left.", 13.0, p.error) }
     }
-    if is_updated { prose(mut v, "updated", "The new version is ready. Close and reopen Corvi to use it.", 13.0, p.text) }
+    if is_updated { prose(mut v, "updated", if m.can_restart { "The new version is ready. Terminals go on while Corvi starts again." } else { "The new version is ready. Close and reopen Corvi to use it." }, 13.0, p.text) }
     if it.eligible && !is_running && !is_updated && it.behind > 0 && !it.refusal.is_empty() { prose(mut v, "refusal", it.refusal, 13.0, p.warn) }
     if !m.machine.update_problem.is_empty() { prose(mut v, "problem", m.machine.update_problem, 13.0, p.error) }
     if !is_running && !is_updated && it.worktrees.len() > 0 {
@@ -430,6 +433,7 @@ fn update_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
         push(mut v)
         button(mut v, p, "close", "Close", .Plain, .CloseDialog)
+        if is_updated && m.can_restart { button(mut v, p, "restart", "Restart now", .Primary, .Machine(.BeginAgain)) }
         if is_running || is_updated { return }
         if it.has_failed() { button(mut v, p, "again", "Try again", .Primary, .Machine(.UpdateAgain)) }
         else if it.eligible && it.behind > 0 && it.refusal.is_empty() { button(mut v, p, "take", "Update now", .Primary, .Machine(.TakeUpdate)) }
