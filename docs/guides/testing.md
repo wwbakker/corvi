@@ -169,7 +169,8 @@ bun apps/desktop-blood/src/drive.ts --server <url> < steps  # the real window on
 ```
 
 Its tests press the same controls without a window. Try the real one when a change is about what has the keyboard, or about
-what is under the pointer: `drive.ts` says in its header which steps it knows.
+what is under the pointer: `drive.ts` says in its header which steps it knows. CI runs them on Linux (the job `window`) and on
+macOS (`test-macos`). `bun run test:unit` skips them on a computer without the desktop libraries.
 
 Neither captures the native macOS title bar. `bun run app:run`, `app:drive` and `app:sandbox` work on
 the desktop app. **Never test against the installed app.** A desktop sandbox must have its own
@@ -274,7 +275,7 @@ overflowed, which element had focus, and what the page logged.
   runs the server on Electron, so what depends on that runtime is proved there.
 - CI's macOS job runs that file, all tests of the terminal host, and what only macOS proves: `apps/server/test/fileApiCase.test.ts`, whose renames by
   case alone need a case-insensitive file system (on Linux, a tmpfs mounted with `casefold`), and the Claude plugin's process lookups, which ask `ps`
-  there and read `/proc` on Linux.
+  there and read `/proc` on Linux. The tests of the window in Blood run there as well.
 - Before moving to another Electron version, run `bun run electron:check` with the candidate's binary.
   It checks the canvas font xterm's WebGL renderer builds, which no headless test sees.
 - The terminals under test run `/bin/bash`; `CORVI_TEST_SHELL=/bin/zsh` tries another.

@@ -32,7 +32,7 @@ test("the window's types and lints are right", async () => {
   expect(await checks("--check")).toContain("ok: check");
 }, 240_000);
 
-// CI's runners do not have those libraries.
+// CI's job `test` does not have those libraries: its job `window` does, and runs the same command.
 test.skipIf(!canBuild)(
   "the window's own tests pass: it draws every screen and clicks through them",
   async () => {
