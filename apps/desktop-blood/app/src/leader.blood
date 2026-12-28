@@ -74,8 +74,8 @@ fn under(path: str) -> ui.Id {
 
 const LISTED: str = "body/column/list/inside"
 
-/// The button of a menu, and the options under it.
-priv fn menu_in(place: str, choice: Choice) -> ui.Id { under(place).child("menu-${choice.slot()}") }
+/// The button of a menu that a key can open.
+fn Model.menu_button(m: Model, choice: Choice) -> ui.Id { under(m.menu_place(choice)).child(choice_key(choice)).child("button") }
 
 /// Where the menu that is open is drawn, for those a key can open.
 priv fn Model.menu_place(m: Model, choice: Choice) -> str {
@@ -139,7 +139,7 @@ priv fn cap(key: str, id: ui.Id, place: CapPlace, move deed: CapDeed) -> KeyCap 
 
 /// The key of a menu: it is on the button, and opens it.
 priv fn Model.menu_cap(m: Model, key: str, choice: Choice, place: CapPlace) -> KeyCap {
-    cap(key, menu_in(m.menu_place(choice), choice).child("button"), place, .Open(.Toggle(choice)))
+    cap(key, m.menu_button(choice), place, .Open(.Toggle(choice)))
 }
 
 /// Every key the window answers to now, but for the numbers.
@@ -347,13 +347,9 @@ priv fn Model.project_caps(m: Model, at: u64, view: ProjectView, mut caps: Vec<K
 
 /// What the numbers pick now: the options of the menu a key opened, or a group. The flag is whether the mode stays.
 fn Model.numbered(m: Model) -> Option<(Vec<CapItem>, bool)> {
-    if m.menu is .Some(choice) {
-        let place = m.menu_place(choice)
-        if place.is_empty() { return .None }
-        let options = menu_in(place, choice).child("list").child("options")
+    if m.hung is .Some(it) {
         let items: Vec<CapItem> = []
-        let names = m.options_of(choice)
-        for option in 0..names.len() { items.push(CapItem { id: options.child(names[option]), msg: .Pick { choice, option } }) }
+        for at in 0..it.menu.items.len() { items.push(CapItem { id: hung_item(at), msg: .HungTake(at) }) }
         return .Some((items, false))
     }
     if m.leader.group.is_empty() { return .None }
@@ -386,7 +382,7 @@ fn Model.lead(mut m: Model, deed: LeaderDeed) -> LeadStep {
         .Gone => .Leave
         .Pressed(key) => match key {
             .Escape => {
-                if m.menu is .Some(_) { return .Do { msg: .CloseMenu, stays: true } }
+                if m.hung is .Some(_) { return .Do { msg: .CloseMenu, stays: true } }
                 if m.leader.group.is_empty() { return .Leave }
                 m.leave_group()
                 .Stay
@@ -440,7 +436,7 @@ priv fn Model.leave_group(mut m: Model) {
 fn led(mut m: Model, deed: LeaderDeed, mut cmds: ui.Cmds<Msg>) {
     if !m.leader.is_on {
         if !(deed is .Toggle) || m.dialog is .Some(_) { return }
-        m.menu = .None
+        m.let_down()
         m.leave_group()
         m.leader.is_on = true
         // Half of its keys are on the column.
@@ -455,7 +451,7 @@ fn led(mut m: Model, deed: LeaderDeed, mut cmds: ui.Cmds<Msg>) {
         .Stay => {}
         .Leave => {
             m.leader.is_on = false
-            m.menu = .None
+            m.let_down()
             m.drawer = false
             if !(deed is .Gone) { cmds.focus(m.leader.was) }
         }
@@ -547,7 +543,7 @@ fn leader_over(m: Model, p: Palette, mut v: ui.View<Msg>) {
             for at in 0..count_numbered(items) {
                 let .Some(area) = l.box_of(items[at].id) else { continue }
                 if l.at == .Some(at) { ring(mut v, "current", area, 2.0, 7.0, p.accent, tint(p.accent, 0.16)) }
-                let is_narrow = m.menu is .None && !m.leader_group_is_list()
+                let is_narrow = m.hung is .None && !m.leader_group_is_list()
                 key_cap(mut v, "number-$at", cap_number(at), cap_corner(area, if is_narrow { .Start } else { .End }, rail), rgb(NUMBER_FACE), rgb(0x1b1206))
             }
             return

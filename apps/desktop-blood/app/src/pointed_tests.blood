@@ -19,16 +19,16 @@ test "a right click in a terminal offers what can be done there" {
         return
     }
     d.right_click(at.x + 60.0, at.y + 40.0)
-    assert d.m.pointed is .Some(it) && it.is_terminal && it.url.is_empty() && it.x == at.x + 60.0
+    assert d.m.pointed is .Some(it) && it.is_terminal && it.url.is_empty()
     assert d.sent().is_empty()
-    assert d.click("pointed/items/Larger text") && d.m.terminal_pt == 14 && d.m.pointed is .Some(_)
-    assert d.click("pointed/items/Select all") && d.m.pointed is .None
+    assert d.take("Larger text") && d.m.terminal_pt == 14 && d.m.pointed is .Some(_)
+    assert d.take("Select all") && d.m.pointed is .None
     assert d.m.selected_in(0).starts_with("one\ntwo")
     d.right_click(at.x + 60.0, at.y + 40.0)
-    assert d.click("pointed/items/Copy")
+    assert d.take("Copy")
     assert d.m.copied is .Some(text) && text.starts_with("one\ntwo")
     d.right_click(at.x + 60.0, at.y + 40.0)
-    assert d.click("pointed/items/Clear")
+    assert d.take("Clear")
     assert d.m.consoles[0].pane.term.cursor().row == 0 && d.m.consoles[0].pane.snap.rows[0].runs[0].text.starts_with("$")
 }
 
@@ -43,9 +43,9 @@ test "an address in a terminal opens and copies from its menu" {
     }
     d.right_click(at.x + 40.0, at.y + 16.0)
     assert d.m.pointed is .Some(it) && it.url == "https://example.com/a"
-    assert d.click("pointed/items/Open in the browser") && d.m.opens == ["https://example.com/a"]
+    assert d.take("Open in the browser") && d.m.opens == ["https://example.com/a"]
     d.right_click(at.x + 40.0, at.y + 16.0)
-    assert d.click("pointed/items/Copy link") && d.m.copied == .Some("https://example.com/a")
+    assert d.take("Copy link") && d.m.copied == .Some("https://example.com/a")
 }
 
 test "Ctrl+F finds in the terminal" {

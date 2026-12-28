@@ -41,9 +41,8 @@ pub struct Config {
     /// The file that is compared with the built-in it hides, and what that says.
     compared: str = ""
     shipped: Option<str> = Option.None
-    /// The field that was edited last, and the select that is open.
+    /// The field that was edited last.
     field: str = ""
-    open: str = ""
     moving: Option<Moving> = Option.None
     carrying: Option<Carrying> = Option.None
     /// Skills that can be copied into a folder, and which are picked.
@@ -76,7 +75,6 @@ pub enum ConfigDeed {
     Field { name: str, value: Option<str> }
     /// The form, the text, or the text as a page.
     Mode(u64)
-    Open(str)
     Save
     Revert
     Turn { path: str, on: bool }
@@ -432,8 +430,6 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
     let open = m.open_path()
     match deed {
         .Field { name, value } => {
-            m.menu = .None
-            m.config.open = ""
             m.config.field = name.clone()
             let paper = m.cabinet.browses[b].name_of(open)
             if m.cabinet.browses[b].is_locked(open) { return }
@@ -444,15 +440,9 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             m.flags[Flag.AsForm.slot()] = mode == 0
             m.flags[Flag.PlanAsPage.slot()] = mode == 2
         }
-        .Open(name) => {
-            let is_open = m.menu == .Some(.ConfigField) && m.config.open == name
-            m.menu = if is_open { .None } else { .Some(.ConfigField) }
-            m.config.open = name.clone()
-        }
         .Save => if m.paper(m.cabinet.browses[b].name_of(open)) is .Some(at) { m.save_paper(at) }
         .Revert => if m.paper(m.cabinet.browses[b].name_of(open)) is .Some(at) { m.revert_paper(at) }
         .Turn { path, on } => {
-            m.cabinet.browses[b].menu = ""
             let name = m.cabinet.browses[b].name_of(path)
             if m.is_unkept(name) {
                 // It is saved with the other edits.
@@ -465,7 +455,6 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             m.read_config(b, path, .TurnRead { path: path.clone(), on })
         }
         .CopyTo { path, mount } => {
-            m.cabinet.browses[b].menu = ""
             if mount >= m.cabinet.browses[b].mounts.len() { return }
             let .Some((i, file)) = m.cabinet.browses[b].spot(path) else { return }
             m.carry_file(b, path, i, file, mount, file, false)
@@ -473,7 +462,6 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
         .TakeShipped(nth) => m.take_shipped(nth)
         .SplitActions { mount } => m.split_actions(b, mount)
         .Compare(path) => {
-            m.cabinet.browses[b].menu = ""
             if m.config.compared == path {
                 m.config.compared = ""
                 return
@@ -495,8 +483,6 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             m.config.trail = move trail
         }
         .ResolveFor(id) => {
-            m.menu = .None
-            m.config.open = ""
             m.config.resolved_for = id.clone()
         }
         .Return => {
@@ -509,7 +495,6 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
         .AskImport(dir) => {
             let .Some((i, _)) = m.cabinet.browses[b].spot(dir) else { return }
             m.ask_about_files(.ImportSkills)
-            m.cabinet.browses[b].menu = ""
             m.config.into = dir.clone()
             m.config.skills = .None
             m.config.ticked = []

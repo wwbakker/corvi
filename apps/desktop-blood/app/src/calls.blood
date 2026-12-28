@@ -73,8 +73,8 @@ priv fn failed(purpose: Purpose, source: str) -> Told {
     match purpose { .News => .Quiet, .Read { what, of } => .Answer { what, of: of.clone(), status: 0, body: "" }, .Wish(then) => .Granted { then: then.clone(), source: source.clone(), status: 0, body: "" } }
 }
 
-/// What an answer says. A picture is no text, so it goes on as its letters.
-priv fn said_in(then: Then, reader: corvi_core.Reader) -> str { if then is .EntryPicture { .. } && reader.status == 200 { base64_of(reader.body.view_of()) } else { reader.text() } }
+/// What an answer says. A picture or a font is no text, so it goes on as its letters.
+priv fn said_in(then: Then, reader: corvi_core.Reader) -> str { if (then is .EntryPicture { .. } || then == .IconFont) && reader.status == 200 { base64_of(reader.body.view_of()) } else { reader.text() } }
 
 /// Send what waits and read what came, on every connection. True when there may be more.
 pub fn Calls.turn(mut c: Calls, mut told: Vec<Told>) -> bool needs { std.sys.Net } {

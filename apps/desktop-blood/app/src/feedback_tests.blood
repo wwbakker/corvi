@@ -205,7 +205,7 @@ test "the list says what each entry is, and is narrowed by its tags" {
     let d = Desk.opened([.Go(.Feedback { orchestrator: false })])
     let all = "body/page/behind/sheet/scroll/content"
     assert d.click("$all/filters/menu-32/button")
-    assert d.m.menu == .Some(.FeedbackTag)
+    assert d.m.menu_open() == .Some(.FeedbackTag)
     d.send(.Key { key: .Escape })
     d.m.update(.Pick { choice: .FeedbackTag, option: 2 })
     assert d.m.triage.tag == "git"

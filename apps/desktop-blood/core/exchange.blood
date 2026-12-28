@@ -4,7 +4,7 @@ namespace corvi_core
 @derive(Eq, Show)
 pub struct Request {
     method: str
-    /// The path under `/api`, with its query.
+    /// The path under `/api`, with its query. A font of the web page is beside that.
     path: str
     /// JSON, or nothing.
     body: str = ""
@@ -33,7 +33,7 @@ pub fn Request.read(path: str) -> Request { Request { method: "GET", path: path.
 pub fn Request.bytes(asked: Request, host: str, stays_open: bool) -> std.bytes.Bytes {
     let (r, source) = asked.routed()
     let out = std.bytes.Bytes.new()
-    out.push_str("${r.method} ${api_of(source)}${r.path} HTTP/1.1\r\nhost: $host\r\n")
+    out.push_str("${r.method} ${if r.path.starts_with("/fonts/") { "" } else { api_of(source) }}${r.path} HTTP/1.1\r\nhost: $host\r\n")
     out.push_str(if stays_open { "accept: text/event-stream\r\n" } else { "connection: close\r\n" })
     if r.method != "GET" {
         if !r.body.is_empty() { out.push_str("content-type: application/json\r\n") }

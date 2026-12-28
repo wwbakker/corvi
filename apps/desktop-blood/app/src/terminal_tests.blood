@@ -72,6 +72,17 @@ test "what is typed goes to the program, once the terminal has the focus" {
     assert d.sent() == "\u{1b}[A"
 }
 
+test "Enter with Shift or Ctrl is another key to the program, which may take it for a new line" {
+    let d = Desk.with_shell()
+    assert d.click(PANE)
+    let _ = d.sent()
+    let ctrl = if std.os.macos() { ui.Mods { ctrl: true } } else { ui.Mods { cmd: true } }
+    for (mods, sequence) in [(ui.Mods {}, "\r"), (ui.Mods { shift: true }, "\u{1b}[13;2u"), (ctrl, "\u{1b}[13;5u"), (ui.Mods { shift: true, ..ctrl }, "\u{1b}[13;6u")] {
+        d.send(.Key { key: .Enter, mods })
+        assert d.sent() == sequence
+    }
+}
+
 const PANE: str = "body/page/work/behind/sheet/panes/terminal/pane"
 
 /// Where a cell of the terminal is in the window.
@@ -282,4 +293,72 @@ test "a change without terminals shows and starts none" {
     assert d.m.front() is .None
     d.m.fit(500.0, 500.0)
     assert d.m.consoles.len() == count
+}
+
+test "an icon the font does not have is taken from the server's, also the ones that were printed before it came" {
+    let d = Desk.with_shell()
+    let _ = std.mem.take(mut d.m.wishes)
+    d.prints("no icons")
+    assert d.m.wishes.is_empty()
+    // It comes in two halves.
+    let id = session_of(d.m.terminals[d.m.terminal].serial)
+    d.m.hear(.Printed { id: id.clone(), data: [0xEE, 0x80] })
+    d.m.hear(.Printed { id, data: [0x80] })
+    d.prints("\u{E0A0}")
+    assert d.m.consoles[0].icons == [0xE000, 0xE0A0]
+    assert d.m.wishes.len() == 1 && d.m.wishes[0].then == .IconFont
+    d.m.icons_came(0, "")
+    assert !d.m.icon_font.is_needless
+    d.m.icons_came(200, "AAAA")
+    assert d.m.icon_font.is_needless && d.m.consoles[0].pane.term.sink.glyphs.len() == 0
+}
+
+test "a line of the terminal is as high as its font, in whole pixels" {
+    assert line_of(13.0, 1.02, 0.3, 1.0) == (13.0f32, 4.0f32)
+    assert line_of(13.0, 1.02, 0.3, 2.0) == (13.5f32, 4.0f32)
+}
+
+test "the symbols that agents print are painted out of our own font, and copied as they are" {
+    provide { std.sys.Host } {
+        let d = Desk.with_shell()
+        let Ok(data) = try std.sys.Fs.read("../fonts/CorviSymbols.ttf") else { assert false; return }
+        d.m.icon_font.marks = corvi_core.Symbols.of(move data)
+        d.prints("⏵⏵ auto ⎿ done é 日 ✔️")
+        assert d.row(0) == "\u{1023F5}\u{1023F5} auto \u{1023BF} done é 日 ✔️"
+        assert d.m.consoles[0].pane.media.glyph_entries.len() == 2
+        // Painting it again changes nothing.
+        d.m.paint_marks()
+        assert d.row(0).starts_with("\u{1023F5}\u{1023F5} auto")
+        d.m.pointed = .Some(Pointed { is_terminal: true, url: "" })
+        d.m.update(.Pointed(.SelectAll))
+        d.m.press(.Copy)
+        assert d.m.copied is .Some(text) && text.contains("⏵⏵ auto ⎿ done")
+    }
+}
+
+test "a symbol of two columns is painted in two, with all that is joined to it as one" {
+    if std.os.macos() { return }
+    provide { std.sys.Host } {
+        let d = Desk.with_shell()
+        let Ok(data) = try std.sys.Fs.read("../fonts/CorviSymbols.ttf") else { assert false; return }
+        d.m.icon_font.marks = corvi_core.Symbols.of(move data)
+        d.prints("a✅b👍🏽c")
+        assert d.row(0) == "a\u{102705}b\u{10F44D}c"
+        assert d.m.consoles[0].pane.snap_wide_pua == [1, 4]
+        d.m.paint_marks()
+        assert d.m.consoles[0].pane.snap_wide_pua == [1, 4]
+        // The row that did not change keeps it when another is printed.
+        d.prints("\r\nx⭐")
+        assert d.m.consoles[0].pane.snap_wide_pua == [1, 4, 0x100000001] && d.row(1) == "x\u{102B50}"
+    }
+}
+
+test "a symbol that is part of a joined one is not painted by itself" {
+    provide { std.sys.Host } {
+        let Ok(data) = try std.sys.Fs.read("../fonts/CorviSymbols.ttf") else { assert false; return }
+        let .Some(font) = corvi_core.Symbols.of(move data) else { assert false; return }
+        for text in ["❤️\u{200D}🔥", "⛓\u{200D}💥", "☝🏽", "✔️"] { std.test.assert_eq(text, marks_in(text, font).len(), 0) }
+        assert marks_in("✔ ☝", font).len() == 2
+        if !std.os.macos() { assert marks_in("👩\u{200D}🚀🔥", font).len() == 2 }
+    }
 }

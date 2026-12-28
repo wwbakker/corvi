@@ -106,3 +106,13 @@ test "a tab gets another name and another place" {
     assert tab_under(widths.view_of(), 0, 0.0, 10.0) == 0 && tab_under(widths.view_of(), 0, 100.0, 10.0) == 1
     assert tab_under(widths.view_of(), 2, -500.0, 10.0) == 0 && tab_under(widths.view_of(), 0, 900.0, 10.0) == 2
 }
+
+test "an agent that works is shown before one that finished its turn, and after one that waits for your answer" {
+    let done = window("w1", ",\"icon\":\"agent\",\"attentionReason\":\"done\"").replace("\"attention\":false", "\"attention\":true")
+    let works = window("w2", ",\"icon\":\"agent\",\"state\":\"ok\"")
+    let m = Model.opened()
+    m.adopt(told(["a"], "{\"a\":[$done,$works]}"))
+    assert m.terminals[0].agent_state is .Idle && m.busiest(0) == .Some(1) && m.changes[0].agent is .Working
+    m.adopt(told(["a"], "{\"a\":[${done.replace("done", "input")},$works]}"))
+    assert m.terminals[0].agent_state is .Waiting && m.busiest(0) == .Some(0) && m.changes[0].agent is .Waiting
+}

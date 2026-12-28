@@ -2,11 +2,10 @@
 namespace corvi_desktop
 
 pub fn draw(m: Model, mut v: ui.View<Msg>) {
-    let p = m.palette()
+    let p = Palette { caret: if m.blink.is_off { .Some(ui.Color.clear()) } else { .None }, ..m.palette() }
     let base = v.style(ui.Style { bg: .Some(p.bg) })
     v.stack("window", ui.Box { w: .Fill, h: .Fill, style: base }) { mut v =>
         backdrop(m, p, mut v)
-        if (m.menu is .Some(_) || m.tab_menu is .Some(_) || !m.web_menu.is_empty()) && m.dialog is .None { catcher(mut v) }
         let above = if m.lost_source() is .Some(_) { LOST_LINE } else { 0.0f32 }
         v.row("body", ui.Box { w: m.body_width(), h: .Fill, pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
             if m.is_narrow() && !m.drawer { rail(p, mut v) } else {
@@ -19,17 +18,13 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
         lost_banner(m, p, mut v)
         if m.dialog is .Some(dialog) { dialog_over(m, p, dialog, mut v) }
         if !m.notice.is_empty() { notice(m, p, mut v) } else if m.reach is .Away { away(p, mut v) } else if m.habits.called is .Some(call) { called_notice(m, p, call, mut v) } else { update_notice(m, p, mut v) }
-        if m.pointed is .Some(it) {
-            catcher(mut v)
-            pointed_menu(m, p, it, mut v)
-        }
+        hung_menu(m, p, mut v)
+        if m.bar is .Some(it) { bar_over(p, it, mut v) }
         if m.leader.is_on && m.dialog is .None { leader_over(m, p, mut v) }
     }
     // Blood calls Ctrl `cmd` on Linux.
     v.key(.Space, ui.Mods { ctrl: true }, .Leader(.Toggle))
     v.key(.Space, ui.Mods { cmd: true }, .Leader(.Toggle))
-    let is_listed = !m.row_menu.is_empty() || (m.browse() is .Some(b) && !m.cabinet.browses[b].menu.is_empty())
-    if m.dialog is .None && is_listed { v.key(.Escape, ui.Mods {}, .CloseMenu) }
     size_keys(mut v)
     if m.reads_or_writes() { for mods in [ui.Mods { cmd: true }, ui.Mods { ctrl: true }] { v.key(.Char { ch: 'e' }, mods, .Read(.Turn)) } }
     v.key(.Char { ch: '[' }, ui.Mods { cmd: true }, .Back)

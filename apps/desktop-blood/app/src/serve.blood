@@ -150,6 +150,7 @@ pub fn run_served(title: str, move m: Model, host: str, memory: str) -> bool nee
             shell.window(ui.app.MAIN, title, 1280.0, 840.0)
             for fd in s.handles { shell.fd(fd, .Listen) }
             if s.live.m.next_tick() is .Some(deadline) { shell.at("terminal", deadline, .Wake) }
+            if s.live.m.blink.next(s.live.m.now_ns) is .Some(deadline) { shell.at("cursor", deadline, .Wake) }
             if s.live.m.next_poll() is .Some(deadline) { shell.at("poll", deadline, .Wake) }
             if s.listen_ns is .Some(deadline) { shell.at("news", deadline, .Wake) }
             if s.keep_ns is .Some(deadline) { shell.at("memory", deadline, .Wake) }
@@ -160,12 +161,15 @@ pub fn run_served(title: str, move m: Model, host: str, memory: str) -> bool nee
         { mut s, move msg, mut cmds =>
             if !(msg is .Listen | .Wake) { s.live.is_unsettled = true }
             s.live.m.now_ns = ui.WindowHost.now_ns()
+            if !s.live.m.is_only_pointing(msg) { s.live.m.blink.wake(s.live.m.now_ns) }
             on(mut s.live.m, move msg, mut cmds)
+            s.live.m.paint_marks()
         },
     ) {
         if !has_opened && !r.is_open(ui.app.MAIN) { return false }
         has_opened = true
         s.live.m.tick(r.now_ns())
+        if s.live.m.blink.turn(s.live.m.now_ns) { r.invalidate(ui.app.MAIN) }
         s.live.m.poll()
         for url in std.mem.take(mut s.live.m.opens) { if !outside.open(url) { s.live.m.notice = "The address could not be opened: $url" } }
         let told: Vec<Told> = []

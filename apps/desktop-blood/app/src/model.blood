@@ -62,10 +62,7 @@ pub enum Choice {
     PipelineBranch
     /// The folder of Corvi the app is installed from.
     Worktree
-    /// The select of Settings that `Preferences.open` names.
-    Setting
-    /// The select of a form that `Config.open` names, and the kind of a new configuration file.
-    ConfigField
+    /// The kind of a new configuration file.
     NewKind
 }
 
@@ -77,8 +74,8 @@ fn Choice.slot(c: Choice) -> u64 {
         .EventSource => 4, .EventChange => 5, .FeedbackKind => 6, .FeedbackSource => 7
         .IdeaWorkspace => 8, .IdeaProject => 9, .IdeaHarness => 10, .IdeaSubagents => 11, .IdeaWorkflow => 12
         .EntryKind => 13, .EntryChange => 14, .TerminalKind => 15, .TerminalPlace => 16
-        .OrchestratorHarness => 17, .PipelineBranch => 18, .Worktree => 19, .Setting => 20, .TerminalSession => 21, .FlowTemplate => 22
-        .ProjectWorkspace => 23, .ChangeProject => 24, .ScheduleRepeat => 25, .ScheduleWeekday => 26, .ScheduleAgent => 27, .ShellProfile => 28, .SubagentProfile => 29, .ConfigField => 30, .NewKind => 31, .FeedbackTag => 32
+        .OrchestratorHarness => 17, .PipelineBranch => 18, .Worktree => 19, .TerminalSession => 21, .FlowTemplate => 22
+        .ProjectWorkspace => 23, .ChangeProject => 24, .ScheduleRepeat => 25, .ScheduleWeekday => 26, .ScheduleAgent => 27, .ShellProfile => 28, .SubagentProfile => 29, .NewKind => 31, .FeedbackTag => 32
     }
 }
 
@@ -187,7 +184,14 @@ pub enum Msg {
     /// Open this menu, or close it when it is the open one.
     Toggle(Choice)
     Pick { choice: Choice, option: u64 }
+    /// Open this menu in the place of the one that is open, or close it when it is that one.
+    Hang(Hung)
+    /// Take an item of the open menu, or go through them with the keyboard.
+    HungTake(u64)
+    HungKey(ui.KeyIn)
+    HungType(str)
     CloseMenu
+    Bar(BarDeed)
     Show(Dialog)
     CloseDialog
     Type { field: Field, text: str }
@@ -200,10 +204,10 @@ pub enum Msg {
     StartTerminal
     /// Close the terminal the dialog asks about, with what runs in it.
     EndTerminal
-    /// Open the menu of the tab at this place, or close it.
-    TabMenu(Option<u64>)
     AskName(u64)
     RenameTerminal
+    /// A tab is dragged over the place of another, or not any more.
+    CarryTab(Option<(u64, u64)>)
     /// Put the tab at a place of the open change's row in another place.
     /// By their places in the row, web pages included.
     MoveTab { from: u64, to: u64 }
@@ -254,9 +258,8 @@ pub enum Msg {
     PlaceRepository { at: u64, place: u64 }
     AskRepositories
     SaveRepositories
-    /// Fold a row of a card, open its menu, and do what it offers.
+    /// Fold a row of a card, and do what it offers.
     Fold(str)
-    RowMenu(str)
     ActOnCard(CardDeed)
     OpenUrl(str)
     /// Show what an event is about: its terminal, or else its change.
@@ -300,7 +303,17 @@ pub struct Model {
     past: Vec<Screen> = []
     future: Vec<Screen> = []
     look: Look = Look.Dusk
-    menu: Option<Choice> = Option.None
+    /// The menu that is open.
+    hung: Option<Hanging> = Option.None
+    /// The tab that is dragged and the place it is over, both in the row.
+    tab_carried: Option<(u64, u64)> = Option.None
+    blink: Blink = Blink {}
+    /// The scrollbar of what the pointer is over, and where it was dragged to.
+    bar: Option<Bar> = Option.None
+    /// What has to be scrolled, and how far down.
+    push: Option<(ui.Id, f32)> = Option.None
+    /// What had the keyboard before it opened.
+    hung_was: ui.Id = ui.Id.none()
     dialog: Option<Dialog> = Option.None
     split: Split = Split.Both
     notice: str = ""
@@ -359,17 +372,14 @@ pub struct Model {
     asking: Asking = Asking {}
     /// The repositories picked for the new idea, in the dialog of a change, for the open feedback entry, and for a new one.
     repos: Vec<Vec<corvi_core.CheckoutSpec>> = [[], [], [], []]
-    /// Which menu of one of them is open.
-    branch_menu: str = ""
     /// The issues the new idea is about, one of a tracker; and the dialog they are picked in.
     idea_issues: Vec<Linked> = []
     tracking: Tracking = Tracking {}
     is_making: bool = false
     /// What a card's row does, while a dialog asks whether to.
     card_deed: Option<CardDeed> = Option.None
-    /// The rows of cards that are folded otherwise than they start, and the one whose menu is open.
+    /// The rows of cards that are folded otherwise than they start.
     folds: Vec<str> = []
-    row_menu: str = ""
     /// The change whose note was typed, and when it is kept.
     note_of: str = ""
     note_due: Option<u64> = Option.None
@@ -380,10 +390,7 @@ pub struct Model {
     opens: Vec<str> = []
     /// The window a dialog asks about.
     ending: str = ""
-    /// The tab whose menu is open.
-    tab_menu: Option<u64> = Option.None
-    /// The web page whose tab has its menu open, and the one that gets another name.
-    web_menu: str = ""
+    /// The web page that gets another name.
     web_named: str = ""
     /// In a narrow window: whether the column is there.
     drawer: bool = false
@@ -399,6 +406,7 @@ pub struct Model {
     reach: corvi_core.Reach = corvi_core.Reach.Looking
     /// Font files for bold, italic, and both. Without all three a terminal has one face, as Blood has by itself.
     faces: Vec<str> = []
+    icon_font: IconFont = IconFont {}
     consoles: Vec<Console> = []
     cell: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
     now_ns: u64 = 0
@@ -536,14 +544,10 @@ priv fn Model.arrive(mut m: Model, to: Screen) {
 
 fn Model.settle(mut m: Model) {
     m.pointed = .None
-    m.tab_menu = .None
-    m.web_menu = ""
+    m.let_down()
     m.drawer = false
-    m.row_menu = ""
-    m.menu = .None
     m.dialog = .None
     m.notice = ""
-    m.branch_menu = ""
     if m.is_looking() { m.walk.destination = .None }
 }
 
@@ -551,7 +555,7 @@ fn Model.write(mut m: Model, f: Field, move text: str) { m.texts[f.slot()] = mov
 
 /// What a menu's option does, besides being remembered.
 priv fn Model.pick(mut m: Model, choice: Choice, option: u64) {
-    m.menu = .None
+    m.let_down()
     m.notice = ""
     let at = m.open_change()
     match choice {
@@ -598,12 +602,6 @@ priv fn Model.pick(mut m: Model, choice: Choice, option: u64) {
     }
 }
 
-/// Close the menus that lie in a list.
-fn Model.close_row_menus(mut m: Model) {
-    m.row_menu = ""
-    for i in 0..m.cabinet.browses.len() { m.cabinet.browses[i].menu = "" }
-}
-
 /// Everything a click, a key or typing does.
 pub fn Model.update(mut m: Model, move msg: Msg) {
     if m.is_held(msg) { return }
@@ -626,19 +624,27 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
         }
         .Toggle(choice) => {
             m.notice = ""
-            m.menu = if m.menu == .Some(choice) { .None } else { .Some(choice) }
-            if m.is_real && m.menu == .Some(.Actions) { m.look_up_runnables() }
+            m.hang(m.hung_choice(choice))
+            if m.is_real && m.menu_open() == .Some(.Actions) { m.look_up_runnables() }
         }
+        .Hang(menu) => {
+            m.notice = ""
+            m.hang(move menu)
+        }
+        .HungTake(at) => {
+            let msg = m.take_item(at) ?? return
+            m.update(move msg)
+        }
+        .HungKey(key) => if m.hung_key(key) is .Some(at) { m.update(.HungTake(at)) }
+        .HungType(text) => m.hung_typed(text)
+        .Bar(deed) => m.bar_deed(deed)
         .Pick { choice, option } => {
             m.pick(choice, option)
             if m.dialog == .Some(.NewTerminal) { m.suit_session() }
         }
         .CloseMenu => {
-            m.menu = .None
-            m.tab_menu = .None
-            m.web_menu = ""
+            m.let_down()
             m.pointed = .None
-            m.close_row_menus()
         }
         .Show(dialog) => {
             m.settle()
@@ -652,7 +658,7 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
             }
         }
         // Escape closes the menu a dialog has open before the dialog.
-        .CloseDialog => if m.menu is .Some(_) { m.menu = .None } else {
+        .CloseDialog => if m.hung is .Some(_) { m.let_down() } else {
             m.dialog = .None
             m.cabinet.queue = .None
         }
@@ -674,11 +680,9 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
         .Arrange(split) => m.split = split
         .Terminal(at) => {
             m.terminal = at
-            m.tab_menu = .None
             m.show_terminal()
             if m.is_real { m.select_window(at) }
         }
-        .TabMenu(at) => m.tab_menu = at
         .AskName(at) => if at < m.terminals.len() {
             m.settle()
             m.ending = m.terminals[at].window.clone()
@@ -686,6 +690,7 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
             m.dialog = .Some(.RenameTerminal)
         }
         .RenameTerminal => m.rename_window()
+        .CarryTab(over) => m.tab_carried = over
         .MoveTab { from, to } => m.move_tab(from, to)
         .Web(deed) => m.web_deed(deed)
         .Drawer(is_open) => m.drawer = is_open
@@ -746,7 +751,6 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
         }
         .SaveRepositories => m.save_repositories()
         .Fold(key) => if m.folds.contains(key) { m.folds.retain({ one => one != key }) } else { m.folds.push(move key) }
-        .RowMenu(key) => m.row_menu = if m.row_menu == key { "" } else { move key }
         .ActOnCard(deed) => m.act_on_card(move deed)
         .OpenUrl(url) => if m.click_does("pageLinkClick") != "none" { m.opens.push(move url) }
         .AttachFlow => m.attach_flow()
@@ -759,10 +763,7 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
         .Files(deed) => m.file_deed(move deed)
         .Config(deed) => m.config_deed(deed)
         .Reason(deed) => m.reason_deed(deed)
-        .Pad { name, input, room } => {
-            m.close_row_menus()
-            m.write_on(name, input, room)
-        }
+        .Pad { name, input, room } => m.write_on(name, input, room)
         .Hunt(deed) => m.hunt_deed(deed)
         .SettlePaper { name, is_mine } => m.settle_paper(name, is_mine)
         .Tell(text) => {

@@ -28,8 +28,6 @@ pub struct Browse {
     focus: Focus = Focus.Nothing
     /// The tree is on the left, rather than what git says.
     is_tree: bool = false
-    /// The row whose menu is open.
-    menu: str = ""
 }
 
 /// A row of the tree as it is drawn.
@@ -44,7 +42,8 @@ pub enum FileDeed {
     Side(bool)
     Unfold(str)
     FoldAll
-    Menu(str)
+    /// What can be done with a row, or with an empty path what can be done beside the rows.
+    Menu { path: str, from: HungFrom }
     Key { key: ui.KeyIn, mods: ui.Mods }
     /// Ask for the name of something new in a folder, or for another name.
     AskNew { dir: str, is_folder: bool }
@@ -503,16 +502,15 @@ fn Model.have_picture(mut m: Model, name: str, base64: str) {
 
 fn Model.file_deed(mut m: Model, move deed: FileDeed) {
     let Some(b) = m.browse() else { return }
-    if !(deed is .Menu(_)) { m.cabinet.browses[b].menu = "" }
     match move deed {
         .Focus(focus) => m.focus_on(b, move focus)
         .Side(is_tree) => m.cabinet.browses[b].is_tree = is_tree
         .Unfold(path) => m.unfold(b, path)
         .FoldAll => m.cabinet.browses[b].open = []
-        .Menu(path) => {
-            m.cabinet.browses[b].cursor = path.clone()
+        .Menu { path, from } => {
+            if !path.is_empty() { m.cabinet.browses[b].cursor = path.clone() }
             if !m.cabinet.picked.contains(path) { m.pick_none() }
-            m.cabinet.browses[b].menu = if m.cabinet.browses[b].menu == path { "" } else { move path }
+            m.hang(Hung { key: "tree $path", from, items: m.tree_items(b, path) })
         }
         .Key { key, mods } => m.tree_key(b, key, mods)
         .AskNew { dir, is_folder } => {

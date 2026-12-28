@@ -232,3 +232,45 @@ test "the real pointer drags a step on the drawing" {
     assert now.steps[0].position.x > flow.steps[0].position.x + 20.0
     assert d.m.bench.chosen == .Steps(["plan"])
 }
+
+test "a way that is drawn over a step runs as it will when it is let go there" {
+    let m = on_flow()
+    let .Some(flow) = m.bench.flow.clone() else { assert false; return }
+    let map = m.bench_shape(flow)
+    m.update(.Bench(.Press { under: .Knob("a"), at: Spot { x: 0.0, y: 0.0 }, many: false, is_right: false }))
+    m.update(.Bench(.Drag(Spot { x: 400.0, y: -40.0 })))
+    assert m.way_to_be(flow, map) is .None
+    let c = map.steps[flow.place("c") ?? 0]
+    m.update(.Bench(.Drag(Spot { x: c.x + 20.0, y: c.y + 20.0 })))
+    let .Some((road, to)) = m.way_to_be(flow, map) else { assert false; return }
+    let tip = road.points[road.points.len() - 1]
+    assert to == "c" && (tip == Spot { x: c.x + c.w / 2.0, y: c.y } || tip.x == c.right())
+    m.update(.Bench(.Drag(Spot { x: map.end.x + map.end.w / 2.0, y: map.end.y + 5.0 })))
+    assert m.way_to_be(flow, map) is .Some((_, to)) && to.is_empty()
+    // From Start it comes out of where Start is, though that would move.
+    m.update(.Bench(.Press { under: .Knob(""), at: Spot { x: 0.0, y: 0.0 }, many: false, is_right: false }))
+    m.update(.Bench(.Drag(Spot { x: c.x + 20.0, y: c.y + 20.0 })))
+    let .Some((first, _)) = m.way_to_be(flow, map) else { assert false; return }
+    assert (first.points[0].x - (map.start.x + map.start.w / 2.0)).abs() < 0.1 && (first.points[0].y - map.start.bottom()).abs() < 0.1
+    assert first.points[first.points.len() - 1] == Spot { x: c.x + c.w / 2.0, y: c.y }
+    m.update(.Bench(.Press { under: .Knob("a"), at: Spot { x: 0.0, y: 0.0 }, many: false, is_right: false }))
+    // Let go on the dot it came from, it was only a click.
+    m.update(.Bench(.Release { under: .Knob("a"), at: Spot { x: 0.0, y: 0.0 } }))
+    assert m.ways_drawn() == "a-->b b--> " && m.dialog is .None
+}
+
+test "the ground of the drawing is held to scroll it" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly)])
+    d.m.bench.room = Room { w: 700.0, h: 300.0 }
+    let of = d.m.bench_area(["graph", "canvas"])
+    d.show()
+    let .Some(r) = d.w.rect_of(of) else { assert false; return }
+    let most = if d.w.scroll_range_for(of.bits) is .Some(range) { range.most } else { 0.0 }
+    let x = r.x + 6.0
+    d.send(.Move { x, y: r.y + 200.0 })
+    d.send(.Down { x, y: r.y + 200.0 })
+    d.send(.Move { x, y: r.y + 170.0 })
+    d.show()
+    std.test.assert_eq("most $most", d.w.scroll_of(of), if most < 30.0 { most } else { 30.0f32 })
+    assert most > 0.0
+}

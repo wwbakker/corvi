@@ -46,15 +46,18 @@ test "the built-ins are locked, a workspace's files are not, and each row says w
     assert m.hiders(0, "builtin:plan") == ["Work-own/plan.step.md"]
 }
 
-test "a row's menu closes with Escape and with a click in the text" {
+test "a row's menu says what can be done with it, and beside the rows what can be made" {
     let m = on_config()
-    let name = m.open_prompt()
-    for close in [Msg.CloseMenu, .Pad { name: name.clone(), input: .Text(""), room: Room {} }] {
-        m.update(.Files(.Menu("Work-own/hello.prompt.md")))
-        assert !m.cabinet.browses[0].menu.is_empty()
-        m.update(close.clone())
-        assert m.cabinet.browses[0].menu.is_empty()
+    // The filter lists files of folders that were not opened too.
+    m.update(.Type { field: .FileFilter, text: "p" })
+    let names = ""
+    for path in ["Work-own/hello.prompt.md", "Built-in/plan.step.md", ""] {
+        m.update(.Files(.Menu { path: path.clone(), from: .Pointer { x: 10.0, y: 10.0 } }))
+        if m.hung is .Some(it) { for one in it.menu.items { names.push("${one.name}, ") } }
+        names.push("; ")
+        m.update(.CloseMenu)
     }
+    std.test.assert_eq("what each offers", names, "New…, New folder, Rename or move…, Copy, Cut, Copy path, Turn on, Delete…, ; Copy, Copy path, Copy to Work-own, ; New…, New folder, ; ")
 }
 
 test "an edit waits for Save, and is undone by Revert" {

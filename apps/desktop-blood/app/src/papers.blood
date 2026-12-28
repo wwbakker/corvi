@@ -353,12 +353,11 @@ priv fn paint_pad(pad: Pad, p: Palette, grid: Grid, hint: str, found: [u64], siz
     let x = left + col.to_f32() * grid.w
     if !pad.composing.is_empty() {
         let _ = v.paint_text(pad.composing, ui.PaintText { at: ui.Rect { x, y: pad.y_of(grid, row), w: 2000.0, h: grid.h }, color: p.info, font })
-    } else if pad.has_focus && !pad.is_read_only { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: x - 0.5, y: pad.y_of(grid, row) + 2.0, w: 1.5, h: grid.h - 4.0 }, fill: p.text }) }
+    } else if pad.has_focus && !pad.is_read_only { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: x - 0.5, y: pad.y_of(grid, row) + 2.0, w: 1.5, h: grid.h - 4.0 }, fill: p.caret ?? p.text }) }
     let far = pad.furthest(grid)
     if far > 0.0 && pad.width > 0.0 {
-        let long = pad.height * pad.height / (far + pad.height)
-        let tall = if long < 28.0 { 28.0 } else { long }
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: pad.width - 8.0, y: pad.top / far * (pad.height - tall), w: 5.0, h: tall }, fill: shade(p.muted, 0.5), radius: 2.5 })
+        let (tall, start) = thumb_of(pad.height, far, pad.top)
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: pad.width - 8.0, y: start, w: 5.0, h: tall }, fill: thumb_ink(p, pad.bar_grip is .Some(_)), radius: 2.5 })
     }
 }
 

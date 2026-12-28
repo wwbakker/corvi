@@ -244,7 +244,7 @@ fn tree_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
         }
     }
     let has_several = m.cabinet.picked.len() > 1
-    v.on_input { move e => heard_by_tree(e, has_several) }
+    v.on_input { move e => if e.kind is .Down { button: .Right, .. } { .Send(.Files(.Menu { path: "", from: at_pointer(e) })) } else { heard_by_tree(e, has_several) } }
 }
 
 /// Keys go to what was pressed, which is a row or the room below them: both hand them to the tree.
@@ -295,49 +295,50 @@ priv fn tree_row(m: Model, p: Palette, b: u64, row: TreeRow, at: u64, marked: (s
         if !mark.is_empty() { say(mut v, "mark", mark, 11.0, ui.FACE_MONO, color) }
         // Without a click first: that folds a folder.
         let own = v.scope_id()
-        if v.hover_within(own) || is_at { icon_button(mut v, p, "more", .More, "What can be done with ${row.name}", p.muted, false, .Files(.Menu(path.clone()))) }
+        if v.hover_within(own) || is_at { icon_button(mut v, p, "more", .More, "What can be done with ${row.name}", p.muted, m.hangs("tree $path"), .Files(.Menu { path: path.clone(), from: .Control(own.child("more")) })) }
     }
     let has_several = m.cabinet.picked.len() > 1
     v.on_input { move e =>
-        if e.kind is .Down { button: .Right, .. } { return .Send(.Files(.Menu(path.clone()))) }
+        if e.kind is .Down { button: .Right, .. } { return .Send(.Files(.Menu { path: path.clone(), from: at_pointer(e) })) }
         if e.kind is .Down { button: .Left, .. } && (e.mods.cmd || e.mods.ctrl || e.mods.shift) { return .Send(.Files(.Pick { path: path.clone(), is_range: e.mods.shift })) }
         heard_by_tree(e, has_several)
     }
-    if m.cabinet.browses[b].menu == path { tree_menu(m, p, b, row, at, mut v) }
 }
 
-/// The menu of a row takes its own room: what comes later would be drawn over it.
-priv fn tree_menu(m: Model, p: Palette, b: u64, row: TreeRow, at: u64, mut v: ui.View<Msg>) {
-    let path = row.path.clone()
-    let dir = if row.is_folder { path.clone() } else { parent_of(path) }
-    let is_locked = m.cabinet.browses[b].is_locked(path)
-    let is_closed = m.cabinet.browses[b].is_closed(dir)
-    let panel = v.style(ui.Style { bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 8.0, pad: ui.Insets.all(4.0) })
+/// What can be done with a row, with all rows that are picked, or with an empty path in the tree itself.
+fn Model.tree_items(m: Model, b: u64, path: str) -> Vec<HungItem> {
+    let out: Vec<HungItem> = []
     let several = m.targets(b, path)
     if several.len() > 1 {
         let n = several.len()
         let may_change = m.may_change(b, several.view_of())
-        v.col_at("menu", at, ui.Box { w: .Fill, style: panel }) { mut v =>
-            menu_item(mut v, p, "Copy $n entries", .Files(.Take { path: path.clone(), is_cut: false }))
-            if may_change { menu_item(mut v, p, "Cut $n entries", .Files(.Take { path: path.clone(), is_cut: true })) }
-            menu_item(mut v, p, "Copy $n paths", .Files(.CopyPath(path.clone())))
-            if may_change { menu_item(mut v, p, "Delete $n entries…", .Files(.AskDelete(path.clone()))) }
-        }
-        return
+        out.push(item("Copy $n entries", .Files(.Take { path: path.clone(), is_cut: false })))
+        if may_change { out.push(item("Cut $n entries", .Files(.Take { path: path.clone(), is_cut: true }))) }
+        out.push(item("Copy $n paths", .Files(.CopyPath(path.clone()))))
+        if may_change { out.push(item("Delete $n entries…", .Files(.AskDelete(path.clone())))) }
+        return out
     }
-    v.col_at("menu", at, ui.Box { w: .Fill, style: panel }) { mut v =>
-        if !is_closed {
-            menu_item(mut v, p, if m.screen is .Configuration { "New…" } else { "New file" }, .Files(.AskNew { dir: dir.clone(), is_folder: false }))
-            menu_item(mut v, p, "New folder", .Files(.AskNew { dir: dir.clone(), is_folder: true }))
-        }
-        if !is_locked { menu_item(mut v, p, "Rename or move…", .Files(.AskRename(path.clone()))) }
-        if !row.is_mount { menu_item(mut v, p, "Copy", .Files(.Take { path: path.clone(), is_cut: false })) }
-        if !is_locked { menu_item(mut v, p, "Cut", .Files(.Take { path: path.clone(), is_cut: true })) }
-        if !is_closed && !m.cabinet.clip.is_empty() && m.cabinet.clip_of == m.cabinet.browses[b].key { menu_item(mut v, p, if m.cabinet.clip_more.is_empty() { "Paste ${last_part(m.cabinet.clip)}" } else { "Paste ${m.cabinet.clip_more.len() + 1} entries" }, .Files(.Paste(dir.clone()))) }
-        menu_item(mut v, p, "Copy path", .Files(.CopyPath(path.clone())))
-        config_menu(m, p, b, row, mut v)
-        if !is_locked { menu_item(mut v, p, "Delete…", .Files(.AskDelete(path.clone()))) }
+    let found: Option<TreeRow> = .None
+    for one in m.tree_rows(b) { if one.path == path { found = .Some(one.clone()) } }
+    // An empty path is the top of a change's own tree. Where that is no place, it is about the first one that takes something.
+    let dir = if found is .Some(row) && !row.is_folder { parent_of(path) } else { path.clone() }
+    if m.cabinet.browses[b].spot(dir) is .None { for one in m.cabinet.browses[b].mounts { if m.cabinet.browses[b].is_closed(dir) && !m.cabinet.browses[b].is_closed(one.name) { dir = one.name.clone() } } }
+    if !m.cabinet.browses[b].is_closed(dir) {
+        out.push(item(if m.screen is .Configuration { "New…" } else { "New file" }, .Files(.AskNew { dir: dir.clone(), is_folder: false })))
+        out.push(item("New folder", .Files(.AskNew { dir: dir.clone(), is_folder: true })))
     }
+    let is_locked = m.cabinet.browses[b].is_locked(path)
+    if found is .Some(row) {
+        if !is_locked { out.push(item("Rename or move…", .Files(.AskRename(path.clone())))) }
+        if !row.is_mount { out.push(item("Copy", .Files(.Take { path: path.clone(), is_cut: false }))) }
+        if !is_locked { out.push(item("Cut", .Files(.Take { path: path.clone(), is_cut: true }))) }
+    }
+    if !m.cabinet.browses[b].is_closed(dir) && !m.cabinet.clip.is_empty() && m.cabinet.clip_of == m.cabinet.browses[b].key { out.push(item(if m.cabinet.clip_more.is_empty() { "Paste ${last_part(m.cabinet.clip)}" } else { "Paste ${m.cabinet.clip_more.len() + 1} entries" }, .Files(.Paste(dir.clone())))) }
+    let .Some(row) = found else { return out }
+    out.push(item("Copy path", .Files(.CopyPath(path.clone()))))
+    m.config_items(b, row, mut out)
+    if !is_locked { out.push(item("Delete…", .Files(.AskDelete(path.clone())))) }
+    out
 }
 
 // --- What is picked

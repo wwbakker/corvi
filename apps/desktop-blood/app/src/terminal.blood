@@ -6,6 +6,9 @@ namespace corvi_desktop
 pub struct Console {
     serial: u64
     pane: ui.terminal.PaneState
+    /// The icons it printed, and the character that what was printed last ended halfway.
+    icons: Vec<u32> = []
+    letters: corvi_core.Letters = corvi_core.Letters {}
     /// Part of a line that a touchpad scrolled.
     scrolled: f32 = 0.0
     width: f32 = 0.0
@@ -66,6 +69,13 @@ priv fn Console.lines(c: Console, dy: f32, precise: bool) -> f32 {
     c.scrolled - if precise { dy / c.pane.metrics.cell_h } else { dy * 3.0 / 40.0 }
 }
 
+/// Enter with Shift, Ctrl or both, which most programs take for a new line. A terminal has no code of its own for them,
+/// so the program gets the sequence that the web page sends too (`csiuFor` in `packages/terminals`), asked for or not.
+priv fn extended_enter(key: vt.Key, mods: vt.KeyMods) -> Option<str> {
+    if !(key is .Enter) || mods.super_key || !(mods.shift || mods.ctrl) { return .None }
+    .Some(if !mods.ctrl { "\u{1b}[13;2u" } else if mods.shift { "\u{1b}[13;6u" } else { "\u{1b}[13;5u" })
+}
+
 /// What the window heard over a pane, as the pane takes it.
 fn heard_by(c: Console, e: ui.InputEvent) -> Option<ui.terminal.PaneInput> {
     let mods = mods_of(e.mods)
@@ -84,6 +94,7 @@ fn heard_by(c: Console, e: ui.InputEvent) -> Option<ui.terminal.PaneInput> {
             if ui.terminal.shortcut_from_host(code, mods, context) is .Some(shortcut) { return .Some(shortcut) }
             let .Some(named) = ui.terminal.key_from_host(code, mods) else { return .None }
             let text = if key is .Space && !mods.ctrl && !mods.alt { " " } else { "" }
+            if !(c.pane.overlay is .Find(_)) && extended_enter(named, mods) is .Some(sequence) { return .Some(.Commit { text: sequence, composed: false }) }
             .Some(.Key(vt.KeyEvent { key: named, mods, action: if repeat { .Repeat } else { .Press }, text }))
         }
         .KeyUp { key } => {
@@ -200,6 +211,9 @@ fn Model.dress(mut m: Model) {
 }
 
 /// Something typed or pointed at the terminal in front.
+/// Whether the terminal in front asks if several lines may be pasted.
+fn Model.asks_to_paste(m: Model) -> bool { m.front() is .Some(at) && m.consoles[at].pane.overlay is .SafePaste(_) }
+
 fn Model.press(mut m: Model, input: ui.terminal.PaneInput) {
     let .Some(at) = m.front() else { return }
     m.give(at, input)
@@ -224,6 +238,7 @@ fn Model.hear(mut m: Model, said: Said) {
             for at in 0..m.consoles.len() {
                 if session_of(m.consoles[at].serial) == id {
                     let wanted: Vec<ui.terminal.PaneAction> = []
+                    m.meet_icons(at, data.view_of())
                     m.consoles[at].pane.feed_deferred(data.view_of(), m.now_ns, mut wanted)
                     m.perform(at, wanted)
                 }
@@ -240,6 +255,9 @@ fn Model.hear(mut m: Model, said: Said) {
             let old = std.mem.replace(mut m.consoles[at].pane, move fresh)
             // What a replayed screen asks for was answered long ago.
             let ignored: Vec<ui.terminal.PaneAction> = []
+            m.consoles[at].icons = []
+            m.consoles[at].letters = corvi_core.Letters {}
+            m.meet_icons(at, std.bytes.of_str(data).view_of())
             m.consoles[at].pane.feed_deferred(std.bytes.of_str(data).view_of(), m.now_ns, mut ignored)
             m.consoles[at].width = 0.0
             m.consoles[at].tries = 0
@@ -265,6 +283,7 @@ priv fn Model.console_named(m: Model, id: str) -> Option<u64> {
 /// Take the output that was heard onto the screen: once for all that came together.
 fn Model.refresh(mut m: Model) {
     for at in 0..m.consoles.len() { m.consoles[at].pane.flush_snapshot() }
+    m.paint_marks()
 }
 
 /// Whether the terminal in front looks other than it was drawn, since the last time this was asked.

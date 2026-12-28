@@ -30,6 +30,8 @@ import { findWgpu, type Wgpu } from "./wgpu.ts";
 const APP = fileURLToPath(new URL("../app", import.meta.url));
 const OUT = fileURLToPath(new URL("../out", import.meta.url));
 const PROGRAM = join(OUT, "corvi-blood");
+/** The symbols that the window draws in a terminal itself. */
+const SYMBOLS = fileURLToPath(new URL("../fonts/CorviSymbols.ttf", import.meta.url));
 
 const fetchPackages = (): Promise<void> => runBlood(["pkg", "fetch"], { cwd: APP, quiet: true });
 
@@ -93,6 +95,19 @@ const monospaceFaces = (env: NodeJS.ProcessEnv): readonly string[] => {
   return found.every(([, file]) => file !== "") ? found.flat() : [];
 };
 
+/** A codicon, as pi's footer prints: a font that has it is a Nerd Font. */
+const ICON = "ec19";
+
+/** Says that the monospace font has the icons that programs print. Without them the window takes the server's. */
+const iconsInFont = (env: NodeJS.ProcessEnv): readonly string[] => {
+  const file = (pattern: string): string =>
+    spawnSync("fc-match", ["--format=%{file}", pattern], { encoding: "utf8", env }).stdout ?? "";
+  const own = file("monospace");
+  return process.platform === "linux" && own !== "" && file(`monospace:charset=${ICON}`) === own
+    ? ["--icons-in-font"]
+    : [];
+};
+
 /** Where the window keeps its theme, sizes and layout for the next time it opens. */
 const MEMORY = join(stateDir(), `${ID}-window`, "window.json");
 
@@ -151,7 +166,7 @@ const main = async ([mode, ...rest]: readonly string[]): Promise<void> => {
     const wgpu = await build();
     const open = async (args: readonly string[], fonts: NodeJS.ProcessEnv): Promise<void> => {
       const env = await withInterfaceFont(fonts, OUT);
-      return start([...args, ...monospaceFaces(env)], wgpu, env);
+      return start([...args, "--symbols", SYMBOLS, ...monospaceFaces(env), ...iconsInFont(env)], wgpu, env);
     };
     // A server that was named is one to try things on: the window leaves nothing behind then.
     if (rest.includes("--server")) return open(rest, process.env);

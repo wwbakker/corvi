@@ -244,11 +244,8 @@ priv fn chooser(m: Model, p: Palette, key: str, options: Vec<(str, str)>, now: s
         names.push(options[i].1.clone())
         if options[i].0 == now { on = i }
     }
-    let is_open = m.menu == .Some(.Setting) && m.prefs.open == key
     v.col("chooser", ui.Box { w: .Fixed(340.0), gap: 4.0 }) { mut v =>
-        menu_button(mut v, p, names[on], p.line, is_open, .Setting(.Open(key.clone())))
-        if !is_open { return }
-        options_panel(mut v, p, names.view_of(), .Some(on), .Fill) { at => if options[at].0.is_empty() { Msg.Setting(.Drop(path.clone())) } else { Msg.Setting(.Put { path: path.clone(), value: std.json.encode(options[at].0) }) } }
+        hung_select(m, mut v, p, "setting $key", names.view_of(), .Some(on), p.line, false, names[on]) { at => if options[at].0.is_empty() { Msg.Setting(.Drop(path.clone())) } else { Msg.Setting(.Put { path: path.clone(), value: std.json.encode(options[at].0) }) } }
     }
 }
 

@@ -80,7 +80,7 @@ fn actions(m: Model, mut v: ui.View<Msg>, p: Palette, label: str, tone: Tone, mo
         push(mut v)
         button(mut v, p, "cancel", if m.dialog == .Some(.EndChange) && m.asking.ending is .Cancel { "Keep working" } else { "Cancel" }, .Plain, .CloseDialog)
         v.on_key(.Enter, ui.Mods {}, .CloseDialog)
-        if !(tone is .Off) && m.menu is .None {
+        if !(tone is .Off) && m.hung is .None {
             v.key(.Enter, ui.Mods {}, msg.clone())
             confirms(mut v, msg)
         }

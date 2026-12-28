@@ -1,0 +1,38 @@
+namespace corvi_desktop
+
+test "the text cursor goes on and off while there is something to type in, and stays on once nobody does" {
+    let b = Blink {}
+    b.wake(1_000)
+    assert !b.turn(1_000 + BLINK_NS) && b.next(1_000) is .None
+    b.is_typing = true
+    assert b.next(1_000) == .Some(1_000 + BLINK_NS)
+    assert b.turn(1_000 + BLINK_NS) && b.is_off
+    assert b.next(1_000 + BLINK_NS) == .Some(1_000 + 2 * BLINK_NS)
+    // A key brings it back at once.
+    b.wake(2_000 + BLINK_NS)
+    assert !b.is_off && !b.turn(2_000 + BLINK_NS + BLINK_NS / 2)
+    let late = 2_000 + BLINK_NS + BLINK_IDLE_NS
+    let _ = b.turn(late)
+    assert !b.is_off && b.next(late) is .None
+}
+
+priv fn typed(input: PadInput) -> Msg { .Pad { name: "a", input: input.clone(), room: Room { w: 100.0, h: 100.0 } } }
+
+test "scrolling leaves the cursor in its rhythm, and another field starts with it on" {
+    let m = Model.opened()
+    m.papers.push(Paper { pad: Pad.of("a", "", "1\n2\n3\n4\n5\n6\n7\n8\n9\n") })
+    let at = m.papers.len() - 1
+    m.papers[at].pad.width = 100.0
+    m.papers[at].pad.height = 100.0
+    let still: ui.terminal.PaneInput = .PointerMove { col: 1, row: 1, x_pt: 1.0, y_pt: 1.0, mods: vt.KeyMods {} }
+    for one in [typed(.Wheel { dy: 3.0 }), typed(.Point { x: 95.0, y: 5.0, extend: false, clicks: 1 }), .Bar(.Drag(4.0)), .Press(still.clone()), .Scroll { input: still, left: 0.0 }] { assert m.is_only_pointing(one) }
+    for one in [typed(.Text("x")), typed(.Point { x: 5.0, y: 5.0, extend: false, clicks: 1 }), typed(.Drag { x: 95.0, y: 9.0 })] { assert !m.is_only_pointing(one) }
+    m.papers[at].pad.bar_grip = .Some(1.0)
+    assert m.is_only_pointing(typed(.Drag { x: 95.0, y: 9.0 }))
+    let b = Blink { is_typing: true, of: place_of("a"), since_ns: 1 }
+    let _ = b.turn(1 + BLINK_NS)
+    b.watch(place_of("a"), true, 1 + BLINK_NS)
+    assert b.is_off
+    b.watch(place_of("b"), true, 1 + BLINK_NS)
+    assert !b.is_off
+}

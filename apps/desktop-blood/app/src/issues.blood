@@ -29,8 +29,6 @@ pub struct Tracking {
     repo: str = ""
     assignee: str = ""
     sprint: str = ""
-    /// Which filter's menu is open.
-    open: str = ""
     folded: Vec<str> = []
     chosen: Option<Linked> = Option.None
     current: Option<Linked> = Option.None
@@ -44,7 +42,6 @@ pub struct Tracking {
 @derive(Eq, Show)
 pub enum IssueDeed {
     Ask { tracker: str, is_idea: bool }
-    Open(str)
     Assignee(str)
     Sprint(str)
     Repo(str)
@@ -98,17 +95,13 @@ priv fn linked_in(links: corvi_core.Links, tracker: str) -> Option<Linked> {
 fn Model.issue_deed(mut m: Model, move deed: IssueDeed) {
     match move deed {
         .Ask { tracker, is_idea } => m.ask_issue(tracker, is_idea)
-        .Open(menu) => m.tracking.open = if m.tracking.open == menu { "" } else { move menu }
         .Assignee(name) => {
             m.tracking.assignee = move name
-            m.tracking.open = ""
         }
         .Sprint(name) => {
             m.tracking.sprint = move name
-            m.tracking.open = ""
         }
         .Repo(path) => {
-            m.tracking.open = ""
             if path == m.tracking.repo { return }
             m.tracking.repo = move path
             m.tracking.chosen = .None
@@ -331,15 +324,15 @@ fn issues_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
         if is_jira {
             let people: Vec<(str, str)> = [("", "All assignees")]
             for one in t.board.assignees() { people.push((one.clone(), one.clone())) }
-            narrow(p, "assignee", 150.0, people, t.assignee, t.open == "assignee", { move name => IssueDeed.Assignee(name) }, mut v)
+            narrow(m, p, "assignee", 150.0, people, t.assignee, { move name => IssueDeed.Assignee(name) }, mut v)
             let sprints: Vec<(str, str)> = [("", "All sprints")]
             for one in t.board.sprints { sprints.push((one.clone(), one.clone())) }
             sprints.push((corvi_core.BACKLOG, "Backlog"))
-            narrow(p, "sprint", 150.0, sprints, t.sprint, t.open == "sprint", { move name => IssueDeed.Sprint(name) }, mut v)
+            narrow(m, p, "sprint", 150.0, sprints, t.sprint, { move name => IssueDeed.Sprint(name) }, mut v)
         } else if t.repos.len() > 1 {
             let repos: Vec<(str, str)> = []
             for one in t.repos { repos.push((one.clone(), last_part(one))) }
-            narrow(p, "repo", 180.0, repos, t.repo, t.open == "repo", { move path => IssueDeed.Repo(path) }, mut v)
+            narrow(m, p, "repo", 180.0, repos, t.repo, { move path => IssueDeed.Repo(path) }, mut v)
         }
         button(mut v, p, "refresh", if t.is_reading { "Reading…" } else { "Refresh" }, if t.is_reading { .Off } else { .Plain }, .Issue(.Refresh))
     }
@@ -356,8 +349,8 @@ fn issues_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     actions(m, mut v, p, if t.is_busy { "Linking…" } else { "OK" }, if t.is_changed() && !t.is_busy { .Primary } else { .Off }, .Issue(.Use))
 }
 
-/// A select over the list; its options lie in the row under it.
-priv fn narrow(p: Palette, key: str, w: f32, options: Vec<(str, str)>, now: str, is_open: bool, make: |move str| -> IssueDeed, mut v: ui.View<Msg>) {
+/// A select over the list.
+priv fn narrow(m: Model, p: Palette, key: str, w: f32, options: Vec<(str, str)>, now: str, make: |move str| -> IssueDeed, mut v: ui.View<Msg>) {
     let names: Vec<str> = []
     let on: u64 = 0
     for i in 0..options.len() {
@@ -365,8 +358,7 @@ priv fn narrow(p: Palette, key: str, w: f32, options: Vec<(str, str)>, now: str,
         if options[i].0 == now { on = i }
     }
     v.col(key, ui.Box { w: .Fixed(w), gap: 4.0 }) { mut v =>
-        menu_button(mut v, p, if on < names.len() { names[on].clone() } else { "" }, p.line, is_open, .Issue(.Open(key.clone())))
-        if is_open { long_options(mut v, p, names.view_of(), on) { at => Msg.Issue(make(options[at].0.clone())) } }
+        hung_select(m, mut v, p, "issue $key", names.view_of(), .Some(on), p.line, false, if on < names.len() { names[on].clone() } else { "" }) { at => Msg.Issue(make(options[at].0.clone())) }
     }
 }
 

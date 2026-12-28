@@ -37,6 +37,7 @@ pub fn main() -> u8 {
                 return 2
             }
         }
+        m.place_hung()
         // The library presses keys of its own while it renders without a window, which a picture should not show.
         if given(args, "--headless-render") is .Some(_) { return ui.app.run(TITLE, 1280.0, 840.0, move m, draw, ignore) }
         if given(args, "--server") is .Some(url) {
@@ -47,12 +48,20 @@ pub fn main() -> u8 {
             for flag in ["--bold", "--italic", "--bold-italic"] {
                 if given(args, flag) is .Some(file) { m.faces.push(file) }
             }
+            m.icon_font.is_needless = args.contains("--icons-in-font")
+            if given(args, "--symbols") is .Some(file) && (try std.sys.Fs.read(file)) is .Ok(data) { m.icon_font.marks = corvi_core.Symbols.of(move data) }
             m.changes = []
             m.terminals = []
             return if run_served("Corvi", move m, host, given(args, "--memory") ?? "") { 0 } else { 2 }
         }
-        ui.app.run(TITLE, 1280.0, 840.0, move m, draw, on)
+        ui.app.run(TITLE, 1280.0, 840.0, move m, draw, on_drawn)
     }
+}
+
+/// What a click does in the window over made-up data.
+priv fn on_drawn(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    on(mut m, move msg, mut cmds)
+    m.place_hung()
 }
 
 /// The argument after `flag`.
@@ -90,6 +99,20 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         if msg is .TypeHere { return }
         if !(msg is .Listen | .Wake | .Press(_) | .Pad { .. }) { m.leader.is_on = false }
     }
+    if msg is .HungTake(at) {
+        let taken = m.take_item(at) ?? return
+        // What it does may give the keyboard to something else after this.
+        if m.hung is .None { cmds.focus(m.hung_was) }
+        on(mut m, move taken, mut cmds)
+        return
+    }
+    if msg is .HungKey(key) {
+        if m.hung_key(key) is .Some(at) { on(mut m, .HungTake(at), mut cmds) }
+        return
+    }
+    let hung = if m.hung is .Some(it) { it.menu.key.clone() } else { "" }
+    if !hung.is_empty() && msg is .CloseMenu | .CloseDialog | .Hang(_) | .Toggle(_) { cmds.focus(m.hung_was) }
+    let asked = m.asks_to_paste()
     // Typing goes into the terminal that came to the front.
     if m.runs() && msg is .Terminal(_) | .StartTerminal | .Opening(.StartSession(_)) | .Go(.Change { .. } | .Project { .. }) | .OpenTerminal(_) | .Arrange(_) | .TypeHere | .TakeBack | .MoveTab { .. } | .RenameTerminal | .EndTerminal | .Pointed(.Copy | .Paste | .SelectAll | .Clear | .Find) { cmds.focus(m.pane_area()) }
     if msg is .Go(.NewIdea) | .NewIdeaIn(_) { cmds.focus(idea_field()) }
@@ -106,6 +129,12 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Hunt(.Close) { cmds.focus(m.words_place(m.hunt.paper, "pad")) }
     let had_dialog = m.dialog is .Some(_)
     m.update(move msg)
+    if m.hung is .Some(it) && it.menu.key != hung {
+        if hung.is_empty() { m.hung_was = m.leader.was }
+        cmds.focus(hung_keys())
+    }
+    // The question had the keyboard, and Enter sends what was pasted.
+    if asked && !m.asks_to_paste() { cmds.focus(m.pane_area()) }
     if !had_dialog && m.dialog == .Some(.NewTerminal) { cmds.focus(if m.opening.kind is .Page { dialog_field("address") } else { new_choices() }) }
     if !had_dialog && m.dialog == .Some(.Issues) { cmds.focus(dialog_field("filters")) }
     if !had_dialog && m.dialog == .Some(.Bench) {

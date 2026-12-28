@@ -21,6 +21,13 @@ priv fn density(handle: u64) -> f32 needs { ui.WindowHost } {
     if ui.WindowHost.window_display(handle, mut display) == 1 && display[0].scale > 0.0 { display[0].scale } else { 1.0 }
 }
 
+const LARGE_PT: f32 = 30.0
+
+/// How far a line of the terminal goes above and below its letters' foot: the font's own measure without the room it
+/// wants between lines, in whole pixels, as a browser has it. On Linux the web page has lower lines, since it takes this
+/// from its icon font; here a line cuts off what sticks out of it, so the tails of the letters would go.
+fn line_of(pt: f32, above: f32, below: f32, scale: f32) -> (f32, f32) { ((above * pt * scale).round() / scale, (below * pt * scale).round() / scale) }
+
 /// Measure a cell of the terminal in the font that is there, when the text size or the screen is another one.
 priv fn Live.measure(mut s: Live, handle: u64) needs { ui.WindowHost } {
     let scale = density(handle)
@@ -28,13 +35,15 @@ priv fn Live.measure(mut s: Live, handle: u64) needs { ui.WindowHost } {
     let pt = s.m.terminal_pt.to_f32()
     let width = ui.WindowHost.measure_text(handle, std.bytes.of_str("MMMMMMMMMM").view_of(), pt, ui.FACE_MONO.to_u64(), [])
     let slots: [f32; 4] = [0.0; 4]
-    let got = ui.WindowHost.font_metrics(handle, pt, ui.FACE_MONO.to_u64(), mut slots)
+    // In a large size, since the small ones come rounded.
+    let got = ui.WindowHost.font_metrics(handle, LARGE_PT, ui.FACE_MONO.to_u64(), mut slots)
     if got != ui.FONT_METRICS_LEN || !std.f32.is_finite(width) || width <= 0.0 { return }
-    let font = ui.engine.txa_metrics_from_host(got, slots, pt)
+    let large = ui.engine.txa_metrics_from_host(got, slots, LARGE_PT)
+    let (ascent, descent) = line_of(pt, large.ascent / LARGE_PT, large.descent / LARGE_PT, scale)
     s.measured_pt = s.m.terminal_pt
     s.measured_at = scale
     s.m.measured(ui.terminal.CellMetrics {
-        cell_w: width / 10.0, cell_h: font.line_h(), ascent: font.ascent, descent: font.descent
+        cell_w: width / 10.0, cell_h: ascent + descent, ascent, descent
         pad_x: 12.0, pad_y: 10.0, scale_factor: scale
     })
 }
@@ -198,6 +207,12 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
         }
         if slot.session.scene.rect_of(s.m.bench_area(["graph", "canvas", "middle", "steps"])) is .Some(rect) { s.m.bench.corner = Spot { x: rect.x, y: rect.y } }
     }
+    let of = slot.session.scene.focused()
+    let is_typing = s.m.habits.is_focused && (slot.session.scene.field_route(of) is .Some(_) || s.m.papers.any({ one => one.pad.has_focus && !one.pad.is_read_only }))
+    s.m.blink.watch(of, is_typing, s.m.now_ns)
+    if s.m.find_hung(mut slot.session.scene) { is_fit = true }
+    if s.m.find_bar(mut slot.session.scene) { is_fit = true }
+    let _ = slot.sh.set_cursor(s.m.pointer_shape(slot.session.scene))
     if s.m.find_caps(slot.session.scene) { is_fit = true }
     let asked = s.m.asks.len()
     if slot.session.scene.rect_of(s.m.pane_area()) is .Some(room) { s.m.fit(room.w, room.h) }

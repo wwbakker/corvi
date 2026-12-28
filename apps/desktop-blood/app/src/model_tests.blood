@@ -38,7 +38,7 @@ test "going to the screen that is open leaves nothing to go back to" {
 
 test "going somewhere closes what was open over the page" {
     let m = after([.Toggle(.Workspace), .Go(.Events)])
-    assert m.menu is .None
+    assert m.hung is .None
     m.update(.Show(.Power))
     m.update(.Go(.Questions))
     assert m.dialog is .None
@@ -46,16 +46,16 @@ test "going somewhere closes what was open over the page" {
 
 test "a menu opens, closes, and gives way to another" {
     let m = after([.Toggle(.Workspace)])
-    assert m.menu == .Some(.Workspace)
+    assert m.menu_open() == .Some(.Workspace)
     m.update(.Toggle(.Phase))
-    assert m.menu == .Some(.Phase)
+    assert m.menu_open() == .Some(.Phase)
     m.update(.Toggle(.Phase))
-    assert m.menu is .None
+    assert m.hung is .None
 }
 
 test "escape closes a dialog's menu before the dialog" {
-    let m = after([.Show(.NewFeedback), .Toggle(.EntryKind), .CloseDialog])
-    assert m.menu is .None
+    let m = after([.Show(.NewFeedback), .Hang(Hung { key: "kind", from: .Pointer { x: 0.0, y: 0.0 }, items: [item("Issue", .CloseMenu)] }), .CloseDialog])
+    assert m.hung is .None
     assert m.dialog == .Some(.NewFeedback)
     m.update(.CloseDialog)
     assert m.dialog is .None

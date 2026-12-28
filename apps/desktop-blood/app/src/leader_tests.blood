@@ -20,13 +20,13 @@ priv fn Desk.lead_with(mut d: Desk, keys: str) {
 }
 
 /// What a key and a click have to leave the same.
-priv fn Desk.told(d: Desk) -> str { "${d.m.screen} ${d.m.menu} ${d.m.dialog} ${d.m.split} ${d.m.terminal} ${d.m.has(.HideList)} ${d.m.notice}" }
+priv fn Desk.told(d: Desk) -> str { "${d.m.screen} ${d.m.menu_open()} ${d.m.dialog} ${d.m.split} ${d.m.terminal} ${d.m.has(.HideList)} ${d.m.notice}" }
 
 priv fn led_scenes() -> Vec<Vec<Msg>> {
     let all: Vec<Vec<Msg>> = []
     for scene in scenes() {
         let d = Desk.opened(scene.msgs)
-        if d.m.dialog is .None && d.m.menu is .None && d.m.branch_menu.is_empty() && d.m.web_menu.is_empty() { all.push(scene.msgs.clone()) }
+        if d.m.dialog is .None && d.m.hung is .None { all.push(scene.msgs.clone()) }
     }
     all
 }
@@ -96,22 +96,22 @@ test "a number picks from a group, and the arrows do" {
 test "a menu that a key opens is numbered" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
     d.lead_with("g")
-    assert d.m.menu == .Some(.Phase) && d.m.leader.is_on
+    assert d.m.menu_open() == .Some(.Phase) && d.m.leader.is_on
     let .Some((items, _)) = d.m.numbered() else {
         assert false
         return
     }
     for item in items { assert d.w.rect_of(item.id) is .Some(_) }
     d.send(.Commit { text: "1" })
-    assert d.m.menu is .None && d.m.changes[2].phase == PHASES[0] && !d.m.leader.is_on
+    assert d.m.hung is .None && d.m.changes[2].phase == PHASES[0] && !d.m.leader.is_on
 }
 
 test "Escape puts away one layer at a time, and what is not a key does nothing" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
     d.lead_with("h")
-    assert d.m.menu == .Some(.Actions)
+    assert d.m.menu_open() == .Some(.Actions)
     d.send(.Key { key: .Escape, mods: ui.Mods {} })
-    assert d.m.menu is .None && d.m.leader.is_on
+    assert d.m.hung is .None && d.m.leader.is_on
     d.send(.Commit { text: "e" })
     d.send(.Commit { text: "~" })
     d.send(.Key { key: .Tab, mods: ui.Mods {} })

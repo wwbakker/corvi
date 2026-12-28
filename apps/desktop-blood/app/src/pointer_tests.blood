@@ -1,0 +1,119 @@
+/// What the mouse does besides clicking: the wheel, scrollbars, and what the pointer looks like.
+namespace corvi_desktop
+
+const PLAN_PAD: str = "body/page/work/behind/sheet/panes/view/paper/pad"
+
+/// The window on a long plan, laid out as its loop does.
+priv fn on_long_plan() -> Desk {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
+    let long = ""
+    for i in 0..200 { long.push("line $i\n") }
+    d.m.papers[d.m.paper(d.m.pads_on_screen()[0].0) ?? 0].pad.put(long)
+    d.show()
+    d
+}
+
+priv fn Desk.pad_on_screen(d: Desk) -> (u64, ui.Id, ui.Rect) {
+    let (name, area) = d.m.pads_on_screen()[0].clone()
+    let id = area.child("pad")
+    (d.m.paper(name) ?? 0, id, d.w.rect_of(id) ?? ui.Rect.zero())
+}
+
+test "the wheel goes down in a text when it goes down everywhere else" {
+    let d = on_long_plan()
+    let (at, _, r) = d.pad_on_screen()
+    d.send(.Move { x: r.x + 100.0, y: r.y + 100.0 })
+    d.send(.Wheel { x: r.x + 100.0, y: r.y + 100.0, dy: 120.0 })
+    assert d.m.papers[at].pad.top == 120.0
+    d.send(.Wheel { x: r.x + 100.0, y: r.y + 100.0, dy: -80.0 })
+    assert d.m.papers[at].pad.top == 40.0
+}
+
+test "the scrollbar of a text is dragged to its end, and a press beside its thumb goes a page" {
+    let d = on_long_plan()
+    let (at, _, r) = d.pad_on_screen()
+    d.send(.Wheel { x: r.x + 100.0, y: r.y + 100.0, dy: 1.0 })
+    d.send(.Wheel { x: r.x + 100.0, y: r.y + 100.0, dy: -1.0 })
+    let caret = d.m.papers[at].pad.caret
+    let x = r.x + r.w - 5.0
+    d.send(.Move { x, y: r.y + 10.0 })
+    d.send(.Down { x, y: r.y + 10.0 })
+    d.send(.Move { x, y: r.y + r.h + 300.0 })
+    d.send(.Up { x, y: r.y + r.h + 300.0 })
+    let grid = Room { cell: 7.8 }.grid()
+    assert d.m.papers[at].pad.top > 0.0 && (d.m.papers[at].pad.top - d.m.papers[at].pad.furthest(grid)).abs() < 1.0
+    // The pointer that let go moves nothing.
+    d.send(.Move { x, y: r.y + 10.0 })
+    let end = d.m.papers[at].pad.top
+    d.click_at(x, r.y + 4.0)
+    assert (end - d.m.papers[at].pad.top - r.h * 0.9).abs() < 1.0
+    assert d.m.papers[at].pad.caret == caret
+}
+
+test "what the pointer is over that scrolls has a bar, which drags it" {
+    let d = Desk.opened([.Go(.Settings { page: 9 })])
+    let of = place_of("body/page/behind/sheet/content/settings")
+    let .Some(r) = d.w.rect_of(of) else { assert false; return }
+    d.send(.Move { x: r.x + 60.0, y: r.y + 60.0 })
+    d.show()
+    assert d.m.bar is .Some(it) && it.of == of && it.most > 0.0 && it.top == 0.0
+    let x = r.x + r.w - 4.0
+    d.send(.Move { x, y: r.y + 6.0 })
+    d.send(.Down { x, y: r.y + 6.0 })
+    d.send(.Move { x, y: r.y + r.h })
+    d.show()
+    assert d.m.bar is .Some(it) && (it.top - it.most).abs() < 1.0 && d.w.scroll_of(of) == it.top
+    d.send(.Up { x, y: r.y + r.h })
+    d.send(.Move { x: 4.0, y: 300.0 })
+    d.show()
+    assert !(d.m.bar is .Some(it) && it.of == of)
+}
+
+test "the pointer says what is under it" {
+    let d = on_long_plan()
+    let (_, _, r) = d.pad_on_screen()
+    d.send(.Wheel { x: r.x + 100.0, y: r.y + 100.0, dy: 1.0 })
+    let .Some(edge) = d.w.rect_of(place_of("body/column-edge")) else { assert false; return }
+    let .Some(tab) = d.w.rect_of(place_of("body/page/work/views/Plan")) else { assert false; return }
+    for (x, y, shape) in [
+        (r.x + 100.0, r.y + 100.0, ui.PointerCursor.Text), (r.x + r.w - 4.0, r.y + 100.0, .Default), (edge.x + 3.0, 400.0, .ResizeEW)
+        (tab.x + 10.0, tab.y + 10.0, .Pointer), (r.x + 100.0, r.y - 6.0, .Default)
+    ] {
+        d.send(.Move { x, y })
+        std.test.assert_eq("at $x $y", d.m.pointer_shape(d.w), shape)
+    }
+    // A text that fits has no scrollbar to point at.
+    let (at, _, _) = d.pad_on_screen()
+    d.m.papers[at].pad = Pad.of(d.m.papers[at].pad.name, "", "a")
+    d.show()
+    d.send(.Move { x: r.x + r.w - 4.0, y: r.y + 100.0 })
+    assert d.m.pointer_shape(d.w) == .Text
+    d.m.update(.Show(.NewFeedback))
+    d.show()
+    let .Some(field) = d.w.rect_of(dialog_field("description")) else { assert false; return }
+    d.send(.Move { x: field.x + 10.0, y: field.y + 10.0 })
+    assert d.m.pointer_shape(d.w) == .Text
+}
+
+test "a tab that is dragged shows where it will go, and one that is brought back stays" {
+    let d = Desk.with_shell()
+    d.m.terminals.push(Terminal { owner: .Change(2), name: "more", agent: false, serial: 99, window: "w99", pane: "p99" })
+    d.show()
+    let own = d.m.terminals_of(.Change(2))
+    let row = place_of("body/page/head/terminals")
+    let .Some(from) = d.w.rect_of(row.index(own[0])) else { assert false; return }
+    let .Some(to) = d.w.rect_of(row.index(own[own.len() - 1])) else { assert false; return }
+    let x = from.x + 40.0
+    let y = from.y + 10.0
+    d.send(.Move { x, y })
+    d.send(.Down { x, y })
+    d.send(.Move { x: to.x + 40.0, y })
+    assert d.m.tab_carried == .Some((0, own.len() - 1))
+    d.send(.Move { x, y })
+    d.send(.Up { x, y })
+    assert d.m.tab_carried is .None && d.m.wishes.all({ one => one.request.method == "GET" })
+    d.send(.Down { x, y })
+    d.send(.Move { x: to.x + 40.0, y })
+    d.send(.Up { x: to.x + 40.0, y })
+    assert d.m.tab_carried is .None && d.m.wishes[d.m.wishes.len() - 1].request.body.contains("\"action\":\"move\"")
+}

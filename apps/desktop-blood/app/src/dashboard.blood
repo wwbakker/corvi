@@ -271,13 +271,11 @@ priv fn widget_row(m: Model, p: Palette, item: corvi_core.WidgetItem, card: str,
             clipped(mut v, "detail", item.detail, 12.0, ui.FACE_REGULAR, p.muted)
             if !item.at.is_empty() { say(mut v, "at", corvi_core.age(item.at, m.shelf.now), 11.5, ui.FACE_REGULAR, p.muted) }
             for i in 0..item.actions.len() { button(mut v, p, "action-$i", item.actions[i].label, .Plain, .ActOnCard(CardDeed { card: card.clone(), repo: repo.clone(), action: item.actions[i].clone() })) }
-            if item.menu.len() > 0 { icon_button(mut v, p, "more", .More, "More", p.muted, m.row_menu == key, .RowMenu(key.clone())) }
-        }
-        // The menu takes its own room: what comes later would be drawn over it.
-        if m.row_menu == key && item.menu.len() > 0 {
-            let panel = v.style(ui.Style { bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 8.0, pad: ui.Insets.all(4.0) })
-            v.col("menu", ui.Box { w: .Fill, style: panel }) { mut v =>
-                for i in 0..item.menu.len() { menu_item(mut v, p, item.menu[i].label, .ActOnCard(CardDeed { card: card.clone(), repo: repo.clone(), action: item.menu[i].clone() })) }
+            if item.menu.len() > 0 {
+                let items: Vec<HungItem> = []
+                for one in item.menu { items.push(corvi_desktop.item(one.label, .ActOnCard(CardDeed { card: card.clone(), repo: repo.clone(), action: one.clone() }))) }
+                let menu = Hung { key: "row $key", from: .Control(v.scope_id().child("more")), items }
+                icon_button(mut v, p, "more", .More, "More", p.muted, m.hangs(menu.key), .Hang(menu.clone()))
             }
         }
         if is_open { for i in 0..item.children.len() { widget_row(m, p, item.children[i], card, repo, "$place-$i", deep + 1, mut v) } }

@@ -15,6 +15,19 @@ fn Desk.show(mut d: Desk) {
     // A model that was changed by hand draws only when it is told to.
     d.w.invalidate()
     let _ = d.w.step_with(d.m, mut d.shell, ui.OutlineText {}, draw)
+    // As the window's loop does: a menu is drawn once it is known where its control is.
+    let has_moved = d.m.find_bar(mut d.w)
+    if d.m.find_hung(mut d.w) || has_moved {
+        d.w.invalidate()
+        let _ = d.w.step_with(d.m, mut d.shell, ui.OutlineText {}, draw)
+    }
+}
+
+/// Click the item with this name in the open menu.
+fn Desk.take(mut d: Desk, name: str) -> bool {
+    let .Some(it) = d.m.hung else { return false }
+    for i in 0..it.menu.items.len() { if it.menu.items[i].name == name { return d.click_on(hung_item(i)) } }
+    false
 }
 
 priv fn answer(mut m: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
@@ -120,16 +133,16 @@ test "the cross on a terminal's tab closes it, and does not select it" {
 test "a click beside an open menu closes it, and does nothing else" {
     let d = Desk.opened([.Toggle(.Workspace)])
     assert d.click("$LIST/events")
-    assert d.m.menu is .None
+    assert d.m.hung is .None
     assert d.m.screen == .Changes
 }
 
 test "an option of a menu is picked with a click, over what lies under it" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
     assert d.click("body/page/head/header/menu-1")
-    assert d.m.menu == .Some(.Step)
-    assert d.click("body/page/head/header/menu-1/list/options/Human review")
-    assert d.m.menu is .None
+    assert d.m.menu_open() == .Some(.Step)
+    assert d.take("Human review")
+    assert d.m.hung is .None
     assert d.m.changes[2].step == 4
 }
 
@@ -223,12 +236,11 @@ test "Files takes the whole page, and the terminal is back after it" {
 test "every option of the new idea's selects is in the window" {
     for choice in [Choice.IdeaWorkspace, .IdeaProject, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] {
         let d = Desk.opened([.Go(.NewIdea), .Toggle(choice)])
-        let row = match choice { .IdeaWorkspace => "workspace", .IdeaProject => "project", .IdeaHarness => "harnesses/left/harness", .IdeaSubagents => "harnesses/right/subagents", _ => "workflow" }
-        let .Some(at) = d.w.rect_of(place_of("body/page/behind/sheet/form/fields/inside/$row/menu-${choice.slot()}/list/options")) else { assert false; return }
+        let .Some(at) = d.w.rect_of(place_of("hung/place/panel")) else { assert false; return }
         assert at.y > 48.0 && at.y + at.h < 840.0
         // The last of them, in the panel's own edge of 4 and half a row up.
         d.click_at(at.x + 30.0, at.y + at.h - 18.0)
-        assert d.m.menu is .None
+        assert d.m.hung is .None
         assert d.m.picked(choice) > 0
     }
 }

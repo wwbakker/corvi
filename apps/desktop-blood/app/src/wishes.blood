@@ -29,6 +29,7 @@ pub enum Then {
     Converted
     /// A picture of an entry, and the workflows one can be picked up with.
     EntryPicture { path: str }
+    IconFont
     EntryWorkflows
     /// Where every change is in its workflow, one change's workflow, and what a change without one can start with.
     Pointers
@@ -199,6 +200,7 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         }
         .Kept { name } => m.kept(name, status, body)
         .Answers { change } => m.answers_sent(change, status, body)
+        .IconFont => m.icons_came(status, body)
         .Entry | .EntrySaved | .EntryMade { .. } | .EntryMerged | .Commented | .Converted | .EntryPicture { .. } | .EntryWorkflows => m.entry_heard(then, status, body)
         .Flow { .. } => {
             if is_good { m.shelve(then, body) } else {

@@ -302,7 +302,6 @@ fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
     match move deed {
         .Write { part, text } => if part.slot() < m.triage.form.len() {
             if part is .Pickup {
-                m.branch_menu = ""
                 m.triage.workflow = text.clone()
                 m.triage.form[part.slot()] = "+$text"
             } else { m.triage.form[part.slot()] = move text }
@@ -326,7 +325,6 @@ fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
             }
         }
         .Tag(tag) => {
-            m.menu = .None
             m.triage.tag = move tag
         }
         .AskMerge => {
@@ -859,8 +857,7 @@ fn new_feedback(m: Model, p: Palette, mut v: ui.View<Msg>) {
         let names: Vec<str> = ["No change"]
         for i in m.entry_changes() { names.push("${m.changes[i].title} (${corvi_core.plain(m.changes[i].id)})") }
         let on = m.picked(.EntryChange)
-        menu_button(mut v, p, names[if on < names.len() { on } else { 0 }], p.line, m.menu == .Some(.EntryChange), .Toggle(.EntryChange))
-        if m.menu == .Some(.EntryChange) { long_options(mut v, p, names.view_of(), on) { option => Msg.Pick { choice: .EntryChange, option } } }
+        menu(m, mut v, p, .EntryChange, names[if on < names.len() { on } else { 0 }], p.line, .Fill, names.view_of(), .Some(on))
     }
     v.scroll("rest", ui.Box { w: .Fill, h: .Fixed(210.0) }) { mut v =>
         v.col("inside", ui.Box { gap: 8.0 }) { mut v =>

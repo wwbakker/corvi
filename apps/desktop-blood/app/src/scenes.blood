@@ -6,6 +6,13 @@ pub struct Scene { name: str, msgs: Vec<Msg> }
 
 priv fn change(view: ChangeView) -> Msg { .Go(.Change { at: 2, view }) }
 
+/// A menu under a control, for its picture.
+priv fn drawn_menu(control: str, names: [str]) -> Msg {
+    let items: Vec<HungItem> = []
+    for name in names { items.push(item(name, .CloseMenu)) }
+    .Hang(Hung { key: "drawn", from: .Control(under(control)), items })
+}
+
 pub fn scenes() -> Vec<Scene> {
     [
         Scene { name: "changes", msgs: [.Go(.Changes)] }
@@ -14,7 +21,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "new-idea-written", msgs: [
             .Go(.NewIdea), .Pad { name: "idea", input: .Text("# Search every change\n\n- find a word in all plans"), room: Room {} }
         ] }
-        Scene { name: "new-idea-repositories", msgs: [.Go(.NewIdea), .ToggleRepository("/repositories/example-web"), .Branching(.Open("0 base"))] }
+        Scene { name: "new-idea-repositories", msgs: [.Go(.NewIdea), .ToggleRepository("/repositories/example-web"), drawn_menu("body/page/behind/sheet/form/fields/inside/repositories/repositories/picked-0/asks/0 base/button", ["main", "develop", "release/2.4"])] }
         Scene { name: "new-idea-issue", msgs: [.Go(.NewIdea), .Issue(.Ask { tracker: "jira", is_idea: true })] }
         Scene { name: "change-issue", msgs: [change(.Dashboard), .Issue(.Ask { tracker: "github-issues", is_idea: false })] }
         Scene { name: "change-issue-new", msgs: [change(.Dashboard), .Issue(.Ask { tracker: "github-issues", is_idea: false }), .Issue(.New(true))] }
@@ -65,7 +72,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "settings-harness-defaults", msgs: [.Go(.Settings { page: 5 })] }
         Scene { name: "settings-harnesses", msgs: [.Go(.Settings { page: 6 })] }
         Scene { name: "settings-window", msgs: [.Go(.Settings { page: 8 })] }
-        Scene { name: "settings-notifications", msgs: [.Go(.Settings { page: 9 }), .Setting(.Open("agent.input"))] }
+        Scene { name: "settings-notifications", msgs: [.Go(.Settings { page: 9 }), drawn_menu("body/page/behind/sheet/content/settings/inside/group-Agents/agent.input/chooser/button", ["Default (desktop)", "Off", "In Corvi", "Desktop"])] }
         Scene { name: "settings-extensions", msgs: [.Go(.Settings { page: 10 })] }
         Scene { name: "settings-jira", msgs: [.Go(.Settings { page: 101 })] }
         Scene { name: "settings-remote", msgs: [.Go(.Settings { page: 11 })] }
@@ -75,7 +82,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "new-feedback", msgs: [change(.Plan), .Show(.NewFeedback)] }
         Scene { name: "new-terminal", msgs: [change(.Plan), .Show(.NewTerminal)] }
         Scene { name: "new-web-page", msgs: [change(.Plan), .Show(.NewTerminal), .Opening(.Kind(.Page))] }
-        Scene { name: "web-page-menu", msgs: [change(.Plan), .Web(.Menu("b1"))] }
+        Scene { name: "web-page-menu", msgs: [change(.Plan), drawn_menu("body/page/head/terminals/web-b1/tab", ["Rename…", "Move left", "Close"])] }
         Scene { name: "deploy", msgs: [.Go(.AzureDevops), .Azure(.Ask { service: "example-api", version: "", environment: "" })] }
         Scene { name: "cheat-sheet", msgs: [change(.Plan), .Show(.CheatSheet)] }
         Scene { name: "restart-host", msgs: [.Show(.RestartHost)] }

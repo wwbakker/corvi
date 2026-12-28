@@ -1,0 +1,76 @@
+/// The menu over everything else.
+namespace corvi_desktop
+
+const DESK_ROOM: ui.Size = ui.Size { w: 1000.0, h: 600.0 }
+
+test "a menu stays in the window, whatever it hangs from" {
+    // Under its control, as wide.
+    assert hung_place(Area { x: 100.0, y: 50.0, w: 200.0, h: 30.0 }, 200.0, 150.0, DESK_ROOM) == Area { x: 100.0, y: 84.0, w: 200.0, h: 150.0 }
+    // Over it near the bottom, and to the left near the right edge.
+    assert hung_place(Area { x: 900.0, y: 550.0, w: 80.0, h: 30.0 }, 200.0, 150.0, DESK_ROOM) == Area { x: 780.0, y: 396.0, w: 200.0, h: 150.0 }
+    // At the pointer in the corner.
+    assert hung_place(Area { x: 995.0, y: 595.0, w: 0.0, h: 0.0 }, 200.0, 150.0, DESK_ROOM) == Area { x: 794.0, y: 445.0, w: 200.0, h: 150.0 }
+    // More than fits goes where there is most room, and scrolls.
+    let long = hung_place(Area { x: 10.0, y: 200.0, w: 80.0, h: 30.0 }, 200.0, 2000.0, DESK_ROOM)
+    assert long.y == 234.0 && long.bottom() == 594.0
+}
+
+test "the menu of each picture hangs from a control that is there" {
+    for scene in scenes() {
+        let d = Desk.opened(scene.msgs)
+        let is_lost = scene.msgs.any({ one => one is .Hang(_) | .Toggle(_) }) && !(d.m.hung is .Some(it) && it.place is .Some(_))
+        std.test.assert_eq(scene.name, is_lost, false)
+    }
+}
+
+test "a menu opens over the page, and moves nothing on it" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Files }), .Files(.Side(true))])
+    let before = d.w.node_count()
+    let row = d.m.tree_rows(d.m.browse() ?? 0)[1].path.clone()
+    let under_it = d.w.rect_of(place_of("body/page/work/behind/sheet"))
+    d.m.update(.Files(.Menu { path: row, from: .Pointer { x: 200.0, y: 300.0 } }))
+    d.show()
+    assert d.w.node_count() > before && d.w.rect_of(place_of("body/page/work/behind/sheet")) == under_it
+    let .Some(at) = d.w.rect_of(place_of("hung/place/panel")) else { assert false; return }
+    assert at.x == 200.0 && at.y == 300.0
+    assert d.take("Copy path")
+    assert d.m.hung is .None && d.m.copied is .Some(_)
+}
+
+test "the keyboard goes through a menu, and back to where it was" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
+    d.m.leader.was = place_of("body/page/head/header/menu-1/button")
+    assert d.click("body/page/head/header/menu-1")
+    assert d.w.focused() == hung_keys()
+    d.send(.Key { key: .Home })
+    d.send(.Key { key: .Down })
+    assert d.m.hung is .Some(it) && it.at == .Some(1)
+    d.send(.Commit { text: "h" })
+    d.send(.Key { key: .Enter })
+    assert d.m.hung is .None && d.m.changes[2].step == 4
+    assert d.w.focused() == d.m.leader.was
+}
+
+test "Escape closes a menu in a dialog, and then the dialog" {
+    let d = Desk.opened([.Show(.NewFeedback)])
+    assert d.click("dialog/middle/panel/more/kind/menu-13/button")
+    assert d.m.hangs("menu-13")
+    d.send(.Key { key: .Escape })
+    assert d.m.hung is .None && d.m.dialog is .Some(_)
+    d.send(.Key { key: .Escape })
+    assert d.m.dialog is .None
+}
+
+test "a list that is longer than the window scrolls to what the keys are at" {
+    let names: Vec<HungItem> = []
+    for i in 0..100 { names.push(item("Branch $i", .Tell("$i"))) }
+    let d = Desk.opened([.Hang(Hung { key: "long", from: .Pointer { x: 100.0, y: 100.0 }, items: names })])
+    d.send(.Key { key: .End })
+    // The window itself gave the menu the keyboard, or here nobody did.
+    d.m.update(.HungKey(.End))
+    d.show()
+    let .Some(last) = d.w.rect_of(hung_item(99)) else { assert false; return }
+    assert last.y > 100.0 && last.y + last.h < 840.0
+    d.m.update(.HungKey(.Enter))
+    assert d.m.notice == "99"
+}

@@ -3,6 +3,8 @@
 namespace corvi_desktop
 
 pub struct Palette {
+    /// The text cursor, when that is not the text's own colour: while it is off.
+    caret: Option<ui.Color> = Option.None
     bg: ui.Color
     surface: ui.Color
     /// Menus and dialogs lie over other text, so they are not see-through.

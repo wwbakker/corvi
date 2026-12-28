@@ -51,8 +51,6 @@ pub struct Preferences {
     has_saved: bool = false
     /// The workspace whose settings are shown, by its place in the draft; none for all of them.
     scope: Option<u64> = Option.None
-    /// The select that is open.
-    open: str = ""
     /// The port as it is typed, while it is no port.
     port: Option<str> = Option.None
     /// What was to be done when the draft held it up.
@@ -77,7 +75,6 @@ pub enum SettingDeed {
     Variable { at: u64, name: str, value: str }
     AddVariable
     DropVariable(u64)
-    Open(str)
     AddContext
     RemoveContext
     /// Another server has the workspace of this scope. Its settings are there, so those here go.
@@ -370,17 +367,14 @@ priv fn Model.walk_to(mut m: Model, path: str) {
 fn Model.setting_deed(mut m: Model, deed: SettingDeed) {
     match deed {
         .Scope(at) => {
-            m.menu = .None
             m.prefs.scope = at
             m.prefs.remotes = []
             m.lay_template()
         }
         .Put { path, value } => {
-            m.menu = .None
             m.prefs.put(path.view_of(), value)
         }
         .Drop(path) => {
-            m.menu = .None
             m.prefs.drop(path.view_of())
         }
         .Variable { at, name, value } => {
@@ -398,10 +392,6 @@ fn Model.setting_deed(mut m: Model, deed: SettingDeed) {
             let all = m.prefs.variables()
             let _ = all.remove(at) ?? return
             m.prefs.write_variables(all.view_of())
-        }
-        .Open(key) => {
-            m.menu = if m.menu == .Some(.Setting) && m.prefs.open == key { .None } else { .Some(.Setting) }
-            m.prefs.open = key.clone()
         }
         .AddContext => {
             let count = m.prefs.contexts().len()

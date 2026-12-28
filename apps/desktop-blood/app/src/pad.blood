@@ -51,6 +51,8 @@ pub struct Pad {
     held_to: u64 = 0
     clicks: u32 = 1
     is_held: bool = false
+    /// Where the scrollbar was taken, from the top of its thumb, while it is dragged.
+    bar_grip: Option<f32> = Option.None
     composing: str = ""
     has_focus: bool = false
     is_read_only: bool = false
@@ -65,6 +67,8 @@ pub struct Grid { w: f32, h: f32 }
 
 const PAD_EDGE_X: f32 = 14.0
 const PAD_EDGE_Y: f32 = 10.0
+/// As wide as the scrollbar can be pressed.
+priv const PAD_BAR_W: f32 = 13.0
 priv const NOWHERE: u64 = 0xFFFF_FFFF_FFFF_FFFF
 priv const TAB: u64 = 4
 priv const PAUSE_NS: u64 = 1_000_000_000
@@ -284,6 +288,9 @@ fn Pad.furthest(p: Pad, grid: Grid) -> f32 {
     if all > p.height { all - p.height } else { 0.0 }
 }
 
+/// Whether this far from its left edge is its scrollbar, when it has one.
+fn Pad.is_on_bar(p: Pad, x: f32, grid: Grid) -> bool { p.width > 0.0 && x >= p.width - PAD_BAR_W && p.furthest(grid) > 0.0 }
+
 priv fn Pad.hold_top(mut p: Pad, grid: Grid) {
     let most = p.furthest(grid)
     if p.top > most { p.top = most }
@@ -464,10 +471,11 @@ pub fn Pad.take(mut p: Pad, input: PadInput, ns: u64, grid: Grid) -> PadAsk {
         }
         .Release => {
             p.is_held = false
+            p.bar_grip = .None
             return .Nothing
         }
         .Wheel { dy } => {
-            p.top -= dy
+            p.top += dy
             p.hold_top(grid)
             return .Nothing
         }
@@ -480,6 +488,21 @@ pub fn Pad.take(mut p: Pad, input: PadInput, ns: u64, grid: Grid) -> PadAsk {
         .Paste(text) => {
             let (from, to) = p.selection()
             p.change(from, to, text.replace("\r\n", "\n"), ns, false)
+        }
+        .Point { x, y, .. } if p.is_on_bar(x, grid) => {
+            let far = p.furthest(grid)
+            let (tall, start) = thumb_of(p.height, far, p.top)
+            if y >= start && y <= start + tall {
+                p.is_held = true
+                p.bar_grip = .Some(y - start)
+            } else { p.top += (if y < start { -p.height } else { p.height }) * 0.9 }
+            p.hold_top(grid)
+            return .Nothing
+        }
+        .Drag { y, .. } if p.bar_grip is .Some(_) => {
+            p.top = top_for(p.height, p.furthest(grid), y - (p.bar_grip ?? 0.0))
+            p.hold_top(grid)
+            return .Nothing
         }
         .Point { x, y, extend, clicks } => {
             let at = p.under(x, y, grid)

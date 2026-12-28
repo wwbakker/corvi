@@ -12,7 +12,8 @@ priv fn agent_of(windows: [corvi_core.Window]) -> Agent {
     let all = Agent.None
     for w in windows {
         if w.icon != "agent" { continue }
-        if w.attention { return .Waiting }
+        // One that finished its turn wants to be looked at too, but it does not wait for you.
+        if w.attention && w.attention_reason == "input" { return .Waiting }
         if w.state == "ok" { all = .Working } else if all is .None { all = .Idle }
     }
     all
@@ -84,7 +85,6 @@ priv fn Model.resume(mut m: Model, move held: Held) {
     let terminals: Vec<Terminal> = []
     for i in 0..m.changes.len() { m.terminals_from(.Change(i), mut terminals) }
     for i in 0..m.projects.len() { m.terminals_from(.Project(i), mut terminals) }
-    m.tab_menu = .None
     m.terminals = move terminals
     m.terminal = 0
     for i in 0..m.terminals.len() { if m.terminals[i].window == held.front { m.terminal = i } }

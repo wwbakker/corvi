@@ -4,8 +4,6 @@ namespace corvi_desktop
 
 @derive(Eq, Show)
 pub enum BranchDeed {
-    /// A menu of a repository: its place in the list, and what it is of.
-    Open(str)
     Kind { at: u64, kind: str }
     Name { at: u64, name: str }
     Base { at: u64, name: str }
@@ -25,10 +23,6 @@ fn Model.follow_branches(mut m: Model) {
 fn Model.branch_deed(mut m: Model, move deed: BranchDeed) {
     let hand = m.hand()
     match move deed {
-        .Open(menu) => {
-            m.branch_menu = if m.branch_menu == menu { "" } else { move menu }
-            return
-        }
         .Kind { at, kind } => if at < m.repos[hand].len() {
             let name = if kind == "existing" { m.usual_branch(m.repos[hand][at].path) } else { "" }
             m.repos[hand][at].branch = corvi_core.Branch { kind, name }
@@ -37,7 +31,6 @@ fn Model.branch_deed(mut m: Model, move deed: BranchDeed) {
         .Base { at, name } => if at < m.repos[hand].len() { m.repos[hand][at].base = move name }
         .Target { at, name } => if at < m.repos[hand].len() { m.repos[hand][at].target = move name }
     }
-    m.branch_menu = ""
 }
 
 priv fn Model.usual_branch(m: Model, path: str) -> str {
@@ -94,7 +87,7 @@ priv fn with_name(names: Vec<(str, str)>, name: str) -> Vec<(str, str)> {
     out
 }
 
-/// A select over names with a value of their own, which takes the room it needs when it is open.
+/// A select over names with a value of their own.
 fn pick_one(m: Model, p: Palette, key: str, label: str, options: Vec<(str, str)>, now: str, make: |move str| -> Msg, mut v: ui.View<Msg>) {
     let names: Vec<str> = []
     let on: u64 = 0
@@ -102,11 +95,9 @@ fn pick_one(m: Model, p: Palette, key: str, label: str, options: Vec<(str, str)>
         names.push(options[i].1.clone())
         if options[i].0 == now { on = i }
     }
-    let is_open = m.branch_menu == key
     v.col(key, ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
         say(mut v, "label", label, 11.5, ui.FACE_REGULAR, p.muted)
-        menu_button(mut v, p, if on < names.len() { names[on].clone() } else { "" }, p.line, is_open, .Branching(.Open(key.clone())))
-        if is_open { long_options(mut v, p, names.view_of(), on) { at => make(options[at].0.clone()) } }
+        hung_select(m, mut v, p, "branch $key", names.view_of(), .Some(on), p.line, false, if on < names.len() { names[on].clone() } else { "" }) { at => make(options[at].0.clone()) }
     }
 }
 

@@ -1,0 +1,272 @@
+/// The menu that is open, over everything else: what it hangs from, what it offers, and how it is drawn. There is one at a
+/// time. Blood cuts off what is inside a scrolled part and draws in order, so a menu is drawn last, by the window itself.
+namespace corvi_desktop
+
+/// What a menu offers.
+@derive(Eq, Show)
+pub struct HungItem {
+    name: str
+    msg: Msg
+    /// What a select has now.
+    is_on: bool = false
+    /// The menu stays open: several steps are several clicks.
+    stays: bool = false
+}
+
+@derive(Eq, Show)
+pub enum HungFrom {
+    /// Under a control, or over it when there is no room.
+    Control(ui.Id)
+    /// At the pointer, in the window's own points.
+    Pointer { x: f32, y: f32 }
+}
+
+@derive(Eq, Show)
+pub struct Hung {
+    /// Which menu it is: its button is drawn as open.
+    key: str
+    from: HungFrom
+    items: Vec<HungItem>
+    /// The menu of a choice, whose options may change while it is open.
+    choice: Option<Choice> = Option.None
+}
+
+/// The open menu, and how it is used.
+struct Hanging {
+    menu: Hung
+    /// The item the keys are at.
+    at: Option<u64>
+    /// Where the control is; nothing until it was looked up.
+    place: Option<Area>
+    /// The keys went to an item that may be out of sight.
+    is_moved: bool = false
+}
+
+/// Where the pointer was in the window.
+fn at_pointer(e: ui.InputEvent) -> HungFrom { .Pointer { x: e.rect.x + e.x, y: e.rect.y + e.y } }
+
+fn item(name: str, move msg: Msg) -> HungItem { HungItem { name: name.clone(), msg } }
+
+const HUNG_ROW: f32 = 28.0
+/// Between the menu and the edge of the window.
+const HUNG_EDGE: f32 = 6.0
+/// Between the menu and its control.
+const HUNG_GAP: f32 = 4.0
+
+/// Where the keys of an open menu go.
+fn hung_keys() -> ui.Id { under("hung/keys") }
+
+fn hung_list() -> ui.Id { under("hung/place/panel/list") }
+
+fn hung_item(at: u64) -> ui.Id { hung_list().child("rows").index(at) }
+
+fn choice_key(choice: Choice) -> str { "menu-${choice.slot()}" }
+
+// --- Open and close
+
+/// Whether the menu with this key is the open one.
+fn Model.hangs(m: Model, key: str) -> bool { m.hung is .Some(it) && it.menu.key == key }
+
+/// The choice whose menu is open.
+fn Model.menu_open(m: Model) -> Option<Choice> { if m.hung is .Some(it) { it.menu.choice } else { .None } }
+
+/// Open a menu in the place of the one that is open, or close it when it is that one.
+fn Model.hang(mut m: Model, move menu: Hung) {
+    let is_open = m.hangs(menu.key)
+    m.let_down()
+    if is_open || menu.items.is_empty() { return }
+    let place: Option<Area> = if menu.from is .Pointer { x, y } { .Some(Area { x, y, w: 0.0, h: 0.0 }) } else { .None }
+    m.hung = .Some(Hanging { menu: move menu, at: .None, place })
+}
+
+/// Close the menu.
+fn Model.let_down(mut m: Model) { m.hung = .None }
+
+/// The menu of a choice whose options the model knows by itself, from the button that is drawn for it.
+fn Model.hung_choice(m: Model, choice: Choice) -> Hung {
+    let on: Option<u64> = match choice {
+        .Step => if m.is_real { .None } else if m.open_change() is .Some(at) { .Some(m.changes[at].step) } else { .None }
+        .Phase => if m.open_change() is .Some(at) { phase_place(m.changes[at].phase) } else { .None }
+        .Actions => .None
+        _ => .Some(m.picked(choice))
+    }
+    let names = m.options_of(choice)
+    Hung { key: choice_key(choice), from: .Control(m.menu_button(choice)), items: choice_items(choice, names.view_of(), on), choice: .Some(choice) }
+}
+
+priv fn phase_place(phase: Phase) -> Option<u64> {
+    for i in 0..PHASES.len() { if PHASES[i] == phase { return .Some(i) } }
+    .None
+}
+
+fn choice_items(choice: Choice, names: [str], on: Option<u64>) -> Vec<HungItem> {
+    let items: Vec<HungItem> = []
+    for option in 0..names.len() { items.push(HungItem { name: names[option].clone(), msg: .Pick { choice, option }, is_on: on == .Some(option) }) }
+    items
+}
+
+/// Do what an item is for. The menu is gone before that, unless the item keeps it.
+fn Model.take_item(mut m: Model, at: u64) -> Option<Msg> {
+    let .Some(it) = m.hung else { return .None }
+    if at >= it.menu.items.len() { return .None }
+    let msg = it.menu.items[at].msg.clone()
+    if !it.menu.items[at].stays { m.let_down() }
+    .Some(msg)
+}
+
+/// The keys of an open menu. What it answers is the item to take.
+fn Model.hung_key(mut m: Model, key: ui.KeyIn) -> Option<u64> {
+    let .Some(it) = m.hung else { return .None }
+    let count = it.menu.items.len()
+    let on: Option<u64> = it.at
+    if on is .None { for i in 0..count { if it.menu.items[i].is_on { on = .Some(i) } } }
+    let to: u64 = match key {
+        .Down => if on is .Some(at) { (at + 1) % count } else { 0 }
+        .Up => if on is .Some(at) { (at + count - 1) % count } else { count - 1 }
+        .Home => 0
+        .End => count - 1
+        .Enter | .Space => return it.at
+        _ => return .None
+    }
+    m.point_at(to)
+    .None
+}
+
+priv fn Model.point_at(mut m: Model, at: u64) {
+    let .Some(it) = std.mem.take(mut m.hung) else { return }
+    m.hung = .Some(Hanging { at: .Some(at), is_moved: true, ..it })
+}
+
+/// Go to the next item that starts with what was typed.
+fn Model.hung_typed(mut m: Model, text: str) {
+    let .Some(it) = m.hung else { return }
+    let start = text.lower()
+    let count = it.menu.items.len()
+    let from: u64 = if it.at is .Some(at) { at + 1 } else { 0 }
+    for i in 0..count {
+        let at = (from + i) % count
+        if it.menu.items[at].name.lower().starts_with(start) {
+            m.point_at(at)
+            return
+        }
+    }
+}
+
+/// Look up where the control of the open menu is now, and what the menu offers. True when it has to be drawn again.
+fn Model.find_hung(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
+    let .Some(it) = std.mem.take(mut m.hung) else { return false }
+    let place: Option<Area> = it.place
+    if it.menu.from is .Control(id) {
+        // The page it belongs to is gone.
+        let .Some(r) = scene.rect_of(id) else { return true }
+        place = .Some(Area { x: r.x, y: r.y, w: r.w, h: r.h })
+    }
+    let is_new = place != it.place
+    if it.menu.choice is .Some(choice) {
+        let names = m.options_of(choice)
+        let is_same = names.is_empty() || names.len() == it.menu.items.len()
+        if is_same && !names.is_empty() { for i in 0..names.len() { if names[i] != it.menu.items[i].name { is_same = false } } }
+        if !is_same {
+            it.menu.items = m.hung_choice(choice).items
+            it.at = .None
+            is_new = true
+        }
+    }
+    if it.is_moved {
+        it.is_moved = false
+        if it.at is .Some(at) && scene.rect_of(hung_list()) is .Some(list) {
+            let top = at.to_f32() * HUNG_ROW - scene.scroll_of(hung_list())
+            let by = if top < 0.0 { top } else if top + HUNG_ROW > list.h { top + HUNG_ROW - list.h } else { 0.0 }
+            let most = (it.menu.items.len().to_f32() * HUNG_ROW - list.h).max(0.0)
+            if by != 0.0 && scene.eph.scroll_by(hung_list(), by, most, m.now_ns) { is_new = true }
+        }
+    }
+    it.place = place
+    m.hung = .Some(move it)
+    is_new
+}
+
+/// The same for the window over made-up data, whose library lays out by itself: from a drawing of its own, of the usual size.
+fn Model.place_hung(mut m: Model) {
+    if m.hung is .None { return }
+    let scene = ui.Scene.open<Msg>(4096, 1280.0, 840.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(m, mut shell, ui.OutlineText {}, draw)
+    let _ = m.find_hung(mut scene)
+}
+
+// --- Where it is drawn
+
+/// Where a menu of this size goes in a window: under what it hangs from, over it when there is more room there, and never
+/// past an edge. A list that is taller than that scrolls.
+fn hung_place(from: Area, w: f32, h: f32, room: ui.Size) -> Area {
+    let gap = if from.h > 0.0 { HUNG_GAP } else { 0.0 }
+    let below = room.h - HUNG_EDGE - from.bottom() - gap
+    let above = from.y - gap - HUNG_EDGE
+    let is_up = h > below && above > below
+    let tall = h.min(if is_up { above } else { below }).max(HUNG_ROW + 10.0)
+    // One that is too wide to start where its control does ends where that ends.
+    let x = if from.x + w > room.w - HUNG_EDGE && from.w > 0.0 { from.right() - w } else { from.x }
+    Area {
+        x: x.min(room.w - HUNG_EDGE - w).max(HUNG_EDGE), y: if is_up { from.y - gap - tall } else { from.bottom() + gap }, w, h: tall
+    }
+}
+
+fn hung_menu(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let .Some(it) = m.hung else { return }
+    catcher(mut v)
+    let widest: f32 = 0.0
+    for one in it.menu.items { widest = widest.max(v.measure_text(one.name, ui.Font.sized(13.0, ui.FACE_REGULAR))) }
+    let from = it.place ?? Area { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    let wide = (widest + 32.0).round().min(460.0).max(if from.w > 0.0 { from.w.max(120.0) } else { 170.0 })
+    let at = hung_place(from, wide, it.menu.items.len().to_f32() * HUNG_ROW + 10.0, ui.Size { w: v.width(), h: v.height() })
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false })
+    v.stack("hung", ui.Box { w: .Fill, h: .Fill, style: layer }) { mut v =>
+        v.rect("keys", ui.Box { w: .Fixed(1.0), h: .Fixed(1.0) })
+        v.on_input { move e => heard_by_hung(e) }
+        v.describe(0, "Menu")
+        // It is there from the start, for the keyboard, and in sight once its control was looked up.
+        let is_there = it.place is .Some(_)
+        v.col("place", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: if is_there { at.x } else { 20000.0 }, top: at.y, right: 0.0, bottom: 0.0, specified: true }, style: layer }) { mut v =>
+            let panel = v.style(ui.Style {
+                overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 8.0
+                pad: ui.Insets.all(4.0), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.5
+            })
+            v.col("panel", ui.Box { w: .Fixed(at.w), h: .Fixed(at.h), style: panel }) { mut v =>
+                v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.col("rows", ui.Box {}) { mut v =>
+                        for i in 0..it.menu.items.len() { hung_row(p, it.menu.items[i], i, it.at == .Some(i), mut v) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn hung_row(p: Palette, one: HungItem, i: u64, is_at: bool, mut v: ui.View<Msg>) {
+    let ground = if is_at { p.hover } else if one.is_on { p.selection } else { ui.Color.clear() }
+    let st = v.style(ui.Style { bg: .Some(ground), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(9.0, 0.0) })
+    v.row_ix(i, ui.Box { h: .Fixed(HUNG_ROW), align: .Center, style: st }) { mut v =>
+        v.on_click(.HungTake(i))
+        v.describe(if one.is_on { ui.SELECTED } else { 0 }, one.name)
+        clipped(mut v, "name", one.name, 13.0, ui.FACE_REGULAR, p.text)
+    }
+}
+
+priv fn heard_by_hung(move e: ui.InputEvent) -> ui.Reply<Msg> {
+    match e.kind {
+        .Text { text } => .Send(.HungType(text.clone()))
+        .Key { key, .. } => if key is .Escape { .Send(.CloseMenu) } else { .Send(.HungKey(key)) }
+        .Composing { .. } => .Take
+        _ => .Pass
+    }
+}
+
+/// A button that opens a list, with what is picked on it.
+fn hung_select(m: Model, mut v: ui.View<Msg>, p: Palette, key: str, options: [str], on: Option<u64>, edge: ui.Color, is_locked: bool, label: str, pick: |u64| -> Msg) {
+    let is_open = m.hangs(key)
+    let items: Vec<HungItem> = []
+    if !is_locked { for i in 0..options.len() { items.push(HungItem { name: options[i].clone(), msg: pick(i), is_on: on == .Some(i) }) } }
+    let from = HungFrom.Control(v.scope_id().child("button"))
+    menu_button(mut v, p, label, edge, is_open, if is_locked { .CloseMenu } else { .Hang(Hung { key: key.clone(), from, items }) })
+}

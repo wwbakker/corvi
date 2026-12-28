@@ -2,8 +2,6 @@
 namespace corvi_desktop
 
 struct Pointed {
-    x: f32
-    y: f32
     is_terminal: bool
     /// The address under the pointer; empty when there is none.
     url: str
@@ -36,7 +34,9 @@ fn on_link(m: Model, mut v: ui.View<Msg>, url: str) {
 fn Model.pointed_deed(mut m: Model, deed: PointedDeed) {
     if deed is .Ask { x, y, url } {
         m.settle()
-        m.pointed = .Some(Pointed { x, y, is_terminal: url.is_empty(), url: if url.is_empty() { m.address_in_front() } else { url.clone() } })
+        let it = Pointed { is_terminal: url.is_empty(), url: if url.is_empty() { m.address_in_front() } else { url.clone() } }
+        m.hang(Hung { key: "pointed", from: .Pointer { x, y }, items: m.pointed_items(it) })
+        m.pointed = .Some(it)
         return
     }
     let .Some(it) = std.mem.take(mut m.pointed) else { return }
@@ -84,37 +84,23 @@ fn Model.selected_in(m: Model, at: u64) -> str {
     (if is_whole { vt.selection_extract_text(m.consoles[at].pane.term.alt, it) } else { vt.selection_extract_text(m.consoles[at].pane.term.primary, it) }).trim()
 }
 
-fn pointed_menu(m: Model, p: Palette, it: Pointed, mut v: ui.View<Msg>) {
-    let layer = v.style(ui.Style { overlay: true, blocks_input: false })
-    let wide: f32 = 200.0
-    let can_keep = !it.url.is_empty() && m.keeps_web()
-    let count: f32 = (if it.is_terminal { 8.0 } else { 0.0 }) + (if it.url.is_empty() { 0.0 } else { 2.0 }) + (if can_keep { 1.0 } else { 0.0 })
-    let high = count * 28.0 + 10.0
-    // Beside the pointer, and inside the window.
-    let room = m.habits.window
-    let x = if room.w > 0.0 && it.x + wide > room.w { room.w - wide } else { it.x }
-    let y = if room.h > 0.0 && it.y + high > room.h { room.h - high } else { it.y }
-    v.col("pointed", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true }, style: layer }) { mut v =>
-        let panel = v.style(ui.Style {
-            overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 8.0
-            pad: ui.Insets.all(4.0), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.5
-        })
-        v.col("items", ui.Box { w: .Fixed(wide), h: .Hug, style: panel }) { mut v =>
-            if !it.url.is_empty() {
-                menu_item(mut v, p, "Open in the browser", .Pointed(.OpenLink))
-                if can_keep { menu_item(mut v, p, "Keep with the change", .Pointed(.KeepLink)) }
-                menu_item(mut v, p, "Copy link", .Pointed(.CopyLink))
-            }
-            if !it.is_terminal { return }
-            menu_item(mut v, p, "Copy", .Pointed(.Copy))
-            menu_item(mut v, p, "Paste", .Pointed(.Paste))
-            menu_item(mut v, p, "Select all", .Pointed(.SelectAll))
-            menu_item(mut v, p, "Clear", .Pointed(.Clear))
-            menu_item(mut v, p, "Find", .Pointed(.Find))
-            // These leave the menu open: several steps are several clicks.
-            menu_item(mut v, p, "Larger text", .Habit(.Terminal(.Larger)))
-            menu_item(mut v, p, "Smaller text", .Habit(.Terminal(.Smaller)))
-            menu_item(mut v, p, "Reset text size", .Habit(.Terminal(.Normal)))
-        }
+/// What can be done where the pointer is.
+priv fn Model.pointed_items(m: Model, it: Pointed) -> Vec<HungItem> {
+    let out: Vec<HungItem> = []
+    if !it.url.is_empty() {
+        out.push(item("Open in the browser", .Pointed(.OpenLink)))
+        if m.keeps_web() { out.push(item("Keep with the change", .Pointed(.KeepLink))) }
+        out.push(item("Copy link", .Pointed(.CopyLink)))
     }
+    if !it.is_terminal { return out }
+    out.push(item("Copy", .Pointed(.Copy)))
+    out.push(item("Paste", .Pointed(.Paste)))
+    out.push(item("Select all", .Pointed(.SelectAll)))
+    out.push(item("Clear", .Pointed(.Clear)))
+    out.push(item("Find", .Pointed(.Find)))
+    // These leave the menu open: several steps are several clicks.
+    out.push(HungItem { name: "Larger text", msg: .Habit(.Terminal(.Larger)), stays: true })
+    out.push(HungItem { name: "Smaller text", msg: .Habit(.Terminal(.Smaller)), stays: true })
+    out.push(HungItem { name: "Reset text size", msg: .Habit(.Terminal(.Normal)), stays: true })
+    out
 }

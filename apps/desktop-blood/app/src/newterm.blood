@@ -133,7 +133,6 @@ fn Model.suit_session(mut m: Model) {
 }
 
 fn Model.opening_deed(mut m: Model, deed: OpeningDeed) {
-    m.menu = .None
     match deed {
         .Kind(kind) => {
             m.opening.kind = kind

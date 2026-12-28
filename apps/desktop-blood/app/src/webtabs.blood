@@ -5,7 +5,6 @@ namespace corvi_desktop
 @derive(Eq, Show)
 pub enum WebDeed {
     Open(str)
-    Menu(str)
     AskName(str)
     Rename
     Close(str)
@@ -33,10 +32,8 @@ fn Model.web_deed(mut m: Model, deed: WebDeed) {
     let .Some(at) = m.open_change() else { return }
     match deed {
         .Open(id) => {
-            m.web_menu = ""
             for one in m.web_tabs_of(.Change(at)) { if one.id == id { m.opens.push(one.url.clone()) } }
         }
-        .Menu(id) => m.web_menu = id.clone()
         .AskName(id) => {
             let name = ""
             for one in m.web_tabs_of(.Change(at)) { if one.id == id { name = one.label() } }
@@ -51,7 +48,6 @@ fn Model.web_deed(mut m: Model, deed: WebDeed) {
             m.settle()
         }
         .Close(id) => {
-            m.web_menu = ""
             m.wishes.push(Wish { request: corvi_core.Request { method: "DELETE", path: m.web_path(at, "/${corvi_core.escaped(id)}"), body: "" }, then: .WebTabs { change: m.changes[at].id.clone() } })
         }
     }
@@ -91,8 +87,7 @@ fn Model.web_opened(mut m: Model, change: str, status: u64, body: str) {
 
 /// Put a tab in the place of another in the same row: a terminal, a web page, or one past the other.
 fn Model.move_tab(mut m: Model, from: u64, to: u64) {
-    m.tab_menu = .None
-    m.web_menu = ""
+    m.tab_carried = .None
     let .Some(owner) = m.open_owner() else { return }
     let windows: Vec<str> = []
     for at in m.terminals_of(owner) { windows.push(m.terminals[at].window.clone()) }
@@ -105,18 +100,14 @@ fn Model.move_tab(mut m: Model, from: u64, to: u64) {
 }
 
 fn web_tab(m: Model, p: Palette, it: corvi_core.BrowserTab, can_change: bool, place: u64, widths: [f32], mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.nav_hover), radius: 7.0, pad: ui.Insets { left: 10.0, top: 0.0, right: 4.0, bottom: 0.0, specified: true } })
+    let st = v.style(m.tab_style(p, place, false))
+    let ink = if m.is_carried(place) { shade(p.nav_muted, 0.4) } else { p.nav_muted }
     v.row("tab", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, style: st }) { mut v =>
         v.on_click(.Web(.Open(it.id.clone())))
-        v.on_drag { e =>
-            if !(e.kind is .End) { return .None }
-            if !can_change || (e.x - e.start_x).abs() < 4.0 { return .Some(.Web(.Open(it.id.clone()))) }
-            let to = tab_under(widths, place, e.x - e.start_x, e.start_x - e.rect.x)
-            if to == place { .None } else { .Some(.MoveTab { from: place, to }) }
-        }
+        v.on_drag { e => tab_dragged(e, widths, place, can_change, m.is_carried(place), .Web(.Open(it.id.clone()))) }
         v.describe(0, "${it.label()}, in your browser")
-        glyph(mut v, "icon", .Globe, 13.0, p.nav_muted)
-        clipped(mut v, "name", it.label(), 12.5, ui.FACE_REGULAR, p.nav_muted)
+        glyph(mut v, "icon", .Globe, 13.0, ink)
+        clipped(mut v, "name", it.label(), 12.5, ui.FACE_REGULAR, ink)
         if !can_change { return }
         let close = v.style(ui.Style { hover_bg: .Some(p.hover), radius: 4.0 })
         v.row("close", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: close }) { mut v =>
@@ -125,7 +116,8 @@ fn web_tab(m: Model, p: Palette, it: corvi_core.BrowserTab, can_change: bool, pl
             glyph(mut v, "cross", .Close, 9.0, p.nav_faint)
         }
     }
-    v.on_input { move e => if e.kind is .Down { button: .Right, .. } && can_change && m.has_menus() { .Send(.Web(.Menu(it.id.clone()))) } else { .Pass } }
+    let count = widths.len()
+    v.on_input { move e => if can_change && m.has_menus() { hung_tab(e, "web ${it.id}", place, count, .Web(.AskName(it.id.clone())), .Web(.Close(it.id.clone()))) } else { .Pass } }
 }
 
 fn rename_web_tab(m: Model, p: Palette, mut v: ui.View<Msg>) {

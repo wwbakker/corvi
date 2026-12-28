@@ -159,11 +159,9 @@ fn terminal_tabs(m: Model, p: Palette, own: [u64], split: Split, can_open: bool,
                 .Window(w) => v.stack_ix(own[w], ui.Box { w: .Fixed(widths[i]), h: .Fixed(28.0) }) { mut v =>
                     let at = own[w]
                     terminal_tab(m, p, at, at == m.terminal && !(split is .ViewOnly), i, widths.view_of(), mut v)
-                    if m.tab_menu == .Some(at) { tab_menu(p, i, row.len(), .AskName(at), .CloseTerminal(at), mut v) }
                 }
                 .Web(w) => v.stack("web-${pages[w].id}", ui.Box { w: .Fixed(widths[i]), h: .Fixed(28.0) }) { mut v =>
                     web_tab(m, p, pages[w], can_open, i, widths.view_of(), mut v)
-                    if m.web_menu == pages[w].id { tab_menu(p, i, row.len(), .Web(.AskName(pages[w].id.clone())), .Web(.Close(pages[w].id.clone())), mut v) }
                 }
             }
         }
@@ -182,23 +180,38 @@ fn tab_under(widths: [f32], from: u64, moved: f32, within: f32) -> u64 {
     widths.len() - 1
 }
 
-priv fn terminal_tab(m: Model, p: Palette, at: u64, on: bool, place: u64, widths: [f32], mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style {
+/// What a drag of a tab does. Blood gives a release to the drag alone, also when nothing moved: that is a click.
+fn tab_dragged(e: ui.DragEvent, widths: [f32], place: u64, can_move: bool, is_carried: bool, move click: Msg) -> Option<Msg> {
+    let is_far = can_move && (e.x - e.start_x).abs() >= 4.0
+    let to = if is_far { tab_under(widths, place, e.x - e.start_x, e.start_x - e.rect.x) } else { place }
+    match e.kind {
+        .Start => .None
+        .Move => if is_far { .Some(.CarryTab(.Some((place, to)))) } else { .None }
+        .End => if to != place { .Some(.MoveTab { from: place, to }) } else if is_far || is_carried { .Some(.CarryTab(.None)) } else { .Some(move click) }
+        .Cancel => .Some(.CarryTab(.None))
+    }
+}
+
+fn Model.is_carried(m: Model, place: u64) -> bool { m.tab_carried is .Some((from, _)) && from == place }
+
+/// A tab of the row. The place where the one that is dragged would go has an outline.
+fn Model.tab_style(m: Model, p: Palette, place: u64, on: bool) -> ui.Style {
+    let is_target = m.tab_carried is .Some((from, to)) && to == place && from != place
+    ui.Style {
         bg: .Some(if on { p.nav_current } else { ui.Color.clear() }), hover_bg: .Some(if on { p.nav_current } else { p.nav_hover }), radius: 7.0
-        pad: ui.Insets { left: 10.0, top: 0.0, right: 4.0, bottom: 0.0, specified: true }
-    })
+        border_w: if is_target { 1.0 } else { 0.0 }, border: .Some(p.accent), pad: ui.Insets { left: 10.0, top: 0.0, right: 4.0, bottom: 0.0, specified: true }
+    }
+}
+
+priv fn terminal_tab(m: Model, p: Palette, at: u64, on: bool, place: u64, widths: [f32], mut v: ui.View<Msg>) {
+    let st = v.style(m.tab_style(p, place, on))
+    let ink = if m.is_carried(place) { shade(p.nav_muted, 0.4) } else if on { p.text } else { p.nav_muted }
     v.row("tab", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, style: st }) { mut v =>
         v.on_click(.Terminal(at))
-        // Blood gives a release to the drag alone, also when nothing moved: that is a click.
-        v.on_drag { e =>
-            if !(e.kind is .End) { return .None }
-            if !m.is_real || (e.x - e.start_x).abs() < 4.0 { return .Some(.Terminal(at)) }
-            let to = tab_under(widths, place, e.x - e.start_x, e.start_x - e.rect.x)
-            if to == place { .None } else { .Some(.MoveTab { from: place, to }) }
-        }
+        v.on_drag { e => tab_dragged(e, widths, place, m.is_real, m.is_carried(place), .Terminal(at)) }
         v.describe(if on { ui.SELECTED } else { 0 }, m.terminals[at].name)
         glyph(mut v, "icon", if m.terminals[at].agent { .Agent } else { .Terminal }, 13.0, if m.terminals[at].agent { m.terminals[at].agent_state.color(p) } else { p.nav_muted })
-        clipped(mut v, "name", m.terminals[at].name, 12.5, ui.FACE_REGULAR, if on { p.text } else { p.nav_muted })
+        clipped(mut v, "name", m.terminals[at].name, 12.5, ui.FACE_REGULAR, ink)
         if m.terminals[at].printed && !on { dot(mut v, "printed", p.info) }
         let close = v.style(ui.Style { hover_bg: .Some(p.hover), radius: 4.0 })
         v.row("close", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: close }) { mut v =>
@@ -207,29 +220,18 @@ priv fn terminal_tab(m: Model, p: Palette, at: u64, on: bool, place: u64, widths
             glyph(mut v, "cross", .Close, 9.0, p.nav_faint)
         }
     }
-    v.on_input { move e => if e.kind is .Down { button: .Right, .. } && m.is_real && m.has_menus() { .Send(.TabMenu(.Some(at))) } else { .Pass } }
+    let count = widths.len()
+    v.on_input { move e => if m.is_real && m.has_menus() { hung_tab(e, "tab $at", place, count, .AskName(at), .CloseTerminal(at)) } else { .Pass } }
 }
 
-/// What a right click on a tab offers, under the tab.
-priv fn tab_menu(p: Palette, place: u64, count: u64, move rename: Msg, move close: Msg, mut v: ui.View<Msg>) {
-    v.col("menu", ui.Box { h: .Hug }) { mut v =>
-        v.spacer("gap", .Fill, .Fixed(32.0))
-        let panel = v.style(ui.Style {
-            overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 8.0
-            pad: ui.Insets.all(4.0), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.5
-        })
-        v.col("items", ui.Box { w: .Fixed(170.0), h: .Hug, style: panel }) { mut v =>
-            menu_item(mut v, p, "Rename…", move rename)
-            if place > 0 { menu_item(mut v, p, "Move left", .MoveTab { from: place, to: place - 1 }) }
-            if place + 1 < count { menu_item(mut v, p, "Move right", .MoveTab { from: place, to: place + 1 }) }
-            menu_item(mut v, p, "Close", move close)
-        }
-    }
-}
-
-fn menu_item(mut v: ui.View<Msg>, p: Palette, name: str, move msg: Msg) {
-    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(9.0, 0.0), text_trim: .Cap, ..ink(13.0, ui.FACE_REGULAR, p.text) })
-    v.button_box(name, name, .Fill, .Fixed(28.0), st, move msg)
+/// What a right click on a tab offers.
+fn hung_tab(e: ui.InputEvent, key: str, place: u64, count: u64, move rename: Msg, move close: Msg) -> ui.Reply<Msg> {
+    if !(e.kind is .Down { button: .Right, .. }) { return .Pass }
+    let items: Vec<HungItem> = [item("Rename…", move rename)]
+    if place > 0 { items.push(item("Move left", .MoveTab { from: place, to: place - 1 })) }
+    if place + 1 < count { items.push(item("Move right", .MoveTab { from: place, to: place + 1 })) }
+    items.push(item("Close", move close))
+    .Send(.Hang(Hung { key: key.clone(), from: at_pointer(e), items }))
 }
 
 fn terminal_pane(m: Model, p: Palette, has_view: bool, mut v: ui.View<Msg>) {

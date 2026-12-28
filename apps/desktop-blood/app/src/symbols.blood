@@ -1,0 +1,177 @@
+/// The icons that programs print in a terminal, for where the font of the terminal has none, as on a Mac. They come out
+/// of the icon font that the server has for its web page, which is read once the first of them is printed.
+namespace corvi_desktop
+
+const ICON_FONT: str = "/fonts/SymbolsNerdFontMono-Regular.ttf"
+
+struct IconFont {
+    font: Option<corvi_core.Symbols> = Option.None
+    /// The font of the terminal has them itself.
+    is_needless: bool = false
+    /// The plain symbols, such as arrows and ticks, that the window brings (`fonts/README.md`).
+    marks: Option<corvi_core.Symbols> = Option.None
+}
+
+/// How wide each of the plain symbols is, in the font they come from.
+const MARK_W: u32 = 500
+
+/// Have the icons in what a terminal is about to print.
+fn Model.meet_icons(mut m: Model, at: u64, data: [u8]) {
+    if m.icon_font.is_needless { return }
+    for byte in data {
+        let .Some(cp) = m.consoles[at].letters.take(byte) else { continue }
+        if vt.glyph_is_pua(cp) && !m.consoles[at].icons.contains(cp) {
+            m.consoles[at].icons.push(cp)
+            m.teach_icon(at, cp)
+        }
+    }
+    if m.icon_font.font is .None && !m.consoles[at].icons.is_empty() { m.want(ICON_FONT, "never", .IconFont) }
+}
+
+/// Give a terminal the outline of an icon. One that its program brought itself stays.
+priv fn Model.teach_icon(mut m: Model, at: u64, cp: u32) {
+    let .Some(font) = m.icon_font.font else { return }
+    let .Some(outline) = font.outline(cp) else { return }
+    if m.consoles[at].pane.term.sink.glyphs.contains(cp) { return }
+    learn(mut m.consoles[at].pane, cp, outline, font.upm, font.upm, .Contain, .Center)
+}
+
+priv fn learn(mut pane: ui.terminal.PaneState, cp: u32, outline: [u8], em: u32, wide: u32, size: vt.GlyphSizeMode, align_y: vt.GlyphAlignY) {
+    let _ = vt.glyph_execute(mut pane.term.sink.glyphs, .Register(vt.GlyphRegister {
+        cp: .Some(cp), format: .Glyf, reply: .None, upm: em, advance_width: wide, line_height: em, cell_width: 1
+        size, align_x: .Center, align_y, pad: vt.GlyphPad { top: 0.0, right: 0.0, bottom: 0.0, left: 0.0 }
+        invalid_options: false, raw_payload: std.bytes.Bytes.from_vec(std.bytes.of_str(base64_of(outline)))
+    }), false)
+}
+
+/// Paint the plain symbols in the terminal in front out of our own font. A terminal draws outlines for private characters
+/// only, so its picture gets one of those for each. What is copied or searched comes from the terminal itself.
+fn Model.paint_marks(mut m: Model) {
+    let .Some(font) = m.icon_font.marks else { return }
+    let Some(at) = m.front() else { return }
+    let is_new = false
+    for row in m.consoles[at].pane.snap.rows {
+        for run in row.runs {
+            if !run.pinned { continue }
+            for mark in marks_in(run.text, font) {
+                let own = own_of(mark.cp)
+                if m.consoles[at].pane.term.sink.glyphs.contains(own) { continue }
+                let .Some(outline) = font.outline(mark.cp) else { continue }
+                learn(mut m.consoles[at].pane, own, outline, font.upm, if mark.is_wide { MARK_W * 2 } else { MARK_W }, .Advance, .Baseline)
+                is_new = true
+            }
+        }
+    }
+    if is_new {
+        m.consoles[at].pane.snap_dirty = true
+        m.consoles[at].pane.flush_snapshot()
+    }
+    let wide: Vec<u64> = []
+    for i in 0..m.consoles[at].pane.snap.rows.len() {
+        let has_wide = false
+        for run in mut m.consoles[at].pane.snap.rows[i].runs {
+            if !run.pinned { continue }
+            let marks = marks_in(run.text, font)
+            let text = ""
+            let done: u64 = 0
+            for mark in marks {
+                text.push(run.text[done..mark.from])
+                text.push(letter_of(own_of(mark.cp)))
+                done = mark.to
+            }
+            if done > 0 {
+                text.push(run.text[done..])
+                run.text = text
+            }
+            if has_own_wide(run.text) { has_wide = true }
+        }
+        if !has_wide { continue }
+        // The terminal takes a private character for one column, unless it is told where it takes two.
+        for col in 0..m.consoles[at].pane.snap.size.cols {
+            if m.consoles[at].pane.term.cell(i, col).width_bits() == vt.WIDE_PRIMARY { wide.push(i * 0x100000000 + col) }
+        }
+    }
+    if wide.is_empty() { return }
+    for one in m.consoles[at].pane.snap_wide_pua { wide.push(one) }
+    wide.sort()
+    wide.dedup()
+    m.consoles[at].pane.snap_wide_pua = wide
+}
+
+/// A symbol in a text, from one byte to another. With what belongs to it: a colour of skin, or others that it is joined to.
+@derive(Copy, Eq, Show)
+struct Mark { from: u64, to: u64, cp: u32, is_wide: bool }
+
+/// The symbols in a text that are painted out of our font. A narrow one that is made a picture (U+FE0F) or joined to
+/// another stays what it is, and so do those of two columns on a Mac, which has them in colour.
+fn marks_in(text: str, font: corvi_core.Symbols) -> Vec<Mark> {
+    let out: Vec<Mark> = []
+    let letters = corvi_core.Letters {}
+    let from: u64 = 0
+    let to: u64 = 0
+    let is_joined = false
+    for byte in std.bytes.of_str(text).view_of() {
+        to += 1
+        let .Some(cp) = letters.take(byte) else { continue }
+        let last = out.len()
+        let follows = last > 0 && out[last - 1].to == from
+        if is_joined || cp == 0xFE0F || cp == JOINER || is_skin(cp) {
+            // It belongs to the one before it, also where that one is not ours to paint.
+            if follows && out[last - 1].is_wide { out[last - 1].to = to } else if follows { out.truncate(last - 1) }
+        } else if is_mark(cp) && font.outline(cp) is .Some(_) {
+            let is_wide = ui.tokens.cluster_width_with(text, from, to, .Unicode) == 2
+            if !is_wide || !std.os.macos() { out.push(Mark { from, to, cp, is_wide }) }
+        }
+        is_joined = cp == JOINER
+        from = to
+    }
+    out
+}
+
+const JOINER: u32 = 0x200D
+
+priv fn is_skin(cp: u32) -> bool { cp >= 0x1F3FB && cp <= 0x1F3FF }
+priv fn is_mark(cp: u32) -> bool { (cp >= 0x2190 && cp <= 0x2BFF) || (cp >= 0x1F000 && cp <= 0x1FBFF) }
+
+/// The private character that a symbol is painted as.
+fn own_of(cp: u32) -> u32 { if cp > 0xFFFF { cp - 0x1F000 + 0x10F000 } else { cp + 0x100000 } }
+
+/// Whether a text has one of ours that takes two columns.
+priv fn has_own_wide(text: str) -> bool {
+    let letters = corvi_core.Letters {}
+    for byte in std.bytes.of_str(text).view_of() {
+        let .Some(own) = letters.take(byte) else { continue }
+        if own < 0x100000 { continue }
+        let was = letter_of(if own >= 0x10F000 { own - 0x10F000 + 0x1F000 } else { own - 0x100000 })
+        if ui.tokens.cluster_width_with(was, 0, was.len(), .Unicode) == 2 { return true }
+    }
+    false
+}
+
+/// A character of its number, past U+07FF.
+priv fn letter_of(cp: u32) -> str {
+    let bytes: Vec<u8> = [if cp > 0xFFFF { (0xF0 + cp / 0x40000).to_u8() } else { (0xE0 + cp / 0x1000).to_u8() }]
+    if cp > 0xFFFF { bytes.push((0x80 + cp / 0x1000 % 64).to_u8()) }
+    for by in [64u32, 1] { bytes.push((0x80 + cp / by % 64).to_u8()) }
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+/// The icon font came: what was printed until now gets its icons.
+fn Model.icons_came(mut m: Model, status: u64, body: str) {
+    if status == 0 { m.forget(ICON_FONT) }
+    // The next icon asks again when there was no answer, and one that was refused is not asked for again.
+    if status != 200 {
+        m.icon_font.is_needless = status != 0
+        return
+    }
+    let Ok(data) = try std.enc.base64_decode_vec(std.bytes.of_str(body), .Standard) else { return }
+    m.icon_font.font = corvi_core.Symbols.of(move data)
+    // A file that is no font is not asked for again.
+    if m.icon_font.font is .None { m.icon_font.is_needless = true }
+    for at in 0..m.consoles.len() {
+        for cp in m.consoles[at].icons.clone() { m.teach_icon(at, cp) }
+        m.consoles[at].pane.snap_dirty = true
+        m.consoles[at].pane.flush_snapshot()
+        m.consoles[at].pane.dirty = true
+    }
+}

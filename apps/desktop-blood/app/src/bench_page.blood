@@ -68,8 +68,17 @@ priv fn drawing(m: Model, p: Palette, flow: corvi_core.Flow, map: BenchMap, mut 
                 set_at(mut v, "name-$way", at.x, at.y) { mut v => say(mut v, "text", name, 11.5 * map.zoom, ui.FACE_REGULAR, color) }
             }
             end_box(p, "start", "Start", map.shown(map.start), map.zoom, p.ok, mut v)
-            end_box(p, "end", "End", map.shown(map.end), map.zoom, if flow.status == "finished" && !m.bench.is_template { p.ok } else { p.faint }, mut v)
+            let way = m.way_to_be(flow, map)
+            end_box(p, "end", "End", map.shown(map.end), map.zoom, if way is .Some((_, to)) && to.is_empty() { p.accent } else if flow.status == "finished" && !m.bench.is_template { p.ok } else { p.faint }, mut v)
             for i in 0..flow.steps.len() { step_box(m, p, flow, map, i, mut v) }
+            if m.bench.grip is .Way { .. } {
+                if way is .Some((_, to)) && flow.place(to) is .Some(i) {
+                    let at = map.shown(map.steps[i])
+                    let st = v.style(ui.Style { border_w: 2.0, border: .Some(p.accent), radius: 8.0 * map.zoom, bg: .Some(tint(p.accent, 0.1)) })
+                    set_at(mut v, "target", at.x, at.y) { mut v => v.rect("box", ui.Box { w: .Fixed(at.w), h: .Fixed(at.h), style: st }) }
+                }
+                v.canvas_static("way", ui.Size { w, h }) { mut c => draw_way(m, p, flow, map, way, mut c) }
+            }
             if m.bench.grip is .Lasso { from, to } {
                 let a = map.point(from)
                 let b = map.point(to)
@@ -86,7 +95,6 @@ priv fn drawing(m: Model, p: Palette, flow: corvi_core.Flow, map: BenchMap, mut 
         v.on_input { move e => heard_on_bench(held, graph, over, is_held, e) }
         v.describe(0, "The steps of ${flow.label}")
         carried_step(m, p, map, mut v)
-        if m.bench.menu is .Some(at) { bench_menu(m, p, flow, map, at, mut v) }
     }
 }
 
@@ -112,30 +120,36 @@ priv fn heard_on_bench(map: BenchMap, flow: corvi_core.Flow, over: str, is_held:
     .Send(.Bench(deed))
 }
 
+priv fn draw_road(map: BenchMap, road: Road, ink: ui.Color, width: f32, mut c: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width, ink, caps: ROUND }
+    for i in 1..road.points.len() {
+        let a = map.point(road.points[i - 1])
+        let b = map.point(road.points[i])
+        c.line(ui.canvas.Pt.new(a.x, a.y), ui.canvas.Pt.new(b.x, b.y), st)
+    }
+    let tip = map.point(road.points[road.points.len() - 1])
+    let size = 6.0 * std.f32.max(map.zoom, 0.6)
+    // Down into the top of a step, or from the right into its side.
+    if road.is_beside { c.tri_solid(ui.canvas.Pt.new(tip.x, tip.y), ui.canvas.Pt.new(tip.x + size * 1.4, tip.y - size * 0.8), ui.canvas.Pt.new(tip.x + size * 1.4, tip.y + size * 0.8), ink, 0) }
+    else { c.tri_solid(ui.canvas.Pt.new(tip.x, tip.y), ui.canvas.Pt.new(tip.x - size * 0.8, tip.y - size * 1.4), ui.canvas.Pt.new(tip.x + size * 0.8, tip.y - size * 1.4), ink, 0) }
+}
+
 priv fn draw_roads(m: Model, p: Palette, map: BenchMap, mut c: ui.canvas.Ctx) {
     for road in map.roads {
         let is_on = road.way is .Some(way) && m.bench.chosen == .Way(way)
-        let ink = if is_on { p.accent } else if road.is_back { tint(p.warn, 0.8) } else { p.faint }
-        let st = ui.canvas.StrokeStyle { width: if is_on { 2.4 } else { 1.5 }, ink, caps: ROUND }
-        let last = road.points.len() - 1
-        for i in 1..road.points.len() {
-            let a = map.point(road.points[i - 1])
-            let b = map.point(road.points[i])
-            c.line(ui.canvas.Pt.new(a.x, a.y), ui.canvas.Pt.new(b.x, b.y), st)
-        }
-        let tip = map.point(road.points[last])
-        let size = 6.0 * std.f32.max(map.zoom, 0.6)
-        // Down into the top of a step, or from the right into its side.
-        if road.is_beside { c.tri_solid(ui.canvas.Pt.new(tip.x, tip.y), ui.canvas.Pt.new(tip.x + size * 1.4, tip.y - size * 0.8), ui.canvas.Pt.new(tip.x + size * 1.4, tip.y + size * 0.8), ink, 0) }
-        else { c.tri_solid(ui.canvas.Pt.new(tip.x, tip.y), ui.canvas.Pt.new(tip.x - size * 0.8, tip.y - size * 1.4), ui.canvas.Pt.new(tip.x + size * 0.8, tip.y - size * 1.4), ink, 0) }
+        draw_road(map, road, if is_on { p.accent } else if road.is_back { tint(p.warn, 0.8) } else { p.faint }, if is_on { 2.4 } else { 1.5 }, mut c)
     }
-    if m.bench.grip is .Way { from, at } && m.bench.flow is .Some(flow) {
-        let start = map.start
-        if !from.is_empty() && flow.place(from) is .Some(i) { start = map.steps[i] }
-        let a = map.point(Spot { x: start.x + start.w / 2.0, y: start.bottom() })
-        let b = map.point(at)
-        c.line(ui.canvas.Pt.new(a.x, a.y), ui.canvas.Pt.new(b.x, b.y), ui.canvas.StrokeStyle { width: 2.0, ink: p.accent, caps: ROUND })
-    }
+}
+
+/// The way that is being drawn, over the steps: to the pointer, or as it will run once it is let go over a step.
+priv fn draw_way(m: Model, p: Palette, flow: corvi_core.Flow, map: BenchMap, to: Option<(Road, str)>, mut c: ui.canvas.Ctx) {
+    if to is .Some((road, _)) { return draw_road(map, road, p.accent, 2.4, mut c) }
+    let .Way { from, at } = m.bench.grip else { return }
+    let start = map.start
+    if !from.is_empty() && flow.place(from) is .Some(i) { start = map.steps[i] }
+    let a = map.point(Spot { x: start.x + start.w / 2.0, y: start.bottom() })
+    let b = map.point(at)
+    c.line(ui.canvas.Pt.new(a.x, a.y), ui.canvas.Pt.new(b.x, b.y), ui.canvas.StrokeStyle { width: 2.0, ink: p.accent, caps: ROUND })
 }
 
 priv fn end_box(p: Palette, key: str, name: str, at: Area, zoom: f32, color: ui.Color, mut v: ui.View<Msg>) {
@@ -201,10 +215,10 @@ priv fn step_box(m: Model, p: Palette, flow: corvi_core.Flow, map: BenchMap, i: 
 }
 
 /// What can be done with what was clicked with the other button.
-priv fn menu_deeds(m: Model, flow: corvi_core.Flow) -> Vec<(str, BenchDeed)> {
+fn menu_deeds(m: Model, flow: corvi_core.Flow) -> Vec<(str, BenchDeed)> {
     let out: Vec<(str, BenchDeed)> = []
     if m.bench.chosen is .Way(way) {
-        out.push(("Delete the way out…", .Ask(.Cut(.Way(way)))))
+        if !m.bench.is_locked { out.push(("Delete the way out…", .Ask(.Cut(.Way(way))))) }
         return out
     }
     let .Steps(ids) = m.bench.chosen.clone() else { return out }
@@ -227,22 +241,6 @@ priv fn menu_deeds(m: Model, flow: corvi_core.Flow) -> Vec<(str, BenchDeed)> {
     if step.workflow.is_empty() && !points && (can_edit || !m.bench.is_template) { out.push(("Save to the catalogue…", .Ask(.Save { step: id.clone(), steps: [] }))) }
     if can_edit { out.push(("Delete the step…", .Ask(.Cut(.Steps([id]))))) }
     out
-}
-
-priv fn bench_menu(m: Model, p: Palette, flow: corvi_core.Flow, map: BenchMap, at: Spot, mut v: ui.View<Msg>) {
-    let deeds = menu_deeds(m, flow)
-    if deeds.is_empty() { return }
-    // All of it is within the drawing, which would cut off the rest.
-    let to = map.point(at)
-    let tall = deeds.len().to_f32() * 28.0 + 10.0
-    let x = std.f32.min(to.x, map.all.w * map.zoom - MENU_W - 4.0)
-    let y = std.f32.min(to.y, map.all.h * map.zoom - tall - 4.0)
-    let panel = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 8.0, pad: ui.Insets.all(4.0), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.5 })
-    set_at(mut v, "menu", x, y) { mut v =>
-        v.col("items", ui.Box { w: .Fixed(MENU_W), h: .Hug, style: panel }) { mut v =>
-            for (name, deed) in deeds { menu_item(mut v, p, name, .Bench(deed.clone())) }
-        }
-    }
 }
 
 // --- Beside it
@@ -307,10 +305,8 @@ priv fn bench_select(m: Model, p: Palette, name: str, now: str, options: Vec<(st
         names.push(options[i].1.clone())
         if options[i].0 == now { on = i }
     }
-    let is_open = m.menu == .Some(.ConfigField) && m.config.open == name
     v.col("chooser", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
-        menu_button(mut v, p, if names.is_empty() { "" } else { names[on].clone() }, p.line, is_open, if is_locked { .CloseMenu } else { .Bench(.Open(name.clone())) })
-        if is_open { options_panel(mut v, p, names.view_of(), .Some(on), .Fill) { at => Msg.Bench(if name.starts_with("way out") { .PickOutcome { text: options[at].0.clone(), is_other: name == "way out other" } } else { .Set { name: name.clone(), value: options[at].0.clone() } }) } }
+        hung_select(m, mut v, p, "bench $name", names.view_of(), .Some(on), p.line, is_locked, if names.is_empty() { "" } else { names[on].clone() }) { at => Msg.Bench(if name.starts_with("way out") { .PickOutcome { text: options[at].0.clone(), is_other: name == "way out other" } } else { .Set { name: name.clone(), value: options[at].0.clone() } }) }
     }
 }
 

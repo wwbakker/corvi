@@ -247,11 +247,8 @@ priv fn choice_control(m: Model, p: Palette, key: str, now: str, options: Vec<st
         names.push("$now (not a known value)")
         on = names.len() - 1
     }
-    let is_open = m.menu == .Some(.ConfigField) && m.config.open == key
     v.col("chooser", ui.Box { w: .Fixed(340.0), gap: 4.0 }) { mut v =>
-        menu_button(mut v, p, names[on], p.line, is_open, if is_locked { .CloseMenu } else { .Config(.Open(key.clone())) })
-        if !is_open { return }
-        options_panel(mut v, p, names.view_of(), .Some(on), .Fill) { at =>
+        hung_select(m, mut v, p, "field $key", names.view_of(), .Some(on), p.line, is_locked, names[on]) { at =>
             // What is picked from a closed set is a word of YAML: true is no text there.
             let value: Option<str> = if at == 0 { .None } else if at > options.len() { .Some(std.json.encode(now)) } else if options[at - 1] == "true" || options[at - 1] == "false" { .Some(options[at - 1].clone()) } else { .Some(std.json.encode(options[at - 1])) }
             if path.len() == 1 { put(path[0], value, false) } else { put(path[0], section_with(section, path[1], value), false) }
@@ -324,11 +321,9 @@ priv fn change_to_resolve(m: Model, p: Palette, change: str, mut v: ui.View<Msg>
         names.push(one.title.clone())
     }
     if ids.is_empty() { return }
-    let is_open = m.menu == .Some(.ConfigField) && m.config.open == "resolve"
     v.col("change", ui.Box { gap: 4.0 }) { mut v =>
         say(mut v, "name", "As this change starts it", 11.5, ui.FACE_REGULAR, p.muted)
-        menu_button(mut v, p, names[on], p.line, is_open, .Config(.Open("resolve")))
-        if is_open { options_panel(mut v, p, names.view_of(), .Some(on), .Fill) { at => Msg.Config(.ResolveFor(ids[at].clone())) } }
+        hung_select(m, mut v, p, "resolve", names.view_of(), .Some(on), p.line, false, names[on]) { at => Msg.Config(.ResolveFor(ids[at].clone())) }
     }
 }
 
@@ -372,27 +367,27 @@ priv fn resolved_section(p: Palette, name: str, section: corvi_core.ResolvedSect
 // --- The menu of a row
 
 /// What can be done with a configuration file or a folder of them, besides what can be with any.
-fn config_menu(m: Model, p: Palette, b: u64, row: TreeRow, mut v: ui.View<Msg>) {
+fn Model.config_items(m: Model, b: u64, row: TreeRow, mut out: Vec<HungItem>) {
     if m.cabinet.browses[b].key != "configuration" { return }
     let path = row.path.clone()
     if row.is_folder {
-        if !m.cabinet.browses[b].is_closed(path) && !(m.skill_entry(b, path) is .Some(_)) { menu_item(mut v, p, "Import skills…", .Config(.AskImport(path.clone()))) }
+        if !m.cabinet.browses[b].is_closed(path) && !(m.skill_entry(b, path) is .Some(_)) { out.push(item("Import skills…", .Config(.AskImport(path.clone())))) }
         return
     }
     let .Some(one) = m.config_entry(b, path) else { return }
     let is_shipped = path.starts_with("$BUILTIN/")
     if !is_shipped {
         let is_off = one.enabled == .Some(false)
-        menu_item(mut v, p, if is_off { "Turn on" } else { "Turn off" }, .Config(.Turn { path: path.clone(), on: is_off }))
+        out.push(item(if is_off { "Turn on" } else { "Turn off" }, .Config(.Turn { path: path.clone(), on: is_off })))
     }
     if one.shadows is .Some(_) && m.cabinet.browses[b].spot(path) is .Some((_, file)) {
-        menu_item(mut v, p, "Compare with the built-in", .Config(.Compare(path.clone())))
-        menu_item(mut v, p, "Open the built-in", .Config(.Follow("$BUILTIN/$file")))
-        menu_item(mut v, p, "Reset to the built-in…", .Files(.AskDelete(path.clone())))
+        out.push(item("Compare with the built-in", .Config(.Compare(path.clone()))))
+        out.push(item("Open the built-in", .Config(.Follow("$BUILTIN/$file"))))
+        out.push(item("Reset to the built-in…", .Files(.AskDelete(path.clone()))))
     }
     for i in 1..m.cabinet.browses[b].mounts.len() {
         let name = m.cabinet.browses[b].mounts[i].name.clone()
-        if !is_within(path, name) { menu_item(mut v, p, "Copy to $name", .Config(.CopyTo { path: path.clone(), mount: i })) }
+        if !is_within(path, name) { out.push(item("Copy to $name", .Config(.CopyTo { path: path.clone(), mount: i }))) }
     }
 }
 
