@@ -159,3 +159,18 @@ fn convert_entry(workspace: str, id: str, ask: corvi_web.Ask) -> corvi_web.Answe
         corvi_base.answer_json(201, corvi_base.object_of(said))
     }
 }
+
+/// What a change gets that is made of an entry.
+layer ForEntries: corvi_feedback.Starts
+    needs {
+        corvi_base.News, corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+    } {
+    fn attach(change: corvi_changes.Change, workflow: str) -> Option<str> {
+        let problem = corvi_change_workflow.attach_first(change, if workflow.is_empty() { .None } else { .Some(workflow.clone()) })
+        if problem.is_empty() { .None } else { .Some(problem) }
+    }
+
+    fn set_up(change: corvi_changes.Change, repositories: [str]) { set_up_quietly(change, repositories) }
+
+    fn start_agent(change: corvi_changes.Change) -> Option<str> { if (try corvi_change_workflow.start_agent(change, false)) is .Err(refusal) { .Some(refusal.message()) } else { .None } }
+}

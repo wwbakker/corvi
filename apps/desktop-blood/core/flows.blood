@@ -78,7 +78,7 @@ pub fn Flow.full_name(f: Flow, id: str) -> str {
 }
 
 /// Whether instructions send the agent to Corvi's own subagents.
-priv fn delegates(text: str) -> bool {
+pub fn delegates(text: str) -> bool {
     let low = text.lower().replace("`", "").replace("corvi's", "corvi")
     low.contains("corvi subagent")
 }
@@ -503,6 +503,32 @@ priv fn Flow.fold(f: Flow, block: FlowBlock, inner: Flow) -> Flow {
     }
     for one in ways { out.edges.push(one.clone()) }
     out
+}
+
+/// The workflow with every block that still says what its template says folded back into a step that points to it. One
+/// that was edited, or that `insides` has no template for, stays written out, and the blocks in it are looked at next.
+pub fn Flow.collapse(f: Flow, insides: Insides) -> Flow { f.collapse_in(insides, f, "", f.content()) }
+
+priv fn Flow.collapse_in(f: Flow, insides: Insides, folded: Flow, parent: str, content: str) -> Flow {
+    let out = folded.clone()
+    for block in f.blocks {
+        if block.block != parent { continue }
+        if f.folds(block, insides, content) is .Some(inner) { out = out.fold(block, inner) } else { out = f.collapse_in(insides, out, block.id, content) }
+    }
+    out
+}
+
+/// The template that a block stands for, when the workflow with only that block folded says the same.
+priv fn Flow.folds(f: Flow, block: FlowBlock, insides: Insides, content: str) -> Option<Flow> {
+    if f.place(block.id) is .Some(_) { return .None }
+    for (name, inner) in insides.all {
+        if name != block.workflow { continue }
+        let alone = f.fold(block, inner)
+        if !alone.check().errors.is_empty() { return .None }
+        let (again, reasons) = alone.expand(Insides { all: [(name.clone(), inner.clone())] }, "")
+        return if reasons.is_empty() && again.content() == content { .Some(inner.clone()) } else { .None }
+    }
+    .None
 }
 
 /// What a workflow says, whatever the order of its lists and where its steps are drawn.

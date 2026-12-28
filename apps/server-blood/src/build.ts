@@ -24,6 +24,7 @@ const OWN = [
   ...[
     "base",
     "calls",
+    "change-workflow",
     "changes",
     "configuration",
     "devices",
@@ -37,6 +38,7 @@ const OWN = [
     "projects",
     "questions",
     "remotes",
+    "scripts",
     "server",
     "settings",
     "speech",
@@ -54,6 +56,7 @@ const OWN = [
 const TESTED = [
   "base",
   "calls",
+  "change-workflow",
   "changes",
   "configuration",
   "devices",
@@ -67,6 +70,7 @@ const TESTED = [
   "projects",
   "questions",
   "remotes",
+  "scripts",
   "settings",
   "tailscale",
   "terminals",

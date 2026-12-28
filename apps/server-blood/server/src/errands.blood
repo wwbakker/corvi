@@ -55,7 +55,7 @@ layer AtTheBell(hallway: corvi_questions.Hallway, basket: Basket): corvi_questio
 fn run_errands(shop: Shop) needs { Machine } {
     provide {
         corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner), corvi_changes.OnDisk(shop.books), corvi_projects.Watching(shop.drawer)
-        corvi_calls.Remembered(shop.memory), Outfits, corvi_terminals.InOffice(shop.office), InPanes
+        corvi_calls.Remembered(shop.memory), Outfits, corvi_change_workflow.ByWorkflow, corvi_terminals.InOffice(shop.office), InPanes
     } {
         while shop.basket.next() is .Some(errand) {
             match errand {

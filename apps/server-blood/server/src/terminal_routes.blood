@@ -162,7 +162,7 @@ layer InTerminals: corvi_changes.Sessions needs { corvi_base.Commands, corvi_set
 }
 
 /// Which agents work here, for powering this computer off.
-layer AtWork: corvi_power.Agents needs { corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals } {
+layer AtWork: corvi_power.Agents needs { corvi_change_workflow.Starts, corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals } {
     fn all() -> Vec<corvi_power.Agent> fails { corvi_base.Refusal } {
         let is_settling = corvi_terminals.Terminals.is_settling()
         let agents: Vec<corvi_power.Agent> = []
@@ -184,6 +184,8 @@ layer AtWork: corvi_power.Agents needs { corvi_changes.Changes, corvi_settings.S
             let key = session.owner_key()
             if session.is_alive() && !key.is_empty() && corvi_terminals.owner_of(key) is .Change { .. } && !owners.any({ it => it == key }) { fail corvi_base.broken("a terminal runs in $key, which cannot be read") }
         }
+        // One that waits for its change is about to work.
+        for change in corvi_changes.Changes.all() { if corvi_change_workflow.Starts.is_held(change.id) { agents.push(corvi_power.Agent { label: change.name(), is_working: true }) } }
         agents
     }
 }

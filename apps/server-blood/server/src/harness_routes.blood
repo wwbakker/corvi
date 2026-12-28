@@ -19,8 +19,14 @@ const HARNESS_PATHS: [(str, str, u32); 10] = [
     ("GET", "/api/projects/:id/harness-profiles", PROJECT_PROFILES), ("GET", "/api/projects/:id/harness-sessions", PROJECT_SESSIONS), ("POST", "/api/projects/:id/harness-window", PROJECT_HARNESS_WINDOW)
 ]
 
+/// What the workflow of a change leaves to Corvi.
+fn manners_of(change: corvi_changes.Change) -> corvi_harnesses.Manners needs { std.sys.Fs } {
+    let flow = corvi_change_workflow.flow_of(change) ?? return corvi_harnesses.Manners {}
+    corvi_harnesses.Manners { asks_through_corvi: flow.questions == "corvi", has_own_subagents: flow.subagents != "corvi" && flow.subagents != "none" }
+}
+
 fn scene_for(change: corvi_changes.Change) -> corvi_harnesses.Scene needs { corvi_settings.Settings, std.sys.Fs } {
-    corvi_harnesses.scene_of_change(change, place_of_change(change), corvi_harnesses.Manners {})
+    corvi_harnesses.scene_of_change(change, place_of_change(change), manners_of(change))
 }
 
 /// The id of the workspace that is asked about; empty when none is named.
@@ -125,6 +131,26 @@ layer Outfits: corvi_terminals.Outfitter needs { corvi_changes.Changes, corvi_se
     fn dress(env: Vec<(str, str)>) -> Vec<(str, str)> { corvi_harnesses.dressed(env, corvi_harnesses.integrations_of(corvi_settings.Settings.places())) }
 
     fn can_resume(harness: str) -> bool { corvi_harnesses.can_resume(harness) }
+}
+
+/// The user's agent, on the workflow of its change.
+fn first_window(change: corvi_changes.Change, prompt: str, is_behind: bool) -> (corvi_harnesses.Scene, corvi_harnesses.Wish) needs { corvi_settings.Settings, std.sys.Fs } {
+    let scene = scene_for(change)
+    let wish = corvi_harnesses.Wish { profile: scene.user_key(), prompt: prompt.clone(), is_work: is_behind }
+    (scene, wish)
+}
+
+layer AsUser: corvi_change_workflow.Agents
+    needs { corvi_harnesses.Trust, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    fn check(change: corvi_changes.Change, is_behind: bool) fails { corvi_base.Refusal } {
+        let (scene, wish) = first_window(change, "", is_behind)
+        let _ = scene.check(wish)?
+    }
+
+    fn open(change: corvi_changes.Change, prompt: str, is_behind: bool) fails { corvi_base.Refusal } {
+        let (scene, wish) = first_window(change, prompt, is_behind)
+        let _ = scene.open(wish)?
+    }
 }
 
 /// Makes the folders again that harnesses read their settings from, after somebody changed a file that has a part in one.

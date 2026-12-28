@@ -1,0 +1,199 @@
+/// The workflow of a change: reading it, moving it, editing it, and giving a change another one.
+namespace corvi_change_workflow
+
+bundle Desk = { corvi_base.News, corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs }
+
+/// A workflow for clients, with what they need to change it.
+fn text_view(text: str, is_waiting: bool) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [("text", corvi_base.text_value(text)), ("revision", corvi_base.text_value(corvi_changes.revision_of(text)))]
+    match read_text(text) {
+        .Nothing => all.push(("workflow", .Null))
+        .AFlow { flow } => {
+            all.push(("workflow", flow_value(flow)))
+            let warnings = check(flow).warnings
+            if !warnings.is_empty() { all.push(("warnings", corvi_base.texts_value(warnings))) }
+        }
+        .Unreadable { reasons } => all.append_cloned([("workflow", std.json.Value.Null), ("problems", corvi_base.texts_value(reasons))])
+    }
+    if is_waiting { all.push(("agentWaits", corvi_base.flag_value(true))) }
+    corvi_base.object_of(all)
+}
+
+/// Clients count on instructions, also when there are none.
+fn flow_value(flow: corvi_core.Flow) -> std.json.Value { corvi_base.with_field(std.json.Value.parse(std.json.encode(flow)) ?? .Null, "instructions", corvi_base.text_value(flow.instructions)) }
+
+/// The workflow of a change as clients see it.
+pub fn view(change: corvi_changes.Change) -> std.json.Value needs { Starts, std.sys.Fs } { text_view(corvi_changes.read_file(change, FILE), Starts.is_waiting(change.id)) }
+
+/// Where a change is in its workflow; none when it has none that somebody follows.
+pub fn pointer(change: corvi_changes.Change) -> Option<std.json.Value> needs { std.sys.Fs } {
+    let flow = flow_of(change) ?? return .None
+    if !flow.active { return .None }
+    .Some(corvi_base.object_of([("step", corvi_base.text_value(flow.current)), ("label", corvi_base.text_value(flow.name_of(flow.current))), ("status", corvi_base.text_value(flow.status))]))
+}
+
+/// Why a workflow is not written: by its rules, or by something else.
+enum No { Rule { stop: Stop }, Other { refusal: corvi_base.Refusal } }
+
+fn no(refusal: corvi_base.Refusal) -> Result<corvi_core.Flow, No> { .Err(.Other { refusal: refusal.clone() }) }
+
+fn of_rules(done: Result<corvi_core.Flow, Stop>) -> Result<corvi_core.Flow, No> { match done { .Ok(flow) => .Ok(flow.clone()), .Err(stop) => .Err(.Rule { stop: stop.clone() }) } }
+
+fn must_be_open(change: corvi_changes.Change) fails { corvi_base.Refusal } { if change.is_finished() { fail corvi_base.conflict("this change is finished: its workflow is a record") } }
+
+/// Writes what `make` makes of the text of the workflow as it is at that moment, and answers how it reads then.
+fn rewrite(change: corvi_changes.Change, make: |str| -> Result<corvi_core.Flow, No>) -> corvi_core.Flow needs { corvi_base.News, corvi_changes.Changes } fails { Stop, corvi_base.Refusal } {
+    must_be_open(change)?
+    let broken_rule: Option<Stop> = .None
+    let written: Option<corvi_core.Flow> = .None
+    let done: Result<(), corvi_base.Refusal> = try corvi_changes.Changes.edit_file(change.id, FILE, { before =>
+        match make(before) {
+            .Err(.Rule { stop }) => {
+                broken_rule = .Some(stop.clone())
+                .Err(corvi_base.wrong(stop.message))
+            }
+            .Err(.Other { refusal }) => .Err(refusal)
+            .Ok(flow) => {
+                let text = flow.file_text()
+                // A file that could not be read again would leave the change without its workflow.
+                let read = read_text(text)
+                if read is .AFlow { flow: it } {
+                    written = .Some(it.clone())
+                    return .Ok(text)
+                }
+                .Err(corvi_base.broken("the workflow cannot be written in a way that it reads again"))
+            }
+        }
+    })
+    if broken_rule is .Some(stop) { fail stop.clone() }
+    done?
+    corvi_base.News.announce("changes")
+    written ?? fail corvi_base.broken("the workflow was not written")
+}
+
+/// The same for what the rules should not stop.
+fn rewrite_plainly(change: corvi_changes.Change, make: |str| -> Result<corvi_core.Flow, No>) -> corvi_core.Flow needs { corvi_base.News, corvi_changes.Changes } fails { corvi_base.Refusal } {
+    try { rewrite(change, make)? } catch {
+        Stop { message, .. } => fail corvi_base.wrong(message)
+        refusal => fail refusal
+    }
+}
+
+/// The workflow in a text, for doing something to it.
+fn existing(text: str) -> corvi_core.Flow fails { corvi_base.Refusal } {
+    match read_text(text) {
+        .AFlow { flow } => flow
+        .Nothing => fail corvi_base.wrong("this change has no workflow: attach a template first")
+        .Unreadable { reasons } => fail corvi_base.wrong("workflow.yaml does not read: ${std.text.join(reasons, "; ")}")
+    }
+}
+
+/// The phase that a change should be in now that work on the current step begins; empty for no other than it has.
+fn phase_of(flow: corvi_core.Flow) -> str { if step_at(flow, flow.current) is .Some(step) { if flow.active && flow.status == "running" { return step.phase.clone() } }; "" }
+
+/// Writes down that work on a step began, or that the workflow waits before one.
+fn record_move(change: corvi_changes.Change, before: corvi_core.Flow, after: corvi_core.Flow) needs { corvi_event_log.EventLog } {
+    let is_halt = has_halted(before, after)
+    if !is_halt && !has_arrived(before, after) { return }
+    let name = after.name_of(after.current)
+    corvi_event_log.EventLog.record(corvi_event_log.Happening {
+        kind: if is_halt { "workflow.halted" } else { "workflow.step" }, change: change.id.clone(), title: if is_halt { "The workflow halted before \"$name\"" } else { "The workflow is at \"$name\"" }
+    })
+}
+
+/// Does something to the workflow of a change. Answers the phase that the change goes to with it, `""` for none.
+pub fn operate(change: corvi_changes.Change, operation: Operation, by: str) -> str needs { Desk } fails { Stop, corvi_base.Refusal } {
+    must_be_open(change)?
+    let before = existing(corvi_changes.read_file(change, FILE))?
+    let file: Option<(corvi_core.FlowStep, str)> = .None
+    if operation is .Add { template, .. } {
+        let known = library_of(change)
+        let at = find_step(known, template)?
+        file = .Some((step_in(known, at), known.files[at].id.clone()))
+    }
+    let actor = Actor { by: by.clone(), at: corvi_base.now_text() }
+    let after = rewrite(change, { text =>
+        match (try existing(text)) {
+            .Err(refusal) => no(refusal)
+            .Ok(flow) => {
+                before = flow.clone()
+                if operation is .Add { after, .. } { if file is .Some((step, id)) { return of_rules(try added(flow, step, id, after)) } }
+                of_rules(try moved(flow, operation, actor))
+            }
+        }
+    })?
+    record_move(change, before, after)
+    if has_arrived(before, after) { phase_of(after) } else { "" }
+}
+
+/// Writes a workflow as a whole. With a revision, only when that is the one that was read.
+pub fn replace(change: corvi_changes.Change, text: str, revision: str) needs { corvi_base.News, corvi_changes.Changes } fails { Stop, corvi_base.Refusal } {
+    let _ = rewrite(change, { before =>
+        if !revision.is_empty() && revision != corvi_changes.revision_of(before) { return no(corvi_base.conflict("the workflow changed since it was read: reload it and edit again")) }
+        match read_fields(text) {
+            .AFlow { flow } => of_rules(try replaced(if read_text(before) is .AFlow { flow: it } { .Some(it) } else { .None }, flow))
+            .Nothing => no(corvi_base.wrong("a YAML mapping (label, instructions, questions, subagents, start, steps, edges)"))
+            .Unreadable { reasons } => no(corvi_base.wrong(std.text.join(reasons, "; ")))
+        }
+    })?
+}
+
+const HAS_ONE: str = "this change already has a workflow: detach it first"
+
+/// Gives a change a copy of a template. Answers the phase that the change goes to with it, `""` for none.
+pub fn attach(change: corvi_changes.Change, template: str, by: str) -> str needs { Desk } fails { corvi_base.Refusal } {
+    must_be_open(change)?
+    // What happened in a workflow is not thrown away by accident.
+    if !corvi_changes.read_file(change, FILE).trim().is_empty() { fail corvi_base.conflict(HAS_ONE) }
+    let known = library_of(change)
+    let at = find_template(known, template)?
+    let flow = known.template(at) ?? fail corvi_base.wrong("no workflow template \"$template\"")
+    let first = started(flow, known.files[at].id, Actor { by: by.clone(), at: corvi_base.now_text() })
+    phase_of(rewrite_plainly(change, { before => if before.trim().is_empty() { .Ok(first.clone()) } else { no(corvi_base.conflict(HAS_ONE)) } })?)
+}
+
+/// The workflow that a new change starts with: the `chosen` one, `""` for none, or else the usual one of its workspace.
+/// A change is there without it too, so this answers why it has none, and `""` when nothing is wrong.
+pub fn attach_first(change: corvi_changes.Change, chosen: Option<str>) -> str needs { Desk } {
+    let template = (chosen ?? workspace_of(change).scope.workflow.clone()).trim().clone()
+    if template.is_empty() { return "" }
+    if (try attach(change, template, "user")) is .Err(refusal) { refusal.message() } else { "" }
+}
+
+/// Takes the workflow off a change, with what happened in it.
+pub fn detach(change: corvi_changes.Change) needs { corvi_base.News, corvi_changes.Changes } fails { corvi_base.Refusal } {
+    must_be_open(change)?
+    corvi_changes.Changes.edit_file(change.id, FILE, { _ => .Ok("") })?
+    corvi_base.News.announce("changes")
+}
+
+/// What an agent reads: the "overview" of its workflow, or the "step" that it is at.
+pub fn guide(change: corvi_changes.Change, part: str) -> std.json.Value needs { corvi_terminals.Terminals, std.sys.Fs } {
+    let read = read_of(change)
+    let text = match read {
+        .Nothing => NO_WORKFLOW
+        .Unreadable { reasons } => "This change's workflow.yaml does not read:\n- ${std.text.join(reasons, "\n- ")}"
+        .AFlow { flow } => {
+            let facts = corvi_scripts.facts_of(change, "")
+            // The step can be read, whatever is with the terminals.
+            if part == "overview" { overview(flow, facts) } else { step_guide(flow, facts, corvi_scripts.setup_runs(change.id) ?? []) }
+        }
+    }
+    corvi_base.object_of([("text", corvi_base.text_value(text)), ("workflow", if read is .AFlow { flow } { flow_value(flow) } else { .Null })])
+}
+
+/// Where a terminal keeps how questions were asked when it was opened, for when that is another way later.
+pub const QUESTIONS: str = "questions"
+
+/// What a workflow says about the terminals of its change. One that does not read says nothing.
+fn rules_in(text: str) -> (Vec<(str, str)>, Vec<(str, str)>) {
+    let flow = if read_fields(text) is .AFlow { flow } { flow } else { return ([], [(QUESTIONS, "harness")]) }
+    let env: Vec<(str, str)> = []
+    if flow.questions == "corvi" { env.push(("CORVI_QUESTIONS", "corvi")) }
+    if !flow.subagents.is_empty() { env.push(("CORVI_SUBAGENTS", flow.subagents.clone())) }
+    (env, [(QUESTIONS, if flow.questions.is_empty() { "harness" } else { flow.questions.clone() })])
+}
+
+pub layer ByWorkflow: corvi_terminals.PaneRules needs { corvi_changes.Changes, std.sys.Fs } {
+    fn rules(change: str) -> (Vec<(str, str)>, Vec<(str, str)>) { rules_in(if (corvi_changes.Changes.find(change) ?? .None) is .Some(it) { corvi_changes.read_file(it, FILE) } else { "" }) }
+}

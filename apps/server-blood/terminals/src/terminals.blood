@@ -8,6 +8,8 @@ pub shareable service Terminals {
     fn act(place: Place, act: Act) -> Vec<corvi_api.Window> fails { corvi_base.Refusal };
     /// Answers the id of the new window, which is that of its first terminal too.
     fn open(place: Place, opening: Opening) -> str fails { corvi_base.Refusal };
+    /// The windows, after opening one when there is none. Two that ask at once get the same one.
+    fn windows_or_open(place: Place, opening: Opening) -> Vec<corvi_api.Window> fails { corvi_base.Refusal };
     fn screen(place: Place, target: Target, above: u64) -> corvi_api.TerminalScreen fails { corvi_base.Refusal };
     /// The folder that the active window is in now; the owner's when there is none.
     fn folder_of_active(place: Place) -> str fails { corvi_base.Refusal };
@@ -71,6 +73,18 @@ pub layer InOffice(office: Office): Terminals needs { Trade, corvi_settings.Sett
             let id = office.open_window(mut board, place, opening)?
             board.keep(office.places)
             id
+        }
+    }
+
+    fn windows_or_open(place: Place, opening: Opening) -> Vec<corvi_api.Window> fails { corvi_base.Refusal } {
+        office.board.with_mutex { mut board =>
+            let windows = office.windows(mut board, place)?
+            if windows.is_empty() {
+                let _ = office.open_window(mut board, place, opening)?
+                windows = office.windows(mut board, place)?
+            }
+            board.keep(office.places)
+            windows
         }
     }
 

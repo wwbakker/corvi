@@ -135,3 +135,29 @@ test "an edit writes only what changed, and the whole of it reads the same" {
     let (back, reasons) = step_in(step.file_text())
     assert reasons.is_empty() && back == step
 }
+
+test "a block that says what its template says folds back, and an edited one does not" {
+    let inner = chain(["plan", "review"])
+    let outer = chain(["first", "last"])
+    outer.steps[0].workflow = "inner"
+    outer.steps[0].instructions = ""
+    let insides = Insides { all: [("inner", inner.clone())] }
+    let (whole, reasons) = outer.expand(insides, "")
+    assert reasons.is_empty()
+    std.test.assert_eq("written out", ways_told(whole), "first.plan-->first.review first.review-->last")
+    let back = whole.collapse(insides)
+    std.test.assert_eq("folded", ways_told(back), "first-->last")
+    assert back.steps.any({ it => it.id == "first" && it.workflow == "inner" })
+    whole.steps[0].instructions = "Something else."
+    std.test.assert_eq("edited", ways_told(whole.collapse(insides)), "first.plan-->first.review first.review-->last")
+}
+
+test "the workflow of a change is written with where it is, and reads as it was" {
+    let flow = chain(["plan", "review"])
+    flow.current = "review"
+    flow.status = "waiting"
+    flow.steps[0].instructions = "One\n\n  two \x07 three"
+    let json = yaml_json(flow.file_text()) ?? "no"
+    assert json_text(json, ["current"]) == .Some("review") && json_text(json, ["status"]) == .Some("waiting")
+    assert json_text(json, ["steps", "0", "instructions"]) == .Some("One\n\n  two \x07 three")
+}

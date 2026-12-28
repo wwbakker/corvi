@@ -1,0 +1,133 @@
+/// The rules about scripts and prompts that need no terminal.
+namespace corvi_scripts
+
+fn change_with(checkouts: Vec<corvi_changes.Checkout>) -> corvi_changes.Change {
+    corvi_changes.Change { id: "CH-1", branch: "fix-it", phase: .Implementation, created_at: "", title: "It's broken", checkouts: checkouts.clone(), folder: "/c/CH-1" }
+}
+
+fn file(kind: corvi_configuration.Kind, source: corvi_configuration.Source, origin: str, id: str, text: str) -> Found {
+    let file = corvi_configuration.ConfigFile { kind, id: id.clone(), relative: "$id.md", source, origin: origin.clone(), origin_label: origin.clone(), text: text.clone() }
+    // One that does not read would be offered nowhere, and fail its test.
+    let unread = Found { file: file.clone(), does: .Prompt { it: corvi_configuration.Prompt { label: "", target: "", start: "", is_submitted: false, phases: [], is_on: false, body: "" } }, label: "$id does not read", target: "", phases: [], is_on: false }
+    read_file(file) ?? unread
+}
+
+fn script(source: corvi_configuration.Source, origin: str, id: str) -> Found { file(.Script, source, origin, id, "---\nlabel: Run\ntarget: new\n---\nbun test\n") }
+
+fn keys(all: [Found]) -> str {
+    let out: Vec<str> = []
+    for one in all { out.push(one.file.key()) }
+    std.text.join(out, " ")
+}
+
+fn refusal(all: [Found], name: str, phase: corvi_changes.Phase) -> str { match (try named(all, name, "script", phase)) { .Ok(it) => it.file.key(), .Err(it) => it.message() } }
+
+test "every name between braces is filled in, and quoted for a shell" {
+    let change = change_with([corvi_changes.Checkout { path: "/r/api", is_new: true }, corvi_changes.Checkout { path: "/r/web", is_new: false }])
+    let facts = facts_of(change, "")
+    std.test.assert_eq("for a person", fill("{id} {title} {branch} {plan} {state} {repos} {checkout}", facts, .Person), "CH-1 It's broken fix-it /c/CH-1/PLAN.md Implementation api, web /c/CH-1")
+    std.test.assert_eq("for a shell", fill("echo {title} && cd {dir}", facts, .Shell), "echo 'It'\\''s broken' && cd '/c/CH-1'")
+    std.test.assert_eq("a checkout", fill("cd {checkout}", facts_of(change, "/c/CH-1/api"), .Person), "cd /c/CH-1/api")
+    std.test.assert_eq("the rest stays", fill("{ {nothing} {{id}} {prompt} $${HOME} {id", facts, .Person), "{ {nothing} {CH-1} {prompt} $${HOME} {id")
+}
+
+test "a title that is not there is the branch, or else the id" {
+    let change = change_with([])
+    change.title = ""
+    std.test.assert_eq("branch", fill("{title}", facts_of(change, ""), .Person), "fix-it")
+    change.branch = ""
+    std.test.assert_eq("id", fill("{title}", facts_of(change, ""), .Person), "CH-1")
+}
+
+test "what a value says is never filled in or left without its quotes" {
+    let change = change_with([])
+    change.title = "a {dir} b"
+    std.test.assert_eq("quoted once", fill("echo {title}", facts_of(change, ""), .Shell), "echo 'a {dir} b'")
+}
+
+test "a paste ends where it is meant to" {
+    std.test.assert_eq("paste", pasted("one\x1b[201~\rtwo"), "\x1b[200~one[201~\rtwo\x1b[201~")
+}
+
+test "a file hides those of its id that are less specific, but not another repository's" {
+    let all = [
+        script(.Shipped, "", "test"), script(.Workspace, "main", "test"), script(.Repository, "orders", "test"), script(.Repository, "billing", "test"), script(.Shipped, "", "brief")
+        script(.Workspace, "main", "solo")
+    ]
+    std.test.assert_eq("offered", keys(offered(all, .Implementation)), "repository:orders:test repository:billing:test builtin:brief workspace:solo")
+    std.test.assert_eq("a hidden one has its key", refusal(all, "builtin:test", .Ideation), "builtin:test")
+    std.test.assert_eq("two of one name", refusal(all, "test", .Ideation), "\"test\" names several scripts: repository:orders:test, repository:billing:test")
+    std.test.assert_eq("none", refusal(all, "nope", .Ideation), "no such script: nope")
+}
+
+test "one that is off, or of another phase, is not offered and hides others all the same" {
+    let all = [
+        script(.Shipped, "", "test"), file(.Script, .Workspace, "main", "test", "---\nlabel: Mine\nenabled: false\n---\nls\n")
+        file(.Script, .Workspace, "main", "late", "---\nlabel: Late\nphases: [Verification]\n---\nls\n")
+    ]
+    std.test.assert_eq("offered", keys(offered(all, .Implementation)), "")
+    std.test.assert_eq("later", keys(offered(all, .Verification)), "workspace:late")
+    std.test.assert_eq("off", refusal(all, "test", .Implementation), "\"Mine\" is turned off")
+    std.test.assert_eq("too early", refusal(all, "late", .Implementation), "\"Late\" is not offered in Implementation")
+}
+
+fn said(text: str) -> str {
+    let Ok(script) = corvi_configuration.read_script("---\nlabel: Run\ntarget: new\n$text---\nls\n") else { return "it does not read" }
+    let opening = opening_of(script, "builtin:run", "ls")
+    let facts: Vec<str> = opening.facts.map { it => "${it.0}=${it.1}" }
+    "${word_of(opening.stays)} ${word_of(opening.is_told)} ${opening.label} ${std.text.join(facts, " ")}"
+}
+
+fn word_of(when: corvi_terminals.When) -> str { match when { .Never => "never", .Always => "always", .OnFailure => "on-failure" } }
+
+test "a window stays as long as somebody can want to see what went wrong" {
+    std.test.assert_eq("quiet", said(""), "never never  ")
+    std.test.assert_eq("kept", said("keepOpen: true\n"), "always never Run script=Run")
+    std.test.assert_eq("told and kept", said("notify: true\n"), "always always Run script=Run")
+    std.test.assert_eq("told and gone", said("notify: true\nkeepOpen: false\n"), "on-failure always Run script=Run announceEnd=Run")
+    std.test.assert_eq("told of failures", said("notify: on-failure\n"), "on-failure on-failure Run script=Run")
+    std.test.assert_eq("for a new checkout", said("onCreate: true\n"), "never never  setup=Run setupKey=builtin:run")
+}
+
+fn window(id: str, icon: str, is_active: bool) -> corvi_api.Window {
+    corvi_api.Window {
+        index: 0, id: id.clone(), label: id.clone(), icon: icon.clone(), detail: "", state: "ok", attention: false, busy: false, agent: false, working: false, active: is_active, activity: false
+        panes: [id.clone()], active_pane: id.clone(), cwd: "", place: "", harness: ""
+    }
+}
+
+fn id_of(window: Option<corvi_api.Window>) -> str { if window is .Some(it) { it.id.clone() } else { "none" } }
+
+test "an agent is the one somebody is at, or else the first" {
+    let all = [window("sh", "terminal", true), window("one", "agent", false), window("two", "agent", false)]
+    std.test.assert_eq("here", id_of(window_here(all, "")), "sh")
+    std.test.assert_eq("asked", id_of(window_here(all, "two")), "two")
+    std.test.assert_eq("a window that is gone", id_of(window_here(all, "x")), "sh")
+    std.test.assert_eq("the first agent", id_of(agent_near(all, "")), "one")
+    std.test.assert_eq("the agent asked for", id_of(agent_near(all, "two")), "two")
+    std.test.assert_eq("no agent", id_of(agent_near([window("sh", "terminal", true)], "")), "none")
+}
+
+test "only new checkouts are set up, each by its own repository's scripts" {
+    let text = "---\nlabel: Install\ntarget: new\nonCreate: true\n---\nbun install\n"
+    let all = [file(.Script, .Workspace, "main", "all", text), file(.Script, .Repository, "api", "api", text), file(.Script, .Repository, "web", "web", text), script(.Shipped, "", "other")]
+    let change = change_with([corvi_changes.Checkout { path: "/r/api", is_new: true }, corvi_changes.Checkout { path: "/r/web", is_new: true }, corvi_changes.Checkout { path: "/r/own", is_new: false }])
+    std.test.assert_eq("one", keys(due(all, change, ["/r/api"])), "workspace:all repository:api:api")
+    std.test.assert_eq("both", keys(due(all, change, ["/r/api", "/r/web"])), "workspace:all repository:api:api repository:web:web")
+    std.test.assert_eq("used in place", keys(due(all, change, ["/r/own"])), "")
+}
+
+fn session(id: str, change: str, key: str, at: str, end: Option<corvi_terminals.End>) -> corvi_terminals.Session {
+    corvi_terminals.Session { id: id.clone(), incarnation: 1, created_at: at.clone(), end: end.clone(), facts: [("change", change.clone()), ("window", id.clone()), (SETUP, "Install $key"), (SETUP_KEY, key.clone())] }
+}
+
+test "the last run of a script counts, of this change alone" {
+    let all = [
+        session("a", "CH-1", "k", "1", .Some(corvi_terminals.End { code: .Some(1) })), session("b", "CH-1", "k", "2", .Some(corvi_terminals.End { code: .Some(0) })), session("c", "CH-2", "k", "3", .None)
+        session("d", "CH-1", "m", "1", .None), session("e", "CH-1", "n", "1", .Some(corvi_terminals.End { code: .Some(3) })), session("f", "CH-1", "o", "1", .Some(corvi_terminals.End { code: .Some(0), signal: 15 }))
+    ]
+    assert runs_in(all, "CH-1") == [
+        SetupRun { label: "Install k", window: "b", state: .Done }, SetupRun { label: "Install m", window: "d", state: .Running }
+        SetupRun { label: "Install n", window: "e", state: .Failed { code: 3 } }, SetupRun { label: "Install o", window: "f", state: .Stopped }
+    ]
+}

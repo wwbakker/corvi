@@ -62,6 +62,16 @@ pub fn create(root: Root, file: str, is_folder: bool, text: str) -> Placed
     place.placed(name, spot.inside)
 }
 
+/// Writes a file as a whole, whether it is there or not, for its owner alone.
+pub fn write(root: Root, file: str, text: str) needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let place = place_to_fill(root)?
+    let name = relative(file)?
+    let is_there = (try std.sys.Fs.lstat("${place.folder}/$name")) is .Ok(_)
+    let path = if is_there { place.find(name)?.path } else { place.find_new(name, .None)?.path }
+    let _ = make_way(name, path)?
+    on_disk(name, try corvi_base.write_private(path, text))?
+}
+
 /// The place that something goes to: the same, or another one of the same change.
 fn Place.goal(place: Place, to: Option<Root>) -> Place needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let to = to ?? return place.clone()

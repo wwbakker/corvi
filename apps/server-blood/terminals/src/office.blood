@@ -43,6 +43,8 @@ pub fn Office.save_last(office: Office) needs { std.sys.Clock, std.sys.Fs, std.s
 pub struct Opening {
     /// Nothing is the user's shell.
     words: Vec<str> = []
+    /// What the user's shell runs, instead of `words`.
+    script: str = ""
     /// Where it starts; nothing is the folder of the owner.
     folder: str = ""
     cols: u64 = 100
@@ -127,8 +129,14 @@ pub shareable service Outfitter {
     fn can_resume(harness: str) -> bool;
 }
 
+/// What the workflow of a change has to say about its terminals.
+pub shareable service PaneRules {
+    /// Variables for every terminal of the change, and facts to keep with it.
+    fn rules(change: str) -> (Vec<(str, str)>, Vec<(str, str)>);
+}
+
 bundle Trade = {
-    std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, Socket, std.sys.Random, std.sys.Stdio, corvi_base.Commands, corvi_base.News, corvi_event_log.EventLog, Outfitter
+    std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, Socket, std.sys.Random, std.sys.Stdio, corvi_base.Commands, corvi_base.News, corvi_event_log.EventLog, Outfitter, PaneRules
 }
 
 fn new_window_id() -> str needs { std.sys.Random } { "w-${std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(corvi_base.new_id())))[0..10]}" }
@@ -156,10 +164,18 @@ fn Office.environment(office: Office, place: Place, more: [(str, str)]) -> Vec<(
 fn Office.start(office: Office, place: Place, window: str, pane: str, opening: Opening) -> u64 needs { Trade } fails { corvi_base.Refusal } {
     let facts: Vec<(str, str)> = [("change", place.owner.key()), ("workspace", place.workspace.clone()), ("window", window.clone()), ("pane", pane.clone())]
     if !opening.harness.is_empty() { facts.push(("harness", opening.harness.clone())) }
+    let env: Vec<(str, str)> = []
+    // How a subagent does its task is its own.
+    if place.owner is .Change { id } { if !opening.facts.any({ it => it.0 == SUBAGENT }) {
+        let (variables, more) = PaneRules.rules(id)
+        env = variables
+        facts.append_cloned(more)
+    } }
+    env.append_cloned(opening.env)
     facts.append_cloned(opening.facts)
     let folder = if opening.folder.is_empty() { place.folder.clone() } else { opening.folder.clone() }
-    let words: Vec<str> = if opening.words.is_empty() { [office.shell()] } else { opening.words.clone() }
-    let start = Start { id: pane.clone(), folder, words, cols: opening.cols, rows: opening.rows, env: office.environment(place, opening.env), facts: facts.clone() }
+    let words: Vec<str> = if !opening.script.is_empty() { [office.shell(), "-c", opening.script.clone()] } else if opening.words.is_empty() { [office.shell()] } else { opening.words.clone() }
+    let start = Start { id: pane.clone(), folder, words, cols: opening.cols, rows: opening.rows, env: office.environment(place, env), facts: facts.clone() }
     let incarnation = office.lead.open(start)?
     let session = Session { id: pane.clone(), incarnation, facts }
     corvi_event_log.EventLog.record(session.event("terminal.opened", "${session_name(session)} opened"))

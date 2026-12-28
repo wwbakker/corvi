@@ -1,0 +1,27 @@
+/// What a user or an agent can run in the terminals of a change.
+namespace corvi_api
+
+/// A script or a prompt that a change offers.
+@derive(std.Json, Eq, Show)
+pub struct Offer {
+    key: str
+    label: str
+    /// "active", "agent" or "new".
+    target: str
+    /// "builtin", "workspace" or "repository", and how people call that one.
+    source: str
+    @std.Json(rename: "sourceLabel", omit_empty) source_label: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct RunWindow { id: str, @std.Json(omit_empty) label: str = "" }
+
+/// Where something was run.
+@derive(std.Json, Eq, Show)
+pub struct RunResult {
+    /// Enter was pressed after it too.
+    submitted: bool
+    /// The window was opened for it.
+    started: bool
+    window: RunWindow
+}

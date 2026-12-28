@@ -26,6 +26,11 @@ of an installed Corvi runs from here but `speech`.
   is typed into its terminal (`tell`, an errand).
 - `feedback/`: entries with their pictures, a file each. Everything that writes one does it through `Entries`, one after
   another. `convert.blood` makes a change of one, and asks workflows and agents for the rest through `Starts`.
+- `scripts/` (`corvi_scripts`): the scripts and prompts of a change: which it is offered, what is filled in, and in which
+  terminal one runs. `setup` runs those for new checkouts.
+- `change-workflow/` (`corvi_change_workflow`): the workflow of a change. `moves` has the rules, `workflow` reads and
+  writes the file, `saving` makes templates of it, `guide` is what an agent reads. An agent that starts on a workflow
+  waits in the `Lounge` until the checkouts are ready. The harnesses give it `Agents`; the terminals ask `PaneRules`.
 - `calls/` (`corvi_calls`): requests to other computers (`Calls`), and what others answered a moment ago (`Answers`):
   one question of several askers is asked once, and a failure keeps the last good answer.
 - `devices/`: pairing, and who a token belongs to. `tailscale/`: publishing the port for those devices. `server/src/outside.blood`

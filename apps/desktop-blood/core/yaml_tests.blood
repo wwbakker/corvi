@@ -76,3 +76,10 @@ test "one text deep in a file is changed where it stands" {
     let file = "---\nfrom:\n  - id: 'one' # why\n    because: one\n---\none\n"
     std.test.assert_eq("front_set", front_set(file, ["from", "0", "id"], "two") ?? "no", file.replace("'one'", "two"))
 }
+
+test "aliases that would make a few lines endless do not read, and a few do" {
+    let text = "k0: &k0 [x, x, x, x, x, x, x, x, x, x]\n"
+    for i in 1..9 { text.push("k$i: &k$i [${std.text.join(["*k${i - 1}", "*k${i - 1}", "*k${i - 1}", "*k${i - 1}", "*k${i - 1}", "*k${i - 1}", "*k${i - 1}", "*k${i - 1}", "*k${i - 1}", "*k${i - 1}"], ", ")}]\n") }
+    assert yaml_json(text) is .None
+    assert json_at(yaml_json("a: &a [1, 2]\nb: [*a, *a]\n") ?? "no", ["b", "1", "0"]) == .Some("1")
+}

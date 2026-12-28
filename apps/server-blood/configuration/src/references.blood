@@ -23,6 +23,9 @@ pub struct ConfigFile {
     is_readable: bool = true
 }
 
+/// What people call where it comes from; empty for what Corvi ships.
+pub fn ConfigFile.origin_name(file: ConfigFile) -> str { if file.origin_label.is_empty() { file.origin.clone() } else { file.origin_label.clone() } }
+
 /// The name that is one file's alone.
 pub fn key_of(source: Source, origin: str, id: str) -> str { if source == .Repository { "repository:$origin:$id" } else { "${source.word()}:$id" } }
 
@@ -52,6 +55,23 @@ fn reference_in(text: str) -> Reference {
         }
     }
     Reference { rest: text.clone() }
+}
+
+/// What a reference says without where the file comes from.
+pub fn without_source(reference: str) -> str { reference_in(reference).rest }
+
+/// The files that nothing more specific hides, by their place in the list, of those that `counts` says yes to. A file of a
+/// repository hides one with the same id of the workspace, and that one hides what Corvi ships.
+pub fn most_specific(files: [ConfigFile], counts: |u64| -> bool) -> Vec<u64> {
+    let winners: std.Map<str, Source> = std.Map.new()
+    for i in 0..files.len() {
+        if !counts(i) { continue }
+        let is_better = match winners.get(files[i].id) ?? .Shipped { .Shipped => true, _ => files[i].source == .Repository }
+        if is_better { winners.insert(files[i].id.clone(), files[i].source) }
+    }
+    let all: Vec<u64> = []
+    for i in 0..files.len() { if counts(i) && (winners.get(files[i].id) ?? .Shipped) == files[i].source { all.push(i) } }
+    all
 }
 
 /// Which files a reference names, by their place in the list.

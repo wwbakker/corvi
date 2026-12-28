@@ -1,0 +1,46 @@
+/// What a text can say about its change without knowing it: `{id}`, `{plan}` and the others.
+namespace corvi_scripts
+
+@derive(Copy, Eq, Show)
+pub enum Reader {
+    /// Somebody reads it, so everything is as it is written.
+    Person
+    /// A shell runs it, so whatever a value says is quoted.
+    Shell
+}
+
+/// The names that a text can have between braces, with what they stand for. `checkout` is where the checkout is that the
+/// text came from, `""` when it came from none.
+pub fn facts_of(change: corvi_changes.Change, checkout: str) -> Vec<(str, str)> {
+    let names: Vec<str> = change.checkouts.map { it => it.name() }
+    let title: str = if !change.title.is_empty() { change.title.clone() } else if !change.branch.is_empty() { change.branch.clone() } else { change.id.clone() }
+    [
+        ("id", change.id.clone()), ("title", title), ("branch", change.branch.clone()), ("plan", "${change.folder}/${corvi_changes.PLAN}"), ("state", change.phase.name())
+        ("dir", change.folder.clone()), ("repos", std.text.join(names, ", ")), ("checkout", if checkout.is_empty() { change.folder.clone() } else { checkout.clone() })
+    ]
+}
+
+fn quoted(value: str) -> str { "'${value.replace("'", "'\\''")}'" }
+
+/// Fills these facts in. What a fact says is never filled in itself, whatever braces it has.
+pub fn fill(text: str, facts: [(str, str)], reader: Reader) -> str {
+    let out = ""
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let end = at + 1
+        if text.byte(at) == '{' {
+            while end < text.len() && text.byte(end) != '}' && text.byte(end) != '{' { end += 1 }
+            let found: Option<u64> = if end < text.len() && text.byte(end) == '}' { facts.find_index({ it => it.0 == text[at + 1..end] }) } else { .None }
+            if found is .Some(which) {
+                out.push(text[from..at])
+                out.push(if reader == .Shell { quoted(facts[which].1) } else { facts[which].1.clone() })
+                end += 1
+                from = end
+            }
+        }
+        at = end
+    }
+    out.push(text[from..text.len()])
+    out
+}

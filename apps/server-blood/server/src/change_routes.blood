@@ -80,7 +80,7 @@ fn plan_value(text: str) -> std.json.Value {
 fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
         corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
-        corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
+        corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
     } fails { corvi_base.Refusal } {
     match found.id {
         CHANGES => {
@@ -112,25 +112,41 @@ fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
 
 fn create_change(body: std.json.Value) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings
-        std.sys.Clock, std.sys.Fs, std.sys.Stdio
+        corvi_base.Commands, corvi_base.News, corvi_calls.Calls, corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Projects
+        corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
+    let workflow: Option<str> = if corvi_base.field(body, "workflow").is_some() { .Some(needed(body, "workflow")?) } else { .None }
+    let has_agent = is_set(body, "startAgent")?
     let change = corvi_changes.create(body)?
     let plan = corvi_base.text_field(body, "plan") ?? ""
     if !plan.is_empty() { corvi_changes.save_plan(change, plan, .None)? }
     let made = corvi_changes.provision(change, .None)?
     let results = made.results.clone()
     results.append_cloned(corvi_trackers.assign(change))
+    let problem = corvi_change_workflow.attach_first(change, workflow)
+    if !problem.is_empty() { results.push(corvi_changes.result_value("workflow", problem)) }
+    results.append_cloned(corvi_scripts.set_up(stage_of(change), made.checked_out))
+    if has_agent {
+        let started = try corvi_change_workflow.start_agent(change, false)
+        results.push(corvi_changes.result_value("agent", if started is .Err(refusal) { refusal.message() } else { "" }))
+    }
     corvi_base.News.announce("changes")
     corvi_base.answer_json(201, corvi_base.object_of([
         ("change", change.record.clone()), ("provision", corvi_base.list_of(results)), ("refresh", corvi_base.list_of(made.refresh)), ("changeDir", corvi_base.text_value(change.folder))
     ]))
 }
 
+/// Makes the new checkouts ready. Answers what there is to say about them.
+fn set_up_after(change: corvi_changes.Change, made: corvi_changes.Provision) -> Vec<std.json.Value> needs { corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs } {
+    let results = made.results.clone()
+    results.append_cloned(corvi_scripts.set_up(stage_of(change), made.checked_out))
+    results
+}
+
 fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
         corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
-        corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+        corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     match id {
         CHANGE => corvi_base.answer_json(200, change.record)
@@ -159,7 +175,7 @@ fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corv
             match chosen {
                 .Ask { questions } => corvi_base.answer_json(409, corvi_changes.questions_value(questions))
                 .Done { change, provision, notes } => good([
-                    ("change", change.record.clone()), ("provision", corvi_base.list_of(provision.results)), ("refresh", corvi_base.list_of(provision.refresh)), ("notes", corvi_base.texts_value(notes))
+                    ("change", change.record.clone()), ("provision", corvi_base.list_of(set_up_after(change, provision))), ("refresh", corvi_base.list_of(provision.refresh)), ("notes", corvi_base.texts_value(notes))
                 ])
             }
         }
@@ -212,7 +228,7 @@ fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corv
             let reopened = corvi_changes.reopen(change)?
             corvi_base.News.announce("changes")
             good([
-                ("change", reopened.change.record.clone()), ("provision", corvi_base.list_of(reopened.provision.results)), ("refresh", corvi_base.list_of(reopened.provision.refresh))
+                ("change", reopened.change.record.clone()), ("provision", corvi_base.list_of(set_up_after(reopened.change, reopened.provision))), ("refresh", corvi_base.list_of(reopened.provision.refresh))
                 ("restored", reopened.restored.clone())
             ])
         }

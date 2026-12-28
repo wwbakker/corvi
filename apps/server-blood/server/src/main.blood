@@ -31,6 +31,7 @@ struct Shop {
     /// What others said a moment ago.
     memory: corvi_calls.Memory
     office: corvi_terminals.Office
+    lounge: corvi_change_workflow.Lounge
     doorkeeper: corvi_devices.Doorkeeper
     outside: Outside
     booth: corvi_voice.Booth
@@ -45,7 +46,7 @@ fn Shop.open(places: corvi_base.Places) -> Shop needs { std.sys.Clock, std.sys.E
         keeper: corvi_settings.Keeper.open(places), room: corvi_base.Newsroom.new(), writing: std.sync.Shared.new_mutex(0), trusting: std.sync.Shared.new_mutex(0)
         runner: corvi_base.Runner.new(places), books: corvi_changes.Books.new(), drawer: corvi_projects.Drawer.new(), basket: Basket.new()
         hallway: corvi_questions.Hallway.new(), shelf: corvi_feedback.Shelf.new(std.sys.Env.hostname() ?? ""), memory: corvi_calls.Memory.new()
-        office: corvi_terminals.Office.open(places), doorkeeper: corvi_devices.Doorkeeper.new(), outside: Outside.new(), booth: corvi_voice.Booth.new()
+        office: corvi_terminals.Office.open(places), lounge: corvi_change_workflow.Lounge.new(places), doorkeeper: corvi_devices.Doorkeeper.new(), outside: Outside.new(), booth: corvi_voice.Booth.new()
         neighbours: corvi_remotes.Neighbours.new(), switch: corvi_power.Switch.new(), workshop: corvi_updates.Workshop.new(corvi_updates.app_of(places))
         table: std.sync.Shared.new_mutex(paths())
     }
@@ -54,14 +55,14 @@ fn Shop.open(places: corvi_base.Places) -> Shop needs { std.sys.Clock, std.sys.E
 fn Shop.share(shop: Shop) -> Shop {
     Shop {
         keeper: shop.keeper.share(), room: shop.room.share(), writing: shop.writing.share(), trusting: shop.trusting.share(), runner: shop.runner.share(), books: shop.books.share()
-        drawer: shop.drawer.share(), basket: shop.basket.share(), hallway: shop.hallway.share(), shelf: shop.shelf.share(), memory: shop.memory.share(), office: shop.office.share()
+        drawer: shop.drawer.share(), basket: shop.basket.share(), hallway: shop.hallway.share(), shelf: shop.shelf.share(), memory: shop.memory.share(), office: shop.office.share(), lounge: shop.lounge.share()
         doorkeeper: shop.doorkeeper.share(), outside: shop.outside.share(), booth: shop.booth.share()
         neighbours: shop.neighbours.share(), switch: shop.switch.share(), workshop: shop.workshop.share(), table: shop.table.share()
     }
 }
 
 fn Shop.release(move shop: Shop) needs { std.sys.Net, std.sys.Poll } {
-    let Shop { keeper, room, writing, trusting, runner, books, drawer, basket, hallway, shelf, memory, office, doorkeeper, outside, booth, neighbours, switch, workshop, table } = move shop
+    let Shop { keeper, room, writing, trusting, runner, books, drawer, basket, hallway, shelf, memory, office, lounge, doorkeeper, outside, booth, neighbours, switch, workshop, table } = move shop
     corvi_settings.Keeper.release(move keeper)
     corvi_base.Newsroom.release(move room)
     std.sync.Shared.release_mutex(move writing)
@@ -74,6 +75,7 @@ fn Shop.release(move shop: Shop) needs { std.sys.Net, std.sys.Poll } {
     corvi_feedback.Shelf.release(move shelf)
     corvi_calls.Memory.release(move memory)
     corvi_terminals.Office.release(move office)
+    corvi_change_workflow.Lounge.release(move lounge)
     corvi_devices.Doorkeeper.release(move doorkeeper)
     Outside.release(move outside)
     corvi_voice.Booth.release(move booth)
@@ -91,7 +93,8 @@ fn attend(move guest: Guest) needs { Machine } {
     provide {
         corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner)
         corvi_changes.OnDisk(shop.books), corvi_calls.Remembered(shop.memory), corvi_trackers.Linked, Sent(shop.basket), Finding(shop.basket), Outfits, corvi_harnesses.Trusting(shop.trusting)
-        corvi_terminals.InOffice(shop.office), InTerminals, InWindows, InPanes, AtTheBell(shop.hallway, shop.basket), corvi_feedback.OnShelf(shop.shelf), NoWorkflows
+        corvi_change_workflow.ByWorkflow, corvi_terminals.InOffice(shop.office), InTerminals, InWindows, InPanes, AtTheBell(shop.hallway, shop.basket), corvi_change_workflow.InLounge(shop.lounge), AsUser
+        corvi_feedback.OnShelf(shop.shelf), ForEntries
         corvi_projects.Known, corvi_projects.Watching(shop.drawer)
         corvi_devices.AtTheDoor(shop.doorkeeper), Second(shop.outside), corvi_voice.InBooth(shop.booth, shop.keeper.places)
         corvi_remotes.Nearby(shop.neighbours), AtWork, corvi_power.AtHand(shop.switch), corvi_updates.InWorkshop(shop.workshop), Front(shop.table)
@@ -128,7 +131,7 @@ fn Porter.work(move porter: Porter) needs { Machine } {
 
 /// What has a thread of its own for as long as the server runs. Several do errands at the same time.
 @derive(Copy)
-enum Duty { Errands, Terminals, SecondPort, Speech, Power, Neighbours, Updates }
+enum Duty { Errands, Terminals, Starts, SecondPort, Speech, Power, Neighbours, Updates }
 
 linear struct Helper { duty: Duty, shop: Shop }
 
@@ -137,6 +140,7 @@ fn Helper.work(move helper: Helper) needs { Machine } {
     match duty {
         .Errands => run_errands(shop)
         .Terminals => shop.office.follow()
+        .Starts => attend_starts(shop)
         .SecondPort => attend_outside(shop)
         .Speech => shop.booth.attend()
         .Power => attend_switch(shop)
@@ -156,6 +160,7 @@ fn hire(duty: Duty, shop: Shop) -> Option<std.sys.Thread<()>> needs { Machine } 
             match duty {
                 .Errands => {}
                 .Terminals => shop.office.close()
+                .Starts => shop.lounge.close()
                 .SecondPort => shop.outside.close()
                 .Speech => shop.booth.close()
                 .Power => shop.switch.close()
@@ -221,7 +226,7 @@ fn run() -> u8
             }
         }
         let helpers: Vec<std.sys.Thread<()>> = []
-        for duty in [Duty.Errands, .Errands, .Errands, .Terminals, .SecondPort, .Speech, .Power] {
+        for duty in [Duty.Errands, .Errands, .Errands, .Terminals, .Starts, .SecondPort, .Speech, .Power] {
             if move hire(duty, shop) is .Some(helper) { helpers.push(move helper) }
         }
         shop.workshop.app.close_interrupted()
@@ -235,7 +240,7 @@ fn run() -> u8
         sweep_records(places)
         write_record(places, port, SecondPort.status().url())
         corvi_base.say("corvi on http://127.0.0.1:$port/")
-        provide { corvi_changes.OnDisk(shop.books), Outfits } {
+        provide { corvi_changes.OnDisk(shop.books), Outfits, corvi_change_workflow.ByWorkflow } {
             shop.office.log_ended(is_new_log)
             tend(places, signals, shop)
         }
@@ -243,6 +248,7 @@ fn run() -> u8
         bell.close()
         shop.basket.close()
         shop.office.close()
+        shop.lounge.close()
         shop.outside.close()
         shop.booth.close()
         shop.switch.close()
@@ -281,7 +287,7 @@ fn are_finished(threads: [std.sys.Thread<()>]) -> bool {
 
 /// What is done now and then, until a signal ends the server.
 fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher, shop: Shop)
-    needs { Machine, corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_devices.Devices, corvi_event_log.EventLog, corvi_remotes.Remotes, corvi_settings.Settings, SecondPort, corvi_terminals.Outfitter, std.sys.Signals } {
+    needs { Machine, corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_devices.Devices, corvi_event_log.EventLog, corvi_remotes.Remotes, corvi_settings.Settings, SecondPort, corvi_terminals.Outfitter, corvi_terminals.PaneRules, std.sys.Signals } {
     let forget_at: u64 = 0
     let projects_at: u64 = 0
     let seen = ""

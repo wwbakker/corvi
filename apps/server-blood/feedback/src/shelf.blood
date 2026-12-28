@@ -73,7 +73,10 @@ fn save(folder: str, record: std.json.Value) -> Entry needs { std.sys.Fs } fails
 }
 
 fn save_edited(folder: str, record: std.json.Value) -> Entry needs { std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
-    save(folder, corvi_base.with_field(record, "updatedAt", corvi_base.text_value(corvi_base.now_text())))?
+    // Never before the last one: a new entry can be dated a little ahead, to come after the one before it.
+    let now = corvi_base.now_text()
+    let last = corvi_base.text_field(record, "updatedAt") ?? ""
+    save(folder, corvi_base.with_field(record, "updatedAt", corvi_base.text_value(if last > now { last } else { now })))?
 }
 
 fn now() -> std.time.Timestamp needs { std.sys.Clock } { std.time.Timestamp { ns: std.time.wall_ns() } }

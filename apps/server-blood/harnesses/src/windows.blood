@@ -41,9 +41,8 @@ fn Scene.check_session(scene: Scene, fit: Fit, wish: Wish) needs { std.sys.Fs } 
     }
 }
 
-/// Opens it, and answers the id of the window.
-pub fn Scene.open(scene: Scene, wish: Wish) -> str
-    needs { Making, corvi_terminals.Terminals, Trust } fails { corvi_base.Refusal } {
+/// The profile that it runs with; a refusal when it cannot be opened as things are now.
+pub fn Scene.check(scene: Scene, wish: Wish) -> Fit needs { corvi_settings.Settings, std.sys.Fs, std.sys.Process } fails { corvi_base.Refusal } {
     let fit = if (try scene.fit_key(wish.profile)) is .Ok(it) { it } else { scene.must_fit(scene.key_for(wish.profile)?)? }
     if scene.workspace.scope.disabled_harnesses.contains(fit.harness) { if corvi_configuration.harness_named(fit.harness) is .Some(it) { fail corvi_base.wrong(corvi_configuration.harness_problem(it, scene.workspace.id)) } }
     if !wish.session.is_empty() { scene.check_session(fit, wish)? }
@@ -51,6 +50,13 @@ pub fn Scene.open(scene: Scene, wish: Wish) -> str
         let problem = extension_problem(fit.harness)
         if !problem.is_empty() { fail corvi_base.wrong("an agent on ${fit.harness} here would never tell Corvi whether it is working: $problem") }
     }
+    fit
+}
+
+/// Opens it, and answers the id of the window.
+pub fn Scene.open(scene: Scene, wish: Wish) -> str
+    needs { Making, corvi_terminals.Terminals, Trust } fails { corvi_base.Refusal } {
+    let fit = scene.check(wish)?
     let launch = scene.launch(fit)?
     let folder = match wish.folder {
         "" | "change" => scene.place.folder.clone()

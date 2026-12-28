@@ -70,6 +70,12 @@ fn answer_question(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
     }
 }
 
+/// Where the questions of a change's agents go, as its workflow says now.
+fn questions_mode(change: corvi_changes.Change) -> str needs { std.sys.Fs } {
+    if corvi_changes.read_file(change, "workflow.yaml").trim().is_empty() { return corvi_questions.NOWHERE }
+    if manners_of(change).asks_through_corvi { corvi_questions.HERE } else { corvi_questions.THERE }
+}
+
 /// The changes at work of a workspace, or of all with `*`, and what is asked in each.
 fn all_questions(asked: str) -> std.json.Value needs { corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } {
     let config = corvi_settings.Settings.now()

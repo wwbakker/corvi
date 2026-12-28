@@ -316,11 +316,25 @@ pub fn Flow.written(f: Flow) -> str {
     json_object(out)
 }
 
-/// A new template's text.
-pub fn Flow.template_text(f: Flow) -> str {
+priv fn lines_of(fields: Vec<(str, str)>) -> str {
     let out = ""
-    for (name, raw) in f.fields(true) { out.push("$name:${yaml_block(raw, 0)}\n") }
+    for (name, raw) in fields { out.push("$name:${yaml_block(raw, 0)}\n") }
     out
+}
+
+/// A new template's text.
+pub fn Flow.template_text(f: Flow) -> str { lines_of(f.fields(true)) }
+
+/// The text of a change's own workflow, with where it stands and what happened in it.
+pub fn Flow.file_text(f: Flow) -> str {
+    let out = f.fields(false)
+    out.push(("current", std.json.encode(f.current)))
+    out.push(("status", std.json.encode(f.status)))
+    if !f.active { out.push(("active", "false")) }
+    let history: Vec<str> = []
+    for one in f.history { history.push(std.json.encode(one)) }
+    out.push(("history", json_list(history)))
+    lines_of(out)
 }
 
 /// A template's text with this graph in it: what did not change stays as it was written, and so do the remarks around it.

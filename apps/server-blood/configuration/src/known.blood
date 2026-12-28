@@ -105,6 +105,22 @@ fn Known.weigh_workflows(mut known: Known) {
     }
 }
 
+/// Whether a reference can name this file, and it can be used as it is.
+pub fn Known.is_usable(known: Known, at: u64) -> bool { known.counts(at) && known.said[at].problems.is_empty() }
+
+/// A template with the content of everything it points to written out; none when it cannot be used.
+pub fn Known.template(known: Known, at: u64) -> Option<corvi_core.Flow> {
+    if known.files[at].kind != .Workflow || !known.is_usable(at) { return .None }
+    let (files, places) = flow_files(known)
+    for i in 0..files.len() {
+        if places[i] != at { continue }
+        let filled = corvi_core.flow_filled(files, i, corvi_core.flow_in(files[i].text, files[i].id).flow.clone(), [i])
+        let (whole, _) = filled.flow.expand(filled.insides, "")
+        return .Some(whole)
+    }
+    .None
+}
+
 /// Looks at what profiles are based on, and whether their harness can be used in the workspace; any when it is empty.
 fn Known.weigh_profiles(mut known: Known, workspace: str) needs { corvi_settings.Settings, std.sys.Fs } {
     for at in 0..known.files.len() {
@@ -141,6 +157,13 @@ pub fn read_all(folders: [Folder]) -> Known needs { std.sys.Fs } {
     for file in files { if file.source == .Shipped && file.kind == .Harness { shipped.push(file.id.clone()) } }
     let said = files.map { it => said_of(it, shipped) }
     Known { files, said, skills: skills_in(skills) }
+}
+
+/// Reads the configuration in some folders, and says what is wrong with the workflows in it and with no others.
+pub fn know_workflows(folders: [Folder]) -> Known needs { std.sys.Fs } {
+    let known = read_all(folders)
+    known.weigh_workflows()
+    known
 }
 
 /// Reads all configuration in some folders, and says what is wrong. The workspace says which harnesses are on.

@@ -35,7 +35,7 @@ pub struct Window {
     agent: bool
     working: bool
     /// An agent was started in it that said nothing yet.
-    silent: Option<bool> = .None
+    @std.Json(omit_empty) silent: Option<bool> = .None
     /// The pane of the project's one standing agent.
     @std.Json(omit_empty) standing: str = ""
     active: bool
@@ -65,12 +65,12 @@ pub struct TerminalScreen {
     /// How many rows there are above the screen.
     @std.Json(rename: "scrollbackRows") above: u64
     /// How it ended, when it did.
-    ended: Option<TerminalEnd> = .None
+    @std.Json(omit_empty) ended: Option<TerminalEnd> = .None
 }
 
 @derive(std.Json, Eq, Show)
 pub struct TerminalEnd {
     @std.Json(omit_empty) at: str = ""
-    @std.Json(rename: "exitCode") code: Option<u64> = .None
-    signal: Option<u64> = .None
+    @std.Json(rename: "exitCode", omit_empty) code: Option<u64> = .None
+    @std.Json(omit_empty) signal: Option<u64> = .None
 }

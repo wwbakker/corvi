@@ -8,19 +8,25 @@ pub fn yaml_json(text: str) -> Option<str> {
     // A text in lines ends with a line break, also when the last line of the YAML has lost its own.
     let Ok(doc) = try yaml.parse_with("$text\n", options) else { return .None }
     let .Some(root) = doc.root_id() else { return .Some("null") }
-    .Some(doc_json(doc, root, 0))
+    let left = MOST_VALUES
+    let json = doc_json(doc, root, 0, mut left)
+    if left == 0 { .None } else { .Some(json) }
 }
 
-priv fn doc_json(doc: yaml.Doc, id: yaml.NodeId, depth: u64) -> str {
-    if depth > 40 { return "null" }
+/// A few lines of YAML can name each other so often that they would be more than any memory has.
+priv const MOST_VALUES: u64 = 200_000
+
+priv fn doc_json(doc: yaml.Doc, id: yaml.NodeId, depth: u64, mut left: u64) -> str {
+    if depth > 40 || left == 0 { return "null" }
+    left -= 1
     match doc.kind(id) {
-        .Alias => if doc.resolve(id) is .Some(to) { doc_json(doc, to, depth + 1) } else { "null" }
+        .Alias => if doc.resolve(id) is .Some(to) { doc_json(doc, to, depth + 1, mut left) } else { "null" }
         .Map => {
             let out: Vec<(str, str)> = []
             let at = doc.first_child(id)
             while at is .Some(key) {
                 let .Some(value) = doc.next_child(id, key) else { break }
-                out.push((doc.as_str(key) ?? "", doc_json(doc, value, depth + 1)))
+                out.push((doc.as_str(key) ?? "", doc_json(doc, value, depth + 1, mut left)))
                 at = doc.next_child(id, value)
             }
             json_object(out)
@@ -29,12 +35,12 @@ priv fn doc_json(doc: yaml.Doc, id: yaml.NodeId, depth: u64) -> str {
             let out: Vec<str> = []
             let at = doc.first_child(id)
             while at is .Some(one) {
-                out.push(doc_json(doc, one, depth + 1))
+                out.push(doc_json(doc, one, depth + 1, mut left))
                 at = doc.next_child(id, one)
             }
             json_list(out)
         }
-        .Doc => if doc.first_child(id) is .Some(one) { doc_json(doc, one, depth + 1) } else { "null" }
+        .Doc => if doc.first_child(id) is .Some(one) { doc_json(doc, one, depth + 1, mut left) } else { "null" }
         .Scalar => {
             let text = doc.as_str(id) ?? ""
             if !(doc.scalar_style(id) is .Plain) { return std.json.encode(text) }
@@ -88,12 +94,15 @@ fn yaml_flow(json: str) -> str {
     if parts.is_empty() { "{}" } else { "{ ${std.text.join(parts, ", ")} }" }
 }
 
+/// Whether there is something in a text that lines of YAML cannot have as it is.
+priv fn has_control(text: str) -> bool { std.bytes.of_str(text).any({ b => b < 0x20 && b != '\n' && b != '\t' || b == 0x7f }) }
+
 /// What comes after `key:`, for a value of JSON: on the same line, or on lines under it.
 fn yaml_block(json: str, indent: u64) -> str {
     let room = " ".repeat(indent + 2)
     if json.starts_with("\"") {
         let text = json_text(json, []) ?? ""
-        if !text.contains("\n") || text.starts_with(" ") || text.starts_with("\n") || text.ends_with("\n\n") || text.contains("\r") { return " ${yaml_text(text, false)}" }
+        if !text.contains("\n") || text.starts_with(" ") || text.starts_with("\n") || text.ends_with("\n\n") || has_control(text) { return " ${yaml_text(text, false)}" }
         let body = text
         let mark = "|-"
         if body.ends_with("\n") {

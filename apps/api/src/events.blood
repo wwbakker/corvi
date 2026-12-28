@@ -84,7 +84,7 @@ pub struct Notice {
     /// Why a terminal wants someone: "done" or "input".
     @std.Json(omit_empty) reason: str = ""
     /// The terminal ended, so there is nothing to open.
-    closed: Option<bool> = .None
+    @std.Json(omit_empty) closed: Option<bool> = .None
     sound: bool
 }
 
