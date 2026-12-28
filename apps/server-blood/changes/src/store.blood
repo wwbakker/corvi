@@ -1,0 +1,315 @@
+/// The changes on disk: each has a folder of its own with its record, in a changes root or in the archive beside it.
+namespace corvi_changes
+
+pub shareable service Changes {
+    /// All that read, the newest first.
+    fn all() -> Vec<Change>;
+    /// One by its id. A record that does not read is a refusal.
+    fn find(id: str) -> Option<Change> fails { corvi_base.Refusal };
+    /// Writes a new change into the changes root of its workspace. An id that is taken is refused.
+    fn create(record: std.json.Value) -> Change fails { corvi_base.Refusal };
+    /// Writes what `change` makes of the record as it is at that moment. With `expected`, only when that is the
+    /// revision that was read before.
+    fn edit(id: str, expected: Option<u64>, change: |Change| -> Result<std.json.Value, corvi_base.Refusal>) -> Change fails { corvi_base.Refusal };
+    /// Ends a change, which goes to the archive, or takes it back from there.
+    fn move_to(id: str, phase: Phase, expected: u64) -> Change fails { corvi_base.Refusal };
+    /// Changes a file beside the record, such as the plan. `change` gets the text it has, `""` for no file.
+    fn edit_file(id: str, name: str, change: |str| -> Result<str, corvi_base.Refusal>) fails { corvi_base.Refusal };
+    /// Takes something for oneself, by name; false when somebody has it.
+    fn begin(name: str) -> bool;
+    fn done_with(name: str);
+    /// Whether this was not done for so long; who hears so does it now.
+    fn is_due(name: str, every_ms: u64) -> bool;
+}
+
+struct Held {
+    /// What is taken.
+    busy: Vec<str> = []
+    /// The records of which was said that they do not read.
+    said: Vec<str> = []
+    /// When something was last done that is done now and then.
+    done: Vec<(str, u64)> = []
+}
+
+/// What the threads of the server share.
+pub struct Books { writing: std.sync.Shared<std.sync.Mutex<u64>>, held: std.sync.Shared<std.sync.Mutex<Held>> }
+
+pub fn Books.new() -> Books { Books { writing: std.sync.Shared.new_mutex(0), held: std.sync.Shared.new_mutex(Held {}) } }
+
+pub fn Books.share(books: Books) -> Books { Books { writing: books.writing.share(), held: books.held.share() } }
+
+pub fn Books.release(move books: Books) {
+    let Books { writing, held } = move books
+    std.sync.Shared.release_mutex(move writing)
+    std.sync.Shared.release_mutex(move held)
+}
+
+/// The changes roots with their archives, each pair once.
+fn roots() -> Vec<(str, str)> needs { corvi_settings.Settings } {
+    let config = corvi_settings.Settings.now()
+    let all: Vec<(str, str)> = [(config.scope.changes_root.clone(), config.scope.archive_root.clone())]
+    for workspace in config.workspaces {
+        let pair = (workspace.scope.changes_root.clone(), workspace.scope.archive_root.clone())
+        if !all.contains(pair) { all.push(pair) }
+    }
+    all
+}
+
+/// Every folder that has changes: where they are at work first.
+fn folders() -> Vec<str> needs { corvi_settings.Settings } {
+    let pairs = roots()
+    let all: Vec<str> = []
+    for (root, _) in pairs { if !all.contains(root) { all.push(root.clone()) } }
+    for (_, archive) in pairs { if !all.contains(archive) { all.push(archive.clone()) } }
+    all
+}
+
+/// The folder of a workspace's new changes.
+pub fn new_folder(workspace: str) -> str needs { corvi_settings.Settings } { corvi_settings.Settings.now().workspace(workspace).scope.changes_root.clone() }
+
+/// The change in a folder; none when no record is there.
+fn read_at(folder: str) -> Option<Change> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let path = "$folder/change.json"
+    let text = match (try corvi_base.read_if_there(path)) {
+        .Ok(.Some(text)) => text
+        .Ok(.None) => return .None
+        .Err(error) => fail corvi_base.broken("could not read $path: ${corvi_base.io_failure(error)}")
+    }
+    let record = match (try std.json.Value.parse(text)) {
+        .Ok(it) => it
+        .Err(_) => fail corvi_base.broken("malformed change.json in $folder")
+    }
+    match (try read_change(record, folder)) {
+        .Ok(change) => .Some(change)
+        .Err(refusal) => fail corvi_base.broken("malformed change.json in $folder: ${refusal.message()}")
+    }
+}
+
+fn find_change(id: str) -> Option<Change> needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    if !corvi_base.is_path_segment(id) { return .None }
+    for folder in folders() { if read_at("$folder/$id")? is .Some(change) { return .Some(change) } }
+    .None
+}
+
+/// Takes something for oneself, after whoever has it.
+fn wait_for(name: str) needs { Changes, std.sys.Clock } { while !Changes.begin(name) { std.sys.Clock.sleep(std.time.millis(5)) } }
+
+/// What is taken by whoever works on the checkouts of a change. Two at once would fight over git's locks.
+fn checkouts_of(change: Change) -> str { "checkouts:${change.id}" }
+
+/// What is taken by completing, cancelling or reopening.
+fn begin_ending(change: Change) -> str needs { Changes } fails { corvi_base.Refusal } {
+    let name = "ending:${change.id}"
+    if !Changes.begin(name) { fail corvi_base.conflict("change ${change.id} already has an operation in progress") }
+    name
+}
+
+/// One that has to be there.
+pub fn must_find(id: str) -> Change needs { Changes } fails { corvi_base.Refusal } {
+    Changes.find(id)? ?? fail corvi_base.missing("no such change: $id")
+}
+
+fn check_format(change: Change) fails { corvi_base.Refusal } {
+    if change.format > FORMAT {
+        fail corvi_base.conflict("change ${change.id} was written by a newer version of Corvi (record format ${change.format}, this one writes $FORMAT); upgrade to edit it")
+    }
+}
+
+/// Writes a record as the next revision.
+fn write_record(folder: str, record: std.json.Value, revision: u64) -> Change needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let next = corvi_base.with_field(corvi_base.with_field(record, "revision", std.json.Value.from_u64(revision + 1)), "formatVersion", std.json.Value.from_u64(FORMAT))
+    let change = read_change(next, folder)?
+    let done: Result<(), std.sys.IoError> = try {
+        std.sys.Fs.make_dir_all(folder)?
+        corvi_base.write_with("$folder/change.json", corvi_base.pretty(next), 0o644)?
+    }
+    if done is .Err(error) { fail corvi_base.broken("the change could not be written: ${corvi_base.io_failure(error)}") }
+    change
+}
+
+/// The change as it is, when that is still what the caller knows of it.
+fn known(id: str, expected: Option<u64>) -> Change needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let change = find_change(id)? ?? {
+        if expected.is_some() { fail corvi_base.conflict("$id is no longer on disk: reload the change and try again") }
+        fail corvi_base.missing("no such change: $id")
+    }
+    check_format(change)?
+    if expected is .Some(revision) {
+        if revision != change.revision {
+            fail corvi_base.conflict("$id changed since it was read (expected revision $revision, found ${change.revision}): reload the change and try again")
+        }
+    }
+    change
+}
+
+/// Puts the folder of a change somewhere else.
+fn move_folder(change: Change, root: str) -> str needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let to = "$root/${last_part(change.folder)}"
+    if to == change.folder { return to }
+    let done: Result<(), std.sys.IoError> = try {
+        std.sys.Fs.make_dir_all(root)?
+        std.sys.Fs.rename(change.folder, to)?
+    }
+    if done is .Err(error) {
+        let is_there = (try std.sys.Fs.stat(to)) is .Ok(_)
+        let why = if is_there { "a directory is still there (see Left behind); move it away first" } else { corvi_base.io_failure(error) }
+        fail corvi_base.broken("could not move ${change.id} to $to: $why")
+    }
+    to
+}
+
+pub layer OnDisk(books: Books): Changes needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    fn all() -> Vec<Change> {
+        let found: Vec<Change> = []
+        let names: std.Set<str> = std.Set.new()
+        for folder in folders() {
+            for name in corvi_base.names_in(folder) ?? [] {
+                // The first that is found with a name is the one that `find` gives.
+                if names.contains(name) { continue }
+                match (try read_at("$folder/$name")) {
+                    .Ok(.Some(change)) => {
+                        names.insert(name.clone())
+                        if !found.any({ it => it.id == change.id }) { found.push(change) }
+                    }
+                    .Ok(.None) => {}
+                    .Err(refusal) => {
+                        names.insert(name.clone())
+                        let said = "change $name: left out of the list: ${refusal.message()}"
+                        let is_new = books.held.with_mutex { mut held =>
+                            if held.said.contains(said) { return false }
+                            held.said.push(said.clone())
+                            true
+                        }
+                        if is_new { corvi_base.complain(said) }
+                    }
+                }
+            }
+        }
+        found.sort_by_key({ it => it.created_at.clone() })
+        found.reverse()
+        found
+    }
+
+    fn find(id: str) -> Option<Change> fails { corvi_base.Refusal } { find_change(id)? }
+
+    fn create(record: std.json.Value) -> Change fails { corvi_base.Refusal } {
+        let id = corvi_base.text_field(record, "id") ?? ""
+        if !corvi_base.is_path_segment(id) || id.starts_with(".") { fail corvi_base.wrong("invalid change id: $id") }
+        let folder = "${new_folder(corvi_base.text_field(record, "workspace") ?? "")}/$id"
+        books.writing.with_mutex { mut count =>
+            count += 1
+            if find_change(id)?.is_some() { fail corvi_base.conflict("change already exists: $id") }
+            write_record(folder, record, 0)?
+        }
+    }
+
+    fn edit(id: str, expected: Option<u64>, change: |Change| -> Result<std.json.Value, corvi_base.Refusal>) -> Change fails { corvi_base.Refusal } {
+        books.writing.with_mutex { mut count =>
+            count += 1
+            let before = known(id, expected)?
+            write_record(before.folder, change(before)?, before.revision)?
+        }
+    }
+
+    fn move_to(id: str, phase: Phase, expected: u64) -> Change fails { corvi_base.Refusal } {
+        books.writing.with_mutex { mut count =>
+            count += 1
+            let before = known(id, .Some(expected))?
+            let record = with_text(before.record, "state", phase.name())
+            let to = before.folder.clone()
+            if phase.is_finished() {
+                record = with_text(record, "completedAt", corvi_base.now_text())
+                if phase == .Cancelled { record = with_text(record, "cancelledFrom", before.phase.name()) }
+                // Written before it moves: a change that stands in the archive is finished.
+                let ended = write_record(before.folder, record, before.revision)?
+                for (root, archive) in roots() { if ended.folder == "$root/$id" { to = move_folder(ended, archive)? } }
+                ended.folder = to
+                return ended
+            }
+            for (root, archive) in roots() { if before.folder == "$archive/$id" { to = move_folder(before, root)? } }
+            write_record(to, corvi_base.without_field(corvi_base.without_field(record, "completedAt"), "cancelledFrom"), before.revision)?
+        }
+    }
+
+    fn edit_file(id: str, name: str, change: |str| -> Result<str, corvi_base.Refusal>) fails { corvi_base.Refusal } {
+        books.writing.with_mutex { mut count =>
+            count += 1
+            let path = "${known(id, .None)?.folder}/$name"
+            let next = change(match (try corvi_base.read_if_there(path)) {
+                .Ok(text) => text ?? ""
+                .Err(error) => fail corvi_base.broken("could not read $path: ${corvi_base.io_failure(error)}")
+            })?
+            let written: Result<(), std.sys.IoError> = try {
+                if name.contains("/") { std.sys.Fs.make_dir_all(std.path.parent(path) ?? "")? }
+                corvi_base.write_with(path, next, 0o644)?
+            }
+            if written is .Err(error) { fail corvi_base.broken("could not write $path: ${corvi_base.io_failure(error)}") }
+        }
+    }
+
+    fn begin(name: str) -> bool {
+        books.held.with_mutex { mut held =>
+            if held.busy.contains(name) { return false }
+            held.busy.push(name.clone())
+            true
+        }
+    }
+
+    fn is_due(name: str, every_ms: u64) -> bool {
+        let now = corvi_web.now_ms()
+        books.held.with_mutex { mut held =>
+            for (known, at) in held.done { if known == name && now < at + every_ms { return false } }
+            held.done.retain({ it => it.0 != name })
+            held.done.push((name.clone(), now))
+            true
+        }
+    }
+
+    fn done_with(name: str) { books.held.with_mutex { mut held => held.busy.retain({ it => it != name }) } }
+}
+
+/// The text of a file beside the record; `""` when it is not there.
+pub fn read_file(change: Change, name: str) -> str needs { std.sys.Fs } { (corvi_base.read_if_there("${change.folder}/$name") ?? .None) ?? "" }
+
+/// What tells one version of a text from the next.
+pub fn revision_of(text: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(text))) }
+
+pub const PLAN: str = "PLAN.md"
+
+/// Saves the plan. With `base`, only when that is the version that was read.
+pub fn save_plan(change: Change, text: str, base: Option<str>) needs { Changes } fails { corvi_base.Refusal } {
+    if !change.completed_at.is_empty() { fail corvi_base.wrong("this change is finished: its plan is read-only") }
+    Changes.edit_file(change.id, PLAN, { before =>
+        if base is .Some(revision) { if revision != revision_of(before) { return .Err(corvi_base.conflict("the plan changed on disk: reload it before saving")) } }
+        .Ok(text.clone())
+    })?
+}
+
+const NOTES: str = "extensions/notes/notes.md"
+
+/// What the user wrote down beside the plan.
+pub fn notes_of(change: Change) -> str needs { std.sys.Fs } { read_file(change, NOTES) }
+
+pub fn save_notes(change: Change, text: str) needs { Changes } fails { corvi_base.Refusal } { Changes.edit_file(change.id, NOTES, { _ => .Ok(text.clone()) })? }
+
+/// Something that is another text whenever a change came, went or was edited, by whatever program.
+pub fn state_of_all() -> str needs { corvi_settings.Settings, std.sys.Fs } {
+    let text = ""
+    for (root, archive) in roots() {
+        for name in corvi_base.names_in(root) ?? [] {
+            for file in ["change.json", PLAN, "workflow.yaml"] { text.push("$name $file ${corvi_base.signature_of("$root/$name/$file")}\n") }
+        }
+        // Those are finished, and seldom change where they are.
+        for name in corvi_base.names_in(archive) ?? [] { text.push("$name\n") }
+    }
+    text
+}
+
+/// Sets what an extension keeps in the record; nothing takes it out.
+pub fn set_extension(id: str, name: str, data: std.json.Value) -> Change needs { Changes } fails { corvi_base.Refusal } {
+    Changes.edit(id, .None, { change =>
+        let all = corvi_base.field(change.record, "extensions") ?? corvi_base.object_of([])
+        let next = if data.is_null() { corvi_base.without_field(all, name) } else { corvi_base.with_field(all, name, data) }
+        .Ok(corvi_base.with_field(change.record, "extensions", next))
+    })?
+}

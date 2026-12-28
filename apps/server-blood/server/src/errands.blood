@@ -1,0 +1,44 @@
+/// What is done while nobody waits for it, on threads of its own.
+namespace corvi_server
+
+/// As many at once.
+const RUNNERS: u64 = 3
+
+pub enum Errand { Fetch { change: str, path: str } }
+
+/// What is still to be done.
+pub struct Basket { all: std.sync.Shared<std.sync.Channel<Errand>> }
+
+fn Basket.new() -> Basket { Basket { all: std.sync.Shared.new(std.sync.Channel.unbounded<Errand>()) } }
+
+fn Basket.share(basket: Basket) -> Basket { Basket { all: basket.all.share() } }
+
+fn Basket.release(move basket: Basket) {
+    let Basket { all } = move basket
+    std.sync.Shared.release_with(move all) { move all => std.sync.Channel.release(move all) }
+}
+
+fn Basket.add(basket: Basket, errand: Errand) { basket.all.with { all => { let _ = all.send(errand.clone()) } } }
+
+/// Waits for the next; none when the server stops.
+fn Basket.next(basket: Basket) -> Option<Errand> {
+    basket.all.with { all => if (try all.recv()) is .Ok(errand) { .Some(errand) } else { .None } }
+}
+
+fn Basket.close(basket: Basket) { basket.all.with { all => all.close() } }
+
+layer Sent(basket: Basket): corvi_changes.Errands {
+    fn fetch(change: str, path: str) { basket.add(.Fetch { change: change.clone(), path: path.clone() }) }
+}
+
+/// Does one after the other until there will be no more.
+fn run_errands(move shop: Shop) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    provide {
+        corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner), corvi_changes.OnDisk(shop.books)
+    } {
+        while shop.basket.next() is .Some(errand) {
+            match errand { .Fetch { change, path } => corvi_changes.fetch_for_card(change, path) }
+        }
+    }
+    Shop.release(move shop)
+}

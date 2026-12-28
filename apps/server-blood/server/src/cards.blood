@@ -1,0 +1,43 @@
+/// The cards of a change's dashboard, each of the extension it is named after.
+namespace corvi_server
+
+const CARDS: u32 = 130
+const CARD: u32 = 131
+const CARD_ITEMS: u32 = 132
+const CARD_ACTION: u32 = 133
+
+const CARD_PATHS: [(str, str, u32); 4] = [
+    ("GET", "/api/changes/:id/cards", CARDS), ("GET", "/api/changes/:id/cards/:card", CARD), ("GET", "/api/changes/:id/cards/:card/items", CARD_ITEMS)
+    ("POST", "/api/changes/:id/cards/:card/actions/:action", CARD_ACTION)
+]
+
+fn cards() -> Vec<corvi_api.CardInfo> { [corvi_api.CardInfo { name: "git", title: "Local changes", per_repo: true, editable: true }] }
+
+fn answer_card(id: u32, change: corvi_changes.Change, found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Errands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    if id == CARDS {
+        let scope = corvi_settings.Settings.now().workspace(change.workspace).scope
+        return corvi_web.Answer.json(200, std.json.encode(cards().filter({ it => scope.has_extension(it.name) })))
+    }
+    let name = found.place("card") ?? ""
+    let card = cards().filter({ it => it.name == name })
+    if card.is_empty() { fail corvi_base.missing("unknown extension") }
+    let path = ""
+    if id == CARD_ITEMS { path = asked(ask, "path")? }
+    if id == CARD_ACTION {
+        if change.is_finished() { fail corvi_base.conflict("${change.id} is finished") }
+        let body = corvi_base.object_body(ask)?
+        if corvi_base.field(body, "arg").is_some() { path = needed(body, "arg")? }
+        let _ = corvi_changes.run_card(change, found.place("action") ?? "", path)?
+    }
+    if card[0].per_repo && path.is_empty() {
+        let refused = corvi_api.Card { integration: name, title: card[0].title.clone(), state: "error", summary: "${card[0].title} reports per repository" }
+        return corvi_web.Answer.json(200, std.json.encode(refused))
+    }
+    corvi_changes.freshen(change, path)
+    let items: Vec<corvi_api.CardItem> = match (try corvi_changes.card_item(change, path)) {
+        .Ok(item) => [item]
+        .Err(refusal) => [corvi_api.CardItem { label: corvi_changes.last_part(path), detail: refusal.message(), state: "error" }]
+    }
+    corvi_web.Answer.json(200, std.json.encode(corvi_api.CardItems { items: if change.is_finished() { corvi_api.read_only(items) } else { items } }))
+}

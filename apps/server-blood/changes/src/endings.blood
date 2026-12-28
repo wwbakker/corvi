@@ -1,0 +1,311 @@
+/// How a change ends, by completing or cancelling it, and how a cancelled one begins again.
+namespace corvi_changes
+
+/// Something that stands in the way of an ending.
+@derive(Eq, Show)
+pub struct Reason {
+    /// The repository it is about; empty for the change as a whole.
+    repository: str = ""
+    text: str
+    /// No insisting helps.
+    is_hard: bool = false
+    /// What exactly was seen. Who insisted did so for this, and not for what came up later.
+    facts: str
+}
+
+/// For a person, who has to know which repository it is.
+fn Reason.told(reason: Reason) -> str { if reason.repository.is_empty() { reason.text.clone() } else { "${reason.repository}: ${reason.text}" } }
+
+struct Merge { checkout: Checkout, number: u64 }
+
+pub struct Assessment { reasons: Vec<Reason> = [], merges: Vec<Merge> = [] }
+
+fn has_hard(reasons: [Reason]) -> bool {
+    for one in reasons { if one.is_hard { return true } }
+    false
+}
+
+/// In one sentence what cannot be waived.
+fn told(reasons: [Reason], is_hard_only: bool) -> str {
+    let texts: Vec<str> = []
+    for one in reasons { if one.is_hard || !is_hard_only { texts.push(one.told()) } }
+    std.text.join(texts, "; ")
+}
+
+/// What would be lost with a checkout. None when it is gone already.
+fn losses(change: Change, checkout: Checkout, is_captured: bool) -> Option<Vec<Reason>> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    if present(change, checkout).is_none() { return .None }
+    let place = change.place_of(checkout)
+    let all: Vec<Reason> = []
+    for danger in corvi_git.dangers(place, corvi_git.branch(place), is_captured)? {
+        all.push(Reason { repository: checkout.name(), text: danger.text.clone(), is_hard: danger.loss == .Uncommitted, facts: danger.facts.clone() })
+    }
+    .Some(all)
+}
+
+fn assess(change: Change, is_fresh: bool) -> Assessment needs { Trackers, corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let found = Assessment {}
+    if change.is_finished() {
+        found.reasons.push(Reason { text: "already ${std.text.ascii_lower_str(change.phase.name())}", is_hard: true, facts: "finished" })
+        return found
+    }
+    let is_told = false
+    for checkout in change.checkouts {
+        match Trackers.readiness(change, checkout, is_fresh)? {
+            .Merged => {}
+            .Ready { number } => found.merges.push(Merge { checkout: checkout.clone(), number })
+            // What is wrong with the token is so for every repository, and said once.
+            .NotYet { reason, is_hard } => {
+                if !is_hard { found.reasons.push(Reason { repository: checkout.name(), text: reason, facts: "review:$reason" }) } else if !is_told {
+                    is_told = true
+                    found.reasons.push(Reason { text: reason, is_hard, facts: "review" })
+                }
+            }
+        }
+        if !checkout.is_new { continue }
+        for one in losses(change, checkout, false)? ?? [] { found.reasons.push(one.clone()) }
+    }
+    found
+}
+
+fn tagged_reasons(reasons: [Reason]) -> std.json.Value {
+    let all: Vec<std.json.Value> = []
+    for one in reasons { all.push(corvi_base.object_of([("text", corvi_base.text_value(one.told())), ("kind", corvi_base.text_value(if one.is_hard { "hard" } else { "forceable" }))])) }
+    corvi_base.list_of(all)
+}
+
+fn merges_value(merges: [Merge]) -> std.json.Value {
+    let all: Vec<std.json.Value> = []
+    for one in merges { all.push(corvi_base.object_of([("repo", corvi_base.text_value(one.checkout.path)), ("number", std.json.Value.from_u64(one.number))])) }
+    corvi_base.list_of(all)
+}
+
+/// Whether a change can be completed, as its button shows it.
+pub fn completion_view(change: Change) -> std.json.Value needs { Trackers, corvi_base.Commands, std.sys.Fs } {
+    let found = match (try assess(change, false)) {
+        .Ok(it) => it
+        .Err(refusal) => Assessment { reasons: [Reason { text: refusal.message(), is_hard: true, facts: "" }] }
+    }
+    let texts: Vec<str> = found.reasons.map { it => it.told() }
+    corvi_base.object_of([
+        ("ready", corvi_base.flag_value(found.reasons.is_empty())), ("reasons", corvi_base.texts_value(texts)), ("tagged", tagged_reasons(found.reasons)), ("toMerge", merges_value(found.merges))
+    ])
+}
+
+/// Whether everything that is seen now was seen when the user insisted.
+fn was_accepted(now: [Reason], accepted: [Reason]) -> bool {
+    for one in now {
+        let is_known = false
+        for other in accepted { if other.repository == one.repository && other.facts == one.facts { is_known = true } }
+        if one.is_hard || !is_known { return false }
+    }
+    true
+}
+
+/// Does a step and writes how it went.
+fn run_step<T>(id: str, label: str, work: || -> Result<T, corvi_base.Refusal>) -> T needs { Journal } fails { corvi_base.Refusal } {
+    note(id, label, .Running, "")?
+    match work() {
+        .Ok(done) => {
+            note(id, label, .Done, "")?
+            done
+        }
+        .Err(refusal) => {
+            note(id, label, .Failed, refusal.message())?
+            fail refusal
+        }
+    }
+}
+
+pub enum Ended {
+    Done { change: Change, notes: Vec<str>, loose: Vec<str> }
+    /// Nothing was done yet: the client has to insist first, with this as why.
+    Asks { answer: std.json.Value }
+}
+
+/// Merges what is to be merged, takes the checkouts away and puts the change into the archive. When it stops half way it
+/// says where, and doing it again goes on from there.
+pub fn complete(seen: Change, can_force: bool) -> Ended
+    needs {
+        Changes, Sessions, Trackers, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs
+    } fails { corvi_base.Refusal } {
+    let ending = begin_ending(seen)?
+    defer Changes.done_with(ending)
+    // As it is now, and not as it was when the request came.
+    let change = must_find(seen.id)?
+    check_format(change)?
+    let found = assess(change, true)?
+    if !found.reasons.is_empty() && !can_force { return .Asks { answer: corvi_base.object_of([("reasons", tagged_reasons(found.reasons)), ("toMerge", merges_value(found.merges))]) } }
+    if has_hard(found.reasons) { fail corvi_base.wrong("cannot complete: ${told(found.reasons, false)}") }
+    let notes: Vec<str> = []
+    let overridden: Vec<str> = found.reasons.map { it => it.told() }
+    if !overridden.is_empty() { notes.push("completed with overrides: ${std.text.join(overridden, "; ")}") }
+    let progress: Vec<(str, std.json.Value)> = [("startedAt", corvi_base.text_value(corvi_base.now_text()))]
+    if can_force { progress.push(("forced", corvi_base.flag_value(true))) }
+    if !overridden.is_empty() { progress.push(("overridden", corvi_base.texts_value(overridden))) }
+    progress.push(("steps", corvi_base.list_of([])))
+    edit_completion(change.id, { _ => corvi_base.object_of(progress) })?
+    let lock = checkouts_of(change)
+    wait_for(lock)
+    defer Changes.done_with(lock)
+    let done = provide { Completing(change.id) } { try finish_work(change, found, mut notes) }
+    let now = corvi_base.now_text()
+    edit_completion(change.id, { before =>
+        let after = with_text(before, "finishedAt", now)
+        if done is .Err(refusal) { with_text(after, "error", refusal.message()) } else { after }
+    })?
+    let completed = done?
+    Sessions.forget(completed)
+    tell(completed, "change.completed", "${completed.name()} was completed")
+    .Done { change: completed, notes, loose: [] }
+}
+
+fn finish_work(change: Change, found: Assessment, mut notes: Vec<str>) -> Change
+    needs { Changes, Journal, Sessions, Trackers, corvi_base.Commands, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    for one in Sessions.let_go(change.folder)? { notes.push(one.clone()) }
+    let steps = Trackers.steps(change)
+    note("check", "check every repository is ready", .Done, "")?
+    for one in found.merges { note("merge:${one.checkout.path}", "merge ${one.checkout.name()} #${one.number}", .Waiting, "")? }
+    for (id, label) in steps { note(id, label, .Waiting, "")? }
+    for (id, label) in [("worktrees", "remove the worktrees"), ("terminal", "close the terminal"), ("transcripts", TRANSCRIPTS), ("archive", ARCHIVE)] { note(id, label, .Waiting, "")? }
+    for one in found.merges {
+        let said = run_step("merge:${one.checkout.path}", "merge ${one.checkout.name()} #${one.number}", { => try Trackers.merge(change, one.checkout, one.number) })?
+        if !said.is_empty() { notes.push(said) }
+    }
+    for (id, label) in steps {
+        let said = run_step(id, label, { => try Trackers.run_step(change, id) })?
+        if !said.is_empty() { notes.push(said) }
+    }
+    run_step("worktrees", "remove the worktrees", { => try remove_all(change, found.reasons) })?
+    run_step("terminal", "close the terminal", { => try Sessions.stop(change) })?
+    keep_transcripts(change)?
+    run_step("archive", ARCHIVE, { => try Changes.move_to(change.id, .Completed, change.revision) })?
+}
+
+const TRANSCRIPTS: str = "keep the agent transcripts"
+const ARCHIVE: str = "archive the change"
+
+fn remove_all(change: Change, accepted: [Reason]) needs { Sessions, corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    for checkout in change.checkouts {
+        if !checkout.is_new { continue }
+        let now = losses(change, checkout, false)? ?? continue
+        if !was_accepted(now, accepted) { fail corvi_base.conflict("the checkout changed since the assessment: ${told(now, false)}") }
+        let _ = remove(change, checkout)?
+        let _ = drop_branch(change, checkout)?
+    }
+}
+
+/// What the agents said stays with the change. Without it the change ends as well.
+fn keep_transcripts(change: Change) needs { Journal, Sessions } fails { corvi_base.Refusal } {
+    note("transcripts", TRANSCRIPTS, .Running, "")?
+    match (try Sessions.keep_transcripts(change)) {
+        .Ok(detail) => note("transcripts", TRANSCRIPTS, .Done, detail)?
+        .Err(refusal) => note("transcripts", TRANSCRIPTS, .Failed, refusal.message())?
+    }
+}
+
+/// Puts aside what is not committed, takes the checkouts away and puts the change into the archive.
+pub fn cancel(seen: Change, can_force: bool) -> Ended
+    needs {
+        Changes, Sessions, Trackers, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs
+    } fails { corvi_base.Refusal } {
+    let ending = begin_ending(seen)?
+    defer Changes.done_with(ending)
+    let change = must_find(seen.id)?
+    check_format(change)?
+    if change.is_finished() { fail corvi_base.wrong("already ${std.text.ascii_lower_str(change.phase.name())}") }
+    let lock = checkouts_of(change)
+    wait_for(lock)
+    defer Changes.done_with(lock)
+    let reasons: Vec<Reason> = []
+    for checkout in change.checkouts { if checkout.is_new { for one in losses(change, checkout, true)? ?? [] { reasons.push(one.clone()) } } }
+    if has_hard(reasons) { fail corvi_base.wrong(told(reasons, true)) }
+    if !reasons.is_empty() && !can_force {
+        let questions: Vec<Question> = reasons.map { it => Question { repository: it.repository.clone(), text: it.text.clone() } }
+        return .Asks { answer: questions_value(questions) }
+    }
+    let notes = Sessions.let_go(change.folder)?
+    let loose: Vec<str> = []
+    let cancelled = provide { Operations(change.id) } { cancel_work(change, reasons, mut notes, mut loose)? }
+    Sessions.forget(cancelled)
+    tell(cancelled, "change.cancelled", "${cancelled.name()} was cancelled")
+    .Done { change: cancelled, notes, loose }
+}
+
+fn cancel_work(change: Change, accepted: [Reason], mut notes: Vec<str>, mut loose: Vec<str>) -> Change
+    needs { Changes, Journal, Sessions, Trackers, corvi_base.Commands, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    note("loose", "collect the loose ends", .Running, "")?
+    match (try Trackers.loose_ends(change)) {
+        .Ok(found) => { for one in found { loose.push(one.clone()) } }
+        .Err(_) => loose.push("could not read the open pull requests and issues")
+    }
+    note("loose", "collect the loose ends", .Done, "")?
+    for checkout in change.checkouts {
+        if !checkout.is_new {
+            unlink(change, checkout)
+            continue
+        }
+        let name = checkout.name()
+        if present(change, checkout).is_none() {
+            unlink(change, checkout)
+            note("worktrees:$name", "remove $name", .Done, "nothing to remove")?
+            continue
+        }
+        let shelved = run_step("shelve:$name", "shelve $name", { => try shelve_to_cancel(change, name) })?
+        if shelved { loose.push("the uncommitted work in $name is shelved; reopening the change applies it") }
+        let is_kept = run_step("worktrees:$name", "remove $name", { => try remove_cancelled(change, checkout, accepted, mut notes) })?
+        if is_kept { loose.push("the branch ${change.branch} is kept in $name") }
+    }
+    run_step("terminal", "close the terminal", { => try Sessions.stop(change) })?
+    keep_transcripts(change)?
+    run_step("archive", ARCHIVE, { => try Changes.move_to(change.id, .Cancelled, change.revision) })?
+}
+
+/// Whether there was anything to put aside.
+fn shelve_to_cancel(change: Change, name: str) -> bool needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    match shelve_now(change, name, "", "cancel", true)? {
+        .Shelved { .. } => true
+        .Clean => false
+        .Conflicted { files } => fail corvi_base.wrong("$name: conflicts in ${std.text.join(files, ", ")}: resolve them before cancelling")
+        .Changed { reason } => fail corvi_base.wrong("$name: $reason: try again")
+        .TooLarge { .. } => fail corvi_base.wrong("$name: the uncommitted work could not be shelved")
+    }
+}
+
+/// Whether the change's branch stayed.
+fn remove_cancelled(change: Change, checkout: Checkout, accepted: [Reason], mut notes: Vec<str>) -> bool needs { Sessions, corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let now = losses(change, checkout, false)? ?? []
+    if !was_accepted(now, accepted) { fail corvi_base.conflict("the checkout changed meanwhile: ${told(now, false)}") }
+    for one in remove(change, checkout)? { notes.push(one.clone()) }
+    drop_branch(change, checkout)?
+}
+
+pub struct Reopened { change: Change, provision: Provision, restored: std.json.Value }
+
+/// Takes a cancelled change back to the phase it was in, with its checkouts and what was put aside of them.
+pub fn reopen(seen: Change) -> Reopened
+    needs {
+        Changes, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+    } fails { corvi_base.Refusal } {
+    let ending = begin_ending(seen)?
+    defer Changes.done_with(ending)
+    let change = must_find(seen.id)?
+    if change.phase != .Cancelled {
+        fail corvi_base.conflict(if change.phase == .Completed { "change ${change.id} is completed: only a cancelled change can be reopened" } else {
+            "change ${change.id} is not cancelled (${change.phase.name()}): there is nothing to reopen"
+        })
+    }
+    let before = phase_named(change.cancelled_from) ?? Phase.Implementation
+    let phase = if before.is_finished() { Phase.Implementation } else { before }
+    let lock = checkouts_of(change)
+    wait_for(lock)
+    defer Changes.done_with(lock)
+    let reopened = Changes.move_to(change.id, phase, change.revision)?
+    tell(reopened, "change.reopened", "${reopened.name()} was reopened")
+    let provision = provide { Operations(change.id) } {
+        note("reopen", "reopen as ${phase.name()}", .Done, "")?
+        provision_now(reopened, .None)?
+    }
+    let restored = restore(reopened)?
+    Reopened { change: reopened, provision, restored }
+}

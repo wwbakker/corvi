@@ -43,6 +43,9 @@ pub fn read_if_there(path: str) -> Option<str> needs { std.sys.Fs } fails { std.
     }
 }
 
+/// What is at a path, also when that is a link to it.
+pub fn stat_of(path: str) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))? }
+
 /// The names in a folder, sorted; none when there is no such folder.
 pub fn names_in(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     match (try std.sys.Fs.list(folder)) {

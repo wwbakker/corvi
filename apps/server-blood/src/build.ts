@@ -20,12 +20,12 @@ const WORKSPACE = fileURLToPath(new URL("../..", import.meta.url));
 const CORE = fileURLToPath(new URL("../../desktop-blood/core", import.meta.url));
 const OWN = [
   "api",
-  ...["base", "event-log", "git", "migrations", "server", "settings", "speech", "tls", "trials", "web"].map(
+  ...["base", "changes", "event-log", "git", "migrations", "server", "settings", "speech", "tls", "trials", "web"].map(
     (name) => `server-blood/${name}`,
   ),
 ];
 /** Those with tests that need nothing but Blood. */
-const TESTED = ["base", "event-log", "git", "migrations", "settings", "trials", "web"].map(
+const TESTED = ["base", "changes", "event-log", "git", "migrations", "settings", "trials", "web"].map(
   (name) => `server-blood/${name}`,
 );
 

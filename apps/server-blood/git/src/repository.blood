@@ -49,7 +49,7 @@ pub fn Repository.is_worktree(repository: Repository) -> bool { repository.git_f
 
 /// The repository that a folder is in.
 pub fn repository_at(folder: str) -> Option<Repository> needs { corvi_base.Commands, std.sys.Fs } {
-    let there = std.sys.Fs.stat(folder) ?? return .None
+    let there = corvi_base.stat_of(folder) ?? return .None
     if there.kind != .Dir { return .None }
     let said = run(folder, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"])
     let all = lines_of(said.out)

@@ -1,0 +1,257 @@
+/// A change, as its `change.json` says it.
+namespace corvi_changes
+
+/// The version of the record that this Corvi writes. A newer one is read, and never written.
+pub const FORMAT: u64 = 3
+
+@derive(Copy, Eq, Show)
+pub enum Phase { Ideation, Implementation, Verification, Blocked, Completed, Cancelled }
+
+const PHASES: [(str, Phase); 6] = [
+    ("Ideation", .Ideation), ("Implementation", .Implementation), ("Verification", .Verification), ("Blocked", .Blocked), ("Completed", .Completed)
+    ("Cancelled", .Cancelled)
+]
+
+pub fn phase_named(name: str) -> Option<Phase> {
+    for (known, phase) in PHASES { if known == name { return .Some(phase) } }
+    .None
+}
+
+pub fn Phase.name(phase: Phase) -> str {
+    for (name, known) in PHASES { if known == phase { return name.clone() } }
+    ""
+}
+
+pub fn Phase.is_finished(phase: Phase) -> bool { phase == .Completed || phase == .Cancelled }
+
+/// Which branch a checkout is on.
+@derive(Eq, Show)
+pub enum Branch {
+    /// The change's own, which Corvi makes.
+    Own
+    /// The one the repository has checked out, whatever it is.
+    Current
+    Existing { name: str }
+}
+
+/// One repository of a change.
+@derive(Eq, Show)
+pub struct Checkout {
+    path: str
+    /// A checkout of its own in the change's folder; otherwise the repository's own is used.
+    is_new: bool
+    /// That checkout is a clone, not a worktree.
+    is_clone: bool = false
+    branch: Branch = .Own
+    /// Where the branch starts, and where it is to land; empty for the usual.
+    base: str = ""
+    target: str = ""
+    /// As it was written, with what this Corvi does not know.
+    record: std.json.Value = .Null
+}
+
+/// The name of its folder in the change, by which it is called everywhere.
+pub fn Checkout.name(checkout: Checkout) -> str { last_part(checkout.path) }
+
+/// Where its work lands, when that is chosen.
+pub fn Checkout.landing(checkout: Checkout) -> str { if checkout.target.is_empty() { checkout.base.clone() } else { checkout.target.clone() } }
+
+/// Whether two say the same thing.
+fn Checkout.is_same(one: Checkout, other: Checkout) -> bool {
+    one.path == other.path && one.is_new == other.is_new && one.is_clone == other.is_clone && one.branch == other.branch && one.base == other.base && one.target == other.target
+}
+
+pub fn last_part(path: str) -> str {
+    let end = path.len()
+    while end > 0 && path.byte(end - 1) == '/' { end -= 1 }
+    let start = end
+    while start > 0 && path.byte(start - 1) != '/' { start -= 1 }
+    path[start..end].clone()
+}
+
+@derive(Eq, Show)
+pub struct Change {
+    id: str
+    /// The branch that Corvi makes for it.
+    branch: str
+    phase: Phase
+    created_at: str
+    /// Empty where nothing is said.
+    title: str = ""
+    /// The user chose the title, so no tracker replaces it.
+    is_title_edited: bool = false
+    workspace: str = ""
+    project: str = ""
+    started_at: str = ""
+    completed_at: str = ""
+    cancelled_from: str = ""
+    checkouts: Vec<Checkout> = []
+    revision: u64 = 0
+    format: u64 = 1
+    /// The whole record, with what this Corvi does not know.
+    record: std.json.Value = .Null
+    /// Where it is on disk.
+    folder: str = ""
+}
+
+pub fn Change.is_finished(change: Change) -> bool { !change.completed_at.is_empty() || change.phase.is_finished() }
+
+/// What people see of it.
+pub fn Change.name(change: Change) -> str { if change.title.is_empty() { change.id.clone() } else { change.title.clone() } }
+
+pub fn Change.checkout(change: Change, path: str) -> Option<Checkout> {
+    for one in change.checkouts { if one.path == path { return .Some(one.clone()) } }
+    .None
+}
+
+pub fn Change.checkout_named(change: Change, name: str) -> Option<Checkout> {
+    for one in change.checkouts { if one.name() == name { return .Some(one.clone()) } }
+    .None
+}
+
+/// Where a checkout of the change is.
+pub fn Change.place_of(change: Change, checkout: Checkout) -> str { if checkout.is_new { "${change.folder}/${checkout.name()}" } else { checkout.path.clone() } }
+
+/// What an extension keeps in the record.
+pub fn Change.extension(change: Change, name: str) -> std.json.Value {
+    corvi_base.field(corvi_base.field(change.record, "extensions") ?? .Null, name) ?? .Null
+}
+
+/// The text under `key`, `""` when it is not there. Anything else there is wrong.
+fn text_at(value: std.json.Value, key: str) -> str fails { corvi_base.Refusal } {
+    match corvi_base.field(value, key) {
+        .None => ""
+        .Some(.Str { value }) => value
+        .Some(_) => fail corvi_base.wrong("\"$key\" has to be text")
+    }
+}
+
+fn needed_text(value: std.json.Value, key: str) -> str fails { corvi_base.Refusal } {
+    if corvi_base.field(value, key).is_none() { fail corvi_base.wrong("\"$key\" is missing") }
+    text_at(value, key)?
+}
+
+fn number_at(value: std.json.Value, key: str, otherwise: u64) -> u64 fails { corvi_base.Refusal } {
+    let found = corvi_base.field(value, key) ?? return otherwise
+    found.as_u64() ?? fail corvi_base.wrong("\"$key\" has to be a number")
+}
+
+/// A checkout, as a record or a client says it.
+pub fn read_checkout(value: std.json.Value) -> Checkout fails { corvi_base.Refusal } {
+    if !value.is_object() { fail corvi_base.wrong("a checkout has to be an object") }
+    let path = needed_text(value, "path")?.trim().clone()
+    let is_new = match needed_text(value, "location")? {
+        "new" => true
+        "original" => false
+        other => fail corvi_base.wrong("no location \"$other\"")
+    }
+    let is_clone = match text_at(value, "kind")? {
+        "clone" => true
+        "" | "worktree" => false
+        other => fail corvi_base.wrong("no kind of checkout \"$other\"")
+    }
+    let plan = corvi_base.field(value, "branch") ?? .Null
+    let branch: Branch = match needed_text(plan, "kind")? {
+        "change" => .Own
+        "current" => .Current
+        "existing" => .Existing { name: needed_text(plan, "name")? }
+        other => fail corvi_base.wrong("no kind of branch \"$other\"")
+    }
+    let record = corvi_base.with_field(value, "path", corvi_base.text_value(path))
+    Checkout { path, is_new, is_clone: is_new && is_clone, branch, base: text_at(value, "base")?, target: text_at(value, "target")?, record }
+}
+
+/// Several, of which the last with a path counts and those without one do not. What cannot be together is refused.
+pub fn read_checkouts(values: [std.json.Value]) -> Vec<Checkout> fails { corvi_base.Refusal } {
+    let all: Vec<Checkout> = []
+    for value in values {
+        let one = read_checkout(value)?
+        if one.path.is_empty() { continue }
+        if one.is_new && one.branch == .Current { fail corvi_base.wrong("a new worktree cannot use the branch a source checkout has checked out") }
+        if one.branch is .Existing { name } { if name.trim().is_empty() { fail corvi_base.wrong("an existing branch must be named") } }
+        let at: u64 = 0
+        while at < all.len() && all[at].path != one.path { at += 1 }
+        if at < all.len() { all[at] = one } else { all.push(one) }
+    }
+    let twice: Vec<str> = []
+    for i in 0..all.len() {
+        let name = all[i].name()
+        if !corvi_base.is_path_segment(name) { fail corvi_base.wrong("no repository can be at ${all[i].path}") }
+        for j in 0..i { if all[j].name() == name && !twice.contains(name) { twice.push(name.clone()) } }
+    }
+    if !twice.is_empty() {
+        fail corvi_base.wrong("two repositories share the name ${std.text.join(twice, ", ")}: Corvi files each repository under its own name in the change directory")
+    }
+    all
+}
+
+/// The change that a record says, or what is wrong with it.
+pub fn read_change(record: std.json.Value, folder: str) -> Change fails { corvi_base.Refusal } {
+    if !record.is_object() { fail corvi_base.wrong("no object") }
+    let state = text_at(record, "state")?
+    let checkouts: Vec<Checkout> = []
+    for value in corvi_base.items_field(record, "checkouts") { checkouts.push(read_checkout(value)?) }
+    Change {
+        id: needed_text(record, "id")?, branch: needed_text(record, "branch")?, created_at: needed_text(record, "createdAt")?
+        phase: if state.is_empty() { .Implementation } else { phase_named(state) ?? fail corvi_base.wrong("no state \"$state\"") }
+        title: text_at(record, "title")?, is_title_edited: corvi_base.flag_field(record, "titleEdited") ?? false
+        workspace: text_at(record, "workspace")?, project: text_at(record, "project")?
+        started_at: text_at(record, "startedAt")?, completed_at: text_at(record, "completedAt")?, cancelled_from: text_at(record, "cancelledFrom")?
+        checkouts, revision: number_at(record, "revision", 0)?, format: number_at(record, "formatVersion", 1)?
+        record: record.clone(), folder: folder.clone()
+    }
+}
+
+/// The record with a text set, or taken out when it is empty.
+fn with_text(record: std.json.Value, key: str, text: str) -> std.json.Value {
+    if text.is_empty() { corvi_base.without_field(record, key) } else { corvi_base.with_field(record, key, corvi_base.text_value(text)) }
+}
+
+fn with_checkouts(record: std.json.Value, checkouts: [Checkout]) -> std.json.Value {
+    let all: Vec<std.json.Value> = []
+    for one in checkouts { all.push(one.record.clone()) }
+    corvi_base.with_field(record, "checkouts", corvi_base.list_of(all))
+}
+
+/// A text as a part of a path and a branch: small letters without accents, digits, and `-` for all between them.
+pub fn slug(text: str, most: u64) -> str {
+    let out = ""
+    let is_apart = false
+    for char in text.chars() {
+        // An accent on its own, which belongs to the letter before it.
+        if char >= 0x300 && char <= 0x36f { continue }
+        let letters = plain_letters(char)
+        if letters.is_empty() {
+            is_apart = true
+            continue
+        }
+        if is_apart && !out.is_empty() { out.push("-") }
+        is_apart = false
+        out.push(letters)
+    }
+    if out.len() > most { out = out[0..most].clone() }
+    while out.ends_with("-") { out = out[0..out.len() - 1].clone() }
+    out
+}
+
+fn plain_letters(char: u32) -> str {
+    let text = ""
+    text.push_scalar(char)
+    if char < 128 {
+        let small = std.text.ascii_lower(text.byte(0))
+        return if (small >= 'a' && small <= 'z') || (small >= '0' && small <= '9') { std.text.ascii_lower_str(text) } else { "" }
+    }
+    for (letters, with_accents) in PLAIN { if with_accents.contains(text) { return letters.clone() } }
+    ""
+}
+
+/// Letters with accents and the like, and the plain ones they are made of, as Unicode decomposes them.
+const PLAIN: [(str, str); 37] = [
+    ("1", "¹"), ("2", "²"), ("3", "³"), ("a", "ªÀÁÂÃÄÅàáâãäåĀāĂăĄąǍǎǞǟǠǡǺǻȀȁȂȃȦȧḀḁẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặ"), ("b", "ḂḃḄḅḆḇ"), ("c", "ÇçĆćĈĉĊċČčḈḉ")
+    ("d", "ĎďḊḋḌḍḎḏḐḑḒḓ"), ("dz", "ǄǅǆǱǲǳ"), ("e", "ÈÉÊËèéêëĒēĔĕĖėĘęĚěȄȅȆȇȨȩḔḕḖḗḘḙḚḛḜḝẸẹẺẻẼẽẾếỀềỂểỄễỆệ"), ("f", "Ḟḟ"), ("ff", "ﬀ"), ("ffi", "ﬃ")
+    ("ffl", "ﬄ"), ("fi", "ﬁ"), ("fl", "ﬂ"), ("g", "ĜĝĞğĠġĢģǦǧǴǵḠḡ"), ("h", "ĤĥȞȟḢḣḤḥḦḧḨḩḪḫẖ"), ("i", "ÌÍÎÏìíîïĨĩĪīĬĭĮįİǏǐȈȉȊȋḬḭḮḯỈỉỊị"), ("ij", "Ĳĳ")
+    ("j", "Ĵĵǰ"), ("k", "ĶķǨǩḰḱḲḳḴḵ"), ("l", "ĹĺĻļĽľḶḷḸḹḺḻḼḽ"), ("lj", "Ǉǈǉ"), ("m", "ḾḿṀṁṂṃ"), ("n", "ÑñŃńŅņŇňǸǹṄṅṆṇṈṉṊṋ"), ("nj", "Ǌǋǌ")
+    ("o", "ºÒÓÔÕÖòóôõöŌōŎŏŐőƠơǑǒǪǫǬǭȌȍȎȏȪȫȬȭȮȯȰȱṌṍṎṏṐṑṒṓỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợ"), ("p", "ṔṕṖṗ"), ("r", "ŔŕŖŗŘřȐȑȒȓṘṙṚṛṜṝṞṟ")
+    ("s", "ŚśŜŝŞşŠšſȘșṠṡṢṣṤṥṦṧṨṩẛ"), ("t", "ŢţŤťȚțṪṫṬṭṮṯṰṱẗ"), ("u", "ÙÚÛÜùúûüŨũŪūŬŭŮůŰűŲųƯưǓǔǕǖǗǘǙǚǛǜȔȕȖȗṲṳṴṵṶṷṸṹṺṻỤụỦủỨứỪừỬửỮữỰự"), ("v", "ṼṽṾṿ")
+    ("w", "ŴŵẀẁẂẃẄẅẆẇẈẉẘ"), ("x", "ẊẋẌẍ"), ("y", "ÝýÿŶŷŸȲȳẎẏẙỲỳỴỵỶỷỸỹ"), ("z", "ŹźŻżŽžẐẑẒẓẔẕ")
+]

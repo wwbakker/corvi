@@ -17,6 +17,8 @@ fn paths() -> Vec<corvi_web.Path> {
         ("GET", "/api/events", EVENTS), ("GET", "/api/events/listeners", LISTENERS), ("GET", "/api/event-log", EVENT_LOG)
         ("GET", "/api/notices", NOTICES), ("POST", "/api/desk", DESK)
     ] { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in CARD_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in CHANGE_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     all
 }
 
@@ -43,7 +45,10 @@ fn is_same_site(ask: corvi_web.Ask) -> bool {
 
 /// Answers every request, for as long as nothing more special does.
 layer Front(table: std.sync.Shared<std.sync.Mutex<Vec<corvi_web.Path>>>): corvi_web.Site
-    needs { corvi_base.News, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio } {
+    needs {
+        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
+        corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio
+    } {
     fn visit(mut visit: corvi_web.Visit) -> corvi_web.Reply {
         if !is_same_site(visit.ask) { return .Answer { answer: corvi_web.Answer.text(403, "not for another site") } }
         let method = visit.ask.method.clone()
@@ -78,7 +83,11 @@ layer Front(table: std.sync.Shared<std.sync.Mutex<Vec<corvi_web.Path>>>): corvi_
 }
 
 fn answer(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
-    needs { corvi_base.News, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs {
+        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
+        corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+    } fails { corvi_base.Refusal } {
+    if found.id >= CHANGES { return answer_change(found, ask)? }
     match found.id {
         SETTINGS => corvi_base.answer_json(200, corvi_settings.settings_view(remote_status()))
         SAVE_SETTINGS => {

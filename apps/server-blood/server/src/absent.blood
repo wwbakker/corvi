@@ -1,0 +1,23 @@
+/// What stands in for the subjects that the Blood server does not have yet.
+namespace corvi_server
+
+layer NoTrackers: corvi_changes.Trackers {
+    fn readiness(change: corvi_changes.Change, checkout: corvi_changes.Checkout, is_fresh: bool) -> corvi_changes.Readiness fails { corvi_base.Refusal } {
+        .NotYet { reason: "no pull request", is_hard: false }
+    }
+    fn merge(change: corvi_changes.Change, checkout: corvi_changes.Checkout, number: u64) -> str fails { corvi_base.Refusal } { "" }
+    fn steps(change: corvi_changes.Change) -> Vec<(str, str)> { [] }
+    fn run_step(change: corvi_changes.Change, step: str) -> str fails { corvi_base.Refusal } { "" }
+    fn loose_ends(change: corvi_changes.Change) -> Vec<str> fails { corvi_base.Refusal } { [] }
+}
+
+layer NoSessions: corvi_changes.Sessions {
+    fn stop(change: corvi_changes.Change) fails { corvi_base.Refusal } {}
+    fn keep_transcripts(change: corvi_changes.Change) -> str fails { corvi_base.Refusal } { "0 sessions" }
+    fn let_go(folder: str) -> Vec<str> fails { corvi_base.Refusal } { [] }
+    fn forget(change: corvi_changes.Change) {}
+}
+
+layer NoProjects: corvi_changes.Projects {
+    fn check(workspace: str, project: str) fails { corvi_base.Refusal } { fail corvi_base.missing("no project $project in this workspace") }
+}

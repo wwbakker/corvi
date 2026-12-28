@@ -94,6 +94,15 @@ pub layer InEnvironment(env: Vec<(str, str)>): Commands needs { Commands } {
     }
 }
 
+/// Around a `Commands`: no program takes longer than this.
+pub layer Within(seconds: u64): Commands needs { Commands } {
+    fn run(order: Order) -> Ran {
+        let next = order.clone()
+        next.seconds = .Some(seconds)
+        Commands.run(next)
+    }
+}
+
 fn run_now(order: Order, environment: Vec<(str, str)>, usual: u64) -> Ran needs { std.sys.Process } {
     if order.words.is_empty() { return Ran { code: 127, out: "", err: "no program was named" } }
     let env = environment.clone()
@@ -154,7 +163,7 @@ pub fn program_path(places: Places, name: str) -> Option<str> needs { std.sys.Fs
     for folder in (places.variable("PATH") ?? "").split(":") {
         if folder.is_empty() { continue }
         let path = "$folder/$name"
-        if (try std.sys.Fs.stat(path)) is .Ok(it) { if it.kind == .File && it.mode & 0o111 != 0 { return .Some(path) } }
+        if (try stat_of(path)) is .Ok(it) { if it.kind == .File && it.mode & 0o111 != 0 { return .Some(path) } }
     }
     .None
 }
