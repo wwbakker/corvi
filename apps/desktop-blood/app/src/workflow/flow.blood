@@ -61,13 +61,6 @@ fn workflow_view(m: Model, p: Palette, at: u64, flow: corvi_core.Flow, mut v: ui
     bench_view(m, p, mut v)
 }
 
-/// How often a step was finished.
-fn times_done(flow: corvi_core.Flow, step: str) -> u64 {
-    let count: u64 = 0
-    for one in flow.history { if one.event == "done" && one.step == step { count += 1 } }
-    count
-}
-
 /// What happened to the workflow, the last first.
 fn flow_history(m: Model, p: Palette, flow: corvi_core.Flow, mut v: ui.View<Msg>) {
     if flow.history.is_empty() { prose(mut v, "none", "Nothing happened yet.", 12.5, p.muted) }

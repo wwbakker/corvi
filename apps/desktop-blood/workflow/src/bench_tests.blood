@@ -1,0 +1,59 @@
+/// A workflow that is drawn, by itself: what is under the pointer, and how its ways run.
+namespace corvi_desktop
+
+const SKETCH: str = "steps:\n  - {id: a, label: A, kind: agent, position: {x: 0, y: 0}}\n  - {id: b, label: B, kind: agent, position: {x: 0, y: 160}}\n  - {id: c, label: C, kind: user, position: {x: 300, y: 160}}\nedges:\n  - {from: a, to: b}\n  - {from: b}\n"
+
+priv fn drawn() -> Bench { Bench { of: "a", flow: .Some(corvi_core.flow_in(SKETCH, "sketch").flow) } }
+
+test "the pointer finds steps, their dots, ways and frames where they are drawn" {
+    let b = drawn()
+    b.room = ui.Size { w: 900.0, h: 600.0 }
+    let .Some(flow) = b.flow.clone() else { assert false; return }
+    let map = b.shape(flow)
+    assert map.zoom == 1.0 && map.all.w == 896.0
+    assert map.hit(flow, Spot { x: 20.0, y: 20.0 }, "") == .Step("a")
+    assert map.hit(flow, Spot { x: NODE_W / 2.0, y: map.steps[0].bottom() }, "a") == .Knob("a")
+    assert map.hit(flow, Spot { x: NODE_W / 2.0, y: 110.0 }, "") == .Way(0)
+    assert map.hit(flow, Spot { x: 260.0, y: 60.0 }, "") == .Nothing
+    // What is on screen leads back to the same place.
+    let there = map.point(Spot { x: 33.0, y: 44.0 })
+    let back = map.under(there.x, there.y)
+    assert (back.x - 33.0).abs() < 0.01 && (back.y - 44.0).abs() < 0.01
+    b.room = ui.Size { w: 200.0, h: 600.0 }
+    assert b.shape(flow).zoom < 0.5
+}
+
+test "ways around have a lane each, clear of the name of the one before" {
+    let b = drawn()
+    let .Some(flow) = b.flow.clone() else { assert false; return }
+    flow.edges = [corvi_core.FlowEdge { from: "b", to: "a", outcome: "changes-requested" }, corvi_core.FlowEdge { from: "b", to: "a", outcome: "again" }]
+    let map = bench_map(flow, b.insides, Moved { ids: [], dx: 0.0, dy: 0.0 })
+    let lanes: Vec<Road> = []
+    for one in map.roads { if one.is_beside { lanes.push(one.clone()) } }
+    assert lanes.len() == 2 && lanes[1].points[1].x > lanes[0].name.x + name_w("changes-requested") && lanes[0].points[1].x > map.steps[1].right()
+}
+
+test "a way that is drawn over a step runs as it will when it is let go there" {
+    let b = drawn()
+    let .Some(flow) = b.flow.clone() else { assert false; return }
+    let map = b.shape(flow)
+    let _ = b.heard(flow, .Press { under: .Knob("a"), at: Spot { x: 0.0, y: 0.0 }, many: false, is_right: false })
+    let _ = b.heard(flow, .Drag(Spot { x: 400.0, y: -40.0 }))
+    assert b.way_to_be(flow, map) is .None
+    let c = map.steps[flow.place("c") ?? 0]
+    let _ = b.heard(flow, .Drag(Spot { x: c.x + 20.0, y: c.y + 20.0 }))
+    let .Some((road, to)) = b.way_to_be(flow, map) else { assert false; return }
+    let tip = road.points[road.points.len() - 1]
+    assert to == "c" && (tip == Spot { x: c.x + c.w / 2.0, y: c.y } || tip.x == c.right())
+    let _ = b.heard(flow, .Drag(Spot { x: map.end.x + map.end.w / 2.0, y: map.end.y + 5.0 }))
+    assert b.way_to_be(flow, map) is .Some((_, to)) && to.is_empty()
+    // From Start it comes out of where Start is, though that would move.
+    let _ = b.heard(flow, .Press { under: .Knob(""), at: Spot { x: 0.0, y: 0.0 }, many: false, is_right: false })
+    let _ = b.heard(flow, .Drag(Spot { x: c.x + 20.0, y: c.y + 20.0 }))
+    let .Some((first, _)) = b.way_to_be(flow, map) else { assert false; return }
+    assert (first.points[0].x - (map.start.x + map.start.w / 2.0)).abs() < 0.1 && (first.points[0].y - map.start.bottom()).abs() < 0.1
+    assert first.points[first.points.len() - 1] == Spot { x: c.x + c.w / 2.0, y: c.y }
+    let _ = b.heard(flow, .Press { under: .Knob("a"), at: Spot { x: 0.0, y: 0.0 }, many: false, is_right: false })
+    // Let go on the dot it came from, it was only a click.
+    assert b.heard(flow, .Release { under: .Knob("a"), at: Spot { x: 0.0, y: 0.0 } }) is .Nothing
+}

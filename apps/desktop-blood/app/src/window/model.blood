@@ -361,7 +361,7 @@ pub struct Model {
     events: Vec<Event> = []
     /// The feedback entry that is open, by its id.
     entry: str = ""
-    bench: Bench = Bench {}
+    bench: Bench = Bench.empty()
     /// Workflows of changes with edits on their way to the server.
     flow_drafts: Vec<FlowDraft> = []
     /// The change to go to once the server lists it.

@@ -189,34 +189,6 @@ test "a block is written out here, and steps become a template with a block in t
     assert n.words(n.bench.of).contains("workflow: write-notes")
 }
 
-test "the pointer finds steps, their dots, ways and frames where they are drawn" {
-    let m = on_flow()
-    m.bench.room = Room { w: 900.0, h: 600.0 }
-    let .Some(flow) = m.bench.flow.clone() else { assert false; return }
-    let map = m.bench_shape(flow)
-    assert map.zoom == 1.0 && map.all.w == 896.0
-    assert map.hit(flow, Spot { x: 20.0, y: 20.0 }, "") == .Step("a")
-    assert map.hit(flow, Spot { x: NODE_W / 2.0, y: map.steps[0].bottom() }, "a") == .Knob("a")
-    assert map.hit(flow, Spot { x: NODE_W / 2.0, y: 110.0 }, "") == .Way(0)
-    assert map.hit(flow, Spot { x: 260.0, y: 60.0 }, "") == .Nothing
-    // What is on screen leads back to the same place.
-    let there = map.point(Spot { x: 33.0, y: 44.0 })
-    let back = map.under(there.x, there.y)
-    assert (back.x - 33.0).abs() < 0.01 && (back.y - 44.0).abs() < 0.01
-    m.bench.room = Room { w: 200.0, h: 600.0 }
-    assert m.bench_shape(flow).zoom < 0.5
-}
-
-test "ways around have a lane each, clear of the name of the one before" {
-    let m = on_flow()
-    let .Some(flow) = m.bench.flow.clone() else { assert false; return }
-    flow.edges = [corvi_core.FlowEdge { from: "b", to: "a", outcome: "changes-requested" }, corvi_core.FlowEdge { from: "b", to: "a", outcome: "again" }]
-    let map = bench_map(flow, m.bench.insides, Moved { ids: [], dx: 0.0, dy: 0.0 })
-    let lanes: Vec<Road> = []
-    for one in map.roads { if one.is_beside { lanes.push(one.clone()) } }
-    assert lanes.len() == 2 && lanes[1].points[1].x > lanes[0].name.x + name_w("changes-requested") && lanes[0].points[1].x > map.steps[1].right()
-}
-
 test "the real pointer drags a step on the drawing" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly)])
     let .Some(flow) = d.m.bench.flow.clone() else { assert false; return }
@@ -233,35 +205,9 @@ test "the real pointer drags a step on the drawing" {
     assert d.m.bench.chosen == .Steps(["plan"])
 }
 
-test "a way that is drawn over a step runs as it will when it is let go there" {
-    let m = on_flow()
-    let .Some(flow) = m.bench.flow.clone() else { assert false; return }
-    let map = m.bench_shape(flow)
-    m.update(.Bench(.Press { under: .Knob("a"), at: Spot { x: 0.0, y: 0.0 }, many: false, is_right: false }))
-    m.update(.Bench(.Drag(Spot { x: 400.0, y: -40.0 })))
-    assert m.way_to_be(flow, map) is .None
-    let c = map.steps[flow.place("c") ?? 0]
-    m.update(.Bench(.Drag(Spot { x: c.x + 20.0, y: c.y + 20.0 })))
-    let .Some((road, to)) = m.way_to_be(flow, map) else { assert false; return }
-    let tip = road.points[road.points.len() - 1]
-    assert to == "c" && (tip == Spot { x: c.x + c.w / 2.0, y: c.y } || tip.x == c.right())
-    m.update(.Bench(.Drag(Spot { x: map.end.x + map.end.w / 2.0, y: map.end.y + 5.0 })))
-    assert m.way_to_be(flow, map) is .Some((_, to)) && to.is_empty()
-    // From Start it comes out of where Start is, though that would move.
-    m.update(.Bench(.Press { under: .Knob(""), at: Spot { x: 0.0, y: 0.0 }, many: false, is_right: false }))
-    m.update(.Bench(.Drag(Spot { x: c.x + 20.0, y: c.y + 20.0 })))
-    let .Some((first, _)) = m.way_to_be(flow, map) else { assert false; return }
-    assert (first.points[0].x - (map.start.x + map.start.w / 2.0)).abs() < 0.1 && (first.points[0].y - map.start.bottom()).abs() < 0.1
-    assert first.points[first.points.len() - 1] == Spot { x: c.x + c.w / 2.0, y: c.y }
-    m.update(.Bench(.Press { under: .Knob("a"), at: Spot { x: 0.0, y: 0.0 }, many: false, is_right: false }))
-    // Let go on the dot it came from, it was only a click.
-    m.update(.Bench(.Release { under: .Knob("a"), at: Spot { x: 0.0, y: 0.0 } }))
-    assert m.ways_drawn() == "a-->b b--> " && m.dialog is .None
-}
-
 test "the ground of the drawing is held to scroll it" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly)])
-    d.m.bench.room = Room { w: 700.0, h: 300.0 }
+    d.m.bench.room = ui.Size { w: 700.0, h: 300.0 }
     let of = d.m.bench_area(["graph", "canvas"])
     d.show()
     let .Some(r) = d.w.rect_of(of) else { assert false; return }

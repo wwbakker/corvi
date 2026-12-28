@@ -1,96 +1,7 @@
 /// Workflows being edited: the one of a change, which is saved as you go, and a template, which is a file of the
-/// Configuration page and saved when you say so. One drawing for both, with what is chosen in it beside it.
+/// Configuration page and saved when you say so. The drawing says what it wants (`BenchSays`); here that is read, kept
+/// and asked.
 namespace corvi_desktop
-
-@derive(Eq, Show)
-pub enum Chosen {
-    Nothing
-    Steps(Vec<str>)
-    Way(u64)
-    /// The frame around steps that came in together.
-    Block(str)
-    /// Something that can be added, by its key.
-    Tool(str)
-}
-
-/// What the pointer holds.
-@derive(Eq, Show)
-pub enum Grip {
-    Nothing
-    Steps { id: str, from: Spot, dx: f32, dy: f32 }
-    /// A way out that is being drawn, from a step or from Start, which has no name.
-    Way { from: str, at: Spot }
-    /// The ground is held, and the drawing goes along with the pointer.
-    Ground { from: Spot }
-    /// The steps in a box are chosen.
-    Lasso { from: Spot, to: Spot }
-}
-
-/// What is taken away after a question.
-@derive(Eq, Show)
-pub enum Cut { Steps(Vec<str>), Way(u64), Outcome { step: str, outcome: str }, All }
-
-/// What the dialog of the workflow asks.
-@derive(Eq, Show)
-pub enum BenchAsk {
-    Nothing
-    Cut(Cut)
-    /// Which outcome a new way out is, out of these or typed when there are none.
-    Outcome { from: str, to: str, outcomes: Vec<str>, any: bool, existing: bool }
-    /// Save the whole as a template, or the one step as a workflow step, or some steps as a template of their own.
-    Save { step: str, steps: Vec<str> }
-    /// Finish the step the workflow is at, with a note for the next one; `what` is what that is called.
-    Finish { what: str, outcome: str }
-}
-
-/// Something that can be added: a workflow step, or a whole workflow as a block.
-pub struct BenchTool { key: str, step: corvi_core.FlowStep, inner: Option<corvi_core.Flow> }
-
-/// What follows once a file that a template points to was made.
-@derive(Eq, Show)
-pub enum Following { Step { id: str, reference: str }, Block { steps: Vec<str>, reference: str, name: str, block: str } }
-
-pub struct Bench {
-    /// Whose it is: a change's id, or the name of a template's paper; and the template's place in the tree.
-    of: str = ""
-    path: str = ""
-    is_template: bool = false
-    is_locked: bool = false
-    /// As it is drawn: a template with what its files say filled in. None when its text does not read.
-    flow: Option<corvi_core.Flow> = Option.None
-    insides: corvi_core.Insides = corvi_core.Insides { all: [] }
-    gaps: Vec<corvi_core.Gap> = []
-    problems: Vec<str> = []
-    warnings: Vec<str> = []
-    tools: Vec<BenchTool> = []
-    laid: str = ""
-    chosen: Chosen = Chosen.Nothing
-    /// Beside the drawing: what is chosen, what can be added, or the history.
-    side: u64 = 0
-    /// How large it is drawn at most: a wide one is made to fit.
-    zoom: f32 = 1.0
-    room: Room = Room {}
-    /// The width of the drawing and what is beside it. With little of it they are under each other.
-    width: f32 = 1000.0
-    /// Where the drawing is in the window, for what is dragged onto it, and the part of it that is in sight.
-    corner: Spot = Spot { x: 0.0, y: 0.0 }
-    sight: Area = Area { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    over: str = ""
-    grip: Grip = Grip.Nothing
-    /// A step to add that is dragged, and where it is in the window.
-    carried: Option<(str, Spot)> = Option.None
-    /// Why the last edit was not made.
-    refusal: str = ""
-    /// The field that is typed in, and what is in it.
-    typing: str = ""
-    typed: str = ""
-    ask: BenchAsk = BenchAsk.Nothing
-    outcome: str = ""
-    other: str = ""
-    problem: str = ""
-    is_busy: bool = false
-    following: Option<Following> = Option.None
-}
 
 /// A change's workflow with edits that are on their way: they are sent in order, each over what the one before wrote.
 pub struct FlowDraft {
@@ -101,45 +12,6 @@ pub struct FlowDraft {
     due: Option<u64> = Option.None
     /// What is done to it after that.
     after: Vec<corvi_core.FlowOperation> = []
-}
-
-@derive(Eq, Show)
-pub enum BenchDeed {
-    Press { under: Under, at: Spot, many: bool, is_right: bool }
-    Drag(Spot)
-    Release { under: Under, at: Spot }
-    LetGo
-    Over(str)
-    Key(ui.KeyIn)
-    Choose(Chosen)
-    Side(u64)
-    Zoom { larger: bool }
-    /// A field: its name, and what it says now. Typing in one that is a name of the graph waits for `Keep`.
-    Set { name: str, value: str }
-    Type { name: str, text: str }
-    Keep(str)
-    Halt(str)
-    Jump(str)
-    StartAt(str)
-    /// Make a way out; none as `to` is the end.
-    Join { from: str, to: str }
-    Double(str)
-    /// A step of a template that points to a file becomes a copy of its own; a block its template's steps.
-    Own(str)
-    WriteOut(str)
-    Extract
-    Ask(BenchAsk)
-    /// Do what the dialog asks about.
-    Do
-    PickOutcome { text: str, is_other: bool }
-    TypeOutcome { text: str, is_other: bool }
-    Add(str)
-    /// Take one in hand; it moves with the pointer, and is added where it is let go over the drawing.
-    Lift { key: str, at: Spot }
-    Carry { key: str, at: Spot }
-    Drop { key: str, at: Spot }
-    OpenFile { kind: str, reference: str }
-    Agent { waiting: str }
 }
 
 @derive(Eq, Show)
@@ -193,20 +65,22 @@ fn Model.lay_bench(mut m: Model) {
         }
     } else if m.template_on_screen() is .Some((b, path)) {
         m.bench_for(m.cabinet.browses[b].name_of(path), path, true, m.cabinet.browses[b].is_locked(path))
-        m.lay_flow_file(b, path)
+        let says = "$path ${m.config.round}\n${m.words(m.bench.of)}"
+        if !m.bench.is_laid(says) {
+            let (files, at) = m.template_files(b, path)
+            if files.len() > 0 { m.bench.lay(files, at) }
+        }
     } else {
         m.papers.retain({ one => !one.pad.name.starts_with("bench ") })
-        m.bench.grip = .Nothing
-        m.bench.flow = .None
-        m.bench.of = ""
+        m.bench.clear()
         return
     }
-    m.mend_choice()
+    m.bench.mend_choice()
     m.lay_words()
 }
 
 priv fn Model.bench_for(mut m: Model, of: str, path: str, is_template: bool, is_locked: bool) {
-    if m.bench.of != of { m.bench = Bench { of: of.clone(), side: m.bench.side, zoom: m.bench.zoom, room: m.bench.room, width: m.bench.width } }
+    m.bench.turn_to(of)
     m.bench.path = path.clone()
     m.bench.is_template = is_template
     m.bench.is_locked = is_locked
@@ -232,99 +106,6 @@ priv fn Model.template_files(m: Model, b: u64, path: str) -> (Vec<corvi_core.Flo
     })
     let last = files.len() - 1
     (files, last)
-}
-
-priv fn Model.lay_flow_file(mut m: Model, b: u64, path: str) {
-    let laid = "$path ${m.config.round}\n${m.words(m.bench.of)}"
-    if m.bench.laid == laid { return }
-    m.bench.laid = laid
-    let (files, at) = m.template_files(b, path)
-    if files.is_empty() { return }
-    let read = corvi_core.flow_in(files[at].text, files[at].id)
-    m.bench.problems = read.reasons.clone()
-    m.bench.warnings = []
-    if read.reasons.len() > 0 {
-        m.bench.flow = .None
-        return
-    }
-    let filled = corvi_core.flow_filled(files, at, read.flow.clone(), [at])
-    let problems: Vec<str> = []
-    for one in filled.gaps { problems.push(one.reason.clone()) }
-    for one in filled.flow.check().errors { problems.push(one.clone()) }
-    let (whole, misfits) = filled.flow.expand(filled.insides, "")
-    for one in misfits { problems.push(one.clone()) }
-    // A step whose file is missing would read as one without instructions.
-    if problems.is_empty() { m.bench.warnings = whole.check().warnings }
-    m.bench.problems = problems
-    m.bench.gaps = filled.gaps.clone()
-    m.bench.insides = corvi_core.Insides { all: filled.insides.all.clone() }
-    m.bench.flow = .Some(filled.flow.clone())
-    m.bench.tools = tools_of(files, at)
-}
-
-/// What a template can point to, by the shortest name each has there.
-priv fn tools_of(files: Vec<corvi_core.FlowFile>, at: u64) -> Vec<BenchTool> {
-    let out: Vec<BenchTool> = []
-    for i in 0..files.len() {
-        if !files[i].is_on || i == at { continue }
-        let kind = files[i].kind.clone()
-        let reference = corvi_core.flow_reference(files, at, i)
-        // Hidden by another of the same name, or another repository's.
-        if corvi_core.flow_named(files, at, kind, reference) != .Some(i) { continue }
-        if kind == "step" {
-            let (step, wrong) = corvi_core.step_in(files[i].text)
-            if wrong.len() > 0 { continue }
-            step.id = reference.clone()
-            step.step = reference
-            out.push(BenchTool { key: files[i].key.clone(), step, inner: .None })
-            continue
-        }
-        let (inner, wrong) = corvi_core.flow_inside(files, at, reference, [at])
-        if wrong.len() > 0 { continue }
-        out.push(BenchTool { key: files[i].key.clone(), inner: .Some(inner.clone()), step: corvi_core.FlowStep {
-            id: reference.clone(), workflow: reference, label: inner.label.clone(), kind: "agent", halt: false, phase: "", outcomes: [], instructions: "", position: corvi_core.Position { x: 0.0, y: 0.0 }
-        } })
-    }
-    // The empty step is the one to start from.
-    for i in 0..out.len() { if last_part(out[i].step.id) == "new" && i > 0 { out.insert(0, out.remove(i) ?? return out) ?? return out } }
-    out
-}
-
-/// What was chosen may be gone.
-priv fn Model.mend_choice(mut m: Model) {
-    let .Some(flow) = m.bench.flow.clone() else { return }
-    let next = match m.bench.chosen.clone() {
-        .Steps(ids) => {
-            ids.retain({ one => flow.place(one) is .Some(_) })
-            if ids.is_empty() { Chosen.Nothing } else { Chosen.Steps(ids) }
-        }
-        .Way(at) => if at < flow.edges.len() { Chosen.Way(at) } else { Chosen.Nothing }
-        .Block(id) => {
-            let is_there = false
-            for one in flow.blocks { if one.id == id { is_there = true } }
-            if is_there { Chosen.Block(id) } else { Chosen.Nothing }
-        }
-        other => other
-    }
-    m.bench.chosen = next
-}
-
-/// The one step that is chosen.
-fn Bench.step(b: Bench) -> Option<corvi_core.FlowStep> {
-    if b.chosen is .Steps(ids) && ids.len() == 1 && b.flow is .Some(flow) && flow.place(ids[0]) is .Some(at) { .Some(flow.steps[at].clone()) } else { .None }
-}
-
-fn Bench.tool(b: Bench, key: str) -> Option<u64> {
-    for i in 0..b.tools.len() { if b.tools[i].key == key { return .Some(i) } }
-    .None
-}
-
-/// Whether what a step does is said by a file it points to.
-fn Bench.points(b: Bench, step: corvi_core.FlowStep) -> bool { b.is_template && (!step.step.is_empty() || !step.workflow.is_empty()) }
-
-fn Bench.gap(b: Bench, step: str) -> str {
-    for one in b.gaps { if one.step == step { return one.why.clone() } }
-    ""
 }
 
 /// Have the paper the instructions beside the drawing are on.
@@ -521,24 +302,13 @@ priv fn Model.follow_made(mut m: Model, next: Following) {
 
 // --- What is done
 
-/// Choose something, and show it.
-priv fn Model.pick_out(mut m: Model, what: Chosen) {
-    m.bench.typing = ""
-    m.bench.side = if what is .Tool(_) { 1 } else { 0 }
-    m.bench.chosen = what.clone()
-}
-
-fn Bench.is_chosen(b: Bench, id: str) -> bool { b.chosen is .Steps(ids) && ids.contains(id) }
-
-/// The step the workflow of a change is at stays: its pointer would name nothing.
-fn Bench.stays(b: Bench, ids: Vec<str>) -> str {
-    if b.flow is .Some(flow) && !b.is_template && ids.contains(flow.current) { "The workflow is at “${flow.name_of(flow.current)}”: jump to another step first." } else { "" }
-}
-
 fn Model.bench_deed(mut m: Model, deed: BenchDeed) {
     // What was being typed in a field is kept when you go on with something else.
     if m.bench.typing.len() > 0 && (deed is .Press { .. } || deed is .Choose(_) || deed is .Side(_) || deed is .Ask(_) || deed is .Halt(_) || deed is .Set { .. } || deed is .Lift { .. }) {
-        if m.bench.flow.clone() is .Some(was) { m.keep_name(was, m.bench.typing.clone()) }
+        if m.bench.flow.clone() is .Some(was) {
+            let says = m.bench.keep_name(was, m.bench.typing.clone())
+            m.bench_said(was, says)
+        }
         m.bench.typing = ""
     }
     if deed is .Do && m.bench.ask is .Finish { outcome, .. } {
@@ -553,107 +323,45 @@ fn Model.bench_deed(mut m: Model, deed: BenchDeed) {
         return
     }
     let .Some(flow) = m.bench.flow.clone() else { return }
+    let says = m.bench.heard(flow, deed)
+    m.bench_said(flow, says)
+}
+
+/// Do what the drawing asks.
+priv fn Model.bench_said(mut m: Model, flow: corvi_core.Flow, says: BenchSays) {
+    match says {
+        .Nothing => {}
+        .Edit { flow: next, is_typing, then } => {
+            let is_kept = m.edit_flow(next, is_typing)
+            match then {
+                .Nothing => {}
+                .Choose(what) => if is_kept { m.bench.pick_out(what) }
+                .EndTyping => if m.bench.refusal.is_empty() { m.bench.typing = "" }
+            }
+        }
+        .Ask(ask) => m.ask_bench(ask)
+        .Menu(at) => m.hang_bench(flow, at)
+        .Scroll(by) => m.push = .Some((m.bench_area(["graph", "canvas"]), by))
+        .Else(deed) => m.bench_errand(flow, deed)
+    }
+}
+
+/// What reaches beyond the drawing.
+priv fn Model.bench_errand(mut m: Model, given: corvi_core.Flow, deed: BenchDeed) {
     match deed {
-        .Press { under, at, many, is_right } => m.pressed(flow, under, at, many, is_right)
-        .Drag(at) => match m.bench.grip.clone() {
-            .Nothing => {}
-            .Steps { id, from, .. } => m.bench.grip = .Steps { id, from, dx: at.x - from.x, dy: at.y - from.y }
-            .Way { from, .. } => m.bench.grip = .Way { from, at }
-            .Lasso { from, .. } => m.bench.grip = .Lasso { from, to: at }
-            .Ground { from } => m.push = .Some((m.bench_area(["graph", "canvas"]), (from.y - at.y) * m.bench_shape(flow).zoom))
-        }
-        .Release { under, at } => m.released(flow, under, at)
-        .LetGo => m.bench.grip = .Nothing
-        .Over(id) => m.bench.over = id.clone()
-        .Key(key) => m.bench_key(flow, key)
-        .Choose(what) => m.pick_out(what)
-        .Side(at) => {
-            m.bench.side = at
-            m.bench.typing = ""
-        }
-        .Zoom { larger } => {
-            let next = m.bench.zoom * if larger { 1.25 } else { 0.8 }
-            m.bench.zoom = if next > 1.6 { 1.6 } else if next < 0.3 { 0.3 } else { next }
-        }
-        .Type { name, text } => {
-            m.bench.typing = name.clone()
-            m.bench.typed = text.clone()
-            // The name of a step or of the whole follows the typing; one the graph goes by waits.
-            if name.ends_with("label") && !text.trim().is_empty() { m.set_part(flow, name, text.trim(), true) }
-        }
-        .Set { name, value } => {
-            m.set_part(flow, name, value, false)
-        }
-        .Keep(name) => m.keep_name(flow, name)
         .Halt(id) => {
+            let flow = given.clone()
             let .Some(at) = flow.place(id) else { return }
             // The server also lets go of a halt the workflow waits at.
             if !m.bench.is_template && m.is_real { return m.operate(corvi_core.FlowOperation { op: "halt", step: id.clone(), on: .Some(!flow.steps[at].halt) }) }
             flow.steps[at].halt = !flow.steps[at].halt
             let _ = m.edit_flow(flow, false)
         }
-        .Jump(id) => {
-            m.operate(corvi_core.FlowOperation { op: "jump", step: id.clone() })
-        }
-        .StartAt(id) => {
-            flow.start = id.clone()
-            let _ = m.edit_flow(flow, false)
-        }
-        .Join { from, to } => m.join_steps(flow, from, to)
-        .Double(id) => {
-            let .Some(at) = flow.place(id) else { return }
-            let step = flow.steps[at].clone()
-            let new = flow.add_step(step, step.position.x + 40.0, step.position.y + 40.0)
-            if m.edit_flow(flow, false) { m.pick_out(.Steps([new])) }
-        }
-        .Own(id) => {
-            let .Some(at) = flow.place(id) else { return }
-            flow.steps[at].step = ""
-            let _ = m.edit_flow(flow, false)
-        }
-        .WriteOut(id) => {
-            let (whole, reasons) = flow.expand(m.bench.insides, id)
-            if reasons.len() > 0 { m.bench.refusal = std.text.join(reasons, "; ") } else { let _ = m.edit_flow(whole, false) }
-        }
-        .Extract => {
-            let ids: Vec<str> = if m.bench.chosen is .Steps(own) { own.clone() } else { return }
-            // Tried under a name nothing can have: only the steps can be what is wrong.
-            let tried = flow.extract(ids, corvi_core.BlockNames { block: " ", workflow: " ", label: " " })
-            if tried.reasons.len() > 0 { m.bench.refusal = "These steps cannot be one block: ${std.text.join(tried.reasons, "; ")}." }
-            else { m.ask_bench(.Save { step: "", steps: ids }) }
-        }
-        .Ask(ask) => m.ask_bench(ask)
-        .Do => m.answer_bench(flow)
-        .PickOutcome { text, is_other } => {
-            // Picking what the other way has swaps the two.
-            if is_other {
-                if m.bench.outcome == text { m.bench.outcome = m.bench.other.clone() }
-                m.bench.other = text.clone()
-            } else {
-                if m.bench.other == text { m.bench.other = m.bench.outcome.clone() }
-                m.bench.outcome = text.clone()
-            }
-        }
-        .TypeOutcome { text, is_other } => if is_other { m.bench.other = text.clone() } else { m.bench.outcome = text.clone() }
-        .Add(key) => {
-            let at = if m.bench.step() is .Some(step) { Spot { x: step.position.x.to_f32() + NODE_W + 40.0, y: step.position.y.to_f32() } } else { below(flow) }
-            m.add_tool(flow, key, at)
-        }
-        .Lift { key, at } => {
-            m.pick_out(.Tool(key.clone()))
-            m.bench.carried = .Some((key.clone(), at))
-        }
-        .Carry { key, at } => m.bench.carried = .Some((key.clone(), at))
-        .Drop { key, at } => {
-            m.bench.carried = .None
-            if m.bench.is_locked { return }
-            let map = m.bench_shape(flow)
-            if !m.bench.sight.holds(at) { return }
-            let to = map.under(at.x - m.bench.corner.x, at.y - m.bench.corner.y)
-            m.add_tool(flow, key, Spot { x: to.x - NODE_W / 2.0, y: to.y - NODE_H / 2.0 })
-        }
+        .Jump(id) => m.operate(corvi_core.FlowOperation { op: "jump", step: id.clone() })
+        .Do => m.answer_bench(given)
         .OpenFile { kind, reference } => m.open_flow_file(kind, reference)
         .Agent { waiting } => m.tell_agent(waiting)
+        _ => {}
     }
 }
 
@@ -674,276 +382,12 @@ priv fn Model.detach_flow(mut m: Model) {
     m.wishes.push(Wish { request: corvi_core.Request { method: "DELETE", path: "${change_path(change)}/workflow", body: "" }, then: .Flow { change } })
 }
 
-priv fn below(flow: corvi_core.Flow) -> Spot {
-    let at = Spot { x: 0.0, y: 0.0 }
-    for i in 0..flow.steps.len() {
-        if i == 0 { at.x = flow.steps[0].position.x.to_f32() }
-        let y = flow.steps[i].position.y.to_f32() + 140.0
-        if y > at.y { at.y = y }
-    }
-    at
-}
-
-/// The drawing as it is on screen: no wider than its room.
-fn Model.bench_shape(m: Model, flow: corvi_core.Flow) -> BenchMap {
-    let map = bench_map(flow, m.bench.insides, Moved { ids: [], dx: 0.0, dy: 0.0 })
-    let fits = if m.bench.room.w > 40.0 { (m.bench.room.w - 4.0) / map.all.w } else { 1.0 }
-    map.zoom = if m.bench.zoom < fits { m.bench.zoom } else { fits }
-    // The drawing fills its room: in the middle of the width, and from the top.
-    let wide = (m.bench.room.w - 4.0) / map.zoom
-    let tall = (m.bench.room.h - 4.0) / map.zoom
-    if wide > map.all.w { map.all = Area { x: map.all.x - (wide - map.all.w) / 2.0, w: wide, ..map.all } }
-    if tall > map.all.h { map.all.h = tall }
-    if m.bench.grip is .Steps { id, dx, dy, .. } && (dx.abs() > 3.0 || dy.abs() > 3.0) {
-        // The rest stays where it is under the pointer while a step moves.
-        let moving = bench_map(flow, m.bench.insides, Moved { ids: m.bench.held_with(id), dx, dy })
-        moving.all = map.all
-        moving.zoom = map.zoom
-        return moving
-    }
-    map
-}
-
-/// The steps that move with this one.
-priv fn Bench.held_with(b: Bench, id: str) -> Vec<str> { if b.is_chosen(id) && b.chosen is .Steps(ids) { ids.clone() } else { [id.clone()] } }
-
-/// The way that is being drawn as it would run if it was let go here, and the step it would lead to, or End without a name.
-fn Model.way_to_be(m: Model, given: corvi_core.Flow, map: BenchMap) -> Option<(Road, str)> {
-    let .Way { from, at } = m.bench.grip else { return .None }
-    let to = match map.hit(given, at, from) {
-        .Step(id) => id
-        .End => if from.is_empty() { return .None } else { "" }
-        _ => return .None
-    }
-    let flow = given.clone()
-    let way: Option<u64> = .None
-    if from.is_empty() { flow.start = to.clone() } else {
-        way = .Some(flow.edges.len())
-        flow.edges.push(corvi_core.FlowEdge { from: from.clone(), to: to.clone(), outcome: "" })
-    }
-    for road in bench_map(flow, m.bench.insides, Moved { ids: [], dx: 0.0, dy: 0.0 }).roads {
-        if road.way != way { continue }
-        let run = road.clone()
-        if from.is_empty() && run.points.len() > 1 {
-            // Start would stand over the step then. Now the road comes from where it is drawn.
-            let (dx, dy) = (map.start.x + map.start.w / 2.0 - run.points[0].x, map.start.bottom() - run.points[0].y)
-            let last = (run.points.len() - 1).to_f32()
-            for i in 0..run.points.len() {
-                let left = 1.0 - i.to_f32() / last
-                run.points[i] = Spot { x: run.points[i].x + dx * left, y: run.points[i].y + dy * left }
-            }
-        }
-        return .Some((run, to))
-    }
-    .None
-}
-
 /// The menu of what was clicked with the other button, where that is in the drawing.
 priv fn Model.hang_bench(mut m: Model, flow: corvi_core.Flow, at: Spot) {
-    let to = m.bench_shape(flow).point(at)
+    let to = m.bench.shape(flow).point(at)
     let items: Vec<HungItem> = []
-    for (name, deed) in menu_deeds(m, flow) { items.push(item(name, .Bench(deed.clone()))) }
+    for (name, deed) in m.bench.menu(flow) { items.push(item(name, .Bench(deed.clone()))) }
     m.hang(Hung { key: "bench", from: .Pointer { x: m.bench.corner.x + to.x, y: m.bench.corner.y + to.y }, items })
-}
-
-priv fn Model.pressed(mut m: Model, flow: corvi_core.Flow, under: Under, at: Spot, many: bool, is_right: bool) {
-    m.bench.refusal = ""
-    if is_right {
-        match under {
-            .Step(id) | .Knob(id) => if !id.is_empty() {
-                if !m.bench.is_chosen(id) { m.pick_out(.Steps([id.clone()])) }
-                m.hang_bench(flow, at)
-            }
-            .Way(way) => {
-                m.pick_out(.Way(way))
-                m.hang_bench(flow, at)
-            }
-            _ => {}
-        }
-        return
-    }
-    match under {
-        .Knob(id) => if !m.bench.is_locked { m.bench.grip = .Way { from: id.clone(), at } }
-        .Step(id) => if many && !m.bench.is_locked {
-            let ids: Vec<str> = if m.bench.chosen is .Steps(own) { own.clone() } else { [] }
-            if ids.contains(id) { ids.retain({ one => one != id }) } else { ids.push(id.clone()) }
-            m.pick_out(if ids.is_empty() { Chosen.Nothing } else { Chosen.Steps(ids) })
-        } else { m.bench.grip = .Steps { id: id.clone(), from: at, dx: 0.0, dy: 0.0 } }
-        .Way(way) => m.pick_out(.Way(way))
-        .Block(id) => m.pick_out(.Block(id.clone()))
-        .Nothing | .End => if many && !m.bench.is_locked { m.bench.grip = .Lasso { from: at, to: at } } else {
-            m.pick_out(.Nothing)
-            m.bench.grip = .Ground { from: at }
-        }
-    }
-    let _ = flow
-}
-
-priv fn Model.released(mut m: Model, given: corvi_core.Flow, under: Under, at: Spot) {
-    let flow = given.clone()
-    let grip = m.bench.grip.clone()
-    m.bench.grip = .Nothing
-    match grip {
-        .Nothing | .Ground { .. } => {}
-        .Steps { id, dx, dy, .. } => {
-            if m.bench.is_locked || (dx.abs() <= 3.0 && dy.abs() <= 3.0) { return m.pick_out(.Steps([id])) }
-            let ids = m.bench.held_with(id)
-            for i in 0..flow.steps.len() {
-                if !ids.contains(flow.steps[i].id) { continue }
-                flow.steps[i].position.x = (flow.steps[i].position.x + dx.to_f64()).round()
-                flow.steps[i].position.y = (flow.steps[i].position.y + dy.to_f64()).round()
-                // Nearly under another step is meant as under it.
-                if ids.len() > 1 { continue }
-                for other in 0..flow.steps.len() {
-                    if other != i && (flow.steps[other].position.x - flow.steps[i].position.x).abs() < 9.0 { flow.steps[i].position.x = flow.steps[other].position.x }
-                }
-            }
-            if m.edit_flow(flow, false) && ids.len() == 1 { m.pick_out(.Steps(ids)) }
-        }
-        .Way { from, .. } => match under {
-            // A press on its own dot that went nowhere.
-            .Knob(to) if to == from => {}
-            .Step(to) | .Knob(to) => if from.is_empty() { if !to.is_empty() { m.bench_deed(.StartAt(to.clone())) } } else if !to.is_empty() { m.join_steps(flow, from, to) }
-            .End => if from.is_empty() { m.bench.refusal = "Start leads to a step: a workflow has at least one." } else { m.join_steps(flow, from, "") }
-            _ => {}
-        }
-        .Lasso { from, .. } => {
-            let x = if from.x < at.x { from.x } else { at.x }
-            let y = if from.y < at.y { from.y } else { at.y }
-            let area = Area { x, y, w: (at.x - from.x).abs(), h: (at.y - from.y).abs() }
-            let ids: Vec<str> = []
-            for one in flow.steps {
-                if area.holds(Spot { x: one.position.x.to_f32() + NODE_W / 2.0, y: one.position.y.to_f32() + NODE_H / 2.0 }) { ids.push(one.id.clone()) }
-            }
-            m.pick_out(if ids.is_empty() { Chosen.Nothing } else { Chosen.Steps(ids) })
-        }
-    }
-}
-
-priv fn Model.bench_key(mut m: Model, flow: corvi_core.Flow, key: ui.KeyIn) {
-    match key {
-        .Escape => m.pick_out(.Nothing)
-        .Delete | .Backspace => match m.bench.chosen.clone() {
-            .Steps(ids) => m.ask_bench(.Cut(.Steps(ids)))
-            .Way(at) => m.ask_bench(.Cut(.Way(at)))
-            _ => {}
-        }
-        .Up | .Down => {
-            // The next one from the top down.
-            let now = if m.bench.step() is .Some(step) { step.position.y } else { -1.0e9 }
-            let to: Option<u64> = .None
-            for i in 0..flow.steps.len() {
-                let y = flow.steps[i].position.y
-                if key is .Down && y > now && !(to is .Some(best) && flow.steps[best].position.y <= y) { to = .Some(i) }
-                if key is .Up && y < now && !(to is .Some(best) && flow.steps[best].position.y >= y) { to = .Some(i) }
-            }
-            if to is .Some(i) { m.pick_out(.Steps([flow.steps[i].id.clone()])) }
-        }
-        _ => {}
-    }
-}
-
-/// A field beside the drawing got another value.
-priv fn Model.set_part(mut m: Model, flow: corvi_core.Flow, name: str, value: str, is_typing: bool) {
-    let next = flow.clone()
-    match name {
-        "label" => next.label = value.clone()
-        "questions" => next.questions = value.clone()
-        "subagents" => next.subagents = value.clone()
-        "block label" => if m.bench.chosen is .Block(id) { for i in 0..next.blocks.len() { if next.blocks[i].id == id { next.blocks[i].label = value.clone() } } }
-        "outcome" => {
-            let .Way(at) = m.bench.chosen.clone() else { return }
-            next.edges[at].outcome = value.trim()
-        }
-        _ => {
-            let .Some(step) = m.bench.step() else { return }
-            let .Some(at) = next.place(step.id) else { return }
-            match name {
-                "step label" => next.steps[at].label = value.clone()
-                "kind" => next.steps[at].kind = value.clone()
-                "phase" => next.steps[at].phase = value.clone()
-                _ => return
-            }
-        }
-    }
-    let _ = m.edit_flow(next, is_typing)
-}
-
-/// A name the graph goes by was typed to its end: a step's id, an outcome, or a new one.
-priv fn Model.keep_name(mut m: Model, given: corvi_core.Flow, name: str) {
-    let flow = given.clone()
-    if m.bench.typing != name { return }
-    let typed = m.bench.typed.trim()
-    if name == "outcome" {
-        m.set_part(flow, name, typed, false)
-        if m.bench.refusal.is_empty() { m.bench.typing = "" }
-        return
-    }
-    let .Some(step) = m.bench.step() else { return }
-    if name == "id" {
-        if typed == step.id {
-            m.bench.typing = ""
-            return
-        }
-        if m.name_problem(flow, name) is .Some(_) { return }
-        flow.rename_step(step.id, typed)
-        m.bench.typing = ""
-        // The pointer and what is chosen go with it.
-        m.bench.chosen = .Steps([typed])
-        let _ = m.edit_flow(flow, false)
-        return
-    }
-    if typed.is_empty() || m.name_problem(flow, name) is .Some(_) { return }
-    if name == "new outcome" { flow.add_outcome(step.id, typed) }
-    else if name.starts_with("outcome ") { flow.rename_outcome(step.id, name[8..name.len()].clone(), typed) }
-    else { return }
-    m.bench.typing = ""
-    let _ = m.edit_flow(flow, false)
-}
-
-/// Why what is typed in this field cannot be its name.
-fn Model.name_problem(m: Model, flow: corvi_core.Flow, name: str) -> Option<str> {
-    if m.bench.typing != name { return .None }
-    let typed = m.bench.typed.trim()
-    let .Some(step) = m.bench.step() else { return .None }
-    if name == "id" {
-        if typed == step.id { return .None }
-        if !corvi_core.is_step_id(typed) { return .Some("Letters, digits, dots, dashes and underscores.") }
-        return if flow.place(typed) is .Some(_) { .Some("“$typed” is taken.") } else { .None }
-    }
-    let was = if name.starts_with("outcome ") { name[8..name.len()].clone() } else { "" }
-    if typed != was && flow.outcomes_of(step).contains(typed) { .Some("“$typed” is already an outcome of this step.") } else { .None }
-}
-
-/// A way out of a step: made at once, or after a question which outcome it is.
-priv fn Model.join_steps(mut m: Model, given: corvi_core.Flow, from: str, to: str) {
-    let flow = given.clone()
-    let .Some(at) = flow.place(from) else { return }
-    let step = flow.steps[at].clone()
-    match flow.joining(step, m.bench.insides.of(step)) {
-        .Ready(outcome) => {
-            flow.join(from, to, outcome, "", false)
-            let _ = m.edit_flow(flow, false)
-        }
-        .Full => m.bench.refusal = if step.workflow.is_empty() { "“${step.label}” has a way out for each of its outcomes: give it another outcome first." }
-            else { "“${step.label}” has no other way out: a block has one for each outcome its workflow ends with." }
-        .Ask { outcomes, any, existing } => {
-            m.ask_bench(.Outcome { from: from.clone(), to: to.clone(), outcomes: outcomes.clone(), any, existing })
-            m.bench.outcome = if outcomes.is_empty() { "" } else { outcomes[0].clone() }
-            m.bench.other = if existing && outcomes.len() > 1 { outcomes[1].clone() } else { "" }
-        }
-    }
-}
-
-priv fn Model.add_tool(mut m: Model, given: corvi_core.Flow, key: str, at: Spot) {
-    let flow = given.clone()
-    let .Some(i) = m.bench.tool(key) else { return }
-    if m.bench.is_locked { return }
-    let step = m.bench.tools[i].step.clone()
-    // Dropped in a block's frame, it is one of its steps.
-    step.block = m.bench_shape(flow).block_at(flow, Spot { x: at.x + NODE_W / 2.0, y: at.y + NODE_H / 2.0 })
-    let id = flow.add_step(step, at.x.to_f64(), at.y.to_f64())
-    if m.edit_flow(flow, false) { m.pick_out(.Steps([id])) }
 }
 
 // --- Its dialog
@@ -1025,10 +469,10 @@ priv fn Model.answer_bench(mut m: Model, given: corvi_core.Flow) {
                 .Outcome { step, outcome } => flow.remove_outcome(step, outcome)
                 .All => return m.detach_flow()
             }
-            if m.edit_flow(flow, false) && !(cut is .Outcome { .. }) && !(cut is .Way(_) && m.bench.chosen is .Steps(_)) { m.pick_out(.Nothing) }
+            if m.edit_flow(flow, false) && !(cut is .Outcome { .. }) && !(cut is .Way(_) && m.bench.chosen is .Steps(_)) { m.bench.pick_out(.Nothing) }
         }
         .Outcome { from, to, .. } => {
-            if !m.outcome_problem(flow).is_empty() { return }
+            if !m.bench.outcome_problem(flow).is_empty() { return }
             let .Some(at) = flow.place(from) else { return }
             m.settle()
             flow.join(from, to, m.bench.outcome, m.bench.other, !m.bench.points(flow.steps[at]))
@@ -1036,16 +480,6 @@ priv fn Model.answer_bench(mut m: Model, given: corvi_core.Flow) {
         }
         .Save { step, steps } => m.save_for_others(flow, step, steps)
     }
-}
-
-/// What is not right yet about the outcome of a new way out: a dot when there is only something to fill in.
-fn Model.outcome_problem(m: Model, flow: corvi_core.Flow) -> str {
-    let .Outcome { from, any, existing, .. } = m.bench.ask.clone() else { return "" }
-    let name = m.bench.outcome.trim()
-    let other = m.bench.other.trim()
-    if !name.is_empty() { for i in flow.ways(from) { if flow.edges[i].outcome == name { return "“$name” is already a way out of this step." } } }
-    if existing && !name.is_empty() && name == other { return "The two ways out need different names." }
-    if (name.is_empty() && !any) || (existing && other.is_empty()) { "." } else { "" }
 }
 
 priv fn Model.save_for_others(mut m: Model, flow: corvi_core.Flow, step: str, steps: Vec<str>) {

@@ -7,6 +7,7 @@ Package {
         Dep { name: "corvi_core", source: .Path { path: "../core" } },
         Dep { name: "corvi_editor", source: .Path { path: "../editor" } },
         Dep { name: "corvi_look", source: .Path { path: "../look" } },
+        Dep { name: "corvi_workflow", source: .Path { path: "../workflow" } },
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
         Dep { name: "image", source: .Blood },
         Dep { name: "syntax", source: .Blood },

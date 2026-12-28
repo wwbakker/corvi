@@ -2,70 +2,50 @@
 /// pointer. A step is where its file places it; a road that would run through a step goes around, at the right.
 namespace corvi_desktop
 
-const NODE_W: f32 = 190.0
-const NODE_H: f32 = 54.0
+pub const NODE_W: f32 = 190.0
+pub const NODE_H: f32 = 54.0
 /// What a step's outcomes that lead nowhere yet take under it.
 priv const OPEN_H: f32 = 22.0
-const END_W: f32 = 74.0
-const END_H: f32 = 30.0
+priv const END_W: f32 = 74.0
+priv const END_H: f32 = 30.0
 priv const LANE: f32 = 20.0
 /// Around the drawing.
 priv const EDGE: f32 = 26.0
 priv const FRAME_SIDE: f32 = 16.0
 priv const FRAME_HEAD: f32 = 30.0
 
-@derive(Copy, Eq, Show)
-pub struct Spot { x: f32, y: f32 }
-
-@derive(Copy, Eq, Show)
-pub struct Area { x: f32, y: f32, w: f32, h: f32 }
-
-fn Area.holds(a: Area, at: Spot) -> bool { at.x >= a.x && at.x <= a.x + a.w && at.y >= a.y && at.y <= a.y + a.h }
-fn Area.right(a: Area) -> f32 { a.x + a.w }
-fn Area.bottom(a: Area) -> f32 { a.y + a.h }
-priv fn Area.middle(a: Area) -> f32 { a.x + a.w / 2.0 }
-
-/// The area around both.
-fn Area.with(a: Area, b: Area) -> Area {
-    let x = if a.x < b.x { a.x } else { b.x }
-    let y = if a.y < b.y { a.y } else { b.y }
-    let right = if a.right() > b.right() { a.right() } else { b.right() }
-    let bottom = if a.bottom() > b.bottom() { a.bottom() } else { b.bottom() }
-    Area { x, y, w: right - x, h: bottom - y }
-}
-
 /// A way out as a line; none as `way` is the one from Start.
 pub struct Road {
-    way: Option<u64>
-    points: Vec<Spot>
+    pub way: Option<u64>
+    pub points: Vec<Spot>
     /// It goes back up.
-    is_back: bool
-    is_beside: bool
+    pub is_back: bool
+    pub is_beside: bool
     /// Where its name starts.
-    name: Spot
+    pub name: Spot
 }
 
 /// The frame of a block, by its place, and how many blocks are around it.
-pub struct Frame { block: u64, depth: u64, area: Area }
+pub struct Frame { pub block: u64, pub depth: u64, pub area: Area }
 
 pub struct BenchMap {
-    steps: Vec<Area>
-    start: Area
-    end: Area
-    roads: Vec<Road>
-    frames: Vec<Frame>
+    pub steps: Vec<Area>
+    pub start: Area
+    pub end: Area
+    pub roads: Vec<Road>
+    pub frames: Vec<Frame>
     /// All of it. On screen that is moved to the corner, and made `zoom` times as large.
-    all: Area
-    zoom: f32
+    pub all: Area
+    pub zoom: f32
 }
 
 /// Steps that are dragged, and how far.
-pub struct Moved { ids: Vec<str>, dx: f32, dy: f32 }
+pub struct Moved { pub ids: Vec<str>, pub dx: f32, pub dy: f32 }
 
-fn BenchMap.shown(b: BenchMap, a: Area) -> Area { Area { x: (a.x - b.all.x) * b.zoom, y: (a.y - b.all.y) * b.zoom, w: a.w * b.zoom, h: a.h * b.zoom } }
-fn BenchMap.point(b: BenchMap, at: Spot) -> Spot { Spot { x: (at.x - b.all.x) * b.zoom, y: (at.y - b.all.y) * b.zoom } }
+pub fn BenchMap.shown(b: BenchMap, a: Area) -> Area { Area { x: (a.x - b.all.x) * b.zoom, y: (a.y - b.all.y) * b.zoom, w: a.w * b.zoom, h: a.h * b.zoom } }
+pub fn BenchMap.point(b: BenchMap, at: Spot) -> Spot { Spot { x: (at.x - b.all.x) * b.zoom, y: (at.y - b.all.y) * b.zoom } }
 /// The place in the workflow under a place on screen.
-fn BenchMap.under(b: BenchMap, x: f32, y: f32) -> Spot { Spot { x: x / b.zoom + b.all.x, y: y / b.zoom + b.all.y } }
+pub fn BenchMap.under(b: BenchMap, x: f32, y: f32) -> Spot { Spot { x: x / b.zoom + b.all.x, y: y / b.zoom + b.all.y } }
 
 /// Whether a straight way down from one step to another runs through no other.
 priv fn is_clear(steps: [Area], from: Spot, to: Spot) -> bool {
@@ -93,9 +73,9 @@ priv fn down(from: Spot, to: Spot) -> Vec<Spot> {
 }
 
 /// How wide a name of a way is, about.
-fn name_w(name: str) -> f32 { name.len().to_f32() * 6.2 + 10.0 }
+pub fn name_w(name: str) -> f32 { name.len().to_f32() * 6.2 + 10.0 }
 
-fn bench_map(flow: corvi_core.Flow, insides: corvi_core.Insides, moved: Moved) -> BenchMap {
+pub fn bench_map(flow: corvi_core.Flow, insides: corvi_core.Insides, moved: Moved) -> BenchMap {
     let steps: Vec<Area> = []
     for one in flow.steps {
         let is_moved = moved.ids.contains(one.id)
@@ -213,7 +193,7 @@ pub enum Under {
 }
 
 /// The innermost block a place is in.
-fn BenchMap.block_at(b: BenchMap, flow: corvi_core.Flow, at: Spot) -> str {
+pub fn BenchMap.block_at(b: BenchMap, flow: corvi_core.Flow, at: Spot) -> str {
     let found = ""
     for one in b.frames { if one.area.holds(at) { found = flow.blocks[one.block].id.clone() } }
     found
@@ -234,7 +214,7 @@ priv fn near(at: Spot, a: Spot, b: Spot) -> f32 {
 }
 
 /// What is at a place of the workflow. `over` is the step whose knob shows.
-fn BenchMap.hit(b: BenchMap, flow: corvi_core.Flow, at: Spot, over: str) -> Under {
+pub fn BenchMap.hit(b: BenchMap, flow: corvi_core.Flow, at: Spot, over: str) -> Under {
     if b.start.has_knob(at) { return .Knob("") }
     for i in 0..b.steps.len() { if flow.steps[i].id == over && b.steps[i].has_knob(at) { return .Knob(over.clone()) } }
     // The one that is drawn last is on top.

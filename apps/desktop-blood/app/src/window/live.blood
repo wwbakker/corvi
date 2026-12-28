@@ -197,7 +197,7 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
         if slot.session.scene.rect_of(s.m.bench_area(["graph", "canvas"])) is .Some(rect) {
             s.m.bench.sight = Area { x: rect.x, y: rect.y, w: rect.w, h: rect.h }
             if rect.w != s.m.bench.room.w || rect.h != s.m.bench.room.h {
-                s.m.bench.room = Room { w: rect.w, h: rect.h }
+                s.m.bench.room = ui.Size { w: rect.w, h: rect.h }
                 is_fit = true
             }
         }
