@@ -1,0 +1,29 @@
+/// Text in colours, a line at a time: Blood has no text of several styles.
+namespace corvi_desktop
+
+pub struct Span { pub color: u8, pub text: str }
+
+/// The colour a span's letter stands for.
+fn Palette.span(p: Palette, letter: u8) -> ui.Color {
+    match letter {
+        'm' => p.muted, 'f' => p.faint, 'g' => p.ok, 'y' => p.warn, 'r' => p.error, 'i' | 'H' => p.info, 'p' => p.purple
+        'o' => rgb(ORANGE), 'a' => p.ok, 'd' => p.error, _ => p.text
+    }
+}
+
+/// `gdone|t and more` as its spans.
+pub fn spans_of(coded: str) -> Vec<Span> {
+    let out: Vec<Span> = []
+    for part in coded.split("|") { if part.len() > 0 { out.push(Span { color: part.byte(0), text: part[1..part.len()].clone() }) } }
+    out
+}
+
+/// One line of spans in the terminal's font.
+pub fn code_line<Msg>(mut v: ui.View<Msg>, p: Palette, at: u64, spans: [Span], pt: f32) {
+    v.row_ix(at, ui.Box { h: .Fixed((pt * 1.5).round()), align: .Center }) { mut v =>
+        for i in 0..spans.len() {
+            let st = v.style(ink(pt, ui.FACE_MONO, p.span(spans[i].color)))
+            v.text("${i}", spans[i].text, st)
+        }
+    }
+}

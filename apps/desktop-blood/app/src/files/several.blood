@@ -1,0 +1,121 @@
+/// Several files at once: rows chosen with Ctrl or Shift, and what is then done to all of them, one after the other.
+/// It stops at the first that fails; what was done stays done.
+namespace corvi_desktop
+
+/// What something done to this row is done to: all rows chosen, when it is one of them. What is in a chosen folder
+/// goes along with it, and a row that is folded away is never one.
+fn Model.targets(m: Model, b: u64, path: str) -> Vec<str> {
+    if m.cabinet.picked.len() < 2 || !m.cabinet.picked.contains(path) { return [path.clone()] }
+    let out: Vec<str> = []
+    for row in m.tree_rows(b) {
+        if !m.cabinet.picked.contains(row.path) || out.any({ one => is_within(row.path, one) }) { continue }
+        out.push(row.path.clone())
+    }
+    if out.contains(path) || out.len() > 1 { out } else { [path.clone()] }
+}
+
+fn Model.may_change(m: Model, b: u64, paths: [str]) -> bool {
+    for one in paths { if m.cabinet.browses[b].is_locked(one) { return false } }
+    paths.len() > 0
+}
+
+/// Ctrl adds a row or takes it out; Shift chooses all from the last one that was chosen without it.
+fn Model.pick_row(mut m: Model, b: u64, path: str, is_range: bool) {
+    let cursor = m.cabinet.browses[b].cursor.clone()
+    if is_range {
+        let rows = m.tree_rows(b)
+        let anchor = if m.cabinet.anchor.is_empty() { cursor } else { m.cabinet.anchor.clone() }
+        let (from, to): (Option<u64>, Option<u64>) = (.None, .None)
+        for i in 0..rows.len() {
+            if rows[i].path == anchor { from = .Some(i) }
+            if rows[i].path == path { to = .Some(i) }
+        }
+        let start = from ?? to ?? 0
+        let end = to ?? start
+        m.cabinet.picked = []
+        for i in 0..rows.len() { if (i >= start && i <= end) || (i >= end && i <= start) { m.cabinet.picked.push(rows[i].path.clone()) } }
+        m.cabinet.anchor = if start < rows.len() { rows[start].path.clone() } else { "" }
+        m.cabinet.browses[b].cursor = path.clone()
+        return
+    }
+    if m.cabinet.picked.is_empty() && !cursor.is_empty() { m.cabinet.picked.push(cursor) }
+    m.cabinet.anchor = path.clone()
+    m.cabinet.browses[b].cursor = path.clone()
+    if m.cabinet.picked.contains(path) && m.cabinet.picked.len() > 1 {
+        m.cabinet.picked.retain({ one => one != path })
+        m.cabinet.browses[b].cursor = m.cabinet.picked[m.cabinet.picked.len() - 1].clone()
+    } else if !m.cabinet.picked.contains(path) { m.cabinet.picked.push(path.clone()) }
+}
+
+fn Model.pick_all(mut m: Model, b: u64) {
+    m.cabinet.picked = []
+    for row in m.tree_rows(b) { m.cabinet.picked.push(row.path.clone()) }
+}
+
+fn Model.pick_none(mut m: Model) {
+    m.cabinet.picked = []
+    m.cabinet.anchor = ""
+}
+
+/// Put all of these in a folder.
+fn Model.bring(mut m: Model, b: u64, move paths: Vec<str>, into: str, is_cut: bool) {
+    m.cabinet.work.bring(m.cabinet.browses[b], move paths, into, is_cut)
+    m.bring_next()
+}
+
+/// The next one goes, once the one before it is there. One that is there already is passed over.
+fn Model.bring_next(mut m: Model) {
+    while m.browse() is .Some(b) {
+        let Some((path, into, is_cut)) = m.cabinet.work.next(m.cabinet.browses[b]) else { return }
+        let (asked, had_dialog) = (m.wishes.len(), m.dialog is .Some(_))
+        m.bring_file(b, path, into, is_cut)
+        if m.wishes.len() > asked || (!had_dialog && m.dialog is .Some(_)) || m.cabinet.work.is_busy { return }
+    }
+}
+
+// --- Deleting
+
+fn Model.ask_delete(mut m: Model, b: u64, path: str) {
+    let paths = m.targets(b, path)
+    if !m.may_change(b, paths.view_of()) { return }
+    m.ask_about_files(.DeleteFile)
+    let asks: Vec<WindowAsk> = []
+    m.cabinet.work.begin_delete(m.cabinet.browses[b], move paths, mut asks)
+    m.do_asked(move asks)
+}
+
+fn Model.delete_next(mut m: Model, b: u64) {
+    let asks: Vec<WindowAsk> = []
+    m.cabinet.work.delete_next(m.cabinet.browses[b], mut asks)
+    m.do_asked(move asks)
+}
+
+/// One of them is gone, or was refused.
+fn Model.removed(mut m: Model, path: str, status: u64, body: str) {
+    m.cabinet.work.is_busy = false
+    m.outdate(.Files)
+    m.outdate(.Local)
+    let total = m.cabinet.work.deleting.len()
+    if status < 200 || status >= 300 {
+        let why = corvi_core.refusal_of(status, body)
+        if total > 1 && m.cabinet.work.deleted > 0 {
+            m.settle()
+            m.notice = "Deleted ${m.cabinet.work.deleted} of $total. ${last_part(path)} failed: $why"
+            return
+        }
+        // What would be lost is another thing now: it is asked again.
+        m.file_deed(.AskDelete(path.clone()))
+        m.cabinet.work.problem = why
+        return
+    }
+    let Some(b) = m.browse() else { return }
+    let is_shown = match m.cabinet.browses[b].focus { .File { path: shown } => is_within(shown, path), .Diff { repo, file, .. } => is_within(m.cabinet.browses[b].path_in(repo, file), path), _ => false }
+    if is_shown { m.cabinet.browses[b].focus = .Nothing }
+    if m.cabinet.browses[b].spot(path) is .Some((i, file)) { m.drop_papers(m.cabinet.browses[b].mounts[i].root.clone(), file) }
+    if is_within(m.cabinet.browses[b].cursor, path) { m.cabinet.browses[b].cursor = parent_of(path) }
+    m.cabinet.work.deleted += 1
+    if m.cabinet.work.deleted < total { return m.delete_next(b) }
+    m.pick_none()
+    m.settle()
+    m.notice = if total == 1 { "$path is deleted." } else { "$total entries are deleted." }
+}

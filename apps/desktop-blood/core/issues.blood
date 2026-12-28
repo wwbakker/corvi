@@ -1,0 +1,174 @@
+/// The issues a change can be about: a Jira board, the open issues of a GitHub repository, and which one was linked.
+namespace corvi_core
+
+pub const JIRA: str = "jira"
+pub const GITHUB_ISSUES: str = "github-issues"
+
+@derive(std.Json, Eq, Show)
+pub struct Ticket {
+    key: str
+    summary: str
+    @std.Json(omit_empty) assignee: str
+    @std.Json(omit_empty) status: str
+    /// Empty for one in no sprint: the backlog.
+    @std.Json(omit_empty) sprint: str
+}
+
+/// A Jira board, or why there is none.
+@derive(std.Json, Eq, Show)
+pub struct Board {
+    issues: Vec<Ticket> = []
+    /// The open sprints, in Jira's own order.
+    sprints: Vec<str> = []
+    @std.Json(rename: "baseUrl", omit_empty) base_url: str = ""
+    @std.Json(omit_empty) error: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct HubIssue {
+    number: u64
+    title: str
+    @std.Json(omit_empty) url: str
+    assignees: Vec<str>
+    labels: Vec<str>
+}
+
+/// The open issues of a repository; without a name it has no remote on GitHub.
+@derive(std.Json, Eq, Show)
+pub struct HubListing { @std.Json(omit_empty) repository: str = "", issues: Vec<HubIssue> = [] }
+
+@derive(std.Json, Eq, Show)
+pub struct HubMade { repository: str, issue: HubIssue }
+
+@derive(std.Json, Eq, Show)
+pub struct TicketLink { key: str }
+
+@derive(std.Json, Eq, Show)
+pub struct HubLink { repo: str, number: u64 }
+
+/// What a change is linked to, as its record has it.
+@derive(std.Json, Eq, Show)
+pub struct Links {
+    @std.Json(omit_empty) jira: Option<TicketLink> = Option.None
+    @std.Json(rename: "github-issues", omit_empty) hub: Option<HubLink> = Option.None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct NewTicket { summary: str, description: str, @std.Json(omit_empty) workspace: str }
+
+@derive(std.Json, Eq, Show)
+pub struct NewHubIssue { repo: str, title: str, description: str }
+
+/// A question the form of a new idea asks for an integration: in which issue tracker the change has its issue.
+@derive(std.Json, Eq, Show)
+pub struct IdeaStep {
+    title: str
+    /// "issue" for what comes first, "repos" for what looks in the repositories that were picked.
+    @std.Json(omit_empty) phase: str
+    extension: str
+}
+
+/// The sprint a filter names, "(backlog)" for what is in none.
+pub const BACKLOG: str = "(backlog)"
+
+/// What a board shows of itself, a sprint after the other and the backlog last. Empty filters let everything pass.
+pub fn Board.shown(b: Board, text: str, assignee: str, sprint: str) -> Vec<(str, Vec<Ticket>)> {
+    let needle = text.trim().lower()
+    let names = b.sprints.clone()
+    names.push("")
+    let out: Vec<(str, Vec<Ticket>)> = []
+    for name in names {
+        let own: Vec<Ticket> = []
+        for one in b.issues {
+            if one.sprint != name { continue }
+            if !needle.is_empty() && !"${one.key} ${one.summary}".lower().contains(needle) { continue }
+            if !assignee.is_empty() && one.assignee != assignee { continue }
+            if !sprint.is_empty() && (if sprint == BACKLOG { !one.sprint.is_empty() } else { one.sprint != sprint }) { continue }
+            own.push(one.clone())
+        }
+        if own.is_empty() { continue }
+        own.sort_by({ a, b => ticket_order(a, b) })
+        out.push((name.clone(), move own))
+    }
+    out
+}
+
+/// Whose issues are on the board, in the order the board has them in.
+pub fn Board.assignees(b: Board) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in b.issues { if !one.assignee.is_empty() && !out.contains(one.assignee) { out.push(one.assignee.clone()) } }
+    out.sort_by({ a, b => assignee_order(a, b) })
+    out
+}
+
+/// A board is looked over by who does what: names from Z to A, and what nobody has last.
+priv fn assignee_order(a: str, b: str) -> std.Ordering {
+    if a.is_empty() != b.is_empty() { return if a.is_empty() { .Greater } else { .Less } }
+    b.lower().cmp(a.lower())
+}
+
+priv fn ticket_order(a: Ticket, b: Ticket) -> std.Ordering {
+    let who = assignee_order(a.assignee, b.assignee)
+    if !(who is .Equal) { return who }
+    let how = a.status.lower().cmp(b.status.lower())
+    if !(how is .Equal) { return how }
+    let (left, n) = ticket_parts(a.key)
+    let (right, o) = ticket_parts(b.key)
+    if left != right { left.cmp(right) } else { n.cmp(o) }
+}
+
+/// PROJ-12 comes before PROJ-101.
+priv fn ticket_parts(key: str) -> (str, u64) {
+    let at = key.rfind("-") ?? return (key.clone(), 0)
+    (key[0..at].clone(), key[at + 1..key.len()].parse_u64() ?? 0)
+}
+
+// --- Names
+
+const NAME_MAX: u64 = 60
+
+/// Words as a folder and a branch can be called.
+pub fn slug(name: str) -> str { short_name(hyphened(name)) }
+
+/// The branch of a change for an issue: PROJ-123-what-it-is-about.
+pub fn branch_for(key: str, summary: str) -> str { short_name("$key-${hyphened(summary)}") }
+
+priv fn short_name(name: str) -> str {
+    let out = if name.len() > NAME_MAX { name[0..NAME_MAX].clone() } else { name.clone() }
+    while out.ends_with("-") { out = out[0..out.len() - 1].clone() }
+    out
+}
+
+priv fn hyphened(name: str) -> str {
+    let out = ""
+    for c in std.text.chars(name.lower()) {
+        let word = plain_letter(std.text.from_scalar(c))
+        if !word.is_empty() { out.push(word) } else if !out.is_empty() && !out.ends_with("-") { out.push("-") }
+    }
+    while out.ends_with("-") { out = out[0..out.len() - 1].clone() }
+    out
+}
+
+/// A letter without its accent, or nothing for what is no letter and no digit.
+priv fn plain_letter(c: str) -> str {
+    if c.len() == 1 && "abcdefghijklmnopqrstuvwxyz0123456789".contains(c) { return c.clone() }
+    for (plain, accented) in [
+        ("a", "àáâãäåāăą"), ("c", "çćĉċč"), ("d", "ď"), ("e", "èéêëēĕėęě"), ("g", "ĝğġģ"), ("h", "ĥ"), ("i", "ìíîïĩīĭį"), ("j", "ĵ"), ("k", "ķ")
+        ("l", "ĺļľ"), ("n", "ñńņň"), ("o", "òóôõöōŏő"), ("r", "ŕŗř"), ("s", "śŝşš"), ("t", "ţť"), ("u", "ùúûüũūŭůűų"), ("w", "ŵ"), ("y", "ýÿŷ"), ("z", "źżž")
+    ] { if accented.contains(c) { return plain.clone() } }
+    ""
+}
+
+/// A plan with this heading in the place of its first one, or above it when it has none.
+pub fn with_heading(plan: str, heading: str) -> str {
+    let lines: Vec<str> = []
+    let is_set = false
+    for line in plan.split("\n") {
+        if !is_set && (line == "#" || line.starts_with("# ") || line.starts_with("#\t")) {
+            lines.push("# $heading")
+            is_set = true
+        } else { lines.push(line.clone()) }
+    }
+    if is_set { return std.text.join(lines, "\n") }
+    if plan.is_empty() { "# $heading\n" } else { "# $heading\n\n$plan" }
+}

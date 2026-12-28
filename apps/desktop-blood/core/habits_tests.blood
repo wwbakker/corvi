@@ -1,0 +1,40 @@
+/// What a device remembers, and what a notice says.
+namespace corvi_core
+
+test "a device remembers what was set, and nothing else" {
+    assert std.json.encode(Habits.nothing()) == "{}"
+    assert habits_in("") == Habits.nothing() && habits_in("{\"theme\":3}") == Habits.nothing()
+    let it = Habits { theme: "raven", terminal_text: .Some(15), list_hidden: .Some(false), ..Habits.nothing() }
+    std.test.assert_eq("again", habits_in(std.json.encode(it)), it)
+    // One of a later version of the window.
+    assert habits_in("{\"theme\":\"raven\",\"later\":[1]}").theme == "raven"
+}
+
+test "the sizes go by steps between their ends" {
+    assert terminal_text_after(13, .Larger) == 14 && terminal_text_after(32, .Larger) == 32 && terminal_text_after(8, .Smaller) == 8
+    assert terminal_text_after(20, .Normal) == 13
+    assert interface_after(100, .Larger, 160) == 110 && interface_after(150, .Larger, 160) == 150 && interface_after(150, .Larger, 200) == 175
+    assert interface_after(80, .Smaller, 160) == 80 && interface_after(125, .Smaller, 160) == 110 && interface_after(150, .Normal, 160) == 100
+    assert interface_of(200, 160) == 150 && interface_of(3, 160) == 80 && interface_of(112, 160) == 110
+}
+
+test "a font's name is kept without what would end it" {
+    assert family_of("  JetBrains Mono\n") == "JetBrains Mono"
+    assert family_of("x</string><y a=\"b\">") == "x/stringy a=b"
+    assert fonts_file("Iosevka", "/etc/fonts/fonts.conf").contains("<string>Iosevka</string>")
+    assert !fonts_file("", "/etc/fonts/fonts.conf").contains("match")
+}
+
+priv fn said(data: str) -> Notice {
+    notice_in(data) ?? Notice { kind: "", level: "", change: "", workspace: "", project: "", window: "", label: "", note: "", reason: "", closed: .None, sound: false }
+}
+
+test "a notice says why a window wants you" {
+    let asks = said("{\"kind\":\"agent.input\",\"level\":\"sound\",\"change\":\"a\",\"window\":\"w1\",\"label\":\"Claude\",\"note\":\"Which one?\",\"reason\":\"input\",\"sound\":true}")
+    assert asks.body() == "Needs your input: Which one?" && asks.opens() == "w1" && !asks.is_quiet() && asks.sound_event() == "message-new-instant"
+    let done = said("{\"label\":\"Tests\",\"window\":\"w2\",\"closed\":true,\"reason\":\"done\",\"sound\":false}")
+    assert done.body() == "done" && done.opens().is_empty() && done.key() != asks.key()
+    let run = said("{\"kind\":\"schedule.failed\",\"level\":\"toast\",\"label\":\"A schedule did not run\",\"note\":\"No profile.\",\"sound\":false}")
+    assert run.body() == "No profile." && run.is_quiet()
+    assert notice_in("nonsense") is .None
+}

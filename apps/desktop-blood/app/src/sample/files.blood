@@ -1,0 +1,206 @@
+/// The made-up files: the configuration, the folders of the changes and the projects, and what git says of a checkout.
+namespace corvi_desktop
+
+struct MadeFile { root: corvi_core.FileRoot, path: str, text: str }
+
+/// A file of the configuration: the name of its place and its path in it, and what it says.
+priv struct ConfigText { path: str, text: str }
+
+const CONFIGURATION: [ConfigText; 12] = [
+    ConfigText { path: "Built-in/agent-review.step.md", text: "---
+label: Agent review
+kind: agent
+phase: Verification
+outcomes: [approved, changes-requested]
+---
+Have a subagent review the work done in this change, so the review
+comes from fresh eyes rather than from the agent that wrote it.
+
+- Choose the reviewer from the subagent profiles that are turned on.
+- Ask it to read the diff against the plan, and to look for bugs.
+- Leave each point as a note for the step that fixes it." },
+    ConfigText { path: "Built-in/claude.harness.md", text: "---
+label: Claude Code
+harness: claude
+---" },
+    ConfigText { path: "Built-in/feature.workflow.yaml", text: "label: Feature
+start: implement
+steps:
+  - { id: implement, step: implement, position: { x: 0, y: 0 } }
+  - { id: review, step: agent-review, position: { x: 0, y: 160 } }
+  - { id: ship, label: Commit and open a pull request, kind: agent, instructions: Commit it and open a pull request., position: { x: 0, y: 320 } }
+edges:
+  - { from: implement, to: review }
+  - { from: review, to: ship, outcome: approved }
+  - { from: review, to: implement, outcome: changes-requested }" },
+    ConfigText { path: "Built-in/implement.step.md", text: "---
+label: Implement
+kind: agent
+phase: Implementation
+---
+Make the change the plan describes, and run the project's checks
+until they pass." },
+    ConfigText { path: "Built-in/reviewer.subagent.md", text: "---
+label: Reviewer
+harness: claude
+---
+You review a change you did not write." },
+    ConfigText { path: "Default workspace/release.workflow.yaml", text: "label: Release
+start: notes
+# The feature workflow, with what a release needs around it.
+steps:
+  - { id: notes, label: Write the release notes, kind: agent, phase: Implementation, instructions: Say what is new for who uses it., position: { x: 0, y: 0 } }
+  - { id: feature, workflow: feature, position: { x: 0, y: 150 } }
+  - { id: sign, label: Read it once more, kind: user, halt: true, outcomes: [ship, wait], position: { x: 0, y: 300 } }
+edges:
+  - { from: notes, to: feature }
+  - { from: feature, to: sign }
+  - { from: sign, outcome: ship }" },
+    ConfigText { path: "Default workspace/prompts/sharpen-plan.prompt.md", text: "---
+label: Sharpen the plan
+target: agent
+start: pi
+---
+Read {plan} for {id} and ask the three questions that would change
+it most." },
+    ConfigText { path: "Default workspace/prompts/summarise-changes.prompt.md", text: "---
+label: Summarise the changes
+target: active
+---
+Say in five lines what changed since yesterday." },
+    ConfigText { path: "Default workspace/principles/simplicity.principle.md", text: "---
+summary: Simpler systems are easier to change.
+---
+Prefer the shortest thing that works." },
+    ConfigText { path: "Default workspace/principles/plain-files.decision.md", text: "---
+summary: Everything is a file you can read.
+from:
+  - id: simplicity
+    because: A file needs no tool to inspect.
+context: One machine, one user.
+---
+No database to look after." },
+    ConfigText { path: "Default workspace/skills/release-notes/SKILL.md", text: "---
+name: release-notes
+description: Write the notes of a release from its changes.
+---
+# Release notes
+
+List what a user notices, newest first." },
+    ConfigText { path: "Default workspace/workflow-templates/daily.workflow.yaml", text: "name: Daily
+steps:
+  - plan
+  - implement" },
+]
+
+/// A changed file, with its patch in the same spans.
+pub struct Changed { path: str, mark: str, what: str, patch: [str; 12] }
+
+const CHANGED: [Changed; 3] = [
+    Changed { path: "scripts/screens/catalog.ts", mark: "M", what: "modified", patch: [
+        "mdiff --git a/scripts/screens/catalog.ts b/scripts/screens/catalog.ts", "m--- a/scripts/screens/catalog.ts"
+        "m+++ b/scripts/screens/catalog.ts", "i@@ -41,4 +41,9 @@", "t import type { Surface } from \"./surface.ts\";"
+        "d-const pages = [\"/\", \"/settings\"];", "a+export const catalog: readonly Surface[] = ["
+        "a+  { name: \"overview\", path: \"/\" },", "a+  { name: \"settings\", path: \"/settings\" },"
+        "a+  { name: \"plan\", path: \"/change/PROJ-131\" },", "a+];", "t "
+    ] },
+    Changed { path: "scripts/screens/capture.ts", mark: "A", what: "added", patch: [
+        "mdiff --git a/scripts/screens/capture.ts b/scripts/screens/capture.ts", "mnew file mode 100644"
+        "m+++ b/scripts/screens/capture.ts", "i@@ -0,0 +1,7 @@", "a+/** Takes a picture of every surface, with a frozen clock. */"
+        "a+export const capture = async (page: Page): Promise<void> => {", "a+  await page.clock.install({ time: FROZEN });"
+        "a+  for (const surface of catalog) {", "a+    await page.goto(surface.path);"
+        "a+    await page.screenshot({ path: surface.name + \".png\" });", "a+  }", "a+};"
+    ] },
+    Changed { path: "README.md", mark: "M", what: "modified", patch: [
+        "mdiff --git a/README.md b/README.md", "m--- a/README.md", "m+++ b/README.md", "i@@ -12,3 +12,5 @@"
+        "t ## Checks", "t ", "a+Run `bun run screens` to see what a change does to every page.", "a+"
+        "t `bun test` runs the rest.", "t ", "t ", "t "
+    ] },
+]
+
+/// The folder of a change, or of one of its checkouts.
+fn folder_of(change: str, repo: str) -> corvi_core.FileRoot { corvi_core.FileRoot { tag: if repo.is_empty() { "change" } else { "checkout" }, change: change.clone(), repo: repo.clone() } }
+
+priv fn plain_line(coded: str) -> str {
+    let out = ""
+    for part in spans_of(coded) { out.push(part.text) }
+    out
+}
+
+/// The patch of a changed file as git writes it.
+fn patch_of(one: Changed) -> str {
+    let out = ""
+    for line in one.patch { out.push("${plain_line(line)}\n") }
+    out
+}
+
+/// What the file says now: the lines of the patch that are not taken away, without their first sign.
+priv fn text_now(one: Changed) -> str {
+    let out = ""
+    for coded in one.patch {
+        let line = plain_line(coded)
+        if line.starts_with("+") || line.starts_with(" ") { out.push("${line[1..line.len()]}\n") }
+    }
+    out
+}
+
+fn sample_status(repo: str) -> corvi_core.LocalStatus {
+    let files: Vec<corvi_core.FileChange> = []
+    for one in CHANGED { files.push(corvi_core.FileChange { path: one.path.clone(), index: ".", worktree: one.mark.clone(), staged: false, unstaged: true, untracked: false }) }
+    corvi_core.LocalStatus { repo: repo.clone(), name: last_part(repo), files: move files, unpushed: 2, tracked: true }
+}
+
+/// The files a change has from the start.
+fn files_of(change: corvi_core.Change, plan: str) -> Vec<MadeFile> {
+    let root = folder_of(change.id, "")
+    let out: Vec<MadeFile> = []
+    out.push(MadeFile { root: root.clone(), path: "change.json", text: "{ \"id\": \"${change.id}\" }\n" })
+    out.push(MadeFile { root: root.clone(), path: "PLAN.md", text: plan.clone() })
+    out.push(MadeFile { root: root.clone(), path: "questions.json", text: "[]\n" })
+    out.push(MadeFile { root, path: "workflow.yaml", text: "label: Feature\n" })
+    for spec in change.checkouts { for one in CHANGED { out.push(MadeFile { root: folder_of(change.id, spec.path), path: one.path.clone(), text: text_now(one) }) } }
+    out
+}
+
+fn sample_configuration() -> Vec<MadeFile> {
+    let out: Vec<MadeFile> = []
+    for one in CONFIGURATION {
+        let is_ours = one.path.starts_with("$BUILTIN/")
+        let root = if is_ours { corvi_core.FileRoot { tag: "builtin" } } else { corvi_core.FileRoot { tag: "workspace", workspace: "default" } }
+        let from = if is_ours { BUILTIN.len() + 1 } else { "Default workspace/".len() }
+        out.push(MadeFile { root, path: one.path[from..one.path.len()].clone(), text: "${one.text}\n" })
+    }
+    out
+}
+
+/// What the server says of the configuration in a place.
+fn index_of(files: [MadeFile], root: corvi_core.FileRoot) -> corvi_core.ConfigIndex {
+    let out = corvi_core.ConfigIndex { files: [] }
+    for one in files {
+        if one.root != root { continue }
+        let kind = corvi_core.kind_of(one.path)
+        if kind.is_empty() { continue }
+        let id = corvi_core.identity_of(one.path)
+        let dir = parent_of(one.path)
+        if kind == "skill" { out.skills.push(corvi_core.Skill { path: dir.clone(), id: dir.clone(), name: last_part(dir), key: "${root.tag}:$dir" }) }
+        else { out.files.push(corvi_core.ConfigFile { path: one.path.clone(), kind, id: id.clone(), key: "${root.tag}:$id", text: .Some(one.text.clone()) }) }
+    }
+    out
+}
+
+/// What is in a folder, folders first.
+fn listing_of(files: [MadeFile], root: corvi_core.FileRoot, dir: str) -> corvi_core.TreeListing {
+    let folders: Vec<corvi_core.TreeEntry> = []
+    let own: Vec<corvi_core.TreeEntry> = []
+    let from = if dir.is_empty() { 0 } else { dir.len() + 1 }
+    for one in files {
+        if one.root != root || !(dir.is_empty() || one.path.starts_with("$dir/")) { continue }
+        let rest = one.path[from..one.path.len()].clone()
+        let name = rest[0..rest.find("/") ?? rest.len()].clone()
+        let path = joined(dir, name)
+        if path == one.path { own.push(corvi_core.TreeEntry { name, path, kind: "file" }) }
+        else if !folders.any({ f => f.path == path }) { folders.push(corvi_core.TreeEntry { name, path, kind: "directory" }) }
+    }
+    for one in own { folders.push(one.clone()) }
+    corvi_core.TreeListing { entries: move folders }
+}

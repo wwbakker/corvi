@@ -1,0 +1,389 @@
+/// The texts that are open to be edited, how they are drawn, and how they are kept: a plan a moment after you stop
+/// typing, as the web pages do. When a text changed elsewhere while you typed, you say which of the two stays.
+namespace corvi_desktop
+
+/// How long typing rests before a text is kept.
+const KEEP_NS: u64 = 600_000_000
+
+/// Where a text is kept.
+@derive(Eq, Show)
+pub enum Keep { Nowhere, Plan { change: str }, File { root: corvi_core.FileRoot, file: str } }
+
+pub struct Paper {
+    /// The revision that was looked at last, to know of a new one.
+    seen: u64 = 0
+    pad: Pad
+    keep: Keep = Keep.Nowhere
+    /// The server's name of what is on disk, and the pad's own of what of it is kept.
+    disk: str = ""
+    kept: u64 = 0
+    /// What is on its way to the disk.
+    sending: Option<u64> = Option.None
+    due: Option<u64> = Option.None
+    /// It is kept when you say so, rather than a moment after you typed; and the text as it is on the disk.
+    is_by_hand: bool = false
+    saved: str = ""
+    sent: str = ""
+    /// It changed on disk while there is typing that is not kept: what is there now.
+    theirs: Option<corvi_core.PlanDoc> = Option.None
+}
+
+pub fn plan_name(change: str) -> str { "plan $change" }
+
+fn Model.paper(m: Model, name: str) -> Option<u64> {
+    for i in 0..m.papers.len() { if m.papers[i].pad.name == name { return .Some(i) } }
+    .None
+}
+
+/// The text on the paper with this name.
+pub fn Model.words(m: Model, name: str) -> str {
+    let Some(at) = m.paper(name) else { return "" }
+    m.papers[at].pad.text.clone()
+}
+
+/// What is left of a paper's name after that of a file or a folder it is in; none when it is of something else.
+priv fn name_within(name: str, of: str) -> Option<str> { if is_within(name, of) { .Some(name[of.len()..name.len()].clone()) } else { .None } }
+
+/// A file, or a folder with all in it, is gone: so are its texts, with what was typed in them.
+fn Model.drop_papers(mut m: Model, root: corvi_core.FileRoot, file: str) {
+    let of = file_name(root, file)
+    m.papers.retain({ one => !is_within(one.pad.name, of) })
+}
+
+/// A file, or a folder with all in it, is somewhere else now. Its texts go along, with what was typed and is not kept.
+fn Model.move_papers(mut m: Model, root: corvi_core.FileRoot, file: str, to_root: corvi_core.FileRoot, to: str) {
+    let was = file_name(root, file)
+    let now = file_name(to_root, to)
+    if was == now { return }
+    m.drop_papers(to_root, to)
+    for i in 0..m.papers.len() {
+        let .Some(rest) = name_within(m.papers[i].pad.name, was) else { continue }
+        if m.hunt.paper == m.papers[i].pad.name { m.hunt.paper = "$now$rest" }
+        m.papers[i].pad.name = "$now$rest"
+        if m.papers[i].keep is .Nowhere { continue }
+        m.papers[i].keep = .File { root: to_root.clone(), file: "$to$rest" }
+        m.papers[i].is_by_hand = to_root.tag == "workspace"
+        // The answer to a save of the old file finds no text by that name.
+        m.papers[i].sending = .None
+        m.papers[i].due = if m.papers[i].is_kept() || m.papers[i].is_by_hand { .None } else { .Some(m.now_ns) }
+    }
+}
+
+/// The window closes: what waits for you to rest is sent now.
+fn Model.hasten(mut m: Model) {
+    if m.note_due is .Some(_) { m.note_due = .Some(m.now_ns) }
+    for i in 0..m.papers.len() { if !m.papers[i].is_kept() && !m.papers[i].is_by_hand { m.papers[i].due = .Some(m.now_ns) } }
+    for i in 0..m.flow_drafts.len() { if m.flow_drafts[i].due is .Some(_) { m.flow_drafts[i].due = .Some(m.now_ns) } }
+}
+
+/// Whether something is on its way to be kept, or waits for that.
+fn Model.is_keeping(m: Model) -> bool {
+    if m.note_due is .Some(_) || m.next_keep() is .Some(_) || m.next_flow() is .Some(_) { return true }
+    m.papers.any({ one => one.sending is .Some(_) }) || m.flow_drafts.any({ one => one.is_sending })
+}
+
+fn Paper.is_kept(p: Paper) -> bool { p.pad.revision == p.kept }
+
+/// Have a paper with this text, unless there is one.
+fn Model.lay_out(mut m: Model, name: str, language: str, text: str) {
+    if m.paper(name) is .Some(_) { return }
+    let pad = Pad.of(name, language, text)
+    let kept = pad.revision
+    m.papers.push(Paper { pad: move pad, kept })
+}
+
+fn Model.plan_read(mut m: Model, change: str, doc: corvi_core.PlanDoc) { m.paper_read(plan_name(change), "markdown", .Plan { change: change.clone() }, doc) }
+
+/// A text was read: it takes the place of the one here, unless there is typing in it that is not kept.
+fn Model.paper_read(mut m: Model, name: str, language: str, keep: Keep, doc: corvi_core.PlanDoc) {
+    m.lay_out(name, language, doc.text)
+    let Some(at) = m.paper(name) else { return }
+    if m.papers[at].keep is .Nowhere {
+        m.papers[at].keep = keep.clone()
+        m.papers[at].disk = doc.revision.clone()
+        m.papers[at].saved = doc.text.clone()
+        m.papers[at].is_by_hand = keep is .File { root, .. } && root.tag == "workspace"
+    }
+    if m.papers[at].disk == doc.revision { return }
+    if !m.papers[at].is_kept() {
+        // What is on its way is what the disk has by now, or is refused.
+        if m.papers[at].sending is .None { m.papers[at].theirs = .Some(doc.clone()) }
+        return
+    }
+    m.papers[at].accept(doc)
+}
+
+priv fn Paper.accept(mut p: Paper, doc: corvi_core.PlanDoc) {
+    if p.pad.text != doc.text { p.pad.put(doc.text) }
+    p.kept = p.pad.revision
+    p.disk = doc.revision.clone()
+    p.saved = doc.text.clone()
+    p.theirs = .None
+    p.due = .None
+}
+
+/// Something is done to a pad.
+fn Model.write_on(mut m: Model, name: str, input: PadInput, room: Room) {
+    let Some(at) = m.paper(name) else { return }
+    let _ = m.papers[at].pad.fit(room.w, room.h, room.grid())
+    match m.papers[at].pad.take(input, m.now_ns, room.grid()) {
+        .Copy(text) => m.copied = .Some(text)
+        .Paste => m.pastes_into = name.clone()
+        .Save => if name == ENTRY_DETAILS { m.save_open_entry() } else { m.papers[at].due = .Some(m.now_ns) }
+        .Nothing => {}
+    }
+    m.pad_typed(at)
+    if input is .Focus(false) && !(m.papers[at].keep is .Nowhere) && !m.papers[at].is_kept() && !m.papers[at].is_by_hand { m.papers[at].due = .Some(m.now_ns) }
+    if input is .Focus(false) && name.starts_with("notes ") && m.note_due is .Some(_) { m.note_due = .Some(m.now_ns) }
+}
+
+/// What a text is of hears that it was typed in.
+fn Model.pad_typed(mut m: Model, at: u64) {
+    let name = m.papers[at].pad.name.clone()
+    m.look()
+    if name == TEMPLATE { m.template_typed() }
+    if name.starts_with("notes ") { return m.notes_typed(name) }
+    if name.starts_with("part ") { return m.part_typed(name) }
+    if name.starts_with("bench ") { return m.bench_typed(name) }
+    if m.papers[at].is_by_hand { return }
+    // Every change of the text puts it off, and nothing else does.
+    if !m.papers[at].is_kept() && m.papers[at].seen != m.papers[at].pad.revision { m.papers[at].due = .Some(m.now_ns + KEEP_NS) }
+    m.papers[at].seen = m.papers[at].pad.revision
+}
+
+/// When the next text is to be kept.
+fn Model.next_keep(m: Model) -> Option<u64> {
+    let next: Option<u64> = .None
+    for one in m.papers {
+        if !one.can_go() { continue }
+        if one.due is .Some(due) && !(next is .Some(other) && other <= due) { next = .Some(due) }
+    }
+    next
+}
+
+/// Whether it may be sent now: one at a time, and not while you have to choose.
+priv fn Paper.can_go(p: Paper) -> bool { !(p.keep is .Nowhere) && p.sending is .None && p.theirs is .None && !p.is_kept() }
+
+/// Send what was typed and rested.
+fn Model.keep_papers(mut m: Model) {
+    for i in 0..m.papers.len() {
+        if m.papers[i].can_go() && m.papers[i].due is .Some(due) && m.now_ns >= due { m.keep_paper(i, m.papers[i].disk.clone()) }
+    }
+}
+
+fn Model.keep_paper(mut m: Model, at: u64, over: str) {
+    m.papers[at].due = .None
+    m.papers[at].sent = m.papers[at].pad.text.clone()
+    m.papers[at].sending = .Some(m.papers[at].pad.revision)
+    let text = m.papers[at].pad.text.clone()
+    let request = match m.papers[at].keep.clone() {
+        .Nowhere => return
+        .Plan { change } => corvi_core.Request { method: "PUT", path: "${change_path(change)}/plan", body: std.json.encode(corvi_core.PlanEdit { text, base: over.clone() }) }
+        .File { root, file } => corvi_core.Request {
+            method: "PUT", path: "/files/save${root.within()}", body: std.json.encode(corvi_core.FileSave { root: root.clone(), file: file.clone(), text, base: over.clone() })
+        }
+    }
+    m.wishes.push(Wish { request: move request, then: .Kept { name: m.papers[at].pad.name.clone() } })
+}
+
+/// What came of keeping a text.
+fn Model.kept(mut m: Model, name: str, status: u64, body: str) {
+    let Some(at) = m.paper(name) else { return }
+    let sent = m.papers[at].sending ?? 0
+    m.papers[at].sending = .None
+    if status >= 200 && status < 300 && (try std.json.decode<corvi_core.Saved>(body)) is .Ok(saved) {
+        m.papers[at].disk = saved.revision.clone()
+        m.papers[at].kept = sent
+        m.papers[at].saved = m.papers[at].sent.clone()
+        if m.papers[at].is_by_hand {
+            m.outdate(.Files)
+            m.config_kept(true)
+            return
+        }
+        if !m.papers[at].is_kept() { m.papers[at].due = .Some(m.now_ns + KEEP_NS) }
+        else if m.papers[at].keep is .Plan { change } { for c in mut m.changes { if c.id == change { c.plan = m.papers[at].pad.text.clone() } } }
+        m.outdate(.Local)
+        return
+    }
+    if m.papers[at].is_by_hand { m.config_kept(false) }
+    if status == 409 {
+        // It is read again, and then you are asked.
+        match m.papers[at].keep.clone() {
+            .Plan { change } => m.forget("${change_path(change)}/plan")
+            _ => m.outdate(.Files)
+        }
+        return
+    }
+    m.notice = corvi_core.refusal_of(status, body)
+    // A file that is gone is not there the next time either.
+    if !m.papers[at].is_by_hand && status != 404 { m.papers[at].due = .Some(m.now_ns + KEEP_NS * 10) }
+}
+
+/// Take the text from the disk, or put this one over it.
+fn Model.settle_paper(mut m: Model, name: str, is_mine: bool) {
+    let Some(at) = m.paper(name) else { return }
+    let Some(doc) = m.papers[at].theirs.clone() else { return }
+    if is_mine {
+        m.papers[at].theirs = .None
+        m.keep_paper(at, "")
+    } else { m.papers[at].accept(doc) }
+}
+
+// --- How it is drawn
+
+/// A paper in its well, with the question above it when it changed elsewhere.
+fn paper_view(m: Model, p: Palette, name: str, hint: str, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { clip_children: true, ..well_style(p) })
+    v.col("paper", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+        let Some(at) = m.paper(name) else {
+            v.row("reading", ui.Box { pad: ui.Insets.all(14.0) }) { mut v => say(mut v, "text", "Reading…", 12.5, ui.FACE_REGULAR, p.muted) }
+            return
+        }
+        if m.papers[at].theirs is .Some(_) {
+            let bar = v.style(ui.Style { bg: .Some(p.raise), pad: ui.Insets.xy(12.0, 0.0) })
+            v.row("changed", ui.Box { h: .Fixed(42.0), gap: 8.0, align: .Center, style: bar }) { mut v =>
+                clipped(mut v, "text", "It changed on disk while you were typing.", 12.5, ui.FACE_REGULAR, p.text)
+                button(mut v, p, "theirs", "Take theirs", .Plain, .SettlePaper { name: name.clone(), is_mine: false })
+                button(mut v, p, "mine", "Keep mine", .Primary, .SettlePaper { name: name.clone(), is_mine: true })
+            }
+        }
+        let cell = v.measure_text("MMMMMMMMMM", ui.Font.sized(PAD_PT, ui.FACE_MONO)) / 10.0
+        if m.hunt.paper == name { hunt_bar(m, p, at, cell, mut v) }
+        let clip = v.style(ui.Style { clip_children: true })
+        v.stack("pad", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v => paint_pad(m.papers[at].pad, p, Room { cell }.grid(), hint, m.hunt.found[0..if m.hunt.paper == name { m.hunt.found.len() } else { 0 }], m.hunt.size, mut v) }
+        let is_held = m.papers[at].pad.is_held
+        let is_open = m.hunt.paper == name
+        v.on_input { move e => heard_on_pad(name, e, cell, is_held, is_open) }
+        v.describe(0, if hint.is_empty() { "Text" } else { hint.clone() })
+    }
+}
+
+priv fn heard_on_pad(name: str, move e: ui.InputEvent, cell: f32, is_held: bool, is_open: bool) -> ui.Reply<Msg> {
+    if e.kind is .Key { key, .. } && hunt_key(name, key, e.mods, cell, is_open) is .Some(deed) { return .Send(.Hunt(deed)) }
+    let room = Room { w: e.rect.w, h: e.rect.h, cell }
+    let .Some(input) = pad_input(e, is_held) else { return .Pass }
+    .Send(.Pad { name: name.clone(), input, room })
+}
+
+/// Where the texts on screen are, for the loop to say how much room they have.
+fn Model.pads_on_screen(m: Model) -> Vec<(str, ui.Id)> {
+    let out: Vec<(str, ui.Id)> = []
+    if m.pad_on_screen() is .Some(one) { out.push(one) }
+    let page: Vec<str> = if m.screen is .Configuration { ["body", "page", "behind", "sheet", "content", "files", "shown"] } else { ["body", "page", "work", "behind", "sheet", "panes", "view", "files", "shown"] }
+    if m.dialog == .Some(.NewFeedback) { return [(NEW_DETAILS, paper_area(["dialog", "middle", "panel", "details", "text"]))] }
+    if m.screen is .Feedback { orchestrator: false } && !m.entry.is_empty() {
+        out.push((ENTRY_DETAILS, paper_area(["body", "page", "behind", "sheet", "scroll", "content", "details", "text"])))
+        out.push((ENTRY_COMMENT, paper_area(["body", "page", "behind", "sheet", "scroll", "content", "comment"])))
+    }
+    if m.dialog == .Some(.Issues) && m.tracking.is_new { return [(ISSUE_WORDS, paper_area(["dialog", "middle", "panel", "about", "text"]))] }
+    let part = m.bench_words()
+    if !part.is_empty() && m.has_bench() {
+        let path = m.bench_path()
+        for one in ["side", "rest", "inside", "text"] { path.push(one.clone()) }
+        out.push((part, paper_area(path.view_of())))
+        return out
+    }
+    let .Some((kind, name)) = m.form_on_screen() else { return out }
+    for i in corvi_core.fields_of(kind) {
+        let spec = corvi_core.FIELDS[i]
+        if spec.kind != "body" && !spec.is_long { continue }
+        let path = page.clone()
+        for part in ["panes", "own", "fields", "inside", spec.name.clone(), "text"] { path.push(part.clone()) }
+        out.push((part_name(spec.name, name), paper_area(path.view_of())))
+    }
+    let links = if kind == "decision" { corvi_core.json_members(corvi_core.json_at(corvi_core.front_of(m.words(name)) ?? "{}", ["from"]) ?? "[]").len() } else { 0 }
+    for i in 0..links {
+        let path = page.clone()
+        for part in ["panes", "own", "fields", "inside", "from", "link-$i", "text"] { path.push(part.clone()) }
+        out.push((part_name("because $i", name), paper_area(path.view_of())))
+    }
+    out
+}
+
+priv fn Model.pad_on_screen(m: Model) -> Option<(str, ui.Id)> {
+    if m.dialog == .Some(.Schedule) { return .Some(("schedule", paper_area(["dialog", "middle", "panel", "asks"]))) }
+    if m.dialog == .Some(.Bench) && m.bench.ask is .Finish { .. } { return .Some(("finish", paper_area(["dialog", "middle", "panel", "message"]))) }
+    if m.dialog == .Some(.Commit) { return .Some(("commit", paper_area(["dialog", "middle", "panel", "message"]))) }
+    match m.screen {
+        .Configuration => {
+            let .Some(b) = m.browse() else { return .None }
+            .Some((m.cabinet.browses[b].shown(), m.shown_pad(b, ["body", "page", "behind", "sheet", "content", "files", "shown"])))
+        }
+        .Settings { page: 3 } => .Some((TEMPLATE, paper_area(["body", "page", "behind", "sheet", "content", "settings", "inside", "template", "text"])))
+        .Questions => {
+            let .Some(at) = m.card_change() else { return .None }
+            if !m.asked.is_plan || m.has(.PlanAsPage) { return .None }
+            .Some((plan_name(m.changes[at].id), m.card_box().child("text").child("paper")))
+        }
+        .NewIdea => .Some(("idea", paper_area(["body", "page", "behind", "sheet", "form", "plan"])))
+        .Change { at, view } => {
+            if at >= m.changes.len() { return .None }
+            if view is .Dashboard { return .Some((notes_name(m.changes[at].id), paper_area(["body", "page", "work", "behind", "sheet", "panes", "view", "dashboard", "cards", "notes", "text"]))) }
+            if view is .Plan && !m.has(.PlanAsPage) { return .Some((plan_name(m.changes[at].id), paper_area(["body", "page", "work", "behind", "sheet", "panes", "view", "text"]))) }
+            if view is .Files && m.browse() is .Some(b) {
+                return .Some((m.cabinet.browses[b].shown(), m.shown_pad(b, ["body", "page", "work", "behind", "sheet", "panes", "view", "files", "shown"])))
+            }
+            .None
+        }
+        .Project { at, view } => {
+            if at >= m.projects.len() { return .None }
+            if view is .Overview && !m.has(.PlanAsPage) { return .Some((about_name(m.projects[at]), paper_area(["body", "page", "work", "behind", "sheet", "panes", "view", "overview", "text"]))) }
+            if view is .Files && m.browse() is .Some(b) {
+                return .Some((m.cabinet.browses[b].shown(), m.shown_pad(b, ["body", "page", "work", "behind", "sheet", "panes", "view", "files", "shown"])))
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+/// The pad of the open file, which shares its room with the fields when it is a configuration file.
+priv fn Model.shown_pad(m: Model, b: u64, page: [str]) -> ui.Id { m.shown_box(b, page).child("paper") }
+
+fn Model.shown_box(m: Model, b: u64, page: [str]) -> ui.Id {
+    let id = ui.key("window")
+    for part in page { id = id.child(part) }
+    if m.cabinet.browses[b].focus is .File { path: file } && !m.cabinet.browses[b].config_kind(file).is_empty() {
+        id = id.child("panes").child("own")
+    }
+    id
+}
+
+/// Where the drawing of a workflow is, as a path of keys.
+fn Model.bench_path(m: Model) -> Vec<str> {
+    if m.screen is .Configuration { return ["body", "page", "behind", "sheet", "content", "files", "shown", "bench"] }
+    if m.screen is .Change { view: .Workflow, .. } { return ["body", "page", "work", "behind", "sheet", "panes", "view", "bench"] }
+    ["body", "page", "work", "behind", "sheet", "panes", "view", "files", "shown", "bench"]
+}
+
+fn Model.bench_area(m: Model, inside: [str]) -> ui.Id {
+    let id = ui.key("window")
+    for part in m.bench_path() { id = id.child(part) }
+    for part in inside { id = id.child(part) }
+    id
+}
+
+/// The right side of the Files view.
+fn shown_area() -> ui.Id {
+    let id = ui.key("window")
+    for part in ["body", "page", "work", "behind", "sheet", "panes", "view", "files", "shown"] { id = id.child(part) }
+    id
+}
+
+/// The paper in the box at this path of keys.
+fn paper_area(parts: [str]) -> ui.Id {
+    let id = ui.key("window")
+    for part in parts { id = id.child(part) }
+    id.child("paper")
+}
+
+/// The place to type in the text of this name, or what is found in it.
+fn Model.words_place(m: Model, name: str, part: str) -> ui.Id {
+    for (one, area) in m.pads_on_screen() {
+        if one != name { continue }
+        let id = area
+        for step in part.split("/") { id = id.child(step) }
+        return id
+    }
+    ui.key("window")
+}

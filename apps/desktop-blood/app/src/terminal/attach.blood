@@ -1,0 +1,44 @@
+/// A picture on the clipboard, pasted into a terminal: it is stored with the change, and its path is what is typed.
+namespace corvi_desktop
+
+@derive(std.Json)
+struct Attached { path: str }
+
+/// The clipboard was looked at once more: paste the files that are on it, or else the text.
+fn Model.paste_found(mut m: Model, files: [str], is_bare: bool) {
+    if files.is_empty() && !is_bare { return }
+    let text = std.mem.take(mut m.unsure)
+    if !files.is_empty() { m.press(.Paste(pasted_paths(files))) } else if !text.is_empty() { m.press(.Paste(text)) }
+}
+
+/// There is no picture on the clipboard after all: what was taken for the name of one is text.
+fn Model.paste_no_picture(mut m: Model) {
+    let text = std.mem.take(mut m.triage.unsure)
+    let name = std.mem.take(mut m.triage.unsure_on)
+    if text.is_empty() { m.triage.problem = "There is no picture on the clipboard." } else { m.write_on(name, .Paste(text), Room {}) }
+}
+
+/// Give a picture to the server, for the terminal in front.
+fn Model.attach(mut m: Model, move picture: Vec<u8>) {
+    if std.mem.take(mut m.triage.is_awaiting) {
+        m.take_entry_picture("paste-${m.shelf.zone.stamp(m.shelf.now)}.png", picture)
+        return
+    }
+    let .Some(at) = m.front() else { return }
+    let .Some(owner) = m.open_owner() else { return }
+    let path = m.owner_path(owner, "terminal/attachments", "name=${corvi_core.escaped("paste-${m.shelf.zone.stamp(m.shelf.now)}.png")}")
+    m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path, data: move picture }, then: .Attached { serial: m.consoles[at].serial } })
+}
+
+fn Model.attached(mut m: Model, serial: u64, status: u64, body: str) {
+    let .Ok(it) = try std.json.decode<Attached>(if status == 200 { body } else { "" }) else {
+        m.notice = "The picture could not be pasted: ${corvi_core.refusal_of(status, body)}"
+        return
+    }
+    // It is pasted where you asked for it, also when another terminal is in front by now.
+    let .Some(at) = m.console_of(serial) else {
+        m.notice = "The terminal is gone, so nothing was pasted. The picture is ${it.path}"
+        return
+    }
+    m.give(at, .Paste(pasted_paths([it.path.clone()])))
+}

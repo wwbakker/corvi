@@ -123,6 +123,7 @@
         "@xterm/addon-clipboard",
         "@xterm/addon-image",
         "@xterm/addon-search",
+        "@xterm/addon-unicode-graphemes",
         "@xterm/addon-web-links",
         "@xterm/addon-webgl"
       ]
@@ -161,6 +162,13 @@
     "@corvi/android": {
       "dependsOn": ["@corvi/blood", "@corvi/contracts"],
       "node": true
+    },
+    "@corvi/desktop-blood": {
+      "dependsOn": ["@corvi/blood", "@corvi/configuration", "@corvi/terminal-host"],
+      "node": true,
+      "runtime": {
+        "@corvi/server": "starts the server process (apps/server/src/server.ts) when none runs"
+      }
     },
     "@corvi/markdown": {
       "dependsOn": [],

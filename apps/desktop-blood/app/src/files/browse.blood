@@ -1,0 +1,554 @@
+/// Files and folders as a tree, what is picked in it, and what is done to them. A tree is of a change (its own folder,
+/// with each checkout as a folder in it), of a project, or of the configuration.
+namespace corvi_desktop
+
+/// Everything a key, a click or a dialog does with files. A path is one of the tree on screen.
+@derive(Eq, Show)
+pub enum FileDeed {
+    Focus(Focus)
+    /// The left side shows the tree, or what git says.
+    Side(bool)
+    Unfold(str)
+    FoldAll
+    /// What can be done with a row, or with an empty path what can be done beside the rows.
+    Menu { path: str, from: HungFrom }
+    Key { key: ui.KeyIn, mods: ui.Mods }
+    /// Ask for the name of something new in a folder, or for another name.
+    AskNew { dir: str, is_folder: bool }
+    AskRename(str)
+    WithGit
+    Name
+    Take { path: str, is_cut: bool }
+    Paste(str)
+    /// A row is chosen beside others: by itself, or with all between it and the last one.
+    Pick { path: str, is_range: bool }
+    /// A row is dragged: how it was called and where it was, and where the pointer is now; none beside the tree.
+    Carry { path: str, from_y: f32, y: Option<f32> }
+    LetGo
+    CarryOff
+    CopyPath(str)
+    AskDelete(str)
+    Delete
+    GoTo
+    /// Up or down in what was found, and open what is picked, or this one.
+    Next(i64)
+    OpenFound(Option<str>)
+    AskCommit
+    Tick(str)
+    Commit
+    Push
+    AskShelve(str)
+    ShelveAway
+    /// Put a shelf's work back; ask to delete it; delete it.
+    Unshelve(str)
+    ArmShelf(str)
+    DropShelf(str)
+}
+
+/// What was read of files, besides the texts that are open, and what is being done with them.
+pub struct Cabinet {
+    browses: Vec<Browse> = []
+    git: Git = Git {}
+    /// What a file is that is no text, by the name its paper would have.
+    others: Map<str, corvi_core.FileContent> = Map.new()
+    pictures: Vec<Picture> = []
+    work: FileWork = FileWork {}
+    carried: Option<Carried> = Option.None
+    /// The rows that are chosen when it is more than the one with the cursor, and where Shift chooses from.
+    picked: Vec<str> = []
+    anchor: str = ""
+    /// Every file of the tree on screen, for "Go to file".
+    all: Vec<(u64, Vec<str>)> = []
+    found: u64 = 0
+}
+
+/// A picture that is on screen, or on its way to it; those of feedback also have a small one.
+pub struct Picture { name: str, base64: str, id: Option<ui.ImageId> = Option.None, small: Option<ui.ImageId> = Option.None, w: u64 = 0, h: u64 = 0, problem: str = "" }
+
+/// The tree on screen.
+fn Model.browse(m: Model) -> Option<u64> {
+    let key = match m.screen {
+        .Change { at, .. } => if at < m.changes.len() { "change ${m.changes[at].id}" } else { return .None }
+        .Project { at, .. } => if at < m.projects.len() { m.windows_key(.Project(at)) } else { return .None }
+        .Configuration => "configuration"
+        _ => return .None
+    }
+    for i in 0..m.cabinet.browses.len() { if m.cabinet.browses[i].key == key { return .Some(i) } }
+    .None
+}
+
+/// Have the tree of the open change, with the checkouts it has now.
+fn Model.have_change_tree(mut m: Model, at: u64) -> u64 {
+    let id = m.changes[at].id.clone()
+    let key = "change $id"
+    let mounts: Vec<Mount> = []
+    for spec in m.changes[at].specs {
+        mounts.push(Mount { root: corvi_core.FileRoot { tag: "checkout", change: id.clone(), repo: spec.path.clone() }, name: last_part(spec.path) })
+    }
+    mounts.push(Mount { root: corvi_core.FileRoot { tag: "change", change: id.clone() } })
+    let is_over = m.changes[at].phase.is_over()
+    for i in 0..m.cabinet.browses.len() {
+        if m.cabinet.browses[i].key == key {
+            m.cabinet.browses[i].mounts = move mounts
+            m.cabinet.browses[i].is_read_only = is_over
+            return i
+        }
+    }
+    m.cabinet.browses.push(Browse { key: move key, mounts: move mounts, is_read_only: is_over })
+    m.cabinet.browses.len() - 1
+}
+
+// --- What it asks the server
+
+fn Model.follow_files(mut m: Model, at: u64) {
+    let b = m.have_change_tree(at)
+    let id = m.changes[at].id.clone()
+    let of = review_path(id)
+    m.cabinet.git.turn_to(id)
+    m.want("$of/shelves", .Local, .Shelves { change: id.clone() })
+    for spec in m.changes[at].specs.clone() {
+        m.want("$of/local?path=${corvi_core.escaped(spec.path)}", .Local, .Local { change: id.clone(), repo: spec.path.clone() })
+    }
+    for path in m.cabinet.git.patch_paths(m.cabinet.browses[b]) { m.want(path, .Files, .Patch { path: path.clone() }) }
+    if !m.cabinet.browses[b].config_kind(m.open_path()).is_empty() {
+        m.follow_resolved(b)
+    }
+    m.follow_checkouts(b)
+    for one in m.cabinet.browses[b].mounts.clone() {
+        if one.root.repo.is_empty() || m.cabinet.browses[b].is_read_only { continue }
+        m.want("/config/actions-folder?${one.root.query()}", .Files, .Config(.HasActions { key: one.root.query() }))
+    }
+    m.follow_tree(b)
+}
+
+/// Read the folders that are open, and the file that is.
+fn Model.follow_tree(mut m: Model, b: u64) {
+    if m.cabinet.browses[b].is_tree {
+        let dirs = m.cabinet.browses[b].open.clone()
+        dirs.push("")
+        for dir in dirs {
+            let Some((i, file)) = m.cabinet.browses[b].spot(dir) else { continue }
+            let root = m.cabinet.browses[b].mounts[i].root.query()
+            m.want("/files/list?$root&dir=${corvi_core.escaped(file)}", .Files, .Listing { tree: m.cabinet.browses[b].key.clone(), dir: dir.clone() })
+        }
+    }
+    if m.cabinet.browses[b].focus is .File { path } {
+        let path = path.clone()
+        let Some((i, file)) = m.cabinet.browses[b].spot(path) else { return }
+        let root = m.cabinet.browses[b].mounts[i].root.clone()
+        let name = file_name(root, file)
+        m.want(read_path(root, file), .Files, .Opened { name, root: root.clone(), file, is_read_only: m.cabinet.browses[b].is_locked(path) })
+    }
+}
+
+/// How many files stay open behind the one on screen.
+priv const MANY_PAPERS: u64 = 30
+
+/// Files that were opened long ago are read again when they are opened again.
+priv fn Model.close_old_papers(mut m: Model, shown: str) {
+    let count: u64 = 0
+    for one in m.papers { if one.keep is .File { .. } { count += 1 } }
+    while count >= MANY_PAPERS {
+        let old: Option<u64> = .None
+        for i in 0..m.papers.len() {
+            let is_quiet = m.papers[i].is_kept() && m.papers[i].sending is .None && m.papers[i].theirs is .None && m.papers[i].pad.name != shown && m.papers[i].pad.name != m.hunt.paper
+            if old is .None && m.papers[i].keep is .File { .. } && is_quiet && !m.pads_on_screen().any({ one => one.0 == m.papers[i].pad.name }) { old = .Some(i) }
+        }
+        let .Some(at) = old else { return }
+        if m.papers[at].keep.clone() is .File { root, file } { m.forget(read_path(root, file)) }
+        let _ = try m.papers.remove(at)
+        count -= 1
+    }
+}
+
+priv fn read_path(root: corvi_core.FileRoot, file: str) -> str { "/files/read?${root.query()}&file=${corvi_core.escaped(file)}" }
+
+/// What the server said about files.
+fn Model.filed(mut m: Model, then: Then, status: u64, body: str) {
+    let is_good = status >= 200 && status < 300
+    match then {
+        .Listing { tree, dir } => {
+            for i in 0..m.cabinet.browses.len() {
+                if m.cabinet.browses[i].key != tree { continue }
+                if status == 404 {
+                    // The folder is gone.
+                    m.cabinet.browses[i].open.retain({ one => one != dir })
+                    m.cabinet.browses[i].folders.retain({ one => one.path != dir })
+                }
+                let Ok(listing) = try std.json.decode<corvi_core.TreeListing>(body) else { continue }
+                if !is_good { continue }
+                let Some((mount, _)) = m.cabinet.browses[i].spot(dir) else { continue }
+                let name = m.cabinet.browses[i].mounts[mount].name.clone()
+                let entries: Vec<corvi_core.TreeEntry> = []
+                for one in listing.entries { entries.push(corvi_core.TreeEntry { name: one.name.clone(), path: joined(name, one.path), kind: one.kind.clone() }) }
+                m.cabinet.browses[i].folders.retain({ one => one.path != dir })
+                m.cabinet.browses[i].folders.push(Folder { path: dir.clone(), entries: move entries })
+            }
+        }
+        .Opened { name, root, file, is_read_only } => {
+            let Ok(content) = try std.json.decode<corvi_core.FileContent>(body) else {
+                if status != 0 { m.close_file(name, corvi_core.refusal_of(status, body)) }
+                return
+            }
+            m.close_old_papers(name)
+            if content.tag == "Text" {
+                let _ = m.cabinet.others.remove(name)
+                m.paper_read(name, language_of(file), .File { root: root.clone(), file: file.clone() }, corvi_core.PlanDoc { text: content.text.clone(), revision: content.revision.clone() })
+                if m.paper(name) is .Some(at) {
+                    m.papers[at].pad.is_read_only = is_read_only
+                    m.papers[at].pad.has_numbers = m.papers[at].pad.language != "markdown"
+                }
+                return
+            }
+            if content.tag == "Image" { m.have_picture(name, content.base64) }
+            m.cabinet.others.insert(name.clone(), corvi_core.FileContent { base64: "", ..move content })
+        }
+        .AllFiles { mount } => if is_good && (try std.json.decode<corvi_core.FileList>(body)) is .Ok(it) { m.cabinet.all.push((mount, move it.files)) }
+        .Placed { from, kind } => m.placed(from, kind, status, body)
+        .Assessed { path } => {
+            let Some(b) = m.browse() else { return }
+            let asks: Vec<WindowAsk> = []
+            if is_good && (try std.json.decode<corvi_core.Deletion>(body)) is .Ok(it) { m.cabinet.work.assess(m.cabinet.browses[b], path, it, mut asks) }
+            else { m.cabinet.work.problem = corvi_core.refusal_of(status, body) }
+            m.do_asked(move asks)
+        }
+        .Removed { path } => m.removed(path, status, body)
+        _ => {
+            let asks: Vec<WindowAsk> = []
+            let gone = m.cabinet.git.heard(then, status, body, mut asks)
+            m.do_asked(move asks)
+            m.take_away(gone)
+            m.lay_patch()
+        }
+    }
+}
+
+/// What is open could not be read: say so, and show nothing of it.
+priv fn Model.close_file(mut m: Model, name: str, why: str) {
+    for i in 0..m.cabinet.browses.len() { if m.cabinet.browses[i].shown() == name { m.cabinet.browses[i].focus = .Nothing } }
+    m.notice = why.clone()
+}
+
+/// Keep a picture for the window to show. The ones before it are let go of by the loop, past a few.
+fn Model.have_picture(mut m: Model, name: str, base64: str) {
+    for one in m.cabinet.pictures { if one.name == name && one.base64 == base64 { return } }
+    for i in 0..m.cabinet.pictures.len() { if m.cabinet.pictures[i].name == name { m.cabinet.pictures[i].problem = "old" } }
+    m.cabinet.pictures.push(Picture { name: name.clone(), base64: base64.clone() })
+}
+
+// --- What is done
+
+fn Model.file_deed(mut m: Model, move deed: FileDeed) {
+    let Some(b) = m.browse() else { return }
+    match move deed {
+        .Focus(focus) => m.focus_on(b, move focus)
+        .Side(is_tree) => m.cabinet.browses[b].is_tree = is_tree
+        .Unfold(path) => m.unfold(b, path)
+        .FoldAll => m.cabinet.browses[b].open = []
+        .Menu { path, from } => {
+            if !path.is_empty() { m.cabinet.browses[b].cursor = path.clone() }
+            if !m.cabinet.picked.contains(path) { m.pick_none() }
+            m.hang(Hung { key: "tree $path", from, items: m.tree_items(b, path) })
+        }
+        .Key { key, mods } => m.tree_key(b, key, mods)
+        .AskNew { dir, is_folder } => {
+            m.config.child_of = .None
+            m.cabinet.work.naming = if is_folder { .NewFolder { dir } } else { .NewFile { dir } }
+            m.write(.FileName, "")
+            m.ask_about_files(.NameFile)
+        }
+        .AskRename(path) => {
+            if m.cabinet.browses[b].is_locked(path) { return }
+            let Some((_, file)) = m.cabinet.browses[b].spot(path) else { return }
+            m.cabinet.work.naming = .Rename { path }
+            m.write(.FileName, move file)
+            m.ask_about_files(.NameFile)
+        }
+        .WithGit => m.cabinet.work.with_git = !m.cabinet.work.with_git
+        .Name => m.name_file(b)
+        .Take { path, is_cut } => {
+            let paths = m.targets(b, path)
+            if is_cut && !m.may_change(b, paths.view_of()) { return }
+            m.cabinet.work.take(m.cabinet.browses[b], move paths, is_cut)
+        }
+        .Paste(dir) => {
+            let paths = m.cabinet.work.clipped(m.cabinet.browses[b])
+            if !paths.is_empty() { m.bring(b, move paths, dir, m.cabinet.work.is_cut) }
+        }
+        .Pick { path, is_range } => m.pick_row(b, path, is_range)
+        .Carry { path, from_y, y } => m.carry_to(b, path, from_y, y)
+        .LetGo => m.let_go(b)
+        .CarryOff => m.cabinet.carried = .None
+        .CopyPath(path) => {
+            let paths = m.targets(b, path)
+            m.copied = .Some(std.text.join(paths, "\n"))
+            m.notice = if paths.len() == 1 { "The path is copied." } else { "The paths are copied." }
+        }
+        .AskDelete(path) => {
+            m.ask_delete(b, path)
+        }
+        .Delete => m.delete_next(b)
+        .GoTo => {
+            m.write(.FileQuery, "")
+            m.cabinet.found = 0
+            m.cabinet.all = []
+            m.ask_about_files(.GoToFile)
+            for i in 0..m.cabinet.browses[b].mounts.len() {
+                m.wishes.push(Wish { request: corvi_core.Request.read("/files/all?${m.cabinet.browses[b].mounts[i].root.query()}"), then: .AllFiles { mount: i } })
+            }
+        }
+        .Next(by) => {
+            let n = m.found_files().len()
+            if n == 0 { return }
+            m.cabinet.found = ((m.cabinet.found.to_i64() + by + n.to_i64()) % n.to_i64()).to_u64()
+        }
+        .OpenFound(path) => {
+            let found = m.found_files()
+            let to = path ?? if m.cabinet.found < found.len() { found[m.cabinet.found].clone() } else { return }
+            m.settle()
+            m.cabinet.browses[b].is_tree = true
+            m.focus_on(b, .File { path: to })
+        }
+        .AskCommit => {
+            m.ask_about_files(.Commit)
+            m.cabinet.git.begin_commit(m.cabinet.browses[b])
+            m.lay_message()
+        }
+        .AskShelve(name) => {
+            m.cabinet.git.begin_shelf(name)
+            m.write(.ShelfName, "")
+            m.ask_about_files(.Shelve)
+        }
+        .Tick(key) => m.cabinet.git.tick(key)
+        .ArmShelf(id) => m.cabinet.git.armed = move id
+        it => m.git_deed(b, it)
+    }
+}
+
+/// What asks the server to do something with git.
+priv fn Model.git_deed(mut m: Model, b: u64, deed: FileDeed) {
+    let asks: Vec<WindowAsk> = []
+    match deed {
+        .Commit => m.cabinet.git.commit(m.cabinet.browses[b], m.words("commit").trim(), mut asks)
+        .Push => m.cabinet.git.push_commits(m.cabinet.browses[b], mut asks)
+        .ShelveAway => m.cabinet.git.shelve_away(m.cabinet.browses[b], m.text(.ShelfName).trim(), mut asks)
+        .Unshelve(id) => m.cabinet.git.unshelve(m.cabinet.browses[b], id, mut asks)
+        .DropShelf(id) => m.cabinet.git.drop_shelf(m.cabinet.browses[b], id, mut asks)
+        _ => {}
+    }
+    m.do_asked(move asks)
+}
+
+/// A commit starts with the name of its change.
+priv fn Model.lay_message(mut m: Model) {
+    m.papers.retain({ one => one.pad.name != "commit" })
+    let name = if m.open_change() is .Some(at) { "${corvi_core.plain(m.changes[at].id)} ${m.changes[at].title}".trim() } else { "" }
+    m.lay_out("commit", "", name)
+    if m.paper("commit") is .Some(at) {
+        m.papers[at].pad.caret = name.len()
+        m.papers[at].pad.anchor = name.len()
+    }
+}
+
+/// The right side shows nothing rather than what is no longer there.
+priv fn Model.take_away(mut m: Model, gone: Option<Gone>) {
+    let Some(b) = m.browse() else { return }
+    let is_shown = match gone {
+        .Some(.Patch) => m.cabinet.browses[b].focus is .Diff { .. }
+        .Some(.Shelf(id)) => m.cabinet.browses[b].focus == (Focus.Shelf { id: id.clone() })
+        .None => false
+    }
+    if is_shown { m.cabinet.browses[b].focus = .Nothing }
+}
+
+/// Put what was read of the patches on the paper of the right side.
+fn Model.lay_patch(mut m: Model) {
+    let Some(b) = m.browse() else { return }
+    let Some(text) = m.cabinet.git.patch_text(m.cabinet.browses[b]) else { return }
+    let name = m.cabinet.browses[b].shown()
+    m.lay_out(name, "diff", "")
+    let Some(at) = m.paper(name) else { return }
+    m.papers[at].pad.is_read_only = true
+    if m.papers[at].pad.text != text { m.papers[at].pad.put(text) }
+}
+
+fn Model.ask_about_files(mut m: Model, dialog: Dialog) {
+    m.settle()
+    m.cabinet.git.begin()
+    m.cabinet.work.begin()
+    m.dialog = .Some(dialog)
+}
+
+priv fn Model.focus_on(mut m: Model, b: u64, move focus: Focus) {
+    m.pick_none()
+    if focus != m.cabinet.browses[b].focus {
+        m.config.trail = []
+        m.config.compared = ""
+        m.config.field = ""
+    }
+    if focus is .File { path } {
+        m.cabinet.browses[b].cursor = path.clone()
+        m.cabinet.browses[b].reveal(path)
+    }
+    m.cabinet.browses[b].focus = move focus
+    m.lay_patch()
+}
+
+fn Model.unfold(mut m: Model, b: u64, path: str) {
+    if !(m.cabinet.carried is .Some(_)) { m.pick_none() }
+    m.cabinet.browses[b].cursor = path.clone()
+    if m.cabinet.browses[b].is_open(path) { m.cabinet.browses[b].open.retain({ one => one != path }) } else {
+        m.cabinet.browses[b].open.push(path.clone())
+        m.outdate(.Files)
+    }
+}
+
+/// Up, down, in, out, open, and what the menu of a row has.
+priv fn Model.tree_key(mut m: Model, b: u64, key: ui.KeyIn, mods: ui.Mods) {
+    let rows = m.tree_rows(b)
+    if rows.len() == 0 { return }
+    let at: u64 = 0
+    let is_there = false
+    for i in 0..rows.len() {
+        if rows[i].path == m.cabinet.browses[b].cursor {
+            at = i
+            is_there = true
+        }
+    }
+    let row = rows[at].clone()
+    let dir = if row.is_folder { row.path.clone() } else { parent_of(row.path) }
+    let is_main = mods.cmd || mods.ctrl
+    if mods.shift && (key == .Up || key == .Down) {
+        let next = if key == .Up { if at > 0 { at - 1 } else { 0 } } else if at + 1 < rows.len() { at + 1 } else { at }
+        return m.pick_row(b, rows[next].path, true)
+    }
+    if key == .Up || key == .Down || key == .Home || key == .End || key == .Escape { m.pick_none() }
+    match key {
+        .Up => m.cabinet.browses[b].cursor = rows[if at > 0 { at - 1 } else { 0 }].path.clone()
+        .Down => m.cabinet.browses[b].cursor = rows[if !is_there { 0 } else if at + 1 < rows.len() { at + 1 } else { at }].path.clone()
+        .Home => m.cabinet.browses[b].cursor = rows[0].path.clone()
+        .End => m.cabinet.browses[b].cursor = rows[rows.len() - 1].path.clone()
+        .Right => if row.is_folder && !row.is_open { m.unfold(b, row.path) } else if at + 1 < rows.len() { m.cabinet.browses[b].cursor = rows[at + 1].path.clone() }
+        .Left => if row.is_open { m.unfold(b, row.path) } else if row.depth > 0 { m.cabinet.browses[b].cursor = parent_of(row.path) }
+        .Enter => if row.is_folder { m.unfold(b, row.path) } else { m.focus_on(b, .File { path: row.path.clone() }) }
+        .F { n: 2 } => m.file_deed(.AskRename(row.path.clone()))
+        .Delete => m.file_deed(.AskDelete(row.path.clone()))
+        .Char { ch } => if is_main {
+            if ch == 'c' { m.file_deed(.Take { path: row.path.clone(), is_cut: false }) }
+            if ch == 'x' { m.file_deed(.Take { path: row.path.clone(), is_cut: true }) }
+            if ch == 'v' { m.file_deed(.Paste(dir)) }
+            if ch == 'a' { m.pick_all(b) }
+        }
+        _ => {}
+    }
+}
+
+/// Make or rename what the dialog asked the name of.
+priv fn Model.name_file(mut m: Model, b: u64) {
+    let typed = m.text(.FileName).trim()
+    if typed.is_empty() || m.cabinet.work.is_busy { return }
+    let is_config = m.screen is .Configuration || m.config.child_of is .Some(_)
+    m.cabinet.work.problem = name_problem(typed)
+    if m.cabinet.work.problem.is_empty() && is_config { m.cabinet.work.problem = corvi_core.config_path_problem(typed) }
+    if !m.cabinet.work.problem.is_empty() { return }
+    let asks: Vec<WindowAsk> = []
+    match m.cabinet.work.naming.clone() {
+        .NewFile { dir } => if is_config {
+            let (file, content) = m.new_config(typed)
+            m.cabinet.work.make(m.cabinet.browses[b], dir, file, "file", content, mut asks)
+        } else { m.cabinet.work.make(m.cabinet.browses[b], dir, typed, "file", "", mut asks) }
+        .NewFolder { dir } => m.cabinet.work.make(m.cabinet.browses[b], dir, typed, "folder", "", mut asks)
+        .Rename { path } => {
+            let Some((i, file)) = m.cabinet.browses[b].spot(path) else { return }
+            if file == typed { m.settle() }
+            else if m.cabinet.browses[b].is_named(path) {
+                m.cabinet.work.is_busy = true
+                m.move_named(b, path, i, typed, m.cabinet.work.with_git)
+            } else { m.cabinet.work.rename(m.cabinet.browses[b], path, typed, mut asks) }
+        }
+    }
+    m.do_asked(move asks)
+}
+
+/// The file of the kind that is picked, and what such a file starts with.
+priv fn Model.new_config(m: Model, name: str) -> (str, str) {
+    if m.config.child_of is .Some((reference, parent)) { return (if name.ends_with(".decision.md") { name.clone() } else { "$name.decision.md" }, child_text(reference, parent)) }
+    let kind = new_kinds()[m.picked(.NewKind)].0.clone()
+    if kind.is_empty() { return (name.clone(), "") }
+    if kind == "skill" { return ("$name/SKILL.md", corvi_core.starter(kind, last_part(corvi_core.identity_of(name)))) }
+    let file = name.clone()
+    for (one, ending, _) in corvi_core.FILE_KINDS { if one == kind && !name.ends_with(ending) { file.push(ending) } }
+    let content = corvi_core.starter(kind, last_part(corvi_core.identity_of(file)))
+    (move file, content)
+}
+
+/// What can be made in a folder of the configuration: the kind, and what it is called.
+fn new_kinds() -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [("", "file")]
+    for (kind, _, label) in corvi_core.FILE_KINDS { out.push((kind.clone(), label.clone())) }
+    out.push(("skill", "skill"))
+    out
+}
+
+/// Move or copy one thing to a folder.
+fn Model.bring_file(mut m: Model, b: u64, from: str, dir: str, is_cut: bool) {
+    let asks: Vec<WindowAsk> = []
+    let detour = m.cabinet.work.put(m.cabinet.browses[b], from, dir, is_cut, m.screen is .Configuration, mut asks)
+    m.do_asked(move asks)
+    match detour {
+        .Some(.Named { mount, to }) => m.move_named(b, from, mount, to, false)
+        .Some(.Carried { mount, file, to_mount, to }) => m.carry_file(b, from, mount, file, to_mount, to, is_cut)
+        .None => {}
+    }
+}
+
+/// Something was made, moved or copied, or was refused.
+fn Model.placed(mut m: Model, from: str, kind: Placing, status: u64, body: str) {
+    m.placed_one(from, kind, status, body)
+    m.bring_next()
+}
+
+priv fn Model.placed_one(mut m: Model, from: str, kind: Placing, status: u64, body: str) {
+    m.cabinet.work.is_busy = false
+    let Ok(it) = try std.json.decode<corvi_core.FilePlaced>(body) else {
+        let why = corvi_core.refusal_of(status, body)
+        if m.dialog == .Some(.NameFile) { m.cabinet.work.problem = why } else { m.notice = m.cabinet.work.bring_failed(why) }
+        return
+    }
+    if m.dialog == .Some(.NameFile) { m.settle() }
+    m.outdate(.Files)
+    m.outdate(.Local)
+    let Some(b) = m.browse() else { return }
+    let mount = match kind { .Made { mount, .. } => mount, .Moved { mount } => mount, .Copied { mount } => mount }
+    if mount >= m.cabinet.browses[b].mounts.len() { return }
+    let to = joined(m.cabinet.browses[b].mounts[mount].name, it.file)
+    let is_folder = kind is .Made { is_folder: true, .. }
+    let is_ignored = it.ignored ?? false
+    m.cabinet.browses[b].cursor = to.clone()
+    m.cabinet.browses[b].reveal(to)
+    if kind is .Made { is_folder: false, .. } || (kind is .Copied { .. } && !m.cabinet.browses[b].config_kind(to).is_empty()) { m.focus_on(b, .File { path: to.clone() }) }
+    if kind is .Moved { .. } {
+        // What is open goes along.
+        if m.cabinet.browses[b].spot(from) is .Some((i, file)) { m.move_papers(m.cabinet.browses[b].mounts[i].root.clone(), file, m.cabinet.browses[b].mounts[mount].root.clone(), it.file) }
+        let shown = if m.cabinet.browses[b].focus is .File { path } { path.clone() } else { "" }
+        if !shown.is_empty() && is_within(shown, from) { m.focus_on(b, .File { path: "$to${shown[from.len()..shown.len()]}" }) }
+        for i in 0..m.cabinet.browses[b].open.len() {
+            let one = m.cabinet.browses[b].open[i].clone()
+            if is_within(one, from) { m.cabinet.browses[b].open[i] = "$to${one[from.len()..one.len()]}" }
+        }
+    }
+    if is_ignored { m.notice = "Git ignores $to there, so the tree does not list it." }
+    else if is_folder && !m.cabinet.browses[b].mounts[mount].root.repo.is_empty() { m.notice = "$to is made. Git lists a folder once there is a file in it." }
+}
+
+/// What was found for what is typed, as paths of the tree.
+fn Model.found_files(m: Model) -> Vec<str> {
+    let Some(b) = m.browse() else { return [] }
+    let paths: Vec<str> = []
+    for (mount, files) in m.cabinet.all {
+        if mount >= m.cabinet.browses[b].mounts.len() { continue }
+        for file in files { paths.push(joined(m.cabinet.browses[b].mounts[mount].name, file)) }
+    }
+    corvi_core.rank_paths(m.text(.FileQuery), paths, 12)
+}
+

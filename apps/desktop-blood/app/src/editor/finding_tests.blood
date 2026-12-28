@@ -1,0 +1,33 @@
+namespace corvi_desktop
+
+test "Ctrl+F in a text looks for what is selected, Enter goes round, and all are replaced as one change" {
+    let d = Desk.opened([.Go(.Change { at: 0, view: .Plan })])
+    let name = plan_name(d.m.changes[0].id)
+    let at = d.m.paper(name) ?? 0
+    d.m.papers[at].pad.put("one two one\nthree one")
+    d.m.papers[at].pad.anchor = 0
+    d.m.papers[at].pad.caret = 3
+    d.show()
+    assert d.click_on(d.m.words_place(name, "pad"))
+    d.m.papers[at].pad.anchor = 0
+    d.m.papers[at].pad.caret = 3
+    d.show()
+    d.send(.Key { key: .Char { ch: 'f' }, mods: ui.Mods { cmd: true } })
+    assert d.m.hunt.paper == name && d.m.text(.FindText) == "one" && d.m.hunt.found.len() == 3
+    d.send(.Key { key: .Enter, mods: ui.Mods {} })
+    assert d.m.papers[at].pad.selection() == (8, 11)
+    d.send(.Key { key: .Enter, mods: ui.Mods { shift: true } })
+    d.send(.Key { key: .Enter, mods: ui.Mods { shift: true } })
+    assert d.m.papers[at].pad.selection() == (18, 21)
+    d.m.write(.ReplaceText, "1")
+    d.m.update(.Hunt(.Replace { cell: 7.8 }))
+    assert d.m.words(name) == "one two one\nthree 1" && d.m.papers[at].pad.selection() == (0, 3)
+    d.m.update(.Hunt(.ReplaceAll))
+    assert d.m.words(name) == "1 two 1\nthree 1" && d.m.hunt.found.len() == 0
+    d.show()
+    d.send(.Key { key: .Escape, mods: ui.Mods {} })
+    assert d.m.hunt.paper.is_empty()
+    // The text has the keyboard again: one undo brings all of them back.
+    d.send(.Key { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true } })
+    assert d.m.words(name) == "one two one\nthree 1"
+}

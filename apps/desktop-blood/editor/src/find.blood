@@ -1,0 +1,116 @@
+/// Finding in a text, and putting something else in the place of what is found.
+namespace corvi_desktop
+
+@derive(Eq, Show)
+pub enum HuntDeed {
+    Open(str)
+    Close
+    /// To the one after or before the caret. `cell` is how wide a letter is, to bring it into sight.
+    Go { is_back: bool, cell: f32 }
+    Case
+    Words
+    Replace { cell: f32 }
+    ReplaceAll
+}
+
+/// What is looked for, in which paper, and where it is.
+pub struct Hunt {
+    /// The name of the paper; empty when nothing is looked for.
+    pub paper: str = ""
+    pub is_case: bool = false
+    pub is_words: bool = false
+    pub found: Vec<u64> = []
+    pub size: u64 = 0
+    /// What `found` is of: it is looked for again when one of these is another.
+    key: str = ""
+}
+
+priv fn low(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+priv fn is_letter(b: u8) -> bool { b >= 0x80 || b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+/// Where these words are in a text; none lies over another.
+fn found_in(text: str, words: str, is_case: bool, is_words: bool) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let n = words.len()
+    if n == 0 || n > text.len() { return out }
+    let first = if is_case { words.byte(0) } else { low(words.byte(0)) }
+    let at: u64 = 0
+    while at + n <= text.len() {
+        let is_same = (if is_case { text.byte(at) } else { low(text.byte(at)) }) == first
+        let i: u64 = 1
+        while is_same && i < n {
+            let (a, b) = (text.byte(at + i), words.byte(i))
+            if a != b && (is_case || low(a) != low(b)) { is_same = false }
+            i += 1
+        }
+        if is_same && is_words {
+            if at > 0 && is_letter(text.byte(at - 1)) && is_letter(text.byte(at)) { is_same = false }
+            if at + n < text.len() && is_letter(text.byte(at + n)) && is_letter(text.byte(at + n - 1)) { is_same = false }
+        }
+        if is_same { out.push(at) }
+        at += if is_same { n } else { 1 }
+    }
+    out
+}
+
+/// Look again when the text or the words are others.
+pub fn Hunt.look(mut h: Hunt, pad: Pad, words: str) {
+    let key = "${pad.revision} ${h.is_case} ${h.is_words} $words"
+    if key == h.key { return }
+    h.found = found_in(pad.text, words, h.is_case, h.is_words)
+    h.size = words.len()
+    h.key = key
+}
+
+/// Which of those found is the selection of its text.
+pub fn Hunt.chosen(h: Hunt, pad: Pad) -> Option<u64> {
+    let (from, to) = pad.selection()
+    for i in 0..h.found.len() { if h.found[i] == from && from + h.size == to { return .Some(i) } }
+    .None
+}
+
+/// Select the next one after the selection or before it, and go round at the end.
+pub fn Hunt.go(h: Hunt, mut pad: Pad, is_back: bool, cell: f32) {
+    let n = h.found.len()
+    if n == 0 { return }
+    let (from, to) = pad.selection()
+    let next = if is_back { h.found[n - 1] } else { h.found[0] }
+    if is_back { for one in h.found { if one + h.size <= from { next = one } } }
+    else { for i in 0..n { if h.found[n - 1 - i] >= to { next = h.found[n - 1 - i] } } }
+    pad.anchor = next
+    pad.caret = next + h.size
+    pad.show_caret(Room { cell }.grid())
+}
+
+/// Put `with` in the place of the one that is selected. False when none is, or the text cannot be changed.
+pub fn Hunt.replace(h: Hunt, mut pad: Pad, with: str, ns: u64) -> bool {
+    let .Some(i) = h.chosen(pad) else { return false }
+    if pad.is_read_only { return false }
+    pad.change(h.found[i], h.found[i] + h.size, with, ns, false)
+    true
+}
+
+/// Put `with` in the place of all, as one change, so that one undo brings all of it back.
+pub fn Hunt.replace_all(h: Hunt, mut pad: Pad, with: str, ns: u64) -> bool {
+    let n = h.found.len()
+    if n == 0 || pad.is_read_only { return false }
+    let out = ""
+    for i in 0..n {
+        out.push(with)
+        if i + 1 < n { out.push(pad.text[h.found[i] + h.size..h.found[i + 1]]) }
+    }
+    pad.change(h.found[0], h.found[n - 1] + h.size, out, ns, false)
+    true
+}
+
+/// The keys of finding, on the text and in the bar.
+pub fn hunt_key(name: str, key: ui.KeyIn, mods: ui.Mods, cell: f32, is_open: bool) -> Option<HuntDeed> {
+    let is_main = mods.cmd || mods.ctrl
+    match key {
+        .Char { ch } => if is_main && !mods.opt && ch == 'f' { return .Some(.Open(name.clone())) } else if is_main && is_open && (ch == 'g' || ch == 'G') { return .Some(.Go { is_back: mods.shift, cell }) }
+        .F { n: 3 } => if is_open { return .Some(.Go { is_back: mods.shift, cell }) }
+        .Escape => if is_open { return .Some(.Close) }
+        _ => {}
+    }
+    .None
+}

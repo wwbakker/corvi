@@ -1,0 +1,48 @@
+/// The look of what the window has open: the colours of its theme, and the controls that show and change what it keeps.
+namespace corvi_desktop
+
+fn Model.hues(m: Model) -> Hues { hues_of(m.open_change()) }
+
+pub fn Model.palette(m: Model) -> Palette { m.look.palette(m.hues()) }
+
+pub fn Phase.color(ph: Phase, p: Palette) -> ui.Color {
+    match ph { .Ideation => p.ideation, .Implementation => p.warn, .Verification => p.purple, .Blocked => p.error, .Completed => p.ok, .Cancelled => p.faint }
+}
+
+pub fn Health.color(h: Health, p: Palette) -> ui.Color {
+    match h { .None => p.faint, .Good => p.ok, .Busy => p.warn, .Bad => p.error }
+}
+
+pub fn Agent.color(a: Agent, p: Palette) -> ui.Color {
+    match a { .None => p.faint, .Idle => p.faint, .Working => p.ok, .Waiting => p.warn }
+}
+
+fn button(mut v: ui.View<Msg>, p: Palette, key: str, label: str, tone: Tone, move msg: Msg) {
+    button_with(mut v, p, key, label, tone, if tone is .Off { Msg.CloseMenu } else { move msg })
+}
+
+/// A text field of one line, over a text of the model.
+fn entry(m: Model, mut v: ui.View<Msg>, p: Palette, field: Field, key: str, label: str, hint: str, h: ui.Sizing) {
+    entry_of(mut v, p, key, label, hint, h, false, m.text(field)) { move text => Msg.Type { field, text } }
+}
+
+/// A button with a menu under it. `on` is the option with a tick, for a menu that remembers one.
+fn menu(
+    m: Model, mut v: ui.View<Msg>, p: Palette, choice: Choice, label: str, edge: ui.Color, w: ui.Sizing, options: [str], on: Option<u64>,
+) {
+    // The button's width is said, and not taken from what is in it.
+    let own: ui.Sizing = if w is .Hug { .Fixed((v.measure_text(label, ui.Font.sized(13.0, ui.FACE_REGULAR)) + 44.0).round()) } else { w }
+    let key = choice_key(choice)
+    v.stack(key, ui.Box { w: own, h: .Fixed(30.0) }) { mut v =>
+        let from = HungFrom.Control(v.scope_id().child("button"))
+        // Some of them the model can list by itself, also for a key that opens one.
+        let msg: Msg = if m.options_of(choice).is_empty() { .Hang(Hung { key: key.clone(), from, items: choice_items(choice, options, on), choice: .Some(choice) }) } else { .Toggle(choice) }
+        menu_button(mut v, p, label, edge, m.hangs(key), move msg)
+    }
+}
+
+/// A select: a menu that shows what was picked.
+fn select(m: Model, mut v: ui.View<Msg>, p: Palette, choice: Choice, w: ui.Sizing, options: [str]) {
+    let at = m.picked(choice)
+    menu(m, mut v, p, choice, options[if at < options.len() { at } else { 0 }], p.line, w, options, .Some(at))
+}

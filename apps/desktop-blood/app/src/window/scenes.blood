@@ -1,0 +1,109 @@
+/// Every screen, menu and dialog by name, and the messages that open it: what `--screen` takes, what the pictures
+/// are of, and what the tests draw.
+namespace corvi_desktop
+
+pub struct Scene { name: str, msgs: Vec<Msg> }
+
+priv fn change(view: ChangeView) -> Msg { .Go(.Change { at: 2, view }) }
+
+/// A menu under a control, for its picture.
+priv fn drawn_menu(control: str, names: [str]) -> Msg {
+    let items: Vec<HungItem> = []
+    for name in names { items.push(item(name, .CloseMenu)) }
+    .Hang(Hung { key: "drawn", from: .Control(under(control)), items })
+}
+
+/// The files of a change, on what changed in the first of them, and what is done there.
+priv fn files_with(more: [Msg]) -> Vec<Msg> {
+    let out: Vec<Msg> = [change(.Files), .Files(.Focus(.Diff { repo: "/repositories/example-web", file: "scripts/screens/catalog.ts", staged: false, untracked: false }))]
+    for one in more { out.push(one.clone()) }
+    out
+}
+
+/// The configuration with some of its folders open, on a prompt, and what is done there.
+priv fn configuration_with(more: [Msg]) -> Vec<Msg> {
+    let out: Vec<Msg> = [.Go(.Configuration)]
+    for dir in [BUILTIN, "Default workspace/prompts", "Default workspace/principles"] { out.push(.Files(.Unfold(dir.clone()))) }
+    out.push(.Files(.Focus(.File { path: "Default workspace/prompts/sharpen-plan.prompt.md" })))
+    for one in more { out.push(one.clone()) }
+    out
+}
+
+pub fn scenes() -> Vec<Scene> {
+    [
+        Scene { name: "changes", msgs: [.Go(.Changes)] }
+        Scene { name: "changes-workspace-menu", msgs: [.Toggle(.Workspace)] }
+        Scene { name: "new-idea", msgs: [.Go(.NewIdea)] }
+        Scene { name: "new-idea-written", msgs: [
+            .Go(.NewIdea), .Pad { name: "idea", input: .Text("# Search every change\n\n- find a word in all plans"), room: Room {} }
+        ] }
+        Scene { name: "new-idea-repositories", msgs: [.Go(.NewIdea), .ToggleRepository("/repositories/example-web"), drawn_menu("body/page/behind/sheet/form/fields/inside/repositories/repositories/picked-0/asks/0 base/button", ["main", "develop", "release/2.4"])] }
+        Scene { name: "new-idea-issue", msgs: [.Go(.NewIdea), .Issue(.Ask { tracker: "jira", is_idea: true })] }
+        Scene { name: "change-issue", msgs: [change(.Dashboard), .Issue(.Ask { tracker: "github-issues", is_idea: false })] }
+        Scene { name: "change-issue-new", msgs: [change(.Dashboard), .Issue(.Ask { tracker: "github-issues", is_idea: false }), .Issue(.New(true))] }
+        Scene { name: "change-repositories", msgs: [change(.Dashboard), .AskRepositories] }
+        Scene { name: "change-plan", msgs: [change(.Plan)] }
+        Scene { name: "change-plan-page", msgs: [change(.Plan), .Flip(.PlanAsPage), .Arrange(.ViewOnly)] }
+        Scene { name: "change-workflow", msgs: [change(.Workflow)] }
+        Scene { name: "change-workflow-step", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["review"])))] }
+        Scene { name: "change-workflow-add", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Choose(.Tool("builtin:agent-review")))] }
+        Scene { name: "change-workflow-history", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Side(2))] }
+        Scene { name: "change-workflow-outcome", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Join { from: "implement", to: "human-review" })] }
+        Scene { name: "change-workflow-finish", msgs: [change(.Plan), .Bench(.Ask(.Finish { what: "Finish: approved → the end", outcome: "approved" }))] }
+        Scene { name: "change-workflow-save", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Ask(.Save { step: "", steps: [] }))] }
+        Scene { name: "change-dashboard", msgs: [change(.Dashboard)] }
+        Scene { name: "change-files", msgs: files_with([.Arrange(.ViewOnly)]) }
+        Scene { name: "change-files-folder", msgs: files_with([.Files(.Side(true))]) }
+        Scene { name: "change-files-chosen", msgs: files_with([.Files(.Side(true)), .Files(.Key { key: .Down, mods: ui.Mods {} }), .Files(.Key { key: .Down, mods: ui.Mods { shift: true } }), .Files(.Key { key: .Down, mods: ui.Mods { shift: true } })]) }
+        Scene { name: "change-find", msgs: [change(.Plan), .Arrange(.ViewOnly), .Hunt(.Open(plan_name("PROJ-131"))), .Type { field: .FindText, text: "the" }] }
+        Scene { name: "change-terminal", msgs: [change(.Plan), .Arrange(.TerminalOnly)] }
+        Scene { name: "change-step-menu", msgs: [change(.Plan), .Toggle(.Step)] }
+        Scene { name: "change-actions-menu", msgs: [change(.Plan), .Toggle(.Actions)] }
+        Scene { name: "idea-without-terminal", msgs: [.Go(.Change { at: 1, view: .Dashboard })] }
+        Scene { name: "configuration", msgs: configuration_with([]) }
+        Scene { name: "configuration-form", msgs: configuration_with([.Config(.Mode(0))]) }
+        Scene { name: "configuration-decision", msgs: configuration_with([.Files(.Focus(.File { path: "Default workspace/principles/plain-files.decision.md" })), .Config(.Mode(0))]) }
+        Scene { name: "configuration-workflow", msgs: configuration_with([.Files(.Focus(.File { path: "Default workspace/release.workflow.yaml" })), .Config(.Mode(0)), .Bench(.Choose(.Steps(["feature"])))]) }
+        Scene { name: "configuration-new", msgs: configuration_with([.Files(.AskNew { dir: "Default workspace", is_folder: false })]) }
+        Scene { name: "azure-devops", msgs: [.Go(.AzureDevops)] }
+        Scene { name: "leftovers", msgs: [.Go(.Leftovers), .Machine(.Unfold("example-api-2f4c"))] }
+        Scene { name: "projects", msgs: [.Go(.Projects)] }
+        Scene { name: "project", msgs: [.Go(.Project { at: 1, view: .Overview })] }
+        Scene { name: "project-files", msgs: [.Go(.Project { at: 1, view: .Files })] }
+        Scene { name: "project-schedules", msgs: [.Go(.Project { at: 1, view: .Schedules })] }
+        Scene { name: "schedule", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies"))] }
+        Scene { name: "project-orchestrator", msgs: [.Go(.Project { at: 1, view: .Orchestrator })] }
+        Scene { name: "feedback", msgs: [.Go(.Feedback { orchestrator: false })] }
+        Scene { name: "feedback-entry", msgs: [.Go(.Feedback { orchestrator: false }), .OpenEntry("halted-row")] }
+        Scene { name: "feedback-merge", msgs: [.Go(.Feedback { orchestrator: false }), .OpenEntry("diff-plus"), .Triage(.AskMerge), .Triage(.PickMerge("halted-row"))] }
+        Scene { name: "feedback-orchestrator", msgs: [.Pick { choice: .Workspace, option: 1 }, .Go(.Feedback { orchestrator: true })] }
+        Scene { name: "questions", msgs: [.Go(.Questions)] }
+        Scene { name: "events", msgs: [.Go(.Events)] }
+        Scene { name: "settings", msgs: [.Go(.Settings { page: APPEARANCE })] }
+        Scene { name: "settings-locations", msgs: [.Go(.Settings { page: 1 })] }
+        Scene { name: "settings-contexts", msgs: [.Go(.Settings { page: 0 }), .Setting(.Scope(.Some(1)))] }
+        Scene { name: "settings-worktrees", msgs: [.Go(.Settings { page: 2 })] }
+        Scene { name: "settings-ideation", msgs: [.Go(.Settings { page: 3 })] }
+        Scene { name: "settings-environment", msgs: [.Go(.Settings { page: 4 })] }
+        Scene { name: "settings-harness-defaults", msgs: [.Go(.Settings { page: 5 })] }
+        Scene { name: "settings-harnesses", msgs: [.Go(.Settings { page: 6 })] }
+        Scene { name: "settings-window", msgs: [.Go(.Settings { page: 8 })] }
+        Scene { name: "settings-notifications", msgs: [.Go(.Settings { page: 9 }), drawn_menu("body/page/behind/sheet/content/settings/inside/group-Agents/agent.input/chooser/button", ["Default (desktop)", "Off", "In Corvi", "Desktop"])] }
+        Scene { name: "settings-extensions", msgs: [.Go(.Settings { page: 10 })] }
+        Scene { name: "settings-jira", msgs: [.Go(.Settings { page: 101 })] }
+        Scene { name: "settings-remote", msgs: [.Go(.Settings { page: 11 })] }
+        Scene { name: "settings-devices", msgs: [.Go(.Settings { page: 12 })] }
+        Scene { name: "unsaved", msgs: [.Go(.Settings { page: 1 }), .Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }), .Go(.Changes)] }
+        Scene { name: "new-project", msgs: [.Go(.Projects), .Show(.NewProject)] }
+        Scene { name: "new-feedback", msgs: [change(.Plan), .Show(.NewFeedback)] }
+        Scene { name: "new-terminal", msgs: [change(.Plan), .Show(.NewTerminal)] }
+        Scene { name: "new-web-page", msgs: [change(.Plan), .Show(.NewTerminal), .Opening(.Kind(.Page))] }
+        Scene { name: "web-page-menu", msgs: [change(.Plan), drawn_menu("body/page/head/terminals/web-b1/tab", ["Rename…", "Move left", "Close"])] }
+        Scene { name: "deploy", msgs: [.Go(.AzureDevops), .Azure(.Ask { service: "example-api", version: "", environment: "" })] }
+        Scene { name: "cheat-sheet", msgs: [change(.Plan), .Show(.CheatSheet)] }
+        Scene { name: "restart-host", msgs: [.Show(.RestartHost)] }
+        Scene { name: "power", msgs: [.Show(.Power)] }
+        Scene { name: "update", msgs: [.Machine(.ShowUpdate)] }
+        Scene { name: "notice", msgs: files_with([.Tell("Commit: this example has no repository.")]) }
+    ]
+}

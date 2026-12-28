@@ -1,0 +1,221 @@
+/// Workflows being edited with a pointer: what a click, a drag and a field do to the graph, and what goes to the server
+/// or into the file.
+namespace corvi_desktop
+
+const DRAWN: str = "{\"workflow\":{\"label\":\"F\",\"start\":\"a\",\"steps\":[{\"id\":\"a\",\"label\":\"A\",\"kind\":\"agent\",\"halt\":false,\"instructions\":\"Do a.\",\"position\":{\"x\":0,\"y\":0}},{\"id\":\"b\",\"label\":\"B\",\"kind\":\"agent\",\"halt\":false,\"instructions\":\"Do b.\",\"position\":{\"x\":0,\"y\":160}},{\"id\":\"c\",\"label\":\"C\",\"kind\":\"user\",\"halt\":false,\"instructions\":\"\",\"position\":{\"x\":300,\"y\":160}}],\"edges\":[{\"from\":\"a\",\"to\":\"b\"},{\"from\":\"b\"}],\"current\":\"a\",\"status\":\"running\",\"active\":true,\"history\":[]},\"text\":\"\",\"revision\":\"r1\"}"
+
+/// A change whose workflow was read from the server.
+priv fn on_flow() -> Model {
+    let m = Model.empty()
+    m.adopt(lists())
+    m.update(.Go(.Change { at: 0, view: .Workflow }))
+    m.granted(.Flow { change: "a" }, 200, DRAWN)
+    m.lay_form()
+    let _ = m.sent()
+    m
+}
+
+priv fn Model.ways_drawn(m: Model) -> str {
+    let out = ""
+    if m.bench.flow is .Some(flow) { for one in flow.edges { out.push("${one.from}-${one.outcome}->${one.to} ") } }
+    out
+}
+
+/// The pointer down on a step, along, and up.
+priv fn Model.drag_step(mut m: Model, id: str, dx: f32, dy: f32) {
+    m.update(.Bench(.Press { under: .Step(id.clone()), at: Spot { x: 10.0, y: 10.0 }, many: false, is_right: false }))
+    m.update(.Bench(.Drag(Spot { x: 10.0 + dx, y: 10.0 + dy })))
+    m.update(.Bench(.Release { under: .Step(id.clone()), at: Spot { x: 10.0 + dx, y: 10.0 + dy } }))
+}
+
+test "a drag moves a step, and only then writes the whole workflow over the one that was read" {
+    let m = on_flow()
+    m.drag_step("b", 60.0, 20.0)
+    assert m.bench.flow is .Some(flow) && flow.steps[1].position.x == 60.0 && flow.steps[1].position.y == 180.0
+    assert m.bench.chosen == .Steps(["b"])
+    m.poll()
+    let sent = m.sent()
+    assert sent.starts_with("PUT /changes/a/workflow ") && sent.contains("\"revision\":\"r1\"")
+    // A click is no drag.
+    m.drag_step("a", 1.0, 1.0)
+    m.poll()
+    assert m.sent().is_empty() && m.bench.chosen == .Steps(["a"])
+}
+
+test "edits made while one is on its way go after it, over what it wrote" {
+    let m = on_flow()
+    m.drag_step("b", 60.0, 0.0)
+    m.poll()
+    let _ = m.sent()
+    m.drag_step("b", 60.0, 0.0)
+    m.drag_step("c", 0.0, 60.0)
+    // What moves the workflow waits for them too.
+    m.update(.Bench(.Jump("b")))
+    m.poll()
+    assert m.sent().is_empty()
+    m.granted(.Bench(.Written { change: "a" }), 200, DRAWN.replace("r1", "r2"))
+    m.lay_form()
+    // What the first one wrote does not take back what is drawn.
+    assert m.bench.flow is .Some(flow) && flow.steps[1].position.x == 120.0
+    m.poll()
+    let sent = m.sent()
+    assert sent.contains("PUT") && sent.contains("\"revision\":\"r2\"") && !sent.contains("operations")
+    m.granted(.Bench(.Written { change: "a" }), 200, DRAWN.replace("r1", "r3"))
+    assert m.sent().contains("operations") && m.flow_drafts.is_empty()
+}
+
+test "an edit that came too late is told, and the workflow is read again" {
+    let m = on_flow()
+    m.drag_step("b", 60.0, 0.0)
+    m.poll()
+    let _ = m.sent()
+    m.granted(.Bench(.Written { change: "a" }), 409, "{\"error\":\"moved\"}")
+    m.lay_form()
+    m.follow()
+    assert m.notice.contains("read again") && m.sent().contains("GET /changes/a/workflow \n")
+    assert m.bench.flow is .Some(flow) && flow.steps[1].position.x == 0.0
+}
+
+test "a way out drawn from a step's dot asks which it is, when the step has another" {
+    let m = on_flow()
+    m.update(.Bench(.Press { under: .Knob("c"), at: Spot { x: 0.0, y: 0.0 }, many: false, is_right: false }))
+    m.update(.Bench(.Release { under: .Step("a"), at: Spot { x: 0.0, y: 0.0 } }))
+    assert m.ways_drawn() == "a-->b b--> c-->a " && m.dialog is .None
+    m.update(.Bench(.Press { under: .Knob("a"), at: Spot { x: 0.0, y: 0.0 }, many: false, is_right: false }))
+    m.update(.Bench(.Release { under: .Step("c"), at: Spot { x: 0.0, y: 0.0 } }))
+    assert m.dialog == .Some(.Bench)
+    m.update(.Bench(.TypeOutcome { text: "again", is_other: false }))
+    m.update(.Bench(.Do))
+    assert m.dialog == .Some(.Bench)
+    m.update(.Bench(.TypeOutcome { text: "good", is_other: true }))
+    m.update(.Bench(.Do))
+    assert m.dialog is .None && m.ways_drawn().contains("a-good->b") && m.ways_drawn().contains("a-again->c")
+    // From Start it is the step to begin with.
+    m.update(.Bench(.Press { under: .Knob(""), at: Spot { x: 0.0, y: 0.0 }, many: false, is_right: false }))
+    m.update(.Bench(.Release { under: .Step("c"), at: Spot { x: 0.0, y: 0.0 } }))
+    assert m.bench.flow is .Some(flow) && flow.start == "c"
+}
+
+test "a delete asks first, and never takes the step the workflow is at" {
+    let m = on_flow()
+    m.update(.Bench(.Choose(.Steps(["a"]))))
+    m.update(.Bench(.Key(.Delete)))
+    assert m.dialog is .None && m.bench.refusal.contains("jump to another step first")
+    m.update(.Bench(.Choose(.Steps(["b"]))))
+    m.update(.Bench(.Key(.Delete)))
+    assert m.dialog == .Some(.Bench) && m.ways_drawn() == "a-->b b--> "
+    m.update(.Bench(.Do))
+    assert m.dialog is .None && m.ways_drawn() == "" && m.bench.chosen is .Nothing
+}
+
+test "a step's new id waits for the end of the typing, and must be free" {
+    let m = on_flow()
+    m.update(.Bench(.Choose(.Steps(["b"]))))
+    for text in ["c", "no good"] {
+        m.update(.Bench(.Type { name: "id", text: text.clone() }))
+        m.update(.Bench(.Keep("id")))
+        assert m.ways_drawn() == "a-->b b--> "
+    }
+    m.update(.Bench(.Type { name: "id", text: "build" }))
+    assert m.ways_drawn() == "a-->b b--> "
+    // Going on with something else keeps it.
+    m.update(.Bench(.Choose(.Steps(["a"]))))
+    assert m.ways_drawn() == "a-->build build--> "
+}
+
+test "what is typed beside the drawing is sent when the typing stops" {
+    let m = on_flow()
+    m.update(.Bench(.Choose(.Steps(["a"]))))
+    let name = m.bench_words()
+    assert m.words(name) == "Do a."
+    m.update(.Pad { name: name.clone(), input: .Text("X "), room: Room {} })
+    assert m.bench.flow is .Some(flow) && flow.steps[0].instructions == "X Do a."
+    m.poll()
+    assert m.sent().is_empty()
+    m.now_ns += KEEP_NS
+    m.poll()
+    assert m.sent().contains("X Do a.") && m.words(name) == "X Do a."
+}
+
+test "a file that does not read is told, and can be let go of" {
+    let m = on_flow()
+    m.granted(.Flow { change: "a" }, 200, "{\"workflow\":null,\"text\":\"x\",\"revision\":\"r9\",\"problems\":[\"steps: required\"],\"agentWaits\":true}")
+    m.lay_form()
+    assert m.bench.flow is .None
+    m.update(.Bench(.Agent { waiting: "start" }))
+    assert m.sent().contains("POST /changes/a/workflow/agent {\"waiting\":\"start\"}")
+    m.update(.Bench(.Ask(.Cut(.All))))
+    m.update(.Bench(.Do))
+    assert m.sent().contains("DELETE /changes/a/workflow") && m.dialog is .None
+}
+
+/// The made-up template that has a block.
+priv fn on_template() -> Model {
+    let m = Model.opened()
+    m.update(.Go(.Configuration))
+    m.update(.Files(.Focus(.File { path: "Default workspace/release.workflow.yaml" })))
+    m.update(.Config(.Mode(0)))
+    m
+}
+
+test "a template shows what its files say, and an edit changes only that part of its text" {
+    let m = on_template()
+    assert m.bench.problems.is_empty() && m.has_bench()
+    assert m.bench.flow is .Some(flow) && flow.steps[1].label == "Feature" && m.bench.insides.of(flow.steps[1]) is .Some(_)
+    m.update(.Bench(.Choose(.Steps(["sign"]))))
+    m.update(.Bench(.Halt("sign")))
+    let text = m.words(m.bench.of)
+    assert text.contains("# The feature workflow, with") && text.contains("workflow: feature") && !text.contains("halt: true")
+    // It waits for Save, as every file here.
+    assert m.unkept().len() == 1
+}
+
+test "a block is written out here, and steps become a template with a block in their place" {
+    let m = on_template()
+    m.update(.Bench(.WriteOut("feature")))
+    assert m.bench.flow is .Some(flow) && flow.blocks.len() == 1 && flow.steps.len() == 5
+    let n = on_template()
+    n.sample = .None
+    n.update(.Bench(.Choose(.Steps(["notes"]))))
+    n.update(.Bench(.Extract))
+    assert n.dialog == .Some(.Bench)
+    n.update(.Type { field: .FlowId, text: "write-notes" })
+    let _ = n.sent()
+    n.update(.Bench(.Do))
+    let sent = n.sent()
+    assert sent.starts_with("POST /files/create") && sent.contains("\"file\":\"write-notes.workflow.yaml\"")
+    n.granted(.Bench(.Made { key: "workspace:write-notes" }), 200, "{}")
+    assert n.words(n.bench.of).contains("workflow: write-notes")
+}
+
+test "the real pointer drags a step on the drawing" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly)])
+    let .Some(flow) = d.m.bench.flow.clone() else { assert false; return }
+    let part = "body/page/work/behind/sheet/panes/view/bench/graph/canvas/middle/steps/step-plan/box"
+    let .Some(at) = d.w.rect_of(place_of(part)) else { assert false; return }
+    let x = at.x + 40.0
+    let y = at.y + 20.0
+    d.send(.Move { x, y })
+    d.send(.Down { x, y })
+    d.send(.Move { x: x + 50.0, y })
+    d.send(.Up { x: x + 50.0, y })
+    let .Some(now) = d.m.bench.flow.clone() else { assert false; return }
+    assert now.steps[0].position.x > flow.steps[0].position.x + 20.0
+    assert d.m.bench.chosen == .Steps(["plan"])
+}
+
+test "the ground of the drawing is held to scroll it" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly)])
+    d.m.bench.room = ui.Size { w: 700.0, h: 300.0 }
+    let of = d.m.bench_area(["graph", "canvas"])
+    d.show()
+    let .Some(r) = d.w.rect_of(of) else { assert false; return }
+    let most = if d.w.scroll_range_for(of.bits) is .Some(range) { range.most } else { 0.0 }
+    let x = r.x + 6.0
+    d.send(.Move { x, y: r.y + 200.0 })
+    d.send(.Down { x, y: r.y + 200.0 })
+    d.send(.Move { x, y: r.y + 170.0 })
+    d.show()
+    std.test.assert_eq("most $most", d.w.scroll_of(of), if most < 30.0 { most } else { 30.0f32 })
+    assert most > 0.0
+}

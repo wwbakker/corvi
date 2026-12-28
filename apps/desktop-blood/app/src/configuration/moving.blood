@@ -1,0 +1,186 @@
+/// Moving what others name, and carrying files from one place to another: the server moves files within a change only, so
+/// they go one request at a time. It knows no window: what it wants done outside itself is a `WindowAsk`.
+namespace corvi_desktop
+
+/// A move that waits for an answer: other files, settings or changes name what it moves.
+pub struct Moving {
+    /// The tree it is moved in, by its key.
+    of: str
+    /// Where it is and goes in the tree, and what the server is asked for that.
+    from: str
+    mount: u64
+    file: str
+    to_mount: u64
+    to: str
+    git: bool
+    /// It goes where what names it cannot follow: another place, or out of a checkout's own configuration.
+    is_leaving: bool
+    references: Vec<corvi_core.Reference>
+}
+
+/// Files on their way from one place to another.
+pub struct Carrying {
+    /// The tree they are carried in, by its key.
+    of: str
+    from: str
+    mount: u64
+    to_mount: u64
+    to: str
+    /// The original is deleted afterwards, unless something in it changed since.
+    revision: Option<str>
+    /// What is still to go: where it is, where it goes, and whether it is a folder.
+    todo: Vec<(str, str, bool)>
+}
+
+pub struct Moves {
+    moving: Option<Moving> = Option.None
+    carrying: Option<Carrying> = Option.None
+}
+
+/// Whether what waits or is on its way belongs to this tree. The places it goes between are those of its own.
+fn Moves.is_in(s: Moves, b: Browse) -> bool {
+    if s.moving is .Some(it) && it.of != b.key { return false }
+    if s.carrying is .Some(it) && it.of != b.key { return false }
+    true
+}
+
+/// How far files on their way are.
+@derive(Eq, Show)
+pub enum Progress {
+    Going
+    /// All of it is there; `is_move` when the original is gone.
+    Landed { from: str, mount: u64, to: str, is_move: bool }
+    /// What is there already stays, and the original with it.
+    Stopped(str)
+}
+
+// --- What others name
+
+/// Whether other files may name this one, so that a move asks first.
+fn Browse.is_named(b: Browse, path: str) -> bool {
+    let .Some((i, file)) = b.spot(path) else { return false }
+    match b.mounts[i].root.tag { "workspace" => true, "checkout" => !area_of(file).is_empty(), _ => false }
+}
+
+/// The folder of a checkout in which files name each other.
+priv fn area_of(file: str) -> str {
+    for area in [".corvi", "docs"] { if is_within(file, area) { return area.clone() } }
+    ""
+}
+
+/// Look for what names a file before it moves.
+fn Moves.look(mut s: Moves, b: Browse, from: str, to_mount: u64, to: str, git: bool, mut out: Vec<WindowAsk>) {
+    let .Some((mount, file)) = b.spot(from) else { return }
+    let root = b.mounts[mount].root.clone()
+    // The folder of the area itself has no place in it either.
+    let is_leaving = mount != to_mount || (root.tag == "checkout" && (area_of(file) == file || area_of(file) != area_of(to)))
+    let asked = "/config/references?${root.query()}&from=${corvi_core.escaped(file)}"
+    if !is_leaving { asked.push("&to=${corvi_core.escaped(to)}") }
+    s.moving = .Some(Moving { of: b.key.clone(), from: from.clone(), mount, file, to_mount, to: to.clone(), git, is_leaving, references: [] })
+    out.push(sent("GET", asked, "", .Config(.References)))
+}
+
+/// These name what waits to move.
+fn Moves.found(mut s: Moves, move references: Vec<corvi_core.Reference>) {
+    if std.mem.replace(mut s.moving, .None) is .Some(it) { s.moving = .Some(Moving { references: move references, ..it }) }
+}
+
+/// Move what was looked at, and write the new name in what names it when that is asked.
+fn Moves.go(mut s: Moves, b: Browse, rewrite: bool, mut out: Vec<WindowAsk>) -> Progress {
+    let .Some(it) = std.mem.replace(mut s.moving, .None) else { return .Going }
+    let git: Option<bool> = if it.git { .Some(true) } else { .None }
+    let root = b.mounts[it.mount].root.clone()
+    if !it.is_leaving {
+        let body = std.json.encode(corvi_core.ConfigMove { root: root.clone(), from: it.file.clone(), to: it.to.clone(), rewrite, git })
+        out.push(sent("POST", "/config/move${root.within()}", body, .Config(.Moved { from: it.from.clone(), mount: it.mount })))
+        return .Going
+    }
+    if root.tag == "workspace" { return s.carry(b, it.from, it.mount, it.file, it.to_mount, it.to, true, mut out) }
+    let to_root: Option<corvi_core.FileRoot> = if it.mount == it.to_mount { .None } else { .Some(b.mounts[it.to_mount].root.clone()) }
+    let body = std.json.encode(corvi_core.FileMove { root: root.clone(), from: it.file.clone(), to: it.to.clone(), to_root, git })
+    out.push(sent("POST", "/files/move${root.within()}", body, .Placed { from: it.from.clone(), kind: .Moved { mount: it.to_mount } }))
+    .Going
+}
+
+// --- From one place to another
+
+/// Copy a file or a folder to another place, and delete the original when it moves.
+fn Moves.carry(mut s: Moves, b: Browse, from: str, mount: u64, file: str, to_mount: u64, to: str, is_move: bool, mut out: Vec<WindowAsk>) -> Progress {
+    if s.carrying is .Some(_) { return .Going }
+    let is_folder = false
+    if b.entries(parent_of(from)) is .Some(at) { for one in b.folders[at].entries { if one.path == from { is_folder = one.kind == "directory" } } }
+    s.carrying = .Some(Carrying { of: b.key.clone(), from: from.clone(), mount, to_mount, to: to.clone(), revision: .None, todo: [(file.clone(), to.clone(), is_folder)] })
+    if !is_move { return s.carry_on(b, mut out) }
+    // What is deleted is what was copied: a save made meanwhile changes the revision.
+    out.push(sent("GET", "/files/deletion?${b.mounts[mount].root.query()}&file=${corvi_core.escaped(file)}", "", .Config(.CarryAssessed)))
+    .Going
+}
+
+/// The next step of files on their way.
+priv fn Moves.carry_on(mut s: Moves, b: Browse, mut out: Vec<WindowAsk>) -> Progress {
+    let .Some(it) = std.mem.replace(mut s.carrying, .None) else { return .Going }
+    let source = b.mounts[it.mount].root.clone()
+    let target = b.mounts[it.to_mount].root.clone()
+    if it.todo.is_empty() {
+        let .Some(revision) = it.revision.clone() else { return .Landed { from: it.from.clone(), mount: it.to_mount, to: it.to.clone(), is_move: false } }
+        let .Some((_, file)) = b.spot(it.from) else { return .Stopped("") }
+        out.push(sent("DELETE", "/files?${source.query()}&file=${corvi_core.escaped(file)}&revision=${corvi_core.escaped(revision)}", "", .Config(.CarryDeleted)))
+        s.carrying = .Some(move it)
+        return .Going
+    }
+    let (file, to, is_folder) = it.todo.remove(0) ?? return .Going
+    if is_folder {
+        let body = std.json.encode(corvi_core.FileCreate { root: target.clone(), file: to.clone(), kind: "folder" })
+        out.push(sent("POST", "/files/create${target.within()}", body, .Config(.CarryFolder { file, to })))
+    } else { out.push(sent("GET", "/files/read?${source.query()}&file=${corvi_core.escaped(file)}", "", .Config(.CarryRead { file, to }))) }
+    s.carrying = .Some(move it)
+    .Going
+}
+
+/// The answer to a step of it.
+fn Moves.heard(mut s: Moves, b: Browse, errand: ConfigErrand, status: u64, body: str, mut out: Vec<WindowAsk>) -> Progress {
+    let step = s.next_step(b, errand, status, body, mut out)
+    if step is .Stopped(_) { s.carrying = .None }
+    step
+}
+
+priv fn Moves.next_step(mut s: Moves, b: Browse, errand: ConfigErrand, status: u64, body: str, mut out: Vec<WindowAsk>) -> Progress {
+    let is_good = status >= 200 && status < 300
+    match errand {
+        .CarryAssessed => {
+            let Ok(it) = try std.json.decode<corvi_core.Deletion>(body) else { return .Stopped(corvi_core.refusal_of(status, body)) }
+            if std.mem.replace(mut s.carrying, .None) is .Some(carrying) { s.carrying = .Some(Carrying { revision: .Some(it.revision.clone()), ..carrying }) }
+            s.carry_on(b, mut out)
+        }
+        .CarryFolder { file, to } => {
+            if !is_good { return .Stopped(corvi_core.refusal_of(status, body)) }
+            let .Some(it) = s.carrying else { return .Going }
+            out.push(sent("GET", "/files/list?${b.mounts[it.mount].root.query()}&dir=${corvi_core.escaped(file)}", "", .Config(.CarryListed { to: to.clone() })))
+            .Going
+        }
+        .CarryListed { to } => {
+            let Ok(it) = try std.json.decode<corvi_core.TreeListing>(body) else { return .Stopped(corvi_core.refusal_of(status, body)) }
+            if std.mem.replace(mut s.carrying, .None) is .Some(carrying) {
+                for one in it.entries { carrying.todo.push((one.path.clone(), joined(to, one.name), one.kind == "directory")) }
+                s.carrying = .Some(move carrying)
+            }
+            s.carry_on(b, mut out)
+        }
+        .CarryRead { file, to } => {
+            let Ok(it) = try std.json.decode<corvi_core.FileContent>(body) else { return .Stopped(corvi_core.refusal_of(status, body)) }
+            if it.tag != "Text" { return .Stopped("$file is no text: it stays where it is.") }
+            let .Some(carrying) = s.carrying else { return .Going }
+            let root = b.mounts[carrying.to_mount].root.clone()
+            let made = std.json.encode(corvi_core.FileCreate { root: root.clone(), file: to.clone(), kind: "file", content: it.text.clone() })
+            out.push(sent("POST", "/files/create${root.within()}", made, .Config(.CarryMade)))
+            .Going
+        }
+        .CarryMade => if is_good { s.carry_on(b, mut out) } else { .Stopped(corvi_core.refusal_of(status, body)) }
+        .CarryDeleted => {
+            if !is_good { return .Stopped("It is copied, and the original is kept: ${corvi_core.refusal_of(status, body)}") }
+            let .Some(it) = std.mem.replace(mut s.carrying, .None) else { return .Going }
+            .Landed { from: it.from.clone(), mount: it.to_mount, to: it.to.clone(), is_move: true }
+        }
+        _ => .Going
+    }
+}

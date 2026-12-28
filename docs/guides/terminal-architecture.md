@@ -49,7 +49,8 @@ header comment says how it works.
 ## The session bridge
 
 - One host attach per session, from window open until the session ends, whether or not a page is
-  looking. A page gets a serialized snapshot and then the live bytes.
+  looking. A page gets a serialized snapshot and then the live bytes. Both count the columns of a character
+  alike ([terminal-widths](../principles/decisions/terminal-widths.decision.md)): a full line would wrap differently otherwise.
 - Server→page control is `snapshot` (the replay), `reset` (an empty screen), `exit` (the session
   ended) and `detached` (another page took over); the page sends keystrokes and `resize`.
 - One live page per session: a newer attach supersedes the older.

@@ -1,0 +1,35 @@
+/// How many columns a character takes. The server's screen is sent to this terminal again, so both have to count the
+/// same: `test/widths.test.ts` holds the server's to this list.
+namespace corvi_desktop
+
+priv const WIDTHS: [(str, u64); 20] = [
+    ("a", 1),
+    ("é", 1),
+    ("e\u{301}", 1),
+    ("日", 2),
+    ("⎿", 1),
+    ("★", 1),
+    ("⚠", 1),
+    ("⚠\u{FE0F}", 2),
+    ("❤\u{FE0F}", 2),
+    ("✔\u{FE0F}", 2),
+    ("1\u{FE0F}\u{20E3}", 2),
+    ("✅", 2),
+    ("⏵⏵", 2),
+    ("🤖", 2),
+    ("🫠", 2),
+    ("\u{1FABE}", 2),
+    ("👍\u{1F3FD}", 2),
+    ("👩\u{200D}🚀", 2),
+    ("\u{1F1F3}\u{1F1F1}", 2),
+    ("\u{E0A0}", 1),
+]
+
+test "a character takes as many columns as on the server's screen" {
+    for (text, columns) in WIDTHS {
+        let pane = ui.terminal.PaneState.with_platform(5, 80, .Dark, ui.terminal.HostPlatform.current())
+        let wanted: Vec<ui.terminal.PaneAction> = []
+        pane.feed_deferred(std.bytes.of_str(text).view_of(), 0, mut wanted)
+        std.test.assert_eq(text, pane.term.cursor().col, columns)
+    }
+}

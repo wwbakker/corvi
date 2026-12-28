@@ -1,0 +1,75 @@
+/// Dragging a file or a folder to another place in the tree. It lands in the folder it is over, or in that of the file it
+/// is over; below the rows it lands at the top. Dragging moves: Copy and Paste are for a copy.
+namespace corvi_desktop
+
+const TREE_ROW: f32 = 24.0
+/// How long it rests on a folded folder before that opens.
+const REST_NS: u64 = 700_000_000
+
+/// What is dragged, where the rows start on screen, and the folder it would land in; none where it cannot.
+struct Carried {
+    path: str
+    top: f32
+    into: Option<str> = Option.None
+    resting: str = ""
+    since_ns: u64 = 0
+}
+
+/// The pointer is at `y` with the row that was at `from_y` when it was taken; none beside the tree.
+fn Model.carry_to(mut m: Model, b: u64, pressed: str, from_y: f32, y: Option<f32>) {
+    // A folder that opens moves the rows: what was taken stays what it is, whichever row says so now.
+    let path = if m.cabinet.carried is .Some(held) { held.path.clone() } else { pressed.clone() }
+    let paths = m.targets(b, path)
+    if !m.may_change(b, paths.view_of()) { return }
+    let rows = m.tree_rows(b)
+    let held = if m.cabinet.carried is .Some(held) { held.clone() } else {
+        let at: u64 = 0
+        for i in 0..rows.len() { if rows[i].path == path { at = i } }
+        Carried { path: path.clone(), top: from_y - at.to_f32() * TREE_ROW }
+    }
+    held.into = .None
+    let resting = ""
+    if y is .Some(place) && place >= held.top {
+        let at = ((place - held.top) / TREE_ROW).to_u64()
+        let into = ""
+        if at < rows.len() {
+            into = if rows[at].is_folder { rows[at].path.clone() } else { parent_of(rows[at].path) }
+            if rows[at].is_folder && !rows[at].is_open { resting = into.clone() }
+        }
+        let is_new = false
+        let is_inside = false
+        for one in paths {
+            if is_within(into, one) { is_inside = true }
+            if parent_of(one) != into { is_new = true }
+        }
+        if !m.cabinet.browses[b].is_closed(into) && is_new && !is_inside { held.into = .Some(into) }
+    }
+    if resting != held.resting { held.since_ns = m.now_ns }
+    held.resting = resting
+    m.cabinet.carried = .Some(held)
+}
+
+/// Let it go where it is.
+fn Model.let_go(mut m: Model, b: u64) {
+    let Some(held) = m.cabinet.carried.clone() else { return }
+    m.cabinet.carried = .None
+    let Some(into) = held.into else { return }
+    m.bring(b, m.targets(b, held.path), into, true)
+}
+
+/// When the folder it rests on opens.
+fn Model.next_rest(m: Model) -> Option<u64> { if m.cabinet.carried is .Some(held) && !held.resting.is_empty() { .Some(held.since_ns + REST_NS) } else { .None } }
+
+fn Model.open_resting(mut m: Model) {
+    if !(m.next_rest() is .Some(due) && m.now_ns >= due) { return }
+    let (Some(b), Some(held)) = (m.browse(), m.cabinet.carried.clone()) else { return }
+    m.unfold(b, held.resting)
+    if m.cabinet.carried is .Some(now) { m.cabinet.carried = .Some(Carried { resting: "", ..now.clone() }) }
+}
+
+/// Whether a row is in the folder something would land in.
+fn Cabinet.takes(c: Cabinet, path: str) -> bool {
+    let Some(held) = c.carried else { return false }
+    let Some(into) = held.into else { return false }
+    path == into || is_within(path, into) || into.is_empty()
+}

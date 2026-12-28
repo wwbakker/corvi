@@ -1,0 +1,240 @@
+/// What the window asks Corvi's server to do or to say for one screen, and what follows from the answer.
+namespace corvi_desktop
+
+@derive(Eq, Show)
+pub struct Wish { request: corvi_core.Request, then: Then }
+
+/// What the answer to a wish is for.
+@derive(Eq, Show)
+pub enum Then {
+    /// The windows of a change or a project after an action on them, which is not always news.
+    Windows { whose: str }
+    /// The harness profiles of a change, for the dialog of a new terminal.
+    Profiles
+    /// The agent sessions of a change that can go on.
+    Sessions
+    Plan { change: str }
+    /// A text was kept, by the name of its paper.
+    Kept { name: str }
+    Questions
+    Answers { change: str }
+    Events { is_more: bool }
+    /// The feedback, and one entry of it that was written.
+    Entries
+    Entry
+    EntrySaved
+    EntryMade { is_picture: bool }
+    EntryMerged
+    Commented
+    Converted
+    /// A picture of an entry, and the workflows one can be picked up with.
+    EntryPicture { path: str }
+    IconFont
+    EntryWorkflows
+    /// Where every change is in its workflow, one change's workflow, and what a change without one can start with.
+    Pointers
+    Flow { change: str }
+    Templates
+    /// What a change's menu runs, and what came of it.
+    Scripts
+    Prompts
+    Ran { label: str, is_script: bool }
+    Description
+    Ended { change: str, ending: Ending }
+    /// A change that was made, or made whole again.
+    Provisioned { is_new: bool }
+    /// The parts of a dashboard.
+    Cards { change: str }
+    Checkouts { change: str }
+    Progress { change: str }
+    Card { key: str }
+    CardRows { key: str }
+    Notes { change: str }
+    Summary { change: str }
+    /// What the form of a new idea offers.
+    Wizard
+    Recent
+    IdeaProfiles
+    /// Files: a folder of a tree, a file, what git says, patches, shelves, and what came of doing something to them.
+    Listing { tree: str, dir: str }
+    Opened { name: str, root: corvi_core.FileRoot, file: str, is_read_only: bool }
+    Local { change: str, repo: str }
+    Patch { path: str }
+    Shelves { change: str }
+    AllFiles { mount: u64 }
+    Placed { from: str, kind: Placing }
+    Assessed { path: str }
+    Removed { path: str }
+    Committed
+    Pushed
+    ShelvedAway
+    ShelfBack { id: str }
+    ShelfGone { id: str }
+    /// Something of the projects, their schedules and their orchestrators.
+    Office(Paperwork)
+    /// Sessions of agents that ended, and subagents.
+    Talks(Talk)
+    Machine(Errand)
+    Azure(AzureErrand)
+    Setting(SettingErrand)
+    Config(ConfigErrand)
+    Bench(BenchErrand)
+    Issues(IssueErrand)
+    Branches { path: str }
+    /// A picture that is stored, to paste its path into this terminal.
+    Attached { serial: u64 }
+    /// The web pages of a change, and one that was opened.
+    WebTabs { change: str }
+    WebOpened { change: str }
+    /// The news tells what it changed.
+    Told
+}
+
+/// The plan of a change as the server has it.
+@derive(Eq, Show)
+pub struct Plan { change: str, doc: corvi_core.PlanDoc }
+
+/// Where the server has something of a change or a project.
+fn Model.owner_path(m: Model, owner: Owner, under: str, query: str) -> str {
+    let (of, whose) = match owner {
+        .Change(at) => ("/changes/${corvi_core.escaped(m.changes[at].id)}", "")
+        .Project(at) => ("/projects/${corvi_core.escaped(m.projects[at].id)}", "workspace=${corvi_core.escaped(m.projects[at].workspace)}")
+    }
+    let asked = if whose.is_empty() { query.clone() } else if query.is_empty() { whose } else { "$query&$whose" }
+    if asked.is_empty() { "$of/$under" } else { "$of/$under?$asked" }
+}
+
+/// Where the screens of its terminals come from: a project's workspace is in the path here.
+fn Model.socket_path(m: Model, owner: Owner) -> str {
+    match owner {
+        .Change(at) => "/changes/${corvi_core.escaped(m.changes[at].id)}/terminal/socket"
+        .Project(at) => "/projects/${corvi_core.escaped(m.projects[at].workspace)}/${corvi_core.escaped(m.projects[at].id)}/terminal/socket"
+    }
+}
+
+/// What the server calls the owner of terminal windows.
+fn Model.windows_key(m: Model, owner: Owner) -> str {
+    match owner { .Change(at) => m.changes[at].id.clone(), .Project(at) => "project/${m.projects[at].workspace}/${m.projects[at].id}" }
+}
+
+fn Model.act(mut m: Model, owner: Owner, action: corvi_core.WindowAction) {
+    let path = m.owner_path(owner, "terminal/windows", "")
+    m.wishes.push(Wish {
+        request: corvi_core.Request { method: "POST", path, body: std.json.encode(action) }, then: .Windows { whose: m.windows_key(owner) }
+    })
+}
+
+/// Close a terminal, or ask first when something still runs in it.
+fn Model.close_window(mut m: Model, at: u64) {
+    if at >= m.terminals.len() { return }
+    if m.terminals[at].busy {
+        m.settle()
+        m.ending = m.terminals[at].window.clone()
+        m.dialog = .Some(.EndTerminal)
+    } else { m.end_window(m.terminals[at].window.clone()) }
+}
+
+fn Model.end_window(mut m: Model, window: str) {
+    m.dialog = .None
+    for t in m.terminals.clone() {
+        if t.window == window { m.act(t.owner, corvi_core.WindowAction { action: "close", window: window.clone() }) }
+    }
+}
+
+/// Bring a window to the front, here at once and on the server for every other window of Corvi.
+fn Model.select_window(mut m: Model, at: u64) {
+    if at >= m.terminals.len() { return }
+    let window = m.terminals[at].window.clone()
+    m.act(m.terminals[at].owner, corvi_core.WindowAction { action: "select", window })
+}
+
+/// Give a terminal the name that was typed; none gives it back its own.
+fn Model.rename_window(mut m: Model) {
+    let window = m.ending.clone()
+    let title = m.text(.TerminalName).trim()
+    m.settle()
+    for t in m.terminals.clone() {
+        if t.window == window { m.act(t.owner, corvi_core.WindowAction { action: "rename", window: window.clone(), title: .Some(title.clone()) }) }
+    }
+}
+
+fn Model.set_phase(mut m: Model, at: u64, phase: Phase) {
+    let body = std.json.encode(corvi_core.ChangePatch { state: phase.name() })
+    m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: "/changes/${corvi_core.escaped(m.changes[at].id)}", body }, then: .Told })
+}
+
+/// The answer to a wish. `status` is 0 when none came.
+fn Model.granted(mut m: Model, then: Then, status: u64, body: str) {
+    m.take_in(then, status, body)
+    m.lay_form()
+}
+
+priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
+    let is_good = status >= 200 && status < 300
+    match then {
+        .Profiles => if is_good && (try std.json.decode<corvi_core.Profiles>(body)) is .Ok(profiles) {
+            let kept: Vec<str> = []
+            if m.open_change() is .Some(at) { kept = [m.changes[at].shell_profile.clone(), m.changes[at].subagent_profile.clone()] }
+            profiles.all = corvi_core.offered(profiles.all.view_of(), kept.view_of())
+            m.profiles = move profiles
+            // What ran last is what is offered first.
+            if m.dialog == .Some(.NewTerminal) { m.recall_profile() }
+            if m.dialog == .Some(.ChangeProfiles) { m.pick_profiles() }
+            if m.picked(.TerminalKind) > m.profiles.all.len() { m.picks[Choice.TerminalKind.slot()] = 0 }
+        }
+        .WebTabs { change } => if is_good && corvi_core.web_tabs_in(body) is .Some(tabs) { m.keep_web_tabs(change, tabs) }
+        .WebOpened { change } => m.web_opened(change, status, body)
+        .Sessions => {
+            m.opening.is_read = true
+            if is_good && (try std.json.decode<Vec<corvi_core.AgentSession>>(body)) is .Ok(sessions) { m.sessions = move sessions } else { m.opening.is_bad = true }
+        }
+        .Plan { change } => {
+            let Ok(doc) = try std.json.decode<corvi_core.PlanDoc>(body) else {
+                if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
+                return
+            }
+            for c in mut m.changes { if c.id == change { c.plan = doc.text.clone() } }
+            m.plan_read(change, doc)
+            m.plans.retain({ p => p.change != change })
+            m.plans.push(Plan { change: change.clone(), doc: move doc })
+        }
+        .Kept { name } => m.kept(name, status, body)
+        .Answers { change } => m.answers_sent(change, status, body)
+        .IconFont => m.icons_came(status, body)
+        .Entry | .EntrySaved | .EntryMade { .. } | .EntryMerged | .Commented | .Converted | .EntryPicture { .. } | .EntryWorkflows => m.entry_heard(then, status, body)
+        .Flow { .. } => {
+            if is_good { m.shelve(then, body) } else {
+                m.notice = corvi_core.refusal_of(status, body)
+                m.outdate(.Changes)
+            }
+        }
+        .Ran { label, is_script } => {
+            if is_good && (try std.json.decode<corvi_core.RunResult>(body)) is .Ok(it) { m.notice = it.told(label, is_script) }
+            else { m.notice = corvi_core.refusal_of(status, body) }
+        }
+        .Description => {
+            if is_good && (try std.json.decode<corvi_core.Text>(body)) is .Ok(it) {
+                m.copied = .Some(it.text.clone())
+                m.notice = "The PR description is copied."
+            } else { m.notice = corvi_core.refusal_of(status, body) }
+        }
+        .Ended { change, ending } => m.ended(change, ending, status, body)
+        .Provisioned { is_new } => m.provisioned(is_new, status, body)
+        // What a click on a row did is told; what was only read again fails quietly.
+        .Card { .. } | .CardRows { .. } => if is_good { m.shelve(then, body) } else if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
+        .Questions | .Events { .. } | .Entries | .Pointers | .Templates | .Scripts | .Prompts | .Cards { .. } | .Checkouts { .. } | .Progress { .. } | .Notes { .. }
+        | .Summary { .. } | .Wizard | .Recent | .IdeaProfiles | .Branches { .. } => if is_good { m.shelve(then, body) }
+        .Listing { .. } | .Opened { .. } | .Local { .. } | .Patch { .. } | .Shelves { .. } | .AllFiles { .. } | .Placed { .. } | .Assessed { .. } | .Removed { .. } | .Committed | .Pushed
+        | .ShelvedAway | .ShelfBack { .. } | .ShelfGone { .. } => m.filed(then, status, body)
+        .Office(paperwork) => m.office_heard(paperwork, status, body)
+        .Talks(talk) => m.talk_heard(talk, status, body)
+        .Machine(errand) => m.machine_heard(errand, status, body)
+        .Setting(errand) => m.setting_heard(errand, status, body)
+        .Config(errand) => m.config_heard(errand, status, body)
+        .Bench(errand) => m.bench_heard(errand, status, body)
+        .Issues(errand) => m.issue_heard(errand, status, body)
+        .Azure(errand) => m.azure_heard(errand, status, body)
+        .Attached { serial } => m.attached(serial, status, body)
+        .Told | .Windows { .. } => if !is_good { m.notice = corvi_core.refusal_of(status, body) }
+    }
+}

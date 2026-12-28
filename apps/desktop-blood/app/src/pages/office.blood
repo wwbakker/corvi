@@ -1,0 +1,615 @@
+/// What the projects need of the server and do on it: their records, schedules, and orchestrators.
+namespace corvi_desktop
+
+pub const PROJECT_FILE: str = "PROJECT.md"
+
+/// An edit of a project's record.
+@derive(Eq, Show)
+pub enum ProjectEdit { Archive(bool), Add(str), AddAll(Vec<str>), Drop(str) }
+
+/// What an answer about projects is for. A key is the server's name of a project's windows.
+@derive(Eq, Show)
+pub enum Paperwork {
+    Listed { workspace: str }
+    Made
+    One { key: str }
+    /// It is read right before it is edited, for the edit to be made on what is there; once more when that was too late.
+    Read { key: str, edit: ProjectEdit, is_again: bool }
+    Edited { key: str, edit: ProjectEdit, is_again: bool }
+    Schedules { key: str }
+    Switched
+    ScheduleKept
+    Ran
+    Times { path: str }
+    Agent { key: str }
+    Started { key: str }
+    Status { key: str }
+    Overview { workspace: str }
+    Settings { workspace: str }
+    Set { workspace: str }
+    Profiles
+    Moved
+}
+
+/// What a click or a key does with projects.
+@derive(Eq, Show)
+pub enum ProjectDeed {
+    AskArchive
+    Edit(ProjectEdit)
+    /// The repository that was typed.
+    TakeRepository
+    StartAgent
+    ShowWindow(str)
+    ShowChange(str)
+    /// Open the dialog of a schedule by its id; empty for a new one.
+    AskSchedule(str)
+    KeepSchedule
+    Turn { id: str, on: bool }
+    Run(str)
+    KeepSettings
+    /// Another project for the open change.
+    Move
+}
+
+/// When a schedule runs next, or why its times cannot be read.
+pub struct Times { next: Vec<str> = [], problem: str = "" }
+
+pub struct Office {
+    histories: Map<str, corvi_core.ProjectHistory> = Map.new()
+    schedules: Map<str, Vec<corvi_core.Schedule>> = Map.new()
+    /// By the path that asked for them.
+    times: Map<str, Times> = Map.new()
+    agents: Map<str, corvi_core.StandingAgent> = Map.new()
+    statuses: Map<str, corvi_core.OrchestratorStatus> = Map.new()
+    overviews: Map<str, corvi_core.Overview> = Map.new()
+    settings: Map<str, corvi_core.OrchestratorSettings> = Map.new()
+    profiles: Vec<corvi_core.Profile> = []
+    /// The schedule the dialog edits, by its id; empty for a new one.
+    schedule: str = ""
+    /// Why the last try of a dialog failed.
+    problem: str = ""
+    is_busy: bool = false
+    /// The schedule that is being started by hand.
+    starting: str = ""
+    /// The workspaces whose projects were read.
+    read: Vec<str> = []
+}
+
+// --- Which project
+
+fn Model.project_at(m: Model, workspace: str, id: str) -> Option<u64> {
+    if id.is_empty() { return .None }
+    for i in 0..m.projects.len() { if m.projects[i].id == id && m.projects[i].workspace == workspace { return .Some(i) } }
+    .None
+}
+
+fn Model.workspace_id(m: Model, at: u64) -> str { if at < m.workspace_ids.len() { m.workspace_ids[at].clone() } else { "" } }
+
+/// The project a change is in, when it is known.
+fn Model.project_of(m: Model, change: u64) -> Option<u64> { m.project_at(m.workspace_id(m.changes[change].workspace), m.changes[change].project) }
+
+/// The changes of a project, those that ended too.
+fn Model.changes_in(m: Model, project: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..m.changes.len() { if m.project_of(i) == .Some(project) { out.push(i) } }
+    out
+}
+
+/// How many of a project's changes are open, in words.
+fn Model.open_in(m: Model, project: u64) -> u64 {
+    let n: u64 = 0
+    for i in m.changes_in(project) { if !m.changes[i].phase.is_over() { n += 1 } }
+    n
+}
+
+/// The projects of a workspace that are not archived.
+fn Model.projects_in(m: Model, workspace: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..m.projects.len() { if m.projects[i].workspace == workspace && !m.projects[i].is_archived { out.push(i) } }
+    out
+}
+
+/// The workspaces whose work is on screen, by their ids.
+fn Model.shown_workspaces(m: Model) -> Vec<str> {
+    let picked = m.picked(.Workspace)
+    if picked > 0 && picked <= m.workspace_ids.len() { return [m.workspace_ids[picked - 1].clone()] }
+    if m.workspace_ids.is_empty() { [""] } else { m.workspace_ids.clone() }
+}
+
+fn Model.workspace_name(m: Model, id: str) -> str {
+    for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == id && i < m.workspaces.len() { return m.workspaces[i].clone() } }
+    id.clone()
+}
+
+/// The project picked for the new idea, by its id.
+fn Model.idea_project(m: Model) -> str {
+    let own = m.projects_in(m.idea_workspace())
+    let n = m.picked(.IdeaProject)
+    if n > 0 && n <= own.len() { m.projects[own[n - 1]].id.clone() } else { "" }
+}
+
+fn Model.pick_project(mut m: Model, id: str) {
+    m.picks[Choice.IdeaProject.slot()] = 0
+    let own = m.projects_in(m.idea_workspace())
+    for i in 0..own.len() { if m.projects[own[i]].id == id { m.picks[Choice.IdeaProject.slot()] = i + 1 } }
+}
+
+/// Start an idea in this project. A draft that was begun keeps its repositories.
+fn Model.idea_in(mut m: Model, project: u64) {
+    if project >= m.projects.len() { return }
+    let one = m.projects[project].clone()
+    for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == one.workspace { m.picks[Choice.IdeaWorkspace.slot()] = i } }
+    m.pick_project(one.id)
+    if m.repos[0].is_empty() { for path in one.repositories { m.repos[0].push(corvi_core.CheckoutSpec { path: path.clone() }) } }
+    m.go(.NewIdea)
+}
+
+fn project_root(one: Project) -> corvi_core.FileRoot { corvi_core.FileRoot { tag: "project", workspace: one.workspace.clone(), project: one.id.clone() } }
+
+/// The paper of a project's record.
+fn about_name(one: Project) -> str { file_name(project_root(one), PROJECT_FILE) }
+
+// --- What it reads
+
+priv fn orchestrator_path(under: str, one: Project) -> str { "/orchestrator/$under?workspace=${corvi_core.escaped(one.workspace)}&project=${corvi_core.escaped(one.id)}" }
+
+/// The repositories used lately in a workspace.
+fn Model.want_recent(mut m: Model, workspace: str) {
+    let path = if workspace.is_empty() { "/repos/recent" } else { "/repos/recent?workspace=${corvi_core.escaped(workspace)}" }
+    if m.shelf.recent_of != path {
+        m.shelf.recent_of = path.clone()
+        m.shelf.recent = []
+        m.forget(path)
+    }
+    m.want(path, .Changes, .Recent)
+}
+
+fn Model.follow_office(mut m: Model) {
+    for id in m.workspace_ids.clone() { m.want("/projects?workspace=${corvi_core.escaped(id)}", .Projects, .Office(.Listed { workspace: id.clone() })) }
+    if m.dialog is .Some(.Schedule) {
+        let path = m.times_path()
+        m.want(path, .Never, .Office(.Times { path: path.clone() }))
+    }
+    match m.screen {
+        .Projects => for id in m.shown_workspaces() { m.want("/orchestrator/overview?workspace=${corvi_core.escaped(id)}", .Orchestrators, .Office(.Overview { workspace: id.clone() })) }
+        .Feedback { orchestrator: true } => for id in m.shown_workspaces() {
+            let of = "?workspace=${corvi_core.escaped(id)}"
+            m.want("/orchestrator/overview$of", .Orchestrators, .Office(.Overview { workspace: id.clone() }))
+            m.want("/orchestrator/settings$of", .Never, .Office(.Settings { workspace: id.clone() }))
+            if m.shown_workspaces().len() == 1 { m.want("/harness-profiles$of", .Changes, .Office(.Profiles)) }
+        }
+        .Project { at, view } => if at < m.projects.len() { m.follow_project(at, view) }
+        _ => {}
+    }
+}
+
+priv fn Model.follow_project(mut m: Model, at: u64, view: ProjectView) {
+    let one = m.projects[at].clone()
+    let key = m.windows_key(.Project(at))
+    let of = "/projects/${corvi_core.escaped(one.id)}"
+    let whose = "workspace=${corvi_core.escaped(one.workspace)}"
+    m.want("$of?$whose", .Projects, .Office(.One { key: key.clone() }))
+    match view {
+        .Overview => {
+            let root = project_root(one)
+            m.want("/files/read?${root.query()}&file=$PROJECT_FILE", .Projects, .Opened { name: about_name(one), root: root.clone(), file: PROJECT_FILE, is_read_only: one.is_archived })
+        }
+        .Files => {
+            let b = m.have_project_tree(at)
+            m.follow_tree(b)
+        }
+        .Schedules => m.want("$of/schedules?$whose", .Projects, .Office(.Schedules { key }))
+        .Orchestrator => {
+            m.want(orchestrator_path("pane", one), .Orchestrators, .Office(.Agent { key: key.clone() }))
+            m.want(orchestrator_path("status", one), .Orchestrators, .Office(.Status { key }))
+        }
+    }
+}
+
+/// Have the tree of a project: its folder, open on its record.
+fn Model.have_project_tree(mut m: Model, at: u64) -> u64 {
+    let one = m.projects[at].clone()
+    let key = m.windows_key(.Project(at))
+    for i in 0..m.cabinet.browses.len() {
+        if m.cabinet.browses[i].key == key {
+            m.cabinet.browses[i].is_read_only = one.is_archived
+            return i
+        }
+    }
+    m.cabinet.browses.push(Browse {
+        key: move key, mounts: [Mount { root: project_root(one) }], is_read_only: one.is_archived, is_tree: true, focus: .File { path: PROJECT_FILE }, cursor: PROJECT_FILE
+    })
+    m.cabinet.browses.len() - 1
+}
+
+// --- What it does
+
+/// Everything a button or a key does with projects.
+fn Model.project_deed(mut m: Model, deed: ProjectDeed) {
+    match deed {
+        .ShowWindow(window) => {
+            for i in 0..m.terminals.len() { if m.terminals[i].window == window { return m.update(.Terminal(i)) } }
+            m.notice = "That terminal is closed."
+        }
+        .ShowChange(id) => if m.place_of(id) is .Some(at) { m.go(.Change { at, view: .Plan }) } else { m.notice = "That change is no longer here." }
+        .AskArchive => {
+            m.settle()
+            m.dialog = .Some(.ArchiveProject)
+        }
+        .AskSchedule(id) => m.ask_schedule(id)
+        _ => m.do_paperwork(deed)
+    }
+}
+
+priv fn Model.do_paperwork(mut m: Model, deed: ProjectDeed) {
+    match deed {
+        .Move => return m.move_change()
+        .KeepSettings => return m.keep_settings()
+        _ => {}
+    }
+    let Some(at) = m.open_project() else { return }
+    let one = m.projects[at].clone()
+    let key = m.windows_key(.Project(at))
+    match deed {
+        .Edit(edit) => {
+            m.settle()
+            // What was typed in the record is kept first: the edit is of the same file.
+            if m.paper(about_name(one)) is .Some(paper) && !m.papers[paper].is_kept() { m.keep_paper(paper, m.papers[paper].disk.clone()) }
+            m.edit_project(key, edit, false)
+        }
+        .TakeRepository => {
+            let path = m.text(.RepositoryPath).trim()
+            if path.is_empty() { return }
+            m.write(.RepositoryPath, "")
+            m.edit_project(key, .Add(path), false)
+        }
+        .StartAgent => {
+            m.office.is_busy = true
+            m.office.problem = ""
+            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: orchestrator_path("pane", one) }, then: .Office(.Started { key }) })
+        }
+        .KeepSchedule => m.keep_schedule(at)
+        .Turn { id, on } => for s in m.schedules_of(at) {
+            if s.id != id { continue }
+            let body = std.json.encode(corvi_core.ScheduleSwitch { revision: s.revision.clone(), enabled: on })
+            m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: schedule_path(one, id, ""), body }, then: .Office(.Switched) })
+        }
+        .Run(id) => {
+            m.office.starting = id.clone()
+            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: schedule_path(one, id, "/run") }, then: .Office(.Ran) })
+        }
+        _ => {}
+    }
+}
+
+priv fn project_path_of(key: str) -> str {
+    let parts: Vec<str> = []
+    for part in key.split("/") { parts.push(part.clone()) }
+    if parts.len() != 3 { return "/projects" }
+    "/projects/${corvi_core.escaped(parts[2])}?workspace=${corvi_core.escaped(parts[1])}"
+}
+
+priv fn schedule_path(one: Project, id: str, under: str) -> str {
+    "/projects/${corvi_core.escaped(one.id)}/schedules/${corvi_core.escaped(id)}$under?workspace=${corvi_core.escaped(one.workspace)}"
+}
+
+fn Model.edit_project(mut m: Model, key: str, edit: ProjectEdit, is_again: bool) {
+    m.wishes.push(Wish { request: corvi_core.Request.read(project_path_of(key)), then: .Office(.Read { key: key.clone(), edit: edit.clone(), is_again }) })
+}
+
+fn Model.new_project_workspace(m: Model) -> str {
+    let shown = m.shown_workspaces()
+    if shown.len() == 1 { return shown[0].clone() }
+    m.workspace_id(m.picked(.ProjectWorkspace))
+}
+
+fn Model.post_project(mut m: Model) {
+    let title = m.text(.ProjectTitle).trim()
+    if title.is_empty() || m.office.is_busy { return }
+    m.take_typed_repository()
+    let repositories: Vec<str> = []
+    for one in m.repos[1] { repositories.push(one.path.clone()) }
+    let workspace = m.new_project_workspace()
+    m.office.is_busy = true
+    m.office.problem = ""
+    m.wishes.push(Wish {
+        request: corvi_core.Request { method: "POST", path: "/projects?workspace=${corvi_core.escaped(workspace)}", body: std.json.encode(corvi_core.ProjectCreate { title, repositories }) }
+        then: .Office(.Made)
+    })
+}
+
+priv fn Model.move_change(mut m: Model) {
+    let Some(at) = m.open_change() else { return }
+    let own = m.projects_in(m.workspace_id(m.changes[at].workspace))
+    let n = m.picked(.ChangeProject)
+    let project: Option<str> = if n > 0 && n <= own.len() { .Some(m.projects[own[n - 1]].id.clone()) } else { .None }
+    // One that it cannot be moved to again, such as an archived one, stays when nothing else was picked.
+    if n > own.len() || (project ?? "") == m.changes[at].project {
+        m.settle()
+        return
+    }
+    m.office.is_busy = true
+    m.office.problem = ""
+    let body = std.json.encode(corvi_core.ProjectMove { project: move project })
+    m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: change_path(m.changes[at].id), body }, then: .Office(.Moved) })
+}
+
+/// The dialog in which a change goes to another project, on the one it is in.
+fn Model.ask_project(mut m: Model, at: u64) {
+    m.office.problem = ""
+    m.office.is_busy = false
+    let own = m.projects_in(m.workspace_id(m.changes[at].workspace))
+    let picked: u64 = if m.changes[at].project.is_empty() { 0 } else { own.len() + 1 }
+    for i in 0..own.len() { if m.projects[own[i]].id == m.changes[at].project { picked = i + 1 } }
+    m.picks[Choice.ChangeProject.slot()] = picked
+    m.dialog = .Some(.ChangeProject)
+}
+
+// --- Schedules
+
+fn Model.schedules_of(m: Model, at: u64) -> Vec<corvi_core.Schedule> {
+    let out: Vec<corvi_core.Schedule> = []
+    if m.office.schedules.get_view(m.windows_key(.Project(at))) is .Some(found) { for one in found { out.push(one.clone()) } }
+    out
+}
+
+/// When the schedule in the dialog runs.
+fn Model.timing(m: Model) -> corvi_core.Timing {
+    corvi_core.Timing {
+        repeat: corvi_core.REPEATS[m.picked(.ScheduleRepeat)], time: m.text(.ScheduleTime).to_owned(), weekday: m.picked(.ScheduleWeekday)
+        month_day: m.text(.ScheduleDay).to_owned(), cron: m.text(.ScheduleCron).to_owned()
+    }
+}
+
+fn Model.times_path(m: Model) -> str {
+    let zone = m.text(.ScheduleZone).trim()
+    "/schedules/next?cron=${corvi_core.escaped(m.timing().expression())}${if zone.is_empty() { "" } else { "&timezone=${corvi_core.escaped(zone)}" }}"
+}
+
+priv fn Model.ask_schedule(mut m: Model, id: str) {
+    let Some(at) = m.open_project() else { return }
+    let timing = corvi_core.Timing {}
+    let (title, text, zone, agent, waits) = ("", "", "", "", false)
+    for one in m.schedules_of(at) {
+        if one.id != id { continue }
+        timing = corvi_core.timing_of(one.cron)
+        title = one.title.clone()
+        text = one.text.clone()
+        zone = one.timezone.clone()
+        agent = one.agent.clone()
+        waits = one.waits ?? false
+    }
+    m.settle()
+    m.office.schedule = id.clone()
+    m.office.problem = ""
+    m.office.is_busy = false
+    m.write(.ScheduleTitle, title)
+    m.write(.ScheduleZone, zone)
+    m.write(.ScheduleTime, timing.time.clone())
+    m.write(.ScheduleDay, timing.month_day.clone())
+    m.write(.ScheduleCron, timing.cron.clone())
+    for i in 0..corvi_core.REPEATS.len() { if corvi_core.REPEATS[i] == timing.repeat { m.picks[Choice.ScheduleRepeat.slot()] = i } }
+    m.picks[Choice.ScheduleWeekday.slot()] = timing.weekday
+    m.picks[Choice.ScheduleAgent.slot()] = if agent == "standing" { 1 } else { 0 }
+    m.flags[Flag.ScheduleWaits.slot()] = waits
+    m.papers.retain({ one => one.pad.name != "schedule" })
+    m.lay_out("schedule", "markdown", text)
+    m.dialog = .Some(.Schedule)
+}
+
+fn Model.is_schedule_complete(m: Model) -> bool { !m.text(.ScheduleTitle).trim().is_empty() && !m.words("schedule").trim().is_empty() }
+
+priv fn Model.keep_schedule(mut m: Model, at: u64) {
+    if !m.is_schedule_complete() || m.office.is_busy { return }
+    let one = m.projects[at].clone()
+    let zone = m.text(.ScheduleZone).trim()
+    let agent = if m.picked(.ScheduleAgent) == 1 { "standing" } else { "new" }
+    let (title, cron, text, waits) = (m.text(.ScheduleTitle).trim(), m.timing().expression(), m.words("schedule"), m.has(.ScheduleWaits))
+    let request = corvi_core.Request {
+        method: "POST", path: "/projects/${corvi_core.escaped(one.id)}/schedules?workspace=${corvi_core.escaped(one.workspace)}"
+        body: std.json.encode(corvi_core.ScheduleCreate { title: title.clone(), cron: cron.clone(), text: text.clone(), timezone: zone.clone(), waits, agent: agent.clone() })
+    }
+    for s in m.schedules_of(at) {
+        if s.id != m.office.schedule { continue }
+        request = corvi_core.Request {
+            method: "PATCH", path: schedule_path(one, s.id, "")
+            body: std.json.encode(corvi_core.ScheduleUpdate {
+                revision: s.revision.clone(), title: title.clone(), cron: cron.clone(), text: text.clone(), timezone: if zone.is_empty() { .None } else { .Some(zone.clone()) }, waits, agent: agent.clone()
+            })
+        }
+    }
+    m.office.is_busy = true
+    m.office.problem = ""
+    m.wishes.push(Wish { request: move request, then: .Office(.ScheduleKept) })
+}
+
+// --- The orchestrator's settings
+
+const ORCHESTRATOR_NUMBERS: [(Field, str, u64); 3] = [(.OrchestratorActive, "maxActive", 1), (.OrchestratorOpen, "maxOpen", 1), (.OrchestratorCooldown, "cooldownSeconds", 0)]
+
+/// What a workspace sets itself, as its field has it.
+fn own_number(settings: corvi_core.OrchestratorSettings, key: str) -> str {
+    let set = match key { "maxActive" => settings.own.max_active, "maxOpen" => settings.own.max_open, _ => settings.own.cooldown }
+    if set is .Some(n) { "$n" } else { "" }
+}
+
+/// Send the numbers that were typed and differ from what is set.
+priv fn Model.keep_settings(mut m: Model) {
+    let shown = m.shown_workspaces()
+    if shown.len() != 1 { return }
+    let workspace = shown[0].clone()
+    let settings = if m.office.settings.get_view(workspace) is .Some(it) { it.to_owned() } else { return }
+    for (field, key, least) in ORCHESTRATOR_NUMBERS {
+        if m.text(field).trim() == own_number(settings, key) { continue }
+        let Some(body) = corvi_core.setting_patch(key, m.text(field), least) else {
+            // Not a value the setting takes: back to what is set.
+            m.write(field, own_number(settings, key))
+            continue
+        }
+        m.set_orchestrator(workspace, body)
+    }
+}
+
+priv fn Model.set_orchestrator(mut m: Model, workspace: str, body: str) {
+    m.wishes.push(Wish {
+        request: corvi_core.Request { method: "PATCH", path: "/orchestrator/settings?workspace=${corvi_core.escaped(workspace)}", body: body.clone() }, then: .Office(.Set { workspace: workspace.clone() })
+    })
+}
+
+/// The harness profile was picked: the first is the inherited one.
+fn Model.pick_orchestrator_harness(mut m: Model, option: u64) {
+    let shown = m.shown_workspaces()
+    if shown.len() != 1 { return }
+    let body = if option > 0 && option <= m.office.profiles.len() { "{\"harnessProfile\":${std.json.encode(m.office.profiles[option - 1].key)}}" } else { "{\"harnessProfile\":null}" }
+    m.set_orchestrator(shown[0], body)
+}
+
+/// Show in the fields what the workspace has set.
+priv fn Model.show_settings(mut m: Model, workspace: str) {
+    let shown = m.shown_workspaces()
+    if shown.len() != 1 || shown[0] != workspace { return }
+    let settings = if m.office.settings.get_view(workspace) is .Some(it) { it.to_owned() } else { return }
+    for (field, key, _) in ORCHESTRATOR_NUMBERS { m.write(field, own_number(settings, key)) }
+    m.picks[Choice.OrchestratorHarness.slot()] = 0
+    for i in 0..m.office.profiles.len() { if m.office.profiles[i].key == settings.own.profile { m.picks[Choice.OrchestratorHarness.slot()] = i + 1 } }
+}
+
+// --- The answers
+
+fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
+    let is_good = status >= 200 && status < 300
+    match what {
+        .Listed { workspace } => if is_good && (try std.json.decode<corvi_core.ProjectList>(body)) is .Ok(it) {
+            if !m.office.read.contains(workspace) { m.office.read.push(workspace.clone()) }
+            m.adopt_projects(workspace, it.projects.view_of())
+        }
+        .Made => {
+            m.office.is_busy = false
+            let Ok(it) = try std.json.decode<corvi_core.ProjectRecord>(body) else {
+                m.office.problem = corvi_core.refusal_of(status, body)
+                return
+            }
+            it.workspace = m.known_as(it.workspace)
+            m.settle()
+            m.write(.ProjectTitle, "")
+            m.repos[1] = []
+            m.outdate(.Projects)
+            let known: Vec<corvi_core.ProjectRecord> = []
+            for one in m.projects {
+                if one.workspace == it.workspace {
+                    known.push(corvi_core.ProjectRecord {
+                        id: one.id.clone(), workspace: one.workspace.clone(), path: one.path.clone(), title: one.title.clone(), repositories: one.repositories.clone(), archived: one.is_archived, revision: "", problem: one.problem.clone()
+                    })
+                }
+            }
+            known.push(it.clone())
+            m.adopt_projects(it.workspace, known.view_of())
+            if m.project_at(it.workspace, it.id) is .Some(at) { m.go(.Project { at, view: .Overview }) }
+        }
+        .One { key } => if is_good && (try std.json.decode<corvi_core.ProjectRecord>(body)) is .Ok(it) && it.history is .Some(history) { m.office.histories.insert(key.clone(), history.clone()) }
+        .Read { key, edit, is_again } => {
+            let Ok(it) = try std.json.decode<corvi_core.ProjectRecord>(body) else {
+                m.notice = corvi_core.refusal_of(status, body)
+                return
+            }
+            let update = corvi_core.ProjectUpdate { revision: it.revision.clone() }
+            match edit {
+                .Archive(on) => update.archived = .Some(on)
+                .Add(path) => if it.repositories.contains(path) { return } else {
+                    let all = it.repositories.clone()
+                    all.push(path.clone())
+                    update.repositories = .Some(move all)
+                }
+                .AddAll(paths) => {
+                    let all = it.repositories.clone()
+                    for path in paths { if !all.contains(path) { all.push(path.clone()) } }
+                    update.repositories = .Some(move all)
+                }
+                .Drop(path) => {
+                    let all = it.repositories.clone()
+                    all.retain({ one => one != path })
+                    update.repositories = .Some(move all)
+                }
+            }
+            m.wishes.push(Wish {
+                request: corvi_core.Request { method: "PATCH", path: project_path_of(key), body: std.json.encode(update) }, then: .Office(.Edited { key: key.clone(), edit: edit.clone(), is_again })
+            })
+        }
+        .Edited { key, edit, is_again } => {
+            // Its text was kept between the two: once more, on the file as that left it.
+            if status == 409 && !is_again { return m.edit_project(key, edit, true) }
+            if !is_good { m.notice = corvi_core.refusal_of(status, body) }
+            m.outdate(.Projects)
+        }
+        .Schedules { key } => if is_good && (try std.json.decode<corvi_core.ScheduleList>(body)) is .Ok(it) {
+            for s in mut it.schedules { for r in mut s.runs {
+                r.window = m.known_as(r.window)
+                for i in 0..r.changes.len() { r.changes[i] = m.known_as(r.changes[i]) }
+            } }
+            m.office.schedules.insert(key.clone(), move it.schedules)
+        }
+        .Switched => {
+            if !is_good { m.notice = corvi_core.refusal_of(status, body) }
+            m.outdate(.Projects)
+        }
+        .Ran => {
+            m.office.starting = ""
+            if !is_good { m.notice = corvi_core.refusal_of(status, body) }
+            m.outdate(.Projects)
+        }
+        .ScheduleKept => {
+            m.office.is_busy = false
+            if !is_good {
+                m.office.problem = corvi_core.refusal_of(status, body)
+                return
+            }
+            m.settle()
+            m.outdate(.Projects)
+        }
+        .Times { path } => {
+            // No answer at all is asked for again.
+            if status == 0 { return m.forget(path) }
+            let times = if is_good && (try std.json.decode<corvi_core.ScheduleTimes>(body)) is .Ok(it) { Times { next: it.next.clone() } } else { Times { problem: corvi_core.refusal_of(status, body) } }
+            m.office.times.insert(path.clone(), move times)
+        }
+        .Agent { key } => if is_good && (try std.json.decode<corvi_core.StandingAgent>(body)) is .Ok(it) {
+            it.window = m.known_as(it.window)
+            m.office.agents.insert(key.clone(), move it)
+        } else if status != 0 { m.office.problem = corvi_core.refusal_of(status, body) }
+        .Started { key } => {
+            m.office.is_busy = false
+            let Ok(it) = try std.json.decode<corvi_core.StandingAgent>(body) else {
+                m.office.problem = corvi_core.refusal_of(status, body)
+                return
+            }
+            it.window = m.known_as(it.window)
+            m.office.agents.insert(key.clone(), move it)
+            m.show_terminal()
+            m.outdate(.Orchestrators)
+        }
+        .Status { key } => if is_good && (try std.json.decode<corvi_core.OrchestratorStatus>(body)) is .Ok(it) {
+            for one in mut it.changes { one.id = m.known_as(one.id) }
+            for one in mut it.others { one.id = m.known_as(one.id) }
+            m.office.statuses.insert(key.clone(), move it)
+        }
+        .Overview { workspace } => if is_good && (try std.json.decode<corvi_core.Overview>(body)) is .Ok(it) { m.office.overviews.insert(workspace.clone(), move it) }
+        .Settings { workspace } => if is_good && (try std.json.decode<corvi_core.OrchestratorSettings>(body)) is .Ok(it) {
+            m.office.settings.insert(workspace.clone(), move it)
+            m.show_settings(workspace)
+        }
+        .Set { workspace } => {
+            if is_good && (try std.json.decode<corvi_core.OrchestratorSettings>(body)) is .Ok(it) { m.office.settings.insert(workspace.clone(), move it) } else { m.notice = corvi_core.refusal_of(status, body) }
+            m.show_settings(workspace)
+            m.outdate(.Orchestrators)
+        }
+        .Profiles => if is_good && (try std.json.decode<corvi_core.HarnessList>(body)) is .Ok(it) {
+            m.office.profiles = move it.all
+            let shown = m.shown_workspaces()
+            if shown.len() == 1 { m.show_settings(shown[0]) }
+        }
+        .Moved => {
+            m.office.is_busy = false
+            if is_good { m.settle() } else { m.office.problem = corvi_core.refusal_of(status, body) }
+        }
+    }
+}

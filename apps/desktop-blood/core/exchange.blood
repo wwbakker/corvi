@@ -1,0 +1,189 @@
+/// HTTP as far as Corvi's server speaks it: one request on a connection, and its answer as it comes in.
+namespace corvi_core
+
+@derive(Eq, Show)
+pub struct Request {
+    method: str
+    /// The path under `/api`, with its query. A font of the web page is beside that.
+    path: str
+    /// JSON, or nothing.
+    body: str = ""
+    /// What is sent as it is instead: the bytes of a file.
+    data: Vec<u8> = []
+}
+
+/// A name as a part of a path or a query.
+pub fn escaped(name: str) -> str {
+    let out = ""
+    for b in std.bytes.of_str(name) {
+        let is_plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' || b == '~'
+        if is_plain && b < 128 { out.push_byte(b) } else {
+            let digits = "0123456789ABCDEF"
+            let high = (b / 16).to_u64()
+            let low = (b % 16).to_u64()
+            out.push("%${digits[high..high + 1]}${digits[low..low + 1]}")
+        }
+    }
+    out
+}
+
+pub fn Request.read(path: str) -> Request { Request { method: "GET", path: path.clone() } }
+
+/// The request as it goes over the connection. A stream stays open; any other connection carries one answer.
+pub fn Request.bytes(asked: Request, host: str, stays_open: bool) -> std.bytes.Bytes {
+    let (r, source) = asked.routed()
+    let out = std.bytes.Bytes.new()
+    out.push_str("${r.method} ${if r.path.starts_with("/fonts/") { "" } else { api_of(source) }}${r.path} HTTP/1.1\r\nhost: $host\r\n")
+    out.push_str(if stays_open { "accept: text/event-stream\r\n" } else { "connection: close\r\n" })
+    if r.method != "GET" {
+        if !r.body.is_empty() { out.push_str("content-type: application/json\r\n") }
+        if !r.data.is_empty() { out.push_str("content-type: application/octet-stream\r\n") }
+        out.push_str("content-length: ${r.body.len() + r.data.len()}\r\n")
+    }
+    out.push_str("\r\n")
+    out.push_str(r.body)
+    out.push_bytes(r.data.view_of())
+    out
+}
+
+@derive(Copy, Eq, Show)
+pub enum Part {
+    Head
+    /// This much of the body is still to come.
+    Sized { left: u64 }
+    ChunkSize
+    Chunk { left: u64 }
+    /// The empty line after a chunk.
+    ChunkEnd
+    /// What may follow the last chunk, up to an empty line.
+    Trailer
+    /// The body goes on until the connection ends.
+    UntilEnd
+    Done
+    /// This is no HTTP.
+    Broken
+}
+
+/// Reads one answer, in pieces of any size.
+pub struct Reader {
+    raw: std.bytes.Bytes = std.bytes.Bytes.new()
+    part: Part = Part.Head
+    status: u64 = 0
+    /// What came of the body and was not taken yet.
+    body: std.bytes.Bytes = std.bytes.Bytes.new()
+}
+
+/// A line without its end, when it is all there, and how many bytes it took.
+priv fn line_in(data: [u8]) -> Option<(u64, u64)> {
+    for i in 0..data.len() {
+        if data[i] == '\n' { return .Some((if i > 0 && data[i - 1] == '\r' { i - 1 } else { i }, i + 1)) }
+    }
+    .None
+}
+
+priv fn number(text: str, base: u64) -> Option<u64> {
+    if text.is_empty() || text.len() > 15 { return .None }
+    let sum: u64 = 0
+    for b in std.bytes.of_str(text) {
+        let digit = if b >= '0' && b <= '9' { b - '0' } else if b >= 'a' && b <= 'f' { b - 'a' + 10 } else if b >= 'A' && b <= 'F' { b - 'A' + 10 } else { 255 }
+        if digit.to_u64() >= base { return .None }
+        sum = sum * base + digit.to_u64()
+    }
+    .Some(sum)
+}
+
+/// Read a line of the head: the status, or a header that says how long the body is.
+priv fn Reader.head(mut r: Reader, line: str, mut size: Option<u64>, mut is_chunked: bool) {
+    if r.status == 0 {
+        let words = line.split(" ")
+        r.status = if words.len() > 1 && line.starts_with("HTTP/1.") { number(words[1], 10) ?? 0 } else { 0 }
+        if r.status == 0 { r.part = .Broken }
+        return
+    }
+    let lower = line.lower()
+    if lower.starts_with("content-length:") {
+        size = number(lower[15..lower.len()].trim(), 10)
+        if size is .None { r.part = .Broken }
+    }
+    if lower.starts_with("transfer-encoding:") && lower.contains("chunked") { is_chunked = true }
+}
+
+pub fn Reader.push(mut r: Reader, data: [u8]) {
+    r.raw.push_bytes(data)
+    loop {
+        match r.part {
+            .Head => {
+                // The head is read once it is all there: it is short.
+                let size: Option<u64> = .None
+                let is_chunked = false
+                let at: u64 = 0
+                loop {
+                    let Some((end, next)) = line_in(r.raw.view_of()[at..r.raw.len()]) else {
+                        r.status = 0
+                        return
+                    }
+                    if end == 0 && r.status != 0 {
+                        at += next
+                        break
+                    }
+                    let line = std.text.from_utf8_lossy(r.raw.view_of()[at..at + end])
+                    r.head(line, mut size, mut is_chunked)
+                    if r.part is .Broken { return }
+                    at += next
+                }
+                r.raw.consume(at)
+                r.part = if r.status < 200 { .Head } else if is_chunked { .ChunkSize } else if size is .Some(left) { .Sized { left } } else { .UntilEnd }
+                if r.part is .Head { r.status = 0 }
+                if r.part is .Sized { left: 0 } { r.part = .Done }
+            }
+            .Sized { left } => {
+                let now = r.take(left)
+                r.part = if now == left { .Done } else { .Sized { left: left - now } }
+                if r.part is .Sized { .. } { return }
+            }
+            .ChunkSize => {
+                let Some((end, next)) = line_in(r.raw.view_of()) else { return }
+                let line = std.text.from_utf8_lossy(r.raw.view_of()[0..end])
+                r.raw.consume(next)
+                r.part = match number(line.split(";")[0].trim(), 16) {
+                    .Some(0) => .Trailer
+                    .Some(left) => .Chunk { left }
+                    .None => .Broken
+                }
+            }
+            .Chunk { left } => {
+                let now = r.take(left)
+                r.part = if now == left { .ChunkEnd } else { .Chunk { left: left - now } }
+                if r.part is .Chunk { .. } { return }
+            }
+            .ChunkEnd | .Trailer => {
+                let Some((end, next)) = line_in(r.raw.view_of()) else { return }
+                let is_end = r.part is .ChunkEnd
+                r.raw.consume(next)
+                if end == 0 { r.part = if is_end { .ChunkSize } else { .Done } } else if is_end { r.part = .Broken }
+            }
+            .UntilEnd => {
+                let _ = r.take(r.raw.len())
+                return
+            }
+            .Done | .Broken => return
+        }
+    }
+}
+
+/// Move at most `most` bytes of what came in to the body. How many there were.
+priv fn Reader.take(mut r: Reader, most: u64) -> u64 {
+    let now = if r.raw.len() < most { r.raw.len() } else { most }
+    r.body.push_bytes(r.raw.view_of()[0..now])
+    r.raw.consume(now)
+    now
+}
+
+/// The connection ended. An answer without a length ends with it; any other that is not done is lost.
+pub fn Reader.end(mut r: Reader) {
+    r.part = if r.part is .UntilEnd | .Done { .Done } else { .Broken }
+}
+
+pub fn Reader.is_done(r: Reader) -> bool { r.part is .Done }
+pub fn Reader.is_broken(r: Reader) -> bool { r.part is .Broken }
+pub fn Reader.text(r: Reader) -> str { std.text.from_utf8_lossy(r.body.view_of()) }

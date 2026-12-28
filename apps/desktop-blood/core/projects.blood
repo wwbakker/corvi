@@ -1,0 +1,275 @@
+/// Projects, what runs in them at set times, and the orchestrator that turns marked feedback into changes.
+namespace corvi_core
+
+@derive(std.Json, Eq, Show)
+pub struct Commit { hash: str, subject: str, at: str }
+
+/// How a project's files stand in the history that Corvi keeps of them.
+@derive(std.Json, Eq, Show)
+pub struct ProjectHistory {
+    @std.Json(omit_empty) latest: Option<Commit> = Option.None
+    uncommitted: u64 = 0
+    @std.Json(omit_empty) problem: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ProjectRecord {
+    id: str
+    workspace: str
+    path: str
+    title: str
+    repositories: Vec<str>
+    archived: bool
+    revision: str
+    @std.Json(omit_empty) problem: str = ""
+    /// Only when one project was asked for.
+    @std.Json(omit_empty) history: Option<ProjectHistory> = Option.None
+}
+
+@derive(std.Json)
+pub struct ProjectList { projects: Vec<ProjectRecord> }
+
+@derive(std.Json, Eq, Show)
+pub struct ProjectCreate { title: str, repositories: Vec<str> }
+
+/// An edit of the record, on the version that `revision` names. What is left out stays.
+@derive(std.Json, Eq, Show)
+pub struct ProjectUpdate {
+    revision: str
+    @std.Json(omit_empty) repositories: Option<Vec<str>> = Option.None
+    @std.Json(omit_empty) archived: Option<bool> = Option.None
+}
+
+/// Which project a change is in from now on; none takes it out.
+@derive(std.Json)
+pub struct ProjectMove { project: Option<str> }
+
+pub fn ProjectHistory.told(h: ProjectHistory, now: std.time.Timestamp) -> str {
+    let last = if h.latest is .Some(it) { "Last commit: ${it.subject}, ${age(it.at, now)}" } else { "Nothing committed yet" }
+    if h.uncommitted == 0 { last } else { "$last · ${h.uncommitted} ${if h.uncommitted == 1 { "file" } else { "files" }} to commit" }
+}
+
+// --- Schedules
+
+@derive(std.Json, Eq, Show)
+pub struct ScheduleRun {
+    at: str
+    outcome: str
+    @std.Json(omit_empty) window: str = ""
+    @std.Json(omit_empty) changes: Vec<str> = []
+    @std.Json(omit_empty) detail: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Schedule {
+    id: str
+    file: str
+    title: str
+    cron: str
+    @std.Json(omit_empty) timezone: str = ""
+    @std.Json(rename: "waitForSlot", omit_empty) waits: Option<bool> = Option.None
+    @std.Json(omit_empty) agent: str = ""
+    enabled: bool
+    text: str
+    revision: str
+    @std.Json(omit_empty) problem: str = ""
+    @std.Json(omit_empty) next: str = ""
+    @std.Json(omit_empty) waiting: str = ""
+    runs: Vec<ScheduleRun>
+}
+
+@derive(std.Json)
+pub struct ScheduleList { schedules: Vec<Schedule> }
+
+@derive(std.Json, Eq, Show)
+pub struct ScheduleCreate {
+    title: str
+    cron: str
+    text: str
+    timezone: str
+    @std.Json(rename: "waitForSlot") waits: bool
+    agent: str
+}
+
+/// All that the dialog has of a schedule. No time zone is written as null, which takes it out of the file.
+@derive(std.Json, Eq, Show)
+pub struct ScheduleUpdate {
+    revision: str
+    title: str
+    cron: str
+    text: str
+    timezone: Option<str>
+    @std.Json(rename: "waitForSlot") waits: bool
+    agent: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ScheduleSwitch { revision: str, enabled: bool }
+
+@derive(std.Json)
+pub struct ScheduleTimes { next: Vec<str> }
+
+@derive(Copy, Eq, Show) pub enum Repeat { Day, Weekday, Week, Month, Cron }
+
+pub const REPEATS: [Repeat; 5] = [.Day, .Weekday, .Week, .Month, .Cron]
+pub const WEEKDAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+pub fn Repeat.label(r: Repeat) -> str {
+    match r { .Day => "Every day", .Weekday => "Every weekday", .Week => "Every week", .Month => "Every month", .Cron => "Cron expression" }
+}
+
+/// When a schedule runs, as the dialog's fields have it.
+@derive(Eq, Show)
+pub struct Timing {
+    repeat: Repeat = Repeat.Week
+    time: str = "09:00"
+    weekday: u64 = 1
+    month_day: str = "1"
+    cron: str = "0 9 * * 1"
+}
+
+/// A number of one or two digits, no larger than `most`.
+priv fn small_number(text: str, most: u64) -> Option<u64> {
+    if text.is_empty() || text.len() > 2 { return .None }
+    let n: u64 = 0
+    for b in std.bytes.of_str(text) {
+        if b < '0' || b > '9' { return .None }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    if n > most { .None } else { .Some(n) }
+}
+
+priv fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// The fields for an expression: one that the pickers cannot say stays an expression.
+pub fn timing_of(cron: str) -> Timing {
+    let own = Timing { repeat: .Cron, cron: cron.clone() }
+    let parts: Vec<str> = []
+    for part in cron.split(" ") { if !part.trim().is_empty() { parts.push(part.trim()) } }
+    if parts.len() != 5 || parts[3] != "*" { return own }
+    let Some(minute) = small_number(parts[0], 59) else { return own }
+    let Some(hour) = small_number(parts[1], 23) else { return own }
+    own.time = "${two(hour)}:${two(minute)}"
+    let (day, week) = (parts[2].clone(), parts[4].clone())
+    if day == "*" && week == "*" { own.repeat = .Day }
+    else if day == "*" && week == "1-5" { own.repeat = .Weekday }
+    else if day == "*" {
+        if small_number(week, 7) is .Some(n) {
+            own.repeat = .Week
+            own.weekday = n % 7
+        }
+    } else if week == "*" && small_number(day, 31) is .Some(n) && n > 0 {
+        own.repeat = .Month
+        own.month_day = "$n"
+    }
+    own
+}
+
+pub fn Timing.expression(t: Timing) -> str {
+    if t.repeat is .Cron { return t.cron.trim() }
+    let hour: u64 = 0
+    let minute: u64 = 0
+    let parts: Vec<str> = []
+    for part in t.time.trim().split(":") { parts.push(part.clone()) }
+    // A time that is being typed is not one yet; the server says what is wrong with it.
+    if parts.len() != 2 { return "${t.time.trim()} * * *" }
+    if small_number(parts[0], 23) is .Some(n) { hour = n } else { return "${parts[1]} ${parts[0]} * * *" }
+    if small_number(parts[1], 59) is .Some(n) { minute = n } else { return "${parts[1]} ${parts[0]} * * *" }
+    let at = "$minute $hour"
+    match t.repeat { .Day => "$at * * *", .Weekday => "$at * * 1-5", .Week => "$at * * ${t.weekday}", .Month => "$at ${t.month_day.trim()} * *", .Cron => t.cron.clone() }
+}
+
+/// "Every Monday at 09:00", or the expression itself.
+pub fn Timing.told(t: Timing) -> str {
+    match t.repeat {
+        .Day | .Weekday => "${t.repeat.label()} at ${t.time}"
+        .Week => "Every ${WEEKDAYS[t.weekday % 7]} at ${t.time}"
+        .Month => "Day ${t.month_day} of every month at ${t.time}"
+        .Cron => t.cron.clone()
+    }
+}
+
+// --- The orchestrator
+
+@derive(std.Json, Eq, Show)
+pub struct OrchestratorProject {
+    project: str
+    title: str
+    running: bool
+    @std.Json(rename: "agentStatus", omit_empty) agent_status: str = ""
+    queued: u64
+    open: u64
+}
+
+/// Every project's orchestrator in a workspace, under the caps they share.
+@derive(std.Json, Eq, Show)
+pub struct Overview {
+    workspace: str = ""
+    @std.Json(rename: "maxActive") max_active: u64 = 0
+    active: u64 = 0
+    @std.Json(rename: "maxOpen", omit_empty) max_open: Option<u64> = Option.None
+    open: u64 = 0
+    projects: Vec<OrchestratorProject> = []
+    /// The marked entries that nobody picks up.
+    uncovered: Vec<str> = []
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Orchestrated {
+    @std.Json(rename: "changeId") id: str
+    title: str
+    @std.Json(omit_empty) state: str = "working"
+    @std.Json(rename: "coolingUntil", omit_empty) cooling_until: str = ""
+}
+
+@derive(std.Json)
+pub struct Queued { id: str }
+
+@derive(std.Json)
+pub struct OrchestratorStatus {
+    @std.Json(rename: "maxActive") max_active: u64
+    active: u64
+    @std.Json(rename: "maxOpen", omit_empty) max_open: Option<u64> = Option.None
+    open: u64
+    queue: Vec<Queued>
+    changes: Vec<Orchestrated>
+    others: Vec<Orchestrated>
+}
+
+/// The project's standing agent.
+@derive(std.Json, Eq, Show)
+pub struct StandingAgent {
+    running: bool
+    @std.Json(omit_empty) window: str = ""
+    @std.Json(rename: "agentStatus", omit_empty) agent_status: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct OrchestratorValues {
+    @std.Json(rename: "maxActive", omit_empty) max_active: Option<u64> = Option.None
+    @std.Json(rename: "maxOpen", omit_empty) max_open: Option<u64> = Option.None
+    @std.Json(rename: "cooldownSeconds", omit_empty) cooldown: Option<u64> = Option.None
+    @std.Json(rename: "harnessProfile", omit_empty) profile: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct OrchestratorSettings { own: OrchestratorValues = OrchestratorValues {}, effective: OrchestratorValues = OrchestratorValues {} }
+
+/// "1 of 3 working · 2 queued", with "4 of 5 open" when the open changes have a cap.
+pub fn slots_told(active: u64, max_active: u64, open: u64, max_open: Option<u64>, queued: u64) -> str {
+    let opened = if max_open is .Some(most) { " · $open of $most open" } else { "" }
+    "$active of $max_active working$opened · $queued queued"
+}
+
+/// A setting as it is typed: empty goes back to the global one. None when it is no value the setting takes.
+pub fn setting_patch(key: str, typed: str, least: u64) -> Option<str> {
+    let text = typed.trim()
+    if text.is_empty() { return .Some("{\"$key\":null}") }
+    if text.len() > 6 { return .None }
+    let n: u64 = 0
+    for b in std.bytes.of_str(text) {
+        if b < '0' || b > '9' { return .None }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    if n < least { .None } else { .Some("{\"$key\":$n}") }
+}

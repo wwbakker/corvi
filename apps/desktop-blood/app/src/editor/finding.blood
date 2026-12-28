@@ -1,0 +1,83 @@
+/// Finding in the text that is open: its bar, and what its buttons and keys do.
+namespace corvi_desktop
+
+/// Look again when the text or the words are others.
+fn Model.look(mut m: Model) {
+    if m.hunt.paper.is_empty() { return }
+    let Some(at) = m.paper(m.hunt.paper) else {
+        m.hunt = Hunt { is_case: m.hunt.is_case, is_words: m.hunt.is_words }
+        return
+    }
+    let words = m.text(.FindText).to_owned()
+    m.hunt.look(m.papers[at].pad, words)
+}
+
+fn Model.hunt_deed(mut m: Model, deed: HuntDeed) {
+    match deed {
+        .Open(name) => {
+            let Some(at) = m.paper(name) else { return }
+            let (from, to) = m.papers[at].pad.selection()
+            // What is selected is looked for, when it is no more than a line.
+            if from < to && !m.papers[at].pad.text[from..to].contains("\n") { m.write(.FindText, m.papers[at].pad.text[from..to].clone()) }
+            m.hunt.paper = name.clone()
+        }
+        .Close => m.hunt.paper = ""
+        .Case => m.hunt.is_case = !m.hunt.is_case
+        .Words => m.hunt.is_words = !m.hunt.is_words
+        .Go { is_back, cell } => m.hunt_on(is_back, cell)
+        .Replace { cell } => {
+            m.look()
+            let Some(at) = m.paper(m.hunt.paper) else { return }
+            let with = m.text(.ReplaceText).to_owned()
+            if m.hunt.replace(mut m.papers[at].pad, with, m.now_ns) { m.pad_typed(at) }
+            m.hunt_on(false, cell)
+        }
+        .ReplaceAll => {
+            m.look()
+            let Some(at) = m.paper(m.hunt.paper) else { return }
+            let with = m.text(.ReplaceText).to_owned()
+            if !m.hunt.replace_all(mut m.papers[at].pad, with, m.now_ns) { return }
+            m.pad_typed(at)
+        }
+    }
+    m.look()
+}
+
+priv fn Model.hunt_on(mut m: Model, is_back: bool, cell: f32) {
+    m.look()
+    if m.paper(m.hunt.paper) is .Some(at) { m.hunt.go(mut m.papers[at].pad, is_back, cell) }
+}
+
+fn hunt_field() -> str { "find/first/words/field" }
+
+/// The bar over a text that something is looked for in.
+fn hunt_bar(m: Model, p: Palette, at: u64, cell: f32, mut v: ui.View<Msg>) {
+    let bar = v.style(ui.Style { bg: .Some(p.raise), pad: ui.Insets.xy(8.0, 6.0) })
+    let n = m.hunt.found.len()
+    v.col("find", ui.Box { gap: 6.0, style: bar }) { mut v =>
+        v.key(.Enter, ui.Mods {}, .Hunt(.Go { is_back: false, cell }))
+        v.key(.Enter, ui.Mods { shift: true }, .Hunt(.Go { is_back: true, cell }))
+        v.key(.Escape, ui.Mods {}, .Hunt(.Close))
+        v.key(.F { n: 3 }, ui.Mods {}, .Hunt(.Go { is_back: false, cell }))
+        v.key(.F { n: 3 }, ui.Mods { shift: true }, .Hunt(.Go { is_back: true, cell }))
+        v.row("first", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            entry(m, mut v, p, .FindText, "words", "Find", "Find", .Fixed(30.0))
+            let count = if m.text(.FindText).is_empty() { "" } else if n == 0 { "none" } else if m.hunt.chosen(m.papers[at].pad) is .Some(i) { "${i + 1} of $n" } else { "$n" }
+            if !count.is_empty() { say(mut v, "count", count, 11.5, ui.FACE_REGULAR, if n == 0 { p.warn } else { p.muted }) }
+            icon_button(mut v, p, "back", .Back, "The one before (Shift+Enter)", p.muted, false, .Hunt(.Go { is_back: true, cell }))
+            icon_button(mut v, p, "next", .Forward, "The next one (Enter)", p.muted, false, .Hunt(.Go { is_back: false, cell }))
+            icon_button(mut v, p, "close", .Close, "Close (Esc)", p.muted, false, .Hunt(.Close))
+        }
+        v.row("second", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            check(mut v, p, "case", "Match case", m.hunt.is_case, .Hunt(.Case))
+            check(mut v, p, "whole", "Whole words", m.hunt.is_words, .Hunt(.Words))
+        }
+        if !m.papers[at].pad.is_read_only {
+            v.row("third", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                entry(m, mut v, p, .ReplaceText, "with", "Replace with", "Replace with", .Fixed(30.0))
+                button(mut v, p, "one", "Replace", if n > 0 { .Plain } else { .Off }, .Hunt(.Replace { cell }))
+                button(mut v, p, "all", "All", if n > 0 { .Plain } else { .Off }, .Hunt(.ReplaceAll))
+            }
+        }
+    }
+}

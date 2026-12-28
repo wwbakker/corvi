@@ -8,6 +8,7 @@
         "@corvi/agents": "workspace:*",
         "@corvi/antigravity-harness": "workspace:*",
         "@corvi/azure-devops": "workspace:*",
+        "@corvi/change-workflow": "workspace:*",
         "@corvi/changes": "workspace:*",
         "@corvi/client": "workspace:*",
         "@corvi/configuration": "workspace:*",
@@ -79,6 +80,21 @@
       },
       "devDependencies": {
         "@corvi/test-support": "workspace:*",
+      },
+    },
+    "apps/desktop-blood": {
+      "name": "@corvi/desktop-blood",
+      "version": "0.0.0",
+      "dependencies": {
+        "@corvi/blood": "workspace:*",
+        "@corvi/configuration": "workspace:*",
+        "@corvi/terminal-host": "workspace:*",
+      },
+      "devDependencies": {
+        "@corvi/contracts": "workspace:*",
+        "@corvi/terminals": "workspace:*",
+        "@corvi/test-support": "workspace:*",
+        "effect": "catalog:",
       },
     },
     "apps/server": {
@@ -375,6 +391,7 @@
         "@corvi/contracts": "workspace:*",
         "@corvi/terminal-host": "workspace:*",
         "@xterm/addon-serialize": "0.14.0",
+        "@xterm/addon-unicode-graphemes": "0.5.0-beta.334",
         "@xterm/headless": "6.0.0",
       },
       "devDependencies": {
@@ -451,6 +468,7 @@
         "@xterm/addon-clipboard": "0.3.0-beta.338",
         "@xterm/addon-image": "0.10.0-beta.335",
         "@xterm/addon-search": "0.17.0-beta.334",
+        "@xterm/addon-unicode-graphemes": "0.5.0-beta.334",
         "@xterm/addon-web-links": "0.13.0-beta.334",
         "@xterm/addon-webgl": "0.20.0-beta.333",
         "@xterm/xterm": "6.1.0-beta.340",
@@ -618,6 +636,8 @@
     "@corvi/contracts": ["@corvi/contracts@workspace:packages/contracts"],
 
     "@corvi/desktop": ["@corvi/desktop@workspace:apps/desktop"],
+
+    "@corvi/desktop-blood": ["@corvi/desktop-blood@workspace:apps/desktop-blood"],
 
     "@corvi/github": ["@corvi/github@workspace:integrations/github"],
 
@@ -936,6 +956,8 @@
     "@xterm/addon-search": ["@xterm/addon-search@0.17.0-beta.334", "", { "peerDependencies": { "@xterm/xterm": "^6.1.0-beta.340" } }, "sha512-EWfEkYY5Dx7/NxPkjsd/11s81TXgdnPa2fSpDmI9dEzqrk3OTdNqFArmDlunmKs6WSsawwjGpacxfkihDfRvTA=="],
 
     "@xterm/addon-serialize": ["@xterm/addon-serialize@0.14.0", "", {}, "sha512-uteyTU1EkrQa2Ux6P/uFl2fzmXI46jy5uoQMKEOM0fKTyiW7cSn0WrFenHm5vO5uEXX/GpwW/FgILvv3r0WbkA=="],
+
+    "@xterm/addon-unicode-graphemes": ["@xterm/addon-unicode-graphemes@0.5.0-beta.334", "", { "peerDependencies": { "@xterm/xterm": "^6.1.0-beta.340" } }, "sha512-7rNQaaA4v5ttAlWf6tbksCyhtwvUKmKXGo9nswLnu7dtflhGVXxyG06nMzLp1X7vCSXQ/Mr1ywRN6TDzdQsu2Q=="],
 
     "@xterm/addon-web-links": ["@xterm/addon-web-links@0.13.0-beta.334", "", { "peerDependencies": { "@xterm/xterm": "^6.1.0-beta.340" } }, "sha512-D3tMxeJJnF5RPJsdEdCCXyO5JgmdSDV4KFRO8xypqZL5FIHH1GnVNjxGCH082VYIWayeDIENd372lVNV+BiW4w=="],
 

@@ -1,0 +1,127 @@
+/// How a repository takes part in a change: where its checkout is, which branch the work is on, what that starts
+/// from and what it goes into. And looking for a repository on the disk.
+namespace corvi_desktop
+
+@derive(Eq, Show)
+pub enum BranchDeed {
+    Kind { at: u64, kind: str }
+    Name { at: u64, name: str }
+    Base { at: u64, name: str }
+    Target { at: u64, name: str }
+}
+
+/// Ask for the branches of what is picked: each needs something to choose from.
+fn Model.follow_branches(mut m: Model) {
+    if m.recent_workspace() is .None { return }
+    let hand = m.hand()
+    // What a project is about has no branches.
+    if m.dialog == .Some(.NewProject) || (hand == 0 && !(m.screen is .NewIdea)) { return }
+    let source = corvi_core.source_of(m.recent_workspace() ?? "")
+    for one in m.repos[hand].clone() { m.want(corvi_core.asked_of(source, "/repos/branches?path=${corvi_core.escaped(one.path)}"), .Changes, .Branches { path: one.path.clone() }) }
+}
+
+fn Model.branch_deed(mut m: Model, move deed: BranchDeed) {
+    let hand = m.hand()
+    match move deed {
+        .Kind { at, kind } => if at < m.repos[hand].len() {
+            let name = if kind == "existing" { m.usual_branch(m.repos[hand][at].path) } else { "" }
+            m.repos[hand][at].branch = corvi_core.Branch { kind, name }
+        }
+        .Name { at, name } => if at < m.repos[hand].len() { m.repos[hand][at].branch = corvi_core.Branch { kind: "existing", name } }
+        .Base { at, name } => if at < m.repos[hand].len() { m.repos[hand][at].base = move name }
+        .Target { at, name } => if at < m.repos[hand].len() { m.repos[hand][at].target = move name }
+    }
+}
+
+priv fn Model.usual_branch(m: Model, path: str) -> str {
+    let Some(known) = m.shelf.branches.get_view(path) else { return "main" }
+    if !known.default.is_empty() { known.default.clone() } else if known.branches.len() > 0 { known.branches[0].clone() } else { "main" }
+}
+
+/// Where the checkout of a repository is. Only one that is worked on in place can stay on the branch it has.
+fn Model.place_repository(mut m: Model, at: u64, place: u64) {
+    let hand = m.hand()
+    if at >= m.repos[hand].len() { return }
+    m.repos[hand][at].location = if place == 2 { "original" } else { "new" }
+    m.repos[hand][at].kind = if place == 1 { "clone" } else { "" }
+    if place != 2 && m.repos[hand][at].branch.kind == "current" { m.repos[hand][at].branch = corvi_core.Branch {} }
+}
+
+/// A repository that was picked, with what is asked of it.
+fn repository_row(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let one = m.repos[m.hand()][at].clone()
+    let st = v.style(ui.Style { bg: .Some(p.raise), border_w: 1.0, border: .Some(p.line), radius: 8.0, pad: ui.Insets.all(10.0) })
+    v.col("picked-$at", ui.Box { gap: 10.0, style: st }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+            clipped(mut v, "name", last_part(one.path), 13.0, ui.FACE_SEMIBOLD, p.text)
+            let place: u64 = if one.location == "original" { 2 } else if one.kind == "clone" { 1 } else { 0 }
+            segments(mut v, p, "place", ["Worktree", "Clone", "In place"], place) { to => Msg.PlaceRepository { at, place: to } }
+            icon_button(mut v, p, "drop", .Close, "Take ${last_part(one.path)} out", p.muted, false, .ToggleRepository(one.path.clone()))
+        }
+        let kinds: Vec<(str, str)> = [("change", "New branch")]
+        if one.location == "original" { kinds.push(("current", "Current branch")) }
+        kinds.push(("existing", "Existing branch"))
+        let usual = m.usual_branch(one.path)
+        let names: Vec<(str, str)> = []
+        if m.shelf.branches.get_view(one.path) is .Some(known) { for name in known.branches { names.push((name.clone(), name.clone())) } }
+        v.row("asks", ui.Box { gap: 8.0 }) { mut v =>
+            pick_one(m, p, "$at kind", "Branch", kinds, one.branch.kind, { move kind => Msg.Branching(.Kind { at, kind }) }, mut v)
+            if one.branch.kind == "existing" { pick_one(m, p, "$at name", "Which one", with_name(names, one.branch.name), one.branch.name, { move name => Msg.Branching(.Name { at, name }) }, mut v) }
+            if one.branch.kind == "change" {
+                let from = if one.base.is_empty() { usual } else { one.base.clone() }
+                pick_one(m, p, "$at base", "Starts from", with_name(names, from), from, { move name => Msg.Branching(.Base { at, name }) }, mut v)
+            }
+            let targets: Vec<(str, str)> = [("", "Its usual branch")]
+            for name in with_name(names, one.target) { targets.push(name.clone()) }
+            pick_one(m, p, "$at target", "Merges into", targets, one.target, { move name => Msg.Branching(.Target { at, name }) }, mut v)
+        }
+    }
+}
+
+/// The names with this one among them: what is set stays to be seen when the repository does not list it.
+priv fn with_name(names: Vec<(str, str)>, name: str) -> Vec<(str, str)> {
+    let out = names.clone()
+    if name.is_empty() { return out }
+    for one in names { if one.0 == name { return out } }
+    out.push((name.clone(), name.clone()))
+    out
+}
+
+/// A select over names with a value of their own.
+fn pick_one(m: Model, p: Palette, key: str, label: str, options: Vec<(str, str)>, now: str, make: |move str| -> Msg, mut v: ui.View<Msg>) {
+    let names: Vec<str> = []
+    let on: u64 = 0
+    for i in 0..options.len() {
+        names.push(options[i].1.clone())
+        if options[i].0 == now { on = i }
+    }
+    v.col(key, ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+        say(mut v, "label", label, 11.5, ui.FACE_REGULAR, p.muted)
+        hung_select(m, mut v, p, "branch $key", names.view_of(), .Some(on), p.line, false, if on < names.len() { names[on].clone() } else { "" }) { at => make(options[at].0.clone()) }
+    }
+}
+
+// --- Looking for one
+
+fn Model.is_looking(m: Model) -> bool { m.walk.destination == .Some(Destination.Repository) }
+
+fn Model.is_picked(m: Model, path: str) -> bool {
+    if m.dialog is .None && m.open_project() is .Some(at) { return m.projects[at].repositories.contains(path) }
+    for one in m.repos[m.hand()] { if one.path == path { return true } }
+    false
+}
+
+/// What a repository that was found is for: the project on screen, or what is being picked.
+fn Model.taking(m: Model, path: str) -> Msg {
+    if m.dialog is .None && m.open_project() is .Some(_) { .Project(.Edit(.Add(path.clone()))) } else { .ToggleRepository(path.clone()) }
+}
+
+/// Type the path of a repository, or walk to it.
+fn repository_finder(m: Model, p: Palette, workspace: str, move add: Msg, mut v: ui.View<Msg>) {
+    v.row("other", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        entry(m, mut v, p, .RepositoryPath, "entry", "Another repository", "the path of another repository", .Fixed(32.0))
+        button(mut v, p, "add", "Add", if m.text(.RepositoryPath).trim().is_empty() { .Off } else { .Plain }, move add)
+        button(mut v, p, "browse", if m.is_looking() { "Done" } else { "Browse…" }, .Plain, if m.is_looking() { .Setting(.StopWalk) } else { .Setting(.Browse { destination: .Repository, from: "", workspace: workspace.clone() }) })
+    }
+    if m.is_looking() { v.col("walk", ui.Box { gap: 6.0 }) { mut v => walker(m, p, mut v) } }
+}

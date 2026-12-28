@@ -1,0 +1,129 @@
+/// What the pointer shows, and the scrollbar of the part it is over. Blood draws neither by itself.
+namespace corvi_desktop
+
+/// The bar beside what is scrolled, in the window's own points.
+struct Bar {
+    /// What it scrolls.
+    of: ui.Id
+    /// Where that is.
+    area: Area
+    /// How far it can go, and how far it is.
+    most: f32
+    top: f32
+    /// Where on the thumb it was taken, from its top.
+    grip: Option<f32> = Option.None
+}
+
+@derive(Eq, Show)
+pub enum BarDeed {
+    /// Pressed at this height in the bar.
+    Take(f32)
+    Drag(f32)
+    LetGo
+}
+
+const BAR_W: f32 = 8.0
+fn Model.bar_deed(mut m: Model, deed: BarDeed) {
+    let .Some(it) = std.mem.take(mut m.bar) else { return }
+    let (tall, start) = thumb_of(it.area.h, it.most, it.top)
+    match deed {
+        .Take(y) => if y >= start && y <= start + tall { it.grip = .Some(y - start) } else {
+            // Beside the thumb it goes a page.
+            m.push = .Some((it.of, (if y < start { -it.area.h } else { it.area.h }) * 0.9))
+        }
+        .Drag(y) => if it.grip is .Some(from) { m.push = .Some((it.of, top_for(it.area.h, it.most, y - from) - it.top)) }
+        .LetGo => it.grip = .None
+    }
+    m.bar = .Some(move it)
+}
+
+/// Scroll what the pointer pushed, and find the bar of what the pointer is over. True when it has to be drawn again.
+fn Model.find_bar(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
+    let grip: Option<f32> = .None
+    let of = ui.Id.none()
+    let most: f32 = 0.0
+    let push = std.mem.take(mut m.push)
+    if push is .Some((what, dy)) && scene.scroll_range_for(what.bits) is .Some(range) { let _ = scene.eph.scroll_by(what, dy, range.most, m.now_ns) }
+    let was_moved = push is .Some(_)
+    if m.bar is .Some(it) && it.grip is .Some(from) {
+        grip = .Some(from)
+        of = it.of
+        most = it.most
+    }
+    if grip is .None && !(scene.eph.pointer is .Away) && scene.scroll_range(scene.eph.pointer_x, scene.eph.pointer_y) is .Some(range) && range.most > 1.0 {
+        of = ui.Id { bits: range.key }
+        most = range.most
+    }
+    let now: Option<Bar> = .None
+    if !of.is_none() && scene.rect_of(of) is .Some(r) { now = .Some(Bar { of, area: Area { x: r.x, y: r.y, w: r.w, h: r.h }, most, top: scene.scroll_of(of), grip }) }
+    let is_same = match (m.bar, now) {
+        (.Some(a), .Some(b)) => a.of == b.of && a.area == b.area && a.most == b.most && a.top == b.top
+        (.None, .None) => true
+        _ => false
+    }
+    m.bar = move now
+    !is_same || was_moved
+}
+
+fn bar_over(p: Palette, it: Bar, mut v: ui.View<Msg>) {
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false })
+    v.col("bar", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: it.area.right() - BAR_W, top: it.area.y, right: 0.0, bottom: 0.0, specified: true }, style: layer }) { mut v =>
+        let (tall, start) = thumb_of(it.area.h, it.most, it.top)
+        let is_held = it.grip is .Some(_)
+        v.stack("track", ui.Box { w: .Fixed(BAR_W), h: .Fixed(it.area.h) }) { mut v =>
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 1.0, y: start, w: 5.0, h: tall }, fill: thumb_ink(p, is_held), radius: 2.5 })
+        }
+        v.on_input { move e => match e.kind {
+            .Down { button: .Left, .. } => .Send(.Bar(.Take(e.y)))
+            .Move => if is_held { .Send(.Bar(.Drag(e.y))) } else { .Pass }
+            .Up { button: .Left } | .Cancel => .Send(.Bar(.LetGo))
+            _ => .Pass
+        } }
+        v.decorative()
+    }
+}
+
+// --- The shape
+
+/// What the pointer looks like where it is now.
+fn Model.pointer_shape(m: Model, scene: ui.Scene<Msg>) -> ui.PointerCursor {
+    for one in m.edges() { if scene.eph.drag is .Some(held) && held.owner.key == one.bits { return .ResizeEW } }
+    if scene.eph.pointer is .Away { return .Default }
+    let (x, y) = (scene.eph.pointer_x, scene.eph.pointer_y)
+    let .Some(hit) = scene.pick(.Control, x, y) else { return .Default }
+    let id = ui.Id { bits: hit.target.owner.key }
+    if m.edges().contains(id) { return .ResizeEW }
+    if scene.a11y.node(id) is .Some(it) && it.role == .TextField { return .Text }
+    if id == m.pane_area() { return if m.front() is .Some(at) && m.consoles[at].pane.hover is .Some(_) { .Pointer } else { .Text } }
+    for (name, area) in m.pads_on_screen() {
+        if id != area.child("pad") { continue }
+        let .Some(r) = scene.rect_of(id) else { return .Text }
+        // Its own scrollbar is no text.
+        return if m.paper(name) is .Some(at) && m.papers[at].pad.is_on_bar(x - r.x, Room {}.grid()) { .Default } else { .Text }
+    }
+    // What is only listened to is no button.
+    if scene.hovered() == id { .Pointer } else { .Default }
+}
+
+/// The edges between parts of the window that can be dragged.
+priv fn Model.edges(m: Model) -> Vec<ui.Id> {
+    [under("body/column-edge"), panes_area().child("edge"), under("body/page/behind/sheet/content/files/edge"), panes_area().child("view").child("files").child("edge")]
+}
+
+/// What only scrolls or points leaves the cursor in its rhythm.
+fn Model.is_only_pointing(m: Model, msg: Msg) -> bool {
+    match msg {
+        .Listen | .Wake | .Bar(_) | .CarryTab(_) | .Bench(.Over(_)) | .Scroll { .. } => true
+        .Press(input) => input is .PointerMove { .. } | .PointerUp { .. } | .Mouse(_)
+        .Pad { name, input, room } => {
+            let Some(at) = m.paper(name) else { return false }
+            match input {
+                .Wheel { .. } | .Release => true
+                .Point { x, .. } => m.papers[at].pad.is_on_bar(x, room.grid())
+                .Drag { .. } => m.papers[at].pad.bar_grip is .Some(_)
+                _ => false
+            }
+        }
+        _ => false
+    }
+}

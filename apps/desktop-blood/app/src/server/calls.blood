@@ -1,0 +1,165 @@
+/// The connections to Corvi's server: one for each request, and one that stays open for the news.
+namespace corvi_desktop
+
+priv const CALL_READS: u64 = 65_536
+/// How much is taken from one connection for one drawing.
+priv const CALL_READS_AT_ONCE: u64 = 4_194_304
+
+/// What a connection was opened for.
+@derive(Eq, Show)
+pub enum Purpose {
+    /// Of this server; empty is this computer's own.
+    Read { what: corvi_core.Resource, of: str }
+    News
+    /// What a screen asked for.
+    Wish(Then)
+}
+
+priv linear struct Call {
+    fd: std.os.Fd
+    purpose: Purpose
+    /// The server that is asked, when it is another computer's.
+    source: str
+    unsent: std.bytes.Bytes
+    is_change: bool
+    reader: corvi_core.Reader = corvi_core.Reader {}
+}
+
+@derive(Eq, Show)
+pub enum Told {
+    News(corvi_core.News)
+    /// The stream of news ended.
+    Quiet
+    /// The answer to a read; `status` is 0 when none came.
+    Answer { what: corvi_core.Resource, of: str, status: u64, body: str }
+    Granted { then: Then, source: str, status: u64, body: str }
+}
+
+pub linear struct Calls {
+    /// Where the server listens, as `127.0.0.1:43117`.
+    host: str
+    open: Vec<Call> = []
+}
+
+/// The address in a server's URL, when it is one on this computer.
+pub fn host_in(url: str) -> Option<str> {
+    let Ok(rest) = try url.strip_prefix("http://") else { return .None }
+    let host = rest.split("/")[0].clone()
+    if (try std.sys.SocketAddr.parse(host)) is .Ok(_) { .Some(host) } else { .None }
+}
+
+pub fn Calls.start(mut c: Calls, request: corvi_core.Request, purpose: Purpose, mut told: Vec<Told>) needs { std.sys.Net } {
+    let is_news = purpose is .News
+    let unsent = request.bytes(c.host, is_news)
+    let source = request.source()
+    // On this computer a connection is made or refused at once, also by a server that is busy.
+    let Ok(address) = try std.sys.SocketAddr.parse(c.host) else {
+        told.push(failed(purpose, source))
+        return
+    }
+    let Ok(fd) = try std.sys.Net.connect(address, .Some(std.os.Timespec { sec: 1, nsec: 0 })) else {
+        told.push(failed(purpose, source))
+        return
+    }
+    if (try std.sys.Net.set_nonblocking(fd, true)) is .Err(_) {
+        std.sys.Net.close_quiet(move fd)
+        told.push(failed(purpose, source))
+        return
+    }
+    c.open.push(Call { fd: move fd, purpose: purpose.clone(), source, unsent: move unsent, is_change: request.method != "GET" })
+}
+
+priv fn failed(purpose: Purpose, source: str) -> Told {
+    match purpose { .News => .Quiet, .Read { what, of } => .Answer { what, of: of.clone(), status: 0, body: "" }, .Wish(then) => .Granted { then: then.clone(), source: source.clone(), status: 0, body: "" } }
+}
+
+/// What an answer says. A picture or a font is no text, so it goes on as its letters.
+priv fn said_in(then: Then, reader: corvi_core.Reader) -> str { if (then is .EntryPicture { .. } || then == .IconFont) && reader.status == 200 { corvi_core.base64_of(reader.body.view_of()) } else { reader.text() } }
+
+/// Send what waits and read what came, on every connection. True when there may be more.
+pub fn Calls.turn(mut c: Calls, mut told: Vec<Told>) -> bool needs { std.sys.Net } {
+    let has_more = false
+    let i: u64 = 0
+    while i < c.open.len() {
+        let is_over = c.open[i].send()
+        if !is_over { is_over = c.open[i].hear(mut has_more) }
+        if c.open[i].purpose is .News && c.open[i].reader.status == 200 {
+            for news in c.open[i].reader.take_news() { told.push(.News(news.clone())) }
+        }
+        if !is_over && !c.open[i].reader.is_done() && !c.open[i].reader.is_broken() {
+            i += 1
+            continue
+        }
+        let last = c.open.len() - 1
+        if i != last { c.open.swap(i, last) }
+        let Ok(call) = try c.open.pop_linear() else { break }
+        let Call { fd, purpose, source, reader, .. } = move call
+        std.sys.Net.close_quiet(move fd)
+        told.push(match purpose {
+            .Read { what, of } => if reader.is_done() { Told.Answer { what, of: of.clone(), status: reader.status, body: reader.text() } } else { failed(purpose, source) }
+            .Wish(then) => if reader.is_done() { Told.Granted { then: then.clone(), source: source.clone(), status: reader.status, body: said_in(then, reader) } } else { failed(purpose, source) }
+            .News => .Quiet
+        })
+    }
+    has_more
+}
+
+/// True when the connection ended.
+priv fn Call.send(mut c: Call) -> bool needs { std.sys.Net } {
+    while !c.unsent.is_empty() {
+        match try std.sys.Net.send_from(c.fd, c.unsent, 0) {
+            .Ok(count) => c.unsent.consume(count)
+            .Err(error) => return error.kind != .WouldBlock
+        }
+    }
+    false
+}
+
+priv fn Call.hear(mut c: Call, mut has_more: bool) -> bool needs { std.sys.Net } {
+    let count: u64 = 0
+    loop {
+        let data = std.bytes.Bytes.new()
+        match try std.sys.Net.recv_upto(c.fd, mut data, CALL_READS) {
+            .Ok(0) => {
+                c.reader.end()
+                return true
+            }
+            .Ok(got) => {
+                c.reader.push(data.view_of())
+                count += got
+            }
+            .Err(error) => return error.kind != .WouldBlock
+        }
+        if count >= CALL_READS_AT_ONCE {
+            has_more = true
+            return false
+        }
+    }
+}
+
+/// Whether a request still waits to be sent.
+pub fn Calls.is_behind(c: Calls) -> bool {
+    for call in c.open { if !call.unsent.is_empty() { return true } }
+    false
+}
+
+/// Whether a request that changes something has no answer yet.
+pub fn Calls.is_changing(c: Calls) -> bool {
+    for call in c.open { if call.is_change { return true } }
+    false
+}
+
+/// The sockets the window's loop watches.
+pub fn Calls.handles(c: Calls) -> Vec<i32> {
+    let all: Vec<i32> = []
+    for call in c.open { all.push(std.os.Fd.borrow(call.fd).raw_fd()) }
+    all
+}
+
+pub fn Calls.close(move c: Calls) needs { std.sys.Net } {
+    let Calls { open, .. } = move c
+    open.drain_with({ move call =>
+        let Call { fd, .. } = move call
+        std.sys.Net.close_quiet(move fd)
+    })
+}

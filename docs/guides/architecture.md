@@ -91,6 +91,7 @@ apps/server -> change-operations, capabilities, integrations, contracts, client
 ui-* -> contracts, client, its own capability's browser entrypoints, React
 apps/web -> client, contracts, changes, terminals, scripts-and-prompts, agents, change-workflow, markdown, ui-*
 apps/desktop -> web's public host contract, contracts, configuration
+apps/desktop-blood (Corvi's window in Blood) -> blood, configuration, terminal-host
 ```
 
 ### The actual graph
@@ -109,6 +110,7 @@ flowchart LR
     android["@corvi/android"]
     cli_and_mcp["@corvi/cli-and-mcp"]
     desktop["@corvi/desktop"]
+    desktop_blood["@corvi/desktop-blood"]
     server["@corvi/server"]
     web["@corvi/web"]
   end
@@ -154,6 +156,7 @@ flowchart LR
   cli_and_mcp --> client
   cli_and_mcp --> configuration
   desktop --> web
+  desktop_blood --> terminals
   server --> antigravity_harness
   server --> azure_devops
   server --> change_operations
@@ -218,6 +221,7 @@ flowchart LR
   integration_tests --> server
   desktop -. "the Linux launcher runs bin/corvi" .-> cli_and_mcp
   desktop -. "starts the server process (apps/server/src/server.ts)" .-> server
+  desktop_blood -. "starts the server process (apps/server/src/server.ts) when none runs" .-> server
   server -. "builds the Android app, and installs it on a connected phone (apps/android/src/build.ts)" .-> android
   server -. "puts its bin on the panes' PATH" .-> cli_and_mcp
   server -. "runs its installer (install.ts) to apply an update" .-> desktop
@@ -355,6 +359,35 @@ comes in as props, and it has a test page of its own. One UI package does not im
 `ui-corvi` declares a slot (`@corvi/ui-corvi/terminal-slot`) that `apps/web` fills with `ui-terminal`.
 The exception is `ui-file-browser`, which depends on no `@corvi` package at all: `ui-corvi` imports it
 directly, because a slot would have to carry all of its per-screen configuration.
+
+`apps/desktop-blood` is the desktop window in Blood: six Blood packages, and `src`, the TypeScript that builds it and finds or
+starts the server. A package uses only the ones that its row names:
+
+| Package | What it is | Uses |
+|---|---|---|
+| `app` | The window: its pages and dialogs, what it asks the server, and the desktop's helpers | all |
+| `editor` | A text that is edited: its lines, cursor, undo, finding, and how it is drawn | `look` |
+| `workflow` | The drawing of a workflow, and what the pointer and the keys do to it | `look`, `core` |
+| `terminal` | A terminal that runs: its pane, icons and symbols, keys, and connection to the server | `look`, `core` |
+| `look` | Themes, icons, and the parts every screen is made of | none |
+| `core` | What the window knows and decides, without drawing or I/O: the server's JSON as types, a workflow's edits, a Markdown file's blocks | none |
+
+`editor`, `workflow` and `terminal` do not know the window. They keep their own state and answer with what they want done or
+what they heard (`PadAsk`, `BenchSays`, `Said`); `app` does it, and says to the connections what a terminal wants (`Ask`). All but `core` share the namespace `corvi_desktop`, so a name needs no prefix, and what is not
+`pub` stays inside its package. The folders of `app/src` are for people: Blood ignores them.
+
+Inside `app` some parts work the same way without being a package: git (`files/git.blood`), files that are made, moved and
+deleted (`files/placing.blood`), the tree (`files/tree.blood`), a feedback entry (`feedback/triage.blood`), and moving what
+others name (`configuration/moving.blood`). Each has a structure of its own with its own methods, never the window's `Model`,
+and answers with `WindowAsk`s, which `Model.do_asked` carries out. `test/parts.test.ts` holds them to that.
+
+Without a server the window is over a made-up one (`app/src/sample`), for the pictures and the tests. It gets the window's
+requests and answers them in the server's JSON, so there is one way through the window and no page knows which it has. A page
+that reads something new gets its answer there; a test fails while a screen's question has none.
+
+Blood cannot import `packages/contracts`, so `test/contracts.test.ts` compares each structure with its schema, and
+`test/fields.test.ts` the fields of typed files. The news of the server that makes something old is an enum (`Topic` in
+`core/news.blood`), compared with the server's names in the same way.
 
 ## Composition and execution
 

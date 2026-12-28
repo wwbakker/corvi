@@ -1,0 +1,256 @@
+/// What the window knows of the server: what it said last, and whether it is there.
+namespace corvi_core
+
+/// What is read whole, and again when the news says that it changed.
+@derive(Copy, Eq, Show) pub enum Resource { Workspaces, Changes, Terminals, Availability }
+
+pub const RESOURCES: [Resource; 4] = [.Workspaces, .Changes, .Terminals, .Availability]
+
+pub fn Resource.path(r: Resource) -> str {
+    match r { .Workspaces => "/workspaces", .Changes => "/changes", .Terminals => "/terminals", .Availability => "/remotes/availability" }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Reach {
+    /// No answer yet.
+    Looking
+    Here
+    /// It was there, and does not answer now.
+    Away
+}
+
+@derive(Eq, Show)
+pub enum Command {
+    /// Of this server; empty is this computer's own.
+    Read { what: Resource, of: str }
+    /// Open the stream of news, after this many milliseconds.
+    Listen { after_ms: u64 }
+}
+
+/// What another server said last of the workspace it has, with its ids marked.
+pub struct Remote {
+    id: str
+    /// The workspace's id there: that server can have others, which are not asked for here.
+    workspace: str
+    generation: str = ""
+    changes: Vec<Change> = []
+    windows: Map<str, Vec<Window>> = Map.new()
+}
+
+priv struct Reading {
+    what: Resource
+    of: str
+    /// The news called it old meanwhile.
+    is_old: bool = false
+}
+
+pub struct Server {
+    reach: Reach = Reach.Looking
+    /// What went wrong, in the user's words; empty when nothing did.
+    problem: str = ""
+    workspaces: Vec<Workspace> = []
+    changes: Vec<Change> = []
+    windows: Map<str, Vec<Window>> = Map.new()
+    remotes: Vec<Remote> = []
+    availability: Availabilities = Availabilities { instance: "", revision: 0, availability: [] }
+    /// The servers that answer again, or lie elsewhere now: all that was read of them is old.
+    renewed: Vec<str> = []
+    reading: Vec<Reading> = []
+    tries: u64 = 0
+}
+
+const LONGEST_WAIT_MS: u64 = 5_000
+
+pub fn Server.start(mut s: Server, mut out: Vec<Command>) { out.push(.Listen { after_ms: 0 }) }
+
+/// Read this, or once more when it is being read already: that answer may be from before the change.
+pub fn Server.read(mut s: Server, what: Resource, of: str, mut out: Vec<Command>) {
+    for one in mut s.reading {
+        if one.what == what && one.of == of {
+            one.is_old = true
+            return
+        }
+    }
+    s.reading.push(Reading { what, of: of.clone() })
+    out.push(.Read { what, of: of.clone() })
+}
+
+/// Whether this server can be asked now.
+pub fn Server.answers(s: Server, source: str) -> bool {
+    if source.is_empty() { return true }
+    for one in s.availability.availability { if one.source == source { return one.is_there() } }
+    false
+}
+
+/// News of the server `source`.
+pub fn Server.heard(mut s: Server, source: str, news: News, mut out: Vec<Command>) {
+    match news.name {
+        // What changed while nobody listened is not told: read everything.
+        "open" => if source.is_empty() {
+            s.reach = .Here
+            s.problem = ""
+            s.tries = 0
+            for what in RESOURCES { s.read(what, "", mut out) }
+            for one in s.remotes.view_of() { renew(mut s.renewed, one.id) }
+            s.read_renewed(mut out)
+        }
+        "changes" => if s.answers(source) { s.read(.Changes, source, mut out) }
+        "windows" => if s.answers(source) { s.read(.Terminals, source, mut out) }
+        "availability" => {
+            // Another run of the server counts from the start again: what it says now is asked for.
+            let Ok(it) = try std.json.decode<Availabilities>(news.data) else { return s.read(.Availability, "", mut out) }
+            if it.instance != s.availability.instance { return s.read(.Availability, "", mut out) }
+            if it.revision > s.availability.revision { s.see(move it, mut out) }
+        }
+        _ => {}
+    }
+}
+
+priv fn renew(mut all: Vec<str>, id: str) { if !all.contains(id) { all.push(id.clone()) } }
+
+/// Take in which servers answer, and read those that do and did not before.
+priv fn Server.see(mut s: Server, move now: Availabilities, mut out: Vec<Command>) {
+    let before = std.mem.take(mut s.availability.availability)
+    for one in now.availability {
+        let was_there = false
+        for old in before { if old.source == one.source && old.generation == one.generation { was_there = old.is_there() } }
+        if one.is_there() && !was_there { renew(mut s.renewed, one.source) }
+    }
+    s.availability = move now
+    s.place_remotes()
+    s.read_renewed(mut out)
+}
+
+priv fn Server.read_renewed(mut s: Server, mut out: Vec<Command>) {
+    for source in s.renewed.clone() {
+        // The others are read once they answer.
+        if !s.answers(source) { continue }
+        for one in s.remotes.view_of() { if one.id == source {
+            s.read(.Changes, source, mut out)
+            s.read(.Terminals, source, mut out)
+            break
+        } }
+    }
+}
+
+/// Keep a place for every workspace that lives elsewhere. What was known of one that moved is not of it any more.
+priv fn Server.place_remotes(mut s: Server) {
+    let old = std.mem.take(mut s.remotes)
+    for w in s.workspaces {
+        let .Some(there) = w.remote else { continue }
+        let generation = ""
+        for one in s.availability.availability { if one.source == w.id { generation = one.generation.clone() } }
+        let place = Remote { id: w.id.clone(), workspace: there.workspace.clone(), generation: generation.clone() }
+        for one in old {
+            let is_same = one.generation == generation || one.generation.is_empty()
+            if one.id == w.id && one.workspace == there.workspace && is_same {
+                place.changes = one.changes.clone()
+                place.windows = one.windows.clone()
+            }
+        }
+        s.remotes.push(move place)
+    }
+}
+
+/// The stream ended or never opened: try again, soon at first.
+pub fn Server.lost(mut s: Server, mut out: Vec<Command>) {
+    if s.reach is .Here { s.reach = .Away }
+    s.tries += 1
+    let wait: u64 = 250
+    for _ in 1..(if s.tries < 6 { s.tries } else { 6 }) { wait *= 2 }
+    out.push(.Listen { after_ms: if wait < LONGEST_WAIT_MS { wait } else { LONGEST_WAIT_MS } })
+}
+
+/// The answer to a read. `status` is 0 when none came: the stream says when the server is back.
+pub fn Server.answered(mut s: Server, what: Resource, of: str, status: u64, body: str, mut out: Vec<Command>) {
+    let is_old = false
+    for i in 0..s.reading.len() {
+        if s.reading[i].what == what && s.reading[i].of == of {
+            is_old = s.reading[i].is_old
+            let _ = s.reading.remove(i) ?? break
+            break
+        }
+    }
+    if status == 200 {
+        try { s.store(what, of, body, mut out)? } catch {
+            std.json.Bad { .. } => s.problem = "Corvi answers in a way this window does not know. Is one of them older?"
+        }
+    } else if status != 0 && of.is_empty() { s.problem = "Corvi could not say what its ${what.path()[1..what.path().len()]} are ($status)." }
+    if is_old && status != 0 { s.read(what, of, mut out) }
+}
+
+priv fn Server.store(mut s: Server, what: Resource, of: str, body: str, mut out: Vec<Command>) fails { std.json.Bad } {
+    match what {
+        .Workspaces => {
+            let known: Vec<str> = []
+            for one in s.remotes.view_of() { known.push(one.id.clone()) }
+            s.workspaces = std.json.decode<WorkspacesAnswer>(body)?.workspaces
+            s.place_remotes()
+            for one in s.remotes.view_of() { if !known.contains(one.id) { renew(mut s.renewed, one.id) } }
+            s.read_renewed(mut out)
+        }
+        .Changes => {
+            let changes = std.json.decode<Vec<Change>>(body)?
+            if of.is_empty() { s.changes = move changes } else { for one in mut s.remotes { if one.id == of { one.changes = one.own(changes.view_of()) } } }
+        }
+        .Terminals => {
+            let windows = std.json.decode<Map<str, Vec<Window>>>(body)?
+            if of.is_empty() { s.windows = move windows } else {
+                let all: Map<str, Vec<Window>> = Map.new()
+                for (key, own) in windows.entries() { all.insert(marked_owner(of, key), marked_windows(of, own.view_of())) }
+                for one in mut s.remotes { if one.id == of { one.windows = all.clone() } }
+            }
+        }
+        .Availability => {
+            let now = std.json.decode<Availabilities>(body)?
+            // News that came in the meantime is newer.
+            if now.instance != s.availability.instance || now.revision >= s.availability.revision { s.see(move now, mut out) }
+        }
+    }
+}
+
+/// The changes of the workspace this is about. One that names none is in that server's first.
+priv fn Remote.own(r: Remote, changes: [Change]) -> Vec<Change> {
+    let out: Vec<Change> = []
+    for one in changes {
+        if (if one.workspace.is_empty() { "default" } else { one.workspace.clone() }) != r.workspace { continue }
+        let own = one.clone()
+        own.id = marked(r.id, one.id)
+        own.workspace = marked(r.id, r.workspace)
+        if own.title.is_empty() { own.title = one.id.clone() }
+        out.push(move own)
+    }
+    out
+}
+
+priv fn marked_windows(source: str, windows: [Window]) -> Vec<Window> {
+    let out: Vec<Window> = []
+    for one in windows {
+        let own = one.clone()
+        own.id = marked(source, one.id)
+        out.push(move own)
+    }
+    out
+}
+
+/// The windows of one change, as an action on them answered.
+pub fn Server.heard_windows(mut s: Server, change: str, body: str) {
+    let Ok(windows) = try std.json.decode<Vec<Window>>(body) else { return }
+    let source = source_of(change)
+    if source.is_empty() { s.windows.insert(change.clone(), move windows) } else {
+        for one in mut s.remotes { if one.id == source { one.windows.insert(change.clone(), marked_windows(source, windows.view_of())) } }
+    }
+}
+
+/// The changes of every server.
+pub fn Server.all_changes(s: Server) -> Vec<Change> {
+    let out = s.changes.clone()
+    for one in s.remotes.view_of() { for c in one.changes { out.push(c.clone()) } }
+    out
+}
+
+pub fn Server.all_windows(s: Server) -> Map<str, Vec<Window>> {
+    let out = s.windows.clone()
+    for one in s.remotes.view_of() { for (key, own) in one.windows.entries() { out.insert(key.clone(), own.clone()) } }
+    out
+}

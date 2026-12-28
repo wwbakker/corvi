@@ -1,0 +1,29 @@
+/// What a part of the window wants done outside itself. A part keeps its own state and knows no window: it answers with
+/// these, and the window does them in their order.
+namespace corvi_desktop
+
+@derive(Eq, Show)
+pub enum WindowAsk {
+    Send(Wish)
+    /// What was read of this is old.
+    Outdate(corvi_core.Topic)
+    Say(str)
+    /// The dialog has done its work.
+    CloseDialog
+}
+
+/// Ask the server, for a part whose answers have a name of their own.
+fn sent(method: str, path: str, move body: str, move then: Then) -> WindowAsk {
+    .Send(Wish { request: corvi_core.Request { method: method.clone(), path: path.clone(), body: move body }, then: move then })
+}
+
+fn Model.do_asked(mut m: Model, move asks: Vec<WindowAsk>) {
+    for ask in move asks {
+        match move ask {
+            .Send(wish) => m.wishes.push(move wish)
+            .Outdate(topic) => m.outdate(topic)
+            .Say(text) => m.notice = move text
+            .CloseDialog => m.settle()
+        }
+    }
+}

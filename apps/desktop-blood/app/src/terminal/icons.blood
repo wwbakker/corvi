@@ -1,0 +1,27 @@
+/// The font of icons of the terminals, which the server has for its web page: it is read once the first icon is printed.
+namespace corvi_desktop
+
+priv const ICON_FONT: str = "/fonts/SymbolsNerdFontMono-Regular.ttf"
+
+fn Model.want_icons(mut m: Model) { m.want(ICON_FONT, .Never, .IconFont) }
+
+/// The icon font came: what was printed until now gets its icons.
+fn Model.icons_came(mut m: Model, status: u64, body: str) {
+    if status == 0 { m.forget(ICON_FONT) }
+    // The next icon asks again when there was no answer, and one that was refused is not asked for again.
+    if status != 200 {
+        m.icon_font.is_needless = status != 0
+        return
+    }
+    let Ok(data) = try std.enc.base64_decode_vec(std.bytes.of_str(body), .Standard) else { return }
+    m.icon_font.font = corvi_core.Symbols.of(move data)
+    // A file that is no font is not asked for again.
+    if m.icon_font.font is .None { m.icon_font.is_needless = true }
+    if m.icon_font.font is .Some(font) { for at in 0..m.consoles.len() { m.consoles[at].icons_came(font) } }
+}
+
+/// Paint the plain symbols in the terminal in front out of our own font.
+fn Model.paint_marks(mut m: Model) {
+    let .Some(font) = m.icon_font.marks else { return }
+    if m.front() is .Some(at) { m.consoles[at].paint_marks(font) }
+}

@@ -137,6 +137,38 @@ jobs:
           # A rerun of a green job uploads again under the same name.
           overwrite: true
 
+  window:
+    # Corvi's window in Blood (apps/desktop-blood): its types and lints, and its tests, some of them against a real
+    # server. `test` has no libraries of the desktop and skips the tests; here a library that is missing is a
+    # failure, because `build.ts --test` skips nothing. No screen and no graphics card: they press the drawn controls
+    # without a window. On macOS they run in `test-macos`.
+    name: window (ubuntu-latest)
+    runs-on: ubuntu-latest
+    # A few minutes, mostly compiling Blood's interface library.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .tool-versions
+      - run: >-
+          sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends
+          libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev
+          libfreetype-dev libharfbuzz-dev libfontconfig-dev libdbus-1-dev fonts-dejavu-core
+      - run: bun install --frozen-lockfile
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/corvi/blood
+            ~/.cache/blood
+          key: window-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/desktop-blood/package.lock') }}
+      # The server of the tests has a terminal.
+      - run: bun run build:host
+      - run: bun apps/desktop-blood/src/build.ts --test
+
   voice:
     # The program that turns speech into text, which nothing else here builds: set up as the manual says,
     # on both systems it is for. The model is an empty file, because only the build is of interest.
@@ -190,12 +222,13 @@ jobs:
     # ended), so all of its tests run here too, and the server and a terminal on Electron's Node
     # (tests/integration/app/node-runtime.test.ts). It runs on every change: the last boots the whole
     # server, so almost any change selects it. It records no timings: the shards balance by Linux's.
+    # The window in Blood is another program here too (apps/desktop-blood: AppKit and Metal), so its tests run on both.
     # With it run fileApiCase.test.ts, renames by case alone, on a case-insensitive file system; and the
     # Claude plugin's process lookups, which read `/proc` on Linux and ask `ps` here.
     runs-on: macos-latest
-    # The Electron binary is downloaded first, as in `test`; ten is the budget before a hang is a
-    # failure.
-    timeout-minutes: 10
+    # The Electron binary is downloaded first, as in `test`, and without a cache Blood's interface library
+    # is compiled; fifteen is the budget before a hang is a failure.
+    timeout-minutes: 15
     env:
       CORVI_TEST_SERIAL: "1"
     steps:
@@ -214,7 +247,7 @@ jobs:
           path: |
             ~/.cache/corvi/blood
             ~/.cache/blood
-          key: host-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*') }}
+          key: host-window-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/desktop-blood/package.lock') }}
       - run: >-
           bun scripts/test-run.ts unit
           packages/blood/test/blood.test.ts
@@ -225,6 +258,7 @@ jobs:
           apps/server/test/fileApiCase.test.ts
           integrations/claude/test/processes.test.ts
           integrations/claude/test/children.test.ts
+          apps/desktop-blood/test/window.test.ts
 
   e2e-plan:
     # The timings both e2e shards split by, read once: CI's newest merged copy from the cache (a

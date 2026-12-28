@@ -1,0 +1,95 @@
+/// A narrow window: the column is a drawer, and a terminal and a view take turns.
+namespace corvi_desktop
+
+const NARROW: f32 = 720.0
+const RAIL: f32 = 46.0
+
+/// Before the window was measured it is taken for a wide one.
+fn Model.is_narrow(m: Model) -> bool { m.habits.window.w > 0.0 && m.habits.window.w <= NARROW }
+
+/// The page keeps its width while the drawer is open and moves aside, or every shell in it would get another size.
+fn Model.body_width(m: Model) -> ui.Sizing {
+    if m.is_narrow() && m.drawer { .Fixed(m.habits.window.w - RAIL + m.habits.column_w + 6.0) } else { .Fill }
+}
+
+/// Whether a terminal and a view have too little room beside each other.
+fn Model.is_crowded(m: Model) -> bool {
+    let whole = m.habits.window.w
+    if whole <= 0.0 { return false }
+    whole - (if m.is_narrow() { RAIL } else { m.habits.column_w + 6.0 }) - 112.0 < 600.0
+}
+
+fn Model.split_now(m: Model) -> Split { if m.split is .Both && m.is_crowded() { .ViewOnly } else { m.split } }
+
+/// The terminal in front is what was asked for.
+fn Model.show_terminal(mut m: Model) {
+    if m.is_crowded() { m.split = .TerminalOnly } else if m.split is .ViewOnly { m.split = .Both }
+}
+
+/// What the button beside a view's name goes to.
+fn Model.size_after(m: Model, now: Split) -> Split {
+    if !(now is .ViewOnly) { return .ViewOnly }
+    if m.is_crowded() { .TerminalOnly } else { .Both }
+}
+
+fn Model.terminal_back(m: Model) -> str { if m.is_crowded() { "Show the terminal" } else { "Show the terminal too" } }
+
+/// In the place of the column.
+fn rail(p: Palette, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(p.nav) })
+    v.col("rail", ui.Box { w: .Fixed(RAIL), h: .Fill, align: .Center, pad: ui.Insets.xy(0.0, 9.0), style: st }) { mut v =>
+        let face = v.style(ui.Style { hover_bg: .Some(p.nav_hover), radius: 7.0 })
+        v.row("open", ui.Box { w: .Fixed(34.0), h: .Fixed(34.0), align: .Center, justify: .Center, style: face }) { mut v =>
+            v.on_click(.Drawer(true))
+            v.describe(0, "Open the menu")
+            raven(mut v, "raven", 24.0)
+        }
+    }
+}
+
+/// A click on the page puts the drawer away.
+fn beside_drawer(m: Model, mut v: ui.View<Msg>) {
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false })
+    v.row("beside-drawer", ui.Box { w: .Fill, h: .Fill, style: layer }) { mut v =>
+        v.spacer("column", .Fixed(m.habits.column_w + 6.0), .Fill)
+        let st = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(shade(rgb(0x000000), 0.35)) })
+        v.stack("page", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+            v.rect("click", ui.Box { w: .Fill, h: .Fill })
+            v.on_click(.Drawer(false))
+            v.decorative()
+            v.key(.Escape, ui.Mods {}, .Drawer(false))
+        }
+    }
+}
+
+/// How much room the row of tabs has.
+fn Model.tabs_room(m: Model, can_open: bool) -> f32 {
+    let whole = m.habits.window.w
+    if whole <= 0.0 { return 100_000.0 }
+    whole - (if m.is_narrow() { RAIL } else { m.habits.column_w + 6.0 }) - 28.0 - (if can_open { 30.0 + TAB_GAP } else { 0.0 })
+}
+
+/// Make the widest tabs smaller until all of them are in the row. Of the smallest the icon and the cross are left.
+fn fit_tabs(mut widths: Vec<f32>, room: f32) {
+    if widths.is_empty() { return }
+    let left = room - TAB_GAP * (widths.len() - 1).to_f32()
+    shrink_widest(mut widths, left, 46.0)
+}
+
+fn shrink_widest(mut widths: Vec<f32>, left: f32, least: f32) {
+    let total: f32 = 0.0
+    let most = least
+    for w in widths {
+        total += w
+        if w > most { most = w }
+    }
+    if total <= left { return }
+    most = (most / 2.0).ceil() * 2.0
+    while most > least {
+        most -= 2.0
+        total = 0.0
+        for w in widths { total += w.min(most) }
+        if total <= left { break }
+    }
+    for w in mut widths { w = w.min(most) }
+}

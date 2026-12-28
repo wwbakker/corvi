@@ -1,0 +1,201 @@
+/// What is done to a change as a whole, and its dashboard: what is asked of the server, and what follows.
+namespace corvi_desktop
+
+priv fn one_change(state: str) -> corvi_core.Server {
+    let s = corvi_core.Server {}
+    let out: Vec<corvi_core.Command> = []
+    s.answered(.Workspaces, "", 200, "{\"workspaces\":[{\"id\":\"default\",\"name\":\"Default\"},{\"id\":\"oss\",\"name\":\"Open\"}]}", mut out)
+    s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"$state\",\"createdAt\":\"x\",\"checkouts\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"base\":\"main\"}]}]", mut out)
+    s.answered(.Terminals, "", 200, "{\"a\":[{\"id\":\"w1\",\"label\":\"one\",\"attention\":false,\"active\":true,\"panes\":[\"w1\"],\"activePane\":\"w1\"}]}", mut out)
+    s
+}
+
+priv fn on_change() -> Model {
+    let m = Model.empty()
+    m.adopt(one_change("Implementation"))
+    m.update(.Go(.Change { at: 0, view: .Dashboard }))
+    m
+}
+
+/// Pick the entry of the change's menu with this name.
+priv fn Model.choose(mut m: Model, name: str) -> bool {
+    let offers = m.offers(0)
+    for i in 0..offers.len() {
+        if offers[i].label == name {
+            m.update(.Pick { choice: .Actions, option: i })
+            return true
+        }
+    }
+    false
+}
+
+test "the menu runs scripts and prompts that fit the terminal in front" {
+    let m = on_change()
+    m.update(.Toggle(.Actions))
+    assert m.sent() == "GET /changes/a/scripts \nGET /changes/a/prompts \n"
+    m.granted(.Scripts, 200, "[{\"key\":\"w:t\",\"label\":\"Test\",\"target\":\"active\",\"source\":\"repository\",\"sourceLabel\":\"web\"}]")
+    m.granted(.Prompts, 200, "[{\"key\":\"b:go\",\"label\":\"Go on\",\"target\":\"active\",\"source\":\"builtin\"}]")
+    assert m.choose("Test — web")
+    assert m.sent() == "POST /changes/a/scripts {\"key\":\"w:t\",\"window\":\"w1\"}\n"
+    assert m.choose("Go on")
+    assert m.sent() == "" && m.notice.starts_with("Switch to an agent's terminal")
+    m.granted(.Ran { label: "Test", is_script: true }, 200, "{\"submitted\":true,\"started\":false,\"window\":{\"id\":\"w1\",\"label\":\"one\"}}")
+    assert m.notice == "Running “Test” in one."
+}
+
+test "a change that is not ready is completed only when every reason is agreed to" {
+    let m = on_change()
+    assert m.choose("Complete change")
+    assert m.sent() == "POST /changes/a/complete {}\n"
+    // Once is enough while it runs.
+    assert m.choose("Ending…") && m.sent() == ""
+    m.granted(.Ended { change: "a", ending: .Complete }, 409, "{\"error\":\"no\",\"reasons\":[{\"text\":\"not merged\",\"kind\":\"forceable\"},{\"text\":\"not pushed\",\"kind\":\"forceable\"}],\"toMerge\":[]}")
+    assert m.dialog == .Some(.EndChange)
+    m.update(.Agree(0))
+    m.update(.EndAnyway)
+    assert m.sent() == ""
+    m.update(.Agree(1))
+    m.update(.EndAnyway)
+    assert m.sent() == "POST /changes/a/complete {\"force\":true}\n" && m.dialog is .None
+    m.granted(.Ended { change: "a", ending: .Complete }, 409, "{\"error\":\"no\",\"reasons\":[{\"text\":\"not committed\",\"kind\":\"hard\"}],\"toMerge\":[]}")
+    m.update(.Agree(0))
+    m.update(.EndAnyway)
+    assert m.sent() == ""
+}
+
+test "cancelling says what it does first, and asks once more for what only this change has" {
+    let m = on_change()
+    assert m.choose("Cancel change…")
+    assert m.sent() == "" && m.dialog == .Some(.EndChange)
+    m.update(.EndAnyway)
+    assert m.sent() == "POST /changes/a/cancel {}\n"
+    m.granted(.Ended { change: "a", ending: .Cancel }, 409, "{\"error\":\"no\",\"needsForce\":[\"web\"],\"reasons\":[{\"repository\":\"web\",\"text\":\"2 commits\"}]}")
+    m.update(.EndAnyway)
+    assert m.sent() == ""
+    m.update(.Agree(0))
+    m.update(.EndAnyway)
+    assert m.sent() == "POST /changes/a/cancel {\"force\":true}\n"
+    m.granted(.Ended { change: "a", ending: .Cancel }, 200, "{\"change\":{},\"loose\":[\"PR 3\"]}")
+    assert m.at_work.len() == 0 && m.notice.ends_with("Still open: PR 3.")
+}
+
+test "a change that ended stays to be read, and one that was cancelled can be reopened" {
+    let m = on_change()
+    m.adopt(one_change("Cancelled"))
+    assert m.open_change() == .Some(0) && m.changes[0].phase is .Cancelled
+    assert !m.choose("Complete change")
+    m.update(.Reopen)
+    assert m.sent() == "POST /changes/a/reopen {}\n"
+}
+
+test "a change is renamed, and its description copied" {
+    let m = on_change()
+    assert m.choose("Rename change…") && m.text(.ChangeName) == "A"
+    m.update(.Type { field: .ChangeName, text: " Better " })
+    m.update(.RenameChange)
+    assert m.sent() == "PATCH /changes/a {\"title\":\"Better\"}\n"
+    assert m.choose("Copy PR description")
+    m.granted(.Description, 200, "{\"text\":\"What it does\"}")
+    assert m.copied == .Some("What it does")
+}
+
+test "editing the repositories keeps how the others take part, and leaves the new idea's alone" {
+    let m = on_change()
+    m.toggle_repository("/r/idea")
+    assert m.choose("Repositories…")
+    let _ = m.sent()
+    m.update(.Type { field: .RepositoryPath, text: "/r/api" })
+    m.update(.TakeRepository)
+    m.update(.PlaceRepository { at: 1, place: 2 })
+    m.update(.SaveRepositories)
+    assert m.sent() == "POST /changes/a/repos {\"checkouts\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"base\":\"main\"},{\"path\":\"/r/api\",\"location\":\"original\",\"branch\":{\"kind\":\"change\"}}]}\n"
+    assert m.repos[0].len() == 1
+}
+
+test "an idea starts from the template, and is made with what the form has" {
+    let m = on_change()
+    m.update(.Go(.NewIdea))
+    m.follow()
+    let asked = m.sent()
+    assert asked.contains("GET /wizard?workspace=default \nGET /harness-profiles?workspace=default \n") && asked.contains("GET /repos/recent?workspace=default \n")
+    let wizard = "{\"steps\":[],\"planTemplate\":\"# \\n\\nWhy:\",\"workflows\":[{\"key\":\"builtin:feature\",\"id\":\"feature\",\"label\":\"Feature\"}],\"defaultWorkflow\":\"feature\"}"
+    m.granted(.Wizard, 200, wizard)
+    assert m.idea_plan() == "# \n\nWhy:" && m.picked(.IdeaWorkflow) == 1
+    // The caret is where the name goes.
+    m.update(written("Faster lists"))
+    // Read again, it does not write over your words.
+    m.granted(.Wizard, 200, wizard)
+    m.update(.ToggleRepository("/r/web"))
+    m.update(.Flip(.StartAgent))
+    m.update(.CreateIdea)
+    m.update(.CreateIdea)
+    assert m.sent() == "POST /changes {\"id\":\"faster-lists\",\"title\":\"Faster lists\",\"checkouts\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}],\"workspace\":\"default\",\"state\":\"Ideation\",\"plan\":\"# Faster lists\\n\\nWhy:\",\"workflow\":\"builtin:feature\",\"startAgent\":true,\"extensions\":{}}\n"
+    m.granted(.Provisioned { is_new: true }, 409, "{\"error\":\"That id is taken.\"}")
+    assert m.notice == "That id is taken." && m.idea_name() == "Faster lists"
+    m.granted(.Provisioned { is_new: true }, 200, "{\"change\":{\"id\":\"faster-lists\",\"createdAt\":\"x\"},\"provision\":[{\"integration\":\"git\",\"ok\":false,\"error\":\"no main\"}],\"refresh\":[]}")
+    assert m.awaited == "faster-lists" && m.idea_name() == "" && m.repos[0].len() == 0 && m.notice.contains("git: no main")
+}
+
+test "the dashboard reads its cards again as time goes by, and a completion each second" {
+    let m = on_change()
+    m.follow()
+    assert m.sent().contains("GET /changes/a/cards \n")
+    m.granted(.Cards { change: "a" }, 200, "[{\"name\":\"git\",\"title\":\"Local changes\",\"perRepo\":true,\"column\":\"right\"},{\"name\":\"jira\",\"title\":\"Jira\",\"perRepo\":false,\"column\":\"right\"}]")
+    m.follow()
+    assert m.sent() == "GET /changes/a/cards/git/items?path=%2Fr%2Fweb \nGET /changes/a/cards/jira \n"
+    m.now_ns = 1_000_000_000
+    m.poll()
+    m.follow()
+    assert m.sent() == ""
+    m.now_ns = 15_000_000_000
+    m.poll()
+    m.follow()
+    assert m.sent().contains("/cards/git/items")
+    m.at_work.push("a")
+    m.now_ns += 1_000_000_000
+    m.poll()
+    m.follow()
+    assert m.sent() == "GET /changes/a/completion/progress \n"
+}
+
+test "a row's action asks first when it says to, and its answer is the row" {
+    let m = on_change()
+    m.follow()
+    let _ = m.sent()
+    let deed = CardDeed { card: "github", repo: "/r/web", action: corvi_core.WidgetAction { id: "merge", label: "Merge", arg: "7", confirm: "Merge it?" } }
+    m.update(.ActOnCard(deed.clone()))
+    assert m.sent() == "" && m.dialog == .Some(.CardAction)
+    m.update(.ActOnCard(deed.clone()))
+    assert m.sent() == "POST /changes/a/cards/github/actions/merge {\"arg\":\"7\"}\n" && m.dialog is .None
+    m.granted(.CardRows { key: "a github /r/web" }, 200, "{\"items\":[{\"label\":\"web\",\"state\":\"ok\",\"children\":[{\"label\":\"#7\",\"url\":\"https://example.com\"}]}]}")
+    let .Some(rows) = m.shelf.rows.get_view("a github /r/web") else { assert false; return }
+    assert rows[0].children[0].label == "#7"
+}
+
+test "a note is kept once you rest, and is not written over meanwhile" {
+    let m = on_change()
+    m.now_ns = 1_000_000_000
+    for topic in [corvi_core.Topic.Soon, .Slow] { m.beats.insert(topic, m.now_ns) }
+    m.note(0, "Ask")
+    m.granted(.Notes { change: "a" }, 200, "{\"text\":\"\"}")
+    m.adopt(one_change("Implementation"))
+    assert m.changes[0].notes == "Ask"
+    m.poll()
+    assert m.sent() == "" && m.next_poll() == .Some(1_600_000_000)
+    m.now_ns = 1_600_000_000
+    m.poll()
+    assert m.sent() == "PUT /ext/notes/changes/a/notes {\"text\":\"Ask\"}\n"
+}
+
+test "the column shows how the builds of a change do, and opens the window that matters most" {
+    let m = on_change()
+    m.follow()
+    assert m.sent().contains("GET /changes/a/summary \n")
+    m.granted(.Summary { change: "a" }, 200, "{\"facts\":[],\"state\":\"pending\"}")
+    m.unshelve()
+    assert m.changes[0].pipelines == .Busy
+    m.update(.Go(.Changes))
+    assert m.busiest(0) == .Some(0)
+    m.update(.OpenTerminal("w1"))
+    assert m.open_change() == .Some(0) && m.terminal == 0
+}

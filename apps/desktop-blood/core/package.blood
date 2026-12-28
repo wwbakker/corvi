@@ -1,0 +1,7 @@
+/// What the Blood window knows and decides about Corvi: the server's API, what it said, and what to ask it next.
+/// It does no I/O and draws nothing, so its tests need neither a server nor a window.
+Package {
+    name: "corvi_core"
+    entry: "corvi_core"
+    deps: [Dep { name: "md", source: .Blood }, Dep { name: "yaml", source: .Blood }]
+}

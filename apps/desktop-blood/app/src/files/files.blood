@@ -1,0 +1,433 @@
+/// How a tree of files, what git says of a change, and a file or a patch beside them are drawn.
+namespace corvi_desktop
+
+const LIST_W: f32 = 250.0
+
+/// A change's Files view: what git says or the tree on the left, and what is picked in it on the right.
+fn files_view(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let Some(b) = m.browse() else { return }
+    v.row("files", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if m.has(.HideList) { hidden_list(p, mut v) } else {
+            let side = v.style(list_style(p))
+            v.col("side", ui.Box { w: .Fixed(m.side_w), h: .Fill, gap: 6.0, style: side }) { mut v =>
+                v.row("tabs", ui.Box { align: .Center }) { mut v =>
+                    let is_tree = m.cabinet.browses[b].is_tree
+                    tab(mut v, p, "Git", !is_tree, .Files(.Side(false)))
+                    tab(mut v, p, "Files", is_tree, .Files(.Side(true)))
+                    push(mut v)
+                    icon_button(mut v, p, "go-to", .Search, "Go to file…", p.muted, false, .Files(.GoTo))
+                    icon_button(mut v, p, "hide", .Back, "Hide the list", p.muted, false, .Flip(.HideList))
+                }
+                if m.cabinet.browses[b].is_tree { tree_view(m, p, b, mut v) } else { git_view(m, p, b, mut v) }
+            }
+            side_edge(mut v)
+        }
+        v.col("shown", ui.Box { w: .Fill, h: .Fill, gap: 8.0 }) { mut v => shown_view(m, p, b, mut v) }
+    }
+}
+
+/// A project's Files view: the tree of its folder, and the file that is picked in it.
+fn project_files(m: Model, p: Palette, mut v: ui.View<Msg>) { files_beside(m, p, "Project folder", mut v) }
+
+/// A tree with only a name over it, and the file that is picked in it.
+fn files_beside(m: Model, p: Palette, name: str, mut v: ui.View<Msg>) {
+    let Some(b) = m.browse() else { return }
+    v.row("files", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if m.has(.HideList) { hidden_list(p, mut v) } else {
+            v.col("side", ui.Box { w: .Fixed(m.side_w), h: .Fill, gap: 6.0, style: v.style(list_style(p)) }) { mut v =>
+                v.row("tabs", ui.Box { h: .Fixed(30.0), align: .Center }) { mut v =>
+                    say(mut v, "name", name, 13.0, ui.FACE_SEMIBOLD, p.text)
+                    push(mut v)
+                    icon_button(mut v, p, "go-to", .Search, "Go to file…", p.muted, false, .Files(.GoTo))
+                    icon_button(mut v, p, "hide", .Back, "Hide the list", p.muted, false, .Flip(.HideList))
+                }
+                tree_view(m, p, b, mut v)
+                if m.screen is .Configuration { of_repositories(m, p, mut v) }
+            }
+            side_edge(mut v)
+        }
+        v.col("shown", ui.Box { w: .Fill, h: .Fill, gap: 8.0 }) { mut v => shown_view(m, p, b, mut v) }
+    }
+}
+
+/// Where the configuration of a repository is changed: in the files of a change that has it.
+priv fn of_repositories(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    v.col("repositories", ui.Box { gap: 2.0, pad: ui.Insets.xy(4.0, 4.0) }) { mut v =>
+        let has_any = m.changes.any({ one => !one.phase.is_over() && one.specs.len() > 0 })
+        prose(mut v, "about", "A repository's own files, in .corvi/ and docs/, are changed under Files of a change${if has_any { ":" } else { "." }}", 11.5, p.muted)
+        let n: u64 = 0
+        for i in 0..m.changes.len() {
+            if m.changes[i].phase.is_over() || m.changes[i].specs.len() == 0 || n == 6 { continue }
+            v.row_ix(n, ui.Box {}) { mut v => link_to(mut v, p, "open", if m.changes[i].title.is_empty() { corvi_core.plain(m.changes[i].id) } else { m.changes[i].title.clone() }, .Go(.Change { at: i, view: .Files })) }
+            n += 1
+        }
+    }
+}
+
+priv fn hidden_list(p: Palette, mut v: ui.View<Msg>) {
+    v.col("rail", ui.Box { w: .Fixed(40.0), h: .Fill }) { mut v => icon_button(mut v, p, "show", .ChevronRight, "Show the list", p.muted, false, .Flip(.HideList)) }
+}
+
+fn list_style(p: Palette) -> ui.Style { ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(p.line), radius: 8.0, pad: ui.Insets.all(8.0), clip_children: true } }
+
+/// The edge between the list and what is beside it, to drag.
+fn side_edge(mut v: ui.View<Msg>) {
+    v.stack("edge", ui.Box { w: .Fixed(10.0), h: .Fill }) { mut v => edge_to_drag(mut v, .List, "Resize the file list") }
+}
+
+// --- What git says
+
+priv fn mark_color(letter: str, p: Palette) -> ui.Color {
+    match letter { "A" | "?" => p.ok, "D" => p.error, "R" | "C" => p.info, "U" => p.purple, _ => p.warn }
+}
+
+priv fn git_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
+    let locals = m.cabinet.git.locals_in(m.cabinet.browses[b])
+    let changed: u64 = 0
+    for local in locals { changed += local.files.len() }
+    let unpushed = m.cabinet.git.unpushed(m.cabinet.browses[b])
+    let is_over = m.cabinet.browses[b].is_read_only
+    let focus = m.cabinet.browses[b].focus.clone()
+    v.row("does", ui.Box { gap: 8.0 }) { mut v =>
+        button(mut v, p, "commit", "Commit…", if changed == 0 { .Off } else { .Primary }, .Files(.AskCommit))
+        if unpushed > 0 { button(mut v, p, "push-commits", if m.cabinet.git.is_busy { "Pushing…" } else { "Push $unpushed" }, if m.cabinet.git.is_busy { .Off } else { .Plain }, .Files(.Push)) }
+    }
+    v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("inside", ui.Box { gap: 10.0 }) { mut v =>
+            for one in m.cabinet.browses[b].mounts {
+                if one.root.repo.is_empty() { continue }
+                let Some(at) = local_at(locals, one.root.repo) else {
+                    status(mut v, p, one.name, "${one.name}: reading…", p.faint)
+                    continue
+                }
+                repository(m, p, locals[at], one.name, focus, is_over, mut v)
+            }
+            if m.cabinet.git.shelves.len() > 0 {
+                v.col("shelves", ui.Box { gap: 4.0 }) { mut v =>
+                    say(mut v, "title", "Shelves", 12.5, ui.FACE_SEMIBOLD, p.text)
+                    for i in 0..m.cabinet.git.shelves.len() { shelf_row(m, p, i, focus, is_over, mut v) }
+                }
+            }
+        }
+    }
+}
+
+priv fn local_at(locals: [corvi_core.LocalStatus], repo: str) -> Option<u64> {
+    for i in 0..locals.len() { if locals[i].repo == repo { return .Some(i) } }
+    .None
+}
+
+priv fn repository(m: Model, p: Palette, local: corvi_core.LocalStatus, name: str, focus: Focus, is_over: bool, mut v: ui.View<Msg>) {
+    v.col("repository-$name", ui.Box { gap: 1.0 }) { mut v =>
+        let is_on = focus == .Repository { repo: local.repo.clone() }
+        v.row("head", ui.Box { h: .Fixed(28.0), gap: 6.0, align: .Center }) { mut v =>
+            let st = v.style(ui.Style { bg: .Some(if is_on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(5.0, 2.0) })
+            v.row("name", ui.Box { w: .Fill, style: st }) { mut v =>
+                v.on_click(.Files(.Focus(.Repository { repo: local.repo.clone() })))
+                v.describe(if is_on { ui.SELECTED } else { 0 }, name)
+                clipped(mut v, "text", name, 12.5, ui.FACE_SEMIBOLD, p.text)
+            }
+            if !is_over && local.files.len() > 0 { button(mut v, p, "shelve", "Shelve…", .Quiet, .Files(.AskShelve(name.clone()))) }
+        }
+        let (text, color) = if !local.error.is_empty() { (local.error.clone(), p.error) } else if local.files.len() == 0 { ("nothing uncommitted", p.faint) } else { ("${count_of(local.files.len(), "file")} changed", p.warn) }
+        v.row("state", ui.Box { gap: 7.0, align: .Center, pad: ui.Insets.xy(5.0, 1.0) }) { mut v =>
+            dot(mut v, "dot", color)
+            clipped(mut v, "text", text, 11.5, ui.FACE_REGULAR, p.muted)
+        }
+        for i in 0..local.files.len() { if local.files[i].staged { git_row(m, p, local, i, true, focus, mut v) } }
+        for i in 0..local.files.len() { if local.files[i].unstaged || local.files[i].untracked { git_row(m, p, local, i, false, focus, mut v) } }
+    }
+}
+
+priv fn git_row(_m: Model, p: Palette, local: corvi_core.LocalStatus, at: u64, staged: bool, focus: Focus, mut v: ui.View<Msg>) {
+    let f = local.files[at].clone()
+    let letter = if staged { f.index.clone() } else { f.worktree.clone() }
+    let own: Focus = .Diff { repo: local.repo.clone(), file: f.path.clone(), staged, untracked: f.untracked }
+    let is_on = focus == own
+    let st = v.style(ui.Style { bg: .Some(if is_on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(if is_on { p.selection } else { p.hover }), radius: 5.0, pad: ui.Insets.xy(5.0, 0.0) })
+    v.row_at(if staged { "staged" } else { "file" }, at, ui.Box { h: .Fixed(24.0), gap: 7.0, align: .Center, style: st }) { mut v =>
+        let what = if f.from.is_empty() { corvi_core.status_word(letter) } else { "${corvi_core.status_word(letter)} from ${f.from}" }
+        v.on_click(.Files(.Focus(own.clone())))
+        v.describe(if is_on { ui.SELECTED } else { 0 }, "${f.path}, $what")
+        say(mut v, "mark", letter, 11.5, ui.FACE_MONO, mark_color(letter, p))
+        say(mut v, "name", last_part(f.path), 12.5, ui.FACE_REGULAR, p.text)
+        clipped(mut v, "dir", parent_of(f.path), 11.0, ui.FACE_REGULAR, p.faint)
+        if staged { say(mut v, "staged", "staged", 10.5, ui.FACE_REGULAR, p.ok) }
+    }
+}
+
+priv fn shelf_row(m: Model, p: Palette, at: u64, focus: Focus, is_over: bool, mut v: ui.View<Msg>) {
+    let shelf = m.cabinet.git.shelves[at].clone()
+    let is_on = focus == .Shelf { id: shelf.id.clone() }
+    let st = v.style(ui.Style { bg: .Some(if is_on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(5.0, 3.0) })
+    v.col_ix(at, ui.Box { gap: 3.0 }) { mut v =>
+        v.col("name", ui.Box { gap: 1.0, style: st }) { mut v =>
+            v.on_click(.Files(.Focus(.Shelf { id: shelf.id.clone() })))
+            v.describe(if is_on { ui.SELECTED } else { 0 }, shelf.name)
+            clipped(mut v, "text", shelf.name, 12.5, ui.FACE_REGULAR, p.text)
+            clipped(mut v, "of", "${shelf.repository} · ${count_of(shelf.files.len(), "file")} · ${if shelf.reason == "cancel" { "by cancelling" } else { "by hand" }}", 11.0, ui.FACE_REGULAR, p.muted)
+        }
+        if is_over { return }
+        let tone: Tone = if m.cabinet.git.is_busy { .Off } else { .Plain }
+        v.row("does", ui.Box { gap: 6.0 }) { mut v =>
+            button(mut v, p, "apply", "Apply", tone, .Files(.Unshelve(shelf.id.clone())))
+            if m.cabinet.git.armed == shelf.id { button(mut v, p, "gone", "Delete for good", if m.cabinet.git.is_busy { .Off } else { .Accent }, .Files(.DropShelf(shelf.id.clone()))) }
+            else { button(mut v, p, "delete", "Delete", tone, .Files(.ArmShelf(shelf.id.clone()))) }
+        }
+    }
+}
+
+// --- The tree
+
+/// The letter of git for a path, and for a folder a dot when something in it changed.
+priv fn mark_of(m: Model, b: u64, locals: [corvi_core.LocalStatus], row: TreeRow) -> str {
+    let Some((i, file)) = m.cabinet.browses[b].spot(row.path) else { return "" }
+    let Some(at) = local_at(locals, m.cabinet.browses[b].mounts[i].root.repo) else { return "" }
+    if row.is_folder {
+        for f in locals[at].files { if file.is_empty() || is_within(f.path, file) { return "•" } }
+        return ""
+    }
+    for f in locals[at].files { if f.path == file { return if f.untracked { "?" } else if f.unstaged { f.worktree.clone() } else { f.index.clone() } } }
+    ""
+}
+
+/// The mark of a row, its colour, and whether the row is of something that is not used.
+priv fn row_mark(m: Model, p: Palette, b: u64, locals: [corvi_core.LocalStatus], row: TreeRow) -> (str, ui.Color, bool) {
+    if m.screen is .Configuration { return m.config_mark(b, row, p) }
+    let mark = mark_of(m, b, locals, row)
+    let color = mark_color(mark, p)
+    (mark, color, false)
+}
+
+/// The tools over a tree, and its rows.
+/// The folder a new file is made in: the one the cursor is on or in.
+fn Model.tree_folder(m: Model, b: u64) -> str {
+    let cursor = m.cabinet.browses[b].cursor.clone()
+    for one in m.tree_rows(b) { if one.path == cursor && one.is_folder { return cursor } }
+    parent_of(cursor)
+}
+
+fn tree_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
+    let cursor = m.cabinet.browses[b].cursor.clone()
+    let rows = m.tree_rows(b)
+    let dir = m.tree_folder(b)
+    v.row("tools", ui.Box { gap: 2.0, align: .Center }) { mut v =>
+        if !m.cabinet.browses[b].is_closed(dir) {
+            icon_button(mut v, p, "file", .Plus, if m.screen is .Configuration { "New…" } else { "New file" }, p.muted, false, .Files(.AskNew { dir: dir.clone(), is_folder: false }))
+            icon_button(mut v, p, "folder", .Folder, "New folder", p.muted, false, .Files(.AskNew { dir: dir.clone(), is_folder: true }))
+        }
+        icon_button(mut v, p, "fold", .Restore, "Collapse all folders", p.muted, false, .Files(.FoldAll))
+        entry(m, mut v, p, .FileFilter, "filter", "Filter the loaded files", "Filter", .Fixed(30.0))
+    }
+    for i in 0..m.cabinet.browses[b].mounts.len() {
+        let mount = m.cabinet.browses[b].mounts[i].clone()
+        if mount.root.repo.is_empty() || !m.config.old_actions.contains(mount.root.query()) { continue }
+        v.col_at("old-actions", i, ui.Box { gap: 2.0 }) { mut v =>
+            prose(mut v, "text", "${mount.name} still has .corvi/actions/: scripts and prompts have folders of their own now. Its files work where they are.", 11.5, p.muted)
+            link_to(mut v, p, "move", "Move them", .Config(.SplitActions { mount: i }))
+        }
+    }
+    let locals = m.cabinet.git.locals_in(m.cabinet.browses[b])
+    let shown = if m.cabinet.browses[b].focus is .File { path } { path.clone() } else { "" }
+    v.stack("tree", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("rows", ui.Box {}) { mut v =>
+                for i in 0..rows.len() {
+                    // Past this a filter or "Go to file" finds it sooner.
+                    if i == 3000 {
+                        say(mut v, "more", "${rows.len() - i} more: filter them", 11.5, ui.FACE_REGULAR, p.muted)
+                        break
+                    }
+                    tree_row(m, p, b, rows[i], i, row_mark(m, p, b, locals.view_of(), rows[i]), rows[i].path == shown, rows[i].path == cursor, mut v)
+                }
+            }
+        }
+    }
+    let has_several = m.cabinet.picked.len() > 1
+    v.on_input { move e => if e.kind is .Down { button: .Right, .. } { .Send(.Files(.Menu { path: "", from: at_pointer(e) })) } else { heard_by_tree(e, has_several) } }
+}
+
+/// Keys go to what was pressed, which is a row or the room below them: both hand them to the tree.
+priv fn heard_by_tree(e: ui.InputEvent, has_several: bool) -> ui.Reply<Msg> {
+    if e.kind is .Key { key, .. } && is_for_tree(key, e.mods, has_several) { .Send(.Files(.Key { key, mods: e.mods })) } else { .Pass }
+}
+
+priv fn is_for_tree(key: ui.KeyIn, mods: ui.Mods, has_several: bool) -> bool {
+    match key {
+        .Up | .Down | .Left | .Right | .Home | .End | .Enter | .Delete | .F { n: 2 } => true
+        .Escape => has_several
+        .Char { ch } => (mods.cmd || mods.ctrl) && (ch == 'c' || ch == 'x' || ch == 'v' || ch == 'a')
+        _ => false
+    }
+}
+
+priv fn tree_row(m: Model, p: Palette, b: u64, row: TreeRow, at: u64, marked: (str, ui.Color, bool), is_shown: bool, is_at: bool, mut v: ui.View<Msg>) {
+    let is_picked = m.cabinet.picked.len() > 1 && m.cabinet.picked.contains(row.path)
+    let ground = if m.cabinet.takes(row.path) { tint(p.accent, 0.3) } else if is_picked || is_shown { p.selection } else { ui.Color.clear() }
+    let is_carried = m.cabinet.carried is .Some(held) && (held.path == row.path || (is_picked && m.cabinet.picked.contains(held.path)))
+    let st = v.style(ui.Style {
+        bg: .Some(ground), hover_bg: .Some(if is_shown || is_picked || m.cabinet.carried is .Some(_) { ground } else { p.hover }), radius: 5.0
+        border_w: 1.0, border: .Some(if is_at { p.faint } else { ui.Color.clear() })
+    })
+    let path = row.path.clone()
+    let is_locked = m.cabinet.browses[b].is_locked(path)
+    let (mark, color, is_faint) = marked
+    v.row_ix(at, ui.Box { h: .Fixed(24.0), gap: 5.0, align: .Center, style: st, pad: ui.Insets { left: 4.0 + row.depth.to_f32() * 13.0, top: 0.0, right: 4.0, bottom: 0.0, specified: true } }) { mut v =>
+        let picked = Msg.Files(if row.is_folder { .Unfold(path.clone()) } else { .Focus(.File { path: path.clone() }) })
+        v.on_click(picked.clone())
+        let is_any = m.cabinet.carried is .Some(_)
+        if !is_locked || is_any {
+            v.on_drag { e =>
+                let is_far = (e.x - e.start_x).abs() + (e.y - e.start_y).abs() >= 5.0 || is_any
+                match e.kind {
+                    .Move => if is_far { .Some(.Files(.Carry { path: path.clone(), from_y: e.rect.y, y: if e.x < e.rect.x || e.x > e.rect.x + e.rect.w { .None } else { .Some(e.y) } })) } else { .None }
+                    .End => .Some(if is_any { .Files(.LetGo) } else { picked.clone() })
+                    .Cancel => if is_any { .Some(.Files(.CarryOff)) } else { .None }
+                    _ => .None
+                }
+            }
+        }
+        v.describe(if is_shown { ui.SELECTED } else if row.is_open { ui.EXPANDED } else { 0 }, row.name)
+        if row.is_folder { glyph(mut v, "fold", if row.is_open { .ChevronDown } else { .ChevronRight }, 10.0, p.muted) } else { v.spacer("fold", .Fixed(10.0), .Fixed(1.0)) }
+        glyph(mut v, "icon", row_icon(m, b, row), 12.5, if row.is_folder { p.info } else { p.muted })
+        let is_cut = is_carried || m.cabinet.work.is_leaving(m.cabinet.browses[b], path)
+        clipped(mut v, "name", row.name, 12.5, if row.is_mount { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if is_cut || is_faint { p.faint } else if mark.is_empty() || m.screen is .Configuration { p.text } else { color })
+        if !mark.is_empty() { say(mut v, "mark", mark, 11.0, ui.FACE_MONO, color) }
+        // Without a click first: that folds a folder.
+        let own = v.scope_id()
+        if v.hover_within(own) || is_at { icon_button(mut v, p, "more", .More, "What can be done with ${row.name}", p.muted, m.hangs("tree $path"), .Files(.Menu { path: path.clone(), from: .Control(own.child("more")) })) }
+    }
+    let has_several = m.cabinet.picked.len() > 1
+    v.on_input { move e =>
+        if e.kind is .Down { button: .Right, .. } { return .Send(.Files(.Menu { path: path.clone(), from: at_pointer(e) })) }
+        if e.kind is .Down { button: .Left, .. } && (e.mods.cmd || e.mods.ctrl || e.mods.shift) { return .Send(.Files(.Pick { path: path.clone(), is_range: e.mods.shift })) }
+        heard_by_tree(e, has_several)
+    }
+}
+
+/// What can be done with a row, with all rows that are picked, or with an empty path in the tree itself.
+fn Model.tree_items(m: Model, b: u64, path: str) -> Vec<HungItem> {
+    let out: Vec<HungItem> = []
+    let several = m.targets(b, path)
+    if several.len() > 1 {
+        let n = several.len()
+        let may_change = m.may_change(b, several.view_of())
+        out.push(item("Copy $n entries", .Files(.Take { path: path.clone(), is_cut: false })))
+        if may_change { out.push(item("Cut $n entries", .Files(.Take { path: path.clone(), is_cut: true }))) }
+        out.push(item("Copy $n paths", .Files(.CopyPath(path.clone()))))
+        if may_change { out.push(item("Delete $n entries…", .Files(.AskDelete(path.clone())))) }
+        return out
+    }
+    let found: Option<TreeRow> = .None
+    for one in m.tree_rows(b) { if one.path == path { found = .Some(one.clone()) } }
+    // An empty path is the top of a change's own tree. Where that is no place, it is about the first one that takes something.
+    let dir = if found is .Some(row) && !row.is_folder { parent_of(path) } else { path.clone() }
+    if m.cabinet.browses[b].spot(dir) is .None { for one in m.cabinet.browses[b].mounts { if m.cabinet.browses[b].is_closed(dir) && !m.cabinet.browses[b].is_closed(one.name) { dir = one.name.clone() } } }
+    if !m.cabinet.browses[b].is_closed(dir) {
+        out.push(item(if m.screen is .Configuration { "New…" } else { "New file" }, .Files(.AskNew { dir: dir.clone(), is_folder: false })))
+        out.push(item("New folder", .Files(.AskNew { dir: dir.clone(), is_folder: true })))
+    }
+    let is_locked = m.cabinet.browses[b].is_locked(path)
+    if found is .Some(row) {
+        if !is_locked { out.push(item("Rename or move…", .Files(.AskRename(path.clone())))) }
+        if !row.is_mount { out.push(item("Copy", .Files(.Take { path: path.clone(), is_cut: false }))) }
+        if !is_locked { out.push(item("Cut", .Files(.Take { path: path.clone(), is_cut: true }))) }
+    }
+    let clip = m.cabinet.work.clipped(m.cabinet.browses[b])
+    if !m.cabinet.browses[b].is_closed(dir) && !clip.is_empty() { out.push(item(if clip.len() == 1 { "Paste ${last_part(clip[0])}" } else { "Paste ${clip.len()} entries" }, .Files(.Paste(dir.clone())))) }
+    let .Some(row) = found else { return out }
+    out.push(item("Copy path", .Files(.CopyPath(path.clone()))))
+    m.config_items(b, row, mut out)
+    if !is_locked { out.push(item("Delete…", .Files(.AskDelete(path.clone())))) }
+    out
+}
+
+// --- What is picked
+
+priv fn hint_line(mut v: ui.View<Msg>, p: Palette, text: str) { prose(mut v, "nothing", text, 13.0, p.muted) }
+
+fn shown_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
+    let name = m.cabinet.browses[b].shown()
+    match m.cabinet.browses[b].focus.clone() {
+        .Nothing => hint_line(mut v, p, if m.cabinet.browses[b].key.starts_with("change ") { "Select a file to see what changed in it, a repository for all of it, or a file under Files to open it." } else { "Select a file to open it." })
+        .File { path } => file_view(m, p, b, path, name, mut v)
+        .Repository { repo } => {
+            let Some(at) = local_at(m.cabinet.git.locals_in(m.cabinet.browses[b]), repo) else { return }
+            let local = m.cabinet.git.locals_in(m.cabinet.browses[b])[at].clone()
+            if !local.error.is_empty() { hint_line(mut v, p, local.error) }
+            else if local.files.len() == 0 { hint_line(mut v, p, "Nothing uncommitted in ${last_part(repo)}.") }
+            else { patch_view(m, p, name, mut v) }
+        }
+        .Diff { repo, file, staged, .. } => {
+            let is_there = false
+            for local in m.cabinet.git.locals_in(m.cabinet.browses[b]) {
+                if local.repo != repo { continue }
+                for f in local.files { if f.path == file && (if staged { f.staged } else { f.unstaged || f.untracked }) { is_there = true } }
+            }
+            if !is_there { hint_line(mut v, p, "$file has no ${if staged { "staged" } else { "unstaged" }} changes any more.") }
+            else { patch_view(m, p, name, mut v) }
+        }
+        .Shelf { .. } => patch_view(m, p, name, mut v)
+    }
+}
+
+priv fn patch_view(m: Model, p: Palette, name: str, mut v: ui.View<Msg>) {
+    if m.paper(name) is .Some(at) && m.papers[at].pad.text.trim().is_empty() && m.papers[at].pad.revision > 1 { hint_line(mut v, p, "No textual difference: a binary file, or a change of its mode.") }
+    else { paper_view(m, p, name, "", mut v) }
+}
+
+priv fn file_view(m: Model, p: Palette, b: u64, path: str, name: str, mut v: ui.View<Msg>) {
+    let is_locked = m.cabinet.browses[b].is_locked(path)
+    let is_markdown = language_of(path) == "markdown"
+    let as_page = is_markdown && m.has(.PlanAsPage)
+    let kind = m.cabinet.browses[b].config_kind(path)
+    v.row("head", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
+        clipped(mut v, "path", path, 12.5, ui.FACE_MONO, p.text)
+        let size: u64 = if m.paper(name) is .Some(at) { m.papers[at].pad.text.len() } else if m.cabinet.others.get_view(name) is .Some(other) { other.bytes } else { 0 }
+        if size > 0 { say(mut v, "size", corvi_core.size_of(size), 11.5, ui.FACE_REGULAR, p.muted) }
+        if is_locked { say(mut v, "locked", "read-only", 11.5, ui.FACE_REGULAR, p.muted) }
+        if !kind.is_empty() { config_tools(m, p, b, path, kind, name, mut v) } else if is_markdown { read_switch(mut v, p, as_page) }
+        if !is_locked && kind.is_empty() {
+            button(mut v, p, "rename", "Rename…", .Quiet, .Files(.AskRename(path.clone())))
+            button(mut v, p, "delete", "Delete…", .Quiet, .Files(.AskDelete(path.clone())))
+        }
+    }
+    if m.cabinet.others.get_view(name) is .Some(other) {
+        match other.tag {
+            "Image" => picture_view(m, p, name, mut v)
+            "TooLarge" => hint_line(mut v, p, "Too large to open here: ${corvi_core.size_of(other.bytes)}, and the limit is ${corvi_core.size_of(other.limit ?? 0)}.")
+            _ => hint_line(mut v, p, "A binary file: nothing here to read as text.")
+        }
+        return
+    }
+    if !kind.is_empty() {
+        config_notes(m, p, b, path, kind, mut v)
+        if m.config.compared == path { compare_view(m, p, name, mut v) } else { config_body(m, p, kind, name, is_locked, mut v) }
+        return
+    }
+    if as_page { markdown_page(m, mut v, p, name, path) } else { paper_view(m, p, name, "", mut v) }
+}
+
+/// A picture at most at its own size, with that size under it.
+priv fn picture_view(m: Model, p: Palette, name: str, mut v: ui.View<Msg>) {
+    for i in 0..m.cabinet.pictures.len() {
+        let one = m.cabinet.pictures[i]
+        if one.name != name || one.problem == "old" { continue }
+        if !one.problem.is_empty() {
+            hint_line(mut v, p, one.problem)
+            return
+        }
+        let Some(id) = one.id else { break }
+        let (room_w, room_h) = (m.shown_room.w - 28.0, m.shown_room.h - 90.0)
+        let scale: f32 = 1.0
+        if one.w.to_f32() > room_w && room_w > 0.0 { scale = room_w / one.w.to_f32() }
+        if one.h.to_f32() * scale > room_h && room_h > 0.0 { scale = room_h / one.h.to_f32() }
+        let st = v.style(ui.Style { pad: ui.Insets.all(14.0), ..well_style(p) })
+        v.col("picture", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, justify: .Center, style: st }) { mut v =>
+            v.image("image", ui.Size { w: one.w.to_f32() * scale, h: one.h.to_f32() * scale }, id)
+            say(mut v, "size", "${one.w} × ${one.h}", 11.5, ui.FACE_REGULAR, p.muted)
+        }
+        return
+    }
+    hint_line(mut v, p, "Reading…")
+}

@@ -1,0 +1,279 @@
+/// The feedback entry that is open: the form over what it says on the server, what is saved of it, and the pictures that go
+/// with a new one. It knows no window: what it wants done outside itself is a `WindowAsk`.
+namespace corvi_desktop
+
+/// What you can edit of an entry. `EntryPart.slot` is its place in the form.
+@derive(Copy, Eq, Show)
+pub enum EntryPart { Description, Kind, Tags, Details, Pickup, Machine, Change, Harness, Agent, Session, Repositories }
+
+const ENTRY_PARTS: [(EntryPart, str); 11] = [
+    (.Description, "Description"), (.Kind, "Kind"), (.Tags, "Tags"), (.Details, "Details"), (.Pickup, "Automated pickup"), (.Machine, "Machine"), (.Change, "Change")
+    (.Harness, "Harness"), (.Agent, "Agent"), (.Session, "Session"), (.Repositories, "Repositories")
+]
+
+fn EntryPart.slot(part: EntryPart) -> u64 {
+    match part {
+        .Description => 0, .Kind => 1, .Tags => 2, .Details => 3, .Pickup => 4, .Machine => 5, .Change => 6, .Harness => 7, .Agent => 8, .Session => 9, .Repositories => 10
+    }
+}
+
+@derive(Eq, Show)
+pub enum TriageDeed {
+    Write { part: EntryPart, text: str }
+    /// Mark the entry for automated pickup, or not.
+    Mark(bool)
+    Save
+    /// Give up what you edited where it changed elsewhere too.
+    TakeTheirs
+    /// Only the entries with this tag; empty for all.
+    Tag(str)
+    AskMerge
+    PickMerge(str)
+    Merge
+    DropComment(str)
+    /// Add the picture that is on the clipboard, to the entry or to the new one.
+    PastePicture
+    /// By its name, or by its place in a new entry.
+    DropPicture(str)
+    ShowPicture(str)
+    /// Put the entry's repositories in a project, so that its orchestrator picks the entry up.
+    AskCover
+    Cover
+    CoverWithNew
+}
+
+/// A picture that goes with an entry that is still being written.
+pub struct Enclosed { name: str, data: Vec<u8> }
+
+/// The entry that is open, and what is on its way.
+pub struct Triage {
+    /// The entry the form is of.
+    of: str = ""
+    /// What the form says, and what the entry said when it was taken over.
+    form: Vec<str> = []
+    base: Vec<str> = []
+    sent: Vec<(EntryPart, str)> = []
+    /// The workflow stays known while the mark is off.
+    workflow: str = ""
+    workflows: Vec<corvi_core.WorkflowChoice> = []
+    problem: str = ""
+    is_busy: bool = false
+    tag: str = ""
+    merging: Vec<str> = []
+    /// What goes with the new entry; and that entry, once it is there and its pictures are not.
+    enclosed: Vec<Enclosed> = []
+    made: str = ""
+    /// The clipboard was asked for a picture.
+    wants_picture: bool = false
+    /// What it holds was looked at, and a picture comes a moment later.
+    is_awaiting: bool = false
+    /// Text that is pasted unless a picture's file was copied, and the pad it goes to.
+    unsure: str = ""
+    unsure_on: str = ""
+    /// The picture that is shown large, by the path it is at.
+    shown: str = ""
+    /// The highest number a picture of a new entry got.
+    last: u64 = 0
+}
+
+/// The papers its longer texts are on.
+pub const ENTRY_DETAILS: str = "entry details"
+pub const ENTRY_COMMENT: str = "entry comment"
+pub const NEW_DETAILS: str = "feedback details"
+
+fn EntryState.name(s: EntryState) -> str { match s { .Open => "open", .Done => "done", .Dismissed => "dismissed" } }
+
+// --- Where an entry is on the server
+
+/// With what is asked of it.
+fn entry_path(id: str, workspace: str, under: str, more: str) -> str {
+    let asked: Vec<str> = []
+    if !workspace.is_empty() { asked.push("workspace=${corvi_core.escaped(workspace)}") }
+    if !more.is_empty() { asked.push(more.clone()) }
+    "/feedback/${corvi_core.escaped(id)}$under${if asked.is_empty() { "" } else { "?" }}${std.text.join(asked, "&")}"
+}
+
+fn picture_path(e: corvi_core.FeedbackEntry, name: str) -> str { entry_path(e.id, e.metadata.workspace, "/images/${corvi_core.escaped(name)}", "") }
+
+fn Triage.ask(mut t: Triage, one: corvi_core.FeedbackEntry, method: str, under: str, move body: str, move then: Then, mut out: Vec<WindowAsk>) {
+    t.is_busy = true
+    t.problem = ""
+    out.push(sent(method, entry_path(one.id, one.metadata.workspace, under, ""), move body, move then))
+}
+
+// --- The form over it
+
+fn value_of(e: corvi_core.FeedbackEntry, part: EntryPart) -> str {
+    match part {
+        .Description => e.description.clone()
+        .Kind => e.kind.clone()
+        .Tags => std.text.join(e.tags, ", ")
+        .Details => e.details.clone()
+        .Pickup => if e.pickup is .Some(it) { "+${it.workflow}" } else { "" }
+        .Machine => e.metadata.machine.clone()
+        .Change => corvi_core.plain(e.metadata.change)
+        .Harness => e.metadata.harness.clone()
+        .Agent => e.metadata.agent.clone()
+        .Session => e.metadata.session.clone()
+        .Repositories => std.json.encode(e.metadata.repositories)
+    }
+}
+
+/// A part as it would be stored: what differs only in spaces is the same.
+priv fn stored(part: EntryPart, text: str) -> str { if part is .Tags { std.text.join(corvi_core.tags_in(text), ", ") } else { text.trim() } }
+
+/// Start the form with what the entry says.
+fn Triage.begin(mut t: Triage, one: corvi_core.FeedbackEntry) {
+    t.of = one.id.clone()
+    t.form = []
+    t.base = []
+    t.sent = []
+    t.workflow = if one.pickup is .Some(it) { it.workflow.clone() } else { "" }
+    for (part, _) in ENTRY_PARTS {
+        t.form.push(value_of(one, part))
+        t.base.push(value_of(one, part))
+    }
+}
+
+/// Bring the form up to what the entry says now, but for what was edited in it. `typed` is every part as it is on screen; the
+/// answer is which parts say something else than the form knows.
+fn Triage.catch_up(mut t: Triage, one: corvi_core.FeedbackEntry, typed: [str]) -> Vec<EntryPart> {
+    let out: Vec<EntryPart> = []
+    for (part, _) in ENTRY_PARTS {
+        let at = part.slot()
+        let now = value_of(one, part)
+        if now == t.base[at] { continue }
+        let own = stored(part, typed[at])
+        let is_now = own == stored(part, now)
+        if !is_now && own != stored(part, t.base[at]) { continue }
+        if !is_now { out.push(part) }
+        t.base[at] = now
+    }
+    out
+}
+
+/// The parts a save writes: those that say something else than the entry does now.
+fn Triage.unsaved(t: Triage, one: corvi_core.FeedbackEntry, typed: [str]) -> Vec<EntryPart> {
+    let out: Vec<EntryPart> = []
+    if t.of != one.id { return out }
+    for (part, _) in ENTRY_PARTS {
+        // The mark is settled once the entry is a change.
+        if part is .Pickup && !one.converted_to.is_empty() { continue }
+        if stored(part, typed[part.slot()]) != stored(part, value_of(one, part)) { out.push(part) }
+    }
+    out
+}
+
+/// Those of them that changed elsewhere since you began.
+fn Triage.conflicts(t: Triage, one: corvi_core.FeedbackEntry, typed: [str]) -> Vec<EntryPart> {
+    let out: Vec<EntryPart> = []
+    for part in t.unsaved(one, typed) { if t.base[part.slot()] != value_of(one, part) { out.push(part) } }
+    out
+}
+
+fn Triage.write(mut t: Triage, part: EntryPart, move text: str) {
+    if part.slot() >= t.form.len() { return }
+    if part is .Pickup {
+        t.workflow = text.clone()
+        t.form[part.slot()] = "+$text"
+    } else { t.form[part.slot()] = move text }
+}
+
+/// Mark it for automated pickup, or not. It proposes the workflow of the last time, while that is still there.
+fn Triage.mark(mut t: Triage, on: bool, last: str) {
+    if t.form.is_empty() { return }
+    if on && t.workflow.is_empty() { for it in t.workflows { if it.key == last { t.workflow = last.clone() } } }
+    t.form[EntryPart.Pickup.slot()] = if on { "+${t.workflow}" } else { "" }
+}
+
+priv fn or_out(text: str) -> Option<Option<str>> { if text.is_empty() { .Some(.None) } else { .Some(.Some(text.clone())) } }
+
+/// Why it cannot be saved as it is; empty when it can.
+priv fn save_problem(typed: [str], has_repository: bool) -> str {
+    let pickup = typed[EntryPart.Pickup.slot()].clone()
+    if typed[EntryPart.Description.slot()].trim().is_empty() { "An entry needs a description." }
+    else if pickup == "+" { "Automated pickup needs a workflow: pick the one the change should follow." }
+    else if !pickup.is_empty() && !has_repository { "Automated pickup needs a repository: the change's agent works in its checkout." }
+    else { "" }
+}
+
+/// Send what was edited.
+fn Triage.save(mut t: Triage, one: corvi_core.FeedbackEntry, typed: [str], repositories: Vec<corvi_core.CheckoutSpec>, mut out: Vec<WindowAsk>) {
+    let unsaved = t.unsaved(one, typed)
+    if unsaved.is_empty() || t.is_busy { return }
+    t.problem = save_problem(typed, !repositories.is_empty())
+    if !t.problem.is_empty() { return }
+    let edit = corvi_core.EntryPatch {}
+    let origin = corvi_core.OriginPatch {}
+    let parts: Vec<(EntryPart, str)> = []
+    for part in unsaved {
+        let raw = typed[part.slot()].clone()
+        let text: str = stored(part, raw)
+        match part {
+            .Description => edit.description = text.clone()
+            .Kind => edit.kind = text.clone()
+            .Tags => edit.tags = .Some(corvi_core.tags_in(text))
+            .Details => edit.details = or_out(text)
+            .Pickup => edit.pickup = if text.is_empty() { .Some(.None) } else { .Some(.Some(corvi_core.Pickup { workflow: text[1..text.len()].clone() })) }
+            .Machine => origin.machine = or_out(text)
+            .Change => origin.change = or_out(text)
+            .Harness => origin.harness = or_out(text)
+            .Agent => origin.agent = or_out(text)
+            .Session => origin.session = or_out(text)
+            .Repositories => origin.repositories = .Some(repositories.clone())
+        }
+        parts.push((part, raw))
+    }
+    if origin != (corvi_core.OriginPatch {}) { edit.metadata = .Some(origin) }
+    t.sent = move parts
+    t.ask(one, "PATCH", "", std.json.encode(edit), .EntrySaved, mut out)
+}
+
+/// It is saved. What you typed meanwhile starts from what was stored; the answer is which parts take that over.
+fn Triage.saved(mut t: Triage, one: corvi_core.FeedbackEntry, typed: [str]) -> Vec<EntryPart> {
+    let out: Vec<EntryPart> = []
+    if t.of != one.id { return out }
+    for (part, raw) in std.mem.take(mut t.sent) {
+        t.base[part.slot()] = value_of(one, part)
+        if typed[part.slot()] == raw { out.push(part) }
+    }
+    out
+}
+
+fn Triage.pick_merge(mut t: Triage, id: str) { if t.merging.contains(id) { t.merging.retain({ one => one != id }) } else { t.merging.push(id.clone()) } }
+
+// --- The pictures of a new entry
+
+/// What such a picture is called among those that are shown.
+priv const ENCLOSED: str = "feedback "
+
+fn enclosed_name(name: str) -> str { "$ENCLOSED$name" }
+
+/// Whether a picture belongs to feedback: those are shown several at once, and smaller.
+fn Picture.is_of_feedback(p: Picture) -> bool { p.name.starts_with("/feedback/") || p.name.starts_with(ENCLOSED) }
+
+/// Have a picture go with it, and say what it is called there: two of the same second are two pictures.
+fn Triage.enclose(mut t: Triage, name: str, data: Vec<u8>) -> str {
+    t.last += 1
+    let own = if t.enclosed.any({ one => one.name == name }) { "${t.last}-$name" } else { name.clone() }
+    t.enclosed.push(Enclosed { name: own.clone(), data: data.clone() })
+    own
+}
+
+/// Send the next picture, one after another. False when there is none left.
+fn Triage.send_enclosed(mut t: Triage, mut out: Vec<WindowAsk>) -> bool {
+    if t.enclosed.is_empty() { return false }
+    t.is_busy = true
+    t.problem = ""
+    let one = t.enclosed[0].clone()
+    let request = corvi_core.Request { method: "POST", path: "${t.made}&name=${corvi_core.escaped(one.name)}", data: one.data.clone() }
+    out.push(.Send(Wish { request, then: .EntryMade { is_picture: true } }))
+    true
+}
+
+/// The files among these that are pictures.
+fn picture_files(paths: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for path in paths { for end in [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif", ".svg"] { if path.lower().ends_with(end) { out.push(path.clone()) } } }
+    out
+}

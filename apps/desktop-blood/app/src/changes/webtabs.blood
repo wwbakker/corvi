@@ -1,0 +1,127 @@
+/// The web pages a change keeps in the row of its terminals. Blood draws no web pages, so a tab here holds the place and
+/// the name of one, and a click opens it in your browser.
+namespace corvi_desktop
+
+@derive(Eq, Show)
+pub enum WebDeed {
+    Open(str)
+    AskName(str)
+    Rename
+    Close(str)
+}
+
+/// Whether what is open can keep another web page: one that is finished keeps those it had.
+fn Model.keeps_web(m: Model) -> bool { if m.open_change() is .Some(at) { !m.changes[at].phase.is_over() } else { false } }
+
+fn Model.web_tabs_of(m: Model, owner: Owner) -> Vec<corvi_core.BrowserTab> {
+    let .Change(at) = owner else { return [] }
+    if at >= m.changes.len() { return [] }
+    let .Some(tabs) = m.shelf.web_tabs.get_view(m.changes[at].id) else { return [] }
+    tabs.to_owned()
+}
+
+fn Model.row_of(m: Model, own: [u64], pages: [corvi_core.BrowserTab]) -> Vec<corvi_core.RowTab> {
+    let windows: Vec<str> = []
+    for at in own { windows.push(m.terminals[at].window.clone()) }
+    corvi_core.tab_row(windows.view_of(), pages)
+}
+
+priv fn Model.web_path(m: Model, at: u64, under: str) -> str { "${change_path(m.changes[at].id)}/browser$under" }
+
+fn Model.web_deed(mut m: Model, deed: WebDeed) {
+    let .Some(at) = m.open_change() else { return }
+    match deed {
+        .Open(id) => {
+            for one in m.web_tabs_of(.Change(at)) { if one.id == id { m.opens.push(one.url.clone()) } }
+        }
+        .AskName(id) => {
+            let name = ""
+            for one in m.web_tabs_of(.Change(at)) { if one.id == id { name = one.label() } }
+            m.settle()
+            m.web_named = id.clone()
+            m.write(.TerminalName, name)
+            m.dialog = .Some(.RenameWebTab)
+        }
+        .Rename => {
+            let body = std.json.encode(corvi_core.BrowserRename { title: m.text(.TerminalName).trim() })
+            m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: m.web_path(at, "/${corvi_core.escaped(m.web_named)}"), body }, then: .Told })
+            m.settle()
+        }
+        .Close(id) => {
+            m.wishes.push(Wish { request: corvi_core.Request { method: "DELETE", path: m.web_path(at, "/${corvi_core.escaped(id)}"), body: "" }, then: .WebTabs { change: m.changes[at].id.clone() } })
+        }
+    }
+}
+
+/// Keep this page with the change that is open. The server completes the address, or says what is wrong with it.
+fn Model.open_web(mut m: Model, url: str) {
+    if url.is_empty() || !m.keeps_web() { return }
+    let .Some(at) = m.open_change() else { return }
+    m.notice = ""
+    m.opening.problem = ""
+    m.wishes.push(Wish {
+        request: corvi_core.Request { method: "POST", path: m.web_path(at, ""), body: std.json.encode(corvi_core.BrowserOpen { url: url.clone() }) }
+        then: .WebOpened { change: m.changes[at].id.clone() }
+    })
+}
+
+/// The tabs of a change as its server has them: the windows they follow are known here by their server too.
+fn Model.keep_web_tabs(mut m: Model, change: str, tabs: [corvi_core.BrowserTab]) {
+    let own = tabs.to_vec()
+    for one in mut own { if one.after is .Some(.Some(window)) { one.after = .Some(.Some(m.known_as(window))) } }
+    m.shelf.web_tabs.insert(change.clone(), own)
+}
+
+/// It is in the row, and shows in the browser at once.
+fn Model.web_opened(mut m: Model, change: str, status: u64, body: str) {
+    if status < 200 || status >= 300 {
+        let why = corvi_core.refusal_of(status, body)
+        if m.dialog == .Some(.NewTerminal) { m.opening.problem = why } else { m.notice = why }
+        return
+    }
+    let .Some(it) = corvi_core.opened_tab_in(body) else { return }
+    m.keep_web_tabs(change, it.tabs)
+    m.opens.push(it.tab.url.clone())
+    if m.dialog == .Some(.NewTerminal) { m.settle() }
+}
+
+/// Put a tab in the place of another in the same row: a terminal, a web page, or one past the other.
+fn Model.move_tab(mut m: Model, from: u64, to: u64) {
+    m.tab_carried = .None
+    let .Some(owner) = m.open_owner() else { return }
+    let windows: Vec<str> = []
+    for at in m.terminals_of(owner) { windows.push(m.terminals[at].window.clone()) }
+    let it = corvi_core.move_in_row(windows.view_of(), m.web_tabs_of(owner).view_of(), from, to)
+    if it.window is .Some((a, b)) { m.act(owner, corvi_core.WindowAction { action: "move", from: .Some(a), to: .Some(b) }) }
+    let .Change(at) = owner else { return }
+    if it.places is .Some(places) {
+        m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: m.web_path(at, "/place"), body: std.json.encode(places) }, then: .WebTabs { change: m.changes[at].id.clone() } })
+    }
+}
+
+fn web_tab(m: Model, p: Palette, it: corvi_core.BrowserTab, can_change: bool, place: u64, widths: [f32], mut v: ui.View<Msg>) {
+    let st = v.style(m.tab_style(p, place, false))
+    let ink = if m.is_carried(place) { shade(p.nav_muted, 0.4) } else { p.nav_muted }
+    v.row("tab", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, style: st }) { mut v =>
+        v.on_click(.Web(.Open(it.id.clone())))
+        v.on_drag { e => tab_dragged(e, widths, place, can_change, m.is_carried(place), .Web(.Open(it.id.clone()))) }
+        v.describe(0, "${it.label()}, in your browser")
+        glyph(mut v, "icon", .Globe, 13.0, ink)
+        clipped(mut v, "name", it.label(), 12.5, ui.FACE_REGULAR, ink)
+        if !can_change { return }
+        let close = v.style(ui.Style { hover_bg: .Some(p.hover), radius: 4.0 })
+        v.row("close", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: close }) { mut v =>
+            v.on_click(.Web(.Close(it.id.clone())))
+            v.describe(0, "Close the web page")
+            glyph(mut v, "cross", .Close, 9.0, p.nav_faint)
+        }
+    }
+    let count = widths.len()
+    v.on_input { move e => if can_change && m.has_menus() { hung_tab(e, "web ${it.id}", place, count, .Web(.AskName(it.id.clone())), .Web(.Close(it.id.clone()))) } else { .Pass } }
+}
+
+fn rename_web_tab(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "Rename web page")
+    labelled(mut v, p, "name", "Name", "Empty gives it back the page's own title.") { mut v => entry(m, mut v, p, .TerminalName, "entry", "Name", "", .Fixed(34.0)) }
+    actions(m, mut v, p, "Rename", .Primary, .Web(.Rename))
+}

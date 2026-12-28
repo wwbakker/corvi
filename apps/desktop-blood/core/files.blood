@@ -1,0 +1,302 @@
+/// Files on the server: in a change's folder, a checkout, a project, a workspace's configuration or what Corvi ships;
+/// and what git says of a checkout. `packages/contracts` defines these; keys not named here are skipped.
+namespace corvi_core
+
+/// Which folder a request is about. `tag` is "change", "checkout", "project", "workspace" or "builtin".
+@derive(std.Json, Eq, Show)
+pub struct FileRoot {
+    @std.Json(rename: "_tag") tag: str
+    @std.Json(omit_empty) change: str = ""
+    @std.Json(omit_empty) repo: str = ""
+    @std.Json(omit_empty) workspace: str = ""
+    @std.Json(omit_empty) project: str = ""
+}
+
+/// The root as a request names it, before what else it asks.
+pub fn FileRoot.query(r: FileRoot) -> str {
+    let out = "root=${r.tag}"
+    for (key, value) in [("change", r.change.clone()), ("repo", r.repo.clone()), ("workspace", r.workspace.clone()), ("project", r.project.clone())] {
+        if !value.is_empty() { out.push("&$key=${escaped(value)}") }
+    }
+    out
+}
+
+/// What writing in a root says about the workspace it runs as.
+pub fn FileRoot.within(r: FileRoot) -> str { if r.workspace.is_empty() { "" } else { "?workspace=${escaped(r.workspace)}" } }
+
+@derive(std.Json, Eq, Show)
+pub struct TreeEntry { name: str, path: str, kind: str }
+
+@derive(std.Json, Eq, Show)
+pub struct TreeListing { entries: Vec<TreeEntry> }
+
+@derive(std.Json, Eq, Show)
+pub struct FileList { files: Vec<str>, truncated: bool }
+
+/// A file as it is shown: `tag` is "Text", "Image", "Binary" or "TooLarge".
+@derive(std.Json, Eq, Show)
+pub struct FileContent {
+    @std.Json(rename: "_tag") tag: str
+    @std.Json(omit_empty) text: str = ""
+    @std.Json(omit_empty) revision: str = ""
+    @std.Json(omit_empty) mime: str = ""
+    @std.Json(omit_empty) base64: str = ""
+    bytes: u64
+    limit: Option<u64> = Option.None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct FileSave {
+    root: FileRoot
+    file: str
+    text: str
+    @std.Json(rename: "baseRevision", omit_empty) base: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct FileCreate { root: FileRoot, file: str, kind: str, @std.Json(omit_empty) content: str = "" }
+
+/// A move or a copy; `git` moves as `git mv` does.
+@derive(std.Json, Eq, Show)
+pub struct FileMove {
+    root: FileRoot
+    from: str
+    to: str
+    @std.Json(rename: "toRoot", omit_empty) to_root: Option<FileRoot> = Option.None
+    @std.Json(omit_empty) git: Option<bool> = Option.None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct FilePlaced { file: str, ignored: Option<bool> = Option.None }
+
+@derive(std.Json, Eq, Show)
+pub struct LostPath { path: str, reason: str }
+
+/// What deleting something would lose, and the name of that state.
+@derive(std.Json, Eq, Show)
+pub struct Deletion {
+    file: str
+    kind: str
+    files: u64
+    lost: Vec<LostPath>
+    @std.Json(rename: "lostCount") lost_count: u64
+    revision: str
+}
+
+/// A file that is not as it was committed; `index` and `worktree` are git's letters.
+@derive(std.Json, Eq, Show)
+pub struct FileChange {
+    path: str
+    index: str
+    worktree: str
+    staged: bool
+    unstaged: bool
+    untracked: bool
+    @std.Json(omit_empty) from: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct LocalStatus {
+    repo: str
+    name: str
+    files: Vec<FileChange>
+    unpushed: u64
+    tracked: bool
+    @std.Json(omit_empty) error: str = ""
+}
+
+/// It is another string when what is shown of the repository has to be read again.
+pub fn LocalStatus.fingerprint(s: LocalStatus) -> str {
+    let out = ""
+    for f in s.files { out.push("${f.path}${f.index}${f.worktree}|") }
+    out
+}
+
+@derive(std.Json, Eq, Show)
+pub struct CommitRequest { message: str, files: Map<str, Vec<str>> }
+
+/// What came of committing or pushing one repository.
+@derive(std.Json, Eq, Show)
+pub struct CommitResult { repo: str, name: str, ok: bool, @std.Json(omit_empty) hash: str = "", @std.Json(omit_empty) error: str = "" }
+
+@derive(std.Json, Eq, Show)
+pub struct PushRequest { repos: Vec<str> }
+
+@derive(std.Json, Eq, Show)
+pub struct ShelvedFile { path: str, change: str, bytes: u64 }
+
+/// Work that was put aside.
+@derive(std.Json, Eq, Show)
+pub struct Shelved {
+    id: str
+    repository: str
+    name: str
+    reason: str
+    files: Vec<ShelvedFile>
+    @std.Json(rename: "patchBytes") patch_bytes: u64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ShelveRequest { repository: str, @std.Json(omit_empty) name: str = "", @std.Json(rename: "allowLarge", omit_empty) allow_large: Option<bool> = Option.None }
+
+/// `tag` is "Shelved", "Clean", "TooLarge", "Changed" or "Conflicted".
+@derive(std.Json, Eq, Show)
+pub struct ShelveResult {
+    @std.Json(rename: "_tag") tag: str
+    shelf: Option<Shelved> = Option.None
+    @std.Json(rename: "patchBytes") patch_bytes: Option<u64> = Option.None
+    @std.Json(omit_empty) largest: Vec<ShelvedFile> = []
+    @std.Json(omit_empty) files: Vec<str> = []
+    @std.Json(omit_empty) reason: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ShelfRequest { shelf: str }
+
+/// `tag` is "Applied", "Conflicts", "NotClean" or "Rejected".
+@derive(std.Json, Eq, Show)
+pub struct ApplyResult {
+    @std.Json(rename: "_tag") tag: str
+    @std.Json(omit_empty) files: Vec<str> = []
+    @std.Json(omit_empty) reason: str = ""
+}
+
+/// What putting work back did, in a sentence.
+pub fn ApplyResult.told(r: ApplyResult, shelf: Shelved) -> str {
+    let files = std.text.join(r.files, ", ")
+    match r.tag {
+        "Applied" => "${shelf.repository}: “${shelf.name}” is back."
+        "Conflicts" => "${shelf.repository}: “${shelf.name}” conflicts in $files. Resolve them; the shelf is kept."
+        "NotClean" => "${shelf.repository} has uncommitted work: commit or shelve it before applying “${shelf.name}”."
+        _ => "${shelf.repository}: “${shelf.name}” did not apply: ${r.reason}"
+    }
+}
+
+/// The word for git's letter.
+pub fn status_word(letter: str) -> str {
+    match letter {
+        "M" => "modified", "A" => "added", "D" => "deleted", "R" => "renamed", "C" => "copied", "U" => "conflicted", "T" => "type changed", "?" => "untracked"
+        _ => "changed"
+    }
+}
+
+/// A size as people read it.
+pub fn size_of(bytes: u64) -> str {
+    if bytes < 1024 { return "$bytes B" }
+    let tenths = bytes * 10 / 1024
+    let unit = "KB"
+    if tenths >= 10240 {
+        tenths = tenths / 1024
+        unit = "MB"
+    }
+    if tenths % 10 == 0 || tenths >= 1000 { "${tenths / 10} $unit" } else { "${tenths / 10}.${tenths % 10} $unit" }
+}
+
+// --- Go to file
+
+priv fn starts_word(path: str, at: u64) -> bool {
+    if at == 0 { return true }
+    let before = path.byte(at - 1)
+    if before == '/' || before == '-' || before == '_' || before == ' ' { return true }
+    let here = path.byte(at)
+    let was_upper = before >= 'A' && before <= 'Z'
+    !was_upper && here >= 'A' && here <= 'Z'
+}
+
+priv fn next_of(text: str, letter: u8, from: u64) -> Option<u64> {
+    for i in from..text.len() { if text.byte(i) == letter { return .Some(i) } }
+    .None
+}
+
+/// Whether the letters of `needle` from `n` are in `text` from `from`, in their order.
+priv fn has_rest(text: str, needle: str, n: u64, from: u64) -> bool {
+    let at = from
+    for i in n..needle.len() {
+        let Some(found) = next_of(text, needle.byte(i), at) else { return false }
+        at = found + 1
+    }
+    true
+}
+
+/// How well what was typed picks a path: its letters in their order, best in the file's own name, next to each other and
+/// at the start of words. None when it does not. Points are thousands, less one for each letter of the path.
+pub fn match_path(query: str, path: str) -> Option<i64> {
+    let needle = query.replace(" ", "").lower()
+    let short = 0 - path.len().to_i64()
+    if needle.is_empty() { return .Some(short) }
+    let lower = path.lower()
+    if lower.len() != path.len() { return .None }
+    let name: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { name = i + 1 } }
+    let at = if !needle.contains("/") && has_rest(lower, needle, 0, name) { name } else { 0 }
+    if !has_rest(lower, needle, 0, at) { return .None }
+    let score: i64 = 0
+    let last: Option<u64> = .None
+    for i in 0..needle.len() {
+        let letter = needle.byte(i)
+        let Some(chosen) = next_of(lower, letter, at) else { return .None }
+        let follows = last is .Some(before) && before + 1 == chosen
+        if !starts_word(path, chosen) && !follows {
+            // The start of a word further on reads better than a letter in the middle, when the rest still fits.
+            for j in chosen + 1..lower.len() {
+                if lower.byte(j) == letter && starts_word(path, j) {
+                    if has_rest(lower, needle, i + 1, j + 1) { chosen = j }
+                    break
+                }
+            }
+        }
+        score += 1
+        if chosen >= name { score += 2 }
+        if starts_word(path, chosen) { score += 6 }
+        if last is .Some(before) && before + 1 == chosen { score += 4 }
+        last = .Some(chosen)
+        at = chosen + 1
+    }
+    let own = lower[name..lower.len()]
+    let point = own.find(".") ?? own.len()
+    let bare = own[0..point]
+    if own == needle || bare == needle { score += 20 } else if own.starts_with(needle) { score += 8 }
+    .Some(score * 1000 + short)
+}
+
+/// The best of these for what was typed, the best one first.
+pub fn rank_paths(query: str, paths: [str], limit: u64) -> Vec<str> {
+    let scores: Vec<i64> = []
+    let out: Vec<str> = []
+    for path in paths {
+        let Some(score) = match_path(query, path) else { continue }
+        let at = scores.len()
+        while at > 0 && (scores[at - 1] < score || (scores[at - 1] == score && path < out[at - 1])) { at -= 1 }
+        if at >= limit { continue }
+        scores.insert(at, score) ?? continue
+        out.insert(at, path.clone()) ?? continue
+        if out.len() > limit {
+            out.truncate(limit)
+            scores.truncate(limit)
+        }
+    }
+    out
+}
+
+/// Whether a checkout still has the `actions` folder from before scripts and prompts were separate.
+@derive(std.Json, Eq, Show)
+pub struct ActionsFolder { present: bool }
+
+@derive(std.Json, Eq, Show)
+pub struct ActionsSplitBody { root: FileRoot }
+
+@derive(std.Json, Eq, Show)
+pub struct ActionMoved { from: str, to: str }
+@derive(std.Json, Eq, Show)
+pub struct ActionLeft { path: str, why: str }
+@derive(std.Json, Eq, Show)
+pub struct ActionsSplit { moved: Vec<ActionMoved>, left: Vec<ActionLeft> }
+
+pub fn ActionsSplit.told(s: ActionsSplit) -> str {
+    let n = s.moved.len()
+    let out = if n == 0 { "Nothing was moved." } else if n == 1 { "Moved 1 file into scripts/ and prompts/." } else { "Moved $n files into scripts/ and prompts/." }
+    if s.left.len() == 0 { return out }
+    let left: Vec<str> = []
+    for one in s.left { left.push("${one.path} (${one.why})") }
+    "$out Left where they are: ${std.text.join(left, ", ")}."
+}

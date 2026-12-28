@@ -1,0 +1,336 @@
+/// The Questions page: every active change with what its agent asked, one of them open at a time. Beside the questions
+/// is what they came out of: the terminal of the agent that asked, or the change's plan. A change whose agent cannot
+/// ask here is listed too and says why.
+namespace corvi_desktop
+
+/// The page as you left it.
+struct AskedPage {
+    /// The change whose card is open: none before the list was read, empty when all are closed.
+    card: Option<str> = Option.None
+    is_plan: bool = false
+    is_sending: bool = false
+    is_read: bool = false
+    problem: str = ""
+}
+
+@derive(Eq, Show)
+pub enum AskedDeed {
+    /// Open the card of a change, or close it.
+    Card(str)
+    /// The plan is beside the questions, or the terminal.
+    Plan(bool)
+}
+
+fn Model.asked_deed(mut m: Model, deed: AskedDeed) {
+    m.asked.problem = ""
+    match deed {
+        .Card(id) => m.asked.card = .Some(if m.asked.card == .Some(id.clone()) { "" } else { id.clone() })
+        .Plan(on) => m.asked.is_plan = on
+    }
+}
+
+/// The changes on the page: those that wait for you first, then those with questions, then the rest.
+fn Model.asking_changes(m: Model) -> Vec<corvi_core.AskingChange> {
+    let all = m.shelf.questions.changes.clone()
+    let out: Vec<corvi_core.AskingChange> = []
+    for rank in 0..3 {
+        for one in all {
+            let .Some(at) = m.place_of(one.id) else { continue }
+            if !m.shows_workspace(m.changes[at].workspace) { continue }
+            let (open, asked) = m.asked_of_change(one.id)
+            let own: u64 = if open > 0 { 0 } else if asked > 0 { 1 } else { 2 }
+            if own == rank { out.push(one.clone()) }
+        }
+    }
+    out
+}
+
+/// How many questions of a change are open, and how many it has.
+fn Model.asked_of_change(m: Model, id: str) -> (u64, u64) {
+    let (open, all) = (0u64, 0u64)
+    for q in m.questions {
+        if m.changes[q.change].id != id { continue }
+        all += 1
+        if !q.sent && !q.withdrawn { open += 1 }
+    }
+    (open, all)
+}
+
+/// Decide which card is open, once: the only change that waits for you, when there is one. Answering it leaves it
+/// open. A card whose change is gone gives way.
+fn Model.settle_card(mut m: Model) {
+    let listed = m.asking_changes()
+    if listed.is_empty() { return }
+    if m.asked.card is .Some(id) && (id.is_empty() || listed.any({ one => one.id == id })) { return }
+    let only = ""
+    let waiting: u64 = 0
+    for one in listed {
+        if m.asked_of_change(one.id).0 > 0 {
+            waiting += 1
+            only = one.id.clone()
+        }
+    }
+    m.asked.card = .Some(if waiting == 1 { only } else { "" })
+}
+
+/// The change whose card is open on the page, when that is on screen.
+fn Model.card_change(m: Model) -> Option<u64> {
+    if !(m.screen is .Questions) { return .None }
+    let .Some(id) = m.asked.card.clone() else { return .None }
+    let .Some(at) = m.place_of(id) else { return .None }
+    if m.shows_workspace(m.changes[at].workspace) { .Some(at) } else { .None }
+}
+
+/// The terminal beside the questions: of the agent that asked the newest open one, else the newest one; otherwise the
+/// one the change has in front.
+fn Model.asker_terminal(m: Model) -> Option<u64> {
+    let .Some(change) = m.card_change() else { return .None }
+    if m.asked.is_plan { return .None }
+    let own = m.terminals_of(.Change(change))
+    let (newest, found): (u64, Option<u64>) = (0, .None)
+    for is_open in [true, false] {
+        for q in m.questions {
+            if q.change != change || (is_open && (q.sent || q.withdrawn)) || q.id < newest { continue }
+            for t in own {
+                if !q.asker.is_empty() && (m.terminals[t].pane == q.asker || m.terminals[t].panes.contains(q.asker)) {
+                    newest = q.id
+                    found = .Some(t)
+                }
+            }
+        }
+        if found is .Some(_) { return found }
+    }
+    for t in own { if m.terminals[t].active { return .Some(t) } }
+    if own.is_empty() { .None } else { .Some(own[0]) }
+}
+
+/// Where the terminal or the plan of the open card is.
+fn Model.card_box(m: Model) -> ui.Id {
+    let id = ui.key("window")
+    for part in ["body", "page", "behind", "sheet", "scroll", "content", "card ${m.asked.card ?? ""}", "body", "beside", "box"] { id = id.child(part) }
+    id
+}
+
+/// Send the answers of the open card together. An untouched open question confirms what its agent recommended; an
+/// answered one is sent when its answer moved. An empty answer of your own holds all of them back.
+fn Model.send_answers(mut m: Model) {
+    let .Some(change) = m.card_change() else { return }
+    if m.is_incomplete(change) || m.asked.is_sending { return }
+    let answers: Vec<corvi_core.AnswerInput> = []
+    for q in m.questions {
+        if q.change != change || !q.is_to_send() { continue }
+        if q.chosen < q.options.len() {
+            answers.push(corvi_core.AnswerInput { id: q.id, kind: "option", label: q.options[q.chosen].label.clone() })
+        } else { answers.push(corvi_core.AnswerInput { id: q.id, kind: "text", text: q.own.trim() }) }
+    }
+    if answers.len() == 0 { return }
+    let id = m.changes[change].id.clone()
+    m.asked.is_sending = true
+    m.asked.problem = ""
+    m.wishes.push(Wish {
+        request: corvi_core.Request { method: "POST", path: "${change_path(id)}/questions/answers", body: std.json.encode(corvi_core.AnswersRequest { answers: move answers }) }
+        then: .Answers { change: id }
+    })
+}
+
+/// The answers were taken: what the server has now is what is picked.
+fn Model.answers_sent(mut m: Model, change: str, status: u64, body: str) {
+    m.asked.is_sending = false
+    if status < 200 || status >= 300 {
+        m.asked.problem = corvi_core.refusal_of(status, body)
+        return
+    }
+    m.outdate(.Questions)
+    m.folds.retain({ one => !one.starts_with("question $change ") })
+    let Ok(now) = try std.json.decode<corvi_core.AnsweredChange>(body) else { return }
+    for one in mut m.shelf.questions.changes { if one.id == change { one.questions = now.questions.clone() } }
+    m.questions.retain({ q => q.change_id != change })
+    m.unshelve()
+}
+
+fn Model.is_incomplete(m: Model, change: u64) -> bool {
+    for q in m.questions { if q.change == change && !q.withdrawn && q.chosen == q.options.len() && q.own.trim().is_empty() { return true } }
+    false
+}
+
+fn Question.given(q: Question) -> Given { Given { chosen: q.chosen, own: if q.chosen == q.options.len() { q.own.trim() } else { "" } } }
+
+/// Whether sending says something about this question.
+fn Question.is_to_send(q: Question) -> bool {
+    if q.withdrawn || (q.chosen == q.options.len() && q.own.trim().is_empty()) { return false }
+    !q.sent || q.given() != q.answered
+}
+
+/// Whether it is one line until you open it: nothing in it waits to be sent.
+priv fn Question.folds(q: Question) -> bool { q.withdrawn || (q.sent && q.given() == q.answered) }
+
+priv fn fold_of(m: Model, at: u64) -> str { "question ${m.changes[m.questions[at].change].id} ${m.questions[at].id}" }
+
+/// Why a change gets no questions; empty when it can.
+priv fn why_none(mode: str) -> str {
+    match mode {
+        "harness" => "This change will receive no questions: its workflow does not say “questions: corvi”, so its agent asks in its own terminal."
+        "no-workflow" => "This change will receive no questions: it has no workflow, so its agent asks in its own terminal."
+        _ => ""
+    }
+}
+
+/// What to say of agents whose window was opened before the setting changed.
+priv fn stale_line(one: corvi_core.AskingChange) -> str {
+    if one.stale.is_empty() { return "" }
+    let names: Vec<str> = []
+    for window in one.stale { names.push("“${window.label}”") }
+    let place = if one.mode == "corvi" { "through Corvi" } else { "in their own terminal" }
+    if names.len() == 1 { "The agent window ${names[0]} was opened before this setting: restart it to ask $place." }
+    else { "The agent windows ${std.text.join(names, ", ")} were opened before this setting: restart them to ask $place." }
+}
+
+// --- How it is drawn
+
+fn questions_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    titled(mut v, p, "Questions", { mut _v => {} }) { mut v =>
+        prose(mut v, "help", "What the agents of your changes asked. Each is already working on its recommendation: confirm it, or answer otherwise and the agent redoes what your answer changes.", 13.0, p.muted)
+        let changes = m.asking_changes()
+        if changes.is_empty() { say(mut v, "none", if !m.asked.is_read { "Reading…" } else { "No active changes in this workspace." }, 13.0, ui.FACE_REGULAR, p.muted) }
+        for one in changes { asking_card(m, p, one, mut v) }
+    }
+}
+
+priv fn asking_card(m: Model, p: Palette, one: corvi_core.AskingChange, mut v: ui.View<Msg>) {
+    let at = m.place_of(one.id) ?? 0
+    let is_open = m.card_change() == .Some(at)
+    let (open, all) = m.asked_of_change(one.id)
+    let st = v.style(ui.Style { border: .Some(if open > 0 { tint(p.warn, 0.7) } else { p.line }), pad: ui.Insets.xy(14.0, 10.0), ..card_style(p) })
+    v.col("card ${one.id}", ui.Box { gap: 12.0, style: st }) { mut v =>
+        v.row("head", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            let face = v.style(ui.Style { hover_bg: .Some(p.hover), radius: 6.0, pad: ui.Insets.xy(6.0, 0.0) })
+            v.row("fold", ui.Box { h: .Fixed(30.0), gap: 9.0, align: .Center, style: face }) { mut v =>
+                v.on_click(.Asked(.Card(one.id.clone())))
+                v.describe(if is_open { ui.EXPANDED } else { 0 }, one.title)
+                glyph(mut v, "chevron", if is_open { .ChevronDown } else { .ChevronRight }, 11.0, p.muted)
+                clipped(mut v, "title", one.title, 14.0, ui.FACE_SEMIBOLD, p.text)
+                pill(mut v, "count", "$open open · $all total", if open > 0 { p.warn } else { p.muted })
+            }
+            button(mut v, p, "open", "Open change", .Quiet, .Go(.Change { at, view: .Plan }))
+        }
+        if !is_open { return }
+        // Beside each other only where both have room.
+        let is_wide = m.habits.window.w <= 0.0 || m.habits.window.w >= 1100.0
+        if is_wide { v.row("body", ui.Box { gap: 16.0, align: .Start }) { mut v => card_body(m, p, one, at, all, mut v) } }
+        else { v.col("body", ui.Box { gap: 16.0 }) { mut v => card_body(m, p, one, at, all, mut v) } }
+    }
+}
+
+priv fn card_body(m: Model, p: Palette, one: corvi_core.AskingChange, at: u64, all: u64, mut v: ui.View<Msg>) {
+    v.col("asked", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+        let (why, stale) = (why_none(one.mode), stale_line(one))
+        if !why.is_empty() { prose(mut v, "why", why, 12.5, p.muted) }
+        if !stale.is_empty() { prose(mut v, "stale", stale, 12.5, p.muted) }
+        if all == 0 {
+            if why.is_empty() { say(mut v, "none", "Its agent has asked nothing yet.", 12.5, ui.FACE_REGULAR, p.muted) }
+            return
+        }
+        // In the order they were asked.
+        let order: Vec<u64> = []
+        for i in 0..m.questions.len() { if m.questions[i].change == at { order.push(i) } }
+        order.sort_by_key({ i => m.questions[i].id })
+        for i in order { asked_question(m, p, i, mut v) }
+        if !m.asked.problem.is_empty() { prose(mut v, "problem", m.asked.problem, 12.5, p.error) }
+        send_row(m, p, at, mut v)
+    }
+    v.col("beside", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        v.row("tabs", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
+            segments(mut v, p, "side", ["Terminal", "Plan"], if m.asked.is_plan { 1 } else { 0 }) { i => Msg.Asked(.Plan(i == 1)) }
+            push(mut v)
+            if m.asked.is_plan { read_switch(mut v, p, m.has(.PlanAsPage)) }
+        }
+        let tall = m.habits.window.h * 0.6
+        v.col("box", ui.Box { w: .Fill, h: .Fixed(if tall < 320.0 { 320.0 } else { tall.round() }) }) { mut v =>
+            let name = plan_name(one.id)
+            if m.asked.is_plan {
+                if m.has(.PlanAsPage) { markdown_page(m, mut v, p, name, "") } else { v.col("text", ui.Box { w: .Fill, h: .Fill }) { mut v => paper_view(m, p, name, "", mut v) } }
+            } else if m.asker_terminal() is .Some(_) { terminal_pane(m, p, false, mut v) }
+            else { say(mut v, "none", "This change has no terminal open.", 12.5, ui.FACE_REGULAR, p.muted) }
+        }
+    }
+}
+
+priv fn send_row(m: Model, p: Palette, change: u64, mut v: ui.View<Msg>) {
+    let to_send: u64 = 0
+    for q in m.questions { if q.change == change && q.is_to_send() { to_send += 1 } }
+    let answers = if to_send == 1 { "answer" } else { "answers" }
+    let said = if m.is_incomplete(change) { "An own answer is still empty." } else if to_send == 0 { "Every question is answered. Change a selection to answer again." }
+        else if m.asked_of_change(m.changes[change].id).0 > 0 { "Sends $to_send $answers: an untouched question confirms the agent's recommendation." } else { "Sends $to_send changed $answers to the agent." }
+    v.row("send", ui.Box { gap: 14.0, align: .Center }) { mut v =>
+        prose(mut v, "what", said, 12.5, p.muted)
+        button(mut v, p, "button", "Send answers", if to_send == 0 || m.is_incomplete(change) || m.asked.is_sending { .Off } else { .Accent }, .SendAnswers)
+    }
+}
+
+priv fn asked_question(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let q = m.questions[at].clone()
+    let key = fold_of(m, at)
+    let line = if q.withdrawn { p.line } else if q.sent { p.line } else { tint(p.warn, 0.6) }
+    let is_folded = q.folds() && !m.folds.contains(key)
+    let st = v.style(ui.Style { bg: .Some(p.raise), border_w: 1.0, border: .Some(line), radius: 8.0, pad: ui.Insets.xy(12.0, if is_folded { 0.0 } else { 10.0 }), hover_bg: if is_folded { .Some(p.hover) } else { .None } })
+    if is_folded {
+        let given = if q.withdrawn { "withdrawn" } else { "→ ${if q.chosen < q.options.len() { q.options[q.chosen].label.clone() } else { q.own.clone() }}" }
+        v.row("question ${q.id}", ui.Box { h: .Fixed(36.0), gap: 9.0, align: .Center, style: st }) { mut v =>
+            v.on_click(.Fold(key))
+            v.describe(0, "${q.text} ${if q.withdrawn { "withdrawn" } else { "answered: ${given[4..given.len()]}" }}")
+            glyph(mut v, "chevron", .ChevronRight, 10.0, p.muted)
+            say(mut v, "number", "#${q.id}", 12.0, ui.FACE_REGULAR, p.muted)
+            pill(mut v, "about", q.header, p.muted)
+            clipped(mut v, "text", q.text, 13.0, ui.FACE_REGULAR, p.text)
+            v.row("given", ui.Box { w: .Hug, max_w: 200.0, h: .Hug }) { mut v => say(mut v, "text", given, 12.5, ui.FACE_REGULAR, if q.withdrawn { p.muted } else { p.info }) }
+        }
+        return
+    }
+    v.col("question ${q.id}", ui.Box { gap: 7.0, style: st }) { mut v =>
+        v.row("head", ui.Box { gap: 9.0, align: .Start }) { mut v =>
+            if q.folds() { icon_button(mut v, p, "fold", .ChevronDown, "Fold the question", p.muted, false, .Fold(key)) }
+            pill(mut v, "about", q.header, p.muted)
+            let words = v.style(ink(14.0, ui.FACE_SEMIBOLD, p.text))
+            v.text_box("text", q.text, .Fill, .Hug, words)
+        }
+        let state = if q.withdrawn { "withdrawn by the agent" } else if q.sent { "answered" } else if q.waits { "open · the agent has stopped and waits for your answer" } else { "open · the agent is working on its recommendation" }
+        prose(mut v, "state", "#${q.id} · $state", 11.5, if q.waits && !q.sent { p.warn } else { p.muted })
+        let is_off = q.withdrawn || m.asked.is_sending
+        for i in 0..q.options.len() {
+            asked_option(mut v, p, i, q.chosen == i, q.options[i].label, if is_off { .CloseMenu } else { .Choose { question: at, option: i } }) { mut v =>
+                v.row("line", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    let words = v.style(ink(13.5, ui.FACE_REGULAR, if is_off { p.muted } else { p.text }))
+                    v.text_box("label", q.options[i].label, .Hug, .Hug, words)
+                    if i == q.recommended { say(mut v, "recommended", "recommended", 11.0, ui.FACE_REGULAR, p.ok) }
+                }
+                if !q.options[i].about.is_empty() { prose(mut v, "about", q.options[i].about, 12.5, p.muted) }
+            }
+        }
+        if is_off { return }
+        let own = q.options.len()
+        v.row("own-row", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            v.row("ring-row", ui.Box { w: .Hug, h: .Fixed(34.0), align: .Center }) { mut v =>
+                v.on_click(.Choose { question: at, option: own })
+                v.describe(if q.chosen == own { ui.SELECTED } else { 0 }, "Your own answer")
+                option_ring(mut v, p, q.chosen == own)
+            }
+            entry_of(mut v, p, "own", "Your own answer to: ${q.text}", "Your own answer", .Fixed(34.0), false, q.own) { move text => Msg.Answer { question: at, text } }
+        }
+    }
+}
+
+priv fn option_ring(mut v: ui.View<Msg>, p: Palette, on: bool) {
+    let ring = v.style(ui.Style { bg: .Some(p.well), border_w: 1.0, border: .Some(if on { p.accent } else { p.faint }), radius: 7.5 })
+    v.row("ring", ui.Box { w: .Fixed(15.0), h: .Fixed(15.0), align: .Center, justify: .Center, style: ring }) { mut v => if on { dot(mut v, "dot", p.info) } }
+}
+
+/// One of several of which one is chosen, with what it means under it.
+priv fn asked_option(mut v: ui.View<Msg>, p: Palette, at: u64, on: bool, label: str, move msg: Msg, more: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style { hover_bg: .Some(p.hover), radius: 6.0, pad: ui.Insets.xy(0.0, 3.0) })
+    v.row_ix(at, ui.Box { h: .Hug, gap: 10.0, align: .Start, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.describe(if on { ui.SELECTED } else { 0 }, label)
+        v.row("mark", ui.Box { w: .Hug, h: .Fixed(20.0), align: .Center }) { mut v => option_ring(mut v, p, on) }
+        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v => more(mut v) }
+    }
+}

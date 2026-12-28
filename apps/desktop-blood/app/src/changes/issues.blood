@@ -1,0 +1,419 @@
+/// The issue a change is about: what the form of a new idea picks, and what the card of a dashboard links anew.
+namespace corvi_desktop
+
+/// An issue that was picked, in the tracker of an integration.
+@derive(Eq, Show)
+pub struct Linked {
+    tracker: str
+    /// Its key in Jira; or its number and the repository it is looked for in, on GitHub.
+    key: str = ""
+    number: u64 = 0
+    repo: str = ""
+    label: str = ""
+    name: str = ""
+}
+
+priv fn Linked.is_same(a: Linked, b: Linked) -> bool { a.tracker == b.tracker && a.key == b.key && a.number == b.number && a.repo == b.repo }
+
+/// The dialog an issue is picked in.
+@derive(Eq, Show)
+pub struct Tracking {
+    tracker: str = ""
+    /// The change it is for; empty for the new idea.
+    change: str = ""
+    workspace: str = ""
+    board: corvi_core.Board = corvi_core.Board {}
+    listing: Option<corvi_core.HubListing> = Option.None
+    /// Where GitHub's issues are looked for, and which of those is on show.
+    repos: Vec<str> = []
+    repo: str = ""
+    assignee: str = ""
+    sprint: str = ""
+    folded: Vec<str> = []
+    chosen: Option<Linked> = Option.None
+    current: Option<Linked> = Option.None
+    /// A new issue is written, in the place of the list.
+    is_new: bool = false
+    is_reading: bool = false
+    is_busy: bool = false
+    problem: str = ""
+}
+
+@derive(Eq, Show)
+pub enum IssueDeed {
+    Ask { tracker: str, is_idea: bool }
+    Assignee(str)
+    Sprint(str)
+    Repo(str)
+    Fold(str)
+    Refresh
+    Choose(Linked)
+    New(bool)
+    Make
+    Use
+}
+
+@derive(Eq, Show)
+pub enum IssueErrand { Board, Listing { repo: str }, Made, Linked { change: str } }
+
+/// The paper a new issue's description is written on.
+const ISSUE_WORDS: str = "issue description"
+
+/// The trackers the form asks about, with their names: those that come first, or those that look in the repositories.
+fn Model.trackers(m: Model, phase: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for one in m.shelf.wizard.steps { if one.phase == phase { out.push((one.extension.clone(), one.title.clone())) } }
+    out
+}
+
+fn Model.idea_issue(m: Model, tracker: str) -> Option<Linked> {
+    for one in m.idea_issues { if one.tracker == tracker { return .Some(one.clone()) } }
+    .None
+}
+
+/// What the new idea is linked to, as far as its workspace has the trackers of it.
+fn Model.idea_links(m: Model) -> corvi_core.Links {
+    let out = corvi_core.Links {}
+    for phase in ["issue", "repos"] {
+        for (tracker, _) in m.trackers(phase) {
+            if m.idea_issue(tracker) is .Some(it) {
+                if tracker == corvi_core.JIRA { out.jira = .Some(corvi_core.TicketLink { key: it.key.clone() }) }
+                if tracker == corvi_core.GITHUB_ISSUES { out.hub = .Some(corvi_core.HubLink { repo: it.repo.clone(), number: it.number }) }
+            }
+        }
+    }
+    out
+}
+
+priv fn linked_in(links: corvi_core.Links, tracker: str) -> Option<Linked> {
+    if tracker == corvi_core.JIRA && links.jira is .Some(it) { return .Some(Linked { tracker: tracker.clone(), key: it.key.clone(), label: it.key.clone() }) }
+    if tracker == corvi_core.GITHUB_ISSUES && links.hub is .Some(it) { return .Some(Linked { tracker: tracker.clone(), number: it.number, repo: it.repo.clone(), label: "#${it.number}" }) }
+    .None
+}
+
+fn Model.issue_deed(mut m: Model, move deed: IssueDeed) {
+    match move deed {
+        .Ask { tracker, is_idea } => m.ask_issue(tracker, is_idea)
+        .Assignee(name) => {
+            m.tracking.assignee = move name
+        }
+        .Sprint(name) => {
+            m.tracking.sprint = move name
+        }
+        .Repo(path) => {
+            if path == m.tracking.repo { return }
+            m.tracking.repo = move path
+            m.tracking.chosen = .None
+            m.tracking.listing = .None
+            m.look_up_issues(false)
+        }
+        .Fold(name) => if m.tracking.folded.contains(name) { m.tracking.folded.retain({ one => one != name }) } else { m.tracking.folded.push(move name) }
+        .Refresh => m.look_up_issues(true)
+        // A second click on it takes the pick back.
+        .Choose(it) => {
+            let is_on = if m.tracking.chosen is .Some(now) { now.is_same(it) } else { false }
+            m.tracking.chosen = if is_on { .None } else { .Some(move it) }
+        }
+        .New(on) => {
+            m.tracking.is_new = on
+            m.tracking.problem = ""
+            if !on { return }
+            m.write(.IssueTitle, "")
+            m.papers.retain({ one => one.pad.name != ISSUE_WORDS })
+            m.lay_out(ISSUE_WORDS, "markdown", "")
+        }
+        .Make => m.make_issue()
+        .Use => m.use_issue()
+    }
+}
+
+priv fn Model.ask_issue(mut m: Model, tracker: str, is_idea: bool) {
+    let t = Tracking { tracker: tracker.clone() }
+    let repos: Vec<str> = []
+    if is_idea {
+        t.workspace = m.idea_workspace()
+        t.current = m.idea_issue(tracker)
+        t.chosen = t.current.clone()
+        for one in m.repos[0] { repos.push(one.path.clone()) }
+    } else {
+        let Some(at) = m.open_change() else { return }
+        t.change = m.changes[at].id.clone()
+        t.workspace = m.workspace_id(m.changes[at].workspace)
+        t.current = linked_in(m.changes[at].links, tracker)
+        for one in m.changes[at].specs { repos.push(one.path.clone()) }
+        // One that is linked in a repository the change no longer has can still be seen, and replaced.
+        if t.current is .Some(it) && !it.repo.is_empty() && !repos.contains(it.repo) { repos.push(it.repo.clone()) }
+    }
+    t.repo = if repos.is_empty() { "" } else { repos[0].clone() }
+    if t.current is .Some(it) && repos.contains(it.repo) { t.repo = it.repo.clone() }
+    t.repos = move repos
+    m.settle()
+    m.write(.IssueFilter, "")
+    m.tracking = move t
+    m.dialog = .Some(.Issues)
+    m.look_up_issues(false)
+}
+
+/// Read the board, or the open issues of the repository on show.
+priv fn Model.look_up_issues(mut m: Model, is_again: bool) {
+    let is_jira = m.tracking.tracker == corvi_core.JIRA
+    m.tracking.problem = ""
+    if !is_jira && m.tracking.repo.is_empty() { return }
+    m.tracking.is_reading = true
+    let asked: Vec<str> = []
+    if !is_jira { asked.push("repo=${corvi_core.escaped(m.tracking.repo)}") }
+    if !m.tracking.workspace.is_empty() { asked.push("workspace=${corvi_core.escaped(m.tracking.workspace)}") }
+    if is_jira && is_again { asked.push("refresh=1") }
+    m.wishes.push(Wish {
+        request: corvi_core.Request.read("/ext/${m.tracking.tracker}/issues?${std.text.join(asked, "&")}")
+        then: .Issues(if is_jira { .Board } else { .Listing { repo: m.tracking.repo.clone() } })
+    })
+}
+
+priv fn Model.make_issue(mut m: Model) {
+    let title = m.text(.IssueTitle).trim()
+    if title.is_empty() || m.tracking.is_busy { return }
+    let description = m.words(ISSUE_WORDS)
+    m.tracking.is_busy = true
+    m.tracking.problem = ""
+    let body = if m.tracking.tracker == corvi_core.JIRA { std.json.encode(corvi_core.NewTicket { summary: title, description, workspace: m.tracking.workspace.clone() }) }
+        else { std.json.encode(corvi_core.NewHubIssue { repo: m.tracking.repo.clone(), title, description }) }
+    // Which server it is, and whose account.
+    let of = if m.tracking.workspace.is_empty() { "" } else { "?workspace=${corvi_core.escaped(m.tracking.workspace)}" }
+    m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "/ext/${m.tracking.tracker}/issues$of", body }, then: .Issues(.Made) })
+}
+
+/// Whether what is picked is something else than what was linked.
+fn Tracking.is_changed(t: Tracking) -> bool {
+    match t.chosen {
+        .Some(it) => if t.current is .Some(now) { !now.is_same(it) } else { true }
+        // The form takes no issue for an answer; a change keeps the one it has.
+        .None => t.change.is_empty() && t.current is .Some(_)
+    }
+}
+
+priv fn Model.use_issue(mut m: Model) {
+    if m.tracking.is_busy || !m.tracking.is_changed() { return }
+    let tracker = m.tracking.tracker.clone()
+    if m.tracking.change.is_empty() {
+        m.idea_issues.retain({ one => one.tracker != tracker })
+        if m.tracking.chosen.clone() is .Some(it) {
+            m.idea_issues.push(it.clone())
+            m.name_idea(it)
+        }
+        m.dialog = .None
+        return
+    }
+    let Some(it) = m.tracking.chosen.clone() else { return }
+    m.tracking.is_busy = true
+    m.tracking.problem = ""
+    let body = if tracker == corvi_core.JIRA { std.json.encode(corvi_core.TicketLink { key: it.key.clone() }) } else { std.json.encode(corvi_core.HubLink { repo: it.repo.clone(), number: it.number }) }
+    m.wishes.push(Wish {
+        request: corvi_core.Request { method: "PUT", path: "/ext/$tracker/changes/${corvi_core.escaped(m.tracking.change)}/link", body }
+        then: .Issues(.Linked { change: m.tracking.change.clone() })
+    })
+}
+
+/// The issue gives the id and the branch, and the title while the plan's heading is still the template's.
+priv fn Model.name_idea(mut m: Model, it: Linked) {
+    let key = if it.key.is_empty() { "issue-${it.number}" } else { it.key.clone() }
+    m.write(.IdeaBranch, corvi_core.branch_for(key, it.name))
+    m.write(.IdeaId, move key)
+    if heading_of(m.idea_plan()) != heading_of(m.shelf.wizard.plan) { return }
+    let Some(at) = m.paper("idea") else { return }
+    m.papers[at].pad.put(corvi_core.with_heading(m.papers[at].pad.text, it.name))
+    let end = m.papers[at].pad.line(0).len()
+    m.papers[at].pad.anchor = end
+    m.papers[at].pad.caret = end
+}
+
+fn Model.issue_heard(mut m: Model, errand: IssueErrand, status: u64, body: str) {
+    let is_good = status >= 200 && status < 300
+    let trouble = if is_good { "" } else { corvi_core.refusal_of(status, body) }
+    match errand {
+        .Board => {
+            m.tracking.is_reading = false
+            m.tracking.problem = trouble
+            if is_good && (try std.json.decode<corvi_core.Board>(body)) is .Ok(it) { m.tracking.board = move it }
+        }
+        .Listing { repo } => {
+            // Another repository was picked meanwhile.
+            if repo != m.tracking.repo { return }
+            m.tracking.is_reading = false
+            m.tracking.problem = trouble
+            if is_good && (try std.json.decode<corvi_core.HubListing>(body)) is .Ok(it) { m.tracking.listing = .Some(it) }
+        }
+        .Made => {
+            m.tracking.is_busy = false
+            m.tracking.problem = trouble
+            if !is_good { return }
+            if m.tracking.tracker == corvi_core.JIRA {
+                if (try std.json.decode<corvi_core.Ticket>(body)) is .Ok(it) { m.tracking.chosen = .Some(from_ticket(it)) }
+            } else if (try std.json.decode<corvi_core.HubMade>(body)) is .Ok(it) { m.tracking.chosen = .Some(from_hub(it.issue, m.tracking.repo, it.repository)) }
+            m.tracking.is_new = false
+            m.look_up_issues(true)
+        }
+        .Linked { change } => {
+            m.tracking.is_busy = false
+            m.tracking.problem = trouble
+            if !is_good { return }
+            m.forget("${change_path(change)}/cards/${m.tracking.tracker}")
+            if m.dialog == .Some(.Issues) { m.dialog = .None }
+        }
+    }
+}
+
+fn from_ticket(one: corvi_core.Ticket) -> Linked { Linked { tracker: corvi_core.JIRA, key: one.key.clone(), label: one.key.clone(), name: one.summary.clone() } }
+
+fn from_hub(one: corvi_core.HubIssue, repo: str, repository: str) -> Linked {
+    Linked { tracker: corvi_core.GITHUB_ISSUES, number: one.number, repo: repo.clone(), label: "$repository#${one.number}", name: one.title.clone() }
+}
+
+// --- What it looks like
+
+/// In the form: which issue it is, and what opens the list.
+fn issue_field(m: Model, p: Palette, tracker: str, name: str, mut v: ui.View<Msg>) {
+    labelled(mut v, p, "issue-$tracker", name, "") { mut v =>
+        let it = m.idea_issue(tracker)
+        v.row("pick", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            let st = v.style(well_style(p))
+            v.row("now", ui.Box { w: .Fill, h: .Fixed(32.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: st }) { mut v =>
+                if it is .Some(one) {
+                    say(mut v, "label", one.label, 13.0, ui.FACE_SEMIBOLD, p.text)
+                    clipped(mut v, "name", one.name, 13.0, ui.FACE_REGULAR, p.muted)
+                } else { say(mut v, "label", "none", 13.0, ui.FACE_REGULAR, p.faint) }
+            }
+            button(mut v, p, "edit", "Edit…", .Plain, .Issue(.Ask { tracker: tracker.clone(), is_idea: true }))
+        }
+    }
+}
+
+fn issues_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let t = m.tracking.clone()
+    let is_jira = t.tracker == corvi_core.JIRA
+    title(mut v, p, if t.is_new { "New issue" } else if is_jira { "Jira issue" } else { "GitHub issue" })
+    let trouble = if !t.problem.is_empty() { t.problem.clone() } else if is_jira { t.board.error.clone() } else if t.listing is .Some(it) && it.repository.is_empty() { "${last_part(t.repo)} has no GitHub remote: pick another repository." } else { "" }
+    if !trouble.is_empty() { prose(mut v, "problem", trouble, 13.0, p.error) }
+    if t.is_new {
+        new_issue(m, p, t, mut v)
+        return
+    }
+    let is_idea = t.change.is_empty()
+    prose(mut v, "help", if is_idea { "The issue this change is about. It gives the change its id and its branch, and its title while the plan has none. Without one you name the change yourself." } else { "The issue this change is about. The one it had is left as it is." }, 13.0, p.muted)
+    if !is_jira && t.repos.is_empty() {
+        prose(mut v, "none", if is_idea { "Pick the repositories this change touches first: its issues are looked for there." } else { "This change has no repositories to look for issues in." }, 13.0, p.text)
+        actions(m, mut v, p, "OK", .Off, .Issue(.Use))
+        return
+    }
+    v.row("filters", ui.Box { gap: 8.0 }) { mut v =>
+        entry(m, mut v, p, .IssueFilter, "entry", "Filter", if is_jira { "filter by key or summary" } else { "filter by number or title" }, .Fixed(30.0))
+        if is_jira {
+            let people: Vec<(str, str)> = [("", "All assignees")]
+            for one in t.board.assignees() { people.push((one.clone(), one.clone())) }
+            narrow(m, p, "assignee", 150.0, people, t.assignee, { move name => IssueDeed.Assignee(name) }, mut v)
+            let sprints: Vec<(str, str)> = [("", "All sprints")]
+            for one in t.board.sprints { sprints.push((one.clone(), one.clone())) }
+            sprints.push((corvi_core.BACKLOG, "Backlog"))
+            narrow(m, p, "sprint", 150.0, sprints, t.sprint, { move name => IssueDeed.Sprint(name) }, mut v)
+        } else if t.repos.len() > 1 {
+            let repos: Vec<(str, str)> = []
+            for one in t.repos { repos.push((one.clone(), last_part(one))) }
+            narrow(m, p, "repo", 180.0, repos, t.repo, { move path => IssueDeed.Repo(path) }, mut v)
+        }
+        button(mut v, p, "refresh", if t.is_reading { "Reading…" } else { "Refresh" }, if t.is_reading { .Off } else { .Plain }, .Issue(.Refresh))
+    }
+    let st = v.style(well_style(p))
+    v.col("frame", ui.Box { w: .Fill, h: .Fixed(340.0), style: st }) { mut v =>
+        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(6.0) }) { mut v =>
+            v.col("rows", ui.Box { gap: 1.0 }) { mut v => if is_jira { tickets(m, p, t, mut v) } else { hub_issues(m, p, t, mut v) } }
+        }
+    }
+    v.row("new", ui.Box {}) { mut v =>
+        let can = if is_jira { t.board.error.is_empty() } else if t.listing is .Some(it) { !it.repository.is_empty() } else { false }
+        button(mut v, p, "create", "Create new issue…", if can { .Plain } else { .Off }, .Issue(.New(true)))
+    }
+    actions(m, mut v, p, if t.is_busy { "Linking…" } else { "OK" }, if t.is_changed() && !t.is_busy { .Primary } else { .Off }, .Issue(.Use))
+}
+
+/// A select over the list.
+priv fn narrow(m: Model, p: Palette, key: str, w: f32, options: Vec<(str, str)>, now: str, make: |move str| -> IssueDeed, mut v: ui.View<Msg>) {
+    let names: Vec<str> = []
+    let on: u64 = 0
+    for i in 0..options.len() {
+        names.push(options[i].1.clone())
+        if options[i].0 == now { on = i }
+    }
+    v.col(key, ui.Box { w: .Fixed(w), gap: 4.0 }) { mut v =>
+        hung_select(m, mut v, p, "issue $key", names.view_of(), .Some(on), p.line, false, if on < names.len() { names[on].clone() } else { "" }) { at => Msg.Issue(make(options[at].0.clone())) }
+    }
+}
+
+priv fn tickets(m: Model, p: Palette, t: Tracking, mut v: ui.View<Msg>) {
+    let groups = t.board.shown(m.text(.IssueFilter).to_owned(), t.assignee, t.sprint)
+    if groups.is_empty() { say(mut v, "none", if t.is_reading { "Reading…" } else if t.board.issues.is_empty() { "No issues." } else { "No issues match." }, 12.5, ui.FACE_REGULAR, p.muted) }
+    for i in 0..groups.len() {
+        let is_folded = t.folded.contains(groups[i].0)
+        let name = if groups[i].0.is_empty() { "Backlog" } else { groups[i].0.clone() }
+        let st = v.style(ui.Style { hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(6.0, 0.0) })
+        v.row("sprint-$i", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center, style: st }) { mut v =>
+            v.on_click(.Issue(.Fold(groups[i].0.clone())))
+            v.describe(if is_folded { 0 } else { ui.EXPANDED }, name)
+            glyph(mut v, "fold", if is_folded { .ChevronRight } else { .ChevronDown }, 11.0, p.muted)
+            say(mut v, "name", name, 12.5, ui.FACE_SEMIBOLD, p.text)
+            say(mut v, "count", "${groups[i].1.len()}", 11.5, ui.FACE_REGULAR, p.muted)
+        }
+        if is_folded { continue }
+        for j in 0..groups[i].1.len() {
+            let one = groups[i].1[j].clone()
+            let url = if t.board.base_url.is_empty() { "" } else { "${t.board.base_url}/browse/${one.key}" }
+            issue_row(m, p, "issue-$i-$j", t, from_ticket(one), one.key, one.summary, one.assignee, one.status, url, mut v)
+        }
+    }
+}
+
+priv fn hub_issues(m: Model, p: Palette, t: Tracking, mut v: ui.View<Msg>) {
+    let Some(listing) = t.listing else {
+        say(mut v, "none", if t.is_reading { "Reading…" } else { "Nothing was read." }, 12.5, ui.FACE_REGULAR, p.muted)
+        return
+    }
+    let needle = m.text(.IssueFilter).trim().lower()
+    let shown: u64 = 0
+    for i in 0..listing.issues.len() {
+        let one = listing.issues[i].clone()
+        if !needle.is_empty() && !"#${one.number} ${one.title}".lower().contains(needle) { continue }
+        shown += 1
+        issue_row(m, p, "issue-$i", t, from_hub(one, t.repo, listing.repository), "#${one.number}", one.title, std.text.join(one.assignees, ", "), std.text.join(one.labels, ", "), one.url, mut v)
+    }
+    if shown == 0 { say(mut v, "none", if listing.issues.is_empty() { "No open issues." } else { "No issues match." }, 12.5, ui.FACE_REGULAR, p.muted) }
+}
+
+/// An issue: what it is called, who has it, and how it stands.
+priv fn issue_row(m: Model, p: Palette, key: str, t: Tracking, it: Linked, short: str, name: str, who: str, how: str, url: str, mut v: ui.View<Msg>) {
+    let is_on = if t.chosen is .Some(now) { now.is_same(it) } else if t.current is .Some(now) && !t.change.is_empty() { now.is_same(it) } else { false }
+    let st = v.style(ui.Style { bg: .Some(if is_on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(if is_on { p.selection } else { p.hover }), radius: 5.0, pad: ui.Insets.xy(8.0, 0.0) })
+    v.row(key, ui.Box { h: .Fixed(30.0), gap: 10.0, align: .Center, style: st }) { mut v =>
+        v.on_click(.Issue(.Choose(it.clone())))
+        v.describe(if is_on { ui.SELECTED } else { 0 }, "$short $name")
+        v.row("short", ui.Box { w: .Fixed(82.0) }) { mut v => clipped(mut v, "text", short, 12.5, ui.FACE_SEMIBOLD, p.text) }
+        v.row("name", ui.Box { w: .Fill }) { mut v => clipped(mut v, "text", name, 13.0, ui.FACE_REGULAR, p.text) }
+        v.row("who", ui.Box { w: .Fixed(118.0) }) { mut v => clipped(mut v, "text", if who.is_empty() { "—" } else { who.clone() }, 12.0, ui.FACE_REGULAR, p.muted) }
+        v.row("how", ui.Box { w: .Fixed(96.0) }) { mut v => clipped(mut v, "text", if how.is_empty() { "—" } else { how.clone() }, 12.0, ui.FACE_REGULAR, p.muted) }
+        if !url.is_empty() {
+            icon_button(mut v, p, "open", .Globe, "Open $short in the browser", p.muted, false, .OpenUrl(url.clone()))
+            on_link(m, mut v, url)
+        }
+    }
+}
+
+priv fn new_issue(m: Model, p: Palette, t: Tracking, mut v: ui.View<Msg>) {
+    if t.tracker == corvi_core.GITHUB_ISSUES && t.listing is .Some(it) { prose(mut v, "where", "In ${it.repository}.", 13.0, p.muted) }
+    labelled(mut v, p, "name", "Title", "") { mut v => entry(m, mut v, p, .IssueTitle, "entry", "Title", "what needs doing", .Fixed(34.0)) }
+    labelled(mut v, p, "about", "Description", "") { mut v => v.col("text", ui.Box { h: .Fixed(170.0) }) { mut v => paper_view(m, p, ISSUE_WORDS, "optional", mut v) } }
+    let is_ready = !m.text(.IssueTitle).trim().is_empty() && !t.is_busy
+    v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+        push(mut v)
+        button(mut v, p, "back", "Back to the list", .Plain, .Issue(.New(false)))
+        if is_ready { confirms(mut v, .Issue(.Make)) }
+        button(mut v, p, "do", if t.is_busy { "Creating…" } else { "Create issue" }, if is_ready { .Primary } else { .Off }, .Issue(.Make))
+    }
+}

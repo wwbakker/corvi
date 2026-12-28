@@ -1,0 +1,26 @@
+namespace corvi_desktop
+
+test "the text cursor goes on and off while there is something to type in, and stays on once nobody does" {
+    let b = Blink {}
+    b.wake(1_000)
+    assert !b.turn(1_000 + BLINK_NS) && b.next(1_000) is .None
+    b.is_typing = true
+    assert b.next(1_000) == .Some(1_000 + BLINK_NS)
+    assert b.turn(1_000 + BLINK_NS) && b.is_off
+    assert b.next(1_000 + BLINK_NS) == .Some(1_000 + 2 * BLINK_NS)
+    // A key brings it back at once.
+    b.wake(2_000 + BLINK_NS)
+    assert !b.is_off && !b.turn(2_000 + BLINK_NS + BLINK_NS / 2)
+    let late = 2_000 + BLINK_NS + BLINK_IDLE_NS
+    let _ = b.turn(late)
+    assert !b.is_off && b.next(late) is .None
+}
+
+test "the cursor goes on in its rhythm, and starts with being on in another field" {
+    let b = Blink { is_typing: true, of: ui.key("a"), since_ns: 1 }
+    let _ = b.turn(1 + BLINK_NS)
+    b.watch(ui.key("a"), true, 1 + BLINK_NS)
+    assert b.is_off
+    b.watch(ui.key("b"), true, 1 + BLINK_NS)
+    assert !b.is_off
+}

@@ -1,0 +1,12 @@
+/// The editor of texts: what is typed and selected in one, how it is drawn, finding in it, and its blinking cursor. It has
+/// a text and says what it asks for (`PadAsk`); which texts are open, and when they are read and kept, is the window's.
+/// It shares the window's namespace; what is `pub` here is for the others, and the rest stays inside.
+Package {
+    name: "corvi_editor"
+    entry: "corvi_desktop"
+    deps: [
+        Dep { name: "corvi_look", source: .Path { path: "../look" } }
+        Dep { name: "syntax", source: .Blood }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

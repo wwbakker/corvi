@@ -1,0 +1,188 @@
+/// How a workflow is drawn, and what the pointer and the keys mean on it.
+namespace corvi_desktop
+
+/// Fills the drawing, with what is in it at this place.
+priv fn set_at(x: f32, y: f32) -> ui.Box {
+    ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.f32.max(x, 0.0), top: std.f32.max(y, 0.0), right: 0.0, bottom: 0.0, specified: true } }
+}
+
+/// The steps, their frames and the ways between them, `map.zoom` times as large.
+pub fn paint_bench<Msg>(b: Bench, p: Palette, flow: corvi_core.Flow, map: BenchMap, mut v: ui.View<Msg>) {
+    let w = map.all.w * map.zoom
+    let h = map.all.h * map.zoom
+    v.stack("steps", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        for i in 0..map.frames.len() { block_frame(b, p, flow, map, i, mut v) }
+        v.canvas_static("roads", ui.Size { w, h }) { mut c => draw_roads(b, p, map, mut c) }
+        for road in map.roads {
+            let .Some(way) = road.way else { continue }
+            let name = flow.edges[way].outcome.clone()
+            if name.is_empty() { continue }
+            let at = map.point(road.name)
+            let color = if b.chosen == .Way(way) { p.accent } else if road.is_back { p.warn } else { p.muted }
+            v.col("name-$way", set_at(at.x, at.y)) { mut v => say(mut v, "text", name, 11.5 * map.zoom, ui.FACE_REGULAR, color) }
+        }
+        end_box(p, "start", "Start", map.shown(map.start), map.zoom, p.ok, mut v)
+        let way = b.way_to_be(flow, map)
+        end_box(p, "end", "End", map.shown(map.end), map.zoom, if way is .Some((_, to)) && to.is_empty() { p.accent } else if flow.status == "finished" && !b.is_template { p.ok } else { p.faint }, mut v)
+        for i in 0..flow.steps.len() { step_box(b, p, flow, map, i, mut v) }
+        if b.grip is .Way { .. } {
+            if way is .Some((_, to)) && flow.place(to) is .Some(i) {
+                let at = map.shown(map.steps[i])
+                let st = v.style(ui.Style { border_w: 2.0, border: .Some(p.accent), radius: 8.0 * map.zoom, bg: .Some(tint(p.accent, 0.1)) })
+                v.col("target", set_at(at.x, at.y)) { mut v => v.rect("box", ui.Box { w: .Fixed(at.w), h: .Fixed(at.h), style: st }) }
+            }
+            v.canvas_static("way", ui.Size { w, h }) { mut c => draw_way(b, p, flow, map, way, mut c) }
+        }
+        if b.grip is .Lasso { from, to } {
+            let one = map.point(from)
+            let other = map.point(to)
+            let x = std.f32.min(one.x, other.x)
+            let y = std.f32.min(one.y, other.y)
+            let st = v.style(ui.Style { bg: .Some(tint(p.accent, 0.12)), border_w: 1.0, border: .Some(p.accent) })
+            v.col("lasso", set_at(x, y)) { mut v => v.rect("box", ui.Box { w: .Fixed((one.x - other.x).abs() + 1.0), h: .Fixed((one.y - other.y).abs() + 1.0), style: st }) }
+        }
+    }
+}
+
+priv fn draw_road(map: BenchMap, road: Road, ink: ui.Color, width: f32, mut c: ui.canvas.Ctx) {
+    let st = ui.canvas.StrokeStyle { width, ink, caps: ROUND }
+    for i in 1..road.points.len() {
+        let a = map.point(road.points[i - 1])
+        let b = map.point(road.points[i])
+        c.line(ui.canvas.Pt.new(a.x, a.y), ui.canvas.Pt.new(b.x, b.y), st)
+    }
+    let tip = map.point(road.points[road.points.len() - 1])
+    let size = 6.0 * std.f32.max(map.zoom, 0.6)
+    // Down into the top of a step, or from the right into its side.
+    if road.is_beside { c.tri_solid(ui.canvas.Pt.new(tip.x, tip.y), ui.canvas.Pt.new(tip.x + size * 1.4, tip.y - size * 0.8), ui.canvas.Pt.new(tip.x + size * 1.4, tip.y + size * 0.8), ink, 0) }
+    else { c.tri_solid(ui.canvas.Pt.new(tip.x, tip.y), ui.canvas.Pt.new(tip.x - size * 0.8, tip.y - size * 1.4), ui.canvas.Pt.new(tip.x + size * 0.8, tip.y - size * 1.4), ink, 0) }
+}
+
+priv fn draw_roads(b: Bench, p: Palette, map: BenchMap, mut c: ui.canvas.Ctx) {
+    for road in map.roads {
+        let is_on = road.way is .Some(way) && b.chosen == .Way(way)
+        draw_road(map, road, if is_on { p.accent } else if road.is_back { tint(p.warn, 0.8) } else { p.faint }, if is_on { 2.4 } else { 1.5 }, mut c)
+    }
+}
+
+/// The way that is being drawn, over the steps: to the pointer, or as it will run once it is let go over a step.
+priv fn draw_way(b: Bench, p: Palette, flow: corvi_core.Flow, map: BenchMap, to: Option<(Road, str)>, mut c: ui.canvas.Ctx) {
+    if to is .Some((road, _)) { return draw_road(map, road, p.accent, 2.4, mut c) }
+    let .Way { from, at } = b.grip else { return }
+    let start = map.start
+    if !from.is_empty() && flow.place(from) is .Some(i) { start = map.steps[i] }
+    let out = map.point(Spot { x: start.x + start.w / 2.0, y: start.bottom() })
+    let tip = map.point(at)
+    c.line(ui.canvas.Pt.new(out.x, out.y), ui.canvas.Pt.new(tip.x, tip.y), ui.canvas.StrokeStyle { width: 2.0, ink: p.accent, caps: ROUND })
+}
+
+priv fn end_box<Msg>(p: Palette, key: str, name: str, at: Area, zoom: f32, color: ui.Color, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(p.surface), border_w: 1.0, border: .Some(color), radius: at.h / 2.0 })
+    v.col(key, set_at(at.x, at.y)) { mut v =>
+        v.row("box", ui.Box { w: .Fixed(at.w), h: .Fixed(at.h), align: .Center, justify: .Center, style: st }) { mut v => say(mut v, "name", name, 12.0 * zoom, ui.FACE_REGULAR, p.text) }
+    }
+}
+
+priv fn block_frame<Msg>(b: Bench, p: Palette, flow: corvi_core.Flow, map: BenchMap, i: u64, mut v: ui.View<Msg>) {
+    let one = flow.blocks[map.frames[i].block].clone()
+    let at = map.shown(map.frames[i].area)
+    let is_on = b.chosen == .Block(one.id.clone())
+    let st = v.style(ui.Style { bg: .Some(tint(p.info, 0.05)), border_w: 1.0, border: .Some(if is_on { p.accent } else { tint(p.info, 0.4) }), radius: 10.0, pad: ui.Insets.xy(10.0 * map.zoom, 6.0 * map.zoom) })
+    v.col("block-${one.id}", set_at(at.x, at.y)) { mut v =>
+        v.col("box", ui.Box { w: .Fixed(at.w), h: .Fixed(at.h), style: st }) { mut v => clipped(mut v, "name", one.label, 11.5 * map.zoom, ui.FACE_SEMIBOLD, if is_on { p.accent } else { p.info }) }
+    }
+}
+
+/// How often a step was finished.
+priv fn times_done(flow: corvi_core.Flow, step: str) -> u64 {
+    let count: u64 = 0
+    for one in flow.history { if one.event == "done" && one.step == step { count += 1 } }
+    count
+}
+
+/// What is said of a step under its name, and in which colour.
+priv fn step_marks(b: Bench, p: Palette, flow: corvi_core.Flow, step: corvi_core.FlowStep) -> Vec<(str, ui.Color)> {
+    let out: Vec<(str, ui.Color)> = []
+    if !b.is_template {
+        if step.id == flow.current && flow.status != "finished" { out.push((if flow.status == "waiting" { "waits for you" } else { "now" }, if flow.status == "waiting" { p.warn } else { p.ok })) }
+        let times = times_done(flow, step.id)
+        if times > 0 { out.push((if times == 1 { "✓" } else { "✓ ×$times" }, p.ok)) }
+    }
+    if step.halt { out.push(("halt", p.warn)) }
+    if !step.workflow.is_empty() { out.push(("workflow ${step.workflow}", p.info)) }
+    else if !step.step.is_empty() && b.is_template { out.push(("↗ ${step.step}", p.info)) }
+    else if b.is_template { out.push(("copy", p.muted)) }
+    if !step.phase.is_empty() { out.push((step.phase.clone(), p.muted)) }
+    out
+}
+
+priv fn step_box<Msg>(b: Bench, p: Palette, flow: corvi_core.Flow, map: BenchMap, i: u64, mut v: ui.View<Msg>) {
+    let step = flow.steps[i].clone()
+    let at = map.shown(map.steps[i])
+    let z = map.zoom
+    let is_now = !b.is_template && step.id == flow.current && flow.status != "finished"
+    let is_on = b.is_chosen(step.id)
+    let gap = b.gap(step.id)
+    let edge = if is_on { p.accent } else if !gap.is_empty() { p.error } else if is_now { if flow.status == "waiting" { p.warn } else { p.ok } } else { p.line }
+    let st = v.style(ui.Style { bg: .Some(if is_now { ui.Color.over_srgb(p.panel, p.ok, 0.12) } else { p.panel }), border_w: if is_on || is_now { 2.0 } else { 1.0 }, border: .Some(edge), radius: 8.0 * z, pad: ui.Insets.xy(10.0 * z, 7.0 * z), clip_children: true })
+    v.col("step-${step.id}", set_at(at.x, at.y)) { mut v =>
+        v.col("box", ui.Box { w: .Fixed(at.w), h: .Fixed(at.h), gap: 2.0 * z, style: st }) { mut v =>
+            v.row("head", ui.Box { h: .Fixed(19.0 * z), gap: 7.0 * z, align: .Center }) { mut v =>
+                glyph(mut v, "icon", if !step.workflow.is_empty() { .Workflow } else if step.kind == "user" { .User } else { .Agent }, 13.0 * z, if is_now { p.ok } else { p.muted })
+                clipped(mut v, "name", step.label, 13.0 * z, ui.FACE_SEMIBOLD, p.text)
+            }
+            v.row("marks", ui.Box { h: .Fixed(16.0 * z), gap: 8.0 * z, align: .Center }) { mut v =>
+                let marks: Vec<(str, ui.Color)> = [("no such file", p.error)]
+                if gap.is_empty() { marks = step_marks(b, p, flow, step) }
+                for k in 0..marks.len() { v.row_ix(k, ui.Box { w: .Hug }) { mut v => say(mut v, "text", marks[k].0, 10.5 * z, ui.FACE_REGULAR, marks[k].1) } }
+            }
+            let open = flow.unconnected(step, b.insides.of(step))
+            if open.len() > 0 { clipped(mut v, "open", "${std.text.join(open, ", ")} → ?", 10.5 * z, ui.FACE_REGULAR, p.warn) }
+        }
+    }
+    if b.is_locked || b.over != step.id || !(b.grip is .Nothing) { return }
+    let dot = v.style(ui.Style { bg: .Some(p.accent), border_w: 2.0, border: .Some(p.panel), radius: 6.0 })
+    v.col("knob", set_at(at.x + at.w / 2.0 - 6.0, at.y + at.h - 6.0)) { mut v => v.rect("dot", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0), style: dot }) }
+}
+
+/// The step that is on its way to the drawing, where it would come.
+pub fn carried_step<Msg>(b: Bench, p: Palette, map: BenchMap, mut v: ui.View<Msg>) {
+    let .Some((key, at)) = b.carried else { return }
+    if !b.sight.holds(at) { return }
+    let .Some(i) = b.tool(key) else { return }
+    let w = NODE_W * map.zoom
+    let h = NODE_H * map.zoom
+    let st = v.style(ui.Style { bg: .Some(tint(p.accent, 0.2)), border_w: 1.0, border: .Some(p.accent), radius: 8.0 * map.zoom, pad: ui.Insets.xy(10.0 * map.zoom, 0.0) })
+    v.col("carried", set_at(at.x - b.corner.x - w / 2.0, at.y - b.corner.y - h / 2.0)) { mut v =>
+        v.decorative()
+        v.row("box", ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, style: st }) { mut v => clipped(mut v, "name", b.tools[i].step.label, 13.0 * map.zoom, ui.FACE_SEMIBOLD, p.text) }
+    }
+}
+
+/// What an event on the drawing is read with.
+pub struct BenchEar { priv map: BenchMap, priv flow: corvi_core.Flow, priv over: str, priv is_held: bool }
+
+pub fn Bench.ear(b: Bench, flow: corvi_core.Flow, map: BenchMap) -> BenchEar { BenchEar { map: map.clone(), flow: flow.clone(), over: b.over.clone(), is_held: !(b.grip is .Nothing) } }
+
+/// What an event on the drawing does to it; none when it is not for the drawing.
+pub fn BenchEar.deed(ear: BenchEar, e: ui.InputEvent) -> Option<BenchDeed> {
+    let at = ear.map.under(e.x, e.y)
+    let many = e.mods.shift || e.mods.ctrl || e.mods.cmd
+    let deed: BenchDeed = match e.kind {
+        .Down { button: .Left, .. } => .Press { under: ear.map.hit(ear.flow, at, ear.over), at, many, is_right: false }
+        .Down { button: .Right, .. } => .Press { under: ear.map.hit(ear.flow, at, ear.over), at, many, is_right: true }
+        .Move => if ear.is_held { .Drag(at) } else {
+            // The dot under a step is partly outside it, so the pointer may leave the step for it.
+            let now: str = match ear.map.hit(ear.flow, at, ear.over) { .Step(id) | .Knob(id) => id.clone(), _ => "" }
+            if now == ear.over { return .None }
+            .Over(now)
+        }
+        .Up { button: .Left } => if ear.is_held { .Release { under: ear.map.hit(ear.flow, at, ear.over), at } } else { return .None }
+        .Cancel => .LetGo
+        .Leave => if ear.over.is_empty() || ear.is_held { return .None } else { .Over("") }
+        .Wheel { dy, .. } => if e.mods.ctrl || e.mods.cmd { .Zoom { larger: dy < 0.0 } } else { return .None }
+        .Key { key, .. } => if (key == .Delete || key == .Backspace || key == .Escape || key == .Up || key == .Down) { .Key(key) } else { return .None }
+        _ => return .None
+    }
+    .Some(deed)
+}

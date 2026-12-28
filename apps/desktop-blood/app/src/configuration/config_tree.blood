@@ -1,0 +1,163 @@
+/// The tree of configuration files: the folders it has, what the server says of the files in them, and how a row is marked.
+namespace corvi_desktop
+
+/// The name of a workspace's folder in the tree: the workspace's own, in which a slash would be another folder.
+priv fn folder_name(name: str, id: str, taken: [str]) -> str {
+    let own = if name.trim().is_empty() { id.clone() } else { name.replace("/", "-") }
+    for one in taken { if one == own { return "$own ($id)" } }
+    own
+}
+
+/// Have the tree of every configuration file, with the workspaces there are now.
+fn Model.have_config_tree(mut m: Model) -> u64 {
+    let mounts: Vec<Mount> = [Mount { root: corvi_core.FileRoot { tag: "builtin" }, name: BUILTIN, is_fixed: true }]
+    let names: Vec<str> = [BUILTIN]
+    for i in 0..m.workspaces.len() {
+        let id = if i < m.workspace_ids.len() { m.workspace_ids[i].clone() } else { "" }
+        let name = folder_name(m.workspaces[i], id, names)
+        names.push(name.clone())
+        mounts.push(Mount { root: corvi_core.FileRoot { tag: "workspace", workspace: id }, name })
+    }
+    for i in 0..m.cabinet.browses.len() {
+        if m.cabinet.browses[i].key == "configuration" {
+            // The workspaces came after the page.
+            if m.cabinet.browses[i].mounts.len() == 1 && names.len() > 1 { m.cabinet.browses[i].open.push(names[1].clone()) }
+            m.cabinet.browses[i].mounts = move mounts
+            return i
+        }
+    }
+    let open: Vec<str> = if names.len() > 1 { [names[1].clone()] } else { [] }
+    m.cabinet.browses.push(Browse { key: "configuration", mounts: move mounts, is_tree: true, open })
+    m.cabinet.browses.len() - 1
+}
+
+fn Model.follow_config(mut m: Model) {
+    let b = m.have_config_tree()
+    for one in m.cabinet.browses[b].mounts.clone() {
+        m.follow_index(one.name, one.root)
+    }
+    m.want("/harnesses", .Settings, .Setting(.Harnesses { of: "" }))
+    m.follow_tree(b)
+    m.follow_resolved(b)
+}
+
+priv fn index_path(root: corvi_core.FileRoot) -> str { "/config/index?${root.query()}&textOf=principle,decision,step,workflow" }
+
+/// Have what the server says of the files of a place, and the texts of those that name each other.
+fn Model.follow_index(mut m: Model, name: str, root: corvi_core.FileRoot) {
+    m.want(index_path(root), .Files, .Config(.Index { of: name.clone() }))
+}
+
+/// The names of the indexes that hold what a file in a place of a tree sees, its own place last: the built-ins of its server, its
+/// workspace and, in a change, its checkout.
+fn Model.seen_from(m: Model, b: u64, i: u64) -> Vec<str> {
+    let own = m.cabinet.browses[b].mounts[i].clone()
+    if m.cabinet.browses[b].key == "configuration" { return if own.name == BUILTIN { [BUILTIN] } else { [BUILTIN, own.name.clone()] } }
+    let out: Vec<str> = ["$BUILTIN ${corvi_core.source_of(own.root.change)}"]
+    if m.workspace_root(own.root.change) is .Some(root) { out.push(root.query()) }
+    out.push(own.root.query())
+    out
+}
+
+/// Where the workspace of a change keeps its configuration.
+priv fn Model.workspace_root(m: Model, change: str) -> Option<corvi_core.FileRoot> {
+    for one in m.changes {
+        if one.id == change && one.workspace < m.workspace_ids.len() { return .Some(corvi_core.FileRoot { tag: "workspace", workspace: m.workspace_ids[one.workspace].clone() }) }
+    }
+    .None
+}
+
+/// Have the indexes of the configuration in a change's checkouts: of those that are open in the tree, and all that the open file
+/// sees.
+fn Model.follow_checkouts(mut m: Model, b: u64) {
+    let path = m.open_path()
+    let is_config = !m.cabinet.browses[b].config_kind(path).is_empty()
+    for one in m.cabinet.browses[b].mounts.clone() {
+        if one.root.tag != "checkout" { continue }
+        let is_seen = is_config && is_within(path, one.name)
+        if is_seen || m.cabinet.browses[b].is_open(one.name) { m.follow_index(one.root.query(), one.root) }
+        if !is_seen { continue }
+        let source = corvi_core.source_of(one.root.change)
+        m.want(corvi_core.asked_of(source, index_path(corvi_core.FileRoot { tag: "builtin" })), .Files, .Config(.Index { of: "$BUILTIN $source" }))
+        if m.workspace_root(one.root.change) is .Some(root) { m.follow_index(root.query(), root) }
+    }
+}
+
+/// The change an open harness profile is resolved for: its own, the one that is picked, or the first that is going on.
+fn Model.resolved_change(m: Model) -> str {
+    if m.open_change() is .Some(at) { return m.changes[at].id.clone() }
+    let first = ""
+    for one in m.changes {
+        if one.phase.is_over() { continue }
+        if one.id == m.config.resolved_for { return one.id.clone() }
+        if first.is_empty() { first = one.id.clone() }
+    }
+    first
+}
+
+fn Model.follow_resolved(mut m: Model, b: u64) {
+    let change = m.resolved_change()
+    if m.cabinet.browses[b].config_kind(m.open_path()) != "harness" || change.is_empty() { return }
+    m.want("/changes/${corvi_core.escaped(change)}/harness-profiles", .Files, .Config(.Resolved { change: change.clone() }))
+}
+
+/// What the server said of a file of the tree of the configuration.
+fn Model.config_entry(m: Model, b: u64, path: str) -> Option<corvi_core.ConfigFile> {
+    let .Some((i, file)) = m.cabinet.browses[b].spot(path) else { return .None }
+    let seen = m.seen_from(b, i)
+    let .Some(index) = m.config.indexes.get_view(seen[seen.len() - 1]) else { return .None }
+    for one in index.files { if one.path == file { return .Some(one.clone()) } }
+    .None
+}
+
+fn Model.skill_entry(m: Model, b: u64, path: str) -> Option<corvi_core.Skill> {
+    let .Some((i, file)) = m.cabinet.browses[b].spot(path) else { return .None }
+    let seen = m.seen_from(b, i)
+    let .Some(index) = m.config.indexes.get_view(seen[seen.len() - 1]) else { return .None }
+    for one in index.skills { if one.path == file { return .Some(one.clone()) } }
+    .None
+}
+
+/// The workspaces' files that hide a built-in, as paths of the tree.
+fn Model.hiders(m: Model, b: u64, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for mount in m.cabinet.browses[b].mounts {
+        let .Some(index) = m.config.indexes.get_view(mount.name) else { continue }
+        for one in index.files { if one.shadows is .Some(it) && it.key == key { out.push(joined(mount.name, one.path)) } }
+    }
+    out
+}
+
+/// The rows of a tree. On the Configuration page a filter finds every file, of folders that were not opened too.
+fn Model.tree_rows(m: Model, b: u64) -> Vec<TreeRow> {
+    let typed = m.text(.FileFilter).trim().lower()
+    if typed.is_empty() || m.cabinet.browses[b].key != "configuration" || m.config.indexes.is_empty() { return m.cabinet.browses[b].rows(typed) }
+    let out: Vec<TreeRow> = []
+    for mount in m.cabinet.browses[b].mounts {
+        let .Some(index) = m.config.indexes.get_view(mount.name) else { continue }
+        let found: Vec<str> = []
+        for one in index.files { if "${one.path} ${one.label}".lower().contains(typed) { found.push(one.path.clone()) } }
+        for one in index.skills { if one.path.lower().contains(typed) { found.push(joined(one.path, "SKILL.md")) } }
+        if found.is_empty() { continue }
+        found.sort()
+        out.push(TreeRow { path: mount.name.clone(), name: mount.name.clone(), depth: 0, is_folder: true, is_open: true, is_mount: true })
+        for one in found { out.push(TreeRow { path: joined(mount.name, one), name: if one.ends_with("SKILL.md") { one.clone() } else { last_part(one) }, depth: 1, is_folder: false, is_open: false, is_mount: false }) }
+    }
+    out
+}
+
+/// How the row of a configuration file is marked: what is wrong with it, or that it hides a built-in.
+fn Model.config_mark(m: Model, b: u64, row: TreeRow, p: Palette) -> (str, ui.Color, bool) {
+    if m.is_unkept(m.cabinet.browses[b].name_of(row.path)) { return ("unsaved", p.warn, false) }
+    if row.is_folder {
+        let .Some(skill) = m.skill_entry(b, row.path) else { return ("", p.text, false) }
+        return if skill.problems.len() > 0 { ("${skill.problems.len()}", p.error, false) } else if skill.warnings.len() > 0 { ("${skill.warnings.len()}", p.warn, true) } else { ("", p.text, false) }
+    }
+    let .Some(one) = m.config_entry(b, row.path) else { return ("", p.text, false) }
+    let is_hidden = row.path.starts_with("$BUILTIN/") && m.hiders(b, one.key).len() > 0
+    let is_faint = one.enabled == .Some(false) || is_hidden
+    if one.problems.len() > 0 { return ("${one.problems.len()}", p.error, is_faint) }
+    if one.warnings.len() > 0 { return ("${one.warnings.len()}", p.warn, is_faint) }
+    if one.shadows is .Some(it) { return (if it.same { "copy" } else { "edited" }, if it.same { p.muted } else { p.info }, is_faint) }
+    (if one.enabled == .Some(false) { "off" } else { "" }, p.muted, is_faint)
+}

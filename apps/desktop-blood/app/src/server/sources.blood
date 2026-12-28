@@ -1,0 +1,116 @@
+/// Workspaces on other computers: which of them answer, and what the window does while one does not.
+namespace corvi_desktop
+
+/// A workspace that lives on another computer.
+@derive(Eq, Show)
+pub struct Source {
+    id: str
+    name: str
+    is_there: bool
+    /// Why it does not answer; empty while it is looked for.
+    why: str = ""
+}
+
+fn Model.see_sources(mut m: Model, server: corvi_core.Server) {
+    m.sources = []
+    for w in server.workspaces {
+        if w.source().is_empty() { continue }
+        m.sources.push(Source { id: w.id.clone(), name: w.name.clone(), is_there: server.answers(w.id), why: server.why_lost(w.id) ?? "" })
+    }
+}
+
+/// Whether this server can be asked something; empty is this computer's own.
+fn Model.answers(m: Model, source: str) -> bool {
+    if source.is_empty() { return true }
+    for one in m.sources { if one.id == source { return one.is_there } }
+    false
+}
+
+/// An id in an answer, as the window knows it.
+fn Model.known_as(m: Model, id: str) -> str { corvi_core.marked(m.hearing, id) }
+
+/// Whether this is not sent, because its server does not answer: then nothing of it is kept to be sent later.
+fn Model.is_kept_back(mut m: Model, wish: Wish) -> bool {
+    let source = wish.request.source()
+    if m.answers(source) { return false }
+    m.hearing = source.clone()
+    m.granted(wish.then, 0, "")
+    if wish.request.method != "GET" { m.notice = "${m.source_name(source)} is unavailable: nothing was sent." }
+    true
+}
+
+fn Model.source_name(m: Model, source: str) -> str {
+    for one in m.sources { if one.id == source { return one.name.clone() } }
+    source.clone()
+}
+
+/// The server the pages are about, by the workspace that is picked.
+fn Model.page_source(m: Model) -> str { corvi_core.source_of(m.page_workspace()) }
+
+/// The server that has what is on screen.
+fn Model.shown_source(m: Model) -> str {
+    match m.screen {
+        .Change { at, .. } => if at < m.changes.len() { corvi_core.source_of(m.changes[at].id) } else { "" }
+        .Project { at, .. } => if at < m.projects.len() { corvi_core.source_of(m.projects[at].workspace) } else { "" }
+        .Settings { .. } | .Configuration => ""
+        .NewIdea => corvi_core.source_of(m.idea_workspace())
+        _ => m.page_source()
+    }
+}
+
+/// Why what is on screen is not of now, when its server does not answer.
+fn Model.lost_source(m: Model) -> Option<Source> {
+    let source = m.shown_source()
+    for one in m.sources { if one.id == source && !one.why.is_empty() { return .Some(one.clone()) } }
+    .None
+}
+
+/// How much of the window the line about a server that does not answer takes, at its top.
+const LOST_LINE: f32 = 40.0
+
+fn lost_banner(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let .Some(one) = m.lost_source() else { return }
+    let st = v.style(ui.Style { bg: .Some(tint(p.warn, 0.18)), pad: ui.Insets.xy(16.0, 0.0) })
+    v.row("unavailable", ui.Box { w: .Fill, h: .Fixed(LOST_LINE), gap: 10.0, align: .Center, style: st }) { mut v =>
+        let words = "${one.name} is unavailable: ${one.why}"
+        v.describe(0, words)
+        clipped(mut v, "text", words, 13.0, ui.FACE_REGULAR, p.text)
+        push(mut v)
+        button(mut v, p, "retry", "Retry now", .Plain, .LookFor(one.id.clone()))
+        button(mut v, p, "settings", "Local settings", .Plain, .Go(.Settings { page: CONTEXTS }))
+    }
+}
+
+/// Have the server look at once whether that workspace answers.
+fn Model.look_for(mut m: Model, source: str) {
+    m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "/remotes/${corvi_core.escaped(source)}/availability/retry" }, then: .Told })
+}
+
+/// Ask for what one page shows at a time. When it is about something else than before, that is asked for again.
+fn Model.want_shown(mut m: Model, path: str, topic: corvi_core.Topic, move then: Then) {
+    let before = m.shelf.shown.get(topic) ?? ""
+    if before != path {
+        m.shelf.shown.insert(topic, path.clone())
+        m.forget(path)
+        if corvi_core.source_in(before) != corvi_core.source_in(path) {
+            match then {
+                .Questions => m.shelf.questions = corvi_core.Questions { changes: [] }
+                .Events { .. } => m.shelf.events = []
+                .Entries => m.shelf.entries = []
+                _ => {}
+            }
+            m.unshelve()
+        }
+    }
+    m.want(path, topic, move then)
+}
+
+/// The servers that answer now: this computer's own first.
+fn Model.answering(m: Model) -> Vec<str> {
+    let out: Vec<str> = [""]
+    for one in m.sources { if one.is_there { out.push(one.id.clone()) } }
+    out
+}
+
+/// Whether the answer that comes in is still what its page is about.
+fn Model.is_shown(m: Model, topic: corvi_core.Topic) -> bool { corvi_core.source_in(m.shelf.shown.get(topic) ?? "") == m.hearing }

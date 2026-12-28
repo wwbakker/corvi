@@ -13,6 +13,7 @@ const MAIN = fileURLToPath(new URL("../src/node/main.ts", import.meta.url));
  * A download gets a file that is not Blood, so nothing here reaches the network. */
 const blood = async (
   has: readonly string[],
+  program: readonly string[] = [MAIN, "test", "-k", "x"],
 ): Promise<{
   readonly code: number;
   readonly out: string;
@@ -28,7 +29,7 @@ const blood = async (
     }
     const preload = join(home, "no-network.ts");
     writeFileSync(preload, 'globalThis.fetch = (async () => new Response("not Blood")) as never;\n');
-    const child = Bun.spawn([process.execPath, "--preload", preload, MAIN, "test", "-k", "x"], {
+    const child = Bun.spawn([process.execPath, "--preload", preload, ...program], {
       env: { HOME: home, PATH: process.env.PATH },
       stdout: "pipe",
       stderr: "pipe",
@@ -51,6 +52,15 @@ test("an installed Blood of the version is used, then one that was downloaded, a
   const says = (path: string): object => ({ code: 0, out: `${path} ${BLOOD_VERSION} test -k x\n`, err: "" });
   expect(await blood([INSTALLED, DOWNLOADED])).toMatchObject(says(INSTALLED));
   expect(await blood([DOWNLOADED])).toMatchObject(says(DOWNLOADED));
+});
+
+test("a build that needs a sandbox runs the compiler inside it", async () => {
+  const module = JSON.stringify(new URL("../src/node/blood.ts", import.meta.url).href);
+  const script = `const { runBlood } = await import(${module});
+    await runBlood(["build"], { cwd: "/", inside: ["sh", "-c", 'echo "inside: $*"; exec "$@"', "sh"] });`;
+  const { out } = await blood([INSTALLED], ["-e", script]);
+  expect(out).toMatch(/^inside: .*\/blood build\n/);
+  expect(out).toEndWith(`${INSTALLED} ${BLOOD_VERSION} build\n`);
 });
 
 test("a download that is not the pinned file is refused and not kept", async () => {

@@ -1,0 +1,454 @@
+/// The Configuration page, and what a configuration file has beside its text wherever it is opened: a form with its
+/// fields, what each is for, and the built-in it hides.
+namespace corvi_desktop
+
+fn configuration_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        title_bar(mut v, p, "Configuration") { mut _v => {} }
+        sheet(mut v, p) { mut v =>
+            v.col("content", ui.Box { w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets.xy(24.0, 14.0) }) { mut v =>
+                prose(mut v, "help", "Your scripts, prompts, profiles, workflow steps and templates, skills, and design principles and decisions, as files: each workspace's own, and the ones Corvi ships. A copy of a built-in in a workspace is used in its place. A repository's own, in its .corvi/ and docs/, are edited in a change's Files view.", 12.5, p.muted)
+                files_beside(m, p, "Files", mut v)
+            }
+        }
+    }
+    if m.dialog is .None && m.unkept().len() > 0 {
+        v.key(.Char { ch: 's' }, ui.Mods { ctrl: true }, .Config(.Save))
+        v.key(.Char { ch: 's' }, ui.Mods { cmd: true }, .Config(.Save))
+    }
+}
+
+/// The icon of a row of a tree.
+fn row_icon(m: Model, b: u64, row: TreeRow) -> Icon {
+    if row.is_mount && m.cabinet.browses[b].key != "configuration" { return .Branch }
+    if row.is_folder { return if m.skill_entry(b, row.path) is .Some(_) { .Bolt } else { .Folder } }
+    match m.cabinet.browses[b].config_kind(row.path) {
+        "script" => .Terminal, "prompt" => .Questions, "harness" => .Harness, "subagent" => .Subagents, "step" => .Plan, "workflow" => .Workflow
+        "principle" => .Principle, "decision" => .Decision
+        _ => if language_of(row.name) == "markdown" { .Plan } else { .Page }
+    }
+}
+
+// --- A file
+
+/// The buttons over a configuration file.
+fn config_tools(m: Model, p: Palette, b: u64, path: str, kind: str, name: str, mut v: ui.View<Msg>) {
+    let is_text = m.paper(name) is .Some(_)
+    if !is_text { return }
+    if m.config.trail.len() > 0 { button(mut v, p, "back", "Back to ${last_part(m.config.trail[m.config.trail.len() - 1])}", .Quiet, .Config(.Return)) }
+    if m.config.compared == path {
+        segments(mut v, p, "layout", ["Unified", "Side by side"], if m.has(.CompareBeside) { 1 } else { 0 }) { _i => Msg.Flip(.CompareBeside) }
+        button(mut v, p, "edit", "Back to the file", .Plain, .Config(.Compare(path.clone())))
+        save_tools(m, p, name, mut v)
+        return
+    }
+    if kind == "workflow" { segments(mut v, p, "mode", ["Graph", "Text"], if m.has(.AsForm) { 0 } else { 1 }) { i => Msg.Config(.Mode(i)) } } else {
+        // What a script runs is no page to read.
+        let names: Vec<str> = if kind == "script" { ["Form", "Text"] } else { ["Form", "Text", "View"] }
+        let on: u64 = if m.has(.AsForm) { 0 } else if m.has(.PlanAsPage) && kind != "script" { 2 } else { 1 }
+        segments(mut v, p, "mode", names, on) { i => Msg.Config(.Mode(i)) }
+        icon_button(mut v, p, "docs", .Questions, if m.has(.HideDocs) { "Show what the fields are for" } else { "Hide what the fields are for" }, if m.has(.HideDocs) { p.muted } else { p.text }, !m.has(.HideDocs), .Flip(.HideDocs))
+    }
+    save_tools(m, p, name, mut v)
+    if path.starts_with("$BUILTIN/") && m.cabinet.browses[b].key == "configuration" {
+        for i in 1..m.cabinet.browses[b].mounts.len() {
+            v.row_ix(i, ui.Box { w: .Hug }) { mut v => button(mut v, p, "copy", "Copy to ${m.cabinet.browses[b].mounts[i].name}", .Plain, .Config(.CopyTo { path: path.clone(), mount: i })) }
+        }
+    }
+}
+
+priv fn save_tools(m: Model, p: Palette, name: str, mut v: ui.View<Msg>) {
+    if m.paper(name) is .Some(at) && m.papers[at].is_by_hand {
+        let can_save = !m.papers[at].is_kept() && m.papers[at].sending is .None
+        if can_save { button(mut v, p, "revert", "Revert", .Quiet, .Config(.Revert)) }
+        button(mut v, p, "save", if m.papers[at].sending is .Some(_) { "Saving…" } else { "Save" }, if can_save { .Primary } else { .Off }, .Config(.Save))
+    }
+}
+
+/// What is to know about the file, under its name.
+fn config_notes(m: Model, p: Palette, b: u64, path: str, kind: str, mut v: ui.View<Msg>) {
+    let .Some(one) = m.config_entry(b, path) else { return }
+    if path.starts_with("$BUILTIN/") {
+        let way = if one.enabled == .Some(false) { "change it or turn it on" } else { "change it" }
+        prose(mut v, "shipped", "A ${corvi_core.kind_label(kind)} shipped with Corvi, read-only. Copy it to a workspace to $way: the copy is used in its place.", 12.0, p.muted)
+        for hider in m.hiders(b, one.key) {
+            v.row("hidden-$hider", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                say(mut v, "text", "Hidden by", 12.0, ui.FACE_REGULAR, p.muted)
+                link_to(mut v, p, "open", hider, .Config(.Follow(hider.clone())))
+            }
+        }
+    }
+    if one.shadows is .Some(it) && m.config.compared != path && it.key.starts_with("builtin:") {
+        v.row("hides", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            say(mut v, "text", "It hides ${it.key}, ${if it.same { "and is the same as shipped." } else { "and is edited." }}", 12.0, ui.FACE_REGULAR, p.muted)
+            link_to(mut v, p, "compare", "Compare with the built-in", .Config(.Compare(path.clone())))
+        }
+    }
+    if one.problems.len() > 0 { prose(mut v, "problems", std.text.join(one.problems, "; "), 12.0, p.error) }
+    if one.warnings.len() > 0 { prose(mut v, "warnings", std.text.join(one.warnings, "; "), 12.0, p.warn) }
+}
+
+/// Words that lead somewhere.
+fn link_to(mut v: ui.View<Msg>, p: Palette, key: str, text: str, move msg: Msg) {
+    let st = v.style(ui.Style { hover_color: .Some(p.text), bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), text_trim: .Cap, ..ink(12.0, ui.FACE_REGULAR, p.info) })
+    v.button_box(key, text, .Hug, .Fixed(20.0), st, move msg)
+}
+
+/// The file as its form or its text, with what the fields are for at the right.
+fn config_body(m: Model, p: Palette, kind: str, name: str, is_locked: bool, mut v: ui.View<Msg>) {
+    if m.has_bench() { return bench_view(m, p, mut v) }
+    v.row("panes", ui.Box { w: .Fill, h: .Fill, gap: 14.0 }) { mut v =>
+        v.col("own", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if m.has(.AsForm) && kind == "workflow" && m.bench.problems.len() > 0 { prose(mut v, "wrong", "This text has no graph to show: ${std.text.join(m.bench.problems, "; ")}.", 12.0, p.error) }
+            if m.has(.AsForm) && kind != "workflow" { form_view(m, p, kind, name, is_locked, mut v) }
+            else if m.has(.PlanAsPage) && kind != "script" { markdown_page(m, mut v, p, name, m.shown_path()) }
+            else { paper_view(m, p, name, "", mut v) }
+        }
+        if m.has(.HideDocs) || kind == "workflow" { return }
+        if kind == "harness" && !m.has(.FieldsBeside) { return resolved_beside(m, p, mut v) }
+        if is_reason(kind) && !m.has(.FieldsBeside) { return reasons_beside(m, p, is_locked, mut v) }
+        let lit = if m.has(.AsForm) { m.config.field.clone() } else if m.paper(name) is .Some(at) { field_at_caret(m.papers[at].pad) } else { "" }
+        v.scroll("docs", ui.Box { w: .Fixed(300.0), h: .Fill, style: v.style(list_style(p)) }) { mut v =>
+            v.col("inside", ui.Box { gap: 4.0 }) { mut v =>
+                if is_reason(kind) { beside_switch(m, p, "Reasons", mut v) } else if kind == "harness" { beside_switch(m, p, "Resolved", mut v) }
+                for i in corvi_core.fields_of(kind) { field_doc(p, corvi_core.FIELDS[i], corvi_core.FIELDS[i].name == lit, mut v) }
+            }
+        }
+    }
+}
+
+priv fn field_doc(p: Palette, spec: corvi_core.FieldSpec, is_lit: bool, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(if is_lit { p.selection } else { ui.Color.clear() }), radius: 6.0, pad: ui.Insets.xy(9.0, 6.0) })
+    v.col(spec.name, ui.Box { gap: 3.0, style: st }) { mut v =>
+        field_head(p, spec, mut v)
+        prose(mut v, "about", spec.about, 11.5, p.muted)
+        let takes = match spec.kind {
+            "toggle" => "true · false"
+            "choice" | "choices" => spec.choices.replace(" ", " · ")
+            "section" => "mode: ${spec.choices.replace(" ", ", ")}; ${spec.note}"
+            _ => spec.note.clone()
+        }
+        prose(mut v, "takes", takes, 11.5, p.info)
+    }
+}
+
+priv fn field_head(p: Palette, spec: corvi_core.FieldSpec, mut v: ui.View<Msg>) {
+    v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        say(mut v, "name", spec.name, 12.5, ui.FACE_MONO, p.text)
+        clipped(mut v, "when", if spec.is_required { "required" } else if spec.fallback.is_empty() { "" } else { "default: ${spec.fallback}" }, 11.5, ui.FACE_REGULAR, p.faint)
+    }
+}
+
+// --- The form
+
+priv fn form_view(m: Model, p: Palette, kind: str, name: str, is_locked: bool, mut v: ui.View<Msg>) {
+    let .Some(fields) = corvi_core.front_of(m.words(name)) else {
+        prose(mut v, "nothing", "The fields of this file do not read. Switch to Text to fix them; the form comes back when they do.", 13.0, p.muted)
+        return
+    }
+    v.scroll("fields", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("inside", ui.Box { gap: 16.0, max_w: 760.0, pad: ui.Insets { left: 0.0, top: 2.0, right: 10.0, bottom: 20.0, specified: true } }) { mut v =>
+            for i in corvi_core.fields_of(kind) {
+                let spec = corvi_core.FIELDS[i]
+                v.col(spec.name, ui.Box { gap: 5.0 }) { mut v =>
+                    field_head(p, spec, mut v)
+                    field_control(m, p, spec, fields, name, is_locked, mut v)
+                    // What it is for is beside it already.
+                    if m.has(.HideDocs) { prose(mut v, "help", spec.about, 11.5, p.muted) }
+                }
+            }
+        }
+    }
+}
+
+fn put(name: str, move value: Option<str>, is_locked: bool) -> Msg { if is_locked { .CloseMenu } else { .Config(.Field { name: name.clone(), value: move value }) } }
+
+/// A text as the file has it: quotes only when it is a text.
+priv fn shown_value(raw: Option<str>) -> str { if raw is .Some(it) { if it == "null" { "" } else { corvi_core.json_text(it, []) ?? it.clone() } } else { "" } }
+
+priv fn field_control(m: Model, p: Palette, spec: corvi_core.FieldSpec, fields: str, paper: str, is_locked: bool, mut v: ui.View<Msg>) {
+    let name = spec.name.clone()
+    let raw = corvi_core.json_at(fields, [name.clone()])
+    let hint = if spec.fallback.is_empty() { spec.note.clone() } else { spec.fallback.clone() }
+    if spec.kind == "body" || spec.is_long {
+        v.col("text", ui.Box { h: .Fixed(if spec.kind == "body" { 320.0 } else { 110.0 }) }) { mut v => paper_view(m, p, part_name(name, paper), hint, mut v) }
+        return
+    }
+    let harnesses: Vec<str> = []
+    if name == "harness" && m.prefs.harnesses is .Some(all) { for one in all.harnesses { harnesses.push(one.id.clone()) } }
+    match spec.kind {
+        "toggle" => {
+            let usual = if spec.follows.is_empty() { spec.fallback == "true" } else { corvi_core.json_at(fields, [spec.follows.clone()]) == .Some("true") }
+            let on = if raw is .Some(it) && (it == "true" || it == "false") { it == "true" } else { usual }
+            check(mut v, p, "check", if on { "yes" } else { "no" }, on, put(name, if !on == usual { .None } else { .Some(if on { "false" } else { "true" }) }, is_locked))
+        }
+        "choice" => choice_control(m, p, name, shown_value(raw), spec.choices.split(" "), if spec.fallback.is_empty() { "(none)" } else { "Default (${spec.fallback})" }, is_locked, [name.clone()], "{}", mut v)
+        "choices" => {
+            let chosen = corvi_core.json_texts(raw ?? "[]", []) ?? []
+            let all = spec.choices.split(" ")
+            let at: u64 = 0
+            while at < all.len() {
+                v.row_ix(at, ui.Box { gap: 16.0 }) { mut v =>
+                    for i in at..all.len() {
+                        if i == at + 4 { break }
+                        let next: Vec<str> = []
+                        for one in all { if (one == all[i]) != chosen.contains(one) { next.push(one.clone()) } }
+                        check(mut v, p, all[i], all[i], chosen.contains(all[i]), put(name, if next.is_empty() { .None } else { .Some(std.json.encode(next)) }, is_locked))
+                    }
+                }
+                at += 4
+            }
+        }
+        "list" => if name == "from" { links_control(m, p, raw ?? "[]", paper, is_locked, mut v) } else {
+            list_control(p, name, corvi_core.json_texts(raw ?? "[]", []) ?? [], spec.note, is_locked, .None, mut v)
+        }
+        "section" => {
+            let now = raw ?? "{}"
+            v.row("mode", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                say(mut v, "name", "mode", 12.0, ui.FACE_REGULAR, p.muted)
+                choice_control(m, p, "$name mode", corvi_core.json_text(now, ["mode"]) ?? "", spec.choices.split(" "), "inherit", is_locked, [name.clone(), "mode"], now, mut v)
+            }
+            for part in ["include", "exclude"] {
+                v.col(part, ui.Box { gap: 5.0 }) { mut v =>
+                    say(mut v, "name", part, 12.0, ui.FACE_REGULAR, p.muted)
+                    list_control(p, name, corvi_core.json_texts(now, [part.clone()]) ?? [], "a name", is_locked, .Some((now.clone(), part.clone())), mut v)
+                }
+            }
+        }
+        _ => {
+            if !harnesses.is_empty() { return choice_control(m, p, name, shown_value(raw), harnesses, "Default (${spec.fallback})", is_locked, [name.clone()], "{}", mut v) }
+            entry_of(mut v, p, "entry", name, hint, .Fixed(32.0), false, shown_value(raw)) { move typed =>
+                let is_count = name == "priority" && whole_number(typed) is .Some(_)
+                put(name, if typed.is_empty() { .None } else if is_count { .Some(typed.trim()) } else { .Some(std.json.encode(typed)) }, is_locked)
+            }
+            if name == "reviewed" && !is_locked && !shown_value(corvi_core.json_at(fields, ["context"])).is_empty() {
+                let today = std.time.format_rfc3339(m.shelf.now)[0..10].clone()
+                v.row("review", ui.Box {}) { mut v => button(mut v, p, "today", "It still holds: reviewed today", .Quiet, put(name, .Some(std.json.encode(today)), false)) }
+            }
+        }
+    }
+}
+
+/// A section with one of its parts set, or none when nothing is left in it.
+priv fn section_with(now: str, part: str, value: Option<str>) -> Option<str> {
+    let next = corvi_core.json_put(now, [part.clone()], value)
+    if corvi_core.json_members(next).is_empty() { .None } else { .Some(next) }
+}
+
+/// A select over the values of a field, or of the mode of a section. Its first option leaves it out.
+priv fn choice_control(m: Model, p: Palette, key: str, now: str, options: Vec<str>, none: str, is_locked: bool, path: Vec<str>, section: str, mut v: ui.View<Msg>) {
+    let names: Vec<str> = [none.clone()]
+    let on: u64 = 0
+    for i in 0..options.len() {
+        names.push(options[i].clone())
+        if options[i] == now { on = i + 1 }
+    }
+    if on == 0 && !now.is_empty() {
+        names.push("$now (not a known value)")
+        on = names.len() - 1
+    }
+    v.col("chooser", ui.Box { w: .Fixed(340.0), gap: 4.0 }) { mut v =>
+        hung_select(m, mut v, p, "field $key", names.view_of(), .Some(on), p.line, is_locked, names[on]) { at =>
+            // What is picked from a closed set is a word of YAML: true is no text there.
+            let value: Option<str> = if at == 0 { .None } else if at > options.len() { .Some(std.json.encode(now)) } else if options[at - 1] == "true" || options[at - 1] == "false" { .Some(options[at - 1].clone()) } else { .Some(std.json.encode(options[at - 1])) }
+            if path.len() == 1 { put(path[0], value, false) } else { put(path[0], section_with(section, path[1], value), false) }
+        }
+    }
+}
+
+/// The list as the field's value, or as that part of the section it is in.
+priv fn listed(list: Vec<str>, inside: Option<(str, str)>) -> Option<str> {
+    let own: Option<str> = if list.is_empty() { .None } else { .Some(std.json.encode(list)) }
+    if inside is .Some((section, part)) { section_with(section, part, own) } else { own }
+}
+
+/// Short texts in a row each; `inside` is the section they are a part of, and which part.
+priv fn list_control(p: Palette, name: str, all: Vec<str>, hint: str, is_locked: bool, inside: Option<(str, str)>, mut v: ui.View<Msg>) {
+    for i in 0..all.len() {
+        v.row_ix(i, ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            entry_of(mut v, p, "entry", "$name ${i + 1}", hint, .Fixed(32.0), false, all[i]) { move text =>
+                let edited = all.clone()
+                edited[i] = move text
+                put(name, listed(edited, inside), is_locked)
+            }
+            if is_locked { return }
+            let less = all.clone()
+            let _ = less.remove(i) ?? return
+            icon_button(mut v, p, "remove", .Close, "Remove ${all[i]}", p.muted, false, put(name, listed(less, inside), false))
+        }
+    }
+    if is_locked { return }
+    let more = all.clone()
+    more.push("")
+    v.row("more", ui.Box {}) { mut v => button(mut v, p, "add", "+ Add", .Quiet, put(name, listed(more, inside), false)) }
+}
+
+// --- What a harness profile comes to
+
+/// The environment a terminal with the open profile starts in, beside its file.
+priv fn resolved_beside(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let change = m.resolved_change()
+    v.scroll("resolved", ui.Box { w: .Fixed(330.0), h: .Fill, style: v.style(list_style(p)) }) { mut v =>
+        v.col("inside", ui.Box { gap: 9.0, pad: ui.Insets.xy(4.0, 2.0) }) { mut v =>
+            beside_switch(m, p, "Resolved", mut v)
+            if m.open_change() is .None { change_to_resolve(m, p, change, mut v) }
+            if change.is_empty() { return prose(mut v, "none", "There is no active change to resolve it for.", 12.0, p.muted) }
+            if m.config.resolved_of != change { return prose(mut v, "none", "Reading…", 12.0, p.muted) }
+            let .Some(b) = m.browse() else { return }
+            let .Some(own) = m.config_entry(b, m.open_path()) else { return }
+            let found: Option<u64> = .None
+            for i in 0..m.config.resolved.len() {
+                let one = m.config.resolved[i].clone()
+                if one.key == own.key { found = .Some(i) } else if found is .None && one.id == own.id { found = .Some(i) }
+            }
+            let .Some(at) = found else { return prose(mut v, "none", "The change finds no harness profile in this file as it was saved. Save it, and it appears here.", 12.0, p.muted) }
+            let one = m.config.resolved[at].clone()
+            if !one.problem.is_empty() { prose(mut v, "problem", one.problem, 12.0, p.error) }
+            if !one.unavailable.is_empty() { prose(mut v, "unavailable", one.unavailable, 12.0, p.warn) }
+            if one.view is .Some(it) { resolved_view(p, it, mut v) }
+        }
+    }
+}
+
+priv fn change_to_resolve(m: Model, p: Palette, change: str, mut v: ui.View<Msg>) {
+    let names: Vec<str> = []
+    let ids: Vec<str> = []
+    let on: u64 = 0
+    for one in m.changes {
+        if one.phase.is_over() { continue }
+        if one.id == change { on = ids.len() }
+        ids.push(one.id.clone())
+        names.push(one.title.clone())
+    }
+    if ids.is_empty() { return }
+    v.col("change", ui.Box { gap: 4.0 }) { mut v =>
+        say(mut v, "name", "As this change starts it", 11.5, ui.FACE_REGULAR, p.muted)
+        hung_select(m, mut v, p, "resolve", names.view_of(), .Some(on), p.line, false, names[on]) { at => Msg.Config(.ResolveFor(ids[at].clone())) }
+    }
+}
+
+priv fn resolved_view(p: Palette, it: corvi_core.Resolved, mut v: ui.View<Msg>) {
+    let chain: Vec<str> = []
+    for link in it.chain { chain.push(link.id.clone()) }
+    v.col("facts", ui.Box { gap: 4.0 }) { mut v =>
+        say(mut v, "label", it.label, 13.0, ui.FACE_SEMIBOLD, p.text)
+        prose(mut v, "chain", "${it.harness} · ${std.text.join(chain, " → ")}", 11.5, p.muted)
+        let model = if it.model is .Some(one) { " · model ${one.id}" } else { "" }
+        prose(mut v, "text", "instructions: ${it.instructions.origin}$model${if it.effort.is_empty() { "" } else { " · effort ${it.effort}" }}", 11.5, p.muted)
+        prose(mut v, "folder", it.folder, 11.0, p.faint)
+    }
+    for i in 0..it.warnings.len() { v.row_ix(i, ui.Box {}) { mut v => prose(mut v, "warning", it.warnings[i].message, 11.5, p.warn) } }
+    resolved_section(p, "extensions", it.sections.extensions, mut v)
+    resolved_section(p, "skills", it.sections.skills, mut v)
+    resolved_section(p, "packages", it.sections.packages, mut v)
+    resolved_section(p, "mcp", it.sections.mcp, mut v)
+}
+
+priv fn resolved_section(p: Palette, name: str, section: corvi_core.ResolvedSection, mut v: ui.View<Msg>) {
+    v.col(name, ui.Box { gap: 3.0 }) { mut v =>
+        v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            say(mut v, "name", name, 12.0, ui.FACE_MONO, p.text)
+            say(mut v, "mode", "mode: ${section.mode}", 11.0, ui.FACE_REGULAR, p.faint)
+        }
+        if section.items.is_empty() { prose(mut v, "none", "nothing", 11.5, p.faint) }
+        for i in 0..section.items.len() {
+            let one = section.items[i].clone()
+            let is_in = one.state == "included"
+            let by = if one.by_corvi ?? false { "added by Corvi" } else if one.location == "corvi-skills" { "Corvi skill${if one.source.is_empty() { "" } else { ", ${one.source}" }}" } else if one.origin == one.state { one.state.clone() } else { "${one.state}, ${one.origin}" }
+            v.row_ix(i, ui.Box { gap: 7.0, align: .Center }) { mut v =>
+                dot(mut v, "in", if is_in { p.ok } else { p.line })
+                clipped(mut v, "name", one.name, 11.5, ui.FACE_REGULAR, if is_in { p.text } else { p.faint })
+                say(mut v, "by", by, 10.5, ui.FACE_REGULAR, p.faint)
+            }
+        }
+    }
+}
+
+// --- The menu of a row
+
+/// What can be done with a configuration file or a folder of them, besides what can be with any.
+fn Model.config_items(m: Model, b: u64, row: TreeRow, mut out: Vec<HungItem>) {
+    if m.cabinet.browses[b].key != "configuration" { return }
+    let path = row.path.clone()
+    if row.is_folder {
+        if !m.cabinet.browses[b].is_closed(path) && !(m.skill_entry(b, path) is .Some(_)) { out.push(item("Import skills…", .Config(.AskImport(path.clone())))) }
+        return
+    }
+    let .Some(one) = m.config_entry(b, path) else { return }
+    let is_shipped = path.starts_with("$BUILTIN/")
+    if !is_shipped {
+        let is_off = one.enabled == .Some(false)
+        out.push(item(if is_off { "Turn on" } else { "Turn off" }, .Config(.Turn { path: path.clone(), on: is_off })))
+    }
+    if one.shadows is .Some(_) && m.cabinet.browses[b].spot(path) is .Some((_, file)) {
+        out.push(item("Compare with the built-in", .Config(.Compare(path.clone()))))
+        out.push(item("Open the built-in", .Config(.Follow("$BUILTIN/$file"))))
+        out.push(item("Reset to the built-in…", .Files(.AskDelete(path.clone()))))
+    }
+    for i in 1..m.cabinet.browses[b].mounts.len() {
+        let name = m.cabinet.browses[b].mounts[i].name.clone()
+        if !is_within(path, name) { out.push(item("Copy to $name", .Config(.CopyTo { path: path.clone(), mount: i }))) }
+    }
+}
+
+// --- Dialogs
+
+fn move_references_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let .Some(it) = m.config.moves.moving else { return }
+    let is_across = it.is_leaving
+    let n = it.references.len()
+    title(mut v, p, if n == 1 { "1 reference names what you are moving" } else { "$n references name what you are moving" })
+    prose(mut v, "help", if is_across { "They stay as they are: out of this place the files are out of their reach, and they name nothing." } else { "Rewrite them to the new place, or leave them as they are: then they name nothing." }, 13.0, p.muted)
+    v.scroll("scroll", ui.Box { h: .Fixed(if n > 7 { 240.0 } else { n.to_f32() * 34.0 + 8.0 }) }) { mut v =>
+        v.col("list", ui.Box { gap: 4.0 }) { mut v =>
+            for i in 0..n {
+                let one = it.references[i].clone()
+                v.col_ix(i, ui.Box {}) { mut v =>
+                    clipped(mut v, "where", one.place, 12.0, ui.FACE_REGULAR, p.text)
+                    clipped(mut v, "value", if is_across { one.value.clone() } else { "${one.value} → ${one.rewritten}" }, 11.5, ui.FACE_MONO, p.muted)
+                }
+            }
+        }
+    }
+    v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+        push(mut v)
+        button(mut v, p, "cancel", "Cancel", .Plain, .CloseDialog)
+        button(mut v, p, "leave", if is_across { "Move anyway" } else { "Move, leave them" }, .Plain, .Config(.Move { rewrite: false }))
+        if is_across { return }
+        button(mut v, p, "do", "Move and rewrite", .Primary, .Config(.Move { rewrite: true }))
+        v.key(.Enter, ui.Mods {}, .Config(.Move { rewrite: true }))
+    }
+}
+
+fn import_skills_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "Import skills into ${m.config.into}")
+    prose(mut v, "help", "A copy: it is yours to change from then on, and nothing keeps it in step with where it came from.", 13.0, p.muted)
+    if !m.cabinet.work.problem.is_empty() { prose(mut v, "trouble", m.cabinet.work.problem, 13.0, p.error) }
+    let b = m.browse()
+    let picked = m.picked_skills()
+    if m.config.skills is .Some(all) {
+        if all.is_empty() { prose(mut v, "none", "No skills found in the programs' skill folders or the checkouts.", 13.0, p.muted) }
+        v.scroll("scroll", ui.Box { h: .Fixed(340.0) }) { mut v =>
+            v.col("skills", ui.Box { gap: 3.0 }) { mut v =>
+                let folder = ""
+                for i in 0..all.len() {
+                    let one = all[i].clone()
+                    if one.folder != folder {
+                        folder = one.folder.clone()
+                        say(mut v, "folder-$i", one.folder_label, 12.0, ui.FACE_MONO, p.muted)
+                    }
+                    let is_taken = b is .Some(at) && m.skill_entry(at, joined(m.config.into, one.name)) is .Some(_)
+                    v.col_ix(i, ui.Box {}) { mut v =>
+                        let key = skill_key(one)
+                        check(mut v, p, "pick", if is_taken { "${one.name} (already here)" } else { one.name.clone() }, m.config.ticked.contains(key), if is_taken { .CloseMenu } else { .Config(.Tick(key.clone())) })
+                        let about = if one.problems.is_empty() { one.description.clone() } else { std.text.join(one.problems, "; ") }
+                        if !about.is_empty() { clipped(mut v, "about", about, 11.5, ui.FACE_REGULAR, if one.problems.is_empty() { p.muted } else { p.warn }) }
+                    }
+                }
+            }
+        }
+    } else if m.cabinet.work.problem.is_empty() { prose(mut v, "looking", "Looking for skills…", 13.0, p.muted) }
+    let clash = clash_in(picked)
+    if !clash.is_empty() { prose(mut v, "clash", "Two of the skills picked are named “$clash”: pick one.", 13.0, p.error) }
+    actions(m, mut v, p, if picked.len() > 1 { "Import ${picked.len()}" } else { "Import" }, if picked.is_empty() || !clash.is_empty() || m.cabinet.work.is_busy { .Off } else { .Primary }, .Config(.Import))
+}

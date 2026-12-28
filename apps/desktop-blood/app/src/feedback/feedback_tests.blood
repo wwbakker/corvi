@@ -1,0 +1,233 @@
+/// Feedback: what is edited of an entry and what is sent of it, and what becomes of it.
+namespace corvi_desktop
+
+priv fn at_feedback(entries: str) -> Model {
+    let m = Model.empty()
+    m.adopt(lists())
+    m.triage = Triage {}
+    m.shelf.entries = []
+    m.update(.Go(.Feedback { orchestrator: false }))
+    m.gives(entries)
+    let _ = m.sent()
+    m
+}
+
+priv fn Model.gives(mut m: Model, entries: str) {
+    m.shelf.shown.insert(.Feedback, "/feedback")
+    m.granted(.Entries, 200, "{\"entries\":[$entries]}")
+}
+
+/// An entry with these fields besides the ones each has.
+priv fn entry_json(id: str, more: str) -> str {
+    "{\"id\":\"$id\",\"kind\":\"issue\",\"status\":\"open\",\"source\":\"agent\",\"tags\":[],\"images\":[],\"createdAt\":\"x\",\"updatedAt\":\"x\"$more}"
+}
+
+const PLAIN_ORIGIN: str = ",\"metadata\":{\"workspace\":\"default\",\"repositories\":[]}"
+
+test "a new entry goes with its change's repositories, and its pictures follow it" {
+    let m = at_feedback("")
+    m.changes[0].specs = [corvi_core.CheckoutSpec { path: "/r/web", location: "original", branch: corvi_core.Branch { kind: "current" }, base: "origin/next" }]
+    m.update(.Go(.Change { at: 0, view: .Plan }))
+    m.update(.Show(.NewFeedback))
+    assert m.picked(.EntryChange) == 1 && m.repos[3].len() == 1 && m.repos[3][0].location == "new" && m.repos[3][0].branch.kind == "change"
+    m.update(.Pick { choice: .EntryChange, option: 0 })
+    assert m.repos[3].is_empty()
+    m.update(.Pick { choice: .EntryChange, option: 1 })
+    m.update(.Type { field: .EntryTitle, text: " Slow " })
+    m.update(.Type { field: .EntryTags, text: "ui, , list" })
+    m.update(.Pick { choice: .EntryKind, option: 1 })
+    m.write_on(NEW_DETAILS, .Text("It blinks"), Room { w: 500.0, h: 90.0 })
+    m.take_entry_picture("a.png", [1, 2])
+    m.take_entry_picture("a.png", [3])
+    assert m.triage.enclosed.len() == 2 && m.triage.enclosed[1].name != "a.png"
+    m.update(.Triage(.DropPicture(m.triage.enclosed[1].name.clone())))
+    m.update(.AddFeedback)
+    std.test.assert_eq("made", m.sent(), "POST /feedback {\"description\":\"Slow\",\"kind\":\"issue\",\"source\":\"user\",\"details\":\"It blinks\",\"tags\":[\"ui\",\"list\"],\"change\":\"a\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"base\":\"origin/next\"}]}\n")
+    // Refused, it stays to be sent again.
+    m.granted(.EntryMade { is_picture: false }, 400, "{\"error\":\"no such change\"}")
+    assert m.dialog == .Some(.NewFeedback) && m.triage.problem == "no such change"
+    m.update(.AddFeedback)
+    let _ = m.sent()
+    m.granted(.EntryMade { is_picture: false }, 201, entry_json("e9", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+    let wish = m.wishes[0].clone()
+    std.test.assert_eq("picture", wish.request.path, "/feedback/e9/images?workspace=default&name=a.png")
+    assert wish.request.data.len() == 2 && m.dialog is .Some(_)
+    // A picture that was refused is all that is sent once more.
+    m.granted(wish.then, 413, "{\"error\":\"too large\"}")
+    m.wishes = []
+    m.update(.AddFeedback)
+    assert m.wishes.len() == 1 && m.wishes[0].request.path == wish.request.path
+    m.granted(wish.then, 201, entry_json("e9", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+    assert m.dialog is .None && m.text(.EntryTitle).is_empty() && m.repos[3].is_empty() && m.open_change() == .Some(0)
+}
+
+test "only what you edited is saved, and what changed elsewhere reaches the rest of the form" {
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\",\"details\":\"Why\"$PLAIN_ORIGIN"))
+    m.update(.OpenEntry("e1"))
+    assert m.unsaved_parts().is_empty()
+    m.update(.Triage(.Write { part: .Tags, text: "ui,list" }))
+    m.update(.Triage(.Write { part: .Machine, text: "  " }))
+    assert m.unsaved_parts() == [.Tags]
+    // An agent gives it another description and kind.
+    m.gives(entry_json("e1", ",\"description\":\"Slow lists\",\"details\":\"Why\"$PLAIN_ORIGIN"))
+    assert m.typed_part(.Description) == "Slow lists" && m.typed_part(.Tags) == "ui,list" && m.conflicts().is_empty()
+    m.update(.Triage(.Save))
+    std.test.assert_eq("saved", m.sent(), "PATCH /feedback/e1?workspace=default {\"tags\":[\"ui\",\"list\"]}\n")
+    m.update(.Triage(.Write { part: .Agent, text: "pi" }))
+    m.granted(.EntrySaved, 200, entry_json("e1", ",\"description\":\"Slow lists\",\"details\":\"Why\"$PLAIN_ORIGIN").replace("\"tags\":[]", "\"tags\":[\"ui\",\"list\"]"))
+    assert m.unsaved_parts() == [.Agent] && m.typed_part(.Tags) == "ui, list"
+}
+
+test "a field that both sides edited says so, and gives up yours when you want" {
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+    m.update(.OpenEntry("e1"))
+    m.update(.Triage(.Write { part: .Description, text: "Slower" }))
+    m.gives(entry_json("e1", ",\"description\":\"Slowest\"$PLAIN_ORIGIN"))
+    assert m.conflicts() == [.Description] && m.typed_part(.Description) == "Slower"
+    m.update(.Triage(.TakeTheirs))
+    assert m.unsaved_parts().is_empty() && m.typed_part(.Description) == "Slowest"
+    // The same text on both sides is no edit.
+    m.update(.Triage(.Write { part: .Description, text: "Quick" }))
+    m.gives(entry_json("e1", ",\"description\":\"Quick\"$PLAIN_ORIGIN"))
+    assert m.unsaved_parts().is_empty() && m.conflicts().is_empty()
+}
+
+test "a mark for pickup needs a workflow and a repository, and remembers the workflow" {
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+    m.update(.OpenEntry("e1"))
+    m.update(.Triage(.Mark(true)))
+    m.update(.Triage(.Save))
+    assert m.triage.problem.contains("needs a workflow")
+    m.update(.Triage(.Write { part: .Pickup, text: "builtin:feature" }))
+    m.update(.Triage(.Save))
+    assert m.triage.problem.contains("needs a repository") && m.sent().is_empty()
+    m.update(.ToggleRepository("/r/web"))
+    assert m.repos[2].len() == 1
+    m.update(.Triage(.Save))
+    std.test.assert_eq("marked", m.sent(), "PATCH /feedback/e1?workspace=default {\"metadata\":{\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]},\"pickup\":{\"workflow\":\"builtin:feature\"}}\n")
+    let marked = entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"builtin:feature\"},\"metadata\":{\"workspace\":\"default\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]}")
+    m.granted(.EntrySaved, 200, marked)
+    assert m.unsaved_parts().is_empty()
+    m.update(.Triage(.Mark(false)))
+    m.update(.Triage(.Save))
+    std.test.assert_eq("unmarked", m.sent(), "PATCH /feedback/e1?workspace=default {\"pickup\":null}\n")
+    // The next entry proposes it, also in the next window, as long as the workflow is there.
+    let next = at_feedback(entry_json("e2", ",\"description\":\"Slow\"$PLAIN_ORIGIN"))
+    next.recall(m.habits_now())
+    next.granted(.EntryWorkflows, 200, "{\"plan\":\"\",\"workflows\":[{\"id\":\"feature\",\"key\":\"builtin:feature\",\"label\":\"Feature\"}]}")
+    next.update(.OpenEntry("e2"))
+    next.update(.Triage(.Mark(true)))
+    assert next.typed_part(.Pickup) == "+builtin:feature"
+}
+
+test "an entry is commented, marked, merged, turned into a change and deleted" {
+    let all = "${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},${entry_json("e2", ",\"description\":\"Slow too\"$PLAIN_ORIGIN")},${entry_json("e3", ",\"description\":\"Old\",\"mergedInto\":\"e1\"$PLAIN_ORIGIN")}"
+    let m = at_feedback(all)
+    m.update(.OpenEntry("e1"))
+    m.write_on(ENTRY_COMMENT, .Text("Yes"), Room { w: 500.0, h: 60.0 })
+    m.update(.CommentEntry)
+    std.test.assert_eq("comment", m.sent(), "POST /feedback/e1/comments?workspace=default {\"text\":\"Yes\",\"source\":\"user\"}\n")
+    assert m.words(ENTRY_COMMENT) == "Yes"
+    m.granted(.Commented, 201, entry_json("e1", ",\"description\":\"Slow\",\"comments\":[{\"id\":\"c1\",\"source\":\"user\",\"text\":\"Yes\",\"createdAt\":\"x\"}]$PLAIN_ORIGIN"))
+    assert m.words(ENTRY_COMMENT).is_empty() && m.shelf.entries[0].comments.len() == 1
+    m.update(.Triage(.DropComment("c1")))
+    m.update(.MarkEntry("done"))
+    m.update(.Triage(.DropPicture("a b.png")))
+    std.test.assert_eq("done", m.sent(), "DELETE /feedback/e1/comments/c1?workspace=default \nPATCH /feedback/e1?workspace=default {\"status\":\"done\"}\nDELETE /feedback/e1/images/a%20b.png?workspace=default \n")
+    m.granted(.Entry, 200, "{}")
+    m.update(.Triage(.AskMerge))
+    assert m.mergeable() == [1]
+    m.update(.Triage(.PickMerge("e2")))
+    m.update(.Triage(.Merge))
+    std.test.assert_eq("merge", m.sent(), "POST /feedback/e1/merge?workspace=default {\"sources\":[\"e2\"]}\n")
+    m.granted(.EntryMerged, 200, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"merged\":[\"e2\"]}")
+    assert m.dialog is .None
+    m.update(.Flip(.ConvertAgent))
+    m.update(.ConvertEntry)
+    std.test.assert_eq("convert", m.sent(), "POST /feedback/e1/convert?workspace=default {\"startAgent\":true}\n")
+    m.granted(.Converted, 201, "{\"entry\":{},\"changeId\":\"b\",\"agentProblem\":\"no harness\"}")
+    m.adopt(lists())
+    assert m.screen is .Feedback { .. } && m.triage.problem.contains("its agent did not start: no harness")
+    m.granted(.Converted, 201, "{\"entry\":{},\"changeId\":\"b\"}")
+    m.adopt(lists())
+    assert m.open_change() == .Some(1)
+    m.update(.Go(.Feedback { orchestrator: false }))
+    m.update(.DeleteEntry)
+    std.test.assert_eq("delete", m.sent(), "DELETE /feedback/e1?workspace=default \n")
+    assert m.open_entry() is .None
+}
+
+test "an entry that nobody picks up can have its repositories put in a project" {
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"x\"},\"metadata\":{\"workspace\":\"default\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}},{\"path\":\"/r/api\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]}"))
+    m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[\"/r/web\"],\"archived\":false,\"revision\":\"r1\"}]}")
+    m.granted(.Office(.Overview { workspace: "default" }), 200, "{\"workspace\":\"default\",\"maxActive\":1,\"active\":0,\"open\":0,\"projects\":[],\"uncovered\":[\"e1\"]}")
+    m.update(.OpenEntry("e1"))
+    assert m.is_uncovered(m.shelf.entries[0])
+    m.update(.Triage(.AskCover))
+    m.update(.Triage(.Cover))
+    assert m.sent().is_empty()
+    m.update(.Pick { choice: .ChangeProject, option: 1 })
+    m.update(.Triage(.Cover))
+    assert m.dialog is .None && m.sent() == "GET /projects/shop?workspace=default \n"
+    m.granted(.Office(.Read { key: "project/default/shop", edit: .AddAll(["/r/api"]), is_again: false }), 200, "{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[\"/r/web\"],\"archived\":false,\"revision\":\"r1\"}")
+    std.test.assert_eq("covered", m.sent(), "PATCH /projects/shop?workspace=default {\"revision\":\"r1\",\"repositories\":[\"/r/web\",\"/r/api\"]}\n")
+    m.update(.Triage(.CoverWithNew))
+    assert m.dialog == .Some(.NewProject) && m.repos[1].len() == 2
+}
+
+test "its pictures are asked for once, and what is copied goes to what is on screen" {
+    let m = at_feedback(entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN").replace("\"images\":[]", "\"images\":[\"a.png\"]"))
+    m.update(.OpenEntry("e1"))
+    m.follow()
+    assert m.sent().contains("GET /feedback/e1/images/a.png?workspace=default \n")
+    m.granted(.EntryPicture { path: "/feedback/e1/images/a.png?workspace=default" }, 200, "AAAA")
+    m.follow()
+    assert !m.sent().contains("a.png") && m.cabinet.pictures.len() == 1 && m.cabinet.pictures[0].is_of_feedback()
+    m.triage.is_awaiting = true
+    m.attach([1, 2, 3])
+    let wish = m.wishes[m.wishes.len() - 1].clone()
+    assert wish.request.path.starts_with("/feedback/e1/images?workspace=default&name=paste-") && wish.request.data.len() == 3 && !m.triage.is_awaiting
+    std.test.assert_eq("files", files_in("file:///a/b%20c.png\r\nfile://here/d%C3%A9.jpg\nplain"), ["/a/b c.png", "/dé.jpg"])
+    std.test.assert_eq("pictures", picture_files(["/a/b.PNG", "/a/c.txt"]), ["/a/b.PNG"])
+    std.test.assert_eq("letters", corvi_core.base64_of([1, 2, 3, 4]), "AQIDBA==")
+}
+
+test "a picture that is too large is made smaller, each point the mean of those it stands for" {
+    let four: Vec<u8> = [0, 0, 0, 255, 100, 0, 0, 255, 0, 200, 0, 255, 100, 0, 0, 255]
+    let (same, w, h) = shrunk(four, 2, 2, 2)
+    assert same == four && w == 2 && h == 2
+    let (one, to_w, to_h) = shrunk(four, 2, 2, 1)
+    assert to_w == 1 && to_h == 1 && one == [50, 50, 0, 255]
+}
+
+test "the list says what each entry is, and is narrowed by its tags" {
+    let d = Desk.opened([.Go(.Feedback { orchestrator: false })])
+    let all = "body/page/behind/sheet/scroll/content"
+    assert d.click("$all/filters/menu-32/button")
+    assert d.m.menu_open() == .Some(.FeedbackTag)
+    d.send(.Key { key: .Escape })
+    d.m.update(.Pick { choice: .FeedbackTag, option: 2 })
+    assert d.m.triage.tag == "git"
+    let shown: u64 = 0
+    for one in d.m.shelf.entries { if d.m.shows_entry(one) { shown += 1 } }
+    assert shown == 1
+    d.m.update(.Pick { choice: .FeedbackTag, option: 0 })
+    d.m.update(.OpenEntry("halted-row"))
+    d.show()
+    assert d.click("$all/description/entry/field")
+    d.send(.Commit { text: "!" })
+    assert d.m.unsaved_parts() == [.Description]
+    assert d.click("$all/head/back")
+    assert d.m.entry.is_empty()
+}
+
+test "a picture is shown large with a click, and Escape closes it" {
+    let d = Desk.opened([.Go(.Feedback { orchestrator: false })])
+    d.m.shelf.entries[0].images = ["a.png"]
+    d.m.update(.OpenEntry(d.m.shelf.entries[0].id.clone()))
+    d.show()
+    assert d.click("body/page/behind/sheet/scroll/content/pictures-0/picture-0/frame")
+    assert d.m.dialog == .Some(.EntryPicture)
+    d.send(.Key { key: .Escape })
+    assert d.m.dialog is .None
+}

@@ -1,0 +1,87 @@
+namespace corvi_desktop
+
+const PAGE: str = "body/page/work/behind/sheet/panes/view/page/scroll/lines"
+
+/// The plan of a change, as a page with this text.
+priv fn reading(text: str) -> Desk {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
+    let at = d.m.paper(plan_name(d.m.changes[2].id)) ?? 0
+    d.m.papers[at].pad.put(text)
+    d.m.update(.Read(.Turn))
+    let _ = d.m.open_reading(plan_name(d.m.changes[2].id))
+    d.show()
+    d
+}
+
+priv fn laid(pieces: [corvi_core.Piece], width: f32) -> Vec<str> {
+    let v = ui.View.new<Msg>(64, 800.0, 600.0)
+    let out: Vec<str> = []
+    for line in lay_words(mut v, pieces, width, 13.5, false) {
+        let all = ""
+        for one in line { all.push(if one.is_strong { "<${one.text}>" } else { one.text.clone() }) }
+        out.push(all)
+    }
+    out
+}
+
+test "words go in lines, and what is stuck to a word stays with it" {
+    let pieces = [corvi_core.Piece { text: "one two " }, corvi_core.Piece { text: "three four", is_strong: true }, corvi_core.Piece { text: ", five" }]
+    std.test.assert_eq("one line", laid(pieces, 2000.0), ["one two <three four>, five"])
+    let narrow = laid(pieces, 60.0)
+    assert narrow.len() > 2
+    for line in narrow { assert !line.starts_with(",") && !line.starts_with(" ") }
+    // A word that is wider than a line is broken, and nothing is lost.
+    let long = std.text.repeat("abcdefghij", 20)
+    let parts = laid([corvi_core.Piece { text: long.clone() }], 100.0)
+    assert parts.len() > 5 && std.text.join(parts, "") == long
+    let two = [corvi_core.Piece { text: "one", breaks: true }, corvi_core.Piece { text: "two" }]
+    std.test.assert_eq("a hard break", laid(two, 2000.0), ["one", "two"])
+}
+
+test "a document reads as headings, lists, code and tables, and its links lead somewhere" {
+    let d = reading("# Title\n\nSee [the end](#the-end) or [the web](https://example.com) or [a file](a.md).\n\n- [x] done\n- one\n\n```ts\nconst a = 1;\n```\n\n| a | b |\n|--|--|\n| 1 | 2 |\n\n## The end\n")
+    std.test.assert_eq("blocks", d.m.reading.blocks.len(), 7)
+    for i in 0..7 { assert d.w.rect_of(under(PAGE).index(i)) is .Some(_) }
+    assert d.w.rect_of(under(PAGE).index(5).child("row").child("own").child("table")) is .Some(_)
+    let line = under(PAGE).index(1).child("row").child("own").index(0)
+    assert d.click_on(line.index(1))
+    assert d.m.reading.goal == .Some(6)
+    assert d.click_on(line.index(3))
+    std.test.assert_eq("opened", d.m.opens, ["https://example.com"])
+    // A plan is in no tree: its files are only words.
+    let before = d.m.wishes.len()
+    let _ = d.click_on(line.index(5))
+    assert d.m.wishes.len() == before && d.m.opens.len() == 1
+}
+
+test "Ctrl+E goes between the text and the page, at the same place" {
+    let text = ""
+    for i in 0..60 { text.push("## Part $i\n\nSome words.\n\n") }
+    let d = reading(text)
+    let at = d.m.paper(d.m.reading.name) ?? 0
+    d.m.read_on(40)
+    std.test.assert_eq("the text goes along", d.m.papers[at].pad.top_line(), 80)
+    d.send(.Key { key: .Char { ch: 'e' }, mods: ui.Mods { cmd: true } })
+    assert !d.m.has(.PlanAsPage)
+    d.m.papers[at].pad.put_on_top(100)
+    d.m.reading.name = ""
+    d.send(.Key { key: .Char { ch: 'e' }, mods: ui.Mods { ctrl: true } })
+    assert d.m.has(.PlanAsPage)
+    let _ = d.m.open_reading(plan_name(d.m.changes[2].id))
+    assert d.m.reading.goal == .Some(50)
+}
+
+test "only the blocks near what is in sight are laid out, and the others keep their place" {
+    let text = ""
+    for i in 0..60 { text.push("## Part $i\n\nSome words.\n\n") }
+    let d = reading(text)
+    let heights: Vec<f32> = []
+    for i in 0..120 { heights.push((d.w.rect_of(under(PAGE).index(i)) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }).h) }
+    let last = d.w.rect_of(under(PAGE).index(119))
+    d.m.reading.heights = heights
+    d.m.reading.sight = 400.0
+    d.show()
+    assert d.w.rect_of(under(PAGE).index(2).child("row")) is .Some(_) && d.w.rect_of(under(PAGE).index(119).child("row")) is .None
+    assert d.w.rect_of(under(PAGE).index(119)) == last
+    std.test.assert_eq("in sight", d.m.reading.block_in_sight(d.m.reading.start_of(40)), 40)
+}

@@ -1,0 +1,42 @@
+/// The tree of reasons, as the web UI's graph draws it.
+namespace corvi_core
+
+priv fn reason_file(key: str, kind: str, id: str, text: str) -> ConfigFile { ConfigFile { path: "docs/$id.$kind.md", kind: kind.clone(), id: id.clone(), key: key.clone(), text: .Some(text.clone()) } }
+
+priv fn some_reasons() -> Vec<ConfigFile> {
+    [
+        reason_file("repository:web:principles/joy", "principle", "principles/joy", "---\nsummary: Fun.\npriority: 2\n---\n")
+        reason_file("repository:web:principles/simple", "principle", "principles/simple", "---\nsummary: Less.\npriority: 1\n---\n")
+        reason_file("repository:web:principles/decisions/files", "decision", "principles/decisions/files", "---\nsummary: Plain files.\nfrom:\n  - id: simple\n    because: Easy to read.\n  - id: joy\n    because: Yours.\n---\n")
+        reason_file("repository:web:principles/decisions/one-tree", "decision", "principles/decisions/one-tree", "---\nsummary: One tree.\nfrom:\n  - id: files\n    because: They have folders.\n  - id: gone\n    because: x\n---\n")
+        reason_file("workspace:simple", "principle", "simple", "---\nsummary: Mine.\n---\n")
+        reason_file("repository:web:principles/broken", "decision", "principles/broken", "no fields")
+    ]
+}
+
+test "each reason is once in the tree, under the first it follows from" {
+    let all = reasons_of(some_reasons(), "", "")
+    let lines = ""
+    for row in reason_tree(all) { lines.push("${row.depth}${all[row.at].name()}(${row.children}${if row.also.len() > 0 { ", also ${all[row.also[0]].name()}" } else { "" }}) ") }
+    assert lines == "0simple(1) 1files(1, also joy) 2one-tree(0) 0joy(0) 0simple(0) "
+    assert reasons_above(all, 3).len() == 3
+}
+
+test "a checkout's own comes before a workspace's, and a key says which" {
+    let all = reasons_of(some_reasons(), "", "")
+    assert reason_named(all, "simple", "repository", "web") == [1] && reason_named(all, "workspace:simple", "repository", "web") == [4]
+    assert reason_named(all, "repository:web:principles/simple", "workspace", "") == [1] && reason_named(all, "principles/simple", "workspace", "") == [1]
+    assert reason_named(all, "simple", "repository", "api") == [4] && reason_named(all, "gone", "repository", "web").is_empty()
+    assert reference_to(all, 0) == "joy" && reference_to(all, 1) == "repository:web:principles/simple"
+}
+
+test "the one being written counts as it reads now, and as it was saved while it does not" {
+    let files = some_reasons()
+    let moved = reasons_of(files, "repository:web:principles/decisions/files", "---\nsummary: Files.\nfrom:\n  - id: joy\n    because: x\n---\n")
+    assert followed(moved, 2, 0) == .Some(0) && moved[2].summary == "Files."
+    let unread = reasons_of(files, "repository:web:principles/decisions/files", "---\nsummary:\n---\n")
+    assert unread[2].summary == "Plain files."
+    // Two that follow from each other are in the tree once each.
+    let round = [reason_file("workspace:a", "decision", "a", "---\nsummary: A\nfrom:\n  - id: b\n    because: x\n---\n"), reason_file("workspace:b", "decision", "b", "---\nsummary: B\nfrom:\n  - id: a\n    because: x\n---\n")]
+    assert reason_tree(reasons_of(round, "", "")).len() == 2
+}

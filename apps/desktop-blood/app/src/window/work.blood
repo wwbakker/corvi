@@ -1,0 +1,124 @@
+/// The work as the screens draw it: changes, projects, terminals, questions and events.
+namespace corvi_desktop
+
+@derive(Copy, Eq, Show) pub enum Phase { Ideation, Implementation, Verification, Blocked, Completed, Cancelled }
+
+fn Phase.name(p: Phase) -> str {
+    match p { .Ideation => "Ideation", .Implementation => "Implementation", .Verification => "Verification", .Blocked => "Blocked", .Completed => "Completed", .Cancelled => "Cancelled" }
+}
+
+@derive(Copy, Eq, Show) pub enum Agent { None, Idle, Working, Waiting }
+/// How a build, a check or a pull request does.
+@derive(Copy, Eq, Show) pub enum Health { None, Good, Busy, Bad }
+
+@derive(Eq, Show)
+pub struct Change {
+    id: str
+    title: str
+    branch: str = ""
+    /// Its plan, as Markdown.
+    plan: str = ""
+    notes: str = ""
+    phase: Phase
+    /// What the step of its workflow is called; empty without one. Halted: it waits for you.
+    step_name: str = ""
+    is_halted: bool = false
+    agent: Agent = Agent.None
+    /// How its builds do.
+    pipelines: Health = Health.None
+    repositories: u64 = 1
+    /// The folders of its checkouts.
+    checkouts: Vec<str> = []
+    /// How its repositories take part, as the server has it.
+    specs: Vec<corvi_core.CheckoutSpec> = []
+    created: str
+    /// When it ended.
+    finished: str = ""
+    workspace: u64 = 0
+    /// The id of the project it is in; empty without one.
+    project: str = ""
+    /// The harness profiles of its new terminals; empty for the default.
+    shell_profile: str = ""
+    subagent_profile: str = ""
+    /// The issues it is about.
+    links: corvi_core.Links = corvi_core.Links {}
+}
+
+@derive(Eq, Show)
+pub struct Project {
+    id: str
+    title: str
+    /// Where its repositories are.
+    repositories: Vec<str> = []
+    /// Its workspace's id, and its folder.
+    workspace: str = ""
+    path: str = ""
+    is_archived: bool = false
+    /// Why its record could not be read.
+    problem: str = ""
+}
+
+/// Whose a terminal is: a change's or a project's, by its place in the model's lists.
+@derive(Copy, Eq, Show) pub enum Owner { Change(u64), Project(u64) }
+
+@derive(Eq, Show)
+pub struct Terminal {
+    owner: Owner
+    name: str
+    agent: bool
+    /// Its own number, which stays the same when others close.
+    serial: u64 = 0
+    /// The server's names of the window and of the pane in it that has the focus.
+    window: str = ""
+    /// Something runs in it that closing would end.
+    busy: bool = false
+    /// The one the server has in front.
+    active: bool = false
+    /// Something new was printed in it, unseen.
+    printed: bool = false
+    agent_state: Agent = Agent.Working
+    detail: str = ""
+    pane: str = ""
+    panes: Vec<str> = []
+    cwd: str = ""
+    sessions: Vec<corvi_core.OpenSession> = []
+}
+
+@derive(Eq, Show)
+pub struct Answer { label: str, about: str }
+
+/// An answer: the option, or the place after the last with your own words.
+@derive(Eq, Show)
+pub struct Given { chosen: u64 = 0, own: str = "" }
+
+@derive(Eq, Show)
+pub struct Question {
+    change: u64
+    header: str
+    text: str
+    /// The place after the last is an answer in the user's words.
+    options: Vec<Answer>
+    chosen: u64 = 0
+    own: str = ""
+    sent: bool = false
+    recommended: u64 = 0
+    /// Its number within its change, and what was answered before.
+    id: u64 = 0
+    change_id: str = ""
+    answered: Given = Given {}
+    /// The agent stopped for it, and the agent took it back.
+    waits: bool = false
+    withdrawn: bool = false
+    /// The pane of the agent that asked.
+    asker: str = ""
+}
+
+@derive(Copy, Eq, Show) pub enum EntryState { Open, Done, Dismissed }
+
+@derive(Eq, Show)
+pub struct Event { time: str, day: str, source: str, text: str, detail: str = "", change: str = "", window: str = "" }
+
+const PHASES: [Phase; 4] = [.Ideation, .Implementation, .Verification, .Blocked]
+const FEEDBACK_KINDS: [str; 4] = ["All kinds", "idea", "issue", "improvement"]
+const ENTRY_KINDS: [str; 3] = ["idea", "issue", "improvement"]
+const FEEDBACK_SOURCES: [str; 3] = ["All sources", "user", "agent"]

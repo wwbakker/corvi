@@ -1,0 +1,240 @@
+/// Where a workflow's steps, the roads between them and the frames of its blocks are drawn, and what is under the
+/// pointer. A step is where its file places it; a road that would run through a step goes around, at the right.
+namespace corvi_desktop
+
+const NODE_W: f32 = 190.0
+const NODE_H: f32 = 54.0
+/// What a step's outcomes that lead nowhere yet take under it.
+priv const OPEN_H: f32 = 22.0
+priv const END_W: f32 = 74.0
+priv const END_H: f32 = 30.0
+priv const LANE: f32 = 20.0
+/// Around the drawing.
+priv const EDGE: f32 = 26.0
+priv const FRAME_SIDE: f32 = 16.0
+priv const FRAME_HEAD: f32 = 30.0
+
+/// A way out as a line; none as `way` is the one from Start.
+struct Road {
+    way: Option<u64>
+    points: Vec<Spot>
+    /// It goes back up.
+    is_back: bool
+    is_beside: bool
+    /// Where its name starts.
+    name: Spot
+}
+
+/// The frame of a block, by its place, and how many blocks are around it.
+struct Frame { block: u64, depth: u64, area: Area }
+
+pub struct BenchMap {
+    steps: Vec<Area>
+    start: Area
+    end: Area
+    roads: Vec<Road>
+    frames: Vec<Frame>
+    /// All of it. On screen that is moved to the corner, and made `zoom` times as large.
+    pub all: Area
+    pub zoom: f32
+}
+
+/// Steps that are dragged, and how far.
+struct Moved { ids: Vec<str>, dx: f32, dy: f32 }
+
+fn BenchMap.shown(b: BenchMap, a: Area) -> Area { Area { x: (a.x - b.all.x) * b.zoom, y: (a.y - b.all.y) * b.zoom, w: a.w * b.zoom, h: a.h * b.zoom } }
+pub fn BenchMap.point(b: BenchMap, at: Spot) -> Spot { Spot { x: (at.x - b.all.x) * b.zoom, y: (at.y - b.all.y) * b.zoom } }
+/// The place in the workflow under a place on screen.
+fn BenchMap.under(b: BenchMap, x: f32, y: f32) -> Spot { Spot { x: x / b.zoom + b.all.x, y: y / b.zoom + b.all.y } }
+
+/// Whether a straight way down from one step to another runs through no other.
+priv fn is_clear(steps: [Area], from: Spot, to: Spot) -> bool {
+    for one in steps {
+        if one.y <= from.y || one.bottom() >= to.y { continue }
+        let y = one.y + one.h / 2.0
+        let x = from.x + (to.x - from.x) * (y - from.y) / (to.y - from.y)
+        if x > one.x - 6.0 && x < one.right() + 6.0 { return false }
+    }
+    true
+}
+
+/// A way down: straight, or bent when the two are not under each other.
+priv fn down(from: Spot, to: Spot) -> Vec<Spot> {
+    if (from.x - to.x).abs() < 1.0 { return [from, to] }
+    let out: Vec<Spot> = []
+    let half = (to.y - from.y) / 2.0
+    for i in 0..17u64 {
+        let t = i.to_f32() / 16.0
+        let u = 1.0 - t
+        let ends = u * u * u + 3.0 * u * u * t
+        out.push(Spot { x: from.x * ends + to.x * (1.0 - ends), y: from.y * u + to.y * t + 3.0 * u * t * (u - t) * half })
+    }
+    out
+}
+
+/// How wide a name of a way is, about.
+fn name_w(name: str) -> f32 { name.len().to_f32() * 6.2 + 10.0 }
+
+fn bench_map(flow: corvi_core.Flow, insides: corvi_core.Insides, moved: Moved) -> BenchMap {
+    let steps: Vec<Area> = []
+    for one in flow.steps {
+        let is_moved = moved.ids.contains(one.id)
+        let open = flow.unconnected(one, insides.of(one)).len() > 0
+        steps.push(Area {
+            x: one.position.x.to_f32() + if is_moved { moved.dx } else { 0.0 }, y: one.position.y.to_f32() + if is_moved { moved.dy } else { 0.0 }
+            w: NODE_W, h: if open { NODE_H + OPEN_H } else { NODE_H }
+        })
+    }
+    let first = if flow.place(flow.start) is .Some(at) { steps[at] } else if steps.len() > 0 { steps[0] } else { Area { x: 0.0, y: 0.0, w: NODE_W, h: NODE_H } }
+    let top = first.y
+    let low = first.bottom()
+    for one in steps {
+        // Start is above what is over its step.
+        if one.y < top && (one.x - first.x).abs() < NODE_W { top = one.y }
+        if one.bottom() > low { low = one.bottom() }
+    }
+    let start = Area { x: first.middle() - END_W / 2.0, y: top - 68.0, w: END_W, h: END_H }
+    let end = Area { x: first.middle() - END_W / 2.0, y: low + 50.0, w: END_W, h: END_H }
+    let map = BenchMap { steps, start, end, roads: [], frames: [], all: start.with(end), zoom: 1.0 }
+    for one in map.steps { map.all = map.all.with(one) }
+    map.frame_blocks(flow)
+    for one in map.frames { map.all = map.all.with(one.area) }
+    map.lay_roads(flow)
+    for road in map.roads {
+        for at in road.points { map.all = map.all.with(Area { x: at.x, y: at.y, w: 0.0, h: 0.0 }) }
+        if road.way is .Some(way) && !flow.edges[way].outcome.is_empty() { map.all = map.all.with(Area { x: road.name.x, y: road.name.y, w: name_w(flow.edges[way].outcome), h: 18.0 }) }
+    }
+    map.all = Area { x: map.all.x - EDGE, y: map.all.y - EDGE, w: map.all.w + 2.0 * EDGE, h: map.all.h + 2.0 * EDGE }
+    map
+}
+
+priv fn BenchMap.lay_roads(mut b: BenchMap, flow: corvi_core.Flow) {
+    // The lanes that are taken: from where to where, and how far right with the name.
+    let taken: Vec<(f32, f32, f32)> = []
+    let targets: Vec<str> = [flow.start.clone()]
+    for edge in flow.edges { targets.push(edge.to.clone()) }
+    for i in 0..targets.len() {
+        let is_start = i == 0
+        let way = if is_start { 0 } else { i - 1 }
+        let from = b.start
+        if !is_start {
+            let .Some(at) = flow.place(flow.edges[way].from) else { continue }
+            from = b.steps[at]
+        }
+        let to = b.end
+        let is_end = targets[i].is_empty()
+        if !is_end {
+            let .Some(at) = flow.place(targets[i]) else { continue }
+            to = b.steps[at]
+        }
+        // Two outcomes that lead to the same step are one line, with their names under each other.
+        let row: u64 = 0
+        if !is_start { for other in 0..way { if flow.edges[other].from == flow.edges[way].from && flow.edges[other].to == targets[i] { row += 1 } } }
+        let out = Spot { x: from.middle(), y: from.bottom() }
+        let into = Spot { x: to.middle(), y: to.y }
+        let is_back = to.y < from.bottom()
+        if !is_back && is_clear(b.steps, out, into) {
+            let name = Spot { x: (out.x + into.x) / 2.0 + 8.0, y: (out.y + into.y) / 2.0 - 9.0 + row.to_f32() * 17.0 }
+            b.roads.push(Road { way: if is_start { .None } else { .Some(way) }, points: down(out, into), is_back: false, is_beside: false, name })
+            continue
+        }
+        let high = if from.y < to.y { from.y } else { to.y }
+        let low = if from.bottom() > to.bottom() { from.bottom() } else { to.bottom() }
+        let right = if from.right() > to.right() { from.right() } else { to.right() }
+        for one in b.steps { if one.bottom() > high && one.y < low && one.right() > right { right = one.right() } }
+        let y = from.y + from.h * 0.66
+        let to_y = if is_end { to.y + to.h / 2.0 } else { to.y + NODE_H * 0.3 }
+        let x = right + 8.0 + LANE
+        for (a, b, edge) in taken { if a < low && b > high && edge + LANE > x { x = edge + LANE } }
+        let name = if is_start { "" } else { flow.edges[way].outcome.clone() }
+        taken.push((high, low, x + if name.is_empty() { 0.0 } else { name_w(name) }))
+        b.roads.push(Road {
+            way: if is_start { .None } else { .Some(way) }, is_back, is_beside: true, name: Spot { x: x + 6.0, y: (y + to_y) / 2.0 - 9.0 }
+            points: [Spot { x: from.right(), y }, Spot { x, y }, Spot { x, y: to_y }, Spot { x: to.right(), y: to_y }]
+        })
+    }
+}
+
+/// The frames of the blocks around the steps that are in them, the outer ones first. A block without steps has none.
+priv fn BenchMap.frame_blocks(mut b: BenchMap, flow: corvi_core.Flow) {
+    for i in 0..flow.blocks.len() {
+        let area: Option<Area> = .None
+        let depth: u64 = 0
+        for s in 0..flow.steps.len() {
+            let around = flow.blocks_around(flow.steps[s].id)
+            for d in 0..around.len() {
+                if around[d] != i { continue }
+                depth = d
+                // Each block between this one and the step has a frame of its own.
+                let more = (around.len() - 1 - d).to_f32()
+                let own = b.steps[s]
+                let side = FRAME_SIDE * (more + 1.0)
+                let grown = Area { x: own.x - side, y: own.y - FRAME_HEAD * (more + 1.0), w: own.w + 2.0 * side, h: own.h + FRAME_HEAD * (more + 1.0) + side }
+                area = .Some(if area is .Some(it) { it.with(grown) } else { grown })
+            }
+        }
+        let .Some(it) = area else { continue }
+        let at = b.frames.len()
+        while at > 0 && b.frames[at - 1].depth > depth { at -= 1 }
+        b.frames.insert(at, Frame { block: i, depth, area: it }) ?? continue
+    }
+}
+
+/// What is under the pointer.
+@derive(Eq, Show)
+pub enum Under {
+    Nothing
+    Step(str)
+    /// Where a way out of a step is drawn from; of Start without a name.
+    Knob(str)
+    End
+    Way(u64)
+    Block(str)
+}
+
+/// The innermost block a place is in.
+fn BenchMap.block_at(b: BenchMap, flow: corvi_core.Flow, at: Spot) -> str {
+    let found = ""
+    for one in b.frames { if one.area.holds(at) { found = flow.blocks[one.block].id.clone() } }
+    found
+}
+
+/// Where a way out of it is drawn from: the middle of its bottom.
+priv fn Area.has_knob(a: Area, at: Spot) -> bool { (at.x - a.middle()).abs() < 11.0 && (at.y - a.bottom()).abs() < 11.0 }
+
+priv fn near(at: Spot, a: Spot, b: Spot) -> f32 {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let long = dx * dx + dy * dy
+    let t = if long < 0.01 { 0.0 } else { ((at.x - a.x) * dx + (at.y - a.y) * dy) / long }
+    let s = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+    let x = at.x - a.x - dx * s
+    let y = at.y - a.y - dy * s
+    (x * x + y * y).sqrt()
+}
+
+/// What is at a place of the workflow. `over` is the step whose knob shows.
+fn BenchMap.hit(b: BenchMap, flow: corvi_core.Flow, at: Spot, over: str) -> Under {
+    if b.start.has_knob(at) { return .Knob("") }
+    for i in 0..b.steps.len() { if flow.steps[i].id == over && b.steps[i].has_knob(at) { return .Knob(over.clone()) } }
+    // The one that is drawn last is on top.
+    for k in 0..b.steps.len() {
+        let i = b.steps.len() - 1 - k
+        if b.steps[i].holds(at) { return .Step(flow.steps[i].id.clone()) }
+    }
+    if b.end.holds(at) { return .End }
+    for road in b.roads {
+        let .Some(way) = road.way else { continue }
+        let name = flow.edges[way].outcome.clone()
+        if !name.is_empty() && (Area { x: road.name.x - 4.0, y: road.name.y, w: name_w(name), h: 18.0 }).holds(at) { return .Way(way) }
+    }
+    for road in b.roads {
+        let .Some(way) = road.way else { continue }
+        for i in 1..road.points.len() { if near(at, road.points[i - 1], road.points[i]) < 7.0 { return .Way(way) } }
+    }
+    for k in 0..b.frames.len() {
+        let one = b.frames[b.frames.len() - 1 - k].area
+        if (Area { h: FRAME_HEAD - 4.0, ..one }).holds(at) { return .Block(flow.blocks[b.frames[b.frames.len() - 1 - k].block].id.clone()) }
+    }
+    .Nothing
+}

@@ -1,0 +1,70 @@
+/// The tree of reasons beside a principle or a decision.
+namespace corvi_desktop
+
+priv fn file_text(text: str) -> str { std.json.encode(corvi_core.FileContent { tag: "Text", text: text.clone(), revision: "r1", bytes: text.len() }) }
+
+const SIMPLE: str = "---\nsummary: Less.\n---\n"
+const FILES_TEXT: str = "---\nsummary: Plain files.\nfrom:\n  - id: simple\n    because: Easy to read.\n---\nNo database.\n"
+
+priv fn on_decision() -> (Model, str) {
+    let m = Model.empty()
+    m.workspaces = ["Work"]
+    m.workspace_ids = ["w"]
+    m.config = Config {}
+    m.update(.Go(.Configuration))
+    m.follow()
+    let index = corvi_core.ConfigIndex { files: [
+        corvi_core.ConfigFile { path: "principles/simple.principle.md", kind: "principle", id: "principles/simple", key: "workspace:principles/simple", text: .Some(SIMPLE) }
+        corvi_core.ConfigFile { path: "principles/decisions/files.decision.md", kind: "decision", id: "principles/decisions/files", key: "workspace:principles/decisions/files", text: .Some(FILES_TEXT) }
+    ] }
+    m.config_heard(.Index { of: "Work" }, 200, std.json.encode(index))
+    m.update(.Files(.Focus(.File { path: "Work/principles/decisions/files.decision.md" })))
+    let name = m.cabinet.browses[0].shown()
+    m.granted(.Opened { name: name.clone(), root: m.cabinet.browses[0].mounts[1].root.clone(), file: "principles/decisions/files.decision.md", is_read_only: false }, 200, file_text(FILES_TEXT))
+    m.update(.Config(.Mode(0)))
+    let _ = m.sent()
+    (m, name)
+}
+
+priv fn rows_of(m: Model) -> str {
+    let out = ""
+    for row in m.ground_rows() { out.push("${row.depth}${m.config.grounds[row.at].name()} ") }
+    out
+}
+
+test "the tree follows what is typed, folds, filters and goes with the keys" {
+    let (m, _) = on_decision()
+    assert rows_of(m) == "0simple 1files " && m.own_ground() == .Some(1)
+    m.update(.Reason(.Fold("workspace:principles/simple")))
+    assert rows_of(m) == "0simple "
+    m.update(.Type { field: .ReasonFilter, text: "plain" })
+    assert rows_of(m) == "0simple 1files "
+    m.update(.Type { field: .ReasonFilter, text: "" })
+    m.update(.Reason(.Key(.Down)))
+    m.update(.Reason(.Key(.Right)))
+    m.update(.Reason(.Key(.Right)))
+    assert m.config.reason_at == "workspace:principles/decisions/files"
+    m.update(.Reason(.Key(.Left)))
+    m.update(.Reason(.Key(.Enter)))
+    assert m.open_path() == "Work/principles/simple.principle.md" && m.config.trail == ["Work/principles/decisions/files.decision.md"]
+}
+
+test "why it follows is typed beside the file, and a link names something else" {
+    let (m, name) = on_decision()
+    let why = part_name("because 0", name)
+    assert m.words(why) == "Easy to read."
+    m.update(.Pad { name: why.clone(), input: .Text("Yes. "), room: Room {} })
+    assert m.words(name) == FILES_TEXT.replace("Easy", "Yes. Easy")
+    m.update(.Config(.Field { name: "from", value: .Some("[{\"id\":\"gone\",\"because\":\"x\"}]") }))
+    assert rows_of(m) == "0simple 0files "
+}
+
+test "a child decision follows from the one that is open" {
+    let (m, _) = on_decision()
+    m.update(.Reason(.Open("workspace:principles/simple")))
+    m.update(.Reason(.AddChild))
+    m.update(.Type { field: .FileName, text: "one-window" })
+    m.update(.Files(.Name))
+    let asked = m.sent()
+    assert asked.contains("\"file\":\"principles/decisions/one-window.decision.md\"") && asked.contains("  - id: simple\\n    because: Why it follows from simple.")
+}

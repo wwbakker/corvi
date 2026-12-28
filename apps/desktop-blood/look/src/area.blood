@@ -1,0 +1,22 @@
+/// Places and areas, in the window or in a drawing.
+namespace corvi_desktop
+
+@derive(Copy, Eq, Show)
+pub struct Spot { pub x: f32, pub y: f32 }
+
+@derive(Copy, Eq, Show)
+pub struct Area { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+
+pub fn Area.holds(a: Area, at: Spot) -> bool { at.x >= a.x && at.x <= a.x + a.w && at.y >= a.y && at.y <= a.y + a.h }
+pub fn Area.right(a: Area) -> f32 { a.x + a.w }
+pub fn Area.bottom(a: Area) -> f32 { a.y + a.h }
+pub fn Area.middle(a: Area) -> f32 { a.x + a.w / 2.0 }
+
+/// The area around both.
+pub fn Area.with(a: Area, b: Area) -> Area {
+    let x = if a.x < b.x { a.x } else { b.x }
+    let y = if a.y < b.y { a.y } else { b.y }
+    let right = if a.right() > b.right() { a.right() } else { b.right() }
+    let bottom = if a.bottom() > b.bottom() { a.bottom() } else { b.bottom() }
+    Area { x, y, w: right - x, h: bottom - y }
+}

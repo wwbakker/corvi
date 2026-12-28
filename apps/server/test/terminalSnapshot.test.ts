@@ -82,6 +82,24 @@ test("the screen applies bytes at their offset and serializes them back", async 
   screen.dispose();
 });
 
+test("a line of emoji that fills its row is sent again on the rows it had", async () => {
+  // Twenty columns for a program that counts an emoji as two, whatever number of characters it is.
+  const line = `✅${"x".repeat(14)}👍🏽⚠️`;
+  const text = `${line}next`;
+  const fed = async (data: string): Promise<readonly string[]> => {
+    const screen = makeScreen({ cols: 20, rows: 5 });
+    screen.write(bytes(data), 0);
+    await screen.whenApplied(byteLength(data));
+    const { screen: rows } = screen.text(0);
+    const again = screen.serialize().data;
+    screen.dispose();
+    return [...rows, again];
+  };
+  const [first, second, sent] = await fed(text);
+  expect([first, second]).toEqual([line, "next"]);
+  expect((await fed(sent!)).slice(0, 2)).toEqual([line, "next"]);
+});
+
 test("a disposed screen keeps nobody waiting, whether they asked before or after", async () => {
   const screen = makeScreen({ cols: 80, rows: 24 });
   const before = screen.whenApplied(5);

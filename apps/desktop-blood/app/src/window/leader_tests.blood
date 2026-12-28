@@ -1,0 +1,148 @@
+/// The leader mode, on the window without a screen.
+namespace corvi_desktop
+
+/// The window's loop looks up the controls after it drew.
+priv fn Desk.settle_caps(mut d: Desk) {
+    for _ in 0..4 {
+        if !d.m.find_caps(d.w) { return }
+        d.show()
+    }
+}
+
+priv fn Desk.lead_with(mut d: Desk, keys: str) {
+    d.settle_caps()
+    d.send(.Key { key: .Space, mods: ui.Mods { cmd: true } })
+    d.settle_caps()
+    for c in std.text.chars(keys) {
+        d.send(.Commit { text: std.text.from_scalar(c) })
+        d.settle_caps()
+    }
+}
+
+/// What a key and a click have to leave the same.
+priv fn Desk.told(d: Desk) -> str { "${d.m.screen} ${d.m.menu_open()} ${d.m.dialog} ${d.m.split} ${d.m.terminal} ${d.m.has(.HideList)} ${d.m.notice}" }
+
+priv fn led_scenes() -> Vec<Vec<Msg>> {
+    let all: Vec<Vec<Msg>> = []
+    for scene in scenes() {
+        let d = Desk.opened(scene.msgs)
+        if d.m.dialog is .None && d.m.hung is .None { all.push(scene.msgs.clone()) }
+    }
+    all
+}
+
+test "every key is on a control that is there" {
+    let gone: Vec<str> = []
+    for msgs in led_scenes() {
+        let d = Desk.opened(msgs)
+        d.lead_with("")
+        assert d.m.leader.is_on
+        let seen: Vec<str> = []
+        for one in d.m.caps() {
+            assert !seen.contains(one.key)
+            seen.push(one.key.clone())
+            if one.deed is .Number { items, .. } {
+                for item in items { if d.w.rect_of(item.id) is .None { gone.push("${d.m.screen} ${one.key} ${item.msg}") } }
+            } else { if d.w.rect_of(one.id) is .None { gone.push("${d.m.screen} ${one.key}") } }
+        }
+    }
+    let all = ""
+    for one in gone { all = "$all\n$one" }
+    std.test.assert_eq("keys on nothing", all, "")
+}
+
+test "a key does what a click on its control does" {
+    let count: u64 = 0
+    let wrong: Vec<str> = []
+    for msgs in led_scenes() {
+        let before = Desk.opened(msgs)
+        for one in before.m.caps() {
+            if !(one.deed is .Press(_) | .Open(_)) { continue }
+            let by_key = Desk.opened(msgs)
+            by_key.lead_with(one.key)
+            let by_click = Desk.opened(msgs)
+            let .Some(at) = by_click.w.rect_of(one.id) else { continue }
+            // Below the fold there is nothing to click on.
+            if at.y + at.h > 840.0 { continue }
+            by_click.click_at(at.x + at.w / 2.0, at.y + at.h / 2.0)
+            if by_key.told() != by_click.told() { wrong.push("${before.m.screen} ${one.key} key: ${by_key.told()} click: ${by_click.told()}") }
+            count += 1
+        }
+    }
+    let all = ""
+    for one in wrong { all = "$all\n$one" }
+    std.test.assert_eq("a key and a click", all, "")
+    assert count > 100
+}
+
+test "a number picks from a group, and the arrows do" {
+    let d = Desk.opened([.Go(.Changes)])
+    d.lead_with("r2")
+    let listed = d.m.listed(false)
+    assert d.m.screen == (Screen.Change { at: listed[1], view: .Plan })
+    // Another change can be looked at right away.
+    assert d.m.leader.is_on && d.m.leader.group.is_empty()
+    d.send(.Commit { text: "r" })
+    d.send(.Key { key: .Up, mods: ui.Mods {} })
+    d.send(.Key { key: .Down, mods: ui.Mods {} })
+    d.send(.Key { key: .Enter, mods: ui.Mods {} })
+    assert d.m.screen == (Screen.Change { at: listed[0], view: .Plan })
+    d.send(.Commit { text: "a" })
+    assert d.m.leader.group == "A"
+    d.send(.Commit { text: "3" })
+    assert d.m.screen == (Screen.Change { at: listed[0], view: .Dashboard }) && !d.m.leader.is_on
+}
+
+test "a menu that a key opens is numbered" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
+    d.lead_with("g")
+    assert d.m.menu_open() == .Some(.Phase) && d.m.leader.is_on
+    let .Some((items, _)) = d.m.numbered() else {
+        assert false
+        return
+    }
+    for item in items { assert d.w.rect_of(item.id) is .Some(_) }
+    d.send(.Commit { text: "1" })
+    assert d.m.hung is .None && d.m.changes[2].phase == PHASES[0] && !d.m.leader.is_on
+}
+
+test "Escape puts away one layer at a time, and what is not a key does nothing" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
+    d.lead_with("h")
+    assert d.m.menu_open() == .Some(.Actions)
+    d.send(.Key { key: .Escape, mods: ui.Mods {} })
+    assert d.m.hung is .None && d.m.leader.is_on
+    d.send(.Commit { text: "e" })
+    d.send(.Commit { text: "~" })
+    d.send(.Key { key: .Tab, mods: ui.Mods {} })
+    assert d.m.leader.is_on
+    d.send(.Key { key: .Escape, mods: ui.Mods {} })
+    assert d.m.leader.is_on
+    d.send(.Key { key: .Escape, mods: ui.Mods {} })
+    assert !d.m.leader.is_on && d.m.screen == (Screen.Change { at: 2, view: .Plan })
+}
+
+test "the mode ends when the pointer is pressed, and when something else opens" {
+    let d = Desk.opened([.Go(.Changes)])
+    d.lead_with("")
+    assert d.click("$LIST/events")
+    assert d.m.screen is .Events && !d.m.leader.is_on
+    d.lead_with("x")
+    assert d.m.dialog == .Some(.NewFeedback) && !d.m.leader.is_on
+    d.send(.Key { key: .Space, mods: ui.Mods { ctrl: true } })
+    assert !d.m.leader.is_on
+}
+
+test "it starts from a text that is typed in, which has the keyboard again after it" {
+    let d = Desk.opened([.Go(.Changes)])
+    assert d.click("$LIST/ideas/new")
+    d.send(.Commit { text: "# One" })
+    d.lead_with("")
+    assert d.m.leader.is_on
+    d.send(.Key { key: .Space, mods: ui.Mods { ctrl: true } })
+    d.send(.Commit { text: " two" })
+    assert d.m.idea_name() == "One two"
+    d.lead_with("d")
+    d.send(.Commit { text: " three" })
+    assert d.m.idea_name() == "One two three"
+}

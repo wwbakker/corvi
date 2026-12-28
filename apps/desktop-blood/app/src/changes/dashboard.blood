@@ -1,0 +1,288 @@
+/// A change's dashboard: its notes, how its completion goes, its checkouts, and the cards of the integrations.
+namespace corvi_desktop
+
+/// Something a card's row does, and where its answer goes.
+@derive(Eq, Show)
+pub struct CardDeed {
+    card: str
+    /// The repository the row is of; empty when the card is of the whole change.
+    repo: str
+    action: corvi_core.WidgetAction
+}
+
+/// How long a note rests before it is kept.
+priv const NOTE_REST_NS: u64 = 600_000_000
+/// Ask for everything the dashboard of this change shows.
+fn Model.follow_dashboard(mut m: Model, at: u64) {
+    let id = m.changes[at].id.clone()
+    let of = change_path(id)
+    if m.shelf.cards_of != id {
+        m.shelf.cards_of = id.clone()
+        m.shelf.cards = []
+        m.shelf.checkouts = []
+        m.shelf.progress = .None
+        m.shelf.asked.retain({ one => !one.path.starts_with("$of/c") })
+    }
+    m.want("/ext/notes/changes/${corvi_core.escaped(id)}/notes", .Never, .Notes { change: id.clone() })
+    m.follow_subagents(id)
+    m.want("$of/checkouts", .Changes, .Checkouts { change: id.clone() })
+    m.want("$of/completion/progress", .Soon, .Progress { change: id.clone() })
+    m.want("$of/cards", .Changes, .Cards { change: id.clone() })
+    for info in m.shelf.cards.clone() {
+        if !info.per_repo { m.want("$of/cards/${info.name}", .Slow, .Card { key: card_key(id, info.name, "") }) }
+        else { for spec in m.changes[at].specs.clone() { m.want("$of/cards/${info.name}/items?path=${corvi_core.escaped(spec.path)}", .Slow, .CardRows { key: card_key(id, info.name, spec.path) }) } }
+    }
+}
+
+priv fn card_key(change: str, card: str, repo: str) -> str { "$change $card $repo" }
+
+/// What is on screen and is old after a while, without news of it.
+priv fn Model.rhythms(m: Model) -> Vec<(corvi_core.Topic, u64)> {
+    let second: u64 = 1_000_000_000
+    let out = m.page_rhythms()
+    // The web interface asks as often.
+    out.push((.Summaries, if m.screen is .Changes { 15 * second } else { 30 * second }))
+    out
+}
+
+priv fn Model.page_rhythms(m: Model) -> Vec<(corvi_core.Topic, u64)> {
+    let second: u64 = 1_000_000_000
+    if m.dialog == .Some(.Deploy) { return if m.azure.deploying.has_running() { [(.AzureBuilds, 10 * second)] } else { [] } }
+    // A countdown and an update are looked at while they go.
+    if m.dialog == .Some(.Power) { return [(.Power, if m.machine.power is .Some(it) && it.phase == "counting-down" { second } else { 5 * second })] }
+    if m.machine.update is .Some(it) && it.is_running() { return [(.Update, second)] }
+    match m.screen {
+        .AzureDevops => [(.AzureWatch, 10 * second), (.Azure, 60 * second)]
+        .Change { view: .Dashboard, .. } => if m.at_work.len() > 0 { [(.Soon, second), (.Slow, 15 * second)] } else { [(.Slow, 15 * second), (.Soon, 15 * second)] }
+        .Projects | .Project { view: .Orchestrator, .. } | .Feedback { orchestrator: true } => [(.Orchestrators, 5 * second)]
+        .Project { view: .Files, .. } => [(.Files, 15 * second)]
+        // You work on these files while you look.
+        .Change { view: .Files, .. } => [(.Local, 3 * second), (.Files, 15 * second)]
+        _ => []
+    }
+}
+
+fn Model.next_poll(m: Model) -> Option<u64> {
+    let next: Option<u64> = .None
+    if m.note_due is .Some(due) { next = .Some(due) }
+    if m.next_keep() is .Some(due) && !(next is .Some(other) && other < due) { next = .Some(due) }
+    if m.next_flow() is .Some(due) && !(next is .Some(other) && other < due) { next = .Some(due) }
+    if m.next_rest() is .Some(due) && !(next is .Some(other) && other < due) { next = .Some(due) }
+    for (topic, every) in m.rhythms() {
+        let due = (m.beats.get(topic) ?? 0) + every
+        if !(next is .Some(other) && other < due) { next = .Some(due) }
+    }
+    next
+}
+
+fn Model.keep_what_is_due(mut m: Model) {
+    if m.note_due is .Some(due) && m.now_ns >= due { m.keep_note() }
+    m.keep_papers()
+    m.send_flows()
+}
+
+/// The time came for what `next_poll` said.
+fn Model.poll(mut m: Model) {
+    m.keep_what_is_due()
+    m.open_resting()
+    for (topic, every) in m.rhythms() {
+        if m.now_ns < (m.beats.get(topic) ?? 0) + every { continue }
+        m.beats.insert(topic, m.now_ns)
+        m.outdate(topic)
+    }
+}
+
+/// A note was typed: it is kept once you rest, or when you go elsewhere.
+fn Model.note(mut m: Model, at: u64, move text: str) {
+    if at >= m.changes.len() { return }
+    m.changes[at].notes = text.clone()
+    let id = m.changes[at].id.clone()
+    if m.note_of != id { m.keep_note() }
+    m.note_of = move id
+    m.shelf.notes.insert(m.note_of.clone(), move text)
+    m.note_due = .Some(m.now_ns + NOTE_REST_NS)
+}
+
+pub fn notes_name(change: str) -> str { "notes $change" }
+
+/// The notes were read: they are what the text here says, unless something is typed that is not kept.
+fn Model.notes_read(mut m: Model, change: str, text: str) {
+    if m.note_due is .Some(_) && m.note_of == change { return }
+    m.shelf.notes.insert(change.clone(), text.clone())
+    let name = notes_name(change)
+    m.lay_out(name, "markdown", text)
+    if m.paper(name) is .Some(at) && m.papers[at].pad.text != text { m.papers[at].pad.put(text) }
+}
+
+fn Model.notes_typed(mut m: Model, name: str) {
+    let text = m.words(name).clone()
+    for i in 0..m.changes.len() { if notes_name(m.changes[i].id) == name && m.changes[i].notes != text { return m.note(i, text) } }
+}
+
+fn Model.keep_note(mut m: Model) {
+    if m.note_due is .None { return }
+    m.note_due = .None
+    let text = m.shelf.notes.get(m.note_of) ?? ""
+    m.wishes.push(Wish {
+        request: corvi_core.Request { method: "PUT", path: "/ext/notes/changes/${corvi_core.escaped(m.note_of)}/notes", body: std.json.encode(corvi_core.Text { text }) }
+        then: .Told
+    })
+}
+
+/// Do what a card's row offers, or ask first when it says to.
+fn Model.act_on_card(mut m: Model, move deed: CardDeed) {
+    m.settle()
+    if !deed.action.confirm.is_empty() && m.card_deed != .Some(deed.clone()) {
+        m.card_deed = .Some(move deed)
+        m.dialog = .Some(.CardAction)
+        return
+    }
+    m.card_deed = .None
+    let Some(at) = m.open_change() else { return }
+    let id = m.changes[at].id.clone()
+    let key = card_key(id, deed.card, deed.repo)
+    m.wishes.push(Wish {
+        request: corvi_core.Request {
+            method: "POST", path: "${change_path(id)}/cards/${deed.card}/actions/${corvi_core.escaped(deed.action.id)}"
+            body: std.json.encode(corvi_core.CardAct { arg: deed.action.arg.clone() })
+        }
+        then: if deed.repo.is_empty() { .Card { key } } else { .CardRows { key } }
+    })
+}
+
+fn state_color(state: str, p: Palette) -> ui.Color {
+    match state { "ok" => p.ok, "pending" => p.warn, "warn" => p.warn, "error" => p.error, _ => p.faint }
+}
+
+fn dashboard_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let id = m.changes[at].id.clone()
+    v.scroll("dashboard", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("cards", ui.Box { gap: 12.0 }) { mut v =>
+            card(mut v, p, "notes") { mut v =>
+                v.row("head", ui.Box { align: .Center }) { mut v =>
+                    say(mut v, "title", "Notes", 14.0, ui.FACE_SEMIBOLD, p.text)
+                    push(mut v)
+                    if m.note_due is .Some(_) { say(mut v, "unsaved", "unsaved", 11.5, ui.FACE_REGULAR, p.muted) }
+                }
+                v.col("text", ui.Box { h: .Fixed(120.0) }) { mut v => paper_view(m, p, notes_name(id), "Anything worth remembering about this change.", mut v) }
+            }
+            if m.shelf.progress is .Some(progress) && m.shelf.cards_of == id { completion_card(p, progress, mut v) }
+            subagents_card(m, p, id, mut v)
+            if m.shelf.checkouts.len() > 0 && m.shelf.cards_of == id {
+                card(mut v, p, "checkouts") { mut v =>
+                    say(mut v, "title", "Checkouts", 14.0, ui.FACE_SEMIBOLD, p.text)
+                    for i in 0..m.shelf.checkouts.len() {
+                        let one = m.shelf.checkouts[i].clone()
+                        let head = if one.checkout.head.len() > 7 { one.checkout.head[0..7].clone() } else { one.checkout.head.clone() }
+                        fact(mut v, p, "checkout-$i", one.name, one.state, if head.is_empty() { "missing" } else { "${one.checkout.branch} @ $head" })
+                    }
+                }
+            }
+            if m.shelf.cards_of != id { return }
+            for info in m.shelf.cards { integration_card(m, p, at, info, mut v) }
+        }
+    }
+}
+
+/// The steps of something that can stop half way, and where it is.
+fn step_rows(p: Palette, steps: [corvi_core.OperationStep], mut v: ui.View<Msg>) {
+    v.col("steps", ui.Box {}) { mut v =>
+        for i in 0..steps.len() {
+            let one = steps[i].clone()
+            v.row_ix(i, ui.Box { min_h: 22.0, gap: 9.0, align: .Center }) { mut v =>
+                dot(mut v, "dot", match one.state { "done" => p.ok, "running" => p.warn, "failed" => p.error, _ => p.faint })
+                say(mut v, "label", one.label, 13.0, ui.FACE_REGULAR, p.text)
+                if !one.detail.is_empty() { clipped(mut v, "detail", one.detail, 12.0, ui.FACE_REGULAR, p.muted) }
+            }
+        }
+    }
+}
+
+priv fn completion_card(p: Palette, progress: corvi_core.Progress, mut v: ui.View<Msg>) {
+    card(mut v, p, "completion") { mut v =>
+        let done: u64 = 0
+        for one in progress.steps { if one.state == "done" { done += 1 } }
+        v.row("head", ui.Box { gap: 9.0, align: .Center }) { mut v =>
+            say(mut v, "title", "Completing", 14.0, ui.FACE_SEMIBOLD, p.text)
+            push(mut v)
+            let how = if !progress.error.is_empty() { "stopped" } else if !progress.finished_at.is_empty() { "completed" } else { "$done of ${progress.steps.len()}" }
+            say(mut v, "how", how, 12.0, ui.FACE_REGULAR, if progress.error.is_empty() { p.muted } else { p.error })
+        }
+        step_rows(p, progress.steps.view_of(), mut v)
+        if progress.overridden.len() > 0 { prose(mut v, "overridden", "Completed with overrides: ${std.text.join(progress.overridden, "; ")}.", 12.5, p.muted) }
+        if !progress.error.is_empty() {
+            prose(mut v, "error", "${progress.error} Everything before this step is done: running it again picks up what is left.", 12.5, p.muted)
+            button(mut v, p, "again", "Try again", .Plain, .CompleteAgain)
+        }
+    }
+}
+
+priv fn integration_card(m: Model, p: Palette, at: u64, info: corvi_core.CardInfo, mut v: ui.View<Msg>) {
+    let id = m.changes[at].id.clone()
+    let whole: Option<corvi_core.Widget> = .None
+    if m.shelf.widgets.get_view(card_key(id, info.name, "")) is .Some(found) { whole = .Some(found.to_owned()) }
+    // A card with nothing to say takes no room, unless something of it can be set.
+    let can_edit = info.editable == .Some(true) && !m.changes[at].phase.is_over()
+    if !can_edit && whole is .Some(w) && w.state == "none" && w.items.len() == 0 { return }
+    card(mut v, p, "card-${info.name}") { mut v =>
+        v.row("head", ui.Box { gap: 9.0, align: .Center }) { mut v =>
+            say(mut v, "title", info.title, 14.0, ui.FACE_SEMIBOLD, p.text)
+            push(mut v)
+            if whole is .Some(w) { say(mut v, "summary", w.summary, 12.0, ui.FACE_REGULAR, p.muted) }
+            if can_edit && card_editor(info.name) is .Some(msg) { icon_button(mut v, p, "edit", .Pencil, "Edit ${info.title}", p.muted, false, move msg) }
+        }
+        rule(mut v, "line", p)
+        if !info.per_repo {
+            if whole is .Some(w) { for i in 0..w.items.len() { widget_row(m, p, w.items[i], info.name, "", "$i", 0, mut v) } } else { say(mut v, "reading", "Reading…", 12.5, ui.FACE_REGULAR, p.muted) }
+            return
+        }
+        if m.changes[at].specs.len() == 0 { say(mut v, "none", "This change has no repository.", 12.5, ui.FACE_REGULAR, p.muted) }
+        for i in 0..m.changes[at].specs.len() {
+            let repo = m.changes[at].specs[i].path.clone()
+            if m.shelf.rows.get_view(card_key(id, info.name, repo)) is .Some(rows) {
+                for n in 0..rows.len() { widget_row(m, p, rows[n], info.name, repo, "$i-$n", 0, mut v) }
+            } else { say(mut v, "reading-$i", "${last_part(repo)}: reading…", 12.5, ui.FACE_REGULAR, p.muted) }
+        }
+    }
+}
+
+/// What changes what a card is about, for the cards that this window has a dialog for.
+priv fn card_editor(name: str) -> Option<Msg> {
+    if name == "git" { return .Some(.AskRepositories) }
+    if name == corvi_core.JIRA || name == corvi_core.GITHUB_ISSUES { return .Some(.Issue(.Ask { tracker: name.clone(), is_idea: false })) }
+    .None
+}
+
+/// A row with the rows under it. One that has some folds; a problem shows itself.
+priv fn widget_row(m: Model, p: Palette, item: corvi_core.WidgetItem, card: str, repo: str, place: str, deep: u64, mut v: ui.View<Msg>) {
+    let key = "$card $repo $place"
+    let is_open = item.children.len() > 0 && (deep == 0) != m.folds.contains(key)
+    v.col("row-$place", ui.Box { gap: 2.0 }) { mut v =>
+        v.row("line", ui.Box { min_h: 26.0, gap: 8.0, align: .Center, pad: ui.Insets { left: deep.to_f32() * 18.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            if item.children.len() > 0 { icon_button(mut v, p, "fold", if is_open { .ChevronDown } else { .ChevronRight }, "What is in it", p.muted, false, .Fold(key.clone())) }
+            if !item.state.is_empty() { dot(mut v, "dot", state_color(item.state, p)) }
+            v.row("name", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+                if !item.url.is_empty() { v.on_click(.OpenUrl(item.url.clone())) }
+                say(mut v, "label", item.label, 13.0, if deep == 0 { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if item.url.is_empty() { p.text } else { p.info })
+            }
+            if !item.url.is_empty() { on_link(m, mut v, item.url) }
+            clipped(mut v, "detail", item.detail, 12.0, ui.FACE_REGULAR, p.muted)
+            if !item.at.is_empty() { say(mut v, "at", corvi_core.age(item.at, m.shelf.now), 11.5, ui.FACE_REGULAR, p.muted) }
+            for i in 0..item.actions.len() { button(mut v, p, "action-$i", item.actions[i].label, .Plain, .ActOnCard(CardDeed { card: card.clone(), repo: repo.clone(), action: item.actions[i].clone() })) }
+            if item.menu.len() > 0 {
+                let items: Vec<HungItem> = []
+                for one in item.menu { items.push(corvi_desktop.item(one.label, .ActOnCard(CardDeed { card: card.clone(), repo: repo.clone(), action: one.clone() }))) }
+                let menu = Hung { key: "row $key", from: .Control(v.scope_id().child("more")), items }
+                icon_button(mut v, p, "more", .More, "More", p.muted, m.hangs(menu.key), .Hang(menu.clone()))
+            }
+        }
+        if is_open { for i in 0..item.children.len() { widget_row(m, p, item.children[i], card, repo, "$place-$i", deep + 1, mut v) } }
+    }
+}
+
+fn card_action_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let .Some(deed) = m.card_deed else { return }
+    title(mut v, p, deed.action.label)
+    prose(mut v, "help", deed.action.confirm, 13.0, p.muted)
+    actions(m, mut v, p, deed.action.label, .Accent, .ActOnCard(deed.clone()))
+}

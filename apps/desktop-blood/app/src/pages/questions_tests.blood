@@ -1,0 +1,100 @@
+namespace corvi_desktop
+
+const CARDS: str = "body/page/behind/sheet/scroll/content"
+
+priv fn one_question(id: u64, state: str, asker: str) -> str {
+    let answer = if state == "answered" { ",\"answer\":{\"kind\":\"option\",\"label\":\"All\",\"at\":\"x\"}" } else { "" }
+    "{\"id\":$id,\"question\":\"Which $id?\",\"header\":\"H\",\"options\":[{\"label\":\"All\",\"description\":\"a\"},{\"label\":\"Some\",\"description\":\"s\",\"recommended\":true}],\"state\":\"$state\"$answer,\"asker\":{\"sessionId\":\"$asker\",\"incarnation\":1},\"createdAt\":\"x\",\"updatedAt\":\"x\"}"
+}
+
+priv fn asking(a: str, b: str) -> str {
+    "{\"changes\":[{\"id\":\"b\",\"title\":\"B\",\"mode\":\"no-workflow\",\"questions\":[$b]},{\"id\":\"a\",\"title\":\"A\",\"mode\":\"corvi\",\"questions\":[$a],\"staleWindows\":[{\"id\":\"@1\",\"label\":\"claude\"}]}],\"open\":1}"
+}
+
+priv fn on_questions(a: str, b: str) -> Model {
+    let m = real()
+    m.update(.Go(.Questions))
+    m.reads(.Questions, asking(a, b))
+    m
+}
+
+test "changes that wait for you come first, and the only one is open" {
+    let m = on_questions(one_question(1, "open", ""), "")
+    let listed = m.asking_changes()
+    assert listed.len() == 2 && listed[0].id == "a" && listed[1].mode == "no-workflow"
+    assert m.asked.card == .Some("a")
+    // Two that wait: you pick. A card that was opened stays, also once it is answered.
+    let n = on_questions(one_question(1, "open", ""), one_question(1, "open", ""))
+    assert n.asked.card == .Some("")
+    n.update(.Asked(.Card("b")))
+    n.reads(.Questions, asking(one_question(1, "open", ""), one_question(1, "answered", "")))
+    assert n.asked.card == .Some("b")
+    n.update(.Asked(.Card("b")))
+    assert n.card_change() is .None
+}
+
+test "sending is of one change, together, and what the server says is what is picked" {
+    let m = on_questions("${one_question(1, "answered", "")},${one_question(2, "open", "")},${one_question(3, "open", "")}", "")
+    let _ = m.sent()
+    let at = m.card_change() ?? 9
+    m.update(.Answer { question: 0, text: "" })
+    assert m.is_incomplete(at)
+    m.update(.SendAnswers)
+    assert m.sent() == ""
+    m.update(.Choose { question: 0, option: 0 })
+    m.update(.SendAnswers)
+    std.test.assert_eq("sent", m.sent(), "POST /changes/a/questions/answers {\"answers\":[{\"id\":2,\"kind\":\"option\",\"label\":\"All\"},{\"id\":3,\"kind\":\"option\",\"label\":\"Some\"}]}\n")
+    assert m.asked.is_sending
+    m.granted(.Answers { change: "a" }, 500, "{\"error\":\"no\"}")
+    assert !m.asked.is_sending && !m.asked.problem.is_empty() && m.open_questions() == 2
+    m.granted(.Answers { change: "a" }, 200, "{\"questions\":[${one_question(1, "answered", "")},${one_question(2, "answered", "")},${one_question(3, "answered", "")}],\"unread\":1}")
+    assert m.open_questions() == 0 && m.asked.card == .Some("a")
+    for q in m.questions { assert !q.is_to_send() }
+}
+
+priv fn Model.beside(m: Model) -> str { if m.asker_terminal() is .Some(at) { m.terminals[at].pane.clone() } else { "" } }
+
+test "the terminal beside the questions is of the agent that asked the newest open one" {
+    // The change has w1, which is in front, and w2.
+    let m = on_questions("${one_question(1, "open", "w1")},${one_question(2, "open", "w2")},${one_question(3, "answered", "w1")}", "")
+    std.test.assert_eq("open", m.beside(), "w2")
+    m.reads(.Questions, asking("${one_question(1, "answered", "w1")},${one_question(3, "answered", "w2")}", ""))
+    std.test.assert_eq("answered", m.beside(), "w2")
+    // One that is gone: what the change has in front.
+    m.reads(.Questions, asking(one_question(1, "answered", "w9"), ""))
+    std.test.assert_eq("gone", m.beside(), "w1")
+    m.update(.Asked(.Plan(true)))
+    std.test.assert_eq("plan", m.beside(), "")
+}
+
+test "a card opens with its questions, its options and the plan" {
+    let d = Desk.opened([.Go(.Questions)])
+    let card = "$CARDS/card ${d.m.changes[0].id}"
+    assert d.w.rect_of(under("$card/body")) is .None
+    assert d.click("$card/head/fold")
+    assert d.w.rect_of(under("$card/body/beside/box/terminal")) is .Some(_)
+    let question = "$card/body/asked/question ${d.m.questions[0].id}"
+    assert d.click_on(under(question).index(1))
+    assert d.m.questions[0].chosen == 1
+    assert d.click("$card/body/beside/tabs/side/Plan")
+    assert d.w.rect_of(d.m.card_box().child("text").child("paper").child("pad")) is .Some(_)
+    assert d.click("$card/body/asked/send/button")
+    assert d.m.open_questions() == 1
+    // An answered one is one line, which opens again.
+    assert d.w.rect_of(under("$question/given")) is .Some(_)
+    assert d.click(question)
+    assert d.w.rect_of(under("$question/own-row")) is .Some(_)
+}
+
+test "a change says why it gets no questions, and which agents go by the setting before" {
+    let d = Desk.opened([.Go(.Questions)])
+    for i in 0..d.m.changes.len() {
+        if d.m.changes[i].phase.is_over() { continue }
+        let id = d.m.changes[i].id.clone()
+        d.m.asked.card = .Some(id.clone())
+        d.show()
+        let asks = d.m.asked_of_change(id).1 > 0
+        assert (d.w.rect_of(under("$CARDS/card $id/body/asked/why")) is .None) == asks
+        assert (d.w.rect_of(under("$CARDS/card $id/body/asked/stale")) is .Some(_)) == (i == 4)
+    }
+}
