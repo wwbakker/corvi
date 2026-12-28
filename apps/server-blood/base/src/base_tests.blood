@@ -83,3 +83,27 @@ test "text for people has no colours" {
     std.test.assert_eq("coloured", plain(" \x1b[1;31mred\x1b[0m é\x1b[ \n"), "red é\x1b[")
     std.test.assert_eq("plain", plain("a\n"), "a")
 }
+
+test "a file that is given keeps its name, but never its folder" {
+    for (given, name) in [("shot.png", "shot.png"), ("../../out.png", "out.png"), ("C:\\x\\a b.txt", "a b.txt"), ("..", "attachment"), ("", "attachment"), ("a\u{7}b", "ab")] {
+        std.test.assert_eq(given, given_name(given), name)
+    }
+    let long = given_name("${std.text.repeat("x", 300)}.png")
+    assert long.len() == LONGEST_NAME && long.ends_with(".png")
+}
+
+test "a file that is given never takes the place of another" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-given")?
+        defer temp.close_quiet()
+        let folder = "${temp.path()}/new"
+        for (given, name) in [("shot.png", "shot.png"), ("a/shot.png", "shot-1.png"), ("shot.png", "shot-2.png"), ("plain", "plain"), ("plain", "plain-1")] {
+            std.test.assert_eq(given, keep_given(folder, given, std.bytes.of_str(name))?, name)
+        }
+        assert read_if_there("$folder/shot-1.png")? == .Some("shot-1.png")
+        std.test.assert_eq("a copy", keep_copy(folder, "shot.png", "$folder/plain")?, "shot-3.png")
+        assert read_if_there("$folder/shot-3.png")? == .Some("plain") && read_if_there("$folder/shot.png")? == .Some("shot.png")
+        assert (try keep_copy(folder, "x", "$folder/nothing")) is .Err(_)
+        assert read_if_there("$folder/x")? is .None
+    }
+}

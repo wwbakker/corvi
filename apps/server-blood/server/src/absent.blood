@@ -1,0 +1,16 @@
+/// What stands in for the subjects that the Blood server does not have yet.
+namespace corvi_server
+
+/// Where the questions of a change's agents go, as its workflow says now.
+fn questions_mode(change: corvi_changes.Change) -> str needs { std.sys.Fs } {
+    let text = corvi_changes.read_file(change, "workflow.yaml")
+    if text.trim().is_empty() { return corvi_questions.NOWHERE }
+    let workflow = std.json.Value.parse(corvi_core.yaml_json(text) ?? "{}") ?? .Null
+    if corvi_base.text_field(workflow, "questions") == .Some(corvi_questions.HERE) { corvi_questions.HERE } else { corvi_questions.THERE }
+}
+
+layer NoWorkflows: corvi_feedback.Starts {
+    fn attach(change: corvi_changes.Change, workflow: str) -> Option<str> { if workflow.is_empty() { .None } else { .Some("the workflow $workflow cannot be attached: this server has no workflows yet") } }
+    fn set_up(change: corvi_changes.Change, repositories: [str]) {}
+    fn start_agent(change: corvi_changes.Change) -> Option<str> { .Some("the change has no workflow for an agent to follow: attach one on its Workflow tab") }
+}

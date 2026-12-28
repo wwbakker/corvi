@@ -1,0 +1,189 @@
+namespace corvi_questions
+
+const NOW: str = "2026-01-01T00:00:00.000Z"
+const LATER: str = "2026-01-02T00:00:00.000Z"
+
+fn asking(question: str, labels: [str]) -> corvi_api.NewQuestion {
+    let ask = corvi_api.NewQuestion { question: question.clone(), header: "Header", options: [] }
+    for i in 0..labels.len() { ask.options.push(corvi_api.QuestionOption { label: labels[i].clone(), description: "", recommended: .Some(i == 0) }) }
+    ask
+}
+
+fn pane(session: str) -> corvi_api.Asker { corvi_api.Asker { session: session.clone(), incarnation: 7 } }
+
+/// Two questions of the same agent, of which it stopped for the second.
+fn two() -> Sheet fails { corvi_base.Refusal } {
+    let sheet = Sheet {}
+    let second = asking("name", ["ask", "query"])
+    second.wait = .Some(true)
+    sheet.ask([asking("store", ["file", "database"]), second], .Some(pane("a")), NOW)?
+    sheet
+}
+
+fn choice(id: u64, label: str) -> corvi_api.AnswerInput { .Choice { id, label: label.clone() } }
+
+fn words(id: u64, text: str) -> corvi_api.AnswerInput { .Words { id, text: text.clone() } }
+
+fn why<T>(result: Result<T, corvi_base.Refusal>) -> str { match result { .Ok(_) => "", .Err(it) => it.message() } }
+
+fn numbers(sheet: Sheet) -> str { std.text.join(sheet.questions.map { it => "${it.question.id}" }, " ") }
+
+/// Which questions there is something unread about.
+fn news(sheet: Sheet) -> str { std.text.join(sheet.inbox.filter({ it => it.read_at.is_empty() }).map { it => "${it.id}:${it.question}" }, " ") }
+
+test "questions are numbered on from the highest, and written as they were asked" {
+    let sheet = two()?
+    std.test.assert_eq("two", numbers(sheet), "1 2")
+    std.test.assert_eq("first", sheet.questions[0].record.encode(), "{\"id\":1,\"question\":\"store\",\"header\":\"Header\",\"options\":[{\"label\":\"file\",\"description\":\"\",\"recommended\":true},{\"label\":\"database\",\"description\":\"\"}],\"state\":\"open\",\"asker\":{\"sessionId\":\"a\",\"incarnation\":7},\"createdAt\":\"$NOW\",\"updatedAt\":\"$NOW\"}")
+    assert sheet.questions[1].record.encode().contains("],\"wait\":true,\"state\"")
+    let _ = sheet.withdraw(2, LATER)?
+    sheet.ask([asking("more", ["a", "b"])], .None, LATER)?
+    std.test.assert_eq("three", numbers(sheet), "1 2 3")
+    assert sheet.questions[2].question.asker is .None
+}
+
+test "asking says what is wrong, and with which question" {
+    let good = asking("store", ["file", "database"])
+    let long = good.clone()
+    long.header = "thirteen chars"
+    let unclear = good.clone()
+    unclear.options[1].recommended = .Some(true)
+    let bare = good.clone()
+    bare.header = " "
+    let five = [good.clone(), good.clone(), good.clone(), good.clone(), good.clone()]
+    let sheet = Sheet {}
+    std.test.assert_eq("none", why(try sheet.ask([], .None, NOW)), "0 questions (one call takes 1 to 4)")
+    std.test.assert_eq("five", why(try sheet.ask(five, .None, NOW)), "5 questions (one call takes 1 to 4)")
+    let cases: Vec<(Vec<corvi_api.NewQuestion>, str)> = [
+        ([asking("a", ["one"])], "questions[0]: 1 options (a question takes 2 to 4; the user can always answer in their own words)")
+        ([good.clone(), bare], "questions[1]: header is empty"), ([asking(" ", ["a", "b"])], "questions[0]: question is empty")
+        ([long], "questions[0]: header \"thirteen chars\" is longer than 12 characters"), ([asking("a", ["b", " b "])], "questions[0]: two options share a label")
+        ([asking("a", ["b", " "])], "questions[0]: an option has no label"), ([unclear], "questions[0]: 2 options are recommended (exactly one must be: the one you continue with)")
+    ]
+    for (asks, said) in cases { std.test.assert_eq(said, why(try sheet.ask(asks, .None, NOW)), said) }
+    assert sheet.questions.is_empty()
+}
+
+test "only an answer that changes what an agent does is news to it" {
+    let sheet = two()?
+    assert sheet.answer([choice(1, "file")], NOW)? == 0
+    assert sheet.questions[0].question.state == .Answered && sheet.unread() == 0
+    // It stopped for this one, so a yes is news too, once.
+    assert sheet.answer([choice(2, "ask")], NOW)? == 1
+    assert sheet.answer([choice(2, "ask")], NOW)? == 0
+    std.test.assert_eq("the second", news(sheet), "1:2")
+    assert sheet.answer([words(1, " both "), choice(2, "query")], LATER)? == 2
+    // What it had not read is replaced.
+    std.test.assert_eq("both", news(sheet), "1:1 2:2")
+    std.test.assert_eq("answer", (corvi_base.field(sheet.questions[0].record, "answer") ?? .Null).encode(), "{\"kind\":\"text\",\"text\":\"both\",\"at\":\"$LATER\"}")
+    assert sheet.answer([words(1, "both")], LATER)? == 0
+    assert sheet.answer([choice(1, "file")], LATER)? == 1
+}
+
+test "answers are refused with what is wrong with them" {
+    let sheet = two()?
+    let _ = sheet.withdraw(1, NOW)?
+    let cases: Vec<(Vec<corvi_api.AnswerInput>, str)> = [
+        ([choice(1, "file")], "question 1 was withdrawn by the agent"), ([choice(2, "other")], "question 2 has no option \"other\""), ([words(2, " ")], "question 2: the answer is empty")
+        ([choice(2, "ask"), words(2, "x")], "a question is answered twice"), ([choice(9, "ask")], "no question 9")
+    ]
+    for (answers, said) in cases { std.test.assert_eq(said, why(try sheet.answer(answers, NOW)), said) }
+    std.test.assert_eq("nothing", why(try sheet.answer([], NOW)), "no answers given")
+    let _ = sheet.answer([choice(2, "ask")], NOW)?
+    std.test.assert_eq("answered", why(try sheet.withdraw(2, NOW)), "question 2 is already answered by the user")
+}
+
+test "an agent reads each answer once, with the question as it is then" {
+    let sheet = two()?
+    let _ = sheet.answer([choice(1, "database"), choice(2, "ask")], NOW)?
+    let items = sheet.read_inbox(LATER)
+    assert items.len() == 2 && sheet.unread() == 0 && sheet.read_inbox(LATER).is_empty()
+    std.test.assert_eq("question", (corvi_base.field(items[0], "question") ?? .Null).encode(), sheet.questions[0].record.encode())
+    std.test.assert_eq("item", sheet.inbox[0].record.encode(), "{\"id\":1,\"kind\":\"answer\",\"questionId\":1,\"createdAt\":\"$NOW\",\"readAt\":\"$LATER\"}")
+}
+
+test "each agent is told of its own answers, and of each once" {
+    let sheet = two()?
+    sheet.ask([asking("other", ["a", "b"])], .Some(pane("b")), NOW)?
+    sheet.ask([asking("nobody", ["a", "b"])], .None, NOW)?
+    let _ = sheet.answer([choice(1, "database"), choice(2, "query"), choice(3, "b"), choice(4, "b")], NOW)?
+    assert sheet.untold_askers() == [pane("a"), pane("b")]
+    let earlier = pane("a")
+    earlier.incarnation = 6
+    assert sheet.claim(earlier, LATER) == 0
+    assert sheet.claim(pane("a"), LATER) == 2 && sheet.claim(pane("a"), LATER) == 0
+    assert sheet.untold_askers() == [pane("b")] && sheet.unread() == 4
+    // What it read by itself needs no telling.
+    let _ = sheet.read_inbox(LATER)
+    assert sheet.untold_askers().is_empty()
+}
+
+test "a file keeps what this Corvi does not know, and one that does not read is refused" {
+    let sheet = two()?
+    let text = std.text.replace(sheet.text(), "\"id\": 1,", "\"id\": 1, \"mine\": [1],")
+    let again = read_sheet(std.text.replace(text, "\"inbox\": []", "\"inbox\": [], \"note\": \"x\""))?
+    let _ = again.answer([choice(1, "database")], LATER)?
+    assert again.text().contains("\"mine\"") && again.text().contains("\"note\": \"x\"")
+    assert read_sheet(" \n")?.questions.is_empty()
+    for bad in ["{ not json", "[]", "{\"questions\":[]}", "{\"questions\":[{\"id\":1}],\"inbox\":[]}", "{\"questions\":[],\"inbox\":[{\"id\":1}]}", std.text.replace(sheet.text(), "\"id\": 1", "\"id\": 18446744073709551615")] {
+        assert !why(try read_sheet(bad)).is_empty()
+    }
+}
+
+test "an agent that was opened under another setting is stale" {
+    let opened = [("w-corvi", "corvi"), ("w-harness", "harness"), ("w-old", "")]
+    assert stale_windows("corvi", opened) == ["w-harness"]
+    assert stale_windows("harness", opened) == ["w-corvi"]
+    assert stale_windows("no-workflow", opened) == ["w-corvi"]
+    assert stale_windows("corvi", [("w-split", "corvi"), ("w-split", "harness")]) == ["w-split"]
+}
+
+/// One agent, and what is typed to it.
+layer OneAgent(agent: Option<Agent>, typed: std.sync.Shared<std.sync.Mutex<Vec<str>>>): Agents {
+    fn find(session: str) -> Option<Agent> fails { corvi_base.Refusal } {
+        if agent is .Some(it) { if it.asker.session == session { return .Some(it.clone()) } }
+        .None
+    }
+    fn type_turn(agent: Agent, text: str) fails { corvi_base.Refusal } { typed.with_mutex { mut all => all.push(text.clone()) } }
+}
+
+test "a notice is typed once, to an agent at its prompt whose turns are typed" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-questions")?
+        defer folder.close_quiet()
+        let root = folder.path().clone()
+        std.sys.Fs.write("$root/config.json", std.bytes.of_str("{\"changesRoot\":\"$root/changes\",\"archiveRoot\":\"$root/archive\"}"))?
+        let keeper = corvi_settings.Keeper.open(corvi_base.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config.json")]))
+        defer corvi_settings.Keeper.release(move keeper)
+        let books = corvi_changes.Books.new()
+        defer corvi_changes.Books.release(move books)
+        let room = corvi_base.Newsroom.new()
+        defer corvi_base.Newsroom.release(move room)
+        let typed = std.sync.Shared.new_mutex(Vec.new<str>())
+        defer std.sync.Shared.release_mutex(move typed)
+        let writing: std.sync.Shared<std.sync.Mutex<u64>> = std.sync.Shared.new_mutex(0)
+        defer std.sync.Shared.release_mutex(move writing)
+        provide { corvi_settings.Kept(keeper), corvi_base.Telling(room), corvi_event_log.Written(writing), corvi_changes.OnDisk(books) } {
+            let change = corvi_changes.Changes.create(std.json.Value.parse("{\"id\":\"A-1\",\"branch\":\"A-1\",\"createdAt\":\"$NOW\"}")?)?
+            let _ = ask(change, [asking("store", ["file", "database"])], .Some(pane("a")))?
+            assert answer(change, [choice(1, "database")])?.unread == 1
+            let agent = Agent { asker: pane("a"), change: "A-1", is_idle: true, is_typed_to: true }
+            let (busy, other, later) = (agent.clone(), agent.clone(), agent.clone())
+            busy.is_idle = false
+            other.is_typed_to = false
+            later.asker.incarnation = 8
+            let deaf: Vec<Option<Agent>> = [.None, .Some(busy), .Some(other), .Some(later)]
+            for one in deaf { provide { OneAgent(one, typed) } { tell("a") } }
+            assert typed.with_mutex { mut all => all.is_empty() }
+            for _ in 0..2 { provide { OneAgent(.Some(agent.clone()), typed) } { tell("a") } }
+            assert typed.with_mutex { mut all => all.clone() } == [notice(1)]
+            assert notice(1) == "Inbox: 1 unread answer from the user. Read it with the Corvi inbox tool's read operation (`corvi inbox read`)."
+            assert notice(2).starts_with("Inbox: 2 unread answers from the user. Read them with")
+            // It was told, and did not read it yet.
+            assert standing(change)?.unread == 1 && read_inbox(change)?.len() == 1 && read_inbox(change)?.is_empty()
+            std.sys.Fs.write("${change.folder}/$FILE", std.bytes.of_str("{ no"))?
+            assert why(try withdraw(change, 1)).starts_with("A-1: questions.json could not be read: ")
+            assert corvi_changes.read_file(change, FILE) == "{ no"
+        }
+    }
+}

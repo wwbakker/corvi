@@ -15,6 +15,8 @@ pub shareable service Terminals {
     fn is_settling() -> bool;
     /// Every terminal the host knows, also those that ended.
     fn sessions() -> Vec<Session> fails { corvi_base.Refusal };
+    /// What the agent in a terminal says it is doing, as far as that is believed.
+    fn status_of(session: Session) -> Option<Status>;
     /// Types into a terminal; false when there is no such one.
     fn write(id: str, bytes: [u8]) -> bool fails { corvi_base.Refusal };
     fn report(report: Report) fails { corvi_base.Refusal };
@@ -93,6 +95,8 @@ pub layer InOffice(office: Office): Terminals needs { Trade, corvi_settings.Sett
     fn is_settling() -> bool { corvi_web.now_ms() < office.started_at + SETTLING_MS }
 
     fn sessions() -> Vec<Session> fails { corvi_base.Refusal } { office.lead.sessions()? }
+
+    fn status_of(session: Session) -> Option<Status> { office.board.with_mutex { mut board => board.status_of(session, corvi_base.clock_ms()) } }
 
     fn write(id: str, bytes: [u8]) -> bool fails { corvi_base.Refusal } {
         let at: u64 = 0

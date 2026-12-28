@@ -179,14 +179,6 @@ test "an action needs what it is about" {
     assert read_act(std.json.Value.parse("{\"action\":\"move\",\"from\":-1,\"to\":0}")?)? is .Move { from: std.u64.MAX, to: 0 }
 }
 
-test "an attachment keeps its name, but never its folder" {
-    for (given, name) in [("shot.png", "shot.png"), ("../../out.png", "out.png"), ("C:\\x\\a b.txt", "a b.txt"), ("..", "attachment"), ("", "attachment"), ("a\u{7}b", "ab")] {
-        std.test.assert_eq(given, attachment_name(given), name)
-    }
-    let long = attachment_name("${std.text.repeat("x", 300)}.png")
-    assert long.len() == LONGEST_NAME && long.ends_with(".png")
-}
-
 test "what is drawn again shows the same, with its history and its modes" {
     let first = fresh(20, 4)
     for i in 1..11 { feed(mut first, std.bytes.of_str("line $i\r\n")) }

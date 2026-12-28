@@ -1,0 +1,227 @@
+namespace corvi_feedback
+
+/// Everything an entry needs, in a folder of the test's own.
+struct Bench {
+    root: str, keeper: corvi_settings.Keeper, runner: corvi_base.Runner, room: corvi_base.Newsroom, writing: std.sync.Shared<std.sync.Mutex<u64>>, books: corvi_changes.Books, shelf: Shelf
+    /// The workflows that were asked for.
+    asked: std.sync.Shared<std.sync.Mutex<Vec<str>>>
+}
+
+fn Bench.open(root: str) -> Bench needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let places = corvi_base.places_of([("PATH", "/usr/bin:/bin"), ("HOME", root.clone()), ("CORVI_CONFIG", "$root/config.json"), ("CORVI_WORKSPACES_DATA", "$root/data")])
+    write("$root/config.json", "{\"changesRoot\":\"$root/changes\",\"archiveRoot\":\"$root/archive\"}")?
+    Bench {
+        root: root.clone(), keeper: corvi_settings.Keeper.open(places), runner: corvi_base.Runner.new(places), room: corvi_base.Newsroom.new(), writing: std.sync.Shared.new_mutex(0)
+        books: corvi_changes.Books.new(), shelf: Shelf.new("desk"), asked: std.sync.Shared.new_mutex(Vec.new<str>())
+    }
+}
+
+fn Bench.close(move bench: Bench) {
+    let Bench { keeper, runner, room, writing, books, shelf, asked, .. } = move bench
+    corvi_settings.Keeper.release(move keeper)
+    corvi_base.Runner.release(move runner)
+    corvi_base.Newsroom.release(move room)
+    std.sync.Shared.release_mutex(move writing)
+    corvi_changes.Books.release(move books)
+    Shelf.release(move shelf)
+    std.sync.Shared.release_mutex(move asked)
+}
+
+fn write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+
+fn is_at(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.lstat(path)) is .Ok(_) }
+
+layer AnyProject: corvi_changes.Projects { fn check(workspace: str, project: str) fails { corvi_base.Refusal } {} }
+
+layer Asking(asked: std.sync.Shared<std.sync.Mutex<Vec<str>>>): Starts {
+    fn attach(change: corvi_changes.Change, workflow: str) -> Option<str> {
+        asked.with_mutex { mut all => all.push("${change.id}:$workflow") }
+        if workflow == "gone" { .Some("no workflow \"gone\"") } else { .None }
+    }
+    fn set_up(change: corvi_changes.Change, repositories: [str]) {}
+    fn start_agent(change: corvi_changes.Change) -> Option<str> { .None }
+}
+
+fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
+
+fn why<T>(result: Result<T, corvi_base.Refusal>) -> str { match result { .Ok(_) => "", .Err(it) => it.message() } }
+
+fn said(text: str) -> Draft { Draft { workspace: "alpha", description: text.clone() } }
+
+fn repository(path: str) -> std.json.Value { json("{\"path\":\"$path\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}") }
+
+fn texts(entry: Entry) -> str { std.text.join(entry.it.comments.map { it => it.text.clone() }, ",") }
+
+fn ids(entries: Vec<Entry>) -> Vec<str> { entries.map { it => it.it.id.clone() } }
+
+test "an id has the shape of one" {
+    assert is_id("20260102-030405-ab9z")
+    for bad in ["", "20260102-030405-ab9Z", "20260102-030405-ab9", "20260102_030405-ab9z", "2026010a-030405-ab9z", "../../../../../etc/x", "20260102-030405-ab9zz", "20260102-030405-abé"] { assert !is_id(bad) }
+    provide { std.sys.Host } { for _ in 0..50 { assert is_id(new_id(now())?) } }
+}
+
+test "tags and repositories are kept once, and what no change could have is refused" {
+    assert clean_tags([" ui ", "ui", "", "speed"]) == ["ui", "speed"]
+    let twice = clean_repositories([repository("/a"), repository(" /b "), json("{\"path\":\"/a\",\"location\":\"original\",\"branch\":{\"kind\":\"current\"}}"), repository(" ")])?
+    assert twice.map({ it => path_of(it) }) == ["/a", "/b"] && corvi_base.text_field(twice[0], "location") == .Some("original")
+    std.test.assert_eq("both", why(try clean_repositories([json("{\"path\":\"/a\",\"location\":\"new\",\"branch\":{\"kind\":\"current\"}}")])), "/a: a new worktree cannot use the branch a source checkout has checked out")
+    assert (try clean_repositories([json("{\"path\":\"\"}")])) is .Err(_)
+}
+
+test "entries list in the order they were written, and each write is kept" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-feedback")?
+        defer folder.close_quiet()
+        let bench = Bench.open(folder.path())?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), OnShelf(bench.shelf) } {
+            let made: Vec<str> = []
+            for i in 0..5 { made.push(Entries.create(said("$i"))?.it.id.clone()) }
+            made.reverse()
+            assert ids(Entries.all("alpha")?) == made
+            assert Entries.all("beta")?.is_empty() && !why(try Entries.all("../alpha")).is_empty()
+            std.test.assert_eq("empty", why(try Entries.create(said("  "))), "feedback needs a description")
+
+            // An entry from before there were comments, with something of the user's own.
+            let id = "20200102-030405-abcd"
+            let file = "${folder.path()}/data/alpha/feedback/$id.json"
+            write(file, "{\"id\":\"$id\",\"kind\":\"idea\",\"status\":\"open\",\"source\":\"user\",\"description\":\"Old\",\"tags\":[],\"images\":[],\"metadata\":{\"workspace\":\"alpha\",\"repositories\":[],\"mine\":1},\"createdAt\":\"2020-01-02T03:04:05.000Z\",\"updatedAt\":\"2020-01-02T03:04:05.000Z\",\"own\":true}")?
+            let one = comment("alpha", id, Remark { text: " First " })?
+            let two = comment("alpha", id, Remark { text: "Second", source: .Agent, agent: "pi" })?
+            std.test.assert_eq("comments", texts(two), "First,Second")
+            assert two.it.comments[1].agent == "pi" && two.it.comments[1].status is .None
+            assert texts(remove_comment("alpha", id, one.it.comments[0].id)?) == "Second"
+            assert why(try remove_comment("alpha", id, one.it.comments[0].id)).contains("has no comment")
+            std.test.assert_eq("blank", why(try comment("alpha", id, Remark { text: " " })), "a comment needs text")
+            let kept = std.json.Value.parse(corvi_base.read_if_there(file)? ?? "")?
+            assert corvi_base.flag_field(kept, "own") == .Some(true) && corvi_base.field(corvi_base.field(kept, "metadata") ?? .Null, "mine").is_some()
+
+            // One that does not read is no entry, and stays as it is.
+            write("${folder.path()}/data/alpha/feedback/20200102-030405-dddd.json", "{ no")?
+            assert Entries.all("alpha")?.len() == 6
+            std.test.assert_eq("unreadable", why(try comment("alpha", "20200102-030405-dddd", Remark { text: "x" })), "feedback 20200102-030405-dddd is not a readable entry")
+            std.test.assert_eq("none", why(try Entries.find("alpha", "../secret")), "no feedback entry ../secret")
+        }
+    }
+}
+
+test "an edit changes what it names, and a mark for the orchestrator needs what an agent needs" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-feedback")?
+        defer folder.close_quiet()
+        let bench = Bench.open(folder.path())?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), OnShelf(bench.shelf) } {
+            let id = Entries.create(Draft { workspace: "alpha", description: "Before", details: "Long", source: .Agent, author: Author { agent: "pi" } })?.it.id
+            let after = edit("alpha", id, json("{\"description\":\" After \",\"details\":null,\"tags\":[\"b\",\"b\"],\"metadata\":{\"agent\":\" \",\"machine\":\"other\",\"workspace\":\"beta\"}}"), .None)?
+            assert after.it.description == "After" && after.it.details.is_empty() && corvi_base.field(after.record, "details") is .None
+            assert after.it.tags == ["b"] && after.it.kind == .Issue
+            assert after.it.metadata == corvi_api.FeedbackOrigin { workspace: "alpha", machine: "other", repositories: [] }
+            for (body, message) in [
+                ("{\"description\":\" \"}", "feedback needs a description"), ("{\"status\":\"later\"}", "unknown status: later"), ("{\"kind\":\"wish\"}", "unknown kind: wish")
+                ("{\"tags\":\"a\"}", "\"tags\" has to be a list"), ("{\"pickup\":{\"workflow\":\"feature\"}}", "automated pickup needs a repository"), ("{\"pickup\":{\"workflow\":\" \"}}", "automated pickup needs a workflow")
+            ] { std.test.assert_eq(body, why(try edit("alpha", id, json(body), .None)), message) }
+            // A note comes with the status that it explains, or neither is kept.
+            std.test.assert_eq("no status", why(try edit("alpha", id, json("{}"), .Some(Remark { text: "why" }))), "a note needs the status it explains")
+            std.test.assert_eq("no text", why(try edit("alpha", id, json("{\"status\":\"done\"}"), .Some(Remark { text: " " }))), "a note needs text")
+            assert Entries.find("alpha", id)?.it.status == .Open
+            let done = edit("alpha", id, json("{\"status\":\"done\"}"), .Some(Remark { text: "Fixed" }))?
+            assert done.it.status == .Done && done.it.comments[0].status == .Some(.Done) && done.it.comments[0].text == "Fixed"
+
+            let marked = edit("alpha", id, json("{\"metadata\":{\"repositories\":[{\"path\":\"/a\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]},\"pickup\":{\"workflow\":\" feature \"}}"), .None)?
+            assert marked.it.pickup == .Some(corvi_api.FeedbackPickup { workflow: "feature" })
+            std.test.assert_eq("the last one", why(try edit("alpha", id, json("{\"metadata\":{\"repositories\":[]}}"), .None)), "automated pickup needs a repository")
+            assert edit("alpha", id, json("{\"pickup\":null}"), .None)?.it.pickup is .None
+        }
+    }
+}
+
+test "a merge gathers what the others say, and writes nothing when it is refused" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-feedback")?
+        defer folder.close_quiet()
+        let bench = Bench.open(folder.path())?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), OnShelf(bench.shelf) } {
+            let target = Entries.create(Draft { workspace: "alpha", description: "Slow", tags: ["speed"] })?.it.id
+            let source = Entries.create(Draft { workspace: "alpha", description: "Also slow", details: "In the list.", tags: ["list", "speed"], repositories: [repository("/a")] })?.it.id
+            for id in [target.clone(), source.clone()] { let _ = Entries.add_image("alpha", id, "x/shot.png", .Bytes { bytes: std.slice.to_vec(std.bytes.of_str(id)) })? }
+            let _ = edit("alpha", source, json("{\"status\":\"open\",\"pickup\":{\"workflow\":\"feature\"}}"), .Some(Remark { text: "Me too" }))?
+            let _ = Entries.take("alpha", source)?
+            std.test.assert_eq("taken", why(try Entries.merge("alpha", target, [source.clone()])), "feedback $source is being turned into a change")
+            assert why(try Entries.delete("alpha", source)).contains("is being turned into a change")
+            Entries.let_go("alpha", source)
+            assert Entries.find("alpha", target)?.it.images == ["shot.png"]
+
+            let entry = Entries.merge("alpha", target, [source.clone()])?
+            std.test.assert_eq("details", entry.it.details, "### Merged from $source\n\nAlso slow\n\nIn the list.")
+            assert entry.it.tags == ["speed", "list"] && entry.it.images == ["shot.png", "shot-1.png"] && entry.it.metadata.repositories.len() == 1
+            assert entry.it.comments[0].status is .None && entry.it.pickup == .Some(corvi_api.FeedbackPickup { workflow: "feature" })
+            assert corvi_base.read_if_there(image_path("alpha", entry, "shot-1.png")?)? == .Some(source.clone())
+            let left = Entries.find("alpha", source)?
+            assert left.it.status == .Done && left.it.merged_into == target && left.it.pickup is .None
+            std.test.assert_eq("again", why(try Entries.merge("alpha", target, [source.clone()])), "feedback $source was already merged into $target")
+            assert why(try edit("alpha", source, json("{\"pickup\":{\"workflow\":\"x\"}}"), .None)).contains("mark that one instead")
+
+            assert Entries.remove_image("alpha", target, "shot.png")?.it.images == ["shot-1.png"]
+            // A name that was written by hand never leads out of the folder.
+            let own = Entries.edit("alpha", target, { it => .Ok(with_images(it, ["../$source.json"])) })?
+            assert (try image_path("alpha", own, "../$source.json")) is .Err(_)
+            Entries.delete("alpha", target)?
+            assert !is_at("${folder.path()}/data/alpha/feedback/$target") && !is_at("${folder.path()}/data/alpha/feedback/$target.json")
+        }
+    }
+}
+
+test "a title is the first line, and a plan says all that the entry said" {
+    let entry = read_entry(json("{\"id\":\"i\",\"kind\":\"idea\",\"status\":\"open\",\"source\":\"user\",\"description\":\"Darker\\nAt night.\",\"details\":\"More.\",\"tags\":[\"a\",\"b\"],\"images\":[\"a b.png\"],\"comments\":[{\"id\":\"c\",\"source\":\"agent\",\"agent\":\"pi\",\"text\":\"one\\ntwo\",\"status\":\"done\",\"createdAt\":\"T2\"}],\"metadata\":{\"workspace\":\"w\",\"repositories\":[]},\"createdAt\":\"T1\",\"updatedAt\":\"T1\"}"))?
+    std.test.assert_eq("plan", plan_of(entry), "# Darker\n\nDarker\nAt night.\n\n## Details\n\nMore.\n\n## Context\n\n- Kind: idea\n- Reported by: user\n- Reported at: T1\n- Workspace: w\n- Tags: a, b\n- Feedback entry: i\n\n## Comments\n\n- pi, T2, marked done: one\n  two\n\n## Images\n\n![a b.png](feedback-images/a%20b.png)\n")
+    let long = entry.clone()
+    long.it.description = std.text.repeat("é", 81)
+    assert title_of(long) == "${std.text.repeat("é", 79)}…"
+    assert entry.says("NIGHT") && entry.says("two") && !entry.says("day")
+}
+
+/// An entry that the orchestrator may take, with a workflow that is not there.
+fn marked(text: str) -> str needs { Entries } fails { corvi_base.Refusal } {
+    let id = Entries.create(said(text))?.it.id
+    let _ = Entries.edit("alpha", id, { it => .Ok(corvi_base.with_field(it.record, "pickup", json("{\"workflow\":\"gone\"}"))) })?
+    id
+}
+
+test "an entry becomes one change, which has its workflow, and only the orchestrator leaves the mark" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-feedback")?
+        defer folder.close_quiet()
+        let root = folder.path().clone()
+        let bench = Bench.open(root)?
+        defer Bench.close(move bench)
+        provide {
+            corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_event_log.Written(bench.writing), corvi_base.Running(bench.runner), corvi_changes.OnDisk(bench.books)
+            OnShelf(bench.shelf), AnyProject, Asking(bench.asked)
+        } {
+            write("$root/shot.png", "pixels")?
+            let entry = create(said("Fix it"), ["$root/shot.png"])?
+            assert entry.it.images == ["shot.png"]
+            assert !why(try create(said("x"), ["$root/nothing.png"])).is_empty() && Entries.all("alpha")?.len() == 1
+            // A picture that is gone leaves no change behind.
+            std.sys.Fs.rename("$root/data/alpha/feedback/${entry.it.id}/shot.png", "$root/away.png")?
+            assert (try convert("alpha", entry.it.id, .User)) is .Err(.Broken { .. })
+            assert corvi_changes.Changes.find("fix-it")?.is_none() && !is_at("$root/changes/fix-it")
+            std.sys.Fs.rename("$root/away.png", "$root/data/alpha/feedback/${entry.it.id}/shot.png")?
+            let done = convert("alpha", entry.it.id, .User)?
+            assert done.change.id == "fix-it" && done.problem is .None && done.entry.it.status == .Done && done.entry.it.converted_to == "fix-it"
+            assert is_at("$root/changes/fix-it/feedback-images/shot.png") && corvi_changes.read_file(done.change, corvi_changes.PLAN).starts_with("# Fix it\n")
+            assert (try convert("alpha", entry.it.id, .User)) is .Err(.Conflict { .. })
+
+            let second = marked("Fix it")?
+            let again = convert("alpha", second, .User)?
+            assert again.change.id == "fix-it-2" && again.problem == .Some("no workflow \"gone\"") && again.entry.it.pickup is .None
+            let third = marked("!!")?
+            let picked = convert("alpha", third, .Orchestrator { project: "own" })?
+            assert picked.change.id == "feedback" && picked.change.project == "own" && picked.entry.it.pickup.is_some()
+            assert bench.asked.with_mutex { mut all => all.clone() } == ["fix-it:", "fix-it-2:gone"]
+            assert why(try edit("alpha", third, json("{\"pickup\":null}"), .None)).contains("is already the change feedback")
+        }
+    }
+}

@@ -44,7 +44,7 @@ fn places_of_changes() -> Vec<corvi_terminals.Place> needs { corvi_changes.Chang
 }
 
 fn answer_terminals(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
-    needs { corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_changes.Changes, corvi_questions.Bells, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
     match found.id {
         TERMINALS => {
             let all: Vec<(str, std.json.Value)> = []
@@ -57,7 +57,10 @@ fn answer_terminals(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Ans
             corvi_base.answer_json(200, corvi_terminals.Terminals.host()?)
         }
         TERMINAL_STATUS => {
-            corvi_terminals.Terminals.report(corvi_terminals.read_report(corvi_base.object_body(ask)?)?)?
+            let report = corvi_terminals.read_report(corvi_base.object_body(ask)?)?
+            corvi_terminals.Terminals.report(report)?
+            // What was answered while it worked can be told now.
+            if report.status is .Some(status) { if !status.is_working { corvi_questions.Bells.ring(report.session) } }
             good([("ok", corvi_base.flag_value(true))])
         }
         _ => {

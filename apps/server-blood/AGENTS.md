@@ -21,6 +21,11 @@ of an installed Corvi runs from here but `speech`.
 - `harnesses/` (`corvi_harnesses`): the programs that agents run in. `Scene` is whose agents they are, with the profiles
   there; `Scene.launch` makes what a program reads its settings from, `window_command` and `subagent_words` are how each
   starts, and `sessions.blood` finds what was said. What differs per harness is a `match` on its id in these files.
+- `questions/`: what the agents of a change ask and what is answered, in `questions.json` in its folder; `sheet.blood` has
+  the rules. An agent hears of an answer through `Bells`: a request that waits for it (`wait_for_notice`), or a turn that
+  is typed into its terminal (`tell`, an errand).
+- `feedback/`: entries with their pictures, a file each. Everything that writes one does it through `Entries`, one after
+  another. `convert.blood` makes a change of one, and asks workflows and agents for the rest through `Starts`.
 - `calls/` (`corvi_calls`): requests to other computers (`Calls`), and what others answered a moment ago (`Answers`):
   one question of several askers is asked once, and a failure keeps the last good answer.
 - `devices/`: pairing, and who a token belongs to. `tailscale/`: publishing the port for those devices. `server/src/outside.blood`

@@ -40,22 +40,11 @@ fn when_in(value: std.json.Value, key: str) -> When {
 
 fn When.value(when: When) -> std.json.Value { if when == .OnFailure { corvi_base.text_value("on-failure") } else { corvi_base.flag_value(true) } }
 
-fn first_characters(text: str, most: u64) -> str {
-    let some = ""
-    let count: u64 = 0
-    for c: u32 in text.chars() {
-        if count == most { break }
-        some.push_scalar(c)
-        count += 1
-    }
-    some
-}
-
 fn read_record(value: std.json.Value) -> Option<Record> {
     let panes = corvi_base.texts_in(corvi_base.field(value, "panes") ?? .Null)
     if panes.is_empty() { return .None }
     let record = Record {
-        id: corvi_base.text_field(value, "id") ?? return .None, active_pane: text_of(value, "activePane"), title: first_characters(text_of(value, "title").trim(), corvi_api.LONGEST_WINDOW_TITLE)
+        id: corvi_base.text_field(value, "id") ?? return .None, active_pane: text_of(value, "activePane"), title: corvi_base.first_characters(text_of(value, "title").trim(), corvi_api.LONGEST_WINDOW_TITLE)
         label: text_of(value, "label"), command: text_of(value, "command"), harness: text_of(value, "harness"), stays: when_in(value, "keepOpen"), is_told: when_in(value, "notify")
         is_active: corvi_base.flag_field(value, "active") == .Some(true), has_activity: corvi_base.flag_field(value, "activity") == .Some(true), created_at: text_of(value, "createdAt"), panes
     }

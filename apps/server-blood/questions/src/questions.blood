@@ -1,0 +1,123 @@
+/// What is done with the questions of a change, in the file in its folder.
+namespace corvi_questions
+
+const FILE: str = "questions.json"
+
+fn unreadable(change: str, why: str) -> corvi_base.Refusal { corvi_base.broken("$change: $FILE could not be read: $why") }
+
+fn sheet_in(change: str, text: str) -> Sheet fails { corvi_base.Refusal } {
+    match (try read_sheet(text)) {
+        .Ok(sheet) => sheet
+        .Err(refusal) => fail unreadable(change, refusal.message())
+    }
+}
+
+fn sheet_of(change: corvi_changes.Change) -> Sheet needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    match (try corvi_base.read_if_there("${change.folder}/$FILE")) {
+        .Ok(text) => sheet_in(change.id, text ?? "")?
+        .Err(error) => fail unreadable(change.id, corvi_base.io_failure(error))
+    }
+}
+
+/// Writes what `edit` makes of the file as it is at that moment. One that does not read is never written over.
+fn edit(change: corvi_changes.Change, edit: |Sheet| -> Result<Sheet, corvi_base.Refusal>) needs { corvi_changes.Changes } fails { corvi_base.Refusal } {
+    corvi_changes.Changes.edit_file(change.id, FILE, { text => try { edit(sheet_in(change.id, text)?)?.text() } })?
+}
+
+/// The questions of a change, and how many answers its agent did not read yet.
+pub struct Standing { questions: std.json.Value, unread: u64 }
+
+fn Sheet.standing(sheet: Sheet) -> Standing { Standing { questions: sheet.questions_value(), unread: sheet.unread() } }
+
+pub fn standing(change: corvi_changes.Change) -> Standing needs { std.sys.Fs } fails { corvi_base.Refusal } { sheet_of(change)?.standing() }
+
+fn counted(count: u64) -> str { "$count question${if count == 1 { "" } else { "s" }}" }
+
+fn write_down(change: corvi_changes.Change, kind: str, title: str, detail: str) needs { corvi_event_log.EventLog, corvi_settings.Settings } {
+    let workspace = corvi_settings.Settings.now().workspace(change.workspace).id
+    corvi_event_log.EventLog.record(corvi_event_log.Happening { kind: kind.clone(), title: title.clone(), detail: detail.clone(), change: change.id.clone(), workspace })
+}
+
+/// Asks the user something, and answers the questions as they are kept.
+pub fn ask(change: corvi_changes.Change, asks: [corvi_api.NewQuestion], asker: Option<corvi_api.Asker>) -> std.json.Value
+    needs { corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
+    let asked: Vec<std.json.Value> = []
+    let headers: Vec<str> = []
+    edit(change, { sheet => try {
+        let next = sheet.clone()
+        next.ask(asks, asker, corvi_base.now_text())?
+        for i in sheet.questions.len()..next.questions.len() {
+            asked.push(next.questions[i].record.clone())
+            headers.push(next.questions[i].question.header.clone())
+        }
+        next
+    } })?
+    write_down(change, "question.asked", "${counted(asked.len())} asked", std.text.join(headers, ", "))
+    corvi_base.list_of(asked)
+}
+
+/// Takes the user's answers. When one of them is news, whoever asked is to be told with `tell_askers`.
+pub fn answer(change: corvi_changes.Change, answers: [corvi_api.AnswerInput]) -> Standing
+    needs { corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
+    let news: u64 = 0
+    let after = Sheet {}
+    edit(change, { sheet => try {
+        let next = sheet.clone()
+        news = next.answer(answers, corvi_base.now_text())?
+        after = next.clone()
+        next
+    } })?
+    if news > 0 { write_down(change, "question.answered", "${counted(news)} answered", "") }
+    after.standing()
+}
+
+pub fn withdraw(change: corvi_changes.Change, id: u64) -> std.json.Value needs { corvi_changes.Changes, std.sys.Clock } fails { corvi_base.Refusal } {
+    let withdrawn: std.json.Value = .Null
+    edit(change, { sheet => try {
+        let next = sheet.clone()
+        withdrawn = next.withdraw(id, corvi_base.now_text())?
+        next
+    } })?
+    withdrawn
+}
+
+/// What the agent did not read yet, which it does now.
+pub fn read_inbox(change: corvi_changes.Change) -> Vec<std.json.Value> needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let items: Vec<std.json.Value> = []
+    // Agents ask often, and then nothing has to be written.
+    if sheet_of(change)?.unread() == 0 { return items }
+    edit(change, { sheet =>
+        let next = sheet.clone()
+        items = next.read_inbox(corvi_base.now_text())
+        .Ok(next)
+    })?
+    items
+}
+
+/// How many answers there are that this agent did not read and was not told of. Whoever asks tells it: nobody else
+/// gets to hear of them.
+fn claim(change: corvi_changes.Change, asker: corvi_api.Asker) -> u64 needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    if !sheet_of(change)?.untold_askers().contains(asker) { return 0 }
+    let count: u64 = 0
+    edit(change, { sheet =>
+        let next = sheet.clone()
+        count = next.claim(asker, corvi_base.now_text())
+        .Ok(next)
+    })?
+    count
+}
+
+/// Where the questions of agents go: `corvi` for here, `harness` for their own terminal, and `no-workflow` for a change
+/// that has nothing which could say so.
+pub const HERE: str = "corvi"
+pub const THERE: str = "harness"
+pub const NOWHERE: str = "no-workflow"
+
+/// The windows whose agents still ask where this change does not want it any more, since that is settled when one is
+/// opened. `opened` has a window with what was so for each terminal in it, and nothing where that is not known.
+pub fn stale_windows(mode: str, opened: [(str, str)]) -> Vec<str> {
+    let now = if mode == HERE { HERE } else { THERE }
+    let all: Vec<str> = []
+    for (window, then) in opened { if !then.is_empty() && then != now && !all.contains(window) { all.push(window.clone()) } }
+    all
+}

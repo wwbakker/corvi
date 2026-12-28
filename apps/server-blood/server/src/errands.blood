@@ -7,6 +7,8 @@ pub enum Errand {
     LookAtProjects
     MakeHarnessesAgain
     Version { site: corvi_trackers.azure.Site, run: corvi_trackers.azure.Run }
+    /// Types into this terminal that there is something in the inbox, when its agent can hear that now.
+    Tell { session: str }
 }
 
 /// What is still to be done.
@@ -39,11 +41,21 @@ layer Finding(basket: Basket): corvi_trackers.azure.Finders {
     fn find(site: corvi_trackers.azure.Site, run: corvi_trackers.azure.Run) { basket.add(.Version { site: site.clone(), run: run.clone() }) }
 }
 
+/// Wakes who waits for an agent, and has the others typed to later: nobody waits for that.
+layer AtTheBell(hallway: corvi_questions.Hallway, basket: Basket): corvi_questions.Bells {
+    fn wait(session: str, move post: corvi_web.Postbox) -> u64 { hallway.wait(session, move post) }
+    fn leave(number: u64) { hallway.leave(number) }
+    fn ring(session: str) {
+        hallway.wake(session)
+        basket.add(.Tell { session: session.clone() })
+    }
+}
+
 /// Does one after the other until there will be no more.
-fn run_errands(shop: Shop) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+fn run_errands(shop: Shop) needs { Machine } {
     provide {
         corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner), corvi_changes.OnDisk(shop.books), corvi_projects.Watching(shop.drawer)
-        corvi_calls.Remembered(shop.memory)
+        corvi_calls.Remembered(shop.memory), Outfits, corvi_terminals.InOffice(shop.office), InPanes
     } {
         while shop.basket.next() is .Some(errand) {
             match errand {
@@ -51,6 +63,7 @@ fn run_errands(shop: Shop) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, s
                 .LookAtProjects => corvi_projects.look_at_all()
                 .MakeHarnessesAgain => make_harnesses_again()
                 .Version { site, run } => corvi_trackers.azure.find_version(site, run)
+                .Tell { session } => corvi_questions.tell(session)
             }
         }
     }

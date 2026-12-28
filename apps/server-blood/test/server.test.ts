@@ -109,6 +109,9 @@ test("whatever is sent to any address, it answers the next request and stops wel
     "/api/workspaces",
     "/api/event-log",
     "/api/desk",
+    "/api/questions",
+    "/api/feedback",
+    "/api/feedback/20260101-000000-aaaa",
     "/api/none/%zz",
   ];
   const bodies = [
