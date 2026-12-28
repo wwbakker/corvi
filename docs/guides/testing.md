@@ -61,6 +61,10 @@ browser against the real server, the terminal group in `e2e/terminal/`). A test 
 workspace's process, serves its build or runs its bin belongs there too. Its devDependencies name
 every application and integration, so it runs on any change to them.
 
+What any Corvi server has to do, seen from the outside, is in `tests/server/` (`@corvi/server-suite`):
+HTTP, events, sockets, the `corvi` command, MCP and the files on disk. It knows nothing of how the server
+is made, so the server in TypeScript and the one in Blood both run it. Its `AGENTS.md` has the rules.
+
 Whether a file runs as a browser file is decided by what it imports, not where it sits: Playwright, a
 launch helper, or the page harness.
 

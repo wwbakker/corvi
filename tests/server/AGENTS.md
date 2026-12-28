@@ -22,3 +22,6 @@ server in Blood has to do as the one in TypeScript does, so both run them.
 - A program the server calls (`gh`, `az`, `acli`, an agent) is a script the test puts on its PATH
   (`src/programs.ts`), never the real one: those that act with the user's account, start an agent or
   change the computer are kept off it (`src/isolation.ts`). Add a program there before a test meets it.
+- `test/operations.test.ts` runs every operation of `corvi` and fails when one is missing. The help and
+  the descriptions of the tools are in `expected/`: agents learn Corvi from them, so a change is looked at.
+  `CORVI_SUITE_WRITE=1` writes them anew.

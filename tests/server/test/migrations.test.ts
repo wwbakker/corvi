@@ -1,10 +1,13 @@
 /** What an earlier Corvi left behind, converted once when the server starts. */
 import { expect, test } from "bun:test";
+import { until } from "@corvi/test-support/wait";
 import { suite } from "../src/suite.ts";
 
 const createdAt = "2025-01-01T12:00:00.000Z";
 const ENTRY = "20250101-120000-abcd";
 const OLD: Record<string, unknown> = {
+  // From when a script could wait for a slot: nothing runs it any more, so the user is told.
+  "changes/OLD-1/queued-runs.json": { runs: [{ label: "Tests" }] },
   "changes/OLD-1/change.json": {
     id: "OLD-1",
     branch: "OLD-1",
@@ -70,6 +73,15 @@ test("a server serves what an earlier one left in today's shape", async () => {
   );
 });
 
+test("what could not be converted is told, once", async () => {
+  const told = async (): Promise<{ title: string }[]> =>
+    (await api.get("/api/event-log?kinds=migration.failed")).body.events.filter(
+      ({ kind }: { kind: string }) => kind === "migration.failed",
+    );
+  await until(async () => (await told()).length, 1);
+  expect((await told())[0]?.title).toContain("Tests");
+});
+
 test("each conversion is written down, so that a second start changes nothing", async () => {
   const config = await corvi.json("config.json");
   expect(config.ownKey).toEqual({ kept: true });
@@ -86,6 +98,9 @@ test("each conversion is written down, so that a second start changes nothing", 
   const converted = await read();
   await corvi.restart();
   expect(await read()).toEqual(converted);
+  const { events } = (await api.get("/api/event-log?limit=100")).body;
+  const kinds = events.map(({ kind }: { kind: string }) => kind);
+  expect(kinds.filter((kind: string) => kind === "migration.failed")).toHaveLength(1);
 });
 
 test("notes are the change's own file", async () => {

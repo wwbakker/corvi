@@ -18,3 +18,4 @@ apps/android/out
 packages/terminal-host/out
 apps/server-blood/out
 apps/server-blood/speech/whisper
+tests/server/expected
