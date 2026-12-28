@@ -1,0 +1,147 @@
+/// The addresses of subagents: for who gives them work, and for the extensions of harnesses that bring it.
+namespace corvi_server
+
+const SUBAGENTS: u32 = 420
+const SUBAGENT_PROFILES: u32 = 420
+const LIST_SUBAGENTS: u32 = 421
+const CREATE_SUBAGENT: u32 = 422
+const AWAIT_SUBAGENTS: u32 = 423
+const SHOW_SUBAGENT: u32 = 424
+const OPEN_SUBAGENT: u32 = 425
+const CLOSE_SUBAGENT: u32 = 426
+const SUBAGENT_SCREEN: u32 = 427
+const MESSAGE_SUBAGENT: u32 = 428
+const SUBAGENT_RESULT: u32 = 429
+const NEXT_MESSAGE: u32 = 430
+const SETTLE_TURN: u32 = 431
+
+const SUBAGENT_PATHS: [(str, str, u32); 12] = [
+    ("GET", "/api/changes/:id/subagent-profiles", SUBAGENT_PROFILES), ("GET", "/api/changes/:id/subagents", LIST_SUBAGENTS), ("POST", "/api/changes/:id/subagents", CREATE_SUBAGENT)
+    ("GET", "/api/changes/:id/subagents/await", AWAIT_SUBAGENTS), ("GET", "/api/changes/:id/subagents/:subagent", SHOW_SUBAGENT), ("POST", "/api/changes/:id/subagents/:subagent/open", OPEN_SUBAGENT)
+    ("POST", "/api/changes/:id/subagents/:subagent/close", CLOSE_SUBAGENT), ("GET", "/api/changes/:id/subagents/:subagent/screen", SUBAGENT_SCREEN), ("POST", "/api/changes/:id/subagents/:subagent/messages", MESSAGE_SUBAGENT)
+    ("GET", "/api/changes/:id/subagents/:subagent/result", SUBAGENT_RESULT), ("GET", "/api/changes/:id/subagents/:subagent/next", NEXT_MESSAGE), ("POST", "/api/changes/:id/subagents/:subagent/turn", SETTLE_TURN)
+]
+
+/// How long a request waits at most. A client asks again, before its own patience ends.
+fn longest_wait() -> u64 needs { corvi_settings.Settings } {
+    let asked = std.num.parse_u64(corvi_settings.Settings.places().set_variable("CORVI_SUBAGENT_POLL_MS") ?? "") ?? 0
+    if asked == 0 { WAIT_MS } else { asked }
+}
+
+fn party_of(change: corvi_changes.Change) -> corvi_subagents.Party needs { corvi_settings.Settings } { corvi_subagents.Party { change: change.clone(), place: place_of_change(change) } }
+
+/// A text that may be left out.
+fn text_or(body: std.json.Value, key: str, otherwise: str) -> str fails { corvi_base.Refusal } { if corvi_base.field(body, key).is_some() { needed(body, key)? } else { otherwise.clone() } }
+
+/// Who asks: the agent of the change, or the user.
+fn asker_in(body: std.json.Value) -> str fails { corvi_base.Refusal } {
+    let from = text_or(body, "from", "orchestrator")?
+    if from != "orchestrator" && from != "user" { fail corvi_base.wrong("\"from\" is orchestrator or user") }
+    from
+}
+
+/// A number in an address; none when it is not there.
+fn number_asked(ask: corvi_web.Ask, name: str, least: u64, problem: str) -> Option<u64> fails { corvi_base.Refusal } {
+    let text = ask.query_value(name) ?? return .None
+    let number = std.num.parse_u64(text) ?? fail corvi_base.wrong(problem)
+    if number < least { fail corvi_base.wrong(problem) }
+    .Some(number)
+}
+
+const NO_TURN: str = "turn needs a positive message number"
+
+fn answer_subagent(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs {
+        corvi_base.News, corvi_changes.Changes, corvi_event_log.EventLog, corvi_harnesses.Trust, corvi_settings.Settings, corvi_subagents.Talks, corvi_terminals.Terminals
+        std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
+    } fails { corvi_base.Refusal } {
+    let party = party_of(corvi_changes.must_find(found.place("id") ?? "")?)
+    let id = found.place("subagent") ?? ""
+    let key = ask.header("idempotency-key") ?? ""
+    match found.id {
+        SUBAGENT_PROFILES => corvi_base.answer_json(200, corvi_subagents.offers(party))
+        LIST_SUBAGENTS => corvi_base.answer_json(200, corvi_subagents.list(party))
+        CREATE_SUBAGENT => {
+            let body = corvi_base.object_body(ask)?
+            let made = corvi_subagents.create(party, corvi_subagents.Wish { profile: needed(body, "profile")?, prompt: text_or(body, "prompt", "")?, from: asker_in(body)?, key })?
+            corvi_base.answer_json(201, corvi_subagents.show(party, made)?)
+        }
+        SHOW_SUBAGENT => corvi_base.answer_json(200, corvi_subagents.show(party, id)?)
+        OPEN_SUBAGENT => {
+            corvi_subagents.open(party, id)?
+            corvi_base.answer_json(200, corvi_subagents.show(party, id)?)
+        }
+        CLOSE_SUBAGENT => {
+            corvi_subagents.close(party, id)?
+            corvi_base.answer_json(200, corvi_subagents.show(party, id)?)
+        }
+        SUBAGENT_SCREEN => {
+            let rows = rows_asked(ask)?
+            let _ = corvi_subagents.must_find(party.change.folder, id)?
+            let pane = corvi_subagents.last_pane(party, id)? ?? fail corvi_base.missing("no terminal of subagent $id: it was never opened, or the terminal host no longer has it")
+            corvi_base.answer_json(200, value_of(corvi_terminals.Terminals.screen(party.place, .Pane { id: pane }, rows)?))
+        }
+        MESSAGE_SUBAGENT => {
+            let body = corvi_base.object_body(ask)?
+            corvi_base.answer_json(201, corvi_subagents.send(party, id, needed(body, "text")?, asker_in(body)?, key)?.value())
+        }
+        SUBAGENT_RESULT => {
+            let turn = number_asked(ask, "turn", 1, NO_TURN)?
+            corvi_base.answer_json(200, if corvi_subagents.result(party.change.folder, id, turn)? is .Some(message) { message.value() } else { .Null })
+        }
+        _ => {
+            let body = corvi_base.object_body(ask)?
+            let answer = corvi_subagents.Answer { text: needed(body, "text")?, key, pane: text_or(body, "pane", "")? }
+            if corvi_base.field(body, "inReplyTo").is_some() {
+                answer.replies_to = corvi_subagents.number_in(body, "inReplyTo")
+                if answer.replies_to == 0 { fail corvi_base.wrong("\"inReplyTo\" has to be the number of a message") }
+            }
+            if corvi_base.field(body, "failed").is_some() { answer.failed = .Some(needed(body, "failed")?) }
+            corvi_base.answer_json(201, corvi_subagents.settle(party, id, answer)?.value())
+        }
+    }
+}
+
+/// Holds a request until there is something for who asks: a message for a subagent, or a subagent that is done.
+fn attend_subagents(mut visit: corvi_web.Visit, found: corvi_web.Found) -> corvi_web.Reply
+    needs {
+        corvi_changes.Changes, corvi_settings.Settings, corvi_subagents.Talks, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process
+    } {
+    let answer: Result<corvi_web.Answer, corvi_base.Refusal> = try {
+        let party = party_of(corvi_changes.must_find(found.place("id") ?? "")?)
+        let longest = longest_wait()
+        if found.id == NEXT_MESSAGE {
+            let after = (try std.num.parse_u64(visit.ask.query_value("after") ?? "")).ok()
+            match corvi_subagents.next(mut visit, party, found.place("subagent") ?? "", after, corvi_web.now_ms() + longest)? {
+                .Given { message } => good([("status", corvi_base.text_value("message")), ("message", message.value())])
+                .Busy => good([("status", corvi_base.text_value("interrupted"))])
+                .Nothing => good([("status", corvi_base.text_value("none"))])
+            }
+        } else {
+            let ids = visit.ask.query_values("id").filter { it => !it.is_empty() }
+            let is_all = visit.ask.query_value("all") == .Some("1")
+            let turn = number_asked(visit.ask, "turn", 1, NO_TURN)?
+            if turn.is_some() && (ids.len() != 1 || is_all) { fail corvi_base.wrong("turn awaits one named subagent") }
+            let wait = number_asked(visit.ask, "wait", 0, "wait needs a whole, non-negative number")?
+            let patience = if wait is .Some(seconds) { std.num.min(std.num.min(seconds, longest) * 1_000, longest) } else { longest }
+            corvi_base.answer_json(200, corvi_subagents.await_done(mut visit, party, corvi_subagents.Wanted { ids, is_all, turn: turn ?? 0 }, corvi_web.now_ms() + patience)?)
+        }
+    }
+    .Answer { answer: match answer { .Ok(it) => it, .Err(refusal) => refusal.answer() } }
+}
+
+/// The agent in this terminal waits: that can be what a message to it waited for.
+fn tell_waiting(session: str)
+    needs {
+        corvi_changes.Changes, corvi_questions.Agents, corvi_settings.Settings, corvi_subagents.Talks, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+    } {
+    for one in corvi_terminals.Terminals.sessions() ?? [] {
+        if one.id != session || !one.is_alive() { continue }
+        if one.fact(corvi_terminals.SUBAGENT) is .Some(id) {
+            let .Change { id: change } = corvi_terminals.owner_of(one.owner_key()) else { return }
+            if (corvi_changes.Changes.find(change) ?? .None) is .Some(it) { corvi_subagents.deliver(party_of(it), id) }
+            return
+        }
+    }
+    corvi_questions.tell(session)
+}

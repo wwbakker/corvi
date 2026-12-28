@@ -409,6 +409,35 @@ test("an agent's own commands take a message and hand in the reply", async () =>
   expect(JSON.parse(awaited.out)).toMatchObject({ status: "ready" });
 });
 
+test("a subagent follows the files that it was made from when they move", async () => {
+  const folder = "workspaces/default";
+  await corvi.write(`${folder}/harnesses/own.harness.md`, "---\nlabel: Own\nharness: pi\n---\n");
+  await corvi.write(
+    `${folder}/subagents/moving.subagent.md`,
+    "---\nlabel: Moving\nharness: pi\nbasedOnHarnessProfile: own\n---\nBe quick.\n",
+  );
+  const { start } = await change("MOVES");
+  const { id, show, created } = await start("moving");
+  expect(created).toMatchObject({
+    profile: "workspace:subagents/moving",
+    harnessProfileKey: "workspace:harnesses/own",
+  });
+  const move = async (from: string, to: string): Promise<void> => {
+    const query = new URLSearchParams({ root: "workspace", workspace: "default", from, to });
+    const { references } = (await api.get(`/api/config/references?${query}`)).body;
+    expect(references.filter(({ holder }: { holder: string }) => holder === "instance")).toHaveLength(1);
+    expect(JSON.stringify(references)).toContain(id);
+    const root = { _tag: "workspace", workspace: "default" };
+    expect((await api.post("/api/config/move", { root, from, to, rewrite: true })).status).toBe(200);
+  };
+  await move("harnesses/own.harness.md", "harnesses/mine.harness.md");
+  await move("subagents/moving.subagent.md", "subagents/moved.subagent.md");
+  expect(await show()).toMatchObject({
+    profile: "workspace:subagents/moved",
+    harnessProfileKey: "workspace:harnesses/mine",
+  });
+});
+
 test("a subagent that cannot be made or found is refused", async () => {
   const { create, path, list } = await change("REFUSED");
   for (const body of [{ profile: "nobody" }, { profile: "resting" }, { profile: "later" }, {}])

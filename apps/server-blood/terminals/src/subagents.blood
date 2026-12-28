@@ -1,0 +1,56 @@
+/// The terminals that subagents run in.
+namespace corvi_terminals
+
+/// The last terminal of a subagent, as far as the host still knows it.
+@derive(Eq, Show)
+pub struct SubagentPane {
+    subagent: str
+    /// The terminal, and the window it is in with the place of that.
+    id: str
+    window: str
+    index: Option<u64> = .None
+    /// What the agent in it is doing, when it said so and is believed.
+    status: Option<Status> = .None
+    /// When it last said anything, also when that is not believed any more; empty when it never did.
+    heard_at: str = ""
+    /// None while it runs.
+    end: Option<End> = .None
+}
+
+/// Of each subagent of an owner the terminal that runs, or else the one that ended last.
+fn Board.subagents(mut board: Board, key: str, sessions: [Session], now_ms: u64, now: str) -> Vec<SubagentPane> {
+    let records = board.look(key, board.shown(key, sessions), now)
+    let all: Vec<SubagentPane> = []
+    for session in sessions {
+        if session.owner_key() != key { continue }
+        let subagent = session.fact(SUBAGENT) ?? continue
+        // One that was closed is gone, also while its program still ends.
+        if session.is_alive() && board.is_closed(session.id) { continue }
+        let pane = SubagentPane { subagent, id: session.id.clone(), window: session.window(), index: window_at(records, session.window()), end: session.end.clone() }
+        if session.is_alive() {
+            pane.status = board.status_of(session, now_ms)
+            if board.heard_of(session) is .Some(heard) { if heard.status.is_some() { pane.heard_at = heard.at.clone() } }
+        }
+        match all.find_index({ it => it.subagent == pane.subagent }) {
+            .None => all.push(pane)
+            .Some(at) => { if is_later(pane, all[at]) { all[at] = pane } }
+        }
+    }
+    all
+}
+
+fn is_later(pane: SubagentPane, other: SubagentPane) -> bool {
+    let after = other.end ?? return false
+    if pane.end is .Some(end) { end.at > after.at } else { true }
+}
+
+/// Its turn ended, which the server heard before the agent says so.
+fn Board.mark_waiting(mut board: Board, session: Session, now: str) {
+    let status = Status { is_working: false }
+    if board.heard_of(session) is .Some(heard) { if heard.status is .Some(said) { status = said.clone() } }
+    status.is_working = false
+    status.is_blocked = false
+    status.reason = ""
+    status.at = now.clone()
+    board.hear(session.key(), .Some(status), now)
+}

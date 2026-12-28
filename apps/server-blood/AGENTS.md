@@ -31,6 +31,9 @@ of an installed Corvi runs from here but `speech`.
 - `change-workflow/` (`corvi_change_workflow`): the workflow of a change. `moves` has the rules, `workflow` reads and
   writes the file, `saving` makes templates of it, `guide` is what an agent reads. An agent that starts on a workflow
   waits in the `Lounge` until the checkouts are ready. The harnesses give it `Agents`; the terminals ask `PaneRules`.
+- `subagents/` (`corvi_subagents`): agents that work for the agent of a change. `subagent.blood` is what is on disk,
+  `turns.blood` and `standing.blood` the rules on it, `starting.blood` and `speaking.blood` what is done with windows and
+  messages. A record is only written through `Talks`, which also wakes who waits (`next`, `await_done`).
 - `calls/` (`corvi_calls`): requests to other computers (`Calls`), and what others answered a moment ago (`Answers`):
   one question of several askers is asked once, and a failure keeps the last good answer.
 - `devices/`: pairing, and who a token belongs to. `tailscale/`: publishing the port for those devices. `server/src/outside.blood`

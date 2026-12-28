@@ -133,9 +133,6 @@ fn attend_agent(mut visit: corvi_web.Visit, found: corvi_web.Found) -> corvi_web
     .Answer { answer: match answer { .Ok(it) => it, .Err(refusal) => refusal.answer() } }
 }
 
-/// How long a program gets to take in what was pasted, before the key that sends it.
-const PASTE_MS: i64 = 150
-
 /// The agents of changes, by what is known of their terminals.
 layer InPanes: corvi_questions.Agents needs { corvi_terminals.Terminals, std.sys.Clock } {
     fn find(session: str) -> Option<corvi_questions.Agent> fails { corvi_base.Refusal } {
@@ -150,10 +147,7 @@ layer InPanes: corvi_questions.Agents needs { corvi_terminals.Terminals, std.sys
 
     fn type_turn(agent: corvi_questions.Agent, text: str) fails { corvi_base.Refusal } {
         let session = agent.asker.session.clone()
-        // What stood on the line is taken away first. A paste stays text, whatever is in it.
-        if !corvi_terminals.Terminals.write(session, std.bytes.of_str("\x15\x1b[200~$text\x1b[201~"))? { return }
-        std.sys.Clock.sleep(std.time.millis(PASTE_MS))
-        let _ = corvi_terminals.Terminals.write(session, std.bytes.of_str("\r"))?
+        if !corvi_terminals.type_turn(session, text)? { return }
         // Its turn began, whatever it has said so far: nothing else should be typed now.
         let status = corvi_terminals.Status { is_working: true }
         for one in corvi_terminals.Terminals.sessions()? {

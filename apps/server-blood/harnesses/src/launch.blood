@@ -90,6 +90,12 @@ pub fn Scene.make_again(scene: Scene) needs { Making } {
     }
 }
 
+/// The same for one subagent.
+pub fn Scene.make_subagent_again(scene: Scene, fit: Fit, id: str) needs { Making } {
+    if fit.harness != "pi" || !(std.sys.Fs.exists("${scene.folder_for_subagent(fit, id)}/settings.json") ?? false) { return }
+    if (try scene.launch_subagent(fit, id)) is .Err(refusal) { corvi_base.complain("could not make harness \"${fit.key}\" of subagent $id again: ${refusal.message()}") }
+}
+
 /// Removes all that was made for the harnesses of a change.
 pub fn forget_state(owner: str) needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let folder = state_folder(corvi_settings.Settings.places(), owner)

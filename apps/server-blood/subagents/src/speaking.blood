@@ -1,0 +1,158 @@
+/// Messages to a subagent, and its replies.
+namespace corvi_subagents
+
+/// How long a program can take to read what is typed after its window opened.
+const STARTUP_MS: u64 = 2_000
+
+/// Sends a message, and opens a window for it when there is none. Answers what was sent.
+pub fn send(party: Party, id: str, text: str, from: str, key: str) -> Message needs { Work } fails { corvi_base.Refusal } {
+    let folder = party.change.folder.clone()
+    let before = must_find(folder, id)?
+    let is_typed = corvi_harnesses.is_typed_to(before.harness)
+    let sights = party.sights()
+    let sight = sights.of(id)
+    let window: Option<str> = if sight.presence == .Here && sight.pane is .Some(pane) { .Some(pane.window.clone()) } else { .None }
+    // A message that is typed waits for the turn before it, unless that will never end. The extension of the others has
+    // it at once.
+    let is_stuck = if is_typed { sight.presence != .Unknown && before.is_stuck(window) } else { true }
+    let sent: Option<Message> = .None
+    let is_new = false
+    let _ = Talks.edit(folder, id, { mut it =>
+        if it.with_key(key) is .Some(message) {
+            sent = .Some(message)
+            false
+        } else {
+            // Only the turn that was seen to be stuck: it can have got another one meanwhile.
+            let sets_aside = is_stuck && (!is_typed || (it.turn == before.turn && it.turn_window == before.turn_window))
+            sent = .Some(it.ask(from, text, key, corvi_base.now_text(), sets_aside))
+            is_new = true
+            true
+        }
+    })?
+    let message = sent ?? fail corvi_base.broken("the message to subagent $id was not written")
+    if !is_new { return message }
+    let is_opened = false
+    if sight.presence != .Unknown || !is_typed {
+        match (try party.reopen(id)) {
+            .Ok(it) => { is_opened = it }
+            .Err(refusal) => corvi_base.complain("subagent $id: reopening to deliver message ${message.number} failed: ${refusal.message()}")
+        }
+    }
+    // Only now, so that who waits for one without a window sees the new one.
+    Talks.wake(party.change.id)
+    corvi_base.News.announce("changes")
+    if !is_opened { party.deliver(id, false) }
+    message
+}
+
+/// A turn ended, with a reply or a reason why there is none. Answers what was written down.
+pub fn settle(party: Party, id: str, answer: Answer) -> Message needs { Work } fails { corvi_base.Refusal } {
+    let settled: Option<Message> = .None
+    let is_new = false
+    let now = Talks.edit(party.change.folder, id, { mut it =>
+        if it.with_key(answer.key) is .Some(message) {
+            settled = .Some(message)
+            false
+        } else {
+            settled = .Some(it.answer(answer, corvi_base.now_text()))
+            is_new = true
+            true
+        }
+    })?
+    let message = settled ?? fail corvi_base.broken("the reply of subagent $id was not written")
+    if !is_new { return message }
+    Talks.wake(party.change.id)
+    corvi_event_log.EventLog.record(corvi_event_log.Happening {
+        kind: "subagent.replied", change: party.change.id.clone(), title: if message.failed.is_empty() { "Subagent $id replied" } else { "Subagent $id failed" }, detail: message.failed.clone()
+    })
+    corvi_base.News.announce("changes")
+    if corvi_harnesses.is_typed_to(now.harness) {
+        // This is known before the agent itself says that it waits.
+        let marked: Result<(), corvi_base.Refusal> = try { if party.live_pane(id)? is .Some(pane) { corvi_terminals.Terminals.mark_waiting(pane.id)? } }
+        if marked is .Err(refusal) { corvi_base.complain("subagent $id: marking the settled turn failed: ${refusal.message()}") }
+        party.deliver(id, true)
+    }
+    message
+}
+
+/// The pane that a message can be typed into now. One that waits for a permission gets nothing: the key that sends would
+/// answer that. `is_settled` when its turn ended just now, whatever the agent said last.
+fn Party.ready_pane(party: Party, id: str, is_settled: bool) -> Option<corvi_terminals.SubagentPane> needs { corvi_terminals.Terminals } fails { corvi_base.Refusal } {
+    let pane = party.live_pane(id)? ?? return .None
+    if pane.status is .Some(status) { if status.is_blocked || (status.is_working && !is_settled) { return .None } }
+    .Some(pane)
+}
+
+/// How long a window is still starting that opened then.
+fn starting_for(opened_at: str, now_ms: u64) -> u64 {
+    let at = ms_of(opened_at) ?? return 0
+    if at + STARTUP_MS > now_ms { at + STARTUP_MS - now_ms } else { 0 }
+}
+
+/// Types the message that waits for a subagent, when its harness is typed to and can take it. What goes wrong is only
+/// said: the message still waits then.
+fn Party.deliver(party: Party, id: str, is_settled: bool) needs { corvi_terminals.Terminals, Talks, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let done: Result<(), corvi_base.Refusal> = try {
+        let subagent = read_subagent(party.change.folder, id)? ?? return
+        if !corvi_harnesses.is_typed_to(subagent.harness) || subagent.turn > 0 || subagent.pending().is_none() { return }
+        let pane = party.ready_pane(id, is_settled)? ?? return
+        if pane.status.is_none() && !is_settled {
+            let opened_at = ""
+            for one in subagent.log { if one.kind == "opened" { opened_at = one.at.clone() } }
+            let wait = starting_for(opened_at, corvi_base.clock_ms())
+            if wait > 0 {
+                std.sys.Clock.sleep(std.time.millis(wait.to_i64()))
+                // Much can have happened to it.
+                let again = party.ready_pane(id, false)? ?? return
+                if again.id != pane.id { return }
+            }
+        }
+        let claim: Claim = .Nothing
+        let _ = Talks.edit(party.change.folder, id, { mut it =>
+            claim = it.claim(corvi_base.now_text(), .None, .Some(pane.window.clone()))
+            claim is .Given { .. }
+        })?
+        let message = if claim is .Given { message } { message } else { return }
+        let typed = try corvi_terminals.type_turn(pane.id, corvi_harnesses.pastable(message.body))
+        let failure = match typed { .Ok(true) => return, .Ok(false) => corvi_base.wrong("no live terminal for ${pane.id}"), .Err(refusal) => refusal.clone() }
+        party.release(id, message.number)
+        fail failure
+    }
+    if done is .Err(refusal) { corvi_base.complain("subagent $id: typing the next message failed: ${refusal.message()}") }
+}
+
+/// For when its agent says that it waits: that can be what a message waited for.
+pub fn deliver(party: Party, id: str) needs { corvi_terminals.Terminals, Talks, std.sys.Clock, std.sys.Fs, std.sys.Stdio } { party.deliver(id, false) }
+
+/// What it said last, or as the reply to a turn; none when that is not there.
+pub fn result(change_folder: str, id: str, turn: Option<u64>) -> Option<Message> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let subagent = must_find(change_folder, id)?
+    let turn = turn ?? {
+        let last: Option<Message> = .None
+        for one in subagent.messages { if one.from == ITSELF { last = .Some(one.clone()) } }
+        return last
+    }
+    if !subagent.is_asked(turn) { fail subagent.no_such_turn(turn) }
+    subagent.reply_to(turn)
+}
+
+/// Waits until there is a message for a subagent whose harness asks for it, or until `until`.
+pub fn next(mut visit: corvi_web.Visit, party: Party, id: str, after: Option<u64>, until: u64) -> Claim needs { Talks, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } fails { corvi_base.Refusal } {
+    let _ = must_find(party.change.folder, id)?
+    let number = Talks.wait(party.change.id, visit.postbox())
+    let found: Result<Claim, corvi_base.Refusal> = try {
+        loop {
+            let claim: Claim = .Nothing
+            let _ = Talks.edit(party.change.folder, id, { mut it =>
+                let had = it.turn
+                claim = it.claim(corvi_base.now_text(), after, .None)
+                it.turn != had
+            })?
+            if claim != .Nothing { break claim }
+            if !(visit.next_news(until) is .Text { .. }) { break .Nothing }
+        }
+    }
+    Talks.leave(number)
+    visit.forget_news()
+    found?
+}

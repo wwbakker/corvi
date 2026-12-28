@@ -13,6 +13,10 @@ pub shareable service Terminals {
     fn screen(place: Place, target: Target, above: u64) -> corvi_api.TerminalScreen fails { corvi_base.Refusal };
     /// The folder that the active window is in now; the owner's when there is none.
     fn folder_of_active(place: Place) -> str fails { corvi_base.Refusal };
+    /// The last terminal of each subagent of an owner.
+    fn subagents(place: Place) -> Vec<SubagentPane> fails { corvi_base.Refusal };
+    /// The turn of the agent in this terminal is over, whatever it said itself.
+    fn mark_waiting(id: str) fails { corvi_base.Refusal };
     /// Whether the server started so short ago that an agent which is `silent` can well be working.
     fn is_settling() -> bool;
     /// Every terminal the host knows, also those that ended.
@@ -104,6 +108,18 @@ pub layer InOffice(office: Office): Terminals needs { Trade, corvi_settings.Sett
             }
             place.folder.clone()
         }
+    }
+
+    fn subagents(place: Place) -> Vec<SubagentPane> fails { corvi_base.Refusal } {
+        office.board.with_mutex { mut board => board.subagents(place.owner.key(), office.lead.sessions()?, corvi_base.clock_ms(), corvi_base.now_text()) }
+    }
+
+    fn mark_waiting(id: str) fails { corvi_base.Refusal } {
+        office.board.with_mutex { mut board =>
+            let session = find_session(office.lead.sessions()?, id) ?? return
+            if session.is_alive() { board.mark_waiting(session, corvi_base.now_text()) }
+        }
+        corvi_base.News.announce("windows")
     }
 
     fn is_settling() -> bool { corvi_web.now_ms() < office.started_at + SETTLING_MS }

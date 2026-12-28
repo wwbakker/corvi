@@ -1,0 +1,196 @@
+/// Making subagents, and opening and closing their windows.
+namespace corvi_subagents
+
+bundle Work = {
+    corvi_base.News, corvi_changes.Changes, corvi_event_log.EventLog, corvi_harnesses.Trust, corvi_settings.Settings, corvi_terminals.Terminals, Talks,
+    std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
+}
+
+/// The windows of subagents as the terminal host knows them now.
+pub fn Party.sights(party: Party) -> Sights needs { corvi_terminals.Terminals } { Sights { panes: (try corvi_terminals.Terminals.subagents(party.place)).ok() } }
+
+pub struct Sights { panes: Option<Vec<corvi_terminals.SubagentPane>> }
+
+pub fn Sights.of(sights: Sights, id: str) -> Sight {
+    let panes = if sights.panes is .Some(it) { it.clone() } else { return Sight { presence: .Unknown } }
+    for pane in panes { if pane.subagent == id { return Sight { presence: if pane.end.is_none() { .Here } else { .Gone }, pane: .Some(pane.clone()) } } }
+    Sight { presence: .Gone }
+}
+
+/// Its pane, when it runs. A host that cannot be asked is a refusal: a second window could be opened otherwise.
+fn Party.live_pane(party: Party, id: str) -> Option<corvi_terminals.SubagentPane> needs { corvi_terminals.Terminals } fails { corvi_base.Refusal } {
+    for pane in corvi_terminals.Terminals.subagents(party.place)? { if pane.subagent == id && pane.end.is_none() { return .Some(pane.clone()) } }
+    .None
+}
+
+/// Opens a window for a subagent and answers which. It starts on the message that waits for it, when its harness takes
+/// one on its command line: what is typed into a program that only just started can get lost.
+fn Party.launch(party: Party, subagent: Subagent) -> str needs { Work } fails { corvi_base.Refusal } {
+    let places = corvi_settings.Settings.places()
+    let harness = corvi_configuration.harness_named(subagent.harness) ?? fail corvi_base.wrong(corvi_configuration.unknown_harness(subagent.harness, ""))
+    let scene = party.scene()
+    if scene.workspace.scope.disabled_harnesses.contains(harness.id) { fail corvi_base.wrong(corvi_configuration.harness_problem(harness, scene.workspace.id)) }
+    let decision = match (try subagent.decide(scene)) {
+        .Ok(it) => it
+        .Err(unresolved) => fail corvi_base.wrong("harness profile \"${if subagent.harness_profile.is_empty() { subagent.profile } else { subagent.harness_profile }}\": ${unresolved.message}")
+    }
+    if !decision.note.is_empty() { corvi_base.complain("subagent \"${subagent.label}\": ${decision.note}") }
+    let launch = scene.launch_subagent(decision.fit, subagent.id)?
+    let problem = corvi_harnesses.extension_problem(harness.id)
+    if !problem.is_empty() { fail corvi_base.wrong("cannot start an ${harness.id} subagent: $problem. Without it, the subagent's turns never reach Corvi") }
+    if corvi_base.program_path(places, harness.program).is_none() {
+        let path = places.variable("PATH") ?? "unset"
+        fail corvi_base.wrong("cannot start an ${harness.id} subagent: `${harness.program}` is not on the pane's PATH ($path). Install it, or put its directory on the PATH Corvi is started with")
+    }
+    let folder = folder_of(party.change.folder, subagent.id)
+    let first: Claim = .Nothing
+    if corvi_harnesses.is_typed_to(harness.id) {
+        let _ = Talks.edit(party.change.folder, subagent.id, { mut it =>
+            first = it.claim(corvi_base.now_text(), .None, .Some(""))
+            first is .Given { .. }
+        })?
+    }
+    let (number, prompt): (u64, str) = if first is .Given { message } { (message.number, message.body.clone()) } else { (0, "") }
+    let words = corvi_harnesses.subagent_words(corvi_harnesses.SubagentStart {
+        harness: harness.id.clone(), session: corvi_harnesses.session_of_subagent(harness.id, subagent.change, subagent.id), label: subagent.label.clone(), folder: folder.clone()
+        model: subagent.model.clone(), effort: subagent.effort.clone(), prompt
+    })
+    corvi_harnesses.Trust.give(harness.id, scene.trusted, folder)
+    let env: Vec<(str, str)> = [("CORVI_SUBAGENT_ID", subagent.id.clone())]
+    env.append_cloned(launch.env)
+    let opened = try corvi_terminals.Terminals.open(party.place, corvi_terminals.Opening {
+        words: corvi_harnesses.with_warning(places.set_variable("SHELL") ?? "/bin/sh", words, launch.warning), folder, is_behind: true, label: subagent.label.clone(), command: std.text.join(words, " ")
+        harness: launch.fit.key.clone(), env, facts: [(corvi_terminals.SUBAGENT, subagent.id.clone())]
+    })
+    match opened {
+        .Ok(window) => window
+        .Err(refusal) => {
+            if number > 0 { party.release(subagent.id, number) }
+            fail corvi_base.wrong(refusal.message())
+        }
+    }
+}
+
+/// Gives a message back that did not reach the harness, for the next try.
+fn Party.release(party: Party, id: str, number: u64) needs { Talks, std.sys.Clock, std.sys.Stdio } {
+    let done = try Talks.edit(party.change.folder, id, { mut it => it.unclaim(number, corvi_base.now_text()) })
+    if done is .Err(refusal) { corvi_base.complain("could not release subagent $id's claim: ${refusal.message()}") }
+}
+
+/// Launches it, and writes down which window it has.
+fn Party.start(party: Party, subagent: Subagent) -> str needs { Work } fails { corvi_base.Refusal } {
+    let window = party.launch(subagent)?
+    let _ = Talks.edit(party.change.folder, subagent.id, { mut it =>
+        it.opened(window, corvi_base.now_text())
+        true
+    })?
+    window
+}
+
+/// What a new subagent is made of. `from` is "orchestrator" or "user".
+pub struct Wish { profile: str, prompt: str = "", from: str, key: str = "" }
+
+/// A name for a folder that says something: the label, and when.
+fn id_for(label: str, now: str, is_taken: |str| -> bool) -> str {
+    let name = ""
+    for c: u32 in label.lower().chars() {
+        if (c >= 97 && c <= 122) || (c >= 48 && c <= 57) { name.push_scalar(c) } else if !name.is_empty() && !name.ends_with("-") { name.push("-") }
+    }
+    if name.len() > 24 { name = name[0..24].clone() }
+    if name.ends_with("-") { name = name[0..name.len() - 1].clone() }
+    let digits = ""
+    for c: u32 in now.chars() { if c >= 48 && c <= 57 && digits.len() < 15 { digits.push_scalar(c) } }
+    let first = "${if name.is_empty() { "subagent" } else { name }}-$digits"
+    let id = first.clone()
+    let count: u64 = 1
+    while is_taken(id) {
+        count += 1
+        id = "$first-$count"
+    }
+    id
+}
+
+/// Holds others off who want to do the same, for as long as `work` takes.
+fn alone<T>(name: str, work: || -> Result<T, corvi_base.Refusal>) -> T needs { corvi_changes.Changes, std.sys.Clock } fails { corvi_base.Refusal } {
+    corvi_changes.wait_for(name)
+    let done = work()
+    corvi_changes.Changes.done_with(name)
+    (move done)?
+}
+
+/// Makes a subagent and opens its window. Answers its id. With a key that was used before, that is the one from then.
+pub fn create(party: Party, wish: Wish) -> str needs { Work } fails { corvi_base.Refusal } {
+    if party.change.is_finished() { fail corvi_base.wrong("this change is finished: no new subagents") }
+    alone("new subagent ${party.change.id}", { => try party.create_now(wish) })?
+}
+
+fn Party.create_now(party: Party, wish: Wish) -> str needs { Work } fails { corvi_base.Refusal } {
+    let folder = party.change.folder.clone()
+    if !wish.key.is_empty() { for one in all_in(folder, false)? { if one.created_key == wish.key { return one.id.clone() } } }
+    let scene = party.scene()
+    let (at, profile) = profile_named(scene.known, wish.profile, party.change.phase)?
+    let decision = match (try scene.decide(.Some(at), corvi_harnesses.Pin { harness: profile.fields.harness.clone() })) { .Ok(it) => it, .Err(unresolved) => fail corvi_base.wrong(unresolved.message) }
+    let fit = decision.fit
+    let now = corvi_base.now_text()
+    let id = id_for(profile.label, now, { id => std.sys.Fs.exists(folder_of(folder, id)) ?? true })
+    // What was chosen stays, also when a setting changes later. What is only usual now does not.
+    let is_chosen = decision.from != "default"
+    let subagent = Subagent {
+        id: id.clone(), change: party.change.id.clone(), profile: scene.known.files[at].key(), label: profile.label.clone(), harness: fit.harness.clone(), created_by: wish.from.clone(), created_at: now.clone(), created_key: wish.key.clone()
+        harness_profile: if is_chosen { fit.key.clone() } else { "" }, chosen_by: if is_chosen { decision.from.clone() } else { "" }
+        model: if profile.fields.model.is_empty() { fit.fields.model.clone() } else { profile.fields.model.clone() }
+        // Others get theirs with their settings.
+        effort: if !profile.fields.effort.is_empty() { profile.fields.effort.clone() } else if corvi_harnesses.pins_effort(fit.harness) { fit.fields.effort.clone() } else { "" }
+    }
+    subagent.note("created", now, "")
+    let _ = subagent.ask(wish.from, first_message(profile.body, corvi_scripts.facts_of(party.change, ""), wish.prompt), "", now, false)
+    Talks.add(folder, subagent)?
+    let window = match (try party.start(subagent)) {
+        .Ok(it) => it
+        .Err(refusal) => {
+            if (try Talks.remove(folder, id)) is .Err(why) { corvi_base.complain("could not roll back subagent $id: ${why.message()}") }
+            fail refusal
+        }
+    }
+    corvi_event_log.EventLog.record(corvi_event_log.Happening { kind: "subagent.created", title: "Subagent $id was created", change: party.change.id.clone(), window })
+    id
+}
+
+fn Party.lock_of(party: Party, id: str) -> str { "subagent $id of ${party.change.id}" }
+
+/// Brings the window of a subagent to the front, or opens one.
+pub fn open(party: Party, id: str) needs { Work } fails { corvi_base.Refusal } {
+    let _ = must_find(party.change.folder, id)?
+    alone(party.lock_of(id), { => try {
+        let window = if party.live_pane(id)? is .Some(pane) { pane.window.clone() } else { party.start(must_find(party.change.folder, id)?)? }
+        let _ = corvi_terminals.Terminals.act(party.place, .Select { window })?
+    } })?
+    corvi_base.News.announce("windows")
+}
+
+/// Opens a window behind the others for a subagent that has none, for the message that waits for it. False when there is
+/// no need or the change is finished.
+fn Party.reopen(party: Party, id: str) -> bool needs { Work } fails { corvi_base.Refusal } {
+    if party.change.is_finished() { return false }
+    let is_opened: bool = alone(party.lock_of(id), { => try {
+        if party.live_pane(id)?.is_some() { false } else {
+            let _ = party.start(must_find(party.change.folder, id)?)?
+            true
+        }
+    } })?
+    if is_opened { corvi_base.News.announce("windows") }
+    is_opened
+}
+
+pub fn close(party: Party, id: str) needs { Work } fails { corvi_base.Refusal } {
+    let window = must_find(party.change.folder, id)?.window.clone()
+    // One that is gone already is as good.
+    if !window.is_empty() { let _ = try corvi_terminals.Terminals.act(party.place, .Close { window }) }
+    let _ = Talks.edit(party.change.folder, id, { mut it =>
+        it.window = ""
+        it.note("closed", corvi_base.now_text(), "")
+        true
+    })?
+    Talks.wake(party.change.id)
+    corvi_base.News.announce("windows")
+}

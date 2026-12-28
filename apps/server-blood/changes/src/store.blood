@@ -91,8 +91,8 @@ fn find_change(id: str) -> Option<Change> needs { corvi_settings.Settings, std.s
     .None
 }
 
-/// Takes something for oneself, after whoever has it.
-fn wait_for(name: str) needs { Changes, std.sys.Clock } { while !Changes.begin(name) { std.sys.Clock.sleep(std.time.millis(5)) } }
+/// Takes something for oneself, after whoever has it. `Changes.done_with` gives it back.
+pub fn wait_for(name: str) needs { Changes, std.sys.Clock } { while !Changes.begin(name) { std.sys.Clock.sleep(std.time.millis(5)) } }
 
 /// What is taken by whoever works on the checkouts of a change. Two at once would fight over git's locks.
 fn checkouts_of(change: Change) -> str { "checkouts:${change.id}" }

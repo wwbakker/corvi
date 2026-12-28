@@ -1,0 +1,148 @@
+namespace corvi_subagents
+
+const AT: str = "2026-01-02T03:04:05.000Z"
+
+fn asked(harness: str) -> Subagent {
+    let subagent = Subagent { id: "s-1", change: "C-1", profile: "workspace:w", label: "Worker", harness: harness.clone(), created_by: "orchestrator", created_at: AT }
+    let _ = subagent.ask("orchestrator", " Do it.\n", "k1", AT, false)
+    subagent
+}
+
+fn sight(presence: Presence) -> Sight { Sight { presence } }
+
+fn said(status: corvi_terminals.Status) -> Sight { Sight { presence: .Here, pane: .Some(corvi_terminals.SubagentPane { subagent: "s-1", id: "p", window: "w", status: .Some(status.clone()), heard_at: status.at.clone() }) } }
+
+fn at(second: u64) -> str { corvi_base.time_text(std.time.Timestamp { ns: ((ms_of(AT) ?? 0) + second * 1_000).to_i64() * 1_000_000 }) }
+
+test "what is written reads the same" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-subagents")?
+        defer temp.close_quiet()
+        let board = Switchboard.new(0)
+        defer Switchboard.release(move board)
+        provide { AtSwitchboard(board) } {
+            let one = asked("claude")
+            one.model = "opus"
+            one.harness_profile = "builtin:claude"
+            one.chosen_by = "change"
+            Talks.add(temp.path(), one)?
+            std.test.assert_eq("as it was made", must_find(temp.path(), "s-1")?, one)
+            let then = Talks.edit(temp.path(), "s-1", { mut it =>
+                let _ = it.claim(AT, .None, .Some(""))
+                it.opened("w-1", AT)
+                let _ = it.answer(Answer { text: "---\nDone: yes\n", key: "k2", pane: "p", failed: .Some("no\n\tidea") }, AT)
+                true
+            })?
+            std.test.assert_eq("as it went on", must_find(temp.path(), "s-1")?, then)
+            std.test.assert_eq("the reply is to the turn it had", (then.messages[1].replies_to, then.messages[1].failed.clone(), then.messages[1].body.clone()), (1u64, "no idea", "---\nDone: yes"))
+            std.test.assert_eq("its files", corvi_base.names_in("${temp.path()}/subagents/s-1")?.len(), 3)
+            std.sys.Fs.write("${temp.path()}/subagents/s-1/003-user.md", std.bytes.of_str("no head"))?
+            std.test.assert_eq("a damaged message is left out", must_find(temp.path(), "s-1")?.messages.len(), 2)
+            std.sys.Fs.write("${temp.path()}/subagents/s-1/session.json", std.bytes.of_str("{"))?
+            std.test.assert_eq("a damaged record is left out", all_in(temp.path(), false)?.len(), 0)
+            std.test.assert_eq("but not when that matters", (try all_in(temp.path(), true)).is_err(), true)
+            std.test.assert_eq("a path is no id", (try read_subagent(temp.path(), "..")).ok() is .Some(.None), true)
+        }
+    }
+}
+
+test "a turn is given once, and again only to who missed it" {
+    let one = asked("pi")
+    std.test.assert_eq("given", one.claim(AT, .None, .None) is .Given { .. }, true)
+    std.test.assert_eq("it has one", one.claim(AT, .None, .None), Claim.Busy)
+    std.test.assert_eq("who had it", one.claim(AT, .Some(1), .None), Claim.Busy)
+    std.test.assert_eq("who missed it", one.claim(AT, .Some(0), .None) is .Given { .. }, true)
+    let _ = one.answer(Answer { text: "Done", replies_to: 1 }, AT)
+    std.test.assert_eq("nothing more", (one.turn, one.claim(AT, .None, .None)), (0u64, Claim.Nothing))
+}
+
+test "a message that was not delivered waits again" {
+    let one = asked("claude")
+    let _ = one.claim(AT, .None, .Some(""))
+    std.test.assert_eq("another turn is not taken back", one.unclaim(2, AT), false)
+    std.test.assert_eq("this one is", (one.unclaim(1, AT), one.given, one.pending().is_some()), (true, 0u64, true))
+}
+
+test "a new message sets a turn aside that nothing will end" {
+    let one = asked("claude")
+    let _ = one.claim(AT, .None, .Some(""))
+    std.test.assert_eq("its window still opens", one.is_stuck(.None), false)
+    one.opened("w-1", AT)
+    std.test.assert_eq("in its window", one.is_stuck(.Some("w-1")), false)
+    std.test.assert_eq("in another", one.is_stuck(.Some("w-2")), true)
+    std.test.assert_eq("without any", one.is_stuck(.None), true)
+    let _ = one.ask("user", "Go on", "", AT, true)
+    std.test.assert_eq("the new one is next", (one.turn, if one.pending() is .Some(message) { message.number } else { 0 }), (0u64, 2u64))
+}
+
+test "a late reply leaves the turn it works on alone" {
+    let one = asked("pi")
+    let _ = one.claim(AT, .None, .None)
+    let _ = one.ask("user", "Or this", "", AT, true)
+    let _ = one.claim(AT, .None, .None)
+    let _ = one.answer(Answer { text: "First", replies_to: 1 }, AT)
+    std.test.assert_eq("still at it", one.turn, 2)
+    std.test.assert_eq("and said so", one.log[one.log.len() - 1].note.clone(), "reply to message 1 does not settle the turn in flight (2)")
+    std.test.assert_eq("the first is answered", one.outcome(sight(.Here), 1), .Some(Outcome { status: "ready", reason: "replied", turn: 1, reply: 3 }))
+    std.test.assert_eq("the last is not", one.outcome(sight(.Here), 0), .None)
+}
+
+test "how it stands follows from its messages and its window" {
+    let one = asked("pi")
+    std.test.assert_eq("nobody has the message", one.outcome(sight(.Gone), 0), .Some(Outcome { status: "lost", turn: 1 }))
+    std.test.assert_eq("nor is it known", one.outcome(sight(.Unknown), 0), .None)
+    let _ = one.claim(AT, .None, .None)
+    std.test.assert_eq("at work", one.state(sight(.Here)), State { is_working: true, is_interrupted: false, is_answered: false, failed: "" })
+    std.test.assert_eq("interrupted", (one.state(sight(.Gone)).is_interrupted, one.outcome(sight(.Gone), 0)), (true, .Some(Outcome { status: "interrupted", turn: 1 })))
+    let _ = one.answer(Answer { text: "", replies_to: 1, failed: .Some("limit") }, AT)
+    std.test.assert_eq("failed", one.outcome(sight(.Here), 0), .Some(Outcome { status: "failed", turn: 1, reply: 2, failed: "limit" }))
+    // It goes on by itself once it may again.
+    std.test.assert_eq("goes on", one.outcome(said(corvi_terminals.Status { is_working: true, at: AT }), 1), .None)
+    let typed = asked("claude")
+    let _ = typed.claim(AT, .None, .Some("w"))
+    let _ = typed.answer(Answer { text: "", failed: .Some("limit") }, AT)
+    let again = typed.answer(Answer { text: "Done after all" }, AT)
+    std.test.assert_eq("the reply is to the one that failed", again.replies_to, 1)
+    std.test.assert_eq("and counts", typed.outcome(sight(.Gone), 0), .Some(Outcome { status: "ready", reason: "replied", turn: 1, reply: 3 }))
+}
+
+test "a reply is late when the agent waits, or says nothing" {
+    let one = asked("pi")
+    let _ = one.claim(at(1), .None, .None)
+    let start = ms_of(AT) ?? 0
+    let patience = Patience { waiting_ms: 60_000, silent_ms: 120_000 }
+    let waits = corvi_terminals.Status { is_working: false, at: at(10) }
+    std.test.assert_eq("it can still come", one.overdue(said(waits), start + 60_000, 0, patience), .None)
+    std.test.assert_eq("waiting", one.overdue(said(waits), start + 70_000, 0, patience), .Some(Overdue { turn: 1, kind: "waitingSince", since: at(10) }))
+    std.test.assert_eq("on a permission", one.overdue(said(corvi_terminals.Status { is_blocked: true, ..waits.clone() }), start + 11_000, 0, patience), .Some(Overdue { turn: 1, kind: "waitingSince", since: at(10), is_blocked: true }))
+    std.test.assert_eq("at work", one.overdue(said(corvi_terminals.Status { is_working: true, ..waits.clone() }), start + 900_000, 0, patience), .None)
+    std.test.assert_eq("silent", one.overdue(sight(.Here), start + 122_000, 0, patience), .Some(Overdue { turn: 1, kind: "silentSince", since: at(1) }))
+    std.test.assert_eq("the server just started", one.overdue(sight(.Here), start + 122_000, start + 10_000, patience), .None)
+    // What it said is too long ago to believe.
+    let quiet = Sight { presence: .Here, pane: .Some(corvi_terminals.SubagentPane { subagent: "s-1", id: "p", window: "w", heard_at: at(10) }) }
+    std.test.assert_eq("quiet", one.overdue(quiet, start + 131_000, 0, patience), .Some(Overdue { turn: 1, kind: "quietSince", since: at(10) }))
+    std.test.assert_eq("its window is gone", one.overdue(sight(.Gone), start + 900_000, 0, patience), .None)
+}
+
+test "the first message has the task where the profile wants it" {
+    let facts: Vec<(str, str)> = [("id", "C-1")]
+    std.test.assert_eq("in its place", first_message("For {id}: {prompt}!\n", facts, " fix {id} "), "For C-1: fix {id}!")
+    std.test.assert_eq("after it", first_message("For {id}.", facts, "fix"), "For C-1.\n\n## Task\n\nfix")
+    std.test.assert_eq("without a task", first_message("For {id}.", facts, " "), "For C-1.")
+    std.test.assert_eq("nor a place for it", first_message("{prompt}", facts, ""), AWAIT_INSTRUCTIONS)
+    std.test.assert_eq("only the task", first_message(" ", facts, "fix"), "fix")
+}
+
+test "an id says what it is and when" {
+    std.test.assert_eq("plain", id_for("Code Review!", AT, { _ => false }), "code-review-202601020304050")
+    std.test.assert_eq("taken", id_for("a", AT, { id => id == "a-202601020304050" }), "a-202601020304050-2")
+    std.test.assert_eq("no letters", id_for("—", AT, { _ => false }), "subagent-202601020304050")
+}
+
+test "a turn that is none is refused with those that are" {
+    let one = asked("pi")
+    std.test.assert_eq("one", one.no_such_turn(2).message(), "subagent s-1 has no inbound message 2 — a turn is the message number create or send printed: 1")
+    let _ = one.ask("user", "b", "", AT, false)
+    let _ = one.ask("user", "c", "", AT, false)
+    std.test.assert_eq("more", one.no_such_turn(9).message(), "subagent s-1 has no inbound message 9 — a turn is the message number create or send printed: 1, 2 and 3")
+}

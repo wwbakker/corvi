@@ -1,0 +1,106 @@
+/// Subagents as clients see them.
+namespace corvi_subagents
+
+const WAITING_MS: u64 = 60_000
+const SILENT_MS: u64 = 120_000
+
+fn set_number(places: corvi_base.Places, name: str) -> Option<u64> { (try std.num.parse_u64(places.set_variable(name) ?? "")).ok() }
+
+/// Tests are less patient.
+fn patience(places: corvi_base.Places) -> Patience { Patience { waiting_ms: set_number(places, "CORVI_REPLY_OVERDUE_MS") ?? WAITING_MS, silent_ms: set_number(places, "CORVI_REPLY_SILENT_MS") ?? SILENT_MS } }
+
+fn status_value(status: corvi_terminals.Status) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [("status", corvi_base.text_value(if status.is_working { "working" } else { "waiting" }))]
+    put_text(mut all, "at", status.at)
+    put_text(mut all, "message", status.message)
+    put_flag(mut all, "blocked", status.is_blocked)
+    corvi_base.object_of(all)
+}
+
+fn end_value(end: corvi_terminals.End) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = []
+    put_text(mut all, "at", end.at)
+    if end.code is .Some(code) { all.push(("exitCode", std.json.Value.from_u64(code))) }
+    put_number(mut all, "signal", end.signal)
+    corvi_base.object_of(all)
+}
+
+/// How it stands, which is a part of every answer about it.
+fn Subagent.standing(subagent: Subagent, sight: Sight) -> Vec<(str, std.json.Value)> {
+    let state = subagent.state(sight)
+    let all: Vec<(str, std.json.Value)> = [
+        ("presence", corvi_base.text_value(match sight.presence { .Here => "attached", .Gone => "detached", .Unknown => "unknown" })), ("activity", corvi_base.text_value(if state.is_working { "working" } else { "idle" }))
+        ("interrupted", corvi_base.flag_value(state.is_interrupted)), ("awaitingReply", corvi_base.flag_value(state.is_answered))
+    ]
+    put_text(mut all, "failed", state.failed)
+    if sight.status() is .Some(status) { all.push(("pane", status_value(status))) }
+    if state.is_interrupted && sight.pane is .Some(pane) { if pane.end is .Some(end) { all.push(("windowEnded", end_value(end))) } }
+    all
+}
+
+/// A reply that should have been here, with what is wrong with the extension that brings it.
+fn Subagent.late(subagent: Subagent, sight: Sight) -> Option<(u64, Vec<(str, std.json.Value)>)> needs { corvi_settings.Settings, Talks, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let overdue = subagent.overdue(sight, corvi_base.clock_ms(), Talks.since(), patience(corvi_settings.Settings.places())) ?? return .None
+    let all: Vec<(str, std.json.Value)> = [("turn", std.json.Value.from_u64(overdue.turn)), (overdue.kind.clone(), corvi_base.text_value(overdue.since))]
+    put_flag(mut all, "blocked", overdue.is_blocked)
+    if overdue.kind == "silentSince" { put_text(mut all, "cause", corvi_harnesses.extension_problem(subagent.harness)) }
+    .Some((overdue.turn, all))
+}
+
+/// `scene` is for one that takes the harness profile that is usual when it starts; none when no such one is shown.
+fn Subagent.view(subagent: Subagent, sight: Sight, scene: Option<corvi_harnesses.Scene>) -> std.json.Value needs { corvi_settings.Settings, Talks, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let all = subagent.head()
+    if subagent.harness_profile.is_empty() && scene is .Some(scene) {
+        match (try subagent.decide(scene)) {
+            .Ok(decision) => {
+                put_text(mut all, "currentHarnessProfileKey", decision.fit.key)
+                put_text(mut all, "currentHarnessProfileFrom", decision.from)
+            }
+            .Err(unresolved) => put_text(mut all, "currentHarnessProfileProblem", unresolved.message)
+        }
+    }
+    all.append_cloned(subagent.standing(sight))
+    if subagent.late(sight) is .Some((_, late)) { all.push(("replyOverdue", corvi_base.object_of(late))) }
+    if sight.presence == .Here && sight.pane is .Some(pane) {
+        put_text(mut all, "paneId", pane.id)
+        put_text(mut all, "windowId", pane.window)
+        if pane.index is .Some(index) { all.push(("windowIndex", std.json.Value.from_u64(index))) }
+    }
+    all.push(("log", corvi_base.list_of(subagent.log.map { it => it.value() })))
+    all.push(("messages", corvi_base.list_of(subagent.messages.map { it => it.value() })))
+    corvi_base.object_of(all)
+}
+
+bundle Viewing = { corvi_settings.Settings, corvi_terminals.Terminals, Talks, std.sys.Clock, std.sys.Fs, std.sys.Process }
+
+fn Party.view_all(party: Party, all: [Subagent]) -> Vec<std.json.Value> needs { Viewing } {
+    let sights = party.sights()
+    // It takes reading all profiles.
+    let scene: Option<corvi_harnesses.Scene> = if all.any({ it => it.harness_profile.is_empty() }) { .Some(party.scene()) } else { .None }
+    let views: Vec<std.json.Value> = []
+    for one in all { views.push(one.view(sights.of(one.id), scene)) }
+    views
+}
+
+/// All subagents of a change.
+pub fn list(party: Party) -> std.json.Value needs { Viewing } { corvi_base.object_of([("instances", corvi_base.list_of(party.view_all(all_in(party.change.folder, false) ?? [])))]) }
+
+pub fn show(party: Party, id: str) -> std.json.Value needs { Viewing } fails { corvi_base.Refusal } {
+    let one = must_find(party.change.folder, id)?
+    party.view_all([one])[0].clone()
+}
+
+/// The subagents of a change by their labels, and whether each works now. What cannot be read is a refusal: "none" would
+/// say that nobody minds.
+pub fn who_works(party: Party) -> Vec<(str, bool)> needs { corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
+    let all = all_in(party.change.folder, true)?
+    if all.is_empty() { return [] }
+    let sights = Sights { panes: .Some(corvi_terminals.Terminals.subagents(party.place)?) }
+    all.map { it => (it.label.clone(), it.state(sights.of(it.id)).is_working) }
+}
+
+/// The terminal it runs in, or else the one it ran in last.
+pub fn last_pane(party: Party, id: str) -> Option<str> needs { corvi_terminals.Terminals } fails { corvi_base.Refusal } {
+    for pane in corvi_terminals.Terminals.subagents(party.place)? { if pane.subagent == id { return .Some(pane.id.clone()) } }
+    .None
+}

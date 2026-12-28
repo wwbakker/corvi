@@ -66,6 +66,17 @@ fn Known.weigh_references(mut known: Known) {
     }
 }
 
+/// A reference in what another subject keeps of a change. `owner` and `field` are for that subject.
+@derive(Eq, Show)
+pub struct Pin { owner: str, field: str, kind: Kind, value: str, place: str }
+
+/// The subjects that keep references of their own.
+pub shareable service Pins {
+    fn of_change(change: corvi_changes.Change) -> Vec<Pin>;
+    /// Writes another reference in the place of this one.
+    fn rewrite(change: str, pin: Pin, value: str) fails { corvi_base.Refusal };
+}
+
 /// Who holds a reference.
 @derive(Eq, Show)
 enum Holder {
@@ -74,9 +85,10 @@ enum Holder {
     ASetting { workspace: str, way: Vec<str> }
     /// The choice of a change, by its field.
     AChange { change: str, field: str }
+    APin { change: str, pin: Pin }
 }
 
-fn Holder.word(holder: Holder) -> str { match holder { .AFile { .. } => "file", .ASetting { .. } => "setting", .AChange { .. } => "change" } }
+fn Holder.word(holder: Holder) -> str { match holder { .AFile { .. } => "file", .ASetting { .. } => "setting", .AChange { .. } => "change", .APin { .. } => "instance" } }
 
 /// A reference that was found, and what can be named from where it is: a place in the list of the search.
 @derive(Eq, Show)
@@ -122,16 +134,19 @@ fn Search.in_settings(mut search: Search, seen: u64, workspace: str) needs { cor
     }
 }
 
-fn Search.in_change(mut search: Search, seen: u64, change: corvi_changes.Change) {
+fn Search.in_change(mut search: Search, seen: u64, change: corvi_changes.Change) needs { Pins } {
     for (field, whose) in [("userHarnessProfile", "your panes"), ("subagentHarnessProfile", "subagents")] {
         let value = (corvi_base.text_field(change.record, field) ?? "").trim()
         if value.is_empty() { continue }
         search.all.push(Found { holder: .AChange { change: change.id.clone(), field: field.clone() }, kinds: [.Harness], value, place: "change ${change.id}: $whose", viewer: .None, seen })
     }
+    for pin in Pins.of_change(change) {
+        search.all.push(Found { holder: .APin { change: change.id.clone(), pin: pin.clone() }, kinds: [pin.kind], value: pin.value.clone(), place: "change ${change.id}: ${pin.place}", viewer: .None, seen })
+    }
 }
 
 /// Everything that could name a file of this place.
-fn search_from(realm: Realm) -> Search needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
+fn search_from(realm: Realm) -> Search needs { corvi_changes.Changes, corvi_settings.Settings, Pins, std.sys.Fs } {
     let search = Search {}
     if realm.of == .Shipped { return search }
     let seen = search.see(realm.all)
@@ -189,7 +204,7 @@ pub fn Rewrite.view(rewrite: Rewrite) -> std.json.Value {
 }
 
 /// The references that a move changes; or with `is_leaving` all that name what goes, as they are.
-pub fn rewrites_for(realm: Realm, plan: Plan, is_leaving: bool) -> Vec<Rewrite> needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
+pub fn rewrites_for(realm: Realm, plan: Plan, is_leaving: bool) -> Vec<Rewrite> needs { corvi_changes.Changes, corvi_settings.Settings, Pins, std.sys.Fs } {
     let all: Vec<Rewrite> = []
     if plan.moves.is_empty() { return all }
     let search = search_from(realm)
@@ -215,12 +230,13 @@ pub fn rewrites_for(realm: Realm, plan: Plan, is_leaving: bool) -> Vec<Rewrite> 
 
 /// Writes the references after the files have moved, and answers how many. What cannot be written is said in the log.
 pub fn apply(rewrites: [Rewrite], plan: Plan) -> u64
-    needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    needs { corvi_changes.Changes, corvi_settings.Settings, Pins, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let count: u64 = 0
     for one in rewrites {
         let done: Result<(), corvi_base.Refusal> = match one.found.holder {
             .AFile { file, way } => try write_in_file(if plan.of(file) is .Some(moved) { "${plan.folder.path}/${moved.relative}" } else { file.path.clone() }, file.kind, way, one.value)
             .ASetting { workspace, way } => try corvi_settings.Settings.edit({ file => .Ok(with_setting(file, workspace, way, one.value)) })
+            .APin { change, pin } => try Pins.rewrite(change, pin, one.value)
             .AChange { change, field } => {
                 let edited = try corvi_changes.Changes.edit(change, .None, { it => .Ok(corvi_base.with_field(it.record, field, corvi_base.text_value(one.value))) })
                 match edited { .Ok(_) => .Ok(()), .Err(refusal) => .Err(refusal.clone()) }

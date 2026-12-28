@@ -35,55 +35,6 @@ pub shareable service Bells {
     fn ring(session: str);
 }
 
-/// A request that waits.
-struct Waiter { number: u64, session: str, post: corvi_web.Postbox }
-
-struct Waiters { last: u64 = 0, all: Vec<Waiter> }
-
-/// Those that wait, which the threads of the server share.
-pub struct Hallway { waiters: std.sync.Shared<std.sync.Mutex<Waiters>> }
-
-pub fn Hallway.new() -> Hallway { Hallway { waiters: std.sync.Shared.new_mutex(Waiters { all: Vec.new<Waiter>() }) } }
-
-pub fn Hallway.share(hallway: Hallway) -> Hallway { Hallway { waiters: hallway.waiters.share() } }
-
-fn Waiter.release(move waiter: Waiter) {
-    let Waiter { post, .. } = move waiter
-    corvi_web.Postbox.release(move post)
-}
-
-pub fn Hallway.release(move hallway: Hallway) {
-    let Hallway { waiters } = move hallway
-    std.sync.Shared.release_mutex_with(move waiters, { move last =>
-        let Waiters { all, .. } = move last
-        Vec.drain_with<Waiter>(move all) { move one => Waiter.release(move one) }
-    })
-}
-
-pub fn Hallway.wait(hallway: Hallway, session: str, move post: corvi_web.Postbox) -> u64 {
-    hallway.waiters.with_mutex { mut waiters =>
-        waiters.last += 1
-        waiters.all.push(Waiter { number: waiters.last, session: session.clone(), post: move post })
-        waiters.last
-    }
-}
-
-pub fn Hallway.leave(hallway: Hallway, number: u64) {
-    hallway.waiters.with_mutex { mut waiters =>
-        for i in 0..waiters.all.len() {
-            if waiters.all[i].number != number { continue }
-            if move (try waiters.all.swap_remove(i)) is .Ok(gone) { Waiter.release(move gone) }
-            return
-        }
-    }
-}
-
-pub fn Hallway.wake(hallway: Hallway, session: str) {
-    hallway.waiters.with_mutex { mut waiters =>
-        for i in 0..waiters.all.len() { if waiters.all[i].session == session { let _ = waiters.all[i].post.send(.Text { text: "" }) } }
-    }
-}
-
 fn notice(count: u64) -> str {
     let (answers, them) = if count == 1 { ("answer", "it") } else { ("answers", "them") }
     "Inbox: $count unread $answers from the user. Read $them with the Corvi inbox tool's read operation (`corvi inbox read`)."
@@ -130,7 +81,6 @@ pub fn wait_for_notice(mut visit: corvi_web.Visit, change: corvi_changes.Change,
         }
     }
     Bells.leave(number)
-    // The connection goes on, and what rang meanwhile is not for its next request.
-    while visit.next_news(0) is .Text { .. } {}
+    visit.forget_news()
     found?
 }

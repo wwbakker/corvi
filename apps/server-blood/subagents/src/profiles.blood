@@ -1,0 +1,95 @@
+/// The profiles that subagents are made from: which a change offers, and what an agent is told first.
+namespace corvi_subagents
+
+/// What an agent is told that was given no task yet: it always starts with a message.
+const AWAIT_INSTRUCTIONS: str = "Please await your initial instructions."
+
+/// A change with its terminals.
+pub struct Party { change: corvi_changes.Change, place: corvi_terminals.Place }
+
+/// Agents that are started here leave nothing to the workflow of their change.
+fn Party.scene(party: Party) -> corvi_harnesses.Scene needs { corvi_settings.Settings, std.sys.Fs } { corvi_harnesses.scene_of_change(party.change, party.place, corvi_harnesses.Manners {}) }
+
+/// The profiles of subagents, without those that a more specific one hides.
+fn profiles_in(known: corvi_configuration.Known) -> Vec<u64> { corvi_configuration.most_specific(known.files, { at => known.files[at].kind == .Subagent && known.counts(at) }) }
+
+fn is_offered(profile: corvi_configuration.Profile, phase: corvi_changes.Phase) -> bool { profile.is_on && (profile.phases.is_empty() || profile.phases.contains(phase.name())) }
+
+fn offered_in(known: corvi_configuration.Known, phase: corvi_changes.Phase) -> Vec<u64> {
+    profiles_in(known).filter { at => if known.profile(at) is .Some(profile) { is_offered(profile, phase) } else { false } }
+}
+
+/// What can be made in the change now, and which files cannot be used.
+pub fn offers(party: Party) -> std.json.Value needs { corvi_settings.Settings, std.sys.Fs } {
+    let known = party.scene().known
+    let all: Vec<std.json.Value> = []
+    for at in offered_in(known, party.change.phase) {
+        let file = known.files[at]
+        let profile = known.profile(at) ?? continue
+        let fields: Vec<(str, std.json.Value)> = [("key", corvi_base.text_value(file.key())), ("id", corvi_base.text_value(file.id)), ("source", corvi_base.text_value(file.source.word()))]
+        put_text(mut fields, "sourceLabel", file.origin_label)
+        fields.push(("label", corvi_base.text_value(profile.label)))
+        put_text(mut fields, "harness", profile.fields.harness)
+        put_text(mut fields, "model", profile.fields.model)
+        put_text(mut fields, "effort", profile.fields.effort)
+        fields.push(("body", corvi_base.text_value(profile.body)))
+        all.push(corvi_base.object_of(fields))
+    }
+    let skipped: Vec<std.json.Value> = []
+    for at in 0..known.files.len() {
+        if known.files[at].kind != .Subagent || known.counts(at) { continue }
+        skipped.push(corvi_base.object_of([("key", corvi_base.text_value(known.files[at].key())), ("reasons", corvi_base.texts_value(known.said[at].problems))]))
+    }
+    corvi_base.object_of([("profiles", corvi_base.list_of(all)), ("skipped", corvi_base.list_of(skipped))])
+}
+
+/// The profile that a new subagent is made from, by its key, its path or its name.
+fn profile_named(known: corvi_configuration.Known, name: str, phase: corvi_changes.Phase) -> (u64, corvi_configuration.Profile) fails { corvi_base.Refusal } {
+    match corvi_configuration.match_in(known.files, name, .None, { at => known.files[at].kind == .Subagent && known.counts(at) }) {
+        .One { at } => {
+            let profile = known.profile(at) ?? fail corvi_base.wrong("no such profile: $name")
+            if !profile.is_on { fail corvi_base.wrong("\"${profile.label}\" is turned off") }
+            if !is_offered(profile, phase) { fail corvi_base.wrong("\"${profile.label}\" is not offered in ${phase.name()}") }
+            (at, profile)
+        }
+        .Several { all } => {
+            let keys: Vec<str> = []
+            for at in all { keys.push(known.files[at].key()) }
+            fail corvi_base.wrong("\"$name\" names several profiles: ${std.text.join(keys, ", ")}. Name one by its path or key")
+        }
+        .None => {
+            let keys: Vec<str> = []
+            for at in offered_in(known, phase) { keys.push(known.files[at].key()) }
+            fail corvi_base.wrong("no such profile: $name${if keys.is_empty() { "" } else { ". The profiles here: ${std.text.join(keys, ", ")}" }}")
+        }
+    }
+}
+
+/// The first message: what the profile says, with the task where it says `{prompt}`, or else after it.
+fn first_message(body: str, facts: Vec<(str, str)>, prompt: str) -> str {
+    let has_task = !prompt.trim().is_empty()
+    let task = if has_task { prompt.trim().clone() } else { AWAIT_INSTRUCTIONS }
+    let has_mark = body.contains("{prompt}")
+    let facts = facts.clone()
+    if has_mark { facts.push(("prompt", task.clone())) }
+    let text = corvi_scripts.fill(body, facts, .Person).trim_end().clone()
+    if text.trim().is_empty() { task } else if has_mark || !has_task { text } else { "$text\n\n## Task\n\n$task" }
+}
+
+/// Which harness profile a subagent runs with when it starts now.
+fn Subagent.decide(subagent: Subagent, scene: corvi_harnesses.Scene) -> corvi_harnesses.Decision needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_configuration.Unresolved } {
+    let at: Option<u64> = scene.known.files.find_index({ it => it.kind == .Subagent && it.key() == subagent.profile })
+    if at is .Some(it) { if !scene.known.counts(it) { at = .None } }
+    scene.decide(at, corvi_harnesses.Pin { key: subagent.harness_profile.clone(), from: subagent.chosen_by.clone(), harness: subagent.harness.clone() })?
+}
+
+/// Makes the folders again that harnesses of subagents read their settings from, where there are any.
+pub fn make_again(party: Party) needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    let all = all_in(party.change.folder, false) ?? []
+    if all.is_empty() { return }
+    let scene = party.scene()
+    for subagent in all {
+        let decision = (try subagent.decide(scene)).ok() ?? continue
+        scene.make_subagent_again(decision.fit, subagent.id)
+    }
+}

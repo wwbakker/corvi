@@ -1,0 +1,150 @@
+/// How a subagent stands. Nothing of this is kept: it follows from its messages, and from what its terminal does now.
+namespace corvi_subagents
+
+@derive(Copy, Eq, Show)
+pub enum Presence {
+    Here
+    Gone
+    /// The terminal host did not answer, which says nothing about its window.
+    Unknown
+}
+
+/// Its terminal at one moment.
+@derive(Eq, Show)
+pub struct Sight { presence: Presence, pane: Option<corvi_terminals.SubagentPane> = .None }
+
+fn Sight.status(sight: Sight) -> Option<corvi_terminals.Status> { if sight.pane is .Some(pane) && sight.presence == .Here { pane.status.clone() } else { .None } }
+
+fn Sight.works(sight: Sight) -> bool { if sight.status() is .Some(status) { status.is_working } else { false } }
+
+/// The first message that it was not given yet.
+pub fn Subagent.pending(subagent: Subagent) -> Option<Message> {
+    for one in subagent.messages { if one.from != ITSELF && one.number > subagent.given { return .Some(one.clone()) } }
+    .None
+}
+
+/// The number of the last message for it; 0 when it had none.
+fn Subagent.last_asked(subagent: Subagent) -> u64 {
+    let last: u64 = 0
+    for one in subagent.messages { if one.from != ITSELF { last = std.num.max(last, one.number) } }
+    last
+}
+
+fn Subagent.message(subagent: Subagent, number: u64) -> Option<Message> {
+    for one in subagent.messages { if one.number == number { return .Some(one.clone()) } }
+    .None
+}
+
+fn Subagent.is_asked(subagent: Subagent, number: u64) -> bool { if subagent.message(number) is .Some(one) { one.from != ITSELF } else { false } }
+
+/// The last reply to a message. One to a message that it was never given counts for nothing.
+fn Subagent.reply_to(subagent: Subagent, turn: u64) -> Option<Message> {
+    let last: Option<Message> = .None
+    if turn > 0 && turn <= subagent.given { for one in subagent.messages { if one.from == ITSELF && one.replies_to == turn { last = .Some(one.clone()) } } }
+    last
+}
+
+/// The turn that failed last, with which a harness can go on by itself: claude does once its limit is over.
+fn Subagent.failed_turn(subagent: Subagent) -> u64 {
+    if subagent.reply_to(subagent.given) is .Some(reply) { if !reply.failed.is_empty() { return subagent.given } }
+    0
+}
+
+/// The reply to all that it was asked, which can say that it failed; none as long as that is not there.
+fn Subagent.last_reply(subagent: Subagent) -> Option<Message> {
+    if subagent.pending().is_some() || subagent.messages.is_empty() { return .None }
+    let asked = subagent.last_asked()
+    if subagent.reply_to(asked) is .Some(reply) { return .Some(reply) }
+    // Replies of long ago did not say what they were to.
+    let last = subagent.messages[subagent.messages.len() - 1].clone()
+    if last.from == ITSELF && last.replies_to == 0 && subagent.turn == 0 { .Some(last) } else { .None }
+}
+
+@derive(Eq, Show)
+pub struct State {
+    is_working: bool
+    /// It had a turn when its window went.
+    is_interrupted: bool
+    is_answered: bool
+    failed: str
+}
+
+pub fn Subagent.state(subagent: Subagent, sight: Sight) -> State {
+    // A message that it was given is work, also before the agent says so.
+    let is_working = sight.presence != .Gone && (sight.works() || subagent.turn > 0)
+    let failed = if subagent.last_reply() is .Some(reply) { reply.failed.clone() } else { "" }
+    State { is_working, is_interrupted: subagent.turn > 0 && sight.presence == .Gone, is_answered: subagent.last_reply().is_some() && failed.is_empty(), failed: if is_working { "" } else { failed } }
+}
+
+/// The milliseconds since 1970 of a time as text; none when it is no time.
+fn ms_of(text: str) -> Option<u64> {
+    let at = std.time.parse_rfc3339(text) ?? return .None
+    .Some((at.ns / 1_000_000).to_u64())
+}
+
+/// A reply that should have been here. `kind` is why: "waitingSince" when the agent waits, "silentSince" when it never
+/// said that it works on this, "quietSince" when it said so and then nothing more.
+@derive(Eq, Show)
+pub struct Overdue { turn: u64, kind: str, since: str, is_blocked: bool = false }
+
+/// How long each of these is no reason to worry.
+struct Patience { waiting_ms: u64, silent_ms: u64 }
+
+/// When an agent can have started on its turn: the message was there, it was given, and there was a window.
+fn Subagent.started_ms(subagent: Subagent) -> Option<u64> {
+    let asked = subagent.message(subagent.turn) ?? return .None
+    let last = ms_of(asked.at) ?? return .None
+    for one in subagent.log {
+        if one.kind == "opened" || (one.kind == "turn_started" && one.note == "message ${subagent.turn}") { last = std.num.max(last, ms_of(one.at) ?? 0) }
+    }
+    .Some(last)
+}
+
+/// What agents said before `heard_since_ms` is not known.
+fn Subagent.overdue(subagent: Subagent, sight: Sight, now_ms: u64, heard_since_ms: u64, patience: Patience) -> Option<Overdue> {
+    if subagent.turn == 0 || sight.presence != .Here { return .None }
+    let started = subagent.started_ms() ?? return .None
+    let turn = subagent.turn
+    if sight.status() is .Some(status) {
+        let since = ms_of(status.at) ?? return .None
+        if since >= started {
+            if status.is_working { return .None }
+            if status.is_blocked { return .Some(Overdue { turn, kind: "waitingSince", since: status.at.clone(), is_blocked: true }) }
+            return if now_ms < since + patience.waiting_ms { .None } else { .Some(Overdue { turn, kind: "waitingSince", since: status.at.clone() }) }
+        }
+    } else if sight.pane is .Some(pane) {
+        let heard = ms_of(pane.heard_at) ?? 0
+        if heard >= started { return if now_ms < heard + patience.silent_ms { .None } else { .Some(Overdue { turn, kind: "quietSince", since: pane.heard_at.clone() }) } }
+    }
+    if now_ms < std.num.max(started, heard_since_ms) + patience.silent_ms { return .None }
+    .Some(Overdue { turn, kind: "silentSince", since: corvi_base.time_text(std.time.Timestamp { ns: started.to_i64() * 1_000_000 }) })
+}
+
+/// What a wait for a subagent ends with: "ready", "failed", "lost" or "interrupted".
+@derive(Eq, Show)
+pub struct Outcome { status: str, reason: str = "", turn: u64 = 0, reply: u64 = 0, failed: str = "" }
+
+fn outcome_of(reply: Message, turn: u64) -> Outcome {
+    if reply.failed.is_empty() { Outcome { status: "ready", reason: "replied", turn, reply: reply.number } } else { Outcome { status: "failed", turn, reply: reply.number, failed: reply.failed.clone() } }
+}
+
+/// Whether a wait for it is over; none when it is not. `turn` is the message that a reply is wanted to, 0 for the last.
+fn Subagent.outcome(subagent: Subagent, sight: Sight, turn: u64) -> Option<Outcome> {
+    if subagent.reply_to(turn) is .Some(reply) {
+        if reply.failed.is_empty() { return .Some(outcome_of(reply, turn)) }
+        // It can go on with that by itself, and its answer is still to come then.
+        let goes_on = sight.presence == .Here && sight.works() && subagent.turn == 0 && subagent.failed_turn() == turn
+        return if sight.presence == .Unknown || goes_on { .None } else { .Some(outcome_of(reply, turn)) }
+    }
+    if sight.presence == .Gone {
+        if subagent.turn > 0 { return .Some(Outcome { status: "interrupted", turn: subagent.turn }) }
+        if subagent.pending() is .Some(message) { return .Some(Outcome { status: "lost", turn: message.number }) }
+    }
+    if turn > 0 { return .None }
+    let state = subagent.state(sight)
+    let asked = subagent.last_asked()
+    if subagent.last_reply() is .Some(reply) {
+        if state.is_answered || (!state.failed.is_empty() && sight.presence != .Unknown) { return .Some(outcome_of(reply, asked)) }
+    }
+    if sight.presence != .Unknown && !state.is_working && state.failed.is_empty() && subagent.pending().is_none() { .Some(Outcome { status: "ready", reason: "idle", turn: asked }) } else { .None }
+}

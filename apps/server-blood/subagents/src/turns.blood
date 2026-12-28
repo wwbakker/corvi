@@ -1,0 +1,113 @@
+/// What happens to a subagent, as rules on what is known of it. Each answers how it is afterwards.
+namespace corvi_subagents
+
+fn Subagent.note(mut subagent: Subagent, kind: str, at: str, note: str) { subagent.log.push(Logged { kind: kind.clone(), at: at.clone(), note: note.clone() }) }
+
+fn Subagent.next_number(subagent: Subagent) -> u64 {
+    let last: u64 = 0
+    for one in subagent.messages { last = std.num.max(last, one.number) }
+    last + 1
+}
+
+fn Subagent.with_key(subagent: Subagent, key: str) -> Option<Message> {
+    if !key.is_empty() { for one in subagent.messages { if one.key == key { return .Some(one.clone()) } } }
+    .None
+}
+
+fn Subagent.set_aside(mut subagent: Subagent) {
+    subagent.turn = 0
+    subagent.turn_window = .None
+}
+
+@derive(Eq, Show)
+pub enum Claim {
+    Given { message: Message }
+    /// It has a turn already.
+    Busy
+    Nothing
+}
+
+/// Gives it the next message to work on. A harness that never got the answer in which the last one stood says which it
+/// had `after`, and gets that again. `window` is for a message that is typed: where to.
+fn Subagent.claim(mut subagent: Subagent, at: str, after: Option<u64>, window: Option<str>) -> Claim {
+    if subagent.turn > 0 {
+        if after is .Some(last) { if last < subagent.turn { if subagent.message(subagent.turn) is .Some(message) { return .Given { message } } } }
+        return .Busy
+    }
+    let message = subagent.pending() ?? return .Nothing
+    subagent.given = message.number
+    subagent.turn = message.number
+    subagent.turn_window = window.clone()
+    subagent.note("turn_started", at, "message ${message.number}")
+    .Given { message }
+}
+
+/// Takes back a message that never reached the harness; false when it has another turn by now.
+fn Subagent.unclaim(mut subagent: Subagent, number: u64, at: str) -> bool {
+    if subagent.turn != number { return false }
+    let before: u64 = 0
+    for one in subagent.messages { if one.from != ITSELF && one.number < number { before = one.number } }
+    subagent.set_aside()
+    subagent.given = std.num.min(subagent.given, before)
+    subagent.note("continued", at, "message $number was not delivered")
+    true
+}
+
+/// Its window is there, also for the message that it was started on.
+fn Subagent.opened(mut subagent: Subagent, window: str, at: str) {
+    subagent.window = window.clone()
+    if subagent.turn > 0 && subagent.turn_window == .Some("") { subagent.turn_window = .Some(window.clone()) }
+    subagent.note("opened", at, "")
+}
+
+/// Whether nothing will ever end its turn, as the window that has it is gone. `window` is the one it has now.
+fn Subagent.is_stuck(subagent: Subagent, window: Option<str>) -> bool {
+    if subagent.turn == 0 || subagent.turn_window == .Some("") { return false }
+    let now = window ?? return true
+    if subagent.turn_window is .Some(had) { had != now } else { false }
+}
+
+/// Adds a message for it. One that was interrupted is done with then, when `sets_aside`.
+fn Subagent.ask(mut subagent: Subagent, from: str, body: str, key: str, at: str, sets_aside: bool) -> Message {
+    let message = Message { number: subagent.next_number(), from: from.clone(), at: at.clone(), body: body.trim().clone(), key: key.clone() }
+    subagent.messages.push(message.clone())
+    if sets_aside && subagent.turn > 0 {
+        subagent.set_aside()
+        subagent.note("continued", at, "a new message arrived")
+    }
+    message
+}
+
+/// What a harness says when a turn ended.
+@derive(Eq, Show)
+pub struct Answer { text: str, key: str = "", pane: str = "", replies_to: u64 = 0, failed: Option<str> = .None }
+
+/// Adds its reply. A harness that is typed to does not know which message it had, but this does: the one it was given
+/// last. With none, it went on by itself with one that failed.
+fn Subagent.answer(mut subagent: Subagent, answer: Answer, at: str) -> Message {
+    let to = answer.replies_to
+    if to == 0 && corvi_harnesses.is_typed_to(subagent.harness) { to = if subagent.turn > 0 { subagent.turn } else { subagent.failed_turn() } }
+    let failed = if answer.failed is .Some(why) { failure_line(why) } else { "" }
+    let message = Message { number: subagent.next_number(), from: ITSELF, at: at.clone(), body: answer.text.trim().clone(), pane: answer.pane.clone(), key: answer.key.clone(), replies_to: to, failed: failed.clone() }
+    subagent.messages.push(message.clone())
+    if subagent.turn == 0 { return message }
+    // A late reply to an older message says nothing about the one it works on now.
+    if answer.replies_to > 0 && answer.replies_to != subagent.turn {
+        subagent.note("turn_settled", at, "reply to message ${answer.replies_to} does not settle the turn in flight (${subagent.turn})")
+        return message
+    }
+    subagent.set_aside()
+    subagent.note("turn_settled", at, if failed.is_empty() { "" } else { "failed: $failed" })
+    message
+}
+
+/// Why this is no turn of it, with those that are.
+fn Subagent.no_such_turn(subagent: Subagent, turn: u64) -> corvi_base.Refusal {
+    let numbers: Vec<str> = []
+    for one in subagent.messages { if one.from != ITSELF { numbers.push("${one.number}") } }
+    let start = "subagent ${subagent.id} has no inbound message $turn"
+    if numbers.is_empty() { return corvi_base.wrong("$start: none was sent to it yet") }
+    let said = numbers[0].clone()
+    for i in 1..numbers.len() { said = "$said${if i + 1 == numbers.len() { " and " } else { ", " }}${numbers[i]}" }
+    corvi_base.wrong("$start — a turn is the message number create or send printed: $said")
+}

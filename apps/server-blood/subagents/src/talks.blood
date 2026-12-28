@@ -1,0 +1,72 @@
+/// Writing what happens to subagents, and telling who waits for that.
+namespace corvi_subagents
+
+/// What the threads of the server share about subagents.
+pub struct Switchboard {
+    /// Held while a record is read and written.
+    writing: std.sync.Shared<std.sync.Mutex<u64>>
+    waiting: corvi_web.Hallway
+    /// Since when this server hears what agents say, in milliseconds since 1970.
+    since: u64
+}
+
+pub fn Switchboard.new(now_ms: u64) -> Switchboard { Switchboard { writing: std.sync.Shared.new_mutex(0), waiting: corvi_web.Hallway.new(), since: now_ms } }
+
+pub fn Switchboard.share(board: Switchboard) -> Switchboard { Switchboard { writing: board.writing.share(), waiting: board.waiting.share(), since: board.since } }
+
+pub fn Switchboard.release(move board: Switchboard) {
+    let Switchboard { writing, waiting, .. } = move board
+    std.sync.Shared.release_mutex(move writing)
+    corvi_web.Hallway.release(move waiting)
+}
+
+pub shareable service Talks {
+    /// Lets `edit` change a subagent as it is at that moment, and writes it when that says so. Answers how it is then.
+    fn edit(change_folder: str, id: str, edit: |mut Subagent| -> bool) -> Subagent fails { corvi_base.Refusal };
+    fn add(change_folder: str, subagent: Subagent) fails { corvi_base.Refusal };
+    fn remove(change_folder: str, id: str) fails { corvi_base.Refusal };
+    /// From now on `post` gets a message when something happens to a subagent of the change, until `leave`.
+    fn wait(change: str, move post: corvi_web.Postbox) -> u64;
+    fn leave(number: u64);
+    fn wake(change: str);
+    /// Since when it is known what agents say, in milliseconds since 1970.
+    fn since() -> u64;
+}
+
+fn write_down(change_folder: str, subagent: Subagent, from: u64) needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let folder = folder_of(change_folder, subagent.id)
+    let done: Result<(), std.sys.IoError> = try {
+        for i in from..subagent.messages.len() {
+            let message = subagent.messages[i]
+            corvi_base.write_with("$folder/${message.file_name()}", message.text(), 0o644)?
+        }
+        corvi_base.write_with("$folder/$RECORD", subagent.record(), 0o644)?
+    }
+    if done is .Err(error) { fail corvi_base.broken("subagent ${subagent.id} could not be written: ${corvi_base.io_failure(error)}") }
+}
+
+pub layer AtSwitchboard(board: Switchboard): Talks needs { std.sys.Clock, std.sys.Fs, std.sys.Random } {
+    fn edit(change_folder: str, id: str, edit: |mut Subagent| -> bool) -> Subagent fails { corvi_base.Refusal } {
+        board.writing.with_mutex { _ =>
+            let subagent = must_find(change_folder, id)?
+            let count = subagent.messages.len()
+            if edit(mut subagent) { write_down(change_folder, subagent, count)? }
+            subagent
+        }
+    }
+
+    fn add(change_folder: str, subagent: Subagent) fails { corvi_base.Refusal } {
+        let folder = folder_of(change_folder, subagent.id)
+        if (try std.sys.Fs.make_dir_all(folder)) is .Err(error) { fail corvi_base.broken("subagent ${subagent.id} could not be made: ${corvi_base.io_failure(error)}") }
+        write_down(change_folder, subagent, 0)?
+    }
+
+    fn remove(change_folder: str, id: str) fails { corvi_base.Refusal } {
+        if (try std.sys.Fs.remove_tree(folder_of(change_folder, id))) is .Err(error) { fail corvi_base.broken("subagent $id could not be removed: ${corvi_base.io_failure(error)}") }
+    }
+
+    fn wait(change: str, move post: corvi_web.Postbox) -> u64 { board.waiting.wait(change, move post) }
+    fn leave(number: u64) { board.waiting.leave(number) }
+    fn wake(change: str) { board.waiting.wake(change) }
+    fn since() -> u64 { board.since }
+}
