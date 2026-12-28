@@ -28,6 +28,9 @@ import { withCorvi, withSandbox } from "./server.ts";
 import { findWgpu, type Wgpu } from "./wgpu.ts";
 
 const APP = fileURLToPath(new URL("../app", import.meta.url));
+/** The window's packages, seen from the app's. Left out, a command takes the server's packages
+ * too, and those need libraries that the window does not. */
+const OURS = "..";
 const OUT = fileURLToPath(new URL("../out", import.meta.url));
 const PROGRAM = join(OUT, "corvi-blood");
 /** The symbols that the window draws in a terminal itself. */
@@ -55,7 +58,7 @@ const build = async (): Promise<Wgpu> => {
 
 const check = async (): Promise<void> => {
   await fetchPackages();
-  for (const verb of ["check", "lint"]) await runBlood([verb], { cwd: APP });
+  for (const verb of ["check", "lint"]) await runBlood([verb, OURS], { cwd: APP });
 };
 
 const test = async (): Promise<void> => {
@@ -64,7 +67,7 @@ const test = async (): Promise<void> => {
   const unbuilt = hostUnbuilt();
   if (unbuilt === undefined)
     return withSandbox(({ url, change, pane }) =>
-      runBlood(["test"], {
+      runBlood(["test", OURS], {
         cwd: APP,
         env: {
           ...process.env,
@@ -75,7 +78,7 @@ const test = async (): Promise<void> => {
       }),
     );
   console.error(`the tests against a real server are skipped: ${unbuilt}`);
-  return runBlood(["test", "--skip-tag", "server"], { cwd: APP });
+  return runBlood(["test", OURS, "--skip-tag", "server"], { cwd: APP });
 };
 
 /** The files of the monospace font's other faces: Blood finds only the regular one by itself. */
