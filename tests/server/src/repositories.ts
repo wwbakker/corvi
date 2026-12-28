@@ -28,10 +28,14 @@ export const repository = async (root: string, name: string): Promise<string> =>
   return path;
 };
 
+/** Where the remote of a repository is: a folder here, whose path reads as an address of GitHub's. */
+export const remoteOf = (root: string, name: string): string =>
+  join(root, "remotes", "github.com", "acme", `${name}.git`);
+
 /** The same, with a remote it was pushed to: a bare repository beside it. */
 export const repositoryWithRemote = async (root: string, name: string): Promise<string> => {
   const path = await repository(root, name);
-  const remote = join(root, "remotes", `${name}.git`);
+  const remote = remoteOf(root, name);
   await git(root, "clone", "--bare", "--quiet", path, remote);
   await git(path, "remote", "add", "origin", remote);
   await git(path, "fetch", "--quiet", "origin");
