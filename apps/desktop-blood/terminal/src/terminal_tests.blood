@@ -1,0 +1,22 @@
+/// A terminal by itself, without a window.
+namespace corvi_desktop
+
+test "a symbol that is part of a joined one is not painted by itself" {
+    provide { std.sys.Host } {
+        let Ok(data) = try std.sys.Fs.read("../fonts/CorviSymbols.ttf") else { assert false; return }
+        let .Some(font) = corvi_core.Symbols.of(move data) else { assert false; return }
+        for text in ["❤️\u{200D}🔥", "⛓\u{200D}💥", "☝🏽", "✔️"] { std.test.assert_eq(text, marks_in(text, font).len(), 0) }
+        assert marks_in("✔ ☝", font).len() == 2
+        if !std.os.macos() { assert marks_in("👩\u{200D}🚀🔥", font).len() == 2 }
+    }
+}
+
+test "paths of files are words for a shell" {
+    let paths: [str; 3] = ["/a/b-c.txt", "/a/b c", ""]
+    std.test.assert_eq("words", pasted_paths(paths), "/a/b-c.txt '/a/b c' '' ")
+}
+
+test "a text on the clipboard may stand for files when it is an address or a path" {
+    assert may_be_files("file:///a/b%20c", false) && may_be_files("/a/b c", false) && may_be_files("b c", true)
+    assert !may_be_files("see file:///a", false)
+}

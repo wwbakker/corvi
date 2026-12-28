@@ -17,14 +17,7 @@ test "a pasted picture is stored, and its path is typed where it was asked for" 
     assert d.m.notice.contains("/tmp/a.png")
 }
 
-test "paths of files are words for a shell" {
-    let paths: [str; 3] = ["/a/b-c.txt", "/a/b c", ""]
-    std.test.assert_eq("words", pasted_paths(paths), "/a/b-c.txt '/a/b c' '' ")
-}
-
 test "copied files are pasted as paths, and text that only looks like them as it is" {
-    assert may_be_files("file:///a/b%20c", false) && may_be_files("/a/b c", false) && may_be_files("b c", true)
-    assert !may_be_files("see file:///a", false)
     let d = Desk.with_shell()
     let _ = d.sent()
     d.m.unsure = "file:///a/b%20c"

@@ -34,7 +34,7 @@ fn on_link(m: Model, mut v: ui.View<Msg>, url: str) {
 fn Model.pointed_deed(mut m: Model, deed: PointedDeed) {
     if deed is .Ask { x, y, url } {
         m.settle()
-        let it = Pointed { is_terminal: url.is_empty(), url: if url.is_empty() { m.address_in_front() } else { url.clone() } }
+        let it = Pointed { is_terminal: url.is_empty(), url: if !url.is_empty() { url.clone() } else if m.front() is .Some(at) { m.consoles[at].address() } else { "" } }
         m.hang(Hung { key: "pointed", from: .Pointer { x, y }, items: m.pointed_items(it) })
         m.pointed = .Some(it)
         return
@@ -47,41 +47,13 @@ fn Model.pointed_deed(mut m: Model, deed: PointedDeed) {
         .Copy => m.press(.Copy)
         .Paste => m.wants_paste = true
         .Find => m.press(.OpenFind)
-        .SelectAll => if m.front() is .Some(at) {
-            let last = m.consoles[at].pane.term.total_rows() - 1
-            let cols = m.consoles[at].pane.term.size().cols
-            let all = vt.Selection { anchor: vt.AbsPoint { abs_row: 0, col: 0 }, focus: vt.AbsPoint { abs_row: last, col: cols - 1 }, kind: .Char }
-            m.consoles[at].pane.term.set_selection(all)
-            m.consoles[at].pane.selection = .Some(all)
-        }
+        .SelectAll => if m.front() is .Some(at) { m.consoles[at].select_all() }
         .Clear => if m.front() is .Some(at) && !m.consoles[at].pane.term.is_alt_screen() {
-            // The line you are on goes to the top, and what was above it is gone.
-            let up = m.consoles[at].pane.term.cursor().row
-            if up > 0 {
-                let ignored: Vec<ui.terminal.PaneAction> = []
-                m.consoles[at].pane.feed_deferred(std.bytes.of_str("\u{1b}[${up}S\u{1b}[${up}A").view_of(), m.now_ns, mut ignored)
-            }
-            m.consoles[at].pane.clear_scrollback()
+            m.consoles[at].clear(m.now_ns)
             m.refresh()
         }
         .Ask { .. } => {}
     }
-}
-
-/// The web address under the pointer in the terminal in front, or else the one that is selected.
-priv fn Model.address_in_front(m: Model) -> str {
-    let .Some(at) = m.front() else { return "" }
-    if m.consoles[at].pane.hover is .Some(link) && link.target is .Url(url) { return url.clone() }
-    let selected = m.selected_in(at)
-    if (selected.starts_with("http://") || selected.starts_with("https://")) && !selected.contains(" ") && !selected.contains("\n") { selected } else { "" }
-}
-
-/// What is selected in a terminal, asked of the pane as a copy, which it makes without the clipboard.
-fn Model.selected_in(m: Model, at: u64) -> str {
-    let .Some(it) = m.consoles[at].pane.selection else { return "" }
-    // A program that has the whole screen, such as an editor, has a screen of its own.
-    let is_whole = m.consoles[at].pane.term.is_alt_screen()
-    (if is_whole { vt.selection_extract_text(m.consoles[at].pane.term.alt, it) } else { vt.selection_extract_text(m.consoles[at].pane.term.primary, it) }).trim()
 }
 
 /// What can be done where the pointer is.

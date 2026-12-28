@@ -352,13 +352,3 @@ test "a symbol of two columns is painted in two, with all that is joined to it a
         assert d.m.consoles[0].pane.snap_wide_pua == [1, 4, 0x100000001] && d.row(1) == "x\u{102B50}"
     }
 }
-
-test "a symbol that is part of a joined one is not painted by itself" {
-    provide { std.sys.Host } {
-        let Ok(data) = try std.sys.Fs.read("../fonts/CorviSymbols.ttf") else { assert false; return }
-        let .Some(font) = corvi_core.Symbols.of(move data) else { assert false; return }
-        for text in ["❤️\u{200D}🔥", "⛓\u{200D}💥", "☝🏽", "✔️"] { std.test.assert_eq(text, marks_in(text, font).len(), 0) }
-        assert marks_in("✔ ☝", font).len() == 2
-        if !std.os.macos() { assert marks_in("👩\u{200D}🚀🔥", font).len() == 2 }
-    }
-}

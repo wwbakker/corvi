@@ -116,7 +116,7 @@ pub fn run_served(title: str, move m: Model, host: str, memory: str) -> bool nee
     defer r.close()
     let calls = Calls { host: host.clone() }
     defer calls.close()
-    let feeds = Feeds { host: host.clone() }
+    let feeds = Feeds.to(host)
     defer feeds.close()
     let outside = Outside {}
     defer outside.close()

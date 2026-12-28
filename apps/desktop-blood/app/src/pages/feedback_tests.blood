@@ -190,7 +190,7 @@ test "its pictures are asked for once, and what is copied goes to what is on scr
     assert wish.request.path.starts_with("/feedback/e1/images?workspace=default&name=paste-") && wish.request.data.len() == 3 && !m.triage.is_awaiting
     std.test.assert_eq("files", files_in("file:///a/b%20c.png\r\nfile://here/d%C3%A9.jpg\nplain"), ["/a/b c.png", "/dé.jpg"])
     std.test.assert_eq("pictures", picture_files(["/a/b.PNG", "/a/c.txt"]), ["/a/b.PNG"])
-    std.test.assert_eq("letters", base64_of([1, 2, 3, 4]), "AQIDBA==")
+    std.test.assert_eq("letters", corvi_core.base64_of([1, 2, 3, 4]), "AQIDBA==")
 }
 
 test "a picture that is too large is made smaller, each point the mean of those it stands for" {

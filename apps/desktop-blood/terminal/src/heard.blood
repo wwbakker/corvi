@@ -1,0 +1,89 @@
+/// What the window heard over a terminal, as the terminal takes it.
+namespace corvi_desktop
+
+priv fn code_of(key: ui.KeyIn) -> i32 {
+    match key {
+        .Tab => ui.engine.HOST_KEY_TAB, .Enter => ui.engine.HOST_KEY_ENTER, .Escape => ui.engine.HOST_KEY_ESCAPE
+        .Backspace => ui.engine.HOST_KEY_BACKSPACE, .Space => ui.engine.HOST_KEY_SPACE, .Insert => ui.engine.HOST_KEY_INSERT
+        .Delete => ui.engine.HOST_KEY_DELETE, .Home => ui.engine.HOST_KEY_HOME, .End => ui.engine.HOST_KEY_END
+        .PageUp => ui.engine.HOST_KEY_PAGE_UP, .PageDown => ui.engine.HOST_KEY_PAGE_DOWN, .Left => ui.engine.HOST_KEY_LEFT
+        .Right => ui.engine.HOST_KEY_RIGHT, .Up => ui.engine.HOST_KEY_UP, .Down => ui.engine.HOST_KEY_DOWN
+        .F { n } => ui.engine.HOST_KEY_F1 + n.to_i32() - 1, .Char { ch } => ch.to_i32(), .Hotkey { .. } => 0
+    }
+}
+
+/// The window says `cmd` for its first modifier, which on Linux is Ctrl.
+priv fn mods_of(m: ui.Mods) -> vt.KeyMods {
+    let mac = ui.terminal.HostPlatform.current() is .MacOs
+    vt.KeyMods { shift: m.shift, alt: m.opt, ctrl: if mac { m.ctrl } else { m.cmd }, super_key: if mac { m.cmd } else { m.ctrl } }
+}
+
+priv fn button_of(b: ui.Button) -> vt.MouseButton { match b { .Left => .Left, .Right => .Right, .Middle => .Middle } }
+
+/// How many lines to go back for the wheel, with what was left the last time: three for a step of a wheel, and a
+/// touchpad's own distance. Down in the window is back to the present.
+priv fn Console.lines(c: Console, dy: f32, precise: bool) -> f32 {
+    c.scrolled - if precise { dy / c.pane.metrics.cell_h } else { dy * 3.0 / 40.0 }
+}
+
+/// Enter with Shift, Ctrl or both, which most programs take for a new line. A terminal has no code of its own for them,
+/// so the program gets the sequence that the web page sends too (`csiuFor` in `packages/terminals`), asked for or not.
+priv fn extended_enter(key: vt.Key, mods: vt.KeyMods) -> Option<str> {
+    if !(key is .Enter) || mods.super_key || !(mods.shift || mods.ctrl) { return .None }
+    .Some(if !mods.ctrl { "\u{1b}[13;2u" } else if mods.shift { "\u{1b}[13;6u" } else { "\u{1b}[13;5u" })
+}
+
+/// What the window heard over a pane, as the pane takes it.
+pub fn heard_by(c: Console, e: ui.InputEvent) -> Option<ui.terminal.PaneInput> {
+    let mods = mods_of(e.mods)
+    let (col, row) = c.pane.metrics.hit_cell(e.x, e.y, c.pane.term.size())
+    let (x_pt, y_pt) = (e.x, e.y)
+    match e.kind {
+        .Down { button, clicks } => .Some(.PointerDown {
+            button: button_of(button), col, row, x_pt, y_pt, mods, clicks: match clicks % 3 { 1 => .Single, 2 => .Double, _ => .Triple }
+        })
+        .Up { button } => .Some(.PointerUp { button: button_of(button), col, row, x_pt, y_pt, mods })
+        .Move => .Some(.PointerMove { col, row, x_pt, y_pt, mods })
+        .Wheel { dy, precise, .. } => .Some(.Scroll { delta_lines: c.lines(dy, precise).trunc().to_i64(), mods, col, row, x_pt, y_pt })
+        .Key { key, repeat } => {
+            let code = code_of(key)
+            let context = ui.terminal.InputContext { overlay_open: !(c.pane.overlay is .None), has_selection: c.pane.selection is .Some(_) }
+            if ui.terminal.shortcut_from_host(code, mods, context) is .Some(shortcut) { return .Some(shortcut) }
+            let .Some(named) = ui.terminal.key_from_host(code, mods) else { return .None }
+            let text = if key is .Space && !mods.ctrl && !mods.alt { " " } else { "" }
+            if !(c.pane.overlay is .Find(_)) && extended_enter(named, mods) is .Some(sequence) { return .Some(.Commit { text: sequence, composed: false }) }
+            .Some(.Key(vt.KeyEvent { key: named, mods, action: if repeat { .Repeat } else { .Press }, text }))
+        }
+        .KeyUp { key } => {
+            let .Some(named) = ui.terminal.key_from_host(code_of(key), mods) else { return .None }
+            .Some(.Key(vt.KeyEvent { key: named, mods, action: .Release }))
+        }
+        // A letter with Alt comes as text too, on Linux, and it is a key to a program.
+        .Text { text } => {
+            let is_one = !text.is_empty() && std.text.scalar_len(text.byte(0)) == text.len()
+            if (mods.alt || mods.ctrl || mods.super_key) && is_one {
+                return .Some(.Key(vt.KeyEvent { key: .Char(std.text.scalar_at(text, 0)), mods, text: text.clone() }))
+            }
+            .Some(.Commit { text: text.clone(), composed: false })
+        }
+        .Composing { text, caret } => .Some(.Preedit { text: text.clone(), cursor: caret })
+        .Focus => .Some(.Focus(true))
+        .Blur => .Some(.Focus(false))
+        _ => .None
+    }
+}
+
+/// The part of a line that the wheel leaves for the next time.
+pub fn Console.kept(c: Console, dy: f32, precise: bool) -> f32 {
+    let lines = c.lines(dy, precise)
+    lines - lines.trunc()
+}
+
+pub fn Console.keep(mut c: Console, left: f32) { c.scrolled = left }
+
+/// The change of the terminal's text a chord asks for: Ctrl or Command with +, − or 0.
+pub fn size_step(e: ui.InputEvent) -> Option<corvi_core.SizeStep> {
+    if !(e.mods.ctrl || e.mods.cmd) || e.mods.opt { return .None }
+    let .Key { key: .Char { ch }, .. } = e.kind else { return .None }
+    match ch { '+' | '=' => .Some(.Larger), '-' => if e.mods.shift { .None } else { .Some(.Smaller) }, '0' => if e.mods.shift { .None } else { .Some(.Normal) }, _ => .None }
+}

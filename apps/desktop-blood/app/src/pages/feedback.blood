@@ -495,7 +495,7 @@ fn Model.take_entry_picture(mut m: Model, name: str, data: Vec<u8>) {
         m.triage.last += 1
         // Two of the same second are two pictures.
         let own = if m.is_enclosed(name) { "${m.triage.last}-$name" } else { name.clone() }
-        m.have_picture("$ENCLOSED$own", base64_of(data.view_of()))
+        m.have_picture("$ENCLOSED$own", corvi_core.base64_of(data.view_of()))
         m.triage.enclosed.push(Enclosed { name: own, data: data.clone() })
         return
     }
@@ -513,12 +513,6 @@ priv const ENCLOSED: str = "feedback "
 priv fn Model.is_enclosed(m: Model, name: str) -> bool {
     for one in m.triage.enclosed { if one.name == name { return true } }
     false
-}
-
-fn base64_of(bytes: [u8]) -> str {
-    let out = Vec.filled(std.enc.base64_encoded_len(bytes.len, .Standard), 0u8)
-    let _ = std.enc.base64_encode_into(bytes, .Standard, mut out.view_of_mut())
-    std.text.from_utf8_lossy(out.view_of())
 }
 
 /// Whether a picture belongs to feedback: those are shown several at once, and smaller.

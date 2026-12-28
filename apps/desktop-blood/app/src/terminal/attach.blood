@@ -4,27 +4,6 @@ namespace corvi_desktop
 @derive(std.Json)
 struct Attached { path: str }
 
-/// A path as one word for a shell: as it is when nothing in it is special, and else in quotes.
-fn shell_word(path: str) -> str {
-    let is_plain = !path.is_empty()
-    for c in std.text.chars(path) {
-        let is_letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-        if !is_letter && !"_-.,/:@%+=".contains(std.text.from_scalar(c)) { is_plain = false }
-    }
-    if is_plain { path.clone() } else { "'${path.replace("'", "'\\''")}'" }
-}
-
-/// Files that were copied: their paths, with a space after them so that a next paste does not run into them.
-fn pasted_paths(paths: [str]) -> str {
-    let text = ""
-    for path in paths { text.push("${shell_word(path)} ") }
-    text
-}
-
-/// Whether a text on the clipboard can stand for files that were copied. A file manager gives their addresses or paths
-/// as text too, and Finder their names, which can be anything.
-fn may_be_files(text: str, on_mac: bool) -> bool { on_mac || text.starts_with("file://") || text.starts_with("/") }
-
 /// The clipboard was looked at once more: paste the files that are on it, or else the text.
 fn Model.paste_found(mut m: Model, files: [str], is_bare: bool) {
     if files.is_empty() && !is_bare { return }

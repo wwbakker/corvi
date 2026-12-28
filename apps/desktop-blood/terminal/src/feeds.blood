@@ -32,9 +32,12 @@ priv linear struct Feed {
 }
 
 pub linear struct Feeds {
-    host: str
-    open: Vec<Feed> = Vec.new()
+    priv host: str
+    priv open: Vec<Feed> = Vec.new()
 }
+
+/// No connections yet, to the server at this address.
+pub fn Feeds.to(host: str) -> Feeds { Feeds { host: host.clone() } }
 
 priv fn mask() -> [u8; 4] needs { std.sys.Random } {
     let out: [u8; 4] = [7, 77, 177, 27]
