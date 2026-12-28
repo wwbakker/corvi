@@ -21,6 +21,23 @@ fn starts(temp: std.r#test.TempDir, count: u64) -> u64 needs { std.sys.Clock, st
     seen
 }
 
+/// Looks after it until another process than `before` runs, as the window does.
+fn started_again(mut served: Served, before: u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    for _i in 0..300 {
+        let _ = served.look_after()
+        if !served.child.is_empty() && served.child[0].pid().to_u64() != before { return }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
+fn in_trouble(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    for _i in 0..300 {
+        let _ = served.look_after()
+        if !served.trouble().is_empty() { return }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
 test "a server that ends is started again, on the same port, and ends with the window" {
     provide { std.sys.Host } {
         let temp = std.r#test.TempDir.with_prefix("beside")?
@@ -32,8 +49,7 @@ test "a server that ends is started again, on the same port, and ends with the w
         std.test.assert_eq("soon", served.look_after(), .Some(LOOK_AGAIN_MS))
         let pid = served.child[0].pid().to_u64()
         let _ = try std.sys.Process.kill(pid, 9)
-        std.sys.Clock.sleep(std.time.millis(50))
-        let _ = served.look_after()
+        started_again(mut served, pid)
         std.test.assert_eq("again", starts(temp, 2), 2)
         std.test.assert_eq("same place", served.host.clone(), host)
         assert served.trouble().is_empty()
@@ -49,11 +65,7 @@ test "a server that does not start is told, with where to look" {
         let temp = std.r#test.TempDir.with_prefix("beside")?
         defer temp.close_quiet()
         let served = served_by(temp, "echo no such port; exit 3")?
-        for _i in 0..300 {
-            let _ = served.look_after()
-            if !served.trouble().is_empty() { break }
-            std.sys.Clock.sleep(std.time.millis(10))
-        }
+        in_trouble(mut served)
         assert served.trouble().contains(log_path(served.places))
         assert (std.sys.Fs.read_text(log_path(served.places)) ?? "").contains("no such port")
         served.end()
