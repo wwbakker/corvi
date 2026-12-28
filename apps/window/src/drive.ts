@@ -174,7 +174,8 @@ const act = async (step: string, pointer: Pointer, env: NodeJS.ProcessEnv): Prom
     case "key": {
       const keys = (args[0] ?? "").split("+");
       const key = keys.pop() ?? "";
-      run("wtype", [...keys.flatMap((held) => ["-M", held]), "-k", key], env);
+      // Its keyboard is new each time, and what it presses before the desktop knows it is lost.
+      run("wtype", ["-s", "50", ...keys.flatMap((held) => ["-M", held]), "-k", key], env);
       return;
     }
     case "copy":
