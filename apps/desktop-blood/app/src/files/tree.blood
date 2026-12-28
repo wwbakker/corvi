@@ -51,13 +51,6 @@ fn joined(dir: str, name: str) -> str { if dir.is_empty() { name.clone() } else 
 /// Whether a path is this one, or in it.
 fn is_within(path: str, dir: str) -> bool { path == dir || path.starts_with("$dir/") }
 
-/// The name at the end of a path.
-fn last_part(path: str) -> str {
-    let last = ""
-    for part in path.split("/") { last = part.clone() }
-    last
-}
-
 /// The root a path of the tree is in, and the path there.
 fn Browse.spot(b: Browse, path: str) -> Option<(u64, str)> {
     let top: Option<u64> = .None

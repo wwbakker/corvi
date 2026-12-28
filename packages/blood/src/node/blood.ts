@@ -14,21 +14,21 @@ import { basename, dirname, join } from "node:path";
 
 /** The one version. Each `package.blood` and `workspace.blood` names it as its toolchain too, which their
  * tests hold them to: a newer Blood may change the language, so moving is a change of its own. */
-export const BLOOD_VERSION = "0.0.25";
+export const BLOOD_VERSION = "0.0.26";
 
 /** What `SHA256SUMS.txt` of that release says, by system and processor. */
 const RELEASES: Readonly<Record<string, { readonly target: string; readonly sha256: string }>> = {
   "linux-x64": {
     target: "linux-x86_64",
-    sha256: "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84",
+    sha256: "48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6",
   },
   "linux-arm64": {
     target: "linux-arm64",
-    sha256: "68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249",
+    sha256: "5dfb7513c951b806aa32caf6c2bfedefd07e509571634624f5f27062ad219870",
   },
   "darwin-arm64": {
     target: "macos-arm64",
-    sha256: "d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566",
+    sha256: "d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028",
   },
 };
 

@@ -37,7 +37,7 @@ priv fn part(c: f32) -> u8 {
     (coded * 255.0).round().clamp(0.0, 255.0).to_u8()
 }
 
-priv fn srgb(c: ui.Color) -> ui.terminal.Srgb { ui.terminal.Srgb { r: part(c.r), g: part(c.g), b: part(c.b) } }
+priv fn srgb(c: ui.Color) -> vt.Rgb { vt.Rgb { r: part(c.r), g: part(c.g), b: part(c.b) } }
 
 priv fn theme_of(p: Palette) -> ui.terminal.Theme {
     ui.terminal.Theme { bg: srgb(p.well), fg: srgb(p.text), cursor: srgb(p.text), cursor_text: srgb(p.well), ..ui.terminal.Theme.dark() }

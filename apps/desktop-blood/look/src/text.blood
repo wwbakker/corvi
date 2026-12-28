@@ -27,3 +27,10 @@ pub fn code_line<Msg>(mut v: ui.View<Msg>, p: Palette, at: u64, spans: [Span], p
         }
     }
 }
+
+/// The name at the end of a path.
+pub fn last_part(path: str) -> str {
+    let last = ""
+    for part in path.split("/") { last = part.clone() }
+    last
+}

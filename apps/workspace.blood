@@ -5,7 +5,7 @@
 /// - `server-blood`: `tls` connects to other computers, `speech` turns speech into text, and `trials` are small proofs
 ///   of what the server will stand on.
 Workspace {
-    toolchain: "0.0.25"
+    toolchain: "0.0.26"
     members: [
         "api",
         "desktop-blood/core", "desktop-blood/look", "desktop-blood/editor", "desktop-blood/workflow", "desktop-blood/terminal", "desktop-blood/app",

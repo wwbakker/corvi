@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 
 import { Refusal } from "@corvi/blood/node/blood";
 
-/** Blood 0.0.25 is written for version 29 of its C interface. */
+/** Blood is written for version 29 of its C interface. */
 export const WGPU_VERSION = "29.0.1.1";
 
 /** The digests GitHub shows for that release, by processor. */

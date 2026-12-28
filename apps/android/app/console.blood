@@ -29,8 +29,8 @@ struct Console {
 
 priv fn channel(c: u32, shift: u32) -> u8 { ((c >> shift) & 255).to_u8() }
 
-priv fn srgb(c: u32) -> ui.terminal.Srgb {
-    ui.terminal.Srgb { r: channel(c, 16), g: channel(c, 8), b: channel(c, 0) }
+priv fn srgb(c: u32) -> vt.Rgb {
+    vt.Rgb { r: channel(c, 16), g: channel(c, 8), b: channel(c, 0) }
 }
 
 priv fn new_pane(rows: u64, cols: u64) -> ui.terminal.PaneState {
