@@ -26,7 +26,7 @@ test "a file with odd values still gives a window that can be used" {
 }
 
 test "the workspace of the last time is picked once it is known" {
-    let m = Model.opened()
+    let m = Model.empty()
     m.recall(corvi_core.Habits { workspace: "home", ..corvi_core.Habits.nothing() })
     assert m.habits_now().workspace == "home"
     m.workspace_ids = ["work", "home"]
@@ -38,7 +38,7 @@ test "the workspace of the last time is picked once it is known" {
 }
 
 test "whether an idea starts an agent is remembered for its workspace" {
-    let m = Model.opened()
+    let m = Model.empty()
     m.workspace_ids = ["work", "home"]
     m.update(.Flip(.StartAgent))
     m.update(.Pick { choice: .IdeaWorkspace, option: 1 })
@@ -61,6 +61,7 @@ priv fn a_notice(more: str) -> str { "{\"change\":\"capture-walk\",\"window\":\"
 /// A window over a server, with one change whose terminal in front is `w1`.
 priv fn with_window() -> Model {
     let m = Model.opened()
+    m.sample = .None
     m.changes[0].id = "capture-walk"
     m.terminals[0].owner = .Change(0)
     m.terminals[0].window = "w1"
@@ -148,7 +149,7 @@ test "an edge goes as far as it is dragged" {
 
 test "a new terminal offers what the last one was" {
     let m = Model.opened()
-    m.is_real = true
+    m.sample = .None
     m.update(.Go(.Change { at: 0, view: .Plan }))
     m.recall(corvi_core.Habits { terminal_kind: "agent", terminal_profile: "builtin:claude", terminal_place: "change", ..corvi_core.Habits.nothing() })
     m.update(.Show(.NewTerminal))

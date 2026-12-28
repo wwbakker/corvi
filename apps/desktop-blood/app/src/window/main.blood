@@ -16,7 +16,8 @@ pub fn main() -> u8 {
                 return 0
             }
         }
-        let m = Model.opened()
+        // Without a server the window is over made-up work.
+        let m = if given(args, "--server") is .Some(_) { Model.empty() } else { Model.opened() }
         if given(args, "--look") is .Some(name) {
             let Some(look) = look_named(name) else {
                 std.sys.Stdio.eprintln(USAGE)
@@ -50,8 +51,6 @@ pub fn main() -> u8 {
             }
             m.icon_font.is_needless = args.contains("--icons-in-font")
             if given(args, "--symbols") is .Some(file) && (try std.sys.Fs.read(file)) is .Ok(data) { m.icon_font.marks = corvi_core.Symbols.of(move data) }
-            m.changes = []
-            m.terminals = []
             return if run_served("Corvi", move m, host, given(args, "--memory") ?? "") { 0 } else { 2 }
         }
         ui.app.run(TITLE, 1280.0, 840.0, move m, draw, on_drawn)

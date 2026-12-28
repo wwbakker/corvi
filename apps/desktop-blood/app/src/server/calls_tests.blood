@@ -97,8 +97,7 @@ test "what was typed just before the window closes is on the server" {
         let .Some(url) = std.sys.Env.var("BLOOD_CORVI_URL") else { assert false; return }
         let .Some(host) = host_in(url) else { assert false; return }
         let .Some(change) = std.sys.Env.var("BLOOD_CORVI_CHANGE") else { assert false; return }
-        let m = Model.opened()
-        m.is_real = true
+        let m = Model.empty()
         let s = Session { live: Live { m: move m } }
         s.server.reach = .Here
         let calls = Calls { host }

@@ -20,8 +20,7 @@ priv fn two_servers() -> corvi_core.Server {
 }
 
 priv fn both() -> Model {
-    let m = Model.opened()
-    m.is_real = true
+    let m = Model.empty()
     m.adopt(two_servers())
     m
 }

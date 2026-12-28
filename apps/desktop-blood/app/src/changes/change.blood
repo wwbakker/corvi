@@ -86,7 +86,7 @@ fn change_screen(m: Model, p: Palette, at: u64, view: ChangeView, mut v: ui.View
         match view {
             .Plan => if m.has(.PlanAsPage) { markdown_page(m, mut v, p, plan_name(m.changes[at].id), "") } else { v.col("text", ui.Box { w: .Fill, h: .Fill }) { mut v => paper_view(m, p, plan_name(m.changes[at].id), "", mut v) } }
             .Workflow => if m.flow_of(at) is .Some(flow) { workflow_view(m, p, at, flow, mut v) } else { no_workflow(m, p, at, mut v) }
-            .Dashboard => if m.is_real { real_dashboard(m, p, at, mut v) } else { dashboard_view(m, p, at, mut v) }
+            .Dashboard => dashboard_view(m, p, at, mut v)
             .Files => files_view(m, p, mut v)
             .Transcripts => transcripts_view(m, p, mut v)
         }
@@ -120,9 +120,7 @@ priv fn change_header(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         if m.project_of(at) is .Some(project) {
             button(mut v, p, "project", m.projects[project].title, .Plain, .Go(.Project { at: project, view: .Overview }))
         }
-        if !m.is_real {
-            menu(m, mut v, p, .Step, STEPS[m.changes[at].step].name, p.ok, .Hug, m.options_of(.Step).view_of(), .Some(m.changes[at].step))
-        } else if m.flow_of(at) is .Some(flow) {
+        if m.flow_of(at) is .Some(flow) {
             let label = if !flow.active { "Workflow disabled" } else if flow.status == "finished" { "Finished" } else { flow.name_of(flow.current) }
             menu(m, mut v, p, .Step, label, if !flow.active { p.line } else if flow.status == "waiting" { p.warn } else { p.ok }, .Hug, m.options_of(.Step).view_of(), .None)
         }
@@ -208,7 +206,7 @@ priv fn terminal_tab(m: Model, p: Palette, at: u64, on: bool, place: u64, widths
     let ink = if m.is_carried(place) { shade(p.nav_muted, 0.4) } else if on { p.text } else { p.nav_muted }
     v.row("tab", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, style: st }) { mut v =>
         v.on_click(.Terminal(at))
-        v.on_drag { e => tab_dragged(e, widths, place, m.is_real, m.is_carried(place), .Terminal(at)) }
+        v.on_drag { e => tab_dragged(e, widths, place, true, m.is_carried(place), .Terminal(at)) }
         v.describe(if on { ui.SELECTED } else { 0 }, m.terminals[at].name)
         glyph(mut v, "icon", if m.terminals[at].agent { .Agent } else { .Terminal }, 13.0, if m.terminals[at].agent { m.terminals[at].agent_state.color(p) } else { p.nav_muted })
         clipped(mut v, "name", m.terminals[at].name, 12.5, ui.FACE_REGULAR, ink)
@@ -221,7 +219,7 @@ priv fn terminal_tab(m: Model, p: Palette, at: u64, on: bool, place: u64, widths
         }
     }
     let count = widths.len()
-    v.on_input { move e => if m.is_real && m.has_menus() { hung_tab(e, "tab $at", place, count, .AskName(at), .CloseTerminal(at)) } else { .Pass } }
+    v.on_input { move e => if m.has_menus() { hung_tab(e, "tab $at", place, count, .AskName(at), .CloseTerminal(at)) } else { .Pass } }
 }
 
 /// What a right click on a tab offers.
@@ -249,7 +247,7 @@ fn terminal_pane(m: Model, p: Palette, has_view: bool, mut v: ui.View<Msg>) {
         }
         v.scroll("screen", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(12.0) }) { mut v =>
             v.col("lines", ui.Box {}) { mut v =>
-                if m.terminals[at].fresh {
+                if m.terminals[at].window.starts_with(FRESH) {
                     code_line(mut v, p, 0, spans_of("mAn example of a terminal: |tnothing runs in it."), pt)
                     code_line(mut v, p, 1, spans_of("f$"), pt)
                 } else if m.terminals[at].agent {
@@ -281,46 +279,6 @@ priv fn joining(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn dashboard_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
-    v.scroll("dashboard", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("cards", ui.Box { gap: 12.0 }) { mut v =>
-            card(mut v, p, "notes") { mut v =>
-                say(mut v, "title", "Notes", 14.0, ui.FACE_SEMIBOLD, p.text)
-                entry_of(mut v, p, "entry", "Notes", "Anything worth remembering about this change.", .Fixed(34.0), true, m.changes[at].notes) { move text => Msg.Note { change: at, text } }
-            }
-            card(mut v, p, "checkouts") { mut v =>
-                say(mut v, "title", "Checkouts", 14.0, ui.FACE_SEMIBOLD, p.text)
-                fact(mut v, p, "one", "example-web", "Active", "${m.changes[at].branch} @ a9ad6aa")
-            }
-            card(mut v, p, "local") { mut v =>
-                widget_head(mut v, p, "Local changes", p.warn, "Change the widget")
-                fact(mut v, p, "one", "example-web", "3 files changed, not committed", "2 ahead of main")
-            }
-            card(mut v, p, "github") { mut v => pull_request(m, p, at, mut v) }
-            card(mut v, p, "pipelines") { mut v =>
-                widget_head(mut v, p, "Azure DevOps", p.warn, "Change the widget")
-                fact(mut v, p, "accept", "Accept", "deploying 20261120.7", "started 2 minutes ago")
-                fact(mut v, p, "production", "Production", "20261119.3", "a day ago")
-                button(mut v, p, "deploy", "Deploy…", .Plain, .Go(.AzureDevops))
-            }
-            card(mut v, p, "jira") { mut v =>
-                widget_head(mut v, p, "Jira", p.info, "Change the widget")
-                fact(mut v, p, "ticket", m.changes[at].id, m.changes[at].title, "In progress")
-            }
-        }
-    }
-}
-
-priv fn widget_head(mut v: ui.View<Msg>, p: Palette, title: str, color: ui.Color, about: str) {
-    v.row("head", ui.Box { gap: 9.0, align: .Center }) { mut v =>
-        dot(mut v, "dot", color)
-        say(mut v, "title", title, 14.0, ui.FACE_SEMIBOLD, p.text)
-        push(mut v)
-        icon_button(mut v, p, "edit", .Pencil, about, p.muted, false, .Tell("${title}: its settings are not in the example."))
-    }
-    rule(mut v, "line", p)
-}
-
 /// A name, what is so about it, and a detail at the end.
 fn fact(mut v: ui.View<Msg>, p: Palette, key: str, name: str, what: str, detail: str) {
     v.row(key, ui.Box { h: .Fixed(24.0), gap: 10.0, align: .Center }) { mut v =>
@@ -328,42 +286,6 @@ fn fact(mut v: ui.View<Msg>, p: Palette, key: str, name: str, what: str, detail:
         clipped(mut v, "what", what, 12.5, ui.FACE_REGULAR, p.muted)
         say(mut v, "detail", detail, 11.5, ui.FACE_REGULAR, p.muted)
     }
-}
-
-priv fn pull_request(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
-    let health = m.changes[at].pull_request
-    widget_head(mut v, p, "GitHub", health.color(p), "Change the widget")
-    if health is .None {
-        say(mut v, "none", "No pull request yet.", 12.5, ui.FACE_REGULAR, p.muted)
-        return
-    }
-    let open = m.has(.PullRequest)
-    v.row("request", ui.Box { h: .Fixed(26.0), gap: 8.0, align: .Center }) { mut v =>
-        v.on_click(.Flip(.PullRequest))
-        v.describe(if open { ui.EXPANDED } else { 0 }, "Checks")
-        glyph(mut v, "fold", if open { .ChevronDown } else { .ChevronRight }, 12.0, p.muted)
-        dot(mut v, "dot", health.color(p))
-        clipped(mut v, "title", "#128 ${m.changes[at].title}", 13.0, ui.FACE_REGULAR, p.info)
-        say(mut v, "state", match health { .Good => "approved · checks 3/3", .Busy => "checks 2/3", _ => "checks failed" }, 12.0, ui.FACE_REGULAR, p.muted)
-    }
-    if open {
-        for (i, name, time) in [(0u64, "build", "2m 10s"), (1, "test (linux)", "5m 02s"), (2, "test (macos)", "4m 48s")] {
-            // The last one is what is still running, or what failed.
-            let own: Health = if i == 2 { health } else { .Good }
-            v.row_ix(i, ui.Box { h: .Fixed(24.0), gap: 9.0, align: .Center, pad: ui.Insets.xy(38.0, 0.0) }) { mut v =>
-                dot(mut v, "dot", own.color(p))
-                v.row("name", ui.Box { w: .Fixed(110.0) }) { mut v => say(mut v, "text", name, 13.0, ui.FACE_REGULAR, p.text) }
-                say(mut v, "time", match own { .Busy => "running", .Bad => "failed", _ => time }, 12.0, ui.FACE_REGULAR, p.muted)
-            }
-        }
-    }
-}
-
-/// A line of a patch: `a` and `d` lines have their colour behind them as well.
-priv fn patch_line(mut v: ui.View<Msg>, p: Palette, at: u64, coded: str) {
-    let bg: ui.Color = match coded.byte(0) { 'a' => tint(p.ok, 0.13), 'd' => tint(p.error, 0.13), _ => ui.Color.clear() }
-    let st = v.style(ui.Style { bg: .Some(bg) })
-    v.col_ix(at, ui.Box { style: st }) { mut v => code_line(mut v, p, 0, [Span { color: coded.byte(0), text: coded[1..coded.len()].clone() }], 12.5) }
 }
 
 /// The name at the end of a path.

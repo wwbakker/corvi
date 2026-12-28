@@ -5,7 +5,7 @@ namespace corvi_desktop
 /// The window on a change with one terminal that runs.
 fn Desk.with_shell() -> Desk {
     let d = Desk.opened([])
-    d.m.is_real = true
+    d.m.sample = .None
     for t in mut d.m.terminals { t.window = "w${t.serial}"; t.pane = "p${t.serial}" }
     d.m.update(.Go(.Change { at: 2, view: .Plan }))
     d.m.update(.Arrange(.TerminalOnly))

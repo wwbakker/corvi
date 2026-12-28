@@ -61,7 +61,6 @@ const ISSUE_WORDS: str = "issue description"
 
 /// The trackers the form asks about, with their names: those that come first, or those that look in the repositories.
 fn Model.trackers(m: Model, phase: str) -> Vec<(str, str)> {
-    if !m.is_real { return if phase == "issue" { [(corvi_core.JIRA, "Jira")] } else { [(corvi_core.GITHUB_ISSUES, "GitHub issue")] } }
     let out: Vec<(str, str)> = []
     for one in m.shelf.wizard.steps { if one.phase == phase { out.push((one.extension.clone(), one.title.clone())) } }
     out
@@ -145,7 +144,6 @@ priv fn Model.ask_issue(mut m: Model, tracker: str, is_idea: bool) {
         // One that is linked in a repository the change no longer has can still be seen, and replaced.
         if t.current is .Some(it) && !it.repo.is_empty() && !repos.contains(it.repo) { repos.push(it.repo.clone()) }
     }
-    if !m.is_real && repos.is_empty() { repos.push("/repositories/example-web") }
     t.repo = if repos.is_empty() { "" } else { repos[0].clone() }
     if t.current is .Some(it) && repos.contains(it.repo) { t.repo = it.repo.clone() }
     t.repos = move repos
@@ -159,10 +157,6 @@ priv fn Model.ask_issue(mut m: Model, tracker: str, is_idea: bool) {
 /// Read the board, or the open issues of the repository on show.
 priv fn Model.look_up_issues(mut m: Model, is_again: bool) {
     let is_jira = m.tracking.tracker == corvi_core.JIRA
-    if !m.is_real {
-        if is_jira { m.tracking.board = sample_board() } else { m.tracking.listing = .Some(sample_listing()) }
-        return
-    }
     m.tracking.problem = ""
     if !is_jira && m.tracking.repo.is_empty() { return }
     m.tracking.is_reading = true
@@ -180,10 +174,6 @@ priv fn Model.make_issue(mut m: Model) {
     let title = m.text(.IssueTitle).trim()
     if title.is_empty() || m.tracking.is_busy { return }
     let description = m.words(ISSUE_WORDS)
-    if !m.is_real {
-        m.tracking.is_new = false
-        return
-    }
     m.tracking.is_busy = true
     m.tracking.problem = ""
     let body = if m.tracking.tracker == corvi_core.JIRA { std.json.encode(corvi_core.NewTicket { summary: title, description, workspace: m.tracking.workspace.clone() }) }
@@ -215,10 +205,6 @@ priv fn Model.use_issue(mut m: Model) {
         return
     }
     let Some(it) = m.tracking.chosen.clone() else { return }
-    if !m.is_real {
-        m.dialog = .None
-        return
-    }
     m.tracking.is_busy = true
     m.tracking.problem = ""
     let body = if tracker == corvi_core.JIRA { std.json.encode(corvi_core.TicketLink { key: it.key.clone() }) } else { std.json.encode(corvi_core.HubLink { repo: it.repo.clone(), number: it.number }) }

@@ -69,7 +69,6 @@ fn Model.follow_machine(mut m: Model) {
 
 /// Whether the column lists this page of an integration.
 fn Model.has_page(m: Model, id: str) -> bool {
-    if !m.is_real { return true }
     let .Some(pages) = m.machine.pages else { return false }
     for one in pages { if one.id == id { return !(one.empty ?? false) } }
     false

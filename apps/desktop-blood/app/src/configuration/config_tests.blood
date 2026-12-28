@@ -8,8 +8,7 @@ priv fn text_of(text: str, revision: str) -> str { std.json.encode(corvi_core.Fi
 
 /// The page with one workspace that has a prompt, a copy of a built-in step and a skill.
 priv fn on_config() -> Model {
-    let m = Model.opened()
-    m.is_real = true
+    let m = Model.empty()
     m.workspaces = ["Work/own"]
     m.workspace_ids = ["w"]
     m.config = Config {}

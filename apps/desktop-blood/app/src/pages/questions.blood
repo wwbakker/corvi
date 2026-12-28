@@ -27,13 +27,11 @@ fn Model.asked_deed(mut m: Model, deed: AskedDeed) {
         .Card(id) => m.asked.card = .Some(if m.asked.card == .Some(id.clone()) { "" } else { id.clone() })
         .Plan(on) => m.asked.is_plan = on
     }
-    // A made-up plan is there at once; one of the server is read.
-    if !m.is_real && m.asked.is_plan && m.card_change() is .Some(at) { m.lay_out(plan_name(m.changes[at].id), "markdown", m.changes[at].plan.clone()) }
 }
 
 /// The changes on the page: those that wait for you first, then those with questions, then the rest.
 fn Model.asking_changes(m: Model) -> Vec<corvi_core.AskingChange> {
-    let all = if m.is_real { m.shelf.questions.changes.clone() } else { m.sample_asking() }
+    let all = m.shelf.questions.changes.clone()
     let out: Vec<corvi_core.AskingChange> = []
     for rank in 0..3 {
         for one in all {
@@ -118,15 +116,6 @@ fn Model.card_box(m: Model) -> ui.Id {
 fn Model.send_answers(mut m: Model) {
     let .Some(change) = m.card_change() else { return }
     if m.is_incomplete(change) || m.asked.is_sending { return }
-    if !m.is_real {
-        for q in mut m.questions {
-            if q.change != change { continue }
-            q.answered = q.given()
-            q.sent = true
-        }
-        m.notice = "The answers are sent. The agent goes on with them."
-        return
-    }
     let answers: Vec<corvi_core.AnswerInput> = []
     for q in m.questions {
         if q.change != change || !q.is_to_send() { continue }
@@ -202,7 +191,7 @@ fn questions_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
     titled(mut v, p, "Questions", { mut _v => {} }) { mut v =>
         prose(mut v, "help", "What the agents of your changes asked. Each is already working on its recommendation: confirm it, or answer otherwise and the agent redoes what your answer changes.", 13.0, p.muted)
         let changes = m.asking_changes()
-        if changes.is_empty() { say(mut v, "none", if m.is_real && !m.asked.is_read { "Reading…" } else { "No active changes in this workspace." }, 13.0, ui.FACE_REGULAR, p.muted) }
+        if changes.is_empty() { say(mut v, "none", if !m.asked.is_read { "Reading…" } else { "No active changes in this workspace." }, 13.0, ui.FACE_REGULAR, p.muted) }
         for one in changes { asking_card(m, p, one, mut v) }
     }
 }

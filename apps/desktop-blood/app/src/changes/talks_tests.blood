@@ -2,8 +2,7 @@
 namespace corvi_desktop
 
 priv fn with_state(state: str) -> Model {
-    let m = Model.opened()
-    m.is_real = true
+    let m = Model.empty()
     let s = corvi_core.Server {}
     let out: Vec<corvi_core.Command> = []
     s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"$state\",\"createdAt\":\"x\",\"subagentHarnessProfile\":\"builtin:pi\"}]", mut out)

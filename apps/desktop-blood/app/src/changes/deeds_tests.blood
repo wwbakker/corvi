@@ -11,8 +11,7 @@ priv fn one_change(state: str) -> corvi_core.Server {
 }
 
 priv fn on_change() -> Model {
-    let m = Model.opened()
-    m.is_real = true
+    let m = Model.empty()
     m.adopt(one_change("Implementation"))
     m.update(.Go(.Change { at: 0, view: .Dashboard }))
     m
@@ -177,7 +176,7 @@ test "a note is kept once you rest, and is not written over meanwhile" {
     let m = on_change()
     m.now_ns = 1_000_000_000
     for topic in [corvi_core.Topic.Soon, .Slow] { m.beats.insert(topic, m.now_ns) }
-    m.update(.Note { change: 0, text: "Ask" })
+    m.note(0, "Ask")
     m.granted(.Notes { change: "a" }, 200, "{\"text\":\"\"}")
     m.adopt(one_change("Implementation"))
     assert m.changes[0].notes == "Ask"

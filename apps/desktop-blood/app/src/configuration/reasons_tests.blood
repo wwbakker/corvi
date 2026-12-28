@@ -7,8 +7,7 @@ const SIMPLE: str = "---\nsummary: Less.\n---\n"
 const FILES_TEXT: str = "---\nsummary: Plain files.\nfrom:\n  - id: simple\n    because: Easy to read.\n---\nNo database.\n"
 
 priv fn on_decision() -> (Model, str) {
-    let m = Model.opened()
-    m.is_real = true
+    let m = Model.empty()
     m.workspaces = ["Work"]
     m.workspace_ids = ["w"]
     m.config = Config {}

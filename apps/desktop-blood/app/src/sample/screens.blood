@@ -1,0 +1,41 @@
+/// What stands in the made-up terminals: no program runs in them.
+namespace corvi_desktop
+
+/// A span is a letter for its colour and its text: see `Palette.span`. `|` starts the next one.
+const AGENT_SCREEN: [str; 22] = [
+    "o✻ |tWelcome back. |mThe plan is in PLAN.md, the workflow is at Implement.",
+    "",
+    "f> |tCarry out the plan, and run the checks.",
+    "",
+    "g● |tI'll write the list of surfaces first, then the capture.",
+    "",
+    "g● |BRead|m(scripts/screens.ts)",
+    "f  └ |m212 lines",
+    "",
+    "g● |BUpdate|m(scripts/screens/catalog.ts)",
+    "f  └ |mAdded 38 lines, removed 4",
+    "f    41 |d- const pages = [\"/\", \"/settings\"];",
+    "f    41 |a+ export const catalog: readonly Surface[] = [",
+    "f    42 |a+   { name: \"overview\", path: \"/\" },",
+    "f    43 |a+   { name: \"settings\", path: \"/settings\" },",
+    "",
+    "g● |BBash|m(bun test scripts/screens)",
+    "f  └ |g 24 pass  |m0 fail",
+    "",
+    "o✶ |tComparing the pictures… |m(1m 12s · esc to interrupt)",
+    "",
+    "f>",
+]
+
+const SHELL_SCREEN: [str; 10] = [
+    "g~/changes/PROJ-131/example-web |mon |pPROJ-131-screenshot-every-page",
+    "f$ |tbun test",
+    "",
+    "g✓ |tcatalog names every page |m[2.1ms]",
+    "g✓ |tthe clock stands still during a capture |m[14.0ms]",
+    "g✓ |ttwo revisions are compared by surface |m[31.7ms]",
+    "",
+    "g 214 pass",
+    "f 0 fail",
+    "f$",
+]

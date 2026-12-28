@@ -7,8 +7,7 @@ fn projects_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
         let (open, archived) = (0u64, 0u64)
         for one in m.projects { if shown.contains(one.workspace) { if one.is_archived { archived += 1 } else { open += 1 } } }
         if open == 0 {
-            let is_read = !m.is_real
-            for one in shown { if m.office.read.contains(one) { is_read = true } }
+            let is_read = shown.any({ one => m.office.read.contains(one) })
             prose(mut v, "none", if is_read { "No projects yet. A project is a place in this workspace that stays when its changes are done: its own files with their history, terminals, and an agent that picks up the feedback on its repositories." } else { "Reading…" }, 13.0, p.muted)
         }
         for i in 0..m.projects.len() { if shown.contains(m.projects[i].workspace) && !m.projects[i].is_archived { project_row(m, p, i, shown.len() > 1, mut v) } }
@@ -46,13 +45,6 @@ priv fn project_row(m: Model, p: Palette, at: u64, says_workspace: bool, mut v: 
         for path in one.repositories { names.push(last_part(path)) }
         clipped(mut v, "about", "${open_told(m.open_in(at))} · ${if names.is_empty() { "no repositories" } else { std.text.join(names, ", ") }}", 12.0, ui.FACE_REGULAR, p.muted)
     }
-}
-
-/// The record of a made-up project.
-fn project_file(one: Project) -> str {
-    let repositories = ""
-    for path in one.repositories { repositories.push("  - $path\n") }
-    "---\ntitle: ${one.title}\nrepositories:\n$repositories---\n\n# ${one.title}\n\n${one.about}\n\n- Every page is captured in every theme before a release.\n- What was tried and dropped is in notes/."
 }
 
 const PROJECT_VIEWS: [(ProjectView, Icon, str); 4] = [(ProjectView.Overview, Icon.Dashboard, "Overview"), (.Files, .Review, "Files"), (.Schedules, .Clock, "Schedules"), (.Orchestrator, .Agent, "Orchestrator")]

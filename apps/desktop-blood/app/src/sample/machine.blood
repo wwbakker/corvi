@@ -1,0 +1,116 @@
+/// What else a made-up Corvi has: its updates and power, what lies around, deployments, issues, and the orchestrator.
+namespace corvi_desktop
+
+fn sample_leftovers() -> Vec<corvi_core.Leftover> {
+    [corvi_core.Leftover {
+        name: "example-api-2f4c", path: "~/changes/example-api-2f4c", kilobytes: 8.0
+        entries: [corvi_core.LeftEntry { name: "notes.md", directory: false, git: "" }, corvi_core.LeftEntry { name: "example-api", directory: true, git: "worktree" }]
+    }]
+}
+
+fn sample_power() -> corvi_core.PowerState {
+    corvi_core.PowerState { phase: "disarmed", deadline: "", error: "", agents: [
+        corvi_core.PowerAgent { label: "Screenshot every page", working: true }, corvi_core.PowerAgent { label: "Reviewer", working: false }
+    ] }
+}
+
+/// The newest commit an update brings.
+const SAMPLE_UPDATE: str = "51c0e2bd"
+
+fn sample_update() -> corvi_core.UpdateStatus {
+    corvi_core.UpdateStatus {
+        eligible: true, reason: "", behind: 2, compare_url: "https://example.com/compare", refusal: "", progress: .None, restart_pending: false, installing: "", installs_extensions: .None
+        commits: [corvi_core.IncomingCommit { sha: SAMPLE_UPDATE, subject: "Follow a workflow", url: "" }, corvi_core.IncomingCommit { sha: "a9ad6aa1", subject: "Name every page", url: "" }]
+        worktrees: [corvi_core.AppWorktree { path: "~/repositories/corvi", branch: "main", head: "", main: true, current: true }], extensions: ["opencode"]
+    }
+}
+
+fn sample_schedules() -> Vec<corvi_core.Schedule> {
+    [
+        corvi_core.Schedule {
+            id: "update-dependencies", file: "update-dependencies.schedule.md", title: "Update dependencies", cron: "0 9 * * 1", enabled: true, revision: "", next: "2026-11-23T09:00:00Z"
+            text: "Update every dependency to its latest version. Read the release notes of the major versions first."
+            runs: [corvi_core.ScheduleRun { at: "2026-11-16T09:00:00Z", outcome: "started", changes: ["PROJ-131"] }]
+        }
+        corvi_core.Schedule { id: "tidy-notes", file: "tidy-notes.schedule.md", title: "Tidy the notes", cron: "30 17 * * 1-5", enabled: false, revision: "", text: "Tidy notes/.", agent: "standing", runs: [] }
+    ]
+}
+
+fn sample_status_of(project: str) -> corvi_core.OrchestratorStatus {
+    let out = corvi_core.OrchestratorStatus { max_active: 3, active: 0, open: 0, queue: [], changes: [], others: [] }
+    if project != "the-interface" { return out }
+    out.active = 1
+    out.open = 1
+    out.queue = [corvi_core.Queued { id: "e1" }, corvi_core.Queued { id: "e2" }]
+    out.changes = [corvi_core.Orchestrated { id: "PROJ-131", title: "Screenshot every page" }]
+    out
+}
+
+fn sample_overview(workspace: str) -> corvi_core.Overview {
+    let out = corvi_core.Overview { workspace: workspace.clone(), max_active: 3 }
+    if workspace != "default" { return out }
+    out.active = 1
+    out.open = 1
+    out.projects = [corvi_core.OrchestratorProject { project: "the-interface", title: "The interface", running: true, agent_status: "working", queued: 2, open: 1 }]
+    out
+}
+
+fn sample_orchestrator() -> corvi_core.OrchestratorSettings {
+    corvi_core.OrchestratorSettings { effective: corvi_core.OrchestratorValues { max_active: .Some(3), cooldown: .Some(60), profile: "builtin:claude" } }
+}
+
+// --- Azure DevOps
+
+fn sample_services() -> corvi_core.AzureServices {
+    let services: Vec<corvi_core.AzureService> = []
+    for name in ["example-api", "example-web", "example-worker"] {
+        services.push(corvi_core.AzureService { name: name.clone(), pipeline: corvi_core.Pipeline { id: 2, name: name.clone() }, build: .Some(corvi_core.Pipeline { id: 1, name: "build" }) })
+    }
+    corvi_core.AzureServices { services: move services, environments: ["accept", "production"], target: .Some(corvi_core.AzureTarget { organization: "example", project: "example" }), error: "" }
+}
+
+priv fn deployed(environment: str, version: str, state: str, detail: str) -> corvi_core.Deployed {
+    corvi_core.Deployed { environment: environment.clone(), version: version.clone(), at: "", state: state.clone(), detail: detail.clone(), url: "", expected_ms: .None }
+}
+
+fn sample_deployments(service: str) -> corvi_core.Deployments {
+    corvi_core.Deployments { environments: match service {
+        "example-api" => [deployed("accept", "20261120.7", "pending", "deploying"), deployed("production", "20261119.3", "ok", "a day ago")]
+        "example-web" => [deployed("accept", "20261120.7", "ok", "3 hours ago"), deployed("production", "20261120.7", "ok", "2 hours ago")]
+        _ => [deployed("accept", "20261120.7", "ok", "an hour ago"), deployed("production", "20261118.1", "ok", "2 days ago")]
+    } }
+}
+
+fn sample_newest() -> corvi_core.MainBuilds { corvi_core.MainBuilds { newest: .Some(corvi_core.MainBuild { run: 7, version: "20261120.7", branch: "main", finished_at: "" }), known: [] } }
+
+fn sample_builds() -> Vec<corvi_core.Buildable> {
+    let out: Vec<corvi_core.Buildable> = []
+    for (run, version, on) in [(7u64, "20261120.7", "accept"), (5, "20261119.3", "production"), (3, "20261118.1", "")] {
+        out.push(corvi_core.Buildable {
+            run, number: version.clone(), version: version.clone(), branch: "main", finished_at: "2026-11-${version[6..8]}T09:00:00Z", deployed_to: if on.is_empty() { [] } else { [on.clone()] }
+            running: .None, started_at: "", expected_ms: .None
+        })
+    }
+    out
+}
+
+// --- Issues
+
+fn sample_board() -> corvi_core.Board {
+    let rows = [
+        ("SHOP-118", "Search is slow with many products", "Robin", "In progress", "Sprint 14"), ("SHOP-121", "Say why a payment was refused", "Kim", "To do", "Sprint 14")
+        ("SHOP-124", "The basket forgets a coupon", "", "To do", "Sprint 14"), ("SHOP-130", "Move the invoices to the new store", "Robin", "To do", "Sprint 15")
+        ("SHOP-97", "Dark colours for the admin pages", "", "Backlog", "")
+    ]
+    let out = corvi_core.Board { sprints: ["Sprint 14", "Sprint 15"], base_url: "https://example.atlassian.net" }
+    for (key, summary, assignee, status, sprint) in rows { out.issues.push(corvi_core.Ticket { key: key.clone(), summary: summary.clone(), assignee: assignee.clone(), status: status.clone(), sprint: sprint.clone() }) }
+    out
+}
+
+fn sample_listing() -> corvi_core.HubListing {
+    let out = corvi_core.HubListing { repository: "example/example-web" }
+    for (number, title, label) in [(41u64, "The list jumps while it loads", "bug"), (38, "Remember the last filter", "enhancement"), (12, "Say what a build waits for", "")] {
+        out.issues.push(corvi_core.HubIssue { number, title: title.clone(), url: "https://github.com/example/example-web/issues/$number", assignees: [], labels: if label.is_empty() { [] } else { [label.clone()] } })
+    }
+    out
+}

@@ -376,6 +376,10 @@ starts the server. A package uses only the ones that its row names:
 what they heard (`PadAsk`, `BenchSays`, `Said`); `app` does it, and says to the connections what a terminal wants (`Ask`). All but `core` share the namespace `corvi_desktop`, so a name needs no prefix, and what is not
 `pub` stays inside its package. The folders of `app/src` are for people: Blood ignores them.
 
+Without a server the window is over a made-up one (`app/src/sample`), for the pictures and the tests. It gets the window's
+requests and answers them in the server's JSON, so there is one way through the window and no page knows which it has. A page
+that reads something new gets its answer there; a test fails while a screen's question has none.
+
 Blood cannot import `packages/contracts`, so `test/contracts.test.ts` compares each structure with its schema, and
 `test/fields.test.ts` the fields of typed files. The news of the server that makes something old is an enum (`Topic` in
 `core/news.blood`), compared with the server's names in the same way.

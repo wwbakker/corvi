@@ -2,8 +2,7 @@
 namespace corvi_desktop
 
 priv fn real() -> Model {
-    let m = Model.opened()
-    m.is_real = true
+    let m = Model.empty()
     m.adopt(lists())
     m
 }
@@ -134,6 +133,6 @@ test "a change without a workflow offers the templates" {
 test "a step's name comes from where the server says the change is" {
     let m = real()
     m.reads(.Pointers, "{\"a\":{\"step\":\"plan\",\"label\":\"Plan\",\"status\":\"waiting\"}}")
-    assert m.step_name(0) == "Plan" && m.changes[0].is_halted
-    assert m.step_name(1) == ""
+    assert m.changes[0].step_name == "Plan" && m.changes[0].is_halted
+    assert m.changes[1].step_name == ""
 }

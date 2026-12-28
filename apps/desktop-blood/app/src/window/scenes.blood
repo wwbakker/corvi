@@ -13,6 +13,22 @@ priv fn drawn_menu(control: str, names: [str]) -> Msg {
     .Hang(Hung { key: "drawn", from: .Control(under(control)), items })
 }
 
+/// The files of a change, on what changed in the first of them, and what is done there.
+priv fn files_with(more: [Msg]) -> Vec<Msg> {
+    let out: Vec<Msg> = [change(.Files), .Files(.Focus(.Diff { repo: "/repositories/example-web", file: "scripts/screens/catalog.ts", staged: false, untracked: false }))]
+    for one in more { out.push(one.clone()) }
+    out
+}
+
+/// The configuration with some of its folders open, on a prompt, and what is done there.
+priv fn configuration_with(more: [Msg]) -> Vec<Msg> {
+    let out: Vec<Msg> = [.Go(.Configuration)]
+    for dir in [BUILTIN, "Default workspace/prompts", "Default workspace/principles"] { out.push(.Files(.Unfold(dir.clone()))) }
+    out.push(.Files(.Focus(.File { path: "Default workspace/prompts/sharpen-plan.prompt.md" })))
+    for one in more { out.push(one.clone()) }
+    out
+}
+
 pub fn scenes() -> Vec<Scene> {
     [
         Scene { name: "changes", msgs: [.Go(.Changes)] }
@@ -36,31 +52,31 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "change-workflow-finish", msgs: [change(.Plan), .Bench(.Ask(.Finish { what: "Finish: approved → the end", outcome: "approved" }))] }
         Scene { name: "change-workflow-save", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Ask(.Save { step: "", steps: [] }))] }
         Scene { name: "change-dashboard", msgs: [change(.Dashboard)] }
-        Scene { name: "change-files", msgs: [change(.Files), .Arrange(.ViewOnly)] }
-        Scene { name: "change-files-folder", msgs: [change(.Files), .Files(.Side(true))] }
-        Scene { name: "change-files-chosen", msgs: [change(.Files), .Files(.Side(true)), .Files(.Key { key: .Down, mods: ui.Mods {} }), .Files(.Key { key: .Down, mods: ui.Mods { shift: true } }), .Files(.Key { key: .Down, mods: ui.Mods { shift: true } })] }
+        Scene { name: "change-files", msgs: files_with([.Arrange(.ViewOnly)]) }
+        Scene { name: "change-files-folder", msgs: files_with([.Files(.Side(true))]) }
+        Scene { name: "change-files-chosen", msgs: files_with([.Files(.Side(true)), .Files(.Key { key: .Down, mods: ui.Mods {} }), .Files(.Key { key: .Down, mods: ui.Mods { shift: true } }), .Files(.Key { key: .Down, mods: ui.Mods { shift: true } })]) }
         Scene { name: "change-find", msgs: [change(.Plan), .Arrange(.ViewOnly), .Hunt(.Open(plan_name("PROJ-131"))), .Type { field: .FindText, text: "the" }] }
         Scene { name: "change-terminal", msgs: [change(.Plan), .Arrange(.TerminalOnly)] }
         Scene { name: "change-step-menu", msgs: [change(.Plan), .Toggle(.Step)] }
         Scene { name: "change-actions-menu", msgs: [change(.Plan), .Toggle(.Actions)] }
         Scene { name: "idea-without-terminal", msgs: [.Go(.Change { at: 1, view: .Dashboard })] }
-        Scene { name: "configuration", msgs: [.Go(.Configuration)] }
-        Scene { name: "configuration-form", msgs: [.Go(.Configuration), .Config(.Mode(0))] }
-        Scene { name: "configuration-decision", msgs: [.Go(.Configuration), .Files(.Focus(.File { path: "Default workspace/principles/plain-files.decision.md" })), .Config(.Mode(0))] }
-        Scene { name: "configuration-workflow", msgs: [.Go(.Configuration), .Files(.Focus(.File { path: "Default workspace/release.workflow.yaml" })), .Config(.Mode(0)), .Bench(.Choose(.Steps(["feature"])))] }
-        Scene { name: "configuration-new", msgs: [.Go(.Configuration), .Files(.AskNew { dir: "Default workspace", is_folder: false })] }
+        Scene { name: "configuration", msgs: configuration_with([]) }
+        Scene { name: "configuration-form", msgs: configuration_with([.Config(.Mode(0))]) }
+        Scene { name: "configuration-decision", msgs: configuration_with([.Files(.Focus(.File { path: "Default workspace/principles/plain-files.decision.md" })), .Config(.Mode(0))]) }
+        Scene { name: "configuration-workflow", msgs: configuration_with([.Files(.Focus(.File { path: "Default workspace/release.workflow.yaml" })), .Config(.Mode(0)), .Bench(.Choose(.Steps(["feature"])))]) }
+        Scene { name: "configuration-new", msgs: configuration_with([.Files(.AskNew { dir: "Default workspace", is_folder: false })]) }
         Scene { name: "azure-devops", msgs: [.Go(.AzureDevops)] }
         Scene { name: "leftovers", msgs: [.Go(.Leftovers), .Machine(.Unfold("example-api-2f4c"))] }
         Scene { name: "projects", msgs: [.Go(.Projects)] }
-        Scene { name: "project", msgs: [.Go(.Project { at: 0, view: .Overview })] }
-        Scene { name: "project-files", msgs: [.Go(.Project { at: 0, view: .Files })] }
-        Scene { name: "project-schedules", msgs: [.Go(.Project { at: 0, view: .Schedules })] }
-        Scene { name: "schedule", msgs: [.Go(.Project { at: 0, view: .Schedules }), .Project(.AskSchedule("update-dependencies"))] }
-        Scene { name: "project-orchestrator", msgs: [.Go(.Project { at: 0, view: .Orchestrator })] }
+        Scene { name: "project", msgs: [.Go(.Project { at: 1, view: .Overview })] }
+        Scene { name: "project-files", msgs: [.Go(.Project { at: 1, view: .Files })] }
+        Scene { name: "project-schedules", msgs: [.Go(.Project { at: 1, view: .Schedules })] }
+        Scene { name: "schedule", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies"))] }
+        Scene { name: "project-orchestrator", msgs: [.Go(.Project { at: 1, view: .Orchestrator })] }
         Scene { name: "feedback", msgs: [.Go(.Feedback { orchestrator: false })] }
         Scene { name: "feedback-entry", msgs: [.Go(.Feedback { orchestrator: false }), .OpenEntry("halted-row")] }
         Scene { name: "feedback-merge", msgs: [.Go(.Feedback { orchestrator: false }), .OpenEntry("diff-plus"), .Triage(.AskMerge), .Triage(.PickMerge("halted-row"))] }
-        Scene { name: "feedback-orchestrator", msgs: [.Go(.Feedback { orchestrator: true })] }
+        Scene { name: "feedback-orchestrator", msgs: [.Pick { choice: .Workspace, option: 1 }, .Go(.Feedback { orchestrator: true })] }
         Scene { name: "questions", msgs: [.Go(.Questions)] }
         Scene { name: "events", msgs: [.Go(.Events)] }
         Scene { name: "settings", msgs: [.Go(.Settings { page: APPEARANCE })] }
@@ -88,6 +104,6 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "restart-host", msgs: [.Show(.RestartHost)] }
         Scene { name: "power", msgs: [.Show(.Power)] }
         Scene { name: "update", msgs: [.Machine(.ShowUpdate)] }
-        Scene { name: "notice", msgs: [change(.Files), .Tell("Commit: this example has no repository.")] }
+        Scene { name: "notice", msgs: files_with([.Tell("Commit: this example has no repository.")]) }
     ]
 }

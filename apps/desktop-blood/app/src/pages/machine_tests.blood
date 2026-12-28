@@ -2,8 +2,7 @@
 namespace corvi_desktop
 
 test "a terminal host of another Corvi is told, and only replaced when you say so" {
-    let m = Model.opened()
-    m.is_real = true
+    let m = Model.empty()
     m.machine_heard(.Host, 200, "{\"running\":true,\"identity\":null,\"stale\":[]}")
     assert m.machine.host is .None
     let old = "{\"running\":true,\"identity\":null,\"stale\":[{\"kind\":\"build\",\"theirs\":\"a1\",\"ours\":\"b2\"},{\"kind\":\"protocol\",\"theirs\":3,\"ours\":4}],\"sessions\":{\"live\":3,\"working\":1}}"

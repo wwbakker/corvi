@@ -39,7 +39,6 @@ priv fn card_key(change: str, card: str, repo: str) -> str { "$change $card $rep
 /// What is on screen and is old after a while, without news of it.
 priv fn Model.rhythms(m: Model) -> Vec<(corvi_core.Topic, u64)> {
     let second: u64 = 1_000_000_000
-    if !m.is_real { return [] }
     let out = m.page_rhythms()
     // The web interface asks as often.
     out.push((.Summaries, if m.screen is .Changes { 15 * second } else { 30 * second }))
@@ -97,7 +96,6 @@ fn Model.poll(mut m: Model) {
 fn Model.note(mut m: Model, at: u64, move text: str) {
     if at >= m.changes.len() { return }
     m.changes[at].notes = text.clone()
-    if !m.is_real { return }
     let id = m.changes[at].id.clone()
     if m.note_of != id { m.keep_note() }
     m.note_of = move id
@@ -156,7 +154,7 @@ fn state_color(state: str, p: Palette) -> ui.Color {
     match state { "ok" => p.ok, "pending" => p.warn, "warn" => p.warn, "error" => p.error, _ => p.faint }
 }
 
-fn real_dashboard(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+fn dashboard_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let id = m.changes[at].id.clone()
     v.scroll("dashboard", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("cards", ui.Box { gap: 12.0 }) { mut v =>

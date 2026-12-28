@@ -1,0 +1,29 @@
+/// The made-up Corvi: that it has an answer for everything the pictures show, and what it refuses.
+namespace corvi_desktop
+
+test "all that a screen reads is in the made-up work" {
+    for scene in scenes() {
+        let m = Model.opened()
+        for msg in scene.msgs { m.update(msg.clone()) }
+        let .Some(s) = m.sample else { assert false; return }
+        std.test.assert_eq("${scene.name}: ${std.text.join(s.missed, ", ")}", s.missed.len(), 0)
+        assert m.wishes.is_empty()
+    }
+}
+
+test "what the made-up work cannot do is said" {
+    let m = Model.opened()
+    m.update(.Go(.Change { at: 2, view: .Dashboard }))
+    m.update(.Pick { choice: .Phase, option: 1 })
+    assert m.notice.is_empty()
+    let s = Sample.made_up()
+    let (status, body) = s.answer(corvi_core.Request { method: "POST", path: "/changes/PROJ-131/completion", body: "{}" })
+    assert status == 409 && corvi_core.refusal_of(status, body).contains("made-up work")
+}
+
+test "a path is read back as it was written" {
+    let m = Model.opened()
+    let .Some(s) = std.mem.take(mut m.sample) else { assert false; return }
+    let (status, body) = s.answer(corvi_core.Request.read("/files/read?${folder_of("PROJ-131", "/repositories/example-web").query()}&file=scripts%2Fscreens%2Fcapture.ts"))
+    assert status == 200 && body.contains("export const capture")
+}

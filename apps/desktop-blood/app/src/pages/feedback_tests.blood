@@ -2,8 +2,7 @@
 namespace corvi_desktop
 
 priv fn at_feedback(entries: str) -> Model {
-    let m = Model.opened()
-    m.is_real = true
+    let m = Model.empty()
     m.adopt(lists())
     m.triage = Triage {}
     m.shelf.entries = []

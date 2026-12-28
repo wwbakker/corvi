@@ -168,7 +168,8 @@ bun apps/desktop-blood/src/build.ts --shots <dir>           # a picture of every
 bun apps/desktop-blood/src/drive.ts --server <url> < steps  # the real window on a sandbox, used with a pointer and keys
 ```
 
-Its tests press the same controls without a window. Try the real one when a change is about what has the keyboard, or about
+Its tests press the same controls without a window, over the made-up server in `app/src/sample`: `Model.opened()` has it, and
+`Model.empty()` has none, for a test that gives the answers itself. Try the real one when a change is about what has the keyboard, or about
 what is under the pointer: `drive.ts` says in its header which steps it knows. CI runs them on Linux (the job `window`) and on
 macOS (`test-macos`). `bun run test:unit` skips them on a computer without the desktop libraries.
 

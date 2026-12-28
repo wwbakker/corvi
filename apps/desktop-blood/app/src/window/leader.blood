@@ -93,8 +93,6 @@ priv fn Model.menu_place(m: Model, choice: Choice) -> str {
 
 const FIELDS_OF_IDEA: str = "body/page/behind/sheet/form/fields/inside"
 
-const HARNESSES: [str; 4] = ["Default (settings default)", "Claude Code", "pi", "OpenCode"]
-
 /// What the menus of the column, a change's header and the new idea offer.
 fn Model.options_of(m: Model, choice: Choice) -> Vec<str> {
     let names: Vec<str> = []
@@ -104,13 +102,11 @@ fn Model.options_of(m: Model, choice: Choice) -> Vec<str> {
             for name in m.workspaces { names.push(name.clone()) }
         }
         .Step => {
-            if !m.is_real { for one in STEPS { names.push(one.name.clone()) } }
-            else if m.open_change() is .Some(at) { if m.flow_of(at) is .Some(flow) { for (name, _) in flow.moves() { names.push(name.clone()) } } }
+            if m.open_change() is .Some(at) { if m.flow_of(at) is .Some(flow) { for (name, _) in flow.moves() { names.push(name.clone()) } } }
         }
         .Phase => for one in PHASES { names.push(one.name()) }
         .Actions => {
-            if !m.is_real { for one in ACTIONS { names.push(one.clone()) } }
-            else if m.open_change() is .Some(at) { for one in m.offers(at) { names.push(one.label.clone()) } }
+            if m.open_change() is .Some(at) { for one in m.offers(at) { names.push(one.label.clone()) } }
         }
         .IdeaWorkspace => for name in m.workspaces { names.push(name.clone()) }
         .IdeaProject => {
@@ -118,17 +114,12 @@ fn Model.options_of(m: Model, choice: Choice) -> Vec<str> {
             for at in m.projects_in(m.idea_workspace()) { names.push(m.projects[at].title.clone()) }
         }
         .IdeaHarness | .IdeaSubagents => {
-            if m.is_real {
-                names.push("Default (settings default)")
-                for one in m.shelf.profiles { names.push(one.label.clone()) }
-            } else { for one in HARNESSES { names.push(one.clone()) } }
+            names.push("Default (settings default)")
+            for one in m.shelf.profiles { names.push(one.label.clone()) }
         }
         .IdeaWorkflow => {
             names.push("None")
-            if m.is_real { for one in m.shelf.wizard.workflows { names.push(one.label.clone()) } } else {
-                names.push("Feature")
-                names.push("Daily")
-            }
+            for one in m.shelf.wizard.workflows { names.push(one.label.clone()) }
         }
         _ => {}
     }
@@ -149,7 +140,7 @@ fn Model.caps(m: Model) -> Vec<KeyCap> {
         .NewIdea => m.idea_caps(mut caps)
         .Change { at, view } => if at < m.changes.len() {
             m.work_caps(m.change_strip(at, view), mut caps)
-            if m.is_real && m.flow_of(at) is .None {} else { caps.push(m.menu_cap("F", .Step, .End)) }
+            if !(m.flow_of(at) is .None) { caps.push(m.menu_cap("F", .Step, .End)) }
             if !m.changes[at].phase.is_over() { caps.push(m.menu_cap("G", .Phase, .End)) }
             caps.push(m.menu_cap("H", .Actions, .End))
             m.size_cap("J", mut caps)

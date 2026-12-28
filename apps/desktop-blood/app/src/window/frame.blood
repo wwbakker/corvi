@@ -219,7 +219,7 @@ priv fn change_row(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
                     }
                 } else if !(m.changes[at].agent is .None) { glyph(mut v, "agent", .Agent, 11.0, m.changes[at].agent.color(p)) }
                 glyph(mut v, "builds", .Ci, 9.0, m.changes[at].pipelines.color(p))
-                let step = m.step_name(at)
+                let step = m.changes[at].step_name.clone()
                 if step.is_empty() { return }
                 pill(mut v, "step", step, if m.changes[at].is_halted { p.warn } else if step == "done" { p.nav_faint } else { p.ok })
             }

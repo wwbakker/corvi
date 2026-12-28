@@ -45,9 +45,9 @@ test "the keyboard goes through a menu, and back to where it was" {
     d.send(.Key { key: .Home })
     d.send(.Key { key: .Down })
     assert d.m.hung is .Some(it) && it.at == .Some(1)
-    d.send(.Commit { text: "h" })
+    d.send(.Commit { text: "go to h" })
     d.send(.Key { key: .Enter })
-    assert d.m.hung is .None && d.m.changes[2].step == 4
+    assert d.m.hung is .None && d.m.changes[2].step_name == "Human review"
     assert d.w.focused() == d.m.leader.was
 }
 

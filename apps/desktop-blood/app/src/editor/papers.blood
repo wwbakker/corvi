@@ -318,7 +318,7 @@ priv fn Model.pad_on_screen(m: Model) -> Option<(str, ui.Id)> {
         .NewIdea => .Some(("idea", paper_area(["body", "page", "behind", "sheet", "form", "plan"])))
         .Change { at, view } => {
             if at >= m.changes.len() { return .None }
-            if view is .Dashboard && m.is_real { return .Some((notes_name(m.changes[at].id), paper_area(["body", "page", "work", "behind", "sheet", "panes", "view", "dashboard", "cards", "notes", "text"]))) }
+            if view is .Dashboard { return .Some((notes_name(m.changes[at].id), paper_area(["body", "page", "work", "behind", "sheet", "panes", "view", "dashboard", "cards", "notes", "text"]))) }
             if view is .Plan && !m.has(.PlanAsPage) { return .Some((plan_name(m.changes[at].id), paper_area(["body", "page", "work", "behind", "sheet", "panes", "view", "text"]))) }
             if view is .Files && m.browse() is .Some(b) {
                 return .Some((m.cabinet.browses[b].shown(), m.shown_pad(b, ["body", "page", "work", "behind", "sheet", "panes", "view", "files", "shown"])))

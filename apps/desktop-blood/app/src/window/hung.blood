@@ -85,7 +85,7 @@ fn Model.let_down(mut m: Model) { m.hung = .None }
 /// The menu of a choice whose options the model knows by itself, from the button that is drawn for it.
 fn Model.hung_choice(m: Model, choice: Choice) -> Hung {
     let on: Option<u64> = match choice {
-        .Step => if m.is_real { .None } else if m.open_change() is .Some(at) { .Some(m.changes[at].step) } else { .None }
+        .Step => .None
         .Phase => if m.open_change() is .Some(at) { phase_place(m.changes[at].phase) } else { .None }
         .Actions => .None
         _ => .Some(m.picked(choice))

@@ -237,10 +237,7 @@ fn Model.project_deed(mut m: Model, deed: ProjectDeed) {
             m.dialog = .Some(.ArchiveProject)
         }
         .AskSchedule(id) => m.ask_schedule(id)
-        _ => if !m.is_real {
-            m.settle()
-            m.notice = "This window shows made-up work: there is nothing to do it to."
-        } else { m.do_paperwork(deed) }
+        _ => m.do_paperwork(deed)
     }
 }
 

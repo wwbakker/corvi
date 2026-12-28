@@ -5,7 +5,6 @@ namespace corvi_desktop
 priv const SIDE_W: f32 = 330.0
 /// From this width on, the drawing has room enough beside the fields.
 priv const BESIDE_W: f32 = 680.0
-priv const MENU_W: f32 = 210.0
 
 fn bench_view(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let .Some(flow) = m.bench.flow.clone() else { return }
@@ -260,7 +259,7 @@ priv fn way_fields(m: Model, p: Palette, flow: corvi_core.Flow, at: u64, mut v: 
 
 /// What can be added: a click shows it, and a drag brings it to its place.
 priv fn toolbox(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    if m.bench.tools.is_empty() { return prose(mut v, "none", if m.is_real { "Nothing to add was found." } else { "There is nothing to add in the made-up window." }, 12.5, p.muted) }
+    if m.bench.tools.is_empty() { return prose(mut v, "none", "Nothing to add was found.", 12.5, p.muted) }
     prose(mut v, "help", if m.bench.is_template { "Drag one onto the drawing: this template then points to its file." } else { "Drag one onto the drawing to add a copy, then edit the copy." }, 12.0, p.muted)
     for blocks in [false, true] {
         let is_first = true

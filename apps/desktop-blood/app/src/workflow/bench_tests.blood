@@ -6,8 +6,7 @@ const DRAWN: str = "{\"workflow\":{\"label\":\"F\",\"start\":\"a\",\"steps\":[{\
 
 /// A change whose workflow was read from the server.
 priv fn on_flow() -> Model {
-    let m = Model.opened()
-    m.is_real = true
+    let m = Model.empty()
     m.adopt(lists())
     m.update(.Go(.Change { at: 0, view: .Workflow }))
     m.granted(.Flow { change: "a" }, 200, DRAWN)
@@ -176,7 +175,7 @@ test "a block is written out here, and steps become a template with a block in t
     m.update(.Bench(.WriteOut("feature")))
     assert m.bench.flow is .Some(flow) && flow.blocks.len() == 1 && flow.steps.len() == 5
     let n = on_template()
-    n.is_real = true
+    n.sample = .None
     n.update(.Bench(.Choose(.Steps(["notes"]))))
     n.update(.Bench(.Extract))
     assert n.dialog == .Some(.Bench)

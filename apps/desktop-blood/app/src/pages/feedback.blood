@@ -457,15 +457,6 @@ fn Model.save_entry(mut m: Model) {
     let entry = corvi_core.NewEntry {
         description: title.clone(), kind: ENTRY_KINDS[m.picked(.EntryKind)].clone(), details: m.words(NEW_DETAILS).trim(), tags: corvi_core.tags_in(m.text(.EntryTags)), change: about.clone(), repositories: m.repos[3].clone()
     }
-    if !m.is_real {
-        m.shelf.entries.insert(0, corvi_core.FeedbackEntry {
-            id: "new-${m.shelf.entries.len()}", description: title, kind: entry.kind.clone(), status: "open", source: "user", details: entry.details.clone(), tags: entry.tags.clone()
-            metadata: corvi_core.EntryOrigin { workspace: "", change: about.clone(), repositories: entry.repositories.clone() }, created_at: SAMPLE_NOW
-        }) ?? return
-        m.clear_entry()
-        m.go(.Feedback { orchestrator: false })
-        return
-    }
     m.triage.is_busy = true
     m.triage.problem = ""
     // Its change says which workspace it is of.

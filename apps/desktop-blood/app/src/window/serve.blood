@@ -121,21 +121,7 @@ pub fn run_served(title: str, move m: Model, host: str, memory: str) -> bool nee
     let outside = Outside {}
     defer outside.close()
     let keeper = Keeper.at(memory)
-    m.is_real = true
     m.recall(keeper.kept)
-    // Nothing that was made up is left on screen while the first answers are on their way.
-    m.changes = []
-    m.projects = []
-    m.terminals = []
-    m.questions = []
-    m.events = []
-    m.shelf.entries = []
-    m.shelf.web_tabs = Map.new()
-    m.office = Office {}
-    m.machine = Machine {}
-    m.azure = Azure {}
-    m.prefs = Preferences {}
-    m.config = Config {}
     m.shelf.zone = zone_here()
     m.shelf.now = std.sys.Clock.wall()
     let s = Session { live: Live { m: move m } }

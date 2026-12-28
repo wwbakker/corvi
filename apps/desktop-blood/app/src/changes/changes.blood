@@ -59,30 +59,13 @@ priv fn change_card(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
             say(mut v, "title", m.changes[at].title, 13.5, ui.FACE_REGULAR, p.text)
         }
         v.row("state", ui.Box { gap: 18.0, align: .Center }) { mut v =>
-            if m.is_real {
-                if m.shelf.facts.get_view(m.changes[at].id) is .Some(facts) { for one in facts { status(mut v, p, one.id, one.label, state_color(one.state, p)) } }
-            } else {
-                status(mut v, p, "agent", agent_words(m.changes[at].agent), m.changes[at].agent.color(p))
-                status(mut v, p, "pr", match m.changes[at].pull_request {
-                    .None => "no pull request", .Good => "1 pull request · checks green"
-                    .Busy => "1 pull request · checks running", .Bad => "1 pull request · checks failed"
-                }, m.changes[at].pull_request.color(p))
-                if m.changes[at].pipelines is .None {} else {
-                    status(mut v, p, "builds", match m.changes[at].pipelines {
-                        .Busy => "2 pipelines · 1 deploying", .Bad => "1 pipeline · failed", _ => "2 pipelines"
-                    }, m.changes[at].pipelines.color(p))
-                }
-            }
+            if m.shelf.facts.get_view(m.changes[at].id) is .Some(facts) { for one in facts { status(mut v, p, one.id, one.label, state_color(one.state, p)) } }
             push(mut v)
             badge(mut v, "phase", m.changes[at].phase.name(), m.changes[at].phase.color(p))
             let n = m.changes[at].repositories
             say(mut v, "created", "${n} ${if n == 1 { "repository" } else { "repositories" }} · created ${m.changes[at].created}", 11.5, ui.FACE_REGULAR, p.muted)
         }
     }
-}
-
-priv fn agent_words(a: Agent) -> str {
-    match a { .None => "no agent", .Idle => "agent idle", .Working => "agent working", .Waiting => "agent waits for you" }
 }
 
 fn Model.can_create(m: Model) -> bool { !m.idea_id().is_empty() && !m.is_making }

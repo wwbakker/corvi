@@ -21,7 +21,7 @@ priv fn window(id: str, more: str) -> str {
 }
 
 test "changes are shown with what their agents do, also those that ended" {
-    let m = Model.opened()
+    let m = Model.empty()
     m.adopt(told(["a", "b"], "{\"b\":[${window("w1", ",\"icon\":\"agent\",\"state\":\"ok\"")}]}"))
     assert m.changes.len() == 3 && m.changes[2].phase is .Completed && m.changes[0].title == "T a" && m.changes[0].created == "2026-12-28 00:03"
     assert m.changes[0].agent is .None && m.changes[1].agent is .Working
@@ -29,7 +29,7 @@ test "changes are shown with what their agents do, also those that ended" {
 }
 
 test "the open change and its terminal stay open when others come and go" {
-    let m = Model.opened()
+    let m = Model.empty()
     m.adopt(told(["a", "b"], "{\"b\":[${window("w1", "")},${window("w2", "")}]}"))
     m.update(.Go(.Change { at: 1, view: .Workflow }))
     m.update(.Terminal(1))
@@ -42,8 +42,7 @@ test "the open change and its terminal stay open when others come and go" {
 }
 
 priv fn at_work() -> Model {
-    let m = Model.opened()
-    m.is_real = true
+    let m = Model.empty()
     m.adopt(told(["a b"], "{\"a b\":[${window("w1", "")},${window("w2", ",\"busy\":true")}]}"))
     m.update(.Go(.Change { at: 0, view: .Plan }))
     m
@@ -110,7 +109,7 @@ test "a tab gets another name and another place" {
 test "an agent that works is shown before one that finished its turn, and after one that waits for your answer" {
     let done = window("w1", ",\"icon\":\"agent\",\"attentionReason\":\"done\"").replace("\"attention\":false", "\"attention\":true")
     let works = window("w2", ",\"icon\":\"agent\",\"state\":\"ok\"")
-    let m = Model.opened()
+    let m = Model.empty()
     m.adopt(told(["a"], "{\"a\":[$done,$works]}"))
     assert m.terminals[0].agent_state is .Idle && m.busiest(0) == .Some(1) && m.changes[0].agent is .Working
     m.adopt(told(["a"], "{\"a\":[${done.replace("done", "input")},$works]}"))

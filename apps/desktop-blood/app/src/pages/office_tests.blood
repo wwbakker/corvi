@@ -20,8 +20,7 @@ priv fn record_of(id: str, title: str, more: str) -> str {
 
 /// A server with the project Web, which has a terminal.
 priv fn with_web() -> Model {
-    let m = Model.opened()
-    m.is_real = true
+    let m = Model.empty()
     m.projects = []
     m.adopt(server(window_of("p1", true)))
     m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("web", "Web", "")}]}")

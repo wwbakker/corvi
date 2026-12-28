@@ -45,12 +45,6 @@ fn Model.begin_terminal(mut m: Model) {
     m.picks[Choice.TerminalPlace.slot()] = 0
     let places = m.new_places()
     for i in 0..places.len() { if places[i].0 == m.habits.terminal_place { m.picks[Choice.TerminalPlace.slot()] = i } }
-    if !m.is_real {
-        m.profiles = sample_profiles()
-        m.sessions = sample_sessions()
-        m.opening.is_read = true
-        return
-    }
     m.offer()
 }
 
@@ -192,7 +186,7 @@ fn Model.start_new(mut m: Model) {
         m.settle()
         m.terminal = at
         m.show_terminal()
-        if m.is_real { m.act(owner, corvi_core.WindowAction { action: "focus-pane", window: m.terminals[at].window.clone(), pane }) }
+        m.act(owner, corvi_core.WindowAction { action: "focus-pane", window: m.terminals[at].window.clone(), pane })
         return
     }
     let places = m.new_places()
@@ -206,7 +200,6 @@ fn Model.start_new(mut m: Model) {
         if kind is .Agent { m.habits.terminal_profile = if m.picked(.TerminalKind) == 0 { "" } else { profile.clone() } }
     }
     m.settle()
-    if !m.is_real { return m.start_painted(if kind is .Agent { "claude" } else { "shell" }, kind is .Agent) }
     m.show_terminal()
     if kind is .Shell { return m.act(owner, corvi_core.WindowAction { action: "new", directory }) }
     let start = corvi_core.AgentStart { profile, directory }

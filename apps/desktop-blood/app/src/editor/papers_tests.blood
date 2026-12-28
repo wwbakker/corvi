@@ -5,8 +5,7 @@ namespace corvi_desktop
 fn written(text: str) -> Msg { .Pad { name: "idea", input: .Text(text.clone()), room: Room {} } }
 
 test "a plan is kept when typing rests, on what it was made from" {
-    let m = Model.opened()
-    m.is_real = true
+    let m = Model.empty()
     m.now_ns = 1
     m.plan_read("a", corvi_core.PlanDoc { text: "# A", revision: "r1" })
     let name = plan_name("a")
@@ -29,8 +28,7 @@ test "a plan is kept when typing rests, on what it was made from" {
 }
 
 test "a plan that changed on disk is taken over, unless you typed: then you say which stays" {
-    let m = Model.opened()
-    m.is_real = true
+    let m = Model.empty()
     let name = plan_name("a")
     m.plan_read("a", corvi_core.PlanDoc { text: "one", revision: "r1" })
     m.plan_read("a", corvi_core.PlanDoc { text: "two", revision: "r2" })

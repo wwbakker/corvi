@@ -71,7 +71,7 @@ fn files_in(list: str) -> Vec<str> {
 }
 
 /// A path without the escapes of an address.
-priv fn unescaped(path: str) -> str {
+fn unescaped(path: str) -> str {
     let bytes = std.bytes.of_str(path)
     let out: Vec<u8> = []
     let i: u64 = 0

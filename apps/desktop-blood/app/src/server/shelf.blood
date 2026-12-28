@@ -103,13 +103,12 @@ priv fn Model.events_path(m: Model) -> str {
 /// The changes to pick from on the events page: those of the server that is asked.
 fn Model.event_changes(m: Model) -> Vec<u64> {
     let out: Vec<u64> = []
-    for at in 0..m.changes.len() { if !m.is_real || corvi_core.source_of(m.changes[at].id) == m.page_source() { out.push(at) } }
+    for at in 0..m.changes.len() { if corvi_core.source_of(m.changes[at].id) == m.page_source() { out.push(at) } }
     out
 }
 
 /// Ask for what the screen shows and is not known yet, or is old.
 fn Model.follow(mut m: Model) {
-    if !m.is_real { return }
     for source in m.answering() { m.want(corvi_core.asked_of(source, "/workflow-pointers"), .Changes, .Pointers) }
     m.want_shown(corvi_core.asked_of(m.page_source(), "/questions"), .Questions, .Questions)
     m.follow_office()
@@ -164,7 +163,6 @@ fn Model.flow_known(m: Model, change: str) -> Option<Option<corvi_core.Flow>> {
 fn Model.flow_of(m: Model, at: u64) -> Option<corvi_core.Flow> {
     if at >= m.changes.len() { return .None }
     for one in m.flow_drafts { if one.change == m.changes[at].id { return .Some(one.flow.clone()) } }
-    if !m.is_real { return .Some(sample_flow(m.changes[at].step, m.has(.WorkflowOn))) }
     m.flow_known(m.changes[at].id) ?? .None
 }
 

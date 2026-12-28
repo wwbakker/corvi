@@ -4,8 +4,7 @@ namespace corvi_desktop
 const VIEW: str = "{\"path\":\"/c.json\",\"file\":{\"later\":{\"x\":1},\"changesRoot\":\"~/all\",\"notifications\":{\"agent.done\":\"off\"},\"workspaces\":[{\"id\":\"a\",\"name\":\"A\"},{\"id\":\"b\",\"name\":\"\",\"settings\":{\"changesRoot\":\"~/b\"}}]},\"effective\":{\"changesRoot\":\"~/all\",\"archiveRoot\":\"~/old\",\"workspaces\":[{\"id\":\"a\",\"name\":\"A\"}],\"env\":{}},\"overridden\":{\"archiveRoot\":\"CORVI_ARCHIVE_ROOT\"},\"toolingDefault\":[],\"extensions\":[{\"name\":\"git\",\"title\":\"Git\",\"settings\":[]},{\"name\":\"jira\",\"title\":\"Jira\",\"settings\":[{\"key\":\"server\",\"label\":\"Server\"}]}]}"
 
 priv fn on_settings(page: u64) -> Model {
-    let m = Model.opened()
-    m.is_real = true
+    let m = Model.empty()
     m.prefs = Preferences {}
     m.update(.Go(.Settings { page }))
     m.setting_heard(.View, 200, VIEW)

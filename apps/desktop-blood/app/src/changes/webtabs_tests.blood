@@ -2,7 +2,7 @@ namespace corvi_desktop
 
 priv fn with_web_page() -> Model {
     let m = Model.opened()
-    m.is_real = true
+    m.sample = .None
     m.terminals = []
     let windows: [(str, u64); 2] = [("w1", 1), ("w2", 2)]
     for (id, serial) in windows { m.terminals.push(Terminal { owner: .Change(0), name: id.clone(), window: id.clone(), agent: false, serial }) }
@@ -73,10 +73,7 @@ test "a link is kept with the change from its menu, and not with one that is fin
 }
 
 test "a click on a web page's tab opens it" {
-    let d = Desk.opened([])
-    d.m.shelf.web_tabs.insert(d.m.changes[2].id.clone(), [corvi_core.BrowserTab { id: "b1", url: "http://localhost:3000/" }])
-    d.m.update(.Go(.Change { at: 2, view: .Plan }))
-    d.show()
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
     assert d.click("body/page/head/terminals/web-b1/tab")
-    assert d.m.opens == ["http://localhost:3000/"]
+    assert d.m.opens == ["http://localhost:5173/"]
 }

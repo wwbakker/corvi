@@ -90,8 +90,6 @@ pub enum Field {
     TerminalName
     FeedbackSearch
     SettingsFilter
-    ChangeFilter
-    ProjectFilter
     MergeSearch
     ChangeName
     RepositoryPath
@@ -122,18 +120,18 @@ pub enum Field {
     ReplaceText
 }
 
-const FIELDS: u64 = 37
+const FIELDS: u64 = 35
 
 fn Field.slot(f: Field) -> u64 {
     match f {
         .IdeaTitle => 0, .TerminalName => 1, .IdeaId => 2, .IdeaBranch => 3
         .ProjectTitle => 4, .EntryTitle => 5, .MonoFont => 6, .EntryTags => 7, .ShelfName => 8
-        .FeedbackSearch => 9, .SettingsFilter => 10, .DeviceName => 11, .ChangeFilter => 12, .ProjectFilter => 13
+        .FeedbackSearch => 9, .SettingsFilter => 10, .DeviceName => 11
         .MergeSearch => 14, .ChangeName => 15, .RepositoryPath => 16
         .FileName => 17, .FileFilter => 18, .FileQuery => 19
         .ScheduleTitle => 20, .ScheduleTime => 21, .ScheduleDay => 22, .ScheduleCron => 23, .ScheduleZone => 24
         .OrchestratorActive => 25, .OrchestratorOpen => 26, .OrchestratorCooldown => 27, .PipelineBranch => 28, .PairingCode => 29, .ReasonFilter => 30, .FlowId => 31
-        .IssueFilter => 32, .IssueTitle => 33, .WebAddress => 34, .FindText => 35, .ReplaceText => 36
+        .IssueFilter => 32, .IssueTitle => 33, .WebAddress => 34, .FindText => 12, .ReplaceText => 13
     }
 }
 
@@ -143,7 +141,6 @@ pub enum Flag {
     /// Read the plan as a page, rather than as its text.
     PlanAsPage
     PickupOnly
-    WorkflowOn
     /// A configuration file is shown as a form, and without what its fields are for beside it.
     AsForm
     HideDocs
@@ -151,7 +148,6 @@ pub enum Flag {
     FieldsBeside
     /// Leave the installed extensions as they are when the app is installed from a folder.
     LeaveExtensions
-    PullRequest
     /// A schedule waits while the workspace has as many changes working as it may.
     ScheduleWaits
     StartAgent
@@ -163,13 +159,13 @@ pub enum Flag {
     CompareBeside
 }
 
-const FLAGS: u64 = 13
+const FLAGS: u64 = 11
 
 fn Flag.slot(f: Flag) -> u64 {
     match f {
-        .PlanAsPage => 0, .HideList => 1, .PickupOnly => 2, .WorkflowOn => 3, .AsForm => 4
-        .HideDocs => 5, .CompareBeside => 12, .LeaveExtensions => 6, .PullRequest => 7, .StartAgent => 8
-        .ScheduleWaits => 9, .FieldsBeside => 10, .ConvertAgent => 11
+        .PlanAsPage => 0, .HideList => 1, .PickupOnly => 2, .CompareBeside => 3, .AsForm => 4
+        .HideDocs => 5, .LeaveExtensions => 6, .ConvertAgent => 7, .StartAgent => 8
+        .ScheduleWaits => 9, .FieldsBeside => 10
     }
 }
 
@@ -269,7 +265,6 @@ pub enum Msg {
     Choose { question: u64, option: u64 }
     /// The answer to a question in the user's own words.
     Answer { question: u64, text: str }
-    Note { change: u64, text: str }
     SendAnswers
     Habit(HabitDeed)
     Pointed(PointedDeed)
@@ -345,8 +340,10 @@ pub struct Model {
     config: Config = Config {}
     /// The text that asked for what is on the clipboard.
     pastes_into: str = ""
-    /// The changes and terminals are those of a Corvi server, rather than made up.
-    is_real: bool = false
+    /// The made-up Corvi this window is over, instead of a server.
+    sample: Option<Sample> = Option.None
+    /// A message is being carried out.
+    is_told: bool = false
     /// The server's terminal windows, by whose they are.
     windows: Map<str, Vec<corvi_core.Window>> = Map.new()
     office: Office = Office {}
@@ -421,23 +418,25 @@ pub struct Model {
     unsure: str = ""
 }
 
-/// The app as it opens, over the sample data.
+/// The window as it opens over a made-up Corvi, which has answered.
 pub fn Model.opened() -> Model {
-    let m = Model {
-        workspaces: ["Default workspace", "Open source"], changes: sample_changes(), projects: sample_projects(), terminals: sample_terminals()
-        office: sample_office(), machine: sample_machine(), azure: sample_azure(), prefs: sample_preferences(), questions: sample_questions(), events: sample_events(), entry_state: .Some(.Open)
-    }
-    for i in 0..m.terminals.len() { m.terminals[i].serial = i + 1 }
-    m.last_serial = m.terminals.len()
-    m.shelf.entries = sample_entries()
-    m.shelf.web_tabs.insert(m.changes[2].id.clone(), [corvi_core.BrowserTab { id: "b1", url: "http://localhost:5173/", page_title: "Corvi" }])
+    let m = Model.empty()
+    let sample = Sample.made_up()
     m.shelf.now = std.time.parse_rfc3339(SAMPLE_NOW) ?? m.shelf.now
+    // The notice of it is not over every picture.
+    m.machine.update_seen = SAMPLE_UPDATE
+    m.adopt(sample.server)
+    m.sample = .Some(move sample)
+    m.be_answered()
+    m
+}
+
+/// The window before any server has said something.
+pub fn Model.empty() -> Model {
+    let m = Model { entry_state: .Some(.Open) }
     for _ in 0..CHOICES { m.picks.push(0) }
     for _ in 0..FIELDS { m.texts.push("") }
     for _ in 0..FLAGS { m.flags.push(false) }
-    for flag in [Flag.WorkflowOn, .PullRequest] {
-        m.flags[flag.slot()] = true
-    }
     m
 }
 
@@ -460,11 +459,6 @@ pub fn Model.open_owner(m: Model) -> Option<Owner> {
     if m.open_project() is .Some(at) { .Some(.Project(at)) } else { .None }
 }
 
-fn Model.title_of(m: Model, owner: Owner) -> str { match owner { .Change(at) => m.changes[at].title.clone(), .Project(at) => m.projects[at].title.clone() } }
-
-/// What the step a change is at is called.
-fn Model.step_name(m: Model, at: u64) -> str { if m.is_real { m.changes[at].step_name.clone() } else { STEPS[m.changes[at].step].name } }
-
 /// The terminals of a change or a project, by their places in `terminals`.
 pub fn Model.terminals_of(m: Model, owner: Owner) -> Vec<u64> {
     let found: Vec<u64> = []
@@ -482,16 +476,6 @@ pub fn Model.open_questions(m: Model) -> u64 {
 pub fn Model.shows_workspace(m: Model, workspace: u64) -> bool {
     let picked = m.picked(.Workspace)
     picked == 0 || picked == workspace + 1
-}
-
-/// Whether an event passes the selects above the list.
-pub fn Model.shows_event(m: Model, e: Event) -> bool {
-    let source = m.picked(.EventSource)
-    // The server was asked for what passes.
-    if m.is_real { return true }
-    if source != 0 && e.source != EVENT_SOURCES[source] { return false }
-    let change = m.picked(.EventChange)
-    change == 0 || (change - 1 < m.changes.len() && e.change == m.changes[change - 1].id)
 }
 
 /// Whether this is a view of files, which takes the whole page.
@@ -517,17 +501,6 @@ priv fn Model.arrive(mut m: Model, to: Screen) {
     if to is .Settings { .. } && !was_settings { m.arrive_settings() }
     if to is .NewIdea { m.lay_out("idea", "markdown", "") }
     if to is .Questions { m.settle_card() }
-    // A made-up plan is there at once; one of the server is read.
-    if !m.is_real && m.open_change() is .Some(at) {
-        m.lay_out(plan_name(m.changes[at].id), "markdown", m.changes[at].plan.clone())
-        m.sample_files(at)
-    }
-    if !m.is_real && to is .Configuration { m.sample_configuration() }
-    if !m.is_real && to is .Change { view: .Workflow, .. } { m.shelf.tools = sample_tools() }
-    if !m.is_real && m.open_project() is .Some(at) {
-        m.lay_out(about_name(m.projects[at]), "markdown", project_file(m.projects[at]))
-        let _ = m.have_project_tree(at)
-    }
     // Another change or project brings its own first terminal to the front.
     if m.open_owner() is .Some(owner) && from != .Some(owner) {
         let own = m.terminals_of(owner)
@@ -559,21 +532,16 @@ priv fn Model.pick(mut m: Model, choice: Choice, option: u64) {
     let at = m.open_change()
     match choice {
         .Step => if at is .Some(i) {
-            if m.is_real {
-                if m.flow_of(i) is .Some(flow) {
-                    let moves = flow.moves()
-                    if option < moves.len() { if moves[option].1.op == "done" { m.ask_finish(moves[option].0, moves[option].1.outcome) } else { m.operate(moves[option].1) } }
-                }
-                return
+            if m.flow_of(i) is .Some(flow) {
+                let moves = flow.moves()
+                if option < moves.len() { if moves[option].1.op == "done" { m.ask_finish(moves[option].0, moves[option].1.outcome) } else { m.operate(moves[option].1) } }
             }
-            m.changes[i].step = option
-            m.changes[i].phase = STEPS[option].phase
         }
-        .Phase => if at is .Some(i) { if m.is_real { m.set_phase(i, PHASES[option]) } else { m.changes[i].phase = PHASES[option] } }
-        .Actions => if m.is_real { m.carry(option) } else { m.notice = "${ACTIONS[option]}: this example has nothing to do it to." }
+        .Phase => if at is .Some(i) { m.set_phase(i, PHASES[option]) }
+        .Actions => m.carry(option)
         .OrchestratorHarness => {
             m.picks[choice.slot()] = option
-            if m.is_real { m.pick_orchestrator_harness(option) }
+            m.pick_orchestrator_harness(option)
         }
         // Another server has other changes to filter the events by.
         .Workspace => {
@@ -603,6 +571,17 @@ priv fn Model.pick(mut m: Model, choice: Choice, option: u64) {
 
 /// Everything a click, a key or typing does.
 pub fn Model.update(mut m: Model, move msg: Msg) {
+    // What one message does may send another: the answers come after both, as they do from a server.
+    let is_first = !m.is_told
+    m.is_told = true
+    m.do_as_told(move msg)
+    if is_first {
+        m.is_told = false
+        m.be_answered()
+    }
+}
+
+priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
     if m.is_held(msg) { return }
     match move msg {
         .Go(to) => m.go(to)
@@ -624,7 +603,7 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
         .Toggle(choice) => {
             m.notice = ""
             m.hang(m.hung_choice(choice))
-            if m.is_real && m.menu_open() == .Some(.Actions) { m.look_up_runnables() }
+            if m.menu_open() == .Some(.Actions) { m.look_up_runnables() }
         }
         .Hang(menu) => {
             m.notice = ""
@@ -680,7 +659,7 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
         .Terminal(at) => {
             m.terminal = at
             m.show_terminal()
-            if m.is_real { m.select_window(at) }
+            m.select_window(at)
         }
         .AskName(at) => if at < m.terminals.len() {
             m.settle()
@@ -695,11 +674,11 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
         .Drawer(is_open) => m.drawer = is_open
         .Read(deed) => m.read_deed(deed)
         .TakeBack => m.take_back()
-        .CloseTerminal(at) => if m.is_real { m.close_window(at) } else { m.close_terminal(at) }
+        .CloseTerminal(at) => m.close_window(at)
         .StartTerminal => m.start_new()
         .Opening(deed) => m.opening_deed(deed)
         .EndTerminal => m.end_window(m.ending.clone())
-        .CreateIdea => if m.is_real { m.post_idea() } else { m.create_idea() }
+        .CreateIdea => m.post_idea()
         .DiscardIdea => {
             m.clear_idea()
             m.go(.Changes)
@@ -708,7 +687,7 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
             m.settle()
             m.idea_in(project)
         }
-        .CreateProject => if m.is_real { m.post_project() } else { m.create_project() }
+        .CreateProject => m.post_project()
         .Project(deed) => m.project_deed(deed)
         .Talks(deed) => m.talk_deed(deed)
         .Machine(deed) => m.machine_deed(deed)
@@ -722,7 +701,6 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
             m.questions[question].own = move text
             m.questions[question].chosen = m.questions[question].options.len()
         }
-        .Note { change, text } => m.note(change, move text)
         .OpenEntry(id) => m.look_at_entry(id)
         .MarkEntry(status) => m.mark_entry(status)
         .CommentEntry => m.comment_entry()
@@ -778,33 +756,6 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
     m.lay_form()
 }
 
-fn Model.close_terminal(mut m: Model, at: u64) {
-    if at >= m.terminals.len() { return }
-    let owner = m.terminals[at].owner
-    let _ = m.terminals.remove(at) ?? return
-    if m.terminal > at { m.terminal -= 1 }
-    m.sweep()
-    // One of another change ended by itself: what is on screen stays.
-    if m.open_owner() != .Some(owner) { return }
-    let left = m.terminals_of(owner)
-    if left.len() == 0 {
-        m.split = .Both
-    } else if m.terminal >= m.terminals.len() || m.terminals[m.terminal].owner != owner {
-        m.terminal = left[left.len() - 1]
-    }
-}
-
-/// A terminal of the example, with nothing in it.
-fn Model.start_painted(mut m: Model, name: str, agent: bool) {
-    let Some(owner) = m.open_owner() else { return }
-    let serial: u64 = 1
-    for t in m.terminals { if t.serial >= serial { serial = t.serial + 1 } }
-    for c in m.consoles { if c.serial >= serial { serial = c.serial + 1 } }
-    m.terminals.push(Terminal { owner, name: name.clone(), agent, fresh: true, serial })
-    m.terminal = m.terminals.len() - 1
-    m.show_terminal()
-}
-
 /// The plan's first `# ` heading.
 pub fn heading_of(plan: str) -> str {
     for line in plan.split("\n") { if line.starts_with("# ") { return line[2..line.len()].trim() } }
@@ -820,21 +771,6 @@ pub fn Model.idea_name(m: Model) -> str {
     if typed.is_empty() { heading_of(m.idea_plan()) } else { typed }
 }
 
-priv fn Model.create_idea(mut m: Model) {
-    let title = m.idea_name()
-    if title.is_empty() { return }
-    let typed = m.text(.IdeaId).trim()
-    let id = if typed.is_empty() { corvi_core.slug(title) } else { typed }
-    let branch = m.text(.IdeaBranch).trim()
-    m.changes.push(Change {
-        title, plan: m.idea_plan(), id: id.clone(), branch: if branch.is_empty() { id } else { branch }, phase: .Ideation, step: 0
-        created: "just now", workspace: m.picked(.IdeaWorkspace)
-        project: m.idea_project()
-    })
-    m.clear_idea()
-    m.go(.Change { at: m.changes.len() - 1, view: .Plan })
-}
-
 fn Model.clear_idea(mut m: Model) {
     m.repos[0] = []
     m.idea_issues = []
@@ -844,14 +780,6 @@ fn Model.clear_idea(mut m: Model) {
     for f in [Field.IdeaTitle, .IdeaId, .IdeaBranch, .RepositoryPath] { m.write(f, "") }
     for c in [Choice.IdeaWorkspace, .IdeaProject, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] { m.picks[c.slot()] = 0 }
     m.papers.retain({ one => one.pad.name != "idea" })
-}
-
-priv fn Model.create_project(mut m: Model) {
-    let title = m.text(.ProjectTitle).trim()
-    if title.is_empty() { return }
-    m.projects.push(Project { id: corvi_core.slug(title), title, about: "Say here what this project is for." })
-    m.write(.ProjectTitle, "")
-    m.go(.Project { at: m.projects.len() - 1, view: .Overview })
 }
 
 /// Go to the terminal an event is about, or to its change once that terminal is gone.

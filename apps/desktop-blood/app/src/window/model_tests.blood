@@ -69,7 +69,7 @@ test "the workspace picked decides which work is shown" {
 
 test "a step picked on a change brings its phase along" {
     let m = after([.Go(.Change { at: 2, view: .Plan }), .Pick { choice: .Step, option: 4 }])
-    assert m.changes[2].step == 4
+    assert m.changes[2].step_name == "Human review"
     assert m.changes[2].phase == .Verification
 }
 
@@ -85,11 +85,11 @@ test "a change brings its own terminal to the front" {
 test "a started terminal is in front, and closing it returns to the one before" {
     let m = after([.Go(.Change { at: 2, view: .Plan }), .Show(.NewTerminal), .StartTerminal])
     assert m.dialog is .None
-    assert m.terminals_of(.Change(2)).len() == 3
-    assert m.terminal == m.terminals.len() - 1
+    let own = m.terminals_of(.Change(2))
+    assert own.len() == 3 && m.terminal == own[2]
     m.update(.CloseTerminal(m.terminal))
-    assert m.terminal == 2
-    m.update(.CloseTerminal(1))
+    assert m.terminals[m.terminal].name == "tests"
+    m.update(.CloseTerminal(own[0]))
     assert m.terminals[m.terminal].name == "tests"
     m.update(.CloseTerminal(m.terminal))
     assert m.terminals_of(.Change(2)).is_empty()
@@ -113,7 +113,8 @@ test "an idea without a name is not created" {
 
 test "a new project opens, and new feedback leads the list" {
     let m = after([.Type { field: .ProjectTitle, text: "Search" }, .CreateProject])
-    assert m.screen == .Project { at: 2, view: .Overview }
+    assert m.screen == .Project { at: 1, view: .Overview } && m.projects[1].title == "Search"
+    m.update(.Go(.Feedback { orchestrator: false }))
     m.update(.Pick { choice: .EntryKind, option: 1 })
     m.update(.Type { field: .EntryTitle, text: "It blinks" })
     m.update(.AddFeedback)
@@ -129,23 +130,21 @@ test "answers count as open until they are sent" {
     // Those of the card that is open.
     m.update(.SendAnswers)
     assert m.open_questions() == 1
-    assert m.questions[0].chosen == 1
+    for q in m.questions { assert q.sent == (q.answered.chosen == 1) }
 }
 
 test "the feedback list follows its filters" {
-    let m = after([.Type { field: .FeedbackSearch, text: "BRANCH" }])
+    let m = after([.Go(.Feedback { orchestrator: false }), .Type { field: .FeedbackSearch, text: "BRANCH" }])
     let shown: u64 = 0
     for e in m.shelf.entries { if m.shows_entry(e) { shown += 1 } }
     assert shown == 1
 }
 
 test "the events follow their filters" {
-    let m = after([.Pick { choice: .EventChange, option: 5 }])
-    let shown: u64 = 0
-    for e in m.events { if m.shows_event(e) { shown += 1 } }
-    assert shown == 2
+    let m = after([.Go(.Events), .Pick { choice: .EventChange, option: 5 }])
+    assert m.events.len() == 2
     m.update(.Pick { choice: .EventSource, option: 2 })
-    assert !m.shows_event(m.events[3])
+    for e in m.events { assert e.change == m.changes[4].id }
 }
 
 test "a slug keeps letters and digits" {
@@ -154,7 +153,8 @@ test "a slug keeps letters and digits" {
 }
 
 test "each question and each change keeps its own words" {
-    let m = after([.Answer { question: 0, text: "The menus" }, .Answer { question: 1, text: "Ask the pipeline" }, .Note { change: 2, text: "Ask first" }])
+    let m = after([.Answer { question: 0, text: "The menus" }, .Answer { question: 1, text: "Ask the pipeline" }])
+    m.note(2, "Ask first")
     assert m.questions[0].own == "The menus"
     assert m.questions[1].own == "Ask the pipeline"
     assert m.changes[2].notes == "Ask first"
@@ -171,7 +171,7 @@ test "discarding an idea leaves nothing of it, and going elsewhere keeps it" {
 }
 
 test "a change that is started in a project belongs to it" {
-    let m = after([.NewIdeaIn(0), .Type { field: .IdeaTitle, text: "Search" }, .CreateIdea])
+    let m = after([.NewIdeaIn(1), .Type { field: .IdeaTitle, text: "Search" }, .CreateIdea])
     assert m.changes[m.changes.len() - 1].project == "the-interface"
 }
 

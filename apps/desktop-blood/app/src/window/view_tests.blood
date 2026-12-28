@@ -141,9 +141,9 @@ test "an option of a menu is picked with a click, over what lies under it" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
     assert d.click("body/page/head/header/menu-1")
     assert d.m.menu_open() == .Some(.Step)
-    assert d.take("Human review")
+    assert d.take("Go to Human review")
     assert d.m.hung is .None
-    assert d.m.changes[2].step == 4
+    assert d.m.changes[2].step_name == "Human review"
 }
 
 test "a menu does not move what is beside its button" {
@@ -175,7 +175,8 @@ test "a project is made by typing and clicking" {
     d.send(.Commit { text: "Search" })
     assert d.m.text(.ProjectTitle) == "Search"
     assert d.click("dialog/middle/panel/actions/do")
-    assert d.m.screen == .Project { at: 2, view: .Overview }
+    // Between the two that were there, by its name.
+    assert d.m.screen == .Project { at: 1, view: .Overview } && d.m.projects[1].title == "Search"
 }
 
 test "the keyboard goes back and forward" {
@@ -235,9 +236,13 @@ test "Files takes the whole page, and the terminal is back after it" {
 
 test "every option of the new idea's selects is in the window" {
     for choice in [Choice.IdeaWorkspace, .IdeaProject, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] {
-        let d = Desk.opened([.Go(.NewIdea), .Toggle(choice)])
+        let d = Desk.opened([.Go(.NewIdea)])
+        // As tall as the form, which would scroll in less.
+        d.send(.Resize { width: 1280.0, height: 1000.0 })
+        d.m.update(.Toggle(choice))
+        d.show()
         let .Some(at) = d.w.rect_of(place_of("hung/place/panel")) else { assert false; return }
-        assert at.y > 48.0 && at.y + at.h < 840.0
+        assert at.y > 48.0 && at.y + at.h < 1000.0
         // The last of them, in the panel's own edge of 4 and half a row up.
         d.click_at(at.x + 30.0, at.y + at.h - 18.0)
         assert d.m.hung is .None
@@ -247,7 +252,7 @@ test "every option of the new idea's selects is in the window" {
 
 test "a click on a tab brings its terminal to the front, and a drag does not" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
-    d.m.is_real = true
+    d.m.sample = .None
     let own = d.m.terminals_of(.Change(2))
     assert own.len() == 2
     let tab = place_of("body/page/head/terminals").index(own[1])
@@ -281,7 +286,7 @@ test "what is typed into a field stays in order" {
 }
 
 test "Ctrl+Enter confirms a dialog with a text of several lines, and Enter does not" {
-    let d = Desk.opened([.Go(.Project { at: 0, view: .Schedules }), .Project(.AskSchedule("update-dependencies"))])
+    let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies"))])
     assert d.click("dialog/middle/panel/asks/paper/pad")
     d.send(.Key { key: .Enter })
     assert d.m.dialog == .Some(.Schedule) && d.m.words("schedule").contains("\n")

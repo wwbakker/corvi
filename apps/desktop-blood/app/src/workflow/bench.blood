@@ -203,13 +203,11 @@ priv fn Model.edit_flow(mut m: Model, given: corvi_core.Flow, is_typing: bool) -
 /// When the next edit of a change's workflow is to be sent.
 fn Model.next_flow(m: Model) -> Option<u64> {
     let next: Option<u64> = .None
-    if !m.is_real { return next }
     for one in m.flow_drafts { if !one.is_sending && one.due is .Some(due) && !(next is .Some(other) && other <= due) { next = .Some(due) } }
     next
 }
 
 fn Model.send_flows(mut m: Model) {
-    if !m.is_real { return }
     for i in 0..m.flow_drafts.len() {
         if m.flow_drafts[i].is_sending || !(m.flow_drafts[i].due is .Some(due) && m.now_ns >= due) { continue }
         m.flow_drafts[i].due = .None
@@ -222,7 +220,6 @@ fn Model.send_flows(mut m: Model) {
 
 /// Do this after the edits that are on their way; false when there are none.
 fn Model.after_edits(mut m: Model, change: str, operation: corvi_core.FlowOperation) -> bool {
-    if !m.is_real { return false }
     for i in 0..m.flow_drafts.len() {
         if m.flow_drafts[i].change != change { continue }
         m.flow_drafts[i].after.push(operation.clone())
@@ -353,7 +350,7 @@ priv fn Model.bench_errand(mut m: Model, given: corvi_core.Flow, deed: BenchDeed
             let flow = given.clone()
             let .Some(at) = flow.place(id) else { return }
             // The server also lets go of a halt the workflow waits at.
-            if !m.bench.is_template && m.is_real { return m.operate(corvi_core.FlowOperation { op: "halt", step: id.clone(), on: .Some(!flow.steps[at].halt) }) }
+            if !m.bench.is_template { return m.operate(corvi_core.FlowOperation { op: "halt", step: id.clone(), on: .Some(!flow.steps[at].halt) }) }
             flow.steps[at].halt = !flow.steps[at].halt
             let _ = m.edit_flow(flow, false)
         }
@@ -418,7 +415,7 @@ fn Model.ask_bench(mut m: Model, ask: BenchAsk) {
 
 /// The files of the workspace that a change's save would replace.
 priv fn Model.follow_places(mut m: Model) {
-    if m.bench.is_template || !m.is_real { return }
+    if m.bench.is_template { return }
     let b = m.have_config_tree()
     for one in m.cabinet.browses[b].mounts.clone() {
         if one.root.tag == "workspace" && one.root.workspace == m.shelf.flow_workspace { m.follow_index(one.name, one.root) }

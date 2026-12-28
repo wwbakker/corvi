@@ -23,7 +23,7 @@ fn Model.console_of(m: Model, serial: u64) -> Option<u64> {
 }
 
 /// Whether the terminals run, rather than being painted.
-fn Model.runs(m: Model) -> bool { m.is_real }
+fn Model.runs(m: Model) -> bool { m.sample is .None }
 
 priv fn Model.pane_look(m: Model) -> PaneLook { PaneLook { palette: m.palette(), cell: m.cell, pt: m.terminal_pt.to_f32(), has_faces: m.faces.len() == 3 } }
 

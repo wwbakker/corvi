@@ -5,7 +5,7 @@ fn events_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
     titled(mut v, p, "Events", { mut _v => {} }) { mut v =>
         v.row("filters", ui.Box { gap: 10.0, align: .Center }) { mut v =>
             let sources: Vec<str> = ["All events"]
-            if m.is_real { for group in corvi_core.event_groups() { sources.push(group.name.clone()) } } else { for one in EVENT_SOURCES[1..EVENT_SOURCES.len()] { sources.push(one.clone()) } }
+            for group in corvi_core.event_groups() { sources.push(group.name.clone()) }
             select(m, mut v, p, .EventSource, .Hug, sources.view_of())
             let names: Vec<str> = ["All changes"]
             for at in m.event_changes() { names.push(corvi_core.plain(m.changes[at].id)) }
@@ -14,19 +14,15 @@ fn events_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
             button(mut v, p, "notify", "Choose which events notify you", .Quiet, .Go(.Settings { page: NOTIFICATIONS }))
         }
         v.col("list", ui.Box {}) { mut v =>
-            let shown: u64 = 0
             let day = ""
             for i in 0..m.events.len() {
-                if m.shows_event(m.events[i]) {
-                    if m.events[i].day != day {
-                        day = m.events[i].day.clone()
-                        v.row("day-$i", ui.Box { h: .Fixed(38.0), align: .Center }) { mut v => say(mut v, "name", day, 14.5, ui.FACE_SEMIBOLD, p.text) }
-                    } else if shown > 0 { rule(mut v, "line-${i}", p) }
-                    shown += 1
-                    event(m, p, i, mut v)
-                }
+                if m.events[i].day != day {
+                    day = m.events[i].day.clone()
+                    v.row("day-$i", ui.Box { h: .Fixed(38.0), align: .Center }) { mut v => say(mut v, "name", day, 14.5, ui.FACE_SEMIBOLD, p.text) }
+                } else if i > 0 { rule(mut v, "line-${i}", p) }
+                event(m, p, i, mut v)
             }
-            if shown == 0 { say(mut v, "none", "No such events.", 13.0, ui.FACE_REGULAR, p.muted) }
+            if m.events.is_empty() { say(mut v, "none", "No such events.", 13.0, ui.FACE_REGULAR, p.muted) }
         }
         if !m.shelf.older.is_empty() { button(mut v, p, "older", "Older events", .Plain, .MoreEvents) }
     }
