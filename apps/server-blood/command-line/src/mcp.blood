@@ -244,7 +244,7 @@ fn Desk.hear(mut desk: Desk, line: str) needs { Asking, std.sys.Stdio, std.sys.T
     } else { desk.say(refused(id, NO_METHOD, "Method not found: $method", .Null)) }
 }
 
-/// It goes on until it next looks, but says nothing any more.
+/// It hangs up on the server, and says nothing any more.
 fn Desk.cancel(desk: Desk, id: std.json.Value) {
     for it in desk.running { if it.id == id { it.stopped.with { stopped => stopped.store(true, .Release) } } }
 }

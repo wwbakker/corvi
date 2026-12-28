@@ -28,15 +28,27 @@ pub fn hook() needs { Telling } {
     let event = if given.len() > 2 { given[2].clone() } else { "" }
     let is_known = if agent == .Claude { CLAUDE_EVENTS.any { it => it == event } } else { ANTIGRAVITY_EVENTS.any { it => it == event } }
     if !is_known { return }
-    if (try handle(agent, event, read_input(), session, places, log)) is .Err(error) { log.line("${log.who}: ${corvi_base.io_failure(error)}") }
+    if (try handle(agent, event, read_input(log), session, places, log)) is .Err(error) { log.line("${log.who}: ${corvi_base.io_failure(error)}") }
 }
 
-fn read_input() -> std.json.Value needs { std.sys.Stdio } {
+/// What a tool was called with can be nested deeply, and is of no use here.
+const DEEPEST: u64 = 2_000
+
+fn read_input(log: Log) -> std.json.Value needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     if std.sys.Stdio.is_tty(0) { return .Null }
     let bytes = std.bytes.Bytes.new()
     loop {
         let count = std.sys.Stdio.read_in(mut bytes) ?? 0
-        if count == 0 { return std.json.Value.parse(std.text.from_utf8_lossy(bytes)) ?? .Null }
+        if count > 0 { continue }
+        let text = std.text.from_utf8_lossy(bytes)
+        if text.trim().is_empty() { return .Null }
+        match (try std.json.decode_value_bytes(std.bytes.of_str(text), DEEPEST)) {
+            .Ok(value) => return value
+            .Err(_) => {
+                log.line("${log.who}: what the agent said is no JSON")
+                return .Null
+            }
+        }
     }
 }
 

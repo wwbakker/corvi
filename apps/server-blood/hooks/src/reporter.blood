@@ -46,14 +46,14 @@ fn Told.tell(mut told: Told, state: State, agent: Agent, beat: u64, places: corv
     match (try corvi_command.tell(state.words(agent), places, TELL_MS)) {
         .Ok(_) => {
             if told.failures > 0 { log.line("${log.who}: status published again after ${told.failures} failed") }
-            told = Told { seq: state.seq, status: .Some(state.status), at: corvi_base.clock_ms() }
+            told = Told { seq: state.seq, status: .Some(state.status), at: corvi_base.steady_ms() }
         }
         .Err(failed) => {
             // A server that is away fails each beat, and one line about that is enough.
             if failed.why != told.why { log.line("${log.who}: status ${state.status.word()} failed: ${failed.why}") }
             told.why = failed.why.clone()
             let pause = next_pause(told.failures)
-            told.due = corvi_base.clock_ms() + if beat > 0 { std.num.min(pause, beat) } else { pause }
+            told.due = corvi_base.steady_ms() + if beat > 0 { std.num.min(pause, beat) } else { pause }
             told.failures += 1
         }
     }
@@ -68,18 +68,22 @@ struct Lookout {
     looked: u64 = 0
 }
 
+/// Begins to look at another state. It is done before the server is told, which can take long: the hook makes the list of
+/// children, and one that has to be made here can have the command in it that the user has just allowed.
+fn Lookout.begin(mut lookout: Lookout, state: State, owner: u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if lookout.seq == state.seq { return }
+    let children = if state.is_blocked && state.children.is_none() { children_of(owner) } else { state.children.clone() }
+    lookout = Lookout { seq: state.seq, children, looked: corvi_base.steady_ms() }
+    if state.watch is .Some(watch) {
+        lookout.offset = watch.offset
+        lookout.looked = 0
+    }
+}
+
 /// Whether the agent went on since it wrote this state.
 fn Lookout.sees_work(mut lookout: Lookout, state: State, owner: u64) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     if !state.is_blocked && state.watch.is_none() { return false }
-    let now = corvi_base.clock_ms()
-    if lookout.seq != state.seq {
-        // The hook made the list of children. One made here can have the command in it that the user has just allowed.
-        lookout = Lookout { seq: state.seq, children: if state.is_blocked && state.children.is_none() { children_of(owner) } else { state.children.clone() }, looked: now }
-        if state.watch is .Some(watch) {
-            lookout.offset = watch.offset
-            lookout.looked = 0
-        }
-    }
+    let now = corvi_base.steady_ms()
     if now < lookout.looked + LOOK_MS { return false }
     lookout.looked = now
     if state.is_blocked {
@@ -113,7 +117,7 @@ fn report(agent: Agent, session: str, owner: u64, places: corvi_base.Places) nee
     }
     // A reply that waits here is what somebody waits for there. The files are gone by now, so that a hook which writes a
     // turn meanwhile starts a reporter of its own.
-    let deadline = corvi_base.clock_ms() + time_setting(places, "CORVI_RELAY_GRACE_MS", 120_000)
+    let deadline = corvi_base.steady_ms() + time_setting(places, "CORVI_RELAY_GRACE_MS", 120_000)
     for i in 0..couriers.len() { couriers[i].finish(deadline, places, log) }
 }
 
@@ -125,7 +129,8 @@ fn follow(desk: Desk, agent: Agent, owner: u64, own: u64, mut couriers: Vec<Cour
     loop {
         if is_replaced(desk, owner, own, log) { return false }
         if desk.state() is .Some(state) {
-            if told.is_due(state, corvi_base.clock_ms(), beat) { told.tell(state, agent, beat, places, log) }
+            lookout.begin(state, owner)
+            if told.is_due(state, corvi_base.steady_ms(), beat) { told.tell(state, agent, beat, places, log) }
             if lookout.sees_work(state, owner) {
                 match (try desk.note_work(state.seq)) {
                     .Ok(_) => continue

@@ -49,6 +49,7 @@ layer Backlog(done: std.sync.Shared<std.sync.Mutex<Vec<str>>>): corvi_calls.Call
         for (start, body) in answers { if call.method == "GET" && path.starts_with(start) { return corvi_calls.Heard { status: 200, headers: [], body: body.clone() } } }
         corvi_calls.Heard { status: 204, headers: [], body: "" }
     }
+    fn send_until(_call: corvi_calls.Call, _stopped: std.sync.Shared<std.sync.Atomic<bool>>) -> corvi_calls.Heard fails { corvi_calls.Unanswered } { fail corvi_calls.Unanswered { why: "nobody asks so" } }
 }
 
 test "a ticket from the backlog goes to the sprint that began last" {

@@ -106,7 +106,7 @@ test "what a reporter left that was killed is cleared away, and what one uses is
             }
             .None => {}
         }
-        std.test.assert_eq("left", corvi_base.names_in(temp.path())?, [".reporters.lock", "held-1.json", "held-1.pid", "new-1.json", "own-1.json"])
+        std.test.assert_eq("left", corvi_base.names_in(temp.path())?, [".held-1.lock", ".old-1.lock", "held-1.json", "held-1.pid", "new-1.json", "own-1.json"])
         std.test.assert_eq("free", other.has_reporter()?, false)
     }
 }
@@ -121,4 +121,56 @@ test "turns that nobody could tell for a day are cleared away" {
         std.test.assert_eq("outboxes", corvi_base.names_in("${temp.path()}/outbox")?, ["b"])
         std.test.assert_eq("turns", corvi_base.names_in("${temp.path()}/outbox/b")?, ["new.json"])
     }
+}
+
+test "a session goes on when somebody who has its lock is stuck" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-stuck")?
+        defer temp.close_quiet()
+        let desk = Desk { folder: temp.path(), key: "own-1" }
+        let lock = std.sys.Fs.lock_path("${temp.path()}/own-1")?
+        defer std.sys.Fs.Lock.release(move lock)
+        desk.note(Meaning { state: .Some(State { status: .Waiting }) })?
+        std.test.assert_eq("written", (desk.state() ?? State { status: .Clear }).status, Status.Waiting)
+    }
+}
+
+test "the files of a reporter without a lock stay while it runs" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-earlier")?
+        defer temp.close_quiet()
+        for (key, pid) in [("there-1", "${std.sys.Process.pid()}"), ("gone-1", "999999999")] {
+            for (kind, text) in [("json", "{}"), ("pid", pid.clone())] {
+                let path = "${temp.path()}/$key.$kind"
+                std.sys.Fs.write(path, std.bytes.of_str(text))?
+                age(path)
+            }
+        }
+        Desk { folder: temp.path(), key: "own-1" }.sweep()?
+        let left = corvi_base.names_in(temp.path())?
+        std.test.assert_eq("left", [name.clone() for name in left if !name.starts_with(".")], ["there-1.json", "there-1.pid"])
+    }
+}
+
+test "a command that began while the server was told is work" {
+    provide { std.sys.Host } {
+        let own = std.sys.Process.pid().to_u64()
+        let lookout = Lookout {}
+        let asked = State { seq: 3, status: .Waiting, is_blocked: true }
+        lookout.begin(asked, own)
+        let command = std.sys.command("sleep")
+        command.args.push("30")
+        let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: false })?
+        lookout.looked = 0
+        let has_seen = lookout.sees_work(asked, own)
+        std.sys.IoChild.abort(move child)
+        std.test.assert_eq("seen", has_seen, true)
+    }
+}
+
+test "a turn is left to its hook for as long as a hook has" {
+    let turn = Queued { path: "", key: "", words: [], at: 0, not_before: 100_000 }
+    // The last is from before the clock was set back an hour.
+    turn.not_before = 100_000
+    std.test.assert_eq("left", [turn.is_with_its_hook(84_000), turn.is_with_its_hook(100_000), turn.is_with_its_hook(20_000)], [true, false, false])
 }

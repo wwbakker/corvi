@@ -8,7 +8,7 @@ import { testRun, testTempDir } from "@corvi/test-support/temp";
 import { type Api, apiOf } from "./api.ts";
 import { type EventStream, openEvents } from "./events.ts";
 import { environment, isolate } from "./isolation.ts";
-import { programsBeside, serverCommand, startFolder } from "./under-test.ts";
+import { programsBeside, isBuilt, serverCommand, startFolder } from "./under-test.ts";
 
 export type RunningServer = {
   readonly url: string;
@@ -26,7 +26,12 @@ export const startServer = async (
   await mkdir(join(root, "home"), { recursive: true });
   await isolate(root);
   let output = "";
-  const process_ = Bun.spawn([...serverCommand, `--corvi-test-run=${testRun()}`], {
+  // Its command line names the run, for `scripts/clean-test.ts` to find one that was left. A program that takes no such
+  // argument has it in its own name.
+  const mark = `--corvi-test-run=${testRun()}`;
+  const [program = "", ...words] = serverCommand;
+  const process_ = Bun.spawn(isBuilt ? [program, ...words] : [program, ...words, mark], {
+    ...(isBuilt ? { argv0: `${program} ${mark}` } : {}),
     cwd: startFolder(root),
     env: environment(root, { ...(await programsBeside(root)), ...extra }),
     stdout: "pipe",

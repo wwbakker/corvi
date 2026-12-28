@@ -25,8 +25,13 @@ fn Given.whole(given: Given, key: str) -> Option<i64> { if given.value(key) is .
 
 fn Given.words(given: Given, key: str) -> Vec<str> { if given.value(key) is .Some(value) { corvi_base.texts_in(value) } else { [] } }
 
+/// `3.0` is one too.
 fn whole_in(value: std.json.Value) -> Option<i64> {
-    if value is .Number { value: number } { (try std.num.parse_i64(number.text)).ok() } else { .None }
+    let .Number { value: number } = value else { return .None }
+    let whole: Option<i64> = try std.num.parse_i64(number.text)
+    if whole.is_some() { return whole }
+    let wide: f64 = std.num.parse_f64(number.text) ?? return .None
+    if wide.abs() > 9_007_199_254_740_991.0 || wide.floor() != wide { .None } else { .Some(wide.to_i64()) }
 }
 
 /// Checks what was given with what the operation takes. `is_whole` is false while something is still to be read, and
@@ -39,7 +44,9 @@ fn prepare(operation: Operation, raw: [(str, std.json.Value)], face: Face, is_wh
         match found {
             .Some(value) => {
                 if !fits(field, value) { fail needs_it(operation, field, face, .Some(value.clone())) }
-                all.push((field.key.clone(), value.clone()))
+                let it = value.clone()
+                if field.kind == .Whole && whole_in(value) is .Some(whole) { it = std.json.Value.parse("$whole") ?? it }
+                all.push((field.key.clone(), it))
             }
             .None => if field.is_needed { fail needs_it(operation, field, face, .None) }
         }

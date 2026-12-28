@@ -183,3 +183,32 @@ test("a long call says that it still runs, and stops when it is cancelled", asyn
     },
   );
 });
+
+test("the server hears that a call was cancelled", async () => {
+  let isWaiting = false;
+  let isGone = false;
+  await using server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    idleTimeout: 0,
+    fetch: (request) => {
+      if (new URL(request.url).pathname === "/api/identity") return Response.json({ changeIds: ["MCP-1"] });
+      isWaiting = true;
+      request.signal.addEventListener("abort", () => {
+        isGone = true;
+      });
+      return new Promise<Response>(() => {});
+    },
+  });
+  const mcp = mcpIn(corvi.root(), { env: { ...change, CORVI_URL: `http://127.0.0.1:${server.port}` } });
+  try {
+    await mcp.initialize();
+    const params = { name: "subagent", arguments: { operation: "await" } };
+    mcp.line(JSON.stringify({ jsonrpc: "2.0", id: 900, method: "tools/call", params }));
+    await waitFor("the server to be asked", () => Promise.resolve(isWaiting));
+    mcp.notify("notifications/cancelled", { requestId: 900 });
+    await waitFor("it to hang up", () => Promise.resolve(isGone));
+  } finally {
+    await mcp.end();
+  }
+});

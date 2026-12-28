@@ -42,18 +42,35 @@ pub struct Unanswered { why: str }
 
 pub shareable service Calls {
     fn send(call: Call) -> Heard fails { Unanswered }
+    /// The same, until `stopped` is true, as whoever asked gives up: then it hangs up at once, which tells the other server too.
+    fn send_until(call: Call, stopped: std.sync.Shared<std.sync.Atomic<bool>>) -> Heard fails { Unanswered }
+}
+
+/// The longest that a request does not see that it is given up.
+const SLICE_NS: u64 = 100_000_000
+
+/// Ends what waits for a connection once it is given up. HTTP waits again by itself when nothing came.
+layer Impatient(stopped: std.sync.Shared<std.sync.Atomic<bool>>): std.sys.Poll needs { std.sys.Poll } {
+    fn wait(mut p: std.sys.Poller, mut out: Vec<std.sys.PollEvent>, timeout_ns: Option<u64>) -> u64 fails { std.sys.IoError } {
+        if (stopped.with { it => it.load(.Acquire) }) { fail std.sys.IoError { kind: .BrokenPipe, path: "given up" } }
+        std.sys.Poll.wait(mut p, mut out, .Some(std.num.min(timeout_ns ?? SLICE_NS, SLICE_NS)))?
+    }
+    ..
 }
 
 /// Over TLS with `corvi_tls`, so only `main` can provide this.
 pub layer Outside: Calls needs { corvi_tls.Curl, http.HostLookup, std.sys.Clock, std.sys.Net, std.sys.Poll } {
-    fn send(call: Call) -> Heard fails { Unanswered } {
-        let request = request_of(call)?
-        let issue = corvi_tls.Issue.new()
-        let heard = provide { corvi_tls.Live(issue) } { try talk(call, request, issue) }
-        match heard {
-            .Ok(heard) => heard
-            .Err(error) => fail Unanswered { why: told(error) }
-        }
+    fn send(call: Call) -> Heard fails { Unanswered } { exchange(call)? }
+    fn send_until(call: Call, stopped: std.sync.Shared<std.sync.Atomic<bool>>) -> Heard fails { Unanswered } { provide { Impatient(stopped) } { exchange(call)? } }
+}
+
+fn exchange(call: Call) -> Heard needs { corvi_tls.Curl, http.HostLookup, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Unanswered } {
+    let request = request_of(call)?
+    let issue = corvi_tls.Issue.new()
+    let heard = provide { corvi_tls.Live(issue) } { try talk(call, request, issue) }
+    match heard {
+        .Ok(heard) => heard
+        .Err(error) => fail Unanswered { why: told(error) }
     }
 }
 

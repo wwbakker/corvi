@@ -188,7 +188,10 @@ pub fn main() -> u8 {
         // One program is all of Corvi outside its window: the server, what a person, a script or an agent asks of it, and
         // what runs inside an agent to tell how it is doing.
         match std.sys.Env.arg(0) ?? "" {
-            "serve" => {}
+            "serve" => if std.sys.Env.arg(1) is .Some(_) {
+                std.sys.Stdio.eprintln("usage: corvi serve — runs Corvi's server, which the app does by itself")
+                return 2
+            }
             "hook" => {
                 corvi_hooks.hook()
                 return 0

@@ -184,3 +184,9 @@ test("events are this change's, and everyone's when asked", async () => {
   expect(new Set(await events())).toEqual(new Set(["CLI-1"]));
   expect(await events("--everything", "--limit", "100")).toContain("CLI-2");
 });
+
+test("the server is not started by a mistake in what is typed", async () => {
+  const { code, err } = await run(["serve", "--please"]);
+  expect(code).toBe(EXIT.usage);
+  expect(err).not.toBe("");
+});

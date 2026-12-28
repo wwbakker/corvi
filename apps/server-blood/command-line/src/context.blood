@@ -83,7 +83,7 @@ fn Context.send(context: Context, method: str, path: str, body: Option<std.json.
         call.headers.push(("content-type", "application/json"))
     }
     if !key.is_empty() { call.headers.push(("idempotency-key", key.clone())) }
-    let heard = (try corvi_calls.Calls.send(call)).ok() ?? fail .Unreached { why: "the server could not be reached" }
+    let heard = (try corvi_calls.Calls.send_until(call, context.stopped)).ok() ?? fail .Unreached { why: "the server could not be reached" }
     if !(heard.header("content-type") ?? "").contains("json") {
         fail .Refused { why: "the server has no $path — it is probably running older code, restart it", status: heard.status, body: .Null }
     }

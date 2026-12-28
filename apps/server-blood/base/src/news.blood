@@ -49,6 +49,9 @@ pub fn Newsroom.release(move room: Newsroom) {
 /// The time in milliseconds since 1970.
 pub fn clock_ms() -> u64 needs { std.sys.Clock } { (std.time.wall_ns() / 1_000_000).to_u64() }
 
+/// Milliseconds since some moment, for how long things take: it goes on evenly when somebody sets the computer's time.
+pub fn steady_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
 /// An event as it goes over the stream.
 pub fn event_text(name: str, data: str) -> str { "event: $name\ndata: $data\n\n" }
 

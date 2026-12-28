@@ -41,6 +41,12 @@ test "what cannot be is refused with what can" {
     std.test.assert_eq("one subagent", refused.contains("turn"), true)
 }
 
+test "a whole number can be written in more than one way" {
+    let turn = (named("subagent.await") ?? fail unknown("subagent.await")).field("turn") ?? fail mistake("no turn")
+    std.test.assert_eq("numbers", [whole_in(read_as(turn, word)) for word in ["3", "03", "3.0", "3e2", "0"]], [Option.Some(3i64), .Some(3), .Some(3), .Some(300), .Some(0)])
+    std.test.assert_eq("no numbers", [whole_in(read_as(turn, word)) for word in ["3.5", "", "three", "0x3", "1e40"]], [Option<i64>.None, .None, .None, .None, .None])
+}
+
 test "a next step reads as a command, or as a call of the tool" {
     let given = [("ids", corvi_base.texts_value(["a-1"])), ("turn", number(3))]
     std.test.assert_eq("shell", Face.Shell.call("subagent.await", given), "corvi subagent await a-1 --turn 3")

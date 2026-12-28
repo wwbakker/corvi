@@ -154,7 +154,10 @@ fn read_as(field: Field, word: str) -> std.json.Value {
     match field.kind {
         .Flag => match word { "true" => corvi_base.flag_value(true), "false" => corvi_base.flag_value(false), _ => corvi_base.text_value(word) }
         .Whole => {
-            let number = std.json.Value.parse(word) ?? corvi_base.text_value(word)
+            // `03` is no JSON.
+            let digits = word.clone()
+            while digits.len() > 1 && digits.starts_with("0") && !digits.starts_with("0.") { digits = digits[1..digits.len()].clone() }
+            let number = std.json.Value.parse(digits) ?? corvi_base.text_value(word)
             if whole_in(number).is_some() { number } else { corvi_base.text_value(word) }
         }
         .Words => corvi_base.texts_value([word.clone()])
