@@ -24,6 +24,15 @@ reviewed: 2026-12-28
 | TLS to others is the libcurl of the system | It is looked at by many and updated with the system. Blood's own is young. TLS towards Corvi is Tailscale's. |
 | On Linux, helpers of the desktop do what Blood's toolkit does not: `notify-send`, `wl-paste`, `xdg-open` | Each is one program with one job, and only the Linux half needs them. |
 
+## Measured
+
+Both on a copy of the same files with 289 changes, on one Linux computer (2026-12-28), as the middle of four starts:
+
+| | TypeScript and Electron | Blood |
+| --- | --- | --- |
+| Until the list of changes is shown | 2.6 s | 0.7 s |
+| Memory of all processes | 590 MB | 170 MB |
+
 ## Outside Blood
 
 pi and opencode load TypeScript, so their plugins stay that. Android gives some things only to Java, and
