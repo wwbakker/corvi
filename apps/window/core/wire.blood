@@ -1,4 +1,4 @@
-/// The parts of Corvi's API the window reads. `packages/contracts` defines them; keys not named here are skipped.
+/// The parts of Corvi's API the window reads. `apps/api/shapes.json` has all of it; keys not named here are skipped.
 namespace corvi_core
 
 @derive(std.Json, Eq, Show)

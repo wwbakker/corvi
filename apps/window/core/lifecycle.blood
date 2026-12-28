@@ -1,5 +1,5 @@
 /// A change's life: how it is made, what its dashboard shows, what can be run in it, and how it ends.
-/// `packages/contracts` defines these; keys not named here are skipped.
+/// Keys not named here are skipped.
 namespace corvi_core
 
 /// Something a card's row offers; `arg` goes back to the integration.

@@ -1,5 +1,5 @@
 /// Files on the server: in a change's folder, a checkout, a project, a workspace's configuration or what Corvi ships;
-/// and what git says of a checkout. `packages/contracts` defines these; keys not named here are skipped.
+/// and what git says of a checkout. Keys not named here are skipped.
 namespace corvi_core
 
 /// Which folder a request is about. `tag` is "change", "checkout", "project", "workspace" or "builtin".

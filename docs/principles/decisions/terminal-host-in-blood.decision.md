@@ -9,8 +9,9 @@ from:
     because: "One language runtime fewer beside the server, no native module to pin, and a host that runs the same under every test and app."
 context: >
   Node cost 86 MB for a host that did nothing, and its ptys needed a native module that Bun could not drive.
-  Blood is young and changes often. Corvi's few users build it from source already.
-reviewed: 2026-12-27
+  Blood is young and changes often. Corvi's few users build it from source already. It was the first of
+  Corvi's programs in Blood; [the others](corvi-in-blood.decision.md) followed.
+reviewed: 2026-12-28
 ---
 
 | Decision | Reason and boundary |
@@ -19,7 +20,7 @@ reviewed: 2026-12-27
 | One thread owns all state and sleeps in the poller; a thread per session waits for its program's end, and one runs `ps` | The state needs no locks. Blood cannot watch `SIGCHLD`, so the wait is a small C function (`wait_exit.c`) that leaves the child to be reaped: a pid is never signalled after it is somebody else's. |
 | Nothing a program or a client says may be an index or a sum before it is checked | In Blood an index out of range or an overflow ends the process, and with it every shell. The seeded tests feed it malformed input; run them longer with `blood test -k strange --fuzz 60s`. |
 | Built from source by `bun run build:host`, into a directory named by the build id | Corvi has no releases to carry a binary. Clang is the user's to install. A second build does nothing. |
-| One package gets the compiler for the host and the [Android app](android-app-in-blood.decision.md): `packages/blood` | It has the one pinned version with its checksums, uses an installed Blood of that version or downloads it into Corvi's own cache. A new release may change the language, so moving is a change of its own, and both move together. It is the only package the host's build depends on. |
+| One package gets the compiler for all of Corvi: `packages/blood` | It has the one pinned version with its checksums, uses an installed Blood of that version or downloads it into Corvi's own cache. A new release may change the language, so moving is a change of its own, and everything moves together. It is the only package the host's build depends on. |
 
 ## What it brought
 

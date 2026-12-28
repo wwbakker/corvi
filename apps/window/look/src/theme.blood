@@ -1,4 +1,4 @@
-/// The colours of Corvi's themes, as `tokens.css` in `packages/ui-corvi` has them. Linux has no blur, so what is
+/// The colours of Corvi's themes. Linux has no blur, so what is
 /// frosted glass there is only see-through here.
 namespace corvi_desktop
 

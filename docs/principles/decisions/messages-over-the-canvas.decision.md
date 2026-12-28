@@ -11,6 +11,5 @@ context: >
 reviewed: 2026-12-19
 ---
 
-The messages are at the canvas's top edge (`.workflow-messages`,
-`packages/ui-corvi/src/app-root/styles/workflow.css`); what the canvas itself refuses is at its bottom
+The messages are at the canvas's top edge (`apps/window/workflow`); what the canvas itself refuses is at its bottom
 edge. A template's YAML has no canvas: there they go under the text.

@@ -16,7 +16,7 @@ const PATHS: [str; 3] = ["changesRoot", "archiveRoot", "repositoriesDirectory"]
 pub struct Scope {
     changes_root: str
     archive_root: str
-    /// Where the browser of repositories opens.
+    /// Where choosing a repository starts.
     repositories: str
     has_sound: bool = true
     /// How each kind of event tells the user, where it is said.

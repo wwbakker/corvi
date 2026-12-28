@@ -1,4 +1,4 @@
-/// What Azure DevOps has deployed where. `packages/contracts/src/integrations/azure-devops.ts` defines these.
+/// What Azure DevOps has deployed where.
 namespace corvi_core
 
 /// What an environment holds, or is getting.

@@ -1,16 +1,9 @@
 /**
- * Whose pane this is, as its environment says: a change's, or a project's. The server writes these
- * variables into every pane it starts (`paneRoleVariables`), and everything that runs inside one reads them
- * back with `paneRoleOf` rather than looking at `CORVI_CHANGE_ID` itself. Switch exhaustively on the
- * result, so a new role is a compile error wherever it is not handled.
+ * Whose pane this is, as its environment says: a change's, or a project's. Switch exhaustively on the result, so that a
+ * new role is a compile error wherever it is not handled.
  *
- * A project's pane names no change, and wins over one when both are set; an empty value counts as unset.
- * A project is named by its workspace and its id together: one without the other names none.
- *
- * Canonical in `packages/contracts/src/paneRole.ts`. pi loads its extension outside Corvi's module
- * graph, so `integrations/pi/src/pane-role.ts` is a byte-for-byte copy, pinned equal by
- * `integrations/pi/test/same-as-opencode.test.ts`: change both in the same commit. No imports, so the
- * copy stands alone.
+ * A project's pane names no change, and wins over one when both are set; an empty value counts as unset. A project is
+ * named by its workspace and its id together: one without the other names none.
  */
 
 /** The variable naming a change agent's change. */
@@ -19,14 +12,6 @@ const CHANGE_ID_VARIABLE = "CORVI_CHANGE_ID";
 /** The variables naming the project whose agent runs in the pane: its workspace, and its id there. */
 const PROJECT_WORKSPACE_VARIABLE = "CORVI_PROJECT_WORKSPACE";
 const PROJECT_ID_VARIABLE = "CORVI_PROJECT_ID";
-
-/** Every variable that gives a pane its role, for whatever must clear them (a hermetic test run).
- * Read a role with `paneRoleOf`, never one of these on its own. */
-export const PANE_ROLE_VARIABLES = [
-  CHANGE_ID_VARIABLE,
-  PROJECT_WORKSPACE_VARIABLE,
-  PROJECT_ID_VARIABLE,
-] as const;
 
 /** What a Corvi pane is for. */
 export type PaneRole =
@@ -43,16 +28,4 @@ export const paneRoleOf = (env: Readonly<Record<string, string | undefined>>): P
   const changeId = env[CHANGE_ID_VARIABLE];
   if (set(changeId)) return { role: "change", changeId };
   return undefined;
-};
-
-/** The variables that give a pane its role: the inverse of `paneRoleOf`. */
-export const paneRoleVariables = (role: PaneRole): Readonly<Record<string, string>> => {
-  switch (role.role) {
-    case "change":
-      return { [CHANGE_ID_VARIABLE]: role.changeId };
-    case "project":
-      return { [PROJECT_WORKSPACE_VARIABLE]: role.workspace, [PROJECT_ID_VARIABLE]: role.project };
-    default:
-      return role satisfies never;
-  }
 };

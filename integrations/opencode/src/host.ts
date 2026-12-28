@@ -1,7 +1,7 @@
 /**
  * The part of opencode's plugin API Corvi uses, as opencode 2.4.5 provides it: the context `setup`
  * is given, and the events it streams. Declared here because no stable `@opencode-ai/plugin`
- * release types this surface; `tests/integration/app/opencodeContract.test.ts` holds it against the installed
+ * release types this surface; `tests/server/test/opencode.test.ts` holds it against the installed
  * opencode.
  */
 

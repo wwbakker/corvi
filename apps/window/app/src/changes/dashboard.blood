@@ -40,7 +40,6 @@ priv fn card_key(change: str, card: str, repo: str) -> str { "$change $card $rep
 priv fn Model.rhythms(m: Model) -> Vec<(corvi_core.Topic, u64)> {
     let second: u64 = 1_000_000_000
     let out = m.page_rhythms()
-    // The web interface asks as often.
     out.push((.Summaries, if m.screen is .Changes { 15 * second } else { 30 * second }))
     out
 }

@@ -1,5 +1,5 @@
 /// What agents and people left in Corvi: questions, events, feedback, and a change's workflow.
-/// `packages/contracts` defines them; keys not named here are skipped.
+/// Keys not named here are skipped.
 namespace corvi_core
 
 @derive(std.Json, Eq, Show)

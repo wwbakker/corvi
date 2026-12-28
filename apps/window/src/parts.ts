@@ -21,7 +21,7 @@ export const WINDOW = join(OUT, "corvi-window");
 /** What each harness loads from Corvi. */
 const FOR_HARNESSES = ["antigravity", "claude", "opencode", "pi"];
 /** What is in them for whoever works on them. */
-const LEFT_OUT = new Set(["AGENTS.md", "harness", "node_modules", "test"]);
+const LEFT_OUT = new Set(["AGENTS.md", "node_modules", "test"]);
 
 /** Build every program, and answer the files that belong in the folder. */
 export const buildParts = async (): Promise<readonly string[]> => {

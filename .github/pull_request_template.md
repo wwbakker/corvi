@@ -4,9 +4,9 @@
 
 - [ ] `bun run typecheck`
 - [ ] `bun run lint`
-- [ ] `bun run boundaries`
-- [ ] `bun run test` (full suite)
+- [ ] `bun run format:check` and `bun run references`
+- [ ] `bun run test` (everything)
 - [ ] Behavior changes and data migrations identified; architectural changes approved
-- [ ] Documentation and local links checked
+- [ ] Documentation and pictures checked
 
 **Verification gaps** (failures, skipped checks, untested platforms)

@@ -36,7 +36,7 @@ export type InstallTarget = {
 /** The bundle a terminal run installs. */
 export const installedBundle = (): string => join(homedir(), "Applications", `${NAME}.app`);
 
-/** A bundle's name — its directory's, which is also that of the executable inside it: a copy that renamed itself (`scripts/sandbox.ts`) keeps its name across a reinstall. */
+/** A bundle's name — its directory's, which is also that of the executable inside it: a copy with another name keeps its name across a reinstall. */
 const nameOf = (bundle: string): string => basename(bundle, ".app");
 
 /** Whatever this app needs the user to be told about the microphone: macOS refuses the request
@@ -119,8 +119,7 @@ async function quit(bundle: string): Promise<void> {
 }
 
 /** The identifier a reinstall must not change. macOS keys permissions, notifications and Apple
- * Events by it, so a copy that carries its own — `scripts/sandbox.ts` gives one to keep the two
- * apart — would silently become the real app again, and every reinstall would keep writing the
+ * Events by it, so a copy that was given its own, to keep the two apart, would silently become the real app again, and every reinstall would keep writing the
  * same identifier into it. */
 async function identifierOf(bundle: string): Promise<string> {
   const plist = join(bundle, "Contents", "Info.plist");

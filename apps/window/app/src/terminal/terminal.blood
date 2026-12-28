@@ -112,7 +112,7 @@ fn Model.hear(mut m: Model, said: Said) {
             for at in 0..m.consoles.len() {
                 if session_of(m.consoles[at].serial) == id {
                     let wanted: Vec<ui.terminal.PaneAction> = []
-                    if m.consoles[at].print(data.view_of(), m.icon_font, m.now_ns, mut wanted) { m.want_icons() }
+                    m.consoles[at].print(data.view_of(), m.icon_font, m.now_ns, mut wanted)
                     m.perform(at, wanted)
                 }
             }
@@ -125,8 +125,7 @@ fn Model.hear(mut m: Model, said: Said) {
             let .Some(at) = m.console_named(id) else { return }
             let size = m.consoles[at].pane.term.size()
             let fresh = fresh_pane(m.pane_look(), size.rows, size.cols)
-            let (wants_icons, old) = m.consoles[at].start_over(move fresh, data, m.icon_font, m.now_ns)
-            if wants_icons { m.want_icons() }
+            let old = m.consoles[at].start_over(move fresh, data, m.icon_font, m.now_ns)
             // Its pictures are let go of by the loop.
             m.gone.push(Console.of(0, move old))
         }

@@ -3,7 +3,7 @@ summary: You can read a function's or module's signature and know what it does, 
 priority: 2
 context: >
   Humans and agents both work with a limited window of context. Corvi is a multi-package
-  TypeScript application with long-lived processes (terminals, agents, git worktrees), where hidden
+  application with long-lived processes (terminals, agents, git worktrees), where hidden
   state and hidden I/O are the usual source of surprises.
 reviewed: 2026-12-18
 ---

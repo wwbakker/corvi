@@ -24,8 +24,7 @@ priv fn density(handle: u64) -> f32 needs { ui.WindowHost } {
 const LARGE_PT: f32 = 30.0
 
 /// How far a line of the terminal goes above and below its letters' foot: the font's own measure without the room it
-/// wants between lines, in whole pixels, as a browser has it. On Linux the web page has lower lines, since it takes this
-/// from its icon font; here a line cuts off what sticks out of it, so the tails of the letters would go.
+/// wants between lines, in whole pixels. A line cuts off what sticks out of it, so with less the tails of the letters would go.
 fn line_of(pt: f32, above: f32, below: f32, scale: f32) -> (f32, f32) { ((above * pt * scale).round() / scale, (below * pt * scale).round() / scale) }
 
 /// Measure a cell of the terminal in the font that is there, when the text size or the screen is another one.

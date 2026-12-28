@@ -1,4 +1,4 @@
-/// The raven of the app icon (`RavenMark.tsx` in `packages/ui-corvi`), facing left, as triangles: Blood draws no
+/// The raven of the app icon, facing left, as triangles: Blood draws no
 /// filled paths. Each is `x, y` three times, in thousandths of the mark's square.
 namespace corvi_desktop
 

@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { BLOOD_VERSION } from "@corvi/blood/node/blood";
+import { captureErrors } from "@corvi/test-support/console";
 import { testTempDir } from "@corvi/test-support/temp";
+import { iconFont } from "../src/icons.ts";
 import { downloadedWgpu, sandboxOf, WGPU_VERSION } from "../src/wgpu.ts";
 
 const at = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
@@ -31,7 +33,6 @@ test("the window's types and lints are right", async () => {
   expect(await checks("--check")).toContain("ok: check");
 }, 240_000);
 
-// CI's job `test` does not have those libraries: its job `window` does, and runs the same command.
 test.skipIf(!canBuild)(
   "the window's own tests pass: it draws every screen and clicks through them",
   async () => {
@@ -55,6 +56,7 @@ test("the sandbox puts the copy of wgpu-native where Blood looks for it, and lea
 
 test("a wgpu-native that is not the pinned file is refused and not kept, and one that is there is used", async () => {
   const cache = await testTempDir("wgpu");
+  using _said = captureErrors();
   try {
     const other = async (): Promise<Response> => new Response("not wgpu-native");
     await expect(downloadedWgpu(cache, other)).rejects.toThrow(
@@ -65,6 +67,20 @@ test("a wgpu-native that is not the pinned file is refused and not kept, and one
     mkdirSync(join(cache, WGPU_VERSION, "lib"), { recursive: true });
     writeFileSync(join(cache, WGPU_VERSION, "lib", "libwgpu_native.so"), "");
     expect(await downloadedWgpu(cache, other)).toBe(join(cache, WGPU_VERSION));
+  } finally {
+    await rm(cache, { recursive: true, force: true });
+  }
+});
+
+test("a font of icons that is not the pinned one is not kept, and the window is built without", async () => {
+  const cache = await testTempDir("icons");
+  using errors = captureErrors();
+  try {
+    expect(await iconFont(cache, async () => new Response("no font"))).toBeUndefined();
+    expect(await iconFont(cache, () => Promise.reject(new Error("no network")))).toBeUndefined();
+    expect(errors.lines[0]).toContain("not fe471e53");
+    expect(errors.lines[1]).toContain("no network");
+    expect(existsSync(join(cache, "v3.5.1"))).toBe(false);
   } finally {
     await rm(cache, { recursive: true, force: true });
   }

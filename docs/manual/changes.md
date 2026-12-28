@@ -21,13 +21,12 @@ On the right:
 - **Workspace**, change id and branch. With a remote workspace selected, the idea, its checkouts and its
   terminals are made on that server.
 - **Project**: the [project](interface.md#projects) the change belongs to, if any.
-- **Repositories**, optional for an idea. Its browser starts at `repositoriesDirectory` and can go up to
+- **Repositories**, optional for an idea. The list of folders starts at `repositoriesDirectory` and can go up to
   `/`. `Enter` or a double-click on a repository adds it, and again takes it out; **Recent** offers up to
   eight this workspace's changes used (`Alt` with the number on its chip adds one). **Show hidden
   directories** lists dot-directories too.
 
-Leaving the wizard keeps one draft in the page, under **Ideas**; **Discard**, closing or reloading the
-application drops it. Nothing exists on the server until **Create idea** (`Ctrl+Enter`).
+Leaving the wizard keeps one draft, under **Ideas**; **Discard** or closing Corvi drops it. Nothing exists on the server until **Create idea** (`Ctrl+Enter`).
 
 Creating an idea writes its record and `PLAN.md`, and opens the change on its plan. The selected
 repositories get their checkouts straight away — the worktree and the change's branch exist from
@@ -135,7 +134,7 @@ rewritten to the destination without replacing unrelated path prefixes. Existing
 settings are left alone. Build outputs such as `target` and `node_modules` are not copied, and a
 copy failure does not make worktree creation fail.
 
-A new clone inherits the same. Anything a new checkout has to build or download first — dependencies, a browser, a binary — is a
+A new clone inherits the same. Anything a new checkout has to build or download first — dependencies, a tool, a binary — is a
 script with `onCreate: true` ([scripts and prompts](configuration.md#scripts-and-prompts)), which a
 repository carries in its `.corvi/`.
 

@@ -12,4 +12,4 @@ reviewed: 2026-12-20
 ---
 
 The integration says it (`isEmpty` on its `Page`), the server passes it on as `empty` in the page list,
-and the browser knows no page by name for it. The open page keeps its entry until the user leaves it.
+and the window knows no page by name for it. The open page keeps its entry until the user leaves it.

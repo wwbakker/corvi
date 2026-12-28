@@ -1,4 +1,4 @@
-/// Corvi as a native window drawn by Blood's own UI library, over the server the web pages use.
+/// Corvi as a native window drawn by Blood's own UI library, a client of its server.
 Package {
     name: "corvi_desktop"
     entry: "corvi_desktop.main"

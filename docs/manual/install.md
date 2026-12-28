@@ -2,119 +2,86 @@
 
 ## Requirements
 
-- Bun for dependency installation, builds, and development commands.
-- Node 24+ for the development server and test servers.
-- Clang 16 or newer, which builds the terminal host: on macOS `xcode-select --install`, on Linux the package
-  `clang`. Its compiler, [Blood](https://github.com/anomalyco/blood), is downloaded when it is not installed.
-- Git for repositories.
-- `gh` and `az` for the GitHub and Azure DevOps integrations you use.
-- Jira needs no CLI; configure its site, account, and token in Corvi.
+Corvi is built on your computer, from this repository. It runs on Apple silicon Macs with macOS 15 or newer, and on Linux
+x64 and arm64 with glibc 2.27 or newer. An x64 processor has to be an Intel Haswell (2013), an AMD Zen (2017) or newer. Intel
+Macs are not supported.
+
+To build it:
+
+- Git, and [Bun](https://bun.sh).
+- Clang 19 or newer: on macOS `xcode-select --install`, on Linux the package `clang`.
+- On Linux also `pkg-config`, the development files of Wayland, XCB, xkbcommon, FreeType, HarfBuzz, Fontconfig and
+  libcurl, and `bwrap` and `unzip` when wgpu-native is not installed. The installer names what is missing.
+
+Its compiler, [Blood](https://github.com/anomalyco/blood), is downloaded when the version that Corvi needs is not installed.
+
+To use it:
+
+- On Linux a desktop with a Vulkan driver, and `wl-clipboard` or `xclip` to paste pictures.
+- `gh` and `az` for the GitHub and Azure DevOps integrations you use. Jira needs no program; configure its site, account and
+  token in Corvi.
 - For agents in Corvi's terminals: pi 1.5 or later (its MCP support carries Corvi's tools; an older
   pi gets a pointer to the command line instead), opencode, Claude Code, or the Antigravity CLI
   (`agy` 1.5 or later).
 
-```sh
-bun run setup
-bun run dev
-```
-
-Development serves `http://127.0.0.1:4000`. The server serves the page as it was built when
-`bun run dev` started; `bun run dev:web` rebuilds it as you edit.
-
-Supported platforms are Apple silicon Macs with macOS 15 or newer, and Linux x64/arm64 with glibc 2.27 or
-newer. An x64 processor has to be an Intel Haswell (2013), an AMD Zen (2017) or newer. Intel Macs are not
-supported.
-
-## Desktop application
+## The app
 
 ```sh
 bun run app:install
 bun run app:uninstall
 ```
 
-On macOS the installer creates `~/Applications/Corvi.app`. On Linux it installs a desktop entry,
-icons, and a `corvi` launcher. The application starts its own server on a fresh port, displays a
-startup screen until it is ready, and stops that server on quit. It does not stop a separately
-started development server. The terminal host sessions survive application/server shutdown.
+The first build takes some minutes, a later one less. When something of it fails, what was installed stays as it was. On macOS
+the installer makes `~/Applications/Corvi.app`. On Linux it makes:
 
-| | Development | Installed application |
-| --- | --- | --- |
-| Start | `bun run dev` | App icon or launcher |
-| Port | 4000 by default | Fresh port each launch |
-| Source changes | Server watches; rebuild the page with `bun run dev:web` | Picked up on next launch |
-| Logs | Starting terminal | Platform log file |
+| Where | What |
+| --- | --- |
+| `~/.local/share/corvi/app` | Corvi's programs |
+| `~/.local/bin/corvi` | The launcher, which is [the command line](#the-command-line) too |
+| `~/.local/share/applications/corvi.desktop` | The entry in your desktop's menu |
+| `~/.local/share/icons/hicolor/` | Its icon, for which `rsvg-convert` is needed |
 
-The log has one line for each request that may have changed something, with its time, method, path and
-status. Requests that only read are not logged.
+The app starts its own server on a free port and stops it when you close the window. Your terminals and agents go on, and
+are there when you open it again. A server that crashes is started again.
 
-The installed app records the checkout it runs from. Reinstall after moving the checkout or
-changing the desktop host/installer; server and page edits are read on the next launch.
-`app:install` leaves the app running on the new build when it is done — starting it if it was
-not open, quitting and replacing a running installed app first — so do not use it as a test command.
-It quits the app and the server it started, and leaves the terminal host running, so the shells in
-its windows survive the reinstall.
+An installed Corvi runs by itself, but [updates](#updates) itself from the repository that it was installed from: leave
+that where it is, or install again after moving it. `app:install` replaces an app that runs and opens the new one. The terminal
+host is left running, so your shells survive it.
 
-The application starts through an interactive login shell so tools and exported credentials can
-be found. If an integration works in a terminal but not the app, check the environment provided by
-that shell. Do not put credentials into logs when diagnosing it.
+The app takes its environment from your login shell, so it finds the tools and variables that you have there. If an integration
+works in a terminal but not in the app, look at what that shell sets.
 
-### The window in Blood
+What Corvi writes about itself is in `~/Library/Logs/corvi.log` on macOS and `~/.local/state/corvi/log` on Linux: errors, and a
+line for each request that may have changed something. Uninstalling leaves the log, your changes and your settings.
 
-Beside the application there is a second window on the same Corvi, written in
-[Blood](../principles/decisions/desktop-in-blood.decision.md) and drawn without a browser. It is not installed; it runs from
-the checkout:
+### Without installing it
 
 ```sh
-bun run app:run                                 # with a server of its own
-bun run app:run --server http://127.0.0.1:43117 # on the Corvi that runs there
+bun run app:run                                 # with a server of its own, on your own changes and settings
+bun run app:run --server http://127.0.0.1:43117 # a window on the Corvi that runs there
+bun run sandbox:server                          # a server with files of its own, to try things
 ```
 
-It needs Clang, and on Linux a Vulkan driver and the development files of Wayland, XCB, xkbcommon, FreeType,
-HarfBuzz and Fontconfig, and `bwrap` and `unzip` when wgpu-native is not installed. The first start builds it, which takes a minute or so. Both windows can be open at once. A
-terminal is live in one of them at a time, as between two browsers.
+A terminal is live in one window at a time.
 
-It has the pages, terminals and keys of the application. What differs:
+### What the window does not do
 
-- It has no browser tabs: a link opens in your own browser. For a page that an agent reads or drives, open the change
-  in the application.
-- Dropping a file on a terminal does nothing. Paste a picture, or type the path.
-- In the text of a configuration file, problems stand above it. Nothing is completed or underlined as you type.
-- Finding in a text has no regular expressions, and the comparison with a built-in is changed in the file, not in the
-  comparison.
-- The interface goes up to 150% on Linux. Another monospace font cannot be chosen on macOS.
+- Dropping a file on a terminal does nothing. Copy and paste it, or type the path.
+- Finding in a text has no regular expressions.
+- The interface goes up to 150% on Linux, and to 200% on macOS. Another monospace font can only be chosen on Linux.
 - Emoji in a terminal have no colour on Linux.
 - Screen readers do not see it on Linux, and input methods do not work under Wayland.
-
-### macOS
-
-Logs are written to `~/Library/Logs/corvi.log`. The window supports native traffic lights,
-notifications, external links, dialogs, and the terminal clipboard shortcuts.
-
-### Linux
-
-The installer uses:
-
-- `~/.local/share/applications/corvi.desktop`
-- `~/.local/share/icons/hicolor/` for icons
-- `~/.local/bin/corvi` for the launcher
-- `~/.local/share/corvi/app` for the Electron host
-- `~/.local/state/corvi/log` for logs
-
-Icon rendering uses `rsvg-convert` when available. The launcher has a Chromium app-mode fallback
-when Electron is unavailable; that mode may leave its server running after the browser closes.
-`corvi stop` checks recorded server identities before stopping them. Uninstalling leaves logs.
 
 ## Remote access
 
 Corvi is local by default: the server binds loopback and only this machine can open it. Remote
 access adds a second **loopback** listener that `tailscale serve` publishes on your tailnet, so a
-client on another machine — a browser, or the desktop app pointed at the URL — reaches this
+client on another machine — another Corvi, or [the Android app](#on-an-android-phone) — reaches this
 server. It never binds a network interface, and nothing is reachable without a paired device's
 token.
 
 Prerequisites: [Tailscale](https://tailscale.com) installed and logged in on this machine, with a
-tailnet DNS name. Tailscale issues the TLS certificate, so the published origin is a secure
-context and the clipboard, notifications and terminal APIs work there. Then, in Settings:
+tailnet DNS name. Tailscale issues the TLS certificate. Then, in Settings:
 
 1. **Remote → Remote access** → **Enable remote access**, set the **Port** (the loopback port
    the external listener binds, default `4110`; `tailscale serve` publishes that port at https
@@ -127,16 +94,11 @@ context and the clipboard, notifications and terminal APIs work there. Then, in 
    The manual command is the fallback for all of this.
 3. **Remote → Devices** → **Create a pairing code**. It is short-lived (five minutes) and
    single-use; copy it to the other machine.
-4. On the other machine, open the published URL. An unpaired page shows a **Pair this device**
-   screen; enter the code and a name. The device is paired, and its token goes into an `HttpOnly`
-   cookie so page JavaScript never sees it.
+4. On the other machine, add a remote workspace to its Corvi: **Settings → Workspace → Contexts**, then **Hosted on
+   another server**, with the published address, and **Pair** with the code. Or use the
+   [workspaces](configuration.md#workspaces) file format.
 
-That other machine then runs Corvi's page against this server: its terminals, changes,
-integrations and CLI run *here*. The published URL opens in a **browser** — an installed desktop
-app only ever loads its own loopback server, so it cannot be pointed at the tailnet URL. To see
-this server's work in a desktop app instead, add this server as a remote workspace to that app's
-own Corvi: **Settings → Workspace → Contexts**, then **Hosted on another server**; or use the
-[workspaces](configuration.md#workspaces) file format.
+That Corvi then shows this server's work beside its own: these terminals, changes, integrations and commands run *here*.
 
 Manage paired devices under Settings → Remote → Devices: the list shows each device's name, when
 it paired and last authenticated, and **Revoke**. Revoking ends that device's access at once, closes
@@ -209,8 +171,7 @@ step that went wrong — nothing published, nothing listening behind it, asleep,
 
 ## The command line
 
-The launcher is also the CLI. `corvi start` opens the app window; `corvi stop` stops the servers recorded in the state directory; anything else is a control
-command over the running server:
+`corvi` controls the Corvi that runs. On Linux `corvi start` opens the window.
 
 ```sh
 corvi change list
@@ -250,8 +211,8 @@ Each group prints its own usage: bare `corvi change`, `corvi script`, `corvi pro
 
 The CLI talks to the running server, so with the app closed a control command fails loudly rather
 than editing files behind the server's back. It finds the server through `CORVI_URL`, then the
-record the server writes at startup (`$XDG_STATE_HOME/corvi/corvi-app-<port>.json`), then the
-window's pid-files, then `http://127.0.0.1:4000`. An explicit `--server` or `CORVI_URL` that
+record the server writes at startup (`$XDG_STATE_HOME/corvi/corvi-app-<port>.json`), then
+`http://127.0.0.1:4000`. An explicit `--server` or `CORVI_URL` that
 answers wins outright; otherwise the server that owns the change is used, and the answer is
 ambiguous (`CORVI_URL` names one) only when several servers answer and none or more than one owns
 it. An await that loses its server looks for it the same way, so it goes on when the app restarts on
@@ -259,10 +220,8 @@ another port; it moves only to the one server that owns the change (for `orchest
 names no change, the only one that answers besides the 4000 default), and never away from an explicit
 address that answered.
 
-No `corvi` is installed on macOS. Inside Corvi's own terminals the CLI is available on both platforms;
-where a `corvi` already resolves on your `PATH`, that one wins, and a shell whose startup replaces `PATH`
-outright loses it. Anywhere else it is `bun run cli` in the checkout. `corvi start` and `corvi stop` are
-the Linux launcher's only. `corvi stop` does not stop a dev server: stop it where it was started.
+Inside Corvi's own terminals the command is always there, unless your shell's startup replaces `PATH` outright. Elsewhere it is `~/.local/bin/corvi` on Linux, and on macOS
+`~/Applications/Corvi.app/Contents/Resources/programs/corvi`, which is not put on your `PATH`.
 
 ## Agent tools
 
@@ -280,9 +239,6 @@ same checks, each tool with an `operation` field:
 - `terminal`: the change's terminal windows, to read — `list` them, and `screen` for what one shows as
   text ([reading a pane](terminals.md#reading-a-pane-as-text)). It types nothing. Also
   `corvi terminal <list|screen>` on the command line.
-- `browser`: the change's [browser tabs](interface.md#browser-tabs): open, list and close them, and read one back
-  (`screenshot`, `text`) under the limits described there. It cannot drive the page. Also
-  `corvi browser <open|list|close|screenshot|text>` on the command line.
 - `setup`: the script, prompt, subagent and harness profile files, the workflow template and workflow step
   files, the harnesses and the workspaces.
 - `feedback`: create, list, inspect, update, comment on, set status (with an optional `note` saying
@@ -336,8 +292,7 @@ Every pane registers the server by itself. Three things to know:
 ## Updates
 
 The installed app updates itself from its own checkout. Automatic update checks run only when Corvi
-runs as the installed app from a git repository on the remote's default branch — a development
-server or the browser-fallback launcher never sees the feature. On every start, and every two hours
+runs as the installed app from a git repository on the remote's default branch. On every start, and every two hours
 after that, Corvi checks the remote. When a new version is there, the update icon at the bottom of
 the navigation column turns yellow and a **New version available** notice appears: click it to open
 the update dialog, or click it away — the same version never asks twice.
@@ -368,19 +323,7 @@ While running from a non-default branch or worktree, automatic update checks are
 update icon stays visible in the bottom row so you can always open the dialog and switch back to
 the main checkout.
 
-## Browser use
-
-Any browser can open the development server. The page includes a web manifest and icons:
-
-- Safari: File → **Add to Dock**.
-- Chrome: use **Install page as app** in the browser menu.
-
-A standalone window uses the full width; a browser tab keeps a readable content column. Localhost
-is a secure context for browser APIs and does not require TLS.
-
 ## Troubleshooting
 
-A server that cannot find a built page should report a startup failure. Check the log and run
-`bun run build:web` in the correct checkout (the installers and `bun run dev` do it first). A
-non-JSON API response can indicate an outdated server; confirm which instance you are using
-rather than stopping a process by port.
+When the window says that Corvi does not answer, look at the end of the log. A window that does not open on Linux says why when
+it is started from a terminal: `corvi start`. Without a Vulkan driver it cannot draw.

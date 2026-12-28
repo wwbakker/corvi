@@ -1,9 +1,9 @@
-/// Corvi's desktop window and its server in Blood, in one workspace because packages can only share code within one.
+/// Corvi's window and its server, in one workspace because packages can only share code within one.
 ///
 /// - `window`: `core` has what the window knows and decides, `look` is what every screen is made of, `editor`
 ///   edits a text, `workflow` draws a workflow, `terminal` runs a terminal, and `app` draws the screens and carries it out.
-/// - `server`: `tls` connects to other computers, `speech` turns speech into text, and `trials` are small proofs
-///   of what the server will stand on.
+/// - `server`: a package for each subject, and `server/server`, the program that they are in (`server/AGENTS.md`).
+/// - `api`: the shapes that they share.
 Workspace {
     toolchain: "0.0.26"
     members: [

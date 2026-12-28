@@ -1,5 +1,4 @@
 /// Corvi's configuration as files: which kinds there are, what the server says about each, and what a new one says.
-/// `packages/contracts/src/configFiles.ts` defines these.
 namespace corvi_core
 
 /// A kind of file: its name in the API, the end of its files' names, and what it is called.

@@ -1,4 +1,4 @@
-/// The screens. Colours are the desktop's default theme, Dusk (`tokens.css` in `packages/ui-corvi`).
+/// The screens. Colours are the desktop's default theme, Dusk (`apps/window/look/src/theme.blood`).
 namespace corvi_android
 
 const BG: u32 = 0x07062a

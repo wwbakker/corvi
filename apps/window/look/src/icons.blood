@@ -1,4 +1,4 @@
-/// Corvi's icons, as the paths of `icons.tsx` in `packages/ui-corvi` (its circles and boxes written as paths).
+/// Corvi's icons, as paths.
 namespace corvi_desktop
 
 @derive(Copy, Eq, Show) pub enum Icon {

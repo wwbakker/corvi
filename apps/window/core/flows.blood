@@ -1,6 +1,6 @@
 /// Workflows as graphs that are edited: what is wrong with one, and what a drop, a way out, a name or a delete makes of
-/// it. Every edit is made on a workflow here and written whole. The rules are those of `packages/change-workflow`
-/// (`validate.ts`) and the edits those of `packages/ui-corvi/src/workflow/graph.ts`.
+/// it. Every edit is made on a workflow here and written whole. The server checks them by
+/// the same rules.
 namespace corvi_core
 
 pub const FLOW_PHASES: [str; 4] = ["Ideation", "Implementation", "Verification", "Blocked"]

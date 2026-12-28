@@ -5,6 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Refusal, runBlood } from "@corvi/blood/node/blood";
+import { iconFont } from "./icons.ts";
 import { findWgpu } from "./wgpu.ts";
 
 /** The window's app package, where the compiler runs. */
@@ -32,8 +33,9 @@ export const buildWindow = async (program: string): Promise<readonly string[]> =
     inside: wgpu.inside,
     env: { ...process.env, ...wgpu.env },
   });
+  const needed = [SYMBOLS, await iconFont(), wgpu.library].filter((file) => file !== undefined);
   const beside = await Promise.all(
-    [SYMBOLS, ...(wgpu.library === undefined ? [] : [wgpu.library])].map(async (file) => {
+    needed.map(async (file) => {
       const place = join(dirname(program), basename(file));
       await copyFile(file, place);
       return place;

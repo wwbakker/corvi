@@ -57,9 +57,3 @@ test "characters are found in text that comes in pieces" {
     let _ = l.take(0xEE)
     assert l.take(97) == .Some(97) && l.take(0x80) is .None
 }
-
-test "the page's icon font is asked for where the page has it" {
-    let sent = std.text.from_utf8_lossy(Request.read("/fonts/a.ttf").bytes("h", false).view_of())
-    assert sent.starts_with("GET /fonts/a.ttf HTTP/1.1")
-    assert std.text.from_utf8_lossy(Request.read("/changes").bytes("h", false).view_of()).starts_with("GET /api/changes HTTP/1.1")
-}

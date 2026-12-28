@@ -1,5 +1,5 @@
 /// The settings file, as `PUT /settings` takes it: a text of JSON that is edited in place, so what this window does
-/// not know stays in it. `packages/contracts` defines what the server answers.
+/// not know stays in it.
 namespace corvi_core
 
 /// What is at this path in a text of JSON, as it is written there. A number is a place in a list.

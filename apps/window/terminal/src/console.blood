@@ -68,24 +68,23 @@ pub fn Console.measured(mut c: Console, cell: ui.terminal.CellMetrics, pt: f32) 
     c.width = 0.0
 }
 
-/// Something was printed. True when it needs the font of icons, which is not there yet.
-pub fn Console.print(mut c: Console, data: [u8], fonts: IconFont, now_ns: u64, mut wanted: Vec<ui.terminal.PaneAction>) -> bool {
-    let wants_icons = c.meet_icons(data, fonts)
+/// Something was printed.
+pub fn Console.print(mut c: Console, data: [u8], fonts: IconFont, now_ns: u64, mut wanted: Vec<ui.terminal.PaneAction>) {
+    c.meet_icons(data, fonts)
     c.pane.feed_deferred(data, now_ns, mut wanted)
-    wants_icons
 }
 
-/// The whole screen came, for this pane that is empty. True as with `print`, with the pane that it was on.
-pub fn Console.start_over(mut c: Console, move fresh: ui.terminal.PaneState, data: str, fonts: IconFont, now_ns: u64) -> (bool, ui.terminal.PaneState) {
+/// The whole screen came, for this pane that is empty. Answers the pane that it was on.
+pub fn Console.start_over(mut c: Console, move fresh: ui.terminal.PaneState, data: str, fonts: IconFont, now_ns: u64) -> ui.terminal.PaneState {
     let old = std.mem.replace(mut c.pane, move fresh)
     // What a replayed screen asks for was answered long ago.
     let ignored: Vec<ui.terminal.PaneAction> = []
     c.icons = []
     c.letters = corvi_core.Letters {}
-    let wants_icons = c.print(std.bytes.of_str(data).view_of(), fonts, now_ns, mut ignored)
+    c.print(std.bytes.of_str(data).view_of(), fonts, now_ns, mut ignored)
     c.width = 0.0
     c.tries = 0
-    (wants_icons, move old)
+    old
 }
 
 /// The connection was lost: it is made again after a while, which is longer each time.

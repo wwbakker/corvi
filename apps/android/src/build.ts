@@ -35,7 +35,7 @@ const MIN_API = "28";
 
 /** The terminal's font: no font of Android has the icons that prompts and agents print, and some of
  * their marks (⏺, ⏸) it draws as emoji. This one has them, and is narrow, which leaves a phone more
- * columns. The release is the one the web page's icon font comes from (`apps/web/src/node/fonts.ts`). */
+ * columns. */
 const FONT = {
   source: "https://raw.githubusercontent.com/ryanoasis/nerd-fonts/v3.5.1/patched-fonts/IosevkaTerm",
   files: [

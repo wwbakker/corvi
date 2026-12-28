@@ -6,7 +6,6 @@ WebSockets, the `corvi` command and MCP, and looked at through the files it leav
 - Import nothing of the server but how it is built (`src/under-test.ts`): write out what is expected. `api` holds
   every answer, and every request that was taken, to `apps/api/shapes.json`: a new address needs its shape there.
 - It tests `apps/server/out/corvi`, or the program that `CORVI_SUITE_PROGRAM` names (`src/under-test.ts`).
-
 - Start one server a file with `suite(label)`, and ask it through `api`: that is what counts which
   routes the suite reaches. `bun tests/server/src/coverage.ts` runs the suite and names the routes that
   nothing asked for.

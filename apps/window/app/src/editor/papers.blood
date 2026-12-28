@@ -1,5 +1,5 @@
 /// The texts that are open to be edited, how they are drawn, and how they are kept: a plan a moment after you stop
-/// typing, as the web pages do. When a text changed elsewhere while you typed, you say which of the two stays.
+/// typing. When a text changed elsewhere while you typed, you say which of the two stays.
 namespace corvi_desktop
 
 /// How long typing rests before a text is kept.

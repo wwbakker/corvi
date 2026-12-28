@@ -1,6 +1,5 @@
 # Every route a Corvi server has: what `src/coverage.ts` compares the suite's requests with.
-# Left out are the ones the server in Blood will not have: the web page with its icons and fonts, and the
-# browser tabs. A route that takes any method is listed with the one it is mostly asked with.
+# A route that takes any method is listed with the one it is mostly asked with.
 GET /api/android-app
 GET /api/android-app/file
 POST /api/android-app/install

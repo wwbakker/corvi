@@ -15,8 +15,8 @@ import org.json.JSONObject;
 import java.util.List;
 
 /**
- * One thing the user should hear of, as the server says it (`NoticeSchema` in `packages/contracts`), and
- * the notification it becomes. Its words are the desktop's (`noticeText` in `packages/ui-corvi`).
+ * One thing the user should hear of, as the server says it (`Notice` in `apps/api/shapes.json`), and
+ * the notification it becomes. Its words are the desktop's.
  */
 final class Notice {
     /** The channels: the server decides which notice sounds, and Android how. */

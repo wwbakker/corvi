@@ -19,7 +19,7 @@ import okhttp3.WebSocketListener;
 import okio.ByteString;
 
 /**
- * One recording, sent to the server while it is made (`voice.ts` in `packages/contracts` says how). It
+ * One recording, sent to the server while it is made (`apps/server/voice` says how). It
  * begins once the server listens, so that nobody speaks to a computer that does not.
  *
  * The socket's callbacks come on their own threads, and so does {@code listener}'s.

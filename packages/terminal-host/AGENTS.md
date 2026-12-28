@@ -2,24 +2,21 @@
 
 ## Owns
 
-The process that owns the ptys and outlives the server, its wire protocol, and the server's end of its
-socket. It knows session ids, never windows, changes or agents.
+The process that owns the ptys and outlives the server, and its wire protocol. It knows session ids, never windows, changes or agents.
 
 - `host/`: the host, a [Blood](../../docs/principles/decisions/terminal-host-in-blood.decision.md) package.
   `host.blood` is the loop and the sessions; `request`, `osc`, `jobs` and `ring` are rules without I/O, each
   with its `*_tests.blood`. What is in it is its identity: `hostBuildId` hashes all but the tests.
 - `src/node/build.ts`: `bun run build:host` puts the program in `out/<build id>/`, and `bun run test:host`
   runs its checks, lints and tests. `@corvi/blood` gets the compiler.
-- `./protocol`: the wire protocol's types. The host has its own reading of them (`request.blood`,
+- `@corvi/terminal-host/protocol`: the wire protocol's types. The host has its own reading of them (`request.blood`,
   `session.blood`): change both.
-- `./node/host-client`, `./node/host-identity`: the server's end of the socket (start or adopt,
-  drive) and what a host is.
-- `./node/env`: a number from the environment.
+- `@corvi/terminal-host/node/host-client`, `@corvi/terminal-host/node/host-identity`: a client of the socket for tests and
+  sandboxes (start or adopt, drive), and what a host is. The server has its own (`apps/server/terminals/src/lead.blood`).
 
 ## Does not own
 
-Screens, snapshots and the page's socket (`@corvi/terminals`), and everything above a session:
-windows, agent status, delivery (`apps/server/src/terminals`).
+Screens, and everything above a session: windows, agent status, delivery (`apps/server/terminals`).
 
 ## Invariants
 

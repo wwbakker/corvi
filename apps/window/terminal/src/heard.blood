@@ -27,7 +27,7 @@ priv fn Console.lines(c: Console, dy: f32, precise: bool) -> f32 {
 }
 
 /// Enter with Shift, Ctrl or both, which most programs take for a new line. A terminal has no code of its own for them,
-/// so the program gets the sequence that the web page sends too (`csiuFor` in `packages/terminals`), asked for or not.
+/// so the program gets the usual sequence (`CSI u`), asked for or not.
 priv fn extended_enter(key: vt.Key, mods: vt.KeyMods) -> Option<str> {
     if !(key is .Enter) || mods.super_key || !(mods.shift || mods.ctrl) { return .None }
     .Some(if !mods.ctrl { "\u{1b}[13;2u" } else if mods.shift { "\u{1b}[13;6u" } else { "\u{1b}[13;5u" })

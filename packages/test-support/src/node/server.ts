@@ -2,7 +2,7 @@
  * A Corvi server process that shares nothing with the one you use: the environment that points
  * every path it writes at one directory, and the wait for the line that says where it listens.
  *
- * Used by the server tests (`apps/server/test/helpers.ts`, which re-exports it) and by
+ * Used by the tests of a server and by
  * `bun run sandbox:server` (`scripts/sandbox-server.ts`), so a test server and a sandbox are
  * isolated by the same list — a variable added here isolates both.
  */

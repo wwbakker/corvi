@@ -2,8 +2,8 @@
 
 ## Owns
 
-Corvi's server in Blood, which is being written beside the one in `apps/server` and will replace it. Until then nothing
-of an installed Corvi runs from here but `speech`.
+Corvi's server in Blood, with the `corvi` command, its MCP server for agents, and the hooks of Claude Code and Antigravity:
+one program.
 
 - `server/` (`corvi_server`): the program. `routes.blood` has every address and who answers it, `main.blood` starts and
   stops it and has the state that all threads share (`Shop`), `record.blood` lets others find it.
@@ -57,8 +57,9 @@ of an installed Corvi runs from here but `speech`.
 - `power/`: powering off once no agent works. `updates/`: the installed app that renews itself, and the Android app;
   `app.blood` has all of their paths and commands. `voice/`: speech for clients, by the program of `speech/`.
 - `../api` (`corvi_api`): the shapes that the server and its clients share.
-- `trials/`: proofs of what the server will stand on, each a program or a test: `fields` (a value deep in YAML changed, all else as written), `remote` (TLS by libcurl) and `serving` (requests, events and WebSockets of many at once).
-  A trial goes when the server has the same in use and under test.
+- `trials/`: small programs that prove what the server stands on, for a new version of Blood or another system: `fields`
+  (a value deep in YAML changed, all else as written), `remote` (TLS by libcurl) and `serving` (requests, events and
+  WebSockets of many at once).
 - `tls/`: TLS to other computers. The system's libcurl makes the connection and checks the certificate
   (`Connection`); over it goes Blood's own HTTP (`Live`, with `http.HttpStream.open_tls`) or `http.WsClient`.
 - `web/` (`corvi_web`): HTTP and WebSockets, knowing nothing of Corvi. A `Door` gives each connection a thread
@@ -84,9 +85,8 @@ The Blood workspace is `apps/workspace.blood`, with the window's packages: only 
 - The terminal host outlives the server and is never replaced while it lives: every terminal would end. A host that
   cannot be reached is an error, not an empty list, or the windows' names and order would be lost.
 - A layer over C (`corvi_tls.Live`) is provided in `main`; the rest asks for the service.
-- Until it replaces the other server, start it only with folders of its own (`HOME`, `CORVI_CONFIG`, `XDG_STATE_HOME`):
-  two servers must not write the same files.
-
+- Two servers must not write the same files. Start one from a checkout only with folders of its own
+  (`bun run sandbox:server`).
 - `gh` and `az` are only run in `corvi_trackers`, with the environment of a workspace. What is remembered has the
   workspace, or the site it was asked of, in its key: two workspaces get different answers to one question.
 - A deploy is decided on what Azure DevOps says at that moment, never on an answer that was remembered.
@@ -96,8 +96,7 @@ The Blood workspace is `apps/workspace.blood`, with the window's packages: only 
 `tests/server` is what it has to do, seen from the outside:
 
 ```sh
-bun apps/server/src/build.ts --program corvi_server.main apps/server/out/corvi
-bun run test:unit tests/server/test
+bun run test tests/server
 ```
 
 It is one program: `corvi serve` is the server, and anything else is a command for it.

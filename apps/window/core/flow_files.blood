@@ -1,5 +1,5 @@
 /// Workflow templates and workflow steps as files: how their text reads, what their references name, and how an edited
-/// graph is written back. `packages/change-workflow/src/model.ts` and `discovery.ts` say how.
+/// graph is written back. The server reads them with this too.
 namespace corvi_core
 
 /// A text that was read, and why it does not read.

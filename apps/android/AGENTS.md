@@ -23,9 +23,9 @@ It pairs as a device, like a browser on another machine does.
 
 ## Does not own
 
-The API: `packages/contracts` defines it, and the app reads the parts it names in `wire.blood`.
+The API: the server has it, and the app reads the parts it names in `wire.blood`.
 `core/samples_tests.blood` holds samples of it, which the Blood tests read and `test/samples.test.ts`
-holds to the contracts. A new part of the API gets a sample.
+holds to `apps/api/shapes.json`. A new part of the API gets a sample.
 
 ## Entrypoints
 
@@ -42,7 +42,7 @@ code. To check notifications there:
 
 - `adb shell dumpsys deviceidle force-idle` (after `dumpsys battery unplug`) puts the phone to sleep.
 - `adb shell dumpsys notification --noredact` prints what is shown.
-- The server holds notices back while its page is used, so look with the page closed.
+- The server holds notices back while a window is used, so look with none open.
 
 To check an update there, give the build and the sandbox an `XDG_DATA_HOME` of their own. Install one build,
 change a source file, build with `--debug --offer $XDG_DATA_HOME/corvi/android`, and start the sandbox after that.

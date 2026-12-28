@@ -93,7 +93,7 @@ fn change_screen(m: Model, p: Palette, at: u64, view: ChangeView, mut v: ui.View
     }
 }
 
-/// A tab of the strip at the right edge. The web page writes its name upwards; Blood turns no text on Linux.
+/// A tab of the strip at the right edge.
 fn view_tab(mut v: ui.View<Msg>, p: Palette, name: str, icon: Icon, on: bool, move msg: Msg) {
     let st = v.style(ui.Style {
         bg: .Some(if on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(if on { p.selection } else { p.nav_hover }), radius: 7.0

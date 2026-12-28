@@ -1,41 +1,34 @@
 # Terminal architecture
 
-A pty **host** owns the shells, the server owns a **window registry** and a headless **screen** per
-session, and the page's xterm renders that screen. This guide says how the pieces fit; each file's
-header comment says how it works.
+A terminal **host** owns the shells. The server owns the **windows**, and keeps the **screen** of every terminal. A client
+draws it. This guide says how the pieces fit; the comments at the head of each file say how it works.
 
 ## The three roles
 
-| Role | Process | Owns |
+| Role | Program | Owns |
 | --- | --- | --- |
-| Page | Electron/Chromium renderer | The rendering: xterm buffer, scrollback, selection, context menu, find, links, reconnect |
-| Server | `apps/server/src/server.ts` (Node) | The product: change ↔ window ↔ session registry, the screen per session, labels, agent status, notifications, HTTP/WS |
-| Host | `packages/terminal-host/host/` ([Blood](../principles/decisions/terminal-host-in-blood.decision.md), detached) | The ptys: session lifetime, byte replay, exit state, idle shutdown |
+| Client | The window or the phone | What is drawn: the rows above the screen, selecting, finding, links, and connecting again |
+| Server | `corvi serve` (`apps/server/terminals`) | Which windows a change has, the screen of each terminal, names, what agents say, and what it tells the user |
+| Host | `corvi-terminal-host` (`packages/terminal-host/host`) | The terminals: their programs, the last that each printed, how it ended |
 
 ```
-  page                                    server                                terminal host
-  ────                                    ──────                                ─────────────
-  TerminalPane ──WS──► routes.ts ──► session.ts hub ──► host-connection ──unix──► host.blood ──► ptys
-  WindowTabs   ◄──── windows.ts + registry.ts (window ↔ session ↔ change)         sessions + replay
-  renderer     ◄──── session.ts hub ◄── screen.ts (headless xterm)               incarnation + seq
-                                          └────► snapshots.ts (persisted store)
-  status view  ◄──── status.ts ◄── corvi status ◄── integrations/*                OSC status parse
-  SubagentsCard◄──── subagents/server/instances.ts (a subagent is a host session)
+  client                        server (corvi_terminals)                 terminal host
+  ──────                        ────────────────────────                 ─────────────
+  terminal pane ──WebSocket──►  viewer ──► Wall: a screen per terminal ──socket──► a program per terminal
+                ◄──────────────            └──► on disk, for the next server        and what it printed last
+  tabs          ◄──── HTTP ───  Board: windows ◄── Lead: finds, starts and asks the host
+  states        ◄── events ───  statuses ◄── `corvi status` ◄── integrations/*
 ```
 
-| Where | What |
-| --- | --- |
-| `packages/terminal-host/` | The host process (`host/`), and the server's end of its socket (`src/node/host-client.ts`). |
-| `packages/terminals/src/node/server/` | The session bridge: what a page's socket needs from a host session. It knows sessions by id, not windows or changes; the application passes those answers in. |
-| `apps/server/src/terminals/` | Windows, owners, agent status, presentation and the routes (`routes.ts`) |
-| `packages/ui-terminal/src/` | The pane. What it needs from the page comes in as props. |
-| `packages/ui-corvi/src/terminals/client/` | The tab strip and the dialogs. `ChangeView.tsx` and `ProjectView.tsx` mount the pane through the terminal slot, which `apps/web/src/main.tsx` fills. |
+`Lead`, `Board` and `Wall` have a lock each, taken in that order. `Office` is the three together, and `Terminals` the service
+that the rest of the server uses. The panes are Blood's own `ui.terminal`, in `apps/window/terminal` and in
+`apps/android/app/console.blood`; the server's screens are its `vt`, the same reading of what programs print.
 
 ## The host
 
 - It knows session ids, not changes. Metadata (`change`, `window`, `subagentId`) is opaque to it and
   is how the server finds its windows again after a restart. `change` holds the window's owner key
-  (`owner.ts`): a change's id, or `project/<workspace>/<project>`.
+  (`owner.blood`): a change's id, or `project/<workspace>/<project>`.
 - Every open of an id gets a new **incarnation**. Status, screens and offsets are keyed by
   `(sessionId, incarnation)`, so a reused id never inherits from its predecessor.
 - The build id is a hash of the host's sources, not a commit id: a change that does not touch the host
@@ -46,35 +39,36 @@ header comment says how it works.
   background job still holds the terminal.
 - A program that cannot be started is a session that ended with exit code 1 and says why in its output.
 
-## The session bridge
+## The screen of a terminal
 
-- One host attach per session, from window open until the session ends, whether or not a page is
-  looking. A page gets a serialized snapshot and then the live bytes. Both count the columns of a character
-  alike ([terminal-widths](../principles/decisions/terminal-widths.decision.md)): a full line would wrap differently otherwise.
-- Server→page control is `snapshot` (the replay), `reset` (an empty screen), `exit` (the session
-  ended) and `detached` (another page took over); the page sends keystrokes and `resize`.
-- One live page per session: a newer attach supersedes the older.
-- A page that falls too far behind is closed, so it reconnects to a fresh snapshot.
-- A gap in the host's ring is the only reason to ask the program to repaint. The snapshot never
-  waits for it. Why, and what a warm screen costs:
-  [server-owned screen](../principles/decisions/server-owned-screen.decision.md).
+- The server follows a terminal from the first time somebody or something looks at it, until it ends. Each has a thread and a
+  connection to the host of its own, so one that prints a lot holds up no other.
+- A client gets what draws the screen, with up to 5,000 rows above it, and then the bytes that are printed. Both sides count
+  the columns of a character alike ([terminal-widths](../principles/decisions/terminal-widths.decision.md)), or a full
+  line would wrap differently.
+- What the server sends besides bytes: `snapshot` (the screen), `reset` (an empty one), `exit` (the program ended) and
+  `detached` (another client took over). A client sends bytes for what is typed, and `resize`.
+- One client at a time has a terminal open. The last one that opens it gets it.
+- A client that takes too little is waited for, and then let go: it comes back to the screen as it is then. Meanwhile the
+  program waits, as in any terminal.
+- A screen that changed is written down every few seconds and when the server stops. When the host lost a part of what was
+  printed since, the program is asked to draw again, by a size that differs for a moment.
+
+Why the server keeps it: [server-owned screen](../principles/decisions/server-owned-screen.decision.md).
 
 ## Windows
 
-- A **window** is an opaque id holding an ordered list of **panes** (host session ids) and an active
-  one. The page renders only the active pane; showing a split side by side is still to be built.
-- `label` marks a window as a script run; `title` is the name the user gave. They are separate so a
-  named shell is still an idle shell.
-- A window is created only by an explicit open: the `+` dialog, a split, a harness window, or the one
-  a script run opens for a change that has none. Attaching never creates one.
-- A background window's dot (`output-marks.ts`) is counted from the host's `lastSeq`. An agent's output
-  does not count.
-- A pane the user closed is tombstoned, so a pty that outlives the kill cannot bring it back.
-- A window belongs to a change or to a project. One of a project's can be its standing agent's, marked in the
-  metadata of its session (`standing`). `window-env.ts` gives its panes the environment of that role, and the routes under
-  `/api/changes/<id>/terminal` and `/api/projects/<id>/terminal` do the same for either.
-- The page lists a project's windows beside the changes', under the project's owner key
-  (`projectWindowsKey`).
+- A **window** is an id with an ordered list of **panes** (terminals of the host), of which one is active. Clients show the
+  active one; showing them side by side is still to be built.
+- `label` marks a window in which a script runs; `title` is the name that the user gave.
+- A window is only made by opening one: by the user, for a harness, or for a script in a change that has none. Looking at a
+  change opens nothing.
+- The dot of a window in the background counts what its terminal printed since it was last shown. What an agent prints does
+  not count.
+- A pane that was closed is remembered as closed, so a program that takes long to end does not bring it back.
+- A window belongs to a change or to a project. One of a project can be that of its standing agent, which is marked in the
+  metadata of its terminal (`standing`). The addresses under `/api/changes/<id>/terminal` and `/api/projects/<id>/terminal` do
+  the same for either.
 
 ## Agent status
 
@@ -87,42 +81,32 @@ fallback. The facts themselves are in
 
 ## Subagents
 
-A subagent is a host session in its own directory, with `subagentId` in its metadata and
-`CORVI_SUBAGENT_ID` in its environment. Each harness's launch resumes the same conversation
-(`integrations/<harness>/harness`). pi and opencode fetch messages and return replies through a relay
-inside them (`corvi subagent next`/`turn`). claude and agy have no way in: the server types each
-message into the pane, and their `Stop` hook calls `turn`.
+A subagent is a terminal in a folder of its own, with `subagentId` in its metadata and `CORVI_SUBAGENT_ID` in its
+environment. Starting it again goes on with the same conversation (`subagent_words` in
+`apps/server/harnesses/src/commands.blood`). pi and opencode fetch their messages and give back replies themselves (`corvi
+subagent next` and `turn`). claude and agy have no way in: the server types each message into the terminal, and their `Stop`
+hook calls `turn`.
 
-## Power down when agents are done
+## Powering off when agents are done
 
-`apps/server/src/power/` runs on every machine for itself: the local server arms itself and sends the
-command to the selected remote servers. The dialog and the monitor read one server-computed list, so
-the dialog shows exactly what the power-off waits on. A failed read skips the tick; it never counts as
-"no agents". The state is in server memory, so a restart disarms, and for a short while after one
-(`restart-grace.ts`) an agent not heard from yet counts as working.
+Every computer does this for itself (`apps/server/power`): the local server is switched on, and sends the same to the remote
+ones that the user chose. The dialog shows what the switch waits for, from the same list. When that cannot be read nothing
+happens; it never counts as "no agents". The switch is in memory, so a server that starts again has it off, and for a short
+while takes an agent that it did not hear of yet for one that works.
 
-## Invariants
+## What must stay true
 
-- The host owns sessions; the server owns windows, changes and the screen; the page renders it. No
-  layer reaches across.
-- Detaching, hiding a pane, or restarting the server never kills a shell; completing or cancelling
-  a change does. A host restart kills every shell in it, so only the user asks for one.
-- The pty size matches the grid the page shows. The exception is the one-column shrink while asking
-  for a repaint.
-- The pane's connection status is an overlay, not a layout row, so socket state cannot change the
-  grid between the connect and its snapshot.
+- The host owns terminals, the server windows and screens, the client what is drawn. None reaches past the next.
+- Letting go of a terminal, hiding it or stopping the server ends no shell. Completing or cancelling a change does. Ending the
+  host ends every shell in it, so only the user asks for that.
+- The size of a terminal is that of what the client shows.
+- What a pane says about its connection lies over it, and never changes its size.
 
-## Known limitations
+## Known limits
 
-- A resumed screen has the same text and known modes, not every parser state. A program that hid its
-  cursor shows one again until its next redraw, because the serializer does not record it.
-- Images and links are not in a snapshot. The page keeps kitty uploads across its own reattaches
-  ([the xterm.js beta](../principles/decisions/xterm-beta.decision.md)).
-- A stored screen seeded into a window of another size reflows.
-- The total-size cap evicts by when a screen was last saved, so a quiet live screen can go before a
-  busy one.
-- Children that ignore HUP or are `setsid`/`nohup`'d survive a host SIGKILL.
-- The status channel has no server-side expiry: a reporter that dies mid-turn leaves `working` until
-  the session exits.
-- Any process in a pty can report status for its own session. A per-window token is the extension
-  point for a server that is not local.
+- A screen that was written down has the text and the known modes, and not all of what a program told the terminal. Images are
+  not in it.
+- A screen that is opened at another size is wrapped again.
+- Children that ignore HUP, or run with `setsid` or `nohup`, outlive the host.
+- What an agent said has no end of its own: a reporter that dies in the middle leaves `working` until the terminal ends.
+- Any program in a terminal can say something for that terminal. A token per window is where that would change.

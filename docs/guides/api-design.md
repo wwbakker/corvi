@@ -1,111 +1,61 @@
 # API design
 
-## Design capabilities, then compose use cases
+## Subjects, and what is made of them
 
-A capability owns a coherent subject and exposes its meaningful operations. A workflow composes
-capabilities into an application operation. `completeChange` is a valid workflow; it does not
-justify teaching a Git adapter about Corvi changes or inventing a universal workflow engine.
+A package owns a coherent subject and offers what can be done with it. What needs several subjects is made of them in the
+program (`apps/server/server`). Prefer an operation that is useful without its first caller:
 
-Prefer APIs useful independently of their first screen or caller:
+- Git gets a repository, a branch and a folder, and answers facts. It does not get a whole change, and writes no record.
+- A change is read and written by `changes`, which starts no programs.
+- A tracker answers facts about an issue, a build or a pull request. The client decides about colors.
 
-- A worktree service accepts repository identity, branch/base, and destination; it returns
-  worktree facts. It does not accept a whole Change, write change records, or return card rows.
-- A change store retrieves and updates records and documents. It does not launch tools.
-- A provider returns issue/build/pull-request facts. Presentation decides labels and colors.
+Do not make it more general than what is asked of it now. One real caller, and another one where there is one, is enough to
+judge an API by. A package does not need two implementations to be worth having.
 
-Do not generalize beyond demonstrated semantics. Use one realistic caller and, where relevant,
-another existing or planned caller to review an API. A capability does not need two implementations
-to be a useful boundary.
+## What is public
 
-## Public surface
+- Names say what is done to what: `remove_worktree`, not `run` or `process`.
+- Prefer a structure with names over several booleans or a long row of parameters. Use an enum for alternatives, not
+  options that exclude each other.
+- `Option` is for what may be absent. Something that has to be there fails with a sentence that names it.
+- An operation that removes something says which facts it looks at again, and what a confirmation allows. What a client
+  saw a while ago gives no permission to remove what is there now.
 
-- Use descriptive operation names: `inspectWorktree`, `assessWorktreeRemoval`, `resumeAgentSession`.
-  Avoid ambiguous names such as `run`, `handle`, `of`, or `process` without a clear subject.
-- Declare explicit parameter and return types, service interfaces, error unions, and Layer types.
-  Contextually typed callbacks need not repeat an already explicit type.
-- Expose readonly records and collections. Use named input records instead of positional booleans
-  or long parameter lists. Model alternatives with discriminated unions, not invalid combinations
-  of optional flags.
-- Use branded identifiers and validated paths where confusion is costly. A brand alone does not
-  validate a path, establish confinement, or authorize access.
-- Use `Option` for expected absence in internal APIs; required lookups fail with a named error.
-  At wire boundaries choose an explicit encoded representation. Do not mix null, undefined, and
-  empty strings for the same absence semantics.
-- Keep DTOs, interfaces, constructors, and adapter Layers identifiable. Importing the public
-  service definition must not acquire its implementation's resources.
+## The HTTP API
 
-Names and types are not sufficient alone: a destructive operation's contract says which safety facts
-it rechecks and what an acknowledgement permits. An earlier assessment is not authorization to delete
-against stale state. Make those guarantees short contract comments and test them.
+A route reads the request, asks a subject, and writes the answer. It decides nothing else.
 
-## Schemas and representations
+`apps/api/shapes.json` is the contract:
 
-Shared boundary values have one canonical executable schema. Derive the matching TypeScript type
-from it rather than maintaining an independent shape. Reexport the same schema value when an
-owner offers a domain facade; do not create a second identity for generation convenience.
+| Part | Has |
+| --- | --- |
+| `answers` | What each address answers when it is right |
+| `requests` | What each address takes |
+| `types` | The shapes that these use by name |
 
-Contracts are browser-safe. Effect Schema and pure data utilities are allowed; OS access, runtime
-construction, application registries and global configuration are not. Organize contracts by domain
-and expose specific entrypoints. Do not move private runtime types there just to make them shared.
+A shape is the name of a kind (`"string"`) or of a type, a list with the shape of its elements (`["Change"]`), or an
+object. `"key?"` may be absent, `{ "*": … }` has any keys, `{ "=": […] }` is one of these values, and `{ "|": […] }` one of
+these shapes. `packages/test-support/src/node/shapes.ts` reads it.
 
-Validate untrusted data at boundaries: requests, persisted files, provider responses, process
-output, and desktop IPC. `as T` and caller-selected response generics do not validate data.
-Preserve codec encoded/decoded types instead of erasing transformations with a broad annotation.
+- Change the file first, then the server, then the clients. The suite of the server fails on an answer that is not in the
+  file, and on a request it takes that is not.
+- A client that is older than the server is normal: a phone, or another Corvi. Add a field, and do not change what one
+  means. A client ignores what it does not know.
+- What comes in is checked: a wrong type is a 400 with one sentence. A refusal is `{ "error": "…" }`.
+- A secret never goes out, also not inside a settings file that a client asks for.
+- Shapes that several packages of the server use are structures in `apps/api` (`corvi_api`).
 
-Sharing semantics does not mean sharing every representation. A persistence format, provider
-payload, domain value, and public response may differ. Keep their codecs and explicit conversions
-with the owner. In particular, provider SDK classes and credentials must not become public DTOs.
+News says what changed, and is not a history: a client that was away reads everything again.
 
-## Errors and outcomes
+## Doing things twice
 
-Define small tagged error unions with meaningful fields in the owning domain. For example,
-`WorktreeContainsUncommittedChanges` can carry a worktree reference, rather than a message a caller
-must parse. Pure fallible calculations can return `Result`; effectful operations use the E channel.
+- Every operation that changes something says what happens when it is asked twice: it does it again, joins what is going on,
+  or refuses. Where a client may ask again after a lost answer, it gives a key.
+- Writing down how far something got does not make it happen once. Nothing that removes, merges or deploys is repeated by
+  itself.
 
-Do not force every failure into NotFound/BadRequest/Conflict. Translate infrastructure failures to
-capability errors, and domain failures to public transport errors at the appropriate boundary.
-Keep causes for diagnostics without exposing secrets, commands with credentials, or raw stacks.
+## Before you build one
 
-A valid business outcome is not necessarily a failure. A completion assessment may be `Ready`,
-`AcknowledgementRequired`, or `Blocked`. A dependency that could not be inspected is not the same
-as "nothing exists" or "safe to remove". Make the distinction explicit.
-
-## Application and network APIs
-
-A route is a transport adapter: decode, invoke an application operation, map its result/errors,
-encode. Business orchestration belongs in `change-operations` and is callable without HTTP.
-
-The client exposes named, typed operations such as `client.changes.complete(input)`. Input and
-response types come from the endpoint contract, not `api<T>(arbitraryPath)`. Test that the server
-and client agree on encoding and failure shapes. Do not keep a parallel
-handwritten schema model.
-
-The network client is Promise-facing for React; Effect stays behind the backend service
-interfaces. Promise failures need typed narrowing
-and consistent classification. Document whether streams are live or replayable, their cancellation,
-buffering, and reconnection semantics. A live invalidation event is not durable history.
-
-## Storage and concurrency contracts
-
-A store documents its consistency guarantees. Serialize or otherwise protect read-modify-write
-operations on one change; rereading immediately before writing is not an atomic update. Define
-file-write atomicity, interruption behavior, and any conflict/revision policy explicitly.
-
-Likewise, an execution API states whether a retry duplicates work, joins it, or is rejected.
-Recording progress does not make external side effects exactly once. Do not retry destructive
-operations automatically without an idempotency or reconciliation design.
-
-## API review checklist
-
-Before implementation or a public API change, provide:
-
-1. Owner and non-responsibilities.
-2. Exported signatures, readonly input/output models, and expected error union.
-3. Construction dependencies and state/resource lifetime.
-4. A realistic call site that does not inspect implementation details.
-5. Cancellation, consistency, and retry guarantees where relevant.
-6. The adapter/presentation details kept private.
-7. Compatibility or data-migration impact and the tests that establish the contract.
-
-A short proposal in the task is enough. Request owner review for new boundaries or changed
-architectural rules; do not create a permanent design essay for every function.
+For a new or changed API, write down shortly, in the task: who owns it and what it does not do, its signatures and how it
+refuses, a real call, what happens when it is asked twice or stopped halfway, what it does to files that exist, and which
+tests hold it. Ask the owner before a new package or another rule of the architecture.

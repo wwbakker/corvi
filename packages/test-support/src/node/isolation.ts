@@ -5,8 +5,7 @@
  * The product resolves each writable location as "an environment variable, else a directory in the
  * user's home". A test run sets every such variable to a path under one root of its own. The names
  * and their paths are stated here once, for the wrapper (`scripts/test-run.ts`), the preload a bare
- * `bun test` gets (`scripts/test-isolation.ts`), a server test file's own world
- * (`apps/server/test/helpers.ts`) and a spawned server (`serverEnv`): a name added here isolates
+ * `bun test` gets (`scripts/test-isolation.ts`), a spawned server (`serverEnv`): a name added here isolates
  * all of them.
  */
 import { writeFileSync } from "node:fs";
@@ -64,9 +63,7 @@ export const isolateGit = (
  * from a plain shell, so a run drops them all, and each test sets the ones it needs. pi's session
  * directory override is here too: it names a real store and wins over the agent directory.
  *
- * The role names are `PANE_ROLE_VARIABLES` (`@corvi/contracts/pane-role`), written out because
- * this package imports no workspace; tests/integration/scripts/test-isolation.test.ts pins that
- * they are all here. */
+ * `tests/scripts/test/test-isolation.test.ts` checks some of them. */
 export const PANE_VARIABLES = [
   "CORVI_LOG",
   "CORVI_URL",

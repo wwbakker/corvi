@@ -1,0 +1,23 @@
+---
+summary: "A subject has one package that owns its rules, its files and its state; the compiler holds each to the packages that its manifest names."
+from:
+  - id: modular-application
+    because: "A modular application needs boundaries that are visible and checked, not only conventions."
+  - id: local-reasoning
+    because: "A manifest and what is public say what a package may use and what it offers, without reading its source."
+context: >
+  The server has about thirty packages. Blood refuses what a manifest does not name, what is not public, and cycles. Packages
+  can only share code within one workspace.
+reviewed: 2026-12-28
+---
+
+| Decision | Reason and boundary |
+| --- | --- |
+| Packages are by subject, not by kind of code | Changes, repositories, terminals and agents are distinct things. A screen or a first caller does not define one. |
+| Only the program knows all of them | It provides what one needs of another, and does what several do together. |
+| The window and the server share one workspace | They use the same YAML and the same rules of a workflow. |
+| Harnesses and trackers are cases, not plug-ins | There are four and three, all of them ours. A new one is a case that the compiler asks for wherever it matters. |
+
+## Rules
+
+- [Architecture](../../guides/architecture.md)

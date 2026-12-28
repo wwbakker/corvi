@@ -1,0 +1,49 @@
+# @corvi/window
+
+## Owns
+
+The desktop app's window, in Blood, for macOS and Linux: a client of the server like the phone, which also starts and stops
+the server that it uses. A package uses only the ones that its row names:
+
+| Package | What it is | Uses |
+| --- | --- | --- |
+| `app` | The window: its pages and dialogs, what it asks the server, and what it does with the desktop | all |
+| `editor` | A text that is edited: its lines, cursor, undo, finding, and how it is drawn | `look` |
+| `workflow` | The drawing of a workflow, and what the pointer and the keys do to it | `look`, `core` |
+| `terminal` | A terminal that runs: its pane, icons and symbols, keys, and connection to the server | `look`, `core` |
+| `look` | Themes, icons, and the parts every screen is made of | none |
+| `core` | What the window knows and decides, without drawing or I/O: the server's JSON as types, a workflow's edits, a Markdown file's blocks. The server uses its YAML and its workflow rules too | none |
+
+`editor`, `workflow` and `terminal` do not know the window. They keep their own state and answer with what they want done or
+what they heard (`PadAsk`, `BenchSays`, `Said`); `app` does it, and says to the connections what a terminal wants (`Ask`).
+All but `core` share the namespace `corvi_desktop`, so a name needs no prefix, and what is not `pub` stays inside its
+package. The folders of `app/src` are for people: Blood ignores them.
+
+Inside `app` some parts work the same way without being a package: git (`app/src/files/git.blood`), files that are made,
+moved and deleted (`placing.blood`), the tree (`tree.blood`), a feedback entry (`app/src/feedback/triage.blood`), and moving
+what others name (`app/src/configuration/moving.blood`). Each has a structure of its own with its own methods, never the
+window's `Model`, and answers with `WindowAsk`s, which `Model.do_asked` carries out. `test/parts.test.ts` holds them to that.
+
+`src/` is the TypeScript around it: `build.ts` builds, checks, tests and draws pictures, `parts.ts` puts all of Corvi's
+programs in one folder for the installer, `drive.ts` uses a real window for a test by hand, and `wgpu.ts` gets the library
+that draws on Linux.
+
+## Does not own
+
+The rules of what may be done, which are the server's, and putting an installed app in its place (`apps/desktop`).
+
+## Invariants
+
+- Nothing that takes time is done on the thread that draws.
+- Without a server the window is over a made-up one (`app/src/sample`), for the pictures and the tests. It gets the window's
+  requests and answers them in the server's JSON, so there is one way through the window and no page knows which it has. A
+  page that reads something new gets its answer there; a test fails while a screen's question has none.
+- `test/shapes.test.ts` holds what the window reads, and the news that it knows (`Topic` in `core/news.blood`), to
+  `apps/api/shapes.json`.
+- The window finds `corvi` beside itself, starts it and ends it. One that dies is started again.
+- On Linux, helpers of the desktop do what Blood's toolkit does not: `notify-send`, `wl-paste`, `xdg-open`.
+
+## Verification
+
+`bun run test:window` runs its types, lints and tests. Look at what you changed too
+([testing](../../docs/guides/testing.md#looking-at-the-interface)).

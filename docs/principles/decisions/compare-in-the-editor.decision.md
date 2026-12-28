@@ -6,16 +6,16 @@ from:
   - id: simplicity
     because: "The comparison edits the same draft and is saved by the same Save as the editor: there is no second state, and no merge to finish."
 context: >
-  A copy of a built-in never receives a later version's text. Corvi's editor is CodeMirror, whose
-  merge package draws a comparison inside one editor.
-reviewed: 2026-12-20
+  A copy of a built-in never receives a later version's text. The window draws the
+  comparison itself, as rows to read.
+reviewed: 2026-12-28
 ---
 
 | Decision | Reason and boundary |
 | --- | --- |
-| Unified first, side by side one press away | The editor's pane is beside the file tree and narrows with the window, where two columns of prose wrap to a few words; with room, two whole texts read more easily. The choice is remembered, and both edit the one draft. |
+| Unified first, side by side one press away | The pane is beside the file tree and narrows with the window, where two columns of prose wrap to a few words; with room, two whole texts read more easily. The choice is remembered, and both edit the one draft. |
 | Two texts, not three | Corvi does not record which version a copy was made from, so it cannot tell your change from the built-in's. Recording it is a change to the files, for when two prove too few. |
-| `@codemirror/merge`, not our own | It computes the differences as the text is typed, inside the editor Corvi already has. |
+| Lines are taken in the comparison, and typed in the editor | Taking some is a change of the draft like any other, with the same undo and the same Save. |
 
 ## Rules
 

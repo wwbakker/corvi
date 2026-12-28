@@ -295,22 +295,19 @@ test "a change without terminals shows and starts none" {
     assert d.m.consoles.len() == count
 }
 
-test "an icon the font does not have is taken from the server's, also the ones that were printed before it came" {
-    let d = Desk.with_shell()
-    let _ = std.mem.take(mut d.m.wishes)
-    d.prints("no icons")
-    assert d.m.wishes.is_empty()
-    // It comes in two halves.
-    let id = session_of(d.m.terminals[d.m.terminal].serial)
-    d.m.hear(.Printed { id: id.clone(), data: [0xEE, 0x80] })
-    d.m.hear(.Printed { id, data: [0x80] })
-    d.prints("\u{E0A0}")
-    assert d.m.consoles[0].icons == [0xE000, 0xE0A0]
-    assert d.m.wishes.len() == 1 && d.m.wishes[0].then == .IconFont
-    d.m.icons_came(0, "")
-    assert !d.m.icon_font.is_needless
-    d.m.icons_came(200, "AAAA")
-    assert d.m.icon_font.is_needless && d.m.consoles[0].pane.term.sink.glyphs.len() == 0
+test "the icons that programs print come out of the font that the window brings" {
+    provide { std.sys.Host } {
+        let d = Desk.with_shell()
+        let Ok(data) = try std.sys.Fs.read("../fonts/CorviSymbols.ttf") else { assert false; return }
+        // Any font will do: it has an outline for this one or not.
+        d.m.icon_font.icons = corvi_core.Symbols.of(move data)
+        // It comes in two halves.
+        let id = session_of(d.m.terminals[d.m.terminal].serial)
+        d.m.hear(.Printed { id: id.clone(), data: [0xEE, 0x80] })
+        d.m.hear(.Printed { id, data: [0x80] })
+        d.prints("\u{E0A0} and \u{E0A0}")
+        std.test.assert_eq("icons", d.m.consoles[0].icons, [0xE000, 0xE0A0])
+    }
 }
 
 test "a line of the terminal is as high as its font, in whole pixels" {

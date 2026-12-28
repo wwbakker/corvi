@@ -1,6 +1,5 @@
 /// The design principles and decisions a file sees, as the tree of reasons a reader walks. What is wrong with them the
-/// server says in its index; `packages/principles/src/graph.ts` and `packages/markdown/src/scoped.ts` say how a
-/// reference names a file.
+/// server says in its index.
 namespace corvi_core
 
 priv const SOURCES: [str; 3] = ["repository", "workspace", "builtin"]

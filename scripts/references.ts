@@ -5,7 +5,7 @@
  * in the comments of its code, this looks at:
  *
  * - a link in Markdown to a file, and its `#anchor` to a heading there;
- * - a path between backticks, from the file (`./temp.ts`) or from the root (`apps/api/shapes.json`), with or without its
+ * - a path between backticks, from the file or from the root (`apps/api/shapes.json`), with or without its
  *   extension. A path with a placeholder in it (`integrations/<name>`, `*.md`) is not one;
  * - an entry of a package between backticks, such as `@corvi/test-support/wait`;
  * - a command in backticks or in a block of code: `bun run <script>`, and `bun <path>`.
@@ -114,6 +114,8 @@ export const problemsIn = (root: string, files: readonly string[]): readonly str
 
   return files.flatMap((file) => {
     const isPage = file.endsWith(".md");
+    // Its examples are of the reader's files, and not of this repository.
+    const isManual = file.startsWith("docs/manual/");
     if (!isPage && !/\.(ts|blood|java|sh|yml)$/.test(file)) return [];
     if (/(^|\/)tests?\/.*\.ts$|_tests\.blood$/.test(file) || file.startsWith("docs/principles/")) return [];
     const path = join(root, file);
@@ -129,7 +131,9 @@ export const problemsIn = (root: string, files: readonly string[]): readonly str
       ? only(text, new RegExp(`${FENCED.source}|${SPAN.source}`.replaceAll("\\1", "[`~]+"), "gm"))
       : said;
     const found: (readonly [number, string | undefined])[] = [
-      ...[...said.matchAll(PATH)].map((it) => [it.index, pathProblem(path, it[1]!)] as const),
+      ...(isManual ? [] : [...said.matchAll(PATH)]).map(
+        (it) => [it.index, pathProblem(path, it[1]!)] as const,
+      ),
       ...[...said.matchAll(ENTRY)].map((it) => [it.index, entryProblem(it[1]!)] as const),
       ...[...code.matchAll(COMMAND)].map((it) => [it.index, commandProblem(it[1], it[2]!)] as const),
       ...(isPage
