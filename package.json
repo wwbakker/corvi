@@ -6,66 +6,34 @@
     "type": "git",
     "url": "git+https://github.com/wwbakker/corvi.git"
   },
-  "module": "apps/server/src/server.ts",
   "type": "module",
   "private": true,
-  "workspaces": {
-    "packages": [
-      "apps/*",
-      "packages/*",
-      "integrations/*",
-      "integrations/*/harness",
-      "tests/*"
-    ],
-    "catalog": {
-      "effect": "4.2.2"
-    }
-  },
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "integrations/*",
+    "tests/*"
+  ],
   "engines": {
-    "node": ">=24",
     "bun": ">=1.4.4"
   },
-  "trustedDependencies": [
-    "electron"
-  ],
   "scripts": {
-    "cli": "bun apps/cli-and-mcp/src/main.ts",
-    "dev": "bun run build:host && bun run build:web && node --watch apps/server/src/server.ts",
-    "start": "bun run build:host && NODE_ENV=production node apps/server/src/server.ts",
     "setup": "bun scripts/setup.ts",
-    "test": "bun scripts/test-run.ts all",
-    "test:unit": "bun scripts/test-run.ts unit",
-    "test:e2e": "bun scripts/test-run.ts e2e",
-    "test:e2e:headed": "CORVI_HEADED=1 bun scripts/test-run.ts e2e",
-    "test:e2e:terminal": "bun scripts/test-run.ts e2e-terminal",
-    "test:e2e:rest": "bun scripts/test-run.ts e2e-rest",
+    "test": "bun scripts/test-run.ts",
     "test:offload": "bun scripts/test-offload.ts",
-    "test:coverage": "trap 'status=$?; bun scripts/clean-test.ts --kill; exit $status' EXIT; bun run build:host && bun run build:web && bun test --coverage --timeout 30000",
     "test:host": "bun packages/terminal-host/src/node/build.ts --test",
+    "test:window": "bun apps/desktop-blood/src/build.ts --test",
     "test:clean": "bun scripts/clean-test.ts",
     "ci:watch": "bun scripts/ci-watch.ts",
     "flakes": "bun scripts/ci-flakes.ts",
-    "timings": "bun scripts/timings.ts refresh",
-    "timings:pull": "bun scripts/timings.ts pull",
     "typecheck": "tsc --noEmit",
-    "boundaries": "bun scripts/architecture.ts",
-    "graph": "bun scripts/graph.ts",
-    "principles": "bun scripts/principles.ts",
-    "outline": "bun scripts/outline.ts",
-    "bench:screens": "bun scripts/bench/bench-screens.ts",
     "lint": "oxlint",
     "format": "prettier --write --ignore-unknown .",
     "format:check": "prettier --check --ignore-unknown .",
-    "effect:lint": "effect-tsgo diagnostics --project tsconfig.json --format text",
-    "shot": "bun scripts/screens/shot.ts",
-    "shot:fake": "bun scripts/screens/shot-fake.ts",
-    "shot:manual": "bun scripts/screens/shot-manual.ts",
+    "references": "bun scripts/references.ts",
+    "principles": "bun scripts/principles.ts",
     "sandbox:server": "bun scripts/sandbox-server.ts",
     "voice:setup": "bun scripts/voice-setup.ts",
-    "screens": "bun scripts/screens/screens.ts",
-    "icons": "bun scripts/icons.ts",
-    "fonts": "bun apps/web/src/node/fonts.ts",
-    "postinstall": "bun run fonts",
     "extension:install:pi": "bun scripts/extension.ts install:pi",
     "extension:uninstall:pi": "bun scripts/extension.ts uninstall:pi",
     "extension:install:opencode": "bun scripts/extension.ts install:opencode",
@@ -75,59 +43,19 @@
     "app:install": "bun apps/desktop/src/install.ts install",
     "app:uninstall": "bun apps/desktop/src/install.ts uninstall",
     "app:run": "bun apps/desktop-blood/src/build.ts --run",
-    "app:permissions": "bun scripts/permissions.ts",
-    "app:drive": "bun scripts/drive.ts",
-    "app:sandbox": "bun scripts/sandbox.ts",
-    "electron:install": "bun apps/desktop/src/install.ts electron",
-    "electron:check": "bun scripts/electron-font.ts",
-    "build:web": "bun apps/web/src/node/build.ts",
     "build:host": "bun packages/terminal-host/src/node/build.ts",
-    "dev:web": "bun apps/web/src/node/build.ts --watch"
+    "build:corvi": "bun apps/server-blood/src/beside.ts"
   },
   "dependencies": {
-    "@corvi/agents": "workspace:*",
-    "@corvi/antigravity-harness": "workspace:*",
-    "@corvi/azure-devops": "workspace:*",
     "@corvi/blood": "workspace:*",
-    "@corvi/change-workflow": "workspace:*",
-    "@corvi/changes": "workspace:*",
-    "@corvi/client": "workspace:*",
-    "@corvi/configuration": "workspace:*",
-    "@corvi/contracts": "workspace:*",
-    "@corvi/desktop": "workspace:*",
-    "@corvi/github": "workspace:*",
-    "@corvi/jira": "workspace:*",
-    "@corvi/markdown": "workspace:*",
-    "@corvi/opencode-harness": "workspace:*",
-    "@corvi/principles": "workspace:*",
-    "@corvi/repositories": "workspace:*",
-    "@corvi/scripts-and-prompts": "workspace:*",
     "@corvi/server-blood": "workspace:*",
-    "@corvi/shell": "workspace:*",
     "@corvi/terminal-host": "workspace:*",
-    "@corvi/terminals": "workspace:*",
-    "@corvi/test-support": "workspace:*",
-    "@corvi/ui-terminal": "workspace:*",
-    "@corvi/web": "workspace:*"
+    "@corvi/test-support": "workspace:*"
   },
   "devDependencies": {
-    "@effect/tsgo": "0.80.0",
     "@types/bun": "1.5.0",
-    "@types/pngjs": "^6.0.5",
-    "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0",
-    "@types/ws": "^8.18.2",
-    "effect": "catalog:",
     "oxlint": "^1.99.0",
-    "pixelmatch": "^8.0.0",
-    "playwright": "^1.66.1",
-    "pngjs": "^7.0.0",
     "prettier": "3.10.3",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
     "typescript": "7.1.2"
-  },
-  "patchedDependencies": {
-    "@xterm/addon-image@0.10.0-beta.335": "patches/@xterm%2Faddon-image@0.10.0-beta.335.patch"
   }
 }

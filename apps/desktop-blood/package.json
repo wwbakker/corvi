@@ -15,9 +15,6 @@
     "@corvi/terminal-host": "workspace:*"
   },
   "devDependencies": {
-    "@corvi/contracts": "workspace:*",
-    "@corvi/terminals": "workspace:*",
-    "@corvi/test-support": "workspace:*",
-    "effect": "catalog:"
+    "@corvi/test-support": "workspace:*"
   }
 }

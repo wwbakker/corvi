@@ -1,5 +1,5 @@
 /**
- * A Corvi server that shares nothing with the one you use, for looking at a UI change:
+ * A Corvi server that shares nothing with the one you use, for looking at a change:
  * `bun run sandbox:server`.
  *
  *   bun run sandbox:server                 # a fresh root, a seeded change, an OS-picked port
@@ -14,15 +14,14 @@
  *   bun run sandbox:server --stop <root>   # stop the sandbox running on that root
  *
  * What it does: makes a root (a fresh `sandbox-XXXXXX` under the test temp base, or `--root`),
- * builds this checkout's page bundle into it (`CORVI_WEB_DIST`, so the shared `apps/web/dist` is
- * not touched), and starts `apps/server/src/server.ts` with every path it writes pointed into the
+ * and starts this checkout's `corvi serve` with every path it writes pointed into the
  * root — the same list the server tests use (`serverEnv`, `@corvi/test-support/server`). Unless
- * `--empty`, it seeds one change out of Ideation over a scratch repository, so the change pages of
- * `bun run shot` have something to show; `--agents` also opens a window on that change per state
+ * `--empty`, it seeds one change out of Ideation over a scratch repository, so the pages of a
+ * change have something to show; `--agents` also opens a window on that change per state
  * named and reports it as an agent's, so the tabs and the sidebar show agent states with no agent
  * running (the windows hold plain shells). A kept root that already has the change is not seeded
  * again: it comes up as it was left, with the agent logins made in it (docs/guides/testing.md,
- * "Live agent trials"). Then it prints the URL and the command to capture it,
+ * "Live agent trials"). Then it prints the URL and how to open a window on it,
  * and stays in the foreground, passing the server's output through, until Ctrl+C: the server and
  * its terminal host are stopped and the fresh root is removed.
  *
@@ -33,8 +32,7 @@
  * system handed to another process since is not the one recorded, so nothing else can be stopped
  * by it.
  *
- * The server reads the page bundle from disk on each request, so a page edit shows up once the bundle
- * is built into the root again (the `rebuild:` command printed); an edit to the server needs a restart.
+ * An edit to the server needs a restart.
  *
  * `--json` is for scripts: stdout holds one line, the URL and the root, once the sandbox is up and
  * seeded, and everything else goes to stderr.
@@ -46,13 +44,10 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { type AddressInfo, createServer } from "node:net";
 import { join, resolve } from "node:path";
-import type { TerminalStatusDto, TerminalWindowDto } from "@corvi/contracts/api";
-import type { PairingCodeResponseDto } from "@corvi/contracts/devices";
-import type { SettingsView } from "@corvi/contracts/settings-view";
+import { besideIn, buildCorvi, CORVI } from "@corvi/server-blood/node/beside";
 import { followServerUrl, serverEnv } from "@corvi/test-support/server";
 import { pidAlive, testTempBase } from "@corvi/test-support/temp";
 import { HostClient } from "@corvi/terminal-host/node/host-client";
-import { createChange } from "./create-change.ts";
 import { cleanupOnce, installSignalCleanup } from "./run-lifecycle.ts";
 
 const USAGE =
@@ -68,8 +63,22 @@ const USAGE =
   '  --json   print one line on stdout once it is up, {"url":"…","root":"…"}, with --remote also "remote" and "code"; the rest goes to stderr\n' +
   "  --stop   stop the sandbox running on <root> (the root it printed), as Ctrl+C would; it exits 0";
 
-/** The change the seed creates: what `bun run shot`'s change pages show. */
+/** The change the seed creates: what a window's pages of a change show. */
 const SEEDED = "sandbox";
+
+/** What an agent's reporter tells of it. */
+type Report = {
+  readonly status: "working" | "waiting";
+  readonly reason?: "done" | "input";
+  readonly sessionName: string;
+  readonly message: string;
+};
+
+/** The parts of the settings that are used here. */
+type Settings = {
+  readonly file: { readonly remoteAccess?: { readonly port?: number } };
+  readonly remoteAccessStatus: { readonly listening: boolean; readonly error?: string };
+};
 
 /** The agent states `--agents` can seed, each as its reporter would send it. */
 const AGENT_REPORTS = {
@@ -86,15 +95,14 @@ const AGENT_REPORTS = {
     sessionName: "Update the dependencies",
     message: "May I run the installer?",
   },
-} as const satisfies Record<string, Omit<TerminalStatusDto, "sessionId" | "incarnation">>;
+} as const satisfies Record<string, Report>;
 
 type AgentState = keyof typeof AGENT_REPORTS;
 
 const isAgentState = (value: string): value is AgentState => Object.hasOwn(AGENT_REPORTS, value);
 
-/** How long a seeded `working` holds. The server drops one that is not repeated within a minute,
- * and nothing repeats a seeded one: a day outlasts anyone looking at it. */
-const SEEDED_STATUS_TTL_MS = 24 * 60 * 60 * 1000;
+/** The server drops a `working` that is not repeated within a minute, as a reporter does. */
+const REPEAT_MS = 20_000;
 
 type Args = {
   readonly port: string;
@@ -297,17 +305,33 @@ const openRemote = async (url: string): Promise<{ readonly port: number; readonl
       throw new Error(`--remote failed: ${path}: ${response.status} ${await response.text()}`);
     return response.json();
   };
-  const { file } = (await ask("/api/settings", "GET")) as SettingsView;
+  const { file } = (await ask("/api/settings", "GET")) as Settings;
   // A device that was paired with a kept root knows its address.
   const port = file.remoteAccess?.port ?? (await freePort());
   const { remoteAccessStatus } = (await ask("/api/settings", "PUT", {
     ...file,
     remoteAccess: { enabled: true, port },
-  })) as SettingsView;
+  })) as Settings;
   // The settings are saved also when it cannot listen, as when another program just took the port.
   if (!remoteAccessStatus.listening) throw new Error(`--remote failed: ${remoteAccessStatus.error}`);
-  const { code } = (await ask("/api/devices/pairing-codes", "POST", {})) as PairingCodeResponseDto;
+  const { code } = (await ask("/api/devices/pairing-codes", "POST", {})) as { readonly code: string };
   return { port, code };
+};
+
+/** Create a change over the API, as the window does. Rejects also when the change is made but a part of it is not: a
+ * checkout that failed is only reported in the answer. */
+const createChange = async (url: string, body: object): Promise<void> => {
+  const response = await fetch(`${url}/api/changes`, { method: "POST", body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(`the change was refused: ${response.status} ${await response.text()}`);
+  const { provision = [] } = (await response.json()) as {
+    readonly provision?: readonly {
+      readonly integration: string;
+      readonly ok: boolean;
+      readonly error?: string;
+    }[];
+  };
+  const failed = provision.find((step) => !step.ok);
+  if (failed !== undefined) throw new Error(`${failed.integration} failed: ${failed.error ?? ""}`);
 };
 
 /** One change out of Ideation over a scratch repository with one commit, created through the API
@@ -338,8 +362,13 @@ const seed = async (url: string, root: string): Promise<void> => {
 
 /** One window on the seeded change per state, reported through the routes an agent's window and its
  * reporter use. The incarnation a report must name is in the pane's environment for a real
- * reporter; here it is read from the sandbox's own terminal host. */
-const seedAgents = async (url: string, socket: string, agents: readonly AgentState[]): Promise<void> => {
+ * reporter; here it is read from the sandbox's own terminal host. Answers what tells it all again. */
+const seedAgents = async (
+  url: string,
+  socket: string,
+  agents: readonly AgentState[],
+): Promise<() => Promise<void>> => {
+  const reports: object[] = [];
   const post = async (path: string, body: unknown): Promise<unknown> => {
     const response = await fetch(`${url}${path}`, {
       method: "POST",
@@ -355,7 +384,7 @@ const seedAgents = async (url: string, socket: string, agents: readonly AgentSta
     const windows = (await post(`/api/changes/${SEEDED}/terminal/windows`, {
       action: "new",
       directory: "change",
-    })) as TerminalWindowDto[];
+    })) as readonly { readonly active: boolean; readonly activePane: string }[];
     // A new window is the active one.
     const sessionId = windows.find((window) => window.active)?.activePane;
     const client = await HostClient.connect(socket);
@@ -365,14 +394,18 @@ const seedAgents = async (url: string, socket: string, agents: readonly AgentSta
       .finally(() => client.close());
     if (session === undefined)
       throw new Error(`seeding the agents failed: no session for the ${agent} window`);
-    const report: TerminalStatusDto = {
+    const report = {
       sessionId: session.id,
       incarnation: session.incarnation,
       name: "claude",
       ...AGENT_REPORTS[agent],
     };
     await post("/api/terminals/status", report);
+    if (AGENT_REPORTS[agent].status === "working") reports.push(report);
   }
+  return async () => {
+    for (const report of reports) await post("/api/terminals/status", report);
+  };
 };
 
 const main = async (): Promise<void> => {
@@ -438,10 +471,8 @@ const main = async (): Promise<void> => {
 
   try {
     await writeFile(pidFile(root), `${process.pid}\n${startedAt(process.pid) ?? ""}\n`);
-    const dist = join(root, "web-dist");
-    say(`sandbox:server: building the page bundle into ${dist}`);
-    await run(["bun", "apps/web/src/node/build.ts", "--out", dist]);
-    await run(["bun", "run", "build:host"]);
+    say("sandbox:server: building corvi");
+    await buildCorvi();
     if (args.seed !== undefined) {
       // The default workspace's folder, as `serverEnv` places the configuration under the root.
       const workspace = join(root, "workspaces", "default");
@@ -450,11 +481,10 @@ const main = async (): Promise<void> => {
       say(`sandbox:server: seeded ${workspace} from ${args.seed}`);
     }
 
-    server = Bun.spawn(["node", "apps/server/src/server.ts"], {
+    server = Bun.spawn([CORVI, "serve"], {
       env: serverEnv(root, {
         CORVI_PORT: args.port,
-        CORVI_WEB_DIST: dist,
-        ...(args.agents.length === 0 ? {} : { CORVI_STATUS_TTL_MS: String(SEEDED_STATUS_TTL_MS) }),
+        ...(await besideIn(join(root, "beside"))),
       }),
       stdout: "pipe",
       stderr: "inherit",
@@ -473,7 +503,9 @@ const main = async (): Promise<void> => {
       : args.empty
         ? "no change seeded (--empty)"
         : `change: ${SEEDED} (feature workflow, out of Ideation)`;
-    await seedAgents(url, socket, args.agents);
+    const repeat = await seedAgents(url, socket, args.agents);
+    // One whose window was closed is refused, which is no matter.
+    setInterval(() => void repeat().catch(() => undefined), REPEAT_MS).unref();
     const remote = args.remote ? await openRemote(url) : undefined;
 
     say(`
@@ -484,8 +516,7 @@ sandbox:server: ${url}
       ? ""
       : `\n  remote:  http://127.0.0.1:${remote.port}, from an Android emulator http://10.0.2.2:${remote.port}\n  pairing: ${remote.code} (soon out of date; another: curl -X POST ${url}/api/devices/pairing-codes -H 'content-type: application/json' -d '{}')`
   }
-  capture: CORVI_URL=${url} bun run shot [surface…] [--click <selector>]
-  rebuild: bun run build:web --out ${dist} (after a page edit; a server edit needs a restart)
+  window:  bun apps/desktop-blood/src/build.ts --run --server ${url}
   stop:    Ctrl+C, or from elsewhere: bun run sandbox:server --stop ${root}`);
     if (args.json)
       console.log(

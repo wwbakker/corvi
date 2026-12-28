@@ -4,10 +4,7 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@corvi/cli-and-mcp": "workspace:*",
-    "@corvi/server": "workspace:*",
     "@corvi/server-blood": "workspace:*",
-    "@corvi/terminal-host": "workspace:*",
     "@corvi/test-support": "workspace:*"
   }
 }

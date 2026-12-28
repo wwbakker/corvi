@@ -34,9 +34,11 @@ export const view = async (
   owner: string,
   query: { readonly cols?: number; readonly rows?: number; readonly session?: string } = {},
 ): Promise<Viewer> => {
-  const search = new URLSearchParams(
-    Object.entries({ cols: 80, rows: 24, ...query }).map(([key, value]) => [key, String(value)]),
-  );
+  const search = new URLSearchParams({
+    cols: String(query.cols ?? 80),
+    rows: String(query.rows ?? 24),
+    ...(query.session === undefined ? {} : { session: query.session }),
+  });
   const socket = await openSocket(url, `/api/${owner}/terminal/socket?${search}`);
   const frames = (): readonly Frame[] =>
     socket.received

@@ -7,15 +7,15 @@
  *   bun run voice:setup --model /path/to.bin   a model that is here already, which is copied
  *
  * It builds `whisper-stream` (`apps/server-blood/speech`), which needs CMake and Clang, and puts it with the model
- * where the server looks (`voicePlaces`). Running it again replaces both; a running Corvi uses them from
- * the next recording on.
+ * where the server looks: with the files of the installed app, whose updates leave them alone. Running it again replaces
+ * both; a running Corvi uses them from the next recording on.
  */
 import { copyFile, mkdir, rename, rm } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Refusal } from "@corvi/blood/node/blood";
 import { buildSpeech } from "@corvi/server-blood/node/speech";
-import { voicePlaces } from "../apps/server/src/voice/server/places.ts";
 
 const MODELS = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
 
@@ -42,8 +42,10 @@ const download = async (name: string, part: string): Promise<void> => {
 };
 
 const { values } = parseArgs({ options: { model: { type: "string", default: "base.en" } } });
-const { program, model } = voicePlaces();
-await mkdir(dirname(program), { recursive: true });
+const folder = join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "corvi", "voice");
+const program = join(folder, "whisper-stream");
+const model = join(folder, "model.bin");
+await mkdir(folder, { recursive: true });
 console.log("building whisper-stream…");
 await place(program, buildSpeech).catch((failure: unknown) => {
   if (failure instanceof Refusal) fail(failure.message);

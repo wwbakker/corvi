@@ -24,8 +24,8 @@ export const noteCall = (method: string, path: string): void => {
   if (file) appendFileSync(file, `${method} ${new URL(path, "http://server").pathname}\n`);
 };
 
-const encoded = (body: unknown): BodyInit =>
-  typeof body === "string" || body instanceof Uint8Array ? (body as BodyInit) : JSON.stringify(body);
+const encoded = (body: unknown): string | Uint8Array =>
+  typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body);
 
 const parsed = (text: string): unknown => {
   try {

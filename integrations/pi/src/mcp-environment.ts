@@ -6,7 +6,7 @@
  * that registers `corvi mcp` passes these on by name.
  *
  * This text is in two files that must stay byte-for-byte the same, pinned equal by
- * `tests/integration/app/relayParity.test.ts`: `packages/contracts/src/mcpEnvironment.ts`
+ * `integrations/pi/test/same-as-opencode.test.ts`: `packages/contracts/src/mcpEnvironment.ts`
  * (`@corvi/contracts/mcp-environment`) and `integrations/pi/src/mcp-environment.ts`, which pi
  * needs because it loads its extension outside Corvi's module graph. Change both in the same
  * commit. No imports, so each stands alone.

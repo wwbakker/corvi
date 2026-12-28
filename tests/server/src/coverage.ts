@@ -32,7 +32,7 @@ const routes = (await readFile(join(here, "routes.txt"), "utf8"))
 const folder = await mkdtemp(join(tmpdir(), "server-suite-"));
 const calls = join(folder, "calls");
 await writeFile(calls, "");
-const run = Bun.spawn(["bun", "scripts/test-run.ts", "unit", "tests/server/test"], {
+const run = Bun.spawn(["bun", "scripts/test-run.ts", "tests/server/test"], {
   cwd: resolve(here, "../.."),
   env: { ...process.env, CORVI_SUITE_CALLS: calls },
   stdout: "inherit",

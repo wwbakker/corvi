@@ -128,3 +128,10 @@ test("the plugin carries Corvi's MCP server: corvi mcp, from the pane's own PATH
     corvi: { command: "corvi", args: ["mcp"], timeout: expect.any(Number) },
   });
 });
+
+test("a call of Corvi's tools may take longer than the longest wait for a subagent, half an hour", async () => {
+  const { mcpServers } = (await Bun.file(join(import.meta.dir, "../.mcp.json")).json()) as {
+    readonly mcpServers: { readonly corvi: { readonly timeout: number } };
+  };
+  expect(mcpServers.corvi.timeout).toBeGreaterThan(1_800_000);
+});

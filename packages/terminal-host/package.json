@@ -5,7 +5,6 @@
   "type": "module",
   "exports": {
     "./protocol": "./src/protocol.ts",
-    "./node/env": "./src/node/env.ts",
     "./node/host-client": "./src/node/host-client.ts",
     "./node/host-identity": "./src/node/host-identity.ts"
   },

@@ -3,8 +3,8 @@
 Tests of a Corvi server from the outside: a real process, asked over HTTP, its event stream, its
 WebSockets, the `corvi` command and MCP, and looked at through the files it leaves.
 
-- Import nothing of a server, a package it is made of, or `packages/contracts`: write out what is
-  expected. `@corvi/test-support` is allowed.
+- Import nothing of the server but how it is built (`src/under-test.ts`): write out what is expected. `api` holds
+  every answer, and every request that was taken, to `apps/api/shapes.json`: a new address needs its shape there.
 - It tests `apps/server-blood/out/corvi`, or the program that `CORVI_SUITE_PROGRAM` names (`src/under-test.ts`).
 
 - Start one server a file with `suite(label)`, and ask it through `api`: that is what counts which

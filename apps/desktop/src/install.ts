@@ -4,7 +4,6 @@
  *   bun run app:install
  *   bun run app:uninstall
  *   bun run app:run        — the same window straight from the checkout, nothing installed
- *   bun run electron:install — only the Electron binary that tests run on
  *
  * The update of an installed Corvi runs `app:install` in the checkout with the new version, or on macOS
  * `install --in-place <bundle>`: the app is calling, so it replaces that bundle without quitting it (see `--in-place`
@@ -12,56 +11,9 @@
  * from stay as they are.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import {
-  electronBinaryVersion,
-  electronPackageVersion,
-  installedElectron,
-  type ElectronPackage,
-} from "./electron/binary.ts";
 import { sh } from "./exec.ts";
 import { isLinux, isMac } from "./names.ts";
-
-/** Why the downloaded binary cannot serve this package, or `undefined` when it can. An upgrade
- * can leave the previous package's binary behind, and it starts the app and the tests on the
- * runtime that was just replaced. */
-const electronMismatch = (electron: ElectronPackage): string | undefined => {
-  const binary = electronBinaryVersion(electron);
-  const expected = electronPackageVersion(electron);
-  if (binary === expected) return undefined;
-  return `the Electron binary is ${binary ?? "not downloaded"} but the electron package is ${expected ?? "of unknown version"}`;
-};
-
-/** The Electron binary this checkout installed, in the platform's own layout
- * (apps/desktop/src/electron/binary.ts). Electron downloads it lazily, so a fresh
- * `bun install` can leave it missing until first use; installing is where that belongs, with the
- * error visible, rather than at the first click of the app. */
-async function ensureElectron(): Promise<void> {
-  const electron = installedElectron();
-  if (electron === undefined) {
-    console.error("electron is not installed — run `bun install` first");
-    process.exit(1);
-  }
-  const mismatch = electronMismatch(electron);
-  if (existsSync(electron.binary) && mismatch === undefined) return;
-  console.log(
-    mismatch === undefined
-      ? "downloading the Electron binary (first use of this checkout)…"
-      : `${mismatch} — downloading the Electron binary again…`,
-  );
-  const downloaded = await sh(["bun", electron.installer]);
-  if (downloaded.code !== 0 || !existsSync(electron.binary)) {
-    console.error(downloaded.stderr || downloaded.stdout);
-    console.error("could not download Electron — the app cannot start");
-    process.exit(1);
-  }
-  const after = electronMismatch(electron);
-  if (after !== undefined) {
-    console.error(`${after} after downloading — the binary cannot run this package`);
-    process.exit(1);
-  }
-}
 
 /** The development files that the programs are built with on Linux, as `pkg-config` calls them. */
 const LIBRARIES = [
@@ -131,7 +83,7 @@ const inPlace = (): string | undefined => {
 
 const command = process.argv[2];
 const usage = (): void => {
-  console.error("usage: bun apps/desktop/src/install.ts install [--in-place <bundle>]|uninstall|electron");
+  console.error("usage: bun apps/desktop/src/install.ts install [--in-place <bundle>]|uninstall");
   process.exit(1);
 };
 
@@ -160,6 +112,4 @@ if (command === "install") {
     console.error("unsupported platform: the app is built for macOS and Linux");
     process.exit(1);
   }
-} else if (command === "electron") {
-  await ensureElectron();
 } else usage();

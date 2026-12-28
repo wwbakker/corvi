@@ -9,7 +9,7 @@
  *
  * Canonical in `packages/contracts/src/paneRole.ts`. pi loads its extension outside Corvi's module
  * graph, so `integrations/pi/src/pane-role.ts` is a byte-for-byte copy, pinned equal by
- * `tests/integration/app/relayParity.test.ts`: change both in the same commit. No imports, so the
+ * `integrations/pi/test/same-as-opencode.test.ts`: change both in the same commit. No imports, so the
  * copy stands alone.
  */
 

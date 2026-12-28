@@ -1,11 +1,10 @@
 {
   "compilerOptions": {
     // Environment setup & latest features
-    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "lib": ["ESNext"],
     "target": "ESNext",
     "module": "Preserve",
     "moduleDetection": "force",
-    "jsx": "react-jsx",
     "allowJs": true,
     "types": ["bun"],
 
@@ -13,7 +12,7 @@
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
-    // The server and the host run under Node, which strips types and refuses syntax it would have to
+    // The extension of pi runs under Node, which strips types and refuses syntax it would have to
     // transform (parameter properties, enums, namespaces).
     "erasableSyntaxOnly": true,
     "noEmit": true,
@@ -28,18 +27,7 @@
     // Some stricter flags (disabled by default)
     "noUnusedLocals": false,
     "noUnusedParameters": false,
-    "noPropertyAccessFromIndexSignature": false,
-
-    // Effect-aware diagnostics via `bun run effect:lint` (`@effect/tsgo` reads its options under this name).
-    "plugins": [
-      {
-        "name": "@effect/language-service",
-        // The unstable modules in use (Effect's MCP server) are a choice, made at their import.
-        "diagnosticSeverity": { "unstableApiUsage": "off" }
-      }
-    ]
+    "noPropertyAccessFromIndexSignature": false
   },
-  // The web build writes a single large bundle here; checking generated JavaScript is not the
-  // typecheck's job (and Effect 4's types overflow the compiler when it does).
-  "exclude": ["node_modules", "apps/web/dist", "apps/server-blood/out"]
+  "exclude": ["node_modules", "apps/server-blood/out"]
 }

@@ -196,7 +196,11 @@ test("a config file that does not read stays as it is, and can be corrected whil
   expect(await readFile(path, "utf8")).toBe("{ broken");
   expect(existsSync(`${path}.bak`)).toBe(false);
   await writeFile(path, '{"planTemplate": "# Mine"}');
-  await until(async () => (await (await fetch(settings)).json()).effective.planTemplate, "# Mine");
+  type Settings = { readonly effective: { readonly planTemplate: string } };
+  await until(
+    async () => ((await (await fetch(settings)).json()) as Settings).effective.planTemplate,
+    "# Mine",
+  );
   expect((await save()).status).toBe(200);
   await server.stop();
 }, 20_000);

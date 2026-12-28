@@ -9,11 +9,7 @@
     "./console": "./src/node/console.ts",
     "./wait": "./src/node/wait.ts",
     "./timeouts": "./src/node/timeouts.ts",
-    "./browser": "./src/node/browser.ts",
     "./server": "./src/node/server.ts",
     "./shapes": "./src/node/shapes.ts"
-  },
-  "dependencies": {
-    "playwright": "^1.66.1"
   }
 }

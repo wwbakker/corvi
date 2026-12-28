@@ -79,3 +79,10 @@ test.skipIf(Bun.which("agy") === null)("agy's validator accepts the plugin stric
     err: "",
   });
 });
+
+test("a call of Corvi's tools may take longer than the longest wait for a subagent, half an hour", async () => {
+  const { mcpServers } = (await Bun.file(join(import.meta.dir, "../plugin/mcp_config.json")).json()) as {
+    readonly mcpServers: { readonly corvi: { readonly timeoutSeconds: number } };
+  };
+  expect(mcpServers.corvi.timeoutSeconds).toBeGreaterThan(1800);
+});

@@ -1,0 +1,11 @@
+{
+  "name": "@corvi/scripts-suite",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@corvi/server-blood": "workspace:*",
+    "@corvi/terminal-host": "workspace:*",
+    "@corvi/test-support": "workspace:*"
+  }
+}
