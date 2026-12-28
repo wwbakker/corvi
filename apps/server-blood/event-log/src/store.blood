@@ -1,0 +1,117 @@
+/// The log on disk: `events/<day>.jsonl` in the state folder, a line for each event, the days as they are in UTC.
+/// A file is only added to, so that servers which share the folder can both write it, and a line stays where it is.
+namespace corvi_event_log
+
+/// Days that are kept.
+const KEPT_DAYS: i64 = 30
+const DAY_NS: i64 = 86_400_000_000_000
+
+fn day_of(at: std.time.Timestamp) -> str { std.time.format_date(std.time.utc(at).date) }
+
+/// The day a file is of; `.None` for any other file.
+fn day_of_file(name: str) -> Option<str> {
+    if name.len() != 16 || !name.ends_with(".jsonl") { return .None }
+    let day = name[0..10]
+    if (try std.time.parse_date(day)) is .Ok(_) { .Some(day.clone()) } else { .None }
+}
+
+/// The days with a file, the newest first.
+pub fn days(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all: Vec<str> = []
+    for name in corvi_base.names_in(folder)? { if day_of_file(name) is .Some(day) { all.push(day) } }
+    all.sort()
+    all.reverse()
+    all
+}
+
+fn append(folder: str, event: corvi_api.LoggedEvent, now: std.time.Timestamp) needs { std.sys.Fs } fails { std.sys.IoError } {
+    corvi_base.append_private("$folder/${day_of(now)}.jsonl", "${std.json.encode(event)}\n")?
+}
+
+/// Everything before this line of this day.
+@derive(Eq, Show)
+pub struct Place { day: str, line: u64 }
+
+/// What a page said as its `older`.
+pub fn place_of(text: str) -> Option<Place> {
+    if text.len() < 12 || !text.is_char_boundary(10) || text.byte(10) != ':' { return .None }
+    let day = text[0..10]
+    if (try std.time.parse_date(day)) is .Err(_) { return .None }
+    for i in 11..text.len() { if text.byte(i) < '0' || text.byte(i) > '9' { return .None } }
+    try { .Some(Place { day: day.clone(), line: std.num.parse_u64(text[11..text.len()])? }) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+}
+
+/// What to look for in the log. What is empty is not looked at.
+pub struct Query {
+    workspace: str = ""
+    change: str = ""
+    kinds: Vec<str> = []
+    before: Option<Place> = .None
+    /// Only what happened later than this.
+    after: str = ""
+    limit: u64 = 100
+}
+
+fn Query.takes(query: Query, event: corvi_api.LoggedEvent) -> bool {
+    // What is of no workspace is the server's own, and in the log of each.
+    (query.change.is_empty() || event.change == query.change) && (query.workspace.is_empty() || event.workspace.is_empty() || event.workspace == query.workspace)
+        && (query.kinds.is_empty() || query.kinds.contains(event.kind)) && (query.after.is_empty() || event.at > query.after)
+}
+
+/// The events of a day with their lines, the oldest first. A line that does not read is left out: it was cut off, or a
+/// newer Corvi wrote it. So is an event that two servers both wrote.
+fn read_day(folder: str, day: str) -> Vec<(u64, corvi_api.LoggedEvent)> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let text = corvi_base.read_if_there("$folder/$day.jsonl")? ?? ""
+    let found: Vec<(u64, corvi_api.LoggedEvent)> = []
+    let seen: std.Set<str> = std.Set.new()
+    let line: u64 = 0
+    for raw in text.split("\n") {
+        if (try std.json.decode<corvi_api.LoggedEvent>(raw)) is .Ok(event) {
+            if corvi_api.is_event_kind(event.kind) && seen.insert(event.id.clone()) { found.push((line, event)) }
+        }
+        line += 1
+    }
+    found
+}
+
+/// The newest events that are looked for, the newest first. It reads back only as many days as it needs.
+pub fn read_events(folder: str, query: Query) -> corvi_api.EventLogPage needs { std.sys.Fs } fails { std.sys.IoError } {
+    let page = corvi_api.EventLogPage { events: [] }
+    let last = ""
+    for day in days(folder)? {
+        let until = std.u64.MAX
+        if query.before is .Some(before) {
+            if day > before.day { continue }
+            if day == before.day { until = before.line }
+        }
+        // What a day holds happened then or earlier.
+        if query.after.len() >= 10 && day < query.after[0..10] { break }
+        let all = read_day(folder, day)?
+        let at = all.len()
+        while at > 0 {
+            at -= 1
+            let line = all[at].0
+            if line >= until || !query.takes(all[at].1) { continue }
+            if page.events.len() == query.limit {
+                // There is one more, so there is an older page.
+                page.older = last
+                return page
+            }
+            page.events.push(all[at].1.clone())
+            last = "$day:$line"
+        }
+    }
+    page
+}
+
+/// Whether the log has an event with this id.
+pub fn has_event(folder: str, id: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    for day in days(folder)? { for (_, event) in read_day(folder, day)? { if event.id == id { return true } } }
+    false
+}
+
+/// Removes the days that are older than the log keeps.
+pub fn forget_old(folder: str, now: std.time.Timestamp) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let oldest = day_of(std.time.Timestamp { ns: now.ns - KEPT_DAYS * DAY_NS })
+    for day in days(folder)? { if day < oldest { std.sys.Fs.remove_tree("$folder/$day.jsonl")? } }
+}

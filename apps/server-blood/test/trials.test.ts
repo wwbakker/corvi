@@ -2,34 +2,15 @@ import { beforeAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { connect } from "node:net";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { testTempDir } from "@corvi/test-support/temp";
+import { BUILD, build, firstLine, run } from "./programs.ts";
 
 /** The trials (`trials/`) are programs, used here as their users would be: over TLS, and by many at once. */
 
-const BUILD = fileURLToPath(new URL("../src/build.ts", import.meta.url));
 const directory = await testTempDir("server-blood");
 const remote = join(directory, "remote");
 const serving = join(directory, "serving");
-
-const run = async (
-  command: readonly string[],
-  input = "",
-): Promise<{ readonly code: number; readonly out: string; readonly error: string }> => {
-  const child = Bun.spawn([...command], { stdin: new Blob([input]), stdout: "pipe", stderr: "pipe" });
-  const [out, error, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  return { code, out, error };
-};
-
-const build = async (main: string, path: string): Promise<void> => {
-  const built = await run([process.execPath, BUILD, "--program", main, path]);
-  if (built.code !== 0) throw new Error(built.out + built.error);
-};
 
 beforeAll(async () => {
   await build("corvi_trials.remote.main", remote);
@@ -210,18 +191,7 @@ test("one server has many streams, WebSockets and slow requests at once", async 
 test("whatever a client sends, the server answers the next one", async () => {
   const child = Bun.spawn([serving], { stdout: "pipe", stderr: "inherit" });
   const port = Number(new TextDecoder().decode((await child.stdout.getReader().read()).value));
-  /** What it says to these bytes until it closes, or until it said something. */
-  const send = (bytes: string | Uint8Array): Promise<string> =>
-    new Promise((resolve) => {
-      let said = "";
-      const socket = connect(port, "127.0.0.1", () => socket.write(bytes));
-      socket.on("data", (data) => {
-        said += data.toString("latin1");
-        if (said.includes("\r\n\r\n")) socket.destroy();
-      });
-      socket.on("error", () => undefined);
-      socket.on("close", () => resolve(said.split("\r\n")[0] ?? ""));
-    });
+  const send = (bytes: string | Uint8Array): Promise<string> => firstLine(port, bytes);
   const upgrade = (frames: readonly number[]): Uint8Array =>
     Buffer.concat([
       Buffer.from(

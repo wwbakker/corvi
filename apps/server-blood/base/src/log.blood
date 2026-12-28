@@ -1,0 +1,28 @@
+/// The server's own log: what it writes to its output, which the window puts in a file. Each line says when.
+namespace corvi_base
+
+/// The time as Corvi writes it everywhere: in UTC, to the millisecond.
+pub fn time_text(at: std.time.Timestamp) -> str {
+    let time = std.time.utc(at)
+    let millis = "${time.time.nano.to_u64() / 1_000_000}"
+    "${std.time.format_civil(time, "%Y-%m-%dT%H:%M:%S")}.${"000"[0..3 - millis.len()]}${millis}Z"
+}
+
+pub fn now_text() -> str needs { std.sys.Clock } { time_text(std.time.Timestamp { ns: std.time.wall_ns() }) }
+
+fn stamped(text: str, at: str) -> str {
+    let lines = ""
+    for line in text.split("\n") { lines.push("[$at] $line\n") }
+    lines
+}
+
+pub fn say(text: str) needs { std.sys.Clock, std.sys.Stdio } {
+    // Written whole, so that what two threads say at once does not mix. A log nobody reads stops nothing.
+    if (try std.sys.Stdio.write_out(stamped(text, now_text()))) is .Err(_) { return }
+}
+
+/// Something that went wrong, on the output for errors.
+pub fn complain(text: str) needs { std.sys.Clock, std.sys.Stdio } {
+    let lines = stamped(text, now_text())
+    std.sys.Stdio.eprintln(lines[0..lines.len() - 1])
+}

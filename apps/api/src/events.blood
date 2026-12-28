@@ -1,0 +1,98 @@
+/// What happened, and how it is told: the event log, and the notices of what someone should hear of.
+namespace corvi_api
+
+/// A kind of event, the group it is listed under, what people call it, and how it tells of itself until a setting says
+/// otherwise: "off" is in the log only, "toast" a message in Corvi, "silent" and "sound" a notification of the system.
+pub const EVENT_KINDS: [(str, str, str, str); 24] = [
+    ("agent.working", "agents", "Agent starts working", "off")
+    ("agent.input", "agents", "Agent needs your input", "sound")
+    ("agent.done", "agents", "Agent is done", "sound")
+    ("subagent.created", "subagents", "Subagent created", "off")
+    ("subagent.replied", "subagents", "Subagent replied", "off")
+    ("terminal.opened", "terminals", "Terminal opened", "off")
+    ("terminal.ended", "terminals", "Terminal ended", "off")
+    ("script.ended", "terminals", "Script ended", "sound")
+    ("change.created", "changes", "Change created", "off")
+    ("change.phase", "changes", "Change moved to another phase", "off")
+    ("change.completed", "changes", "Change completed", "off")
+    ("change.cancelled", "changes", "Change cancelled", "off")
+    ("change.reopened", "changes", "Change reopened", "off")
+    ("workflow.step", "workflow", "Workflow moved to a step", "off")
+    ("workflow.halted", "workflow", "Workflow halted", "off")
+    ("question.asked", "questions", "Agent asked a question", "sound")
+    ("question.answered", "questions", "Questions answered", "off")
+    ("feedback.created", "feedback", "Feedback created", "off")
+    ("feedback.converted", "feedback", "Feedback became a change", "off")
+    ("schedule.started", "schedules", "Schedule started an agent", "off")
+    ("schedule.skipped", "schedules", "Scheduled run skipped", "off")
+    // Nobody was there to see it fail.
+    ("schedule.failed", "schedules", "Scheduled run failed", "silent")
+    ("server.started", "corvi", "Corvi started", "off")
+    // While Corvi starts nobody is there to be told.
+    ("migration.failed", "corvi", "Old data could not be converted", "off")
+]
+
+pub fn is_event_kind(kind: str) -> bool {
+    for (name, _, _, _) in EVENT_KINDS { if name == kind { return true } }
+    false
+}
+
+/// How this kind tells of itself without a setting.
+pub fn usual_level(kind: str) -> str {
+    for (name, _, _, level) in EVENT_KINDS { if name == kind { return level.clone() } }
+    "off"
+}
+
+/// Something that happened.
+@derive(std.Json, Eq, Show)
+pub struct LoggedEvent {
+    id: str
+    /// It can be earlier than when it was written down.
+    at: str
+    kind: str
+    /// Empty for what is of the server itself.
+    @std.Json(omit_empty) workspace: str = ""
+    @std.Json(omit_empty) change: str = ""
+    @std.Json(omit_empty) project: str = ""
+    /// The terminal it is about, which can be gone.
+    @std.Json(omit_empty) window: str = ""
+    /// What a person reads.
+    title: str
+    @std.Json(omit_empty) detail: str = ""
+}
+
+/// Part of the log, the newest first.
+@derive(std.Json, Eq, Show)
+pub struct EventLogPage {
+    events: Vec<LoggedEvent>
+    /// What to ask for as `before` to get what is older; empty at the end of the log.
+    @std.Json(omit_empty) older: str = ""
+}
+
+/// Something to tell the user now.
+@derive(std.Json, Eq, Show)
+pub struct Notice {
+    @std.Json(omit_empty) kind: str = ""
+    @std.Json(omit_empty) level: str = ""
+    @std.Json(omit_empty) change: str = ""
+    @std.Json(omit_empty) workspace: str = ""
+    @std.Json(omit_empty) project: str = ""
+    @std.Json(omit_empty) window: str = ""
+    /// The name of the terminal, or what happened.
+    label: str
+    @std.Json(omit_empty) note: str = ""
+    /// Why a terminal wants someone: "done" or "input".
+    @std.Json(omit_empty) reason: str = ""
+    /// The terminal ended, so there is nothing to open.
+    closed: Option<bool> = .None
+    sound: bool
+}
+
+/// Whether somebody uses a window of Corvi: `POST /api/desk`.
+@derive(std.Json, Eq, Show)
+pub struct DeskReport {
+    /// The id of that window.
+    page: str
+    /// False when it is not in front any more.
+    using: bool
+}

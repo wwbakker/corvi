@@ -1,0 +1,60 @@
+namespace corvi_base
+
+test "an object keeps its order and what it does not know" {
+    let value = std.json.Value.parse("{\"b\":1.10,\"a\":{\"x\":null},\"b\":2}") ?? .Null
+    assert field(value, "b") is .Some(.Number { value }) && value.text == "2"
+    std.test.assert_eq("set", with_field(value, "a", text_value("é\n")).encode(), "{\"b\":2,\"a\":\"é\\n\"}")
+    std.test.assert_eq("removed", without_field(value, "b").encode(), "{\"a\":{\"x\":null}}")
+    std.test.assert_eq("pretty", pretty(object_of([("a", list_of([flag_value(true)])), ("b", list_of([])), ("c", object_of([]))])), "{\n  \"a\": [\n    true\n  ],\n  \"b\": [],\n  \"c\": {}\n}\n")
+    assert field(text_value("x"), "a") is .None && fields_of(.Null).is_empty()
+}
+
+test "a time is written to the millisecond" {
+    std.test.assert_eq("early", time_text(std.time.Timestamp { ns: 1_767_225_600_007_999_999 }), "2026-01-01T00:00:00.007Z")
+    std.test.assert_eq("late", time_text(std.time.Timestamp { ns: 1_767_225_599_999_000_000 }), "2025-12-31T23:59:59.999Z")
+}
+
+test "the environment says where the files are" {
+    let usual = places_of([("HOME", "/h")])
+    std.test.assert_eq("config", usual.config, "/h/.config/corvi/config.json")
+    std.test.assert_eq("state", usual.state, "/h/.local/state/corvi")
+    std.test.assert_eq("projects", usual.projects, "/h/corvi/projects")
+    std.test.assert_eq("workspaces", usual.workspaces_data, "/h/.local/share/corvi/workspaces")
+    let own = places_of([("HOME", "/h"), ("XDG_STATE_HOME", "/s"), ("CORVI_CONFIG", "/c.json"), ("CORVI_PROJECTS", " ")])
+    std.test.assert_eq("state", own.state, "/s/corvi")
+    std.test.assert_eq("config", own.config, "/c.json")
+    std.test.assert_eq("projects", own.projects, "/h/corvi/projects")
+    std.test.assert_eq("home", own.expand("~/a/../b"), "/h/b")
+    std.test.assert_eq("somebody else", own.expand("~them/a"), "~them/a")
+}
+
+test "a file is replaced as a whole" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-base")?
+        defer folder.close_quiet()
+        let path = "${folder.path()}/a.json"
+        assert read_if_there(path)? is .None
+        write_with(path, "one", 0o644)?
+        write_private(path, "two")?
+        append_private(path, "three")?
+        assert read_if_there(path)? == .Some("twothree")
+        assert std.sys.Fs.lstat(path)?.mode & 0o777 == 0o600
+        // Nothing of the writing is left beside it.
+        assert names_in(folder.path())? == ["a.json"]
+        let before = signature_of(path)
+        append_private(path, "!")?
+        assert signature_of(path) != before && signature_of("$path/none") == "absent"
+    }
+}
+
+test "a name stays in its folder" {
+    for good in ["a", "a.b", "...", "é"] { assert is_path_segment(good) }
+    for bad in ["", ".", "..", "a/b", "a\\b", "\0"] { assert !is_path_segment(bad) }
+}
+
+test "each refusal has its status" {
+    for (refusal, status) in [(missing("x"), 404u16), (wrong("x"), 400), (conflict("x"), 409), (broken("x"), 500), (Refusal.TooOften { message: "x", wait: 3 }, 429)] {
+        assert refusal.answer().status == status
+    }
+    std.test.assert_eq("insist", std.text.from_utf8_lossy(Refusal.Conflict { message: "x", needs_force: true }.answer().body), "{\"error\":\"x\",\"needsForce\":true}")
+}

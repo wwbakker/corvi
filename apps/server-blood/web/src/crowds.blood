@@ -26,3 +26,14 @@ pub fn Crowd.tell(crowd: Crowd, message: Message) -> u64 {
         all.len()
     }
 }
+
+/// How many there are, without who is gone.
+pub fn Crowd.count(crowd: Crowd) -> u64 {
+    crowd.all.with_mutex { mut all =>
+        let at: u64 = 0
+        while at < all.len() {
+            if !all[at].is_closed() { at += 1 } else { if move (try all.swap_remove(at)) is .Ok(gone) { Postbox.release(move gone) } }
+        }
+        all.len()
+    }
+}

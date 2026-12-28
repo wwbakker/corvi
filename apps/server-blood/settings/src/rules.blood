@@ -1,0 +1,237 @@
+/// What a settings file may hold, and what a save makes of it.
+namespace corvi_settings
+
+/// What stands where a secret is, for whoever may not see it. Sent back, it means the secret as it was.
+pub const MASK: str = "********"
+
+/// What kind of value each setting has.
+const KINDS: [(str, str); 20] = [
+    ("changesRoot", "text"), ("archiveRoot", "text"), ("repositoriesDirectory", "text"), ("notificationSound", "flag"), ("notifications", "texts by name")
+    ("contextMenu", "flag"), ("terminalLinkClick", "text"), ("pageLinkClick", "text"), ("planTemplate", "text"), ("defaultWorkflow", "text")
+    ("harnessProfileDefaults", "texts by name"), ("orchestratorMaxActive", "number from 1"), ("orchestratorMaxOpen", "number from 1")
+    ("orchestratorCooldownSeconds", "number from 0"), ("orchestratorHarnessProfile", "text"), ("worktreeCopy", "list of texts")
+    ("extensions", "list of texts"), ("extensionSettings", "settings by extension"), ("disabledHarnesses", "list of texts"), ("env", "texts by name")
+]
+
+/// What only the whole file has. The lists among them are read one by one, so that a wrong item costs only itself.
+const OF_THE_FILE: [str; 4] = ["devices", "remoteAccess", "migrations", "workspaces"]
+
+fn is_known(key: str) -> bool {
+    for (name, _) in KINDS { if name == key { return true } }
+    for name in OF_THE_FILE { if name == key { return true } }
+    false
+}
+
+fn are_texts(value: std.json.Value) -> bool { value.is_array() && corvi_base.texts_in(value).len() == value.len() }
+
+fn fits(value: std.json.Value, kind: str) -> bool {
+    match kind {
+        "text" => value.is_str()
+        "flag" => value.is_bool()
+        "list of texts" => are_texts(value)
+        "number from 1" => value.is_null() || (whole(value) ?? 0) >= 1
+        "number from 0" => value.is_null() || whole(value).is_some()
+        "texts by name" => value.is_object() && corvi_base.fields_of(value).all({ it => it.1.is_str() })
+        _ => value.is_object() && corvi_base.fields_of(value).all({ bag =>
+            bag.1.is_object() && corvi_base.fields_of(bag.1).all({ it => it.1.is_str() || are_texts(it.1) })
+        })
+    }
+}
+
+/// The settings that have the wrong kind of value.
+fn shape_problems(file: std.json.Value) -> Vec<str> {
+    let found: Vec<str> = []
+    for (name, kind) in KINDS { if corvi_base.field(file, name) is .Some(value) { if !fits(value, kind) { found.push("$name has to be a $kind") } } }
+    for name in ["devices", "workspaces"] {
+        if corvi_base.field(file, name) is .Some(value) { if !value.is_array() { found.push("$name has to be a list") } }
+    }
+    found
+}
+
+fn is_variable_name(name: str) -> bool { is_word(name) && !name.contains(".") && !name.contains("-") && !(name.byte(0) >= '0' && name.byte(0) <= '9') }
+
+fn scope_problems(scope: std.json.Value, places: corvi_base.Places) -> Vec<str> {
+    let found = shape_problems(scope)
+    for key in PATHS {
+        if corvi_base.text_field(scope, key) is .Some(path) { if !path.is_empty() && absolute(places, path).is_none() { found.push("$key must be an absolute path") } }
+    }
+    for (name, _) in corvi_base.fields_of(corvi_base.field(scope, "env") ?? .Null) {
+        if !is_variable_name(name) { found.push("\"$name\" is not an environment variable name") }
+    }
+    for name in corvi_base.texts_in(corvi_base.field(scope, "worktreeCopy") ?? .Null) {
+        if name.trim().is_empty() || !corvi_base.is_path_segment(name) { found.push("\"$name\" is not a directory name next to the code") }
+    }
+    let seen: Vec<str> = []
+    for name in corvi_base.texts_in(corvi_base.field(scope, "extensions") ?? .Null) {
+        if !extensions().any({ it => it.name == name }) { found.push("there is no extension called \"$name\"") }
+        if seen.contains(name) { found.push("\"$name\" is named twice") }
+        seen.push(name.clone())
+    }
+    let profiles = corvi_base.field(scope, "harnessProfileDefaults") ?? .Null
+    for kind in ["user", "subagents"] {
+        if corvi_base.text_field(profiles, kind) is .Some(it) { if it.trim().is_empty() { found.push("harnessProfileDefaults.$kind must be a harness profile key") } }
+    }
+    found
+}
+
+/// Whether this is an address of a web server: `http` or `https`, and a host.
+pub fn is_web_address(text: str) -> bool {
+    match (try http.parse_url(text)) {
+        .Ok(it) => !it.host.is_empty()
+        .Err(_) => false
+    }
+}
+
+/// All that is wrong with settings that someone wants to save.
+pub fn problems(next: std.json.Value, places: corvi_base.Places) -> Vec<str> {
+    if !next.is_object() { return ["the settings have to be a JSON object"] }
+    let found = scope_problems(next, places)
+    if corvi_base.field(next, "remoteAccess").is_some() && remote_access_in(next).is_none() { found.push("remoteAccess must name a port between 1 and 65535") }
+    let seen: Vec<str> = []
+    for one in corvi_base.items_field(next, "workspaces") {
+        let id = (corvi_base.text_field(one, "id") ?? "").trim().clone()
+        let name = (corvi_base.text_field(one, "name") ?? "").trim().clone()
+        let said = if !name.is_empty() { name.clone() } else if !id.is_empty() { id.clone() } else { "a workspace" }
+        if id.is_empty() {
+            found.push("$said has no id")
+        } else if !is_word(corvi_base.text_field(one, "id") ?? "") {
+            found.push("workspace id \"$id\" must be a word")
+        } else if seen.contains(id) {
+            found.push("two workspaces share the id \"$id\"")
+        }
+        seen.push(id.clone())
+        if name.is_empty() { found.push("workspace \"$id\" has no name") }
+        let own = corvi_base.field(one, "settings")
+        if corvi_base.field(one, "remote") is .Some(remote) {
+            if own.is_some() { found.push("$said is remote: it cannot also carry settings") }
+            if !is_web_address(corvi_base.text_field(remote, "url") ?? "") { found.push("$said: the remote url must be http or https") }
+            if !is_word(corvi_base.text_field(remote, "workspace") ?? "") { found.push("$said: the remote workspace id must be a word") }
+            if corvi_base.field(remote, "token") is .Some(token) { if !token.is_str() { found.push("$said: the token has to be a text") } }
+        }
+        if own is .Some(own) {
+            if own.is_object() { for problem in scope_problems(own, places) { found.push("$said: $problem") } } else { found.push("$said: its settings have to be an object") }
+        }
+    }
+    found
+}
+
+/// The extensions' settings that are secret.
+fn secrets() -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = []
+    for one in extensions() { for setting in one.settings { if setting.secret == .Some(true) { all.push((one.name.clone(), setting.key.clone())) } } }
+    all
+}
+
+/// The settings of extensions in `holder`, with each secret that is there replaced by what `other` makes of it.
+fn with_secrets(holder: std.json.Value, other: |str, str, std.json.Value| -> Option<std.json.Value>) -> std.json.Value {
+    let bags = corvi_base.field(holder, "extensionSettings") ?? return holder.clone()
+    for (extension, key) in secrets() {
+        let bag = corvi_base.field(bags, extension) ?? continue
+        let now = corvi_base.field(bag, key) ?? continue
+        let bag = if other(extension, key, now) is .Some(value) { corvi_base.with_field(bag, key, value) } else { corvi_base.without_field(bag, key) }
+        bags = corvi_base.with_field(bags, extension, bag)
+    }
+    corvi_base.with_field(holder, "extensionSettings", bags)
+}
+
+fn masked_workspace(workspace: std.json.Value) -> std.json.Value {
+    let shown = workspace.clone()
+    if corvi_base.field(workspace, "settings") is .Some(own) {
+        shown = corvi_base.with_field(shown, "settings", with_secrets(own, { _, _, _ => .Some(corvi_base.text_value(MASK)) }))
+    }
+    if corvi_base.field(workspace, "remote") is .Some(remote) {
+        if corvi_base.field(remote, "token").is_some() { shown = corvi_base.with_field(shown, "remote", corvi_base.with_field(remote, "token", corvi_base.text_value(MASK))) }
+    }
+    shown
+}
+
+/// A file as clients may see it, without its secrets.
+fn masked(file: std.json.Value) -> std.json.Value {
+    let shown = with_secrets(file, { _, _, _ => .Some(corvi_base.text_value(MASK)) })
+    if corvi_base.field(file, "devices").is_some() { shown = corvi_base.with_field(shown, "devices", devices_view(devices_in(file))) }
+    if corvi_base.field(file, "remoteAccess").is_some() {
+        shown = corvi_base.with_field(shown, "remoteAccess", access_value(remote_access_in(file) ?? RemoteAccess { enabled: false, port: REMOTE_PORT }))
+    }
+    if corvi_base.field(file, "workspaces").is_some() {
+        shown = corvi_base.with_field(shown, "workspaces", corvi_base.list_of(corvi_base.items_field(file, "workspaces").map { one => masked_workspace(one) }))
+    }
+    shown
+}
+
+fn access_value(access: RemoteAccess) -> std.json.Value {
+    corvi_base.object_of([("enabled", corvi_base.flag_value(access.enabled)), ("port", std.json.Value.from_u64(access.port.to_u64()))])
+}
+
+fn devices_view(devices: [Device]) -> std.json.Value {
+    let all: Vec<std.json.Value> = []
+    for device in devices {
+        let shown = device.clone()
+        shown.token_hash = MASK.clone()
+        all.push(std.json.Value.parse(std.json.encode(shown)) ?? .Null)
+    }
+    corvi_base.list_of(all)
+}
+
+fn stored_workspace(stored: std.json.Value, id: str) -> std.json.Value {
+    for one in corvi_base.items_field(stored, "workspaces") { if (corvi_base.text_field(one, "id") ?? "") == id { return one.clone() } }
+    .Null
+}
+
+fn kept_secrets(next: std.json.Value, stored: std.json.Value) -> std.json.Value {
+    with_secrets(next, { extension, key, now =>
+        if now != corvi_base.text_value(MASK) { return .Some(now.clone()) }
+        let bags = corvi_base.field(stored, "extensionSettings") ?? return .None
+        corvi_base.field(corvi_base.field(bags, extension) ?? return .None, key)
+    })
+}
+
+/// The workspace with the token it had, when what is sent does not say another. A token is for one address: it never
+/// goes to another server, or to another workspace there.
+fn kept_token(workspace: std.json.Value, before: std.json.Value) -> std.json.Value {
+    let remote = corvi_base.field(workspace, "remote") ?? return workspace.clone()
+    let said = corvi_base.text_field(remote, "token") ?? MASK.clone()
+    let old = corvi_base.field(before, "remote") ?? .Null
+    let is_same = corvi_base.text_field(old, "url") == corvi_base.text_field(remote, "url") && corvi_base.text_field(old, "workspace") == corvi_base.text_field(remote, "workspace")
+    let token = if said != MASK { said } else if is_same { corvi_base.text_field(old, "token") ?? "" } else { "" }
+    let remote = if token.is_empty() { corvi_base.without_field(remote, "token") } else { corvi_base.with_field(remote, "token", corvi_base.text_value(token)) }
+    corvi_base.with_field(workspace, "remote", remote)
+}
+
+/// Without what says nothing, so that the file holds only what someone chose. `.None` when nothing is left.
+fn pruned(value: std.json.Value) -> Option<std.json.Value> {
+    match value {
+        .Null => .None
+        .Str { value } => if value.is_empty() { .None } else { .Some(corvi_base.text_value(value)) }
+        .Object { .. } => {
+            let kept: Vec<(str, std.json.Value)> = []
+            for (key, one) in corvi_base.fields_of(value) { if pruned(one) is .Some(it) { kept.push((key.clone(), it)) } }
+            if kept.is_empty() { .None } else { .Some(corvi_base.object_of(kept)) }
+        }
+        _ => .Some(value.clone())
+    }
+}
+
+/// The file after a save. A setting that was not sent is cleared: a client sends all of them. What stays by itself is
+/// what this Corvi does not know, what the server keeps for itself, and the workspaces when they are not mentioned.
+fn saved(next: std.json.Value, stored: std.json.Value) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = corvi_base.fields_of(stored).filter { it => !is_known(it.0) }
+    for (key, value) in corvi_base.fields_of(kept_secrets(next, stored)) {
+        if key != "devices" && key != "migrations" && key != "workspaces" { corvi_base.put(mut all, key, value) }
+    }
+    if corvi_base.field(next, "workspaces").is_some() {
+        let workspaces: Vec<std.json.Value> = []
+        for one in corvi_base.items_field(next, "workspaces") {
+            let before = stored_workspace(stored, corvi_base.text_field(one, "id") ?? "")
+            let kept = kept_token(one, before)
+            if corvi_base.field(kept, "settings") is .Some(own) {
+                kept = corvi_base.with_field(kept, "settings", kept_secrets(own, corvi_base.field(before, "settings") ?? .Null))
+            }
+            workspaces.push(kept)
+        }
+        all.push(("workspaces", corvi_base.list_of(workspaces)))
+    } else if corvi_base.field(stored, "workspaces") is .Some(it) {
+        all.push(("workspaces", it))
+    }
+    for key in ["devices", "migrations"] { if corvi_base.field(stored, key) is .Some(it) { all.push((key.clone(), it)) } }
+    pruned(corvi_base.object_of(all)) ?? corvi_base.object_of([])
+}

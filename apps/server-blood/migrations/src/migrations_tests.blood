@@ -1,0 +1,52 @@
+namespace corvi_migrations
+
+fn json(text: str) -> std.json.Value { std.json.Value.parse(text.replace("'", "\"")) ?? .Null }
+
+fn quoted(text: str) -> str { text.replace("'", "\"") }
+
+test "a folder of actions is split, and nothing is replaced or moved through a link" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-split")?
+        defer folder.close_quiet()
+        let root = folder.path()
+        for (path, text) in [
+            ("actions/review/test.script.md", "---\nlabel: T\nkind : command\n---\nkind: stays\n"), ("actions/a.prompt.md", "---\nkind: prompt\n---\n")
+            ("actions/taken.script.md", "mine"), ("scripts/taken.script.md", "theirs"), ("actions/other.txt", "x"), ("elsewhere/x", "")
+        ] {
+            std.sys.Fs.make_dir_all(std.path.parent("$root/$path")?)?
+            std.sys.write_text("$root/$path", text)?
+        }
+        std.sys.Fs.symlink("$root/elsewhere", "$root/prompts")?
+        assert has_actions(root)
+        let split = split_actions(root)
+        assert split.moved == [("actions/review/test.script.md", "scripts/review/test.script.md")]
+        std.test.assert_eq("left", std.text.join(split.left.map { it => "${it.path}: ${it.why}" }, "; "), "actions/a.prompt.md: a folder on the way to prompts/a.prompt.md is a link; actions/taken.script.md: scripts/taken.script.md is already there")
+        std.test.assert_eq("kind", std.sys.Fs.read_text("$root/scripts/review/test.script.md")?, "---\nlabel: T\n---\nkind: stays\n")
+        assert !std.sys.Fs.exists("$root/actions/review")? && std.sys.Fs.exists("$root/actions/other.txt")?
+        assert split_actions(root).moved.is_empty()
+    }
+}
+
+test "a line of a kind goes only from the head of a file" {
+    for same in ["", "kind: x", "---\nlabel: a\n---\nkind: x", "---\nkind: x\nnever closed", "---\nkinds: x\n---"] { std.test.assert_eq(same, without_kind(same), same) }
+    std.test.assert_eq("windows", without_kind("---\r\nkind: x\r\na: b\r\n---\r\n"), "---\r\na: b\r\n---\r\n")
+}
+
+test "records get their new keys" {
+    std.test.assert_eq("profiles", with_profiles(json("{'id':'A','userHarness':'x','subagentHarness':3}")).encode(), quoted("{'id':'A','userHarnessProfile':'x'}"))
+    std.test.assert_eq("newer stays", with_profiles(json("{'userHarness':'x','formatVersion':4}")).encode(), quoted("{'userHarness':'x','formatVersion':4}"))
+    std.test.assert_eq("has one", with_profiles(json("{'userHarness':'x','userHarnessProfile':'y'}")).encode(), quoted("{'userHarnessProfile':'y'}"))
+    std.test.assert_eq("defaults", with_profile_defaults(json("{'harnessDefaults':{'user':'x','subagents':1}}")).encode(), quoted("{'harnessProfileDefaults':{'user':'x'}}"))
+    std.test.assert_eq("checkouts", with_checkouts(json("{'metadata':{'repositories':[' /a ','',{'path':'/b'}]}}")).encode()
+        quoted("{'metadata':{'repositories':[{'path':'/a','location':'new','branch':{'kind':'change'}},{'path':'/b'}]}}"))
+    std.test.assert_eq("queue", without_queue(json("{'label':'S','queuedAt':'t','log':[{'kind':'queued'},{'kind':'sent'}]}")).encode(), quoted("{'label':'S','log':[{'kind':'sent'}]}"))
+    std.test.assert_eq("windows", windows_here(json("{'version':2,'changes':{'A':[{'id':'1','worker':'far'},{'id':'2','worker':'local','pool':'p'},{'id':'3'}]},'closed':[{'id':'4','worker':'far'},{'id':'5'}]}")).encode()
+        quoted("{'version':1,'changes':{'A':[{'id':'2'},{'id':'3'}]},'closed':['5']}"))
+    std.test.assert_eq("settings", settings_without_workers(json("{'pools':1,'devices':[{'id':'a'},{'id':'b','role':'worker'}],'workspaces':[{'id':'w','settings':{'runsOn':'x','env':{}}}, 3]}")).encode()
+        quoted("{'devices':[{'id':'a'}],'workspaces':[{'id':'w','settings':{'env':{}}},3]}"))
+}
+
+test "an entry is known by its name" {
+    assert is_entry("20250101-120000-abc4.json")
+    for bad in ["", "20250101-120000-abcd.txt", "20250101-120000-ABCD.json", "2025010a-120000-abcd.json", "20250101-120000-abcd.json~"] { assert !is_entry(bad) }
+}

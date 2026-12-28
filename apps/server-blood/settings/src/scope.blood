@@ -1,0 +1,202 @@
+/// What applies somewhere: for all of Corvi, or in one workspace, which says only what is different there.
+namespace corvi_settings
+
+/// What is copied from a repository into a new worktree unless a setting says otherwise.
+pub const TOOLING: [str; 6] = [".idea", ".bsp", ".bloop", ".scala-build", ".metals", ".vscode"]
+
+/// A setting that a variable of the environment decides, wherever it is set.
+pub const VARIABLES: [(str, str); 4] = [
+    ("changesRoot", "CORVI_ROOT"), ("archiveRoot", "CORVI_ARCHIVE_ROOT")
+    ("repositoriesDirectory", "CORVI_REPOSITORIES_DIRECTORY"), ("worktreeCopy", "CORVI_WORKTREE_COPY")
+]
+
+const PATHS: [str; 3] = ["changesRoot", "archiveRoot", "repositoriesDirectory"]
+
+@derive(Eq, Show)
+pub struct Scope {
+    changes_root: str
+    archive_root: str
+    /// Where the browser of repositories opens.
+    repositories: str
+    has_sound: bool = true
+    /// How each kind of event tells the user, where it is said.
+    notifications: Vec<(str, str)> = []
+    has_context_menu: bool = true
+    /// What a click on a link does: "external" or "none".
+    terminal_link: str = "external"
+    page_link: str = "external"
+    plan_template: str = "# "
+    workflow: str = ""
+    /// The harness profiles of new terminals and subagents; empty for the built-in one.
+    user_profile: str = ""
+    subagent_profile: str = ""
+    /// The changes that the orchestrator keeps at work and open, and how long one counts after its agent stopped.
+    most_active: u64 = 3
+    most_open: Option<u64> = .None
+    cooldown: u64 = 60
+    orchestrator_profile: str = ""
+    worktree_copy: Vec<str> = []
+    /// `.None` for all of them.
+    extensions: Option<Vec<str>> = .None
+    disabled_harnesses: Vec<str> = []
+    /// By extension, what its settings are.
+    bags: std.json.Value = .Null
+    /// What programs get in their environment.
+    env: Vec<(str, str)> = []
+}
+
+fn defaults(places: corvi_base.Places) -> Scope {
+    let tooling: Vec<str> = []
+    for name in TOOLING { tooling.push(name.clone()) }
+    Scope {
+        changes_root: "${places.home}/corvi/changes", archive_root: "${places.home}/corvi/changes-archive"
+        repositories: places.home.clone(), worktree_copy: tooling, bags: corvi_base.object_of([])
+    }
+}
+
+/// An absolute path as it is compared: `~` written out, and no `.`, `..` or slash at its end. `.None` for any other.
+pub fn absolute(places: corvi_base.Places, path: str) -> Option<str> {
+    let full = places.expand(path)
+    if full.starts_with("/") { .Some(std.path.normalize(full)) } else { .None }
+}
+
+fn words(value: std.json.Value, key: str) -> Option<Vec<str>> {
+    let list = corvi_base.field(value, key) ?? return .None
+    if !list.is_array() { return .None }
+    let kept: Vec<str> = []
+    for word in corvi_base.texts_in(list) { if !word.trim().is_empty() { kept.push(word.trim().clone()) } }
+    .Some(kept)
+}
+
+fn count(value: std.json.Value, key: str, least: u64) -> Option<u64> {
+    let number = corvi_base.field(value, key) ?? return .None
+    let number = whole(number) ?? return .None
+    if number < least { .None } else { .Some(number) }
+}
+
+/// A whole number, also when it is written as `3.0`.
+fn whole(value: std.json.Value) -> Option<u64> {
+    if value.as_u64() is .Some(number) { return .Some(number) }
+    let number = value.as_f64() ?? return .None
+    if number >= 0.0 && number <= 9_007_199_254_740_991.0 && number.floor() == number { .Some(number.to_u64()) } else { .None }
+}
+
+fn merge_texts(mut into: Vec<(str, str)>, value: std.json.Value, key: str) {
+    let object = corvi_base.field(value, key) ?? return
+    for (name, one) in corvi_base.fields_of(object) {
+        if one is .Str { value } {
+            into.retain({ it => it.0 != name })
+            into.push((name.clone(), value.clone()))
+        }
+    }
+}
+
+/// How an event can tell of itself.
+pub const LEVELS: [str; 4] = ["off", "toast", "silent", "sound"]
+
+pub fn is_level(level: str) -> bool {
+    for one in LEVELS { if one == level { return true } }
+    false
+}
+
+/// This scope with what `own` says instead. What does not read there is as if it was not said.
+fn Scope.with(scope: Scope, places: corvi_base.Places, own: std.json.Value) -> Scope {
+    let next = scope.clone()
+    if corvi_base.text_field(own, "changesRoot") is .Some(it) { if absolute(places, it) is .Some(path) { next.changes_root = path } }
+    if corvi_base.text_field(own, "archiveRoot") is .Some(it) { if absolute(places, it) is .Some(path) { next.archive_root = path } }
+    if corvi_base.text_field(own, "repositoriesDirectory") is .Some(it) { if absolute(places, it) is .Some(path) { next.repositories = path } }
+    if corvi_base.flag_field(own, "notificationSound") is .Some(it) { next.has_sound = it }
+    let levels: Vec<(str, str)> = []
+    merge_texts(mut levels, own, "notifications")
+    for (kind, level) in levels {
+        if !is_level(level) { continue }
+        next.notifications.retain({ it => it.0 != kind })
+        next.notifications.push((kind.clone(), level.clone()))
+    }
+    if corvi_base.flag_field(own, "contextMenu") is .Some(it) { next.has_context_menu = it }
+    if corvi_base.text_field(own, "terminalLinkClick") is .Some(it) { if it == "external" || it == "none" { next.terminal_link = it } }
+    if corvi_base.text_field(own, "pageLinkClick") is .Some(it) { if it == "external" || it == "none" { next.page_link = it } }
+    if corvi_base.text_field(own, "planTemplate") is .Some(it) { next.plan_template = it }
+    if corvi_base.text_field(own, "defaultWorkflow") is .Some(it) { next.workflow = it }
+    if corvi_base.field(own, "harnessProfileDefaults") is .Some(profiles) {
+        if corvi_base.text_field(profiles, "user") is .Some(it) { next.user_profile = it }
+        if corvi_base.text_field(profiles, "subagents") is .Some(it) { next.subagent_profile = it }
+    }
+    if count(own, "orchestratorMaxActive", 1) is .Some(it) { next.most_active = it }
+    if count(own, "orchestratorMaxOpen", 1) is .Some(it) { next.most_open = .Some(it) }
+    if count(own, "orchestratorCooldownSeconds", 0) is .Some(it) { next.cooldown = it }
+    if corvi_base.text_field(own, "orchestratorHarnessProfile") is .Some(it) { if !it.trim().is_empty() { next.orchestrator_profile = it.trim().clone() } }
+    if words(own, "worktreeCopy") is .Some(it) { next.worktree_copy = it }
+    if words(own, "extensions") is .Some(it) { next.extensions = .Some(it) }
+    if words(own, "disabledHarnesses") is .Some(it) { next.disabled_harnesses = it }
+    if corvi_base.field(own, "extensionSettings") is .Some(bags) {
+        for (name, bag) in corvi_base.fields_of(bags) {
+            let merged = corvi_base.field(next.bags, name) ?? corvi_base.object_of([])
+            for (key, value) in corvi_base.fields_of(bag) { merged = corvi_base.with_field(merged, key, value) }
+            next.bags = corvi_base.with_field(next.bags, name, merged)
+        }
+    }
+    merge_texts(mut next.env, own, "env")
+    next.with_variables(places)
+}
+
+/// What the environment decides, which nothing in a file can change.
+fn Scope.with_variables(scope: Scope, places: corvi_base.Places) -> Scope {
+    let next = scope.clone()
+    if places.variable("CORVI_ROOT") is .Some(it) { if absolute(places, it) is .Some(path) { next.changes_root = path } }
+    if places.variable("CORVI_ARCHIVE_ROOT") is .Some(it) { if absolute(places, it) is .Some(path) { next.archive_root = path } }
+    if places.variable("CORVI_REPOSITORIES_DIRECTORY") is .Some(it) { if absolute(places, it) is .Some(path) { next.repositories = path } }
+    if places.variable("CORVI_WORKTREE_COPY") is .Some(it) {
+        next.worktree_copy = []
+        for name in it.split(",") { if !name.trim().is_empty() { next.worktree_copy.push(name.trim().clone()) } }
+    }
+    next
+}
+
+/// Whether an extension is used here.
+pub fn Scope.has_extension(scope: Scope, name: str) -> bool {
+    if scope.extensions is .Some(names) { names.contains(name) } else { true }
+}
+
+/// One text of an extension's settings; `.None` when it is not set. The environment wins, but for a secret.
+pub fn Scope.extension_text(scope: Scope, places: corvi_base.Places, extension: str, key: str) -> Option<str> {
+    for one in extensions() {
+        if one.name != extension { continue }
+        for setting in one.settings {
+            if setting.key == key && !setting.env.is_empty() { if places.variable(setting.env) is .Some(it) { return .Some(it) } }
+        }
+    }
+    let bag = corvi_base.field(scope.bags, extension) ?? return .None
+    let text = corvi_base.text_field(bag, key) ?? return .None
+    if text.trim().is_empty() { .None } else { .Some(text) }
+}
+
+fn pairs_value(pairs: [(str, str)]) -> std.json.Value {
+    let object = std.json.object()
+    for (key, value) in pairs { object.push(key, corvi_base.text_value(value)) }
+    object.finish()
+}
+
+fn number_value(number: u64) -> std.json.Value { std.json.Value.from_u64(number) }
+
+/// As clients read what is in effect.
+fn Scope.fields(scope: Scope) -> Vec<(str, std.json.Value)> {
+    let profiles: Vec<(str, str)> = []
+    if !scope.user_profile.is_empty() { profiles.push(("user", scope.user_profile.clone())) }
+    if !scope.subagent_profile.is_empty() { profiles.push(("subagents", scope.subagent_profile.clone())) }
+    let all: Vec<(str, std.json.Value)> = [
+        ("changesRoot", corvi_base.text_value(scope.changes_root)), ("archiveRoot", corvi_base.text_value(scope.archive_root))
+        ("repositoriesDirectory", corvi_base.text_value(scope.repositories)), ("notificationSound", corvi_base.flag_value(scope.has_sound))
+        ("notifications", pairs_value(scope.notifications)), ("contextMenu", corvi_base.flag_value(scope.has_context_menu))
+        ("terminalLinkClick", corvi_base.text_value(scope.terminal_link)), ("pageLinkClick", corvi_base.text_value(scope.page_link))
+        ("planTemplate", corvi_base.text_value(scope.plan_template)), ("defaultWorkflow", corvi_base.text_value(scope.workflow))
+        ("harnessProfileDefaults", pairs_value(profiles)), ("orchestratorMaxActive", number_value(scope.most_active))
+        ("orchestratorCooldownSeconds", number_value(scope.cooldown)), ("orchestratorHarnessProfile", corvi_base.text_value(scope.orchestrator_profile))
+        ("disabledHarnesses", corvi_base.texts_value(scope.disabled_harnesses)), ("env", pairs_value(scope.env))
+        ("worktreeCopy", corvi_base.texts_value(scope.worktree_copy))
+    ]
+    if scope.most_open is .Some(it) { all.push(("orchestratorMaxOpen", number_value(it))) }
+    if scope.extensions is .Some(it) { all.push(("extensions", corvi_base.texts_value(it))) }
+    if !corvi_base.fields_of(scope.bags).is_empty() { all.push(("extensionSettings", scope.bags.clone())) }
+    all
+}

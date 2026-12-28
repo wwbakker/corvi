@@ -1,0 +1,158 @@
+/// Starting, running and stopping.
+namespace corvi_server
+
+/// How often the config file is looked at, for when somebody edits it.
+const LOOK_NS: u64 = 2_000_000_000
+const HOUR_MS: u64 = 3_600_000
+/// How long the requests that are answered may take when the server stops.
+const GRACE_MS: u64 = 5_000
+
+/// What all threads of the server share.
+struct Shop {
+    keeper: corvi_settings.Keeper
+    room: corvi_base.Newsroom
+    writing: std.sync.Shared<std.sync.Mutex<u64>>
+    table: std.sync.Shared<std.sync.Mutex<Vec<corvi_web.Path>>>
+}
+
+fn Shop.open(places: corvi_base.Places) -> Shop needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    Shop {
+        keeper: corvi_settings.Keeper.open(places), room: corvi_base.Newsroom.new(), writing: std.sync.Shared.new_mutex(0)
+        table: std.sync.Shared.new_mutex(paths())
+    }
+}
+
+fn Shop.share(shop: Shop) -> Shop { Shop { keeper: shop.keeper.share(), room: shop.room.share(), writing: shop.writing.share(), table: shop.table.share() } }
+
+fn Shop.release(move shop: Shop) {
+    let Shop { keeper, room, writing, table } = move shop
+    corvi_settings.Keeper.release(move keeper)
+    corvi_base.Newsroom.release(move room)
+    std.sync.Shared.release_mutex(move writing)
+    std.sync.Shared.release_mutex(move table)
+}
+
+linear struct Guest { arrival: corvi_web.Arrival, shop: Shop }
+
+/// A connection, on its own thread.
+fn attend(move guest: Guest) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio } {
+    let Guest { arrival, shop } = move guest
+    provide { corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), Front(shop.table) } {
+        corvi_web.receive(move arrival)
+    }
+    Shop.release(move shop)
+}
+
+linear struct Porter { door: corvi_web.Door, shop: Shop }
+
+/// Lets everyone in until the door closes, and then sees them out.
+fn Porter.work(move porter: Porter)
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Threads } {
+    let Porter { door, shop } = move porter
+    while move door.next() is .Some(arrival) {
+        match move std.sys.Thread.spawn(Guest { arrival: move arrival, shop: shop.share() }, { move guest => attend(move guest) }) {
+            .Ok(thread) => door.keep(move thread)
+            .Err(refused) => {
+                let std.sys.Thread.SpawnError { arg, .. } = move refused
+                let Guest { arrival, shop } = move arg
+                arrival.turn_away()
+                Shop.release(move shop)
+            }
+        }
+    }
+    corvi_web.Door.close(move door)
+    Shop.release(move shop)
+}
+
+/// `corvi_server`: everything about it is in its environment. It says `corvi on <address>` once it answers.
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.Threads.Live } {
+        std.sys.Process.ignore_sigpipe()
+        match (try run()) {
+            .Ok(status) => status
+            .Err(error) => {
+                corvi_base.complain("Corvi cannot start: ${corvi_base.io_failure(error)}")
+                1
+            }
+        }
+    }
+}
+
+fn port_of(places: corvi_base.Places) -> u16 fails { std.sys.IoError } {
+    let text = places.set_variable("CORVI_PORT") ?? return 4000
+    let port = std.num.parse_u64(text) ?? 65_536
+    if port > 65_535 { fail std.sys.IoError { kind: .Invalid, path: "CORVI_PORT=$text" } }
+    port.to_u16()
+}
+
+fn run() -> u8
+    needs {
+        std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio, std.sys.Threads
+    } fails { std.sys.IoError } {
+    let places = corvi_base.places_of(std.sys.Env.vars())
+    let signals = std.sys.Signals.open([.Int, .Term])?
+    defer { let _ = try std.sys.Signals.close(move signals) }
+    let port = port_of(places)?
+    let shop = Shop.open(places)
+    defer Shop.release(move shop)
+    provide { corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing) } {
+        // What an earlier version left is converted before anything reads it.
+        let reports = corvi_migrations.migrate()
+        warn_of_extensions()
+        let door = corvi_web.Door.open(std.sys.SocketAddr.localhost(port))?
+        let port = door.port
+        let bell = door.postbox()
+        defer corvi_web.Postbox.release(move bell)
+        corvi_event_log.EventLog.record(corvi_event_log.Happening { kind: "server.started", title: "Corvi started" })
+        for report in reports { corvi_event_log.EventLog.record(corvi_event_log.Happening { kind: "migration.failed", title: report.title.clone(), detail: report.detail.clone() }) }
+        let thread = match move std.sys.Thread.spawn(Porter { door: move door, shop: shop.share() }, { move porter => porter.work() }) {
+            .Ok(thread) => move thread
+            .Err(refused) => {
+                let std.sys.Thread.SpawnError { arg, error } = move refused
+                bell.close()
+                arg.work()
+                fail error
+            }
+        }
+        sweep_records(places)
+        write_record(places, port)
+        corvi_base.say("corvi on http://127.0.0.1:$port/")
+        tend(places, signals)
+        let _ = try std.sys.Fs.remove(record_path(places, port))
+        bell.close()
+        let until = corvi_web.now_ms() + GRACE_MS
+        while !thread.is_finished() && corvi_web.now_ms() < until { std.sys.Clock.sleep(std.time.millis(2)) }
+        if !thread.is_finished() {
+            corvi_base.complain("something still worked when Corvi stopped, and was cut off")
+            std.sys.Process.exit(1)
+        }
+        std.sys.Thread.join(move thread)
+    }
+    0
+}
+
+/// What is done now and then, until a signal ends the server.
+fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher) needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Signals, std.sys.Stdio } {
+    let forget_at: u64 = 0
+    loop {
+        if corvi_web.now_ms() >= forget_at {
+            forget_at = corvi_web.now_ms() + HOUR_MS
+            if (try corvi_event_log.forget_old(corvi_event_log.folder_of(places), std.time.Timestamp { ns: std.time.wall_ns() })) is .Err(error) {
+                corvi_base.complain("could not remove old events: ${corvi_base.io_failure(error)}")
+            }
+        }
+        match (try std.sys.Signals.wait(signals, .Some(LOOK_NS))) {
+            .Ok(.None) => corvi_settings.Settings.look()
+            _ => return
+        }
+    }
+}
+
+fn warn_of_extensions() needs { corvi_settings.Settings, std.sys.Clock, std.sys.Stdio } {
+    let known = corvi_settings.extensions()
+    for workspace in corvi_settings.Settings.now().workspaces {
+        for name in workspace.scope.extensions ?? [] {
+            if !known.any({ it => it.name == name }) { corvi_base.complain("workspace \"${workspace.id}\" enables \"$name\", which Corvi does not have") }
+        }
+    }
+}

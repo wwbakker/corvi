@@ -1,0 +1,234 @@
+/// The migrations, in the order they run. The config file says which are done, by their names, so a name never
+/// changes. Each can safely run a second time.
+namespace corvi_migrations
+
+/// Something the user has to know: what failed, or what was left because nothing is like it any more.
+@derive(Eq, Show)
+pub struct Report { title: str, detail: str }
+
+const NAMES: [str; 6] = [
+    "2026-12-18-scripts-and-prompts", "2026-12-22-change-harness-profiles", "2026-12-22-feedback-repositories"
+    "2026-12-22-harness-profile-defaults", "2026-12-22-notes-into-extension", "2026-12-25-without-workers"
+]
+
+/// Settings of when Corvi could run work in containers and on other computers.
+const OF_WORKERS: [str; 7] = ["machines", "runsOn", "runner", "pools", "poolCooldownSeconds", "containerVariables", "containers"]
+
+fn run(name: str, file: std.json.Value, places: corvi_base.Places, mut reports: Vec<Report>) -> std.json.Value
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let config = corvi_settings.read_config(file, places)
+    match name {
+        "2026-12-18-scripts-and-prompts" => {
+            // What was split before there was a list says so in a key of its own.
+            if corvi_base.flag_field(file, "scriptsAndPromptsSplit") != .Some(true) {
+                let folder = "${std.path.parent(places.config) ?? ""}/workspaces"
+                for workspace in corvi_base.names_in(folder)? {
+                    for left in split_actions("$folder/$workspace").left { corvi_base.complain("$folder/$workspace/${left.path} was left where it is: ${left.why}") }
+                }
+            }
+            without(file, ["scriptsAndPromptsSplit", "globalFilesRetired", "typedFilesConverted"])
+        }
+        "2026-12-22-change-harness-profiles" => {
+            for folder in change_folders(config)? { edit_file("$folder/change.json", { record => with_profiles(record) })? }
+            file.clone()
+        }
+        "2026-12-22-feedback-repositories" => {
+            for workspace in corvi_base.names_in(places.workspaces_data)? {
+                let folder = "${places.workspaces_data}/$workspace/feedback"
+                for entry in corvi_base.names_in(folder)? { if is_entry(entry) { edit_file("$folder/$entry", { it => with_checkouts(it) })? } }
+            }
+            file.clone()
+        }
+        "2026-12-22-harness-profile-defaults" => with_profile_defaults(file)
+        "2026-12-22-notes-into-extension" => {
+            for folder in change_folders(config)? { move_notes(folder)? }
+            file.clone()
+        }
+        _ => {
+            for folder in change_folders(config)? { without_worker(folder, mut reports)? }
+            let windows = "${places.state}/terminal-windows.json"
+            if kind_at(windows)? is .Some(_) { edit_file(windows, { it => windows_here(it) })? }
+            settings_without_workers(file)
+        }
+    }
+}
+
+/// `userHarness` and `subagentHarness` of a change now name profiles. A record that has the new key keeps it.
+fn with_profiles(record: std.json.Value) -> std.json.Value {
+    if is_newer(record) { return record.clone() }
+    let next = without(record, ["userHarness", "subagentHarness"])
+    for (old, new) in [("userHarness", "userHarnessProfile"), ("subagentHarness", "subagentHarnessProfile")] {
+        if corvi_base.text_field(record, old) is .Some(it) { if corvi_base.field(next, new).is_none() { next = corvi_base.with_field(next, new, corvi_base.text_value(it)) } }
+    }
+    next
+}
+
+/// `20250101-120000-abcd.json`
+fn is_entry(name: str) -> bool {
+    if name.len() != 25 || !name.ends_with(".json") { return false }
+    for i in 0..20 {
+        let c = name.byte(i)
+        let is_digit = c >= '0' && c <= '9'
+        let fits = if i == 8 || i == 15 { c == '-' } else if i < 15 { is_digit } else { is_digit || c >= 'a' && c <= 'z' }
+        if !fits { return false }
+    }
+    true
+}
+
+/// The repositories of a feedback entry were paths, and say now which checkout they are to become.
+fn with_checkouts(entry: std.json.Value) -> std.json.Value {
+    let metadata = corvi_base.field(entry, "metadata") ?? return entry.clone()
+    let old = corvi_base.items_field(metadata, "repositories")
+    if !old.any({ it => it.is_str() }) { return entry.clone() }
+    let next: Vec<std.json.Value> = []
+    for one in old {
+        if one is .Str { value } {
+            if value.trim().is_empty() { continue }
+            next.push(corvi_base.object_of([
+                ("path", corvi_base.text_value(value.trim())), ("location", corvi_base.text_value("new"))
+                ("branch", corvi_base.object_of([("kind", corvi_base.text_value("change"))]))
+            ]))
+        } else { next.push(one.clone()) }
+    }
+    corvi_base.with_field(entry, "metadata", corvi_base.with_field(metadata, "repositories", corvi_base.list_of(next)))
+}
+
+fn with_profile_defaults(file: std.json.Value) -> std.json.Value {
+    let old = corvi_base.field(file, "harnessDefaults") ?? return file.clone()
+    let next = without(file, ["harnessDefaults"])
+    if corvi_base.field(next, "harnessProfileDefaults").is_some() { return next }
+    corvi_base.with_field(next, "harnessProfileDefaults", corvi_base.object_of(corvi_base.fields_of(old).filter { it => it.1.is_str() }))
+}
+
+/// The notes of a change were beside its record, and are now in the folder of the extension.
+fn move_notes(folder: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let from = "$folder/notes.md"
+    let kind = kind_at(from)? ?? return
+    let to = "$folder/extensions/notes/notes.md"
+    let why = if kind != .File { "it is not a file of its own" } else { "" }
+    for part in ["$folder/extensions", "$folder/extensions/notes"] {
+        if kind_at(part)? is .Some(it) { if why.is_empty() && it != .Dir { why = "$part is not a folder" } }
+    }
+    if why.is_empty() && kind_at(to)?.is_some() { why = "$to is already there" }
+    if !why.is_empty() {
+        corvi_base.complain("$from was left where it is: $why")
+        return
+    }
+    std.sys.Fs.make_dir_all("$folder/extensions/notes")?
+    std.sys.Fs.rename(from, to)?
+}
+
+fn label_of(value: std.json.Value) -> str { corvi_base.text_field(value, "label") ?? "without a name" }
+
+/// The list under `key`, with each item as `change` makes it.
+fn with_items(value: std.json.Value, key: str, change: |std.json.Value| -> std.json.Value) -> std.json.Value {
+    let list = corvi_base.field(value, key) ?? return value.clone()
+    if !list.is_array() { return value.clone() }
+    let next: Vec<std.json.Value> = []
+    for one in corvi_base.items_in(list) { next.push(change(one)) }
+    corvi_base.with_field(value, key, corvi_base.list_of(next))
+}
+
+/// What a change kept of work in containers and on other computers.
+fn without_worker(folder: str, mut reports: Vec<Report>) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let path = "$folder/change.json"
+    let record = std.json.Value.parse(std.text.from_utf8_lossy(std.sys.Fs.read(path)?)) ?? .Null
+    if !is_newer(record) {
+        edit_file(path, { it => with_items(without(it, ["runner"]), "checkouts", { spec => without(spec, ["home"]) }) })?
+        if corvi_base.items_field(record, "checkouts").any({ spec => corvi_base.field(spec, "home").is_some() }) {
+            reports.push(Report {
+                title: "A change's files were on another machine"
+                detail: "$folder: it goes on from the copy this machine had last. What was done there since is still on that machine."
+            })
+        }
+    }
+    let queued = "$folder/queued-runs.json"
+    if corvi_base.read_if_there(queued)? is .Some(text) {
+        for run in corvi_base.items_field(std.json.Value.parse(text) ?? .Null, "runs") {
+            reports.push(Report {
+                title: "The script \"${label_of(run)}\" was waiting for a slot and was not run"
+                detail: "$folder: nothing waits for a slot any more. Run it again if it is still wanted."
+            })
+        }
+        std.sys.Fs.remove(queued)?
+    }
+    for id in corvi_base.names_in("$folder/subagents")? {
+        let path = "$folder/subagents/$id/session.json"
+        let session = std.json.Value.parse(corvi_base.read_if_there(path)? ?? continue) ?? .Null
+        edit_file(path, { it => without_queue(it) })?
+        if corvi_base.field(session, "queuedAt").is_some() {
+            reports.push(Report {
+                title: "The subagent \"${label_of(session)}\" was waiting for a slot and was not started"
+                detail: "$folder: nothing waits for a slot any more. Open it, or send it a message, to start it."
+            })
+        }
+    }
+}
+
+/// A subagent's record with an entry of a kind that is no more would not read, and its conversation be gone.
+fn without_queue(session: std.json.Value) -> std.json.Value {
+    let next = without(session, ["runner", "queuedAt"])
+    let log = corvi_base.items_field(session, "log")
+    if !log.any({ it => corvi_base.text_field(it, "kind") == .Some("queued") }) { return next }
+    corvi_base.with_field(next, "log", corvi_base.list_of(log.filter { it => corvi_base.text_field(it, "kind") != .Some("queued") }))
+}
+
+fn is_here(window: std.json.Value) -> bool { (corvi_base.text_field(window, "worker") ?? "local") == "local" }
+
+/// The list of terminals as it was before one could be on another computer. Those that are go: nothing reaches them.
+fn windows_here(file: std.json.Value) -> std.json.Value {
+    if (corvi_base.field(file, "version") ?? .Null).as_u64() != .Some(2) { return file.clone() }
+    let owners: Vec<(str, std.json.Value)> = []
+    for (owner, windows) in corvi_base.fields_of(corvi_base.field(file, "changes") ?? .Null) {
+        let here = corvi_base.items_in(windows).filter { it => is_here(it) }
+        owners.push((owner.clone(), corvi_base.list_of(here.map { it => without(it, ["worker", "backend", "pool", "container"]) })))
+    }
+    let closed = corvi_base.items_field(file, "closed").filter { it => is_here(it) }
+    let next = corvi_base.with_field(file, "version", std.json.Value.from_u64(1))
+    next = corvi_base.with_field(next, "changes", corvi_base.object_of(owners))
+    corvi_base.with_field(next, "closed", corvi_base.list_of(closed.map { it => corvi_base.field(it, "id") ?? it.clone() }))
+}
+
+fn settings_without_workers(file: std.json.Value) -> std.json.Value {
+    let next = with_items(without(file, OF_WORKERS), "workspaces", { one =>
+        let own = corvi_base.field(one, "settings") ?? return one.clone()
+        if own.is_object() { corvi_base.with_field(one, "settings", without(own, OF_WORKERS)) } else { one.clone() }
+    })
+    if corvi_base.field(next, "devices").is_none() { return next }
+    corvi_base.with_field(next, "devices", corvi_base.list_of(corvi_base.items_field(next, "devices").filter { it => corvi_base.text_field(it, "role") != .Some("worker") }))
+}
+
+/// Runs what is not done yet, and answers what the user has to know. It never fails: a server that does not start
+/// converts nothing. The file is written once for all of them, so `config.json.bak` is the one from before.
+pub fn migrate() -> Vec<Report> needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let places = corvi_settings.Settings.places()
+    if corvi_settings.read_file(places.config).is_none() {
+        corvi_base.complain("${places.config} cannot be read as a config file: no migration was run.")
+        return []
+    }
+    let reports: Vec<Report> = []
+    let done: Vec<str> = []
+    let written = try corvi_settings.Settings.edit({ file =>
+        let next = file.clone()
+        for name in NAMES {
+            let before = corvi_settings.migrations_in(next)
+            if before.contains(name) { continue }
+            match (try run(name, next, places, mut reports)) {
+                .Ok(it) => {
+                    before.push(name.clone())
+                    next = corvi_base.with_field(it, "migrations", corvi_base.texts_value(before))
+                    done.push(name.clone())
+                }
+                .Err(error) => {
+                    reports.push(Report { title: "The migration $name failed and is tried again at the next start", detail: corvi_base.io_failure(error) })
+                    break
+                }
+            }
+        }
+        .Ok(next)
+    })
+    if written is .Err(refusal) { reports.push(Report { title: "The migrations could not be recorded and are tried again at the next start", detail: refusal.message() }) }
+    if !done.is_empty() { corvi_base.say("migrated: ${std.text.join(done, ", ")}") }
+    for report in reports { corvi_base.complain("${report.title}. ${report.detail}") }
+    reports
+}

@@ -1,0 +1,2 @@
+/// What Corvi's server and its clients say to each other: the shapes and the words, and nothing that does anything.
+Package { name: "corvi_api", src: "src" }

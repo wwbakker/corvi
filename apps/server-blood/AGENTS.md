@@ -5,6 +5,14 @@
 Corvi's server in Blood, which is being written beside the one in `apps/server` and will replace it. Until then nothing
 of an installed Corvi runs from here but `speech`.
 
+- `server/` (`corvi_server`): the program. `routes.blood` has every address and who answers it, `main.blood` starts and
+  stops it and has the state that all threads share (`Shop`), `record.blood` lets others find it.
+- `base/` (`corvi_base`): what every subject uses: the folders (`Places`), files, the log, JSON of any shape, why
+  something is refused (`Refusal`, a status of HTTP each) and what clients are told by themselves (`News`).
+- `settings/`: the config file, what is in effect for a workspace (`Scope`), and the rules of a save. Everything that
+  changes the file does it through `Settings.edit`, one after another.
+- `event-log/`: what happened, by day, and the notices of it. `migrations/`: what an earlier Corvi left, converted once.
+- `../api` (`corvi_api`): the shapes that the server and its clients share.
 - `trials/`: proofs of what the server will stand on, each a program or a test: `screen` (a terminal's screen drawn
   again, by Blood's `vt`), `fields` (a value deep in YAML changed, all else as written), `remote` (TLS by libcurl) and `serving` (requests, events and WebSockets of many at once).
   A trial goes when the server has the same in use and under test.
@@ -22,10 +30,24 @@ The Blood workspace is `apps/workspace.blood`, with the window's packages: only 
 - A trap (an index out of range, an overflow, a slice through a character) ends the whole server. Check what comes
   from outside before it is an index or in a sum.
 - A type that threads share is a plain `struct`: a `linear struct` cannot be shared.
+- A subject is a package with a service. Its layer holds shared state (a struct with `share` and `release`), made in
+  `Shop` and provided on the thread of each connection (`attend`).
+- A file with things this Corvi does not know is read and written as `std.json.Value`, so that it keeps them.
+- The local port answers to this computer's own names only, and nothing of another website (`is_same_site`).
 - A layer over C (`corvi_tls.Live`) is provided in `main`; the rest asks for the service.
-- Nothing here writes into the folders of an installed Corvi.
+- Until it replaces the other server, start it only with folders of its own (`HOME`, `CORVI_CONFIG`, `XDG_STATE_HOME`):
+  two servers must not write the same files.
 
 ## Verification
+
+`tests/server` is what it has to do, for any server. To see how far this one is:
+
+```sh
+bun apps/server-blood/src/build.ts --program corvi_server.main /tmp/corvi-server
+CORVI_SUITE_SERVER=/tmp/corvi-server bun run test:unit tests/server/test/settings.test.ts
+```
+
+`test/server.test.ts` has what is this server's own: whom it answers, what it survives, how it starts and stops.
 
 `test/trials.test.ts` runs `bun apps/server-blood/src/build.ts --test` (types, lints and the tests in Blood) and uses
 the trials. `bun apps/server-blood/src/speech-check.ts <model>` has whisper.cpp hear a real recording, which CI does

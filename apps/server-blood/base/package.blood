@@ -1,0 +1,11 @@
+/// What every subject of Corvi's server stands on: where its files are, how they are read and written, its log, what it
+/// answers when it refuses, and the news it tells its clients. It knows no subject.
+Package {
+    name: "corvi_base"
+    src: "src"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "corvi_api", source: .Path { path: "../../api" } }
+        Dep { name: "corvi_web", source: .Path { path: "../web" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}

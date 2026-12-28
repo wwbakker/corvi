@@ -1,0 +1,66 @@
+/// Why something is not done, for whoever asked: one kind for each status of HTTP that Corvi answers with.
+namespace corvi_base
+
+@derive(Eq, Show)
+pub enum Refusal {
+    /// What was asked about is not there.
+    Missing { message: str }
+    /// The request itself is wrong, or a program that did the work said no.
+    Wrong { message: str }
+    /// Not as things are now. With `needs_force`, the client can ask again and insist.
+    Conflict { message: str, needs_force: bool }
+    /// Asked too often; again after so many seconds.
+    TooOften { message: str, wait: u64 }
+    /// Something here failed.
+    Broken { message: str }
+}
+
+pub fn wrong(message: str) -> Refusal { .Wrong { message: message.clone() } }
+
+pub fn missing(message: str) -> Refusal { .Missing { message: message.clone() } }
+
+pub fn conflict(message: str) -> Refusal { .Conflict { message: message.clone(), needs_force: false } }
+
+pub fn broken(message: str) -> Refusal { .Broken { message: message.clone() } }
+
+pub fn io_failure(error: std.sys.IoError) -> str { if error.path.is_empty() { error.kind.message() } else { "${error.path}: ${error.kind.message()}" } }
+
+pub fn Refusal.message(refusal: Refusal) -> str {
+    match refusal {
+        .Missing { message } | .Wrong { message } | .Broken { message } => message.clone()
+        .Conflict { message, .. } => message.clone()
+        .TooOften { message, .. } => message.clone()
+    }
+}
+
+pub fn answer_json(status: u16, value: std.json.Value) -> corvi_web.Answer { corvi_web.Answer.json(status, value.encode()) }
+
+pub fn Refusal.answer(refusal: Refusal) -> corvi_web.Answer {
+    let said: Vec<(str, std.json.Value)> = [("error", text_value(refusal.message()))]
+    match refusal {
+        .Missing { .. } => answer_json(404, object_of(said))
+        .Wrong { .. } => answer_json(400, object_of(said))
+        .Conflict { needs_force, .. } => {
+            if needs_force { said.push(("needsForce", flag_value(true))) }
+            answer_json(409, object_of(said))
+        }
+        .TooOften { wait, .. } => answer_json(429, object_of(said)).with("retry-after", "$wait")
+        .Broken { .. } => answer_json(500, object_of(said))
+    }
+}
+
+/// The JSON a request brought.
+pub fn body_of(ask: corvi_web.Ask) -> std.json.Value fails { Refusal } {
+    let text = ask.text() ?? fail .Wrong { message: "the body is no text" }
+    match (try std.json.Value.parse(text)) {
+        .Ok(value) => value
+        .Err(bad) => fail .Wrong { message: "the body is no JSON: ${bad.format()}" }
+    }
+}
+
+/// The same, which has to be an object.
+pub fn object_body(ask: corvi_web.Ask) -> std.json.Value fails { Refusal } {
+    let value = body_of(ask)?
+    if !value.is_object() { fail .Wrong { message: "the body has to be a JSON object" } }
+    value
+}

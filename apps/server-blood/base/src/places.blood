@@ -1,0 +1,50 @@
+/// Where Corvi keeps its files. Everything here is known when the server starts and stays as it is.
+namespace corvi_base
+
+@derive(Eq, Show)
+pub struct Places {
+    home: str
+    /// The config file; the workspaces' own configuration is beside it.
+    config: str
+    /// What a server keeps between its runs.
+    state: str
+    /// What the installed app and its speech program keep.
+    data: str
+    cache: str
+    /// What this computer keeps for each workspace, such as feedback.
+    workspaces_data: str
+    projects: str
+    /// The environment the server was started with.
+    environment: Vec<(str, str)>
+}
+
+pub fn Places.variable(places: Places, name: str) -> Option<str> {
+    for (one, value) in places.environment { if one == name { return .Some(value.clone()) } }
+    .None
+}
+
+/// One that is not empty.
+pub fn Places.set_variable(places: Places, name: str) -> Option<str> {
+    let value = places.variable(name) ?? return .None
+    let value = value.trim()
+    if value.is_empty() { .None } else { .Some(value.clone()) }
+}
+
+/// Where everything is with this environment.
+pub fn places_of(environment: [(str, str)]) -> Places {
+    let places = Places { home: "", config: "", state: "", data: "", cache: "", workspaces_data: "", projects: "", environment: std.slice.to_vec(environment) }
+    let home = places.set_variable("HOME") ?? "/"
+    places.data = std.path.join(places.set_variable("XDG_DATA_HOME") ?? "$home/.local/share", "corvi")
+    places.state = std.path.join(places.set_variable("XDG_STATE_HOME") ?? "$home/.local/state", "corvi")
+    places.cache = "$home/.cache/corvi"
+    places.config = places.variable("CORVI_CONFIG") ?? "$home/.config/corvi/config.json"
+    places.workspaces_data = places.set_variable("CORVI_WORKSPACES_DATA") ?? "${places.data}/workspaces"
+    places.projects = places.set_variable("CORVI_PROJECTS") ?? "$home/corvi/projects"
+    places.home = home
+    places
+}
+
+/// `~` and what follows it, written out.
+pub fn Places.expand(places: Places, path: str) -> str {
+    if path == "~" || path.starts_with("~/") { std.path.normalize("${places.home}${path[1..path.len()]}") } else { path.clone() }
+}

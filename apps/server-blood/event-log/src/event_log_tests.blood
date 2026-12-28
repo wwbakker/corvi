@@ -1,0 +1,60 @@
+namespace corvi_event_log
+
+fn event(id: str, at: str, change: str) -> corvi_api.LoggedEvent {
+    corvi_api.LoggedEvent { id: id.clone(), at: at.clone(), kind: "change.phase", change: change.clone(), title: "T $id" }
+}
+
+fn ids(page: corvi_api.EventLogPage) -> str { std.text.join(page.events.map { it => it.id.clone() }, " ") }
+
+fn time(text: str) -> std.time.Timestamp fails { std.Malformed } { std.time.parse_rfc3339(text)? }
+
+test "the log is read back a page at a time" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-log")?
+        defer folder.close_quiet()
+        let path = folder.path()
+        for (id, day, change) in [("1", "2026-01-01", "A"), ("2", "2026-01-01", "B"), ("3", "2026-01-02", "A"), ("4", "2026-01-03", "A"), ("4", "2026-01-03", "A"), ("5", "2026-01-03", "B")] {
+            append(path, event(id, "${day}T10:00:0$id.000Z", change), time("${day}T10:00:00Z")?)?
+        }
+        corvi_base.append_private("$path/2026-01-03.jsonl", "{\"id\": \"cut o\n{\"id\":\"9\",\"at\":\"x\",\"kind\":\"later.kind\",\"title\":\"t\"}\n")?
+        corvi_base.append_private("$path/notes.txt", "x")?
+        std.test.assert_eq("all", ids(read_events(path, Query {})?), "5 4 3 2 1")
+        let seen = ""
+        let query = Query { change: "A", limit: 1 }
+        loop {
+            let page = read_events(path, query)?
+            seen.push(ids(page))
+            if page.older.is_empty() { break }
+            query.before = place_of(page.older)
+            assert query.before.is_some()
+        }
+        std.test.assert_eq("page by page", seen, "431")
+        std.test.assert_eq("later", ids(read_events(path, Query { after: "2026-01-02T10:00:03.000Z" })?), "5 4")
+        std.test.assert_eq("a kind", ids(read_events(path, Query { kinds: ["change.created"] })?), "")
+        assert has_event(path, "1")? && !has_event(path, "9")?
+        forget_old(path, time("2026-02-01T00:00:00Z")?)?
+        std.test.assert_eq("thirty days", ids(read_events(path, Query {})?), "5 4 3")
+        std.test.assert_eq("no log", ids(read_events("$path/none", Query {})?), "")
+    }
+}
+
+test "a place in the log is what a page said" {
+    assert place_of("2026-01-01:12") == .Some(Place { day: "2026-01-01", line: 12 })
+    for bad in ["", "x", "2026-01-01", "2026-01-01:", "2026-01-01:-1", "2026-13-01:1", "2026-01-01:1x", "2026-01-01:99999999999999999999999", "2026-01-0é:1"] { assert place_of(bad) is .None }
+}
+
+test "a device gives back what it was told" {
+    let told = told_of("2026-01-01T00:00:00.000Z abc@5 bad def@x ghi@9", 77)
+    assert told.subjects == [("abc", 5), ("ghi", 9)]
+    std.test.assert_eq("again", told_of(told.text(), 77).text(), "2026-01-01T00:00:00.000Z abc@5 ghi@9")
+    assert told_of("", 77).since == 77 && told_of("nonsense", 77).since == 77
+}
+
+test "a notice about a terminal is one, whatever it says" {
+    let one = corvi_api.Notice { kind: "agent.done", change: "A", window: "w", label: "x", sound: false }
+    let two = corvi_api.Notice { kind: "agent.input", change: "A", window: "w", label: "y", sound: true }
+    assert subject_of(one) == subject_of(two)
+    two.window = "v"
+    assert subject_of(one) != subject_of(two)
+    assert subject_of(corvi_api.Notice { kind: "change.phase", label: "x", sound: false }) != subject_of(corvi_api.Notice { kind: "change.phase", label: "y", sound: false })
+}

@@ -42,6 +42,17 @@ pub fn Ask.query_value(ask: Ask, name: str) -> Option<str> {
     .None
 }
 
+/// Every value of the query with this name, for one that can be there more than once.
+pub fn Ask.query_values(ask: Ask, name: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for pair in ask.query.split("&") {
+        let at = std.text.find_byte_in(pair, 0, pair.len(), 61)
+        if (decoded(pair[0..at], true) ?? "") != name || at == pair.len() { continue }
+        if decoded(pair[at + 1..pair.len()], true) is .Some(value) { all.push(value) }
+    }
+    all
+}
+
 /// The body, when it is text.
 pub fn Ask.text(ask: Ask) -> Option<str> {
     match (try std.bytes.to_str(ask.body)) {

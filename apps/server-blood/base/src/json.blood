@@ -1,0 +1,97 @@
+/// JSON of any shape, for the files that hold more than this version of Corvi knows.
+namespace corvi_base
+
+/// What a value has under `key`, when it is an object.
+pub fn field(value: std.json.Value, key: str) -> Option<std.json.Value> {
+    if value is .Object { keys, values } {
+        // The last of two that are the same counts, as in JavaScript.
+        let at: u64 = keys.len()
+        while at > 0 {
+            at -= 1
+            if keys[at] == key { return .Some(values[at].clone()) }
+        }
+    }
+    .None
+}
+
+pub fn text_field(value: std.json.Value, key: str) -> Option<str> {
+    if field(value, key) is .Some(.Str { value }) { .Some(value) } else { .None }
+}
+
+pub fn flag_field(value: std.json.Value, key: str) -> Option<bool> {
+    if field(value, key) is .Some(.Bool { value }) { .Some(value) } else { .None }
+}
+
+/// The items of a list; none of anything else.
+pub fn items_in(value: std.json.Value) -> Vec<std.json.Value> {
+    let all: Vec<std.json.Value> = []
+    if value is .List { items } { for i in 0..items.len() { all.push(items[i].clone()) } }
+    all
+}
+
+/// The items of the list under `key`; none when there is no list.
+pub fn items_field(value: std.json.Value, key: str) -> Vec<std.json.Value> {
+    if field(value, key) is .Some(it) { items_in(it) } else { [] }
+}
+
+/// The fields of an object, each once and in their order; none of anything else.
+pub fn fields_of(value: std.json.Value) -> Vec<(str, std.json.Value)> {
+    let all: Vec<(str, std.json.Value)> = []
+    if value is .Object { keys, values } {
+        for i in 0..keys.len() { put(mut all, keys[i], values[i]) }
+    }
+    all
+}
+
+/// Sets a field, in its place when it is there.
+pub fn put(mut all: Vec<(str, std.json.Value)>, key: str, value: std.json.Value) {
+    for i in 0..all.len() {
+        if all[i].0 == key {
+            all[i] = (key.clone(), value.clone())
+            return
+        }
+    }
+    all.push((key.clone(), value.clone()))
+}
+
+pub fn object_of(all: [(str, std.json.Value)]) -> std.json.Value {
+    let object = std.json.object()
+    for (key, value) in all { object.push(key, value.clone()) }
+    object.finish()
+}
+
+pub fn list_of(items: [std.json.Value]) -> std.json.Value { .List { items: std.slice.to_vec(items).items } }
+
+pub fn text_value(text: str) -> std.json.Value { .Str { value: text.clone() } }
+
+pub fn flag_value(flag: bool) -> std.json.Value { .Bool { value: flag } }
+
+pub fn texts_value(texts: [str]) -> std.json.Value {
+    let all: Vec<std.json.Value> = []
+    for text in texts { all.push(text_value(text)) }
+    list_of(all)
+}
+
+/// The texts in a list; what is no text is left out.
+pub fn texts_in(value: std.json.Value) -> Vec<str> {
+    let texts: Vec<str> = []
+    for item in items_in(value) { if item is .Str { value } { texts.push(value.clone()) } }
+    texts
+}
+
+/// The object with a field set to something else.
+pub fn with_field(object: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {
+    let all = fields_of(object)
+    put(mut all, key, value)
+    object_of(all)
+}
+
+pub fn without_field(object: std.json.Value, key: str) -> std.json.Value {
+    object_of(fields_of(object).filter { it => it.0 != key })
+}
+
+/// As people read it in a file: indented by two, with an end to its last line.
+pub fn pretty(value: std.json.Value) -> str {
+    let text = value.encode()
+    "${std.json.format_pretty(text) ?? text}\n"
+}

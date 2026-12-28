@@ -1,0 +1,129 @@
+/// Every address the server answers, and who does.
+namespace corvi_server
+
+const SETTINGS: u32 = 1
+const SAVE_SETTINGS: u32 = 2
+const WORKSPACES: u32 = 3
+const EVENTS: u32 = 4
+const LISTENERS: u32 = 5
+const EVENT_LOG: u32 = 6
+const NOTICES: u32 = 7
+const DESK: u32 = 8
+
+fn paths() -> Vec<corvi_web.Path> {
+    let all: Vec<corvi_web.Path> = []
+    for (method, path, id) in [
+        ("GET", "/api/settings", SETTINGS), ("PUT", "/api/settings", SAVE_SETTINGS), ("GET", "/api/workspaces", WORKSPACES)
+        ("GET", "/api/events", EVENTS), ("GET", "/api/events/listeners", LISTENERS), ("GET", "/api/event-log", EVENT_LOG)
+        ("GET", "/api/notices", NOTICES), ("POST", "/api/desk", DESK)
+    ] { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    all
+}
+
+/// These come every few seconds, and would bury what matters in the log.
+fn is_quiet(path: str) -> bool { path == "/api/terminals/status" || path == "/api/desk" }
+
+fn host_of(authority: str) -> str {
+    if authority.starts_with("[") { return authority[0..(authority.find("]") ?? authority.len() - 1) + 1].clone() }
+    authority[0..authority.find(":") ?? authority.len()].clone()
+}
+
+/// This port is for this computer alone, and answers to its own names only.
+fn is_own_name(host: str) -> bool { host == "127.0.0.1" || host == "localhost" || host == "[::1]" }
+
+/// Whether the request is not of another website. Browsers say where one came from; programs say nothing.
+fn is_same_site(ask: corvi_web.Ask) -> bool {
+    let host = ask.header("host") ?? ""
+    if !is_own_name(host_of(host)) { return false }
+    if ask.header("sec-fetch-site") is .Some(site) { if site != "same-origin" && site != "none" { return false } }
+    let origin = ask.header("origin") ?? return true
+    origin == "http://$host"
+}
+
+/// Answers every request, for as long as nothing more special does.
+layer Front(table: std.sync.Shared<std.sync.Mutex<Vec<corvi_web.Path>>>): corvi_web.Site
+    needs { corvi_base.News, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio } {
+    fn visit(mut visit: corvi_web.Visit) -> corvi_web.Reply {
+        if !is_same_site(visit.ask) { return .Answer { answer: corvi_web.Answer.text(403, "not for another site") } }
+        let method = visit.ask.method.clone()
+        let path = visit.ask.path.clone()
+        let place = table.with_mutex { mut all => corvi_web.find_path(all, method, path) }
+        let found = match place {
+            .Found { found } => found
+            .Nowhere => return .Answer { answer: corvi_base.missing("no such route: $path").answer() }
+            .WrongMethod { allowed } => {
+                let said = corvi_base.object_of([("error", corvi_base.text_value("$path does not take $method"))])
+                return .Answer { answer: corvi_base.answer_json(405, said).with("allow", std.text.join(allowed, ", ")) }
+            }
+        }
+        match found.id {
+            EVENTS => {
+                corvi_base.tell_client(mut visit)
+                return .Done
+            }
+            NOTICES => {
+                corvi_event_log.tell_device(mut visit)
+                return .Done
+            }
+            _ => {}
+        }
+        let answer = match (try answer(found, visit.ask)) {
+            .Ok(it) => it
+            .Err(refusal) => refusal.answer()
+        }
+        if method != "GET" && method != "HEAD" && !is_quiet(path) { corvi_base.say("$method $path ${answer.status}") }
+        .Answer { answer }
+    }
+}
+
+fn answer(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs { corvi_base.News, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    match found.id {
+        SETTINGS => corvi_base.answer_json(200, corvi_settings.settings_view(remote_status()))
+        SAVE_SETTINGS => {
+            corvi_settings.save(corvi_base.object_body(ask)?)?
+            corvi_base.answer_json(200, corvi_settings.settings_view(remote_status()))
+        }
+        WORKSPACES => corvi_base.answer_json(200, corvi_base.object_of([("workspaces", corvi_settings.workspaces_view()), ("platform", corvi_base.text_value(platform()))]))
+        LISTENERS => {
+            let count = corvi_base.News.followers()
+            corvi_base.answer_json(200, corvi_base.object_of([("listeners", std.json.Value.from_u64(count)), ("watching", corvi_base.flag_value(count > 0))]))
+        }
+        EVENT_LOG => event_log(ask)?
+        _ => {
+            let report = match (try std.json.decode<corvi_api.DeskReport>(ask.text() ?? "")) {
+                .Ok(it) => it
+                .Err(bad) => fail corvi_base.wrong(bad.format())
+            }
+            corvi_base.News.use_desk(report)
+            corvi_base.answer_json(200, corvi_base.object_of([("ok", corvi_base.flag_value(true))]))
+        }
+    }
+}
+
+fn platform() -> str { if std.os.macos() { "mac" } else { "linux" } }
+
+/// The second port is not there yet.
+fn remote_status() -> std.json.Value { corvi_base.object_of([("enabled", corvi_base.flag_value(false)), ("listening", corvi_base.flag_value(false))]) }
+
+fn event_log(ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_event_log.EventLog, corvi_settings.Settings } fails { corvi_base.Refusal } {
+    let query = corvi_event_log.Query { change: ask.query_value("change") ?? "" }
+    if ask.query_value("workspace") is .Some(id) { query.workspace = corvi_settings.Settings.now().workspace(id).id }
+    for kind in ask.query_values("kind") {
+        if !corvi_api.is_event_kind(kind) { fail corvi_base.wrong("no event kind \"$kind\"") }
+        query.kinds.push(kind.clone())
+    }
+    if ask.query_value("limit") is .Some(text) {
+        let limit = std.num.parse_u64(text) ?? 0
+        if limit < 1 || limit > 500 { fail corvi_base.wrong("limit must be a whole number from 1 to 500") }
+        query.limit = limit
+    }
+    if ask.query_value("before") is .Some(text) {
+        query.before = corvi_event_log.place_of(text)
+        if query.before.is_none() { fail corvi_base.wrong("before must be a page's own `older`") }
+    }
+    match (try corvi_event_log.EventLog.read(query)) {
+        .Ok(page) => corvi_web.Answer.json(200, std.json.encode(page))
+        .Err(error) => fail corvi_base.broken("the event log could not be read: ${corvi_base.io_failure(error)}")
+    }
+}

@@ -1,0 +1,93 @@
+/// Writing down what happened, by what made it happen, and telling it when the settings say so.
+namespace corvi_event_log
+
+/// Something that happened. `id` is given for what could be found twice, `at` for what happened earlier.
+pub struct Happening {
+    kind: str
+    title: str
+    detail: str = ""
+    workspace: str = ""
+    change: str = ""
+    project: str = ""
+    window: str = ""
+    id: str = ""
+    at: str = ""
+}
+
+pub shareable service EventLog {
+    /// It never fails for who calls it: a log that cannot be written stops nothing.
+    fn record(event: Happening);
+    fn read(query: Query) -> corvi_api.EventLogPage fails { std.sys.IoError };
+}
+
+/// These are told from the terminals themselves, which also know what no event says.
+pub fn is_told_by_windows(kind: str) -> bool { kind == "agent.input" || kind == "agent.done" || kind == "script.ended" }
+
+/// What is found so long after it happened is for the log alone.
+const NEWS_MS: u64 = 60_000
+
+pub fn folder_of(places: corvi_base.Places) -> str { "${places.state}/events" }
+
+/// The notice with how it is told, by the settings of its workspace; `.None` when it is not.
+pub fn told(kind: str, workspace: str, notice: corvi_api.Notice) -> Option<corvi_api.Notice> needs { corvi_settings.Settings } {
+    let config = corvi_settings.Settings.now()
+    let scope = if workspace.is_empty() { config.scope } else { config.workspace(workspace).scope }
+    let level = corvi_api.usual_level(kind)
+    for (one, chosen) in scope.notifications { if one == kind { level = chosen.clone() } }
+    if level == "off" { return .None }
+    let said = notice.clone()
+    said.kind = kind.clone()
+    said.sound = level == "sound" && scope.has_sound
+    said.level = level
+    .Some(said)
+}
+
+/// The notice of an event that no terminal tells of.
+fn notice_of(event: corvi_api.LoggedEvent) -> Option<corvi_api.Notice> needs { corvi_settings.Settings } {
+    let is_of_project = !event.project.is_empty() && !event.workspace.is_empty()
+    let notice = corvi_api.Notice {
+        label: event.title.clone(), note: event.detail.clone(), change: event.change.clone(), window: event.window.clone(), sound: false
+        workspace: if is_of_project { event.workspace.clone() } else { "" }, project: if is_of_project { event.project.clone() } else { "" }
+        closed: if event.kind == "terminal.ended" { .Some(true) } else { .None }
+    }
+    told(event.kind, event.workspace, notice)
+}
+
+/// When this was, in milliseconds since 1970; 0 for what is no time.
+fn moment(at: str) -> u64 {
+    match (try std.time.parse_rfc3339(at)) {
+        .Ok(time) => if time.ns > 0 { (time.ns / 1_000_000).to_u64() } else { 0 }
+        .Err(_) => 0
+    }
+}
+
+/// `writing` keeps what several threads write apart, and in its order.
+pub layer Written(writing: std.sync.Shared<std.sync.Mutex<u64>>): EventLog
+    needs { corvi_base.News, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
+    fn record(event: Happening) {
+        let folder = folder_of(corvi_settings.Settings.places())
+        let done: Result<corvi_api.LoggedEvent, std.sys.IoError> = writing.with_mutex { mut count =>
+            count += 1
+            let logged = corvi_api.LoggedEvent {
+                id: if event.id.is_empty() { corvi_base.new_id() } else { event.id.clone() }, at: if event.at.is_empty() { corvi_base.now_text() } else { event.at.clone() }
+                kind: event.kind.clone(), workspace: event.workspace.clone(), change: event.change.clone(), project: event.project.clone()
+                window: event.window.clone(), title: event.title.clone(), detail: event.detail.clone()
+            }
+            try {
+                std.sys.Fs.make_dir_all(folder)?
+                append(folder, logged, std.time.Timestamp { ns: std.time.wall_ns() })?
+                logged
+            }
+        }
+        match done {
+            .Ok(logged) => {
+                corvi_base.News.announce("event-log")
+                if is_told_by_windows(logged.kind) || corvi_base.clock_ms() > moment(logged.at) + NEWS_MS { return }
+                if notice_of(logged) is .Some(notice) { corvi_base.News.notify(notice) }
+            }
+            .Err(error) => corvi_base.complain("could not record the event ${event.kind}: ${corvi_base.io_failure(error)}")
+        }
+    }
+
+    fn read(query: Query) -> corvi_api.EventLogPage fails { std.sys.IoError } { read_events(folder_of(corvi_settings.Settings.places()), query)? }
+}

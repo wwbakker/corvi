@@ -33,6 +33,7 @@ pub linear struct Visit {
     priv part_kind: u8 = 0
     priv heard_at: u64 = 0
     priv pinged_at: u64 = 0
+    priv news: Vec<Message> = []
 }
 
 /// Where other threads leave messages for this client. The caller releases it.
@@ -76,6 +77,26 @@ pub fn Visit.pause(mut visit: Visit, until: u64) -> Heard needs { std.sys.Clock,
         }
         // Whoever follows a stream has nothing more to say.
         if visit.is_streaming && visit.line.heard.len() > READ_AT_ONCE { return .Over }
+        match visit.line.turn(until) {
+            .Went => { if now_ms() >= until { return .Late } }
+            .Late => return .Late
+            .Over => return .Over
+        }
+    }
+}
+
+/// What another thread left for this client, for a stream that decides itself what it says of it. `.Late` at `until`.
+pub fn Visit.next_news(mut visit: Visit, until: u64) -> Heard needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    loop {
+        if visit.news.is_empty() { visit.news = visit.line.collect() }
+        if (try visit.news.remove(0)) is .Ok(message) {
+            match message {
+                .Text { text } => return .Text { text }
+                .Bytes { bytes } => return .Bytes { bytes }
+                .End => return .Over
+            }
+        }
+        if visit.line.heard.len() > READ_AT_ONCE { return .Over }
         match visit.line.turn(until) {
             .Went => { if now_ms() >= until { return .Late } }
             .Late => return .Late

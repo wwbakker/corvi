@@ -1,0 +1,125 @@
+/// The notices alone, for a device that shows them itself with no window open: `GET /api/notices`.
+///
+/// The event log is what counts: at every ping, and when a device connects again, it is told what is in the log and
+/// was not told yet. A notice that comes meanwhile is sent at once. The id of a message holds what the device was told
+/// until then, and it gives the last one back: a phone loses its connection all day, and nothing is kept here for it.
+///
+/// While somebody is at Corvi nothing is told, because a window shows it.
+namespace corvi_event_log
+
+/// A phone wakes for each ping, so they are only frequent enough to notice a connection that died.
+const PING_MS: u64 = 60_000
+/// An event is in the log, and found by whatever looks at the terminals, within this time.
+const LOGGED_MS: u64 = 10_000
+/// What is older is no news any more.
+const NEWS_FOR_MS: u64 = 3_600_000
+const MOST: u64 = 20
+
+/// What one device was told: everything until `since`, and after it each subject here until its time.
+struct Told { since: u64, subjects: Vec<(str, u64)> = [] }
+
+fn time_at(ms: u64) -> str { corvi_base.time_text(std.time.Timestamp { ns: ms.to_i64() * 1_000_000 }) }
+
+/// As the id of a message.
+fn Told.text(told: Told) -> str {
+    let text = time_at(told.since)
+    for (subject, at) in told.subjects { text.push(" $subject@$at") }
+    text
+}
+
+/// A device that connects for the first time is told only what happens from now on.
+fn told_of(text: str, now: u64) -> Told {
+    let parts = text.split(" ")
+    let told = Told { since: if parts.is_empty() { 0 } else { moment(parts[0]) } }
+    if told.since == 0 { told.since = now }
+    for i in 1..std.num.max(parts.len(), 1) {
+        let part = parts[i].split("@")
+        if part.len() != 2 { continue }
+        let at = std.num.parse_u64(part[1]) ?? 0
+        if at > 0 { told.subjects.push((part[0].clone(), at)) }
+    }
+    told
+}
+
+fn time_of(subjects: [(str, u64)], subject: str) -> u64 {
+    for (one, at) in subjects { if one == subject { return at } }
+    0
+}
+
+fn note(mut subjects: Vec<(str, u64)>, subject: str, at: u64) {
+    subjects.retain({ it => it.0 != subject })
+    subjects.push((subject.clone(), at))
+}
+
+/// What tells two notices apart. One about a terminal says how that is now, whatever its words are.
+fn subject_of(notice: corvi_api.Notice) -> str {
+    let owner = "${notice.change}\n${notice.workspace}\n${notice.project}\n${notice.window}"
+    let text = if is_told_by_windows(notice.kind) { owner } else { "$owner\n${notice.kind}\n${notice.label}\n${notice.note}" }
+    std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(text)))[0..12].clone()
+}
+
+/// A message in Corvi itself is for its windows.
+fn is_for_device(notice: corvi_api.Notice) -> bool { notice.level != "toast" }
+
+/// What notified after `since`, the oldest first, with when it happened. A log that cannot be read says nothing.
+fn missed(since: u64, now: u64) -> Vec<(u64, corvi_api.Notice)> needs { corvi_settings.Settings, EventLog } {
+    let after = time_at(std.num.max(since, now - NEWS_FOR_MS))
+    let page = EventLog.read(Query { after, limit: 500 }) ?? corvi_api.EventLogPage { events: [] }
+    let found: Vec<(u64, corvi_api.Notice)> = []
+    for event in page.events {
+        if found.len() == MOST { break }
+        if is_told_by_windows(event.kind) { continue }
+        if notice_of(event) is .Some(notice) { found.push((moment(event.at), notice)) }
+    }
+    found.reverse()
+    found
+}
+
+/// Follows the notices until the device leaves.
+pub fn tell_device(mut visit: corvi_web.Visit)
+    needs { corvi_base.News, corvi_settings.Settings, EventLog, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let told = told_of(visit.ask.header("last-event-id") ?? "", corvi_base.clock_ms())
+    // What the log told, which others can say a moment later too.
+    let from_log: Vec<(str, u64)> = []
+    corvi_base.News.follow_notices(visit.postbox())
+    visit.stream(corvi_base.STREAM_HEADERS)
+    let is_first = true
+    let next = corvi_web.now_ms()
+    loop {
+        if corvi_web.now_ms() >= next {
+            if !corvi_base.News.is_at_desk() {
+                let now = corvi_base.clock_ms()
+                // What notified before the last use was seen there.
+                let since = std.num.max(told.since, corvi_base.News.last_use())
+                for (at, notice) in missed(since, now) {
+                    let subject = subject_of(notice)
+                    if !is_for_device(notice) || time_of(told.subjects, subject) >= at { continue }
+                    note(mut told.subjects, subject, now)
+                    visit.write("id: ${told.text()}\n${corvi_base.event_text("notify", std.json.encode(notice))}")
+                    note(mut from_log, subject, now)
+                }
+                told.since = std.num.max(since, now - LOGGED_MS)
+                let until = told.since
+                told.subjects.retain({ it => it.1 > until })
+                from_log.retain({ it => it.1 + LOGGED_MS > now })
+            }
+            visit.write(if is_first { "id: ${told.text()}\n${corvi_base.event_text("open", "")}" } else { "id: ${told.text()}\n\n" })
+            is_first = false
+            next = corvi_web.now_ms() + PING_MS
+        }
+        match visit.next_news(next) {
+            .Text { text } => {
+                let notice = std.json.decode<corvi_api.Notice>(text) ?? continue
+                if !is_for_device(notice) || corvi_base.News.is_at_desk() { continue }
+                let now = corvi_base.clock_ms()
+                let subject = subject_of(notice)
+                // Should this be a new one after all, then the log has it, for the next ping.
+                if time_of(from_log, subject) + LOGGED_MS > now { continue }
+                note(mut told.subjects, subject, now)
+                visit.write("id: ${told.text()}\n${corvi_base.event_text("notify", text)}")
+            }
+            .Over => return
+            _ => {}
+        }
+    }
+}
