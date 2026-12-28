@@ -1,0 +1,32 @@
+/// Which processes run, and among them the servers of this Corvi.
+namespace corvi_base
+
+/// A process that belongs to somebody else runs too. One that ended, and that its parent did not notice yet, does not.
+pub fn is_running(pid: u64) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if pid == 0 { return false }
+    match (try std.sys.Process.kill(pid, 0)) {
+        .Ok(_) => !has_ended((read_if_there("/proc/$pid/stat") ?? .None) ?? "")
+        .Err(error) => error.code == std.os.EPERM
+    }
+}
+
+/// `stat` is what Linux says of a process. Its state comes after its name, which is between brackets and can have brackets itself.
+fn has_ended(stat: str) -> bool {
+    let close: u64 = 0
+    for i in 0..stat.len() { if stat.byte(i) == 41 { close = i } }
+    close > 0 && stat[close + 1..stat.len()].trim().starts_with("Z")
+}
+
+/// The port and the process of each server that runs over the same state folder, by what it wrote down there.
+pub fn servers_in(places: Places) -> Vec<(u16, u64)> needs { std.sys.Fs, std.sys.Process } {
+    let found: Vec<(u16, u64)> = []
+    for name in names_in(places.state) ?? [] {
+        if !name.starts_with("corvi-app-") || !name.ends_with(".json") { continue }
+        let record = std.json.Value.parse((read_if_there("${places.state}/$name") ?? .None) ?? "") ?? continue
+        let port = (field(record, "port") ?? .Null).as_u64() ?? continue
+        let pid = (field(record, "pid") ?? .Null).as_u64() ?? continue
+        if port > 0 && port < 65_536 && is_running(pid) { found.push((port.to_u16(), pid)) }
+    }
+    found.sort()
+    found
+}

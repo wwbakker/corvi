@@ -174,3 +174,11 @@ test "a turn is left to its hook for as long as a hook has" {
     turn.not_before = 100_000
     std.test.assert_eq("left", [turn.is_with_its_hook(84_000), turn.is_with_its_hook(100_000), turn.is_with_its_hook(20_000)], [true, false, false])
 }
+
+test "what is nested too deeply to read is left out, and the rest stays" {
+    let deep = "${std.text.repeat("[", 5_000)}\"]\\\"\"${std.text.repeat("]", 5_000)}"
+    let text = "{\"a\":\"[{\\\"\",\"deep\":$deep,\"last\":{\"b\":[1]}}"
+    let value = std.json.decode_value_bytes(shallow(std.bytes.of_str(text)).view_of(), 2 * DEEPEST)?
+    std.test.assert_eq("before", corvi_base.text_field(value, "a"), .Some("[{\""))
+    assert (corvi_base.field(value, "last") ?? .Null).encode() == "{\"b\":[1]}"
+}

@@ -29,12 +29,12 @@ fn candidates(flag: str, places: corvi_base.Places) -> Vec<Candidate> needs { st
         if name.ends_with(".json") {
             let record = std.json.Value.parse(text) ?? continue
             let url = corvi_base.text_field(record, "url") ?? continue
-            if is_running((corvi_base.field(record, "pid") ?? .Null).as_u64() ?? 0) {
+            if corvi_base.is_running((corvi_base.field(record, "pid") ?? .Null).as_u64() ?? 0) {
                 records.push(((corvi_base.field(record, "port") ?? .Null).as_u64() ?? 0, url))
             }
         } else if name.ends_with(".pid") {
             let port = std.num.parse_u64(name["corvi-app-".len()..name.len() - 4]) ?? continue
-            if is_running(std.num.parse_u64(text.trim()) ?? 0) { ports.push(port) }
+            if corvi_base.is_running(std.num.parse_u64(text.trim()) ?? 0) { ports.push(port) }
         }
     }
     records.sort()
@@ -51,15 +51,6 @@ fn add(mut all: Vec<Candidate>, candidate: Candidate) {
     let next = candidate.clone()
     while next.url.ends_with("/") { next.url = next.url[..next.url.len() - 1].clone() }
     if !all.any({ it => it.url == next.url }) { all.push(next) }
-}
-
-/// Somebody else's process is there too.
-fn is_running(pid: u64) -> bool needs { std.sys.Process } {
-    if pid == 0 { return false }
-    match (try std.sys.Process.kill(pid, 0)) {
-        .Ok(_) => true
-        .Err(error) => error.code == std.os.EPERM
-    }
 }
 
 /// The changes that a server knows, or none when no Corvi answers there.

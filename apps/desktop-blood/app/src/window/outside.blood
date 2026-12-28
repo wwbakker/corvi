@@ -36,6 +36,8 @@ pub linear struct Outside {
     /// The files that were copied instead; and that there was neither.
     files: Vec<str> = []
     is_bare: bool = false
+    /// What the other programs start with: see `plainly`.
+    before: Vec<str> = []
 }
 
 /// The key of the program that reads the picture, which no notification has.
@@ -102,7 +104,9 @@ fn heard_from(told: str) -> (str, bool) {
     (if is_number { number } else { "" }, is_opened)
 }
 
-priv fn Outside.run(mut o: Outside, command: Vec<str>, key: str) -> bool needs { std.sys.Process } {
+priv fn Outside.run(mut o: Outside, words: Vec<str>, key: str) -> bool needs { std.sys.Process } {
+    let command = o.before.clone()
+    for word in words { command.push(word.clone()) }
     let args: Vec<str> = []
     for i in 1..command.len() { args.push(command[i].clone()) }
     let cmd = std.sys.Command { program: command[0].clone(), args, cwd: "", stdout: .Capture, stderr: .Null, timeout_ns: 0 }

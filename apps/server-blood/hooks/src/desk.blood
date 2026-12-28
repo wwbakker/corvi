@@ -141,7 +141,7 @@ fn is_older(path: str, age_ns: i64) -> bool needs { std.sys.Clock, std.sys.Fs } 
 /// Whether the process that this file names runs. One of an earlier version of Corvi has no lock on it.
 fn names_running(path: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     let pid = (try std.num.parse_u64(((corvi_base.read_if_there(path) ?? .None) ?? return false).trim())).ok() ?? return false
-    is_running(pid)
+    corvi_base.is_running(pid)
 }
 
 /// Clears away what reporters left that were killed. What cannot be cleared away now is left for the next one.

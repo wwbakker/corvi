@@ -312,10 +312,10 @@ fn are_finished(threads: [std.sys.Thread<()>]) -> bool {
 
 /// Whether the window that started this server is gone without ending it, as one that crashed is. Without a window there is
 /// nothing that it is for.
-fn is_left(places: corvi_base.Places) -> bool needs { std.sys.Process } {
+fn is_left(places: corvi_base.Places) -> bool needs { std.sys.Fs, std.sys.Process } {
     let said: Option<u64> = try std.num.parse_u64(places.set_variable("CORVI_WINDOW") ?? "")
     let window = said ?? return false
-    !is_running(window)
+    !corvi_base.is_running(window)
 }
 
 /// What is done now and then, until a signal ends the server.

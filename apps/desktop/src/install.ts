@@ -86,26 +86,30 @@ const missing = (): readonly string[] => {
   return [...clang, ...libraries.map((name) => `the development files of ${name}`)];
 };
 
+/** Nothing is replaced when the build fails. */
+async function giveUp(why: string): Promise<never> {
+  console.error(why);
+  if (isLinux) await (await import("./linux.ts")).leaveNote();
+  process.exit(1);
+}
+
 /** Build all of it before anything is replaced: what fails here leaves the installed app as it was. */
 async function build(): Promise<readonly string[]> {
   const installed = await sh(["bun", "install"]);
   if (installed.code !== 0) {
     console.error(installed.stderr || installed.stdout);
-    console.error("could not install the dependencies of the build");
-    process.exit(1);
+    return giveUp("could not install the dependencies of the build");
   }
   const lacking = missing();
   if (lacking.length > 0) {
-    console.error(`Corvi cannot be built without:\n  ${lacking.join("\n  ")}\nSee docs/manual/install.md`);
-    process.exit(1);
+    return giveUp(`Corvi cannot be built without:\n  ${lacking.join("\n  ")}\nSee docs/manual/install.md`);
   }
   console.log("building Corvi, which takes a few minutes the first time…");
   // Only now: before `bun install` this package may not be there.
   const { buildParts } = await import("@corvi/desktop-blood/node/parts");
   return buildParts().catch((failure: unknown) => {
     console.error(failure instanceof Error ? failure.message : failure);
-    console.error("Corvi could not be built; what was installed is as it was");
-    process.exit(1);
+    return giveUp("Corvi could not be built; what was installed is as it was");
   });
 }
 

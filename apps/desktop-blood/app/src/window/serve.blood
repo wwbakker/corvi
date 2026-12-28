@@ -76,15 +76,18 @@ fn Session.take_in(mut s: Session, mut calls: Calls, move told: Vec<Told>) -> bo
 }
 
 /// Send what was typed in the last moment, and wait for the server to have it, though not for long.
-fn Session.finish(mut s: Session, mut calls: Calls) needs { std.sys.Net, std.sys.Clock } {
+fn Session.finish(mut s: Session, mut calls: Calls, mut feeds: Feeds) needs { std.sys.Net, std.sys.Clock, std.sys.Random } {
     s.live.m.hasten()
+    let said: Vec<Said> = []
+    for ask in std.mem.take(mut s.live.m.asks) { if ask is .Write { .. } { feeds.ask(ask, mut said) } }
     for _i in 0..300 {
         s.live.m.keep_what_is_due()
         let told: Vec<Told> = []
         for wish in std.mem.take(mut s.live.m.wishes) { if wish.request.method != "GET" && !s.live.m.is_kept_back(wish) { calls.start(wish.request, .Wish(wish.then.clone()), mut told) } }
         let _ = calls.turn(mut told)
         let _ = s.take_in(mut calls, move told)
-        let is_done = s.live.m.wishes.is_empty() && !s.live.m.is_keeping() && !calls.is_changing()
+        let _ = feeds.turn(mut said)
+        let is_done = !feeds.is_behind() && s.live.m.wishes.is_empty() && !s.live.m.is_keeping() && !calls.is_changing()
         if is_done || !(s.server.reach is .Here) { return }
         std.sys.Clock.sleep(std.time.millis(10))
         s.live.m.now_ns += 10_000_000
@@ -135,7 +138,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
     defer calls.close()
     let feeds = Feeds.to(host)
     defer feeds.close()
-    let outside = Outside {}
+    let outside = Outside { before: plainly(served.places) }
     defer outside.close()
     let keeper = Keeper.at(memory)
     m.recall(keeper.kept)
@@ -198,9 +201,12 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
                 r.invalidate(ui.app.MAIN)
             }
         }
-        if s.server.reach is .Here && served.failures > 0 {
+        if s.server.reach is .Here && !served.has_answered {
             if s.live.m.notice == served.trouble() { s.live.m.notice = "" }
             served.failures = 0
+            served.is_late = false
+            served.has_answered = true
+            s.live.m.can_restart = served.is_own
         }
         if is_told {
             s.live.m.adopt(s.server)
@@ -290,7 +296,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         }
     }
     // What changed in the last moment is kept too.
-    s.finish(mut calls)
+    s.finish(mut calls, mut feeds)
     keeper.keep(s.live.m.habits_now())
     if !has_opened { .Unopened } else if s.live.m.wants_restart { .Restart } else { .Closed }
 }

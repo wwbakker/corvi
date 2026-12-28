@@ -18,6 +18,7 @@ import { ID, PRODUCT } from "@corvi/configuration/node";
 import { placeParts } from "@corvi/desktop-blood/node/parts";
 import { isAppProcess } from "./app-process.ts";
 import { sh } from "./exec.ts";
+import { oldApp, openAfter } from "./old-app.ts";
 
 const NAME = PRODUCT;
 /** The bundle identifier macOS keys permissions, notifications and Apple Events by. */
@@ -42,6 +43,11 @@ const nameOf = (bundle: string): string => basename(bundle, ".app");
  * outright, with no prompt, unless the bundle declares why. */
 const micUsage = (name: string): string =>
   `${name} asks for the microphone on behalf of whatever is running in its terminal — a voice extension, for instance — the same way any terminal app does.`;
+
+/** What macOS has to be told as well before a program in a terminal may ask for one of these: without it, it ends that
+ * program. */
+const terminalUsage = (name: string, what: string): string =>
+  `A program that runs in a terminal of ${name} asks for ${what}.`;
 
 /** The Dock icon, from the same SVG everything else is drawn from. Skipped when `rsvg-convert`
  * is missing: an app with the wrong icon still works, and refusing to build would be theatre. */
@@ -141,6 +147,9 @@ export const infoPlist = (name: string, identifier: string, hasIcon: boolean): s
     LSMinimumSystemVersion: "15.0",
     NSPrincipalClass: "NSApplication",
     NSMicrophoneUsageDescription: micUsage(name),
+    NSCameraUsageDescription: terminalUsage(name, "the camera"),
+    NSAudioCaptureUsageDescription: terminalUsage(name, "the sound of this computer"),
+    NSBluetoothAlwaysUsageDescription: terminalUsage(name, "Bluetooth"),
     ...(hasIcon ? { CFBundleIconFile: "icon.icns" } : {}),
   };
   const rows = Object.entries(texts).map(([key, text]) => `  <key>${key}</key><string>${xml(text)}</string>`);
@@ -213,6 +222,8 @@ async function install(parts: readonly string[], target: InstallTarget): Promise
           : "  started: the new build is up (drag it to the Dock to keep it there)",
       );
     } else {
+      const old = await oldApp();
+      if (old !== undefined) openAfter(old, ["/usr/bin/open", target.bundle]);
       console.log(
         "  unchanged: this app keeps running the build it started with — its restart loads this one",
       );

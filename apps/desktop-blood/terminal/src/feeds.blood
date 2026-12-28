@@ -31,9 +31,20 @@ priv linear struct Feed {
     is_final: bool = false
 }
 
+/// What was typed into a terminal while its connection was lost. It is sent when the terminal is connected again: a command
+/// would reach the shell without its beginning otherwise.
+priv struct Kept {
+    id: str
+    data: Vec<u8> = []
+}
+
+/// Nobody types more than this meanwhile.
+priv const MOST_KEPT: u64 = 65_536
+
 pub linear struct Feeds {
     priv host: str
     priv open: Vec<Feed> = Vec.new()
+    priv kept: Vec<Kept> = []
 }
 
 /// No connections yet, to the server at this address.
@@ -58,22 +69,37 @@ priv fn Feeds.place_of(f: Feeds, id: str) -> Option<u64> {
     .None
 }
 
+/// The connection was lost, or never made.
+priv fn Feeds.lose(mut f: Feeds, id: str, early: Vec<u8>, mut said: Vec<Said>) {
+    f.kept.retain({ one => one.id != id })
+    f.kept.push(Kept { id: id.clone(), data: early.clone() })
+    said.push(.Dropped { id: id.clone() })
+}
+
+fn Feeds.take_kept(mut f: Feeds, id: str) -> Vec<u8> {
+    let found: Vec<u8> = []
+    for one in f.kept { if one.id == id { found = one.data.clone() } }
+    f.kept.retain({ one => one.id != id })
+    found
+}
+
 priv fn Feeds.join(mut f: Feeds, id: str, path: str, cols: u64, rows: u64, mut said: Vec<Said>) needs { std.sys.Net, std.sys.Random } {
+    let early = f.take_kept(id)
     f.leave(id)
     let (own, source) = corvi_core.routed(path)
     let config = http.WsClientConfig { max_frame_bytes: LARGEST_SCREEN, max_message_bytes: LARGEST_SCREEN }
     let Ok(client) = try http.WsClient.connect(f.host, "${corvi_core.api_of(source)}$own&cols=$cols&rows=$rows", nonce(), [], .None, config) else { return }
     let Ok(address) = try std.sys.SocketAddr.parse(f.host) else { return }
     let Ok(fd) = try std.sys.Net.connect(address, .Some(std.os.Timespec { sec: 1, nsec: 0 })) else {
-        said.push(.Dropped { id: id.clone() })
+        f.lose(id, early, mut said)
         return
     }
     if (try std.sys.Net.set_nonblocking(fd, true)) is .Err(_) {
         std.sys.Net.close_quiet(move fd)
-        said.push(.Dropped { id: id.clone() })
+        f.lose(id, early, mut said)
         return
     }
-    f.open.push(Feed { id: id.clone(), fd: move fd, client: move client })
+    f.open.push(Feed { id: id.clone(), fd: move fd, client: move client, early })
 }
 
 priv fn Feeds.leave(mut f: Feeds, id: str) needs { std.sys.Net } { if f.place_of(id) is .Some(at) { f.drop(at) } }
@@ -89,10 +115,15 @@ priv fn Feeds.drop(mut f: Feeds, at: u64) needs { std.sys.Net } {
 pub fn Feeds.ask(mut f: Feeds, ask: Ask, mut said: Vec<Said>) needs { std.sys.Net, std.sys.Random } {
     match ask {
         .Join { id, path, cols, rows } => f.join(id, path, cols, rows, mut said)
-        .Leave { id } => f.leave(id)
+        .Leave { id } => {
+            f.kept.retain({ one => one.id != id })
+            f.leave(id)
+        }
         .Write { id, data } => if f.place_of(id) is .Some(at) {
             if f.open[at].is_open { let _ = try f.open[at].client.send_binary(data.view_of(), mask()) }
             else { for b in data { f.open[at].early.push(b) } }
+        } else {
+            for i in 0..f.kept.len() { if f.kept[i].id == id && f.kept[i].data.len() + data.len() <= MOST_KEPT { for b in data { f.kept[i].data.push(b) } } }
         }
         .Resize { id, cols, rows } => if f.place_of(id) is .Some(at) {
             let _ = try f.open[at].client.send_text(std.json.encode(SizeFrame { kind: "resize", cols, rows }), mask())
@@ -110,7 +141,7 @@ pub fn Feeds.turn(mut f: Feeds, mut said: Vec<Said>) -> bool needs { std.sys.Net
             at += 1
             continue
         }
-        if !f.open[at].is_final { said.push(.Dropped { id: f.open[at].id.clone() }) }
+        if !f.open[at].is_final { f.lose(f.open[at].id.clone(), f.open[at].early.clone(), mut said) }
         f.drop(at)
     }
     has_more

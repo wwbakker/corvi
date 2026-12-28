@@ -14,14 +14,6 @@ struct Record {
 
 fn record_path(places: corvi_base.Places, port: u16) -> str { "${places.state}/corvi-app-$port.json" }
 
-/// A process that belongs to somebody else is there too.
-fn is_running(pid: u64) -> bool needs { std.sys.Process } {
-    match (try std.sys.Process.kill(pid, 0)) {
-        .Ok(_) => true
-        .Err(error) => error.code == std.os.EPERM
-    }
-}
-
 /// Removes the records of servers that are gone. One that does not read names no process, and stays.
 fn sweep_records(places: corvi_base.Places) needs { std.sys.Fs, std.sys.Process } {
     for name in corvi_base.names_in(places.state) ?? [] {
@@ -30,7 +22,7 @@ fn sweep_records(places: corvi_base.Places) needs { std.sys.Fs, std.sys.Process 
         let text = (corvi_base.read_if_there(path) ?? .None) ?? continue
         // Only the process counts: another version can say more or less of the rest.
         let pid = (corvi_base.field(std.json.Value.parse(text) ?? .Null, "pid") ?? .Null).as_u64() ?? 0
-        if pid > 0 && !is_running(pid) { let _ = try std.sys.Fs.remove(path) }
+        if pid > 0 && !corvi_base.is_running(pid) { let _ = try std.sys.Fs.remove(path) }
     }
 }
 

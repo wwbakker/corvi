@@ -55,7 +55,7 @@ pub fn main() -> u8 {
                 std.sys.Stdio.eprintln("not the address of a Corvi on this computer: $url")
                 return 2
             })
-            .None => match move (try Served.start(beside, places)) {
+            .None => match move (try Served.shared_or_started(beside, places)) {
                 .Ok(own) => move own
                 .Err(error) => {
                     std.sys.Stdio.eprintln("Corvi's server cannot be started: ${corvi_base.io_failure(error)}")

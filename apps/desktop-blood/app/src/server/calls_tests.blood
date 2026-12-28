@@ -111,7 +111,9 @@ test "what was typed just before the window closes is on the server" {
         }
         s.live.m.update(.Pad { name: plan_name(change), input: .Text("In the last moment. "), room: Room {} })
         assert s.live.m.is_keeping()
-        s.finish(mut calls)
+        let feeds = Feeds.to("")
+        s.finish(mut calls, mut feeds)
+        feeds.close()
         assert !s.live.m.is_keeping()
         s.live.m.papers = []
         calls.start(corvi_core.Request.read("${change_path(change)}/plan"), .Wish(.Plan { change: change.clone() }), mut told)

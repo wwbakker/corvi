@@ -110,3 +110,22 @@ test "a file that is given never takes the place of another" {
         assert read_if_there("$folder/x")? is .None
     }
 }
+
+test "a process that ended runs no more, also when nobody noticed" {
+    assert has_ended("12 (a) b) Z 1 12") && !has_ended("12 (Z) S 1 12") && !has_ended("")
+    provide { std.sys.Host } { assert is_running(std.sys.Process.pid().to_u64()) && !is_running(0) }
+}
+
+test "the servers of a state folder are the ones that run" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-servers")?
+        defer temp.close_quiet()
+        let places = places_of([("HOME", temp.path().clone()), ("XDG_STATE_HOME", temp.path().clone())])
+        std.sys.Fs.make_dir_all(places.state)?
+        let own = std.sys.Process.pid().to_u64()
+        for (name, text) in [("corvi-app-4100.json", "{\"port\":4100,\"pid\":$own}"), ("corvi-app-4000.json", "{\"port\":4000,\"pid\":$own}"), ("corvi-app-1.json", "{\"port\":1,\"pid\":0}"), ("corvi-app-2.json", "no")] {
+            std.sys.Fs.write("${places.state}/$name", std.bytes.of_str(text))?
+        }
+        assert servers_in(places) == [(4000, own), (4100, own)]
+    }
+}

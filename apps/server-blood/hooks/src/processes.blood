@@ -97,11 +97,3 @@ fn children_of(pid: u64) -> Option<Vec<u64>> needs { std.sys.Fs, std.sys.Process
     for it in rows_of(ps(["-A", "-o", "pid=,ppid=,comm="]) ?? return .None) { if it.parent == pid { all.push(it.pid) } }
     .Some(all)
 }
-
-/// Somebody else's process is there too.
-fn is_running(pid: u64) -> bool needs { std.sys.Process } {
-    match (try std.sys.Process.kill(pid, 0)) {
-        .Ok(_) => true
-        .Err(error) => error.code == std.os.EPERM
-    }
-}

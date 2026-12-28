@@ -10,10 +10,11 @@
  */
 import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { dataDir, ID, PRODUCT, stateDir } from "@corvi/configuration/node";
 import { placeParts } from "@corvi/desktop-blood/node/parts";
 import { sh } from "./exec.ts";
+import { oldApp, openAfter } from "./old-app.ts";
 
 const local = (...path: readonly string[]): string => join(homedir(), ".local", ...path);
 const LAUNCHER = local("bin", ID);
@@ -85,7 +86,28 @@ async function place(path: string, text: string, mode: number): Promise<void> {
   await rename(fresh, path);
 }
 
+/** The launcher that an Electron Corvi leaves, and that starts a program of the checkout. */
+const isOld = (text: string): boolean => text.includes("ELECTRON=");
+
+export const unfinishedLauncher = (checkout: string): string => `#!/bin/sh
+# Corvi got its new code, and could not be built from it yet. The next 'bun run app:install' replaces this file.
+MESSAGE=${quoted(`Corvi was updated, but not built yet. Run "bun run app:install" in ${checkout}: it says what is missing.`)}
+echo "$MESSAGE" >&2
+[ "\${1:-}" = start ] && command -v notify-send >/dev/null && notify-send --app-name=${PRODUCT} ${PRODUCT} "$MESSAGE"
+exit 1
+`;
+
+/** After a build that failed. What was installed goes on as it was, but an Electron Corvi ran from the checkout, where its
+ * programs are no more: its launcher says so then. */
+export async function leaveNote(): Promise<void> {
+  const there = await Bun.file(LAUNCHER)
+    .text()
+    .catch(() => "");
+  if (isOld(there)) await place(LAUNCHER, unfinishedLauncher(resolve(".")), 0o755);
+}
+
 export async function install(parts: readonly string[]): Promise<void> {
+  const old = await oldApp();
   await placeParts(parts, APP);
   await place(LAUNCHER, launcher(), 0o755);
   await place(ENTRY, desktopEntry(), 0o644);
@@ -94,6 +116,7 @@ export async function install(parts: readonly string[]): Promise<void> {
   console.log(`  launcher: ${LAUNCHER}`);
   console.log(`  programs: ${APP}`);
   if (!drawn) console.log("  no icon:  install librsvg for one (sudo pacman -S librsvg)");
+  if (old !== undefined) openAfter(old, [LAUNCHER, "start"]);
   console.log("  it can take a moment before your desktop's launcher shows it");
 }
 

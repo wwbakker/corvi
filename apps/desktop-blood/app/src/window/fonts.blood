@@ -6,10 +6,15 @@ const FONTS: str = "FONTCONFIG_FILE"
 /// Says that the fonts are arranged. It holds what `FONTCONFIG_FILE` was before that.
 const FONTS_BEFORE: str = "CORVI_WINDOW_FONTS"
 
+/// How long one that is asked for a font may take.
+const ANSWER_NS: u64 = 1_000_000_000
+
 /// What a program prints, or nothing when it is not there or fails.
 priv fn told_by(words: [str]) -> str needs { std.sys.Process } {
     let command = std.sys.command(words[0])
     for i in 1..words.len() { std.sys.arg(mut command, words[i]) }
+    // The window waits for it.
+    command.timeout_ns = ANSWER_NS
     let Ok(output) = try std.sys.Process.run_status(command) else { return "" }
     if output.status == (std.sys.Exit.Code { code: 0 }) { output.stdout.trim() } else { "" }
 }
@@ -60,6 +65,18 @@ fn without_fonts(places: corvi_base.Places) -> Vec<(str, str)> {
     let all = [(name.clone(), value.clone()) for (name, value) in places.environment if name != FONTS && name != FONTS_BEFORE]
     if !before.is_empty() { all.push((FONTS.clone(), before)) }
     all
+}
+
+/// What to put before a command, for a program that has nothing to do with the fonts of the window. A browser that is started
+/// with them keeps them for as long as it runs.
+fn plainly(places: corvi_base.Places) -> Vec<str> {
+    let .Some(before) = places.variable(FONTS_BEFORE) else { return [] }
+    let words: Vec<str> = ["env", "-u", FONTS_BEFORE.clone()]
+    if before.is_empty() {
+        words.push("-u")
+        words.push(FONTS.clone())
+    } else { words.push("$FONTS=$before") }
+    words
 }
 
 /// A codicon, as pi's footer prints: a font that has it is a Nerd Font.

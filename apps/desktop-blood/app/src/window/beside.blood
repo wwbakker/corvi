@@ -45,11 +45,16 @@ linear struct Served {
     /// As `127.0.0.1:43117`.
     host: str
     port: u16
+    /// Of a server of another window: its process.
+    keeper: u64 = 0
     /// The process, when there is one.
     child: Vec<std.sys.IoChild> = []
     began_ns: u64 = 0
     /// How many in a row ended before they were there.
     failures: u64 = 0
+    /// Whether this one answered since it began, and whether it takes longer over that than one that starts.
+    has_answered: bool = false
+    is_late: bool = false
 }
 
 /// A port that nothing listens on.
@@ -64,6 +69,22 @@ fn Served.start(beside: Beside, places: corvi_base.Places) -> Served needs { std
     let served = Served { beside: beside.clone(), places: places.clone(), host: "127.0.0.1:$port", port }
     served.begin()
     move served
+}
+
+/// The server of a window that is open already. Two of them would write the same files.
+fn Served.shared(beside: Beside, places: corvi_base.Places) -> Option<Served> needs { std.sys.Fs, std.sys.Net, std.sys.Process } {
+    for (port, pid) in corvi_base.servers_in(places) {
+        let address = std.sys.SocketAddr.localhost(port)
+        let Ok(socket) = try std.sys.Net.connect(address, .Some(std.os.Timespec { sec: 1, nsec: 0 })) else { continue }
+        std.sys.Net.close_quiet(move socket)
+        return .Some(Served { beside: beside.clone(), places: places.clone(), is_own: false, host: "127.0.0.1:$port", port, keeper: pid })
+    }
+    .None
+}
+
+fn Served.shared_or_started(beside: Beside, places: corvi_base.Places) -> Served needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } fails { std.sys.IoError } {
+    let .Some(shared) = Served.shared(beside, places) else { return Served.start(beside, places)? }
+    move shared
 }
 
 /// One that runs already.
@@ -95,6 +116,8 @@ priv fn Served.begin(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.
     for word in ["-c", "exec \"$$1\" -ilc \"$$2\" >>\"$$3\" 2>&1", "corvi", shell, line, log] { std.sys.arg(mut command, word) }
     std.sys.in_dir(mut command, served.beside.checkout())
     served.began_ns = std.sys.Clock.now()
+    served.has_answered = false
+    served.is_late = false
     let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
     if (try std.sys.spawn_io(command, options)) is .Ok(child) { served.child.push(move child) }
 }
@@ -102,9 +125,19 @@ priv fn Served.begin(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.
 /// Looks after the server when it does not answer. Answers when to look for it again, or nothing to leave that to the
 /// window.
 fn Served.look_after(mut served: Served) -> Option<u64> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    if !served.is_own { return .None }
+    if !served.is_own {
+        if served.keeper == 0 || corvi_base.is_running(served.keeper) { return .None }
+        // The window whose server this was is closed: from now on this window has one of its own.
+        served.is_own = true
+        served.begin()
+        return .Some(LOOK_AGAIN_MS)
+    }
     let age = std.sys.Clock.now() - served.began_ns
-    if served.is_there() { return if age < STARTED_NS { .Some(LOOK_AGAIN_MS) } else { .None } }
+    if served.is_there() {
+        if age < STARTED_NS { return .Some(LOOK_AGAIN_MS) }
+        served.is_late = !served.has_answered
+        return .None
+    }
     served.failures = if age < STARTED_NS { served.failures + 1 } else { 0 }
     // One that does not start is tried again as often as the window looks for it: now and then.
     if served.failures > 1 && age < served.failures * 1_000_000_000 { return .None }
@@ -113,7 +146,11 @@ fn Served.look_after(mut served: Served) -> Option<u64> needs { std.sys.Clock, s
 }
 
 /// What to say when it does not start.
-fn Served.trouble(served: Served) -> str { if served.failures < 2 { "" } else { "Corvi's server does not start. Why is in its log: ${log_path(served.places)}" } }
+fn Served.trouble(served: Served) -> str {
+    let log = log_path(served.places)
+    if served.failures > 1 { return "Corvi's server does not start. Why is in its log: $log" }
+    if served.is_late { "Corvi's server is not there yet. Your login shell starts it, and may wait for something. Its log: $log" } else { "" }
+}
 
 /// Whether the process runs; one that ended is let go of.
 priv fn Served.is_there(mut served: Served) -> bool needs { std.sys.Process } {

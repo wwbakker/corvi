@@ -86,3 +86,56 @@ test "on macOS the programs are in the app" {
     assert server_line(beside, 1, 7, .None).contains(" CORVI_APP_BUNDLE='/Applications/Corvi.app' ")
     assert beside_of("/home/me/app/corvi-window").bundle.is_empty()
 }
+
+test "a server that keeps silent is told, until it answers" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        let served = served_by(temp, "exec sleep 60")?
+        let _ = served.look_after()
+        assert served.trouble().is_empty()
+        served.began_ns = std.sys.Clock.now() - STARTED_NS
+        std.test.assert_eq("left to the window", served.look_after(), .None)
+        assert served.trouble().contains("login shell")
+        served.has_answered = true
+        let _ = served.look_after()
+        assert served.trouble().is_empty()
+        served.end()
+    }
+}
+
+test "a second window uses the server of the first, and has its own when that is gone" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("beside")?
+        defer temp.close_quiet()
+        std.sys.Fs.write("${temp.path()}/corvi", std.bytes.of_str("#!/bin/sh\nexec sleep 60\n"))?
+        let _ = told_by(["chmod", "+x", "${temp.path()}/corvi"])
+        let places = corvi_base.places_of([("HOME", temp.path().clone()), ("SHELL", "/bin/sh")])
+        std.sys.Fs.make_dir_all(places.state)?
+        let first = std.num.parse_u64(told_by(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $$!"]))?
+        let socket = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        let port = std.sys.Net.local_port(socket) ?? 0
+        let _ = try std.sys.Fs.write("${places.state}/corvi-app-$port.json", std.bytes.of_str("{\"port\":$port,\"pid\":$first}"))
+        let found = Served.shared(beside_of("${temp.path()}/corvi-window"), places)
+        std.sys.Net.close_quiet(move socket)
+        let .Some(second) = move found else {
+            assert false
+            return
+        }
+        std.test.assert_eq("same", second.host.clone(), "127.0.0.1:$port")
+        std.test.assert_eq("nothing to do", second.look_after(), .None)
+        assert second.child.is_empty()
+        let _ = try std.sys.Process.kill(first, 9)
+        until_gone(first)
+        std.test.assert_eq("own", second.look_after(), .Some(LOOK_AGAIN_MS))
+        assert second.is_own && second.child.len() == 1 && second.host == "127.0.0.1:$port"
+        second.end()
+    }
+}
+
+fn until_gone(pid: u64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    for _i in 0..300 {
+        if !corvi_base.is_running(pid) { return }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
