@@ -105,3 +105,29 @@ pub fn command() -> u8 needs { Asking, std.sys.Env, std.sys.FsSys, std.sys.Poll,
     while std.sys.Env.arg(given.len()) is .Some(word) { given.push(word.clone()) }
     if given.len() == 1 && given[0] == "mcp" { serve_tools(places) } else { run(given, places) }
 }
+
+/// Why the server did not hear something.
+@derive(Eq, Show)
+pub struct Unheard {
+    why: str
+    /// Whether trying again would end in the same way.
+    is_final: bool
+}
+
+/// Runs a command for Corvi's own parts in an agent: nothing is printed, and the server gets `patience_ms` to answer.
+pub fn tell(words: [str], places: corvi_base.Places, patience_ms: u64) needs { Asking } fails { Unheard } {
+    if (try told(read_arguments(words), places, patience_ms)) is .Err(failure) {
+        fail Unheard { why: failure.message(), is_final: failure.code() == MISTAKE || failure.code() == REFUSED }
+    }
+}
+
+fn told(arguments: Arguments, places: corvi_base.Places, patience_ms: u64) needs { Asking } fails { Failure } {
+    let (operation, count) = operation_at(arguments.words) ?? fail no_operation(arguments.words)
+    let given = prepare(operation, given_to(operation, count, arguments)?, .Shell, true)?
+    let stopped = std.sync.Shared.new(std.sync.Atomic.new(false))
+    defer std.sync.Shared.release(move stopped)
+    let context = Context.open(operation, "", role_of("", places, "/"), places, "/", .Shell, stopped)?
+    defer Context.release(move context)
+    context.patience_ms = patience_ms
+    let _ = perform(operation, mut context, given)?
+}

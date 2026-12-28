@@ -17,6 +17,7 @@ struct Context {
     /// Where it was called: a path is seen from there.
     folder: str
     face: Face
+    patience_ms: u64 = PATIENCE_MS
     /// Whether whoever called has given up.
     stopped: std.sync.Shared<std.sync.Atomic<bool>>
 }
@@ -76,7 +77,7 @@ fn Context.post(context: Context, path: str, body: std.json.Value) -> std.json.V
 
 /// One request. With a `key` the server does something only once, however often it is asked with it.
 fn Context.send(context: Context, method: str, path: str, body: Option<std.json.Value>, key: str) -> std.json.Value needs { corvi_calls.Calls } fails { Failure } {
-    let call = corvi_calls.Call { method: method.clone(), url: "${context.server.url}/api$path", timeout_ms: PATIENCE_MS }
+    let call = corvi_calls.Call { method: method.clone(), url: "${context.server.url}/api$path", timeout_ms: context.patience_ms }
     if body is .Some(value) {
         call.body = value.encode()
         call.headers.push(("content-type", "application/json"))

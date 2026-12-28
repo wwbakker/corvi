@@ -29,6 +29,19 @@ export const cliCommand = program("CORVI_SUITE_CLI") ?? [
   resolve(repository, "apps/cli-and-mcp/bin/corvi"),
 ];
 
+/** What an agent runs for a hook, before the name of the event. */
+export const hookCommand = (agent: "claude" | "antigravity"): readonly string[] =>
+  process.env.CORVI_SUITE_CLI?.trim()
+    ? [...cliCommand, "hook", agent]
+    : [
+        "sh",
+        resolve(
+          repository,
+          "integrations",
+          agent === "claude" ? "claude/bin/hook" : "antigravity/plugin/bin/hook",
+        ),
+      ];
+
 /** What a server that is a program of its own needs beside it, and does not have where it was built: the terminal
  * host, Corvi's parts for the harnesses, and `corvi` for the terminals. Answers the variables that say where. */
 export const programsBeside = async (root: string): Promise<Record<string, string>> => {

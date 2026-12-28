@@ -1,0 +1,107 @@
+/// Which process a hook runs for, and what an agent has started.
+namespace corvi_hooks
+
+@derive(Eq, Show)
+struct Process { pid: u64, parent: u64, name: str }
+
+/// An agent runs a hook through a shell, which can stay around it.
+const WRAPPERS: [str; 8] = ["sh", "bash", "dash", "zsh", "ksh", "fish", "env", "timeout"]
+
+/// More than any chain of them that is known.
+const MOST_STEPS: u64 = 8
+
+/// Linux has a file for each process. Reading it does not fail on a computer that is too busy to start `ps`.
+fn has_proc() -> bool needs { std.sys.Fs } { (try corvi_base.stat_of("/proc/self/stat")).is_ok() }
+
+/// What `ps` prints, or nothing when it fails: also when the one process that is asked for is gone.
+fn ps(words: [str]) -> Option<str> needs { std.sys.Process } {
+    let command = std.sys.command("ps")
+    for word in words { command.args.push(word.clone()) }
+    command.timeout_ns = 5_000_000_000
+    // A busy computer can fail it once.
+    for _ in 0..2 {
+        let output: Option<std.sys.Output> = try std.sys.Process.run(command)
+        if output is .Some(output) { return .Some(output.stdout.clone()) }
+    }
+    .None
+}
+
+/// The rows of `pid=,ppid=,comm=`.
+fn rows_of(text: str) -> Vec<Process> {
+    let all: Vec<Process> = []
+    for line in text.split("\n") {
+        let words: Vec<str> = []
+        let rest = line.trim().clone()
+        for _ in 0..2 {
+            let space = rest.find(" ") ?? break
+            words.push(rest[0..space].clone())
+            rest = rest[space..rest.len()].trim().clone()
+        }
+        if words.len() < 2 { continue }
+        let (pid, parent) = (std.num.parse_u64(words[0]) ?? continue, std.num.parse_u64(words[1]) ?? continue)
+        // It ended, and nobody has asked how yet.
+        if rest == "<defunct>" { continue }
+        // This is how macOS prints one whose arguments it cannot read.
+        if rest.starts_with("(") && rest.ends_with(")") && rest.len() > 2 { rest = rest[1..rest.len() - 1].clone() }
+        all.push(Process { pid, parent, name: std.path.file_name(rest) ?? rest.clone() })
+    }
+    all
+}
+
+/// A process out of `/proc/<pid>/stat`. Its name is between brackets and can have brackets itself.
+fn row_in(pid: u64, stat: str) -> Option<Process> {
+    let open = stat.find("(") ?? return .None
+    let close = open
+    for i in open..stat.len() { if stat.byte(i) == 41 { close = i } }
+    if close == open { return .None }
+    let rest = stat[close + 1..stat.len()].trim().clone()
+    let words: Vec<str> = rest.split(" ").map { it => it.clone() }
+    if words.len() < 2 { return .None }
+    .Some(Process { pid, parent: std.num.parse_u64(words[1]) ?? return .None, name: stat[open + 1..close].clone() })
+}
+
+fn from_proc(pid: u64) -> Option<Process> needs { std.sys.Fs } { row_in(pid, (corvi_base.read_if_there("/proc/$pid/stat") ?? .None) ?? return .None) }
+
+fn process(pid: u64) -> Option<Process> needs { std.sys.Fs, std.sys.Process } {
+    if has_proc() { return from_proc(pid) }
+    let rows = rows_of(ps(["-o", "pid=,ppid=,comm=", "-p", "$pid"]) ?? return .None)
+    if rows.is_empty() { .None } else { .Some(rows[0].clone()) }
+}
+
+/// The agent that a hook runs for: the nearest process above it that is no shell. There is none when it cannot be looked
+/// up or when the agent is gone. A guess would be worse: a reporter for a shell clears the status when that shell ends,
+/// and one for what adopts orphans never ends.
+fn owner_of(hook: u64) -> Option<u64> needs { std.sys.Fs, std.sys.Process } {
+    let pid = (process(hook) ?? return .None).parent
+    for _ in 0..MOST_STEPS {
+        if pid <= 1 { return .None }
+        let it = process(pid) ?? return .None
+        // On a Linux desktop this one adopts them.
+        if it.name == "systemd" { return .None }
+        if !WRAPPERS.any({ name => name == it.name }) { return .Some(pid) }
+        pid = it.parent
+    }
+    .None
+}
+
+/// The processes that this one started, or nothing when they cannot be listed. That is not the same as none.
+fn children_of(pid: u64) -> Option<Vec<u64>> needs { std.sys.Fs, std.sys.Process } {
+    let all: Vec<u64> = []
+    if has_proc() {
+        for name in (try corvi_base.names_in("/proc")).ok() ?? return .None {
+            let one = std.num.parse_u64(name) ?? continue
+            if from_proc(one) is .Some(it) { if it.parent == pid { all.push(one) } }
+        }
+        return .Some(all)
+    }
+    for it in rows_of(ps(["-A", "-o", "pid=,ppid=,comm="]) ?? return .None) { if it.parent == pid { all.push(it.pid) } }
+    .Some(all)
+}
+
+/// Somebody else's process is there too.
+fn is_running(pid: u64) -> bool needs { std.sys.Process } {
+    match (try std.sys.Process.kill(pid, 0)) {
+        .Ok(_) => true
+        .Err(error) => error.code == std.os.EPERM
+    }
+}

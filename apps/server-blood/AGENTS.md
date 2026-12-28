@@ -42,6 +42,10 @@ of an installed Corvi runs from here but `speech`.
   because two servers can share the folder.
 - `command-line/` (`corvi_command`): the `corvi` command and `corvi mcp`. Each operation is written down once, in the
   table of its group, and the arguments, the help and the tools for agents are made from that.
+- `hooks/` (`corvi_hooks`): what runs inside Claude Code and Antigravity. `corvi hook <agent> <event>` notes what the
+  agent does in a file, and `corvi reporter`, which it starts, tells the server that in the same order. Both locks are
+  the system's (`flock`), so a reporter that was killed is never taken for one that runs. Never write a file that is
+  locked with `Fs.write`: it puts another file in its place.
 - `calls/` (`corvi_calls`): requests to other computers (`Calls`), and what others answered a moment ago (`Answers`):
   one question of several askers is asked once, and a failure keeps the last good answer.
 - `devices/`: pairing, and who a token belongs to. `tailscale/`: publishing the port for those devices. `server/src/outside.blood`

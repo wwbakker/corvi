@@ -1,0 +1,144 @@
+/// The files that the hooks and the reporter of one agent share.
+///
+/// A reporter keeps its own file locked for as long as it runs. The system lets go of a lock when a process ends in
+/// whatever way, so nobody has to guess whether a reporter is still there. Everything that is written, begun or cleared
+/// away is done under a second lock, that of the folder.
+namespace corvi_hooks
+
+struct Desk {
+    folder: str
+    key: str
+}
+
+/// A name that is safe as that of a file.
+fn file_name(text: str) -> str {
+    let out = ""
+    for c: u32 in text.chars() {
+        let is_plain = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 95
+        if is_plain { out.push_scalar(c) } else { out.push("_") }
+    }
+    out
+}
+
+fn folder_for(agent: Agent, places: corvi_base.Places) -> str { "${places.state}/${agent.name()}-reporter" }
+
+fn Desk.at(agent: Agent, places: corvi_base.Places, session: str, owner: u64) -> Desk {
+    Desk { folder: folder_for(agent, places), key: "${file_name(session)}-$owner" }
+}
+
+fn Desk.state_path(desk: Desk) -> str { "${desk.folder}/${desk.key}.json" }
+
+fn Desk.pid_path(desk: Desk) -> str { "${desk.folder}/${desk.key}.pid" }
+
+/// Writing takes milliseconds. Whoever has the folder for longer than this is stuck.
+const PATIENCE_NS: i64 = 4_000_000_000
+
+/// The lock of the folder.
+fn Desk.open(desk: Desk) -> std.sys.Fs.Lock needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(desk.folder)?
+    std.sys.Fs.lock_path_within("${desk.folder}/reporters", std.time.Duration { ns: PATIENCE_NS })?
+}
+
+fn Desk.state(desk: Desk) -> Option<State> needs { std.sys.Fs } { read_state((corvi_base.read_if_there(desk.state_path()) ?? .None) ?? return .None) }
+
+/// Writes a change after what was last written.
+fn Desk.note(desk: Desk, meaning: Meaning) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(change) = meaning.state else { return }
+    let lock = desk.open()?
+    defer std.sys.Fs.Lock.release(move lock)
+    let last = desk.state()
+    if meaning.is_only_news && last is .Some(before) { if before.status == .Working { return } }
+    corvi_base.write_private(desk.state_path(), change.after(last, meaning.is_new_session).text())?
+}
+
+/// Writes that the agent works again, unless a hook wrote something since `seq`: that knows better.
+fn Desk.note_work(desk: Desk, seq: u64) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let lock = desk.open()?
+    defer std.sys.Fs.Lock.release(move lock)
+    let last = desk.state()
+    if last is .Some(before) { if before.seq == seq { corvi_base.write_private(desk.state_path(), State { status: .Working }.after(last, false).text())? } }
+}
+
+/// The reporter's own file, locked, or nothing when a reporter has it.
+fn locked(path: str) -> Option<std.os.Fd> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .ReadWriteCreateNoFollow)?
+    match (try std.sys.Fs.lock(fd, .ExclusiveNonBlocking)) {
+        .Ok(_) => .Some(move fd)
+        .Err(error) => {
+            std.sys.Fs.close_quiet(move fd)
+            if error.kind == .WouldBlock { .None } else { fail error }
+        }
+    }
+}
+
+/// Whether a reporter has this file.
+fn is_held(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if (try corvi_base.stat_of(path)) is .Err(error) { return if error.kind == .NotFound { false } else { fail error } }
+    match move locked(path)? {
+        .Some(fd) => {
+            std.sys.Fs.close_quiet(move fd)
+            false
+        }
+        .None => true
+    }
+}
+
+fn Desk.has_reporter(desk: Desk) -> bool needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let lock = desk.open()?
+    defer std.sys.Fs.Lock.release(move lock)
+    is_held(desk.pid_path())?
+}
+
+/// Makes this process the reporter. Of two that start at once, one gets the file.
+fn Desk.claim(desk: Desk, pid: u64) -> Option<std.os.Fd> needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let lock = desk.open()?
+    defer std.sys.Fs.Lock.release(move lock)
+    let path = desk.pid_path()
+    match move locked(path)? {
+        .Some(fd) => {
+            errdefer std.sys.Fs.close_quiet(move fd)
+            // Not with `Fs.write`, which puts another file in its place that nobody has locked. A reporter that lost its
+            // file reads there who has it now.
+            std.sys.Fs.truncate(fd, 0)?
+            std.sys.Fs.write_all(fd, "$pid")?
+            .Some(move fd)
+        }
+        .None => .None
+    }
+}
+
+/// The reporter that the file names, if there is one.
+fn Desk.reporter(desk: Desk) -> Option<u64> needs { std.sys.Fs } {
+    (try std.num.parse_u64(((corvi_base.read_if_there(desk.pid_path()) ?? .None) ?? return .None).trim())).ok()
+}
+
+/// Clears this reporter's files away, unless they are another's by now.
+fn Desk.leave(desk: Desk, pid: u64) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let lock = desk.open()?
+    defer std.sys.Fs.Lock.release(move lock)
+    if desk.reporter() is .Some(other) { if other != pid { return } }
+    remove(desk.pid_path())
+    remove(desk.state_path())
+}
+
+fn remove(path: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.remove(path) }
+
+/// Long enough that a hook, which is about to start a reporter, does not lose what it wrote.
+const LEFTOVER_NS: i64 = 3_600_000_000_000
+
+fn is_older(path: str, age_ns: i64) -> bool needs { std.sys.Clock, std.sys.Fs } {
+    let it = (try corvi_base.stat_of(path)).ok() ?? return false
+    std.time.wall_ns() - it.modified.ns > age_ns
+}
+
+/// Clears away what reporters left that were killed.
+fn Desk.sweep(desk: Desk) needs { std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let lock = desk.open()?
+    defer std.sys.Fs.Lock.release(move lock)
+    for name in corvi_base.names_in(desk.folder)? {
+        let path = "${desk.folder}/$name"
+        let dot = name.find(".") ?? continue
+        if dot == 0 || name[0..dot] == desk.key || !is_older(path, LEFTOVER_NS) { continue }
+        if (try is_held("${desk.folder}/${name[0..dot]}.pid")) is .Ok(false) { remove(path) }
+    }
+}

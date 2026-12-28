@@ -1,0 +1,153 @@
+/// The one process that tells the server how an agent is doing. It lives as long as the agent does.
+namespace corvi_hooks
+
+const TICK_MS: i64 = 250
+/// How often it looks whether an agent went on that asked something, or that stopped.
+const LOOK_MS: u64 = 1_000
+const TELL_MS: u64 = 10_000
+
+/// Where a hook and a reporter write what goes wrong. What they print would be drawn over the agent's screen.
+struct Log { who: str, path: str, whose: str }
+
+fn log_of(who: str, places: corvi_base.Places) -> Log {
+    let whose = places.set_variable("CORVI_SUBAGENT_ID") ?? places.set_variable("CORVI_SESSION_ID") ?? "corvi"
+    Log { who: who.clone(), path: places.set_variable("CORVI_LOG") ?? "", whose }
+}
+
+fn Log.line(log: Log, text: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    if log.path.is_empty() {
+        std.sys.Stdio.eprintln("[corvi] $text")
+        return
+    }
+    let _ = try corvi_base.append_private(log.path, "[${corvi_base.now_text()}] [${log.whose}] $text\n")
+}
+
+/// A time in milliseconds out of the environment.
+fn time_setting(places: corvi_base.Places, name: str, usual: u64) -> u64 { std.num.parse_u64((places.set_variable(name) ?? return usual).trim()) ?? usual }
+
+/// What the server was told, and when.
+struct Told {
+    seq: u64 = 0
+    status: Option<Status> = .None
+    at: u64 = 0
+    /// Tries in a row that failed, and when the next one is.
+    failures: u64 = 0
+    due: u64 = 0
+    /// Why the last one failed.
+    why: str = ""
+}
+
+/// Whether this is news. While the agent works it is told again and again: the server forgets a status that nobody repeats.
+fn Told.is_due(told: Told, state: State, now: u64, beat: u64) -> bool {
+    now >= told.due && (state.seq != told.seq || (state.status == .Working && beat > 0 && now >= told.at + beat))
+}
+
+fn Told.tell(mut told: Told, state: State, agent: Agent, beat: u64, places: corvi_base.Places, log: Log) needs { Telling } {
+    match (try corvi_command.tell(state.words(agent), places, TELL_MS)) {
+        .Ok(_) => {
+            if told.failures > 0 { log.line("${log.who}: status published again after ${told.failures} failed") }
+            told = Told { seq: state.seq, status: .Some(state.status), at: corvi_base.clock_ms() }
+        }
+        .Err(failed) => {
+            // A server that is away fails each beat, and one line about that is enough.
+            if failed.why != told.why { log.line("${log.who}: status ${state.status.word()} failed: ${failed.why}") }
+            told.why = failed.why.clone()
+            let pause = next_pause(told.failures)
+            told.due = corvi_base.clock_ms() + if beat > 0 { std.num.min(pause, beat) } else { pause }
+            told.failures += 1
+        }
+    }
+}
+
+/// Looks for a turn that goes on without a hook that says so.
+struct Lookout {
+    /// The state that it is about.
+    seq: u64 = 0
+    children: Option<Vec<u64>> = .None
+    offset: u64 = 0
+    looked: u64 = 0
+}
+
+/// Whether the agent went on since it wrote this state.
+fn Lookout.sees_work(mut lookout: Lookout, state: State, owner: u64) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if !state.is_blocked && state.watch.is_none() { return false }
+    let now = corvi_base.clock_ms()
+    if lookout.seq != state.seq {
+        // The hook made the list of children. One made here can have the command in it that the user has just allowed.
+        lookout = Lookout { seq: state.seq, children: if state.is_blocked && state.children.is_none() { children_of(owner) } else { state.children.clone() }, looked: now }
+        if state.watch is .Some(watch) {
+            lookout.offset = watch.offset
+            lookout.looked = 0
+        }
+    }
+    if now < lookout.looked + LOOK_MS { return false }
+    lookout.looked = now
+    if state.is_blocked {
+        let .Some(before) = lookout.children else { return false }
+        let there = children_of(owner) ?? return false
+        return there.any { pid => !before.any({ it => it == pid }) }
+    }
+    let .Some(watch) = state.watch else { return false }
+    let news = lines_after(watch.transcript, lookout.offset) ?? return false
+    lookout.offset = news.end
+    begins_turn(news)
+}
+
+/// `corvi reporter <agent> <session> <pid>`
+fn report(agent: Agent, session: str, owner: u64, places: corvi_base.Places) needs { Telling } fails { std.sys.IoError } {
+    let log = log_of("${agent.name()} reporter", places)
+    let desk = Desk.at(agent, places, session, owner)
+    let own = std.sys.Process.pid().to_u64()
+    let couriers: Vec<Courier> = []
+    if places.set_variable("CORVI_SUBAGENT_ID") is .Some(id) { couriers.push(Courier { outbox: outbox_of(desk.folder, id.trim()) }) }
+    match move desk.claim(own)? {
+        .Some(fd) => {
+            defer std.sys.Fs.close_quiet(move fd)
+            desk.sweep()?
+            sweep_outboxes(desk.folder)
+            let is_last = follow(desk, agent, owner, own, mut couriers, places, log)
+            if !is_last { return }
+            desk.leave(own)?
+        }
+        .None => return
+    }
+    // A reply that waits here is what somebody waits for there. The files are gone by now, so that a hook which writes a
+    // turn meanwhile starts a reporter of its own.
+    let deadline = corvi_base.clock_ms() + time_setting(places, "CORVI_RELAY_GRACE_MS", 120_000)
+    for i in 0..couriers.len() { couriers[i].finish(deadline, places, log) }
+}
+
+/// Tells what the hooks write until the agent is gone. Answers false when another reporter took over before that.
+fn follow(desk: Desk, agent: Agent, owner: u64, own: u64, mut couriers: Vec<Courier>, places: corvi_base.Places, log: Log) -> bool needs { Telling } {
+    let beat = time_setting(places, "CORVI_STATUS_HEARTBEAT_MS", 20_000)
+    let told = Told {}
+    let lookout = Lookout {}
+    loop {
+        if is_replaced(desk, owner, own, log) { return false }
+        if desk.state() is .Some(state) {
+            if told.is_due(state, corvi_base.clock_ms(), beat) { told.tell(state, agent, beat, places, log) }
+            if lookout.sees_work(state, owner) {
+                match (try desk.note_work(state.seq)) {
+                    .Ok(_) => continue
+                    .Err(error) => log.line("${log.who}: ${corvi_base.io_failure(error)}")
+                }
+            }
+        }
+        for i in 0..couriers.len() { couriers[i].step(.None, places, log) }
+        // After it is told what was written, so that the last words of a session are heard.
+        if !is_running(owner) { break }
+        std.sys.Clock.sleep(std.time.millis(TICK_MS))
+    }
+    if is_replaced(desk, owner, own, log) { return false }
+    // An agent that was killed leaves a plain shell behind.
+    if told.status is .Some(status) { if status != .Clear { told.tell(State { status: .Clear }, agent, 0, places, log) } }
+    true
+}
+
+/// Whether another reporter has the file now. Two that both tell would get in each other's way.
+fn is_replaced(desk: Desk, owner: u64, own: u64, log: Log) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let there = desk.reporter() ?? return false
+    if there == own { return false }
+    log.line("${log.who}: reporter $there took over process $owner; this one ($own) exits")
+    true
+}

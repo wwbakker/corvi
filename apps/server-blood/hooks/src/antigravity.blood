@@ -1,0 +1,99 @@
+/// What the events of the Antigravity CLI mean.
+namespace corvi_hooks
+
+/// There is no event for a question to the user, so a session that asks something seems to work. `PreToolUse` is left
+/// alone: an answer to it without a decision denies the tool.
+const ANTIGRAVITY_EVENTS: [str; 3] = ["SessionStart", "PreInvocation", "Stop"]
+
+/// Whether it is about the session, and not about one of the subagents that Antigravity runs inside it.
+fn is_own_conversation(input: std.json.Value) -> bool {
+    let root = text_in(input, "rootConversationId")
+    root.is_empty() || root == text_in(input, "conversationId")
+}
+
+/// Whether nothing runs on in the background.
+fn is_idle(input: std.json.Value) -> bool { corvi_base.flag_field(input, "fullyIdle") != .Some(false) }
+
+/// How a run ended that did not end by itself.
+@derive(Eq, Show)
+enum Broken { No, Cancelled, Error { why: str } }
+
+fn broken_by(input: std.json.Value) -> Broken {
+    let reason = text_in(input, "terminationReason")
+    let why = text_in(input, "error").trim().clone()
+    if reason == "ERROR" || !why.is_empty() { .Error { why } } else if reason == "USER_CANCELED" { .Cancelled } else { .No }
+}
+
+/// `start` and `end` are of the transcript, and only needed for a stop.
+fn antigravity_meaning(event: str, input: std.json.Value, start: Lines, end: Lines, nonce: str) -> Meaning {
+    if !is_own_conversation(input) { return Meaning {} }
+    if event != "Stop" { return Meaning { state: .Some(State { status: .Working }), is_new_session: event == "SessionStart" } }
+    let name = antigravity_title(start)
+    if !is_idle(input) { return Meaning { state: .Some(State { status: .Working, message: "Waiting for background work to finish.", name }) } }
+    let broken = broken_by(input)
+    let answer = antigravity_answer(end)
+    let said = first_sentence(answer, MOST_LETTERS)
+    let state = match broken {
+        .Error { why } => State {
+            status: .Waiting, reason: "input", message: first_sentence(if why.is_empty() { "The run ended on an error." } else { "The run ended on an error: $why" }, MOST_LETTERS), name
+        }
+        .Cancelled => State { status: .Waiting, message: said, name }
+        .No => State { status: .Waiting, reason: "done", message: said, name }
+    }
+    let conversation = text_in(input, "conversationId")
+    if conversation.is_empty() { return Meaning { state: .Some(state) } }
+    let step: Option<u64> = if end.all.is_empty() { .None } else { (corvi_base.field(end.all[end.all.len() - 1].1, "step_index") ?? .Null).as_u64() }
+    Meaning {
+        state: .Some(state)
+        turn: .Some(Turn {
+            key: if step is .Some(step) { "agy-$conversation-$step" } else { "agy-$conversation-once-$nonce" }, text: antigravity_reply(answer, broken)
+            failed: match broken {
+                .Error { why } => .Some(if why.is_empty() { "agy gave no reason" } else { why.clone() })
+                _ => .None
+            }
+        })
+    }
+}
+
+/// The last answer after the last request. A run that ended without one does not have the answer of an earlier run.
+fn antigravity_answer(lines: Lines) -> str {
+    let last = ""
+    for (_, line) in lines.all {
+        match text_in(line, "type") {
+            "USER_INPUT" => { last = "" }
+            "PLANNER_RESPONSE" => { if !text_in(line, "content").trim().is_empty() { last = text_in(line, "content") } }
+            _ => {}
+        }
+    }
+    last
+}
+
+/// The first request is the title: the one that Antigravity makes is in its own database.
+fn antigravity_title(lines: Lines) -> str {
+    for (_, line) in lines.all {
+        if text_in(line, "type") == "USER_INPUT" && corvi_base.text_field(line, "content").is_some() { return first_sentence(request_in(text_in(line, "content")), 80) }
+    }
+    ""
+}
+
+/// What the user asked, without what Antigravity puts around it.
+fn request_in(content: str) -> str {
+    let (open, close) = ("<USER_REQUEST>", "</USER_REQUEST>")
+    let start = content.find(open) ?? return content.trim().clone()
+    let rest = content[start + open.len()..content.len()].clone()
+    let end = rest.find(close) ?? return content.trim().clone()
+    rest[0..end].trim().clone()
+}
+
+/// What goes back to whoever asked: also when, and why, a reply is missing or cut short.
+fn antigravity_reply(answer: str, broken: Broken) -> str {
+    let has_none = answer.trim().is_empty()
+    match broken {
+        .Error { why } => {
+            let because = if why.is_empty() { "" } else { ": $why" }
+            if has_none { "(the run ended on an error, without a reply$because)" } else { "$answer\n\n(the run then ended on an error$because)" }
+        }
+        .Cancelled => if has_none { "(the run was cancelled before it replied)" } else { "$answer\n\n(the run was then cancelled)" }
+        .No => answer.clone()
+    }
+}

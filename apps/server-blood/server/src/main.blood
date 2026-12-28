@@ -185,8 +185,20 @@ fn hire(duty: Duty, shop: Shop) -> Option<std.sys.Thread<()>> needs { Machine } 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.sys.FsSys, std.sys.Threads.Live, std.tasks.PoolTasks, corvi_tls.Curl, http.DnsLookup, corvi_calls.Outside, std.os.Libc, corvi_terminals.UnixSocket } {
         std.sys.Process.ignore_sigpipe()
-        // One program is all of Corvi outside its window: the server, and what a person, a script or an agent asks of it.
-        if (std.sys.Env.arg(0) ?? "") != "serve" { return corvi_command.command() }
+        // One program is all of Corvi outside its window: the server, what a person, a script or an agent asks of it, and
+        // what runs inside an agent to tell how it is doing.
+        match std.sys.Env.arg(0) ?? "" {
+            "serve" => {}
+            "hook" => {
+                corvi_hooks.hook()
+                return 0
+            }
+            "reporter" => {
+                corvi_hooks.reporter()
+                return 0
+            }
+            _ => return corvi_command.command()
+        }
         match (try run()) {
             .Ok(status) => status
             .Err(error) => {
