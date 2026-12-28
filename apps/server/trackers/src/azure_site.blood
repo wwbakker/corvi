@@ -59,7 +59,8 @@ fn az(words: [str]) -> str needs { corvi_base.Commands } fails { corvi_base.Refu
         if !is_option { question.push(" $word") }
         all.push(word.clone())
     }
-    let ran = corvi_base.Commands.run(corvi_base.Order { words: all })
+    // Without this it first looks on the internet for an extension that is not installed, for half a minute.
+    let ran = corvi_base.Commands.run(corvi_base.Order { words: all, env: [("AZURE_EXTENSION_USE_DYNAMIC_INSTALL", "no")] })
     if ran.is_ok() { return ran.out }
     let said = corvi_trackers.first_line(ran.complaint())
     fail corvi_base.wrong("$question failed: ${if said.is_empty() { "exit code ${ran.code}" } else { said }}")
@@ -93,13 +94,16 @@ fn configured(text: str, name: str) -> str {
     ""
 }
 
+/// How long `az` may take over what it only has to read from a file.
+const LOCAL_SECONDS: u64 = 10
+
 /// Where the questions of a workspace go now. `is_live` asks `az` again for what the settings leave to it.
 fn site_of(workspace: str, is_live: bool) -> Site needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings } {
     let site = Site { workspace: workspace.clone(), organization: setting(workspace, "organization"), project: setting(workspace, "project") }
     if !site.organization.is_empty() && !site.project.is_empty() { return site }
     let key = "az:defaults:$workspace"
     if is_live { corvi_calls.Answers.forget(key) }
-    match (try corvi_calls.Answers.remember(key, DEFAULTS_SECONDS, { => try az(["devops", "configure", "-l"]) })) {
+    match (try corvi_calls.Answers.remember(key, DEFAULTS_SECONDS, { => try { provide { corvi_base.Within(LOCAL_SECONDS) } { az(["devops", "configure", "-l"])? } } })) {
         .Err(refusal) => site.unresolved = refusal.message()
         .Ok(text) => {
             if site.organization.is_empty() { site.organization = configured(text, "organization") }

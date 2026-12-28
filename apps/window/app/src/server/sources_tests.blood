@@ -98,8 +98,11 @@ test "nothing is sent to a server that does not answer, and the window says so" 
     assert m.goes_out() == "" && m.notice == "Acme is unavailable: nothing was sent."
     let d = Desk.opened([])
     d.m = move m
+    // Nor is this drawn where macOS has the buttons of the window.
+    d.m.habits.bar_pt = 28.0
     d.show()
-    assert d.click("unavailable/retry")
+    if d.w.rect_of(under("top/unavailable")) is .Some(it) { std.test.assert_eq("under them", it.y, 28.0) } else { assert false }
+    assert d.click("top/unavailable/retry")
     assert d.m.goes_out().contains("POST /api/remotes/acme/availability/retry ")
 }
 

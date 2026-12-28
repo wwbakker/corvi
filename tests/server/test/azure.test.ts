@@ -3,7 +3,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Answer } from "../src/api.ts";
-import { scripted } from "../src/programs.ts";
+import { scripted, standIn } from "../src/programs.ts";
 import { git, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
@@ -140,4 +140,10 @@ test("an az that fails is told, and is not an empty project", async () => {
   await az.answers("pipelines list", { err: "ERROR: Please run 'az login'", code: 1 });
   const answer = (await api.get("/api/ext/azure-devops/services?refresh=1")).body;
   expect(answer.error).toContain("az login");
+});
+
+test("az does not go looking for an extension that is not installed", async () => {
+  await standIn(corvi.root(), "az", `echo "looks: $AZURE_EXTENSION_USE_DYNAMIC_INSTALL" >&2; exit 1`);
+  const answer = (await api.get("/api/ext/azure-devops/services?refresh=1")).body;
+  expect(answer.error).toContain("looks: no");
 });

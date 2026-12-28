@@ -59,3 +59,17 @@ test "tabs that do not fit are made smaller, the widest first" {
     fit_tabs(mut widths, 50.0)
     std.test.assert_eq("the smallest", widths, [46.0, 46.0, 46.0])
 }
+
+test "nothing is drawn where macOS has the buttons of the window" {
+    let d = Desk.opened([])
+    let was = d.w.rect_of(under("body/column/brand"))
+    d.m.habits.bar_pt = 28.0
+    d.show()
+    if was is .Some(was) && d.w.rect_of(under("body/column/brand")) is .Some(it) { std.test.assert_eq("lower", it.y - was.y, 28.0) } else { assert false }
+    // They stay as large as they are when the interface grows.
+    d.m.habits.interface_size = 200
+    d.show()
+    if d.w.rect_of(under("body/column")) is .Some(it) { std.test.assert_eq("half", it.y, 14.0) } else { assert false }
+    assert d.click("$LISTED/events")
+    assert d.m.screen == .Events
+}

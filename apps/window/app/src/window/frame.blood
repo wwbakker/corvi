@@ -6,7 +6,7 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
     let base = v.style(ui.Style { bg: .Some(p.bg) })
     v.stack("window", ui.Box { w: .Fill, h: .Fill, style: base }) { mut v =>
         backdrop(m.look, m.hues(), mut v)
-        let above = if m.lost_source() is .Some(_) { LOST_LINE } else { 0.0f32 }
+        let above = m.bar_room() + if m.lost_source() is .Some(_) { LOST_LINE } else { 0.0f32 }
         v.row("body", ui.Box { w: m.body_width(), h: .Fill, pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
             if m.is_narrow() && !m.drawer { rail(p, mut v) } else {
                 column(m, p, mut v)
@@ -15,7 +15,10 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
             page(m, p, mut v)
         }
         if m.is_narrow() && m.drawer { beside_drawer(m, mut v) }
-        lost_banner(m, p, mut v)
+        v.col("top", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            if m.bar_room() > 0.0 { v.rect("bar", ui.Box { w: .Fill, h: .Fixed(m.bar_room()), style: v.style(ui.Style { bg: .Some(p.nav) }) }) }
+            lost_banner(m, p, mut v)
+        }
         if m.dialog is .Some(dialog) { dialog_over(m, p, dialog, mut v) }
         if !m.notice.is_empty() { notice(m, p, mut v) } else if m.reach is .Away { away(p, mut v) } else if m.habits.called is .Some(call) { called_notice(m, p, call, mut v) } else { update_notice(m, p, mut v) }
         hung_menu(m, p, mut v)
@@ -30,6 +33,9 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
     v.key(.Char { ch: '[' }, ui.Mods { cmd: true }, .Back)
     v.key(.Char { ch: ']' }, ui.Mods { cmd: true }, .Forward)
 }
+
+/// The same room when the interface is larger or smaller, which the desktop's buttons are not.
+priv fn Model.bar_room(m: Model) -> f32 { m.habits.bar_pt * 100.0 / m.habits.interface_size.to_f32() }
 
 /// The keys for the size of the whole interface. A terminal takes them for its own text before they get here.
 priv fn size_keys(mut v: ui.View<Msg>) {

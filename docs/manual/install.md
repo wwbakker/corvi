@@ -8,7 +8,7 @@ Macs are not supported.
 
 To build it:
 
-- Git, and [Bun](https://bun.sh).
+- Git, and [Bun](https://bun.sh) 1.5 or newer.
 - Clang 19 or newer: on macOS `xcode-select --install`, on Linux the package `clang`.
 - On Linux also `pkg-config`, the development files of Wayland, XCB, xkbcommon, FreeType, HarfBuzz, Fontconfig and
   libcurl, and `bwrap` and `unzip` when wgpu-native is not installed. The installer names what is missing.

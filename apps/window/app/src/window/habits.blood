@@ -43,6 +43,8 @@ struct Habitual {
     is_focused: bool = false
     /// How large the window is.
     window: Room = Room {}
+    /// How much of its top the desktop draws its buttons over, in points of the screen.
+    bar_pt: f32 = 0.0
 }
 
 /// How far Blood scales a window.
