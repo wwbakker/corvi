@@ -526,6 +526,16 @@
         "@corvi/web": "workspace:*",
       },
     },
+    "tests/server": {
+      "name": "@corvi/server-suite",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@corvi/cli-and-mcp": "workspace:*",
+        "@corvi/server": "workspace:*",
+        "@corvi/server-blood": "workspace:*",
+        "@corvi/test-support": "workspace:*",
+      },
+    },
   },
   "trustedDependencies": [
     "electron",
@@ -676,6 +686,8 @@
     "@corvi/server": ["@corvi/server@workspace:apps/server"],
 
     "@corvi/server-blood": ["@corvi/server-blood@workspace:apps/server-blood"],
+
+    "@corvi/server-suite": ["@corvi/server-suite@workspace:tests/server"],
 
     "@corvi/shell": ["@corvi/shell@workspace:packages/shell"],
 

@@ -151,6 +151,7 @@ flowchart LR
   end
   subgraph tests["Tests"]
     integration_tests["@corvi/integration-tests"]
+    server_suite["@corvi/server-suite"]
   end
   android --> blood
   android --> contracts
@@ -221,6 +222,9 @@ flowchart LR
   integration_tests --> opencode
   integration_tests --> pi
   integration_tests --> server
+  server_suite --> cli_and_mcp
+  server_suite --> server
+  server_suite --> server_blood
   desktop -. "the Linux launcher runs bin/corvi" .-> cli_and_mcp
   desktop -. "starts the server process (apps/server/src/server.ts)" .-> server
   desktop_blood -. "starts the server process (apps/server/src/server.ts) when none runs" .-> server

@@ -186,6 +186,10 @@
       "dependsOn": [],
       "integration": true
     },
+    "@corvi/server-suite": {
+      "dependsOn": [],
+      "integration": true
+    },
     "@corvi/pi-harness": {
       "dependsOn": ["@corvi/agents", "@corvi/contracts"],
       "runtime": {
