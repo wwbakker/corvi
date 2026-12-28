@@ -1,7 +1,8 @@
 /**
- * The Corvi of before, whose window was Electron, when it updates itself to this one. Its **Restart now** starts Electron
- * again, which the update took away: it would quit and stay away. So the installer leaves a small process behind that waits
- * for it to end, and then opens the new window.
+ * The Corvi of before, whose window was Electron, when it updates itself to this one on macOS. Its **Restart now** starts
+ * the app again with a program of Electron's from the bundle, which the update replaced: it would quit and stay away. So the
+ * installer leaves a small process behind that waits for it to end, and then opens the new window. On Linux it starts
+ * Corvi's launcher, which is the new one by then.
  */
 import { spawn } from "node:child_process";
 
@@ -18,22 +19,29 @@ export const processesIn = (listed: string): readonly Process[] =>
       : [{ pid: Number(found[1]), parent: Number(found[2]), command: found[3] ?? "" }];
   });
 
-/** The first of the processes above `pid` that is Electron: the app, which started the server that runs the update. */
+const OLD_SERVER = "apps/server/src/server.ts";
+
+/**
+ * The app of before that `pid` runs for, if it does: the topmost Electron above it, when the server between them is the one in
+ * TypeScript. That server hides its `CORVI_` variables from what it starts, so its command line is what gives it away.
+ */
 export const electronAbove = (all: readonly Process[], pid: number): number | undefined => {
   const byPid = new Map(all.map((process) => [process.pid, process]));
   let found: number | undefined;
+  let isOld = false;
   for (
     let at = byPid.get(pid), steps = 0;
     at !== undefined && steps < 100;
     at = byPid.get(at.parent), steps++
-  )
-    if (/electron|\.app\/Contents\/MacOS\//i.test(at.command)) found = at.pid;
+  ) {
+    if (at.command.includes(OLD_SERVER)) isOld = true;
+    else if (isOld && /electron|\.app\/Contents\/MacOS\//i.test(at.command)) found = at.pid;
+  }
   return found;
 };
 
-/** The app that asked for this install, when it is one of before. The server of this one says which window it is of. */
+/** The app of before that asked for this install, when one did. */
 export const oldApp = async (): Promise<number | undefined> => {
-  if (process.env.CORVI_APP_KIND !== "app" || (process.env.CORVI_WINDOW ?? "") !== "") return undefined;
   const listed = await sh(["ps", "-axo", "pid=,ppid=,command="]);
   return listed.code === 0 ? electronAbove(processesIn(listed.stdout), process.pid) : undefined;
 };

@@ -13,7 +13,6 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { placeParts } from "@corvi/window/node/parts";
 import { sh } from "./exec.ts";
-import { oldApp, openAfter } from "./old-app.ts";
 import { dataDir, ID, PRODUCT, stateDir } from "./names.ts";
 
 const local = (...path: readonly string[]): string => join(homedir(), ".local", ...path);
@@ -107,7 +106,6 @@ export async function leaveNote(): Promise<void> {
 }
 
 export async function install(parts: readonly string[]): Promise<void> {
-  const old = await oldApp();
   await placeParts(parts, APP);
   await place(LAUNCHER, launcher(), 0o755);
   await place(ENTRY, desktopEntry(), 0o644);
@@ -116,7 +114,6 @@ export async function install(parts: readonly string[]): Promise<void> {
   console.log(`  launcher: ${LAUNCHER}`);
   console.log(`  programs: ${APP}`);
   if (!drawn) console.log("  no icon:  install librsvg for one (sudo pacman -S librsvg)");
-  if (old !== undefined) openAfter(old, [LAUNCHER, "start"]);
   console.log("  it can take a moment before your desktop's launcher shows it");
 }
 

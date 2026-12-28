@@ -8,23 +8,24 @@ import { waitFor } from "@corvi/test-support/wait";
 import { electronAbove, openAfter, processesIn } from "../src/old-app.ts";
 
 const LISTED = `
-    1     0 /sbin/init
-  100     1 /home/me/corvi/node_modules/electron/dist/electron /home/me/.local/share/corvi/app
-  110   100 /home/me/corvi/node_modules/electron/dist/electron apps/server/src/server.ts
-  120   110 bun run app:install
-  121   120 bun apps/desktop/src/install.ts install
+    1     0 /sbin/launchd
+  100     1 /Users/me/Applications/Corvi.app/Contents/MacOS/Corvi
+  105   100 /bin/zsh -ilc cd '/Users/me/corvi' && exec env ELECTRON_RUN_AS_NODE=1 Corvi apps/server/src/server.ts
+  110   105 /Users/me/Applications/Corvi.app/Contents/MacOS/Corvi apps/server/src/server.ts
+  121   110 bun apps/desktop/src/install.ts install --in-place /Users/me/Applications/Corvi.app
   200     1 -zsh
   201   200 bun apps/desktop/src/install.ts install
-  300     1 /Applications/Corvi.app/Contents/MacOS/Corvi
-  310   300 bun apps/desktop/src/install.ts install --in-place /Applications/Corvi.app
+  300     1 /Users/me/Applications/Corvi.app/Contents/MacOS/Corvi
+  305   300 /Users/me/Applications/Corvi.app/Contents/Resources/programs/corvi serve
+  310   305 bun apps/desktop/src/install.ts install --in-place /Users/me/Applications/Corvi.app
 `;
 
-test("the app that asked for an install is the Electron above it", () => {
+test("the app of before that asked for an install is the Electron above its server", () => {
   const all = processesIn(LISTED);
   expect([121, 201, 310, 999].map((pid) => electronAbove(all, pid))).toEqual([
     100,
     undefined,
-    300,
+    undefined,
     undefined,
   ]);
 });
