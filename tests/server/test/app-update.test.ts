@@ -48,7 +48,7 @@ case "$*" in
   *" --phones") cat '${root}/phones.json' ;;
   *" --offer "*)
     mkdir -p "$3" && printf 'the app' > "$3/corvi.apk"
-    printf '{"id":"new","sha256":"abc","size":7,"root":"%s","builtAt":"%s"}' "$(pwd -P)" "$(node -p 'new Date().toISOString()')" > "$3/offer.json" ;;
+    printf '{"id":"new","sha256":"abc","size":7,"root":"%s","builtAt":"%s"}' "$(pwd -P)" "$('${process.execPath}' -p 'new Date().toISOString()')" > "$3/offer.json" ;;
 esac`,
   );
 

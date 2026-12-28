@@ -2,7 +2,7 @@
  * The Corvi of before, whose window was Electron, when it updates itself to this one on macOS. Its **Restart now** starts
  * the app again with a program of Electron's from the bundle, which the update replaced: it would quit and stay away. So the
  * installer leaves a small process behind that waits for it to end, and then opens the new window. On Linux it starts
- * Corvi's launcher, which is the new one by then.
+ * Corvi's launcher, which is the new one by then; one from before 5 December 2026 stays away there, and is opened by hand.
  */
 import { spawn } from "node:child_process";
 

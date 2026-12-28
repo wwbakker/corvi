@@ -35,7 +35,7 @@ export const testRoots = async (): Promise<string[]> => {
 };
 
 const MARK = new RegExp(`--corvi-test-run=(${RUN_TOKEN_PATTERN})(?=\\s|$)`);
-const FOLDER = new RegExp(`^corvi-(${RUN_TOKEN_PATTERN})(?=-|$)`);
+const FOLDER = new RegExp(`^corvi-(${RUN_TOKEN_PATTERN})-`);
 const PID_FILE = new RegExp(`^corvi-(${RUN_TOKEN_PATTERN})\\.pid$`);
 
 /** The run that a folder in the temporary directory is of, or a file with a process id. */
@@ -46,13 +46,16 @@ export const runOfEntry = (name: string): string | undefined =>
 const isOurs = (command: string): boolean =>
   /(?:^|\/)corvi[a-z-]*(?: --corvi-test-run=\S+)? serve(?: |$)|\/corvi-terminal-host --socket /.test(command);
 
-/** The run that started a process, when it is one of ours and says so. A folder counts directly under one of `roots` alone:
- * a checkout can be called `corvi-1.2`. */
+/** The run that started a process, when it is one of ours and says so. A folder counts directly under one of `roots` alone,
+ * and for a terminal host only its socket does: a checkout can be called `corvi-1.2`. */
 export const runOf = (command: string, roots: readonly string[]): string | undefined => {
   if (!isOurs(command)) return undefined;
   const marked = MARK.exec(command)?.[1];
   if (marked !== undefined) return marked;
-  const said = command.replace(/\/{2,}/g, "/");
+  // The terminals of a host are of who has its socket, wherever its program is.
+  const said = command
+    .replace(/^.*?(?=\/corvi-terminal-host --socket )\S* --socket /, "")
+    .replace(/\/{2,}/g, "/");
   for (const root of roots) {
     const start = `${root.replace(/\/{2,}/g, "/").replace(/\/$/, "")}/`;
     for (let at = said.indexOf(start); at !== -1; at = said.indexOf(start, at + 1)) {

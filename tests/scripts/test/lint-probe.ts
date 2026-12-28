@@ -25,7 +25,10 @@ export const lintReports = async (rule: string, path: string, source: string): P
   await mkdir(dirname(file), { recursive: true });
   await Bun.write(file, source);
   const oxlint = join(root, "node_modules/.bin/oxlint");
-  const result = Bun.spawnSync([oxlint, "--format", "json", "--config", configPath, file], { cwd: dir });
+  // Its own first line asks for Node, which nothing here needs.
+  const result = Bun.spawnSync([process.execPath, oxlint, "--format", "json", "--config", configPath, file], {
+    cwd: dir,
+  });
   expect(result.stderr.toString()).toBe("");
   const report = JSON.parse(result.stdout.toString()) as LintReport;
   // Without this, a file that is not linted reads as one without findings.

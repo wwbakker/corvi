@@ -23,6 +23,8 @@ test("what is used for real, or only names one, is of no run", () => {
     "/repo/packages/terminal-host/out/0123/corvi-terminal-host --socket /tmp/sandbox-x1/state/corvi/host.sock",
     "/home/me/src/corvi-0.9/apps/server/out/corvi serve",
     "/src/corvi-1.2/packages/terminal-host/out/0123/corvi-terminal-host --socket /home/me/.local/state/corvi/host.sock",
+    "/tmp/corvi-1.2/apps/server/out/corvi serve",
+    "/tmp/corvi-1.2-mine/packages/terminal-host/out/0123/corvi-terminal-host --socket /home/me/.local/state/corvi/host.sock",
     "/home/me/tmp/corvi-1.2-x/corvi serve",
     "/home/me /tmp-of-mine/corvi-1.2-x/corvi serve",
     "vim /tmp/corvi-1a2b.3c4d-server-AbC/config.json",

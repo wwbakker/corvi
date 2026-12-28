@@ -6,9 +6,11 @@ COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 RUN ln -s bun /usr/local/bin/bunx
 # What builds Corvi, and what the tests call.
 # Git is newer than Debian's own: before 2.48 a fetch does not learn the remote's default branch, which a test relies on.
+# It brings a newer libcurl, so what that is built with is of the same age.
 RUN echo 'deb http://deb.debian.org/debian trixie-backports main' > /etc/apt/sources.list.d/backports.list \
- && apt-get update && apt-get install --yes --no-install-recommends git/trixie-backports \
-      ca-certificates curl zsh lsof procps pkg-config clang libclang-rt-dev libc6-dev libcurl4-openssl-dev \
+ && apt-get update && apt-get install --yes --no-install-recommends -t trixie-backports git curl libcurl4-openssl-dev \
+ && apt-get install --yes --no-install-recommends \
+      ca-certificates zsh lsof procps pkg-config clang libclang-rt-dev libc6-dev \
  && useradd --create-home corvi
 USER corvi
 RUN git config --global user.name test \
