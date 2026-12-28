@@ -66,8 +66,8 @@ test "a server that does not start is told, with where to look" {
         defer temp.close_quiet()
         let served = served_by(temp, "echo no such port; exit 3")?
         in_trouble(mut served)
-        assert served.trouble().contains(log_path(served.places))
-        assert (std.sys.Fs.read_text(log_path(served.places)) ?? "").contains("no such port")
+        assert served.trouble().contains(served.places.log())
+        assert (std.sys.Fs.read_text(served.places.log()) ?? "").contains("no such port")
         served.end()
     }
 }

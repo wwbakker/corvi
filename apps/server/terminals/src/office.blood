@@ -152,7 +152,7 @@ fn Office.environment(office: Office, place: Place, more: [(str, str)]) -> Vec<(
         .Project { workspace, id } => corvi_base.set_variables(mut env, [("CORVI_PROJECT_WORKSPACE", workspace.clone()), ("CORVI_PROJECT_ID", id.clone())])
     }
     if !place.project_folder.is_empty() { corvi_base.set_variables(mut env, [("CORVI_CHANGE_PROJECT_DIR", place.project_folder.clone())]) }
-    corvi_base.set_variables(mut env, [("CORVI_LOG", "${office.places.state}/log")])
+    corvi_base.set_variables(mut env, [("CORVI_LOG", office.places.extensions_log())])
     corvi_base.set_variables(mut env, more)
     let path = ""
     for (name, value) in env { if name == "PATH" { path = value.clone() } }

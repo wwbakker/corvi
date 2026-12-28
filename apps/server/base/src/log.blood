@@ -1,6 +1,60 @@
 /// The server's own log: what it writes to its output, which the window puts in a file. Each line says when.
 namespace corvi_base
 
+/// The log may become this long. Then its oldest lines go, until this is left: a file that is cut to exactly what it may be is
+/// too long again with the next line.
+const LOG_MOST: u64 = 250_000_000
+const LOG_KEPT: u64 = 200_000_000
+const LOG_STEP: u64 = 1_000_000
+
+/// The file that the window puts the server's output in.
+pub fn Places.log(places: Places) -> str { if std.os.macos() { "${places.home}/Library/Logs/corvi.log" } else { places.extensions_log() } }
+
+/// The file that an agent's extensions write what goes wrong to. Only macOS has another one for it.
+pub fn Places.extensions_log(places: Places) -> str { "${places.state}/log" }
+
+/// Keeps the logs from growing without end.
+pub fn trim_logs(places: Places) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let all: Vec<str> = [places.log()]
+    if !all.contains(places.extensions_log()) { all.push(places.extensions_log()) }
+    for path in all { if (try trim_log(path, LOG_MOST, LOG_KEPT)) is .Err(error) { complain("could not shorten the log: ${io_failure(error)}") } }
+}
+
+/// Removes the oldest lines of a file that is longer than `most`, so that no more than `kept` is left. It stays the same file: others have it
+/// open to add to it. What one of them adds in the very moment that it is cut is lost.
+fn trim_log(path: str, most: u64, kept: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = match (try std.sys.Fs.open(path, .ReadWrite)) {
+        .Ok(fd) => move fd
+        .Err(error) => if error.kind == .NotFound || error.kind == .NotDir { return } else { fail error }
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+    let size = std.sys.Fs.size(fd)?
+    if size <= most { return }
+    let from = start_of_line(fd, size - kept)?
+    let to: u64 = 0
+    loop {
+        let part = std.bytes.Bytes.new()
+        let count = std.sys.Fs.read_at(fd, from, LOG_STEP, mut part)?
+        if count == 0 { break }
+        std.sys.Fs.write_at(fd, to, part)?
+        from += count
+        to += count
+    }
+    std.sys.Fs.truncate(fd, to)?
+}
+
+/// Where the first line after `at` begins; `at` itself when no line ends after it.
+fn start_of_line(fd: std.os.Fd, at: u64) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let from = at
+    loop {
+        let part = std.bytes.Bytes.new()
+        let count = std.sys.Fs.read_at(fd, from, LOG_STEP, mut part)?
+        if count == 0 { return at }
+        for i in 0..count { if part.byte(i) == '\n' { return from + i + 1 } }
+        from += count
+    }
+}
+
 /// The time as Corvi writes it everywhere: in UTC, to the millisecond.
 pub fn time_text(at: std.time.Timestamp) -> str {
     let time = std.time.utc(at)

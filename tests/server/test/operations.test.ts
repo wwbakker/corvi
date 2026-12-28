@@ -298,15 +298,18 @@ test("what happened is all in the events, and then the change ends", async () =>
     const events = await json(["events", "list", "--everything", "--limit", "500"]);
     return (events.events ?? events).map((event: { kind: string }) => event.kind);
   };
-  await until(async () => (await kinds()).includes("script.ended"), true);
-  const seen = await kinds();
-  for (const kind of [
+  const expected = [
     ...["subagent.created", "subagent.replied", "terminal.opened", "terminal.ended"],
     ...["script.ended", "change.created", "change.phase", "change.completed", "change.cancelled"],
     ...["change.reopened", "workflow.step", "workflow.halted", "question.asked", "question.answered"],
     ...["feedback.created", "feedback.converted", "schedule.started", "server.started"],
-  ])
-    expect(seen).toContain(kind);
+  ];
+  // Of the terminals that were closed just now it is written a moment later.
+  const missing = async (): Promise<string[]> => {
+    const seen = await kinds();
+    return expected.filter((kind) => !seen.includes(kind));
+  };
+  await until(missing, []);
 });
 
 test("no operation is left out", () => {

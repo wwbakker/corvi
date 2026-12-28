@@ -9,6 +9,28 @@ test "an object keeps its order and what it does not know" {
     assert field(text_value("x"), "a") is .None && fields_of(.Null).is_empty()
 }
 
+test "a log that is too long loses its oldest lines, and who writes to it goes on" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-log")?
+        defer folder.close_quiet()
+        let path = "${folder.path()}/log"
+        trim_log(path, 20, 10)?
+        assert read_if_there(path)? is .None
+        let writer = std.sys.Fs.open(path, .Append)?
+        defer std.sys.Fs.close_quiet(move writer)
+        std.sys.Fs.write_all(writer, "one\ntwo\nthree\nfour\n")?
+        trim_log(path, 19, 10)?
+        std.test.assert_eq("not too long", read_if_there(path)? ?? "", "one\ntwo\nthree\nfour\n")
+        trim_log(path, 18, 10)?
+        std.test.assert_eq("whole lines", read_if_there(path)? ?? "", "four\n")
+        std.sys.Fs.write_all(writer, "five\n")?
+        std.test.assert_eq("goes on", read_if_there(path)? ?? "", "four\nfive\n")
+        std.sys.Fs.write_all(writer, "a line without an end")?
+        trim_log(path, 18, 3)?
+        std.test.assert_eq("no line ends", read_if_there(path)? ?? "", "end")
+    }
+}
+
 test "a time is written to the millisecond" {
     std.test.assert_eq("early", time_text(std.time.Timestamp { ns: 1_767_225_600_007_999_999 }), "2026-01-01T00:00:00.007Z")
     std.test.assert_eq("late", time_text(std.time.Timestamp { ns: 1_767_225_599_999_000_000 }), "2025-12-31T23:59:59.999Z")

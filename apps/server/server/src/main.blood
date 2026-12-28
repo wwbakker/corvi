@@ -340,6 +340,7 @@ fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher, shop: Shop)
         if corvi_web.now_ms() >= schedules_at {
             schedules_at = corvi_web.now_ms() + SCHEDULES_MS
             shop.basket.add(.LookAtSchedules)
+            shop.basket.add(.TrimLogs)
         }
         match (try std.sys.Signals.wait(signals, .Some(LOOK_NS))) {
             .Ok(.None) => {

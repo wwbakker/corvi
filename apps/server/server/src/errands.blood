@@ -7,6 +7,7 @@ pub enum Errand {
     LookAtProjects
     /// Runs the schedules that are due.
     LookAtSchedules
+    TrimLogs
     MakeHarnessesAgain
     /// Has Tailscale lead to the port for other devices, or not any more.
     FollowTailscale
@@ -67,6 +68,7 @@ fn run_errands(shop: Shop) needs { Machine } {
                 .Fetch { change, path } => corvi_changes.fetch_for_card(change, path)
                 .LookAtProjects => corvi_projects.look_at_all()
                 .LookAtSchedules => corvi_schedules.look_at_all(shop.diary)
+                .TrimLogs => corvi_base.trim_logs(corvi_settings.Settings.places())
                 .MakeHarnessesAgain => make_harnesses_again()
                 .FollowTailscale => shop.outside.follow_tailscale()
                 .Version { site, run } => corvi_trackers.azure.find_version(site, run)

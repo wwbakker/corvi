@@ -26,9 +26,6 @@ priv fn Beside.checkout(beside: Beside) -> str needs { std.sys.Fs } {
     if !path.is_empty() && (std.sys.Fs.exists(path) ?? false) { path } else { beside.programs.clone() }
 }
 
-/// Where the server writes what it does.
-priv fn log_path(places: corvi_base.Places) -> str { if std.os.macos() { "${places.home}/Library/Logs/corvi.log" } else { "${places.state}/log" } }
-
 /// A server that ends sooner than this did not start.
 const STARTED_NS: u64 = 10_000_000_000
 /// How often it is looked whether a server that starts is there.
@@ -108,7 +105,7 @@ fn server_line(beside: Beside, port: u16, window: u32, fonts: Option<str>) -> st
 }
 
 priv fn Served.begin(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    let log = log_path(served.places)
+    let log = served.places.log()
     if (try std.path.parent(log)) is .Ok(folder) { let _ = try std.sys.Fs.make_dir_all(folder) }
     let shell = served.places.set_variable("SHELL") ?? (if std.os.macos() { "/bin/zsh" } else { "/bin/bash" })
     let command = std.sys.command("/bin/sh")
@@ -147,7 +144,7 @@ fn Served.look_after(mut served: Served) -> Option<u64> needs { std.sys.Clock, s
 
 /// What to say when it does not start.
 fn Served.trouble(served: Served) -> str {
-    let log = log_path(served.places)
+    let log = served.places.log()
     if served.failures > 1 { return "Corvi's server does not start. Why is in its log: $log" }
     if served.is_late { "Corvi's server is not there yet. Your login shell starts it, and may wait for something. Its log: $log" } else { "" }
 }
