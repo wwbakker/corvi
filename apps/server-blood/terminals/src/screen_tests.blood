@@ -1,7 +1,8 @@
-namespace corvi_trials.screen
+/// A screen that is drawn again is the same screen, whatever was on it.
+namespace corvi_terminals
 
 /// Something a full-screen program could write: text, colours, moves, wide characters, other modes.
-priv fn piece(mut tape: std.Tape) -> str {
+fn piece(mut tape: std.Tape) -> str {
     match tape.pick(14) {
         0 => "hello world ",
         1 => "\r\n",
@@ -20,13 +21,15 @@ priv fn piece(mut tape: std.Tape) -> str {
     }
 }
 
+fn screen_text(t: vt.Terminal) -> str { std.text.join(rows_of(t, 0).screen, "\n") }
+
 @tag("seeded")
 test "a screen drawn again is the same screen" (seed: u64, mut tape: std.Tape) {
-    let first = fresh(12, 40)
+    let first = fresh(40, 12)
     for _ in 0..tape.pick(60) { first.feed_str(piece(mut tape)) }
-    let again = fresh(12, 40)
-    again.feed_str(redraw(mut first))
-    assert text(again) == text(first)
+    let again = fresh(40, 12)
+    again.feed_str(redraw(mut first, KEPT_ABOVE))
+    assert screen_text(again) == screen_text(first)
     assert again.cursor().row == first.cursor().row
     assert again.cursor().col == first.cursor().col
     assert again.is_alt_screen() == first.is_alt_screen()
@@ -35,24 +38,24 @@ test "a screen drawn again is the same screen" (seed: u64, mut tape: std.Tape) {
     // And the screen under a full-screen program, once that ends.
     first.feed_str("\x1b[?1049l")
     again.feed_str("\x1b[?1049l")
-    assert text(again) == text(first)
+    assert screen_text(again) == screen_text(first)
 }
 
 test "the rows above the screen come along" {
-    let first = fresh(4, 20)
+    let first = fresh(20, 4)
     for i in 0..100u64 { first.feed_str("row $i\r\n") }
-    let again = fresh(4, 20)
-    again.feed_str(redraw(mut first))
+    let again = fresh(20, 4)
+    again.feed_str(redraw(mut first, KEPT_ABOVE))
     assert again.scrollback_len() == first.scrollback_len()
     assert again.scrollback_row_text(0).trim_end() == "row 0"
-    assert text(again) == text(first)
+    assert screen_text(again) == screen_text(first)
 }
 
 test "what a mouse and a paste do comes along" {
-    let first = fresh(4, 20)
+    let first = fresh(20, 4)
     first.feed_str("\x1b[?1002h\x1b[?1006h\x1b[?2004h\x1b[?25l")
-    let again = fresh(4, 20)
-    again.feed_str(redraw(mut first))
+    let again = fresh(20, 4)
+    again.feed_str(redraw(mut first, KEPT_ABOVE))
     assert again.modes() == first.modes()
 }
 
@@ -62,17 +65,17 @@ test "a full-screen program's screen has nothing of the one under it" {
     for before in ["\x1b[2;5r", "\x1b(0", "\x1b[?2027l", "\x1b[1\"q", "\x1b[3;3H\x1b[1;31m", "\x1b[5;5H\x1b7\x1b[H", "\x0e\x1b)0", "\x1b[?69h\x1b[3;9s"] {
         for enter in ["\x1b[?1049h", "\x1b[?1047h", "\x1b[?47h"] {
             for own in ["", "\x1b[r", "\x1b(B\x0f", "\x1b[?2027h", "\x1b[2;3r"] {
-                let first = fresh(8, 30)
+                let first = fresh(30, 8)
                 first.feed_str("under\r\n$before$enter${own}\x1b[Hone\r\ntwo 👩‍👩‍👧 end\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven")
-                let again = fresh(8, 30)
-                again.feed_str(redraw(mut first))
+                let again = fresh(30, 8)
+                again.feed_str(redraw(mut first, KEPT_ABOVE))
                 let what = std.json.encode("$before$enter$own")
-                std.test.assert_eq("$what drawn", text(again), text(first))
+                std.test.assert_eq("$what drawn", screen_text(again), screen_text(first))
                 // What it draws next lands the same, and so does what comes after it.
                 for more in ["hello\r\n\n\n\n", "\x1b[2J\x1b[Hq x", "\x1b[?1049l", "back\r\n\n\n"] {
                     first.feed_str(more)
                     again.feed_str(more)
-                    std.test.assert_eq("$what then ${std.json.encode(more)}", text(again), text(first))
+                    std.test.assert_eq("$what then ${std.json.encode(more)}", screen_text(again), screen_text(first))
                     std.test.assert_eq("$what cursor", again.cursor().col, first.cursor().col)
                     std.test.assert_eq("$what row", again.cursor().row, first.cursor().row)
                     let is_same = true

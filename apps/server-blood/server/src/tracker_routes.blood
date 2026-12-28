@@ -48,7 +48,7 @@ fn value_of<T: std.Json>(it: T) -> std.json.Value { (try std.json.Value.parse(st
 
 fn answer_tracker(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_settings.Settings
+        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals
         std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
     } fails { corvi_base.Refusal } {
     if found.id >= DESCRIPTION {
@@ -96,13 +96,15 @@ fn answer_tracker(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
 
 fn answer_linked(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     match id {
         DESCRIPTION => return good([("text", corvi_base.text_value(corvi_trackers.description(change)))])
         SUMMARY => {
             let (facts, state) = corvi_trackers.summary(change)
-            let all: Vec<corvi_api.Fact> = [corvi_api.Fact { id: "terminals", label: "terminals idle", state: "none" }]
+            let busy = corvi_terminals.Terminals.windows(place_of_change(change))?.filter({ it => it.busy }).len()
+            let label = if busy == 0 { "terminals idle" } else if busy == 1 { "1 terminal process active" } else { "$busy terminal processes active" }
+            let all: Vec<corvi_api.Fact> = [corvi_api.Fact { id: "terminals", label, state: if busy > 0 { "ok" } else { "none" } }]
             all.append_cloned(facts)
             return good([("facts", value_of(all)), ("state", corvi_base.text_value(state))])
         }

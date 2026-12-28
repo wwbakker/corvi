@@ -9,7 +9,7 @@ Workspace {
     members: [
         "api",
         "desktop-blood/core", "desktop-blood/look", "desktop-blood/editor", "desktop-blood/workflow", "desktop-blood/terminal", "desktop-blood/app",
-        "server-blood/base", "server-blood/calls", "server-blood/changes", "server-blood/configuration", "server-blood/event-log", "server-blood/files", "server-blood/git", "server-blood/migrations", "server-blood/projects", "server-blood/server", "server-blood/settings", "server-blood/speech", "server-blood/tls", "server-blood/trackers", "server-blood/trials", "server-blood/web",
+        "server-blood/base", "server-blood/calls", "server-blood/changes", "server-blood/configuration", "server-blood/event-log", "server-blood/files", "server-blood/git", "server-blood/migrations", "server-blood/projects", "server-blood/server", "server-blood/settings", "server-blood/speech", "server-blood/terminals", "server-blood/tls", "server-blood/trackers", "server-blood/trials", "server-blood/web",
     ]
     // What the terminal pane brings along; the phone app runs on the same. It can start programs and reach the
     // network by itself, which this app does not use: the terminal host has the ptys.

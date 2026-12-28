@@ -1,9 +1,16 @@
 /// What stands in for the subjects that the Blood server does not have yet.
 namespace corvi_server
 
-layer NoSessions: corvi_changes.Sessions {
-    fn stop(change: corvi_changes.Change) fails { corvi_base.Refusal } {}
-    fn keep_transcripts(change: corvi_changes.Change) -> str fails { corvi_base.Refusal } { "0 sessions" }
-    fn let_go(folder: str) -> Vec<str> fails { corvi_base.Refusal } { [] }
-    fn forget(change: corvi_changes.Change) {}
+const RESUMABLE: [str; 3] = ["claude", "opencode", "pi"]
+
+layer NoHarnesses: corvi_terminals.Outfitter {
+    fn of_shell(place: corvi_terminals.Place) -> (str, Vec<(str, str)>) { ("", []) }
+
+    /// An agent that Corvi itself was started from is not the one in the terminal.
+    fn dress(env: Vec<(str, str)>) -> Vec<(str, str)> { env.filter({ it => it.0 != "OPENCODE_SESSION_ID" }) }
+
+    fn can_resume(harness: str) -> bool {
+        for one in RESUMABLE { if one == harness { return true } }
+        false
+    }
 }

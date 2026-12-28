@@ -104,10 +104,11 @@ pub fn read_events(folder: str, query: Query) -> corvi_api.EventLogPage needs { 
     page
 }
 
-/// Whether the log has an event with this id.
-pub fn has_event(folder: str, id: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
-    for day in days(folder)? { for (_, event) in read_day(folder, day)? { if event.id == id { return true } } }
-    false
+/// The ids in the log that begin with `start`.
+pub fn ids_with(folder: str, start: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found: Vec<str> = []
+    for day in days(folder)? { for (_, event) in read_day(folder, day)? { if event.id.starts_with(start) { found.push(event.id.clone()) } } }
+    found
 }
 
 /// Removes the days that are older than the log keeps.

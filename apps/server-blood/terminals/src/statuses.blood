@@ -1,0 +1,65 @@
+/// What the agents in the terminals said they are doing.
+namespace corvi_terminals
+
+/// An agent that works says so again all the time. One that did not for so long is not believed any more.
+const BELIEVED_MS: u64 = 60_000
+
+/// What is known of one terminal, by its `Session.key`.
+struct Heard {
+    key: str
+    /// None after it was cleared: what the terminal itself said does not count then either.
+    status: Option<Status>
+    at: str
+}
+
+/// What an agent reports, through `corvi status`.
+pub struct Report { session: str, incarnation: u64, status: Option<Status>, conversation: str = "" }
+
+const REPORTED: str = "a status needs sessionId, incarnation, and status: working, waiting or clear"
+
+fn text_up_to(body: std.json.Value, key: str, most: u64) -> str fails { corvi_base.Refusal } {
+    match corvi_base.field(body, key) {
+        .None => ""
+        .Some(.Str { value }) => {
+            if value.char_count() > most { fail corvi_base.wrong("$key is longer than $most characters") }
+            value.clone()
+        }
+        .Some(_) => fail corvi_base.wrong("$key has to be text")
+    }
+}
+
+pub fn read_report(body: std.json.Value) -> Report fails { corvi_base.Refusal } {
+    let kind = corvi_base.text_field(body, "status") ?? ""
+    if kind != "working" && kind != "waiting" && kind != "clear" { fail corvi_base.wrong(REPORTED) }
+    let reason = text_up_to(body, "reason", 10)?
+    if reason != "" && reason != "done" && reason != "input" { fail corvi_base.wrong("reason has to be done or input") }
+    let is_blocked = match corvi_base.field(body, "blocked") {
+        .None => false
+        .Some(.Bool { value }) => value
+        .Some(_) => fail corvi_base.wrong("blocked has to be true or false")
+    }
+    let is_waiting = kind == "waiting"
+    let status = Status {
+        is_working: kind == "working", reason: if is_waiting { reason } else { "" }, name: text_up_to(body, "name", 120)?, session_name: text_up_to(body, "sessionName", 120)?
+        message: text_up_to(body, "message", 400)?, is_blocked: is_waiting && is_blocked
+    }
+    Report {
+        session: corvi_base.text_field(body, "sessionId") ?? fail corvi_base.wrong(REPORTED), incarnation: count_in(body, "incarnation") ?? fail corvi_base.wrong(REPORTED)
+        status: if kind == "clear" { .None } else { .Some(status) }, conversation: text_up_to(body, "agentSession", 200)?
+    }
+}
+
+fn is_believed(status: Status, now_ms: u64, for_ms: u64) -> bool {
+    if !status.is_working { return true }
+    let at = std.time.parse_rfc3339(status.at) ?? return true
+    (at.ns / 1_000_000).to_u64() + for_ms >= now_ms
+}
+
+/// Whether an agent wants the user: "no", "waiting", "done" or "input".
+fn wants(status: Status) -> str { if status.is_working { "no" } else if status.reason.is_empty() { "waiting" } else { status.reason.clone() } }
+
+/// Whether it is news that a window wants the user now, after what it wanted before; `""` when that is not known.
+fn is_edge(before: str, now: str) -> bool { before != "" && now != "no" && (before == "no" || now == "input" && before != "input") }
+
+/// The same for what an agent reports, whose first word can be news too.
+fn is_news(before: str, now: str) -> bool { if before == "" { now == "done" || now == "input" } else { is_edge(before, now) } }

@@ -1,0 +1,405 @@
+/// The terminals of everyone: opening, arranging, looking into and closing them.
+namespace corvi_terminals
+
+/// What is shared by all threads of the server.
+pub struct Office {
+    places: corvi_base.Places
+    lead: Lead
+    wall: Wall
+    /// Held for as long as something is done to windows. Always taken before the locks of `lead` and `wall`.
+    board: std.sync.Shared<std.sync.Mutex<Board>>
+}
+
+pub fn Office.open(places: corvi_base.Places) -> Office needs { std.sys.Fs, std.sys.Process } {
+    let text = (corvi_base.read_if_there("${places.state}/$BOARD_FILE") ?? .None) ?? ""
+    Office { places: places.clone(), lead: Lead.new(places), wall: Wall.new(places), board: std.sync.Shared.new_mutex(board_in(text)) }
+}
+
+pub fn Office.share(office: Office) -> Office {
+    Office { places: office.places.clone(), lead: office.lead.share(), wall: office.wall.share(), board: office.board.share() }
+}
+
+pub fn Office.release(move office: Office) needs { std.sys.Net, std.sys.Poll } {
+    let Office { lead, wall, board, .. } = move office
+    Lead.release(move lead)
+    Wall.release(move wall)
+    std.sync.Shared.release_mutex(move board)
+}
+
+/// Keeps every screen that somebody looked at up to date, until `close`. For a thread of its own.
+pub fn Office.follow(office: Office) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Threads } { office.wall.hire() }
+
+/// The server ends. The terminals live on.
+pub fn Office.close(office: Office) { office.wall.close() }
+
+/// Once nothing follows any more.
+pub fn Office.save_last(office: Office) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } { office.wall.save(true) }
+
+/// What a window is opened for.
+pub struct Opening {
+    /// Nothing is the user's shell.
+    words: Vec<str> = []
+    /// Where it starts; nothing is the folder of the owner.
+    folder: str = ""
+    cols: u64 = 100
+    rows: u64 = 30
+    /// It is opened behind the others, and not shown at once.
+    is_behind: bool = false
+    label: str = ""
+    command: str = ""
+    harness: str = ""
+    stays: When = .Never
+    is_told: When = .Never
+    /// The conversation that the agent in it goes on with.
+    conversation: str = ""
+    env: Vec<(str, str)> = []
+    /// Kept with the terminal, such as `AGENT` or `SCRIPT`.
+    facts: Vec<(str, str)> = []
+}
+
+pub enum Act {
+    /// In the folder that the active window is in now, in the owner's, or in the one it names.
+    New { folder: str }
+    Select { window: str }
+    Move { from: u64, to: u64 }
+    Rename { window: str, title: str }
+    Split { window: str }
+    Close { window: str }
+    ClosePane { window: str, pane: str }
+    FocusPane { window: str, pane: str }
+}
+
+pub enum Target { Active, Window { id: str }, Pane { id: str } }
+
+fn index_in(body: std.json.Value, key: str) -> u64 fails { corvi_base.Refusal } {
+    if corvi_base.field(body, key).is_none() { return 0 }
+    // A place that is not there: such a move changes nothing.
+    count_in(body, key) ?? if corvi_base.field(body, key) is .Some(.Number { .. }) { std.u64.MAX } else { fail corvi_base.wrong("$key has to be a number") }
+}
+
+fn text_in(body: std.json.Value, key: str) -> Option<str> fails { corvi_base.Refusal } {
+    match corvi_base.field(body, key) {
+        .None => .None
+        .Some(.Str { value }) => .Some(value.clone())
+        .Some(_) => fail corvi_base.wrong("$key has to be text")
+    }
+}
+
+pub fn read_act(body: std.json.Value) -> Act fails { corvi_base.Refusal } {
+    let action = text_in(body, "action")? ?? fail corvi_base.wrong("an action is needed")
+    let window = text_in(body, "window")?
+    let pane = text_in(body, "pane")?
+    let title = text_in(body, "title")?
+    let direction = text_in(body, "direction")? ?? "right"
+    if direction != "right" && direction != "down" { fail corvi_base.wrong("direction has to be right or down") }
+    match action {
+        "new" => return .New { folder: text_in(body, "directory")? ?? "current" }
+        "move" => return .Move { from: index_in(body, "from")?, to: index_in(body, "to")? }
+        "select" | "rename" | "split" | "close" | "close-pane" | "focus-pane" => {}
+        _ => fail corvi_base.wrong("unknown window action: $action")
+    }
+    let window = window ?? fail corvi_base.wrong("$action needs a window id")
+    match action {
+        "select" => .Select { window }
+        "rename" => {
+            let title = title ?? fail corvi_base.wrong("rename needs a title: send one, or an empty string to clear the name")
+            if title.char_count() > corvi_api.LONGEST_WINDOW_TITLE { fail corvi_base.wrong("title is longer than ${corvi_api.LONGEST_WINDOW_TITLE} characters") }
+            .Rename { window, title: title.trim().clone() }
+        }
+        "split" => .Split { window }
+        "close" => .Close { window }
+        "close-pane" => .ClosePane { window, pane: pane ?? fail corvi_base.wrong("close-pane needs a pane") }
+        _ => .FocusPane { window, pane: pane ?? fail corvi_base.wrong("focus-pane needs a pane") }
+    }
+}
+
+/// What the harnesses have to say about terminals.
+pub shareable service Outfitter {
+    /// The harness profile that the user's own shells get, and the variables of it.
+    fn of_shell(place: Place) -> (str, Vec<(str, str)>);
+    /// The environment as it is for programs of agents.
+    fn dress(env: Vec<(str, str)>) -> Vec<(str, str)>;
+    /// Whether a conversation with it can be gone on with later.
+    fn can_resume(harness: str) -> bool;
+}
+
+bundle Trade = {
+    std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, Socket, std.sys.Random, std.sys.Stdio, corvi_base.Commands, corvi_base.News, corvi_event_log.EventLog, Outfitter
+}
+
+fn new_window_id() -> str needs { std.sys.Random } { "w-${std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(corvi_base.new_id())))[0..10]}" }
+
+fn Office.shell(office: Office) -> str { office.places.set_variable("SHELL") ?? "/bin/sh" }
+
+fn Office.environment(office: Office, place: Place, more: [(str, str)]) -> Vec<(str, str)> needs { Outfitter } {
+    let env = corvi_base.environment_for_programs(office.places.environment)
+    // The server's own pane is not this one.
+    env.retain({ it => it.0 != "TMUX" && it.0 != "TMUX_PANE" })
+    match place.owner {
+        .Change { id } => corvi_base.set_variables(mut env, [("CORVI_CHANGE_ID", id.clone()), ("CORVI_CHANGE_DIR", place.folder.clone())])
+        .Project { workspace, id } => corvi_base.set_variables(mut env, [("CORVI_PROJECT_WORKSPACE", workspace.clone()), ("CORVI_PROJECT_ID", id.clone())])
+    }
+    if !place.project_folder.is_empty() { corvi_base.set_variables(mut env, [("CORVI_CHANGE_PROJECT_DIR", place.project_folder.clone())]) }
+    corvi_base.set_variables(mut env, [("CORVI_LOG", "${office.places.state}/log")])
+    corvi_base.set_variables(mut env, more)
+    let path = ""
+    for (name, value) in env { if name == "PATH" { path = value.clone() } }
+    corvi_base.set_variables(mut env, [("PATH", if path.is_empty() { office.lead.programs.clone() } else { "${office.lead.programs}:$path" })])
+    Outfitter.dress(env)
+}
+
+/// Starts a terminal as a pane of `window`, and follows what it prints.
+fn Office.start(office: Office, place: Place, window: str, pane: str, opening: Opening) -> u64 needs { Trade } fails { corvi_base.Refusal } {
+    let facts: Vec<(str, str)> = [("change", place.owner.key()), ("workspace", place.workspace.clone()), ("window", window.clone()), ("pane", pane.clone())]
+    if !opening.harness.is_empty() { facts.push(("harness", opening.harness.clone())) }
+    facts.append_cloned(opening.facts)
+    let folder = if opening.folder.is_empty() { place.folder.clone() } else { opening.folder.clone() }
+    let words: Vec<str> = if opening.words.is_empty() { [office.shell()] } else { opening.words.clone() }
+    let start = Start { id: pane.clone(), folder, words, cols: opening.cols, rows: opening.rows, env: office.environment(place, opening.env), facts: facts.clone() }
+    let incarnation = office.lead.open(start)?
+    let session = Session { id: pane.clone(), incarnation, facts }
+    corvi_event_log.EventLog.record(session.event("terminal.opened", "${session_name(session)} opened"))
+    // It runs, also when it cannot be followed yet: who looks at it tries again.
+    let _ = try office.wall.follow(office.lead, session, opening.cols, opening.rows)
+    incarnation
+}
+
+fn Office.open_window(office: Office, mut board: Board, place: Place, opening: Opening) -> str needs { Trade } fails { corvi_base.Refusal } {
+    let id = new_window_id()
+    let incarnation = office.start(place, id, id, opening)?
+    let key = place.owner.key()
+    let now = corvi_base.now_text()
+    let before = board.look(key, board.shown(key, office.lead.sessions()?), now)
+    before.retain({ it => it.id != id })
+    let record = Record {
+        id: id.clone(), panes: [id.clone()], active_pane: id.clone(), label: opening.label.clone(), command: opening.command.clone(), harness: opening.harness.clone(), stays: opening.stays
+        is_told: opening.is_told, is_active: !opening.is_behind, created_at: now
+    }
+    if !opening.conversation.is_empty() { record.conversations.push(Conversation { pane: id.clone(), incarnation, harness: opening.harness.clone(), session: opening.conversation.clone() }) }
+    let after: Vec<Record> = []
+    if opening.is_behind {
+        after = before.clone()
+        after.push(record)
+    } else {
+        after.push(record)
+        for one in before {
+            let other = one.clone()
+            other.is_active = false
+            after.push(other)
+        }
+    }
+    board.set(key, with_one_active(before, after))
+    corvi_base.News.announce("windows")
+    id
+}
+
+/// Ends a terminal. It is not shown any more from now on, however long that takes. One that ended already was not
+/// closed by anybody.
+fn Office.end(office: Office, mut board: Board, sessions: [Session], id: str) needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {
+    let session = find_session(sessions, id) ?? return
+    if !session.is_alive() || board.is_closed(id) { return }
+    board.closed.push(id.clone())
+    office.lead.kill(id)?
+}
+
+fn Office.act_on(office: Office, mut board: Board, place: Place, act: Act) needs { Trade } fails { corvi_base.Refusal } {
+    let key = place.owner.key()
+    let sessions = office.lead.sessions()?
+    let shown = board.shown(key, sessions)
+    let records = board.look(key, shown, corvi_base.now_text())
+    match act {
+        .New { folder } => {
+            let (harness, env) = Outfitter.of_shell(place)
+            let opening = Opening { cols: 80, rows: 24, harness, env }
+            if folder == "current" {
+                if records.find_index({ it => it.is_active }) is .Some(at) { if find_session(shown, records[at].active_pane) is .Some(session) { opening.folder = folder_now(session) } }
+            } else if folder != "change" {
+                opening.folder = folder.clone()
+            }
+            let _ = office.open_window(mut board, place, opening)?
+            return
+        }
+        .Select { window } => {
+            let at = window_at(records, window) ?? fail no_window(place, window)
+            for i in 0..records.len() { records[i].is_active = i == at }
+            records[at].has_activity = false
+        }
+        .Move { from, to } => {
+            if from >= records.len() || to >= records.len() { return }
+            let moved = records[from].clone()
+            let _ = try records.remove(from)
+            let _ = try records.insert(to, moved)
+        }
+        .Rename { window, title } => { records[window_at(records, window) ?? fail no_window(place, window)].title = title.clone() }
+        .Split { window } => {
+            let at = window_at(records, window) ?? return
+            let (harness, env) = Outfitter.of_shell(place)
+            let opening = Opening { harness, env }
+            if find_session(shown, records[at].active_pane) is .Some(session) { opening.folder = folder_now(session) }
+            let pane = new_window_id()
+            let _ = office.start(place, window, pane, opening)?
+            records[at].panes.push(pane.clone())
+            records[at].active_pane = pane
+            for i in 0..records.len() { records[i].is_active = i == at }
+            records[at].has_activity = false
+        }
+        .Close { window } => {
+            let at = window_at(records, window) ?? return
+            for pane in records[at].panes { office.end(mut board, sessions, pane)? }
+            let left = records.filter({ it => it.id != window })
+            records = with_one_active(records, left)
+        }
+        .ClosePane { window, pane } => {
+            let at = window_at(records, window) ?? return
+            if !records[at].has_pane(pane) { return }
+            office.end(mut board, sessions, pane)?
+            records[at].panes.retain({ it => it != pane })
+            if records[at].panes.is_empty() {
+                let left = records.filter({ it => it.id != window })
+                records = with_one_active(records, left)
+            } else if records[at].active_pane == pane {
+                records[at].active_pane = records[at].panes[0].clone()
+            }
+        }
+        .FocusPane { window, pane } => {
+            let at = window_at(records, window) ?? return
+            if !records[at].has_pane(pane) { return }
+            records[at].active_pane = pane.clone()
+            for i in 0..records.len() { records[i].is_active = i == at }
+            records[at].has_activity = false
+        }
+    }
+    board.set(key, records)
+    corvi_base.News.announce("windows")
+}
+
+fn window_at(records: [Record], id: str) -> Option<u64> { records.find_index({ it => it.id == id }) }
+
+fn no_window(place: Place, id: str) -> corvi_base.Refusal { corvi_base.wrong("no window $id in ${place.owner.words()}") }
+
+fn folder_now(session: Session) -> str { if session.directory.is_empty() { session.cwd.clone() } else { session.directory.clone() } }
+
+fn Office.windows(office: Office, mut board: Board, place: Place) -> Vec<corvi_api.Window> needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {
+    board.present(place, office.lead.sessions()?, corvi_base.clock_ms(), corvi_base.now_text())
+}
+
+/// The place of a project by its key alone, for windows of projects that nobody named.
+fn Office.project_place(office: Office, workspace: str, id: str) -> Place {
+    Place { owner: .Project { workspace: workspace.clone(), id: id.clone() }, workspace: workspace.clone(), folder: "${office.places.projects}/$workspace/$id" }
+}
+
+/// The windows of all these changes, and of every project that has any.
+fn Office.everything(office: Office, mut board: Board, changes: [Place], sessions: [Session]) -> Vec<(Place, Vec<corvi_api.Window>)> needs { std.sys.Clock } {
+    let (now_ms, now) = (corvi_base.clock_ms(), corvi_base.now_text())
+    let keys: Vec<str> = []
+    for place in changes { keys.push(place.owner.key()) }
+    let places = std.slice.to_vec(changes)
+    let others: Vec<str> = []
+    for (key, _) in board.owners { others.push(key.clone()) }
+    for session in sessions { if session.is_alive() && !session.owner_key().is_empty() { others.push(session.owner_key()) } }
+    for key in others {
+        if keys.any({ it => it == key }) { continue }
+        keys.push(key.clone())
+        if owner_of(key) is .Project { workspace, id } { places.push(office.project_place(workspace, id)) } else {
+            // The change is gone, or cannot be read now. Its records go when it has no terminals either.
+            let _ = board.look(key, board.shown(key, sessions), now)
+        }
+    }
+    let all: Vec<(Place, Vec<corvi_api.Window>)> = []
+    for place in places {
+        let windows = board.present(place, sessions, now_ms, now)
+        if place.owner is .Project { .. } { if windows.is_empty() { continue } }
+        all.push((place.clone(), windows))
+    }
+    board.owners.retain({ it => !it.1.is_empty() })
+    all
+}
+
+/// The terminal that is meant. One that ended is found by its own name for as long as the host knows it.
+fn Office.find(office: Office, mut board: Board, place: Place, target: Target) -> Session needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {
+    let key = place.owner.key()
+    let whose = place.owner.words()
+    let sessions = office.lead.sessions()?
+    let records = board.look(key, board.shown(key, sessions), corvi_base.now_text())
+    let own = sessions.filter({ it => it.owner_key() == key })
+    match target {
+        .Active => {
+            let at = records.find_index({ it => it.is_active }) ?? fail corvi_base.missing("no terminal window in $whose")
+            find_session(own, records[at].active_pane) ?? fail corvi_base.missing("no terminal window in $whose")
+        }
+        .Pane { id } => find_session(own, id) ?? fail corvi_base.missing("no pane $id in $whose")
+        .Window { id } => {
+            if records.find_index({ it => it.id == id }) is .Some(at) { if find_session(own, records[at].active_pane) is .Some(session) { return session } }
+            let last: Option<Session> = .None
+            for session in own {
+                if session.window() != id { continue }
+                let is_later = if last is .Some(other) { !other.is_alive() || !session.is_alive() } else { true }
+                if is_later { last = .Some(session.clone()) }
+            }
+            last ?? fail corvi_base.missing("no window $id in $whose")
+        }
+    }
+}
+
+fn Office.screen(office: Office, session: Session, above: u64) -> corvi_api.TerminalScreen needs { Wire } fails { corvi_base.Refusal } {
+    office.wall.follow(office.lead, session, USUAL_COLS, USUAL_ROWS)?
+    let rows = office.wall.rows(session.key(), above) ?? fail corvi_base.missing("window ${session.window()} has ended and what it showed is no longer kept")
+    let screen = corvi_api.TerminalScreen { pane: session.id.clone(), window: session.window(), cols: rows.cols, rows: rows.rows, scrollback: rows.above, screen: rows.screen, above: rows.count_above }
+    if session.end is .Some(end) { screen.ended = .Some(corvi_api.TerminalEnd { at: end.at.clone(), code: end.code, signal: .Some(end.signal) }) }
+    screen
+}
+
+fn Office.hear(office: Office, mut board: Board, report: Report) needs { Trade, corvi_settings.Settings } fails { corvi_base.Refusal } {
+    let sessions = office.lead.sessions()?
+    let name = "${report.session}#${report.incarnation}"
+    let session = find_session(sessions, report.session) ?? fail corvi_base.wrong("no such terminal: $name")
+    if session.incarnation != report.incarnation { fail corvi_base.wrong("no such terminal: $name") }
+    if report.status.is_some() && !session.is_alive() { fail corvi_base.wrong("the terminal has ended: $name") }
+    let now = corvi_base.now_text()
+    let before: Option<Status> = if board.heard_of(session) is .Some(heard) { heard.status } else { .None }
+    let next: Option<Status> = .None
+    if report.status is .Some(status) {
+        let said = status.clone()
+        said.at = now.clone()
+        next = .Some(said)
+        if !session.owner_key().is_empty() && session.fact(SUBAGENT).is_none() { log_turn(session, before, status) }
+    }
+    board.hear(name, next, now)
+    if report.status.is_none() || !report.conversation.is_empty() { board.note_conversation(session, report) }
+    if !is_same_status(before, report.status) { corvi_base.News.announce("windows") }
+}
+
+/// An agent that works says so all the time.
+fn is_same_status(before: Option<Status>, now: Option<Status>) -> bool {
+    if before is .Some(before) { if now is .Some(now) {
+        let other = before.clone()
+        other.at = now.at.clone()
+        return other == now
+    } }
+    before.is_none() && now.is_none()
+}
+
+fn Board.note_conversation(mut board: Board, session: Session, report: Report) needs { Outfitter } {
+    let harness = if report.status is .Some(status) { status.name.clone() } else { "" }
+    if report.status.is_some() && !Outfitter.can_resume(harness) { return }
+    let key = session.owner_key()
+    let records = board.records(key)
+    for i in 0..records.len() {
+        if !records[i].has_pane(session.id) { continue }
+        records[i].conversations.retain({ it => it.pane != session.id })
+        if report.status.is_some() { records[i].conversations.push(Conversation { pane: session.id.clone(), incarnation: session.incarnation, harness: harness.clone(), session: report.conversation.clone() }) }
+    }
+    board.set(key, records)
+}
+
+/// Writes down that an agent begins, asks something, or is done.
+fn log_turn(session: Session, before: Option<Status>, now: Status) needs { corvi_event_log.EventLog } {
+    let was = if before is .Some(before) { wants(before) } else { "" }
+    let kind = if now.is_working { "agent.working" } else if wants(now) == "input" { "agent.input" } else { "agent.done" }
+    if if now.is_working { was == "no" } else { !is_news(was, wants(now)) } { return }
+    let who = if !now.session_name.is_empty() { "\"${now.session_name}\"" } else if !now.name.is_empty() { now.name.clone() } else { "The agent" }
+    let does = if now.is_working { "is working" } else if kind == "agent.input" { "needs your input" } else { "is done" }
+    let event = session.event(kind, "$who $does")
+    if !now.is_working { event.detail = now.message.clone() }
+    corvi_event_log.EventLog.record(event)
+}

@@ -1,0 +1,143 @@
+/// What is told of the terminals without anybody asking.
+namespace corvi_terminals
+
+/// Kept with a terminal of which the end is told, with what it is called then.
+pub const ANNOUNCED: str = "announceEnd"
+const ENDED: str = "ended:"
+
+/// What a watcher saw the last time.
+pub struct Watch {
+    is_seeded: bool = false
+    windows: str = ""
+    /// What each window wanted of the user.
+    wanted: Vec<(str, str)> = []
+    /// The commands that had ended.
+    runs: Vec<str> = []
+}
+
+fn wanted_by(window: corvi_api.Window) -> str { if !window.attention { "no" } else if window.reason.is_empty() { "waiting" } else { window.reason.clone() } }
+
+/// The notice about a window that wants something.
+fn notice_about(place: Place, window: corvi_api.Window) -> Option<corvi_api.Notice> needs { corvi_settings.Settings } {
+    let wants = wanted_by(window)
+    if wants == "no" || !window.standing.is_empty() && wants != "input" { return .None }
+    let kind = if !window.agent { "script.ended" } else if wants == "input" { "agent.input" } else { "agent.done" }
+    let notice = notice_of(place.owner, window.id, window.label)
+    notice.note = window.note.clone()
+    notice.reason = window.reason.clone()
+    corvi_event_log.told(kind, place.workspace, notice)
+}
+
+fn notice_of(owner: Owner, window: str, label: str) -> corvi_api.Notice {
+    let notice = corvi_api.Notice { window: window.clone(), label: label.clone(), sound: false }
+    match owner {
+        .Change { id } => { notice.change = id.clone() }
+        .Project { workspace, id } => {
+            notice.workspace = workspace.clone()
+            notice.project = id.clone()
+        }
+    }
+    notice
+}
+
+/// The notice about a command that ended well, whose window went with it.
+fn notice_of_run(session: Session) -> Option<corvi_api.Notice> needs { corvi_settings.Settings } {
+    let label = session.fact(ANNOUNCED) ?? return .None
+    let end = session.end ?? return .None
+    if !end.is_good() { return .None }
+    let notice = notice_of(owner_of(session.owner_key()), session.window(), label)
+    notice.note = "finished with exit code 0"
+    notice.closed = .Some(true)
+    corvi_event_log.told("script.ended", session.fact("workspace") ?? "", notice)
+}
+
+/// Tells the clients when the windows changed, and what in them wants the user now.
+pub fn Office.tell(office: Office, changes: [Place], mut watch: Watch) needs { Trade, corvi_settings.Settings } {
+    let found: Result<(Vec<Session>, Vec<(Place, Vec<corvi_api.Window>)>), corvi_base.Refusal> = office.board.with_mutex { mut board =>
+        try {
+            let sessions = office.lead.sessions()?
+            let all = office.everything(mut board, changes, sessions)
+            board.keep(office.places)
+            (sessions, all)
+        }
+    }
+    // It is asked again in a moment.
+    let (sessions, all) = if found is .Ok(found) { found } else { return }
+    let text = ""
+    let wanted: Vec<(str, str)> = []
+    for (place, windows) in all {
+        text.push("${place.owner.key()} ${std.json.encode(windows)}\n")
+        for window in windows {
+            let key = "${place.owner.key()}:${window.id}"
+            let now = wanted_by(window)
+            let before = ""
+            for (one, what) in watch.wanted { if one == key { before = what.clone() } }
+            if watch.is_seeded && is_edge(before, now) { if notice_about(place, window) is .Some(notice) { corvi_base.News.notify(notice) } }
+            wanted.push((key, now))
+        }
+    }
+    let runs: Vec<str> = []
+    for session in sessions {
+        if session.is_alive() || session.fact(ANNOUNCED).is_none() { continue }
+        let key = session.key()
+        if watch.is_seeded && !watch.runs.any({ it => it == key }) { if notice_of_run(session) is .Some(notice) { corvi_base.News.notify(notice) } }
+        runs.push(key)
+    }
+    if text != watch.windows { corvi_base.News.announce("windows") }
+    watch = Watch { is_seeded: true, windows: text, wanted, runs }
+}
+
+/// What is still to be told of a terminal: how it is now.
+fn Office.still(office: Office, mut board: Board, place: Place, window: str) -> Option<corvi_api.Notice> needs { Trade, corvi_settings.Settings } {
+    let sessions = (try office.lead.sessions()).ok() ?? return .None
+    for one in board.present(place, sessions, corvi_base.clock_ms(), corvi_base.now_text()) { if one.id == window { return notice_about(place, one) } }
+    let key = place.owner.key()
+    for session in sessions { if session.owner_key() == key && session.window() == window { if notice_of_run(session) is .Some(notice) { return .Some(notice) } } }
+    .None
+}
+
+/// Writes down which terminals ended, each once. A log that begins does not begin with what ended before it.
+pub fn Office.log_ended(office: Office, is_new_log: bool) needs { Wire, corvi_base.Commands, corvi_event_log.EventLog, std.sys.Stdio } {
+    let sessions = (try office.lead.sessions()).ok() ?? return
+    office.board.with_mutex { mut board =>
+        board.logged.retain({ id => sessions.any({ it => "$ENDED${it.key()}" == id }) })
+        let known: Option<Vec<str>> = .None
+        for session in sessions {
+            let end = session.end ?? continue
+            let id = "$ENDED${session.key()}"
+            if session.owner_key().is_empty() || board.logged.any({ it => it == id }) { continue }
+            let before = match known {
+                .Some(known) => known
+                .None => corvi_event_log.ids_with(corvi_event_log.folder_of(office.places), ENDED) ?? []
+            }
+            known = .Some(before.clone())
+            board.logged.push(id.clone())
+            if is_new_log || before.any({ it => it == id }) { continue }
+            // A shell that is hung up answers with a code of its own, which is no failure.
+            let how = if board.is_closed(session.id) { "was closed" } else if end.signal > 0 { "was stopped" } else if (end.code ?? 0) == 0 { "ended" } else { "ended with exit code ${end.code ?? 0}" }
+            let event = session.event(if session.fact(SCRIPT).is_some() { "script.ended" } else { "terminal.ended" }, "${session_name(session)} $how")
+            event.id = id
+            event.at = end.at.clone()
+            corvi_event_log.EventLog.record(event)
+        }
+        board.forget_others(sessions)
+        board.keep(office.places)
+    }
+}
+
+/// Writes down what the screens show, and forgets those that are gone.
+pub fn Office.save(office: Office) needs { Wire, corvi_base.Commands, std.sys.Stdio } {
+    office.wall.save(false)
+    let sessions = (try office.lead.sessions()).ok() ?? return
+    // Without a host nobody knows what is left; its terminals may only be out of reach.
+    if sessions.is_empty() { return }
+    let kept: Vec<(str, u64)> = []
+    office.board.with_mutex { mut board =>
+        for session in sessions {
+            let is_kept = session.is_alive() || board.records(session.owner_key()).any({ it => it.stays != .Never && it.has_pane(session.id) })
+            if is_kept { kept.push((session.id.clone(), session.incarnation)) }
+        }
+    }
+    let known: Vec<str> = sessions.map { it => it.key() }
+    office.wall.forget_others(known, kept)
+}

@@ -1,0 +1,76 @@
+/// A window with a terminal, of a change or of a project, as every client shows it.
+namespace corvi_api
+
+/// The longest name that a window can be given.
+pub const LONGEST_WINDOW_TITLE: u64 = 120
+/// The most rows above the screen that one reading of a terminal gives.
+pub const MOST_ROWS_ABOVE: u64 = 1_000
+
+/// A conversation that an agent has open in a pane, by what its harness knows it by.
+@derive(std.Json, Eq, Show)
+pub struct AgentSession { pane: str, harness: str, @std.Json(rename: "sessionId") session: str }
+
+@derive(std.Json, Eq, Show)
+pub struct Window {
+    index: u64
+    /// It stays the same when windows are moved.
+    id: str
+    label: str
+    /// The name the user gave it.
+    @std.Json(omit_empty) title: str = ""
+    /// What runs in it and where, in one line.
+    detail: str
+    /// "terminal" or "agent".
+    icon: str
+    /// "ok" while something runs, "idle" at a prompt.
+    state: str
+    /// It wants the user now, and why when that is known: "done" or "input".
+    attention: bool
+    @std.Json(rename: "attentionReason", omit_empty) reason: str = ""
+    /// What the agent said last, or how the command ended.
+    @std.Json(omit_empty) note: str = ""
+    /// Closing it would end something.
+    busy: bool
+    /// An agent speaks for it, and is in a turn.
+    agent: bool
+    working: bool
+    /// An agent was started in it that said nothing yet.
+    silent: Option<bool> = .None
+    /// The pane of the project's one standing agent.
+    @std.Json(omit_empty) standing: str = ""
+    active: bool
+    /// It printed something since it was last looked at.
+    activity: bool
+    /// Its terminals, in their order.
+    panes: Vec<str>
+    @std.Json(rename: "activePane") active_pane: str
+    /// The folder it is in, and the same as it is shown: from the change's own folder when it is in there.
+    @std.Json(omit_empty) cwd: str = ""
+    @std.Json(rename: "where", omit_empty) place: str = ""
+    /// The harness profile it was started with.
+    @std.Json(omit_empty) harness: str = ""
+    @std.Json(rename: "agentSessions", omit_empty) sessions: Vec<AgentSession> = []
+}
+
+/// What a terminal shows, as text: a string for each row.
+@derive(std.Json, Eq, Show)
+pub struct TerminalScreen {
+    pane: str
+    window: str
+    cols: u64
+    rows: u64
+    /// The rows just above the screen, the oldest first, as many as were asked for.
+    scrollback: Vec<str>
+    screen: Vec<str>
+    /// How many rows there are above the screen.
+    @std.Json(rename: "scrollbackRows") above: u64
+    /// How it ended, when it did.
+    ended: Option<TerminalEnd> = .None
+}
+
+@derive(std.Json, Eq, Show)
+pub struct TerminalEnd {
+    @std.Json(omit_empty) at: str = ""
+    @std.Json(rename: "exitCode") code: Option<u64> = .None
+    signal: Option<u64> = .None
+}

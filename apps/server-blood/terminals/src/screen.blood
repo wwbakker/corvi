@@ -1,0 +1,96 @@
+/// What a terminal shows, kept beside the terminal itself: each client that opens it gets what draws it, and agents read it
+/// as text.
+namespace corvi_terminals
+
+/// The rows that are kept above a screen.
+const KEPT_ABOVE: u64 = 5_000
+/// What draws a screen is no more than this. The oldest rows are left out.
+const LARGEST_DRAWING: u64 = 1_048_576
+
+fn fresh(cols: u64, rows: u64) -> vt.Terminal { vt.Terminal.with_config(vt.Config { size: vt.GridSize { rows, cols }, scrollback: .Lines(KEPT_ABOVE) }) }
+
+/// What a program printed. The clients answer what it asks of its terminal, so those answers are dropped here.
+fn feed(mut t: vt.Terminal, bytes: [u8]) {
+    t.feed(bytes)
+    let events: Vec<vt.Event> = []
+    t.drain_events(mut events)
+}
+
+/// What draws the screen, with as many of the rows above it as fit.
+fn drawing(mut t: vt.Terminal) -> str {
+    let above = KEPT_ABOVE
+    let drawn = redraw(mut t, above)
+    while drawn.len() > LARGEST_DRAWING && above > 0 {
+        above = std.num.min(above, t.primary.scrollback_len()) * LARGEST_DRAWING / drawn.len() * 9 / 10
+        drawn = redraw(mut t, above)
+    }
+    drawn
+}
+
+/// What draws the screen, and the rows above it, in a terminal that is new. A full-screen program draws on a screen of its
+/// own: the one under it goes along, for when the program ends. `vt` writes one screen, and leaves out which of the two is
+/// shown and what the program asked of the keys and the mouse.
+fn redraw(mut t: vt.Terminal, above: u64) -> str {
+    let modes = t.modes
+    let out = ""
+    if modes.screen is .Alternate {
+        let plain = vt.Modes.default()
+        plain.grapheme_cluster = modes.grapheme_cluster
+        t.modes = plain
+        out.push(vt.format_terminal_vt(t, above))
+        t.modes = modes
+        // To the other screen without keeping the cursor, which was kept when the program went there and is in the above.
+        // That screen starts with the margins, letters and style of this one, and `vt` writes for a new one.
+        out.push("\x1b[?1047h\x1b[!p\x1b[?2027h\x1b[H")
+    }
+    out.push(vt.format_terminal_vt(t, above))
+    out.push(asked(t))
+    out
+}
+
+/// What the program asked of the terminal, as far as it differs from a new one.
+priv fn asked(t: vt.Terminal) -> str {
+    let m = t.modes
+    let out = ""
+    if m.app_cursor { out.push("\x1b[?1h") }
+    if m.app_keypad { out.push("\x1b=") }
+    if m.insert_mode { out.push("\x1b[4h") }
+    if m.newline_mode { out.push("\x1b[20h") }
+    if m.reverse_video { out.push("\x1b[?5h") }
+    if m.focus_events { out.push("\x1b[?1004h") }
+    if m.bracketed_paste { out.push("\x1b[?2004h") }
+    if !m.alt_scroll { out.push("\x1b[?1007l") }
+    if m.color_scheme_reports { out.push("\x1b[?2031h") }
+    if m.in_band_resize { out.push("\x1b[?2048h") }
+    for bit in [9u64, 1000, 1002, 1003] { if m.has_mouse_tracking_bit(bit) { out.push("\x1b[?${bit}h") } }
+    for bit in [1005u64, 1006, 1015, 1016] { if m.has_mouse_encoding_bit(bit) { out.push("\x1b[?${bit}h") } }
+    match m.modify_other_keys {
+        .Off => {}
+        .Other => out.push("\x1b[>4;1m")
+        .All => out.push("\x1b[>4;2m")
+    }
+    let keys = t.kitty_flags().bits()
+    if keys != 0 { out.push("\x1b[=${keys};1u") }
+    out
+}
+
+/// The rows as text, without the blanks at their ends.
+@derive(Eq, Show)
+pub struct Rows { cols: u64, rows: u64, above: Vec<str>, screen: Vec<str>, count_above: u64 }
+
+fn rows_of(t: vt.Terminal, most_above: u64) -> Rows {
+    let count = t.scrollback_len()
+    let rows = Rows { cols: t.cols(), rows: t.rows(), above: [], screen: [], count_above: count }
+    for i in count - std.num.min(count, most_above)..count { rows.above.push(t.scrollback_row_text(i).trim_end().clone()) }
+    for i in 0..t.rows() { rows.screen.push(t.row_text(i).trim_end().clone()) }
+    while rows.screen.len() > 0 && rows.screen[rows.screen.len() - 1].is_empty() { let _ = rows.screen.pop() ?? "" }
+    rows
+}
+
+/// With fewer of the rows above it.
+fn Rows.with_above(rows: Rows, most: u64) -> Rows {
+    let some = rows.clone()
+    let count = rows.above.len()
+    some.above = std.slice.to_vec(rows.above[count - std.num.min(count, most)..count])
+    some
+}

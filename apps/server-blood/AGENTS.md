@@ -14,11 +14,14 @@ of an installed Corvi runs from here but `speech`.
 - `event-log/`: what happened, by day, and the notices of it. `migrations/`: what an earlier Corvi left, converted once.
 - `trackers/` (`corvi_trackers`): GitHub (`.github`, with its issues), Jira (`.jira`) and Azure DevOps (`.azure`): their
   cards, the issue of a change, merging and deploying. `Linked` is what completing and cancelling a change ask of them.
+- `terminals/` (`corvi_terminals`): the windows of changes and projects. `Lead` finds and starts the terminal host
+  (`packages/terminal-host`) and asks it things, over one connection; `Board` has the windows and what agents said;
+  `Wall` has the screens, each kept up to date by a thread with a connection of its own. `Office` is these together,
+  and `Terminals` the service that the rest uses. Their locks are taken in the order board, lead, wall.
 - `calls/` (`corvi_calls`): requests to other computers (`Calls`), and what others answered a moment ago (`Answers`):
   one question of several askers is asked once, and a failure keeps the last good answer.
 - `../api` (`corvi_api`): the shapes that the server and its clients share.
-- `trials/`: proofs of what the server will stand on, each a program or a test: `screen` (a terminal's screen drawn
-  again, by Blood's `vt`), `fields` (a value deep in YAML changed, all else as written), `remote` (TLS by libcurl) and `serving` (requests, events and WebSockets of many at once).
+- `trials/`: proofs of what the server will stand on, each a program or a test: `fields` (a value deep in YAML changed, all else as written), `remote` (TLS by libcurl) and `serving` (requests, events and WebSockets of many at once).
   A trial goes when the server has the same in use and under test.
 - `tls/`: TLS to other computers. The system's libcurl makes the connection and checks the certificate
   (`Connection`); over it goes Blood's own HTTP (`Live`, with `http.HttpStream.open_tls`) or `http.WsClient`.
@@ -38,6 +41,10 @@ The Blood workspace is `apps/workspace.blood`, with the window's packages: only 
   `Shop` and provided on the thread of each connection (`attend`).
 - A file with things this Corvi does not know is read and written as `std.json.Value`, so that it keeps them.
 - The local port answers to this computer's own names only, and nothing of another website (`is_same_site`).
+- A thread that provides layers with state, as that of a request does, cannot start others. What needs a thread is
+  handed to one that `main` started, as `Wall.hire` is.
+- The terminal host outlives the server and is never replaced while it lives: every terminal would end. A host that
+  cannot be reached is an error, not an empty list, or the windows' names and order would be lost.
 - A layer over C (`corvi_tls.Live`) is provided in `main`; the rest asks for the service.
 - Until it replaces the other server, start it only with folders of its own (`HOME`, `CORVI_CONFIG`, `XDG_STATE_HOME`):
   two servers must not write the same files.

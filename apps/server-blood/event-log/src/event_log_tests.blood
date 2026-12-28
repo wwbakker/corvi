@@ -31,7 +31,7 @@ test "the log is read back a page at a time" {
         std.test.assert_eq("page by page", seen, "431")
         std.test.assert_eq("later", ids(read_events(path, Query { after: "2026-01-02T10:00:03.000Z" })?), "5 4")
         std.test.assert_eq("a kind", ids(read_events(path, Query { kinds: ["change.created"] })?), "")
-        assert has_event(path, "1")? && !has_event(path, "9")?
+        assert ids_with(path, "1")? == ["1"] && ids_with(path, "9")?.is_empty()
         forget_old(path, time("2026-02-01T00:00:00Z")?)?
         std.test.assert_eq("thirty days", ids(read_events(path, Query {})?), "5 4 3")
         std.test.assert_eq("no log", ids(read_events("$path/none", Query {})?), "")

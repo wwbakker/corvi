@@ -1,0 +1,467 @@
+/// The screens of all terminals that somebody looked at since the server started. Each is followed by a thread with a
+/// connection of its own: a terminal that prints a lot, or whose client is slow, holds up no other.
+namespace corvi_terminals
+
+/// The size of a terminal of which nobody knows the size.
+const USUAL_COLS: u64 = 100
+const USUAL_ROWS: u64 = 30
+/// How much may wait for a client before its program has to wait too, and how long that may last.
+const MOST_WAITING: u64 = 1_048_576
+const SLOW_MS: u64 = 5_000
+/// How often the screen of a terminal that prints is written down.
+const SAVE_MS: u64 = 5_000
+
+enum Phase {
+    /// Nobody follows it: its host is gone, or it could not be reached.
+    Loose
+    /// Somebody is reading what it printed until now.
+    Starting
+    Followed
+    Ended { end: End }
+}
+
+struct Pane {
+    /// `Session.key`: an id that is used again is another pane.
+    key: str
+    id: str
+    incarnation: u64
+    terminal: vt.Terminal
+    /// Once it ended there is `last` instead, which draws what it showed, and the text of that.
+    last: str = ""
+    rows: Option<Rows> = .None
+    phase: Phase = .Loose
+    /// How much of what it printed is on the screen.
+    received: u64 = 0
+    /// The host had lost a part of it, so its program has to draw again.
+    has_gap: bool = false
+    is_dirty: bool = false
+    saved_at: u64 = 0
+    /// The one client that has it open, and its number.
+    viewer: Option<corvi_web.Postbox> = .None
+    viewer_number: u64 = 0
+}
+
+/// A terminal whose screen is up to date, for a thread that keeps it so.
+linear struct Followed { link: Link, waker: std.sys.Waker, key: str }
+
+struct Held { panes: Vec<Pane> = [], ready: Vec<Followed> = [], viewers: u64 = 0, is_closing: bool = false }
+
+struct Wall {
+    folder: str
+    held: std.sync.Shared<std.sync.Mutex<Held>>
+    /// Rings when there is something in `ready`.
+    bell: std.sync.Shared<std.sync.Channel<u64>>
+}
+
+fn Wall.new(places: corvi_base.Places) -> Wall {
+    Wall { folder: "${places.state}/terminal-screens", held: std.sync.Shared.new_mutex(Held {}), bell: std.sync.Shared.new(std.sync.Channel.unbounded<u64>()) }
+}
+
+fn Wall.share(wall: Wall) -> Wall { Wall { folder: wall.folder.clone(), held: wall.held.share(), bell: wall.bell.share() } }
+
+fn let_go(move viewer: Option<corvi_web.Postbox>, last: Option<str>) {
+    if move viewer is .Some(post) {
+        if last is .Some(kind) { let _ = post.send(.Text { text: corvi_base.object_of([("type", corvi_base.text_value(kind))]).encode() }) }
+        let _ = post.send(.End)
+        corvi_web.Postbox.release(move post)
+    }
+}
+
+fn Pane.release(move pane: Pane) {
+    let Pane { viewer, .. } = move pane
+    let_go(move viewer, .None)
+}
+
+fn Followed.release(move one: Followed) needs { std.sys.Net, std.sys.Poll } {
+    let Followed { link, waker, .. } = move one
+    Link.close(move link)
+    std.sys.Waker.release(move waker)
+}
+
+fn Wall.release(move wall: Wall) needs { std.sys.Net, std.sys.Poll } {
+    let Wall { held, bell, .. } = move wall
+    std.sync.Shared.release_mutex_with(move held, { move last =>
+        let Held { panes, ready, .. } = move last
+        std.Vec.drain_with(move panes) { move pane => Pane.release(move pane) }
+        std.Vec.drain_with(move ready) { move one => Followed.release(move one) }
+    })
+    std.sync.Shared.release_with(move bell) { move bell => std.sync.Channel.release(move bell) }
+}
+
+/// Ends the threads that follow. The terminals run on in the host.
+fn Wall.close(wall: Wall) {
+    wall.held.with_mutex { mut held => held.is_closing = true }
+    wall.bell.with { bell => bell.close() }
+}
+
+fn Held.at(held: Held, key: str) -> Option<u64> { held.panes.find_index({ pane => pane.key == key }) }
+
+// --- on disk ---------------------------------------------------------------------------------------------------------
+
+/// `<id>.<incarnation>`: a line of JSON with the size and how much was printed until then, and what draws the screen.
+fn Wall.file(wall: Wall, id: str, incarnation: u64) -> Option<str> { if corvi_base.is_path_segment(id) { .Some("${wall.folder}/$id.$incarnation") } else { .None } }
+
+/// The screen as it was written down last, or an empty one.
+fn Wall.recall(wall: Wall, session: Session, cols: u64, rows: u64) -> Pane needs { std.sys.Fs } {
+    let text = if wall.file(session.id, session.incarnation) is .Some(path) { (corvi_base.read_if_there(path) ?? .None) ?? "" } else { "" }
+    let end = text.find("\n") ?? 0
+    let head = std.json.Value.parse(text[0..end]) ?? .Null
+    let pane = Pane {
+        key: session.key(), id: session.id.clone(), incarnation: session.incarnation, terminal: fresh(count_in(head, "cols") ?? cols, count_in(head, "rows") ?? rows)
+    }
+    if count_in(head, "printed") is .Some(printed) {
+        feed(mut pane.terminal, std.bytes.of_str(text[end + 1..text.len()]))
+        pane.received = printed
+    }
+    pane
+}
+
+/// Writes down the screens that changed, but none too often unless this is the last time.
+fn Wall.save(wall: Wall, is_last: bool) needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let now = corvi_web.now_ms()
+    let found: Vec<(str, str)> = wall.held.with_mutex { mut held =>
+        let found: Vec<(str, str)> = []
+        for i in 0..held.panes.len() {
+            if !held.panes[i].is_dirty || !is_last && now < held.panes[i].saved_at + SAVE_MS { continue }
+            held.panes[i].is_dirty = false
+            held.panes[i].saved_at = now
+            if wall.file(held.panes[i].id, held.panes[i].incarnation) is .Some(path) { found.push((path, held.panes[i].written())) }
+        }
+        found
+    }
+    for (path, text) in found {
+        let done = try {
+            corvi_base.make_private_folder(wall.folder)?
+            corvi_base.write_private(path, text)?
+        }
+        if done is .Err(error) { corvi_base.complain("could not write down a terminal's screen: ${corvi_base.io_failure(error)}") }
+    }
+}
+
+fn Pane.size(pane: Pane) -> (u64, u64) {
+    if pane.rows is .Some(rows) { (rows.cols, rows.rows) } else { (pane.terminal.cols(), pane.terminal.rows()) }
+}
+
+fn Pane.drawn(mut pane: Pane) -> str {
+    if pane.rows.is_some() { pane.last.clone() } else { drawing(mut pane.terminal) }
+}
+
+fn Pane.written(mut pane: Pane) -> str {
+    let (cols, rows) = pane.size()
+    let head = corvi_base.object_of([("cols", std.json.Value.from_u64(cols)), ("rows", std.json.Value.from_u64(rows)), ("printed", std.json.Value.from_u64(pane.received))])
+    "${head.encode()}\n${pane.drawn()}"
+}
+
+/// Forgets the screens of terminals that the host does not have any more, and the files of those that are not in `kept`.
+fn Wall.forget_others(wall: Wall, known: [str], kept: [(str, u64)]) needs { std.sys.Fs } {
+    let gone = wall.held.with_mutex { mut held =>
+        let gone: Vec<Pane> = []
+        let at: u64 = 0
+        while at < held.panes.len() {
+            let key = held.panes[at].key.clone()
+            let is_known = known.any({ it => it == key }) || held.panes[at].phase is .Starting
+            if is_known { at += 1 } else if move (try held.panes.swap_remove(at)) is .Ok(pane) { gone.push(move pane) }
+        }
+        gone
+    }
+    std.Vec.drain_with(move gone) { move pane => Pane.release(move pane) }
+    for name in corvi_base.names_in(wall.folder) ?? [] {
+        if kept.any({ it => "${it.0}.${it.1}" == name }) { continue }
+        if (try std.sys.Fs.remove("${wall.folder}/$name")) is .Err(_) { continue }
+    }
+}
+
+// --- following -------------------------------------------------------------------------------------------------------
+
+enum Claim { Mine { since: u64 }, Others, There }
+
+/// Whether the caller has to follow it.
+fn Wall.claim(wall: Wall, session: Session, cols: u64, rows: u64) -> Claim needs { std.sys.Fs } {
+    let key = session.key()
+    wall.held.with_mutex { mut held =>
+        let at = match held.at(key) {
+            .Some(at) => at
+            .None => {
+                held.panes.push(wall.recall(session, cols, rows))
+                held.panes.len() - 1
+            }
+        }
+        match held.panes[at].phase {
+            .Followed => .There
+            .Ended { .. } => .There
+            .Starting => .Others
+            .Loose => {
+                held.panes[at].phase = .Starting
+                .Mine { since: held.panes[at].received }
+            }
+        }
+    }
+}
+
+/// Sees to it that the screen of a terminal is up to date, and stays that. The size is of one that was not seen before.
+fn Wall.follow(wall: Wall, lead: Lead, session: Session, cols: u64, rows: u64) needs { Wire } fails { corvi_base.Refusal } {
+    let until = corvi_web.now_ms() + PATIENCE_MS
+    let since = loop {
+        match wall.claim(session, cols, rows) {
+            .There => return
+            .Mine { since } => break since
+            .Others => {
+                if corvi_web.now_ms() > until { fail corvi_base.broken("a terminal takes too long to read") }
+                std.sys.Clock.sleep(std.time.millis(2))
+            }
+        }
+    }
+    let done: Result<(), corvi_base.Refusal> = try wall.begin(lead, session, since)
+    if done is .Err(refusal) {
+        wall.loosen(session.key())
+        fail refusal
+    }
+}
+
+/// Reads all that was printed until now, and leaves the rest to a thread.
+fn Wall.begin(wall: Wall, lead: Lead, session: Session, since: u64) needs { Wire } fails { corvi_base.Refusal } {
+    let link = match move Link.open(lead.socket)? {
+        .Some(link) => move link
+        .None => fail corvi_base.missing("this terminal is gone")
+    }
+    let key = session.key()
+    let ready: Result<std.sys.Waker, corvi_base.Refusal> = try {
+        wall.read_past(mut link, session, since)?
+        link.waker()?
+    }
+    let waker = match move ready {
+        .Ok(waker) => move waker
+        .Err(refusal) => {
+            Link.close(move link)
+            fail refusal
+        }
+    }
+    wall.held.with_mutex { mut held => held.ready.push(Followed { link: move link, waker: move waker, key: key.clone() }) }
+    wall.bell.with { bell => { let _ = bell.send(1) } }
+}
+
+/// The host sends what it kept before its answer.
+fn Wall.read_past(wall: Wall, mut link: Link, session: Session, since: u64) needs { Wire } fails { corvi_base.Refusal } {
+    let key = session.key()
+    let number = link.say("session.attach", [("id", corvi_base.text_value(session.id)), ("since", std.json.Value.from_u64(since))])?
+    loop {
+        match link.next(corvi_web.now_ms() + PATIENCE_MS) {
+            .Line { value } => {
+                if is_answer(value, number) {
+                    let answer = good_answer(value)?
+                    if count_in(answer, "incarnation") != .Some(session.incarnation) { fail corvi_base.missing("this terminal is gone") }
+                    wall.held.with_mutex { mut held =>
+                        if held.at(key) is .Some(at) {
+                            held.panes[at].phase = .Followed
+                            if corvi_base.flag_field(answer, "truncated") == .Some(true) { held.panes[at].has_gap = true }
+                        }
+                    }
+                    return
+                }
+                let _ = wall.take(key, value)
+            }
+            .Woken => {}
+            .Late => fail corvi_base.broken("the terminal host does not send what a terminal shows")
+            .Over => fail corvi_base.broken("the terminal host is gone")
+        }
+    }
+}
+
+linear struct Follower { wall: Wall, one: Followed }
+
+fn Follower.work(move follower: Follower) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let Follower { wall, one } = move follower
+    let key = one.key.clone()
+    loop {
+        match one.link.next(corvi_web.now_ms() + 3_600_000) {
+            .Line { value } => {
+                if wall.take(key, value) { break }
+                wall.wait_for_viewer(key)
+            }
+            .Woken => { if wall.is_closing() { break } }
+            .Late => {}
+            .Over => break
+        }
+    }
+    wall.loosen(key)
+    Followed.release(move one)
+    Wall.release(move wall)
+}
+
+linear struct Hired { thread: std.sys.Thread<()>, waker: std.sys.Waker }
+
+fn Hired.join(move one: Hired) {
+    let Hired { thread, waker } = move one
+    std.sys.Thread.join(move thread)
+    std.sys.Waker.release(move waker)
+}
+
+/// Starts a thread for every terminal that is to be followed, until the server stops. A request cannot do that: its own
+/// thread has more than others can share.
+fn Wall.hire(wall: Wall) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Threads } {
+    let hired: Vec<Hired> = []
+    while wall.bell.with({ bell => (try bell.recv()) is .Ok(_) }) {
+        let ready: Vec<Followed> = wall.held.with_mutex { mut held => std.mem.replace(mut held.ready, []) }
+        std.Vec.drain_with(move ready) { move one =>
+            let waker = one.waker.share()
+            match move std.sys.Thread.spawn(Follower { wall: wall.share(), one: move one }, { move follower => follower.work() }) {
+                .Ok(thread) => hired.push(Hired { thread: move thread, waker: move waker })
+                .Err(refused) => {
+                    let std.sys.Thread.SpawnError { arg, .. } = move refused
+                    let Follower { wall: other, one } = move arg
+                    other.loosen(one.key)
+                    Followed.release(move one)
+                    Wall.release(move other)
+                    std.sys.Waker.release(move waker)
+                }
+            }
+        }
+        let at: u64 = 0
+        while at < hired.len() { if !hired[at].thread.is_finished() { at += 1 } else if move (try hired.swap_remove(at)) is .Ok(gone) { gone.join() } }
+    }
+    for one in hired { one.waker.wake() }
+    std.Vec.drain_with(move hired) { move one => one.join() }
+}
+
+fn Wall.is_closing(wall: Wall) -> bool { wall.held.with_mutex { mut held => held.is_closing } }
+
+/// Nobody follows it any more. Unless it ended, its client can come back for it.
+fn Wall.loosen(wall: Wall, key: str) {
+    let viewer: Option<corvi_web.Postbox> = wall.held.with_mutex { mut held =>
+        let at = held.at(key) ?? return .None
+        if held.panes[at].phase is .Ended { .. } { return .None }
+        held.panes[at].phase = .Loose
+        std.mem.replace(mut held.panes[at].viewer, .None)
+    }
+    let_go(move viewer, .Some("detached"))
+}
+
+/// Takes in what the host says of a terminal. True when that was its end.
+fn Wall.take(wall: Wall, key: str, said: std.json.Value) -> bool {
+    match corvi_base.text_field(said, "type") ?? "" {
+        "data" => {
+            let bytes = std.enc.base64_decode_vec(std.bytes.of_str(corvi_base.text_field(said, "data") ?? ""), .Standard) ?? []
+            wall.print(key, count_in(said, "seq") ?? 0, bytes)
+            false
+        }
+        "exit" => {
+            wall.finish(key, end_in(said))
+            true
+        }
+        _ => false
+    }
+}
+
+fn Wall.print(wall: Wall, key: str, from: u64, bytes: [u8]) {
+    wall.held.with_mutex { mut held =>
+        let at = held.at(key) ?? return
+        let known = held.panes[at].received.saturating_sub(from)
+        if known >= bytes.len() { return }
+        let news = std.slice.to_vec(bytes[known..bytes.len()])
+        feed(mut held.panes[at].terminal, news)
+        held.panes[at].received = from + bytes.len()
+        held.panes[at].is_dirty = true
+        if held.panes[at].viewer is .Some(post) { let _ = post.send(.Bytes { bytes: news }) }
+    }
+}
+
+/// Keeps what it showed last, without the terminal around it.
+fn Wall.finish(wall: Wall, key: str, end: End) {
+    let viewer: Option<corvi_web.Postbox> = wall.held.with_mutex { mut held =>
+        let at = held.at(key) ?? return .None
+        held.panes[at].last = drawing(mut held.panes[at].terminal)
+        held.panes[at].rows = .Some(rows_of(held.panes[at].terminal, corvi_api.MOST_ROWS_ABOVE))
+        held.panes[at].terminal = fresh(1, 1)
+        held.panes[at].is_dirty = true
+        held.panes[at].phase = .Ended { end: end.clone() }
+        std.mem.replace(mut held.panes[at].viewer, .None)
+    }
+    let_go(move viewer, .Some("exit"))
+}
+
+/// Reads no more from the host while the client has much to take. The program then has to wait, as in any terminal. One
+/// that takes nothing at all is let go: when it comes back it gets the screen as it is then.
+fn Wall.wait_for_viewer(wall: Wall, key: str) needs { std.sys.Clock } {
+    let until = corvi_web.now_ms() + SLOW_MS
+    loop {
+        let waiting = wall.held.with_mutex { mut held =>
+            let at = held.at(key) ?? return 0
+            if held.is_closing { return 0 }
+            if held.panes[at].viewer is .Some(post) { post.waiting() } else { 0 }
+        }
+        if waiting <= MOST_WAITING { return }
+        if corvi_web.now_ms() > until {
+            let viewer: Option<corvi_web.Postbox> = wall.held.with_mutex { mut held =>
+                let at = held.at(key) ?? return .None
+                std.mem.replace(mut held.panes[at].viewer, .None)
+            }
+            if move viewer is .Some(post) {
+                post.close()
+                corvi_web.Postbox.release(move post)
+            }
+            return
+        }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+}
+
+// --- looking ---------------------------------------------------------------------------------------------------------
+
+/// Gives a client the screen, and from then on all that is printed. It takes the place of another one. Answers its number,
+/// and whether the program has to draw again.
+fn Wall.show(wall: Wall, session: Session, cols: u64, rows: u64, move post: corvi_web.Postbox) -> (u64, bool) {
+    let key = session.key()
+    let (before, number, has_gap): (Option<corvi_web.Postbox>, u64, bool) = wall.held.with_mutex { mut held =>
+        held.viewers += 1
+        let number = held.viewers
+        let at = match held.at(key) {
+            .Some(at) => at
+            .None => {
+                let_go(.Some(move post), .Some("detached"))
+                return (.None, number, false)
+            }
+        }
+        if held.panes[at].rows.is_none() { held.panes[at].terminal.resize(rows, cols) }
+        let drawn = if held.panes[at].received == 0 { "" } else { held.panes[at].drawn() }
+        let first = corvi_base.object_of([
+            ("type", corvi_base.text_value(if drawn.is_empty() { "reset" } else { "snapshot" })), ("sessionId", corvi_base.text_value(session.id)), ("incarnation", std.json.Value.from_u64(session.incarnation))
+        ])
+        if !drawn.is_empty() { first = corvi_base.with_field(first, "data", corvi_base.text_value(drawn)) }
+        let _ = post.send(.Text { text: first.encode() })
+        if held.panes[at].phase is .Ended { .. } {
+            let_go(.Some(move post), .Some("exit"))
+            return (.None, number, false)
+        }
+        let has_gap = held.panes[at].has_gap
+        held.panes[at].has_gap = false
+        held.panes[at].viewer_number = number
+        (std.mem.replace(mut held.panes[at].viewer, .Some(move post)), number, has_gap)
+    }
+    let_go(move before, .Some("detached"))
+    (number, has_gap)
+}
+
+/// The client is gone.
+fn Wall.leave(wall: Wall, key: str, number: u64) {
+    let viewer: Option<corvi_web.Postbox> = wall.held.with_mutex { mut held =>
+        let at = held.at(key) ?? return .None
+        if held.panes[at].viewer_number != number { return .None }
+        std.mem.replace(mut held.panes[at].viewer, .None)
+    }
+    if move viewer is .Some(post) { corvi_web.Postbox.release(move post) }
+}
+
+fn Wall.resize(wall: Wall, key: str, cols: u64, rows: u64) {
+    wall.held.with_mutex { mut held =>
+        let at = held.at(key) ?? return
+        if held.panes[at].rows.is_none() { held.panes[at].terminal.resize(rows, cols) }
+        held.panes[at].is_dirty = true
+    }
+}
+
+fn Wall.rows(wall: Wall, key: str, above: u64) -> Option<Rows> {
+    wall.held.with_mutex { mut held =>
+        let at = held.at(key) ?? return .None
+        if held.panes[at].rows is .Some(rows) { .Some(rows.with_above(above)) } else { .Some(rows_of(held.panes[at].terminal, above)) }
+    }
+}

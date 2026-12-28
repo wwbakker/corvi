@@ -61,15 +61,28 @@ fn subject_of(notice: corvi_api.Notice) -> str {
 /// A message in Corvi itself is for its windows.
 fn is_for_device(notice: corvi_api.Notice) -> bool { notice.level != "toast" }
 
+/// How the terminals are now, which counts more than what an event about them said.
+pub shareable service Watchman {
+    /// What is still to be told of the terminal of `event`, if anything.
+    fn still(event: corvi_api.LoggedEvent) -> Option<corvi_api.Notice>;
+}
+
 /// What notified after `since`, the oldest first, with when it happened. A log that cannot be read says nothing.
-fn missed(since: u64, now: u64) -> Vec<(u64, corvi_api.Notice)> needs { corvi_settings.Settings, EventLog } {
+fn missed(since: u64, now: u64) -> Vec<(u64, corvi_api.Notice)> needs { corvi_settings.Settings, EventLog, Watchman } {
     let after = time_at(std.num.max(since, now - NEWS_FOR_MS))
     let page = EventLog.read(Query { after, limit: 500 }) ?? corvi_api.EventLogPage { events: [] }
     let found: Vec<(u64, corvi_api.Notice)> = []
+    // The newest event of a terminal is first, and the only one that is looked at.
+    let windows: Vec<str> = []
     for event in page.events {
         if found.len() == MOST { break }
-        if is_told_by_windows(event.kind) { continue }
-        if notice_of(event) is .Some(notice) { found.push((moment(event.at), notice)) }
+        let is_of_window = is_told_by_windows(event.kind)
+        if is_of_window {
+            let window = "${event.change}\n${event.workspace}\n${event.project}\n${event.window}"
+            if windows.any({ it => it == window }) { continue }
+            windows.push(window)
+        }
+        if (if is_of_window { Watchman.still(event) } else { notice_of(event) }) is .Some(notice) { found.push((moment(event.at), notice)) }
     }
     found.reverse()
     found
@@ -77,7 +90,7 @@ fn missed(since: u64, now: u64) -> Vec<(u64, corvi_api.Notice)> needs { corvi_se
 
 /// Follows the notices until the device leaves.
 pub fn tell_device(mut visit: corvi_web.Visit)
-    needs { corvi_base.News, corvi_settings.Settings, EventLog, std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    needs { corvi_base.News, corvi_settings.Settings, EventLog, Watchman, std.sys.Clock, std.sys.Net, std.sys.Poll } {
     let told = told_of(visit.ask.header("last-event-id") ?? "", corvi_base.clock_ms())
     // What the log told, which others can say a moment later too.
     let from_log: Vec<(str, u64)> = []

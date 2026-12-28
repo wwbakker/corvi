@@ -8,7 +8,7 @@ import { testRun, testTempDir } from "@corvi/test-support/temp";
 import { type Api, apiOf } from "./api.ts";
 import { type EventStream, openEvents } from "./events.ts";
 import { environment, isolate } from "./isolation.ts";
-import { serverCommand, startFolder } from "./under-test.ts";
+import { programsBeside, serverCommand, startFolder } from "./under-test.ts";
 
 export type RunningServer = {
   readonly url: string;
@@ -28,7 +28,7 @@ export const startServer = async (
   let output = "";
   const process_ = Bun.spawn([...serverCommand, `--corvi-test-run=${testRun()}`], {
     cwd: startFolder(root),
-    env: environment(root, extra),
+    env: environment(root, { ...(await programsBeside(root)), ...extra }),
     stdout: "pipe",
     stderr: "pipe",
   });

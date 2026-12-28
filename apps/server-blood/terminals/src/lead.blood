@@ -1,0 +1,325 @@
+/// The terminal host: a program of its own, so that terminals live on when the server ends. This finds it, starts it, and
+/// asks it things.
+namespace corvi_terminals
+
+const PROTOCOL: u64 = 2
+const PROGRAM: str = "corvi-terminal-host"
+const STARTING_MS: u64 = 10_000
+
+/// The connection that all threads ask their questions over.
+struct Lead {
+    socket: str
+    /// The folder with Corvi's programs, and where that really is, which tells one Corvi from another.
+    programs: str
+    checkout: str
+    held: std.sync.Shared<std.sync.Mutex<Option<Link>>>
+    /// What the program of the host is known by, once somebody asked.
+    build: std.sync.Shared<std.sync.Mutex<str>>
+}
+
+/// What a terminal is started with.
+struct Start { id: str, folder: str, words: Vec<str>, cols: u64, rows: u64, env: Vec<(str, str)>, facts: Vec<(str, str)> }
+
+/// What an agent said it is doing.
+@derive(Eq, Show)
+pub struct Status {
+    is_working: bool
+    /// Why it waits: "done" or "input"; empty when it did not say.
+    reason: str = ""
+    name: str = ""
+    session_name: str = ""
+    message: str = ""
+    is_blocked: bool = false
+    at: str = ""
+}
+
+/// How a terminal ended.
+@derive(Eq, Show)
+pub struct End { code: Option<u64> = .None, signal: u64 = 0, at: str = "" }
+
+pub fn End.is_good(end: End) -> bool { end.code == .Some(0) && end.signal == 0 }
+
+/// A terminal as the host knows it. An id that is used again has another `incarnation`.
+@derive(Eq, Show)
+pub struct Session {
+    id: str
+    incarnation: u64
+    /// Where it was started, and where its shell says it is now.
+    cwd: str = ""
+    directory: str = ""
+    created_at: str = ""
+    /// How much it printed.
+    printed: u64 = 0
+    title: str = ""
+    /// The program that runs in it now.
+    job: str = ""
+    /// What it said itself, in its output.
+    status: Option<Status> = .None
+    facts: Vec<(str, str)> = []
+    end: Option<End> = .None
+}
+
+pub fn Session.key(session: Session) -> str { "${session.id}#${session.incarnation}" }
+
+pub fn Session.fact(session: Session, name: str) -> Option<str> {
+    for (one, value) in session.facts { if one == name { return .Some(value.clone()) } }
+    .None
+}
+
+/// Whose it is; empty for one that is nobody's.
+pub fn Session.owner_key(session: Session) -> str { session.fact("change") ?? "" }
+
+/// The window it is a pane of.
+pub fn Session.window(session: Session) -> str { session.fact("window") ?? session.id.clone() }
+
+pub fn Session.is_alive(session: Session) -> bool { session.end.is_none() }
+
+fn text_of(value: std.json.Value, key: str) -> str { corvi_base.text_field(value, key) ?? "" }
+
+fn end_in(value: std.json.Value) -> End {
+    End { code: count_in(value, "exitCode"), signal: count_in(value, "signal") ?? 0, at: text_of(value, "exitedAt") }
+}
+
+fn session_in(value: std.json.Value) -> Option<Session> {
+    let session = Session {
+        id: corvi_base.text_field(value, "id") ?? return .None, incarnation: count_in(value, "incarnation") ?? return .None, cwd: text_of(value, "cwd"), directory: text_of(value, "workingDirectory")
+        created_at: text_of(value, "createdAt"), printed: count_in(value, "lastSeq") ?? 0, title: text_of(value, "title"), job: text_of(value, "job")
+    }
+    if corvi_base.field(value, "status") is .Some(said) {
+        session.status = .Some(Status {
+            is_working: corvi_base.text_field(said, "state") == .Some("working"), reason: text_of(said, "reason"), name: text_of(said, "name")
+            session_name: text_of(said, "sessionName"), message: text_of(said, "message"), at: text_of(said, "at")
+        })
+    }
+    for (name, fact) in corvi_base.fields_of(corvi_base.field(value, "metadata") ?? .Null) { if fact is .Str { value } { session.facts.push((name.clone(), value.clone())) } }
+    if corvi_base.flag_field(value, "alive") != .Some(true) { session.end = .Some(end_in(value)) }
+    .Some(session)
+}
+
+/// Where Corvi's programs are: beside the server, unless its environment says otherwise.
+fn programs_folder(places: corvi_base.Places) -> str needs { std.sys.Process } {
+    if places.set_variable("CORVI_PROGRAMS") is .Some(folder) { return folder }
+    if (try std.sys.Process.self_path()) is .Ok(path) { return std.path.parent(path) ?? "/" }
+    "."
+}
+
+fn Lead.new(places: corvi_base.Places) -> Lead needs { std.sys.Fs, std.sys.Process } {
+    let programs = programs_folder(places)
+    Lead {
+        socket: "${places.state}/host.sock", checkout: std.sys.Fs.resolve(programs) ?? programs.clone(), programs
+        held: std.sync.Shared.new_mutex(.None), build: std.sync.Shared.new_mutex("")
+    }
+}
+
+fn Lead.share(lead: Lead) -> Lead {
+    Lead { socket: lead.socket.clone(), programs: lead.programs.clone(), checkout: lead.checkout.clone(), held: lead.held.share(), build: lead.build.share() }
+}
+
+fn Lead.release(move lead: Lead) needs { std.sys.Net, std.sys.Poll } {
+    let Lead { held, build, .. } = move lead
+    std.sync.Shared.release_mutex_with(move held, { move last => if move last is .Some(link) { Link.close(move link) } })
+    std.sync.Shared.release_mutex(move build)
+}
+
+/// The program is another one after an update, and then has another name here.
+fn Lead.build_id(lead: Lead) -> str needs { std.sys.Fs } {
+    lead.build.with_mutex { mut known =>
+        if known.is_empty() { if (try std.sys.Fs.read("${lead.programs}/$PROGRAM")) is .Ok(program) { known = std.enc.hex_str(std.crypto.sha256(program))[0..12].clone() } }
+        known.clone()
+    }
+}
+
+/// Why no terminal can be opened, if so.
+pub fn Lead.trouble(lead: Lead) -> Option<str> needs { std.sys.Fs } {
+    if (try corvi_base.stat_of("${lead.programs}/$PROGRAM")) is .Ok(_) { return .None }
+    .Some("the terminal host is not there: ${lead.programs}/$PROGRAM")
+}
+
+fn put_back(mut held: Option<Link>, move link: Link) needs { std.sys.Net, std.sys.Poll } {
+    let other: Option<Link> = std.mem.replace(mut held, .Some(move link))
+    if move other is .Some(other) { Link.close(move other) }
+}
+
+/// Asks the host something; `.None` when no host runs and none may be started for it.
+fn Lead.ask(lead: Lead, can_start: bool, kind: str, fields: [(str, std.json.Value)]) -> Option<std.json.Value> needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {
+    lead.held.with_mutex { mut held =>
+        // The host can have ended since the last question. Then it did not hear this one.
+        for is_again in [false, true] {
+            let kept: Option<Link> = std.mem.replace(mut held, .None)
+            let is_kept = kept.is_some()
+            let opened: Option<Link> = match move kept {
+                .Some(link) => .Some(move link)
+                .None => { if can_start { .Some(lead.reach()?) } else { Link.open(lead.socket)? } }
+            }
+            let link = match move opened {
+                .Some(link) => move link
+                .None => return .None
+            }
+            let answer: Result<std.json.Value, corvi_base.Refusal> = try link.ask(kind, fields)
+            let is_over = link.is_over
+            if is_over { Link.close(move link) } else { put_back(mut held, move link) }
+            match answer {
+                .Ok(value) => return .Some(value)
+                .Err(refusal) => { if !(is_over && is_kept && !is_again) { fail refusal } }
+            }
+        }
+        .None
+    }
+}
+
+/// A connection with the host, which is started when there is none.
+fn Lead.reach(lead: Lead) -> Link needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {
+    // One that is there and does not answer is never replaced: that would end every terminal.
+    let until = corvi_web.now_ms() + PATIENCE_MS
+    loop {
+        match move (try Link.open(lead.socket)) {
+            .Ok(.Some(link)) => return move link
+            .Ok(.None) => break
+            .Err(refusal) => { if corvi_web.now_ms() > until { fail refusal } }
+        }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    lead.start()?
+}
+
+fn Lead.start(lead: Lead) -> Link needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {
+    if lead.trouble() is .Some(why) { fail corvi_base.broken(why) }
+    for end in ["", ".token", ".pid", ".owner.json"] { if (try std.sys.Fs.remove("${lead.socket}$end")) is .Err(_) { continue } }
+    let log = "${lead.socket}.log"
+    let folder = std.path.parent(lead.socket) ?? "/"
+    let ready = try {
+        corvi_base.make_private_folder(folder)?
+        corvi_base.write_private(log, "")?
+    }
+    if ready is .Err(error) { fail corvi_base.broken("the terminal host cannot be started: ${corvi_base.io_failure(error)}") }
+    // The shell leaves it behind, so that it is no child of the server, which may end before it.
+    let ran = corvi_base.Commands.run(corvi_base.Order {
+        words: [
+            "/bin/sh", "-c", "\"$$@\" </dev/null >/dev/null 2>\"$$0\" &", log.clone(), "${lead.programs}/$PROGRAM", "--socket", lead.socket.clone(), "--checkout", lead.checkout.clone()
+            "--build-id", lead.build_id()
+        ]
+        folder
+    })
+    if !ran.is_ok() { fail corvi_base.broken("the terminal host cannot be started: ${ran.complaint()}") }
+    let begun = corvi_web.now_ms()
+    loop {
+        // Its token can be a moment later than its socket.
+        match move (try Link.open(lead.socket)) {
+            .Ok(.Some(link)) => return move link
+            .Ok(.None) => {}
+            .Err(_) => {}
+        }
+        let said = (corvi_base.read_if_there(log) ?? .None) ?? ""
+        let waited = corvi_web.now_ms() - begun
+        if waited > STARTING_MS || waited > 500 && !said.is_empty() { fail corvi_base.broken("the terminal host did not start: ${said.trim()}") }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
+pub fn Lead.sessions(lead: Lead) -> Vec<Session> needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {
+    let answer = lead.ask(false, "session.list", [])? ?? return []
+    let all: Vec<Session> = []
+    for value in corvi_base.items_field(answer, "sessions") { if session_in(value) is .Some(session) { all.push(session) } }
+    all
+}
+
+fn pairs_value(pairs: [(str, str)]) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = []
+    for (name, value) in pairs { all.push((name.clone(), corvi_base.text_value(value))) }
+    corvi_base.object_of(all)
+}
+
+/// Starts a terminal, and the host when it does not run. Answers the incarnation.
+fn Lead.open(lead: Lead, start: Start) -> u64 needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {
+    let environment = corvi_base.object_of([("inherit", corvi_base.flag_value(false)), ("set", pairs_value(start.env))])
+    let answer = lead.ask(true, "session.open", [
+        ("id", corvi_base.text_value(start.id)), ("cwd", corvi_base.text_value(start.folder)), ("command", corvi_base.texts_value(start.words))
+        ("cols", std.json.Value.from_u64(start.cols)), ("rows", std.json.Value.from_u64(start.rows)), ("environment", environment), ("metadata", pairs_value(start.facts))
+    ])? ?? .Null
+    count_in(answer, "incarnation") ?? 0
+}
+
+/// Whether there is such a terminal to have done it with.
+fn is_applied(answer: Option<std.json.Value>) -> bool { if answer is .Some(answer) { corvi_base.flag_field(answer, "applied") == .Some(true) } else { false } }
+
+fn typed(id: str, bytes: [u8]) -> Vec<(str, std.json.Value)> { [("id", corvi_base.text_value(id)), ("data", corvi_base.text_value(std.enc.base64_str(bytes, .Standard)))] }
+
+pub fn Lead.write(lead: Lead, id: str, bytes: [u8]) -> bool needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {
+    is_applied(lead.ask(false, "session.write", typed(id, bytes))?)
+}
+
+fn Lead.resize(lead: Lead, id: str, cols: u64, rows: u64) -> bool needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {
+    is_applied(lead.ask(false, "session.resize", [("id", corvi_base.text_value(id)), ("cols", std.json.Value.from_u64(cols)), ("rows", std.json.Value.from_u64(rows))])?)
+}
+
+/// Hangs up. The programs in it end by themselves.
+fn Lead.kill(lead: Lead, id: str) needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } { let _ = lead.ask(false, "session.kill", [("id", corvi_base.text_value(id))])? }
+
+/// Who the host is that runs, and how that is another one than this server would start. Such a one is kept, because all
+/// terminals end with it: the user decides when.
+pub fn Lead.identity(lead: Lead) -> Option<(std.json.Value, Vec<std.json.Value>)> needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {
+    let answer = lead.ask(false, "host.info", [])? ?? return .None
+    let owner = corvi_base.field(answer, "owner") ?? .Null
+    let theirs: Vec<(str, std.json.Value)> = []
+    let stale: Vec<std.json.Value> = []
+    for (key, kind, ours) in [
+        ("checkout", "checkout", corvi_base.text_value(lead.checkout)), ("buildId", "build", corvi_base.text_value(lead.build_id())), ("protocol", "protocol", std.json.Value.from_u64(PROTOCOL))
+    ] {
+        let value = corvi_base.field(owner, key) ?? .Null
+        theirs.push((key.clone(), value.clone()))
+        if value != ours { stale.push(corvi_base.object_of([("kind", corvi_base.text_value(kind)), ("theirs", value.clone()), ("ours", ours.clone())])) }
+    }
+    .Some((corvi_base.object_of(theirs), stale))
+}
+
+/// Ends the host, with every terminal in it, and starts another. Only the user asks for this.
+pub fn Lead.restart(lead: Lead) needs { Wire, corvi_base.Commands, std.sys.Process } fails { corvi_base.Refusal } {
+    lead.held.with_mutex { mut held =>
+        let kept: Option<Link> = std.mem.replace(mut held, .None)
+        if move kept is .Some(link) { Link.close(move link) }
+        lead.ask_to_end()
+        let until = corvi_web.now_ms() + 1_500
+        while lead.is_there() {
+            if corvi_web.now_ms() > until {
+                lead.end_by_force()?
+                break
+            }
+            std.sys.Clock.sleep(std.time.millis(20))
+        }
+        put_back(mut held, lead.start()?)
+    }
+}
+
+fn Lead.ask_to_end(lead: Lead) needs { Wire } {
+    match move (try Link.open(lead.socket)) {
+        .Ok(.Some(link)) => {
+            // It can be gone before its answer arrives.
+            let _ = try link.ask("host.shutdown", [])
+            Link.close(move link)
+        }
+        .Ok(.None) => {}
+        .Err(_) => {}
+    }
+}
+
+fn Lead.is_there(lead: Lead) -> bool needs { Wire } {
+    match move (try Link.open(lead.socket)) {
+        .Ok(.None) => false
+        .Ok(.Some(link)) => {
+            Link.close(move link)
+            true
+        }
+        .Err(_) => true
+    }
+}
+
+/// For a host that does not listen. Its records name its process, and only when that process is a host for this socket
+/// is it ended.
+fn Lead.end_by_force(lead: Lead) needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { corvi_base.Refusal } {
+    let owner = std.json.Value.parse((corvi_base.read_if_there("${lead.socket}.owner.json") ?? .None) ?? "") ?? .Null
+    let pid = count_in(owner, "pid") ?? 0
+    let line = corvi_base.Commands.run(corvi_base.Order { words: ["ps", "-ww", "-o", "command=", "-p", "$pid"] }).text()
+    if pid < 2 || !line.contains(PROGRAM) || !line.contains(lead.socket) { fail corvi_base.broken("the terminal host does not stop, and its process is not known") }
+    let _ = try std.sys.Process.kill(pid, 9)
+    std.sys.Clock.sleep(std.time.millis(50))
+}

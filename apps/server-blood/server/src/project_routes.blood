@@ -29,7 +29,7 @@ fn project_answer(status: u16, project: corvi_projects.Project) -> corvi_web.Ans
 }
 
 fn answer_project(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
-    needs { corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
     let workspace = workspace_asked(ask)?
     match found.id {
         PROJECTS => {
@@ -45,7 +45,14 @@ fn answer_project(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
         }
         PROJECT => project_answer(200, corvi_projects.must_find(workspace, found.place("id") ?? "")?)
         _ => {
-            let project = corvi_projects.edit(workspace, found.place("id") ?? "", corvi_base.object_body(ask)?)?
+            let id = found.place("id") ?? ""
+            let body = corvi_base.object_body(ask)?
+            if corvi_base.flag_field(body, "archived") == .Some(true) {
+                // An archived project has no page where they could be seen.
+                let count = corvi_terminals.Terminals.windows(place_of_project(workspace, id))?.len()
+                if count > 0 { fail corvi_base.conflict("${if count == 1 { "a terminal is" } else { "$count terminals are" }} open in this project: close what is open, then archive it") }
+            }
+            let project = corvi_projects.edit(workspace, id, body)?
             corvi_base.News.announce("projects")
             project_answer(200, project)
         }
