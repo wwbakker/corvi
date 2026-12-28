@@ -40,6 +40,12 @@ priv fn Desk.row(d: Desk, row: u64) -> str {
     out.trim_end()
 }
 
+/// Ctrl as a key of the keyboard: `cmd` is what shortcuts of the window are under, which is Ctrl on Linux alone.
+priv fn control() -> ui.Mods { if std.os.macos() { ui.Mods { ctrl: true } } else { ui.Mods { cmd: true } } }
+
+/// What copying and pasting is under in a terminal, where Ctrl is for the program.
+priv fn for_window() -> ui.Mods { if std.os.macos() { ui.Mods { cmd: true } } else { ui.Mods { cmd: true, shift: true } } }
+
 test "a terminal is joined once, in the size it is laid out in" {
     let d = Desk.with_shell()
     assert d.m.consoles.len() == 1
@@ -66,7 +72,7 @@ test "what is typed goes to the program, once the terminal has the focus" {
     d.send(.Commit { text: "ls" })
     d.send(.Key { key: .Enter })
     assert d.sent() == "ls\r"
-    d.send(.Key { key: .Char { ch: 99 }, mods: ui.Mods { cmd: true } })
+    d.send(.Key { key: .Char { ch: 99 }, mods: control() })
     assert d.sent() == "\u{3}"
     d.send(.Key { key: .Up })
     assert d.sent() == "\u{1b}[A"
@@ -76,7 +82,7 @@ test "Enter with Shift or Ctrl is another key to the program, which may take it 
     let d = Desk.with_shell()
     assert d.click(PANE)
     let _ = d.sent()
-    let ctrl = if std.os.macos() { ui.Mods { ctrl: true } } else { ui.Mods { cmd: true } }
+    let ctrl = control()
     for (mods, sequence) in [(ui.Mods {}, "\r"), (ui.Mods { shift: true }, "\u{1b}[13;2u"), (ctrl, "\u{1b}[13;5u"), (ui.Mods { shift: true, ..ctrl }, "\u{1b}[13;6u")] {
         d.send(.Key { key: .Enter, mods })
         assert d.sent() == sequence
@@ -126,7 +132,7 @@ test "text is selected with the pointer, and copied" {
     d.send(.Move { x: to + 3.0, y })
     d.send(.Up { x: to + 3.0, y })
     assert d.m.copied is .None
-    d.send(.Key { key: .Char { ch: 99 }, mods: ui.Mods { cmd: true, shift: true } })
+    d.send(.Key { key: .Char { ch: 99 }, mods: for_window() })
     assert d.m.copied == .Some("two")
 }
 
@@ -134,7 +140,7 @@ test "a paste is asked for, and typing goes on after it" {
     let d = Desk.with_shell()
     assert d.click(PANE)
     let _ = d.sent()
-    d.send(.Key { key: .Char { ch: 118 }, mods: ui.Mods { cmd: true, shift: true } })
+    d.send(.Key { key: .Char { ch: 118 }, mods: for_window() })
     assert d.m.wants_paste
     d.m.press(.Paste("words"))
     d.send(.Key { key: .Enter })
@@ -256,14 +262,14 @@ test "a larger text leaves room for fewer cells" {
     assert after.cols < before.cols && after.rows < before.rows
 }
 
-test "a letter with Alt reaches the program as one" {
+test "a letter with Alt reaches the program as one, and on macOS as what Option makes of it" {
     let d = Desk.with_shell()
     let at = d.m.front() ?? 99
     let event = ui.InputEvent { kind: .Text { text: "b" }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 1.0, 1.0), mods: ui.Mods { opt: true }, time_ns: 0 }
     let _ = d.sent()
     let .Some(input) = heard_by(d.m.consoles[at], event) else { assert false; return }
     d.m.press(input)
-    assert d.sent() == "\u{1b}b"
+    assert d.sent() == if std.os.macos() { "b" } else { "\u{1b}b" }
 }
 
 test "a terminal of another change that ends leaves the one on screen alone" {

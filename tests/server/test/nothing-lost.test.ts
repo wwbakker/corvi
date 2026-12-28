@@ -68,21 +68,25 @@ test("a file with the line ends of Windows reads, and keeps them", async () => {
   });
 });
 
-test("a name that is not UTF-8 is not left behind when its folder is moved, copied or deleted", async () => {
-  await idea("BYTES");
-  const folder = at("changes", "BYTES", "notes");
-  await mkdir(folder);
-  await writeFile(join(folder, "plain.txt"), "plain");
-  const odd = Buffer.concat([Buffer.from(`${folder}/caf`), Buffer.from([0xe9]), Buffer.from(".txt")]);
-  await writeFile(odd, "odd");
-  const root = { _tag: "change", change: "BYTES" };
-  const of = "root=change&change=BYTES&file=notes";
-  expect((await api.post("/api/files/copy", { root, from: "notes", to: "again" })).status).not.toBe(200);
-  expect(await readFile(odd, "utf8")).toBe("odd");
-  // Refused, or asked about with all that is in it.
-  const asked = await api.get(`/api/files/deletion?${of}`);
-  if (asked.status === 200) expect(asked.body.files).toBe(2);
-});
+// macOS has no such names.
+test.skipIf(process.platform === "darwin")(
+  "a name that is not UTF-8 is not left behind when its folder is moved, copied or deleted",
+  async () => {
+    await idea("BYTES");
+    const folder = at("changes", "BYTES", "notes");
+    await mkdir(folder);
+    await writeFile(join(folder, "plain.txt"), "plain");
+    const odd = Buffer.concat([Buffer.from(`${folder}/caf`), Buffer.from([0xe9]), Buffer.from(".txt")]);
+    await writeFile(odd, "odd");
+    const root = { _tag: "change", change: "BYTES" };
+    const of = "root=change&change=BYTES&file=notes";
+    expect((await api.post("/api/files/copy", { root, from: "notes", to: "again" })).status).not.toBe(200);
+    expect(await readFile(odd, "utf8")).toBe("odd");
+    // Refused, or asked about with all that is in it.
+    const asked = await api.get(`/api/files/deletion?${of}`);
+    if (asked.status === 200) expect(asked.body.files).toBe(2);
+  },
+);
 
 test("a skill that is imported twice at once is there, whole", async () => {
   const skills = [{ folder: at("claude/skills"), name: "large" }];
