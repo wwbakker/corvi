@@ -1,0 +1,244 @@
+/** Scripts and prompts: Markdown files that run in a change's terminals or are given to its agent. */
+import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { until, waitFor } from "@corvi/test-support/wait";
+import { agentIn, agentStandIn, openAgent } from "../src/agents.ts";
+import { standIn } from "../src/programs.ts";
+import { repository } from "../src/repositories.ts";
+import { suite } from "../src/suite.ts";
+
+/** The user's shell: one that knows a paste on every machine, which `/bin/sh` does not everywhere. */
+const SHELL = `[ $# -gt 0 ] && exec /bin/sh "$@"
+mark=$(printf '\\033')
+while IFS= read -r line; do
+  eval "$(printf '%s' "$line" | sed "s/$mark\\[20[01]~//g")"
+done`;
+
+const env: Record<string, string> = {};
+const corvi = suite("suite-scripts-and-prompts", {
+  config: { workspaces: [{ id: "alpha", name: "Alpha" }] },
+  env,
+  before: async (root) => {
+    await agentStandIn(root, "claude");
+    await standIn(root, "a-shell", SHELL);
+    env.SHELL = join(root, "bin", "a-shell");
+  },
+});
+const { api } = corvi;
+
+/** Write a file of the workspace: its fields, then its text. */
+const mine = (name: string, fields: string, text: string): Promise<string> =>
+  corvi.write(`workspaces/alpha/${name}.md`, `---\n${fields}\n---\n${text}\n`);
+
+const change = async (id: string, more: object = {}): Promise<string> => {
+  const made = await api.post("/api/changes", { id, title: "It's one", state: "Ideation", ...more });
+  expect(made.status).toBe(201);
+  return `/api/changes/${id}`;
+};
+const run = (
+  path: string,
+  kind: "scripts" | "prompts",
+  key: string,
+  window?: string,
+): ReturnType<typeof api.post> =>
+  api.post(`${path}/${kind}`, { key, ...(window === undefined ? {} : { window }) });
+type Window = { id: string; label: string; attention: boolean; active: boolean; note?: string };
+const windows = async (path: string): Promise<Window[]> => (await api.get(`${path}/terminal/windows`)).body;
+const inChange = (id: string, name: string): string => join(corvi.root(), "changes", id, name);
+/** The text of a file a script writes, once it is there and whole. */
+const written = async (file: string): Promise<string> => {
+  await waitFor(`${file}`, async () => existsSync(file) && (await readFile(file, "utf8")).endsWith("end\n"));
+  return readFile(file, "utf8");
+};
+const screen = async (path: string, pane: string): Promise<string> =>
+  (await api.get(`${path}/terminal/screen?pane=${pane}`)).body.screen.join("\n");
+
+test("the lists have the files of the workspace and of the checkouts, as they are now", async () => {
+  const source = await repository(corvi.root(), "shop");
+  const path = await change("SP-1", {
+    checkouts: [{ path: source, location: "new", branch: { kind: "change" } }],
+  });
+  const keys = async (kind: string): Promise<string[]> =>
+    (await api.get(`${path}/${kind}`)).body.map(({ key }: { key: string }) => key);
+  expect(await keys("scripts")).toEqual([]);
+  expect(await keys("prompts")).toContain("builtin:brief");
+
+  await mine("tools/lint.script", "label: Lint\ntarget: new", "true");
+  await mine("later.script", "label: Later\ntarget: new\nphases: [Verification]", "true");
+  await mine("off.script", "label: Off\ntarget: new\nenabled: false", "true");
+  await mine("broken.script", "target: nowhere", "true");
+  await mine("ask.prompt", "label: Ask\ntarget: active", "Well?");
+  await mkdir(inChange("SP-1", "shop/.corvi"), { recursive: true });
+  await writeFile(
+    inChange("SP-1", "shop/.corvi/build.script.md"),
+    "---\nlabel: Build\ntarget: new\n---\ntrue\n",
+  );
+  const scripts = (await api.get(`${path}/scripts`)).body;
+  expect(scripts).toHaveLength(2);
+  expect(scripts).toContainEqual(
+    expect.objectContaining({
+      key: "workspace:tools/lint",
+      label: "Lint",
+      target: "new",
+      source: "workspace",
+    }),
+  );
+  expect(scripts).toContainEqual(expect.objectContaining({ key: "repository:shop:build", label: "Build" }));
+  expect(await keys("prompts")).toContain("workspace:ask");
+
+  // The phase says what is offered, and a file edited by hand is read again.
+  await api.patch(path, { state: "Verification" });
+  expect(await keys("scripts")).toContain("workspace:later");
+  expect(await keys("prompts")).not.toContain("builtin:brief");
+  await mine("off.script", "label: On\ntarget: new", "true");
+  expect(await keys("scripts")).toContain("workspace:off");
+});
+
+test("what is not offered cannot be run", async () => {
+  await mine("off-again.script", "label: Off\ntarget: new\nenabled: false", "true");
+  const path = await change("SP-2");
+  for (const key of ["workspace:nothing", "workspace:later", "workspace:off-again", "workspace:broken", ""])
+    expect((await run(path, "scripts", key)).status).toBe(400);
+  expect((await api.post(`${path}/scripts`, {})).status).toBe(400);
+  // There is no workflow to follow, and no agent to say it to.
+  expect((await run(path, "prompts", "builtin:workflow")).status).toBe(400);
+  expect((await run(path, "prompts", "workspace:ask")).status).toBe(400);
+  expect(await windows(path)).toEqual([]);
+  expect((await run("/api/changes/NOPE", "scripts", "workspace:tools/lint")).status).toBe(404);
+});
+
+test("a script runs in a window of its own in the change's folder, with the change's names filled in", async () => {
+  const path = await change("SP-3");
+  await mine(
+    "names.script",
+    "label: Names\ntarget: new",
+    "printf '%s\\n' {id} {title} {plan} {dir} \"$PWD\" end > names",
+  );
+  const ran = await run(path, "scripts", "workspace:names");
+  expect(ran.status).toBe(200);
+  expect(ran.body).toMatchObject({ submitted: true, started: true, window: { id: expect.any(String) } });
+  const folder = join(corvi.root(), "changes", "SP-3");
+  // The title has a quote in it: a name is one word to the shell, whatever it holds.
+  expect((await written(join(folder, "names"))).split("\n")).toEqual([
+    "SP-3",
+    "It's one",
+    join(folder, "PLAN.md"),
+    folder,
+    folder,
+    "end",
+    "",
+  ]);
+  await until(async () => (await windows(path)).length, 0);
+}, 60_000);
+
+test("a script that tells how it ended keeps its window, or only when it failed", async () => {
+  const path = await change("SP-4");
+  await mine("kept.script", "label: Kept\ntarget: new\nnotify: true", "echo fine");
+  await mine("tidy.script", "label: Tidy\ntarget: new\nnotify: true\nkeepOpen: false", "echo fine");
+  await mine("fails.script", "label: Fails\ntarget: new\nnotify: true\nkeepOpen: false", "exit 3");
+  const kept = (await run(path, "scripts", "workspace:kept")).body.window.id;
+  const tidy = (await run(path, "scripts", "workspace:tidy")).body.window.id;
+  const failed = (await run(path, "scripts", "workspace:fails")).body.window.id;
+  await waitFor("the runs to end", async () => {
+    const now = await windows(path);
+    return now.every(({ id, note }) => id !== tidy && note !== undefined);
+  });
+  const now = await windows(path);
+  expect(now.map(({ id }) => id).sort()).toEqual([kept, failed].sort());
+  expect(now.find(({ id }) => id === kept)).toMatchObject({
+    label: "Kept",
+    attention: true,
+    note: expect.stringContaining("exit code 0"),
+  });
+  expect(now.find(({ id }) => id === failed)).toMatchObject({
+    label: "Fails",
+    note: expect.stringContaining("exit code 3"),
+  });
+}, 60_000);
+
+test("a script for the shell you are on is typed there, and a change without one gets one", async () => {
+  const path = await change("SP-5");
+  await mine("here.script", "label: Here\ntarget: active", 'echo "$CORVI_SESSION_ID" end >> here');
+  // Two at once are for the same shell.
+  const both = await Promise.all([1, 2].map(() => run(path, "scripts", "workspace:here")));
+  expect(both.map(({ status }) => status)).toEqual([200, 200]);
+  const open = await windows(path);
+  expect(open).toHaveLength(1);
+  expect(both.map(({ body }) => body.window.id)).toEqual([open[0]?.id, open[0]?.id]);
+  const lines = async (): Promise<string[]> =>
+    (await readFile(inChange("SP-5", "here"), "utf8").catch(() => "")).split("\n").filter(Boolean);
+  await until(async () => (await lines()).length, 2);
+
+  // An agent is no shell: it would read the command as a message.
+  const agent = await openAgent(corvi.root(), api, "SP-5", "builtin:claude");
+  expect((await run(path, "scripts", "workspace:here", agent.window)).status).toBe(400);
+  expect(await agent.typed()).toBe("");
+  expect((await run(path, "scripts", "workspace:here", open[0]?.id)).body.window.id).toBe(open[0]?.id);
+  await until(async () => (await lines()).length, 3);
+}, 60_000);
+
+test("a prompt is pasted to the agent, and sent only when its file says so", async () => {
+  const path = await change("SP-6");
+  await mine("draft.prompt", "label: Draft\ntarget: active", 'Look at "{title}" ({id}).');
+  await mine("send.prompt", "label: Send\ntarget: active\nsubmit: true", " Two\nlines.");
+  const agent = await openAgent(corvi.root(), api, "SP-6", "builtin:claude");
+  const drafted = await run(path, "prompts", "workspace:draft", agent.window);
+  expect(drafted.body).toMatchObject({ submitted: false, started: false, window: { id: agent.window } });
+  await waitFor("the draft", async () => (await screen(path, agent.window)).includes("(SP-6)."));
+  expect(await agent.typed()).toBe("");
+  const sent = await run(path, "prompts", "workspace:send", agent.window);
+  expect(sent.body).toMatchObject({ submitted: true, started: false });
+  // One paste each, marked as such, so that no line of it is taken for a return.
+  const paste = (text: string): string => `\u001b[200~${text}\u001b[201~`;
+  await until(() => agent.typed(), `${paste('Look at "It\'s one" (SP-6).')}${paste("Two\nlines.")}\n`);
+
+  // A shell would run it.
+  const shell = (await api.post(`${path}/terminal/windows`, { action: "new" })).body;
+  const plain = shell.find(({ id }: Window) => id !== agent.window).id;
+  expect((await run(path, "prompts", "workspace:send", plain)).status).toBe(400);
+}, 60_000);
+
+test("a prompt that needs an agent finds the one there is, or starts one", async () => {
+  const path = await change("SP-7");
+  await mine("any.prompt", "label: Any\ntarget: agent\nstart: claude --quick\nsubmit: true", "Hello {id}");
+  const first = (await run(path, "prompts", "workspace:any")).body;
+  expect(first).toMatchObject({ submitted: true, started: true });
+  const agent = await agentIn(corvi.root(), api, first.window.id);
+  expect(agent.arguments).toBe("--quick\n");
+  const hellos = async (): Promise<number> => (await agent.typed()).split("Hello SP-7").length - 1;
+  await until(hellos, 1);
+  await api.post(`${path}/terminal/windows`, { action: "new" });
+  const second = (await run(path, "prompts", "workspace:any")).body;
+  expect(second).toMatchObject({ started: false, window: { id: agent.window } });
+  await until(hellos, 2);
+
+  await mine("own.prompt", "label: Own\ntarget: new\nstart: claude\nsubmit: true", "Alone");
+  const own = (await run(path, "prompts", "workspace:own")).body;
+  expect(own.started).toBe(true);
+  expect(own.window.id).not.toBe(agent.window);
+}, 60_000);
+
+test("a script for new changes runs once in a change that got a worktree", async () => {
+  const setups = join(corvi.root(), "setups");
+  await mkdir(setups);
+  const command = `echo {id} >> '${setups}'/{id}; echo end >> '${setups}'/{id}`;
+  await mine("setup.script", "label: Setup\ntarget: new\nonCreate: true", command);
+  const source = await repository(corvi.root(), "fresh");
+  const checkout = { path: source, branch: { kind: "change" } };
+  await change("SP-8", { checkouts: [{ ...checkout, location: "new" }] });
+  expect(await written(join(setups, "SP-8"))).toBe("SP-8\nend\n");
+  // One without a worktree has nothing to set up: the later change with one shows its turn has passed.
+  await change("SP-9");
+  await change("SP-10", { checkouts: [{ ...checkout, location: "new" }] });
+  await written(join(setups, "SP-10"));
+  expect(existsSync(join(setups, "SP-9"))).toBe(false);
+}, 60_000);
+
+test("nothing runs in a finished change", async () => {
+  const path = await change("SP-11");
+  expect((await api.post(`${path}/cancel`, {})).status).toBe(200);
+  expect((await run(path, "scripts", "workspace:tools/lint")).status).toBe(400);
+  expect((await run(path, "prompts", "workspace:any")).status).toBe(400);
+});

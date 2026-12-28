@@ -1,0 +1,93 @@
+/** Finding repositories for a change, and changing which ones it has. */
+import { beforeAll, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { mkdir, realpath, symlink } from "node:fs/promises";
+import { join } from "node:path";
+import { git, remoteOf, repository, repositoryWithRemote } from "../src/repositories.ts";
+import { suite } from "../src/suite.ts";
+
+const corvi = suite("suite-repositories");
+const { api } = corvi;
+let one = "";
+let two = "";
+const own = (path: string): object => ({ path, location: "new", branch: { kind: "change" } });
+const inChange = (name: string): string => join(corvi.root(), "changes", "RP-1", name);
+
+beforeAll(async () => {
+  one = await repositoryWithRemote(corvi.root(), "one");
+  two = await repository(corvi.root(), "two");
+  await api.post("/api/changes", { id: "RP-1", checkouts: [own(one)] });
+});
+
+test("a folder is browsed: its folders, which of them are repositories, and hidden ones when asked", async () => {
+  const folder = join(corvi.root(), "browse");
+  await mkdir(join(folder, "plain"), { recursive: true });
+  await mkdir(join(folder, ".hidden"));
+  await Bun.write(join(folder, "a file"), "");
+  await symlink(two, join(folder, "linked"));
+  const names = async (more = ""): Promise<string[]> =>
+    (await api.get(`/api/repos?path=${encodeURIComponent(folder)}${more}`)).body.entries.map(
+      (entry: { name: string; isRepo: boolean }) => `${entry.name} ${entry.isRepo}`,
+    );
+  expect(await names()).toEqual(["linked true", "plain false"]);
+  expect(await names("&hidden=1")).toContain(".hidden false");
+  expect((await api.get("/api/repos?path=/nowhere/at/all")).status).toBeOneOf([400, 404, 500]);
+  expect((await api.get("/api/repos?path=not/absolute")).status).toBe(400);
+});
+
+test("the branches a change can start from are the remote's as they are now, its default first", async () => {
+  // Made by a colleague: this repository has not heard of it.
+  await git(remoteOf(corvi.root(), "one"), "branch", "of-a-colleague", "main");
+  const asked = await api.get(`/api/repos/branches?path=${encodeURIComponent(one)}`);
+  expect(asked.body.branches).toContain("origin/of-a-colleague");
+  expect(asked.body.default).toBe(asked.body.branches[0]);
+  expect((await api.get(`/api/repos/branches?path=${encodeURIComponent(two)}`)).body.branches).toEqual([]);
+});
+
+test("a repository can join a change, which makes its worktree", async () => {
+  const joined = await api.post("/api/changes/RP-1/repos", { checkouts: [own(one), own(two)] });
+  expect(joined.status).toBe(200);
+  expect(joined.body.change.checkouts.map(({ path }: { path: string }) => path)).toEqual([one, two]);
+  expect(await git(inChange("two"), "branch", "--show-current")).toBe("RP-1");
+  const checkouts = (await api.get("/api/changes/RP-1/checkouts")).body;
+  expect(checkouts.map((view: { directoryName: string }) => view.directoryName).sort()).toEqual([
+    "one",
+    "two",
+  ]);
+  expect((await api.get("/api/changes/NONE/checkouts")).status).toBe(404);
+  expect((await api.get("/api/repos/recent")).body.entries).toEqual([
+    { path: one, name: "one", isRepo: true },
+    { path: two, name: "two", isRepo: true },
+  ]);
+});
+
+test("a repository leaves a change only when its work is safe, or it is said to be no matter", async () => {
+  await Bun.write(join(inChange("two"), "work.txt"), "work\n");
+  await git(inChange("two"), "add", ".");
+  await git(inChange("two"), "commit", "--quiet", "-m", "work");
+  const kept = await api.post("/api/changes/RP-1/repos", { checkouts: [own(one)] });
+  expect(kept.status).toBe(409);
+  expect(kept.body.needsForce).toEqual(["two"]);
+  expect(existsSync(inChange("two"))).toBe(true);
+  expect((await api.get("/api/changes/RP-1")).body.checkouts).toHaveLength(2);
+
+  expect((await api.post("/api/changes/RP-1/repos", { checkouts: [own(one)], force: true })).status).toBe(
+    200,
+  );
+  expect(existsSync(inChange("two"))).toBe(false);
+  expect((await api.get("/api/changes/RP-1")).body.checkouts).toHaveLength(1);
+});
+
+test("a repository can also be used where it is, or as a clone that stands by itself", async () => {
+  const here = { path: two, location: "original", branch: { kind: "current" } };
+  const clone = { ...own(one), kind: "clone" };
+  const made = await api.post("/api/changes", { id: "RP-2", checkouts: [here, clone] });
+  expect(made.status).toBe(201);
+  const at = (name: string): string => join(corvi.root(), "changes", "RP-2", name);
+  expect(await realpath(at("two"))).toBe(await realpath(two));
+  expect(await git(two, "branch", "--show-current")).toBe("main");
+  expect(await git(at("one"), "rev-parse", "--path-format=absolute", "--git-dir")).toBe(
+    join(at("one"), ".git"),
+  );
+  expect(await git(at("one"), "branch", "--show-current")).toBe("RP-2");
+});

@@ -1,0 +1,310 @@
+/** Configuration files: what a workspace's and a repository's say, what is wrong with them, what names
+ * them, and the skills copied in from elsewhere. */
+import { beforeAll, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { lstat, readFile, symlink } from "node:fs/promises";
+import { join } from "node:path";
+import type { Answer } from "../src/api.ts";
+import { repository } from "../src/repositories.ts";
+import { suite } from "../src/suite.ts";
+
+const CHANGE = "CONFIG-1";
+const AT = "workspaces/home/";
+const step = (label: string): string => `---\nlabel: ${label}\nkind: agent\n---\nDo it.\n`;
+const template = (label: string, uses: string): string =>
+  `# Kept as it is\nlabel: ${label}\nsteps:\n  - { id: a, step: ${uses}, position: { x: 0, y: 0 } }\nedges: []\n`;
+const profile = (label: string, base = "pi"): string =>
+  `---\nlabel: ${label}\nbasedOnHarnessProfile: ${base}\n---\n`;
+const skill = (name: string): string =>
+  `---\nname: ${name}\ndescription: What ${name} does.\n---\n\nDo ${name}.\n`;
+
+const files: Record<string, string> = {
+  [`${AT}workflow-steps/check.step.md`]: step("Check"),
+  [`${AT}workflow-templates/flow.workflow.yaml`]: template("Flow", "check"),
+  [`${AT}workflow-templates/off.workflow.yaml`]: `enabled: false\n${template("Off", "check")}`,
+  [`${AT}harnesses/env.harness.md`]: profile("Env"),
+  [`${AT}harnesses/group/inner.harness.md`]: profile("Inner"),
+  [`${AT}harnesses/kept.harness.md`]: profile("Kept"),
+  [`${AT}subagents/worker.subagent.md`]:
+    "---\nlabel: Worker\nharness: pi\nbasedOnHarnessProfile: kept\n---\nWork.\n",
+  [`${AT}notes.md`]: "not a configuration file",
+  [`${AT}skills/review/SKILL.md`]: skill("review"),
+  [`${AT}skills/review/helper.prompt.md`]: "---\nlabel: The skill's own\n---\nHi.\n",
+  "claude/skills/summarize/SKILL.md": skill("summarize"),
+  "claude/skills/summarize/more.txt": "comes along",
+  "claude/skills/review/SKILL.md": skill("review"),
+  "claude/skills/no-skill/README.md": "none",
+  "elsewhere/linked/SKILL.md": skill("linked"),
+  "secret/key.prompt.md": "---\nlabel: SECRET\n---\nx\n",
+};
+
+const corvi = suite("suite-configuration", {
+  config: {
+    workspaces: [
+      {
+        id: "home",
+        name: "Home",
+        settings: {
+          harnessProfileDefaults: {
+            user: "workspace:harnesses/env",
+            subagents: "workspace:harnesses/group/inner",
+          },
+        },
+      },
+      { id: "far", name: "Far", remote: { url: "http://127.0.0.1:9", workspace: "default" } },
+    ],
+  },
+  before: async (root) => {
+    for (const [path, text] of Object.entries(files)) await Bun.write(join(root, path), text);
+    await symlink(join(root, "elsewhere/linked"), join(root, "claude/skills/linked"));
+    await symlink(join(root, "secret/key.prompt.md"), join(root, AT, "leak.prompt.md"));
+    await symlink(join(root, "secret"), join(root, AT, "out"));
+  },
+});
+const { api } = corvi;
+
+const ROOT = { _tag: "workspace", workspace: "home" };
+const OF_HOME = "root=workspace&workspace=home";
+let repo: string;
+const inRepo = (): object => ({ _tag: "checkout", change: CHANGE, repo });
+const ofRepo = (): string => new URLSearchParams({ root: "checkout", change: CHANGE, repo }).toString();
+
+type Entry = {
+  path: string;
+  type: string;
+  key: string;
+  label?: string;
+  enabled?: false;
+  problems?: string[];
+  shadows?: object;
+  text?: string;
+};
+const index = async (
+  of = OF_HOME,
+): Promise<{ files: Entry[]; skills?: { path: string; name: string }[] }> => {
+  const answer = await api.get(`/api/config/index?${of}`);
+  expect(answer.status).toBe(200);
+  return answer.body;
+};
+const entry = async (path: string, of = OF_HOME): Promise<Entry | undefined> =>
+  (await index(of)).files.find((file) => file.path === path);
+type Reference = { holder: string; where: string; value: string; rewritten: string };
+const references = async (from: string, to?: string, of = OF_HOME): Promise<Reference[]> => {
+  const query = new URLSearchParams({ from, ...(to === undefined ? {} : { to }) });
+  return (await api.get(`/api/config/references?${of}&${query}`)).body.references;
+};
+const move = (from: string, to: string, rewrite: boolean, root: object = ROOT): Promise<Answer> =>
+  api.post("/api/config/move", { root, from, to, rewrite });
+
+beforeAll(async () => {
+  repo = await repository(corvi.root(), "alpha");
+  const made = await api.post("/api/changes", {
+    id: CHANGE,
+    workflow: "",
+    checkouts: [{ path: repo, location: "new", branch: { kind: "change" } }],
+  });
+  expect(made.status).toBe(201);
+  const chosen = { userHarnessProfile: "workspace:harnesses/env" };
+  expect((await api.patch(`/api/changes/${CHANGE}`, chosen)).status).toBe(200);
+}, 60_000);
+
+test("every typed file has a key and a label, and says what is wrong or off", async () => {
+  expect(await entry("workflow-templates/flow.workflow.yaml")).toEqual({
+    path: "workflow-templates/flow.workflow.yaml",
+    type: "workflow",
+    id: "workflow-templates/flow",
+    key: "workspace:workflow-templates/flow",
+    label: "Flow",
+  } as Entry);
+  expect((await entry("workflow-templates/off.workflow.yaml"))?.enabled).toBe(false);
+  expect(await entry("notes.md")).toBeUndefined();
+
+  await corvi.write(`${AT}workflow-templates/lost.workflow.yaml`, template("Lost", "nowhere"));
+  await corvi.write(`${AT}harnesses/unread.harness.md`, "no frontmatter");
+  expect((await entry("workflow-templates/lost.workflow.yaml"))?.problems?.join()).toContain("nowhere");
+  expect((await entry("harnesses/unread.harness.md"))?.problems).not.toBeEmpty();
+});
+
+test("a file's text comes only for the types that are asked for", async () => {
+  const { files: asked } = await index(`${OF_HOME}&textOf=step`);
+  expect(asked.find(({ path }) => path === "workflow-steps/check.step.md")?.text).toBe(step("Check"));
+  expect(asked.find(({ type }) => type === "harness")).not.toHaveProperty("text");
+  expect((await api.get(`/api/config/index?${OF_HOME}&textOf=nothing`)).status).toBe(400);
+});
+
+test("a file outside the workspace is not one of its files, whatever leads to it", async () => {
+  const { files: listed } = await index();
+  expect(JSON.stringify(listed)).not.toContain("SECRET");
+  expect(listed.map(({ path }) => path)).not.toContain("leak.prompt.md");
+  expect(listed.some(({ path }) => path.startsWith("out/"))).toBe(false);
+});
+
+test("a workspace's file hides the shipped one of its name, and says whether it was changed", async () => {
+  const shipped = (await api.get("/api/files/read?root=builtin&file=plan.step.md")).body.text;
+  await corvi.write(`${AT}plan.step.md`, shipped);
+  expect((await entry("plan.step.md"))?.shadows).toEqual({ key: "builtin:plan", same: true });
+  await corvi.write(`${AT}plan.step.md`, `${shipped}\nOurs.\n`);
+  expect((await entry("plan.step.md"))?.shadows).toEqual({ key: "builtin:plan", same: false });
+});
+
+test("a move takes along what names the file: another file, a setting, a change", async () => {
+  const from = "workflow-steps/check.step.md";
+  const to = "workflow-steps/qa/verify.step.md";
+  const named = await references(from, to);
+  expect(named.map(({ holder, value }) => [holder, value])).toEqual([
+    ["file", "check"],
+    ["file", "check"],
+  ]);
+  expect((await move(from, to, true)).body).toEqual({ file: to, rewritten: 2 });
+  // The rest of the file stays as someone wrote it.
+  expect(await corvi.file(`${AT}workflow-templates/flow.workflow.yaml`)).toBe(
+    template("Flow", named[0]!.rewritten),
+  );
+  expect((await entry("workflow-templates/flow.workflow.yaml"))?.problems).toBeUndefined();
+
+  const [profileFrom, profileTo] = ["harnesses/env.harness.md", "harnesses/renamed.harness.md"];
+  const holders = (await references(profileFrom, profileTo)).map(({ holder }) => holder);
+  expect(holders.sort()).toEqual(["change", "setting"]);
+  expect((await move(profileFrom, profileTo, true)).body.rewritten).toBe(2);
+  const renamed = "workspace:harnesses/renamed";
+  const settingOf = (workspaces: { id: string; settings?: { harnessProfileDefaults: object } }[]): object =>
+    workspaces.find(({ id }) => id === "home")!.settings!.harnessProfileDefaults;
+  expect(settingOf((await corvi.json("config.json")).workspaces)).toMatchObject({ user: renamed });
+  expect(settingOf((await api.get("/api/workspaces")).body.workspaces)).toMatchObject({ user: renamed });
+  expect((await corvi.json("changes", CHANGE, "change.json")).userHarnessProfile).toBe(renamed);
+});
+
+test("a folder moves with all its files, and what names them", async () => {
+  expect((await move("harnesses/group", "harnesses/team", true)).body.rewritten).toBe(1);
+  expect(await corvi.file(`${AT}harnesses/team/inner.harness.md`)).toBe(profile("Inner"));
+  const [home] = (await corvi.json("config.json")).workspaces;
+  expect(home.settings.harnessProfileDefaults.subagents).toBe("workspace:harnesses/team/inner");
+});
+
+test("a move that leaves the references says so in the index", async () => {
+  expect((await move("harnesses/kept.harness.md", "harnesses/moved.harness.md", false)).body.rewritten).toBe(
+    0,
+  );
+  const worker = `${AT}subagents/worker.subagent.md`;
+  expect(await corvi.file(worker)).toBe(files[worker]!);
+  expect((await entry("subagents/worker.subagent.md"))?.problems?.join()).toContain("kept");
+  // With no new place, what names a file is what a deletion would break.
+  expect((await references("harnesses/team/inner.harness.md")).map(({ holder }) => holder)).toEqual([
+    "setting",
+  ]);
+});
+
+test("a move is held to the rules of any file, and changes nothing when it is refused", async () => {
+  const from = "harnesses/moved.harness.md";
+  expect((await move(from, "harnesses/renamed.harness.md", true)).status).toBe(409);
+  for (const to of ["../moved.harness.md", "out/moved.harness.md", "harnesses/a:b.harness.md"])
+    expect([to, (await move(from, to, true)).status]).toEqual([to, 400]);
+  expect((await move("harnesses/nothing.harness.md", "harnesses/x.harness.md", true)).status).toBe(404);
+  expect(await corvi.file(`${AT}${from}`)).toBe(profile("Kept"));
+  expect((await api.post("/api/config/move", { root: ROOT, from })).status).toBe(400);
+});
+
+test("a repository's configuration is its .corvi folder, and its principles and decisions in docs", async () => {
+  const base = `changes/${CHANGE}/alpha`;
+  await corvi.write(`${base}/.corvi/prompts/ours.prompt.md`, "---\nlabel: Ours\n---\nHi.\n");
+  await corvi.write(`${base}/docs/simple.principle.md`, "---\nlabel: Simple\n---\nKeep it simple.\n");
+  await corvi.write(`${base}/docs/ours.prompt.md`, "---\nlabel: Not here\n---\nHi.\n");
+  await corvi.write(`${base}/src/ours.prompt.md`, "---\nlabel: Nor here\n---\nHi.\n");
+  const { files: listed } = await index(ofRepo());
+  expect(listed.map(({ path, type }) => [path, type])).toEqual(
+    expect.arrayContaining([
+      [".corvi/prompts/ours.prompt.md", "prompt"],
+      ["docs/simple.principle.md", "principle"],
+    ]),
+  );
+  expect(listed).toHaveLength(2);
+  // What a change sees of all of it, by key.
+  const seen = await api.get(`/api/changes/${CHANGE}/config/index`);
+  expect(seen.status).toBe(200);
+  expect(seen.text).toContain("harnesses/renamed");
+  expect(seen.text).toContain("prompts/ours");
+});
+
+test("a place without configuration has none, and one that is not there is refused", async () => {
+  expect(await index(`root=change&change=${CHANGE}`)).toEqual({ files: [] });
+  expect((await api.get("/api/config/index?root=workspace&workspace=nowhere")).status).toBe(404);
+  // Its own server has the files of a remote workspace.
+  expect((await api.get("/api/config/index?root=workspace&workspace=far")).status).toBe(400);
+  expect((await api.get("/api/config/index")).status).toBe(400);
+  expect((await api.get(`/api/config/references?${OF_HOME}`)).status).toBe(400);
+});
+
+test("a repository's old folder of actions is taken apart when asked", async () => {
+  const base = `changes/${CHANGE}/alpha/.corvi`;
+  const present = async (of = ofRepo()): Promise<boolean> =>
+    (await api.get(`/api/config/actions-folder?${of}`)).body.present;
+  expect(await present()).toBe(false);
+  await corvi.write(
+    `${base}/actions/review/test.script.md`,
+    "---\nlabel: Test\nkind: command\n---\nbun test\n",
+  );
+  await corvi.write(`${base}/actions/ours.prompt.md`, "---\nlabel: Old\n---\nOne.\n");
+  expect(await present()).toBe(true);
+  expect(await present(OF_HOME)).toBe(false);
+  expect((await api.post("/api/config/actions-folder", { root: ROOT })).status).toBe(400);
+  const split = await api.post("/api/config/actions-folder", { root: inRepo() });
+  expect(split.body).toEqual({
+    moved: [{ from: "actions/review/test.script.md", to: "scripts/review/test.script.md" }],
+    // Its place is taken by the prompt that was there already.
+    left: [{ path: "actions/ours.prompt.md", why: expect.any(String) }],
+  });
+  expect(await corvi.file(`${base}/scripts/review/test.script.md`)).toBe("---\nlabel: Test\n---\nbun test\n");
+  expect(existsSync(join(corvi.root(), base, "actions/review"))).toBe(false);
+  expect(await corvi.file(`${base}/prompts/ours.prompt.md`)).toContain("Ours");
+});
+
+test("a skill is a folder, listed once, and what is in it is its own", async () => {
+  const { files: listed, skills } = await index();
+  expect(skills).toEqual([
+    expect.objectContaining({ path: "skills/review", name: "review", description: "What review does." }),
+  ]);
+  expect(listed.some(({ path }) => path.startsWith("skills/"))).toBe(false);
+});
+
+test("a program's own skills are copied in, one that is a link as what it leads to", async () => {
+  const from = join(corvi.root(), "claude/skills");
+  const offered = (await api.get(`/api/config/skills/importable?${OF_HOME}`)).body.skills as {
+    folder: string;
+    name: string;
+    description?: string;
+  }[];
+  const ours = offered.filter(({ folder }) => folder === from);
+  expect(ours.map(({ name }) => name).sort()).toEqual(["linked", "review", "summarize"]);
+  expect(ours.find(({ name }) => name === "linked")?.description).toBe("What linked does.");
+
+  const imported = (into: string, ...skills: { folder: string; name: string }[]): Promise<Answer> =>
+    api.post("/api/config/skills/import", { root: ROOT, into, skills });
+  const [summarize, linked, review] = ["summarize", "linked", "review"].map((name) => ({
+    folder: from,
+    name,
+  }));
+  expect((await imported("skills", summarize!, linked!)).body).toEqual({
+    paths: ["skills/summarize", "skills/linked"],
+  });
+  const at = join(corvi.root(), AT, "skills");
+  expect(await readFile(join(at, "summarize/more.txt"), "utf8")).toBe("comes along");
+  expect((await lstat(join(at, "linked"))).isSymbolicLink()).toBe(false);
+  expect(await readFile(join(at, "linked/SKILL.md"), "utf8")).toBe(skill("linked"));
+
+  // A name that is taken: nothing of the request is copied.
+  await corvi.write("claude/skills/extra/SKILL.md", skill("extra"));
+  expect((await imported("skills", { folder: from, name: "extra" }, review!)).status).toBe(409);
+  expect(existsSync(join(at, "extra"))).toBe(false);
+  const refused: [string, { folder: string; name: string }][] = [
+    ["skills", { folder: join(corvi.root(), "elsewhere"), name: "linked" }],
+    ["skills", { folder: from, name: "../skills/summarize" }],
+    ["skills", { folder: from, name: "no-skill" }],
+    ["../escape", summarize!],
+    ["out", summarize!],
+    ["skills/review", summarize!],
+  ];
+  for (const [into, one] of refused)
+    expect([into, one.name, (await imported(into, one)).status]).toEqual([into, one.name, 400]);
+  expect(existsSync(join(corvi.root(), "secret/summarize"))).toBe(false);
+  expect(existsSync(join(corvi.root(), "workspaces/escape"))).toBe(false);
+});
