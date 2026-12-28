@@ -1,0 +1,19 @@
+/// A scrollbar: how long its thumb is, where it is, and its colour.
+namespace corvi_desktop
+
+priv const BAR_LEAST: f32 = 28.0
+
+/// How long a thumb is, and where it starts, for what shows `height` of a content that goes `most` further.
+pub fn thumb_of(height: f32, most: f32, top: f32) -> (f32, f32) {
+    if most <= 0.0 || height <= 0.0 { return (height, 0.0) }
+    let tall = (height * height / (most + height)).max(BAR_LEAST).min(height)
+    (tall, top / most * (height - tall))
+}
+
+/// How far the content is when the thumb starts at this height.
+pub fn top_for(height: f32, most: f32, start: f32) -> f32 {
+    let (tall, _) = thumb_of(height, most, 0.0)
+    if height <= tall { 0.0 } else { (start / (height - tall) * most).clamp(0.0, most) }
+}
+
+pub fn thumb_ink(p: Palette, is_held: bool) -> ui.Color { shade(p.muted, if is_held { 0.85 } else { 0.5 }) }

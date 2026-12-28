@@ -117,3 +117,18 @@ test "a tab that is dragged shows where it will go, and one that is brought back
     d.send(.Up { x: to.x + 40.0, y })
     assert d.m.tab_carried is .None && d.m.wishes[d.m.wishes.len() - 1].request.body.contains("\"action\":\"move\"")
 }
+
+priv fn typed(input: PadInput) -> Msg { .Pad { name: "a", input: input.clone(), room: Room { w: 100.0, h: 100.0 } } }
+
+test "scrolling and pointing are no typing, for the cursor that blinks" {
+    let m = Model.opened()
+    m.papers.push(Paper { pad: Pad.of("a", "", "1\n2\n3\n4\n5\n6\n7\n8\n9\n") })
+    let at = m.papers.len() - 1
+    m.papers[at].pad.width = 100.0
+    m.papers[at].pad.height = 100.0
+    let still: ui.terminal.PaneInput = .PointerMove { col: 1, row: 1, x_pt: 1.0, y_pt: 1.0, mods: vt.KeyMods {} }
+    for one in [typed(.Wheel { dy: 3.0 }), typed(.Point { x: 95.0, y: 5.0, extend: false, clicks: 1 }), .Bar(.Drag(4.0)), .Press(still.clone()), .Scroll { input: still, left: 0.0 }] { assert m.is_only_pointing(one) }
+    for one in [typed(.Text("x")), typed(.Point { x: 5.0, y: 5.0, extend: false, clicks: 1 }), typed(.Drag { x: 95.0, y: 9.0 })] { assert !m.is_only_pointing(one) }
+    m.papers[at].pad.bar_grip = .Some(1.0)
+    assert m.is_only_pointing(typed(.Drag { x: 95.0, y: 9.0 }))
+}

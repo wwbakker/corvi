@@ -1,8 +1,8 @@
-/// Corvi's desktop window in Blood: `core` has what it knows and decides, `look` is what every screen is made of, and
-/// `app` draws them and carries it out.
+/// Corvi's desktop window in Blood: `core` has what it knows and decides, `look` is what every screen is made of, `editor`
+/// edits a text, and `app` draws the screens and carries it out.
 Workspace {
     toolchain: "0.0.25"
-    members: ["core", "look", "app"]
+    members: ["core", "look", "editor", "app"]
     // What the terminal pane brings along; the phone app runs on the same. It can start programs and reach the
     // network by itself, which this app does not use: the terminal host has the ptys.
     grants: [

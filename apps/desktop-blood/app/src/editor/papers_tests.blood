@@ -1,0 +1,62 @@
+/// How the texts that are open are kept.
+namespace corvi_desktop
+
+/// What typing or pasting this into a new idea is.
+fn written(text: str) -> Msg { .Pad { name: "idea", input: .Text(text.clone()), room: Room {} } }
+
+test "a plan is kept when typing rests, on what it was made from" {
+    let m = Model.opened()
+    m.is_real = true
+    m.now_ns = 1
+    m.plan_read("a", corvi_core.PlanDoc { text: "# A", revision: "r1" })
+    let name = plan_name("a")
+    m.update(.Pad { name: name.clone(), input: .Key { key: .End, mods: PLAIN }, room: Room {} })
+    m.update(.Pad { name: name.clone(), input: .Text("b"), room: Room {} })
+    m.keep_papers()
+    assert m.sent() == ""
+    let .Some(due) = m.next_keep() else { assert false; return }
+    m.now_ns = due
+    m.keep_papers()
+    assert m.sent() == "PUT /changes/a/plan {\"text\":\"# Ab\",\"baseRevision\":\"r1\"}\n"
+    // What is typed while it is on its way goes after it.
+    m.update(.Pad { name: name.clone(), input: .Text("c"), room: Room {} })
+    assert m.next_keep() is .None
+    m.kept(plan_name("a"), 200, "{\"text\":\"# Ab\",\"revision\":\"r2\"}")
+    let .Some(next) = m.next_keep() else { assert false; return }
+    m.now_ns = next
+    m.keep_papers()
+    assert m.sent() == "PUT /changes/a/plan {\"text\":\"# Abc\",\"baseRevision\":\"r2\"}\n"
+}
+
+test "a plan that changed on disk is taken over, unless you typed: then you say which stays" {
+    let m = Model.opened()
+    m.is_real = true
+    let name = plan_name("a")
+    m.plan_read("a", corvi_core.PlanDoc { text: "one", revision: "r1" })
+    m.plan_read("a", corvi_core.PlanDoc { text: "two", revision: "r2" })
+    assert m.words(name) == "two"
+    m.update(.Pad { name: name.clone(), input: .Text("my "), room: Room {} })
+    m.plan_read("a", corvi_core.PlanDoc { text: "three", revision: "r3" })
+    assert m.words(name) == "my two" && m.next_keep() is .None
+    m.update(.SettlePaper { name: name.clone(), is_mine: true })
+    assert m.sent() == "PUT /changes/a/plan {\"text\":\"my two\"}\n"
+    m.kept(plan_name("a"), 200, "{\"text\":\"my two\",\"revision\":\"r4\"}")
+    m.update(.Pad { name: name.clone(), input: .Text("x"), room: Room {} })
+    m.plan_read("a", corvi_core.PlanDoc { text: "four", revision: "r5" })
+    m.update(.SettlePaper { name: name.clone(), is_mine: false })
+    assert m.words(name) == "four"
+}
+
+test "notes have lines, and are kept once you rest" {
+    let m = real()
+    m.granted(.Notes { change: "a" }, 200, "{\"text\":\"first\"}")
+    m.update(.Pad { name: "notes a", input: .Text("Ask\n"), room: Room {} })
+    assert m.changes[0].notes == "Ask\nfirst" && m.note_due is .Some(_)
+    let _ = m.sent()
+    m.update(.Pad { name: "notes a", input: .Focus(false), room: Room {} })
+    m.poll()
+    assert m.sent().contains("PUT /ext/notes/changes/a/notes {\"text\":\"Ask\\nfirst\"}")
+    // What is read later takes its place.
+    m.granted(.Notes { change: "a" }, 200, "{\"text\":\"other\"}")
+    assert m.words("notes a") == "other"
+}

@@ -26,44 +26,44 @@ priv struct Edit { at: u64, removed: str, inserted: str, was: (u64, u64), ns: u6
 
 pub struct Pad {
     /// What the text is of: a plan, a file, a new idea.
-    name: str
+    pub name: str
     /// What it is written in, for its colours: a language, "markdown" or "yaml".
-    language: str = ""
-    text: str = ""
-    anchor: u64 = 0
-    caret: u64 = 0
+    pub language: str = ""
+    pub text: str = ""
+    pub anchor: u64 = 0
+    pub caret: u64 = 0
     /// Where each line starts, and at which row; the last row is how many there are.
-    starts: Vec<u64> = [0]
-    rows: Vec<u64> = [0, 1]
+    priv starts: Vec<u64> = [0]
+    priv rows: Vec<u64> = [0, 1]
     /// How each line starts in the eyes of the colours, as far as was needed.
-    states: Vec<LineState> = []
-    undo: Vec<Edit> = []
-    redo: Vec<Edit> = []
+    priv states: Vec<LineState> = []
+    priv undo: Vec<Edit> = []
+    priv redo: Vec<Edit> = []
     /// The columns and the points it has on screen, and the first point that shows.
-    cols: u64 = 80
-    width: f32 = 0.0
-    height: f32 = 480.0
-    top: f32 = 0.0
+    pub cols: u64 = 80
+    pub width: f32 = 0.0
+    pub height: f32 = 480.0
+    pub top: f32 = 0.0
     /// The column that going up and down keeps.
-    goal: Option<u64> = Option.None
+    priv goal: Option<u64> = Option.None
     /// The word or line a drag started on.
-    held_from: u64 = 0
-    held_to: u64 = 0
-    clicks: u32 = 1
-    is_held: bool = false
+    priv held_from: u64 = 0
+    priv held_to: u64 = 0
+    priv clicks: u32 = 1
+    pub is_held: bool = false
     /// Where the scrollbar was taken, from the top of its thumb, while it is dragged.
-    bar_grip: Option<f32> = Option.None
-    composing: str = ""
-    has_focus: bool = false
-    is_read_only: bool = false
-    has_numbers: bool = false
+    pub bar_grip: Option<f32> = Option.None
+    pub composing: str = ""
+    pub has_focus: bool = false
+    pub is_read_only: bool = false
+    pub has_numbers: bool = false
     /// Goes up with every change of the text.
-    revision: u64 = 0
+    pub revision: u64 = 0
 }
 
 /// The size of a letter and a row, in points.
 @derive(Copy)
-pub struct Grid { w: f32, h: f32 }
+pub struct Grid { pub w: f32, pub h: f32 }
 
 const PAD_EDGE_X: f32 = 14.0
 const PAD_EDGE_Y: f32 = 10.0
@@ -103,7 +103,7 @@ pub fn Pad.selection(p: Pad) -> (u64, u64) { if p.anchor < p.caret { (p.anchor, 
 // --- Letters, lines and rows
 
 /// How many cells the letter from `at` takes in a monospaced font.
-fn cells_at(text: str, at: u64) -> u64 {
+pub fn cells_at(text: str, at: u64) -> u64 {
     let b = text.byte(at)
     if b < 0x80 { return 1 }
     let size: u64 = if b >= 0xF0 { 4 } else if b >= 0xE0 { 3 } else { 2 }
@@ -117,10 +117,10 @@ fn cells_at(text: str, at: u64) -> u64 {
 }
 
 /// The cells of the letter at `at`, when `col` cells are before it in its row.
-fn width_at(text: str, at: u64, col: u64) -> u64 { if text.byte(at) == '\t' { TAB - col % TAB } else { cells_at(text, at) } }
+pub fn width_at(text: str, at: u64, col: u64) -> u64 { if text.byte(at) == '\t' { TAB - col % TAB } else { cells_at(text, at) } }
 
 /// Where the rows of a line start, from the start of the line. It is broken after a space when there is one.
-fn wraps(line: str, cols: u64) -> Vec<u64> {
+pub fn wraps(line: str, cols: u64) -> Vec<u64> {
     let out: Vec<u64> = [0]
     // A letter has at least as many bytes as cells, but for a tab.
     if line.len() <= cols && !line.contains("\t") { return out }
@@ -147,10 +147,10 @@ fn wraps(line: str, cols: u64) -> Vec<u64> {
     out
 }
 
-fn Pad.line_count(p: Pad) -> u64 { p.starts.len() }
+pub fn Pad.line_count(p: Pad) -> u64 { p.starts.len() }
 
 /// The line at this place in the list of lines, without its end.
-fn Pad.line(p: Pad, i: u64) -> view str from { p } {
+pub fn Pad.line(p: Pad, i: u64) -> view str from { p } {
     let to = if i + 1 < p.starts.len() { p.starts[i + 1] - 1 } else { p.text.len() }
     p.text[p.starts[i]..to]
 }
@@ -166,7 +166,7 @@ priv fn last_before(list: [u64], at: u64) -> u64 {
     low
 }
 
-fn Pad.line_of(p: Pad, at: u64) -> u64 { last_before(p.starts.view_of(), at) }
+pub fn Pad.line_of(p: Pad, at: u64) -> u64 { last_before(p.starts.view_of(), at) }
 
 /// Find the lines again, and the rows they take.
 priv fn Pad.lay(mut p: Pad) {
@@ -192,7 +192,7 @@ priv fn Pad.lay_rows(mut p: Pad) {
 }
 
 /// The row and the column of a place.
-fn Pad.spot(p: Pad, at: u64) -> (u64, u64) {
+pub fn Pad.spot(p: Pad, at: u64) -> (u64, u64) {
     let i = p.line_of(at)
     let line = p.line(i)
     let within = at - p.starts[i]
@@ -208,7 +208,7 @@ fn Pad.spot(p: Pad, at: u64) -> (u64, u64) {
 }
 
 /// The place at a row and a column, or the nearest there is.
-fn Pad.at_spot(p: Pad, row: u64, col: u64) -> u64 {
+pub fn Pad.at_spot(p: Pad, row: u64, col: u64) -> u64 {
     let last = p.rows[p.rows.len() - 1] - 1
     let row = if row > last { last } else { row }
     let i = last_before(p.rows[0..p.starts.len()], row)
@@ -233,7 +233,7 @@ fn Pad.at_spot(p: Pad, row: u64, col: u64) -> u64 {
 
 // --- What is on screen
 
-fn Pad.margin(p: Pad, grid: Grid) -> f32 {
+pub fn Pad.margin(p: Pad, grid: Grid) -> f32 {
     if !p.has_numbers { return PAD_EDGE_X }
     let digits: u64 = 1
     let n = p.starts.len()
@@ -245,7 +245,7 @@ fn Pad.margin(p: Pad, grid: Grid) -> f32 {
 }
 
 /// The room it got. True when it lies otherwise now.
-fn Pad.fit(mut p: Pad, w: f32, h: f32, grid: Grid) -> bool {
+pub fn Pad.fit(mut p: Pad, w: f32, h: f32, grid: Grid) -> bool {
     if w <= 0.0 || h <= 0.0 { return false }
     let is_new = p.height != h
     p.height = h
@@ -265,7 +265,7 @@ fn Pad.fit(mut p: Pad, w: f32, h: f32, grid: Grid) -> bool {
 }
 
 /// How many cells the letters of a row take.
-fn Pad.width_of_row(p: Pad, row: u64) -> u64 {
+pub fn Pad.width_of_row(p: Pad, row: u64) -> u64 {
     let line = p.line_at_row(row)
     let text = p.line(line)
     let breaks = wraps(text, p.cols)
@@ -280,16 +280,16 @@ fn Pad.width_of_row(p: Pad, row: u64) -> u64 {
     col
 }
 
-fn Pad.line_at_row(p: Pad, row: u64) -> u64 { last_before(p.rows[0..p.starts.len()], row) }
+pub fn Pad.line_at_row(p: Pad, row: u64) -> u64 { last_before(p.rows[0..p.starts.len()], row) }
 
 /// How far it can be scrolled.
-fn Pad.furthest(p: Pad, grid: Grid) -> f32 {
+pub fn Pad.furthest(p: Pad, grid: Grid) -> f32 {
     let all = p.rows[p.rows.len() - 1].to_f32() * grid.h + PAD_EDGE_Y * 2.0
     if all > p.height { all - p.height } else { 0.0 }
 }
 
 /// Whether this far from its left edge is its scrollbar, when it has one.
-fn Pad.is_on_bar(p: Pad, x: f32, grid: Grid) -> bool { p.width > 0.0 && x >= p.width - PAD_BAR_W && p.furthest(grid) > 0.0 }
+pub fn Pad.is_on_bar(p: Pad, x: f32, grid: Grid) -> bool { p.width > 0.0 && x >= p.width - PAD_BAR_W && p.furthest(grid) > 0.0 }
 
 priv fn Pad.hold_top(mut p: Pad, grid: Grid) {
     let most = p.furthest(grid)
@@ -299,7 +299,7 @@ priv fn Pad.hold_top(mut p: Pad, grid: Grid) {
 }
 
 /// Bring the caret on screen.
-fn Pad.show_caret(mut p: Pad, grid: Grid) {
+pub fn Pad.show_caret(mut p: Pad, grid: Grid) {
     let y = p.spot(p.caret).0.to_f32() * grid.h
     if y < p.top { p.top = y }
     if y + grid.h + PAD_EDGE_Y * 2.0 > p.top + p.height { p.top = y + grid.h + PAD_EDGE_Y * 2.0 - p.height }
@@ -309,7 +309,7 @@ fn Pad.show_caret(mut p: Pad, grid: Grid) {
 // --- Changing it
 
 /// Put `insert` in the place of what is between two places, and the caret after it.
-fn Pad.change(mut p: Pad, from: u64, to: u64, insert: str, ns: u64, is_typing: bool) {
+pub fn Pad.change(mut p: Pad, from: u64, to: u64, insert: str, ns: u64, is_typing: bool) {
     if p.is_read_only || (from == to && insert.is_empty()) { return }
     let removed = p.text[from..to].clone()
     let was = (p.anchor, p.caret)
@@ -639,7 +639,7 @@ priv fn Pad.look_ahead(mut p: Pad) {
 }
 
 /// The colours of a line, by the bytes in it.
-fn Pad.tones(p: Pad, i: u64) -> Vec<syntax.Span> {
+pub fn Pad.tones(p: Pad, i: u64) -> Vec<syntax.Span> {
     if i >= p.states.len() { return [] }
     let state = p.states[i].clone()
     p.tones_from(i, mut state)
@@ -698,7 +698,7 @@ priv fn patch_tones(line: str) -> Vec<syntax.Span> {
 }
 
 /// A key before a colon, a comment, or a point of a list, as YAML has them.
-fn key_tones(line: str) -> Vec<syntax.Span> {
+pub fn key_tones(line: str) -> Vec<syntax.Span> {
     let trimmed = line.trim_start()
     let lead = line.len() - trimmed.len()
     if trimmed.starts_with("#") { return [syntax.Span { start: lead, end: line.len(), tone: .Comment }] }
@@ -763,7 +763,7 @@ priv fn prose_tones(line: str, mut is_span: bool, ends_later: bool) -> Vec<synta
 }
 
 /// What a file of this name is written in.
-fn language_of(path: str) -> str {
+pub fn language_of(path: str) -> str {
     let name = last_part(path)
     let end = ""
     for part in name.split(".") { end = part.lower() }

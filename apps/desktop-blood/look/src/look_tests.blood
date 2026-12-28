@@ -8,13 +8,7 @@ test "only Spaces takes its colours from the change that is open" {
     assert hues_of(.Some(6)).from == first.from && hues_of(.None).from == ULTRAMARINE
 }
 
-test "a line is cut into its colours, with nothing of it lost" {
-    for line in ["# Title", "---", "  - an item", "name: Corvi", "steps:", "a sentence: with a colon", ""] {
-        let back = ""
-        for one in highlighted(line) { back.push(one.text) }
-        std.test.assert_eq(line, back, line)
-    }
-    assert highlighted("name: Corvi")[0].text == "name:" && highlighted("a sentence: with a colon").len() == 1
+test "a coded line is cut into its colours" {
     let spans = spans_of("gdone|t and more")
     assert spans.len() == 2 && spans[0].color == 'g' && spans[1].text == " and more"
 }

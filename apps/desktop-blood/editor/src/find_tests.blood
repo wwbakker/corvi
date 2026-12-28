@@ -1,0 +1,10 @@
+namespace corvi_desktop
+
+test "words are found in any case, in their own case, and as whole words" {
+    let text = "Tab tables, tab; stab é Tab"
+    assert found_in(text, "tab", false, false) == [0, 4, 12, 18, 25]
+    assert found_in(text, "Tab", true, false) == [0, 25]
+    assert found_in(text, "tab", false, true) == [0, 12, 25]
+    assert found_in("aaaa", "aa", false, false) == [0, 2]
+    assert found_in("ab", "", false, false).len() == 0 && found_in("ab", "abc", false, false).len() == 0
+}

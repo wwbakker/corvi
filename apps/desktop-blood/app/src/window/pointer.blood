@@ -23,21 +23,6 @@ pub enum BarDeed {
 }
 
 const BAR_W: f32 = 8.0
-const BAR_LEAST: f32 = 28.0
-
-/// How long a thumb is, and where it starts, for what shows `height` of a content that goes `most` further.
-fn thumb_of(height: f32, most: f32, top: f32) -> (f32, f32) {
-    if most <= 0.0 || height <= 0.0 { return (height, 0.0) }
-    let tall = (height * height / (most + height)).max(BAR_LEAST).min(height)
-    (tall, top / most * (height - tall))
-}
-
-/// How far the content is when the thumb starts at this height.
-fn top_for(height: f32, most: f32, start: f32) -> f32 {
-    let (tall, _) = thumb_of(height, most, 0.0)
-    if height <= tall { 0.0 } else { (start / (height - tall) * most).clamp(0.0, most) }
-}
-
 fn Model.bar_deed(mut m: Model, deed: BarDeed) {
     let .Some(it) = std.mem.take(mut m.bar) else { return }
     let (tall, start) = thumb_of(it.area.h, it.most, it.top)
@@ -98,8 +83,6 @@ fn bar_over(p: Palette, it: Bar, mut v: ui.View<Msg>) {
     }
 }
 
-fn thumb_ink(p: Palette, is_held: bool) -> ui.Color { shade(p.muted, if is_held { 0.85 } else { 0.5 }) }
-
 // --- The shape
 
 /// What the pointer looks like where it is now.
@@ -125,4 +108,22 @@ fn Model.pointer_shape(m: Model, scene: ui.Scene<Msg>) -> ui.PointerCursor {
 /// The edges between parts of the window that can be dragged.
 priv fn Model.edges(m: Model) -> Vec<ui.Id> {
     [under("body/column-edge"), panes_area().child("edge"), under("body/page/behind/sheet/content/files/edge"), panes_area().child("view").child("files").child("edge")]
+}
+
+/// What only scrolls or points leaves the cursor in its rhythm.
+fn Model.is_only_pointing(m: Model, msg: Msg) -> bool {
+    match msg {
+        .Listen | .Wake | .Bar(_) | .CarryTab(_) | .Bench(.Over(_)) | .Scroll { .. } => true
+        .Press(input) => input is .PointerMove { .. } | .PointerUp { .. } | .Mouse(_)
+        .Pad { name, input, room } => {
+            let Some(at) = m.paper(name) else { return false }
+            match input {
+                .Wheel { .. } | .Release => true
+                .Point { x, .. } => m.papers[at].pad.is_on_bar(x, room.grid())
+                .Drag { .. } => m.papers[at].pad.bar_grip is .Some(_)
+                _ => false
+            }
+        }
+        _ => false
+    }
 }

@@ -116,10 +116,6 @@ fn Model.read_on(mut m: Model, block: u64) {
     if m.paper(m.reading.name) is .Some(at) { m.papers[at].pad.put_on_top(m.reading.line) }
 }
 
-fn Pad.top_line(p: Pad) -> u64 { p.line_at_row((p.top / ROW_H).to_u64()) }
-
-fn Pad.put_on_top(mut p: Pad, line: u64) { if line < p.starts.len() { p.top = p.rows[line].to_f32() * ROW_H } }
-
 /// The switch between the two, for a document that has both.
 fn read_switch(mut v: ui.View<Msg>, p: Palette, is_page: bool) {
     segments(mut v, p, "mode", ["Edit", "View"], if is_page { 1 } else { 0 }) { i => if (i == 1) == is_page { Msg.CloseMenu } else { Msg.Read(.Turn) } }

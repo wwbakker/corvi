@@ -2,12 +2,6 @@
 /// typing, as the web pages do. When a text changed elsewhere while you typed, you say which of the two stays.
 namespace corvi_desktop
 
-/// The room a pad has on screen, and the size of its letters.
-@derive(Copy, Eq, Show)
-pub struct Room { w: f32 = 0.0, h: f32 = 0.0, cell: f32 = 7.8 }
-
-pub const PAD_PT: f32 = 13.0
-priv const ROW_H: f32 = 20.0
 /// How long typing rests before a text is kept.
 const KEEP_NS: u64 = 600_000_000
 
@@ -33,8 +27,6 @@ pub struct Paper {
     /// It changed on disk while there is typing that is not kept: what is there now.
     theirs: Option<corvi_core.PlanDoc> = Option.None
 }
-
-fn Room.grid(r: Room) -> Grid { Grid { w: r.cell, h: ROW_H } }
 
 pub fn plan_name(change: str) -> str { "plan $change" }
 
@@ -239,13 +231,6 @@ fn Model.settle_paper(mut m: Model, name: str, is_mine: bool) {
 
 // --- How it is drawn
 
-fn tone_color(tone: syntax.Tone, p: Palette) -> ui.Color {
-    match tone {
-        .Keyword => p.purple, .StringLit => p.ok, .Comment => p.muted, .Number | .Constant => rgb(ORANGE), .Type => p.warn, .Function | .Property | .Info => p.info
-        .Operator | .Punctuation => p.muted, .Addition => p.ok, .Deletion => p.error, _ => p.text
-    }
-}
-
 /// A paper in its well, with the question above it when it changed elsewhere.
 fn paper_view(m: Model, p: Palette, name: str, hint: str, mut v: ui.View<Msg>) {
     let st = v.style(ui.Style { clip_children: true, ..well_style(p) })
@@ -274,134 +259,10 @@ fn paper_view(m: Model, p: Palette, name: str, hint: str, mut v: ui.View<Msg>) {
 }
 
 priv fn heard_on_pad(name: str, move e: ui.InputEvent, cell: f32, is_held: bool, is_open: bool) -> ui.Reply<Msg> {
+    if e.kind is .Key { key, .. } && hunt_key(name, key, e.mods, cell, is_open) is .Some(deed) { return .Send(.Hunt(deed)) }
     let room = Room { w: e.rect.w, h: e.rect.h, cell }
-    let x = e.x
-    let y = e.y
-    let mods = e.mods
-    let input: PadInput = match e.kind {
-        .Down { button: .Left, clicks } => .Point { x, y, extend: mods.shift, clicks }
-        .Move => if is_held { .Drag { x, y } } else { return .Pass }
-        .Up { button: .Left } | .Cancel => .Release
-        .Wheel { dy, .. } => .Wheel { dy }
-        .Key { key, .. } => {
-            if hunt_key(name, key, mods, cell, is_open) is .Some(deed) { return .Send(.Hunt(deed)) }
-            // What this does not know is for the window: its own keys are among them.
-            if !is_for_pad(key, mods) { return .Pass }
-            .Key { key, mods }
-        }
-        .Text { text } => .Text(text.clone())
-        .Composing { text, .. } => .Compose(text.clone())
-        .Focus => .Focus(true)
-        .Blur => .Focus(false)
-        _ => return .Pass
-    }
+    let .Some(input) = pad_input(e, is_held) else { return .Pass }
     .Send(.Pad { name: name.clone(), input, room })
-}
-
-priv fn is_for_pad(key: ui.KeyIn, mods: ui.Mods) -> bool {
-    match key {
-        // With Ctrl it is the dialog's: it does what its button says.
-        .Enter => !(mods.cmd || mods.ctrl)
-        // With Ctrl it is the leader's.
-        .Space => !(mods.cmd || mods.ctrl)
-        .Escape | .Insert | .F { .. } | .Hotkey { .. } => false
-        .Char { ch } => (mods.cmd || mods.ctrl) && ch < 128 && "aczxvysZ".contains(std.text.from_scalar(ch))
-        _ => true
-    }
-}
-
-/// Where a row is, from the top of the pad.
-priv fn Pad.y_of(p: Pad, grid: Grid, row: u64) -> f32 { PAD_EDGE_Y + row.to_f32() * grid.h - p.top }
-
-priv fn paint_pad(pad: Pad, p: Palette, grid: Grid, hint: str, found: [u64], size: u64, mut v: ui.View<Msg>) {
-    let left = pad.margin(grid)
-    let first = (pad.top / grid.h).floor().to_u64()
-    let last = first + (pad.height / grid.h).to_u64() + 2
-    let (from, to) = pad.selection()
-    let (from_row, from_col) = pad.spot(from)
-    let (to_row, to_col) = pad.spot(to)
-    let font = ui.Font.sized(PAD_PT, ui.FACE_MONO)
-    for at in found {
-        let (row, col) = pad.spot(at)
-        if row > last { break }
-        let (end, until) = pad.spot(at + size)
-        for r in row..end + 1 {
-            if r < first { continue }
-            let x0 = if r == row { col } else { 0 }
-            let x1 = if r == end { until } else { pad.width_of_row(r) }
-            if x1 > x0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: left + x0.to_f32() * grid.w, y: pad.y_of(grid, r), w: (x1 - x0).to_f32() * grid.w, h: grid.h }, fill: tint(p.warn, 0.32) }) }
-        }
-    }
-    if from != to {
-        for row in from_row..to_row + 1 {
-            if row < first || row > last { continue }
-            let x0 = if row == from_row { from_col } else { 0 }
-            let x1 = if row == to_row { to_col } else { pad.width_of_row(row) + 1 }
-            if x1 <= x0 { continue }
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: left + x0.to_f32() * grid.w, y: pad.y_of(grid, row), w: (x1 - x0).to_f32() * grid.w, h: grid.h }, fill: p.selection })
-        }
-    }
-    if pad.text.is_empty() && pad.composing.is_empty() && !hint.is_empty() {
-        let _ = v.paint_text(hint, ui.PaintText { at: ui.Rect { x: left, y: pad.y_of(grid, 0), w: 2000.0, h: grid.h }, color: p.faint, font })
-    }
-    let line = pad.line_at_row(first)
-    while line < pad.line_count() && pad.rows[line] <= last {
-        paint_line(pad, line, p, grid, left, font, mut v)
-        line += 1
-    }
-    let (row, col) = if pad.caret == from { (from_row, from_col) } else { (to_row, to_col) }
-    let x = left + col.to_f32() * grid.w
-    if !pad.composing.is_empty() {
-        let _ = v.paint_text(pad.composing, ui.PaintText { at: ui.Rect { x, y: pad.y_of(grid, row), w: 2000.0, h: grid.h }, color: p.info, font })
-    } else if pad.has_focus && !pad.is_read_only { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: x - 0.5, y: pad.y_of(grid, row) + 2.0, w: 1.5, h: grid.h - 4.0 }, fill: p.caret ?? p.text }) }
-    let far = pad.furthest(grid)
-    if far > 0.0 && pad.width > 0.0 {
-        let (tall, start) = thumb_of(pad.height, far, pad.top)
-        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: pad.width - 8.0, y: start, w: 5.0, h: tall }, fill: thumb_ink(p, pad.bar_grip is .Some(_)), radius: 2.5 })
-    }
-}
-
-priv fn paint_line(pad: Pad, line: u64, p: Palette, grid: Grid, left: f32, font: ui.Font, mut v: ui.View<Msg>) {
-    let text = pad.line(line)
-    let start = pad.rows[line]
-    if pad.has_numbers {
-        let number = "${line + 1}"
-        let _ = v.paint_text(number, ui.PaintText { at: ui.Rect { x: left - (number.len() + 2).to_f32() * grid.w, y: pad.y_of(grid, start), w: 100.0, h: grid.h }, color: p.faint, font })
-    }
-    if text.is_empty() { return }
-    let tones = pad.tones(line)
-    let breaks = wraps(text, pad.cols)
-    if pad.language == "diff" && tones.len() > 0 && tones[0].tone is .Addition | .Deletion {
-        let _ = v.paint_rect(ui.PaintRect {
-            at: ui.Rect { x: 0.0, y: pad.y_of(grid, start), w: pad.width, h: grid.h * breaks.len().to_f32() }, fill: tint(tone_color(tones[0].tone, p), 0.13)
-        })
-    }
-    let n: u64 = 0
-    let at: u64 = 0
-    let row: u64 = 0
-    let col: u64 = 0
-    // Letters of one colour that follow each other are painted at once; one with a width of its own by itself.
-    while at < text.len() {
-        if row + 1 < breaks.len() && at >= breaks[row + 1] {
-            row += 1
-            col = 0
-        }
-        while n < tones.len() && tones[n].end <= at { n += 1 }
-        let (tone, until) = if n < tones.len() && tones[n].start <= at { (tones[n].tone, tones[n].end) } else { (syntax.Tone.Plain, if n < tones.len() { tones[n].start } else { text.len() }) }
-        let stop = if row + 1 < breaks.len() && breaks[row + 1] < until { breaks[row + 1] } else { until }
-        let end = at
-        while end < stop && text.byte(end) >= 0x20 && text.byte(end) < 0x80 { end += 1 }
-        let width = end - at
-        if end == at {
-            width = width_at(text, at, col)
-            end = text.next_grapheme(at)
-        }
-        if text.byte(at) != '\t' {
-            let _ = v.paint_text(text[at..end], ui.PaintText { at: ui.Rect { x: left + col.to_f32() * grid.w, y: pad.y_of(grid, start + row), w: (width + 1).to_f32() * grid.w, h: grid.h }, color: tone_color(tone, p), font })
-        }
-        col += width
-        at = end
-    }
 }
 
 /// Where the texts on screen are, for the loop to say how much room they have.
