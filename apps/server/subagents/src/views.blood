@@ -82,8 +82,11 @@ fn Party.view_all(party: Party, all: [Subagent]) -> Vec<std.json.Value> needs { 
     views
 }
 
-/// All subagents of a change.
-pub fn list(party: Party) -> std.json.Value needs { Viewing } { corvi_base.object_of([("instances", corvi_base.list_of(party.view_all(all_in(party.change.folder, false) ?? [])))]) }
+/// All subagents of a change; none of a finished one, whose subagents are over.
+pub fn list(party: Party) -> std.json.Value needs { Viewing } {
+    let all = if party.change.is_finished() { [] } else { all_in(party.change.folder, false) ?? [] }
+    corvi_base.object_of([("instances", corvi_base.list_of(party.view_all(all)))])
+}
 
 pub fn show(party: Party, id: str) -> std.json.Value needs { Viewing } fails { corvi_base.Refusal } {
     let one = must_find(party.change.folder, id)?
@@ -93,6 +96,7 @@ pub fn show(party: Party, id: str) -> std.json.Value needs { Viewing } fails { c
 /// The subagents of a change by their labels, and whether each works now. What cannot be read is a refusal: "none" would
 /// say that nobody minds.
 pub fn who_works(party: Party) -> Vec<(str, bool)> needs { corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
+    if party.change.is_finished() { return [] }
     let all = all_in(party.change.folder, true)?
     if all.is_empty() { return [] }
     let sights = Sights { panes: .Some(corvi_terminals.Terminals.subagents(party.place)?) }

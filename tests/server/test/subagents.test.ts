@@ -460,8 +460,13 @@ test("a subagent that cannot be made or found is refused", async () => {
   expect((await api.get(`/api/changes/REFUSED-2/subagents/await?id=${id}&wait=0`)).body.status).toBe(
     "timeout",
   );
+  const working = async (): Promise<number> => (await api.get("/api/power")).body.agents.length;
+  const before = await working();
   expect((await api.post("/api/changes/REFUSED-2/cancel", {})).status).toBe(200);
   expect((await api.post("/api/changes/REFUSED-2/subagents", { profile: "checker" })).status).toBe(400);
+  // They are over: nothing lists them, nor waits for them before the computer is powered off.
+  expect((await api.get("/api/changes/REFUSED-2/subagents")).body).toEqual({ instances: [] });
+  expect(await working()).toBe(before - 1);
   // Its folder went to the archive with what was said.
   expect(await corvi.file("changes-archive", "REFUSED-2", "subagents", id, "002-subagent.md")).toContain(
     "Early.",

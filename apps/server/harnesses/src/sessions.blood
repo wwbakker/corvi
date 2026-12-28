@@ -236,23 +236,27 @@ fn read_copy(folder: str, id: str) -> Option<Talk> needs { std.sys.Fs } {
     read_talk(parts[0], text, id, if place == parts[0] { "" } else { place[parts[0].len() + 1..place.len()].clone() })
 }
 
-fn copies_in(folder: str, id: str, mut all: Vec<Talk>) needs { std.sys.Fs } {
+/// Every copy with when it started. Only one is in memory at a time: they can be hundreds of megabytes, which the server
+/// would keep until it stops, if it did not give it back afterwards.
+fn copies_in(folder: str, id: str, mut all: Vec<(str, std.json.Value)>) needs { std.sys.Fs } {
     for entry in std.sys.Fs.list(if id.is_empty() { "$folder/$COPIES" } else { "$folder/$COPIES/$id" }) ?? [] {
         let one = if id.is_empty() { entry.name.clone() } else { "$id/${entry.name}" }
-        if entry.kind == .Dir { copies_in(folder, one, mut all) } else if read_copy(folder, one) is .Some(talk) { all.push(talk) }
+        if entry.kind == .Dir { copies_in(folder, one, mut all) } else if read_copy(folder, one) is .Some(talk) { all.push((talk.started_at.clone(), talk.summary())) }
     }
 }
 
 /// The copies that a change has, the last one first.
 pub fn copies_of(folder: str) -> std.json.Value needs { std.sys.Fs } {
-    let all: Vec<Talk> = []
+    let all: Vec<(str, std.json.Value)> = []
     copies_in(folder, "", mut all)
-    all.sort_by_key { it => it.started_at.clone() }
+    std.mem.trim_heap()
+    all.sort_by_key { it => it.0.clone() }
     all.reverse()
-    corvi_base.list_of(all.map { it => it.summary() })
+    corvi_base.list_of(all.map { it => it.1.clone() })
 }
 
 pub fn copy_of(folder: str, id: str) -> std.json.Value needs { std.sys.Fs } fails { corvi_base.Refusal } {
     let talk = read_copy(folder, id) ?? fail corvi_base.missing("no transcript $id")
+    std.mem.trim_heap()
     corvi_base.object_of([("summary", talk.summary()), ("entries", corvi_base.list_of(talk.entries))])
 }
