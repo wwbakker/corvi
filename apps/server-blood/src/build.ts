@@ -8,8 +8,9 @@
  * `@corvi/blood` finds or downloads the compiler. Clang has to be there, and the development files of libcurl.
  */
 import { spawnSync } from "node:child_process";
-import { mkdir } from "node:fs/promises";
-import { dirname, relative, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Refusal, runBlood } from "@corvi/blood/node/blood";
@@ -20,14 +21,77 @@ const WORKSPACE = fileURLToPath(new URL("../..", import.meta.url));
 const CORE = fileURLToPath(new URL("../../desktop-blood/core", import.meta.url));
 const OWN = [
   "api",
-  ...["base", "changes", "event-log", "git", "migrations", "server", "settings", "speech", "tls", "trials", "web"].map(
-    (name) => `server-blood/${name}`,
-  ),
+  ...[
+    "base",
+    "changes",
+    "configuration",
+    "event-log",
+    "files",
+    "git",
+    "migrations",
+    "projects",
+    "server",
+    "settings",
+    "speech",
+    "tls",
+    "trials",
+    "web",
+  ].map((name) => `server-blood/${name}`),
 ];
 /** Those with tests that need nothing but Blood. */
-const TESTED = ["base", "changes", "event-log", "git", "migrations", "settings", "trials", "web"].map(
-  (name) => `server-blood/${name}`,
-);
+const TESTED = [
+  "base",
+  "changes",
+  "configuration",
+  "event-log",
+  "files",
+  "git",
+  "migrations",
+  "projects",
+  "settings",
+  "trials",
+  "web",
+].map((name) => `server-blood/${name}`);
+
+/** What Corvi ships of configuration, which its program has in it. */
+const SHIPPED = [
+  "packages/scripts-and-prompts/builtins",
+  "packages/agents/builtins",
+  "packages/change-workflow/builtins/workflow-steps",
+  "packages/change-workflow/builtins/workflow-templates",
+];
+
+/** Blood cannot take in a file by itself, so they are written as text in its code. */
+const ship = async (): Promise<void> => {
+  const root = fileURLToPath(new URL("../../..", import.meta.url));
+  // Each harness brings a profile of its own.
+  const ofHarnesses = (await readdir(join(root, "integrations")))
+    .map((name) => join("integrations", name, "harness/profiles"))
+    .filter((folder) => existsSync(join(root, folder)));
+  const files = (
+    await Promise.all(
+      [...SHIPPED, ...ofHarnesses].map(async (folder) =>
+        Promise.all(
+          (await readdir(join(root, folder))).map(async (name) => ({
+            name,
+            text: await readFile(join(root, folder, name), "utf8"),
+          })),
+        ),
+      ),
+    )
+  )
+    .flat()
+    .sort((a, b) => (a.name < b.name ? -1 : 1));
+  const rows = files.map(
+    ({ name, text }) => `    (${JSON.stringify(name)}, ${JSON.stringify(text).replaceAll("$", "$$$$")})\n`,
+  );
+  const code =
+    "/// What Corvi ships of configuration. Written by `build.ts` from the files themselves.\n" +
+    "namespace corvi_configuration\n\n" +
+    `pub const SHIPPED: [(str, str); ${files.length}] = [\n${rows.join("")}]\n`;
+  const path = join(WORKSPACE, "server-blood/configuration/src/shipped.blood");
+  if ((await readFile(path, "utf8").catch(() => "")) !== code) await writeFile(path, code);
+};
 
 /** Two that run at once in one workspace and store stop each other: the window, the checks and each program have
  * a store of their own. */
@@ -37,6 +101,7 @@ const blood = (args: readonly string[], quiet: boolean, slot = "server"): Promis
 const prepare = async (): Promise<void> => {
   if (spawnSync("clang", ["--version"], { stdio: "ignore" }).status !== 0)
     throw new Refusal("Clang 16 or newer is missing");
+  await ship();
   await runBlood(["pkg", "fetch"], { cwd: WORKSPACE, quiet: true });
 };
 

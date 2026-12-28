@@ -67,3 +67,12 @@ test "two texts beside each other" {
     assert marks == "=a -b +x =c =d +e = "
     assert compare_lines("same", "same").len() == 1 && compare_lines("", "a\nb").len() == 3
 }
+
+test "one text deep in a file is changed where it stands" {
+    let text = "# check is a word\nlabel: check\nsteps:\n  - { id: check, step: check, position: { x: 0, y: 0 } } # check\n  - { id: b, step: \"check\" }\n"
+    std.test.assert_eq("yaml_set", yaml_set(text, ["steps", "0", "step"], "qa/check") ?? "no", text.replace("step: check,", "step: qa/check,"))
+    std.test.assert_eq("yaml_set", yaml_set(text, ["steps", "1", "step"], "workspace:a") ?? "no", text.replace("step: \"check\"", "step: workspace:a"))
+    assert yaml_set(text, ["steps", "2", "step"], "x") is .None
+    let file = "---\nfrom:\n  - id: 'one' # why\n    because: one\n---\none\n"
+    std.test.assert_eq("front_set", front_set(file, ["from", "0", "id"], "two") ?? "no", file.replace("'one'", "two"))
+}

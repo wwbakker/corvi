@@ -1,0 +1,69 @@
+/// Scripts and prompts: what a user or an agent runs in, or sends to, a terminal.
+namespace corvi_configuration
+
+@derive(Eq, Show)
+pub struct Script {
+    label: str
+    /// "active" or "new".
+    target: str
+    phases: Vec<str>
+    /// "true", "false" or "on-failure".
+    notify: str
+    keeps_open: bool
+    on_create: bool
+    is_on: bool
+    body: str
+}
+
+/// A script, or why the file is none.
+pub fn read_script(text: str) -> Result<Script, Vec<str>> {
+    let reading = Reading { fields: fields_of(text) ?? return .Err([UNREADABLE]) }
+    let label = reading.label()
+    let phases = reading.phases()
+    let is_on = reading.flag("enabled", true)
+    let target = "active"
+    if corvi_base.text_field(reading.fields, "target") == .Some("agent") { reading.reasons.push("target: a script cannot target an agent window") }
+    else { target = reading.choice("target", ["active", "new"], "must be active or new") }
+    if corvi_base.flag_field(reading.fields, "submit") == .Some(true) { reading.reasons.push("submit: applies to prompts; a script always submits") }
+    let notify = match corvi_base.field(reading.fields, "notify") {
+        .None => "false"
+        .Some(.Bool { value }) => "$value"
+        .Some(.Str { value }) => value.clone()
+        .Some(_) => ""
+    }
+    if notify != "true" && notify != "false" && notify != "on-failure" { reading.reasons.push("notify: true, false or on-failure") }
+    let keeps_open = reading.flag("keepOpen", notify == "true")
+    let on_create = reading.flag("onCreate", false)
+    if reading.reasons.is_empty() && on_create && target != "new" { reading.reasons.push("onCreate: applies to a script with target: new") }
+    if !reading.reasons.is_empty() { return .Err(reading.reasons) }
+    .Ok(Script { label, target, phases, notify, keeps_open, on_create, is_on, body: body_of(text) })
+}
+
+@derive(Eq, Show)
+pub struct Prompt {
+    label: str
+    /// "active", "agent" or "new", and the command that a new window starts with.
+    target: str
+    start: str
+    is_submitted: bool
+    phases: Vec<str>
+    is_on: bool
+    body: str
+}
+
+pub fn read_prompt(text: str) -> Result<Prompt, Vec<str>> {
+    let reading = Reading { fields: fields_of(text) ?? return .Err([UNREADABLE]) }
+    let label = reading.label()
+    let phases = reading.phases()
+    let is_on = reading.flag("enabled", true)
+    let target = reading.choice("target", ["active", "agent", "new"], "must be active, agent or new")
+    let start = corvi_base.text_field(reading.fields, "start") ?? ""
+    if reading.has("start") && start.trim().is_empty() { reading.reasons.push("start: a string") }
+    let is_submitted = reading.flag("submit", false)
+    if !((corvi_base.field(reading.fields, "notify") ?? .Bool { value: false }) is .Bool { value: false }) { reading.reasons.push("notify: applies to scripts") }
+    if corvi_base.flag_field(reading.fields, "keepOpen") == .Some(true) { reading.reasons.push("keepOpen: applies to scripts") }
+    if corvi_base.flag_field(reading.fields, "onCreate") == .Some(true) { reading.reasons.push("onCreate: applies to a script with target: new") }
+    if reading.reasons.is_empty() && target == "new" && start.is_empty() { reading.reasons.push("start: required, or the prompt would land in a shell") }
+    if !reading.reasons.is_empty() { return .Err(reading.reasons) }
+    .Ok(Prompt { label, target, start, is_submitted, phases, is_on, body: body_of(text) })
+}

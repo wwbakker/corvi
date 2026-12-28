@@ -3,6 +3,8 @@ namespace corvi_server
 
 /// How often the config file and the changes are looked at, for when somebody else edits them.
 const LOOK_NS: u64 = 1_500_000_000
+/// How often the files of projects are looked at, for their history.
+const PROJECTS_MS: u64 = 60_000
 const HOUR_MS: u64 = 3_600_000
 /// How long the requests that are answered may take when the server stops.
 const GRACE_MS: u64 = 5_000
@@ -14,6 +16,7 @@ struct Shop {
     writing: std.sync.Shared<std.sync.Mutex<u64>>
     runner: corvi_base.Runner
     books: corvi_changes.Books
+    drawer: corvi_projects.Drawer
     basket: Basket
     table: std.sync.Shared<std.sync.Mutex<Vec<corvi_web.Path>>>
 }
@@ -21,7 +24,7 @@ struct Shop {
 fn Shop.open(places: corvi_base.Places) -> Shop needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     Shop {
         keeper: corvi_settings.Keeper.open(places), room: corvi_base.Newsroom.new(), writing: std.sync.Shared.new_mutex(0)
-        runner: corvi_base.Runner.new(places), books: corvi_changes.Books.new(), basket: Basket.new()
+        runner: corvi_base.Runner.new(places), books: corvi_changes.Books.new(), drawer: corvi_projects.Drawer.new(), basket: Basket.new()
         table: std.sync.Shared.new_mutex(paths())
     }
 }
@@ -29,17 +32,18 @@ fn Shop.open(places: corvi_base.Places) -> Shop needs { std.sys.Clock, std.sys.F
 fn Shop.share(shop: Shop) -> Shop {
     Shop {
         keeper: shop.keeper.share(), room: shop.room.share(), writing: shop.writing.share(), runner: shop.runner.share(), books: shop.books.share()
-        basket: shop.basket.share(), table: shop.table.share()
+        drawer: shop.drawer.share(), basket: shop.basket.share(), table: shop.table.share()
     }
 }
 
 fn Shop.release(move shop: Shop) {
-    let Shop { keeper, room, writing, runner, books, basket, table } = move shop
+    let Shop { keeper, room, writing, runner, books, drawer, basket, table } = move shop
     corvi_settings.Keeper.release(move keeper)
     corvi_base.Newsroom.release(move room)
     std.sync.Shared.release_mutex(move writing)
     corvi_base.Runner.release(move runner)
     corvi_changes.Books.release(move books)
+    corvi_projects.Drawer.release(move drawer)
     Basket.release(move basket)
     std.sync.Shared.release_mutex(move table)
 }
@@ -51,7 +55,7 @@ fn attend(move guest: Guest) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std
     let Guest { arrival, shop } = move guest
     provide {
         corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner)
-        corvi_changes.OnDisk(shop.books), Sent(shop.basket), NoTrackers, NoSessions, NoProjects, Front(shop.table)
+        corvi_changes.OnDisk(shop.books), Sent(shop.basket), NoTrackers, NoSessions, corvi_projects.Known, corvi_projects.Watching(shop.drawer), Front(shop.table)
     } {
         corvi_web.receive(move arrival)
     }
@@ -142,7 +146,7 @@ fn run() -> u8
         sweep_records(places)
         write_record(places, port)
         corvi_base.say("corvi on http://127.0.0.1:$port/")
-        tend(places, signals)
+        tend(places, signals, shop.basket)
         let _ = try std.sys.Fs.remove(record_path(places, port))
         bell.close()
         shop.basket.close()
@@ -164,8 +168,9 @@ fn are_finished(threads: [std.sys.Thread<()>]) -> bool {
 }
 
 /// What is done now and then, until a signal ends the server.
-fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher) needs { corvi_base.News, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Signals, std.sys.Stdio } {
+fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher, basket: Basket) needs { corvi_base.News, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Signals, std.sys.Stdio } {
     let forget_at: u64 = 0
+    let projects_at: u64 = 0
     let seen = ""
     loop {
         if corvi_web.now_ms() >= forget_at {
@@ -173,6 +178,10 @@ fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher) needs { corvi
             if (try corvi_event_log.forget_old(corvi_event_log.folder_of(places), std.time.Timestamp { ns: std.time.wall_ns() })) is .Err(error) {
                 corvi_base.complain("could not remove old events: ${corvi_base.io_failure(error)}")
             }
+        }
+        if corvi_web.now_ms() >= projects_at {
+            projects_at = corvi_web.now_ms() + PROJECTS_MS
+            basket.add(.LookAtProjects)
         }
         match (try std.sys.Signals.wait(signals, .Some(LOOK_NS))) {
             .Ok(.None) => corvi_settings.Settings.look()

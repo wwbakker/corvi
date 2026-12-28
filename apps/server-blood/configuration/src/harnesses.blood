@@ -1,0 +1,57 @@
+/// The harnesses that Corvi knows: the programs that agents run in.
+namespace corvi_configuration
+
+@derive(Copy, Eq, Show)
+pub enum Efforts { None, Any, These }
+
+@derive(Eq, Show)
+pub struct Harness {
+    id: str
+    label: str
+    program: str
+    efforts: Efforts
+    /// Whether a profile can choose extensions, packages and MCP servers, and add instructions.
+    has_sections: bool = false
+    /// Whether it gets Corvi's skills, and whether its own can be kept from it.
+    has_skills: bool = false
+    can_hide_skills: bool = false
+}
+
+/// The words that `.These` stands for.
+pub const EFFORTS: [str; 5] = ["low", "medium", "high", "xhigh", "max"]
+
+/// What a profile is based on that does not say so.
+pub const DEFAULT_HARNESS: str = "pi"
+
+/// In the order in which they are offered.
+pub fn harnesses() -> Vec<Harness> {
+    [
+        Harness { id: "pi", label: "pi", program: "pi", efforts: .Any, has_sections: true, has_skills: true, can_hide_skills: true }
+        Harness { id: "claude", label: "Claude Code", program: "claude", efforts: .These, has_skills: true }
+        Harness { id: "opencode", label: "opencode", program: "opencode", efforts: .None, has_skills: true, can_hide_skills: true }
+        Harness { id: "antigravity", label: "Antigravity", program: "agy", efforts: .These }
+    ]
+}
+
+pub fn harness_named(id: str) -> Option<Harness> {
+    for one in harnesses() { if one.id == id { return .Some(one.clone()) } }
+    .None
+}
+
+/// Why a harness cannot be used in a workspace; empty when it can.
+pub fn harness_problem(harness: Harness, workspace: str) -> str needs { corvi_settings.Settings, std.sys.Fs } {
+    if corvi_settings.Settings.now().workspace(workspace).scope.disabled_harnesses.contains(harness.id) { return "${harness.label} is turned off in Settings › Harnesses" }
+    if corvi_base.program_path(corvi_settings.Settings.places(), harness.program).is_some() { return "" }
+    "${harness.label} is not installed here: `${harness.program}` is not on the PATH Corvi's panes get"
+}
+
+/// Where programs keep skills of their own on this computer.
+pub fn own_skill_folders(places: corvi_base.Places) -> Vec<str> {
+    [
+        "${places.set_variable("PI_CODING_AGENT_DIR") ?? "${places.home}/.pi/agent"}/skills", "${places.home}/.agents/skills"
+        "${places.set_variable("CLAUDE_CONFIG_DIR") ?? "${places.home}/.claude"}/skills"
+    ]
+}
+
+/// The same in a checkout.
+pub const CHECKOUT_SKILLS: str = ".claude/skills"

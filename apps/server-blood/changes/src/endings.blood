@@ -161,7 +161,7 @@ pub fn complete(seen: Change, can_force: bool) -> Ended
 }
 
 fn finish_work(change: Change, found: Assessment, mut notes: Vec<str>) -> Change
-    needs { Changes, Journal, Sessions, Trackers, corvi_base.Commands, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { Changes, Journal, Sessions, Trackers, corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     for one in Sessions.let_go(change.folder)? { notes.push(one.clone()) }
     let steps = Trackers.steps(change)
     note("check", "check every repository is ready", .Done, "")?

@@ -1,0 +1,118 @@
+/// Principles, and the decisions that follow from them: what a repository or workspace holds itself to.
+namespace corvi_configuration
+
+@derive(Eq, Show)
+pub struct Principle {
+    summary: str
+    /// What is true now that leads here, and when that was last looked at.
+    context: str
+    reviewed: str
+    /// What it follows from, and why.
+    from: Vec<(str, str)>
+    body: str
+}
+
+/// A text, or a number as text; none for something else.
+fn word_of(value: std.json.Value) -> Option<str> {
+    match value { .Str { value } => .Some(value.trim().clone()), .Number { value } => .Some(value.text.clone()), _ => .None }
+}
+
+/// Whether a text is a day that exists, such as `2026-02-28`.
+fn is_date(text: str) -> bool { text.len() == 10 && (try std.time.parse_date(text)) is .Ok(_) }
+
+pub fn read_principle(text: str) -> Result<Principle, Vec<str>> {
+    if !text.starts_with("---") { return .Err(["no frontmatter: summary goes between --- lines"]) }
+    let fields = fields_of(text) ?? return .Err(["the frontmatter is not a set of fields"])
+    let reasons: Vec<str> = []
+    let summary = word_of(corvi_base.field(fields, "summary") ?? .Null) ?? ""
+    if summary.is_empty() { reasons.push("summary: one sentence is required") }
+    let sent = corvi_base.field(fields, "context")
+    let context = word_of(sent ?? .Null) ?? ""
+    if sent.is_some() && word_of(sent ?? .Null).is_none() { reasons.push("context: text, or left out") }
+    if corvi_base.field(fields, "priority") is .Some(it) { if !(it is .Number { .. }) { reasons.push("priority: a number") } }
+    let reviewed = word_of(corvi_base.field(fields, "reviewed") ?? .Null) ?? ""
+    if corvi_base.field(fields, "reviewed").is_some() && !is_date(reviewed) { reasons.push("reviewed: a date, YYYY-MM-DD") }
+    let from: Vec<(str, str)> = []
+    let written = corvi_base.field(fields, "from") ?? .Null
+    if !(written is .List { .. }) && !(written is .Null) { reasons.push("from: a list of { id, because }") }
+    let links = corvi_base.items_in(written)
+    for i in 0..links.len() {
+        let id = word_of(corvi_base.field(links[i], "id") ?? .Null) ?? ""
+        if id.is_empty() { reasons.push("from ${i + 1}: an id is required") } else { from.push((id, word_of(corvi_base.field(links[i], "because") ?? .Null) ?? "")) }
+    }
+    if !reasons.is_empty() { return .Err(reasons) }
+    .Ok(Principle { summary, context, reviewed, from, body: body_of(text) })
+}
+
+/// Which principles and decisions are in a circle: each group with the path around.
+fn circles(parents: [Vec<u64>]) -> Vec<Vec<u64>> {
+    let all: Vec<Vec<u64>> = []
+    let done: std.Set<u64> = std.Set.new()
+    for start in 0..parents.len() {
+        if done.contains(start) { continue }
+        // The shortest way back to where it started, going up one step at a time.
+        let came: std.Map<u64, u64> = std.Map.new()
+        let queue: Vec<u64> = [start]
+        let at: u64 = 0
+        let is_round = false
+        while at < queue.len() && !is_round {
+            let here = queue[at]
+            at += 1
+            for parent in parents[here] {
+                if parent == start {
+                    let path: Vec<u64> = [here]
+                    while path[path.len() - 1] != start { path.push(came.get(path[path.len() - 1]) ?? start) }
+                    path.reverse()
+                    for one in path { done.insert(one) }
+                    all.push(path)
+                    is_round = true
+                    break
+                }
+                if !came.contains(parent) {
+                    came.insert(parent, here)
+                    queue.push(parent)
+                }
+            }
+        }
+    }
+    all
+}
+
+/// What is wrong in how the principles and decisions hang together, for the files that are read.
+fn Known.weigh_principles(mut known: Known, today: str) {
+    let of: Vec<u64> = []
+    for i in 0..known.files.len() { if is_of_docs(known.files[i].kind) && known.principle(i).is_some() { of.push(i) } }
+    let parents: Vec<Vec<u64>> = known.files.map { _ => [] }
+    for at in of {
+        let node = known.principle(at) ?? continue
+        let file = known.files[at].clone()
+        for other in of {
+            if other != at && known.files[other].key() == file.key() { known.said[at].add_problem("a principle and a decision share the name ${corvi_changes.last_part(file.id)}: rename one") }
+        }
+        if file.kind == .Principle && !node.from.is_empty() { known.said[at].add_problem("a principle is a root and follows from nothing: make it a decision") }
+        if file.kind == .Decision && node.from.is_empty() { known.said[at].add_problem("from: a decision follows from at least one principle or decision") }
+        for (id, because) in node.from {
+            if because.is_empty() { known.said[at].add_problem("from \"$id\": because is required — why does this follow from it?") }
+            let found = match_in(known.files, id, .Some(file.viewer()), { i => of.contains(i) })
+            let problem = match_problem(known.files, "principle or decision", id, found)
+            if !problem.is_empty() { known.said[at].add_problem(problem) }
+            match found {
+                .Several { all } => for one in all { known.said[one].add_warning("\"$id\" in ${file.key()} names this and ${all.len() - 1} other: name one by its path") }
+                .One { at: parent } => {
+                    parents[at].push(parent)
+                    if file.source == .Repository && known.files[parent].source == .Workspace { known.said[at].add_warning("from \"$id\" names a workspace file: others working on the repository do not have it") }
+                }
+                .None => {}
+            }
+        }
+        // A year is long enough for how things are to have changed.
+        let limit = "${(std.num.parse_u64(today[0..4]) ?? 1) - 1}${today[4..10]}"
+        if !node.context.is_empty() && node.reviewed < limit { known.said[at].add_warning("context last reviewed ${if node.reviewed.is_empty() { "never" } else { node.reviewed.clone() }}: does it still hold?") }
+    }
+    for circle in circles(parents) {
+        let names: Vec<str> = []
+        for at in circle { names.push(known.files[at].key()) }
+        names.push(names[0].clone())
+        for at in circle { known.said[at].add_problem("in a cycle: ${std.text.join(names, " → ")}") }
+    }
+}

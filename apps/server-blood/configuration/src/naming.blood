@@ -1,0 +1,257 @@
+/// What names configuration files: other files, settings and changes. A move takes them along.
+namespace corvi_configuration
+
+/// A reference that is written in a file, and where: the way to it in its fields.
+@derive(Eq, Show)
+struct Written { kinds: Vec<Kind>, value: str, way: Vec<str> }
+
+fn references_in(file: ConfigFile) -> Vec<Written> {
+    let all: Vec<Written> = []
+    match file.kind {
+        .Workflow => {
+            let read = corvi_core.flow_in(file.text, file.id)
+            if !read.reasons.is_empty() { return all }
+            for i in 0..read.flow.steps.len() {
+                let step = read.flow.steps[i]
+                if !step.step.is_empty() { all.push(Written { kinds: [.Step], value: step.step.clone(), way: ["steps", "$i", "step"] }) }
+                if !step.workflow.is_empty() { all.push(Written { kinds: [.Workflow], value: step.workflow.clone(), way: ["steps", "$i", "workflow"] }) }
+            }
+        }
+        .Harness | .Subagent => {
+            let based_on = (corvi_base.text_field(fields_of(file.text) ?? .Null, "basedOnHarnessProfile") ?? "").trim()
+            if !based_on.is_empty() { all.push(Written { kinds: [.Harness], value: based_on, way: ["basedOnHarnessProfile"] }) }
+        }
+        .Principle | .Decision => {
+            let links = corvi_base.items_field(fields_of(file.text) ?? .Null, "from")
+            for i in 0..links.len() {
+                let id = (corvi_base.text_field(links[i], "id") ?? "").trim()
+                if !id.is_empty() { all.push(Written { kinds: [.Principle, .Decision], value: id, way: ["from", "$i", "id"] }) }
+            }
+        }
+        .Script | .Prompt | .Step => {}
+    }
+    all
+}
+
+fn Known.named(known: Known, kinds: [Kind], reference: str, viewer: Option<Viewer>) -> Match {
+    match_in(known.files, reference, viewer, { at => known.counts(at) && kinds.any({ it => it == known.files[at].kind }) })
+}
+
+fn is_same_place(one: ConfigFile, other: ConfigFile) -> bool {
+    one.source == other.source && one.origin == other.origin && (one.source != .Repository || is_of_docs(one.kind) == is_of_docs(other.kind))
+}
+
+/// Says of each file what its references do not name. Those of principles are looked at with their graph.
+fn Known.weigh_references(mut known: Known) {
+    for at in 0..known.files.len() {
+        let file = known.files[at].clone()
+        if is_of_docs(file.kind) { continue }
+        for one in references_in(file) {
+            let found = known.named(one.kinds, one.value, .Some(file.viewer()))
+            let problem = match_problem(known.files, one.kinds[0].label(), one.value, found)
+            if !problem.is_empty() {
+                // This says it better than what was found on the way.
+                let repeated = known.said[at].unresolved.clone()
+                known.said[at].problems.retain({ it => !repeated.contains(it) })
+                known.said[at].add_problem(problem)
+            }
+            if found is .Several { all } {
+                for other in all {
+                    if is_same_place(known.files[other], file) {
+                        known.said[other].add_warning("\"${one.value}\" in ${file.relative} names this file and ${all.len() - 1} other: name one by its path")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Who holds a reference.
+@derive(Eq, Show)
+enum Holder {
+    AFile { file: ConfigFile, way: Vec<str> }
+    /// A setting of a workspace, by its keys.
+    ASetting { workspace: str, way: Vec<str> }
+    /// The choice of a change, by its field.
+    AChange { change: str, field: str }
+}
+
+fn Holder.word(holder: Holder) -> str { match holder { .AFile { .. } => "file", .ASetting { .. } => "setting", .AChange { .. } => "change" } }
+
+/// A reference that was found, and what can be named from where it is: a place in the list of the search.
+@derive(Eq, Show)
+struct Found { holder: Holder, kinds: Vec<Kind>, value: str, place: str, viewer: Option<Viewer>, seen: u64 }
+
+struct Search { seen: Vec<Known> = [], all: Vec<Found> = [] }
+
+/// Keeps what can be named from somewhere, and answers its place.
+fn Search.see(mut search: Search, folders: [Folder]) -> u64 needs { std.sys.Fs } {
+    search.seen.push(read_all(folders))
+    search.seen.len() - 1
+}
+
+fn Search.in_files(mut search: Search, seen: u64, folder: Folder) {
+    let files = search.seen[seen].files.filter { it => folder.has(it) }
+    for file in files {
+        for one in references_in(file) {
+            search.all.push(Found { holder: .AFile { file: file.clone(), way: one.way.clone() }, kinds: one.kinds.clone(), value: one.value.clone(), place: file.relative.clone(), viewer: .Some(file.viewer()), seen })
+        }
+    }
+}
+
+/// The settings that name a file, with what they are called.
+const NAMING: [(str, str, Kind, str); 4] = [
+    ("harnessProfileDefaults", "user", .Harness, "the harness profile default for your panes")
+    ("harnessProfileDefaults", "subagents", .Harness, "the harness profile default for subagents")
+    ("orchestratorHarnessProfile", "", .Harness, "the orchestrator's harness profile")
+    ("defaultWorkflow", "", .Workflow, "the default workflow")
+]
+
+fn Search.in_settings(mut search: Search, seen: u64, workspace: str) needs { corvi_settings.Settings, std.sys.Fs } {
+    let file = corvi_settings.read_file(corvi_settings.Settings.places().config) ?? return
+    for one in corvi_base.items_field(file, "workspaces") {
+        if (corvi_base.text_field(one, "id") ?? "") != workspace { continue }
+        let settings = corvi_base.field(one, "settings") ?? continue
+        for (key, inner, kind, label) in NAMING {
+            let value = if inner.is_empty() { corvi_base.text_field(settings, key) } else { corvi_base.text_field(corvi_base.field(settings, key) ?? .Null, inner) }
+            let value = (value ?? "").trim()
+            if value.is_empty() { continue }
+            let way: Vec<str> = if inner.is_empty() { [key.clone()] } else { [key.clone(), inner.clone()] }
+            search.all.push(Found { holder: .ASetting { workspace: workspace.clone(), way }, kinds: [kind], value, place: "$label ($workspace)", viewer: .None, seen })
+        }
+    }
+}
+
+fn Search.in_change(mut search: Search, seen: u64, change: corvi_changes.Change) {
+    for (field, whose) in [("userHarnessProfile", "your panes"), ("subagentHarnessProfile", "subagents")] {
+        let value = (corvi_base.text_field(change.record, field) ?? "").trim()
+        if value.is_empty() { continue }
+        search.all.push(Found { holder: .AChange { change: change.id.clone(), field: field.clone() }, kinds: [.Harness], value, place: "change ${change.id}: $whose", viewer: .None, seen })
+    }
+}
+
+/// Everything that could name a file of this place.
+fn search_from(realm: Realm) -> Search needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
+    let search = Search {}
+    if realm.of == .Shipped { return search }
+    let seen = search.see(realm.all)
+    for folder in realm.parts { search.in_files(seen, folder) }
+    if realm.change is .Some(change) {
+        search.in_change(seen, change)
+        return search
+    }
+    search.in_settings(seen, realm.workspace)
+    for change in corvi_changes.Changes.all() {
+        if change.is_finished() || corvi_settings.Settings.now().workspace(change.workspace).id != realm.workspace { continue }
+        let folders = change_folders(change)
+        let seen = search.see(folders)
+        for folder in folders { if folder.source == .Repository { search.in_files(seen, folder) } }
+        search.in_change(seen, change)
+    }
+    search
+}
+
+/// What a file is once it is moved.
+@derive(Eq, Show)
+pub struct Moved { from: str, relative: str, id: str, kind: Kind }
+
+/// A move of a file or a folder within one folder of configuration.
+@derive(Eq, Show)
+pub struct Plan { folder: Folder, moves: Vec<Moved> }
+
+pub fn plan_move(folder: Folder, from: str, to: str) -> Plan needs { std.sys.Fs } {
+    let moves: Vec<Moved> = []
+    let (files, _) = read_folder(folder)
+    for file in files {
+        if !from.is_empty() && file.relative != from && !file.relative.starts_with("$from/") { continue }
+        let relative = "$to${file.relative[from.len()..file.relative.len()]}"
+        let kind = kind_of(relative) ?? continue
+        moves.push(Moved { from: file.relative.clone(), id: identity_of(relative) ?? "", relative, kind })
+    }
+    Plan { folder: folder.clone(), moves }
+}
+
+fn Plan.of(plan: Plan, file: ConfigFile) -> Option<Moved> {
+    if !plan.folder.has(file) { return .None }
+    for one in plan.moves { if one.from == file.relative { return .Some(one.clone()) } }
+    .None
+}
+
+/// A reference to a moved file, and how it is written after the move.
+@derive(Eq, Show)
+pub struct Rewrite { found: Found, value: str }
+
+pub fn Rewrite.view(rewrite: Rewrite) -> std.json.Value {
+    corvi_base.object_of([
+        ("holder", corvi_base.text_value(rewrite.found.holder.word())), ("where", corvi_base.text_value(rewrite.found.place))
+        ("value", corvi_base.text_value(rewrite.found.value)), ("rewritten", corvi_base.text_value(rewrite.value))
+    ])
+}
+
+/// The references that a move changes; or with `is_leaving` all that name what goes, as they are.
+pub fn rewrites_for(realm: Realm, plan: Plan, is_leaving: bool) -> Vec<Rewrite> needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
+    let all: Vec<Rewrite> = []
+    if plan.moves.is_empty() { return all }
+    let search = search_from(realm)
+    for found in search.all {
+        let known = search.seen[found.seen]
+        let .One { at } = known.named(found.kinds, found.value, found.viewer) else { continue }
+        let target = known.files[at]
+        let moved = plan.of(target) ?? continue
+        if !found.kinds.any({ it => it == moved.kind }) { continue }
+        if is_leaving {
+            all.push(Rewrite { found: found.clone(), value: found.value.clone() })
+            continue
+        }
+        // The same files, under the names they will have.
+        let after = known.files.map { it => if plan.of(it) is .Some(next) { ConfigFile { id: next.id.clone(), relative: next.relative.clone(), ..it.clone() } } else { it.clone() } }
+        let value = rewritten(found.value, moved.id, target, { reference =>
+            match_in(after, reference, found.viewer, { i => known.counts(i) && found.kinds.any({ it => it == known.files[i].kind }) }) == .One { at }
+        })
+        if value != found.value { all.push(Rewrite { found: found.clone(), value }) }
+    }
+    all
+}
+
+/// Writes the references after the files have moved, and answers how many. What cannot be written is said in the log.
+pub fn apply(rewrites: [Rewrite], plan: Plan) -> u64
+    needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let count: u64 = 0
+    for one in rewrites {
+        let done: Result<(), corvi_base.Refusal> = match one.found.holder {
+            .AFile { file, way } => try write_in_file(if plan.of(file) is .Some(moved) { "${plan.folder.path}/${moved.relative}" } else { file.path.clone() }, file.kind, way, one.value)
+            .ASetting { workspace, way } => try corvi_settings.Settings.edit({ file => .Ok(with_setting(file, workspace, way, one.value)) })
+            .AChange { change, field } => {
+                let edited = try corvi_changes.Changes.edit(change, .None, { it => .Ok(corvi_base.with_field(it.record, field, corvi_base.text_value(one.value))) })
+                match edited { .Ok(_) => .Ok(()), .Err(refusal) => .Err(refusal.clone()) }
+            }
+        }
+        match done {
+            .Ok(_) => count += 1
+            .Err(refusal) => corvi_base.complain("${one.found.place}: its reference to ${one.found.value} could not be rewritten: ${refusal.message()}")
+        }
+    }
+    count
+}
+
+fn write_in_file(path: str, kind: Kind, way: [str], value: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    // A link to a file stays a link.
+    let read: Result<(str, str, u32), std.sys.IoError> = try {
+        let real = std.sys.Fs.resolve(path)?
+        (real, std.text.from_utf8_lossy(std.sys.Fs.read(real)?), std.sys.Fs.lstat(real)?.mode.to_u32() & 0o777)
+    }
+    let (real, text, mode) = match read { .Ok(it) => it, .Err(error) => fail corvi_base.broken(corvi_base.io_failure(error)) }
+    let next = (if kind == .Workflow { corvi_core.yaml_set(text, way, value) } else { corvi_core.front_set(text, way, value) }) ?? fail corvi_base.wrong("it no longer reads as it did")
+    if (try corvi_base.write_with(real, next, mode)) is .Err(error) { fail corvi_base.broken(corvi_base.io_failure(error)) }
+}
+
+fn with_setting(file: std.json.Value, workspace: str, way: [str], value: str) -> std.json.Value {
+    let all = corvi_base.items_field(file, "workspaces").map { one =>
+        if (corvi_base.text_field(one, "id") ?? "") != workspace { one.clone() } else {
+            let settings = corvi_base.field(one, "settings") ?? corvi_base.object_of([])
+            let changed = if way.len() == 1 { corvi_base.text_value(value) } else { corvi_base.with_field(corvi_base.field(settings, way[0]) ?? corvi_base.object_of([]), way[1], corvi_base.text_value(value)) }
+            corvi_base.with_field(one, "settings", corvi_base.with_field(settings, way[0], changed))
+        }
+    }
+    corvi_base.with_field(file, "workspaces", corvi_base.list_of(all))
+}

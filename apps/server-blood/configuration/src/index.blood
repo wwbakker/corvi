@@ -1,0 +1,112 @@
+/// The list of configuration files that a client shows.
+namespace corvi_configuration
+
+@derive(Copy, Eq, Show)
+pub enum Reach { Shipped, Workspace, Checkout }
+
+/// The configuration of a place, with everything that it can name.
+@derive(Eq, Show)
+pub struct Realm {
+    of: Reach
+    /// Its own folders.
+    parts: Vec<Folder>
+    /// All that it sees.
+    all: Vec<Folder>
+    workspace: str = ""
+    /// The change that a checkout is of.
+    change: Option<corvi_changes.Change> = .None
+}
+
+pub fn shipped_realm() -> Realm { Realm { of: .Shipped, parts: [shipped_folder()], all: [shipped_folder()] } }
+
+pub fn workspace_realm(workspace: corvi_settings.Workspace) -> Realm needs { corvi_settings.Settings } {
+    Realm { of: .Workspace, parts: [folder_of(workspace)], all: workspace_folders(workspace), workspace: workspace.id.clone() }
+}
+
+/// None when the checkout is not there.
+pub fn checkout_realm(change: corvi_changes.Change, repository: str) -> Option<Realm> needs { corvi_settings.Settings, std.sys.Fs } {
+    let name = corvi_changes.last_part(repository)
+    let all = change_folders(change)
+    let parts = all.filter { it => it.source == .Repository && it.origin == name }
+    if parts.is_empty() { return .None }
+    .Some(Realm { of: .Checkout, parts, all, workspace: corvi_settings.Settings.now().workspace(change.workspace).id, change: .Some(change.clone()) })
+}
+
+/// The part of a realm that a path is in, and the path in that part, `""` for the part itself.
+pub fn Realm.part_of(realm: Realm, path: str) -> Option<(Folder, str)> {
+    let steps = path.split("/").filter { it => !it.is_empty() }
+    if steps.any({ it => it == "." || it == ".." }) { return .None }
+    let clean = std.text.join(steps, "/")
+    for part in realm.parts {
+        if part.prefix.is_empty() { return .Some((part.clone(), clean)) }
+        if "$clean/" == part.prefix { return .Some((part.clone(), "")) }
+        if clean.starts_with(part.prefix) { return .Some((part.clone(), clean[part.prefix.len()..clean.len()].clone())) }
+    }
+    .None
+}
+
+fn put_texts(mut all: Vec<(str, std.json.Value)>, key: str, texts: [str]) { if texts.len() > 0 { all.push((key.clone(), corvi_base.texts_value(texts))) } }
+
+/// The shipped file that a workspace's file is used instead of.
+fn Known.shipped_twin(known: Known, at: u64) -> Option<ConfigFile> {
+    let file = known.files[at]
+    if file.source != .Workspace || !known.counts(at) { return .None }
+    for one in known.files { if one.source == .Shipped && one.kind == file.kind && one.id == file.id { return .Some(one.clone()) } }
+    .None
+}
+
+fn Known.entry(known: Known, at: u64, prefix: str, texts: [Kind]) -> std.json.Value {
+    let file = known.files[at]
+    let said = known.said[at]
+    let all: Vec<(str, std.json.Value)> = [
+        ("path", corvi_base.text_value("$prefix${file.relative}")), ("type", corvi_base.text_value(file.kind.word()))
+        ("id", corvi_base.text_value(file.id)), ("key", corvi_base.text_value(file.key()))
+    ]
+    if !said.label.is_empty() { all.push(("label", corvi_base.text_value(said.label))) }
+    if said.is_off { all.push(("enabled", corvi_base.flag_value(false))) }
+    put_texts(mut all, "problems", said.problems)
+    put_texts(mut all, "warnings", said.warnings)
+    if known.shipped_twin(at) is .Some(twin) {
+        all.push(("shadows", corvi_base.object_of([("key", corvi_base.text_value(twin.key())), ("same", corvi_base.flag_value(twin.text == file.text))])))
+    }
+    if file.is_readable && texts.any({ it => it == file.kind }) { all.push(("text", corvi_base.text_value(file.text))) }
+    corvi_base.object_of(all)
+}
+
+fn Skill.entry(skill: Skill, prefix: str) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [
+        ("path", corvi_base.text_value("$prefix${skill.folder.id}")), ("id", corvi_base.text_value(skill.folder.id))
+        ("name", corvi_base.text_value(skill.name)), ("key", corvi_base.text_value(skill.key()))
+    ]
+    if !skill.description.is_empty() { all.push(("description", corvi_base.text_value(skill.description))) }
+    put_texts(mut all, "problems", skill.problems)
+    if !skill.hidden_by.is_empty() { put_texts(mut all, "warnings", ["${skill.hidden_by} has the same name and is given instead"]) }
+    corvi_base.object_of(all)
+}
+
+/// What there is in some folders, with the texts of the kinds that are asked for.
+fn Known.index(known: Known, parts: [Folder], texts: [Kind]) -> std.json.Value {
+    let files: Vec<std.json.Value> = []
+    let skills: Vec<std.json.Value> = []
+    for part in parts {
+        for at in 0..known.files.len() { if part.has(known.files[at]) { files.push(known.entry(at, part.prefix, texts)) } }
+        if !part.has_skills() { continue }
+        for skill in known.skills { if skill.folder.source == part.source && skill.folder.origin == part.origin { skills.push(skill.entry(part.prefix)) } }
+    }
+    let all: Vec<(str, std.json.Value)> = [("files", corvi_base.list_of(files))]
+    if !skills.is_empty() { all.push(("skills", corvi_base.list_of(skills))) }
+    corvi_base.object_of(all)
+}
+
+pub fn index_of(realm: Realm, texts: [Kind]) -> std.json.Value needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    know(realm.all, realm.workspace).index(realm.parts, texts)
+}
+
+/// Everything that a change sees, each path in the folder it comes from.
+pub fn index_for_change(change: corvi_changes.Change) -> std.json.Value needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    let all = change_folders(change)
+    let known = know(all, corvi_settings.Settings.now().workspace(change.workspace).id)
+    known.index(all.map { it => Folder { prefix: "", ..it.clone() } }, [])
+}
+
+pub fn no_index() -> std.json.Value { corvi_base.object_of([("files", corvi_base.list_of([]))]) }

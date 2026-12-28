@@ -1,0 +1,112 @@
+/// Moving files and folders, on disk or by git.
+namespace corvi_files
+
+/// Moves something. `by_git` stages it as a rename.
+pub fn move_to(root: Root, from: str, to: str, to_root: Option<Root>, by_git: bool) -> Placed
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let trip = trip_of(root, from, to, to_root, "moved")?
+    if by_git && !trip.place.is_git { fail corvi_base.wrong("git mv is for a checkout's files") }
+    if by_git && trip.is_across() { fail corvi_base.wrong("git mv stays within one checkout") }
+    if !trip.is_across() && trip.from == trip.to { return trip.place.placed(trip.to, trip.source.inside) }
+    let target = trip.target()?
+    let links = trip.links_that_fit()?
+    let there = make_way(trip.to, target.path)?
+    let done: Result<(), corvi_base.Refusal> = if by_git { try trip.by_git(target, links) } else { try trip.on_disk(target.path, links) }
+    if done is .Err(refusal) {
+        unmake_way(there, target.path)
+        fail refusal
+    }
+    trip.goal.placed(trip.to, target.inside)
+}
+
+fn Trip.by_git(trip: Trip, target: Spot, links: [str]) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let folder = trip.place.folder
+    let _ = corvi_git.must(folder, ["mv", "--", trip.source.inside.clone(), target.inside.clone()])?
+    if (try trip.links_must_fit(links, target.path)) is .Err(refusal) {
+        let _ = corvi_git.run(folder, ["mv", "--", target.inside.clone(), trip.source.inside.clone()])
+        fail refusal
+    }
+}
+
+fn Trip.on_disk(trip: Trip, target: str, links: [str]) needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let source = trip.source.path
+    if !(trip.relink(target)?) {
+        // Only the same thing under a name in other letters can be here still.
+        if source.lower() != target.lower() && (std.sys.Fs.exists(target) ?? true) { fail corvi_base.conflict("${trip.to} is there already") }
+        if (try std.sys.Fs.rename(source, target)) is .Err(error) {
+            // Another place can be on another disk.
+            if trip.is_across() && error.kind == (.Other { code: std.os.EXDEV }) { return trip.by_copy(target, links)? }
+            fail disk(trip.from, error)
+        }
+    }
+    if (try trip.links_must_fit(links, target)) is .Err(refusal) {
+        let _ = try std.sys.Fs.rename(target, source)
+        fail refusal
+    }
+}
+
+/// Moves a file by a second name for it, which unlike a rename never writes over another one that came just now.
+/// False when that is not possible.
+fn Trip.relink(trip: Trip, target: str) -> bool needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let source = trip.source.path
+    if trip.source.stat.kind != .File || source.lower() == target.lower() { return false }
+    if (try std.sys.Fs.link_os(std.path.OsPath.from_str(source), std.path.OsPath.from_str(target))) is .Err(error) {
+        if error.kind == .Exists { fail disk(trip.to, error) }
+        return false
+    }
+    trip.drop_source(target)?
+    true
+}
+
+/// Removes the old name of a file that has its new one, or else the new one.
+fn Trip.drop_source(trip: Trip, target: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    if (try std.sys.Fs.remove(trip.source.path)) is .Err(error) {
+        if error.kind == .NotFound { return }
+        let _ = try std.sys.Fs.remove(target)
+        fail disk(trip.from, error)
+    }
+}
+
+/// Copies all of it, and removes the old one when nothing changed there in the meantime.
+fn Trip.by_copy(trip: Trip, target: str, links: [str]) needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let load = trip.load()?
+    let before = trip.looks_of(load)
+    let done: Result<(), corvi_base.Refusal> = try {
+        trip.unload(load, target)?
+        trip.links_must_fit(links, target)?
+        if trip.load()? != load || trip.looks_of(load) != before { fail corvi_base.conflict("${trip.from} changed while it was moved: it is not moved") }
+    }
+    if done is .Err(refusal) {
+        let _ = try std.sys.Fs.remove_tree(target)
+        fail refusal
+    }
+    if !trip.source.is_folder() { return trip.drop_source(target)? }
+    if (try std.sys.Fs.remove_tree(trip.source.path)) is .Err(error) {
+        fail corvi_base.wrong("${trip.from} was copied whole to ${trip.to}, but not all of it could be deleted: ${corvi_base.io_failure(error)}")
+    }
+}
+
+/// How the files of a load look now, to see whether one changed.
+fn Trip.looks_of(trip: Trip, load: Load) -> str needs { std.sys.Fs } {
+    let all: Vec<str> = []
+    for file in load.files { all.push("$file ${corvi_base.signature_of(joined(trip.source.path, file))}") }
+    std.text.join(all, "\n")
+}
+
+/// The links in what is moved that lead somewhere allowed, and have to do so after it. One to a repository of the
+/// change refuses the move.
+fn Trip.links_that_fit(trip: Trip) -> Vec<str> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let fine: Vec<str> = []
+    let links: Vec<str> = if trip.source.stat.kind == .Symlink { [""] } else { [] }
+    if trip.source.is_folder() {
+        let survey = survey_of(trip.from, trip.source.path)?
+        if survey.repository is .Some(inner) { fail corvi_base.wrong("${joined(trip.from, inner)} is a repository of its own: it is not moved") }
+        links = survey.links
+    }
+    for link in links {
+        let path = joined(trip.source.path, link)
+        if trip.place.link_to_repository([path.clone()]).is_some() { fail corvi_base.wrong("${joined(trip.from, link)} links to a repository of this change: it stays where it is") }
+        if trip.place.link_problem(path).is_empty() { fine.push(link.clone()) }
+    }
+    fine
+}

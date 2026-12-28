@@ -17,7 +17,3 @@ layer NoSessions: corvi_changes.Sessions {
     fn let_go(folder: str) -> Vec<str> fails { corvi_base.Refusal } { [] }
     fn forget(change: corvi_changes.Change) {}
 }
-
-layer NoProjects: corvi_changes.Projects {
-    fn check(workspace: str, project: str) fails { corvi_base.Refusal } { fail corvi_base.missing("no project $project in this workspace") }
-}

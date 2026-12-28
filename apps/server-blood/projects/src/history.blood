@@ -1,0 +1,174 @@
+/// The history of a project's files: Corvi commits them to the project's own repository, so that there is a way back
+/// from anything that an agent or a person writes there while nobody looks. It never pushes.
+namespace corvi_projects
+
+/// How long the files have to be left alone before they are committed, and the longest that a difference waits.
+const QUIET_MS: u64 = 60_000
+const LONGEST_MS: u64 = 600_000
+/// A new file over this is not committed: a history keeps it for good.
+const MOST_BYTES: u64 = 52_428_800
+/// How many files a commit names.
+const NAMED: u64 = 20
+
+/// What was seen of a folder's files that are not committed.
+@derive(Eq, Show)
+struct Watched {
+    folder: str
+    /// How they looked; empty when nothing waits. Since when they look so, and since when there are any.
+    looks: str = ""
+    since: u64 = 0
+    first: u64 = 0
+    /// Why they were not committed.
+    problem: str = ""
+}
+
+fn Watched.is_due(watched: Watched, now: u64) -> bool {
+    !watched.looks.is_empty() && (now >= watched.since + QUIET_MS || now >= watched.first + LONGEST_MS)
+}
+
+/// After a look at `now`.
+fn Watched.after(watched: Watched, looks: str, now: u64) -> Watched {
+    if looks.is_empty() { return Watched { folder: watched.folder.clone() } }
+    let next = watched.clone()
+    if watched.looks.is_empty() { next.first = now }
+    if watched.looks != looks { next.since = now }
+    next.looks = looks.clone()
+    next
+}
+
+/// What the server remembers about projects.
+pub shareable service Desk {
+    fn watched(folder: str) -> Watched;
+    fn keep(watched: Watched);
+    /// One edit of a record at a time.
+    fn in_turn(work: || -> Result<Project, corvi_base.Refusal>) -> Project fails { corvi_base.Refusal };
+}
+
+pub struct Drawer { writing: std.sync.Shared<std.sync.Mutex<u64>>, held: std.sync.Shared<std.sync.Mutex<Vec<Watched>>> }
+
+pub fn Drawer.new() -> Drawer { Drawer { writing: std.sync.Shared.new_mutex(0), held: std.sync.Shared.new_mutex([]) } }
+
+pub fn Drawer.share(drawer: Drawer) -> Drawer { Drawer { writing: drawer.writing.share(), held: drawer.held.share() } }
+
+pub fn Drawer.release(move drawer: Drawer) {
+    let Drawer { writing, held } = move drawer
+    std.sync.Shared.release_mutex(move writing)
+    std.sync.Shared.release_mutex(move held)
+}
+
+pub layer Watching(drawer: Drawer): Desk {
+    fn watched(folder: str) -> Watched {
+        drawer.held.with_mutex { mut held =>
+            for one in held { if one.folder == folder { return one.clone() } }
+            Watched { folder: folder.clone() }
+        }
+    }
+
+    fn keep(watched: Watched) {
+        drawer.held.with_mutex { mut held =>
+            held = held.filter { it => it.folder != watched.folder }
+            if !watched.looks.is_empty() || !watched.problem.is_empty() { held.push(watched.clone()) }
+        }
+    }
+
+    fn in_turn(work: || -> Result<Project, corvi_base.Refusal>) -> Project fails { corvi_base.Refusal } {
+        drawer.writing.with_mutex { mut count =>
+            count += 1
+            work()?
+        }
+    }
+}
+
+/// The files as one text that differs when one of them does. By size and time: this runs every minute.
+fn looks_of(folder: str, files: [corvi_git.ChangedFile]) -> str needs { std.sys.Fs } {
+    let all: Vec<str> = []
+    for file in files {
+        let path = "$folder/${file.path}"
+        all.push("${file.change} ${corvi_base.signature_of(path)} ${file.path}")
+    }
+    std.text.join(all, "\n")
+}
+
+/// The message of a commit: the file, or how many and which.
+fn message_for(files: [corvi_git.ChangedFile]) -> str {
+    if files.len() == 1 { return "Update ${files[0].path}" }
+    let lines: Vec<str> = ["Update ${files.len()} files", ""]
+    for file in files { if lines.len() < NAMED + 2 { lines.push(file.path.clone()) } }
+    if files.len() > NAMED { lines.push("and ${files.len() - NAMED} more") }
+    std.text.join(lines, "\n")
+}
+
+/// Commits all there is, or answers why not.
+fn commit(folder: str, message: str) -> str needs { corvi_base.Commands, std.sys.Fs } {
+    let done: Result<str, corvi_base.Refusal> = try {
+        corvi_git.ensure_repository(folder)?
+        if corvi_git.in_progress(corvi_git.must_be_repository(folder)?) is .Some(what) { return "git is in the middle of $what here: Corvi commits again once that is finished" }
+        let files = corvi_git.uncommitted(folder)?
+        if files.is_empty() { return "" }
+        let large = files.filter { it => (it.change == "untracked" || it.change == "added") && it.bytes > MOST_BYTES }
+        if !large.is_empty() {
+            let names = large.map { it => "${it.path} (${it.bytes / 1_048_576} MB)" }
+            return "${std.text.join(names, ", ")} is too large to keep in the history: move it away or add it to .gitignore"
+        }
+        let _ = corvi_git.commit_all(folder, message, "Corvi", "corvi@localhost")?
+        ""
+    }
+    match done {
+        .Ok(_) => ""
+        .Err(refusal) => refusal.message()
+    }
+}
+
+/// Commits what a new project starts with.
+pub fn begin_history(project: Project) needs { Desk, corvi_base.Commands, std.sys.Fs } {
+    Desk.keep(Watched { folder: project.folder.clone(), problem: commit(project.folder, "Create ${project.title}") })
+}
+
+/// Looks at one project's files, and answers whether there is something new to show.
+fn look_at(folder: str, now: u64) -> bool needs { Desk, corvi_base.Commands, std.sys.Fs } {
+    let before = Desk.watched(folder)
+    let found: Result<Vec<corvi_git.ChangedFile>, corvi_base.Refusal> = try {
+        corvi_git.ensure_repository(folder)?
+        corvi_git.uncommitted(folder)?
+    }
+    let after = before.clone()
+    match found {
+        .Ok(files) => {
+            after = before.after(looks_of(folder, files), now)
+            if after.is_due(now) { after = Watched { problem: commit(folder, message_for(files)), ..after } }
+            if after.is_due(now) && after.problem.is_empty() { after = Watched { folder: folder.clone() } }
+        }
+        .Err(refusal) => after.problem = refusal.message()
+    }
+    Desk.keep(after)
+    after != before
+}
+
+/// Looks at every project that this server has, which also finds what was edited outside Corvi.
+pub fn look_at_all() needs { Desk, corvi_base.Commands, corvi_base.News, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    let has_news = false
+    for workspace in corvi_settings.Settings.now().workspaces {
+        if workspace.remote.is_some() { continue }
+        for project in all_in(workspace.id) { if look_at(project.folder, corvi_base.clock_ms()) { has_news = true } }
+    }
+    if has_news { corvi_base.News.announce("projects") }
+}
+
+/// How the files stand now, for a client.
+pub fn history_of(project: Project) -> std.json.Value needs { Desk, corvi_base.Commands, std.sys.Fs } {
+    let all: Vec<(str, std.json.Value)> = []
+    let count: Result<u64, corvi_base.Refusal> = try {
+        corvi_git.ensure_repository(project.folder)?
+        corvi_git.uncommitted(project.folder)?.len()
+    }
+    if corvi_git.latest(project.folder) is .Some(it) {
+        all.push(("latest", corvi_base.object_of([("hash", corvi_base.text_value(it.hash)), ("subject", corvi_base.text_value(it.subject)), ("at", corvi_base.text_value(it.at))])))
+    }
+    all.push(("uncommitted", std.json.Value.from_u64(if count is .Ok(it) { it } else { 0 })))
+    let problem = match count {
+        .Ok(files) => if files == 0 { "" } else { Desk.watched(project.folder).problem.clone() }
+        .Err(refusal) => refusal.message()
+    }
+    if !problem.is_empty() { all.push(("problem", corvi_base.text_value(problem))) }
+    corvi_base.object_of(all)
+}

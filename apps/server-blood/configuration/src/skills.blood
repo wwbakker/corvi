@@ -1,0 +1,69 @@
+/// Skills: folders with a `SKILL.md` that harnesses offer to their agents.
+namespace corvi_configuration
+
+const LONGEST_NAME: u64 = 64
+const LONGEST_DESCRIPTION: u64 = 1_024
+
+fn is_skill_name(name: str) -> bool {
+    if name.len() > LONGEST_NAME || name.starts_with("-") || name.ends_with("-") || name.contains("--") { return false }
+    for byte in std.bytes.of_str(name) { if !((byte >= 'a' && byte <= 'z') || (byte >= '0' && byte <= '9') || byte == '-') { return false } }
+    !name.is_empty()
+}
+
+/// What a skill does, or what is wrong with it.
+pub fn read_skill(text: Option<str>, folder: str) -> Result<str, Vec<str>> {
+    let text = text ?? return .Err(["$SKILL cannot be read"])
+    let fields = fields_of(text) ?? return .Err(["$SKILL has no frontmatter with name and description"])
+    let name = (corvi_base.text_field(fields, "name") ?? "").trim()
+    let description = (corvi_base.text_field(fields, "description") ?? "").trim()
+    let problems: Vec<str> = []
+    if name.is_empty() { problems.push("$SKILL: name is missing") }
+    else if name != folder { problems.push("$SKILL: name \"$name\" is not the folder's name \"$folder\"") }
+    else if !is_skill_name(name) { problems.push("$SKILL: name \"$name\" must be lowercase letters, digits and single hyphens, at most $LONGEST_NAME") }
+    if description.is_empty() { problems.push("$SKILL: description is missing") }
+    else if description.char_count() > LONGEST_DESCRIPTION { problems.push("$SKILL: description is longer than $LONGEST_DESCRIPTION characters") }
+    if problems.is_empty() { .Ok(description) } else { .Err(problems) }
+}
+
+/// A skill as it stands among the others.
+@derive(Eq, Show)
+pub struct Skill {
+    folder: SkillFolder
+    name: str
+    description: str = ""
+    problems: Vec<str> = []
+    /// The key of another one that a harness gets for this name; empty for none.
+    hidden_by: str = ""
+}
+
+pub fn Skill.key(skill: Skill) -> str { key_of(skill.folder.source, skill.folder.origin, skill.folder.id) }
+
+/// Whether harnesses get it.
+pub fn Skill.is_given(skill: Skill) -> bool { skill.problems.is_empty() && skill.hidden_by.is_empty() }
+
+fn rank(source: Source) -> u64 { match source { .Repository => 2, .Workspace => 1, .Shipped => 0 } }
+
+/// Reads the skills. Of two with one name in the same kind of place neither is given; a repository's hides the workspace's.
+pub fn skills_in(folders: [SkillFolder]) -> Vec<Skill> {
+    let all: Vec<Skill> = []
+    for folder in folders {
+        let name = corvi_changes.last_part(folder.id)
+        match read_skill(folder.text, name) {
+            .Ok(description) => all.push(Skill { folder: folder.clone(), name, description })
+            .Err(problems) => all.push(Skill { folder: folder.clone(), name, problems })
+        }
+    }
+    let read = all.clone()
+    for i in 0..all.len() {
+        if !read[i].problems.is_empty() { continue }
+        let source = read[i].folder.source
+        let same = read.filter { it => it.problems.is_empty() && it.name == read[i].name }
+        if same.filter({ it => it.folder.source == source }).len() > 1 {
+            all[i].problems.push("another ${source.word()} skill is named \"${read[i].name}\": neither is given to a harness")
+            continue
+        }
+        let above = same.filter { it => rank(it.folder.source) > rank(source) }
+        if above.len() == 1 { all[i].hidden_by = above[0].key() }
+    }
+    all
+}

@@ -1,0 +1,52 @@
+namespace corvi_configuration
+
+fn a_file(source: Source, origin: str, name: str, text: str) -> ConfigFile {
+    ConfigFile { kind: kind_of(name) ?? .Script, id: identity_of(name) ?? "", relative: name.clone(), source, origin: origin.clone(), text: text.clone() }
+}
+
+fn some_files() -> Vec<ConfigFile> {
+    [
+        a_file(.Shipped, "", "plan.step.md", ""), a_file(.Workspace, "home", "mine/plan.step.md", ""), a_file(.Repository, "alpha", "a/plan.step.md", "")
+        a_file(.Repository, "beta", "plan.step.md", ""), a_file(.Shipped, "", "check.step.md", "")
+    ]
+}
+
+fn find(reference: str, viewer: Option<Viewer>) -> Match { match_in(some_files(), reference, viewer, { _ => true }) }
+
+test "a name finds the nearest file, and a key only its own" {
+    let alpha: Option<Viewer> = .Some(Viewer { source: .Repository, origin: "alpha" })
+    std.test.assert_eq("all repositories", find("plan", .None), Match.Several { all: [2, 3] })
+    // One repository does not see another.
+    std.test.assert_eq("from alpha", find("plan", alpha), Match.One { at: 2 })
+    std.test.assert_eq("a path", find("mine/plan", .None), Match.One { at: 1 })
+    std.test.assert_eq("shipped", find("builtin:plan", alpha), Match.One { at: 0 })
+    std.test.assert_eq("a repository", find("repository:beta:plan", .None), Match.One { at: 3 })
+    std.test.assert_eq("a workspace that was named", find("workspace:home:mine/plan", .None), Match.One { at: 1 })
+    std.test.assert_eq("nothing", find("workspace:check", .None), Match.None)
+    std.test.assert_eq("by name", find("check", alpha), Match.One { at: 4 })
+}
+
+test "a reference keeps the way it was written for as long as that is enough" {
+    let target = a_file(.Workspace, "home", "check.step.md", "")
+    std.test.assert_eq("name", rewritten("check", "qa/verify", target, { it => it == "verify" }), "verify")
+    std.test.assert_eq("path", rewritten("check", "qa/verify", target, { it => it == "qa/verify" }), "qa/verify")
+    std.test.assert_eq("key", rewritten("check", "qa/verify", target, { _ => false }), "workspace:qa/verify")
+    std.test.assert_eq("a key stays one", rewritten("workspace:check", "verify", target, { _ => true }), "workspace:verify")
+}
+
+test "principles in a circle are told, each circle once" {
+    let around = circles([[1], [2], [0, 3], [], [4], [0]])
+    std.test.assert_eq("circles", around, [[0, 1, 2], [4]])
+}
+
+test "a profile adds to what it is based on, and a mode starts over" {
+    let base = Section { mode: "none", include: ["a"] }
+    std.test.assert_eq("more", merged_section(base, Section { include: ["b"], exclude: ["c"] }), Section { mode: "none", include: ["a", "b"], exclude: ["c"] })
+    std.test.assert_eq("anew", merged_section(base, Section { mode: "all", exclude: ["c"] }), Section { mode: "all", exclude: ["c"] })
+}
+
+test "only principles and decisions of docs are configuration" {
+    for (path, wanted) in [(".corvi/a.prompt.md", true), ("docs/a.principle.md", true), ("docs/a.prompt.md", false), ("src/a.principle.md", false), (".corvix/a", false)] {
+        std.test.assert_eq(path, holds_checkout_configuration(path), wanted)
+    }
+}

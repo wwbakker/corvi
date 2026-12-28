@@ -98,7 +98,7 @@ pub fn push_chosen(change: Change, paths: [str]) -> std.json.Value needs { corvi
     for path in paths {
         let outcome: Result<str, corvi_base.Refusal> = try {
             let folder = checkout_folder(change, path) ?? fail corvi_base.wrong("no worktree")
-            corvi_git.push(folder, corvi_git.branch(folder) ?? change.branch.clone())?
+            if corvi_git.branch(folder) is .Some(name) { corvi_git.push(folder, name)? } else { corvi_git.push(folder, change.branch)? }
         }
         all.push(outcome_value(path, outcome))
     }

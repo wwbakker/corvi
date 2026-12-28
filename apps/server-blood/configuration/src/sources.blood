@@ -1,0 +1,141 @@
+/// Where configuration is: what Corvi ships, what a workspace has, and what the checkouts of a change have.
+namespace corvi_configuration
+
+/// A folder that is looked through, and what counts in it.
+@derive(Eq, Show)
+pub struct Folder {
+    source: Source
+    origin: str
+    origin_label: str
+    /// Empty for what Corvi ships.
+    path: str
+    /// Where it is in its checkout, such as `.corvi/`; empty for a workspace.
+    prefix: str = ""
+    /// `docs/` has only principles and decisions, and no skills; `.corvi/` has all the others.
+    is_docs: bool = false
+}
+
+pub fn Folder.has_skills(folder: Folder) -> bool { folder.source != .Shipped && !folder.is_docs }
+
+fn Folder.takes(folder: Folder, kind: Kind) -> bool { folder.source != .Repository || folder.is_docs == is_of_docs(kind) }
+
+/// Whether a file is one of this folder.
+pub fn Folder.has(folder: Folder, file: ConfigFile) -> bool {
+    file.source == folder.source && file.origin == folder.origin && (folder.source != .Repository || is_of_docs(file.kind) == folder.is_docs)
+}
+
+pub fn shipped_folder() -> Folder { Folder { source: .Shipped, origin: "", origin_label: "", path: "" } }
+
+/// Where a workspace keeps its own.
+pub fn workspace_folder(workspace: str) -> str needs { corvi_settings.Settings } {
+    "${std.path.parent(corvi_settings.Settings.places().config) ?? "."}/workspaces/$workspace"
+}
+
+pub fn folder_of(workspace: corvi_settings.Workspace) -> Folder needs { corvi_settings.Settings } {
+    Folder { source: .Workspace, origin: workspace.id.clone(), origin_label: workspace.name.clone(), path: workspace_folder(workspace.id) }
+}
+
+/// The two folders of a checkout.
+pub fn checkout_folders(name: str, path: str) -> Vec<Folder> {
+    [
+        Folder { source: .Repository, origin: name.clone(), origin_label: name.clone(), path: "$path/.corvi", prefix: ".corvi/" }
+        Folder { source: .Repository, origin: name.clone(), origin_label: name.clone(), path: "$path/docs", prefix: "docs/", is_docs: true }
+    ]
+}
+
+/// What a workspace sees.
+pub fn workspace_folders(workspace: corvi_settings.Workspace) -> Vec<Folder> needs { corvi_settings.Settings } { [shipped_folder(), folder_of(workspace)] }
+
+/// What a change sees: that, and what its checkouts have.
+pub fn change_folders(change: corvi_changes.Change) -> Vec<Folder> needs { corvi_settings.Settings, std.sys.Fs } {
+    let all = workspace_folders(corvi_settings.Settings.now().workspace(change.workspace))
+    for checkout in change.checkouts {
+        let path = change.place_of(checkout)
+        if !(std.sys.Fs.exists(path) ?? false) { continue }
+        for folder in checkout_folders(checkout.name(), path) { all.push(folder.clone()) }
+    }
+    all
+}
+
+/// A folder with a `SKILL.md`, which is a skill with all that is in it.
+@derive(Eq, Show)
+pub struct SkillFolder { id: str, source: Source, origin: str, path: str, text: Option<str> }
+
+pub const SKILL: str = "SKILL.md"
+
+/// A walk is not endless, whatever is in the folder.
+const MOST_ENTRIES: u64 = 5_000
+const MOST_DEEP: u64 = 16
+
+/// What is found in a folder.
+struct Walk { root: str, files: Vec<str> = [], skills: Vec<str> = [], seen: u64 = 0 }
+
+/// Whether an entry is a file of the folder: itself, or as a link to one inside.
+fn Walk.is_file(walk: Walk, path: str, kind: std.sys.FileKind) -> bool needs { std.sys.Fs } {
+    if kind != .Symlink { return kind == .File }
+    let Ok(to) = try std.sys.Fs.resolve(path) else { return false }
+    if !to.starts_with("${walk.root}/") { return false }
+    if (try std.sys.Fs.lstat(to)) is .Ok(it) { it.kind == .File } else { false }
+}
+
+fn Walk.into(mut walk: Walk, folder: Folder, inside: str, depth: u64) needs { std.sys.Fs } {
+    if depth > MOST_DEEP { return }
+    let here = if inside.is_empty() { folder.path.clone() } else { "${folder.path}/$inside" }
+    let entries = std.sys.Fs.list(here) ?? []
+    entries.sort_by_key({ it => it.name.clone() })
+    if folder.has_skills() && !inside.is_empty() {
+        for entry in entries {
+            if entry.name == SKILL && walk.is_file("$here/$SKILL", entry.kind) {
+                walk.skills.push(inside.clone())
+                return
+            }
+        }
+    }
+    for entry in entries {
+        walk.seen += 1
+        if walk.seen > MOST_ENTRIES { return }
+        if entry.name.starts_with(".") { continue }
+        let path = if inside.is_empty() { entry.name.clone() } else { "$inside/${entry.name}" }
+        if entry.kind == .Dir {
+            walk.into(folder, path, depth + 1)
+            continue
+        }
+        let kind = kind_of(entry.name) ?? continue
+        if folder.takes(kind) && walk.is_file("$here/${entry.name}", entry.kind) { walk.files.push(path) }
+    }
+}
+
+fn file_in(folder: Folder, relative: str) -> Option<ConfigFile> {
+    let kind = kind_of(relative) ?? return .None
+    .Some(ConfigFile {
+        kind, id: identity_of(relative) ?? "", relative: relative.clone(), source: folder.source, origin: folder.origin.clone(), origin_label: folder.origin_label.clone()
+        path: if folder.path.is_empty() { "" } else { "${folder.path}/$relative" }
+    })
+}
+
+/// The configuration files in a folder, and its skills.
+pub fn read_folder(folder: Folder) -> (Vec<ConfigFile>, Vec<SkillFolder>) needs { std.sys.Fs } {
+    let files: Vec<ConfigFile> = []
+    let skills: Vec<SkillFolder> = []
+    if folder.source == .Shipped {
+        for (name, text) in SHIPPED {
+            if file_in(folder, name) is .Some(file) { files.push(ConfigFile { text: text.clone(), ..file }) }
+        }
+        return (files, skills)
+    }
+    let walk = Walk { root: std.sys.Fs.resolve(folder.path) ?? folder.path.clone() }
+    walk.into(folder, "", 0)
+    walk.files.sort()
+    walk.skills.sort()
+    for relative in walk.files {
+        let file = file_in(folder, relative) ?? continue
+        if (try std.sys.Fs.read(file.path)) is .Ok(bytes) { file.text = std.text.from_utf8_lossy(bytes) } else { file.is_readable = false }
+        files.push(file)
+    }
+    for id in walk.skills {
+        let path = "${folder.path}/$id"
+        let text: Option<str> = if (try std.sys.Fs.read("$path/$SKILL")) is .Ok(bytes) { .Some(std.text.from_utf8_lossy(bytes)) } else { .None }
+        skills.push(SkillFolder { id: id.clone(), source: folder.source, origin: folder.origin.clone(), path, text })
+    }
+    (files, skills)
+}

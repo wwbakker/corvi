@@ -1,0 +1,153 @@
+/// All configuration that something sees, and what is right and wrong in it.
+namespace corvi_configuration
+
+/// What a file turned out to be.
+@derive(Eq, Show)
+enum Read { Nothing, AProfile { it: Profile }, APrinciple { it: Principle }, Else }
+
+/// What there is to say about a file.
+@derive(Eq, Show)
+pub struct Said {
+    read: Read = .Nothing
+    label: str = ""
+    is_off: bool = false
+    problems: Vec<str> = []
+    /// Those that only repeat that a reference names nothing.
+    unresolved: Vec<str> = []
+    warnings: Vec<str> = []
+}
+
+fn Said.add_problem(mut said: Said, text: str) { if !said.problems.contains(text) { said.problems.push(text.clone()) } }
+
+fn Said.add_warning(mut said: Said, text: str) { if !said.warnings.contains(text) { said.warnings.push(text.clone()) } }
+
+/// The files with what is said about each, and the skills.
+@derive(Eq, Show)
+pub struct Known {
+    files: Vec<ConfigFile>
+    said: Vec<Said>
+    skills: Vec<Skill>
+}
+
+fn Known.profile(known: Known, at: u64) -> Option<Profile> { if known.said[at].read is .AProfile { it } { .Some(it.clone()) } else { .None } }
+
+fn Known.principle(known: Known, at: u64) -> Option<Principle> { if known.said[at].read is .APrinciple { it } { .Some(it.clone()) } else { .None } }
+
+/// Whether a reference can name this file.
+pub fn Known.counts(known: Known, at: u64) -> bool { known.said[at].read != .Nothing }
+
+fn wrong(problems: Vec<str>) -> Said { Said { problems: problems.clone() } }
+
+fn said_of(file: ConfigFile, shipped: [str]) -> Said {
+    if !file.is_readable { return wrong(["cannot read this file"]) }
+    match file.kind {
+        .Script => match read_script(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on }, .Err(reasons) => wrong(reasons) }
+        .Prompt => match read_prompt(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on }, .Err(reasons) => wrong(reasons) }
+        .Harness | .Subagent => {
+            let name = corvi_changes.last_part(file.id)
+            if file.kind == .Harness && file.source == .Repository {
+                for one in shipped { if one == name { return wrong(["\"$name\" is a built-in harness profile's name, which a repository's file cannot take: give it another, based on that one"]) } }
+            }
+            match read_profile(file.text, file.kind == .Subagent) { .Ok(it) => Said { label: it.label.clone(), is_off: !it.is_on, read: .AProfile { it } }, .Err(reasons) => wrong(reasons) }
+        }
+        .Step => {
+            let (step, reasons) = corvi_core.step_in(file.text)
+            if !reasons.is_empty() { return wrong(reasons) }
+            Said { read: .Else, label: step.label.clone(), is_off: corvi_base.flag_field(fields_of(file.text) ?? .Null, "enabled") == .Some(false) }
+        }
+        // What it points to is looked at when all files are known.
+        .Workflow => {
+            let read = corvi_core.flow_in(file.text, file.id)
+            if !read.reasons.is_empty() { return wrong(read.reasons.clone()) }
+            let json = corvi_core.yaml_json(file.text) ?? "{}"
+            Said { read: .Else, label: read.flow.label.clone(), is_off: corvi_core.json_at(json, ["enabled"]) == .Some("false") }
+        }
+        .Principle | .Decision => match read_principle(file.text) { .Ok(it) => Said { read: .APrinciple { it } }, .Err(reasons) => wrong(reasons) }
+    }
+}
+
+/// The files in the words of the window, which reads workflows in the same way. Their places are in the second list.
+fn flow_files(known: Known) -> (Vec<corvi_core.FlowFile>, Vec<u64>) {
+    let all: Vec<corvi_core.FlowFile> = []
+    let places: Vec<u64> = []
+    for i in 0..known.files.len() {
+        let file = known.files[i]
+        if (file.kind != .Workflow && file.kind != .Step) || !file.is_readable { continue }
+        places.push(i)
+        all.push(corvi_core.FlowFile {
+            key: file.key(), path: file.relative.clone(), kind: file.kind.word(), id: file.id.clone(), source: file.source.word(), origin: file.origin.clone(), label: "", text: file.text.clone(), is_on: true
+        })
+    }
+    (all, places)
+}
+
+/// Looks at what the workflows point to.
+fn Known.weigh_workflows(mut known: Known) {
+    let (files, places) = flow_files(known)
+    for i in 0..files.len() {
+        let at = places[i]
+        if known.files[at].kind != .Workflow || known.said[at].read == .Nothing { continue }
+        let read = corvi_core.flow_in(files[i].text, files[i].id)
+        let filled = corvi_core.flow_filled(files, i, read.flow.clone(), [i])
+        for gap in filled.gaps {
+            known.said[at].add_problem(gap.reason)
+            known.said[at].unresolved.push(gap.reason.clone())
+        }
+        if !filled.gaps.is_empty() { continue }
+        let check = filled.flow.check()
+        if check.errors.is_empty() {
+            let (whole, misfits) = filled.flow.expand(filled.insides, "")
+            check = if misfits.is_empty() { whole.check() } else { corvi_core.FlowCheck { errors: misfits, warnings: [] } }
+        }
+        for one in check.errors { known.said[at].add_problem(one) }
+        for one in check.warnings { known.said[at].add_warning(one) }
+    }
+}
+
+/// Looks at what profiles are based on, and whether their harness can be used in the workspace; any when it is empty.
+fn Known.weigh_profiles(mut known: Known, workspace: str) needs { corvi_settings.Settings, std.sys.Fs } {
+    for at in 0..known.files.len() {
+        let profile = known.profile(at) ?? continue
+        let file = known.files[at].clone()
+        let resolved: Result<Resolved, Unresolved> = if file.kind == .Harness { try known.resolve(file.key(), .None, ProfileFields {}) }
+            else if profile.based_on.is_empty() { .Ok(Resolved { chain: [], harness: profile.fields.harness.clone(), fields: profile.fields.clone(), warnings: [] }) }
+            else { try known.resolve(profile.based_on, .Some(file.viewer()), profile.fields) }
+        match resolved {
+            .Ok(it) => {
+                for one in it.warnings { known.said[at].add_warning(one) }
+                if it.harness.is_empty() { continue }
+                let problem = if harness_named(it.harness) is .Some(harness) { harness_problem(harness, workspace) } else { unknown_harness(it.harness, file.key()) }
+                if !problem.is_empty() { known.said[at].add_problem(problem) }
+            }
+            .Err(refusal) => {
+                known.said[at].add_problem(refusal.message)
+                if refusal.is_reference { known.said[at].unresolved.push(refusal.message.clone()) }
+            }
+        }
+    }
+}
+
+/// Reads the files in some folders, without looking at how they fit together.
+fn read_all(folders: [Folder]) -> Known needs { std.sys.Fs } {
+    let files: Vec<ConfigFile> = []
+    let skills: Vec<SkillFolder> = []
+    for folder in folders {
+        let (more, those) = read_folder(folder)
+        for file in more { files.push(file.clone()) }
+        for skill in those { skills.push(skill.clone()) }
+    }
+    let shipped: Vec<str> = []
+    for file in files { if file.source == .Shipped && file.kind == .Harness { shipped.push(file.id.clone()) } }
+    let said = files.map { it => said_of(it, shipped) }
+    Known { files, said, skills: skills_in(skills) }
+}
+
+/// Reads all configuration in some folders, and says what is wrong. The workspace says which harnesses are on.
+pub fn know(folders: [Folder], workspace: str) -> Known needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    let known = read_all(folders)
+    known.weigh_workflows()
+    known.weigh_profiles(workspace)
+    known.weigh_references()
+    known.weigh_principles(corvi_base.now_text()[0..10].clone())
+    known
+}

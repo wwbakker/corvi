@@ -174,7 +174,10 @@
       "dependsOn": ["@corvi/blood"],
       "node": true,
       "runtime": {
-        "@corvi/desktop-blood": "its Blood code uses the window's YAML (apps/desktop-blood/core)"
+        "@corvi/desktop-blood": "its Blood code uses the window's YAML (apps/desktop-blood/core)",
+        "@corvi/scripts-and-prompts": "has its shipped scripts and prompts in it (packages/scripts-and-prompts/builtins)",
+        "@corvi/agents": "has its shipped subagent profiles in it (packages/agents/builtins)",
+        "@corvi/change-workflow": "has its shipped steps and templates in it (packages/change-workflow/builtins)"
       }
     },
     "@corvi/markdown": {
