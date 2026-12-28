@@ -1,6 +1,6 @@
 /** The `corvi` command under test, as a shell or an agent's hook runs it, and its MCP server. */
 import { budget, waitFor } from "@corvi/test-support/wait";
-import { environment } from "./suite.ts";
+import { environment } from "./isolation.ts";
 import { cliCommand } from "./under-test.ts";
 
 export type Ran = { readonly code: number; readonly out: string; readonly err: string };

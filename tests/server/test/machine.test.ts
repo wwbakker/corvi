@@ -1,6 +1,6 @@
 /** The computer the server runs on: powering it off, publishing it with Tailscale, telling a phone what
  * happened, listening to speech, and the installed apps. Every program for that is a stand-in, and the
- * servers here cannot reach the real ones (`ownMachine`). */
+ * servers here cannot reach the real ones (`src/isolation.ts`). */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -9,29 +9,16 @@ import { join } from "node:path";
 import { until, waitFor } from "@corvi/test-support/wait";
 import { agentStandIn, openAgent } from "../src/agents.ts";
 import type { Answer } from "../src/api.ts";
-import {
-  followNotices,
-  type Message,
-  ownMachine,
-  powerOffCalls,
-  powerOffDenied,
-  reservePort,
-  secondServer,
-  upgradeStatus,
-} from "../src/machines.ts";
+import { followNotices, type Message, reservePort, secondServer, upgradeStatus } from "../src/machines.ts";
+import { powerOffCalls, powerOffDenied } from "../src/isolation.ts";
 import { standIn } from "../src/programs.ts";
 import { openSocket, type Socket } from "../src/sockets.ts";
 import { suite } from "../src/suite.ts";
 import { serverDirectory } from "../src/under-test.ts";
 
-const machine = ownMachine();
 const corvi = suite("suite-machine", {
   config: { notifications: { "change.created": "silent", "change.cancelled": "toast" } },
-  env: machine.env,
-  before: async (root) => {
-    await machine.here(root);
-    await agentStandIn(root, "pi");
-  },
+  before: (root) => agentStandIn(root, "pi"),
 });
 const { api } = corvi;
 /** Its countdown is over at once, and what it then runs is the stand-in. */

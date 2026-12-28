@@ -2,11 +2,12 @@
 import { afterAll, beforeAll } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { delimiter, join } from "node:path";
-import { followServerUrl, serverEnv, withHarnessStandIns } from "@corvi/test-support/server";
+import { join } from "node:path";
+import { followServerUrl } from "@corvi/test-support/server";
 import { testRun, testTempDir } from "@corvi/test-support/temp";
 import { type Api, apiOf } from "./api.ts";
 import { type EventStream, openEvents } from "./events.ts";
+import { environment, isolate } from "./isolation.ts";
 import { serverCommand, serverDirectory } from "./under-test.ts";
 
 export type RunningServer = {
@@ -18,20 +19,12 @@ export type RunningServer = {
   readonly stop: (signal?: NodeJS.Signals) => Promise<number>;
 };
 
-/** The environment of everything that belongs to the server in `root`, a `corvi` command included. */
-export const environment = (root: string, extra: Record<string, string> = {}): Record<string, string> => {
-  const path = [join(root, "bin"), withHarnessStandIns(root, process.env.PATH ?? "")].join(delimiter);
-  const env = serverEnv(root, { HOME: join(root, "home"), PATH: path, ...extra });
-  return Object.fromEntries(
-    Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
-  );
-};
-
 export const startServer = async (
   root: string,
   extra: Record<string, string> = {},
 ): Promise<RunningServer> => {
   await mkdir(join(root, "home"), { recursive: true });
+  await isolate(root);
   let output = "";
   const process_ = Bun.spawn([...serverCommand, `--corvi-test-run=${testRun()}`], {
     cwd: serverDirectory,

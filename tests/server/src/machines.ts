@@ -1,13 +1,12 @@
 /** More than one machine: a server's port for other machines, the devices paired with it, a second
  * server, and requests that `fetch` would not send as they are. */
 import { afterAll } from "bun:test";
-import { mkdir, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { realpath, rm, writeFile } from "node:fs/promises";
 import { connect, createServer } from "node:net";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { budget, waitFor } from "@corvi/test-support/wait";
 import { testTempDir } from "@corvi/test-support/temp";
 import { type Api, apiOf, noteCall } from "./api.ts";
-import { standIn } from "./programs.ts";
 import { startServer, stopHost, type RunningServer } from "./suite.ts";
 
 /** Below the range a system picks from for port 0, so that no other server gets it meanwhile. */
@@ -31,69 +30,6 @@ export const reservePort = async (): Promise<number> => {
     return port;
   }
   throw new Error("no free port found");
-};
-
-/** Programs that change this computer or start a real agent: a server here does not have them, unless as
- * a stand-in. */
-const OUT_OF_REACH = new Set([
-  ...["systemctl", "loginctl", "poweroff", "shutdown", "halt", "reboot", "osascript", "tailscale"],
-  ...["pi", "claude", "opencode", "agy"],
-]);
-
-/** A folder with every program of this computer's PATH but those. */
-const harmlessPrograms = async (root: string): Promise<string> => {
-  const folder = join(root, "programs");
-  await mkdir(folder, { recursive: true });
-  const linked = new Set(OUT_OF_REACH);
-  for (const from of (process.env.PATH ?? "").split(delimiter).filter((entry) => entry.startsWith("/")))
-    for (const name of await readdir(from).catch((): string[] => [])) {
-      if (linked.has(name)) continue;
-      linked.add(name);
-      await symlink(join(from, name), join(folder, name));
-    }
-  return folder;
-};
-
-/** Where the stand-ins for the commands that power a computer off note each call. */
-export const powerOffCalls = (root: string): string => join(root, "power-off.calls");
-/** While this file is there, those commands fail. */
-export const powerOffDenied = (root: string): string => join(root, "power-off.denied");
-
-/** Make sure that a server with this environment cannot power off the computer the suite runs on: the
- * commands for it are stand-ins, the real ones are not on its PATH, and one that is found in another way
- * has no system to talk to. */
-const cannotPowerOff = async (root: string, env: Record<string, string>): Promise<void> => {
-  for (const name of ["systemctl", "osascript"])
-    await standIn(
-      root,
-      name,
-      `echo "${name} $*" >> '${powerOffCalls(root)}'
-[ ! -e '${powerOffDenied(root)}' ] || { echo "Access denied" >&2; exit 1; }`,
-    );
-  env.PATH = [join(root, "bin"), await harmlessPrograms(root)].join(delimiter);
-  env.DBUS_SYSTEM_BUS_ADDRESS = "unix:path=/nonexistent";
-  for (const name of ["systemctl", "osascript"]) {
-    const found = Bun.which(name, { PATH: env.PATH });
-    if (found !== join(root, "bin", name)) throw new Error(`${name} would be ${found}`);
-  }
-};
-
-/** The environment of a server that has a machine of its own, as far as it can tell: its data (the speech
- * program, the Android app) is in its folder, also when whoever runs the suite has `XDG_DATA_HOME` set, it
- * is not the installed app, and it cannot power anything off or publish it. `here` fills it in, before the
- * server starts. */
-export const ownMachine = (
-  more: Record<string, string> = {},
-): { readonly env: Record<string, string>; readonly here: (root: string) => Promise<void> } => {
-  const env: Record<string, string> = { CORVI_APP_KIND: "", ...more };
-  return {
-    env,
-    here: async (root) => {
-      env.XDG_DATA_HOME = join(root, "data");
-      env.XDG_CONFIG_HOME = join(root, "home", ".config");
-      await cannotPowerOff(root, env);
-    },
-  };
 };
 
 export const bearer = (token: string): Record<string, string> => ({ authorization: `Bearer ${token}` });
@@ -128,7 +64,6 @@ export const secondServer = (
   let root: string | undefined;
   let port = 0;
   let server: RunningServer | undefined;
-  const machine = ownMachine(env);
   const rootNow = (): string => {
     if (root === undefined) throw new Error("the second server has not started");
     return root;
@@ -156,13 +91,12 @@ export const secondServer = (
       if (root === undefined) {
         root = await realpath(await testTempDir(label));
         port = await reservePort();
-        await machine.here(root);
         await writeFile(
           join(root, "config.json"),
           JSON.stringify({ ...config, remoteAccess: { enabled: true, port } }),
         );
       }
-      server = await startServer(root, machine.env);
+      server = await startServer(root, env);
     },
     stop,
   };

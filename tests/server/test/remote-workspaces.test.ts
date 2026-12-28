@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { until, waitFor } from "@corvi/test-support/wait";
 import { apiOf } from "../src/api.ts";
 import type { EventStream, ServerEvent } from "../src/events.ts";
-import { bearer, ownMachine, pairDevice, reservePort, secondServer, upgradeStatus } from "../src/machines.ts";
+import { bearer, pairDevice, reservePort, secondServer, upgradeStatus } from "../src/machines.ts";
 import { openSocket } from "../src/sockets.ts";
 import { suite } from "../src/suite.ts";
 
@@ -20,13 +20,13 @@ const there = secondServer("suite-remote-there", {
   ],
 });
 // How long this server waits for another one: short, for the ones here that never answer.
-const machine = ownMachine({
+const env = {
   CORVI_GATEWAY_READ_HEADERS_MS: `${PATIENCE}`,
   CORVI_GATEWAY_UPGRADE_HANDSHAKE_MS: `${PATIENCE}`,
   CORVI_REMOTE_CONNECT_MS: `${PATIENCE}`,
   CORVI_REMOTE_FIRST_SIGNAL_MS: `${PATIENCE}`,
-});
-const corvi = suite("suite-remote-here", { env: machine.env, before: machine.here });
+};
+const corvi = suite("suite-remote-here", { env });
 const { api } = corvi;
 let token = "";
 

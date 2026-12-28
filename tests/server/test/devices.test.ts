@@ -7,16 +7,13 @@ import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { until, waitFor } from "@corvi/test-support/wait";
 import { apiOf } from "../src/api.ts";
-import { bearer, ownMachine, pairDevice, reservePort, sendLines, upgradeStatus } from "../src/machines.ts";
+import { bearer, pairDevice, reservePort, sendLines, upgradeStatus } from "../src/machines.ts";
 import { openSocket } from "../src/sockets.ts";
 import { suite } from "../src/suite.ts";
 
-const machine = ownMachine();
 let port = 0;
 const corvi = suite("suite-devices", {
-  env: machine.env,
   before: async (root) => {
-    await machine.here(root);
     port = await reservePort();
     await Bun.write(join(root, "config.json"), JSON.stringify({ remoteAccess: { enabled: true, port } }));
   },

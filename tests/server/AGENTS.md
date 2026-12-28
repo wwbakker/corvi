@@ -20,4 +20,5 @@ server in Blood has to do as the one in TypeScript does, so both run them.
 - A test says what a client depends on. The exact wording of an error is only checked where a client
   or an agent acts on it; its status always is.
 - A program the server calls (`gh`, `az`, `acli`, an agent) is a script the test puts on its PATH
-  (`src/programs.ts`), never the real one.
+  (`src/programs.ts`), never the real one: those that act with the user's account, start an agent or
+  change the computer are kept off it (`src/isolation.ts`). Add a program there before a test meets it.
