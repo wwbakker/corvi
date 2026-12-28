@@ -149,7 +149,7 @@ test "a file that nothing names moves at once, and one is turned off, copied and
     m.config_heard(.CarryRead { file: "plan.step.md", to: "plan.step.md" }, 200, text_of("Plan.\n", "r1"))
     assert m.sent().contains("\"file\":\"plan.step.md\",\"kind\":\"file\",\"content\":\"Plan.\\n\"}")
     m.config_heard(.CarryMade, 200, "{\"file\":\"plan.step.md\"}")
-    assert m.cabinet.browses[0].focus == .File { path: "Work-own/plan.step.md" } && m.config.carrying is .None
+    assert m.cabinet.browses[0].focus == .File { path: "Work-own/plan.step.md" } && m.config.moves.carrying is .None
     m.update(.Files(.AskNew { dir: "Work-own", is_folder: false }))
     m.picks[Choice.NewKind.slot()] = 2
     m.update(.Type { field: .FileName, text: "notes/greet" })
@@ -180,5 +180,5 @@ test "a folder goes to another workspace file by file, and the original is delet
     assert m.sent() == "DELETE /files?root=workspace&workspace=w&file=skills%2Freview&revision=d1 \n"
     // What could not be deleted is said; the copy stays.
     m.config_heard(.CarryDeleted, 409, "{\"error\":\"It changed.\"}")
-    assert m.notice == "It is copied, and the original is kept: It changed." && m.config.carrying is .None && !m.cabinet.is_busy
+    assert m.notice == "It is copied, and the original is kept: It changed." && m.config.moves.carrying is .None && !m.cabinet.work.is_busy
 }

@@ -376,6 +376,11 @@ starts the server. A package uses only the ones that its row names:
 what they heard (`PadAsk`, `BenchSays`, `Said`); `app` does it, and says to the connections what a terminal wants (`Ask`). All but `core` share the namespace `corvi_desktop`, so a name needs no prefix, and what is not
 `pub` stays inside its package. The folders of `app/src` are for people: Blood ignores them.
 
+Inside `app` some parts work the same way without being a package: git (`files/git.blood`), files that are made, moved and
+deleted (`files/placing.blood`), the tree (`files/tree.blood`), a feedback entry (`feedback/triage.blood`), and moving what
+others name (`configuration/moving.blood`). Each has a structure of its own with its own methods, never the window's `Model`,
+and answers with `WindowAsk`s, which `Model.do_asked` carries out. `test/parts.test.ts` holds them to that.
+
 Without a server the window is over a made-up one (`app/src/sample`), for the pictures and the tests. It gets the window's
 requests and answers them in the server's JSON, so there is one way through the window and no page knows which it has. A page
 that reads something new gets its answer there; a test fails while a screen's question has none.

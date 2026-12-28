@@ -1,0 +1,364 @@
+/// Feedback: what of it is listed, an entry that is edited over what it says on the server, and what becomes of it.
+namespace corvi_desktop
+
+// --- Which entries
+
+/// Whether an entry passes the search, the state and the selects above the list.
+pub fn Model.shows_entry(m: Model, e: corvi_core.FeedbackEntry) -> bool {
+    if m.entry_state is .Some(state) && e.status != state.name() { return false }
+    if m.has(.PickupOnly) && e.pickup is .None { return false }
+    let kind = m.picked(.FeedbackKind)
+    if kind != 0 && e.kind != FEEDBACK_KINDS[kind] { return false }
+    let source = m.picked(.FeedbackSource)
+    if source != 0 && e.source != FEEDBACK_SOURCES[source] { return false }
+    if !m.triage.tag.is_empty() && !e.tags.contains(m.triage.tag) { return false }
+    e.says(m.text(.FeedbackSearch))
+}
+
+/// Every tag there is, in order.
+fn Model.entry_tags(m: Model) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in m.shelf.entries { for tag in e.tags { if !out.contains(tag) { out.push(tag.clone()) } } }
+    out.sort()
+    out
+}
+
+/// The feedback entry that is open, as it was read.
+fn Model.open_entry(m: Model) -> Option<corvi_core.FeedbackEntry> {
+    for e in m.shelf.entries { if !m.entry.is_empty() && e.id == m.entry { return .Some(e.clone()) } }
+    .None
+}
+
+/// Whether it is marked, and no project has all of its repositories: then nobody picks it up.
+fn Model.is_uncovered(m: Model, e: corvi_core.FeedbackEntry) -> bool {
+    if m.office.overviews.get_view(e.metadata.workspace) is .Some(it) { it.uncovered.contains(corvi_core.plain(e.id)) } else { false }
+}
+
+/// The entries of the page's workspace, which without one is the server's first.
+priv fn Model.entries_path(m: Model) -> str {
+    let workspace = m.page_workspace()
+    if workspace.is_empty() { "/feedback" } else { "/feedback?workspace=${corvi_core.escaped(workspace)}" }
+}
+
+fn Model.follow_feedback(mut m: Model) {
+    m.want_shown(m.entries_path(), .Feedback, .Entries)
+    for id in m.shown_workspaces() { m.want("/orchestrator/overview?workspace=${corvi_core.escaped(id)}", .Orchestrators, .Office(.Overview { workspace: id.clone() })) }
+    let Some(one) = m.open_entry() else { return }
+    m.want("/wizard?workspace=${corvi_core.escaped(one.metadata.workspace)}", .Changes, .EntryWorkflows)
+    for name in one.images {
+        let path = picture_path(one, name)
+        m.want(path, .Never, .EntryPicture { path: path.clone() })
+    }
+}
+
+priv fn Model.ask_of_entry(mut m: Model, method: str, under: str, move body: str, move then: Then) {
+    let Some(one) = m.open_entry() else { return }
+    let asks: Vec<WindowAsk> = []
+    m.triage.ask(one, method, under, move body, move then, mut asks)
+    m.do_asked(move asks)
+}
+
+// --- The form over it
+
+/// A part of the form as it is on screen. The details are on a paper, and the repositories in the picker of all.
+fn Model.typed_part(m: Model, part: EntryPart) -> str {
+    match part {
+        .Details => m.words(ENTRY_DETAILS)
+        .Repositories => std.json.encode(m.repos[2])
+        _ => if part.slot() < m.triage.form.len() { m.triage.form[part.slot()].clone() } else { "" }
+    }
+}
+
+priv fn Model.typed_parts(m: Model) -> Vec<str> {
+    let out: Vec<str> = []
+    for (part, _) in ENTRY_PARTS { out.push(m.typed_part(part)) }
+    out
+}
+
+/// These parts say what the entry says.
+priv fn Model.put_parts(mut m: Model, e: corvi_core.FeedbackEntry, parts: Vec<EntryPart>) {
+    for part in parts {
+        let text = value_of(e, part)
+        match part {
+            .Details => if m.paper(ENTRY_DETAILS) is .Some(at) { m.papers[at].pad.put(text) }
+            .Repositories => m.repos[2] = e.metadata.repositories.clone()
+            _ => m.triage.form[part.slot()] = move text
+        }
+    }
+}
+
+/// Bring the form up to what the entry says now, but for what you edited in it.
+fn Model.follow_entry(mut m: Model) {
+    let Some(one) = m.open_entry() else { return }
+    if m.triage.of != one.id {
+        m.triage.begin(one)
+        m.lay_out(ENTRY_DETAILS, "markdown", one.details)
+        m.lay_out(ENTRY_COMMENT, "markdown", "")
+        m.repos[2] = one.metadata.repositories.clone()
+        m.flags[Flag.ConvertAgent.slot()] = m.habits.convert_agent.get(one.metadata.workspace) ?? false
+        return
+    }
+    let parts = m.triage.catch_up(one, m.typed_parts())
+    m.put_parts(one, parts)
+}
+
+fn Model.unsaved_parts(m: Model) -> Vec<EntryPart> { if m.open_entry() is .Some(one) { m.triage.unsaved(one, m.typed_parts()) } else { [] } }
+
+fn Model.conflicts(m: Model) -> Vec<EntryPart> { if m.open_entry() is .Some(one) { m.triage.conflicts(one, m.typed_parts()) } else { [] } }
+
+fn Model.save_open_entry(mut m: Model) {
+    let Some(one) = m.open_entry() else { return }
+    let asks: Vec<WindowAsk> = []
+    m.triage.save(one, m.typed_parts(), m.repos[2], mut asks)
+    m.do_asked(move asks)
+}
+
+priv fn Model.entry_saved(mut m: Model, one: corvi_core.FeedbackEntry) {
+    let has_marked = m.triage.of == one.id && m.triage.sent.any({ one => one.0 is .Pickup })
+    let parts = m.triage.saved(one, m.typed_parts())
+    m.put_parts(one, parts)
+    if has_marked && one.pickup is .Some(it) { m.habits.pickup_workflow.insert(one.metadata.workspace.clone(), it.workflow.clone()) }
+}
+
+/// Open an entry, or with an empty id go back to the list.
+fn Model.look_at_entry(mut m: Model, id: str) {
+    m.settle()
+    m.entry = id.clone()
+    m.triage.of = ""
+    m.triage.problem = ""
+    m.triage.is_busy = false
+    m.papers.retain({ one => one.pad.name != ENTRY_DETAILS && one.pad.name != ENTRY_COMMENT })
+    m.follow_entry()
+}
+
+// --- What is done
+
+fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
+    match move deed {
+        .Write { part, text } => m.triage.write(part, move text)
+        .Mark(on) => {
+            let Some(one) = m.open_entry() else { return }
+            m.triage.mark(on, m.habits.pickup_workflow.get(one.metadata.workspace) ?? "")
+        }
+        .Save => m.save_open_entry()
+        .TakeTheirs => {
+            let Some(one) = m.open_entry() else { return }
+            let parts = m.conflicts()
+            for part in parts { m.triage.base[part.slot()] = value_of(one, part) }
+            m.put_parts(one, parts)
+        }
+        .Tag(tag) => {
+            m.triage.tag = move tag
+        }
+        .AskMerge => {
+            m.settle()
+            m.triage.merging = []
+            m.triage.problem = ""
+            m.write(.MergeSearch, "")
+            m.dialog = .Some(.MergeEntries)
+        }
+        .PickMerge(id) => m.triage.pick_merge(id)
+        .Merge => if !m.triage.merging.is_empty() && !m.triage.is_busy { m.ask_of_entry("POST", "/merge", std.json.encode(corvi_core.EntryMerge { sources: m.triage.merging.clone() }), .EntryMerged) }
+        .DropComment(id) => m.ask_of_entry("DELETE", "/comments/${corvi_core.escaped(id)}", "", .Entry)
+        .PastePicture => m.triage.wants_picture = true
+        .DropPicture(name) => if m.dialog == .Some(.NewFeedback) { m.triage.enclosed.retain({ one => one.name != name }) } else { m.ask_of_entry("DELETE", "/images/${corvi_core.escaped(name)}", "", .Entry) }
+        .ShowPicture(path) => {
+            m.triage.shown = move path
+            m.dialog = .Some(.EntryPicture)
+        }
+        .AskCover => {
+            m.settle()
+            m.picks[Choice.ChangeProject.slot()] = 0
+            m.dialog = .Some(.CoverEntry)
+        }
+        .Cover => {
+            let Some(at) = m.covering() else { return }
+            let missing = m.uncovered_by(at)
+            m.settle()
+            if !missing.is_empty() { m.edit_project(m.windows_key(.Project(at)), .AddAll(missing), false) }
+        }
+        .CoverWithNew => {
+            let Some(one) = m.open_entry() else { return }
+            m.update(.Show(.NewProject))
+            for repo in one.metadata.repositories { m.repos[1].push(corvi_core.CheckoutSpec { path: repo.path.clone() }) }
+            for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == one.metadata.workspace { m.picks[Choice.ProjectWorkspace.slot()] = i } }
+        }
+    }
+}
+
+/// The project that is picked to take the entry's repositories.
+fn Model.covering(m: Model) -> Option<u64> {
+    let Some(one) = m.open_entry() else { return .None }
+    let own = m.projects_in(one.metadata.workspace)
+    let n = m.picked(.ChangeProject)
+    if n > 0 && n <= own.len() { .Some(own[n - 1]) } else { .None }
+}
+
+/// Which of the entry's repositories this project does not have.
+fn Model.uncovered_by(m: Model, project: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    if m.open_entry() is .Some(one) { for repo in one.metadata.repositories { if !m.projects[project].repositories.contains(repo.path) { out.push(repo.path.clone()) } } }
+    out
+}
+
+fn Model.mark_entry(mut m: Model, status: str) { m.ask_of_entry("PATCH", "", std.json.encode(corvi_core.EntryPatch { status: status.clone() }), .Entry) }
+
+fn Model.comment_entry(mut m: Model) {
+    let text = m.words(ENTRY_COMMENT).trim()
+    if text.is_empty() || m.triage.is_busy { return }
+    m.ask_of_entry("POST", "/comments", std.json.encode(corvi_core.NewComment { text }), .Commented)
+}
+
+fn Model.delete_entry(mut m: Model) {
+    m.settle()
+    m.ask_of_entry("DELETE", "", "", .Entry)
+    m.look_at_entry("")
+}
+
+fn Model.convert_entry(mut m: Model) {
+    if m.triage.is_busy { return }
+    m.ask_of_entry("POST", "/convert", std.json.encode(corvi_core.Convert { start_agent: if m.has(.ConvertAgent) { .Some(true) } else { .None } }), .Converted)
+}
+
+/// Whether an agent starts in a change that is made of feedback is remembered for its workspace.
+fn Model.remember_convert(mut m: Model) { if m.open_entry() is .Some(one) { m.habits.convert_agent.insert(one.metadata.workspace.clone(), m.has(.ConvertAgent)) } }
+
+// --- A new one
+
+/// The changes it can be about: those of the workspace on screen.
+fn Model.entry_changes(m: Model) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..m.changes.len() { if m.shows_workspace(m.changes[i].workspace) || m.open_change() == .Some(i) { out.push(i) } }
+    out
+}
+
+/// The repositories an entry has from this change: each as a new checkout on the branch of the change it becomes.
+fn Model.repositories_from(m: Model, option: u64) -> Vec<corvi_core.CheckoutSpec> {
+    let out: Vec<corvi_core.CheckoutSpec> = []
+    let all = m.entry_changes()
+    if option == 0 || option > all.len() { return out }
+    for one in m.changes[all[option - 1]].specs { out.push(corvi_core.CheckoutSpec { path: one.path.clone(), base: one.base.clone(), target: one.target.clone() }) }
+    out
+}
+
+/// The repositories go along with the change that is picked, until you edit them.
+fn Model.pick_entry_change(mut m: Model, option: u64) {
+    if m.repos[3] == m.repositories_from(m.picked(.EntryChange)) { m.repos[3] = m.repositories_from(option) }
+    m.picks[Choice.EntryChange.slot()] = option
+}
+
+/// The dialog of a new entry: about the change on screen, unless one was begun before.
+fn Model.begin_feedback(mut m: Model) {
+    m.triage.problem = ""
+    m.triage.is_busy = false
+    m.lay_out(NEW_DETAILS, "markdown", "")
+    if !(m.text(.EntryTitle).trim().is_empty() && m.words(NEW_DETAILS).trim().is_empty() && m.triage.enclosed.is_empty()) { return }
+    m.clear_entry()
+    m.lay_out(NEW_DETAILS, "markdown", "")
+    let all = m.entry_changes()
+    for i in 0..all.len() { if m.open_change() == .Some(all[i]) { m.pick_entry_change(i + 1) } }
+}
+
+fn Model.clear_entry(mut m: Model) {
+    for f in [Field.EntryTitle, .EntryTags] { m.write(f, "") }
+    m.papers.retain({ one => one.pad.name != NEW_DETAILS })
+    for c in [Choice.EntryKind, .EntryChange] { m.picks[c.slot()] = 0 }
+    m.repos[3] = []
+    m.triage.enclosed = []
+    m.triage.made = ""
+}
+
+fn Model.save_entry(mut m: Model) {
+    let title = m.text(.EntryTitle).trim()
+    if title.is_empty() || m.triage.is_busy { return }
+    // It is there already, and a picture of it was refused: only the rest is sent.
+    if !m.triage.made.is_empty() { return m.send_enclosed() }
+    m.take_typed_repository()
+    let all = m.entry_changes()
+    let change = m.picked(.EntryChange)
+    let about = if change > 0 && change <= all.len() { m.changes[all[change - 1]].id.clone() } else { "" }
+    let entry = corvi_core.NewEntry {
+        description: title.clone(), kind: ENTRY_KINDS[m.picked(.EntryKind)].clone(), details: m.words(NEW_DETAILS).trim(), tags: corvi_core.tags_in(m.text(.EntryTags)), change: about.clone(), repositories: m.repos[3].clone()
+    }
+    m.triage.is_busy = true
+    m.triage.problem = ""
+    // Its change says which workspace it is of.
+    let path = if about.is_empty() { m.entries_path() } else { corvi_core.asked_of(corvi_core.source_of(about), "/feedback") }
+    m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path, body: std.json.encode(entry) }, then: .EntryMade { is_picture: false } })
+}
+
+/// The next picture of the new entry goes; the dialog closes after the last.
+priv fn Model.send_enclosed(mut m: Model) {
+    let asks: Vec<WindowAsk> = []
+    if m.triage.send_enclosed(mut asks) { return m.do_asked(move asks) }
+    m.clear_entry()
+    if m.dialog == .Some(.NewFeedback) { m.settle() }
+    m.notice = "The feedback is added."
+}
+
+/// A picture for the entry that is open, or for the new one.
+fn Model.take_entry_picture(mut m: Model, name: str, data: Vec<u8>) {
+    if m.dialog == .Some(.NewFeedback) {
+        let own = m.triage.enclose(name, data)
+        m.have_picture(enclosed_name(own), corvi_core.base64_of(data.view_of()))
+        return
+    }
+    let Some(one) = m.open_entry() else { return }
+    m.triage.is_busy = true
+    m.triage.problem = ""
+    m.wishes.push(Wish {
+        request: corvi_core.Request { method: "POST", path: entry_path(one.id, one.metadata.workspace, "/images", "name=${corvi_core.escaped(name)}"), data: data.clone() }, then: .Entry
+    })
+}
+
+// --- The answers
+
+/// An entry of an answer, with its ids as the window has them.
+fn Model.name_entry(m: Model, mut one: corvi_core.FeedbackEntry) {
+    one.id = m.known_as(one.id)
+    one.converted_to = m.known_as(one.converted_to)
+    one.merged_into = m.known_as(one.merged_into)
+    one.metadata.change = m.known_as(one.metadata.change)
+    one.metadata.workspace = m.known_as(one.metadata.workspace)
+}
+
+fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
+    let is_good = status >= 200 && status < 300
+    if then is .EntryPicture { path } {
+        if is_good { m.have_picture(path, body) } else if status == 0 { m.forget(path) }
+        return
+    }
+    if then is .EntryWorkflows {
+        if is_good && (try std.json.decode<corvi_core.Wizard>(body)) is .Ok(it) { m.triage.workflows = move it.workflows }
+        return
+    }
+    m.triage.is_busy = false
+    m.outdate(.Feedback)
+    if !is_good {
+        let why = corvi_core.refusal_of(status, body)
+        // An entry that was closed meanwhile has no place for it.
+        if m.entry.is_empty() && m.dialog != .Some(.NewFeedback) { m.notice = why } else { m.triage.problem = why }
+        return
+    }
+    let saved = if (try std.json.decode<corvi_core.FeedbackEntry>(body)) is .Ok(one) {
+        m.name_entry(mut one)
+        for i in 0..m.shelf.entries.len() { if m.shelf.entries[i].id == one.id { m.shelf.entries[i] = one.clone() } }
+        Option.Some(one)
+    } else { Option<corvi_core.FeedbackEntry>.None }
+    match then {
+        .EntrySaved => if saved is .Some(one) { m.entry_saved(one) }
+        .Commented => if m.paper(ENTRY_COMMENT) is .Some(at) { m.papers[at].pad.put("") }
+        .EntryMerged => if m.dialog == .Some(.MergeEntries) { m.settle() }
+        .EntryMade { is_picture } => {
+            if is_picture { if !m.triage.enclosed.is_empty() { let _ = m.triage.enclosed.remove(0) ?? return } }
+            else if saved is .Some(one) { m.triage.made = entry_path(one.id, one.metadata.workspace, "/images", "") }
+            m.send_enclosed()
+        }
+        .Converted => if (try std.json.decode<corvi_core.Converted>(body)) is .Ok(it) {
+            // The change is made all the same: you stay to read why, and its button opens it.
+            if it.agent_problem.is_empty() { m.awaited = m.known_as(it.change) } else { m.triage.problem = "The change ${it.change} was made, but its agent did not start: ${it.agent_problem}" }
+        }
+        _ => {}
+    }
+    m.follow_entry()
+}

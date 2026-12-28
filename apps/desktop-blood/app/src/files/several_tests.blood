@@ -30,7 +30,7 @@ test "Ctrl adds rows and takes them out, Shift takes all between, and what is in
 test "several are moved one after the other, and it stops at the one that fails" {
     let m = with_two()
     m.update(.Files(.Take { path: "PLAN.md", is_cut: false }))
-    assert m.cabinet.clip_more.len() == 1
+    assert m.cabinet.work.clip.len() == 2
     m.update(.Files(.Paste("web/src")))
     let first = m.sent()
     assert first.contains("POST /files/copy") && first.contains("\"from\":\"a.ts\"") && !first.contains("PLAN.md")
@@ -38,20 +38,20 @@ test "several are moved one after the other, and it stops at the one that fails"
     assert m.sent().contains("\"from\":\"PLAN.md\"")
     m.granted(.Placed { from: "PLAN.md", kind: .Copied { mount: 0 } }, 409, "{\"error\":\"There is one.\"}")
     std.test.assert_eq("notice", m.notice.clone(), "Copied 1 of 2. PLAN.md failed: There is one.")
-    assert m.cabinet.queue is .None
+    assert m.cabinet.work.queue is .None
 }
 
 test "deleting several says what all of them lose, and does it in turn" {
     let m = with_two()
     m.update(.Files(.AskDelete("web/a.ts")))
-    assert m.dialog == .Some(.DeleteFile) && m.cabinet.deleting.len() == 2
+    assert m.dialog == .Some(.DeleteFile) && m.cabinet.work.deleting.len() == 2
     let _ = m.sent()
     m.update(.Files(.Delete))
     assert m.sent().is_empty()
     m.granted(.Assessed { path: "web/a.ts" }, 200, "{\"file\":\"a.ts\",\"kind\":\"file\",\"files\":1,\"lost\":[],\"lostCount\":0,\"revision\":\"r1\"}")
-    assert m.cabinet.deletion() is .None && m.sent().contains("GET /files/deletion?")
+    assert m.cabinet.work.deletion() is .None && m.sent().contains("GET /files/deletion?")
     m.granted(.Assessed { path: "PLAN.md" }, 200, "{\"file\":\"PLAN.md\",\"kind\":\"file\",\"files\":1,\"lost\":[{\"path\":\"PLAN.md\",\"reason\":\"untracked\"}],\"lostCount\":1,\"revision\":\"r2\"}")
-    let Some(all) = m.cabinet.deletion() else { std.test.fail_msg("nothing assessed"); return }
+    let Some(all) = m.cabinet.work.deletion() else { std.test.fail_msg("nothing assessed"); return }
     assert all.files == 2 && all.lost_count == 1
     m.update(.Files(.Delete))
     assert m.sent().contains("revision=r1")
@@ -98,5 +98,5 @@ test "an answer about what was asked before does not count for this" {
     m.update(.CloseDialog)
     m.update(.Files(.AskDelete("PLAN.md")))
     m.granted(.Assessed { path: "web/a.ts" }, 200, "{\"file\":\"a.ts\",\"kind\":\"file\",\"files\":1,\"lost\":[],\"lostCount\":0,\"revision\":\"r1\"}")
-    assert m.cabinet.deletion() is .None
+    assert m.cabinet.work.deletion() is .None
 }

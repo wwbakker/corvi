@@ -288,13 +288,6 @@ fn fact(mut v: ui.View<Msg>, p: Palette, key: str, name: str, what: str, detail:
     }
 }
 
-/// The name at the end of a path.
-fn last_part(path: str) -> str {
-    let last = ""
-    for part in path.split("/") { last = part.clone() }
-    last
-}
-
 /// A file or folder in a list.
 fn file_row(mut v: ui.View<Msg>, p: Palette, at: u64, icon: Icon, name: str, mark: str, on: bool, move msg: Msg) {
     let st = v.style(ui.Style {

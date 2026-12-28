@@ -1,0 +1,136 @@
+/// The dialogs about files: a name, what deleting loses, going to a file, a commit and a shelf.
+namespace corvi_desktop
+
+priv fn trouble(p: Palette, problem: str, mut v: ui.View<Msg>) { if !problem.is_empty() { prose(mut v, "trouble", problem, 13.0, p.error) } }
+
+fn name_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let (head, label, does) = match m.cabinet.work.naming {
+        .NewFile { dir } => ("New file${in_folder(dir)}", "Name", "Create")
+        .NewFolder { dir } => ("New folder${in_folder(dir)}", "Name", "Create")
+        .Rename { path } => ("Rename or move ${last_part(path)}", "New path", "Rename")
+    }
+    title(mut v, p, if m.config.child_of is .Some((_, parent)) { "New decision that follows from $parent" } else { head })
+    if m.screen is .Configuration && m.cabinet.work.naming is .NewFile { .. } && m.config.child_of is .None {
+        let kinds: Vec<str> = []
+        for (_, called) in new_kinds() { kinds.push(called.clone()) }
+        labelled(mut v, p, "kind", "What", "Its kind is the end of its name, which is added. A skill is a folder with a SKILL.md.") { mut v => select(m, mut v, p, .NewKind, .Fill, kinds.view_of()) }
+    }
+    labelled(mut v, p, "name", label, if m.cabinet.work.naming is .Rename { .. } { "Within the same repository or folder. Something already there is never overwritten." } else { "Folders on the way are made: notes/today.md" }) { mut v =>
+        entry(m, mut v, p, .FileName, "entry", label, "", .Fixed(34.0))
+    }
+    if m.cabinet.work.naming is .Rename { path } && m.browse() is .Some(b) && m.cabinet.browses[b].spot(path) is .Some((i, _)) && !m.cabinet.browses[b].mounts[i].root.repo.is_empty() {
+        check(mut v, p, "git", "git mv: with the rename staged", m.cabinet.work.with_git, .Files(.WithGit))
+    }
+    trouble(p, m.cabinet.work.problem, mut v)
+    actions(m, mut v, p, does, if m.text(.FileName).trim().is_empty() || m.cabinet.work.is_busy { .Off } else { .Primary }, .Files(.Name))
+}
+
+priv fn in_folder(dir: str) -> str { if dir.is_empty() { "" } else { " in $dir" } }
+
+fn delete_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let n = m.cabinet.work.deleting.len()
+    if n == 0 { return }
+    title(mut v, p, if n == 1 { "Delete ${last_part(m.cabinet.work.deleting[0])}?" } else { "Delete $n entries?" })
+    if n > 1 {
+        v.col("which", ui.Box { gap: 2.0 }) { mut v =>
+            for i in 0..n {
+                if i == 8 { say(mut v, "more", "and ${n - 8} more", 12.0, ui.FACE_REGULAR, p.muted) }
+                if i < 8 { v.row_ix(i, ui.Box {}) { mut v => clipped(mut v, "path", m.cabinet.work.deleting[i], 12.0, ui.FACE_MONO, p.text) } }
+            }
+        }
+    }
+    if m.cabinet.work.deletion() is .Some(it) {
+        let what = if n > 1 { "All of it, ${count_of(it.files, "file")}," } else if it.kind == "folder" { "The folder with ${count_of(it.files, "file")} in it" } else { "The file" }
+        if it.lost_count == 0 { prose(mut v, "help", "$what is deleted. Git can bring it back.", 13.0, p.muted) } else {
+            prose(mut v, "help", "$what is deleted. There is no trash, and this cannot be brought back:", 13.0, p.muted)
+            v.col("lost", ui.Box { gap: 3.0 }) { mut v =>
+                for i in 0..it.lost.len() {
+                    if i == 12 { break }
+                    let why = match it.lost[i].reason { "modified" => "with edits that are not staged", "untracked" => "untracked", "ignored" => "ignored by git", _ => "not in git" }
+                    v.row_ix(i, ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        clipped(mut v, "path", it.lost[i].path, 12.0, ui.FACE_MONO, p.text)
+                        say(mut v, "why", why, 11.5, ui.FACE_REGULAR, p.warn)
+                    }
+                }
+                let more = it.lost_count - if it.lost.len() > 12 { 12 } else { it.lost.len() }
+                if more > 0 { say(mut v, "more", "and $more more", 12.0, ui.FACE_REGULAR, p.muted) }
+            }
+        }
+    } else if m.cabinet.work.problem.is_empty() { prose(mut v, "help", "Looking at what would be lost…", 13.0, p.muted) }
+    if m.browse() is .Some(b) && m.config_entry(b, m.cabinet.work.deleting[0]) is .Some(one) && one.shadows is .Some(hidden) {
+        prose(mut v, "reset", "${hidden.key} is read in its place. A choice that stored ${one.key} will then name nothing.", 13.0, p.text)
+    }
+    trouble(p, m.cabinet.work.problem, mut v)
+    actions(m, mut v, p, "Delete", if m.cabinet.work.deletion() is .Some(_) && !m.cabinet.work.is_busy { .Accent } else { .Off }, .Files(.Delete))
+}
+
+fn go_to_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "Go to file")
+    v.col("name", ui.Box {}) { mut v => entry(m, mut v, p, .FileQuery, "entry", "Part of its name", "a few letters of its name, in their order", .Fixed(34.0)) }
+    let found = m.found_files()
+    v.col("found", ui.Box { min_h: 300.0, gap: 1.0 }) { mut v =>
+        if found.len() == 0 { say(mut v, "none", if m.cabinet.all.len() == 0 { "Reading…" } else { "No file has that in its name." }, 12.5, ui.FACE_REGULAR, p.muted) }
+        for i in 0..found.len() {
+            let is_on = i == m.cabinet.found
+            let st = v.style(ui.Style { bg: .Some(if is_on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(8.0, 0.0) })
+            v.row_ix(i, ui.Box { h: .Fixed(25.0), gap: 8.0, align: .Center, style: st }) { mut v =>
+                v.on_click(.Files(.OpenFound(.Some(found[i].clone()))))
+                v.describe(if is_on { ui.SELECTED } else { 0 }, found[i])
+                say(mut v, "name", last_part(found[i]), 12.5, ui.FACE_REGULAR, p.text)
+                clipped(mut v, "dir", parent_of(found[i]), 11.5, ui.FACE_REGULAR, p.muted)
+            }
+        }
+    }
+    v.key(.Up, ui.Mods {}, .Files(.Next(-1)))
+    v.key(.Down, ui.Mods {}, .Files(.Next(1)))
+    v.key(.Enter, ui.Mods {}, .Files(.OpenFound(.None)))
+}
+
+fn commit_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let Some(b) = m.browse() else { return }
+    title(mut v, p, "Commit")
+    trouble(p, m.cabinet.git.problem, mut v)
+    v.col("message", ui.Box { h: .Fixed(96.0) }) { mut v => paper_view(m, p, "commit", "What this commit does", mut v) }
+    v.scroll("scroll", ui.Box { h: .Fixed(260.0) }) { mut v =>
+        v.col("files", ui.Box { gap: 8.0 }) { mut v =>
+            let locals = m.cabinet.git.locals_in(m.cabinet.browses[b])
+            for i in 0..locals.len() {
+                if locals[i].files.len() == 0 { continue }
+                v.col_ix(i, ui.Box { gap: 1.0 }) { mut v =>
+                    say(mut v, "name", locals[i].name, 12.5, ui.FACE_SEMIBOLD, p.text)
+                    for j in 0..locals[i].files.len() {
+                        let f = locals[i].files[j].clone()
+                        let key = tick_key(locals[i].repo, f.path)
+                        check(mut v, p, "file-$j", if f.staged { "${f.path}  (staged)" } else { f.path.clone() }, m.cabinet.git.ticked.contains(key), .Files(.Tick(key.clone())))
+                    }
+                }
+            }
+        }
+    }
+    for i in 0..m.cabinet.git.results.len() {
+        let one = m.cabinet.git.results[i].clone()
+        v.row_at("result", i, ui.Box {}) { mut v => prose(mut v, "text", if one.ok { "${one.name}: committed ${one.hash}" } else { "${one.name}: ${one.error}" }, 12.5, if one.ok { p.muted } else { p.error }) }
+    }
+    let n = m.cabinet.git.ticked.len()
+    v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+        push(mut v)
+        button(mut v, p, "cancel", "Cancel", .Plain, .CloseDialog)
+        let can_commit = n > 0 && !m.cabinet.git.is_busy && !m.words("commit").trim().is_empty()
+        if can_commit { confirms(mut v, .Files(.Commit)) }
+        button(mut v, p, "do", if m.cabinet.git.is_busy { "Committing…" } else { "Commit ${count_of(n, "file")}" }, if can_commit { .Primary } else { .Off }, .Files(.Commit))
+    }
+}
+
+fn shelve_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "Shelve ${m.cabinet.git.shelving}")
+    prose(mut v, "help", "Its uncommitted work, staged, unstaged and untracked files, is kept in the change and the checkout is left clean. Apply the shelf to put it back.", 13.0, p.muted)
+    trouble(p, m.cabinet.git.problem, mut v)
+    labelled(mut v, p, "name", "Name", "") { mut v => entry(m, mut v, p, .ShelfName, "entry", "Name", "optional", .Fixed(34.0)) }
+    if m.cabinet.git.large is .Some(large) {
+        prose(mut v, "large", "That is ${corvi_core.size_of(large.patch_bytes ?? 0)} of changes, which is usually build output that should be ignored. The biggest files:", 13.0, p.text)
+        for i in 0..large.largest.len() {
+            v.row_at("biggest", i, ui.Box {}) { mut v => clipped(mut v, "text", "${large.largest[i].path} (${corvi_core.size_of(large.largest[i].bytes)})", 12.0, ui.FACE_MONO, p.muted) }
+        }
+    }
+    actions(m, mut v, p, if m.cabinet.git.is_busy { "Shelving…" } else if m.cabinet.git.large is .Some(_) { "Shelve anyway" } else { "Shelve" }, if m.cabinet.git.is_busy { .Off } else { .Primary }, .Files(.ShelveAway))
+}

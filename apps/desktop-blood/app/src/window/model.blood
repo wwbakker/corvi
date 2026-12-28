@@ -638,7 +638,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         // Escape closes the menu a dialog has open before the dialog.
         .CloseDialog => if m.hung is .Some(_) { m.let_down() } else {
             m.dialog = .None
-            m.cabinet.queue = .None
+            m.cabinet.work.queue = .None
         }
         .Type { field, text } => {
             if field is .FileQuery { m.cabinet.found = 0 }

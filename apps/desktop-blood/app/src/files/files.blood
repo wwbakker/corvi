@@ -82,15 +82,15 @@ priv fn mark_color(letter: str, p: Palette) -> ui.Color {
 }
 
 priv fn git_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
-    let locals = m.locals(b)
+    let locals = m.cabinet.git.locals_in(m.cabinet.browses[b])
     let changed: u64 = 0
     for local in locals { changed += local.files.len() }
-    let unpushed = m.unpushed(b)
+    let unpushed = m.cabinet.git.unpushed(m.cabinet.browses[b])
     let is_over = m.cabinet.browses[b].is_read_only
     let focus = m.cabinet.browses[b].focus.clone()
     v.row("does", ui.Box { gap: 8.0 }) { mut v =>
         button(mut v, p, "commit", "Commit…", if changed == 0 { .Off } else { .Primary }, .Files(.AskCommit))
-        if unpushed > 0 { button(mut v, p, "push-commits", if m.cabinet.is_busy { "Pushing…" } else { "Push $unpushed" }, if m.cabinet.is_busy { .Off } else { .Plain }, .Files(.Push)) }
+        if unpushed > 0 { button(mut v, p, "push-commits", if m.cabinet.git.is_busy { "Pushing…" } else { "Push $unpushed" }, if m.cabinet.git.is_busy { .Off } else { .Plain }, .Files(.Push)) }
     }
     v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("inside", ui.Box { gap: 10.0 }) { mut v =>
@@ -102,10 +102,10 @@ priv fn git_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
                 }
                 repository(m, p, locals[at], one.name, focus, is_over, mut v)
             }
-            if m.cabinet.shelves.len() > 0 {
+            if m.cabinet.git.shelves.len() > 0 {
                 v.col("shelves", ui.Box { gap: 4.0 }) { mut v =>
                     say(mut v, "title", "Shelves", 12.5, ui.FACE_SEMIBOLD, p.text)
-                    for i in 0..m.cabinet.shelves.len() { shelf_row(m, p, i, focus, is_over, mut v) }
+                    for i in 0..m.cabinet.git.shelves.len() { shelf_row(m, p, i, focus, is_over, mut v) }
                 }
             }
         }
@@ -157,7 +157,7 @@ priv fn git_row(_m: Model, p: Palette, local: corvi_core.LocalStatus, at: u64, s
 }
 
 priv fn shelf_row(m: Model, p: Palette, at: u64, focus: Focus, is_over: bool, mut v: ui.View<Msg>) {
-    let shelf = m.cabinet.shelves[at].clone()
+    let shelf = m.cabinet.git.shelves[at].clone()
     let is_on = focus == .Shelf { id: shelf.id.clone() }
     let st = v.style(ui.Style { bg: .Some(if is_on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(5.0, 3.0) })
     v.col_ix(at, ui.Box { gap: 3.0 }) { mut v =>
@@ -168,10 +168,10 @@ priv fn shelf_row(m: Model, p: Palette, at: u64, focus: Focus, is_over: bool, mu
             clipped(mut v, "of", "${shelf.repository} · ${count_of(shelf.files.len(), "file")} · ${if shelf.reason == "cancel" { "by cancelling" } else { "by hand" }}", 11.0, ui.FACE_REGULAR, p.muted)
         }
         if is_over { return }
-        let tone: Tone = if m.cabinet.is_busy { .Off } else { .Plain }
+        let tone: Tone = if m.cabinet.git.is_busy { .Off } else { .Plain }
         v.row("does", ui.Box { gap: 6.0 }) { mut v =>
             button(mut v, p, "apply", "Apply", tone, .Files(.Unshelve(shelf.id.clone())))
-            if m.cabinet.armed == shelf.id { button(mut v, p, "gone", "Delete for good", if m.cabinet.is_busy { .Off } else { .Accent }, .Files(.DropShelf(shelf.id.clone()))) }
+            if m.cabinet.git.armed == shelf.id { button(mut v, p, "gone", "Delete for good", if m.cabinet.git.is_busy { .Off } else { .Accent }, .Files(.DropShelf(shelf.id.clone()))) }
             else { button(mut v, p, "delete", "Delete", tone, .Files(.ArmShelf(shelf.id.clone()))) }
         }
     }
@@ -227,7 +227,7 @@ fn tree_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
             link_to(mut v, p, "move", "Move them", .Config(.SplitActions { mount: i }))
         }
     }
-    let locals = m.locals(b)
+    let locals = m.cabinet.git.locals_in(m.cabinet.browses[b])
     let shown = if m.cabinet.browses[b].focus is .File { path } { path.clone() } else { "" }
     v.stack("tree", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -290,7 +290,7 @@ priv fn tree_row(m: Model, p: Palette, b: u64, row: TreeRow, at: u64, marked: (s
         v.describe(if is_shown { ui.SELECTED } else if row.is_open { ui.EXPANDED } else { 0 }, row.name)
         if row.is_folder { glyph(mut v, "fold", if row.is_open { .ChevronDown } else { .ChevronRight }, 10.0, p.muted) } else { v.spacer("fold", .Fixed(10.0), .Fixed(1.0)) }
         glyph(mut v, "icon", row_icon(m, b, row), 12.5, if row.is_folder { p.info } else { p.muted })
-        let is_cut = is_carried || m.cabinet.is_cut && (m.cabinet.clip == path || m.cabinet.clip_more.contains(path)) && m.cabinet.clip_of == m.cabinet.browses[b].key
+        let is_cut = is_carried || m.cabinet.work.is_leaving(m.cabinet.browses[b], path)
         clipped(mut v, "name", row.name, 12.5, if row.is_mount { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, if is_cut || is_faint { p.faint } else if mark.is_empty() || m.screen is .Configuration { p.text } else { color })
         if !mark.is_empty() { say(mut v, "mark", mark, 11.0, ui.FACE_MONO, color) }
         // Without a click first: that folds a folder.
@@ -333,7 +333,8 @@ fn Model.tree_items(m: Model, b: u64, path: str) -> Vec<HungItem> {
         if !row.is_mount { out.push(item("Copy", .Files(.Take { path: path.clone(), is_cut: false }))) }
         if !is_locked { out.push(item("Cut", .Files(.Take { path: path.clone(), is_cut: true }))) }
     }
-    if !m.cabinet.browses[b].is_closed(dir) && !m.cabinet.clip.is_empty() && m.cabinet.clip_of == m.cabinet.browses[b].key { out.push(item(if m.cabinet.clip_more.is_empty() { "Paste ${last_part(m.cabinet.clip)}" } else { "Paste ${m.cabinet.clip_more.len() + 1} entries" }, .Files(.Paste(dir.clone())))) }
+    let clip = m.cabinet.work.clipped(m.cabinet.browses[b])
+    if !m.cabinet.browses[b].is_closed(dir) && !clip.is_empty() { out.push(item(if clip.len() == 1 { "Paste ${last_part(clip[0])}" } else { "Paste ${clip.len()} entries" }, .Files(.Paste(dir.clone())))) }
     let .Some(row) = found else { return out }
     out.push(item("Copy path", .Files(.CopyPath(path.clone()))))
     m.config_items(b, row, mut out)
@@ -351,15 +352,15 @@ fn shown_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
         .Nothing => hint_line(mut v, p, if m.cabinet.browses[b].key.starts_with("change ") { "Select a file to see what changed in it, a repository for all of it, or a file under Files to open it." } else { "Select a file to open it." })
         .File { path } => file_view(m, p, b, path, name, mut v)
         .Repository { repo } => {
-            let Some(at) = local_at(m.locals(b), repo) else { return }
-            let local = m.locals(b)[at].clone()
+            let Some(at) = local_at(m.cabinet.git.locals_in(m.cabinet.browses[b]), repo) else { return }
+            let local = m.cabinet.git.locals_in(m.cabinet.browses[b])[at].clone()
             if !local.error.is_empty() { hint_line(mut v, p, local.error) }
             else if local.files.len() == 0 { hint_line(mut v, p, "Nothing uncommitted in ${last_part(repo)}.") }
             else { patch_view(m, p, name, mut v) }
         }
         .Diff { repo, file, staged, .. } => {
             let is_there = false
-            for local in m.locals(b) {
+            for local in m.cabinet.git.locals_in(m.cabinet.browses[b]) {
                 if local.repo != repo { continue }
                 for f in local.files { if f.path == file && (if staged { f.staged } else { f.unstaged || f.untracked }) { is_there = true } }
             }
@@ -429,140 +430,4 @@ priv fn picture_view(m: Model, p: Palette, name: str, mut v: ui.View<Msg>) {
         return
     }
     hint_line(mut v, p, "Reading…")
-}
-
-// --- Its dialogs
-
-priv fn trouble(m: Model, p: Palette, mut v: ui.View<Msg>) { if !m.cabinet.problem.is_empty() { prose(mut v, "trouble", m.cabinet.problem, 13.0, p.error) } }
-
-fn name_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let (head, label, does) = match m.cabinet.naming {
-        .NewFile { dir } => ("New file${in_folder(dir)}", "Name", "Create")
-        .NewFolder { dir } => ("New folder${in_folder(dir)}", "Name", "Create")
-        .Rename { path } => ("Rename or move ${last_part(path)}", "New path", "Rename")
-    }
-    title(mut v, p, if m.config.child_of is .Some((_, parent)) { "New decision that follows from $parent" } else { head })
-    if m.screen is .Configuration && m.cabinet.naming is .NewFile { .. } && m.config.child_of is .None {
-        let kinds: Vec<str> = []
-        for (_, called) in new_kinds() { kinds.push(called.clone()) }
-        labelled(mut v, p, "kind", "What", "Its kind is the end of its name, which is added. A skill is a folder with a SKILL.md.") { mut v => select(m, mut v, p, .NewKind, .Fill, kinds.view_of()) }
-    }
-    labelled(mut v, p, "name", label, if m.cabinet.naming is .Rename { .. } { "Within the same repository or folder. Something already there is never overwritten." } else { "Folders on the way are made: notes/today.md" }) { mut v =>
-        entry(m, mut v, p, .FileName, "entry", label, "", .Fixed(34.0))
-    }
-    if m.cabinet.naming is .Rename { path } && m.browse() is .Some(b) && m.cabinet.browses[b].spot(path) is .Some((i, _)) && !m.cabinet.browses[b].mounts[i].root.repo.is_empty() {
-        check(mut v, p, "git", "git mv: with the rename staged", m.cabinet.with_git, .Files(.WithGit))
-    }
-    trouble(m, p, mut v)
-    actions(m, mut v, p, does, if m.text(.FileName).trim().is_empty() || m.cabinet.is_busy { .Off } else { .Primary }, .Files(.Name))
-}
-
-priv fn in_folder(dir: str) -> str { if dir.is_empty() { "" } else { " in $dir" } }
-
-fn delete_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let n = m.cabinet.deleting.len()
-    if n == 0 { return }
-    title(mut v, p, if n == 1 { "Delete ${last_part(m.cabinet.deleting[0])}?" } else { "Delete $n entries?" })
-    if n > 1 {
-        v.col("which", ui.Box { gap: 2.0 }) { mut v =>
-            for i in 0..n {
-                if i == 8 { say(mut v, "more", "and ${n - 8} more", 12.0, ui.FACE_REGULAR, p.muted) }
-                if i < 8 { v.row_ix(i, ui.Box {}) { mut v => clipped(mut v, "path", m.cabinet.deleting[i], 12.0, ui.FACE_MONO, p.text) } }
-            }
-        }
-    }
-    if m.cabinet.deletion() is .Some(it) {
-        let what = if n > 1 { "All of it, ${count_of(it.files, "file")}," } else if it.kind == "folder" { "The folder with ${count_of(it.files, "file")} in it" } else { "The file" }
-        if it.lost_count == 0 { prose(mut v, "help", "$what is deleted. Git can bring it back.", 13.0, p.muted) } else {
-            prose(mut v, "help", "$what is deleted. There is no trash, and this cannot be brought back:", 13.0, p.muted)
-            v.col("lost", ui.Box { gap: 3.0 }) { mut v =>
-                for i in 0..it.lost.len() {
-                    if i == 12 { break }
-                    let why = match it.lost[i].reason { "modified" => "with edits that are not staged", "untracked" => "untracked", "ignored" => "ignored by git", _ => "not in git" }
-                    v.row_ix(i, ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                        clipped(mut v, "path", it.lost[i].path, 12.0, ui.FACE_MONO, p.text)
-                        say(mut v, "why", why, 11.5, ui.FACE_REGULAR, p.warn)
-                    }
-                }
-                let more = it.lost_count - if it.lost.len() > 12 { 12 } else { it.lost.len() }
-                if more > 0 { say(mut v, "more", "and $more more", 12.0, ui.FACE_REGULAR, p.muted) }
-            }
-        }
-    } else if m.cabinet.problem.is_empty() { prose(mut v, "help", "Looking at what would be lost…", 13.0, p.muted) }
-    if m.browse() is .Some(b) && m.config_entry(b, m.cabinet.deleting[0]) is .Some(one) && one.shadows is .Some(hidden) {
-        prose(mut v, "reset", "${hidden.key} is read in its place. A choice that stored ${one.key} will then name nothing.", 13.0, p.text)
-    }
-    trouble(m, p, mut v)
-    actions(m, mut v, p, "Delete", if m.cabinet.deletion() is .Some(_) && !m.cabinet.is_busy { .Accent } else { .Off }, .Files(.Delete))
-}
-
-fn go_to_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    title(mut v, p, "Go to file")
-    v.col("name", ui.Box {}) { mut v => entry(m, mut v, p, .FileQuery, "entry", "Part of its name", "a few letters of its name, in their order", .Fixed(34.0)) }
-    let found = m.found_files()
-    v.col("found", ui.Box { min_h: 300.0, gap: 1.0 }) { mut v =>
-        if found.len() == 0 { say(mut v, "none", if m.cabinet.all.len() == 0 { "Reading…" } else { "No file has that in its name." }, 12.5, ui.FACE_REGULAR, p.muted) }
-        for i in 0..found.len() {
-            let is_on = i == m.cabinet.found
-            let st = v.style(ui.Style { bg: .Some(if is_on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(8.0, 0.0) })
-            v.row_ix(i, ui.Box { h: .Fixed(25.0), gap: 8.0, align: .Center, style: st }) { mut v =>
-                v.on_click(.Files(.OpenFound(.Some(found[i].clone()))))
-                v.describe(if is_on { ui.SELECTED } else { 0 }, found[i])
-                say(mut v, "name", last_part(found[i]), 12.5, ui.FACE_REGULAR, p.text)
-                clipped(mut v, "dir", parent_of(found[i]), 11.5, ui.FACE_REGULAR, p.muted)
-            }
-        }
-    }
-    v.key(.Up, ui.Mods {}, .Files(.Next(-1)))
-    v.key(.Down, ui.Mods {}, .Files(.Next(1)))
-    v.key(.Enter, ui.Mods {}, .Files(.OpenFound(.None)))
-}
-
-fn commit_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let Some(b) = m.browse() else { return }
-    title(mut v, p, "Commit")
-    trouble(m, p, mut v)
-    v.col("message", ui.Box { h: .Fixed(96.0) }) { mut v => paper_view(m, p, "commit", "What this commit does", mut v) }
-    v.scroll("scroll", ui.Box { h: .Fixed(260.0) }) { mut v =>
-        v.col("files", ui.Box { gap: 8.0 }) { mut v =>
-            let locals = m.locals(b)
-            for i in 0..locals.len() {
-                if locals[i].files.len() == 0 { continue }
-                v.col_ix(i, ui.Box { gap: 1.0 }) { mut v =>
-                    say(mut v, "name", locals[i].name, 12.5, ui.FACE_SEMIBOLD, p.text)
-                    for j in 0..locals[i].files.len() {
-                        let f = locals[i].files[j].clone()
-                        let key = tick_key(locals[i].repo, f.path)
-                        check(mut v, p, "file-$j", if f.staged { "${f.path}  (staged)" } else { f.path.clone() }, m.cabinet.ticked.contains(key), .Files(.Tick(key.clone())))
-                    }
-                }
-            }
-        }
-    }
-    for i in 0..m.cabinet.results.len() {
-        let one = m.cabinet.results[i].clone()
-        v.row_at("result", i, ui.Box {}) { mut v => prose(mut v, "text", if one.ok { "${one.name}: committed ${one.hash}" } else { "${one.name}: ${one.error}" }, 12.5, if one.ok { p.muted } else { p.error }) }
-    }
-    let n = m.cabinet.ticked.len()
-    v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
-        push(mut v)
-        button(mut v, p, "cancel", "Cancel", .Plain, .CloseDialog)
-        let can_commit = n > 0 && !m.cabinet.is_busy && !m.words("commit").trim().is_empty()
-        if can_commit { confirms(mut v, .Files(.Commit)) }
-        button(mut v, p, "do", if m.cabinet.is_busy { "Committing…" } else { "Commit ${count_of(n, "file")}" }, if can_commit { .Primary } else { .Off }, .Files(.Commit))
-    }
-}
-
-fn shelve_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    title(mut v, p, "Shelve ${m.cabinet.shelving}")
-    prose(mut v, "help", "Its uncommitted work, staged, unstaged and untracked files, is kept in the change and the checkout is left clean. Apply the shelf to put it back.", 13.0, p.muted)
-    trouble(m, p, mut v)
-    labelled(mut v, p, "name", "Name", "") { mut v => entry(m, mut v, p, .ShelfName, "entry", "Name", "optional", .Fixed(34.0)) }
-    if m.cabinet.large is .Some(large) {
-        prose(mut v, "large", "That is ${corvi_core.size_of(large.patch_bytes ?? 0)} of changes, which is usually build output that should be ignored. The biggest files:", 13.0, p.text)
-        for i in 0..large.largest.len() {
-            v.row_at("biggest", i, ui.Box {}) { mut v => clipped(mut v, "text", "${large.largest[i].path} (${corvi_core.size_of(large.largest[i].bytes)})", 12.0, ui.FACE_MONO, p.muted) }
-        }
-    }
-    actions(m, mut v, p, if m.cabinet.is_busy { "Shelving…" } else if m.cabinet.large is .Some(_) { "Shelve anyway" } else { "Shelve" }, if m.cabinet.is_busy { .Off } else { .Primary }, .Files(.ShelveAway))
 }

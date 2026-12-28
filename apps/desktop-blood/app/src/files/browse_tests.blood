@@ -58,7 +58,7 @@ test "a file is made, renamed with what is open, copied into a checkout, and del
     m.update(.Files(.Name))
     assert m.sent() == "POST /files/create {\"root\":{\"_tag\":\"checkout\",\"change\":\"a\",\"repo\":\"/r/web\"},\"file\":\"src/b.ts\",\"kind\":\"file\"}\n"
     m.granted(.Placed { from: "", kind: .Made { mount: 0, is_folder: false } }, 409, "{\"error\":\"There is one.\"}")
-    assert m.dialog == .Some(.NameFile) && m.cabinet.problem == "There is one."
+    assert m.dialog == .Some(.NameFile) && m.cabinet.work.problem == "There is one."
     m.granted(.Placed { from: "", kind: .Made { mount: 0, is_folder: false } }, 200, "{\"file\":\"src/b.ts\"}")
     assert m.dialog is .None && m.cabinet.browses[0].focus == .File { path: "web/src/b.ts" } && m.cabinet.browses[0].is_open("web/src")
     m.update(.Files(.AskRename("web/src")))
@@ -105,12 +105,12 @@ test "a commit takes what is staged, and each repository is told of by itself" {
     m.granted(.Local { change: "a", repo: "/r/web" }, 200, STATUS)
     let _ = m.sent()
     m.update(.Files(.AskCommit))
-    assert m.cabinet.ticked == [tick_key("/r/web", "a.ts")] && m.words("commit") == "a A"
+    assert m.cabinet.git.ticked == [tick_key("/r/web", "a.ts")] && m.words("commit") == "a A"
     m.update(.Files(.Tick(tick_key("/r/web", "b.ts"))))
     m.update(.Files(.Commit))
     assert m.sent() == "POST /ext/review/changes/a/commit {\"message\":\"a A\",\"files\":{\"/r/web\":[\"a.ts\",\"b.ts\"]}}\n"
     m.granted(.Committed, 200, "[{\"repo\":\"/r/web\",\"name\":\"web\",\"ok\":false,\"error\":\"no name\"}]")
-    assert m.dialog == .Some(.Commit) && m.cabinet.results[0].error == "no name"
+    assert m.dialog == .Some(.Commit) && m.cabinet.git.results[0].error == "no name"
     m.granted(.Committed, 200, "[{\"repo\":\"/r/web\",\"name\":\"web\",\"ok\":true,\"hash\":\"abc\"}]")
     assert m.dialog is .None && m.notice == "Committed web: abc."
     m.update(.Files(.Push))
@@ -121,7 +121,7 @@ test "the patches of a whole repository are one text, staged first" {
     let m = on_files()
     m.granted(.Local { change: "a", repo: "/r/web" }, 200, STATUS)
     m.update(.Files(.Focus(.Repository { repo: "/r/web" })))
-    let paths = m.patch_paths(0)
+    let paths = m.cabinet.git.patch_paths(m.cabinet.browses[0])
     assert paths.len() == 3 && paths[0].contains("file=a.ts&staged=1") && paths[2].contains("file=b.ts&staged=0&untracked=1")
     for i in 0..3 { m.granted(.Patch { path: paths[i].clone() }, 200, "{\"text\":\"@@ $i @@\\n+a\"}") }
     let name = m.cabinet.browses[0].shown()
@@ -180,7 +180,7 @@ test "a file is dragged into a folder, which opens when it is rested on; a folde
     let _ = m.sent()
     m.update(.Files(.LetGo))
     assert m.sent().contains("POST /files/move {\"root\":{\"_tag\":\"checkout\",\"change\":\"a\",\"repo\":\"/r/web\"},\"from\":\"a.ts\",\"to\":\"src/a.ts\"}")
-    assert m.cabinet.carried is .None && m.cabinet.clip.is_empty()
+    assert m.cabinet.carried is .None && m.cabinet.work.clip.is_empty()
     m.update(.Files(.Carry { path: "web/src", from_y: y_into, y: .Some(y_into + 5.0) }))
     m.update(.Files(.LetGo))
     assert m.sent().is_empty()
@@ -223,7 +223,7 @@ test "what was typed goes along with a file that moves, and is kept there" {
 
 test "a file that is deleted takes its text along, and one that is gone is not saved again and again" {
     let (m, name) = with_typing("web/a.ts", "old")
-    m.cabinet.deleting = ["web/a.ts"]
+    m.cabinet.work.deleting = ["web/a.ts"]
     m.granted(.Removed { path: "web/a.ts" }, 200, "{}")
     assert m.paper(name) is .None && !m.is_keeping()
     let (gone, other) = with_typing("web/a.ts", "old")

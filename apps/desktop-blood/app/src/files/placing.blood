@@ -1,0 +1,180 @@
+/// Files that are made, renamed, copied, moved and deleted: what is asked of the server for each, one after the other when it
+/// is several. It knows no window: what it wants done outside itself is a `WindowAsk`.
+namespace corvi_desktop
+
+/// What the dialog of a name is for.
+@derive(Eq, Show)
+pub enum Naming { NewFile { dir: str }, NewFolder { dir: str }, Rename { path: str } }
+
+/// How something came where it is, and in which root that is.
+@derive(Eq, Show)
+pub enum Placing { Made { mount: u64, is_folder: bool }, Moved { mount: u64 }, Copied { mount: u64 } }
+
+/// What still goes to a folder. It stops at the first that fails; what was done stays done.
+struct Queue { paths: Vec<str>, into: str, of: str, is_cut: bool, done: u64 = 0, total: u64, last: str = "" }
+
+/// A move or a copy that takes more than one request: others name the file, or its place is another one.
+@derive(Eq, Show)
+pub enum Detour { Named { mount: u64, to: str }, Carried { mount: u64, file: str, to_mount: u64, to: str } }
+
+/// What is being done with files. A path is one of the tree it is done in.
+pub struct FileWork {
+    naming: Naming = Naming.NewFile { dir: "" }
+    with_git: bool = false
+    /// What was cut or copied, and in which tree.
+    clip: Vec<str> = []
+    clip_of: str = ""
+    is_cut: bool = false
+    queue: Option<Queue> = Option.None
+    /// What is asked to be deleted, what each would lose, and how many are gone.
+    deleting: Vec<str> = []
+    assessed: Vec<corvi_core.Deletion> = []
+    deleted: u64 = 0
+    is_busy: bool = false
+    /// Why the last try of a dialog failed.
+    problem: str = ""
+}
+
+/// A dialog about it opens: nothing is known to be wrong yet.
+fn FileWork.begin(mut w: FileWork) {
+    w.problem = ""
+    w.is_busy = false
+    w.with_git = false
+}
+
+// --- Names
+
+/// Why this cannot be a name in a folder; empty when it can.
+fn name_problem(typed: str) -> str { if typed.starts_with("/") || is_within(typed, "..") || typed.contains("/../") || typed.ends_with("/..") { "$typed is not a path in this folder." } else { "" } }
+
+fn FileWork.make(mut w: FileWork, b: Browse, dir: str, name: str, kind: str, content: str, mut out: Vec<WindowAsk>) {
+    let Some((mount, at)) = b.spot(dir) else { return }
+    let root = b.mounts[mount].root.clone()
+    let body = std.json.encode(corvi_core.FileCreate { root: root.clone(), file: joined(at, name), kind: kind.clone(), content: content.clone() })
+    w.is_busy = true
+    out.push(sent("POST", "/files/create${root.within()}", body, .Placed { from: "", kind: .Made { mount, is_folder: kind == "folder" } }))
+}
+
+fn FileWork.rename(mut w: FileWork, b: Browse, path: str, to: str, mut out: Vec<WindowAsk>) {
+    let Some((mount, file)) = b.spot(path) else { return }
+    let root = b.mounts[mount].root.clone()
+    let body = std.json.encode(corvi_core.FileMove { root: root.clone(), from: file, to: to.clone(), git: if w.with_git { .Some(true) } else { .None } })
+    w.is_busy = true
+    out.push(sent("POST", "/files/move${root.within()}", body, .Placed { from: path.clone(), kind: .Moved { mount } }))
+}
+
+// --- Cut, copy and paste
+
+fn FileWork.take(mut w: FileWork, b: Browse, move paths: Vec<str>, is_cut: bool) {
+    w.clip = move paths
+    w.clip_of = b.key.clone()
+    w.is_cut = is_cut
+}
+
+/// What can be pasted in this tree.
+fn FileWork.clipped(w: FileWork, b: Browse) -> Vec<str> { if w.clip_of == b.key { w.clip.clone() } else { [] } }
+
+/// Whether it goes away from here when it is pasted.
+fn FileWork.is_leaving(w: FileWork, b: Browse, path: str) -> bool { w.is_cut && w.clip_of == b.key && w.clip.contains(path) }
+
+/// What was moved is no longer there to paste.
+priv fn FileWork.drop_clip(mut w: FileWork, from: str) { if w.clip.contains(from) { w.clip = [] } }
+
+/// Put all of these in a folder.
+fn FileWork.bring(mut w: FileWork, b: Browse, move paths: Vec<str>, into: str, is_cut: bool) {
+    w.queue = .Some(Queue { total: paths.len(), paths: move paths, into: into.clone(), of: b.key.clone(), is_cut })
+}
+
+/// The next that goes, the folder it goes to, and whether it moves.
+fn FileWork.next(mut w: FileWork, b: Browse) -> Option<(str, str, bool)> {
+    let Some(queue) = w.queue.clone() else { return .None }
+    if queue.paths.is_empty() || queue.of != b.key {
+        w.queue = .None
+        return .None
+    }
+    let path = queue.paths[0].clone()
+    let left: Vec<str> = []
+    for i in 1..queue.paths.len() { left.push(queue.paths[i].clone()) }
+    w.queue = .Some(Queue { paths: left, done: queue.total - queue.paths.len(), last: path.clone(), into: queue.into.clone(), of: queue.of.clone(), is_cut: queue.is_cut, total: queue.total })
+    .Some((path, queue.into.clone(), queue.is_cut))
+}
+
+/// Move or copy one thing to a folder. `is_apart`: the server does not move files between the places of this tree.
+fn FileWork.put(mut w: FileWork, b: Browse, from: str, dir: str, is_cut: bool, is_apart: bool, mut out: Vec<WindowAsk>) -> Option<Detour> {
+    if b.is_closed(dir) { return .None }
+    if is_within(dir, from) {
+        out.push(.Say("A folder does not go into itself."))
+        return .None
+    }
+    let Some((mount, file)) = b.spot(from) else { return .None }
+    let Some((to_mount, into)) = b.spot(dir) else { return .None }
+    if file.is_empty() {
+        out.push(.Say("$from is a repository of this change: it cannot be copied."))
+        return .None
+    }
+    if is_cut && parent_of(from) == dir { return .None }
+    let to = joined(into, if is_cut { last_part(from) } else { b.free_name(dir, last_part(from)) })
+    if is_cut { w.drop_clip(from) }
+    if is_cut && b.is_named(from) { return .Some(.Named { mount: to_mount, to }) }
+    if is_apart && mount != to_mount { return .Some(.Carried { mount, file, to_mount, to }) }
+    let source = b.mounts[mount].root.clone()
+    let target = b.mounts[to_mount].root.clone()
+    let body = std.json.encode(corvi_core.FileMove { root: source.clone(), from: file, to, to_root: if source == target { .None } else { .Some(target) } })
+    out.push(sent("POST", "/files/${if is_cut { "move" } else { "copy" }}${source.within()}", body, .Placed { from: from.clone(), kind: if is_cut { .Moved { mount: to_mount } } else { .Copied { mount: to_mount } } }))
+    .None
+}
+
+/// One of them did not come: the rest stays where it is, and it is said which it was.
+fn FileWork.bring_failed(mut w: FileWork, why: str) -> str {
+    let Some(queue) = w.queue.clone() else { return why.clone() }
+    w.queue = .None
+    if queue.total < 2 { return why.clone() }
+    "${if queue.is_cut { "Moved" } else { "Copied" }} ${queue.done} of ${queue.total}. ${last_part(queue.last)} failed: $why"
+}
+
+// --- Deleting
+
+fn FileWork.begin_delete(mut w: FileWork, b: Browse, move paths: Vec<str>, mut out: Vec<WindowAsk>) {
+    w.deleting = move paths
+    w.assessed = []
+    w.deleted = 0
+    w.assess_next(b, mut out)
+}
+
+/// Ask what the next of them would lose.
+priv fn FileWork.assess_next(w: FileWork, b: Browse, mut out: Vec<WindowAsk>) {
+    let at = w.assessed.len()
+    if at >= w.deleting.len() { return }
+    let Some((mount, file)) = b.spot(w.deleting[at]) else { return }
+    out.push(sent("GET", "/files/deletion?${b.mounts[mount].root.query()}&file=${corvi_core.escaped(file)}", "", .Assessed { path: w.deleting[at].clone() }))
+}
+
+fn FileWork.assess(mut w: FileWork, b: Browse, path: str, it: corvi_core.Deletion, mut out: Vec<WindowAsk>) {
+    // It can be of something that was asked about before.
+    let at = w.assessed.len()
+    if at >= w.deleting.len() || w.deleting[at] != path { return }
+    w.assessed.push(it.clone())
+    w.assess_next(b, mut out)
+}
+
+/// What deleting all of them loses together; none until all were looked at.
+fn FileWork.deletion(w: FileWork) -> Option<corvi_core.Deletion> {
+    if w.deleting.is_empty() || w.assessed.len() < w.deleting.len() { return .None }
+    let all = w.assessed[0].clone()
+    for i in 1..w.assessed.len() {
+        all.files += w.assessed[i].files
+        all.lost_count += w.assessed[i].lost_count
+        for one in w.assessed[i].lost { all.lost.push(one.clone()) }
+    }
+    .Some(move all)
+}
+
+/// Delete the next of them.
+fn FileWork.delete_next(mut w: FileWork, b: Browse, mut out: Vec<WindowAsk>) {
+    let at = w.deleted
+    if w.deletion() is .None || w.is_busy || at >= w.deleting.len() { return }
+    let path = w.deleting[at].clone()
+    let Some((mount, file)) = b.spot(path) else { return }
+    w.is_busy = true
+    out.push(sent("DELETE", "/files?${b.mounts[mount].root.query()}&file=${corvi_core.escaped(file)}&revision=${corvi_core.escaped(w.assessed[at].revision)}", "", .Removed { path }))
+}

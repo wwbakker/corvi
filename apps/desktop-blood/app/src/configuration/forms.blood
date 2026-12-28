@@ -1,0 +1,102 @@
+/// The form over a configuration file: it writes in the text of the file, and its long fields are on papers of their own.
+namespace corvi_desktop
+
+/// The form is what is on screen: the kind of file and the name of its paper.
+fn Model.form_on_screen(m: Model) -> Option<(str, str)> {
+    if !m.has(.AsForm) { return .None }
+    let .Some(b) = m.browse() else { return .None }
+    let path = m.open_path()
+    let kind = m.cabinet.browses[b].config_kind(path)
+    if kind.is_empty() || kind == "workflow" || m.config.compared == path { .None } else { .Some((kind, m.cabinet.browses[b].name_of(path))) }
+}
+
+/// Another text on a paper, with only what differs changed: the way back is one step.
+fn Model.rewrite(mut m: Model, name: str, text: str) {
+    let .Some(at) = m.paper(name) else { return }
+    let was = m.papers[at].pad.text.clone()
+    if was == text { return }
+    let from: u64 = 0
+    while from < was.len() && from < text.len() && was.byte(from) == text.byte(from) { from += 1 }
+    let left: u64 = 0
+    while left < was.len() - from && left < text.len() - from && was.byte(was.len() - 1 - left) == text.byte(text.len() - 1 - left) { left += 1 }
+    // Not through the middle of a letter.
+    while from > 0 && !was.is_char_boundary(from) { from -= 1 }
+    while left > 0 && (!was.is_char_boundary(was.len() - left) || !text.is_char_boundary(text.len() - left)) { left -= 1 }
+    m.papers[at].pad.change(from, was.len() - left, text[from..text.len() - left].clone(), m.now_ns, false)
+    if !m.papers[at].is_by_hand { m.papers[at].due = .Some(m.now_ns + KEEP_NS) }
+}
+
+/// The name of the paper a long field of a form is written on.
+fn part_name(field: str, paper: str) -> str { "part $field\n$paper" }
+
+/// Keep the papers of a form's long fields as the file says them.
+fn Model.lay_form(mut m: Model) {
+    m.lay_reasons()
+    m.lay_bench()
+    let .Some((kind, name)) = m.form_on_screen() else {
+        m.papers.retain({ one => !one.pad.name.starts_with("part ") })
+        return
+    }
+    let text = m.words(name)
+    let .Some(fields) = corvi_core.front_of(text) else { return }
+    let .Some(at) = m.paper(name) else { return }
+    let is_read_only = m.papers[at].pad.is_read_only
+    for i in corvi_core.fields_of(kind) {
+        let spec = corvi_core.FIELDS[i]
+        if spec.kind != "body" && !spec.is_long { continue }
+        let says = if spec.kind == "body" { corvi_core.body_of(text) } else { corvi_core.json_text(fields, [spec.name.clone()]) ?? "" }
+        m.lay_part(part_name(spec.name, name), if spec.kind != "body" { "" } else if kind == "script" { "bash" } else { "markdown" }, says, is_read_only)
+    }
+    if kind != "decision" { return }
+    let links = corvi_core.json_members(corvi_core.json_at(fields, ["from"]) ?? "[]")
+    for i in 0..links.len() { m.lay_part(part_name("because $i", name), "", corvi_core.json_text(links[i].1, ["because"]) ?? "", is_read_only) }
+}
+
+fn Model.lay_part(mut m: Model, own: str, language: str, says: str, is_read_only: bool) {
+    m.lay_out(own, language, says)
+    let .Some(to) = m.paper(own) else { return }
+    m.papers[to].pad.is_read_only = is_read_only
+    // What is typed has the line breaks at its ends that the file is read without.
+    if m.papers[to].pad.text.trim() != says.trim() { m.papers[to].pad.put(says) }
+}
+
+/// Something was typed on the paper of a long field: it goes in the file.
+fn Model.part_typed(mut m: Model, part: str) {
+    let end = part.find("\n") ?? return
+    let field = part[5..end].clone()
+    let name = part[end + 1..part.len()].clone()
+    let is_why = field.starts_with("because ")
+    m.config.field = if is_why { "from" } else { field.clone() }
+    let typed = m.words(part)
+    let text = m.words(name)
+    if is_why {
+        let links = corvi_core.json_at(corvi_core.front_of(text) ?? "{}", ["from"]) ?? "[]"
+        if corvi_core.front_put(text, "from", .Some(corvi_core.json_put(links, [field[8..field.len()].clone(), "because"], .Some(std.json.encode(typed))))) is .Some(it) { m.rewrite(name, it) }
+        return
+    }
+    let is_body = field == "body"
+    if is_body && corvi_core.body_of(text) == typed.trim() { return }
+    let next = if is_body { Option.Some(corvi_core.body_put(text, typed)) }
+    else { corvi_core.front_put(text, field, if typed.is_empty() { .None } else { .Some(std.json.encode(typed)) }) }
+    if next is .Some(it) { m.rewrite(name, it) }
+}
+
+/// The field of the text the caret is in.
+fn field_at_caret(pad: Pad) -> str {
+    let line = pad.line_of(pad.caret)
+    if !pad.text.starts_with("---\n") { return "body" }
+    for i in 1..pad.line_count() {
+        if pad.line(i) == "---" {
+            if line > i { return "body" }
+            break
+        }
+    }
+    let at = line
+    while at > 0 {
+        let text = pad.line(at).to_owned()
+        let end = text.find(":") ?? 0
+        if end > 0 && !text.starts_with(" ") && !text.starts_with("-") && !text.starts_with("#") { return text[0..end].clone() }
+        at -= 1
+    }
+    ""
+}

@@ -1,0 +1,271 @@
+/// What git says of a change's checkouts, and what is done with it: patches, commits, pushes and shelves. It knows no window:
+/// what it wants done outside itself is a `WindowAsk`.
+namespace corvi_desktop
+
+pub struct Git {
+    /// By change and repository.
+    locals: Map<str, corvi_core.LocalStatus> = Map.new()
+    shelves: Vec<corvi_core.Shelved> = []
+    shelves_of: str = ""
+    /// Patches by the path they were read from.
+    patches: Map<str, str> = Map.new()
+    /// Which files a commit takes: repository and path.
+    ticked: Vec<str> = []
+    results: Vec<corvi_core.CommitResult> = []
+    shelving: str = ""
+    /// What a shelf would take that is large, when that was refused.
+    large: Option<corvi_core.ShelveResult> = Option.None
+    /// The shelf that is asked to be deleted.
+    armed: str = ""
+    is_busy: bool = false
+    /// Why the last try of a dialog failed.
+    problem: str = ""
+}
+
+fn review_path(change: str) -> str { "/ext/review/changes/${corvi_core.escaped(change)}" }
+
+fn tick_key(repo: str, path: str) -> str { "$repo\n$path" }
+
+fn count_of(n: u64, what: str) -> str { if n == 1 { "1 $what" } else { "$n ${what}s" } }
+
+/// A dialog about it opens: nothing is known to be wrong yet.
+fn Git.begin(mut g: Git) {
+    g.problem = ""
+    g.is_busy = false
+}
+
+// --- What is read
+
+fn Git.local_of(g: Git, change: str, repo: str) -> Option<corvi_core.LocalStatus> {
+    if g.locals.get_view("$change $repo") is .Some(it) { .Some(it.to_owned()) } else { .None }
+}
+
+/// The repositories of a change's tree, as git has them now.
+fn Git.locals_in(g: Git, b: Browse) -> Vec<corvi_core.LocalStatus> {
+    let change = b.change() ?? return []
+    let out: Vec<corvi_core.LocalStatus> = []
+    for one in b.mounts { if !one.root.repo.is_empty() && g.local_of(change, one.root.repo) is .Some(local) { out.push(move local) } }
+    out
+}
+
+/// How many commits the remote has not got.
+fn Git.unpushed(g: Git, b: Browse) -> u64 {
+    let n: u64 = 0
+    for local in g.locals_in(b) { n += local.unpushed }
+    n
+}
+
+/// The shelves on screen are those of this change.
+fn Git.turn_to(mut g: Git, change: str) {
+    if g.shelves_of == change { return }
+    g.shelves_of = change.clone()
+    g.shelves = []
+}
+
+/// Where the patches of the right side are read, in the order they are shown.
+fn Git.patch_paths(g: Git, b: Browse) -> Vec<str> {
+    let change = b.change() ?? return []
+    let of = review_path(change)
+    match b.focus {
+        .Diff { repo, file, staged, untracked } => [diff_path(of, repo, file, staged, untracked)]
+        .Shelf { id } => ["$of/shelves/patch?shelf=${corvi_core.escaped(id)}"]
+        .Repository { repo } => {
+            let out: Vec<str> = []
+            let Some(local) = g.local_of(change, repo) else { return out }
+            for f in local.files { if f.staged { out.push(diff_path(of, repo, f.path, true, f.untracked)) } }
+            for f in local.files { if f.unstaged || f.untracked { out.push(diff_path(of, repo, f.path, false, f.untracked)) } }
+            out
+        }
+        _ => []
+    }
+}
+
+priv fn diff_path(of: str, repo: str, file: str, staged: bool, untracked: bool) -> str {
+    "$of/local/diff?path=${corvi_core.escaped(repo)}&file=${corvi_core.escaped(file)}&staged=${if staged { "1" } else { "0" }}&untracked=${if untracked { "1" } else { "0" }}"
+}
+
+/// The patches of the right side as one text; none until all of them were read, or when it shows something else.
+fn Git.patch_text(g: Git, b: Browse) -> Option<str> {
+    if b.focus is .Nothing | .File { .. } { return .None }
+    let text = ""
+    for path in g.patch_paths(b) {
+        let one = g.patches.get(path) ?? return .None
+        if one.trim().is_empty() { continue }
+        if !text.is_empty() { text.push("\n") }
+        text.push(without_binaries(one))
+    }
+    .Some(text)
+}
+
+/// A patch without the encoded bytes of the pictures in it, which nobody reads.
+fn without_binaries(patch: str) -> str {
+    if !patch.contains("GIT binary patch") { return patch.clone() }
+    let kept: Vec<str> = []
+    let is_inside = false
+    for line in patch.split("\n") {
+        if line.starts_with("diff --git ") { is_inside = false }
+        if is_inside { continue }
+        if line == "GIT binary patch" {
+            is_inside = true
+            kept.push("A binary file: its contents are not shown.")
+        } else { kept.push(line.clone()) }
+    }
+    std.text.join(kept, "\n")
+}
+
+// --- Commits
+
+/// What is staged goes into a commit, or everything when nothing is.
+fn Git.begin_commit(mut g: Git, b: Browse) {
+    let staged: Vec<str> = []
+    let all: Vec<str> = []
+    for local in g.locals_in(b) {
+        for f in local.files {
+            all.push(tick_key(local.repo, f.path))
+            if f.staged { staged.push(tick_key(local.repo, f.path)) }
+        }
+    }
+    g.ticked = if staged.len() > 0 { staged } else { all }
+    g.results = []
+}
+
+fn Git.tick(mut g: Git, key: str) { if g.ticked.contains(key) { g.ticked.retain({ one => one != key }) } else { g.ticked.push(key.clone()) } }
+
+fn Git.commit(mut g: Git, b: Browse, message: str, mut out: Vec<WindowAsk>) {
+    if message.is_empty() || g.ticked.len() == 0 || g.is_busy { return }
+    let files: Map<str, Vec<str>> = Map.new()
+    for local in g.locals_in(b) {
+        let picked: Vec<str> = []
+        for f in local.files { if g.ticked.contains(tick_key(local.repo, f.path)) { picked.push(f.path.clone()) } }
+        if picked.len() > 0 { files.insert(local.repo.clone(), move picked) }
+    }
+    g.problem = ""
+    g.ask(b, "POST", "/commit", std.json.encode(corvi_core.CommitRequest { message: message.clone(), files: move files }), .Committed, mut out)
+}
+
+fn Git.push_commits(mut g: Git, b: Browse, mut out: Vec<WindowAsk>) {
+    let repos: Vec<str> = []
+    for local in g.locals_in(b) { if local.unpushed > 0 { repos.push(local.repo.clone()) } }
+    if repos.len() == 0 || g.is_busy { return }
+    g.ask(b, "POST", "/push", std.json.encode(corvi_core.PushRequest { repos: move repos }), .Pushed, mut out)
+}
+
+priv fn Git.ask(mut g: Git, b: Browse, method: str, path: str, move body: str, move then: Then, mut out: Vec<WindowAsk>) {
+    let change = b.change() ?? return
+    g.is_busy = true
+    out.push(sent(method, "${review_path(change)}$path", move body, move then))
+}
+
+// --- Shelves
+
+fn Git.begin_shelf(mut g: Git, repository: str) {
+    g.shelving = repository.clone()
+    g.large = .None
+}
+
+fn Git.shelve_away(mut g: Git, b: Browse, name: str, mut out: Vec<WindowAsk>) {
+    if g.is_busy { return }
+    g.problem = ""
+    let request = corvi_core.ShelveRequest { repository: g.shelving.clone(), name: name.clone(), allow_large: if g.large is .Some(_) { .Some(true) } else { .None } }
+    g.ask(b, "POST", "/shelves", std.json.encode(request), .ShelvedAway, mut out)
+}
+
+/// Put a shelf's work back.
+fn Git.unshelve(mut g: Git, b: Browse, id: str, mut out: Vec<WindowAsk>) {
+    g.ask(b, "POST", "/shelves/apply", std.json.encode(corvi_core.ShelfRequest { shelf: id.clone() }), .ShelfBack { id: id.clone() }, mut out)
+}
+
+fn Git.drop_shelf(mut g: Git, b: Browse, id: str, mut out: Vec<WindowAsk>) {
+    g.armed = ""
+    g.ask(b, "DELETE", "/shelves?shelf=${corvi_core.escaped(id)}", "", .ShelfGone { id: id.clone() }, mut out)
+}
+
+// --- The answers
+
+/// What is on the right side of the tree goes with what was done: a file's patch after a commit, a shelf that is gone.
+@derive(Eq, Show)
+pub enum Gone { Patch, Shelf(str) }
+
+/// The answer to what it asked, and what the right side can no longer show.
+fn Git.heard(mut g: Git, then: Then, status: u64, body: str, mut out: Vec<WindowAsk>) -> Option<Gone> {
+    let is_good = status >= 200 && status < 300
+    match then {
+        .Local { change, repo } => if is_good && (try std.json.decode<corvi_core.LocalStatus>(body)) is .Ok(local) {
+            let before = if g.local_of(change, repo) is .Some(old) { old.fingerprint() } else { "" }
+            if before != local.fingerprint() { out.push(.Outdate(.Files)) }
+            g.locals.insert("$change $repo", move local)
+        }
+        .Shelves { change } => if is_good && change == g.shelves_of && (try std.json.decode<Vec<corvi_core.Shelved>>(body)) is .Ok(it) { g.shelves = move it }
+        .Patch { path } => {
+            // A file that went between the status and its patch has none.
+            if is_good && (try std.json.decode<corvi_core.Text>(body)) is .Ok(it) { g.patches.insert(path.clone(), it.text.clone()) }
+            else if status != 0 { g.patches.insert(path.clone(), "") }
+        }
+        _ => {
+            g.is_busy = false
+            out.push(.Outdate(.Local))
+            return g.done(then, status, body, mut out)
+        }
+    }
+    .None
+}
+
+/// Something was done, or refused.
+priv fn Git.done(mut g: Git, then: Then, status: u64, body: str, mut out: Vec<WindowAsk>) -> Option<Gone> {
+    match then {
+        .Committed => {
+            out.push(.Outdate(.Files))
+            let Ok(results) = try std.json.decode<Vec<corvi_core.CommitResult>>(body) else {
+                g.problem = corvi_core.refusal_of(status, body)
+                return .None
+            }
+            let has_failed = false
+            let told: Vec<str> = []
+            for one in results { if one.ok { told.push("${one.name}: ${one.hash}") } else { has_failed = true } }
+            g.results = move results
+            if !has_failed {
+                out.push(.CloseDialog)
+                out.push(.Say("Committed ${std.text.join(told, ", ")}."))
+            }
+            return .Some(.Patch)
+        }
+        .Pushed => {
+            let Ok(results) = try std.json.decode<Vec<corvi_core.CommitResult>>(body) else {
+                out.push(.Say(corvi_core.refusal_of(status, body)))
+                return .None
+            }
+            let failed: Vec<str> = []
+            for one in results { if !one.ok { failed.push("${one.name}: ${one.error}") } }
+            out.push(.Say(if failed.len() > 0 { std.text.join(failed, " · ") } else { "The commits are pushed." }))
+        }
+        .ShelvedAway => {
+            out.push(.Outdate(.Files))
+            let Ok(it) = try std.json.decode<corvi_core.ShelveResult>(body) else {
+                g.problem = corvi_core.refusal_of(status, body)
+                return .None
+            }
+            match it.tag {
+                "TooLarge" => g.large = .Some(move it)
+                "Conflicted" => g.problem = "Resolve the conflicts first: ${std.text.join(it.files, ", ")}"
+                "Changed" => g.problem = "${it.reason} Nothing was shelved; try again."
+                _ => {
+                    out.push(.CloseDialog)
+                    out.push(.Say(if it.shelf is .Some(shelf) { "${shelf.repository}: ${count_of(shelf.files.len(), "file")} shelved as “${shelf.name}”." } else { "Nothing uncommitted to shelve." }))
+                    return .Some(.Patch)
+                }
+            }
+        }
+        .ShelfBack { id } => {
+            out.push(.Outdate(.Files))
+            let Ok(it) = try std.json.decode<corvi_core.ApplyResult>(body) else {
+                out.push(.Say(corvi_core.refusal_of(status, body)))
+                return .None
+            }
+            for one in g.shelves { if one.id == id { out.push(.Say(it.told(one))) } }
+            if it.tag == "Applied" { return .Some(.Shelf(id.clone())) }
+        }
+        .ShelfGone { id } => if status >= 200 && status < 300 { return .Some(.Shelf(id.clone())) } else { out.push(.Say(corvi_core.refusal_of(status, body))) }
+        _ => {}
+    }
+    .None
+}

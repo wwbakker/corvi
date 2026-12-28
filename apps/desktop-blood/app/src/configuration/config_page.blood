@@ -394,7 +394,7 @@ fn Model.config_items(m: Model, b: u64, row: TreeRow, mut out: Vec<HungItem>) {
 // --- Dialogs
 
 fn move_references_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let .Some(it) = m.config.moving else { return }
+    let .Some(it) = m.config.moves.moving else { return }
     let is_across = it.is_leaving
     let n = it.references.len()
     title(mut v, p, if n == 1 { "1 reference names what you are moving" } else { "$n references name what you are moving" })
@@ -423,7 +423,7 @@ fn move_references_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
 fn import_skills_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Import skills into ${m.config.into}")
     prose(mut v, "help", "A copy: it is yours to change from then on, and nothing keeps it in step with where it came from.", 13.0, p.muted)
-    if !m.cabinet.problem.is_empty() { prose(mut v, "trouble", m.cabinet.problem, 13.0, p.error) }
+    if !m.cabinet.work.problem.is_empty() { prose(mut v, "trouble", m.cabinet.work.problem, 13.0, p.error) }
     let b = m.browse()
     let picked = m.picked_skills()
     if m.config.skills is .Some(all) {
@@ -447,8 +447,8 @@ fn import_skills_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 }
             }
         }
-    } else if m.cabinet.problem.is_empty() { prose(mut v, "looking", "Looking for skills…", 13.0, p.muted) }
+    } else if m.cabinet.work.problem.is_empty() { prose(mut v, "looking", "Looking for skills…", 13.0, p.muted) }
     let clash = clash_in(picked)
     if !clash.is_empty() { prose(mut v, "clash", "Two of the skills picked are named “$clash”: pick one.", 13.0, p.error) }
-    actions(m, mut v, p, if picked.len() > 1 { "Import ${picked.len()}" } else { "Import" }, if picked.is_empty() || !clash.is_empty() || m.cabinet.is_busy { .Off } else { .Primary }, .Config(.Import))
+    actions(m, mut v, p, if picked.len() > 1 { "Import ${picked.len()}" } else { "Import" }, if picked.is_empty() || !clash.is_empty() || m.cabinet.work.is_busy { .Off } else { .Primary }, .Config(.Import))
 }
