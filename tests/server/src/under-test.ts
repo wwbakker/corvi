@@ -28,13 +28,14 @@ export const cliCommand = program("CORVI_SUITE_CLI") ?? [
 ];
 
 /** What a server that is a program of its own needs beside it, and does not have where it was built: the terminal
- * host, and `corvi` for the terminals. Answers the variables that say where. */
+ * host, Corvi's parts for the harnesses, and `corvi` for the terminals. Answers the variables that say where. */
 export const programsBeside = async (root: string): Promise<Record<string, string>> => {
   if (!process.env.CORVI_SUITE_SERVER?.trim()) return {};
   const folder = join(root, "beside");
   if (!existsSync(folder)) {
     await mkdir(folder, { recursive: true });
     await symlink(hostProgram(), join(folder, HOST_PROGRAM));
+    await symlink(resolve(repository, "integrations"), join(folder, "integrations"));
     const words = cliCommand.map((word) => `'${word}'`).join(" ");
     await writeFile(join(folder, "corvi"), `#!/bin/sh\nexec ${words} "$@"\n`);
     await chmod(join(folder, "corvi"), 0o755);

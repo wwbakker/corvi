@@ -1,0 +1,97 @@
+/// Making things ready for a harness to start with a profile.
+namespace corvi_harnesses
+
+const PI_FOLDER: str = "PI_CODING_AGENT_DIR"
+
+/// What a terminal gets for a profile.
+pub struct Launch {
+    fit: Fit
+    env: Vec<(str, str)>
+    /// What is shown first, when something about the profile does not work; else empty.
+    warning: str
+}
+
+bundle Making = { corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
+
+fn Scene.state(scene: Scene) -> str needs { corvi_settings.Settings } { state_folder(corvi_settings.Settings.places(), scene.place.owner.key()) }
+
+/// Where the folder that pi gets for a profile is.
+fn Scene.folder_for(scene: Scene, fit: Fit) -> str needs { corvi_settings.Settings } {
+    let origin = if fit.origin.is_empty() { "" } else { "/${safe_segment(fit.origin)}" }
+    "${scene.state()}/${safe_segment(fit.source)}$origin/${safe_segment(fit.id)}"
+}
+
+/// The same for one subagent, which can have more on top of the profile.
+fn Scene.folder_for_subagent(scene: Scene, fit: Fit, id: str) -> str needs { corvi_settings.Settings } { "${scene.folder_for(fit)}/subagents/${safe_segment(id)}" }
+
+/// Makes what a harness gets with this profile, in `folder` for one that has a folder.
+fn Scene.make(scene: Scene, fit: Fit, folder: str) -> Launch needs { Making } fails { corvi_base.Refusal } {
+    let skills = scene.skills()
+    let given = given_skills(skills, fit.fields.skills)
+    let skills_folder = match (try write_skills("${scene.state()}/skills", given)) {
+        .Ok(it) => it
+        .Err(error) => fail corvi_base.wrong("Corvi's skills: ${corvi_base.io_failure(error)}")
+    }
+    let env: Vec<(str, str)> = []
+    let messages: Vec<str> = []
+    if fit.harness == "pi" {
+        let base = read_catalogue(corvi_settings.Settings.places())?
+        let plan = plan_for(fit, base, skills)
+        if (try write_folder(folder, plan, base)) is .Err(error) { fail corvi_base.wrong("the folder for pi could not be made: ${corvi_base.io_failure(error)}") }
+        env.push((PI_FOLDER, folder.clone()))
+        messages = plan.warnings.map { it => it.message.clone() }
+    } else {
+        if fit.harness == "opencode" { env = opencode_variables(corvi_settings.Settings.places().set_variable(LAYER) ?? "", fit.fields, given.map { it => it.name.clone() }) }
+        messages = fit.warnings.map { it => it.message.clone() }
+    }
+    if !skills_folder.is_empty() { env.push((SKILLS_FOLDER, skills_folder)) }
+    let warning = warning_line(fit.label, messages)
+    if !warning.is_empty() { corvi_base.complain(warning) }
+    Launch { fit: fit.clone(), env, warning }
+}
+
+pub fn Scene.launch(scene: Scene, fit: Fit) -> Launch needs { Making } fails { corvi_base.Refusal } { scene.make(fit, scene.folder_for(fit))? }
+
+pub fn Scene.launch_subagent(scene: Scene, fit: Fit, id: str) -> Launch needs { Making } fails { corvi_base.Refusal } { scene.make(fit, scene.folder_for_subagent(fit, id))? }
+
+/// What the user's own shells get: the user's profile, and pi with the same skills for when they start that by hand.
+/// Answers the key of the profile and the variables.
+pub fn Scene.launch_shell(scene: Scene) -> (str, Vec<(str, str)>) needs { Making } fails { corvi_base.Refusal } {
+    let launch = scene.launch(scene.must_fit(scene.user_key())?)?
+    let env: Vec<(str, str)> = []
+    let pi = corvi_configuration.harness_named("pi") ?? return (launch.fit.key.clone(), launch.env.clone())
+    if launch.fit.harness != pi.id && corvi_configuration.harness_problem(pi, scene.workspace.id).is_empty() {
+        let made: Result<Launch, corvi_base.Refusal> = try {
+            let fit = scene.must_fit(scene.profile_of(pi.id))?
+            fit.fields.skills = launch.fit.fields.skills.clone()
+            let skills = fit.fields.skills
+            let told = "${skills.mode}\0${std.text.join(skills.include, "\0")}\0\0${std.text.join(skills.exclude, "\0")}"
+            // Not the folder of a window with that profile, which has other skills.
+            scene.make(fit, "${scene.folder_for(fit)}/shells/${std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(told)))[0..16]}")?
+        }
+        match made {
+            .Ok(it) => { for (name, value) in it.env { if name == PI_FOLDER { env.push((name.clone(), value.clone())) } } }
+            .Err(refusal) => corvi_base.complain("pi in the shells of ${scene.place.owner.key()}: ${refusal.message()}")
+        }
+    }
+    corvi_base.set_variables(mut env, launch.env)
+    (launch.fit.key.clone(), env)
+}
+
+/// Makes the folders again that are there: agents that run read them. What goes wrong is only said, as the next start
+/// tries again.
+pub fn Scene.make_again(scene: Scene) needs { Making } {
+    for at in 0..scene.known.files.len() {
+        let file = scene.known.files[at]
+        if file.kind != .Harness || !scene.known.counts(at) { continue }
+        let fit = (try scene.fit_key(file.key())).ok() ?? continue
+        if fit.harness != "pi" || !(std.sys.Fs.exists("${scene.folder_for(fit)}/settings.json") ?? false) { continue }
+        if (try scene.launch(fit)) is .Err(refusal) { corvi_base.complain("could not make harness \"${fit.key}\" again: ${refusal.message()}") }
+    }
+}
+
+/// Removes all that was made for the harnesses of a change.
+pub fn forget_state(owner: str) needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let folder = state_folder(corvi_settings.Settings.places(), owner)
+    if (try std.sys.Fs.remove_tree(folder)) is .Err(error) { if error.kind != .NotFound { corvi_base.complain("could not remove $folder: ${corvi_base.io_failure(error)}") } }
+}

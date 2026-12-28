@@ -74,6 +74,15 @@ pub fn has_branch(folder: str, name: str) -> bool needs { corvi_base.Commands } 
 /// Whether a name stands for a commit here.
 pub fn has_ref(folder: str, name: str) -> bool needs { corvi_base.Commands } { run(folder, ["rev-parse", "--verify", "--quiet", "$name^{commit}"]).is_ok() }
 
+/// The files in a folder of a repository that git knows, relative to that folder; none when it is no repository.
+pub fn tracked_in(repository: str, folder: str) -> Option<Vec<str>> needs { corvi_base.Commands } {
+    let ran = run(repository, ["ls-files", "-z", "--", folder.clone()])
+    if !ran.is_ok() { return .None }
+    let all: Vec<str> = []
+    for path in ran.out.split("\0") { if path.starts_with("$folder/") { all.push(path[folder.len() + 1..path.len()].clone()) } }
+    .Some(all)
+}
+
 pub fn is_ancestor(folder: str, ancestor: str, of: str) -> bool needs { corvi_base.Commands } {
     run(folder, ["merge-base", "--is-ancestor", ancestor.clone(), of.clone()]).is_ok()
 }

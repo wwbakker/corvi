@@ -97,7 +97,7 @@ fn session_in(value: std.json.Value) -> Option<Session> {
 }
 
 /// Where Corvi's programs are: beside the server, unless its environment says otherwise.
-fn programs_folder(places: corvi_base.Places) -> str needs { std.sys.Process } {
+pub fn programs_folder(places: corvi_base.Places) -> str needs { std.sys.Process } {
     if places.set_variable("CORVI_PROGRAMS") is .Some(folder) { return folder }
     if (try std.sys.Process.self_path()) is .Ok(path) { return std.path.parent(path) ?? "/" }
     "."

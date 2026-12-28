@@ -5,6 +5,7 @@ pub enum Errand {
     Fetch { change: str, path: str }
     /// Looks whether files of projects have to be committed.
     LookAtProjects
+    MakeHarnessesAgain
     Version { site: corvi_trackers.azure.Site, run: corvi_trackers.azure.Run }
 }
 
@@ -31,6 +32,7 @@ fn Basket.close(basket: Basket) { basket.all.with { all => all.close() } }
 
 layer Sent(basket: Basket): corvi_changes.Errands {
     fn fetch(change: str, path: str) { basket.add(.Fetch { change: change.clone(), path: path.clone() }) }
+    fn make_harnesses_again() { basket.add(.MakeHarnessesAgain) }
 }
 
 layer Finding(basket: Basket): corvi_trackers.azure.Finders {
@@ -47,6 +49,7 @@ fn run_errands(shop: Shop) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, s
             match errand {
                 .Fetch { change, path } => corvi_changes.fetch_for_card(change, path)
                 .LookAtProjects => corvi_projects.look_at_all()
+                .MakeHarnessesAgain => make_harnesses_again()
                 .Version { site, run } => corvi_trackers.azure.find_version(site, run)
             }
         }

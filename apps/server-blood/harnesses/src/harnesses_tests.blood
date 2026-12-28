@@ -1,0 +1,186 @@
+namespace corvi_harnesses
+
+fn a_thing(path: str, location: str) -> Thing { Thing { name: last_part(path).replace(".ts", ""), path: path.clone(), location: location.clone() } }
+
+fn json_of(text: str) -> std.json.Value { (try std.json.Value.parse(text)).ok() ?? .Null }
+
+/// Pi as a user can have it.
+fn a_base(settings: str) -> Catalogue {
+    let said = json_of(settings)
+    Catalogue {
+        folder: "/pi", home: "/home/me", corvi: "/corvi/pi", has_extensions: true, has_skills: true, settings: said
+        mcp: json_of("{\"mcpServers\":{\"one\":{},\"two\":{}}}")
+        extensions: [a_thing("/pi/extensions/footer.ts", "extensions"), a_thing("/pi/extensions/sketch.ts", "extensions")]
+        skills: [a_thing("/pi/skills/draw", "skills"), a_thing("/home/me/.agents/skills/shared", "agents-skills")]
+        packages: [Bundle { name: "tools", source: "npm:tools@1.0.0", entry: corvi_base.text_value("npm:tools@1.0.0") }]
+    }
+}
+
+fn a_fit(fields: corvi_configuration.ProfileFields) -> Fit {
+    Fit { key: "k", id: "k", source: "workspace", origin: "", source_label: "", label: "", harness: "pi", fields: fields.clone(), chain: [], warnings: [] }
+}
+
+fn a_section(mode: str, include: Vec<str>, exclude: Vec<str>) -> corvi_configuration.Section { corvi_configuration.Section { mode: mode.clone(), include: include.clone(), exclude: exclude.clone() } }
+
+/// The entries of one list in the settings.
+fn listed(plan: Plan, key: str) -> Vec<str> { corvi_base.texts_in(corvi_base.field(plan.settings, key) ?? .Null) }
+
+fn with_extensions(settings: str, section: corvi_configuration.Section) -> Plan { plan_for(a_fit(corvi_configuration.ProfileFields { extensions: section.clone() }), a_base(settings), []) }
+
+fn kinds(plan: Plan) -> Vec<str> { plan.warnings.map { it => "${it.kind} ${it.about}" } }
+
+test "pi keeps its extensions, or gets only those that are named, and always Corvi's" {
+    std.test.assert_eq("all", listed(with_extensions("{}", a_section("", [], [])), "extensions"), ["/pi/extensions", "/corvi/pi"])
+    std.test.assert_eq("one", listed(with_extensions("{}", a_section("none", ["footer"], [])), "extensions"), ["/pi/extensions/footer.ts", "/corvi/pi"])
+    std.test.assert_eq("all but one", listed(with_extensions("{}", a_section("", [], ["sketch"])), "extensions"), ["/pi/extensions", "/corvi/pi", "-/pi/extensions/sketch.ts"])
+    std.test.assert_eq("named and refused", listed(with_extensions("{}", a_section("none", ["footer"], ["footer"])), "extensions"), ["/corvi/pi"])
+    std.test.assert_eq("without Corvi", listed(with_extensions("{}", a_section("none", [], ["corvi"])), "extensions"), [])
+}
+
+test "the extension that serves Corvi's tools stays on while Corvi's own is" {
+    let kept = with_extensions("{\"extensions\":[\"-builtin:mcp\"]}", a_section("", [], []))
+    std.test.assert_eq("on", listed(kept, "extensions").contains("+builtin:mcp"), true)
+    std.test.assert_eq("and told", kinds(kept), ["kept-by-corvi builtin:mcp"])
+    let refused = with_extensions("{}", a_section("", [], ["corvi", "builtin:mcp"]))
+    std.test.assert_eq("off", listed(refused, "extensions").contains("-builtin:mcp"), true)
+    std.test.assert_eq("nothing to tell", kinds(refused), [])
+}
+
+test "a name that is not there is told, with where it belongs" {
+    let plan = with_extensions("{}", a_section("", ["draw", "nothing", "./here"], []))
+    std.test.assert_eq("kinds", kinds(plan), ["unknown-name draw", "unknown-name nothing", "unresolved-path ./here"])
+    std.test.assert_eq("the other section", plan.warnings[0].message.contains("list it under skills.include"), true)
+}
+
+/// The skills that pi gets, with one of Corvi there.
+fn skills_with(mode: str, include: Vec<str>) -> Vec<str> {
+    let folder = corvi_configuration.SkillFolder { source: .Shipped, origin: "", id: "corvi-one", path: "/corvi/skills/corvi-one", text: .None }
+    let fields = corvi_configuration.ProfileFields { skills: a_section(mode, include, []) }
+    listed(plan_for(a_fit(fields), a_base("{}"), [corvi_configuration.Skill { name: "corvi-one", folder }]), "skills")
+}
+
+test "each mode of the skills turns on its sources" {
+    std.test.assert_eq("both", skills_with("", []), ["/pi/skills", "/corvi/skills/corvi-one"])
+    std.test.assert_eq("pi's", skills_with("harness", []), ["/pi/skills"])
+    std.test.assert_eq("Corvi's", skills_with("corvi", []), ["!/home/me/.agents/skills/*", "/corvi/skills/corvi-one"])
+    std.test.assert_eq("neither", skills_with("none", []), ["!/home/me/.agents/skills/*"])
+    std.test.assert_eq("some", skills_with("none", ["shared", "corvi-one"]), ["!/home/me/.agents/skills/*", "+/home/me/.agents/skills/shared", "/corvi/skills/corvi-one"])
+}
+
+test "a package is called what its source says, without a version" {
+    for (source, name) in [
+        ("npm:tools@1.0.0", "tools"), ("npm:@me/tools@1.0.0", "@me/tools"), ("npm:@me/tools", "@me/tools"), ("git:github.com/me/tools@v1", "tools"), ("https://github.com/me/tools", "tools")
+        ("../beside/tools", "tools")
+    ] { std.test.assert_eq(source, package_name(source), name) }
+}
+
+test "the folder of a harness stays among those of Corvi" {
+    for name in ["../../up", "a:b/c", ".."] {
+        let safe = safe_segment(name)
+        std.test.assert_eq(name, safe.contains("/") || safe.contains(":") || safe == "..", false)
+    }
+}
+
+test "each program starts with what its profile says" {
+    let start = WindowStart { folder: "/c", harness: "claude", model: "opus", effort: "high", prompt: "it's -- me", manners: Manners { asks_through_corvi: true, has_own_subagents: false } }
+    std.test.assert_eq("claude", window_command(start), "exec claude --model 'opus' --effort 'high' --disallowedTools AskUserQuestion,Agent,Workflow -- 'it'\\''s -- me'")
+    std.test.assert_eq("pi, whose model is in its settings", window_command(WindowStart { folder: "/c", harness: "pi", model: "a/b", resumed: "s-1" }), "exec pi --session 's-1'")
+    std.test.assert_eq("opencode", window_command(WindowStart { folder: "/c", harness: "opencode", resumed: "ses_1" }), "exec opencode --standalone --session 'ses_1'")
+}
+
+test "a subagent has one session, whoever starts it again" {
+    // What earlier versions made, which has to be found again.
+    std.test.assert_eq("pi", session_of_subagent("pi", "change", "one"), "one")
+    let claude = session_of_subagent("claude", "change", "one")
+    std.test.assert_eq("an id of version 5", (claude.len(), claude[14..15].clone()), (36, "5"))
+    std.test.assert_eq("each its own", session_of_subagent("claude", "change", "two") != claude, true)
+}
+
+test "opencode keeps its own configuration, and gets Corvi's tools and skills" {
+    let env: Vec<(str, str)> = [
+        (LAYER, "{\"model\":\"a/b\",\"mcp\":{\"mine\":{}},\"skills\":[\"/mine\",\"/s/skills\"]}"), (SKILLS_FOLDER, "/s"), ("CORVI_QUESTIONS", "corvi"), ("CORVI_CHANGE_ID", "x"), ("OPENCODE_SESSION_ID", "outer")
+    ]
+    let all = dressed(env, "/corvi")
+    let layer = json_of(value_in(all, LAYER))
+    std.test.assert_eq("model", corvi_base.text_field(layer, "model"), .Some("a/b"))
+    std.test.assert_eq("servers", corvi_base.fields_of(corvi_base.field(layer, "mcp") ?? .Null).map({ it => it.0.clone() }), ["mine", "corvi"])
+    std.test.assert_eq("skills", corvi_base.texts_in(corvi_base.field(layer, "skills") ?? .Null), ["/mine", "/s/skills"])
+    std.test.assert_eq("questions", (corvi_base.field(layer, "permission") ?? .Null).encode(), "{\"question\":\"deny\"}")
+    std.test.assert_eq("claude's plugins", value_in(all, CLAUDE_PLUGINS), "/corvi/claude:/s")
+    std.test.assert_eq("not of the opencode around it", value_in(all, "OPENCODE_SESSION_ID"), "")
+    // What does not read is the user's to mend.
+    std.test.assert_eq("broken", value_in(dressed([(LAYER, "{nothing")], "/corvi"), LAYER), "{nothing")
+}
+
+test "trusting a folder keeps the rest, and forgets what is gone" {
+    let before = json_of("{\"/a\":{\"hasTrustDialogAccepted\":false,\"more\":1},\"/gone\":{}}")
+    let after = with_trust(before, ["/a", "/b"], ["/gone"]) ?? .Null
+    std.test.assert_eq("after", after.encode(), "{\"/a\":{\"hasTrustDialogAccepted\":true,\"more\":1},\"/b\":{\"hasTrustDialogAccepted\":true}}")
+    std.test.assert_eq("nothing to do", with_trust(after, ["/a"], []).is_none(), true)
+}
+
+fn tags(talk: Talk) -> Vec<str> { talk.entries.map { it => "${corvi_base.text_field(it, "_tag") ?? ""} ${corvi_base.text_field(it, "text") ?? corvi_base.text_field(it, "output") ?? corvi_base.text_field(it, "name") ?? ""}" } }
+
+test "a session of pi reads as a conversation" {
+    let talk = read_pi(std.text.join([
+        "{\"type\":\"session\",\"id\":\"s-1\",\"cwd\":\"/c/alpha\",\"timestamp\":\"2026-01-01T00:00:00.000Z\"}"
+        "{\"type\":\"message\",\"timestamp\":1767225600000,\"message\":{\"role\":\"user\",\"content\":\"First line\\nsecond\"}}"
+        "{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"Hm\"},{\"type\":\"toolCall\",\"name\":\"read\",\"arguments\":{}},{\"type\":\"text\",\"text\":\"Done\"}]}}"
+        "not a line"
+        "{\"type\":\"message\",\"message\":{\"role\":\"toolResult\",\"toolName\":\"read\",\"content\":[{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"image\"}],\"isError\":true}}"
+    ], "\n"), "pi/alpha/s.jsonl", "alpha")
+    std.test.assert_eq("entries", tags(talk), ["Message First line\nsecond", "Thinking Hm", "ToolCall read", "Message Done", "ToolResult a\n[image]"])
+    std.test.assert_eq("head", (talk.session.clone(), talk.folder.clone(), talk.started_at.clone()), ("s-1", "/c/alpha", "2026-01-01T00:00:00.000Z"))
+    std.test.assert_eq("title", corvi_base.text_field(talk.summary(), "title"), .Some("First line"))
+    std.test.assert_eq("a time as a number", corvi_base.text_field(talk.entries[0], "at"), .Some("2026-01-01T00:00:00.000Z"))
+}
+
+test "a session of claude is without its bookkeeping and the talk of its subagents" {
+    let talk = read_claude(std.text.join([
+        "{\"type\":\"mode\",\"sessionId\":\"c-1\"}"
+        "{\"type\":\"user\",\"cwd\":\"/c\",\"isMeta\":true,\"message\":{\"content\":\"to itself\"}}"
+        "{\"type\":\"user\",\"message\":{\"content\":\"Go\"}}"
+        "{\"type\":\"assistant\",\"isSidechain\":true,\"message\":{\"content\":\"aside\"}}"
+        "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t\",\"name\":\"Bash\",\"input\":{}}]}}"
+        "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t\",\"content\":\"out\"}]}}"
+        "{\"type\":\"ai-title\",\"aiTitle\":\"A name\"}"
+    ], "\n"), "claude/c.jsonl", "")
+    std.test.assert_eq("entries", tags(talk), ["Message Go", "ToolCall Bash", "ToolResult out"])
+    std.test.assert_eq("the tool by its call", corvi_base.text_field(talk.entries[2], "name"), .Some("Bash"))
+    std.test.assert_eq("head", (talk.session.clone(), talk.folder.clone(), talk.title.clone()), ("c-1", "/c", "A name"))
+}
+
+test "an export of opencode reads as a conversation" {
+    let talk = read_opencode("{\"info\":{\"id\":\"ses_1\",\"title\":\"T\",\"directory\":\"/c\",\"time\":{\"created\":0}},\"messages\":[{\"type\":\"user\",\"text\":\"Go\"},{\"role\":\"assistant\",\"content\":[{\"type\":\"tool\",\"tool\":\"bash\",\"state\":{\"input\":{},\"output\":\"out\",\"status\":\"error\"}},{\"type\":\"new\"}]}]}", "opencode/ses_1.json", "")
+    std.test.assert_eq("entries", talk.entries.map({ it => corvi_base.text_field(it, "_tag") ?? "" }), ["Message", "ToolCall", "ToolResult", "Note"])
+    std.test.assert_eq("error", corvi_base.flag_field(talk.entries[2], "error"), .Some(true))
+}
+
+test "a harness names the folder of a session after where it ran" {
+    std.test.assert_eq("pi", folder_name("pi", "/home/me/a.b"), "--home-me-a.b")
+    std.test.assert_eq("claude", folder_name("claude", "/home/me/a.b"), "-home-me-a-b")
+    let ground = Ground { names: ["/c/one"] }
+    std.test.assert_eq("itself", ground.place_of("/c/one"), .Some(""))
+    std.test.assert_eq("in it", ground.place_of("/c/one/alpha/../beta"), .Some("beta"))
+    std.test.assert_eq("only the same start", ground.place_of("/c/one-more"), .None)
+}
+
+test "pi's own files are shared with the folder it gets, also a login that was written there" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-harnesses")?
+        defer temp.close_quiet()
+        let own = "${temp.path()}/own"
+        let folder = "${temp.path()}/made"
+        std.sys.Fs.make_dir_all(own)?
+        std.sys.Fs.make_dir_all("$folder/sessions")?
+        std.sys.Fs.write("$folder/auth.json", std.bytes.of_str("login"))?
+        std.sys.Fs.write("$folder/AGENTS.md", std.bytes.of_str("old"))?
+        let base = a_base("{}")
+        base.folder = own.clone()
+        write_folder(folder, plan_for(a_fit(corvi_configuration.ProfileFields {}), base, []), base)?
+        std.test.assert_eq("the login went to the user's", std.sys.Fs.read_text("$own/auth.json")?, "login")
+        for name in ["auth.json", "sessions", "trust.json"] { std.test.assert_eq(name, std.sys.Fs.read_link("$folder/$name")?, "$own/$name") }
+        std.test.assert_eq("no old instructions", std.sys.Fs.exists("$folder/AGENTS.md")?, false)
+        std.test.assert_eq("only what the user has", std.sys.Fs.exists("$folder/models.json")?, false)
+    }
+}

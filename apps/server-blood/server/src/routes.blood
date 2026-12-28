@@ -25,6 +25,7 @@ fn paths() -> Vec<corvi_web.Path> {
     for (method, path, id) in CONFIGURATION_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in TERMINAL_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in PROJECT_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in HARNESS_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in TRACKER_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in CHANGE_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     all
@@ -64,7 +65,7 @@ layer Inside: corvi_web.Site needs { corvi_web.Site } {
 layer Front(table: std.sync.Shared<std.sync.Mutex<Vec<corvi_web.Path>>>): corvi_web.Site
     needs {
         corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
-        corvi_devices.Devices, SecondPort, corvi_event_log.EventLog, corvi_event_log.Watchman, corvi_power.Power, corvi_projects.Desk, corvi_remotes.Remotes, corvi_settings.Settings, corvi_terminals.Terminals, corvi_trackers.azure.Finders, corvi_updates.Updates, corvi_voice.Voice, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio
+        corvi_devices.Devices, SecondPort, corvi_event_log.EventLog, corvi_event_log.Watchman, corvi_harnesses.Trust, corvi_power.Power, corvi_projects.Desk, corvi_remotes.Remotes, corvi_settings.Settings, corvi_terminals.Terminals, corvi_trackers.azure.Finders, corvi_updates.Updates, corvi_voice.Voice, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio
     } {
     fn visit(mut visit: corvi_web.Visit) -> corvi_web.Reply {
         let method = visit.ask.method.clone()
@@ -111,11 +112,12 @@ fn rest_of(found: corvi_web.Found) -> str {
 fn answer(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
         corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
-        corvi_devices.Devices, SecondPort, corvi_event_log.EventLog, corvi_power.Power, corvi_projects.Desk, corvi_remotes.Remotes, corvi_settings.Settings, corvi_terminals.Terminals, corvi_trackers.azure.Finders, corvi_updates.Updates, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+        corvi_devices.Devices, SecondPort, corvi_event_log.EventLog, corvi_harnesses.Trust, corvi_power.Power, corvi_projects.Desk, corvi_remotes.Remotes, corvi_settings.Settings, corvi_terminals.Terminals, corvi_trackers.azure.Finders, corvi_updates.Updates, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     if found.id >= REMOTES { return answer_remote(found, ask)? }
     if found.id >= VOICE { return answer_machine(found, ask)? }
     if found.id >= DEVICES { return answer_device(found, ask)? }
+    if found.id >= HARNESSES { return answer_harness(found, ask)? }
     if found.id >= TRACKERS { return answer_tracker(found, ask)? }
     if found.id >= TERMINALS { return answer_terminals(found, ask)? }
     if found.id >= PROJECTS && found.id <= EDIT_PROJECT { return answer_project(found, ask)? }

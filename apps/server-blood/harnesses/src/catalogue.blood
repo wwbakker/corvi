@@ -1,0 +1,131 @@
+/// What pi has of its own, which a profile picks from.
+namespace corvi_harnesses
+
+/// An extension or a skill, with the folder it was found in: `extensions`, `skills` or `agents-skills`.
+@derive(Eq, Show)
+struct Thing { name: str, path: str, location: str }
+
+/// A package as the settings of pi have it, and what it is called.
+@derive(Eq, Show)
+struct Bundle { name: str, source: str, entry: std.json.Value }
+
+struct Catalogue {
+    folder: str
+    home: str
+    /// Corvi's own extension.
+    corvi: str
+    has_extensions: bool = false
+    has_skills: bool = false
+    settings: std.json.Value
+    mcp: std.json.Value
+    instructions: Option<str> = .None
+    has_override: bool = false
+    extensions: Vec<Thing> = []
+    skills: Vec<Thing> = []
+    packages: Vec<Bundle> = []
+}
+
+fn last_part(path: str) -> str {
+    let parts = path.split("/").filter { it => !it.is_empty() }
+    if parts.is_empty() { path.clone() } else { parts[parts.len() - 1].clone() }
+}
+
+fn Thing.is_called(thing: Thing, name: str) -> bool { thing.name == name || last_part(thing.path) == name }
+
+/// Without the version after the last `@`, which is not one that is before a slash.
+fn without_version(source: str) -> str {
+    let parts = source.split("@")
+    let last = parts[parts.len() - 1]
+    if parts.len() < 2 || last.contains("/") || last.len() + 1 == source.len() { source.clone() } else { source[0..source.len() - last.len() - 1].clone() }
+}
+
+/// What a package is called: its npm name, or the last part of where it is.
+fn package_name(source: str) -> str {
+    let name = if source.starts_with("npm:") || source.starts_with("git:") { source[4..source.len()].clone() } else { source.clone() }
+    if name.contains("://") || name.starts_with(".") || name.starts_with("/") || name.starts_with("~") { return last_part(if name.contains("://") { without_version(name) } else { name }) }
+    if name.starts_with("@") || !name.contains("/") { without_version(name) } else { last_part(without_version(name)) }
+}
+
+fn object_at(path: str) -> std.json.Value needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let text = text_at(path)? ?? return corvi_base.object_of([])
+    let value = (try std.json.Value.parse(text)).ok() ?? fail corvi_base.wrong("$path is not JSON")
+    if value.is_object() { value } else { fail corvi_base.wrong("$path is not a JSON object") }
+}
+
+fn text_at(path: str) -> Option<str> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    match (try corvi_base.read_if_there(path)) {
+        .Ok(it) => it
+        .Err(error) => fail corvi_base.wrong("cannot read $path: ${corvi_base.io_failure(error)}")
+    }
+}
+
+fn is_folder(path: str) -> bool needs { std.sys.Fs } { if (try corvi_base.stat_of(path)) is .Ok(it) { it.kind == .Dir } else { false } }
+
+/// The folders in a folder, and its files that end in one of `endings`, without that ending.
+fn things_in(folder: str, location: str, endings: [str]) -> Vec<Thing> needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let names = match (try corvi_base.names_in(folder)) {
+        .Ok(it) => it
+        .Err(error) => fail corvi_base.wrong("cannot read $folder: ${corvi_base.io_failure(error)}")
+    }
+    let all: Vec<Thing> = []
+    for name in names {
+        if name.starts_with(".") { continue }
+        let path = "$folder/$name"
+        if is_folder(path) {
+            all.push(Thing { name: name.clone(), path, location: location.clone() })
+            continue
+        }
+        for ending in endings {
+            if name.ends_with(ending) {
+                all.push(Thing { name: name[0..name.len() - ending.len()].clone(), path, location: location.clone() })
+                break
+            }
+        }
+    }
+    all
+}
+
+fn packages_in(settings: std.json.Value) -> Vec<Bundle> {
+    let all: Vec<Bundle> = []
+    for entry in corvi_base.items_field(settings, "packages") {
+        let source = if entry is .Str { value } { value.clone() } else { corvi_base.text_field(entry, "source") ?? "" }
+        if !source.trim().is_empty() { all.push(Bundle { name: package_name(source), source, entry: entry.clone() }) }
+    }
+    all
+}
+
+/// Reads what is there. A file that is wrong is told, instead of an agent that lacks something without a word.
+fn read_catalogue(places: corvi_base.Places) -> Catalogue needs { std.sys.Fs, std.sys.Process } fails { corvi_base.Refusal } {
+    let folder = places.set_variable("PI_CODING_AGENT_DIR") ?? "${places.home}/.pi/agent"
+    let settings = object_at("$folder/settings.json")?
+    let mcp = object_at("$folder/mcp.json")?
+    if corvi_base.field(mcp, "mcpServers") is .Some(it) { if !it.is_object() { fail corvi_base.wrong("$folder/mcp.json: mcpServers is not an object") } }
+    let skills = things_in("$folder/skills", "skills", [".md"])?
+    skills.append_cloned(things_in("${places.home}/.agents/skills", "agents-skills", [".md"])?)
+    Catalogue {
+        home: places.home.clone(), corvi: std.path.normalize("${integrations_of(places)}/pi/src")
+        has_extensions: is_folder("$folder/extensions"), has_skills: is_folder("$folder/skills"), packages: packages_in(settings), settings, mcp
+        instructions: text_at("$folder/AGENTS.md")?, has_override: text_at("$folder/AGENTS.override.md")?.is_some()
+        extensions: things_in("$folder/extensions", "extensions", [".ts", ".js", ".mts", ".cts", ".mjs", ".cjs"])?, skills, folder
+    }
+}
+
+/// An entry of pi's own settings as it means the same from another folder. It can start with `!`, `+` or `-`.
+fn Catalogue.entry(base: Catalogue, entry: str) -> str {
+    let has_sign = entry.starts_with("!") || entry.starts_with("+") || entry.starts_with("-")
+    let sign = if has_sign { entry[0..1].clone() } else { "" }
+    let rest = entry[sign.len()..entry.len()].clone()
+    if rest.is_empty() || rest.starts_with("builtin:") { return entry.clone() }
+    "$sign${placed(rest, base.folder, base.home) ?? rest}"
+}
+
+fn Catalogue.entries(base: Catalogue, key: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for entry in corvi_base.texts_in(corvi_base.field(base.settings, key) ?? .Null) { if !entry.trim().is_empty() { all.push(base.entry(entry)) } }
+    all
+}
+
+fn Catalogue.servers(base: Catalogue) -> Vec<(str, std.json.Value)> { corvi_base.fields_of(corvi_base.field(base.mcp, "mcpServers") ?? .Null) }
+
+/// Where a package comes from, for settings that are in another folder.
+fn Catalogue.source_of(base: Catalogue, source: str) -> str { if is_package_path(source) { placed(source, base.folder, base.home) ?? source.clone() } else { source.clone() } }

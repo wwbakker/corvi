@@ -81,7 +81,7 @@ pub fn match_in(files: [ConfigFile], reference: str, viewer: Option<Viewer>, cou
 }
 
 /// Why a reference names no file of its own; empty when it does.
-fn match_problem(files: [ConfigFile], what: str, reference: str, found: Match) -> str {
+pub fn match_problem(files: [ConfigFile], what: str, reference: str, found: Match) -> str {
     match found {
         .One { .. } => ""
         .None => "no $what \"$reference\""

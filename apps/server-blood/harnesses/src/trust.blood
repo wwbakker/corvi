@@ -1,0 +1,89 @@
+/// Claude Code asks whether it can trust a folder that it has not seen, and the first message would be typed into that
+/// question. Corvi says yes for the folders of changes and projects, in the file where Claude Code keeps the answers.
+namespace corvi_harnesses
+
+const TRUSTED: str = "hasTrustDialogAccepted"
+/// Omarchy has accounts: its own `claude` in here picks one, and this program says which.
+const ACCOUNTS: str = "/omarchy/agent-accounts/bin/"
+const ACCOUNT_HELPER: str = "omarchy-agent-account-home"
+
+/// The nearest folder of a git repository that `folder` is in, below `root`.
+fn repository_below(root: str, folder: str) -> str needs { std.sys.Fs } {
+    let at = folder.clone()
+    while at != root && is_within(root, at) {
+        if (try std.sys.Fs.lstat("$at/.git")) is .Ok(_) { return at }
+        at = std.path.parent(at) ?? return ""
+    }
+    ""
+}
+
+/// The folder that claude has its configuration in, for whichever account it will run as.
+fn claude_folder(places: corvi_base.Places) -> Option<str> needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    if places.set_variable("CLAUDE_CONFIG_DIR") is .Some(folder) { return .Some(folder) }
+    let program = corvi_base.program_path(places, "claude") ?? return .None
+    if !program.contains(ACCOUNTS) || corvi_base.program_path(places, ACCOUNT_HELPER).is_none() { return .None }
+    let ran = corvi_base.Commands.run(corvi_base.Order { words: [ACCOUNT_HELPER, "claude"], seconds: .Some(2) })
+    let folder = ran.text()
+    if !ran.is_ok() || (!folder.is_empty() && (!folder.starts_with("/") || folder.contains("\n"))) {
+        corvi_base.complain("could not look up the account of claude: ${ran.complaint()}")
+        return .None
+    }
+    if folder.is_empty() { .None } else { .Some(folder) }
+}
+
+/// The projects in the file with these trusted, and without those that are gone; none when nothing changes.
+fn with_trust(projects: std.json.Value, trusted: [str], gone: [str]) -> Option<std.json.Value> {
+    let all = corvi_base.fields_of(projects).filter { it => !gone.any({ one => one == it.0 }) }
+    let is_changed = !gone.is_empty()
+    for path in trusted {
+        let there = corvi_base.field(projects, path) ?? corvi_base.object_of([])
+        if corvi_base.flag_field(there, TRUSTED) == .Some(true) { continue }
+        is_changed = true
+        corvi_base.put(mut all, path, corvi_base.with_field(there, TRUSTED, corvi_base.flag_value(true)))
+    }
+    if is_changed { .Some(corvi_base.object_of(all)) } else { .None }
+}
+
+fn is_gone(path: str) -> bool needs { std.sys.Fs } {
+    if (try std.sys.Fs.lstat(path)) is .Err(error) { error.kind == .NotFound || error.kind == .NotDir } else { false }
+}
+
+/// Trusts `root`, which has the folders of all changes, and the repository in it that `folder` is of.
+fn trust_in(file: str, root: str, folder: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
+    let root = std.sys.Fs.resolve(root) ?? std.path.normalize(root)
+    let folder = std.sys.Fs.resolve(folder) ?? std.path.normalize(folder)
+    if root == "/" || !is_within(root, folder) { return }
+    let config = object_at(file)?
+    let projects = corvi_base.field(config, "projects") ?? corvi_base.object_of([])
+    if !projects.is_object() { fail corvi_base.wrong("$file has no object of projects, and is left as it is") }
+    let trusted: Vec<str> = [root.clone()]
+    let repository = repository_below(root, folder)
+    if !repository.is_empty() { trusted.push(repository) }
+    let gone: Vec<str> = []
+    for (path, _) in corvi_base.fields_of(projects) { if path.starts_with("$root/") && !trusted.contains(path) && is_gone(path) { gone.push(path.clone()) } }
+    let changed = with_trust(projects, trusted, gone) ?? return
+    let mode: u32 = if (try corvi_base.stat_of(file)) is .Ok(it) { (it.mode & 0o777).to_u32() } else { 0o600 }
+    let written: Result<(), std.sys.IoError> = try {
+        std.sys.Fs.make_dir_all(std.path.parent(file) ?? "/")?
+        // One that is a link stays it.
+        corvi_base.write_with(std.sys.Fs.resolve(file) ?? file.clone(), corvi_base.pretty(corvi_base.with_field(config, "projects", changed)), mode)?
+    }
+    if written is .Err(error) { fail corvi_base.wrong("cannot write $file: ${corvi_base.io_failure(error)}") }
+}
+
+pub shareable service Trust {
+    /// Makes sure that a harness does not ask about a folder that is in `root`. When it does not work it asks after all,
+    /// so that is only said.
+    fn give(harness: str, root: str, folder: str);
+}
+
+/// The lock is for the file: two who read it before either writes would lose what one of them did.
+pub layer Trusting(lock: std.sync.Shared<std.sync.Mutex<u64>>): Trust needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    fn give(harness: str, root: str, folder: str) {
+        if harness != "claude" { return }
+        let places = corvi_settings.Settings.places()
+        let file = "${claude_folder(places) ?? places.home}/.claude.json"
+        let done = lock.with_mutex { _ => try trust_in(file, root, folder) }
+        if done is .Err(refusal) { corvi_base.complain("could not trust $folder for claude: ${refusal.message()}") }
+    }
+}

@@ -1,0 +1,73 @@
+/// Where a profile's names point, and where what Corvi makes for a harness is kept.
+namespace corvi_harnesses
+
+/// The folder with the parts of Corvi that run inside harnesses.
+pub fn integrations_of(places: corvi_base.Places) -> str needs { std.sys.Process } {
+    places.set_variable("CORVI_INTEGRATIONS") ?? "${corvi_terminals.programs_folder(places)}/integrations"
+}
+
+/// Whether an entry names a place, and not a thing of the harness by its name.
+fn is_path(entry: str) -> bool { entry == "." || entry == ".." || entry == "~" || entry.contains("/") || entry.contains("\\") }
+
+/// The same for a package, whose name can have a slash in it.
+fn is_package_path(entry: str) -> bool {
+    entry == "." || entry == ".." || entry == "~" || entry.starts_with("./") || entry.starts_with("../") || entry.starts_with("/") || entry.starts_with("~/")
+}
+
+/// The full path of an entry; none when it is relative and there is nothing that it starts from.
+fn placed(entry: str, base: str, home: str) -> Option<str> {
+    if entry == "~" { return .Some(std.path.normalize(home)) }
+    if entry.starts_with("~/") { return .Some(std.path.normalize("$home/${entry[2..entry.len()]}")) }
+    if entry.starts_with("/") { return .Some(std.path.normalize(entry)) }
+    if base.is_empty() { .None } else { .Some(std.path.normalize("$base/$entry")) }
+}
+
+fn section_at(section: corvi_configuration.Section, base: str, home: str, is_place: |str| -> bool) -> corvi_configuration.Section {
+    corvi_configuration.Section {
+        mode: section.mode.clone()
+        include: section.include.map { it => if is_place(it) { placed(it, base, home) ?? it.clone() } else { it.clone() } }
+        exclude: section.exclude.map { it => if is_place(it) { placed(it, base, home) ?? it.clone() } else { it.clone() } }
+    }
+}
+
+/// The fields of a profile with its places as full paths, so that they mean the same anywhere.
+pub fn fields_at(fields: corvi_configuration.ProfileFields, base: str, home: str) -> corvi_configuration.ProfileFields {
+    let all = fields.clone()
+    all.extensions = section_at(fields.extensions, base, home, { it => is_path(it) })
+    all.skills = section_at(fields.skills, base, home, { it => is_path(it) })
+    all.packages = section_at(fields.packages, base, home, { it => is_package_path(it) })
+    all
+}
+
+/// Whether a path is a folder or in it.
+pub fn is_within(folder: str, path: str) -> bool { path == folder || folder == "/" || path.starts_with("$folder/") }
+
+/// What the places in a file start from: its workspace's folder or its checkout. Nothing for one that Corvi ships.
+fn base_of(folders: [corvi_configuration.Folder], file: corvi_configuration.ConfigFile) -> str {
+    for folder in folders { if folder.has(file) { return folder.path[0..folder.path.len() - folder.prefix.len()].clone() } }
+    ""
+}
+
+/// A name as one part of a path that no other name becomes.
+fn safe_segment(name: str) -> str {
+    let out = ""
+    for c: u32 in name.chars() {
+        let is_kept = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || (c == '.' && !out.is_empty()) || c == '_' || c == '-'
+        if is_kept { out.push_scalar(c) } else { out.push("-x${hex_of(c)}") }
+    }
+    if out.is_empty() { "unnamed" } else { out }
+}
+
+fn hex_of(number: u32) -> str {
+    let out = ""
+    let rest = number
+    while rest > 0 {
+        let digit = (rest % 16).to_u64()
+        out = "${"0123456789abcdef"[digit..digit + 1]}$out"
+        rest /= 16
+    }
+    out
+}
+
+/// Where everything is that was made for the harnesses of a change or project.
+pub fn state_folder(places: corvi_base.Places, owner: str) -> str { "${places.state}/harnesses/${safe_segment(owner)}" }

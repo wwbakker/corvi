@@ -113,12 +113,21 @@ pub struct Resolved {
     chain: Vec<u64>
     harness: str
     fields: ProfileFields
-    warnings: Vec<str>
+    warnings: Vec<Misfit>
 }
+
+/// Something that a profile asks for and its harness cannot do.
+@derive(Eq, Show)
+pub struct Misfit { field: str, message: str }
 
 /// Why a profile cannot be used. `is_reference` when the file at the start of the chain names what is not there.
 @derive(Eq, Show)
-pub struct Unresolved { message: str, is_reference: bool = false }
+pub struct Unresolved {
+    message: str
+    is_reference: bool = false
+    /// What it is based on runs in another harness than it asks for.
+    is_mixed: bool = false
+}
 
 /// What a profile is based on that does not say so: the shipped one of its name that it hides, or the default.
 fn Known.base_of(known: Known, at: u64) -> str {
@@ -178,7 +187,7 @@ fn Known.along(known: Known, chain: Vec<u64>, over: ProfileFields) -> Resolved f
     if !over.harness.is_empty() && !names.contains(over.harness) { names.push(over.harness.clone()) }
     for name in names { if harness_named(name).is_none() { fail Unresolved { message: unknown_harness(name, told) } } }
     if names.len() > 1 {
-        fail Unresolved { message: "harness profile chain $told mixes harnesses ${names[0]} and ${names[1]}; a file inherits the program from what it is based on, so base it on the built-in for ${names[1]} instead of declaring harness:" }
+        fail Unresolved { message: "harness profile chain $told mixes harnesses ${names[0]} and ${names[1]}; a file inherits the program from what it is based on, so base it on the built-in for ${names[1]} instead of declaring harness:", is_mixed: true }
     }
     for i in 0..chain.len() { if known.profile(chain[chain.len() - 1 - i]) is .Some(it) { fields = merged(fields, it.fields) } }
     fields = merged(fields, over)
@@ -186,32 +195,36 @@ fn Known.along(known: Known, chain: Vec<u64>, over: ProfileFields) -> Resolved f
     Resolved { chain: chain.clone(), harness: names[0].clone(), fields, warnings }
 }
 
-fn unknown_harness(name: str, chain: str) -> str {
+pub fn unknown_harness(name: str, chain: str) -> str {
     let who = if chain.is_empty() { "the profile" } else { "harness profile chain $chain" }
     "$who runs harness \"$name\", which Corvi does not know: `harness:` names a program; to base a file on a harness profile, name it in `basedOnHarnessProfile:`"
 }
 
+fn misfit(field: str, message: str) -> Misfit { Misfit { field: field.clone(), message: message.clone() } }
+
 /// What a profile asks for that its harness cannot do.
-fn warnings_for(harness: Harness, fields: ProfileFields) -> Vec<str> {
-    let all: Vec<str> = []
+fn warnings_for(harness: Harness, fields: ProfileFields) -> Vec<Misfit> {
+    let all: Vec<Misfit> = []
     if !fields.effort.is_empty() {
-        if harness.efforts == .None { all.push("effort is not supported for ${harness.id} yet") }
+        if harness.efforts == .None { all.push(misfit("effort", "effort is not supported for ${harness.id} yet")) }
         let known: Vec<str> = []
         for one in EFFORTS { known.push(one.clone()) }
         if harness.efforts == .These && !known.contains(fields.effort) {
-            all.push("effort \"${fields.effort}\" is not one ${harness.program} accepts (${std.text.join(known, ", ")}): it is not passed")
+            all.push(misfit("effort", "effort \"${fields.effort}\" is not one ${harness.program} accepts (${std.text.join(known, ", ")}): it is not passed"))
         }
     }
     if !harness.has_sections {
-        if fields.enabled_models.is_some() { all.push("enabledModels is not supported for ${harness.id} yet") }
-        if fields.instructions.is_some() { all.push("instructions are not supported for ${harness.id} yet") }
-        if fields.extensions.is_set() { all.push("extensions are not supported for ${harness.id} yet") }
-        if fields.skills.is_set() && !harness.has_skills { all.push("skills are not supported for ${harness.id} yet") }
-        if fields.packages.is_set() { all.push("packages are not supported for ${harness.id} yet") }
-        if fields.mcp.is_set() { all.push("mcp are not supported for ${harness.id} yet") }
+        if fields.enabled_models.is_some() { all.push(misfit("enabledModels", "enabledModels is not supported for ${harness.id} yet")) }
+        let asked: Vec<str> = []
+        if fields.instructions.is_some() { asked.push("instructions") }
+        if fields.extensions.is_set() { asked.push("extensions") }
+        if fields.skills.is_set() && !harness.has_skills { asked.push("skills") }
+        if fields.packages.is_set() { asked.push("packages") }
+        if fields.mcp.is_set() { asked.push("mcp") }
+        for field in asked { all.push(misfit(field, "$field are not supported for ${harness.id} yet")) }
     }
     if harness.has_skills && !harness.can_hide_skills && (fields.skills.mode == "corvi" || fields.skills.mode == "none") {
-        all.push("skills mode \"${fields.skills.mode}\": ${harness.program} cannot hide its own skills, so they stay on")
+        all.push(misfit("skills", "skills mode \"${fields.skills.mode}\": ${harness.program} cannot hide its own skills, so they stay on"))
     }
     all
 }

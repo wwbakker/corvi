@@ -1,0 +1,318 @@
+/// What a profile makes of pi's own folder: which settings, and why.
+///
+/// What pi 1.12.0 does, which this counts on:
+/// - it looks in no `extensions` or `skills` of another folder than its own; naming one in the settings adds it;
+/// - it always looks in `~/.agents/skills`: `!<folder>/*` turns that off, and `+<path>` brings one back;
+/// - `-<path>` takes out exactly one.
+namespace corvi_harnesses
+
+/// Corvi's tools run in this extension of pi, so it stays on.
+const NEEDED: str = "builtin:mcp"
+const CORVI: str = "corvi"
+
+@derive(Copy, Eq)
+enum Part { Extensions, Skills, Packages, Mcp }
+
+const PARTS: [Part; 4] = [.Extensions, .Skills, .Packages, .Mcp]
+
+fn Part.word(part: Part) -> str { match part { .Extensions => "extensions", .Skills => "skills", .Packages => "packages", .Mcp => "mcp" } }
+
+fn Part.one(part: Part) -> str { match part { .Extensions => "an extension", .Skills => "a skill", .Packages => "a package", .Mcp => "an MCP server" } }
+
+fn Part.place(part: Part) -> str {
+    match part {
+        .Extensions => "the base agent directory"
+        .Skills => "the base agent directory, ~/.agents/skills or Corvi's skills"
+        .Packages => "the base settings.json"
+        .Mcp => "the base mcp.json"
+    }
+}
+
+fn Part.is_place(part: Part, entry: str) -> bool { match part { .Extensions | .Skills => is_path(entry), .Packages => is_package_path(entry), .Mcp => false } }
+
+/// Something about a profile that does not work. `about` is the name, entry or field it is about.
+@derive(Eq, Show)
+pub struct Warning { kind: str, section: str = "", about: str, message: str }
+
+@derive(Copy, Eq, Show)
+enum Origin { Inherited, Included, Excluded, Added }
+
+/// One thing that an agent gets or does not get.
+struct Item {
+    name: str
+    path: str = ""
+    source: str = ""
+    origin: Origin
+    location: str
+}
+
+struct Planned { mode: str, entries: Vec<std.json.Value> = [], items: Vec<Item> = [], warnings: Vec<Warning> = [] }
+
+fn Planned.add(mut planned: Planned, entry: str) {
+    let value = corvi_base.text_value(entry)
+    if !planned.entries.contains(value) { planned.entries.push(value) }
+}
+
+fn mode_of(section: corvi_configuration.Section) -> str { if section.mode.is_empty() { "all" } else { section.mode.clone() } }
+
+/// What a list of a section names.
+struct Sorted { names: Vec<str> = [], paths: Vec<str> = [], warnings: Vec<Warning> = [] }
+
+fn Sorted.names_it(sorted: Sorted, thing: Thing) -> bool { sorted.names.any { it => thing.is_called(it) } }
+
+fn Sorted.has_path(sorted: Sorted, path: str) -> bool { sorted.paths.any { it => is_within(it, path) } }
+
+fn Sorted.has(sorted: Sorted, thing: Thing) -> bool { sorted.names_it(thing) || sorted.has_path(thing.path) }
+
+/// Plans the parts of one profile.
+struct Planner { base: Catalogue, source: str, skills: Vec<corvi_configuration.Skill> }
+
+fn Planner.knows(planner: Planner, part: Part, name: str) -> bool {
+    match part {
+        .Extensions => name == CORVI || planner.base.extensions.any { it => it.is_called(name) }
+        .Skills => planner.skills.any({ it => it.name == name }) || planner.base.skills.any { it => it.is_called(name) }
+        .Packages => planner.base.packages.any { it => it.name == name || it.source == name }
+        .Mcp => planner.base.servers().any { it => it.0 == name }
+    }
+}
+
+/// Says what is wrong with a name, and where it belongs when that is another section.
+fn Planner.unknown(planner: Planner, part: Part, name: str) -> Warning {
+    let message = "no ${part.word()} named \"$name\" in ${part.place()}"
+    for other in PARTS {
+        if other != part && planner.knows(other, name) {
+            message = "\"$name\" is ${other.one()}, not ${part.one()} — list it under ${other.word()}.include"
+            break
+        }
+    }
+    Warning { kind: "unknown-name", section: part.word(), about: name.clone(), message }
+}
+
+fn Planner.sort(planner: Planner, part: Part, entries: [str]) -> Sorted {
+    let sorted = Sorted {}
+    for entry in entries {
+        if part.is_place(entry) {
+            if entry.starts_with("/") { if !sorted.paths.contains(entry) { sorted.paths.push(entry.clone()) } } else {
+                let message = "\"$entry\" is a path, but a ${planner.source} profile has no directory to resolve it from"
+                sorted.warnings.push(Warning { kind: "unresolved-path", section: part.word(), about: entry.clone(), message })
+            }
+        } else if planner.knows(part, entry) { sorted.names.push(entry.clone()) } else { sorted.warnings.push(planner.unknown(part, entry)) }
+    }
+    sorted
+}
+
+/// How a thing of pi's own ends up.
+fn origin_of(is_in: bool, is_wanted: bool) -> Origin { if !is_in { .Excluded } else if is_wanted { .Included } else { .Inherited } }
+
+fn is_builtin(entry: str) -> bool { entry.starts_with("builtin:") }
+
+/// The `builtin:` name of an entry with or without a sign, and whether that turns it off.
+fn builtin_in(entry: str) -> Option<(str, bool)> {
+    if is_builtin(entry) { return .Some((entry.clone(), false)) }
+    if entry.is_empty() || !is_builtin(entry[1..entry.len()]) { return .None }
+    .Some((entry[1..entry.len()].clone(), !entry.starts_with("+")))
+}
+
+/// Which of pi's own extensions are on. Those load whatever the mode is, so each is always said.
+struct Builtins { states: Vec<(str, bool)> = [], is_kept: bool = false }
+
+fn Builtins.set(mut builtins: Builtins, name: str, is_on: bool) {
+    builtins.states.retain({ it => it.0 != name })
+    builtins.states.push((name.clone(), is_on))
+}
+
+fn Planner.extensions(planner: Planner, section: corvi_configuration.Section) -> Planned {
+    let base = planner.base
+    let wanted = planner.sort(.Extensions, section.include.filter { it => !is_builtin(it) })
+    let refused = planner.sort(.Extensions, section.exclude.filter { it => !is_builtin(it) })
+    let has_corvi = !refused.names.contains(CORVI) && !refused.has_path(base.corvi)
+    let is_all = section.mode != "none"
+    let planned = Planned { mode: mode_of(section), warnings: wanted.warnings.clone() }
+    planned.warnings.append_cloned(refused.warnings)
+
+    let builtins = Builtins {}
+    let others: Vec<str> = []
+    for entry in base.entries("extensions") { if builtin_in(entry) is .Some((name, is_off)) { builtins.set(name, !is_off) } else { others.push(entry.clone()) } }
+    for entry in section.include { if is_builtin(entry) { builtins.set(entry, true) } }
+    for entry in section.exclude { if is_builtin(entry) { builtins.set(entry, false) } }
+    if has_corvi && builtins.states.any({ it => it.0 == NEEDED && !it.1 }) {
+        builtins.set(NEEDED, true)
+        builtins.is_kept = true
+        planned.warnings.push(Warning { kind: "kept-by-corvi", section: "extensions", about: NEEDED, message: "$NEEDED stays on in Corvi: it serves Corvi's own tools (corvi mcp)" })
+    }
+
+    let own_folder = "${base.folder}/extensions"
+    if is_all {
+        for entry in others { planned.add(entry) }
+        if base.has_extensions { planned.add(own_folder) }
+    } else { for thing in base.extensions { if wanted.names_it(thing) && !refused.has(thing) { planned.add(thing.path) } } }
+    for path in wanted.paths { if path != base.corvi && !(is_all && is_within(own_folder, path)) && !refused.has_path(path) { planned.add(path) } }
+    if has_corvi { planned.add(base.corvi) }
+    for (name, is_on) in builtins.states { planned.add("${if is_on { "+" } else { "-" }}$name") }
+    if is_all {
+        for thing in base.extensions { if refused.names_it(thing) { planned.add("-${thing.path}") } }
+        for path in refused.paths { if path != base.corvi { planned.add("-$path") } }
+    }
+
+    for thing in base.extensions {
+        let is_wanted = wanted.has(thing)
+        planned.items.push(Item { name: thing.name.clone(), path: thing.path.clone(), origin: origin_of(!refused.has(thing) && (is_all || is_wanted), is_wanted), location: thing.location.clone() })
+    }
+    for path in wanted.paths {
+        if path == base.corvi || refused.has_path(path) || base.extensions.any({ it => it.path == path }) { continue }
+        planned.items.push(Item { name: last_part(path), path: path.clone(), origin: .Included, location: "file" })
+    }
+    builtins.states.sort_by_key { it => it.0.clone() }
+    for (name, is_on) in builtins.states {
+        let origin: Origin = if name == NEEDED && builtins.is_kept { .Added } else if is_on { .Included } else { .Excluded }
+        planned.items.push(Item { name: name.clone(), origin, location: "builtin" })
+    }
+    planned.items.push(Item { name: CORVI, path: base.corvi.clone(), origin: if has_corvi { .Added } else { .Excluded }, location: CORVI })
+    planned
+}
+
+/// Whether a path has only skills of Corvi, which are given or not by themselves.
+fn Planner.is_only_corvis(planner: Planner, path: str) -> bool {
+    planner.skills.any({ it => is_within(path, it.folder.path) }) && !planner.base.skills.any({ it => is_within(path, it.path) })
+}
+
+fn Planner.skill_entries(planner: Planner, section: corvi_configuration.Section, wanted: Sorted, refused: Sorted, mut planned: Planned) {
+    let base = planner.base
+    let shared = "${base.home}/.agents/skills"
+    let is_all = has_harness_skills(section)
+    for entry in base.entries("skills") { if is_all && builtin_in(entry).is_none() { planned.add(entry) } }
+    for entry in base.entries("skills") { if builtin_in(entry).is_some() { planned.add(entry) } }
+    if is_all && base.has_skills { planned.add("${base.folder}/skills") }
+    if !is_all {
+        planned.add("!$shared/*")
+        for thing in base.skills { if wanted.names_it(thing) && !refused.has(thing) { planned.add(if thing.location == "agents-skills" { "+${thing.path}" } else { thing.path.clone() }) } }
+    }
+    for path in wanted.paths {
+        let is_shared = is_within(shared, path)
+        let is_there = is_shared || base.skills.any { it => it.path == path }
+        if refused.has_path(path) || (is_all && is_there) || planner.is_only_corvis(path) { continue }
+        planned.add(if is_shared { "+$path" } else { path.clone() })
+    }
+    if is_all {
+        for thing in base.skills { if refused.names_it(thing) { planned.add("-${thing.path}") } }
+        for path in refused.paths { if !planner.is_only_corvis(path) { planned.add("-$path") } }
+    }
+}
+
+fn Planner.skill_part(planner: Planner, section: corvi_configuration.Section) -> Planned {
+    let base = planner.base
+    let wanted = planner.sort(.Skills, section.include)
+    let refused = planner.sort(.Skills, section.exclude)
+    let planned = Planned { mode: mode_of(section), warnings: wanted.warnings.clone() }
+    planned.warnings.append_cloned(refused.warnings)
+    planner.skill_entries(section, wanted, refused, mut planned)
+    for thing in base.skills {
+        let is_wanted = wanted.has(thing)
+        let is_in = !refused.has(thing) && (has_harness_skills(section) || is_wanted)
+        planned.items.push(Item { name: thing.name.clone(), path: thing.path.clone(), origin: origin_of(is_in, is_wanted), location: thing.location.clone() })
+    }
+    let given = given_skills(planner.skills, section)
+    for skill in given { planned.add(skill.folder.path) }
+    for skill in planner.skills {
+        let is_given = given.any { it => it.key() == skill.key() }
+        let origin: Origin = if !is_given { .Excluded } else if has_corvi_skills(section) { .Added } else { .Included }
+        planned.items.push(Item { name: skill.name.clone(), path: skill.folder.path.clone(), source: skill.key(), origin, location: "corvi-skills" })
+    }
+    for path in wanted.paths {
+        if refused.has_path(path) || base.skills.any({ it => it.path == path }) || planner.is_only_corvis(path) { continue }
+        planned.items.push(Item { name: last_part(path), path: path.clone(), origin: .Included, location: "file" })
+    }
+    planned
+}
+
+fn Planner.package_part(planner: Planner, section: corvi_configuration.Section) -> Planned {
+    let base = planner.base
+    let wanted = planner.sort(.Packages, section.include)
+    let refused = planner.sort(.Packages, section.exclude)
+    let planned = Planned { mode: mode_of(section), warnings: wanted.warnings.clone() }
+    planned.warnings.append_cloned(refused.warnings)
+    for bundle in base.packages {
+        let source = base.source_of(bundle.source)
+        let is_wanted = wanted.names.contains(bundle.name) || wanted.names.contains(bundle.source)
+        let is_refused = refused.names.contains(bundle.name) || refused.names.contains(bundle.source) || refused.paths.contains(source)
+        let is_in = !is_refused && (section.mode != "none" || is_wanted)
+        let value = corvi_base.text_value(source)
+        if is_in { planned.entries.push(if bundle.entry.is_object() { corvi_base.with_field(bundle.entry, "source", value) } else { value }) }
+        planned.items.push(Item { name: bundle.name.clone(), source, origin: origin_of(is_in, is_wanted), location: "settings" })
+    }
+    for path in wanted.paths {
+        if refused.paths.contains(path) { continue }
+        planned.entries.push(corvi_base.text_value(path))
+        planned.items.push(Item { name: last_part(path), path: path.clone(), origin: .Included, location: "file" })
+    }
+    planned
+}
+
+fn Planner.server_part(planner: Planner, section: corvi_configuration.Section) -> Planned {
+    let wanted = planner.sort(.Mcp, section.include)
+    let refused = planner.sort(.Mcp, section.exclude)
+    let planned = Planned { mode: mode_of(section), warnings: wanted.warnings.clone() }
+    planned.warnings.append_cloned(refused.warnings)
+    let names = planner.base.servers().map { it => it.0.clone() }
+    names.sort()
+    for name in names {
+        let is_wanted = wanted.names.contains(name)
+        let is_in = !refused.names.contains(name) && (section.mode != "none" || is_wanted)
+        if is_in { planned.add(name) }
+        planned.items.push(Item { name: name.clone(), origin: origin_of(is_in, is_wanted), location: "mcp" })
+    }
+    planned
+}
+
+/// All that goes into the folder that pi gets.
+struct Plan {
+    settings: std.json.Value
+    mcp: std.json.Value
+    instructions: Option<str>
+    has_own_instructions: bool
+    parts: Vec<(Part, Planned)>
+    warnings: Vec<Warning>
+}
+
+/// The provider of a model, which can be empty, and its name.
+fn split_model(model: str) -> (str, str) {
+    let slash = model.find("/") ?? 0
+    if slash == 0 { ("", model.clone()) } else { (model[0..slash].clone(), model[slash + 1..model.len()].clone()) }
+}
+
+fn plan_for(profile: Fit, base: Catalogue, skills: Vec<corvi_configuration.Skill>) -> Plan {
+    let planner = Planner { base: base.clone(), source: profile.source.clone(), skills: skills.clone() }
+    let fields = profile.fields
+    let extensions = planner.extensions(fields.extensions)
+    let skill_part = planner.skill_part(fields.skills)
+    let packages = planner.package_part(fields.packages)
+    let servers = planner.server_part(fields.mcp)
+
+    let settings = base.settings.clone()
+    for key in ["prompts", "themes"] {
+        if corvi_base.field(settings, key) is .Some(.List { .. }) {
+            let all: Vec<std.json.Value> = []
+            for item in corvi_base.items_field(settings, key) { all.push(if item is .Str { value } { corvi_base.text_value(base.entry(value)) } else { item.clone() }) }
+            settings = corvi_base.with_field(settings, key, corvi_base.list_of(all))
+        }
+    }
+    if !fields.model.is_empty() {
+        let (provider, id) = split_model(fields.model)
+        if !provider.is_empty() { settings = corvi_base.with_field(settings, "defaultProvider", corvi_base.text_value(provider)) }
+        settings = corvi_base.with_field(settings, "defaultModel", corvi_base.text_value(id))
+    }
+    if !fields.effort.is_empty() { settings = corvi_base.with_field(settings, "defaultThinkingLevel", corvi_base.text_value(fields.effort)) }
+    if fields.enabled_models is .Some(models) { settings = corvi_base.with_field(settings, "enabledModels", corvi_base.texts_value(models)) }
+    settings = corvi_base.with_field(settings, "extensions", corvi_base.list_of(extensions.entries))
+    settings = corvi_base.with_field(settings, "skills", corvi_base.list_of(skill_part.entries))
+    settings = corvi_base.with_field(settings, "packages", corvi_base.list_of(packages.entries))
+    let kept = base.servers().filter { it => servers.entries.contains(corvi_base.text_value(it.0)) }
+
+    let warnings = profile.warnings.map { it => Warning { kind: "unsupported-field", about: it.field.clone(), message: it.message.clone() } }
+    let parts: Vec<(Part, Planned)> = [(.Extensions, extensions), (.Skills, skill_part), (.Packages, packages), (.Mcp, servers)]
+    for (_, planned) in parts { for one in planned.warnings { if !warnings.contains(one) { warnings.push(one.clone()) } } }
+    Plan {
+        settings, mcp: corvi_base.with_field(base.mcp, "mcpServers", corvi_base.object_of(kept)), instructions: if fields.instructions.is_some() { fields.instructions.clone() } else { base.instructions.clone() }
+        has_own_instructions: fields.instructions.is_some(), parts, warnings
+    }
+}

@@ -20,6 +20,8 @@ struct Shop {
     keeper: corvi_settings.Keeper
     room: corvi_base.Newsroom
     writing: std.sync.Shared<std.sync.Mutex<u64>>
+    /// Held by who changes what claude trusts.
+    trusting: std.sync.Shared<std.sync.Mutex<u64>>
     runner: corvi_base.Runner
     books: corvi_changes.Books
     drawer: corvi_projects.Drawer
@@ -38,7 +40,7 @@ struct Shop {
 
 fn Shop.open(places: corvi_base.Places) -> Shop needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
     Shop {
-        keeper: corvi_settings.Keeper.open(places), room: corvi_base.Newsroom.new(), writing: std.sync.Shared.new_mutex(0)
+        keeper: corvi_settings.Keeper.open(places), room: corvi_base.Newsroom.new(), writing: std.sync.Shared.new_mutex(0), trusting: std.sync.Shared.new_mutex(0)
         runner: corvi_base.Runner.new(places), books: corvi_changes.Books.new(), drawer: corvi_projects.Drawer.new(), basket: Basket.new(), memory: corvi_calls.Memory.new()
         office: corvi_terminals.Office.open(places), doorkeeper: corvi_devices.Doorkeeper.new(), outside: Outside.new(), booth: corvi_voice.Booth.new()
         neighbours: corvi_remotes.Neighbours.new(), switch: corvi_power.Switch.new(), workshop: corvi_updates.Workshop.new(corvi_updates.app_of(places))
@@ -48,7 +50,7 @@ fn Shop.open(places: corvi_base.Places) -> Shop needs { std.sys.Clock, std.sys.F
 
 fn Shop.share(shop: Shop) -> Shop {
     Shop {
-        keeper: shop.keeper.share(), room: shop.room.share(), writing: shop.writing.share(), runner: shop.runner.share(), books: shop.books.share()
+        keeper: shop.keeper.share(), room: shop.room.share(), writing: shop.writing.share(), trusting: shop.trusting.share(), runner: shop.runner.share(), books: shop.books.share()
         drawer: shop.drawer.share(), basket: shop.basket.share(), memory: shop.memory.share(), office: shop.office.share()
         doorkeeper: shop.doorkeeper.share(), outside: shop.outside.share(), booth: shop.booth.share()
         neighbours: shop.neighbours.share(), switch: shop.switch.share(), workshop: shop.workshop.share(), table: shop.table.share()
@@ -56,10 +58,11 @@ fn Shop.share(shop: Shop) -> Shop {
 }
 
 fn Shop.release(move shop: Shop) needs { std.sys.Net, std.sys.Poll } {
-    let Shop { keeper, room, writing, runner, books, drawer, basket, memory, office, doorkeeper, outside, booth, neighbours, switch, workshop, table } = move shop
+    let Shop { keeper, room, writing, trusting, runner, books, drawer, basket, memory, office, doorkeeper, outside, booth, neighbours, switch, workshop, table } = move shop
     corvi_settings.Keeper.release(move keeper)
     corvi_base.Newsroom.release(move room)
     std.sync.Shared.release_mutex(move writing)
+    std.sync.Shared.release_mutex(move trusting)
     corvi_base.Runner.release(move runner)
     corvi_changes.Books.release(move books)
     corvi_projects.Drawer.release(move drawer)
@@ -82,7 +85,7 @@ fn attend(move guest: Guest) needs { Machine } {
     let Guest { arrival, shop, is_outside } = move guest
     provide {
         corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner)
-        corvi_changes.OnDisk(shop.books), corvi_calls.Remembered(shop.memory), corvi_trackers.Linked, Sent(shop.basket), Finding(shop.basket), NoHarnesses
+        corvi_changes.OnDisk(shop.books), corvi_calls.Remembered(shop.memory), corvi_trackers.Linked, Sent(shop.basket), Finding(shop.basket), Outfits, corvi_harnesses.Trusting(shop.trusting)
         corvi_terminals.InOffice(shop.office), InTerminals, InWindows
         corvi_projects.Known, corvi_projects.Watching(shop.drawer)
         corvi_devices.AtTheDoor(shop.doorkeeper), Second(shop.outside), corvi_voice.InBooth(shop.booth, shop.keeper.places)
@@ -227,7 +230,7 @@ fn run() -> u8
         sweep_records(places)
         write_record(places, port, SecondPort.status().url())
         corvi_base.say("corvi on http://127.0.0.1:$port/")
-        provide { corvi_changes.OnDisk(shop.books), NoHarnesses } {
+        provide { corvi_changes.OnDisk(shop.books), Outfits } {
             shop.office.log_ended(is_new_log)
             tend(places, signals, shop)
         }

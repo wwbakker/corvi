@@ -1,0 +1,123 @@
+/// Profiles as clients see them, with what each makes of the harness it runs in.
+namespace corvi_harnesses
+
+fn put_text(mut all: Vec<(str, std.json.Value)>, key: str, text: str) { if !text.is_empty() { all.push((key.clone(), corvi_base.text_value(text))) } }
+
+fn Item.view(item: Item) -> std.json.Value {
+    let origin = match item.origin { .Inherited => "inherited", .Included => "included", .Excluded => "excluded", .Added => "added-by-corvi" }
+    let all: Vec<(str, std.json.Value)> = [("name", corvi_base.text_value(item.name))]
+    put_text(mut all, "path", item.path)
+    put_text(mut all, "source", item.source)
+    put_text(mut all, "state", if item.origin == .Excluded { "excluded" } else { "included" })
+    put_text(mut all, "origin", origin)
+    put_text(mut all, "location", item.location)
+    if item.location == CORVI { all.push(("byCorvi", corvi_base.flag_value(true))) }
+    corvi_base.object_of(all)
+}
+
+fn Warning.view(warning: Warning) -> std.json.Value {
+    let about = match warning.kind { "unresolved-path" => "entry", "unsupported-field" => "field", _ => "name" }
+    let all: Vec<(str, std.json.Value)> = []
+    put_text(mut all, "kind", warning.kind)
+    put_text(mut all, "section", warning.section)
+    put_text(mut all, about, warning.about)
+    put_text(mut all, "message", warning.message)
+    corvi_base.object_of(all)
+}
+
+fn Link.view(link: Link) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = []
+    put_text(mut all, "key", link.key)
+    put_text(mut all, "id", link.id)
+    put_text(mut all, "label", link.label)
+    put_text(mut all, "source", link.source)
+    put_text(mut all, "sourceLabel", link.source_label)
+    corvi_base.object_of(all)
+}
+
+fn Plan.view(plan: Plan, fit: Fit, folder: str) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = corvi_base.fields_of(fit.chain[0].view())
+    put_text(mut all, "harness", fit.harness)
+    all.push(("chain", corvi_base.list_of(fit.chain.map { it => it.view() })))
+    put_text(mut all, "generatedDir", folder)
+    if !fit.fields.model.is_empty() {
+        let (provider, id) = split_model(fit.fields.model)
+        let model: Vec<(str, std.json.Value)> = []
+        put_text(mut model, "provider", provider)
+        put_text(mut model, "id", id)
+        all.push(("model", corvi_base.object_of(model)))
+    }
+    put_text(mut all, "effort", fit.fields.effort)
+    if fit.fields.enabled_models is .Some(models) { all.push(("enabledModels", corvi_base.texts_value(models))) }
+    let instructions: Vec<(str, std.json.Value)> = [("origin", corvi_base.text_value(if plan.has_own_instructions { "profile" } else if plan.instructions.is_some() { "base" } else { "none" }))]
+    if plan.instructions is .Some(text) { instructions.push(("text", corvi_base.text_value(text))) }
+    all.push(("instructions", corvi_base.object_of(instructions)))
+    let sections: Vec<(str, std.json.Value)> = []
+    for (part, planned) in plan.parts {
+        sections.push((part.word(), corvi_base.object_of([("mode", corvi_base.text_value(planned.mode)), ("items", corvi_base.list_of(planned.items.map { it => it.view() }))])))
+    }
+    all.push(("sections", corvi_base.object_of(sections)))
+    all.push(("warnings", corvi_base.list_of(plan.warnings.map { it => it.view() })))
+    corvi_base.object_of(all)
+}
+
+/// Whether a file of the workspace stands for one that Corvi ships.
+fn Scene.is_hidden(scene: Scene, at: u64) -> bool {
+    let file = scene.known.files[at]
+    if file.source != .Shipped { return false }
+    for i in 0..scene.known.files.len() {
+        let other = scene.known.files[i]
+        if other.source == .Workspace && other.kind == .Harness && other.id == file.id && scene.known.counts(i) { return true }
+    }
+    false
+}
+
+fn Scene.summary(scene: Scene, at: u64, base: Option<Result<Catalogue, corvi_base.Refusal>>) -> std.json.Value needs { corvi_settings.Settings, std.sys.Fs } {
+    let file = scene.known.files[at]
+    let own = scene.known.profile(at)
+    let all: Vec<(str, std.json.Value)> = corvi_base.fields_of(Link { key: file.key(), id: file.id.clone(), label: scene.label_of(at), source: file.source.word(), source_label: file.origin_label.clone() }.view())
+    if own is .Some(it) { if !it.is_on { all.push(("enabled", corvi_base.flag_value(false))) } }
+    if scene.is_hidden(at) { all.push(("hidden", corvi_base.flag_value(true))) }
+    let harness = ""
+    match (try scene.fit_key(file.key())) {
+        .Ok(fit) => {
+            harness = fit.harness.clone()
+            put_text(mut all, "model", fit.fields.model)
+            put_text(mut all, "effort", fit.fields.effort)
+            if fit.harness == "pi" && base is .Some(base) {
+                match base {
+                    .Ok(base) => all.push(("view", plan_for(fit, base, scene.skills()).view(fit, scene.folder_for(fit))))
+                    .Err(refusal) => put_text(mut all, "problem", refusal.message())
+                }
+            }
+        }
+        .Err(unresolved) => {
+            if own is .Some(it) { harness = it.fields.harness.clone() }
+            put_text(mut all, "problem", unresolved.message)
+        }
+    }
+    put_text(mut all, "harness", harness)
+    if corvi_configuration.harness_named(harness) is .Some(it) { put_text(mut all, "unavailable", corvi_configuration.harness_problem(it, scene.workspace.id)) }
+    corvi_base.object_of(all)
+}
+
+/// All profiles, or only the one with a key, and those that cannot be read. The views take reading what pi has.
+pub fn Scene.list(scene: Scene, key: str, has_views: bool) -> Vec<(str, std.json.Value)> needs { corvi_settings.Settings, std.sys.Fs, std.sys.Process } {
+    let base: Option<Result<Catalogue, corvi_base.Refusal>> = if has_views { .Some(try read_catalogue(corvi_settings.Settings.places())) } else { .None }
+    let all: Vec<std.json.Value> = []
+    let skipped: Vec<std.json.Value> = []
+    for at in 0..scene.known.files.len() {
+        let file = scene.known.files[at]
+        if file.kind != .Harness || (!key.is_empty() && file.key() != key) { continue }
+        if scene.known.counts(at) { all.push(scene.summary(at, base)) }
+        else { skipped.push(corvi_base.object_of([("key", corvi_base.text_value(file.key())), ("reasons", corvi_base.texts_value(scene.known.said[at].problems))])) }
+    }
+    [("harnessProfiles", corvi_base.list_of(all)), ("skipped", corvi_base.list_of(skipped))]
+}
+
+/// The key of the profile that a reference names, as it would be read in a file.
+pub fn Scene.key_for(scene: Scene, reference: str) -> str fails { corvi_base.Refusal } {
+    let found = corvi_configuration.match_in(scene.known.files, reference, .None, { at => scene.known.files[at].kind == .Harness && scene.known.counts(at) })
+    if found is .One { at } { return scene.known.files[at].key() }
+    fail corvi_base.wrong(corvi_configuration.match_problem(scene.known.files, "harness profile", reference, found))
+}

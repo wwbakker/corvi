@@ -5,6 +5,8 @@ namespace corvi_changes
 pub shareable service Errands {
     /// Gets what the remote has for this checkout.
     fn fetch(change: str, path: str);
+    /// Makes what agents read their settings from again, after a file of it changed.
+    fn make_harnesses_again();
 }
 
 /// How long the remote may take when only the card asks.

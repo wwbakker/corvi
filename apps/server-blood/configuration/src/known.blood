@@ -29,7 +29,8 @@ pub struct Known {
     skills: Vec<Skill>
 }
 
-fn Known.profile(known: Known, at: u64) -> Option<Profile> { if known.said[at].read is .AProfile { it } { .Some(it.clone()) } else { .None } }
+/// What a file says when it is a profile of a harness or a subagent.
+pub fn Known.profile(known: Known, at: u64) -> Option<Profile> { if known.said[at].read is .AProfile { it } { .Some(it.clone()) } else { .None } }
 
 fn Known.principle(known: Known, at: u64) -> Option<Principle> { if known.said[at].read is .APrinciple { it } { .Some(it.clone()) } else { .None } }
 
@@ -114,7 +115,7 @@ fn Known.weigh_profiles(mut known: Known, workspace: str) needs { corvi_settings
             else { try known.resolve(profile.based_on, .Some(file.viewer()), profile.fields) }
         match resolved {
             .Ok(it) => {
-                for one in it.warnings { known.said[at].add_warning(one) }
+                for one in it.warnings { known.said[at].add_warning(one.message) }
                 if it.harness.is_empty() { continue }
                 let problem = if harness_named(it.harness) is .Some(harness) { harness_problem(harness, workspace) } else { unknown_harness(it.harness, file.key()) }
                 if !problem.is_empty() { known.said[at].add_problem(problem) }
@@ -128,7 +129,7 @@ fn Known.weigh_profiles(mut known: Known, workspace: str) needs { corvi_settings
 }
 
 /// Reads the files in some folders, without looking at how they fit together.
-fn read_all(folders: [Folder]) -> Known needs { std.sys.Fs } {
+pub fn read_all(folders: [Folder]) -> Known needs { std.sys.Fs } {
     let files: Vec<ConfigFile> = []
     let skills: Vec<SkillFolder> = []
     for folder in folders {

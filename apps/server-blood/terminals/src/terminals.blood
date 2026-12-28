@@ -9,6 +9,8 @@ pub shareable service Terminals {
     /// Answers the id of the new window, which is that of its first terminal too.
     fn open(place: Place, opening: Opening) -> str fails { corvi_base.Refusal };
     fn screen(place: Place, target: Target, above: u64) -> corvi_api.TerminalScreen fails { corvi_base.Refusal };
+    /// The folder that the active window is in now; the owner's when there is none.
+    fn folder_of_active(place: Place) -> str fails { corvi_base.Refusal };
     /// Whether the server started so short ago that an agent which is `silent` can well be working.
     fn is_settling() -> bool;
     /// Every terminal the host knows, also those that ended.
@@ -73,6 +75,19 @@ pub layer InOffice(office: Office): Terminals needs { Trade, corvi_settings.Sett
     fn screen(place: Place, target: Target, above: u64) -> corvi_api.TerminalScreen fails { corvi_base.Refusal } {
         let session = office.board.with_mutex { mut board => office.find(mut board, place, target)? }
         office.screen(session, above)?
+    }
+
+    fn folder_of_active(place: Place) -> str fails { corvi_base.Refusal } {
+        let key = place.owner.key()
+        office.board.with_mutex { mut board =>
+            let shown = board.shown(key, office.lead.sessions()?)
+            let records = board.look(key, shown, corvi_base.now_text())
+            for record in records {
+                if !record.is_active { continue }
+                if find_session(shown, record.active_pane) is .Some(session) { return folder_now(session) }
+            }
+            place.folder.clone()
+        }
     }
 
     fn is_settling() -> bool { corvi_web.now_ms() < office.started_at + SETTLING_MS }

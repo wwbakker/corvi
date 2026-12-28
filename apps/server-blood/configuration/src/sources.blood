@@ -13,6 +13,8 @@ pub struct Folder {
     prefix: str = ""
     /// `docs/` has only principles and decisions, and no skills; `.corvi/` has all the others.
     is_docs: bool = false
+    /// When only some of its files count: those, by their path in the folder.
+    only: Option<Vec<str>> = .None
 }
 
 pub fn Folder.has_skills(folder: Folder) -> bool { folder.source != .Shipped && !folder.is_docs }
@@ -128,6 +130,7 @@ pub fn read_folder(folder: Folder) -> (Vec<ConfigFile>, Vec<SkillFolder>) needs 
     walk.files.sort()
     walk.skills.sort()
     for relative in walk.files {
+        if folder.only is .Some(names) { if !names.contains(relative) { continue } }
         let file = file_in(folder, relative) ?? continue
         if (try std.sys.Fs.read(file.path)) is .Ok(bytes) { file.text = std.text.from_utf8_lossy(bytes) } else { file.is_readable = false }
         files.push(file)

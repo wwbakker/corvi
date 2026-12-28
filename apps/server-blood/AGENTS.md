@@ -18,6 +18,9 @@ of an installed Corvi runs from here but `speech`.
   (`packages/terminal-host`) and asks it things, over one connection; `Board` has the windows and what agents said;
   `Wall` has the screens, each kept up to date by a thread with a connection of its own. `Office` is these together,
   and `Terminals` the service that the rest uses. Their locks are taken in the order board, lead, wall.
+- `harnesses/` (`corvi_harnesses`): the programs that agents run in. `Scene` is whose agents they are, with the profiles
+  there; `Scene.launch` makes what a program reads its settings from, `window_command` and `subagent_words` are how each
+  starts, and `sessions.blood` finds what was said. What differs per harness is a `match` on its id in these files.
 - `calls/` (`corvi_calls`): requests to other computers (`Calls`), and what others answered a moment ago (`Answers`):
   one question of several askers is asked once, and a failure keeps the last good answer.
 - `devices/`: pairing, and who a token belongs to. `tailscale/`: publishing the port for those devices. `server/src/outside.blood`

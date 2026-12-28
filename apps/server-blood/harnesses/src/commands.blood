@@ -1,0 +1,203 @@
+/// How each harness is started: in a window for the user, and for a subagent.
+///
+/// Checked against claude 2.1.337, opencode 2.4.5 and what pi and agy do now.
+namespace corvi_harnesses
+
+/// Resumes a session, or makes it when there is none. claude has no option that does both. One that ends with a failure
+/// later makes nothing: its id is in use then.
+const CLAUDE_RESUME_OR_START: str = "id=$$1; shift; claude --resume \"$$id\" \"$$@\" || exec claude --session-id \"$$id\" \"$$@\""
+
+/// What an agent in a terminal does not do itself, because Corvi does.
+@derive(Eq, Show)
+pub struct Manners {
+    asks_through_corvi: bool = false
+    has_own_subagents: bool = true
+}
+
+/// A window with an agent. What is empty is left to the harness.
+@derive(Eq, Show)
+pub struct WindowStart {
+    harness: str
+    folder: str
+    model: str = ""
+    effort: str = ""
+    prompt: str = ""
+    manners: Manners = Manners {}
+    /// The session to go on with.
+    resumed: str = ""
+    /// For opencode, which gets a session with a first message before it opens: the id, and whether Corvi's plugin is
+    /// there to send that message.
+    new_session: str = ""
+    has_plugin: bool = false
+}
+
+@derive(Eq, Show)
+pub struct SubagentStart {
+    harness: str
+    session: str
+    label: str
+    folder: str
+    model: str = ""
+    effort: str = ""
+    /// The message it starts on, for a harness that takes one on its command line.
+    prompt: str = ""
+}
+
+/// Whether turns are typed into its terminal. Corvi's extension of the others fetches them.
+pub fn is_typed_to(harness: str) -> bool { harness == "claude" || harness == "antigravity" }
+
+/// Whether it takes its effort from the command line alone, so that it stays what it was at the start.
+pub fn pins_effort(harness: str) -> bool { is_typed_to(harness) }
+
+/// Whether a session of it can be gone on with by its id.
+pub fn can_resume(harness: str) -> bool { harness == "pi" || harness == "claude" || harness == "opencode" }
+
+fn is_effort(text: str) -> bool {
+    for one in corvi_configuration.EFFORTS { if one == text { return true } }
+    false
+}
+
+/// `--model` and `--effort`, for claude and agy. A level that they do not know is a warning of the profile.
+fn chosen(model: str, effort: str) -> Vec<str> {
+    let words: Vec<str> = []
+    if !model.is_empty() { words.append_cloned(["--model", model.clone()]) }
+    if is_effort(effort) { words.append_cloned(["--effort", effort.clone()]) }
+    words
+}
+
+/// agy asks whether it can trust every folder it has not seen, and every change is new.
+fn agy_words(folder: str, model: str, effort: str) -> Vec<str> {
+    let trusted = corvi_base.object_of([("trustedWorkspaces", corvi_base.texts_value([folder.clone()]))])
+    let words: Vec<str> = ["--settings", trusted.encode()]
+    words.append_cloned(chosen(model, effort))
+    words
+}
+
+/// The tools that claude goes without: one that waits for the user in the terminal, and those that start subagents.
+fn refused_tools(manners: Manners) -> str {
+    let tools: Vec<str> = []
+    if manners.asks_through_corvi { tools.push("AskUserQuestion") }
+    if !manners.has_own_subagents { tools.append_cloned(["Agent", "Workflow"]) }
+    std.text.join(tools, ",")
+}
+
+/// A model as opencode takes it, of `provider/model` or `provider/model#variant`. Anything else names none.
+fn opencode_model(model: str) -> Option<std.json.Value> {
+    let slash = (try model.find("/")).ok() ?? return .None
+    let rest = model[slash + 1..model.len()].clone()
+    let hash = rest.find("#") ?? rest.len()
+    if slash == 0 || hash == 0 || hash + 1 == rest.len() { return .None }
+    let all: Vec<(str, std.json.Value)> = [("providerID", corvi_base.text_value(model[0..slash].clone())), ("id", corvi_base.text_value(rest[0..hash].clone()))]
+    if hash < rest.len() { all.push(("variant", corvi_base.text_value(rest[hash + 1..rest.len()].clone()))) }
+    .Some(corvi_base.object_of(all))
+}
+
+/// A session for opencode to make. One that exists stays as it is.
+fn opencode_session(id: str, title: str, model: str, folder: str) -> str {
+    let all: Vec<(str, std.json.Value)> = [("id", corvi_base.text_value(id))]
+    if !title.is_empty() { all.push(("title", corvi_base.text_value(title))) }
+    if opencode_model(model) is .Some(it) { all.push(("model", it)) }
+    all.push(("location", corvi_base.object_of([("directory", corvi_base.text_value(folder))])))
+    corvi_base.object_of(all).encode()
+}
+
+@derive(Copy, Eq)
+enum Sender { Relay, Plugin, Opencode }
+
+/// Makes a session and opens it. Its arguments are the id, the session, and the first message or more options of
+/// opencode. Given an id that does not exist, opencode stays on its first screen while the turns run unseen. What went
+/// wrong it says on its standard output.
+fn opencode_script(sender: Sender) -> str {
+    let make = "made=$$(opencode api --standalone session.create --data \"$$2\") || { code=$$?; printf '%s\\n' \"$$made\" >&2; exit \"$$code\"; }"
+    let open = "exec opencode --standalone --session \"$$id\""
+    match sender {
+        // Corvi's plugin reads the variables. opencode sends a first message itself before it knows its models.
+        .Plugin => "$make; id=$$1; first=$$3; CORVI_OPENCODE_SESSION_ID=$$id CORVI_OPENCODE_FIRST_PROMPT=$$first $open"
+        .Relay => "$make; id=$$1; shift 2; CORVI_OPENCODE_SESSION_ID=$$id $open \"$$@\""
+        .Opencode => "$make; id=$$1; shift 2; $open \"$$@\""
+    }
+}
+
+/// The line for `sh -c` that a window runs, without its warnings.
+pub fn window_command(start: WindowStart) -> str {
+    let words: Vec<str> = []
+    match start.harness {
+        "claude" => {
+            words.push("exec claude")
+            if !start.model.is_empty() { words.push("--model ${shell_word(start.model)}") }
+            if is_effort(start.effort) { words.push("--effort ${shell_word(start.effort)}") }
+            let refused = refused_tools(start.manners)
+            if !refused.is_empty() { words.push("--disallowedTools $refused") }
+            if !start.resumed.is_empty() { words.push("--resume ${shell_word(start.resumed)}") }
+            if !start.prompt.is_empty() { words.push("-- ${message_word(start.prompt)}") }
+        }
+        "opencode" => {
+            if !start.prompt.is_empty() && start.resumed.is_empty() && !start.new_session.is_empty() {
+                let script = opencode_script(if start.has_plugin { .Plugin } else { .Opencode })
+                let all: Vec<str> = ["sh", "-c", script, "opencode", start.new_session.clone(), opencode_session(start.new_session, "", start.model, start.folder)]
+                if !start.has_plugin { all.push("--prompt") }
+                all.push(pastable(start.prompt))
+                return "exec ${shell_line(all)}"
+            }
+            words.push("exec opencode --standalone")
+            if !start.resumed.is_empty() { words.push("--session ${shell_word(start.resumed)}") }
+            if !start.prompt.is_empty() { words.push("--prompt ${message_word(start.prompt)}") }
+        }
+        "antigravity" => {
+            words.append_cloned(["exec agy", shell_line(agy_words(start.folder, start.model, start.effort))])
+            if !start.prompt.is_empty() { words.push("-i ${message_word(start.prompt)}") }
+        }
+        _ => {
+            words.push("exec pi")
+            if !start.resumed.is_empty() { words.push("--session ${shell_word(start.resumed)}") }
+            if !start.prompt.is_empty() { words.push("-- ${message_word(start.prompt)}") }
+        }
+    }
+    std.text.join(words, " ")
+}
+
+/// The program that a subagent runs, and what it is given. The same one opens it again.
+pub fn subagent_words(start: SubagentStart) -> Vec<str> {
+    match start.harness {
+        "claude" => {
+            let words: Vec<str> = ["sh", "-c", CLAUDE_RESUME_OR_START, "claude", start.session.clone()]
+            words.append_cloned(chosen(start.model, start.effort))
+            if !start.prompt.is_empty() { words.append_cloned(["--", pastable(start.prompt)]) }
+            words
+        }
+        "opencode" => ["sh", "-c", opencode_script(.Relay), "opencode", start.session.clone(), opencode_session(start.session, start.label, start.model, start.folder)]
+        "antigravity" => {
+            let words: Vec<str> = ["agy"]
+            words.append_cloned(agy_words(start.folder, start.model, start.effort))
+            // The folder has no other conversation than its own.
+            words.push("--continue")
+            if !start.prompt.is_empty() { words.append_cloned(["-i", pastable(start.prompt)]) }
+            words
+        }
+        _ => {
+            let words: Vec<str> = ["pi", "--session-id", start.session.clone(), "--name", start.label.clone()]
+            if !start.model.is_empty() { words.append_cloned(["--model", start.model.clone()]) }
+            if !start.effort.is_empty() { words.append_cloned(["--thinking", start.effort.clone()]) }
+            words
+        }
+    }
+}
+
+/// The session that is a subagent's, the same at every start.
+pub fn session_of_subagent(harness: str, change: str, subagent: str) -> str {
+    let name = "corvi-subagent\0$change\0$subagent"
+    match harness {
+        "opencode" => "ses_${std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(name)))[0..32]}"
+        "claude" => {
+            let digest = std.crypto.sha1(std.bytes.of_str(name))
+            digest[6] = digest[6] & 0x0f | 0x50
+            digest[8] = digest[8] & 0x3f | 0x80
+            let hex = std.enc.hex_str(digest)
+            "${hex[0..8]}-${hex[8..12]}-${hex[12..16]}-${hex[16..20]}-${hex[20..32]}"
+        }
+        _ => subagent.clone()
+    }
+}
+
+/// The id for a session that is made before its window opens.
+pub fn new_opencode_session() -> str needs { std.sys.Random } { "ses_${corvi_base.new_id().replace("-", "")}" }
