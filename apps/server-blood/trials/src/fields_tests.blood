@@ -3,7 +3,11 @@ namespace corvi_trials.fields
 test "a value deep in YAML is set where it is written" {
     let text = "# the shipped feature: plan\nlabel: plan\nsteps:\n  - { id: plan, step: plan } # plan\n  - id: review\n    step: 'it''s' # block\n  - id: \"a \\\"b\\\"\"\n    step: 3\n"
     std.test.assert_eq("in braces", set(text, ["steps", "0", "step"], "steps/plan") ?? "no", text.replace("step: plan }", "step: steps/plan }"))
-    std.test.assert_eq("in quotes", set(text, ["steps", "1", "step"], "strict") ?? "no", text.replace("'it''s'", "\"strict\""))
+    std.test.assert_eq("in quotes", set(text, ["steps", "1", "step"], "strict") ?? "no", text.replace("'it''s'", "'strict'"))
+    std.test.assert_eq("in quotes, with one in it", set(text, ["steps", "1", "step"], "that's") ?? "no", text.replace("'it''s'", "'that''s'"))
+    for word in ["True", "yes", "on", "1e5", "0x10", "+1", ".5", "~"] {
+        std.test.assert_eq("what others read as something else", set(text, ["label"], word) ?? "no", text.replace("label: plan", "label: \"$word\""))
+    }
     std.test.assert_eq("in quotes with others in it", set(text, ["steps", "2", "id"], "a b") ?? "no", text.replace("\"a \\\"b\\\"\"", "\"a b\""))
     std.test.assert_eq("a number", set(text, ["steps", "2", "step"], "four") ?? "no", text.replace("step: 3", "step: four"))
     std.test.assert_eq("what reads as something else", set(text, ["label"], "true") ?? "no", text.replace("label: plan", "label: \"true\""))

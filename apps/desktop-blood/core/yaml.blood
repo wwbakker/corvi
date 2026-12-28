@@ -58,8 +58,8 @@ priv fn is_number(text: str) -> bool {
     true
 }
 
-/// Whether a text reads as itself without quotes.
-priv fn is_plain(text: str) -> bool {
+/// Whether a text reads as itself without quotes, to every reader of YAML.
+pub fn yaml_is_plain(text: str) -> bool {
     if text.is_empty() || text.trim() != text || is_number(text) { return false }
     let low = text.lower()
     for word in ["true", "false", "null", "yes", "no", "on", "off", "~"] { if low == word { return false } }
@@ -72,7 +72,7 @@ priv fn is_plain(text: str) -> bool {
 
 priv fn yaml_text(text: str, in_flow: bool) -> str {
     let has_flow = in_flow && (text.contains(",") || text.contains("[") || text.contains("]") || text.contains("{") || text.contains("}"))
-    if is_plain(text) && !has_flow { text.clone() } else { std.json.encode(text) }
+    if yaml_is_plain(text) && !has_flow { text.clone() } else { std.json.encode(text) }
 }
 
 /// A value of JSON on one line of YAML.

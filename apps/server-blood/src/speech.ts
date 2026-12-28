@@ -1,7 +1,7 @@
 /** Builds `whisper-stream` (`speech/`): whisper.cpp first, as static libraries beside the Blood that uses them. */
 import { spawnSync } from "node:child_process";
 import { cp, mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Refusal, runBlood } from "@corvi/blood/node/blood";
@@ -29,7 +29,9 @@ const run = (
 /** The C++ headers of a Mac's command line tools can be older than its SDK's, which whisper.cpp needs. */
 const environment = (): NodeJS.ProcessEnv => {
   if (!isMac) return process.env;
-  const sdk = spawnSync("xcrun", ["--show-sdk-path"], { encoding: "utf8" }).stdout.trim();
+  const asked = spawnSync("xcrun", ["--show-sdk-path"], { encoding: "utf8" });
+  const sdk = asked.status === 0 ? asked.stdout.trim() : "";
+  if (sdk === "") throw new Refusal("the command line tools of Xcode are needed to build it");
   return {
     ...process.env,
     CFLAGS: `-isysroot ${sdk}`,
@@ -97,11 +99,13 @@ const buildWhisper = async (): Promise<void> => {
 
 /** Build the program at `path`. Failing says what is missing. */
 export const buildSpeech = async (path: string): Promise<void> => {
-  for (const tool of ["git", "cmake", "clang"])
+  for (const tool of ["git", "cmake", "clang", "clang++"])
     if (spawnSync(tool, ["--version"], { stdio: "ignore" }).status !== 0)
       throw new Refusal(`${tool} is needed to build it, and is not installed`);
   await mkdir(OUT, { recursive: true });
   await buildWhisper();
   await runBlood(["pkg", "fetch"], { cwd: HERE, quiet: true });
-  await runBlood(["build", "corvi_speech.stream.main", "-o", path], { cwd: HERE, quiet: true });
+  // With a store of its own: the window is built in the same workspace, maybe at the same time.
+  const main = ["build", "corvi_speech.stream.main", "-o", resolve(path), "--slot", "speech"];
+  await runBlood(main, { cwd: HERE, quiet: true });
 };

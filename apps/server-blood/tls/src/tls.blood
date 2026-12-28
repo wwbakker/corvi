@@ -13,19 +13,24 @@ extern service Curl {
 /// How long one wait lasts before it is seen that the task was cancelled.
 priv const SLICE_MS: u64 = 50
 priv const READ_AT_ONCE: u64 = 65_536
+/// An hour. To libcurl 0 is its own limit, and it takes no number of 64 bits everywhere.
+priv const LONGEST_MS: u64 = 3_600_000
 
-/// A connection. Nobody else has the handle in it, and it is closed once.
+/// A connection. Nobody else has the handle in it, and it is closed once. One task may read while another writes.
 pub linear struct Connection { priv handle: u64 }
 
 pub enum Heard { Bytes(Vec<u8>), Nothing, End, Failed }
 
 /// Connects to a host and checks its certificate against what the system trusts, or against the file `ca` names. This
-/// waits: up to `timeout_ms`.
+/// waits: up to `timeout_ms`. A host is a name or an address and nothing else: more would be read as part of the URL.
 pub fn Connection.open(host: str, port: u16, ca: str, timeout_ms: u64) -> Connection needs { Curl } fails { http.ClientError } {
     let name = if host.contains(":") && !host.starts_with("[") { "[$host]" } else { host.clone() }
+    if !is_host(name) || ca.contains("\0") {
+        fail .Request { method: .Get, url: "", kind: .Connect { detail: "not a host: ${std.json.encode(host)}" } }
+    }
     let handle: u64 = 0
     let said: [u8; 256] = [0; 256]
-    let failure = Curl.open(std.bytes.of_str("https://$name:$port/\0"), std.bytes.of_str("$host\0"), std.bytes.of_str("$ca\0"), timeout_ms, mut handle, mut said)
+    let failure = Curl.open(std.bytes.of_str("https://$name:$port/\0"), std.bytes.of_str("$host\0"), std.bytes.of_str("$ca\0"), std.num.clamp(timeout_ms, 1, LONGEST_MS), mut handle, mut said)
     if failure == 0 { return Connection { handle } }
     let length: u64 = 0
     while length < 256 && said[length] != 0 { length += 1 }
@@ -39,6 +44,17 @@ pub fn Connection.open(host: str, port: u16, ca: str, timeout_ms: u64) -> Connec
     fail .Request { method: .Get, url: "https://$name:$port/", kind }
 }
 
+priv fn is_host(name: str) -> bool {
+    let inner = if name.starts_with("[") && name.ends_with("]") { name[1..name.len() - 1] } else { name[0..name.len()] }
+    let is_address = inner.len() < name.len()
+    if inner.is_empty() { return false }
+    for b in std.bytes.of_str(inner) {
+        let is_letter = b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
+        if !is_letter && b != '.' && b != '-' && b != '_' && !(is_address && (b == ':' || b == '%')) { return false }
+    }
+    true
+}
+
 priv fn failed(kind: http.TlsErrorKind, url: str, detail: str) -> http.ClientError {
     .Request { method: .Get, url: url.clone(), kind: .Tls { kind, detail: detail.clone() } }
 }
@@ -49,6 +65,7 @@ pub fn Connection.socket(c: Connection) -> i32 needs { Curl } { Curl.socket(c.ha
 pub fn Connection.read(c: Connection, room: u64) -> Heard needs { Curl } { read(c.handle, room) }
 
 priv fn read(handle: u64, room: u64) -> Heard needs { Curl } {
+    if room == 0 { return .Bytes([]) }
     let into: Vec<u8> = Vec.filled(std.num.min(room, READ_AT_ONCE), 0u8)
     let count = Curl.read(handle, mut into)
     if count == -1 { return .Nothing }

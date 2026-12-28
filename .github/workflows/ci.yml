@@ -193,7 +193,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ -n "$BASE" ] && git diff --quiet "$BASE...HEAD" -- \
-            apps/server-blood/speech apps/server-blood/src apps/server/src/voice/server/places.ts packages/blood/src \
+            apps/server-blood/speech apps/server-blood/src apps/workspace.blood apps/package.lock apps/server/src/voice/server/places.ts packages/blood/src \
             scripts/voice-setup.ts .github/workflows/ci.yml; then
             echo "yes=false" >> "$GITHUB_OUTPUT"
           else

@@ -21,7 +21,7 @@ pub fn Model.close(move m: Model) needs { Whisper } {
 
 /// Everything whisper makes of the sound, what is no speech included.
 pub fn Model.hear(m: Model, sound: [f32], threads: u64) -> Option<str> needs { Whisper } {
-    let parts = Whisper.hear(m.raw, sound, std.num.min(threads, 8).to_i32())
+    let parts = Whisper.hear(m.raw, sound, std.num.clamp(threads, 1, 8).to_i32())
     if parts < 0 { return .None }
     let out: Vec<str> = []
     for part in 0..parts {

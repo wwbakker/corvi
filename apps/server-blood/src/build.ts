@@ -9,14 +9,16 @@
  */
 import { spawnSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Refusal, runBlood } from "@corvi/blood/node/blood";
 
 /** `apps/`, whose workspace has the window too. */
 const WORKSPACE = fileURLToPath(new URL("../..", import.meta.url));
-const PACKAGES = ["speech", "tls", "trials"].map((name) => `server-blood/${name}`);
+/** The window's reader of YAML, which this uses too. */
+const CORE = fileURLToPath(new URL("../../desktop-blood/core", import.meta.url));
+const OWN = ["speech", "tls", "trials"].map((name) => `server-blood/${name}`);
 
 /** With a store of its own: two that run at once in one workspace, such as this and the window's, stop each other. */
 const blood = (args: readonly string[], quiet: boolean): Promise<void> =>
@@ -30,7 +32,8 @@ const prepare = async (): Promise<void> => {
 
 const test = async (): Promise<void> => {
   await prepare();
-  for (const verb of ["check", "lint"]) for (const name of PACKAGES) await blood([verb, name], false);
+  for (const verb of ["check", "lint"])
+    for (const name of [...OWN, relative(WORKSPACE, CORE)]) await blood([verb, name], false);
   await blood(["test", "server-blood/trials"], false);
   // As the programs run, with every use of memory watched. What a seed drives runs only in Blood's own way.
   await blood(["test", "server-blood/trials", "--asan", "--skip-tag", "seeded"], false);

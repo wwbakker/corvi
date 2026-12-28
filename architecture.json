@@ -172,7 +172,10 @@
     },
     "@corvi/server-blood": {
       "dependsOn": ["@corvi/blood"],
-      "node": true
+      "node": true,
+      "runtime": {
+        "@corvi/desktop-blood": "its Blood code uses the window's YAML (apps/desktop-blood/core)"
+      }
     },
     "@corvi/markdown": {
       "dependsOn": [],

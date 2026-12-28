@@ -18,7 +18,9 @@ pub fn redraw(mut t: vt.Terminal) -> str {
         t.modes = plain
         out.push(vt.format_terminal_vt(t, SCROLLBACK))
         t.modes = modes
-        out.push("\x1b[0m\x1b[?1049h\x1b[H")
+        // To the other screen without keeping the cursor, which was kept when the program went there and is in the above.
+        // That screen starts with the margins, letters and style of this one, and `vt` writes for a new one.
+        out.push("\x1b[?1047h\x1b[!p\x1b[?2027h\x1b[H")
     }
     out.push(vt.format_terminal_vt(t, SCROLLBACK))
     out.push(asked(t))

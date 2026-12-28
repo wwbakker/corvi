@@ -12,6 +12,10 @@
 typedef struct {
     CURL *curl;
     curl_socket_t socket;
+    /* libcurl wants one thread at a time on a connection. Nothing under this lock waits. */
+    pthread_mutex_t one_at_a_time;
+    /* For reading and for writing: what the last wait saw, and what the next one has to wait for. */
+    struct { int was_ready, is_turned; } way[2];
     char host[256];
     char said[CURL_ERROR_SIZE];
 } corvi_tls;
@@ -32,22 +36,28 @@ static int32_t kind_of(CURLcode code) {
     }
 }
 
+static void end(corvi_tls *t) {
+    if (t->curl != NULL) curl_easy_cleanup(t->curl);
+    pthread_mutex_destroy(&t->one_at_a_time);
+    free(t);
+}
+
 /* Connects to `url` (https://host:port), for `host`. `ca` is a file of certificates to trust in place of the system's, or empty.
  * 0 with the connection in `into`, or the kind of failure with what libcurl says of it in `said`. */
 int32_t corvi_tls_open(const char *url, const char *host, const char *ca, uint64_t timeout_ms, uint64_t *into, uint8_t *said, size_t room) {
     pthread_once(&once, start);
     corvi_tls *t = calloc(1, sizeof *t);
     if (t == NULL) return FAILED;
-    if (strlen(host) >= sizeof t->host) {
+    if (pthread_mutex_init(&t->one_at_a_time, NULL) != 0) {
         free(t);
+        return FAILED;
+    }
+    if (strlen(host) < sizeof t->host) t->curl = curl_easy_init();
+    if (t->curl == NULL) {
+        end(t);
         return FAILED;
     }
     strcpy(t->host, host);
-    t->curl = curl_easy_init();
-    if (t->curl == NULL) {
-        free(t);
-        return FAILED;
-    }
     CURL *c = t->curl;
     CURLcode code = CURLE_OK;
 #define SET(option, value) if (code == CURLE_OK) code = curl_easy_setopt(c, option, value)
@@ -62,7 +72,11 @@ int32_t corvi_tls_open(const char *url, const char *host, const char *ca, uint64
     SET(CURLOPT_SSL_VERIFYHOST, 2L);
     SET(CURLOPT_CONNECTTIMEOUT_MS, (long)timeout_ms);
     SET(CURLOPT_TCP_KEEPALIVE, 1L);
-    if (ca[0] != 0) SET(CURLOPT_CAINFO, ca);
+    if (ca[0] != 0) {
+        SET(CURLOPT_CAINFO, ca);
+        /* Many systems have a folder of certificates as well, which would still be trusted. */
+        SET(CURLOPT_CAPATH, NULL);
+    }
 #undef SET
     if (code == CURLE_OK) code = curl_easy_perform(c);
     if (code == CURLE_OK) code = curl_easy_getinfo(c, CURLINFO_ACTIVESOCKET, &t->socket);
@@ -74,8 +88,7 @@ int32_t corvi_tls_open(const char *url, const char *host, const char *ca, uint64
             memcpy(said, why, length);
             said[length] = 0;
         }
-        curl_easy_cleanup(c);
-        free(t);
+        end(t);
         return code == CURLE_OK ? FAILED : kind_of(code);
     }
     *into = (uint64_t)(uintptr_t)t;
@@ -94,29 +107,47 @@ int64_t corvi_tls_host(uint64_t handle, uint8_t *into, size_t room) {
 
 int32_t corvi_tls_socket(uint64_t handle) { return (int32_t)of(handle)->socket; }
 
+/* Encryption can need the other direction first, and says only "not now". So when the socket was ready for this one and it
+ * is refused all the same, the next wait is for the other. */
+static void note(corvi_tls *t, int for_writing, CURLcode code) {
+    t->way[for_writing].is_turned = code == CURLE_AGAIN && t->way[for_writing].was_ready;
+    t->way[for_writing].was_ready = 0;
+}
+
 /* The bytes read, 0 at the end, -1 when there is nothing yet, -2 when the connection failed. */
 int64_t corvi_tls_read(uint64_t handle, uint8_t *into, size_t room) {
+    corvi_tls *t = of(handle);
     size_t count = 0;
-    CURLcode code = curl_easy_recv(of(handle)->curl, into, room, &count);
+    pthread_mutex_lock(&t->one_at_a_time);
+    CURLcode code = curl_easy_recv(t->curl, into, room, &count);
+    pthread_mutex_unlock(&t->one_at_a_time);
+    note(t, 0, code);
     if (code == CURLE_AGAIN) return -1;
     return code == CURLE_OK ? (int64_t)count : -2;
 }
 
 /* The bytes taken, -1 when none can be taken yet, -2 when the connection failed. */
 int64_t corvi_tls_write(uint64_t handle, const uint8_t *from, size_t length) {
+    corvi_tls *t = of(handle);
     size_t count = 0;
-    CURLcode code = curl_easy_send(of(handle)->curl, from, length, &count);
+    pthread_mutex_lock(&t->one_at_a_time);
+    CURLcode code = curl_easy_send(t->curl, from, length, &count);
+    pthread_mutex_unlock(&t->one_at_a_time);
+    note(t, 1, code);
     if (code == CURLE_AGAIN) return -1;
     return code == CURLE_OK ? (int64_t)count : -2;
 }
 
 /* Waits until there may be something to read, or room to write. Whatever comes of it, the caller tries again. */
 void corvi_tls_wait(uint64_t handle, int32_t for_writing, int32_t timeout_ms) {
-    struct pollfd one = {.fd = of(handle)->socket, .events = for_writing ? POLLOUT : POLLIN};
-    (void)poll(&one, 1, timeout_ms);
+    corvi_tls *t = of(handle);
+    int is_turned = t->way[for_writing].is_turned;
+    struct pollfd one = {.fd = t->socket, .events = (for_writing != 0) != is_turned ? POLLOUT : POLLIN};
+    int ready = poll(&one, 1, timeout_ms);
+    t->way[for_writing].is_turned = 0;
+    t->way[for_writing].was_ready = ready > 0 && !is_turned;
 }
 
 void corvi_tls_close(uint64_t handle) {
-    curl_easy_cleanup(of(handle)->curl);
-    free(of(handle));
+    end(of(handle));
 }

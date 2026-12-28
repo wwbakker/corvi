@@ -55,3 +55,31 @@ test "what a mouse and a paste do comes along" {
     again.feed_str(redraw(mut first))
     assert again.modes() == first.modes()
 }
+
+test "a full-screen program's screen has nothing of the one under it" {
+    // Rows that scroll by themselves, letters that draw lines, wide characters counted the old way, protected text; then
+    // a program that sets back what it needs, and draws.
+    for before in ["\x1b[2;5r", "\x1b(0", "\x1b[?2027l", "\x1b[1\"q", "\x1b[3;3H\x1b[1;31m", "\x1b[5;5H\x1b7\x1b[H", "\x0e\x1b)0", "\x1b[?69h\x1b[3;9s"] {
+        for enter in ["\x1b[?1049h", "\x1b[?1047h", "\x1b[?47h"] {
+            for own in ["", "\x1b[r", "\x1b(B\x0f", "\x1b[?2027h", "\x1b[2;3r"] {
+                let first = fresh(8, 30)
+                first.feed_str("under\r\n$before$enter${own}\x1b[Hone\r\ntwo 👩‍👩‍👧 end\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven")
+                let again = fresh(8, 30)
+                again.feed_str(redraw(mut first))
+                let what = std.json.encode("$before$enter$own")
+                std.test.assert_eq("$what drawn", text(again), text(first))
+                // What it draws next lands the same, and so does what comes after it.
+                for more in ["hello\r\n\n\n\n", "\x1b[2J\x1b[Hq x", "\x1b[?1049l", "back\r\n\n\n"] {
+                    first.feed_str(more)
+                    again.feed_str(more)
+                    std.test.assert_eq("$what then ${std.json.encode(more)}", text(again), text(first))
+                    std.test.assert_eq("$what cursor", again.cursor().col, first.cursor().col)
+                    std.test.assert_eq("$what row", again.cursor().row, first.cursor().row)
+                    let is_same = true
+                    for r in 0..8u64 { for c in 0..30u64 { if again.style_at(r, c) != first.style_at(r, c) { is_same = false } } }
+                    std.test.assert_eq("$what style", is_same, true)
+                }
+            }
+        }
+    }
+}

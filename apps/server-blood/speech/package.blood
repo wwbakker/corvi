@@ -4,7 +4,7 @@ Package {
     name: "corvi_speech"
     src: "src"
     entry: "corvi_speech.stream.main"
-    caps: [.Env, .Scheduler, .Stdio]
+    caps: [.Env, .Process, .Scheduler, .Stdio]
     test_caps: [.Scheduler]
     ffi: Ffi {
         symbols: ["corvi_speech_*"]
@@ -16,7 +16,7 @@ Package {
         }
         linux: Link { libs: ["whisper", "ggml", "ggml-cpu", "ggml-base", "stdc++", "m"], ld_flags: ["-pthread"] }
         macos: Link {
-            libs: ["whisper", "ggml", "ggml-cpu", "ggml-metal", "ggml-blas", "ggml-base", "c++"]
+            libs: ["whisper", "ggml", "ggml-cpu", "ggml-metal", "ggml-blas", "ggml-base", "c++", "objc"]
             frameworks: ["Accelerate", "Foundation", "Metal", "MetalKit"]
         }
     }

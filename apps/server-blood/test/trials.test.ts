@@ -114,6 +114,19 @@ test("libcurl carries requests, events and WebSockets over TLS, and refuses who 
       expect({ code: refused.code, out: refused.out }).toEqual({ code: 1, out: "" });
       expect(refused.error).toContain("certificate");
     }
+    // More than a name would be read as another part of the URL: another host, or another port.
+    for (const host of [
+      "localhost@127.0.0.1",
+      "localhost/x",
+      "localhost?x",
+      "localhost#x",
+      "local host",
+      "",
+    ]) {
+      const refused = await run([remote, "get", host, port, "/", ca]);
+      expect({ code: refused.code, out: refused.out }).toEqual({ code: 1, out: "" });
+      expect(refused.error).toContain("not a host");
+    }
   } finally {
     stop();
   }

@@ -14,18 +14,23 @@ pub fn set(text: str, path: [str], value: str) -> Option<str> {
     if old == quoted { return .Some(text.clone()) }
     let wanted = corvi_core.json_put(was, path, .Some(quoted.clone()))
     let plain = corvi_core.json_text(old, []) ?? old.clone()
-    for (own, new) in [(plain.clone(), value.clone()), (plain.clone(), quoted.clone()), (old.clone(), quoted.clone()), ("'${plain.replace("'", "''")}'", quoted.clone())] {
+    for (own, new) in [(plain.clone(), value.clone()), (plain.clone(), quoted.clone()), (old.clone(), quoted.clone()), (single(plain), single(value)), (single(plain), quoted.clone())] {
         if own.is_empty() { continue }
         let at: u64 = 0
         while at < text.len() {
             let from = at + (text[at..text.len()].find(own) ?? break)
+            at = from + own.len()
+            // Other readers know more words and numbers than this one, which then have to be in quotes.
+            let is_bare = new == value && !(from > 0 && "'\"".contains(text[from - 1..from]))
+            if is_bare && !corvi_core.yaml_is_plain(value) { continue }
             let done = "${text[0..from]}$new${text[from + own.len()..text.len()]}"
             if corvi_core.yaml_json(done) == .Some(wanted.clone()) { return .Some(done) }
-            at = from + own.len()
         }
     }
     .None
 }
+
+priv fn single(text: str) -> str { "'${text.replace("'", "''")}'" }
 
 /// `fields FILE VALUE PATH...` prints the YAML in a file with the value at a path set to another text.
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
