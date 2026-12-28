@@ -181,10 +181,6 @@ priv fn Sample.read_change(s: Sample, q: Query) -> Option<str> {
         "workflow" => if q.part(3) == "library" {
             .Some(std.json.encode(corvi_core.FlowLibrary { templates: [corvi_core.FlowTemplate { key: "builtin:feature", label: "Feature" }], steps: sample_tools(), nameable: ["builtin:feature"], workspace: one.change.workspace.clone() }))
         } else { .Some(s.flow_answer(id)) }
-        "browser" => {
-            let tabs: Vec<corvi_core.BrowserTab> = if id == "PROJ-131" { [corvi_core.BrowserTab { id: "b1", url: "http://localhost:5173/", page_title: "Corvi" }] } else { [] }
-            .Some(std.json.encode(corvi_core.BrowserTabs { tabs }))
-        }
         "checkouts" => {
             let all: Vec<corvi_core.CheckoutFacts> = []
             for spec in one.change.checkouts { all.push(corvi_core.CheckoutFacts { name: last_part(spec.path), state: "Active", checkout: corvi_core.Present { branch: one.change.branch.clone(), head: "a9ad6aa1c4" } }) }

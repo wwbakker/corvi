@@ -75,8 +75,8 @@ terminal is live in one of them at a time, as between two browsers.
 
 It has the pages, terminals and keys of the application. What differs:
 
-- A browser tab keeps its place in the row, and a click opens the page in your own browser. An agent cannot read or
-  drive a page there: for that, open the change in the application.
+- It has no browser tabs: a link opens in your own browser. For a page that an agent reads or drives, open the change
+  in the application.
 - Dropping a file on a terminal does nothing. Paste a picture, or type the path.
 - In the text of a configuration file, problems stand above it. Nothing is completed or underlined as you type.
 - Finding in a text has no regular expressions, and the comparison with a built-in is changed in the file, not in the

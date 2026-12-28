@@ -36,8 +36,6 @@ pub struct Shelf {
     facts: Map<str, Vec<corvi_core.SummaryFact>> = Map.new()
     /// How the builds of a change do, by its id.
     builds: Map<str, str> = Map.new()
-    /// The web pages that are kept with a change, by its id.
-    web_tabs: Map<str, Vec<corvi_core.BrowserTab>> = Map.new()
     wizard: corvi_core.Wizard = corvi_core.Wizard {}
     recent: Vec<corvi_core.Directory> = []
     /// What asked for them.
@@ -126,7 +124,6 @@ fn Model.follow(mut m: Model) {
             let of = change_path(id)
             if view is .Plan { m.want("$of/plan", .Changes, .Plan { change: id.clone() }) }
             m.want("$of/workflow", .Changes, .Flow { change: id.clone() })
-            m.want("$of/browser", .Browser, .WebTabs { change: id.clone() })
             if view is .Dashboard { m.follow_dashboard(at) }
             if view is .Files { m.follow_files(at) }
             if view is .Transcripts { m.follow_transcripts(id) }

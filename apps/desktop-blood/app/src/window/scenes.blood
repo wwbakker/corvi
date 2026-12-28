@@ -97,8 +97,6 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "new-project", msgs: [.Go(.Projects), .Show(.NewProject)] }
         Scene { name: "new-feedback", msgs: [change(.Plan), .Show(.NewFeedback)] }
         Scene { name: "new-terminal", msgs: [change(.Plan), .Show(.NewTerminal)] }
-        Scene { name: "new-web-page", msgs: [change(.Plan), .Show(.NewTerminal), .Opening(.Kind(.Page))] }
-        Scene { name: "web-page-menu", msgs: [change(.Plan), drawn_menu("body/page/head/terminals/web-b1/tab", ["Rename…", "Move left", "Close"])] }
         Scene { name: "deploy", msgs: [.Go(.AzureDevops), .Azure(.Ask { service: "example-api", version: "", environment: "" })] }
         Scene { name: "cheat-sheet", msgs: [change(.Plan), .Show(.CheatSheet)] }
         Scene { name: "restart-host", msgs: [.Show(.RestartHost)] }

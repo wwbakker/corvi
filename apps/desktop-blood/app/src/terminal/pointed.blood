@@ -17,8 +17,6 @@ pub enum PointedDeed {
     Clear
     Find
     OpenLink
-    /// Keep it with the change, in the row of its terminals.
-    KeepLink
     CopyLink
 }
 
@@ -42,7 +40,6 @@ fn Model.pointed_deed(mut m: Model, deed: PointedDeed) {
     let .Some(it) = std.mem.take(mut m.pointed) else { return }
     match deed {
         .OpenLink => if !it.url.is_empty() { m.opens.push(it.url.clone()) }
-        .KeepLink => m.open_web(it.url)
         .CopyLink => m.copied = .Some(it.url.clone())
         .Copy => m.press(.Copy)
         .Paste => m.wants_paste = true
@@ -61,7 +58,6 @@ priv fn Model.pointed_items(m: Model, it: Pointed) -> Vec<HungItem> {
     let out: Vec<HungItem> = []
     if !it.url.is_empty() {
         out.push(item("Open in the browser", .Pointed(.OpenLink)))
-        if m.keeps_web() { out.push(item("Keep with the change", .Pointed(.KeepLink))) }
         out.push(item("Copy link", .Pointed(.CopyLink)))
     }
     if !it.is_terminal { return out }

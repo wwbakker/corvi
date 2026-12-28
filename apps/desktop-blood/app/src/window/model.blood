@@ -22,7 +22,7 @@ pub enum Screen {
 }
 
 
-@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ArchiveProject, ChangeProject, ChangeProfiles, Schedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, RenameWebTab, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, RenameChange, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
+@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ArchiveProject, ChangeProject, ChangeProfiles, Schedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, RenameChange, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
 
 /// How a change's page is divided over its terminals and the open view.
 @derive(Copy, Eq, Show) pub enum Split { Both, TerminalOnly, ViewOnly }
@@ -114,13 +114,11 @@ pub enum Field {
     IssueFilter
     IssueTitle
     MonoFont
-    /// The address of a web page that is kept with a change.
-    WebAddress
     FindText
     ReplaceText
 }
 
-const FIELDS: u64 = 35
+const FIELDS: u64 = 34
 
 fn Field.slot(f: Field) -> u64 {
     match f {
@@ -131,7 +129,7 @@ fn Field.slot(f: Field) -> u64 {
         .FileName => 17, .FileFilter => 18, .FileQuery => 19
         .ScheduleTitle => 20, .ScheduleTime => 21, .ScheduleDay => 22, .ScheduleCron => 23, .ScheduleZone => 24
         .OrchestratorActive => 25, .OrchestratorOpen => 26, .OrchestratorCooldown => 27, .PipelineBranch => 28, .PairingCode => 29, .ReasonFilter => 30, .FlowId => 31
-        .IssueFilter => 32, .IssueTitle => 33, .WebAddress => 34, .FindText => 12, .ReplaceText => 13
+        .IssueFilter => 32, .IssueTitle => 33, .FindText => 12, .ReplaceText => 13
     }
 }
 
@@ -204,9 +202,8 @@ pub enum Msg {
     /// A tab is dragged over the place of another, or not any more.
     CarryTab(Option<(u64, u64)>)
     /// Put the tab at a place of the open change's row in another place.
-    /// By their places in the row, web pages included.
+    /// By their places in the row.
     MoveTab { from: u64, to: u64 }
-    Web(WebDeed)
     Drawer(bool)
     Read(ReadDeed)
     Asked(AskedDeed)
@@ -386,8 +383,6 @@ pub struct Model {
     opens: Vec<str> = []
     /// The window a dialog asks about.
     ending: str = ""
-    /// The web page that gets another name.
-    web_named: str = ""
     /// In a narrow window: whether the column is there.
     drawer: bool = false
     reading: Reading = Reading {}
@@ -670,7 +665,6 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .RenameTerminal => m.rename_window()
         .CarryTab(over) => m.tab_carried = over
         .MoveTab { from, to } => m.move_tab(from, to)
-        .Web(deed) => m.web_deed(deed)
         .Drawer(is_open) => m.drawer = is_open
         .Read(deed) => m.read_deed(deed)
         .TakeBack => m.take_back()

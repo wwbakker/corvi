@@ -30,18 +30,17 @@ pub struct Habits {
     /// Whether an agent starts in a change that is made of feedback, and the workflow last picked for that, by workspace.
     @std.Json(omit_empty) convert_agent: Option<Map<str, bool>>
     @std.Json(omit_empty) pickup_workflow: Option<Map<str, str>>
-    /// What the dialog of a new terminal was last used for: `shell`, `agent` or `web`; and with which profile, folder and address.
+    /// What the dialog of a new terminal was last used for: `shell` or `agent`; and with which profile and folder.
     @std.Json(omit_empty) terminal_kind: str
     @std.Json(omit_empty) terminal_profile: str
     @std.Json(omit_empty) terminal_place: str
-    @std.Json(omit_empty) terminal_address: str
 }
 
 pub fn Habits.nothing() -> Habits {
     Habits {
         theme: "", terminal_text: .None, interface_size: .None, mono_font: "", column: .None, list: .None, terminal_share: .None, list_hidden: .None
         docs_hidden: .None, compare_beside: .None, as_page: .None, update_seen: "", workspace: "", start_agent: .None, convert_agent: .None, pickup_workflow: .None, terminal_kind: ""
-        terminal_profile: "", terminal_place: "", terminal_address: ""
+        terminal_profile: "", terminal_place: ""
     }
 }
 

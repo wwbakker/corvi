@@ -236,14 +236,7 @@ priv fn Model.work_caps(m: Model, strip: Vec<(str, Icon, bool, Msg)>, mut caps: 
     let can_open = match owner { .Change(at) => !m.changes[at].phase.is_over(), .Project(at) => !m.projects[at].is_archived }
     if can_open { caps.push(cap("S", under("body/page/head/terminals/new"), .Above, .Press(.Show(.NewTerminal)))) }
     let tabs: Vec<CapItem> = []
-    let own = m.terminals_of(owner)
-    let pages = m.web_tabs_of(owner)
-    for one in m.row_of(own.view_of(), pages.view_of()) {
-        match one {
-            .Window(i) => tabs.push(CapItem { id: under("body/page/head/terminals").index(own[i]), msg: .Terminal(own[i]) })
-            .Web(i) => tabs.push(CapItem { id: under("body/page/head/terminals/web-${pages[i].id}"), msg: .Web(.Open(pages[i].id.clone())) })
-        }
-    }
+    for at in m.terminals_of(owner) { tabs.push(CapItem { id: under("body/page/head/terminals").index(at), msg: .Terminal(at) }) }
     number("D", .Start, false, move tabs, mut caps)
 }
 

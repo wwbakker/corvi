@@ -81,7 +81,7 @@ fn change_screen(m: Model, p: Palette, at: u64, view: ChangeView, mut v: ui.View
     for (one, _, name) in CHANGE_VIEWS { if one == view { title = name.clone() } }
     // One that ended has no terminals to start.
     let is_over = m.changes[at].phase.is_over()
-    let page = WorkPage { split, has_tabs: !is_over || has_terminal || !m.web_tabs_of(.Change(at)).is_empty(), can_open: !is_over, own: move own, title, is_page: if view is .Plan { .Some(m.has(.PlanAsPage)) } else { .None }, tabs: m.change_strip(at, view) }
+    let page = WorkPage { split, has_tabs: !is_over || has_terminal, can_open: !is_over, own: move own, title, is_page: if view is .Plan { .Some(m.has(.PlanAsPage)) } else { .None }, tabs: m.change_strip(at, view) }
     work_page(m, p, page, mut v, { mut v => change_header(m, p, at, mut v) }) { mut v =>
         match view {
             .Plan => if m.has(.PlanAsPage) { markdown_page(m, mut v, p, plan_name(m.changes[at].id), "") } else { v.col("text", ui.Box { w: .Fill, h: .Fill }) { mut v => paper_view(m, p, plan_name(m.changes[at].id), "", mut v) } }
@@ -140,28 +140,16 @@ const TAB_GAP: f32 = 4.0
 fn terminal_tabs(m: Model, p: Palette, own: [u64], split: Split, can_open: bool, mut v: ui.View<Msg>) {
     // How wide each tab is, for a tab that is dragged to know which one it is over.
     let widths: Vec<f32> = []
-    let pages = if m.open_owner() is .Some(owner) { m.web_tabs_of(owner) } else { [] }
-    let row = m.row_of(own, pages.view_of())
-    for one in row {
-        let (name, more): (str, f32) = match one {
-            .Window(i) => (m.terminals[own[i]].name.clone(), if m.terminals[own[i]].printed { 78.0 } else { 62.0 })
-            .Web(i) => (pages[i].label(), 62.0)
-        }
-        widths.push((v.measure_text(name, ui.Font.sized(12.5, ui.FACE_REGULAR)) + more).round().min(240.0))
+    for at in own {
+        let more: f32 = if m.terminals[at].printed { 78.0 } else { 62.0 }
+        widths.push((v.measure_text(m.terminals[at].name, ui.Font.sized(12.5, ui.FACE_REGULAR)) + more).round().min(240.0))
     }
     fit_tabs(mut widths, m.tabs_room(can_open))
     v.row("terminals", ui.Box { h: .Fixed(34.0), gap: TAB_GAP, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
         if can_open { icon_button(mut v, p, "new", .Plus, "New terminal", p.nav_muted, false, .Show(.NewTerminal)) }
-        for i in 0..row.len() {
-            match row[i] {
-                .Window(w) => v.stack_ix(own[w], ui.Box { w: .Fixed(widths[i]), h: .Fixed(28.0) }) { mut v =>
-                    let at = own[w]
-                    terminal_tab(m, p, at, at == m.terminal && !(split is .ViewOnly), i, widths.view_of(), mut v)
-                }
-                .Web(w) => v.stack("web-${pages[w].id}", ui.Box { w: .Fixed(widths[i]), h: .Fixed(28.0) }) { mut v =>
-                    web_tab(m, p, pages[w], can_open, i, widths.view_of(), mut v)
-                }
-            }
+        for i in 0..own.len() {
+            let at = own[i]
+            v.stack_ix(at, ui.Box { w: .Fixed(widths[i]), h: .Fixed(28.0) }) { mut v => terminal_tab(m, p, at, at == m.terminal && !(split is .ViewOnly), i, widths.view_of(), mut v) }
         }
     }
 }
@@ -179,8 +167,8 @@ fn tab_under(widths: [f32], from: u64, moved: f32, within: f32) -> u64 {
 }
 
 /// What a drag of a tab does. Blood gives a release to the drag alone, also when nothing moved: that is a click.
-fn tab_dragged(e: ui.DragEvent, widths: [f32], place: u64, can_move: bool, is_carried: bool, move click: Msg) -> Option<Msg> {
-    let is_far = can_move && (e.x - e.start_x).abs() >= 4.0
+fn tab_dragged(e: ui.DragEvent, widths: [f32], place: u64, is_carried: bool, move click: Msg) -> Option<Msg> {
+    let is_far = (e.x - e.start_x).abs() >= 4.0
     let to = if is_far { tab_under(widths, place, e.x - e.start_x, e.start_x - e.rect.x) } else { place }
     match e.kind {
         .Start => .None
@@ -191,6 +179,14 @@ fn tab_dragged(e: ui.DragEvent, widths: [f32], place: u64, can_move: bool, is_ca
 }
 
 fn Model.is_carried(m: Model, place: u64) -> bool { m.tab_carried is .Some((from, _)) && from == place }
+
+/// Put a tab in the place of another in the row.
+fn Model.move_tab(mut m: Model, from: u64, to: u64) {
+    m.tab_carried = .None
+    let .Some(owner) = m.open_owner() else { return }
+    let count = m.terminals_of(owner).len()
+    if from != to && from < count && to < count { m.act(owner, corvi_core.WindowAction { action: "move", from: .Some(from), to: .Some(to) }) }
+}
 
 /// A tab of the row. The place where the one that is dragged would go has an outline.
 fn Model.tab_style(m: Model, p: Palette, place: u64, on: bool) -> ui.Style {
@@ -206,7 +202,7 @@ priv fn terminal_tab(m: Model, p: Palette, at: u64, on: bool, place: u64, widths
     let ink = if m.is_carried(place) { shade(p.nav_muted, 0.4) } else if on { p.text } else { p.nav_muted }
     v.row("tab", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, style: st }) { mut v =>
         v.on_click(.Terminal(at))
-        v.on_drag { e => tab_dragged(e, widths, place, true, m.is_carried(place), .Terminal(at)) }
+        v.on_drag { e => tab_dragged(e, widths, place, m.is_carried(place), .Terminal(at)) }
         v.describe(if on { ui.SELECTED } else { 0 }, m.terminals[at].name)
         glyph(mut v, "icon", if m.terminals[at].agent { .Agent } else { .Terminal }, 13.0, if m.terminals[at].agent { m.terminals[at].agent_state.color(p) } else { p.nav_muted })
         clipped(mut v, "name", m.terminals[at].name, 12.5, ui.FACE_REGULAR, ink)
@@ -219,17 +215,17 @@ priv fn terminal_tab(m: Model, p: Palette, at: u64, on: bool, place: u64, widths
         }
     }
     let count = widths.len()
-    v.on_input { move e => if m.has_menus() { hung_tab(e, "tab $at", place, count, .AskName(at), .CloseTerminal(at)) } else { .Pass } }
+    v.on_input { move e => if m.has_menus() { hung_tab(e, at, place, count) } else { .Pass } }
 }
 
 /// What a right click on a tab offers.
-fn hung_tab(e: ui.InputEvent, key: str, place: u64, count: u64, move rename: Msg, move close: Msg) -> ui.Reply<Msg> {
+priv fn hung_tab(e: ui.InputEvent, at: u64, place: u64, count: u64) -> ui.Reply<Msg> {
     if !(e.kind is .Down { button: .Right, .. }) { return .Pass }
-    let items: Vec<HungItem> = [item("Rename…", move rename)]
+    let items: Vec<HungItem> = [item("Rename…", .AskName(at))]
     if place > 0 { items.push(item("Move left", .MoveTab { from: place, to: place - 1 })) }
     if place + 1 < count { items.push(item("Move right", .MoveTab { from: place, to: place + 1 })) }
-    items.push(item("Close", move close))
-    .Send(.Hang(Hung { key: key.clone(), from: at_pointer(e), items }))
+    items.push(item("Close", .CloseTerminal(at)))
+    .Send(.Hang(Hung { key: "tab $at", from: at_pointer(e), items }))
 }
 
 fn terminal_pane(m: Model, p: Palette, has_view: bool, mut v: ui.View<Msg>) {

@@ -32,7 +32,6 @@ struct Habitual {
     terminal_kind: str = ""
     terminal_profile: str = ""
     terminal_place: str = ""
-    terminal_address: str = ""
     /// The view that was open last on a change, and on a project. It is not kept for the next start.
     views: Map<str, ChangeView> = Map.new()
     project_views: Map<str, ProjectView> = Map.new()
@@ -104,7 +103,7 @@ fn Model.habits_now(m: Model) -> corvi_core.Habits {
         convert_agent: if m.habits.convert_agent.len() == 0 { .None } else { .Some(m.habits.convert_agent.clone()) }
         pickup_workflow: if m.habits.pickup_workflow.len() == 0 { .None } else { .Some(m.habits.pickup_workflow.clone()) }
         terminal_kind: m.habits.terminal_kind.clone(), terminal_profile: m.habits.terminal_profile.clone()
-        terminal_place: m.habits.terminal_place.clone(), terminal_address: m.habits.terminal_address.clone()
+        terminal_place: m.habits.terminal_place.clone()
     }
 }
 
@@ -126,7 +125,6 @@ fn Model.recall(mut m: Model, h: corvi_core.Habits) {
     m.habits.terminal_kind = h.terminal_kind.clone()
     m.habits.terminal_profile = h.terminal_profile.clone()
     m.habits.terminal_place = h.terminal_place.clone()
-    m.habits.terminal_address = h.terminal_address.clone()
 }
 
 priv fn within_whole(x: u64, least: u64, most: u64) -> u64 { if x < least { least } else if x > most { most } else { x } }

@@ -69,9 +69,7 @@ test "the keys of the dialog walk its kinds and its sessions" {
     d.send(.Key { key: .Down, mods: ui.Mods {} })
     assert d.m.opening.kind is .Agent
     d.send(.Key { key: .Down, mods: ui.Mods {} })
-    assert d.m.opening.kind is .Page
-    assert d.w.rect_of(dialog_field("address")) is .Some(_)
-    d.m.update(.Opening(.Step(1)))
+    assert d.m.opening.kind is .Shell
     d.show()
     assert d.click_on(under("dialog/middle/panel/sessions/rows").index(1))
     assert d.m.picked(.TerminalSession) == 1 && d.m.opening.kind is .Agent

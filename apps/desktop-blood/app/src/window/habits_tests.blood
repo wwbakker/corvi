@@ -157,9 +157,8 @@ test "a new terminal offers what the last one was" {
     assert m.opening.kind is .Agent && m.picked(.TerminalKind) == 2 && m.picked(.TerminalPlace) == 1
     m.update(.Opening(.Start(.Shell)))
     assert m.habits_now().terminal_kind == "shell" && m.habits_now().terminal_profile == "builtin:claude" && m.habits_now().terminal_place == "change"
-    // A project keeps no web pages.
-    m.habits.terminal_kind = PAGE_KIND.clone()
-    m.update(.Go(.Project { at: 0, view: .Overview }))
+    // An earlier window could open web pages too.
+    m.habits.terminal_kind = "web"
     m.update(.Show(.NewTerminal))
     assert m.opening.kind is .Shell
 }

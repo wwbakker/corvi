@@ -27,7 +27,6 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
                     .NewTerminal => new_terminal(m, p, mut v)
                     .EndTerminal => end_terminal(m, p, mut v)
                     .RenameTerminal => rename_terminal(m, p, mut v)
-                    .RenameWebTab => rename_web_tab(m, p, mut v)
                     .DeleteEntry => delete_entry(m, p, mut v)
                     .MergeEntries => merge_entries(m, p, mut v)
                     .CoverEntry => cover_entry(m, p, mut v)

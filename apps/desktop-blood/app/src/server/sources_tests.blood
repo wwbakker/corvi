@@ -130,10 +130,6 @@ test "a notice of another server is of its own change" {
 test "a window that another server names is found among the terminals here" {
     let m = both()
     m.hearing = "acme"
-    m.granted(.WebTabs { change: corvi_core.marked("acme", "a") }, 200, "{\"tabs\":[{\"id\":\"b1\",\"url\":\"https://x\",\"after\":\"w1\"},{\"id\":\"b2\",\"url\":\"https://y\",\"after\":null}]}")
-    let tabs = m.web_tabs_of(.Change(1))
-    assert tabs[0].after == .Some(.Some(corvi_core.marked("acme", "w1"))) && tabs[1].after == .Some(.None)
-    assert m.row_of(m.terminals_of(.Change(1)).view_of(), tabs.view_of()) == [corvi_core.RowTab.Web(1), .Window(0), .Web(0)]
     m.office_heard(.Agent { key: "p" }, 200, "{\"running\":true,\"window\":\"w1\"}")
     assert (m.office.agents.get_view("p") ?? return std.test.fail_msg("no agent")).window == m.terminals[0].window
     m.office_heard(.Schedules { key: "p" }, 200, "{\"schedules\":[{\"id\":\"s\",\"file\":\"s.schedule.md\",\"title\":\"S\",\"cron\":\"0 9 * * *\",\"enabled\":true,\"text\":\"\",\"revision\":\"r\",\"runs\":[{\"at\":\"x\",\"outcome\":\"started\",\"window\":\"w1\"}]}]}")

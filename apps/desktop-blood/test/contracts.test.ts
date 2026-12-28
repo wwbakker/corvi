@@ -4,7 +4,6 @@ import type { Schema } from "effect";
 
 import * as api from "@corvi/contracts/api";
 import * as availability from "@corvi/contracts/availability";
-import * as browser from "@corvi/contracts/browser";
 import * as flows from "@corvi/contracts/change-workflow";
 import * as configs from "@corvi/contracts/config-files";
 import * as devices from "@corvi/contracts/devices";
@@ -43,8 +42,6 @@ const READ: Readonly<Record<string, Contract>> = {
   WorkspacesAnswer: api.WorkspacesResponseSchema,
   Change: api.ChangeWireSchema,
   Window: api.TerminalWindowSchema,
-  BrowserTabs: browser.ChangeBrowserTabsSchema,
-  BrowserOpened: browser.BrowserOpenedSchema,
   PlanDoc: api.PlanDocSchema,
   Saved: files.FileSavedSchema,
   Profiles: harnesses.HarnessProfileListResponseSchema,
@@ -131,9 +128,6 @@ const READ: Readonly<Record<string, Contract>> = {
 
 /** What the window sends. */
 const SENT: Readonly<Record<string, Contract>> = {
-  BrowserOpen: browser.BrowserOpenRequestSchema,
-  BrowserRename: browser.BrowserUpdateRequestSchema,
-  BrowserPlaces: browser.BrowserPlaceRequestSchema,
   Text: api.TextSchema,
   DeployTarget: azure.DeployTargetSchema,
   WindowAction: api.WindowActionBodySchema,
@@ -348,10 +342,10 @@ test("the news that makes a page of the window old is news that the server sends
     readFileSync(new URL("news.blood", CORE), "utf8"),
   )![1]!;
   const named = [...list.matchAll(/\("([a-z-]+)", /g)].map(([, name]) => name!);
-  // `notify` is shown at once, and `browser-reads` asks for what a web page holds of a tab: this window has none.
+  // `notify` is shown at once, and the window has no tabs for web pages.
   expect(named.toSorted()).toEqual(
     stream.EventNameSchema.literals
-      .filter((name) => name !== "notify" && name !== "browser-reads")
+      .filter((name) => !["notify", "browser", "browser-reads"].includes(name))
       .toSorted(),
   );
 });

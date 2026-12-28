@@ -84,8 +84,6 @@ pub enum Then {
     /// A picture that is stored, to paste its path into this terminal.
     Attached { serial: u64 }
     /// The web pages of a change, and one that was opened.
-    WebTabs { change: str }
-    WebOpened { change: str }
     /// The news tells what it changed.
     Told
 }
@@ -182,8 +180,6 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
             if m.dialog == .Some(.ChangeProfiles) { m.pick_profiles() }
             if m.picked(.TerminalKind) > m.profiles.all.len() { m.picks[Choice.TerminalKind.slot()] = 0 }
         }
-        .WebTabs { change } => if is_good && corvi_core.web_tabs_in(body) is .Some(tabs) { m.keep_web_tabs(change, tabs) }
-        .WebOpened { change } => m.web_opened(change, status, body)
         .Sessions => {
             m.opening.is_read = true
             if is_good && (try std.json.decode<Vec<corvi_core.AgentSession>>(body)) is .Ok(sessions) { m.sessions = move sessions } else { m.opening.is_bad = true }
