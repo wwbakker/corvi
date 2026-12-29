@@ -58,25 +58,44 @@ fn repository_row(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
             segments(mut v, p, "place", ["Worktree", "Clone", "In place"], place) { to => Msg.PlaceRepository { at, place: to } }
             icon_button(mut v, p, "drop", .Close, "Take ${last_part(one.path)} out", p.muted, false, .ToggleRepository(one.path.clone()))
         }
-        let kinds: Vec<(str, str)> = [("change", "New branch")]
-        if one.location == "original" { kinds.push(("current", "Current branch")) }
-        kinds.push(("existing", "Existing branch"))
-        let usual = m.usual_branch(one.path)
-        let names: Vec<(str, str)> = []
-        if m.shelf.branches.get_view(one.path) is .Some(known) { for name in known.branches { names.push((name.clone(), name.clone())) } }
-        v.row("asks", ui.Box { gap: 8.0 }) { mut v =>
-            pick_one(m, p, "$at kind", "Branch", kinds, one.branch.kind, { move kind => Msg.Branching(.Kind { at, kind }) }, mut v)
-            if one.branch.kind == "existing" { pick_one(m, p, "$at name", "Which one", with_name(names, one.branch.name), one.branch.name, { move name => Msg.Branching(.Name { at, name }) }, mut v) }
-            if one.branch.kind == "change" {
-                let from = if one.base.is_empty() { usual } else { one.base.clone() }
-                pick_one(m, p, "$at base", "Starts from", with_name(names, from), from, { move name => Msg.Branching(.Base { at, name }) }, mut v)
-            }
-            let targets: Vec<(str, str)> = [("", "Its usual branch")]
-            for name in with_name(names, one.target) { targets.push(name.clone()) }
-            pick_one(m, p, "$at target", "Merges into", targets, one.target, { move name => Msg.Branching(.Target { at, name }) }, mut v)
-        }
+        v.row("asks", ui.Box { gap: 8.0 }) { mut v => for ask in m.branch_asks(at) { asked_one(m, p, ask, mut v) } }
     }
 }
+
+/// Something that is picked from a list, with its name over it.
+struct ListAsk { key: str, label: str, said: str, items: Vec<HungItem> }
+
+fn list_ask(key: str, label: str, options: Vec<(str, str)>, now: str, make: |move str| -> Msg) -> ListAsk {
+    let items: Vec<HungItem> = []
+    let on: u64 = 0
+    for i in 0..options.len() { if options[i].0 == now { on = i } }
+    for i in 0..options.len() { items.push(HungItem { name: options[i].1.clone(), msg: make(options[i].0.clone()), is_on: i == on }) }
+    ListAsk { key: key.clone(), label: label.clone(), said: if on < options.len() { options[on].1.clone() } else { "" }, items }
+}
+
+/// What is asked of the branches of a repository that was picked.
+fn Model.branch_asks(m: Model, at: u64) -> Vec<ListAsk> {
+    let one = m.repos[m.hand()][at].clone()
+    let kinds: Vec<(str, str)> = [("change", "New branch")]
+    if one.location == "original" { kinds.push(("current", "Current branch")) }
+    kinds.push(("existing", "Existing branch"))
+    let usual = m.usual_branch(one.path)
+    let names: Vec<(str, str)> = []
+    if m.shelf.branches.get_view(one.path) is .Some(known) { for name in known.branches { names.push((name.clone(), name.clone())) } }
+    let out: Vec<ListAsk> = [list_ask("$at kind", "Branch", kinds, one.branch.kind, { move kind => Msg.Branching(.Kind { at, kind }) })]
+    if one.branch.kind == "existing" { out.push(list_ask("$at name", "Which one", with_name(names, one.branch.name), one.branch.name, { move name => Msg.Branching(.Name { at, name }) })) }
+    if one.branch.kind == "change" {
+        let from = if one.base.is_empty() { usual } else { one.base.clone() }
+        out.push(list_ask("$at base", "Starts from", with_name(names, from), from, { move name => Msg.Branching(.Base { at, name }) }))
+    }
+    let targets: Vec<(str, str)> = [("", "Its usual branch")]
+    for name in with_name(names, one.target) { targets.push(name.clone()) }
+    out.push(list_ask("$at target", "Merges into", targets, one.target, { move name => Msg.Branching(.Target { at, name }) }))
+    out
+}
+
+/// What a click on its button does, which is at the end of `place`.
+fn ListAsk.opens(a: ListAsk, button: ui.Id) -> Msg { .Hang(Hung { key: "branch ${a.key}", from: .Control(button), items: a.items.clone() }) }
 
 /// The names with this one among them: what is set stays to be seen when the repository does not list it.
 priv fn with_name(names: Vec<(str, str)>, name: str) -> Vec<(str, str)> {
@@ -88,22 +107,16 @@ priv fn with_name(names: Vec<(str, str)>, name: str) -> Vec<(str, str)> {
 }
 
 /// A select over names with a value of their own.
-fn pick_one(m: Model, p: Palette, key: str, label: str, options: Vec<(str, str)>, now: str, make: |move str| -> Msg, mut v: ui.View<Msg>) {
-    let names: Vec<str> = []
-    let on: u64 = 0
-    for i in 0..options.len() {
-        names.push(options[i].1.clone())
-        if options[i].0 == now { on = i }
-    }
-    v.col(key, ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
-        say(mut v, "label", label, 11.5, ui.FACE_REGULAR, p.muted)
-        hung_select(m, mut v, p, "branch $key", names.view_of(), .Some(on), p.line, false, if on < names.len() { names[on].clone() } else { "" }) { at => make(options[at].0.clone()) }
+fn pick_one(m: Model, p: Palette, key: str, label: str, options: Vec<(str, str)>, now: str, make: |move str| -> Msg, mut v: ui.View<Msg>) { asked_one(m, p, list_ask(key, label, options, now, make), mut v) }
+
+priv fn asked_one(m: Model, p: Palette, ask: ListAsk, mut v: ui.View<Msg>) {
+    v.col(ask.key, ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+        say(mut v, "label", ask.label, 11.5, ui.FACE_REGULAR, p.muted)
+        menu_button(mut v, p, ask.said, p.line, m.hangs("branch ${ask.key}"), ask.opens(v.scope_id().child("button")))
     }
 }
 
 // --- Looking for one
-
-fn Model.is_looking(m: Model) -> bool { m.walk.destination == .Some(Destination.Repository) }
 
 fn Model.is_picked(m: Model, path: str) -> bool {
     if m.dialog is .None && m.open_project() is .Some(at) { return m.projects[at].repositories.contains(path) }
@@ -113,15 +126,15 @@ fn Model.is_picked(m: Model, path: str) -> bool {
 
 /// What a repository that was found is for: the project on screen, or what is being picked.
 fn Model.taking(m: Model, path: str) -> Msg {
-    if m.dialog is .None && m.open_project() is .Some(_) { .Project(.Edit(.Add(path.clone()))) } else { .ToggleRepository(path.clone()) }
+    if m.dialog is .None && m.open_project() is .Some(_) { .Project(.Edit(if m.is_picked(path) { .Drop(path.clone()) } else { .Add(path.clone()) })) } else { .ToggleRepository(path.clone()) }
 }
 
-/// Type the path of a repository, or walk to it.
+/// Type the path of a repository, or find it on the disk.
 fn repository_finder(m: Model, p: Palette, workspace: str, move add: Msg, mut v: ui.View<Msg>) {
+    if m.is_looking() { return v.col("walk", ui.Box { gap: 6.0 }) { mut v => disk_view(m, p, 236.0, mut v) } }
     v.row("other", ui.Box { gap: 8.0, align: .Center }) { mut v =>
         entry(m, mut v, p, .RepositoryPath, "entry", "Another repository", "the path of another repository", .Fixed(32.0))
         button(mut v, p, "add", "Add", if m.text(.RepositoryPath).trim().is_empty() { .Off } else { .Plain }, move add)
-        button(mut v, p, "browse", if m.is_looking() { "Done" } else { "Browse…" }, .Plain, if m.is_looking() { .Setting(.StopWalk) } else { .Setting(.Browse { destination: .Repository, from: "", workspace: workspace.clone() }) })
+        button(mut v, p, "browse", "Browse…", .Plain, .Disk(.Open { destination: .Repository, from: "", workspace: workspace.clone() }))
     }
-    if m.is_looking() { v.col("walk", ui.Box { gap: 6.0 }) { mut v => walker(m, p, mut v) } }
 }

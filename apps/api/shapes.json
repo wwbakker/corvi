@@ -7,6 +7,7 @@
     "POST /api/app/update": "AppUpdateStatus",
     "POST /api/app/update/check": "AppUpdateStatus",
     "POST /api/app/update/install": "AppUpdateStatus",
+    "POST /api/app/update/try": "AppUpdateStatus",
     "GET /api/changes": ["ChangeWire"],
     "POST /api/changes": "ProvisionedChange",
     "GET /api/changes/:id": "ChangeWire",
@@ -191,6 +192,7 @@
   "requests": {
     "POST /api/android-app/install": "InstallOnPhone",
     "POST /api/app/update/install": "InstallWorktreeRequest",
+    "POST /api/app/update/try": "TryWorktreeRequest",
     "POST /api/changes": "CreateChangeBody",
     "PATCH /api/changes/:id": "ChangePatch",
     "POST /api/changes/:id/cancel": "ForceBody",
@@ -273,6 +275,11 @@
       "at?": "string",
       "children?": ["CardRow"]
     },
+    "AppTrial": {
+      "path": "string",
+      "state": { "=": ["building", "done", "failed"] },
+      "reason?": "string"
+    },
     "AppUpdateStatus": {
       "eligible": "boolean",
       "reason?": "string",
@@ -286,7 +293,8 @@
       "worktrees?": ["AppWorktree"],
       "installedExtensions?": ["string"],
       "installingWorktree?": "string",
-      "installingExtensions?": "boolean"
+      "installingExtensions?": "boolean",
+      "trial?": "AppTrial"
     },
     "AppWorktree": {
       "path": "string",
@@ -1693,6 +1701,7 @@
     },
     "TreeEntry": { "name": "string", "path": "string", "kind": { "=": ["file", "directory"] } },
     "TreeListing": { "entries": ["TreeEntry"] },
+    "TryWorktreeRequest": { "path": "string" },
     "Url": { "url": "string" },
     "VoiceMessage": { "|": [{ "text": "string", "done": "boolean" }, { "error": "string" }] },
     "Widget": {

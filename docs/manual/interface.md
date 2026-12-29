@@ -25,7 +25,7 @@ restores its draft.
 
 Selecting a change opens its **Plan**. Its views (**Plan**, **Workflow**, **Dashboard**, **Files**)
 open beside its terminal, and clicking a view's button again hides it. The arrows at the bottom of the column
-are Back and Forward, also with `Ctrl+Space` and then `[` or `]`. Resting the pointer on any button that is only an icon says
+are Back and Forward, also with `Ctrl+Space` and then `N` or `M`. Resting the pointer on any button that is only an icon says
 what it is; at the bottom of the column also its keys. Coming back to a change lands on the view you last had open
 there, or on its terminal alone when you had put the view away, until the app restarts. Leaving a page or closing Corvi with unsaved edits asks first
 ([saving settings](configuration.md#saving-settings)).
@@ -47,26 +47,54 @@ so a control that is not there takes no key.
 - `E` picks from **Ideas** and `R` from **Changes**. A group with several items is numbered `1`–`9` and
   `0`; the arrows and `Enter` work too. Picking a change leaves the keys up, so the next key is the
   view or terminal you were on your way to. Opening a terminal or a menu item ends the mode.
+- The keys of a page are dealt out in the order you read it: `A` is at the top, and the next key is on the next
+  control. What is not there now leaves its key unused, so the others stay where they are. Where a page has more
+  controls than keys, those that belong together share one, and are numbered.
 - On a change's page:
 
   | Key | What it does |
   | --- | --- |
-  | `A`, then a number | A view: `1` **Plan**, `2` **Workflow**, `3` **Dashboard**, `4` **Files**, then any others |
+  | `A`, then a number | A menu at the top right: the workflow step, the state, and **Actions** |
   | `S` | **+**, a new terminal |
   | `D` | A terminal of the change, by number |
-  | `F`, `G`, `H` | The workflow step, the state, and the **Actions** menu |
-  | `J` | **Maximize** or **Restore** the open view |
+  | `F` | **Maximize** or **Restore** the open view |
+  | `G`, then a number | A view: `1` **Plan**, `2` **Workflow**, `3` **Dashboard**, `4` **Files**, then any others |
+  | `H`, then a number | In **Files**: the list, with its tabs, buttons, filter and tree |
+  | `J` | In **Files**: the file beside it |
 
-- On a project's page, `A` picks a view, `S` and `D` are the change page's, and `G` is **Maximize**. `H`
-  onwards are the open view's own buttons; in its **Files** view, `K` and `L` are as below.
-- In a change's **Files** view, `N` numbers the **Git** and **Files** tabs, `M` is **Go to file…** and `L` hides
-  or shows the list. With **Files** open, `K` numbers the browser's controls. `L` also hides or shows the
-  file tree on the **Configuration** page.
-- On a new idea, `N` picks **Idea** or **Repositories**. On **Idea**, `F` is the workspace, `G` numbers the
-  projects, and `H`, `J` and `K` are the harnesses and the workflow. On **Repositories**, `F` numbers the
-  suggested ones.
-- `[` and `]` are Back and Forward. `Escape` puts away one layer at a time; `Ctrl+Space` leaves the
+- On a project's page `S`, `D`, `F` and `G` are the same, and `H` onwards is what the open view has.
+- On a new idea, `A` creates it, `S` discards it, `D` is the plan and `F` picks **Idea** or **Repositories**. On
+  **Idea**, `G` to `L` go down the form. On **Repositories**, `G` is those used lately, `H` what is over the tree, `J` the
+  tree, and `K` and `L` are for what you picked.
+- On the **Configuration** page, `A` to `G` are the buttons over the tree, `H` is the filter, `J` the tree, `K` what can be done
+  with the open file, and `L` the file.
+- `N` and `M` are Back and Forward, the last two of the bottom row; `B` is the restart icon of the terminal host, when it is
+  there. `Escape` puts away one layer at a time; `Ctrl+Space` leaves the
   mode outright. The mode does not open while a dialog is open: a dialog has its own keys.
+
+### Trees
+
+The files of a change, a project and the configuration, and the [directories you pick repositories from](#picking-repositories),
+are trees with the same keys:
+
+| Key | What it does |
+| --- | --- |
+| `↑` `↓`, `Home` `End`, `PageUp` `PageDown` | Move |
+| `→`, `←` | Unfold, or go in; fold, or go to the folder around it |
+| `Enter` | Open the file, or unfold the folder; a repository you can pick is added or taken out |
+| A few letters | Go to the next name that starts with them |
+| `Shift+F10` | The menu of the row, also under `…` and a right-click |
+| `F2`, `Delete`, and copy, cut and paste | Where files can be changed: rename, delete, and what they say |
+
+In the filter over a tree, `↓` or `Enter` goes to the first row it leaves.
+
+### Picking repositories
+
+A new idea and a change's **Repositories…** show the directories under your repositories folder as a tree. A click unfolds a
+row, a repository too, so one that lies inside another is reached like any directory. `Enter`, a double-click or **Add** adds a
+repository, and takes out one that was added. The arrow over the tree starts it one directory up, and a path typed beside
+that starts it anywhere. **Show hidden directories** shows those whose name starts with a dot. The ones used
+lately are over it: `Alt` and its number adds one.
 
 The terminal's own shortcuts are on its cheat sheet, in the **Actions** menu, and in
 [terminals](terminals.md#keyboard-and-clipboard).
@@ -288,7 +316,7 @@ turn it off for an entry that only has to be written down. **Add** (or
 
 An entry's repositories are the checkouts a change made from it gets. **Recent** adds one used lately,
 as a new worktree on the new change's own branch; **Edit…** opens the same repository editor as the
-new-change wizard, with every other choice.
+new-change wizard, with every other choice; its tree is behind **Browse…** there.
 Picking a change fills them in from its repositories — each as a new worktree on the new change's
 own branch, keeping what it starts from and merges into — until you edit them yourself.
 

@@ -55,11 +55,21 @@ of the user's machines has room. `bun run test:offload` gives it the tests, and 
 ## Looking at the interface
 
 After a change of what the window shows, look at it as a user would: every control has a name, nothing is cut off, and it can
-be done with the keys. Both of these need Linux and no screen:
+be done with the keys. For a person, and beside the installed Corvi:
+
+```sh
+bun run app:try                                           # this checkout's window, on a sandbox server of its own
+bun run app:try --drawn                                   # over made-up work: something on every page, but no terminals
+```
+
+Closing the window ends all of it. The user can do the same with **Try it** in the update dialog. For an agent, on Linux without a
+screen:
 
 ```sh
 bun apps/window/src/build.ts --shots <folder>             # a picture of every screen, over the made-up server
-bun apps/window/src/drive.ts --server <url> < steps       # the real window, used with a pointer and keys
+bun apps/window/src/drive.ts --try --drawn < steps        # the window over made-up work, used with a pointer and keys
+bun apps/window/src/drive.ts --try < steps                # the same on a sandbox server, which goes after the last step
+bun apps/window/src/drive.ts --server <url> < steps       # or on a server that you started
 ```
 
 `drive.ts` says in its header which steps it knows. Use it when a change is about what has the keyboard, or what is under the

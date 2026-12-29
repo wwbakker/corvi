@@ -19,9 +19,9 @@ const SAMPLE_UPDATE: str = "51c0e2bd"
 
 fn sample_update() -> corvi_core.UpdateStatus {
     corvi_core.UpdateStatus {
-        eligible: true, reason: "", behind: 2, compare_url: "https://example.com/compare", refusal: "", progress: .None, restart_pending: false, installing: "", installs_extensions: .None
+        eligible: true, reason: "", behind: 2, compare_url: "https://example.com/compare", refusal: "", progress: .None, restart_pending: false, installing: "", installs_extensions: .None, trial: .None
         commits: [corvi_core.IncomingCommit { sha: SAMPLE_UPDATE, subject: "Follow a workflow", url: "" }, corvi_core.IncomingCommit { sha: "a9ad6aa1", subject: "Name every page", url: "" }]
-        worktrees: [corvi_core.AppWorktree { path: "~/repositories/corvi", branch: "main", head: "", main: true, current: true }], extensions: ["opencode"]
+        worktrees: [corvi_core.AppWorktree { path: "~/repositories/corvi", branch: "main", head: "", main: true, current: true }, corvi_core.AppWorktree { path: "~/corvi/changes/PROJ-131/corvi", branch: "PROJ-131-screenshot-every-page", head: "", main: false, current: false }], extensions: ["opencode"]
     }
 }
 

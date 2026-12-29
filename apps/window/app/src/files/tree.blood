@@ -28,11 +28,126 @@ pub struct Browse {
     focus: Focus = Focus.Nothing
     /// The tree is on the left, rather than what git says.
     is_tree: bool = false
+    /// The cursor went to a row that may be out of sight.
+    is_moved: bool = false
 }
 
 /// A row of the tree as it is drawn.
 @derive(Eq, Show)
 pub struct TreeRow { path: str, name: str, depth: u64, is_folder: bool, is_open: bool, is_mount: bool }
+
+// --- The keys of a tree, whatever it is of
+
+/// How far PageUp and PageDown go.
+const TREE_PAGE: u64 = 12
+
+/// What a key does in a tree: the place of the row it is about.
+@derive(Eq, Show)
+enum TreeStep {
+    /// It is no key of a tree, or there is nowhere to go.
+    Stay
+    To(u64)
+    Fold(u64)
+    /// Enter on a row.
+    Take(u64)
+}
+
+/// Where the cursor is among the rows.
+fn row_at(rows: [TreeRow], cursor: str) -> Option<u64> {
+    for i in 0..rows.len() { if rows[i].path == cursor { return .Some(i) } }
+    .None
+}
+
+fn tree_step(rows: [TreeRow], cursor: str, key: ui.KeyIn) -> TreeStep {
+    if rows.is_empty() { return .Stay }
+    let last = rows.len() - 1
+    let Some(at) = row_at(rows, cursor) else {
+        return match key {
+            .Up | .Down | .Left | .Right | .Home | .PageUp | .PageDown | .Enter => .To(0)
+            .End => .To(last)
+            _ => .Stay
+        }
+    }
+    match key {
+        .Up => .To(if at > 0 { at - 1 } else { 0 })
+        .Down => .To(if at < last { at + 1 } else { last })
+        .PageUp => .To(if at > TREE_PAGE { at - TREE_PAGE } else { 0 })
+        .PageDown => .To(if at + TREE_PAGE < last { at + TREE_PAGE } else { last })
+        .Home => .To(0)
+        .End => .To(last)
+        .Right => {
+            if rows[at].is_folder && !rows[at].is_open { return .Fold(at) }
+            // Into the folder, when there is something in it.
+            if rows[at].is_folder && at < last && rows[at + 1].depth > rows[at].depth { .To(at + 1) } else { .Stay }
+        }
+        .Left => {
+            if rows[at].is_open { return .Fold(at) }
+            let up = at
+            while up > 0 {
+                up -= 1
+                if rows[up].depth < rows[at].depth { return .To(up) }
+            }
+            .Stay
+        }
+        .Enter => .Take(at)
+        _ => .Stay
+    }
+}
+
+/// How long a name that is typed goes on after its last letter.
+const TYPED_NS: u64 = 700_000_000
+
+/// The start of a name that is typed in a tree.
+pub struct Typing { text: str = "", at_ns: u64 = 0 }
+
+fn Typing.is_on(t: Typing, now_ns: u64) -> bool { !t.text.is_empty() && now_ns < t.at_ns + TYPED_NS }
+
+/// Take what was typed, and find the row it goes to. The same letter again goes to the next row that starts with it.
+fn Typing.find(mut t: Typing, text: str, now_ns: u64, rows: [TreeRow], cursor: str) -> Option<u64> {
+    let was = if t.is_on(now_ns) { t.text.clone() } else { "" }
+    let typed = text.lower()
+    // A space is only one within a name.
+    if was.is_empty() && typed.trim().is_empty() { return .None }
+    t.at_ns = now_ns
+    t.text = if was == typed { typed.clone() } else { "$was$typed" }
+    if rows.is_empty() { return .None }
+    let at = row_at(rows, cursor) ?? rows.len() - 1
+    // A longer name may be the one the cursor is on already.
+    let from: u64 = if t.text == typed { 1 } else { 0 }
+    for i in from..rows.len() + from {
+        let one = (at + i) % rows.len()
+        if rows[one].name.lower().starts_with(t.text) { return .Some(one) }
+    }
+    .None
+}
+
+/// The first row that passes a filter by its own name, and not for what is in it.
+fn first_match(rows: [TreeRow], filter: str) -> Option<u64> {
+    let wanted = filter.trim().lower()
+    if rows.is_empty() { return .None }
+    for i in 0..rows.len() { if rows[i].name.lower().contains(wanted) { return .Some(i) } }
+    // It was found by something else than its name.
+    for i in 0..rows.len() { if !rows[i].is_folder { return .Some(i) } }
+    .Some(0)
+}
+
+/// The rows with only those that pass the filter, and the folders they are in.
+fn passing(move out: Vec<TreeRow>, filter: str) -> Vec<TreeRow> {
+    let wanted = filter.trim().lower()
+    if wanted.is_empty() { return out }
+    let keep: Vec<bool> = []
+    for one in out { keep.push(one.name.lower().contains(wanted)) }
+    let passed: Vec<TreeRow> = []
+    for i in 0..out.len() {
+        let has_child = false
+        for j in i + 1..out.len() {
+            if out[j].depth <= out[i].depth { break }
+            if keep[j] { has_child = true }
+        }
+        if keep[i] || has_child { passed.push(out[i].clone()) }
+    }
+    passed
+}
 
 /// The change it is the tree of.
 fn Browse.change(b: Browse) -> Option<str> { if b.key.starts_with("change ") { .Some(b.key["change ".len()..b.key.len()].clone()) } else { .None } }
@@ -103,20 +218,7 @@ fn Browse.rows(b: Browse, filter: str) -> Vec<TreeRow> {
         if is_open { b.add_rows(one.name, 1, mut out) }
     }
     b.add_rows("", 0, mut out)
-    let wanted = filter.trim().lower()
-    if wanted.is_empty() { return out }
-    let keep: Vec<bool> = []
-    for one in out { keep.push(one.name.lower().contains(wanted)) }
-    let passed: Vec<TreeRow> = []
-    for i in 0..out.len() {
-        let has_child = false
-        for j in i + 1..out.len() {
-            if out[j].depth <= out[i].depth { break }
-            if keep[j] { has_child = true }
-        }
-        if keep[i] || has_child { passed.push(out[i].clone()) }
-    }
-    passed
+    passing(move out, filter)
 }
 
 priv fn Browse.add_rows(b: Browse, dir: str, depth: u64, mut out: Vec<TreeRow>) {

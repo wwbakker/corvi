@@ -22,23 +22,6 @@ const DEVICES: u64 = 12
 /// The first integration's page; the others follow in their order.
 const EXTENSION_PAGES: u64 = 100
 
-/// Where a directory that is chosen goes.
-@derive(Eq, Show)
-pub enum Destination { Setting(Vec<str>), Repository }
-
-/// Walking the disk for a directory.
-pub struct Walk {
-    destination: Option<Destination> = Option.None
-    workspace: str = ""
-    /// Where it asked to be, and where it is.
-    asked: str = ""
-    at: str = ""
-    inside: Vec<corvi_core.Directory> = []
-    is_hidden: bool = false
-    is_reading: bool = false
-    problem: str = ""
-}
-
 pub struct Preferences {
     /// What the server said last, and the file in it with the edits.
     view: str = ""
@@ -96,16 +79,10 @@ pub enum SettingDeed {
     Revoke(str)
     Publish(bool)
     Pair
-    /// Walk the disk for a directory, from the one that is there.
-    Browse { destination: Destination, from: str, workspace: str }
-    StopWalk
-    Walk(str)
-    Hidden
-    UseDirectory
 }
 
 @derive(Eq, Show)
-pub enum SettingErrand { View, Saved, Choices { of: str }, Harnesses { of: str }, Devices, Code, Revoked, Tailscale, Paired, Walked { at: str } }
+pub enum SettingErrand { View, Saved, Choices { of: str }, Harnesses { of: str }, Devices, Code, Revoked, Tailscale, Paired }
 
 fn Preferences.file(f: Preferences) -> str { corvi_core.json_at(f.view, ["file"]) ?? "{}" }
 
@@ -405,13 +382,6 @@ fn Model.leave_now(mut m: Model) {
     m.update(move msg)
 }
 
-priv fn Model.walk_to(mut m: Model, path: str) {
-    m.walk.asked = path.clone()
-    m.walk.is_reading = true
-    m.walk.problem = ""
-    m.ask_setting("GET", corvi_core.directories_path(path, m.walk.workspace, m.walk.is_hidden), "", .Walked { at: path.clone() })
-}
-
 fn Model.setting_deed(mut m: Model, deed: SettingDeed) {
     match deed {
         .Scope(at) => {
@@ -520,29 +490,6 @@ fn Model.setting_deed(mut m: Model, deed: SettingDeed) {
             let url = corvi_core.json_text(m.prefs.draft, ["workspaces", "$at", "remote", "url"]) ?? ""
             m.ask_setting("POST", "/workspaces/pair-remote", std.json.encode(corvi_core.PairRequest { url, code: m.text(.PairingCode).trim(), name: m.text(.DeviceName).trim() }), .Paired)
         }
-        .Browse { destination, from, workspace } => {
-            m.walk = Walk { destination: .Some(destination.clone()), workspace: workspace.clone() }
-            if destination is .Setting(_) {
-                m.settle()
-                m.dialog = .Some(.ChooseDirectory)
-            }
-            m.walk_to(from.trim())
-        }
-        .Walk(to) => m.walk_to(to)
-        .StopWalk => m.walk.destination = .None
-        .Hidden => {
-            m.walk.is_hidden = !m.walk.is_hidden
-            m.walk_to(m.walk.at.clone())
-        }
-        .UseDirectory => {
-            let at = m.walk.at.clone()
-            if at.is_empty() { return }
-            match std.mem.replace(mut m.walk.destination, .None) {
-                .Some(.Setting(path)) => m.prefs.put(path.view_of(), std.json.encode(at))
-                _ => {}
-            }
-            m.dialog = if m.dialog == .Some(.ChooseDirectory) { .None } else { m.dialog }
-        }
     }
 }
 
@@ -612,17 +559,6 @@ fn Model.setting_heard(mut m: Model, errand: SettingErrand, status: u64, body: s
             m.prefs.put(["workspaces", "$at", "remote", "token"], std.json.encode(it.token))
             m.prefs.remotes = move it.workspaces
             m.write(.PairingCode, "")
-        }
-        .Walked { at } => {
-            if at != m.walk.asked { return }
-            m.walk.is_reading = false
-            m.walk.problem = trouble
-            // The folder to start in may be gone: there is always one to start from.
-            if !is_good && status != 0 && m.walk.at.is_empty() && at != "/" { m.walk_to("/") }
-            if is_good && (try std.json.decode<corvi_core.Directories>(body)) is .Ok(it) {
-                m.walk.at = it.path.clone()
-                m.walk.inside = move it.entries
-            }
         }
     }
 }

@@ -1,7 +1,7 @@
 /// The window, and the arguments it starts with. Without any it is Corvi: the window with a server of its own.
 namespace corvi_desktop
 
-const USAGE: str = "usage: corvi-blood [--screen <name>] [--look dusk|ultramarine|raven|spaces|classic] [--drawn | --server <url> [--memory <folder>]] | --list"
+const USAGE: str = "usage: corvi-blood [--screen <name>] [--look dusk|ultramarine|raven|spaces|classic] [--drawn | --server <url> [--memory <folder>]] [--trying <branch>] | --list"
 
 const TITLE: str = "Corvi"
 
@@ -44,10 +44,13 @@ pub fn main() -> u8 {
                 return 2
             }
         }
+        if given(args, "--trying") is .Some(name) { m.trying = name }
+        // The lists of windows tell it from the Corvi that is used.
+        let title = if m.trying.is_empty() { TITLE.clone() } else { "$TITLE (trying ${m.trying})" }
         m.place_hung()
         // The library presses keys of its own while it renders without a window, which a picture should not show.
-        if given(args, "--headless-render") is .Some(_) { return ui.app.run(TITLE, 1280.0, 840.0, move m, draw, ignore) }
-        if is_drawn { return ui.app.run(TITLE, 1280.0, 840.0, move m, draw, on_drawn) }
+        if given(args, "--headless-render") is .Some(_) { return ui.app.run(title, 1280.0, 840.0, move m, draw, ignore) }
+        if is_drawn { return if run_made_up(title, move m) is .Unopened { 2 } else { 0 } }
         if !m.find_faces() { m.icon_font.icons = font_at("${beside.programs}/$ICONS") }
         m.icon_font.marks = font_at("${beside.programs}/$SYMBOLS")
         let served = match given(args, "--server") {
@@ -64,7 +67,7 @@ pub fn main() -> u8 {
             }
         }
         let path = if memory.is_empty() { "" } else { "$memory/window.json" }
-        match run_served(TITLE, move m, move served, path) {
+        match run_served(title, move m, move served, path) {
             .Unopened => 2
             .Closed => 0
             .Restart => begin_again(beside, places)
@@ -92,12 +95,6 @@ priv fn begin_again(beside: Beside, places: corvi_base.Places) -> u8 needs { std
     begin_as(beside.window, without_fonts(places))
     std.sys.Stdio.eprintln("Corvi cannot be started again: ${beside.window}")
     1
-}
-
-/// What a click does in the window over made-up data.
-priv fn on_drawn(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    on(mut m, move msg, mut cmds)
-    m.place_hung()
 }
 
 /// The argument after `flag`.
@@ -165,9 +162,16 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Hunt(.Open(name)) { cmds.focus(m.words_place(name, hunt_field())) }
     if msg is .Hunt(.Close) { cmds.focus(m.words_place(m.hunt.paper, "pad")) }
     let had_dialog = m.dialog is .Some(_)
+    // Coming to a page is not for its repositories alone.
+    let was_browsing = m.is_browsing() || msg is .Go(_) | .NewIdeaIn(_) | .Back | .Forward
+    // A row that was clicked may go away; the tree it is in stays.
+    let is_in_files = msg is .Go(.Configuration) | .Files(.Into | .Unfold(_) | .Pick { .. } | .Focus(.File { .. }))
+    let is_on_disk = msg is .Disk(.Into | .Press(_) | .Twice(_) | .Take(_) | .Go(_))
     // A button of the bar gives the keyboard back to its field.
     let finds = msg is .Press(.OpenFind) | .Pointed(.Find) | .Find(.Go { .. } | .Case)
     m.update(move msg)
+    if is_in_files { cmds.focus(m.tree_keys()) }
+    if is_on_disk || (!was_browsing && m.is_browsing()) { cmds.focus(m.disk_keys()) }
     if finds && m.finds() { cmds.focus(m.find_field()) }
     if m.hung is .Some(it) && it.menu.key != hung {
         if hung.is_empty() { m.hung_was = m.leader.was }

@@ -11,15 +11,15 @@ fn Model.foot(m: Model, p: Palette) -> Vec<FootButton> {
         FootButton { key: "feedback", icon: .Feedback, label: "New feedback", color: plain, is_on: false, is_right: false, cap: "X", chord: "", msg: .Show(.NewFeedback) }
         FootButton { key: "power", icon: .Power, label: "Power", color: if m.machine.power is .Some(it) && it.is_armed() { p.warn } else { plain }, is_on: false, is_right: false, cap: "C", chord: "", msg: .Show(.Power) }
     ]
-    let has_host = m.machine.host is .Some(_)
-    if m.machine.host is .Some(it) { out.push(FootButton { key: "host", icon: .Refresh, label: it.brief(), color: p.warn, is_on: false, is_right: false, cap: "V", chord: "", msg: .Machine(.AskHost) }) }
     if m.has_update_icon() {
         let (told, waits) = m.update_told()
-        out.push(FootButton { key: "update", icon: .Update, label: told, color: if waits { p.ok } else { plain }, is_on: false, is_right: false, cap: if has_host { "B" } else { "V" }, chord: "", msg: .Machine(.ShowUpdate) })
+        out.push(FootButton { key: "update", icon: .Update, label: told, color: if waits { p.ok } else { plain }, is_on: false, is_right: false, cap: "V", chord: "", msg: .Machine(.ShowUpdate) })
     }
+    // It is there now and then, so it comes after those that stay where they are.
+    if m.machine.host is .Some(it) { out.push(FootButton { key: "host", icon: .Refresh, label: it.brief(), color: p.warn, is_on: false, is_right: false, cap: "B", chord: "", msg: .Machine(.AskHost) }) }
     let mod = if std.os.macos() { "Cmd" } else { "Ctrl" }
-    out.push(FootButton { key: "back", icon: .Back, label: "Back", color: if m.past.is_empty() { p.nav_line } else { plain }, is_on: false, is_right: true, cap: "[", chord: "$mod+[", msg: .Back })
-    out.push(FootButton { key: "forward", icon: .Forward, label: "Forward", color: if m.future.is_empty() { p.nav_line } else { plain }, is_on: false, is_right: true, cap: "]", chord: "$mod+]", msg: .Forward })
+    out.push(FootButton { key: "back", icon: .Back, label: "Back", color: if m.past.is_empty() { p.nav_line } else { plain }, is_on: false, is_right: true, cap: "N", chord: "$mod+[", msg: .Back })
+    out.push(FootButton { key: "forward", icon: .Forward, label: "Forward", color: if m.future.is_empty() { p.nav_line } else { plain }, is_on: false, is_right: true, cap: "M", chord: "$mod+]", msg: .Forward })
     out
 }
 

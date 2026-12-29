@@ -32,6 +32,8 @@
  * system handed to another process since is not the one recorded, so nothing else can be stopped
  * by it.
  *
+ * It cannot power this computer off: the program that would is a stand-in here, which refuses that and passes on the rest.
+ *
  * An edit to the server needs a restart.
  *
  * `--json` is for scripts: stdout holds one line, the URL and the root, once the sandbox is up and
@@ -43,7 +45,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { type AddressInfo, createServer } from "node:net";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { besideIn, buildCorvi, CORVI } from "@corvi/server/node/beside";
 import { followServerUrl, serverEnv } from "@corvi/test-support/server";
 import { pidAlive, testTempBase } from "@corvi/test-support/temp";
@@ -201,6 +203,25 @@ const run = async (
   });
   const [code, stderr] = await Promise.all([process_.exited, new Response(process_.stderr).text()]);
   if (code !== 0) throw new Error(`${cmd.join(" ")} failed (${code}): ${stderr.trim()}`);
+};
+
+/** A folder to put first on a sandbox's PATH, with the program that powers a computer off: it refuses that one thing, and
+ * does all else. Whoever clicks through a sandbox may press that button too. */
+const withoutPowerOff = async (root: string): Promise<string> => {
+  const [program, words] =
+    process.platform === "darwin" ? ["osascript", "to shut down"] : ["systemctl", "poweroff"];
+  const real = Bun.which(program);
+  const folder = join(root, "no-power");
+  await mkdir(folder, { recursive: true });
+  await writeFile(
+    join(folder, program),
+    `#!/bin/sh
+case "$*" in *"${words}"*) echo "a sandbox does not power this computer off" >&2; exit 1 ;; esac
+${real === null ? `echo "${program} is not here" >&2; exit 127` : `exec '${real}' "$@"`}
+`,
+    { mode: 0o755 },
+  );
+  return folder;
 };
 
 /** The command line of a running process, or undefined when it cannot be read. */
@@ -485,6 +506,7 @@ const main = async (): Promise<void> => {
     server = Bun.spawn([CORVI, "serve"], {
       env: serverEnv(root, {
         CORVI_PORT: args.port,
+        PATH: [await withoutPowerOff(root), process.env.PATH ?? ""].join(delimiter),
         ...(await besideIn(join(root, "beside"))),
       }),
       stdout: "pipe",

@@ -1,0 +1,52 @@
+/// The folders of the made-up computer: among them a repository that is inside another one, and a hidden one.
+namespace corvi_desktop
+
+/// Where its workspaces keep their repositories.
+priv const REPOSITORIES: str = "/repositories"
+
+/// A folder, and whether it is a repository. Those it is in are here too.
+priv struct MadeFolder { path: str, is_repo: bool }
+
+const DISK: [MadeFolder; 21] = [
+    MadeFolder { path: "/home", is_repo: false }
+    MadeFolder { path: "/home/sam", is_repo: false }
+    MadeFolder { path: "/home/sam/.dotfiles", is_repo: true }
+    MadeFolder { path: "/home/sam/notes", is_repo: false }
+    MadeFolder { path: "/repositories", is_repo: false }
+    MadeFolder { path: "/repositories/.cache", is_repo: false }
+    MadeFolder { path: "/repositories/archive", is_repo: false }
+    MadeFolder { path: "/repositories/archive/example-old", is_repo: true }
+    MadeFolder { path: "/repositories/example-api", is_repo: true }
+    MadeFolder { path: "/repositories/example-api/docs", is_repo: false }
+    MadeFolder { path: "/repositories/example-api/src", is_repo: false }
+    MadeFolder { path: "/repositories/example-web", is_repo: true }
+    MadeFolder { path: "/repositories/example-web/apps", is_repo: false }
+    MadeFolder { path: "/repositories/example-web/packages", is_repo: false }
+    MadeFolder { path: "/repositories/example-web/packages/icons", is_repo: true }
+    MadeFolder { path: "/repositories/example-web/packages/themes", is_repo: false }
+    MadeFolder { path: "/repositories/example-web/scripts", is_repo: false }
+    MadeFolder { path: "/repositories/example-worker", is_repo: true }
+    MadeFolder { path: "/repositories/example-worker/src", is_repo: false }
+    MadeFolder { path: "/repositories/tools", is_repo: false }
+    MadeFolder { path: "/repositories/tools/release", is_repo: true }
+]
+
+/// What the server says is in a folder; none when there is no such folder.
+fn directories_of(path: str, is_hidden: bool) -> Option<corvi_core.Directories> {
+    let at = if path.is_empty() || path == "~" { REPOSITORIES.clone() } else if path.len() > 1 && path.ends_with("/") { path[0..path.len() - 1].clone() } else { path.clone() }
+    if at != "/" && !DISK.any({ one => one.path == at }) { return .None }
+    let parent = if at == "/" { "" } else { at.clone() }
+    let entries: Vec<corvi_core.Directory> = []
+    for one in DISK {
+        if parent_of(one.path) != parent || (last_part(one.path).starts_with(".") && !is_hidden) { continue }
+        entries.push(corvi_core.Directory { path: one.path.clone(), name: last_part(one.path), is_repo: one.is_repo })
+    }
+    .Some(corvi_core.Directories { path: at, entries: move entries })
+}
+
+/// The repositories that were used lately.
+fn sample_recent() -> corvi_core.Directories {
+    let entries: Vec<corvi_core.Directory> = []
+    for name in ["example-web", "example-api", "example-worker"] { entries.push(corvi_core.Directory { path: "$REPOSITORIES/$name", name: name.clone(), is_repo: true }) }
+    corvi_core.Directories { path: "", entries: move entries }
+}

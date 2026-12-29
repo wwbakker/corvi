@@ -5,6 +5,9 @@
  *   bun run app:run --server http://127.0.0.1:43117  # only the window, on the Corvi that runs there
  *   bun run app:run --drawn --screen settings --look raven
  *                                                    # over made-up data, on a screen and in a theme; no server
+ *   bun run app:try                          # the window on a sandbox server: beside the Corvi you use, sharing nothing
+ *   bun run app:try --drawn                  # the same over made-up data: every page has something in it, and no server
+ *   bun run app:try --build                  # only build what it needs
  *   bun apps/window/src/build.ts              # only build it, in apps/window/out
  *   bun apps/window/src/build.ts --check      # its types and lints instead, which need no Clang
  *   bun apps/window/src/build.ts --test       # those, and its tests, some of them against a real server
@@ -20,6 +23,7 @@ import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Refusal, runBlood } from "@corvi/blood/node/blood";
+import { buildCorvi } from "@corvi/server/node/beside";
 import { hostUnbuilt } from "@corvi/terminal-host/node/host-client";
 import { buildParts, placeParts, WINDOW } from "./parts.ts";
 import { withSandbox } from "./server.ts";
@@ -85,9 +89,29 @@ const shots = async (directory: string, rest: readonly string[]): Promise<void> 
   console.error(`${screens.length} screens in ${directory}`);
 };
 
+/** What is tried, for the window to say: the branch, or the commit when there is none. */
+const branchTried = (): string => {
+  const git = (...args: readonly string[]): string =>
+    (spawnSync("git", [...args], { cwd: APP, encoding: "utf8" }).stdout ?? "").trim();
+  return git("branch", "--show-current") || git("rev-parse", "--short", "HEAD") || "a checkout";
+};
+
+/** Open the window of this checkout beside a Corvi that is used, until it is closed. Its server and all that this has
+ * go with it. */
+const tryOut = async (args: readonly string[]): Promise<void> => {
+  const isDrawn = args.includes("--drawn");
+  if (args.includes("--server")) throw new Refusal("--try has a server of its own: use --run for another");
+  await buildWindow(WINDOW);
+  if (args.includes("--build")) return buildCorvi();
+  const marked = [...args, "--trying", branchTried()];
+  if (isDrawn) return start(WINDOW, marked);
+  return withSandbox(({ url }) => start(WINDOW, [...marked, "--server", url]), "working,done,input");
+};
+
 const main = async ([mode, ...rest]: readonly string[]): Promise<void> => {
   if (mode === "--check") return check();
   if (mode === "--test") return test();
+  if (mode === "--try") return tryOut(rest);
   // Without a server to start, the window is all there is to build.
   if (mode === "--run" && !rest.includes("--drawn") && !rest.includes("--server")) {
     await placeParts(await buildParts(), TOGETHER);

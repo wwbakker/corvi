@@ -85,6 +85,27 @@ test("a sandbox started in the background is stopped by --stop <root>, and clean
   }
 }, 120_000);
 
+test("a sandbox does not power this computer off", async () => {
+  const { sandbox, root } = await startSandbox(["--empty"]);
+  try {
+    const [program, words] =
+      process.platform === "darwin"
+        ? ["osascript", ["-e", 'tell application "System Events" to shut down']]
+        : ["systemctl", ["poweroff"]];
+    const environment = await Bun.file(join(root, "no-power", program as string)).text();
+    // Never the real one, also when the stand-in is wrong: it is read here, and run with nothing to pass on to.
+    expect(environment).toContain("does not power this computer off");
+    const harmless = environment.replace(/^exec .*$/m, "exit 0");
+    const ran = Bun.spawnSync(["sh", "-c", harmless, program as string, ...(words as string[])]);
+    expect(ran.exitCode).toBe(1);
+    expect(Bun.spawnSync(["sh", "-c", harmless, program as string, "--version"]).exitCode).toBe(0);
+  } finally {
+    await stopSandbox(root);
+    if (pidAlive(sandbox.pid)) sandbox.kill("SIGINT");
+    await sandbox.exited;
+  }
+}, 120_000);
+
 test("Ctrl+C still ends a sandbox as an interruption, and cleans up", async () => {
   const { sandbox, root } = await startSandbox(["--empty"]);
   const [recordedPid] = (await Bun.file(join(root, "sandbox.pid")).text()).split("\n");

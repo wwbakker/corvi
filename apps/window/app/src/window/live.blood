@@ -219,6 +219,7 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
     let is_typing = s.m.habits.is_focused && (slot.session.scene.field_route(of) is .Some(_) || s.m.papers.any({ one => one.pad.has_focus && !one.pad.is_read_only }))
     s.m.blink.watch(of, is_typing, s.m.now_ns)
     if s.m.find_hung(mut slot.session.scene) { is_fit = true }
+    if s.m.find_cursors(mut slot.session.scene) { is_fit = true }
     if s.m.find_bar(mut slot.session.scene) { is_fit = true }
     if s.m.sweep_field(mut slot.session.scene) { is_fit = true }
     let _ = slot.sh.set_cursor(s.m.pointer_shape(slot.session.scene))

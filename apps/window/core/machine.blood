@@ -110,6 +110,32 @@ pub struct UpdateStatus {
     @std.Json(rename: "installedExtensions", omit_empty) extensions: Vec<str>
     @std.Json(rename: "installingWorktree", omit_empty) installing: str
     @std.Json(rename: "installingExtensions", omit_empty) installs_extensions: Option<bool>
+    @std.Json(omit_empty) trial: Option<AppTrial>
+}
+
+/// The Corvi of a worktree that was opened beside this one, to try it.
+@derive(std.Json, Eq, Show)
+pub struct AppTrial {
+    path: str
+    /// "building", "done" or "failed".
+    state: str
+    @std.Json(omit_empty) reason: str
+}
+
+pub fn UpdateStatus.is_trying(s: UpdateStatus) -> bool { if s.trial is .Some(it) { it.state == "building" } else { false } }
+
+pub fn UpdateStatus.has_failed_trial(s: UpdateStatus) -> bool { if s.trial is .Some(it) { it.state == "failed" } else { false } }
+
+/// How the trial goes, with the worktree as the list names it.
+pub fn UpdateStatus.trial_told(s: UpdateStatus) -> str {
+    let .Some(it) = s.trial else { return "" }
+    let name = it.path.clone()
+    for one in s.worktrees { if one.path == it.path && !one.branch.is_empty() { name = one.branch.clone() } }
+    match it.state {
+        "building" => "Building $name to try it. It can take some minutes."
+        "done" => "$name opens in a window of its own. Close that window to end it."
+        _ => "$name cannot be tried: ${it.reason}"
+    }
 }
 
 pub fn UpdateStatus.is_running(s: UpdateStatus) -> bool { if s.progress is .Some(it) { it.finished_at.is_empty() } else { false } }
@@ -132,6 +158,9 @@ pub fn UpdateStatus.title(s: UpdateStatus) -> str {
 
 @derive(std.Json, Eq, Show)
 pub struct WorktreeInstall { path: str, extensions: bool }
+
+@derive(std.Json, Eq, Show)
+pub struct WorktreeTrial { path: str }
 
 @derive(std.Json, Eq, Show)
 pub struct ConnectedPhone {

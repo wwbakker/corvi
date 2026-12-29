@@ -20,11 +20,15 @@ All but `core` share the namespace `corvi_desktop`, so a name needs no prefix, a
 package. The folders of `app/src` are for people: Blood ignores them.
 
 Inside `app` some parts work the same way without being a package: git (`app/src/files/git.blood`), files that are made,
-moved and deleted (`placing.blood`), the tree (`tree.blood`), a feedback entry (`app/src/feedback/triage.blood`), and moving
+moved and deleted (`placing.blood`), the tree (`tree.blood`), the directories of the disk (`disk.blood`), a feedback entry (`app/src/feedback/triage.blood`), and moving
 what others name (`app/src/configuration/moving.blood`). Each has a structure of its own with its own methods, never the
 window's `Model`, and answers with `WindowAsk`s, which `Model.do_asked` carries out. `test/parts.test.ts` holds them to that.
 
-`src/` is the TypeScript around it: `build.ts` builds, checks, tests and draws pictures, `parts.ts` puts all of Corvi's
+Every tree goes by `tree.blood` for its keys and `lines.blood` for its rows: change them there, for all of them. The keys that
+`Ctrl+Space` shows on a page are dealt out by `window/leader.blood` in the order of the list a page gives it, which a test holds to where
+the controls are on screen.
+
+`src/` is the TypeScript around it: `build.ts` builds, checks, tests, draws pictures and opens the window to try it (`--try`), `parts.ts` puts all of Corvi's
 programs in one folder for the installer, `drive.ts` uses a real window for a test by hand, and `wgpu.ts` gets the library
 that draws on Linux.
 

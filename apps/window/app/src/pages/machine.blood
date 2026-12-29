@@ -17,6 +17,7 @@ pub struct Machine {
     update: Option<corvi_core.UpdateStatus> = Option.None
     update_problem: str = ""
     is_updating: bool = false
+    is_trying: bool = false
     is_checking: bool = false
     /// The newest commit whose notice was answered.
     update_seen: str = ""
@@ -41,6 +42,8 @@ pub enum MachineDeed {
     CheckUpdate
     TakeUpdate
     InstallWorktree
+    /// Open the Corvi of the picked worktree beside this one.
+    TryWorktree
     LookForPhones
     /// Build the Android app and put it on the picked phone.
     InstallOnPhone
@@ -53,7 +56,7 @@ pub enum MachineDeed {
 }
 
 @derive(Eq, Show)
-pub enum Errand { Pages, Leftovers, Deleted, Power, Armed, Update, Updating, Checked, Phones, SentToPhone, Host, HostRestarted }
+pub enum Errand { Pages, Leftovers, Deleted, Power, Armed, Update, Updating, Tried, Checked, Phones, SentToPhone, Host, HostRestarted }
 
 const PHONES: str = "/android-app/phones"
 
@@ -139,6 +142,12 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
         }
         .InstallWorktree => if m.machine.update is .Some(it) && m.picked(.Worktree) < it.worktrees.len() {
             m.install(it.worktrees[m.picked(.Worktree)].path, it.extensions.len() > 0 && !m.has(.LeaveExtensions))
+        }
+        .TryWorktree => if m.machine.update is .Some(it) && m.picked(.Worktree) < it.worktrees.len() && !m.machine.is_trying {
+            let wanted = std.json.encode(corvi_core.WorktreeTrial { path: it.worktrees[m.picked(.Worktree)].path.clone() })
+            m.machine.is_trying = true
+            m.machine.update_problem = ""
+            m.post("/app/update/try", move wanted, .Tried)
         }
         .LookForPhones => {
             m.machine.phone_problem = ""
@@ -234,7 +243,8 @@ fn Model.machine_heard(mut m: Model, errand: Errand, status: u64, body: str) {
             if is_good && (try std.json.decode<corvi_core.PowerResults>(body)) is .Ok(it) { m.machine.results = move it.results }
             m.outdate(.Power)
         }
-        .Update | .Updating | .Checked => {
+        .Update | .Updating | .Tried | .Checked => {
+            if errand is .Tried { m.machine.is_trying = false }
             if errand is .Updating { m.machine.is_updating = false }
             if errand is .Checked { m.machine.is_checking = false }
             if !(errand is .Update) { m.machine.update_problem = trouble }
@@ -281,7 +291,7 @@ fn terminal_keys() -> Vec<(str, Vec<(str, str)>)> {
     if !on_mac { keys.push(("Ctrl+V", "goes to the program, and an agent then reads the clipboard itself")) }
     let everywhere: Vec<(str, str)> = [
         ("Ctrl+Space", "show the key of every control, and press the one you want")
-        ("[ and ]", "back and forward, while the keys show")
+        ("N and M", "back and forward, while the keys show")
         ("Escape", "put the keys away")
     ]
     [("Pointer", mouse), ("Keys", keys), ("Everywhere in Corvi", everywhere)]
@@ -434,6 +444,7 @@ fn update_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let .Some(it) = m.machine.update else { return }
     let is_running = it.is_running() || m.machine.is_updating
     let is_updated = !is_running && it.restart_pending
+    let is_trying = it.is_trying() || m.machine.is_trying
     title(mut v, p, it.title())
     if !it.eligible && !is_running && !is_updated && !it.reason.is_empty() { prose(mut v, "reason", "Auto-update is unavailable: ${it.reason}.", 13.0, p.muted) }
     if it.eligible && it.behind > 0 {
@@ -469,29 +480,31 @@ fn update_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
         let names: Vec<str> = []
         for one in it.worktrees { names.push(one.told()) }
         let picked = if m.picked(.Worktree) < it.worktrees.len() { m.picked(.Worktree) } else { 0 }
-        labelled(mut v, p, "worktree", "Install from worktree", it.worktrees[picked].path) { mut v =>
+        labelled(mut v, p, "worktree", "Another worktree", it.worktrees[picked].path) { mut v =>
             v.row("both", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                 select(m, mut v, p, .Worktree, .Fill, names.view_of())
-                button(mut v, p, "install", if it.worktrees[picked].current { "Reinstall" } else { "Install" }, .Plain, .Machine(.InstallWorktree))
+                button(mut v, p, "install", if it.worktrees[picked].current { "Reinstall" } else { "Install" }, if is_trying { .Off } else { .Plain }, .Machine(.InstallWorktree))
+                button(mut v, p, "try", if is_trying { "Building…" } else { "Try it" }, if is_trying { .Off } else { .Plain }, .Machine(.TryWorktree))
             }
         }
+        prose(mut v, "trial", if it.trial is .Some(_) { it.trial_told() } else { "Try it opens that Corvi beside this one, with an example change and none of your own work." }, 12.0, if it.has_failed_trial() { p.error } else { p.muted })
         if it.extensions.len() > 0 { check(mut v, p, "extensions", "Also update installed extensions (${std.text.join(it.extensions, ", ")})", !m.has(.LeaveExtensions), .Flip(.LeaveExtensions)) }
     }
-    phone_install(m, p, mut v)
+    phone_install(m, p, is_trying, mut v)
     v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
         push(mut v)
         button(mut v, p, "close", "Close", .Plain, .CloseDialog)
         if is_updated && m.can_restart { button(mut v, p, "restart", "Restart now", .Primary, .Machine(.BeginAgain)) }
         if is_running || is_updated { return }
-        if it.has_failed() { button(mut v, p, "again", "Try again", .Primary, .Machine(.UpdateAgain)) }
-        else if it.eligible && it.behind > 0 && it.refusal.is_empty() { button(mut v, p, "take", "Update now", .Primary, .Machine(.TakeUpdate)) }
+        if it.has_failed() { button(mut v, p, "again", "Try again", if is_trying { .Off } else { .Primary }, .Machine(.UpdateAgain)) }
+        else if it.eligible && it.behind > 0 && it.refusal.is_empty() { button(mut v, p, "take", "Update now", if is_trying { .Off } else { .Primary }, .Machine(.TakeUpdate)) }
         else if it.eligible && it.behind == 0 { button(mut v, p, "check", if m.machine.is_checking { "Checking…" } else { "Check again" }, if m.machine.is_checking { .Off } else { .Primary }, .Machine(.CheckUpdate)) }
     }
 }
 
 /// The first install of the Android app, on a phone with a cable; a phone that is paired gets the later ones by itself.
 /// Only on a computer that can build it.
-priv fn phone_install(m: Model, p: Palette, mut v: ui.View<Msg>) {
+priv fn phone_install(m: Model, p: Palette, is_building: bool, mut v: ui.View<Msg>) {
     let .Some(it) = m.machine.phones else { return }
     if !it.available { return }
     let is_busy = m.machine.is_sending || it.is_installing()
@@ -503,7 +516,7 @@ priv fn phone_install(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 push(mut v)
             } else {
                 select(m, mut v, p, .Phone, .Fill, corvi_core.phone_names(ready).view_of())
-                button(mut v, p, "install", if is_busy { "Installing…" } else { "Install on connected phone" }, if is_busy { .Off } else { .Plain }, .Machine(.InstallOnPhone))
+                button(mut v, p, "install", if is_busy { "Installing…" } else { "Install on connected phone" }, if is_busy || is_building { .Off } else { .Plain }, .Machine(.InstallOnPhone))
             }
             button(mut v, p, "look", "Look again", if is_busy { .Off } else { .Plain }, .Machine(.LookForPhones))
         }

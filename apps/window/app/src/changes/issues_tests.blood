@@ -99,19 +99,6 @@ test "a branch that is there is offered from the repository's own, and only one 
     assert m.repos[0][0].branch == corvi_core.Branch {} && m.repos[0][0].kind == "clone"
 }
 
-test "a repository is taken from the disk by a click on it" {
-    let m = on_idea()
-    m.update(.Setting(.Browse { destination: .Repository, from: "", workspace: "default" }))
-    assert m.is_looking() && m.dialog is .None
-    let _ = m.sent()
-    m.granted(.Setting(.Walked { at: "" }), 400, "{\"error\":\"gone\"}")
-    assert m.sent().contains("path=%2F")
-    m.update(m.taking("/r/web"))
-    assert m.is_picked("/r/web") && m.is_looking()
-    m.update(.Go(.Changes))
-    assert !m.is_looking()
-}
-
 test "reading the form again keeps the workflow and the profile you picked" {
     let m = on_idea()
     assert m.picked(.IdeaWorkflow) == 1
