@@ -17,7 +17,7 @@ import { HOST_PACKAGE, hostBuildId, hostProgram } from "./host-identity.ts";
 const CLANG =
   process.platform === "darwin"
     ? "Clang is missing: run `xcode-select --install`"
-    : "Clang 16 or newer is missing: install it with this system's package manager (its package is called `clang`)";
+    : "Clang 19 or newer is missing: install it with this system's package manager (its package is called `clang`)";
 
 /** Run rather than looked for: macOS has a `clang` that only says to install the real one. */
 const hasClang = (): boolean => spawnSync("clang", ["--version"], { stdio: "ignore" }).status === 0;

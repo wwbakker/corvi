@@ -156,7 +156,7 @@ A file is named three ways wherever another file or a setting points to it: by i
 guessed: the file pointing to it is marked, with the candidates, until it says which.
 
 **New** (the toolbar's template button, or a folder's right-click menu) makes a file of each type
-from a starting text. Rename and move are the tree's own — the menu, `F2`, a drag, Cut and Paste —
+from a starting text, also when you only type its extension. Rename and move are the tree's own — the menu, `F2`, a drag, Cut and Paste —
 and when files point to what moves (a template's `step:` or `workflow:`, a subagent's
 `basedOnHarnessProfile:`, a workspace setting such as `defaultWorkflow`, or a change's harness
 profile selections) Corvi lists them first: **Move and rewrite** updates them in the same move, keeping the
@@ -168,7 +168,7 @@ A file opens in an editor with its fields' documentation beside it, and what is 
 [**View**](interface.md#reading-markdown) switch between views of the same draft. The form
 rewrites only the field you change: your comments, the order of the keys and any key Corvi does not
 read stay as written, and choosing a field's default removes it from the file. A workflow template opens
-on the graph editor, with its YAML a click away.
+on the graph editor, with its YAML a click away; a new one has only **Start** and **End**.
 
 **Save** writes against the version the file was opened at, so a file changed on disk since is not
 overwritten. Leaving a file with unsaved edits asks first. **Cancel** drops the draft. What you
@@ -281,8 +281,8 @@ not offered:
 | Kind | Turned off |
 | --- | --- |
 | Script or prompt | not in the change's menu or `corvi script list` / `corvi prompt list`; running it is refused |
-| Workflow step | not in the toolbox or `corvi workflow library`; `workflow add` is refused, and workflows that already copied it are unaffected |
-| Workflow template | not offered to attach, or as a block in the toolbox; attaching it by name is refused |
+| Workflow step | not in the catalogue or `corvi workflow library`; `workflow add` is refused, and workflows that already copied it are unaffected |
+| Workflow template | not offered to attach, or as a block in the catalogue; attaching it by name is refused |
 | Harness profile | not in the selectors, unless it is the one already selected; it still works as another profile's base |
 | Subagent profile | not offered to create or in `corvi subagent profile list`; `subagent create` is refused |
 
@@ -295,7 +295,7 @@ harness runs its built-in; to stop offering a harness at all, turn it off in Set
 ## Workflow templates and workflow steps
 
 A change's [workflow](changes.md#workflows) is copied from a **workflow template**, a YAML file of
-steps and the edges between them, and its toolbox offers **workflow steps**, Markdown files with
+steps and the edges between them, and its catalogue offers **workflow steps**, Markdown files with
 YAML frontmatter (`label`, `kind: agent|user`, `halt`, `phase`, `outcomes`, `enabled`) and the step's instructions as the
 body. `phase` (Ideation, Implementation, Verification or Blocked; optional) is the phase the
 change moves to when the workflow arrives at the step. `outcomes` (`[approved, changes-requested]`;
@@ -346,7 +346,7 @@ On the graph editor:
 - A step that points to a file is read-only, with **Edit step file** and **Make a copy**, which writes it
   out in this template. A step written out is tagged **copy**; **Save to the catalogue…** writes the step file
   and points to it.
-- Drag one of the toolbox's **Workflows** onto the canvas to add it as a block. **Open template** opens
+- Drag one of the catalogue's **Whole workflows** onto the canvas to add it as a block. **Open template** opens
   the inner one, and **Write out here** replaces the block with its steps.
 - To turn steps into a block, select them in a workspace template (Ctrl-, ⌘- or Shift-click, or a box
   drawn with Shift held) and choose **Make a template of these steps…**. The connections into them must

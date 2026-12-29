@@ -201,3 +201,19 @@ test "files on their way stop when another tree is on screen" {
     assert m.sent().is_empty() && m.notice == "Said before."
     assert m.config.moves.carrying is .None && !m.cabinet.work.is_busy
 }
+
+test "a plain file whose name says a kind starts as one of that kind" {
+    let m = on_config()
+    m.update(.Files(.AskNew { dir: "Work-own", is_folder: false }))
+    m.update(.Type { field: .FileName, text: "mine.workflow.yaml" })
+    let _ = m.sent()
+    m.update(.Files(.Name))
+    let sent = m.sent()
+    assert sent.contains("\"file\":\"mine.workflow.yaml\"") && sent.contains("label: mine")
+    m.cabinet.work.is_busy = false
+    m.update(.Files(.AskNew { dir: "Work-own", is_folder: false }))
+    m.update(.Type { field: .FileName, text: "notes.txt" })
+    m.update(.Files(.Name))
+    let plain = m.sent()
+    assert plain.contains("\"file\":\"notes.txt\"") && !plain.contains("label")
+}

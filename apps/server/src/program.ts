@@ -39,7 +39,7 @@ export const blood = (args: readonly string[], quiet: boolean, slot = "server"):
 
 export const prepare = async (): Promise<void> => {
   if (spawnSync("clang", ["--version"], { stdio: "ignore" }).status !== 0)
-    throw new Refusal("Clang 16 or newer is missing");
+    throw new Refusal("Clang 19 or newer is missing");
   await ship();
   await runBlood(["pkg", "fetch"], { cwd: WORKSPACE, quiet: true });
 };

@@ -155,3 +155,60 @@ test "a project is made in the workspace that is picked, and opens" {
     m.granted(.Office(.Made), 201, record_of("api", "Api", ",\"history\":{\"uncommitted\":1}"))
     assert m.open_project() == .Some(0) && m.projects[0].id == "api" && m.projects.len() == 2
 }
+
+/// A workspace with four projects: two changes were made in Late this month, one in New and one in Old, and none in Never.
+priv fn with_four() -> Model {
+    let m = with_web()
+    let made = ""
+    for (id, project, at) in [("c1", "old", "2026-11-02"), ("c2", "late", "2026-11-05"), ("c3", "late", "2026-11-06"), ("c4", "new", "2026-11-19"), ("c5", "old", "2026-08-01"), ("c6", "old", "2026-08-02")] {
+        if !made.is_empty() { made.push(",") }
+        made.push("{\"id\":\"$id\",\"title\":\"T\",\"state\":\"Completed\",\"workspace\":\"oss\",\"project\":\"$project\",\"createdAt\":\"${at}T10:00:00Z\"}")
+    }
+    let s = server(window_of("p1", true))
+    let out: Vec<corvi_core.Command> = []
+    s.answered(.Changes, "", 200, "[$made]", mut out)
+    m.adopt(s)
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("late", "Late", "")},${record_of("never", "Never", "")},${record_of("new", "New", "")},${record_of("old", "Old", "")}]}")
+    m.shelf.now = std.time.parse_rfc3339("2026-11-20T14:40:00Z") ?? m.shelf.now
+    m.update(.Go(.NewIdea))
+    m.update(.Pick { choice: .IdeaWorkspace, option: 1 })
+    m
+}
+
+priv fn choices_of(m: Model) -> str {
+    let out = ""
+    for row in m.project_choices() { for one in row { out.push("${one.name}${if one.is_on { "*" } else { "" }} ") } }
+    out
+}
+
+test "the projects that are used most this month have a button, and another is picked from all" {
+    let m = with_four()
+    // Old has the most changes, but not of late.
+    std.test.assert_eq("at first", choices_of(m), "No project* Late New Old Other… ")
+    m.update(.Show(.IdeaProject))
+    m.update(.Pick { choice: .IdeaProject, option: 2 })
+    assert m.dialog is .None && m.idea_project() == "never"
+    std.test.assert_eq("picked", choices_of(m), "No project Late New Never* Other… ")
+    // With no more than three there is nothing else to pick from.
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("new", "New", "")}]}")
+    std.test.assert_eq("one", choices_of(m), "No project* New ")
+}
+
+test "the suggested repositories are those of the project that is picked, its own first" {
+    let m = with_four()
+    let _ = m.sent()
+    m.update(.Pick { choice: .IdeaProject, option: 1 })
+    m.follow()
+    assert m.sent().contains("GET /repos/recent?workspace=oss&project=late \n")
+    // What was asked for another project comes too late.
+    m.granted(.Recent { path: "/repos/recent?project=another" }, 200, "{\"entries\":[{\"path\":\"/r/late\",\"name\":\"late\",\"isRepo\":true}]}")
+    m.granted(.Recent { path: m.shelf.recent_of.clone() }, 200, "{\"entries\":[{\"path\":\"/r/api\",\"name\":\"api\",\"isRepo\":true},{\"path\":\"/r/web\",\"name\":\"web\",\"isRepo\":true}]}")
+    let paths = ""
+    for one in m.suggested() { paths.push("${one.path} ") }
+    assert paths == "/r/web /r/api "
+    m.update(.ToggleRepository("/r/web"))
+    assert m.suggested().len() == 1 && m.idea_tabs()[1] == "Repositories · 1"
+    m.update(.Pick { choice: .IdeaProject, option: 0 })
+    m.follow()
+    assert m.sent().contains("GET /repos/recent?workspace=oss \n") && m.suggested().is_empty()
+}

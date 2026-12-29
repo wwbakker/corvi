@@ -14,20 +14,53 @@ fn bench_view(m: Model, p: Palette, mut v: ui.View<Msg>) {
 }
 
 priv fn bench_parts(m: Model, p: Palette, flow: corvi_core.Flow, side_w: ui.Sizing, mut v: ui.View<Msg>) {
-    v.col("graph", ui.Box { w: .Fill, h: .Fill, gap: 8.0 }) { mut v =>
-        if !m.bench.refusal.is_empty() { prose(mut v, "refusal", m.bench.refusal, 12.5, p.error) }
-        if m.bench.problems.len() > 0 { prose(mut v, "problems", std.text.join(m.bench.problems, "; "), 12.0, p.error) }
-        else if m.bench.warnings.len() > 0 { prose(mut v, "warnings", std.text.join(m.bench.warnings, "; "), 12.0, p.warn) }
+    v.stack("graph", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         let map = m.bench.shape(flow)
         v.scroll("canvas", ui.Box { w: .Fill, h: .Fill, style: v.style(well_style(p)) }) { mut v => drawing(m, p, flow, map, mut v) }
-        v.row("tools", ui.Box { h: .Fixed(28.0), gap: 4.0, align: .Center }) { mut v =>
-            clipped(mut v, "hint", if m.bench.is_locked { "" } else { "Drag a step to move it, or from the dot under it to connect it. Shift chooses several." }, 11.5, ui.FACE_REGULAR, p.faint)
+        said_over(m, p, mut v)
+        zoom_over(p, map, mut v)
+    }
+    v.col("side", ui.Box { w: side_w, h: .Fill }) { mut v => beside(m, p, flow, mut v) }
+}
+
+/// How many things are said over the drawing at once: with more of them there would be little left of it to see.
+priv const SAID: u64 = 5
+
+/// What is wrong with the workflow, over a corner of the drawing: it moves nothing, and the pointer goes through it.
+priv fn said_over(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let lines: Vec<(str, ui.Color)> = []
+    if !m.bench.refusal.is_empty() { lines.push((m.bench.refusal.clone(), p.error)) }
+    for one in m.bench.problems { lines.push((one.clone(), p.error)) }
+    if m.bench.problems.is_empty() { for one in m.bench.warnings { lines.push((one.clone(), p.warn)) } }
+    if lines.is_empty() { return }
+    // The zoom is at the other side; where there is no room beside it, this is above it.
+    let room = if m.bench.room.w > 40.0 { m.bench.room.w } else { 400.0 }
+    let is_beside = room >= 330.0
+    let widest: f32 = 0.0
+    for i in 0..lines.len() { if i < SAID { widest = widest.max(v.measure_text(lines[i].0, ui.Font.sized(12.0, ui.FACE_REGULAR))) } }
+    let w = (widest + 24.0).min(520.0).min(room - if is_beside { 160.0 } else { 26.0 })
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: 10.0, top: 10.0, right: 10.0, bottom: if is_beside { 10.0 } else { 52.0 }, specified: true } })
+    v.col("said", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .Start, style: layer }) { mut v =>
+        let st = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 7.0, pad: ui.Insets.xy(10.0, 7.0) })
+        v.col("box", ui.Box { w: .Fixed(w), h: .Hug, gap: 4.0, style: st }) { mut v =>
+            for i in 0..lines.len() { if i < SAID { v.row_ix(i, ui.Box {}) { mut v => prose(mut v, "text", lines[i].0, 12.0, lines[i].1) } } }
+            if lines.len() > SAID { say(mut v, "more", "and ${lines.len() - SAID} more", 12.0, ui.FACE_REGULAR, p.muted) }
+        }
+        v.decorative()
+    }
+}
+
+priv fn zoom_over(p: Palette, map: BenchMap, mut v: ui.View<Msg>) {
+    // Clear of the drawing's scrollbar.
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: 10.0, top: 10.0, right: 16.0, bottom: 10.0, specified: true } })
+    v.col("tools", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, style: layer }) { mut v =>
+        let st = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 7.0, pad: ui.Insets.all(2.0) })
+        v.row("zoom", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center, style: st }) { mut v =>
             button(mut v, p, "smaller", "−", .Quiet, .Bench(.Zoom { larger: false }))
-            say(mut v, "zoom", "${(map.zoom * 100.0).round().to_u64()}%", 11.5, ui.FACE_REGULAR, p.muted)
+            say(mut v, "now", "${(map.zoom * 100.0).round().to_u64()}%", 11.5, ui.FACE_REGULAR, p.muted)
             button(mut v, p, "larger", "+", .Quiet, .Bench(.Zoom { larger: true }))
         }
     }
-    v.col("side", ui.Box { w: side_w, h: .Fill, gap: 10.0 }) { mut v => beside(m, p, flow, mut v) }
 }
 
 priv fn drawing(m: Model, p: Palette, flow: corvi_core.Flow, map: BenchMap, mut v: ui.View<Msg>) {
@@ -42,31 +75,45 @@ priv fn drawing(m: Model, p: Palette, flow: corvi_core.Flow, map: BenchMap, mut 
 
 // --- Beside it
 
+/// What can be added over what is chosen, with an edge between them to drag. Where nothing can be added, only the last.
 priv fn beside(m: Model, p: Palette, flow: corvi_core.Flow, mut v: ui.View<Msg>) {
-    let names: Vec<str> = ["Details"]
-    let sides: Vec<u64> = [0u64]
     if !m.bench.is_locked {
-        names.push("Add")
-        sides.push(1)
+        // Until the side was measured, both are as high.
+        let room = m.bench.side_h - EDGE_H
+        let tall: ui.Sizing = if room > 0.0 { .Fixed(room * m.habits.catalogue / 100.0) } else { .Fill }
+        side_panel(p, "catalogue", "Steps catalogue", tall, mut v) { mut v => toolbox(m, p, mut v) }
+        v.row("edge", ui.Box { w: .Fill, h: .Fixed(EDGE_H), align: .Center, justify: .Center }) { mut v =>
+            edge_to_drag(mut v, .Catalogue, "Resize the steps catalogue")
+            let st = v.style(ui.Style { bg: .Some(p.line), radius: 1.5 })
+            v.rect("grip", ui.Box { w: .Fixed(36.0), h: .Fixed(3.0), style: st })
+        }
     }
-    if !m.bench.is_template {
-        names.push("History")
-        sides.push(2)
+    let name = match m.bench.chosen {
+        .Nothing => "Workflow properties"
+        .Block(_) => "Block properties"
+        .Way(_) => "Way out properties"
+        .Steps(_) | .Tool(_) => "Step properties"
     }
-    let on: u64 = 0
-    for i in 0..sides.len() { if sides[i] == m.bench.side { on = i } }
-    if names.len() > 1 { segments(mut v, p, "mode", names.view_of(), on) { i => Msg.Bench(.Side(sides[i])) } }
-    let shown = sides[on]
-    v.scroll("rest", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("inside", ui.Box { gap: 12.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 10.0, bottom: 20.0, specified: true } }) { mut v =>
-            if shown == 1 { return toolbox(m, p, mut v) }
-            if shown == 2 { return flow_history(m, p, flow, mut v) }
-            match m.bench.chosen.clone() {
-                .Way(at) => way_fields(m, p, flow, at, mut v)
-                .Block(id) => block_fields(m, p, flow, id, mut v)
-                .Steps(ids) => if m.bench.step() is .Some(step) { step_fields(m, p, flow, step, mut v) } else { many_steps(m, p, flow, ids, mut v) }
-                .Nothing | .Tool(_) => flow_fields(m, p, flow, mut v)
-            }
+    side_panel(p, "about", name, .Fill, mut v) { mut v =>
+        match m.bench.chosen.clone() {
+            .Way(at) => way_fields(m, p, flow, at, mut v)
+            .Block(id) => block_fields(m, p, flow, id, mut v)
+            .Steps(ids) => if m.bench.step() is .Some(step) { step_fields(m, p, flow, step, mut v) } else { many_steps(m, p, flow, ids, mut v) }
+            .Tool(key) => if m.bench.tool(key) is .Some(i) { tool_shown(m, p, i, mut v) }
+            .Nothing => flow_fields(m, p, flow, mut v)
+        }
+    }
+}
+
+priv const EDGE_H: f32 = 14.0
+
+/// One of the two beside the drawing: its name, and under it what scrolls.
+priv fn side_panel(p: Palette, key: str, name: str, h: ui.Sizing, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style { clip_children: true, pad: ui.Insets { left: 14.0, top: 10.0, right: 4.0, bottom: 0.0, specified: true }, ..card_style(p) })
+    v.col(key, ui.Box { w: .Fill, h, gap: 8.0, style: st }) { mut v =>
+        heading(mut v, "name", name.upper(), p.muted)
+        v.scroll("rest", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("inside", ui.Box { gap: 12.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 10.0, bottom: 14.0, specified: true } }) { mut v => body(mut v) }
         }
     }
 }
@@ -117,7 +164,6 @@ priv fn words_field(m: Model, p: Palette, label: str, hint: str, tall: f32, mut 
 
 priv fn flow_fields(m: Model, p: Palette, flow: corvi_core.Flow, mut v: ui.View<Msg>) {
     let is_locked = m.bench.is_locked
-    side_title(m, p, "Workflow", "", .None, mut v)
     labelled(mut v, p, "name", "Name", "") { mut v => bench_entry(m, p, "label", "Name of the workflow", "", flow.label, is_locked, mut v) }
     words_field(m, p, "Instructions for every step", "For example: commit between steps.", 190.0, mut v)
     let asks = if flow.questions == "corvi" { "The agent posts its questions to the Questions page with a recommendation for each, and keeps working on its recommendations. For agents started from now on." } else { "The agent asks in its terminal and waits there for your answer." }
@@ -131,7 +177,15 @@ priv fn flow_fields(m: Model, p: Palette, flow: corvi_core.Flow, mut v: ui.View<
     labelled(mut v, p, "subagents", "Subagents", helped) { mut v =>
         bench_select(m, p, "subagents", flow.subagents, [("", "Corvi's or the harness's own"), ("corvi", "Corvi's only"), ("harness", "The harness's own only"), ("none", "None")], is_locked, mut v)
     }
-    if !is_locked { prose(mut v, "help", "Click a step or a line to change it, and press Delete to remove it. Drag from the dot under a step to another step, or to End, to connect them, and from Start to the step the workflow begins with. The other mouse button has more.", 11.5, p.muted) }
+    if m.bench.is_template { return }
+    let is_open = m.bench.has_history
+    v.row("history", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+        v.on_click(.Bench(.History))
+        v.describe(if is_open { ui.EXPANDED } else { 0 }, "History")
+        glyph(mut v, "fold", if is_open { .ChevronDown } else { .ChevronRight }, 12.0, p.muted)
+        say(mut v, "name", "History", 12.5, ui.FACE_REGULAR, p.muted)
+    }
+    if is_open { v.col("happened", ui.Box { gap: 12.0 }) { mut v => flow_history(m, p, flow, mut v) } }
 }
 
 /// What a file says that a step points to, or why it says nothing.
@@ -194,10 +248,8 @@ priv fn ways_out(m: Model, p: Palette, flow: corvi_core.Flow, step: corvi_core.F
     let is_block = !step.workflow.is_empty()
     labelled(mut v, p, "ways", "Ways out", "") { mut v =>
         if ways.is_empty() && open.is_empty() { prose(mut v, "none", "None: finishing this ${if is_block { "block" } else { "step" }} finishes the workflow.", 12.5, p.muted) }
-        let ends = false
         for i in ways {
             let edge = flow.edges[i].clone()
-            if edge.to.is_empty() { ends = true }
             let how = if !edge.outcome.is_empty() { edge.outcome.clone() } else if is_block { "however it ends" } else if flow.outcomes_of(step).is_empty() { "done" } else { "any outcome" }
             v.row_ix(i, ui.Box { h: .Fixed(28.0), gap: 4.0, align: .Center }) { mut v =>
                 clipped(mut v, "text", "$how → ${flow.full_name(edge.to)}", 12.5, ui.FACE_REGULAR, p.text)
@@ -205,7 +257,6 @@ priv fn ways_out(m: Model, p: Palette, flow: corvi_core.Flow, step: corvi_core.F
             }
         }
         for one in open { say(mut v, "open-$one", "$one → not connected yet", 12.5, ui.FACE_REGULAR, p.warn) }
-        if !m.bench.is_locked && (open.len() > 0 || !ends) { v.row("end", ui.Box {}) { mut v => button(mut v, p, "add", "Add a way out that ends the workflow", .Quiet, .Bench(.Join { from: step.id.clone(), to: "" })) } }
     }
 }
 
@@ -270,7 +321,6 @@ priv fn toolbox(m: Model, p: Palette, mut v: ui.View<Msg>) {
             is_first = false
             let key = m.bench.tools[i].key.clone()
             tool_row(p, one, key, blocks, m.bench.chosen == .Tool(key.clone()), m.bench.is_carrying(), i, mut v)
-            if m.bench.chosen == .Tool(key.clone()) { tool_shown(m, p, i, mut v) }
         }
     }
 }
@@ -296,6 +346,7 @@ priv fn tool_row(p: Palette, step: corvi_core.FlowStep, key: str, is_block: bool
 
 priv fn tool_shown(m: Model, p: Palette, i: u64, mut v: ui.View<Msg>) {
     let step = m.bench.tools[i].step.clone()
+    side_title(m, p, step.label, "", .None, mut v)
     say(mut v, "tool-key", m.bench.tools[i].key, 11.0, ui.FACE_MONO, p.muted)
     v.row("tool-add", ui.Box {}) { mut v => button(mut v, p, "add", "Add to the workflow", .Primary, .Bench(.Add(m.bench.tools[i].key.clone()))) }
     if m.bench.tools[i].inner is .Some(inner) { return flow_contents(p, inner, mut v) }

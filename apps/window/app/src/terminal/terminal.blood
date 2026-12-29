@@ -199,8 +199,9 @@ fn Model.sweep(mut m: Model) {
     }
 }
 
-/// Where the running terminal in front is laid out.
-fn Model.pane_area(m: Model) -> ui.Id { (if m.screen is .Questions { m.card_box() } else { panes_area() }).child("terminal").child("pane") }
+/// Where the running terminal in front is laid out, and what lies over it.
+fn Model.over_pane(m: Model) -> ui.Id { (if m.screen is .Questions { m.card_box() } else { panes_area() }).child("terminal").child("over") }
+fn Model.pane_area(m: Model) -> ui.Id { m.over_pane().child("pane") }
 
 /// Where a terminal and the view beside it share the page.
 fn panes_area() -> ui.Id {
@@ -209,7 +210,14 @@ fn panes_area() -> ui.Id {
     id
 }
 
-fn running_pane(m: Model, mut v: ui.View<Msg>) {
+fn running_pane(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    v.stack("over", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        pane_heard(m, mut v)
+        if m.front() is .Some(at) { find_bar_over(m, p, at, mut v) }
+    }
+}
+
+priv fn pane_heard(m: Model, mut v: ui.View<Msg>) {
     let front = m.front()
     v.col("pane", ui.Box { w: .Fill, h: .Fill }) { mut v => if front is .Some(at) { ui.terminal.view_pane(m.consoles[at].pane, mut v) } }
     let .Some(at) = front else { return }

@@ -68,7 +68,7 @@ test "output is on the screen" {
 test "what is typed goes to the program, once the terminal has the focus" {
     let d = Desk.with_shell()
     let _ = d.sent()
-    assert d.click("body/page/work/behind/sheet/panes/terminal/pane")
+    assert d.click("body/page/work/behind/sheet/panes/terminal/over/pane")
     d.send(.Commit { text: "ls" })
     d.send(.Key { key: .Enter })
     assert d.sent() == "ls\r"
@@ -89,7 +89,7 @@ test "Enter with Shift or Ctrl is another key to the program, which may take it 
     }
 }
 
-const PANE: str = "body/page/work/behind/sheet/panes/terminal/pane"
+const PANE: str = "body/page/work/behind/sheet/panes/terminal/over/pane"
 
 /// Where a cell of the terminal is in the window.
 priv fn Desk.cell(d: Desk, col: u64, row: u64) -> (f32, f32) {

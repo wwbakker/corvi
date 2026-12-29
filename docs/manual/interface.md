@@ -25,8 +25,9 @@ restores its draft.
 
 Selecting a change opens its **Plan**. Its views (**Plan**, **Workflow**, **Dashboard**, **Files**)
 open beside its terminal, and clicking a view's button again hides it. The arrows at the bottom of the column
-are Back and Forward. Coming back to a change lands on the view you last had open
-there, until the app restarts. Leaving a page or closing Corvi with unsaved edits asks first
+are Back and Forward, also with `Ctrl+Space` and then `[` or `]`. Resting the pointer on any button that is only an icon says
+what it is; at the bottom of the column also its keys. Coming back to a change lands on the view you last had open
+there, or on its terminal alone when you had put the view away, until the app restarts. Leaving a page or closing Corvi with unsaved edits asks first
 ([saving settings](configuration.md#saving-settings)).
 
 Arriving at a change or a dashboard never starts a terminal: only **+**, its leader key, or work you
@@ -61,6 +62,9 @@ so a control that is not there takes no key.
 - In a change's **Files** view, `N` numbers the **Git** and **Files** tabs, `M` is **Go to file…** and `L` hides
   or shows the list. With **Files** open, `K` numbers the browser's controls. `L` also hides or shows the
   file tree on the **Configuration** page.
+- On a new idea, `N` picks **Idea** or **Repositories**. On **Idea**, `F` is the workspace, `G` numbers the
+  projects, and `H`, `J` and `K` are the harnesses and the workflow. On **Repositories**, `F` numbers the
+  suggested ones.
 - `[` and `]` are Back and Forward. `Escape` puts away one layer at a time; `Ctrl+Space` leaves the
   mode outright. The mode does not open while a dialog is open: a dialog has its own keys.
 

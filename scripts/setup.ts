@@ -6,7 +6,8 @@
  * It runs, in order, stopping at the first that fails:
  *
  * - `bun install --frozen-lockfile`: the dependencies, exactly as the lockfile pins them;
- * - `bun run build:host`: the terminal host, whose compiler this fetches when it is not installed.
+ * - `bun run build:corvi`: the terminal host, then the server and the command line. It fetches the compiler when that is
+ *   not installed.
  *
  * Each is quick once done, so running it again does no harm. It imports only Bun and `node:` modules, because it runs
  * before `node_modules` exists.
@@ -14,7 +15,7 @@
 
 const STEPS: readonly (readonly string[])[] = [
   ["bun", "install", "--frozen-lockfile"],
-  ["bun", "run", "build:host"],
+  ["bun", "run", "build:corvi"],
 ];
 
 const main = async (): Promise<number> => {

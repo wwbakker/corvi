@@ -6,8 +6,7 @@ fn configuration_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
     v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         title_bar(m, mut v, p, "Configuration") { mut _v => {} }
         sheet(mut v, p) { mut v =>
-            v.col("content", ui.Box { w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets.xy(24.0, 14.0) }) { mut v =>
-                prose(mut v, "help", "Your scripts, prompts, profiles, workflow steps and templates, skills, and design principles and decisions, as files: each workspace's own, and the ones Corvi ships. A copy of a built-in in a workspace is used in its place. A repository's own, in its .corvi/ and docs/, are edited in a change's Files view.", 12.5, p.muted)
+            v.col("content", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(12.0) }) { mut v =>
                 files_beside(m, p, "Files", mut v)
             }
         }
@@ -42,7 +41,7 @@ fn config_tools(m: Model, p: Palette, b: u64, path: str, kind: str, name: str, m
         save_tools(m, p, name, mut v)
         return
     }
-    if kind == "workflow" { segments(mut v, p, "mode", ["Graph", "Text"], if m.has(.AsForm) { 0 } else { 1 }) { i => Msg.Config(.Mode(i)) } } else {
+    if kind == "workflow" { segments(mut v, p, "mode", ["Graph", "Text"], if m.has(.FlowAsText) { 1 } else { 0 }) { i => Msg.Config(.Mode(i)) } } else {
         // What a script runs is no page to read.
         let names: Vec<str> = if kind == "script" { ["Form", "Text"] } else { ["Form", "Text", "View"] }
         let on: u64 = if m.has(.AsForm) { 0 } else if m.has(.PlanAsPage) && kind != "script" { 2 } else { 1 }
@@ -84,6 +83,8 @@ fn config_notes(m: Model, p: Palette, b: u64, path: str, kind: str, mut v: ui.Vi
             link_to(mut v, p, "compare", "Compare with the built-in", .Config(.Compare(path.clone())))
         }
     }
+    // The drawing says so itself, of what is in it now.
+    if m.has_bench() { return }
     if one.problems.len() > 0 { prose(mut v, "problems", std.text.join(one.problems, "; "), 12.0, p.error) }
     if one.warnings.len() > 0 { prose(mut v, "warnings", std.text.join(one.warnings, "; "), 12.0, p.warn) }
 }
@@ -99,9 +100,9 @@ fn config_body(m: Model, p: Palette, kind: str, name: str, is_locked: bool, mut 
     if m.has_bench() { return bench_view(m, p, mut v) }
     v.row("panes", ui.Box { w: .Fill, h: .Fill, gap: 14.0 }) { mut v =>
         v.col("own", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            if m.has(.AsForm) && kind == "workflow" && m.bench.problems.len() > 0 { prose(mut v, "wrong", "This text has no graph to show: ${std.text.join(m.bench.problems, "; ")}.", 12.0, p.error) }
+            if kind == "workflow" && !m.has(.FlowAsText) && m.bench.problems.len() > 0 { prose(mut v, "wrong", "This text has no graph to show: ${std.text.join(m.bench.problems, "; ")}.", 12.0, p.error) }
             if m.has(.AsForm) && kind != "workflow" { form_view(m, p, kind, name, is_locked, mut v) }
-            else if m.has(.PlanAsPage) && kind != "script" { markdown_page(m, mut v, p, name, m.shown_path()) }
+            else if m.has(.PlanAsPage) && kind != "script" && kind != "workflow" { markdown_page(m, mut v, p, name, m.shown_path()) }
             else { paper_view(m, p, name, "", mut v) }
         }
         if m.has(.HideDocs) || kind == "workflow" { return }
@@ -146,7 +147,7 @@ priv fn form_view(m: Model, p: Palette, kind: str, name: str, is_locked: bool, m
         prose(mut v, "nothing", "The fields of this file do not read. Switch to Text to fix them; the form comes back when they do.", 13.0, p.muted)
         return
     }
-    v.scroll("fields", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+    v.scroll("fields", ui.Box { w: .Fill, h: .Fill, style: v.style(card_style(p)) }) { mut v =>
         v.col("inside", ui.Box { gap: 16.0, max_w: 760.0, pad: ui.Insets { left: 0.0, top: 2.0, right: 10.0, bottom: 20.0, specified: true } }) { mut v =>
             for i in corvi_core.fields_of(kind) {
                 let spec = corvi_core.FIELDS[i]

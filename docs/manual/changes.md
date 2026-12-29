@@ -8,23 +8,25 @@ configured archive.
 
 ## Creating an idea
 
-**New** opens the wizard: the plan on the left, everything else on the right. The plan starts from the
+**New** opens the wizard: the plan on the left, and on the right two tabs, **Idea** and **Repositories**, beside which the
+plan stays in view. The plan starts from the
 `planTemplate` setting ([configuration](configuration.md#settings-and-scopes)), with the keyboard on its
 heading. The change's name is the plan's first `#` heading, and the id and branch follow it until you
 edit either by hand.
 
-On the right:
+On **Idea**:
 
 - **Issues.** Each enabled issue integration has an **Edit…** that opens its board or issue list, where
   you select or create an issue. Jira and GitHub issues can be used together. Picking an issue names the
   change too, while the heading is still the template's.
 - **Workspace**, change id and branch. With a remote workspace selected, the idea, its checkouts and its
   terminals are made on that server.
-- **Project**: the [project](interface.md#projects) the change belongs to, if any.
-- **Repositories**, optional for an idea. The list of folders starts at `repositoriesDirectory` and can go up to
-  `/`. `Enter` or a double-click on a repository adds it, and again takes it out; **Recent** offers up to
-  eight this workspace's changes used (`Alt` with the number on its chip adds one). **Show hidden
-  directories** lists dot-directories too.
+- **Project**: the [project](interface.md#projects) the change belongs to, if any. The three in which you made
+  the most changes in the last 30 days are there to click; **Other…** lists them all.
+
+**Repositories** are optional for an idea. The list of folders starts at `repositoriesDirectory` and can go up to
+`/`. A click or `Enter` on a repository adds it, and again takes it out. Above it are suggestions to tick: the chosen
+project's own repositories, then the ones its changes used last, or the workspace's changes while those used none. **Show hidden directories** lists dot-directories too.
 
 Leaving the wizard keeps one draft, under **Ideas**; **Discard** or closing Corvi drops it. Nothing exists on the server until **Create idea** (`Ctrl+Enter`).
 
@@ -187,10 +189,10 @@ step button reads **Workflow disabled**. You can still edit it and jump it to an
 The **Workflow** tab draws the steps as a graph, the current one outlined: green while it is worked on,
 yellow when the workflow is halted before it, waiting for you. A finished step carries a ✓ and how often.
 
-- **Add a step** by dragging one from the toolbox on the left; **New** is an empty one. Select a step to
-  edit it in the inspector on the right: its name, id, who finishes it, halt, phase, instructions and
-  outcomes.
-- **Connect** by dragging from a step's bottom handle to another step or to **End**; dragging from
+- **Add a step** by dragging one from the **Steps catalogue** onto the drawing; **New** is an empty one. Select a
+  step to edit it under the catalogue, in **Step properties**: its name, id, who finishes it, halt, phase, instructions and
+  outcomes. With nothing selected they are the **Workflow properties**. Drag the line between the two to size them.
+- **Connect** by dragging from the dot under a step to another step or to **End**; dragging from
   **Start** sets where the workflow begins. **Delete** removes the selected step or connection, after
   asking. The step the workflow is at cannot be deleted. Ctrl-, ⌘- or Shift-click steps, or draw a box
   around them with Shift held, to delete several together.
@@ -198,18 +200,19 @@ yellow when the workflow is halted before it, waiting for you. A finished step c
   takes one of them, or **any outcome**. An outcome without an arrow is marked, and the step cannot be
   finished with it.
 - **Right-click** a step to jump the workflow there, toggle its halt, make it the start, duplicate it, or
-  **Save to the catalogue…**, which every toolbox then offers.
+  **Save to the catalogue…**, which every catalogue then offers.
 
 Everything stays editable while the workflow runs; an edit made while an agent moved the workflow is
 refused and the tab re-reads. The tab warns about a step nothing leads to, an unconnected outcome and an
-agent step without instructions. The history, under the inspector, says who finished which step, which
+agent step without instructions, at the bottom left of the drawing; its zoom is at the bottom right. **History**, at the
+end of the workflow properties, says who finished which step, which
 way, and the note they left.
 
 Steps that came from a template inside the template
 ([blocks](configuration.md#workflow-templates-and-workflow-steps)) are drawn in a frame with that
 workflow's name. They are ordinary steps of this change: jump to them, halt before them and edit them
 like the others. Click the frame's name to edit the instructions that apply to all of its steps;
-**Open template** in the inspector goes to the template they were copied from, also when it is turned off. A
+**Open template** in its properties goes to the template they were copied from, also when it is turned off. A
 step dropped inside a frame joins that block. The tab's status, the history and the step button's
 jumps name such a step with its block (**Feature › Plan**).
 
@@ -234,8 +237,7 @@ Verification.
 
 ### Questions
 
-A workflow says where its agent's questions go: **Questions** in the inspector when nothing is
-selected, `questions: corvi` or `questions: harness` at the top of the file, carried by a template
+A workflow says where its agent's questions go: **Questions** in the workflow properties, `questions: corvi` or `questions: harness` at the top of the file, carried by a template
 to every workflow copied from it. Absent is `harness`: the agent asks in its own terminal and
 waits there, as a harness does unasked. With `corvi` the agent asks through its `inbox` tool
 ([agent tools](install.md#agent-tools)) and keeps working on its own recommendations while you
@@ -255,8 +257,7 @@ affected: its questions are its replies to the agent that delegated to it.
 
 ### Subagents
 
-A workflow can also say where its agent delegates work: **Subagents** in the inspector when nothing
-is selected, `subagents` at the top of the file, carried by a template like `questions`.
+A workflow can also say where its agent delegates work: **Subagents** in the workflow properties, `subagents` at the top of the file, carried by a template like `questions`.
 
 | `subagents` | Corvi's `subagent` tool | The harness's own subagents |
 | ----------- | ----------------------- | --------------------------- |

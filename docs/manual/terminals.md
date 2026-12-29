@@ -161,7 +161,8 @@ fails, or another wrapper sets `CLAUDE_CONFIG_DIR` only when it runs `claude`, t
   Every pane is started with `PI_IMAGE_PROTOCOL=kitty`, the one pi's fullscreen mode draws, unless
   a harness profile or your environment already sets it. Taking a terminal over, or opening Corvi again, starts
   without the images until the program draws them again.
-- Cmd/Ctrl-F finds in the terminal, Cmd/Ctrl +/-/0 changes the
+- Cmd/Ctrl-F finds in the terminal: `Enter` and Shift-Enter go to the next and the previous one, **Aa** minds
+  capitals, and `Escape` goes back to the shell. Cmd/Ctrl +/-/0 changes the
   [text size](interface.md#text-size), as does the right-click menu, and a click on a link
   opens it as Settings → Window says ([Links](interface.md#links)). The font itself, and the Nerd Fonts icons programs print, are described under
   [Monospace font](interface.md#monospace-font).

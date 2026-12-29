@@ -56,6 +56,32 @@ test "a change comes back on the view it had" {
     assert m.project_view_kept(0) is .Schedules
 }
 
+test "a view that was put away stays away when its change comes back" {
+    let m = Model.opened()
+    m.update(.Go(.Change { at: 2, view: .Dashboard }))
+    m.update(.Arrange(.TerminalOnly))
+    m.update(.Go(.Changes))
+    m.update(.Go(.Change { at: 2, view: m.view_kept(2) }))
+    assert m.split is .TerminalOnly
+    // Another change is as that one was, and Back is a way to come back too.
+    m.update(.Go(.Change { at: 3, view: .Plan }))
+    assert m.split is .Both
+    m.update(.Back)
+    assert m.screen == .Change { at: 2, view: .Dashboard } && m.split is .TerminalOnly
+    // What is asked for by name shows itself.
+    m.update(.Go(.Changes))
+    m.update(.Go(.Change { at: 2, view: .Plan }))
+    assert m.split is .Both
+    // A view that had the page to itself has it again.
+    m.update(.Arrange(.ViewOnly))
+    m.update(.Go(.Project { at: 0, view: .Schedules }))
+    m.update(.Arrange(.TerminalOnly))
+    m.update(.Go(.Change { at: 2, view: .Plan }))
+    assert m.split is .ViewOnly
+    m.update(.Go(.Project { at: 0, view: .Schedules }))
+    assert m.split is .TerminalOnly
+}
+
 priv fn a_notice(more: str) -> str { "{\"change\":\"capture-walk\",\"window\":\"w1\",\"label\":\"Claude\",\"note\":\"Which one?\",\"reason\":\"input\",\"sound\":true$more}" }
 
 /// A window over a server, with one change whose terminal in front is `w1`.
@@ -118,7 +144,7 @@ test "a notification is one of the desktop's own" {
 
 test "Ctrl with plus and minus sizes the terminal you type in, or else the interface" {
     let d = Desk.with_shell()
-    let _ = d.click("body/page/work/behind/sheet/panes/terminal/pane")
+    let _ = d.click("body/page/work/behind/sheet/panes/terminal/over/pane")
     let _ = d.sent()
     d.send(.Key { key: .Char { ch: '=' }, mods: ui.Mods { cmd: true } })
     d.send(.Key { key: .Char { ch: '+' }, mods: ui.Mods { ctrl: true, shift: true } })

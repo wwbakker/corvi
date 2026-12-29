@@ -21,6 +21,7 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
         hung_menu(m, p, mut v)
         if m.bar is .Some(it) { bar_over(p, it, mut v) }
         if m.leader.is_on && m.dialog is .None { leader_over(m, p, mut v) }
+        tip_over(m, p, mut v)
     }
     // Blood calls Ctrl `cmd` on Linux.
     v.key(.Space, ui.Mods { ctrl: true }, .Leader(.Toggle))
@@ -102,7 +103,7 @@ priv fn column(m: Model, p: Palette, mut v: ui.View<Msg>) {
                     v.row("new", ui.Box { w: .Fixed(26.0), h: .Fixed(20.0), align: .Center, justify: .Center, style: st }) { mut v =>
                         v.on_click(.Go(.NewIdea))
                         v.describe(0, "New idea")
-                        glyph(mut v, "plus", .Plus, 12.0, p.nav_text)
+                        glyph(mut v, "alone", .Plus, 12.0, p.nav_text)
                     }
                 }
                 if m.screen is .NewIdea || m.paper("idea") is .Some(_) { draft(m, p, mut v) }
@@ -118,20 +119,7 @@ priv fn column(m: Model, p: Palette, mut v: ui.View<Msg>) {
             }
         }
         rule(mut v, "line", Palette { line: p.nav_line, ..p })
-        // The seventh, which is there now and then, takes the room between the others.
-        v.row("bottom", ui.Box { h: .Fixed(44.0), gap: if m.machine.host is .Some(_) { 0.0 } else { 4.0 }, align: .Center }) { mut v =>
-            icon_button(mut v, p, "settings", .Gear, "Settings", p.nav_muted, m.screen is .Settings { .. }, .Go(.Settings { page: APPEARANCE }))
-            icon_button(mut v, p, "feedback", .Feedback, "New feedback", p.nav_muted, false, .Show(.NewFeedback))
-            icon_button(mut v, p, "power", .Power, "Power", if m.machine.power is .Some(it) && it.is_armed() { p.warn } else { p.nav_muted }, false, .Show(.Power))
-            if m.machine.host is .Some(it) { icon_button(mut v, p, "host", .Refresh, it.brief(), p.warn, false, .Machine(.AskHost)) }
-            if m.has_update_icon() {
-                let (told, waits) = m.update_told()
-                icon_button(mut v, p, "update", .Update, told, if waits { p.ok } else { p.nav_muted }, false, .Machine(.ShowUpdate))
-            }
-            push(mut v)
-            icon_button(mut v, p, "back", .Back, "Back", if m.past.is_empty() { p.nav_line } else { p.nav_muted }, false, .Back)
-            icon_button(mut v, p, "forward", .Forward, "Forward", if m.future.is_empty() { p.nav_line } else { p.nav_muted }, false, .Forward)
-        }
+        foot(m, p, mut v)
     }
 }
 
@@ -216,7 +204,7 @@ priv fn change_row(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
                     v.row("agent", ui.Box { w: .Hug, h: .Hug }) { mut v =>
                         v.on_click(.OpenTerminal(m.terminals[one].window.clone()))
                         v.describe(0, "Open ${m.terminals[one].name}")
-                        glyph(mut v, "icon", if m.terminals[one].agent { .Agent } else { .Terminal }, 11.0, if m.terminals[one].agent { m.changes[at].agent.color(p) } else if m.terminals[one].busy { p.ok } else { p.nav_faint })
+                        glyph(mut v, "alone", if m.terminals[one].agent { .Agent } else { .Terminal }, 11.0, if m.terminals[one].agent { m.changes[at].agent.color(p) } else if m.terminals[one].busy { p.ok } else { p.nav_faint })
                     }
                 } else if !(m.changes[at].agent is .None) { glyph(mut v, "agent", .Agent, 11.0, m.changes[at].agent.color(p)) }
                 glyph(mut v, "builds", .Ci, 9.0, m.changes[at].pipelines.color(p))
@@ -268,10 +256,18 @@ fn title_bar(m: Model, mut v: ui.View<Msg>, p: Palette, title: str, buttons: |mu
 }
 
 /// The page itself, in the frame's rounded corner.
-fn sheet(mut v: ui.View<Msg>, p: Palette, body: |mut ui.View<Msg>| -> ()) {
+fn sheet(mut v: ui.View<Msg>, p: Palette, body: |mut ui.View<Msg>| -> ()) { framed(mut v, p, ui.CornerRadii { tl: CORNER }) { mut v => body(mut v) } }
+
+/// How round the corners are that the page has in the frame.
+priv const CORNER: f32 = 14.0
+
+/// The page with the frame at its right too.
+fn sheet_between(mut v: ui.View<Msg>, p: Palette, body: |mut ui.View<Msg>| -> ()) { framed(mut v, p, ui.CornerRadii { tl: CORNER, tr: CORNER }) { mut v => body(mut v) } }
+
+priv fn framed(mut v: ui.View<Msg>, p: Palette, corners: ui.CornerRadii, body: |mut ui.View<Msg>| -> ()) {
     let solid = p.nav.a >= 1.0
     let st = v.style(ui.Style {
-        radii: .Some(ui.CornerRadii { tl: 14.0 }), border_w: 1.0, border: .Some(p.nav_line)
+        radii: .Some(corners), border_w: 1.0, border: .Some(p.nav_line)
         bg: if solid { .Some(p.bg) } else { .None }
     })
     let behind = v.style(ui.Style { bg: if solid { .Some(p.nav) } else { .None } })

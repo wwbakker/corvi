@@ -12,6 +12,8 @@
  * `key [ctrl+|shift+|alt+]Name` (as XKB names it: Return, Escape, Down, F2, a), `wait seconds`, `shot file.png`, `copy file`
  * (puts a file on the clipboard, as a file manager does), `copy-text words`, `run command` (a shell command, which has the
  * window's environment) and `close` (closes the window). The desktop is 1400 by 900 points.
+ * There is a keyboard only while a key is pressed: between keys the window is not in front, and a text cursor does not blink.
+ * `run (wtype -s 9000 -k Shift_L >/dev/null 2>&1 &)` keeps one for nine seconds.
  * After every step it rests a moment, since the window answers when it is drawn; `now` before a step leaves that out.
  *
  * The tests in `app/` press the same controls without a window, and are quicker. This is for what only a real one has:

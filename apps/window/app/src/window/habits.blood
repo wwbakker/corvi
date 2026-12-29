@@ -1,15 +1,15 @@
 /// What the window remembers for its next start, the sizes of its text and its parts, and the notices the server sends.
 namespace corvi_desktop
 
-/// What can be dragged to give the parts of the window another width.
-@derive(Copy, Eq, Show) pub enum Edge { Column, List, Terminal }
+/// What can be dragged to give the parts of the window another size. The one under the catalogue of steps goes up and down.
+@derive(Copy, Eq, Show) pub enum Edge { Column, List, Terminal, Catalogue }
 
 @derive(Eq, Show)
 pub enum HabitDeed {
     Terminal(corvi_core.SizeStep)
     Interface(corvi_core.SizeStep)
     /// An edge was dragged this far from where it was taken hold of.
-    Drag { edge: Edge, dx: f32, is_start: bool }
+    Drag { edge: Edge, by: f32, is_start: bool }
     OpenCalled
     DropCalled
 }
@@ -21,7 +21,9 @@ struct Habitual {
     /// Which part of the page a terminal has beside a view, and how wide the page is.
     share: f32 = 50.0
     panes_w: f32 = 0.0
-    /// The width of the part whose edge is dragged, from before.
+    /// Which part of the height beside a workflow the catalogue of steps has.
+    catalogue: f32 = 45.0
+    /// The size of the part whose edge is dragged, from before.
     grip: f32 = 0.0
     /// The workspace of the last time, until the server said which there are.
     workspace: str = ""
@@ -35,6 +37,8 @@ struct Habitual {
     /// The view that was open last on a change, and on a project. It is not kept for the next start.
     views: Map<str, ChangeView> = Map.new()
     project_views: Map<str, ProjectView> = Map.new()
+    /// How its terminal and its view shared the page then, by `split_key`.
+    splits: Map<str, Split> = Map.new()
     /// What the server wants you to know, and what of it is for the desktop.
     called: Option<corvi_core.Notice> = Option.None
     calls: Vec<corvi_core.Notice> = []
@@ -56,10 +60,11 @@ fn Model.habit_deed(mut m: Model, deed: HabitDeed) {
     match deed {
         .Terminal(step) => m.terminal_pt = corvi_core.terminal_text_after(m.terminal_pt, step)
         .Interface(step) => m.habits.interface_size = corvi_core.interface_after(m.habits.interface_size, step, most_interface())
-        .Drag { edge, dx, is_start } => {
-            if is_start { m.habits.grip = match edge { .Column => m.habits.column_w, .List => m.side_w, .Terminal => m.habits.share } }
-            // The terminal's edge is kept as a part of the page, which holds when the window gets another width.
-            if edge is .Terminal { if m.habits.panes_w > 0.0 { m.widen(edge, m.habits.grip + dx * 100.0 / m.habits.panes_w) } } else { m.widen(edge, m.habits.grip + dx) }
+        .Drag { edge, by, is_start } => {
+            if is_start { m.habits.grip = match edge { .Column => m.habits.column_w, .List => m.side_w, .Terminal => m.habits.share, .Catalogue => m.habits.catalogue } }
+            // These are kept as a part of the whole, which holds when the window gets another size.
+            let whole = match edge { .Terminal => m.habits.panes_w, .Catalogue => m.bench.side_h - EDGE_H, .Column | .List => 100.0 }
+            if whole > 0.0 { m.widen(edge, m.habits.grip + by * 100.0 / whole) }
         }
         .OpenCalled => {
             let .Some(it) = m.habits.called.clone() else { return }
@@ -77,12 +82,13 @@ fn Model.widen(mut m: Model, edge: Edge, to: f32) {
         .Column => m.habits.column_w = within(to, 190.0, 420.0)
         .List => m.side_w = within(to, 170.0, 560.0)
         .Terminal => m.habits.share = within(to, 20.0, 80.0)
+        .Catalogue => m.habits.catalogue = within(to, 20.0, 80.0)
     }
 }
 
 /// An edge between two parts of the window.
 fn edge_to_drag(mut v: ui.View<Msg>, edge: Edge, label: str) {
-    v.on_drag { e => if e.kind is .Start || e.kind is .Move { .Some(.Habit(.Drag { edge, dx: e.dx, is_start: e.kind is .Start })) } else { .None } }
+    v.on_drag { e => if e.kind is .Start || e.kind is .Move { .Some(.Habit(.Drag { edge, by: if edge is .Catalogue { e.dy } else { e.dx }, is_start: e.kind is .Start })) } else { .None } }
     v.describe(0, label)
 }
 
@@ -98,6 +104,7 @@ fn Model.habits_now(m: Model) -> corvi_core.Habits {
         column: if m.habits.column_w == fresh.column_w { .None } else { .Some(m.habits.column_w.round().to_u64()) }
         list: if m.side_w == LIST_W { .None } else { .Some(m.side_w.round().to_u64()) }
         terminal_share: if m.habits.share == fresh.share { .None } else { .Some(m.habits.share.round().to_u64()) }
+        catalogue: if m.habits.catalogue == fresh.catalogue { .None } else { .Some(m.habits.catalogue.round().to_u64()) }
         list_hidden: when_so(m.has(.HideList)), docs_hidden: when_so(m.has(.HideDocs)), compare_beside: when_so(m.has(.CompareBeside)), as_page: when_so(m.has(.PlanAsPage)), update_seen: m.machine.update_seen.clone()
         // Until the server said which workspaces there are, the last one stays.
         workspace: if m.workspace_ids.is_empty() { m.habits.workspace.clone() } else if picked > 0 && picked <= m.workspace_ids.len() { m.workspace_ids[picked - 1].clone() } else { "" }
@@ -118,6 +125,7 @@ fn Model.recall(mut m: Model, h: corvi_core.Habits) {
     if h.column is .Some(w) { m.widen(.Column, w.to_f32()) }
     if h.list is .Some(w) { m.widen(.List, w.to_f32()) }
     if h.terminal_share is .Some(part) { m.widen(.Terminal, part.to_f32()) }
+    if h.catalogue is .Some(part) { m.widen(.Catalogue, part.to_f32()) }
     for (flag, on) in [(Flag.HideList, h.list_hidden), (.HideDocs, h.docs_hidden), (.CompareBeside, h.compare_beside), (.PlanAsPage, h.as_page)] { m.flags[flag.slot()] = on ?? false }
     m.machine.update_seen = h.update_seen.clone()
     m.habits.workspace = h.workspace.clone()
@@ -154,6 +162,23 @@ priv fn Model.project_key(m: Model, at: u64) -> str { "${m.projects[at].workspac
 fn Model.keep_view(mut m: Model) {
     if m.screen is .Change { at, view } && at < m.changes.len() { m.habits.views.insert(m.changes[at].id.clone(), view) }
     if m.screen is .Project { at, view } && at < m.projects.len() { m.habits.project_views.insert(m.project_key(at), view) }
+}
+
+priv fn Model.split_key(m: Model, owner: Owner) -> str { match owner { .Change(at) => m.changes[at].id.clone(), .Project(at) => m.project_key(at) } }
+
+/// This is how the page is shared now.
+fn Model.keep_split(mut m: Model, owner: Owner) { m.habits.splits.insert(m.split_key(owner), m.split) }
+
+/// How the page of a change or a project was shared when it was left; none when another view of it is asked for now.
+fn Model.split_kept(m: Model, to: Screen) -> Option<Split> {
+    let owner: Owner = match to {
+        .Change { at, view } => if at < m.changes.len() && view == m.view_kept(at) { Owner.Change(at) } else { return .None }
+        .Project { at, view } => if at < m.projects.len() && view == m.project_view_kept(at) { Owner.Project(at) } else { return .None }
+        _ => return .None
+    }
+    let key = m.split_key(owner)
+    for (one, split) in m.habits.splits.entries() { if one == key { return .Some(split) } }
+    .None
 }
 
 // --- Notices

@@ -128,6 +128,94 @@ fn Model.idea_project(m: Model) -> str {
     if n > 0 && n <= own.len() { m.projects[own[n - 1]].id.clone() } else { "" }
 }
 
+/// How many projects are a click away, and for how many days a change counts as their use.
+priv const USUAL: u64 = 3
+priv const USED_DAYS: i64 = 30
+
+/// The projects of a workspace, the most used first: those with the most changes made lately. The latest change decides
+/// between two that are as much used, and those without any follow as they are listed.
+fn Model.used_projects(m: Model, workspace: str) -> Vec<u64> {
+    let since = m.shelf.zone.days_before(m.shelf.now, USED_DAYS)
+    let ranks: Vec<(u64, u64, str)> = []
+    for project in m.projects_in(workspace) {
+        let count: u64 = 0
+        let last = ""
+        for i in m.changes_in(project) {
+            if m.changes[i].created >= since { count += 1 }
+            if m.changes[i].created > last { last = m.changes[i].created.clone() }
+        }
+        let at = ranks.len()
+        while at > 0 && (ranks[at - 1].1 < count || (ranks[at - 1].1 == count && ranks[at - 1].2 < last)) { at -= 1 }
+        ranks.insert(at, (project, count, last)) ?? continue
+    }
+    let out: Vec<u64> = []
+    for (project, _, _) in ranks { out.push(project) }
+    out
+}
+
+/// The projects with a button on the new idea: the most used, and the one that is picked.
+fn Model.usual_projects(m: Model) -> Vec<u64> {
+    let all = m.used_projects(m.idea_workspace())
+    let out: Vec<u64> = []
+    for i in 0..all.len() { if i < USUAL { out.push(all[i]) } }
+    let picked = m.picked(.IdeaProject)
+    let own = m.projects_in(m.idea_workspace())
+    if picked > 0 && picked <= own.len() && !out.contains(own[picked - 1]) { out[USUAL - 1] = own[picked - 1] }
+    out
+}
+
+/// A button for the new idea's project.
+struct ProjectChoice { name: str, is_on: bool, msg: Msg }
+
+/// About how wide the buttons may be together, and what one takes besides its name.
+priv const CHOICES_W: f32 = 400.0
+priv const CHOICE_PAD: f32 = 32.0
+priv const CHOICE_NAME: u64 = 28
+
+/// The buttons that pick the new idea's project, in rows.
+fn Model.project_choices(m: Model) -> Vec<Vec<ProjectChoice>> {
+    let own = m.projects_in(m.idea_workspace())
+    let picked = m.picked(.IdeaProject)
+    let all: Vec<ProjectChoice> = [ProjectChoice { name: "No project", is_on: picked == 0 || picked > own.len(), msg: .Pick { choice: .IdeaProject, option: 0 } }]
+    let usual = m.usual_projects()
+    for one in usual {
+        for i in 0..own.len() { if own[i] == one { all.push(ProjectChoice { name: shortened(m.projects[one].title, CHOICE_NAME), is_on: picked == i + 1, msg: .Pick { choice: .IdeaProject, option: i + 1 } }) } }
+    }
+    if own.len() > usual.len() { all.push(ProjectChoice { name: "Other…", is_on: false, msg: .Show(.IdeaProject) }) }
+    let rows: Vec<Vec<ProjectChoice>> = [[]]
+    let w: f32 = 0.0
+    for one in all {
+        let own_w = one.name.len().to_f32() * 7.0 + CHOICE_PAD
+        if w > 0.0 && w + own_w > CHOICES_W {
+            rows.push([])
+            w = 0.0
+        }
+        let last = rows.len() - 1
+        rows[last].push(one.clone())
+        w += own_w
+    }
+    rows
+}
+
+/// The repositories to suggest where they are picked, without those that are: the own ones of the new idea's project, then
+/// those used lately.
+fn Model.suggested(m: Model) -> Vec<corvi_core.Directory> {
+    let all: Vec<corvi_core.Directory> = []
+    if m.dialog is .None && m.screen is .NewIdea && m.project_at(m.idea_workspace(), m.idea_project()) is .Some(at) {
+        for path in m.projects[at].repositories { all.push(corvi_core.Directory { path: path.clone(), name: last_part(path), is_repo: true }) }
+    }
+    for one in m.shelf.recent { all.push(one.clone()) }
+    let seen: Vec<str> = []
+    for one in m.repos[m.hand()] { seen.push(one.path.clone()) }
+    let out: Vec<corvi_core.Directory> = []
+    for one in all {
+        if !one.is_repo || seen.contains(one.path) { continue }
+        seen.push(one.path.clone())
+        out.push(one.clone())
+    }
+    out
+}
+
 fn Model.pick_project(mut m: Model, id: str) {
     m.picks[Choice.IdeaProject.slot()] = 0
     let own = m.projects_in(m.idea_workspace())
@@ -153,15 +241,18 @@ fn about_name(one: Project) -> str { file_name(project_root(one), PROJECT_FILE) 
 
 priv fn orchestrator_path(under: str, one: Project) -> str { "/orchestrator/$under?workspace=${corvi_core.escaped(one.workspace)}&project=${corvi_core.escaped(one.id)}" }
 
-/// The repositories used lately in a workspace.
-fn Model.want_recent(mut m: Model, workspace: str) {
-    let path = if workspace.is_empty() { "/repos/recent" } else { "/repos/recent?workspace=${corvi_core.escaped(workspace)}" }
+/// The repositories used lately in a workspace, or in one of its projects.
+fn Model.want_recent(mut m: Model, workspace: str, project: str) {
+    let of: Vec<str> = []
+    if !workspace.is_empty() { of.push("workspace=${corvi_core.escaped(workspace)}") }
+    if !project.is_empty() { of.push("project=${corvi_core.escaped(project)}") }
+    let path = if of.is_empty() { "/repos/recent" } else { "/repos/recent?${std.text.join(of, "&")}" }
     if m.shelf.recent_of != path {
         m.shelf.recent_of = path.clone()
         m.shelf.recent = []
         m.forget(path)
     }
-    m.want(path, .Changes, .Recent)
+    m.want(path, .Changes, .Recent { path: path.clone() })
 }
 
 fn Model.follow_office(mut m: Model) {

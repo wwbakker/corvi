@@ -19,6 +19,12 @@ priv fn Zone.told(z: Zone, iso: str, pattern: str) -> str {
 /// `2026-12-28 01:03`
 pub fn Zone.minute(z: Zone, iso: str) -> str { z.told(iso, "%Y-%m-%d %H:%M") }
 
+/// The minute it was so many days before now, in the words of `minute`: the later of two of those is the larger text.
+pub fn Zone.days_before(z: Zone, now: std.time.Timestamp, days: i64) -> str {
+    let time = std.time.Timestamp { ns: now.ns - days * 86_400_000_000_000 }
+    std.time.format_civil(std.time.at_offset(time, z.at(time)), "%Y-%m-%d %H:%M")
+}
+
 /// `20261228-010305`, for the name of a file.
 pub fn Zone.stamp(z: Zone, now: std.time.Timestamp) -> str { std.time.format_civil(std.time.at_offset(now, z.at(now)), "%Y%m%d-%H%M%S") }
 

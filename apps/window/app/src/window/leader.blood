@@ -12,6 +12,8 @@ enum CapPlace {
     End
     /// On the top right corner, for a button whose words reach it.
     Above
+    /// Over the top edge of a button that is an icon alone, clear of the icon.
+    Over
     /// In the top left corner.
     Start
     /// At the edge of the column, beside its row.
@@ -83,7 +85,6 @@ priv fn Model.menu_place(m: Model, choice: Choice) -> str {
         .Workspace => "$LISTED/workspace"
         .Step | .Phase | .Actions => "body/page/head/header"
         .IdeaWorkspace => "$FIELDS_OF_IDEA/workspace"
-        .IdeaProject => "$FIELDS_OF_IDEA/project"
         .IdeaHarness => "$FIELDS_OF_IDEA/harnesses/left/harness"
         .IdeaSubagents => "$FIELDS_OF_IDEA/harnesses/right/subagents"
         .IdeaWorkflow => "$FIELDS_OF_IDEA/workflow"
@@ -91,7 +92,7 @@ priv fn Model.menu_place(m: Model, choice: Choice) -> str {
     }
 }
 
-const FIELDS_OF_IDEA: str = "body/page/behind/sheet/form/fields/inside"
+const FIELDS_OF_IDEA: str = "body/page/behind/sheet/form/side/fields/inside"
 
 /// What the menus of the column, a change's header and the new idea offer.
 fn Model.options_of(m: Model, choice: Choice) -> Vec<str> {
@@ -109,10 +110,6 @@ fn Model.options_of(m: Model, choice: Choice) -> Vec<str> {
             if m.open_change() is .Some(at) { for one in m.offers(at) { names.push(one.label.clone()) } }
         }
         .IdeaWorkspace => for name in m.workspaces { names.push(name.clone()) }
-        .IdeaProject => {
-            names.push("No project")
-            for at in m.projects_in(m.idea_workspace()) { names.push(m.projects[at].title.clone()) }
-        }
         .IdeaHarness | .IdeaSubagents => {
             names.push("Default (settings default)")
             for one in m.shelf.profiles { names.push(one.label.clone()) }
@@ -126,7 +123,7 @@ fn Model.options_of(m: Model, choice: Choice) -> Vec<str> {
     names
 }
 
-priv fn cap(key: str, id: ui.Id, place: CapPlace, move deed: CapDeed) -> KeyCap { KeyCap { key: key.clone(), id, place, deed } }
+fn cap(key: str, id: ui.Id, place: CapPlace, move deed: CapDeed) -> KeyCap { KeyCap { key: key.clone(), id, place, deed } }
 
 /// The key of a menu: it is on the button, and opens it.
 priv fn Model.menu_cap(m: Model, key: str, choice: Choice, place: CapPlace) -> KeyCap {
@@ -205,12 +202,7 @@ priv fn Model.column_caps(m: Model) -> Vec<KeyCap> {
     caps.push(cap("I", under("$LISTED/feedback"), .Rail, .Press(.Go(.Feedback { orchestrator: false }))))
     caps.push(cap("O", under("$LISTED/questions"), .Rail, .Press(.Go(.Questions))))
     caps.push(cap("P", under("$LISTED/events"), .Rail, .Press(.Go(.Events))))
-    caps.push(cap("Z", under("body/column/bottom/settings"), .End, .Press(.Go(.Settings { page: APPEARANCE }))))
-    caps.push(cap("X", under("body/column/bottom/feedback"), .End, .Press(.Show(.NewFeedback))))
-    caps.push(cap("C", under("body/column/bottom/power"), .End, .Press(.Show(.Power))))
-    let has_host = m.machine.host is .Some(_)
-    if has_host { caps.push(cap("V", under("body/column/bottom/host"), .End, .Press(.Machine(.AskHost)))) }
-    if m.has_update_icon() { caps.push(cap(if has_host { "B" } else { "V" }, under("body/column/bottom/update"), .End, .Press(.Machine(.ShowUpdate)))) }
+    m.foot_caps(mut caps)
     caps
 }
 
@@ -218,8 +210,28 @@ priv fn Model.idea_caps(m: Model, mut caps: Vec<KeyCap>) {
     if m.can_create() { caps.push(cap("A", under("body/page/title-bar/create"), .Above, .Press(.CreateIdea))) }
     caps.push(cap("S", under("body/page/title-bar/discard"), .Above, .Press(.DiscardIdea)))
     caps.push(cap("D", idea_field(), .End, .TypeIn(idea_field())))
-    let menus: [(str, Choice); 5] = [("F", .IdeaWorkspace), ("G", .IdeaProject), ("H", .IdeaHarness), ("J", .IdeaSubagents), ("K", .IdeaWorkflow)]
+    let tabs: Vec<CapItem> = []
+    let names = m.idea_tabs()
+    for i in 0..names.len() {
+        let is_on = m.has(.IdeaRepositories) == (i == 1)
+        tabs.push(CapItem { id: under("body/page/behind/sheet/form/side/tabs").child(names[i]), msg: if is_on { .CloseMenu } else { .Flip(.IdeaRepositories) } })
+    }
+    number("N", .Start, false, move tabs, mut caps)
+    if m.has(.IdeaRepositories) {
+        let offered: Vec<CapItem> = []
+        let suggested = m.suggested()
+        for i in 0..suggested.len() { offered.push(CapItem { id: under("$FIELDS_OF_IDEA/repositories/recent-$i"), msg: .ToggleRepository(suggested[i].path.clone()) }) }
+        number("F", .Start, true, move offered, mut caps)
+        return
+    }
+    let menus: [(str, Choice); 4] = [("F", .IdeaWorkspace), ("H", .IdeaHarness), ("J", .IdeaSubagents), ("K", .IdeaWorkflow)]
     for (key, choice) in menus { caps.push(m.menu_cap(key, choice, .End)) }
+    let projects: Vec<CapItem> = []
+    let rows = m.project_choices()
+    for r in 0..rows.len() {
+        for i in 0..rows[r].len() { projects.push(CapItem { id: under("$FIELDS_OF_IDEA/project/choices").index(r).child("choice-$i"), msg: rows[r][i].msg.clone() }) }
+    }
+    number("G", .Start, true, move projects, mut caps)
     let items: Vec<CapItem> = []
     for phase in ["issue", "repos"] {
         for (tracker, _) in m.trackers(phase) { items.push(CapItem { id: under("$FIELDS_OF_IDEA/issue-$tracker/pick/edit"), msg: .Issue(.Ask { tracker: tracker.clone(), is_idea: true }) }) }
@@ -245,17 +257,17 @@ priv fn Model.size_cap(m: Model, key: str, mut caps: Vec<KeyCap>) {
     let own = m.terminals_of(owner)
     let split = m.split_of(own.view_of())
     if own.is_empty() || split is .TerminalOnly { return }
-    caps.push(cap(key, under("body/page/work/behind/sheet/panes/view/view-head/size"), .End, .Press(.Arrange(m.size_after(split)))))
+    caps.push(cap(key, under("body/page/work/behind/sheet/panes/view/view-head/size"), .Over, .Press(.Arrange(m.size_after(split)))))
 }
 
 /// The list beside a file: whether it is there, what it lists, and what its tree does. A key that is empty is not used.
 priv fn Model.list_caps(m: Model, place: str, tools: str, hide: str, mut caps: Vec<KeyCap>) {
     if m.has(.HideList) {
-        caps.push(cap(hide, under("$place/files/rail/show"), .End, .Press(.Flip(.HideList))))
+        caps.push(cap(hide, under("$place/files/rail/show"), .Over, .Press(.Flip(.HideList))))
         return
     }
-    caps.push(cap(hide, under("$place/files/side/tabs/hide"), .End, .Press(.Flip(.HideList))))
-    caps.push(cap("M", under("$place/files/side/tabs/go-to"), .End, .Press(.Files(.GoTo))))
+    caps.push(cap(hide, under("$place/files/side/tabs/hide"), .Over, .Press(.Flip(.HideList))))
+    caps.push(cap("M", under("$place/files/side/tabs/go-to"), .Over, .Press(.Files(.GoTo))))
     let .Some(b) = m.browse() else { return }
     if m.screen is .Change { .. } {
         number("N", .Start, false, [
@@ -288,7 +300,7 @@ priv fn Model.tree_caps(m: Model, place: str, mut caps: Vec<KeyCap>) {
     let .Some(b) = m.browse() else { return }
     let tools = m.tree_tools("$place/files/side/tools", b)
     let keys = if tools.len() == 3 { ["A", "S", "D"] } else { ["D", "D", "D"] }
-    for i in 0..tools.len() { caps.push(cap(keys[i], tools[i].0, .End, .Press(tools[i].1.clone()))) }
+    for i in 0..tools.len() { caps.push(cap(keys[i], tools[i].0, .Over, .Press(tools[i].1.clone()))) }
 }
 
 priv fn Model.project_caps(m: Model, at: u64, view: ProjectView, mut caps: Vec<KeyCap>) {
@@ -504,6 +516,7 @@ fn cap_corner(area: Area, place: CapPlace, rail: f32) -> (f32, f32) {
     match place {
         .End => (right - CAP - 2.0, area.y + 2.0)
         .Above => (right - CAP / 2.0, area.y - CAP / 2.0)
+        .Over => (area.x + (area.w - CAP) / 2.0, area.y + 5.0 - CAP)
         .Start => (area.x + 2.0, area.y + 2.0)
         .Rail => (rail - CAP / 2.0, area.y + 2.0)
         .Middle => (right - CAP / 2.0, area.y + (area.h - CAP) / 2.0)
@@ -573,7 +586,7 @@ priv fn heard_by_leader(move e: ui.InputEvent) -> ui.Reply<Msg> {
 }
 
 /// A box of a given size at a place in the window.
-priv fn placed_at(mut v: ui.View<Msg>, key: str, x: f32, y: f32, body: |mut ui.View<Msg>| -> ()) {
+fn placed_at(mut v: ui.View<Msg>, key: str, x: f32, y: f32, body: |mut ui.View<Msg>| -> ()) {
     let layer = v.style(ui.Style { overlay: true, blocks_input: false })
     v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0, specified: true }, style: layer }) { mut v => body(mut v) }
 }

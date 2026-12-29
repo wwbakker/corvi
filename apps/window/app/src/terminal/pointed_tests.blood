@@ -48,19 +48,94 @@ test "an address in a terminal opens and copies from its menu" {
     assert d.take("Copy link") && d.m.copied == .Some("https://example.com/a")
 }
 
-test "Ctrl+F finds in the terminal" {
+const FIND: str = "body/page/work/behind/sheet/panes/terminal/over/find/bar"
+
+/// A terminal with this printed in it, and the bar that finds open over it.
+priv fn Desk.finding(printed: str) -> Desk {
     let d = Desk.with_shell()
-    d.m.hear(.Printed { id: session_of(d.m.consoles[0].serial), data: bytes_in(std.bytes.of_str("one two one").view_of()) })
+    d.m.hear(.Printed { id: session_of(d.m.consoles[0].serial), data: bytes_in(std.bytes.of_str(printed).view_of()) })
     d.m.refresh()
     d.show()
     let _ = d.click(PANE)
     let _ = d.sent()
     d.send(.Key { key: .Char { ch: 'f' }, mods: ui.Mods { cmd: true } })
+    d
+}
+
+/// Which of the places it is at, of how many.
+priv fn Desk.found(d: Desk) -> (u64, u64) { if d.m.consoles[0].pane.overlay is .Find(it) { (it.active, it.matches.len()) } else { (99, 99) } }
+
+test "Ctrl+F finds in the terminal" {
+    let d = Desk.finding("one two One")
     d.send(.Commit { text: "one" })
-    assert d.m.consoles[0].pane.overlay is .Find(it) && it.query == "one" && it.matches.len() == 2
+    assert d.m.consoles[0].pane.overlay is .Find(it) && it.query == "one"
+    assert d.found() == (0, 2)
+    d.send(.Key { key: .Enter })
+    assert d.found() == (1, 2)
+    d.send(.Key { key: .Enter, mods: ui.Mods { shift: true } })
+    assert d.found() == (0, 2)
+    assert d.click("$FIND/next") && d.found() == (1, 2)
+    assert d.click("$FIND/case") && d.found() == (0, 1)
     assert d.sent().is_empty()
-    d.send(.Key { key: .Escape, mods: ui.Mods {} })
+    assert d.click("$FIND/words/field")
+    d.send(.Key { key: .Escape })
     assert d.m.consoles[0].pane.overlay is .None
+    // The keyboard is the shell's again.
+    d.send(.Commit { text: "x" })
+    assert d.sent().contains("x")
+}
+
+test "the keys of the bar that finds are the shell's side only" {
+    let d = Desk.finding("one two one")
+    d.send(.Commit { text: "one" })
+    d.m.plan_read(d.m.changes[2].id, corvi_core.PlanDoc { text: "one plan", revision: "r1" })
+    d.m.update(.Arrange(.Both))
+    d.room()
+    let name = plan_name(d.m.changes[2].id)
+    let .Some(pad) = d.w.rect_of(d.m.words_place(name, "pad")) else { assert false; return }
+    d.click_at(pad.x + 40.0, pad.y + 40.0)
+    d.send(.Key { key: .Char { ch: 'f' }, mods: ui.Mods { cmd: true } })
+    assert d.m.hunt.paper == name
+    d.send(.Key { key: .Enter })
+    assert d.found() == (0, 2)
+    d.send(.Key { key: .Escape })
+    assert d.m.hunt.paper.is_empty() && d.m.finds()
+}
+
+test "a button of the bar that finds leaves the keyboard in its field" {
+    let d = Desk.finding("one two one")
+    d.send(.Commit { text: "on" })
+    for button in ["next", "back", "case"] { assert d.click("$FIND/$button") }
+    d.send(.Commit { text: "e" })
+    assert d.m.consoles[0].pane.overlay is .Find(it) && it.query == "one"
+}
+
+test "over the bar that finds only its field has the cursor of a text" {
+    let d = Desk.finding("one")
+    let .Some(bar) = d.w.rect_of(place_of(FIND)) else { assert false; return }
+    let .Some(field) = d.w.rect_of(place_of("$FIND/words/field")) else { assert false; return }
+    let .Some(next) = d.w.rect_of(place_of("$FIND/next")) else { assert false; return }
+    let .Some(pane) = d.w.rect_of(place_of(PANE)) else { assert false; return }
+    // The pane's own bar, which is at most 400 wide and 34 high, is under it.
+    assert bar.w >= std.f32.min(400.0, pane.w - 20.0) && bar.h >= 34.0 && (pane.x + pane.w - bar.x - bar.w - 10.0).abs() < 1.5
+    d.send(.Move { x: field.x + 20.0, y: field.y + 10.0 })
+    assert d.m.pointer_shape(d.w) == .Text
+    d.send(.Move { x: bar.x + 12.0, y: bar.y + 18.0 })
+    assert d.m.pointer_shape(d.w) == .Default
+    d.send(.Move { x: next.x + 10.0, y: next.y + 10.0 })
+    assert d.m.pointer_shape(d.w) == .Pointer
+    d.send(.Move { x: pane.x + 40.0, y: pane.y + pane.h - 20.0 })
+    assert d.m.pointer_shape(d.w) == .Text
+}
+
+test "in a narrow terminal the bar that finds still has its field" {
+    let d = Desk.finding("one two one")
+    d.m.consoles[0].width = 190.0
+    d.show()
+    d.send(.Commit { text: "one" })
+    d.show()
+    let .Some(field) = d.w.rect_of(place_of("$FIND/words/field")) else { assert false; return }
+    assert field.w > 60.0 && d.found() == (0, 2) && !d.is_there("$FIND/case") && d.is_there("$FIND/close")
 }
 
 test "the setting puts the menus away" {

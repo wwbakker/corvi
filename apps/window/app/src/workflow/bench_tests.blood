@@ -154,7 +154,6 @@ priv fn on_template() -> Model {
     let m = Model.opened()
     m.update(.Go(.Configuration))
     m.update(.Files(.Focus(.File { path: "Default workspace/release.workflow.yaml" })))
-    m.update(.Config(.Mode(0)))
     m
 }
 
@@ -218,4 +217,90 @@ test "the ground of the drawing is held to scroll it" {
     d.show()
     std.test.assert_eq("most $most", d.w.scroll_of(of), if most < 30.0 { most } else { 30.0f32 })
     assert most > 0.0
+}
+
+test "a template opens as its drawing, and has its text a click away" {
+    let m = on_template()
+    assert m.has_bench()
+    m.update(.Config(.Mode(1)))
+    assert !m.has_bench() && !m.has(.AsForm)
+    m.update(.Config(.Mode(0)))
+    // How the forms of the other files are shown is their own choice.
+    assert m.has_bench() && !m.has(.AsForm)
+}
+
+test "a new template is only Start and End, and what is added first begins it" {
+    let m = on_template()
+    m.rewrite(m.bench.of.clone(), corvi_core.starter("workflow", "mine"))
+    m.lay_form()
+    let .Some(flow) = m.bench.flow.clone() else { assert false; return }
+    assert flow.steps.is_empty() && flow.edges.is_empty() && flow.label == "mine"
+    assert m.bench.problems.len() == 1 && m.bench.problems[0].contains("at least one step")
+    assert m.bench.tools.len() > 0
+    m.update(.Bench(.Add(m.bench.tools[0].key.clone())))
+    let .Some(now) = m.bench.flow.clone() else { assert false; return }
+    assert now.steps.len() == 1 && now.start == now.steps[0].id && m.bench.problems.is_empty()
+    assert m.words(m.bench.of).contains("start: ${now.start}")
+}
+
+const SIDE: str = "body/page/work/behind/sheet/panes/view/bench/side"
+
+test "the catalogue stays over the properties, and the edge between them is dragged" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly)])
+    d.m.update(.Bench(.Choose(.Steps(["plan"]))))
+    let .Some(side) = d.w.rect_of(place_of(SIDE)) else { assert false; return }
+    d.m.bench.side_h = side.h
+    d.show()
+    let .Some(before) = d.w.rect_of(place_of("$SIDE/catalogue")) else { assert false; return }
+    let .Some(about) = d.w.rect_of(place_of("$SIDE/about")) else { assert false; return }
+    assert before.y + before.h < about.y && d.m.bench.chosen == .Steps(["plan"])
+    let .Some(edge) = d.w.rect_of(place_of("$SIDE/edge")) else { assert false; return }
+    let x = edge.x + 20.0
+    let y = edge.y + edge.h / 2.0
+    d.send(.Move { x, y })
+    assert d.m.pointer_shape(d.w) == .ResizeNS
+    d.send(.Down { x, y })
+    d.send(.Move { x, y: y + 60.0 })
+    d.send(.Up { x, y: y + 60.0 })
+    let .Some(after) = d.w.rect_of(place_of("$SIDE/catalogue")) else { assert false; return }
+    assert (after.h - before.h - 60.0).abs() < 1.0
+    // It is as high in the next window.
+    let next = Model.empty()
+    next.recall(d.m.habits_now())
+    assert (next.habits.catalogue - d.m.habits.catalogue).abs() < 1.0
+}
+
+test "of a workflow that cannot be changed there is no catalogue" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly)])
+    d.m.changes[2].phase = .Completed
+    d.m.lay_form()
+    d.show()
+    assert d.w.rect_of(place_of("$SIDE/catalogue")) is .None && d.w.rect_of(place_of("$SIDE/about")) is .Some(_)
+}
+
+test "what is said over the drawing lets the pointer through, and the zoom does not" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly)])
+    d.m.bench.chosen = .Steps(["plan"])
+    d.m.bench.refusal = "No."
+    d.show()
+    let graph = "body/page/work/behind/sheet/panes/view/bench/graph"
+    // The drawing fills its room, as it does once that was measured.
+    if d.w.rect_of(place_of(graph)) is .Some(all) { d.m.bench.room = ui.Size { w: all.w, h: all.h } }
+    d.show()
+    let zoom = d.m.bench.zoom
+    assert d.click("$graph/tools/zoom/smaller") && d.m.bench.zoom < zoom && d.m.bench.chosen == .Steps(["plan"])
+    let .Some(box) = d.w.rect_of(place_of("$graph/said/box")) else { assert false; return }
+    let .Some(all) = d.w.rect_of(place_of(graph)) else { assert false; return }
+    assert box.x < all.x + 20.0 && box.y + box.h > all.y + all.h - 20.0
+    // It is as wide as what it says, and above the zoom where there is no room beside it.
+    assert box.w < 80.0
+    d.m.bench.refusal = "This is a longer reason why that cannot be done here."
+    d.m.bench.room.w = 200.0
+    d.show()
+    let .Some(tall) = d.w.rect_of(place_of("$graph/said/box")) else { assert false; return }
+    let .Some(tools) = d.w.rect_of(place_of("$graph/tools/zoom")) else { assert false; return }
+    assert tall.w <= 180.0 && tall.y + tall.h <= tools.y
+    // A click there is one on the ground of the drawing.
+    d.click_at(tall.x + 5.0, tall.y + 5.0)
+    assert d.m.bench.chosen is .Nothing && d.m.bench.refusal.is_empty()
 }

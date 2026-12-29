@@ -1,7 +1,7 @@
 /** The card of a change's checkouts: how each stands, and what can be done about it there. */
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { until, waitFor } from "@corvi/test-support/wait";
 import type { Answer } from "../src/api.ts";
@@ -45,6 +45,17 @@ const checkedOut = async (id: string): Promise<{ readonly source: string; readon
   await changeWith(api, id, worktree(source));
   return { source, folder: inChange(id, name) };
 };
+
+test("looking at a checkout leaves its index alone, which another git may be about to lock", async () => {
+  const { source, folder } = await checkedOut("GC-0");
+  const [file = ""] = (await git(folder, "ls-files")).split("\n");
+  // Of a file with another time git looks whether it changed, and likes to write down that it did not.
+  await utimes(join(folder, file), new Date(), new Date(2020, 1, 1));
+  const index = await git(folder, "rev-parse", "--path-format=absolute", "--git-path", "index");
+  const before = await readFile(index);
+  expect((await item("GC-0", source)).detail).toContain("clean");
+  expect((await readFile(index)).equals(before)).toBe(true);
+});
 
 test("a card says of each checkout whether it is clean, and what is only here", async () => {
   const { source, folder } = await checkedOut("GC-1");

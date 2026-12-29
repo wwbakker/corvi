@@ -1,0 +1,95 @@
+/// What a button that is an icon alone says when the pointer rests on it: the name that it has for a screen reader.
+namespace corvi_desktop
+
+/// How long the pointer rests on an icon before it says what it is.
+const TIP_NS: u64 = 500_000_000
+const TIP_H: f32 = 26.0
+/// Between the icon and what it says, and between that and the edge of the window.
+const TIP_AWAY: f32 = 6.0
+
+/// The icon under the pointer.
+struct Tip {
+    on: ui.Id = ui.Id.none()
+    since: u64 = 0
+    /// Something was done since: it says nothing until the pointer comes back.
+    is_away: bool = false
+    /// Where the icon is, its name and its keys, once it says what it is.
+    area: Option<Area> = Option.None
+    name: str = ""
+    keys: str = ""
+}
+
+/// What a control on the screen was described as. The library keeps it as the control's value: its label is the text in it.
+priv fn said_name(scene: ui.Scene<Msg>, id: ui.Id) -> str {
+    let .Some(it) = scene.a11y.node(id) else { return "" }
+    let (from, len) = (it.value_at.to_u64(), it.value_len.to_u64())
+    let bytes = scene.a11y.curr.name_bytes()
+    if from + len > bytes.len() { return "" }
+    std.text.from_utf8(std.slice.to_vec(bytes[from..from + len])) ?? ""
+}
+
+/// The button of an icon alone that the pointer is on, as things lie now: the scene's own `hovered` waits for the pointer to move.
+priv fn icon_under(scene: ui.Scene<Msg>) -> ui.Id {
+    if scene.eph.pointer is .Away || scene.is_dragging() { return ui.Id.none() }
+    let .Some(hit) = scene.pick(.Control, scene.eph.pointer_x, scene.eph.pointer_y) else { return ui.Id.none() }
+    let on = ui.Id { bits: hit.target.owner.key }
+    if scene.rect_of(on.child("alone")) is .Some(_) { on } else { ui.Id.none() }
+}
+
+/// Look at which icon the pointer is, and where that is and what it is called. True when what is said is another thing than
+/// before, or is said elsewhere.
+fn Model.find_tip(mut m: Model, scene: ui.Scene<Msg>) -> bool {
+    let on = if m.leader.is_on { ui.Id.none() } else { icon_under(scene) }
+    if on != m.tip.on {
+        let was_shown = m.tip.area is .Some(_)
+        m.tip = Tip { on, since: m.now_ns }
+        return was_shown
+    }
+    if on.is_none() || m.tip.is_away || m.now_ns < m.tip.since + TIP_NS { return false }
+    let .Some(r) = scene.rect_of(on) else { return false }
+    let area = Area { x: r.x, y: r.y, w: r.w, h: r.h }
+    let name = said_name(scene, on)
+    if m.tip.area == .Some(area) && m.tip.name == name { return false }
+    m.tip.keys = m.foot_keys(on)
+    m.tip.area = .Some(area)
+    m.tip.name = move name
+    true
+}
+
+/// When the icon under the pointer is to say what it is.
+fn Model.next_tip(m: Model) -> Option<u64> {
+    if m.tip.on.is_none() || m.tip.is_away || m.tip.area is .Some(_) { .None } else { .Some(m.tip.since + TIP_NS) }
+}
+
+fn Model.drop_tip(mut m: Model) {
+    m.tip.is_away = true
+    m.tip.area = .None
+}
+
+/// Where it goes: above the icon, or below it at the top of the window, and never past a side of it.
+fn tip_corner(icon: Area, wide: f32, window: f32) -> (f32, f32) {
+    let above = icon.y - TIP_AWAY - TIP_H
+    let middle = icon.x + (icon.w - wide) / 2.0
+    let most = window - wide - TIP_AWAY
+    (if middle > most { most } else { middle }.max(TIP_AWAY), if above < TIP_AWAY { icon.y + icon.h + TIP_AWAY } else { above })
+}
+
+fn tip_over(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let .Some(area) = m.tip.area else { return }
+    if m.tip.name.is_empty() { return }
+    let wide = v.measure_text(m.tip.name, ui.Font.sized(12.0, ui.FACE_REGULAR)) + 22.0
+    if !m.tip.keys.is_empty() { wide += v.measure_text(m.tip.keys, ui.Font.sized(11.0, ui.FACE_REGULAR)) + 10.0 }
+    wide = wide.min(v.width() - 2.0 * TIP_AWAY).max(0.0)
+    let (x, y) = tip_corner(area, wide, v.width())
+    placed_at(mut v, "tip", x, y) { mut v =>
+        let st = v.style(ui.Style {
+            overlay: true, blocks_input: false, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0)
+            shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: 0.5
+        })
+        v.row("box", ui.Box { w: .Fixed(wide), h: .Fixed(TIP_H), gap: 10.0, align: .Center, style: st }) { mut v =>
+            clipped(mut v, "says", m.tip.name, 12.0, ui.FACE_REGULAR, p.text)
+            if !m.tip.keys.is_empty() { say(mut v, "keys", m.tip.keys, 11.0, ui.FACE_REGULAR, p.muted) }
+        }
+        v.decorative()
+    }
+}

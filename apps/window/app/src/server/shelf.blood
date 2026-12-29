@@ -215,7 +215,7 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
             m.shelf.facts.insert(change.clone(), move it.facts)
         }
         .Wizard => if (try std.json.decode<corvi_core.Wizard>(body)) is .Ok(it) { m.take_wizard(move it) }
-        .Recent => if (try std.json.decode<corvi_core.Directories>(body)) is .Ok(it) { m.shelf.recent = move it.entries }
+        .Recent { path } => if path == m.shelf.recent_of && (try std.json.decode<corvi_core.Directories>(body)) is .Ok(it) { m.shelf.recent = move it.entries }
         .IdeaProfiles => if (try std.json.decode<corvi_core.HarnessList>(body)) is .Ok(it) { m.take_profiles(corvi_core.offered(it.all.view_of(), [])) }
         .Branches { path } => if (try std.json.decode<corvi_core.BranchList>(body)) is .Ok(it) { m.shelf.branches.insert(path.clone(), move it) }
         .Flow { change } => if (try std.json.decode<corvi_core.FlowAnswer>(body)) is .Ok(it) {

@@ -126,6 +126,7 @@ fn idea_field() -> ui.Id {
 }
 
 pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    if !m.is_only_pointing(msg) { m.drop_tip() }
     if msg is .Leader(deed) {
         led(mut m, deed, mut cmds)
         return
@@ -150,7 +151,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if !hung.is_empty() && msg is .CloseMenu | .CloseDialog | .Hang(_) | .Toggle(_) { cmds.focus(m.hung_was) }
     let asked = m.asks_to_paste()
     // Typing goes into the terminal that came to the front.
-    if m.runs() && msg is .Terminal(_) | .StartTerminal | .Opening(.StartSession(_)) | .Go(.Change { .. } | .Project { .. }) | .OpenTerminal(_) | .Arrange(_) | .TypeHere | .TakeBack | .MoveTab { .. } | .RenameTerminal | .EndTerminal | .Pointed(.Copy | .Paste | .SelectAll | .Clear | .Find) { cmds.focus(m.pane_area()) }
+    if m.runs() && msg is .Terminal(_) | .StartTerminal | .Opening(.StartSession(_)) | .Go(.Change { .. } | .Project { .. }) | .OpenTerminal(_) | .Arrange(_) | .TypeHere | .TakeBack | .MoveTab { .. } | .RenameTerminal | .EndTerminal | .Pointed(.Copy | .Paste | .SelectAll | .Clear) | .Find(.Close) { cmds.focus(m.pane_area()) }
     if msg is .Go(.NewIdea) | .NewIdeaIn(_) { cmds.focus(idea_field()) }
     if msg is .AskName(_) { cmds.focus(dialog_field("name")) }
     if msg is .Files(.AskNew { .. }) | .Files(.AskRename(_)) | .Files(.GoTo) | .Files(.AskShelve(_)) { cmds.focus(dialog_field("name")) }
@@ -164,7 +165,10 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Hunt(.Open(name)) { cmds.focus(m.words_place(name, hunt_field())) }
     if msg is .Hunt(.Close) { cmds.focus(m.words_place(m.hunt.paper, "pad")) }
     let had_dialog = m.dialog is .Some(_)
+    // A button of the bar gives the keyboard back to its field.
+    let finds = msg is .Press(.OpenFind) | .Pointed(.Find) | .Find(.Go { .. } | .Case)
     m.update(move msg)
+    if finds && m.finds() { cmds.focus(m.find_field()) }
     if m.hung is .Some(it) && it.menu.key != hung {
         if hung.is_empty() { m.hung_was = m.leader.was }
         cmds.focus(hung_keys())

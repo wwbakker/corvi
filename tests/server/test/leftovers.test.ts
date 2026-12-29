@@ -68,14 +68,18 @@ test("a folder without a change is left over, and only then is there a page for 
   expect((await remove("SMALL")).status).toBe(200);
 });
 
-test("a folder with a file name that is no UTF-8 is deleted too", async () => {
-  await corvi.write("changes/ODD/notes.txt", "x");
-  // As an old Windows program or a zip file can leave one.
-  await writeFile(Buffer.concat([Buffer.from(`${at("ODD")}/caf`), Buffer.from([0xe9])]), "x");
-  expect(await names()).toContain("ODD");
-  expect((await remove("ODD")).status).toBe(200);
-  expect(existsSync(at("ODD"))).toBe(false);
-});
+// macOS has no such names.
+test.skipIf(process.platform === "darwin")(
+  "a folder with a file name that is no UTF-8 is deleted too",
+  async () => {
+    await corvi.write("changes/ODD/notes.txt", "x");
+    // As an old Windows program or a zip file can leave one.
+    await writeFile(Buffer.concat([Buffer.from(`${at("ODD")}/caf`), Buffer.from([0xe9])]), "x");
+    expect(await names()).toContain("ODD");
+    expect((await remove("ODD")).status).toBe(200);
+    expect(existsSync(at("ODD"))).toBe(false);
+  },
+);
 
 test("a finished change leaves nothing over", async () => {
   await changeWith(api, "DONE", worktree(shop));

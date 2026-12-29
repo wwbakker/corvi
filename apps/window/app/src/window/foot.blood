@@ -1,0 +1,50 @@
+/// The row of icons at the foot of the column.
+namespace corvi_desktop
+
+/// `cap` is its key in the leader mode, and `chord` the one that works outside it; empty when it has none.
+struct FootButton { key: str, icon: Icon, label: str, color: ui.Color, is_on: bool, is_right: bool, cap: str, chord: str, msg: Msg }
+
+fn Model.foot(m: Model, p: Palette) -> Vec<FootButton> {
+    let plain = p.nav_muted
+    let out: Vec<FootButton> = [
+        FootButton { key: "settings", icon: .Gear, label: "Settings", color: plain, is_on: m.screen is .Settings { .. }, is_right: false, cap: "Z", chord: "", msg: .Go(.Settings { page: APPEARANCE }) }
+        FootButton { key: "feedback", icon: .Feedback, label: "New feedback", color: plain, is_on: false, is_right: false, cap: "X", chord: "", msg: .Show(.NewFeedback) }
+        FootButton { key: "power", icon: .Power, label: "Power", color: if m.machine.power is .Some(it) && it.is_armed() { p.warn } else { plain }, is_on: false, is_right: false, cap: "C", chord: "", msg: .Show(.Power) }
+    ]
+    let has_host = m.machine.host is .Some(_)
+    if m.machine.host is .Some(it) { out.push(FootButton { key: "host", icon: .Refresh, label: it.brief(), color: p.warn, is_on: false, is_right: false, cap: "V", chord: "", msg: .Machine(.AskHost) }) }
+    if m.has_update_icon() {
+        let (told, waits) = m.update_told()
+        out.push(FootButton { key: "update", icon: .Update, label: told, color: if waits { p.ok } else { plain }, is_on: false, is_right: false, cap: if has_host { "B" } else { "V" }, chord: "", msg: .Machine(.ShowUpdate) })
+    }
+    let mod = if std.os.macos() { "Cmd" } else { "Ctrl" }
+    out.push(FootButton { key: "back", icon: .Back, label: "Back", color: if m.past.is_empty() { p.nav_line } else { plain }, is_on: false, is_right: true, cap: "[", chord: "$mod+[", msg: .Back })
+    out.push(FootButton { key: "forward", icon: .Forward, label: "Forward", color: if m.future.is_empty() { p.nav_line } else { plain }, is_on: false, is_right: true, cap: "]", chord: "$mod+]", msg: .Forward })
+    out
+}
+
+priv const FOOT: str = "body/column/bottom"
+
+fn foot(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    // The seventh, which is there now and then, takes the room between the others.
+    v.row("bottom", ui.Box { h: .Fixed(44.0), gap: if m.machine.host is .Some(_) { 0.0 } else { 4.0 }, align: .Center }) { mut v =>
+        let is_right = false
+        for one in m.foot(p) {
+            if one.is_right && !is_right { push(mut v) }
+            is_right = one.is_right
+            icon_button(mut v, p, one.key, one.icon, one.label, one.color, one.is_on, one.msg.clone())
+        }
+    }
+}
+
+fn Model.foot_caps(m: Model, mut caps: Vec<KeyCap>) {
+    for one in m.foot(m.palette()) { caps.push(KeyCap { key: one.cap.clone(), id: under("$FOOT/${one.key}"), place: .Over, deed: .Press(one.msg.clone()) }) }
+}
+
+/// The keys of a button in the row, for beside its name; none for any other.
+fn Model.foot_keys(m: Model, id: ui.Id) -> str {
+    for one in m.foot(m.palette()) {
+        if under("$FOOT/${one.key}") == id { return if one.chord.is_empty() { "Ctrl+Space ${one.cap}" } else { one.chord.clone() } }
+    }
+    ""
+}

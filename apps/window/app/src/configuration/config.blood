@@ -133,7 +133,7 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             if corvi_core.front_put(m.words(paper), name, value) is .Some(text) { m.rewrite(paper, text) }
             else { m.notice = "The fields of this file do not read as they are written: change this one in its text." }
         }
-        .Mode(mode) => {
+        .Mode(mode) => if m.cabinet.browses[b].config_kind(open) == "workflow" { m.flags[Flag.FlowAsText.slot()] = mode == 1 } else {
             m.flags[Flag.AsForm.slot()] = mode == 0
             m.flags[Flag.PlanAsPage.slot()] = mode == 2
         }

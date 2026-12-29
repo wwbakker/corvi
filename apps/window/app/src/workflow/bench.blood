@@ -30,7 +30,7 @@ struct FlowNote { revision: str, problems: Vec<str>, warnings: Vec<str>, waits: 
 
 /// The template that is open as a drawing: the tree it is in, and its path there.
 priv fn Model.template_on_screen(m: Model) -> Option<(u64, str)> {
-    if !m.has(.AsForm) { return .None }
+    if m.has(.FlowAsText) { return .None }
     let .Some(b) = m.browse() else { return .None }
     let path = m.open_path()
     if m.cabinet.browses[b].config_kind(path) != "workflow" || m.config.compared == path || m.paper(m.cabinet.browses[b].name_of(path)) is .None { return .None }
@@ -113,7 +113,7 @@ priv fn Model.lay_words(mut m: Model) {
     let what = ""
     let says = ""
     let is_locked = m.bench.is_locked
-    if m.bench.side == 0 && m.bench.flow is .Some(flow) {
+    if m.bench.flow is .Some(flow) {
         match m.bench.chosen.clone() {
             .Nothing => {
                 what = "workflow"
@@ -128,13 +128,13 @@ priv fn Model.lay_words(mut m: Model) {
                 says = step.instructions.clone()
                 if m.bench.points(step) { is_locked = true }
             }
-            .Tool(_) | .Way(_) => {}
+            .Tool(key) => if m.bench.tool(key) is .Some(at) && m.bench.tools[at].inner is .None {
+                what = "tool $key"
+                says = m.bench.tools[at].step.instructions.clone()
+                is_locked = true
+            }
+            .Way(_) => {}
         }
-    }
-    if m.bench.side == 1 && m.bench.chosen is .Tool(key) && m.bench.tool(key) is .Some(at) && m.bench.tools[at].inner is .None {
-        what = "tool $key"
-        says = m.bench.tools[at].step.instructions.clone()
-        is_locked = true
     }
     let name = bench_part(what, m.bench.of)
     m.papers.retain({ one => !one.pad.name.starts_with("bench ") || one.pad.name == name })
@@ -301,7 +301,7 @@ priv fn Model.follow_made(mut m: Model, next: Following) {
 
 fn Model.bench_deed(mut m: Model, deed: BenchDeed) {
     // What was being typed in a field is kept when you go on with something else.
-    if m.bench.typing.len() > 0 && (deed is .Press { .. } || deed is .Choose(_) || deed is .Side(_) || deed is .Ask(_) || deed is .Halt(_) || deed is .Set { .. } || deed is .Lift { .. }) {
+    if m.bench.typing.len() > 0 && (deed is .Press { .. } || deed is .Choose(_) || deed is .History || deed is .Ask(_) || deed is .Halt(_) || deed is .Set { .. } || deed is .Lift { .. }) {
         if m.bench.flow.clone() is .Some(was) {
             let says = m.bench.keep_name(was, m.bench.typing.clone())
             m.bench_said(was, says)
@@ -571,6 +571,7 @@ fn Model.open_config(mut m: Model, key: str) {
     m.config.awaited_in = if m.open_change() is .Some(at) && m.changes[at].workspace < m.workspace_ids.len() { m.workspace_ids[m.changes[at].workspace].clone() } else { m.shelf.flow_workspace.clone() }
     m.go(.Configuration)
     m.flags[Flag.AsForm.slot()] = true
+    m.flags[Flag.FlowAsText.slot()] = false
     m.open_awaited()
 }
 

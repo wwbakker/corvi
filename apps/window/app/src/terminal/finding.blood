@@ -1,0 +1,71 @@
+/// The bar that finds a text in the terminal. The pane does the looking, and draws a bar of its own at the same place
+/// that is not made of the window's parts; this one lies over that.
+namespace corvi_desktop
+
+@derive(Eq, Show)
+pub enum FindDeed { Type(str), Go { is_back: bool }, Case, Close }
+
+/// The pane's own bar is as far from its corner, no higher, and at most as wide: `ui.terminal.find_pill_layout`.
+priv const FIND_AWAY: f32 = 10.0
+priv const FIND_H: f32 = 36.0
+priv const FIND_W: f32 = 400.0
+/// With less room than this the field and what goes on and closes are all there is.
+priv const FIND_WHOLE_W: f32 = 300.0
+
+/// Whether something is looked for in the terminal in front.
+fn Model.finds(m: Model) -> bool { m.front() is .Some(at) && m.consoles[at].pane.overlay is .Find(_) }
+
+fn Model.find_field(m: Model) -> ui.Id { m.over_pane().child("find").child("bar").child("words").child("field") }
+
+fn Model.find_deed(mut m: Model, deed: FindDeed) {
+    let .Some(at) = m.front() else { return }
+    if !m.finds() { return }
+    match deed {
+        .Type(text) => m.consoles[at].pane.set_find_query(text)
+        .Go { is_back } => m.consoles[at].pane.find_next(if is_back { -1 } else { 1 })
+        .Case => m.consoles[at].pane.toggle_find_case()
+        .Close => m.consoles[at].pane.cancel_overlay()
+    }
+    m.consoles[at].pane.flush_snapshot()
+}
+
+fn find_bar_over(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let .Find(it) = m.consoles[at].pane.overlay else { return }
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets.all(FIND_AWAY) })
+    v.col("find", ui.Box { w: .Fill, h: .Fill, align: .End, style: layer }) { mut v =>
+        let st = v.style(ui.Style {
+            overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 8.0, pad: ui.Insets.xy(3.0, 0.0)
+            shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.48
+        })
+        let room = m.consoles[at].width - 2.0 * FIND_AWAY
+        let w = if room > 0.0 && room < FIND_W { room } else { FIND_W }
+        let is_whole = w >= FIND_WHOLE_W
+        v.row("bar", ui.Box { w: .Fixed(w), h: .Fixed(FIND_H), gap: 2.0, align: .Center, style: st }) { mut v =>
+            // What is beside its parts is no terminal.
+            v.on_input { move _e => .Pass }
+            if is_whole { v.row("icon", ui.Box { w: .Fixed(26.0), h: .Fill, align: .Center, justify: .Center }) { mut v => glyph(mut v, "glass", .Search, 14.0, p.muted) } }
+            // They are the field's: keys of an overlay would go before those of the view beside the terminal.
+            let keys: Vec<(ui.KeyIn, ui.Mods, Msg)> = [(.Escape, ui.Mods {}, .Find(.Close))]
+            for key in [ui.KeyIn.Enter, ui.KeyIn.F { n: 3 }] {
+                keys.push((key, ui.Mods {}, .Find(.Go { is_back: false })))
+                keys.push((key, ui.Mods { shift: true }, .Find(.Go { is_back: true })))
+            }
+            entry_with(mut v, p, "words", "Find in the terminal", "Find", .Fixed(28.0), false, it.query, move keys) { move text => Msg.Find(.Type(text)) }
+            let n = it.matches.len()
+            if is_whole && !it.query.is_empty() {
+                v.row("count", ui.Box { w: .Hug, h: .Fill, align: .Center, pad: ui.Insets.xy(6.0, 0.0) }) { mut v => say(mut v, "text", if n == 0 { "none" } else { "${it.active + 1} of $n" }, 11.5, ui.FACE_REGULAR, if n == 0 { p.warn } else { p.muted }) }
+            }
+            if is_whole {
+                let face = v.style(ui.Style {
+                    bg: .Some(if it.case_sensitive { p.nav_current } else { ui.Color.clear() }), hover_bg: .Some(p.nav_hover), radius: 6.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true }, text_align: .Some(.Center), text_trim: .Cap
+                    ..ink(12.5, ui.FACE_REGULAR, if it.case_sensitive { p.text } else { p.muted })
+                })
+                v.button_box("case", "Aa", .Fixed(28.0), .Fixed(28.0), face, Msg.Find(.Case))
+                v.describe(if it.case_sensitive { ui.SELECTED } else { 0 }, "Match case")
+            }
+            icon_button(mut v, p, "back", .Back, "The one before (Shift+Enter)", p.muted, false, .Find(.Go { is_back: true }))
+            icon_button(mut v, p, "next", .Forward, "The next one (Enter)", p.muted, false, .Find(.Go { is_back: false }))
+            icon_button(mut v, p, "close", .Close, "Close (Esc)", p.muted, false, .Find(.Close))
+        }
+    }
+}

@@ -209,6 +209,10 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
             s.m.bench.width = rect.w
             is_fit = true
         }
+        if slot.session.scene.rect_of(s.m.bench_area(["side"])) is .Some(rect) && rect.h != s.m.bench.side_h {
+            s.m.bench.side_h = rect.h
+            is_fit = true
+        }
         if slot.session.scene.rect_of(s.m.bench_area(["graph", "canvas", "middle", "steps"])) is .Some(rect) { s.m.bench.corner = Spot { x: rect.x, y: rect.y } }
     }
     let of = slot.session.scene.focused()
@@ -218,6 +222,7 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> bool
     if s.m.find_bar(mut slot.session.scene) { is_fit = true }
     let _ = slot.sh.set_cursor(s.m.pointer_shape(slot.session.scene))
     if s.m.find_caps(slot.session.scene) { is_fit = true }
+    if s.m.find_tip(slot.session.scene) { is_fit = true }
     let asked = s.m.asks.len()
     if slot.session.scene.rect_of(s.m.pane_area()) is .Some(room) { s.m.fit(room.w, room.h) }
     let .Some(at) = s.m.front() else { return is_fit }

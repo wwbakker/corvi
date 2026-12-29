@@ -474,7 +474,8 @@ priv fn Model.name_file(mut m: Model, b: u64) {
 priv fn Model.new_config(m: Model, name: str) -> (str, str) {
     if m.config.child_of is .Some((reference, parent)) { return (if name.ends_with(".decision.md") { name.clone() } else { "$name.decision.md" }, child_text(reference, parent)) }
     let kind = new_kinds()[m.picked(.NewKind)].0.clone()
-    if kind.is_empty() { return (name.clone(), "") }
+    // A plain file with the ending of a kind is one of that kind.
+    if kind.is_empty() { return (name.clone(), if corvi_core.kind_of(name).is_empty() { "" } else { corvi_core.starter(corvi_core.kind_of(name), last_part(corvi_core.identity_of(name))) }) }
     if kind == "skill" { return ("$name/SKILL.md", corvi_core.starter(kind, last_part(corvi_core.identity_of(name)))) }
     let file = name.clone()
     for (one, ending, _) in corvi_core.FILE_KINDS { if one == kind && !name.ends_with(ending) { file.push(ending) } }

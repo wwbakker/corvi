@@ -61,6 +61,24 @@ test("a repository can join a change, which makes its worktree", async () => {
   ]);
 });
 
+test("the repositories of a project's changes are suggested for it, and the workspace's while they have none", async () => {
+  const third = await repository(corvi.root(), "three");
+  for (const id of ["used", "unused", "bare"])
+    expect((await api.post("/api/projects", { title: id })).status).toBeOneOf([200, 201]);
+  expect(
+    (await api.post("/api/changes", { id: "RP-9", project: "used", checkouts: [own(third)] })).status,
+  ).toBe(201);
+  expect((await api.post("/api/changes", { id: "RP-10", project: "bare", state: "Ideation" })).status).toBe(
+    201,
+  );
+  const suggested = async (query: string): Promise<string[]> =>
+    (await api.get(`/api/repos/recent${query}`)).body.entries.map(({ name }: { name: string }) => name);
+  expect(await suggested("?project=used")).toEqual(["three"]);
+  for (const id of ["unused", "bare"])
+    expect(await suggested(`?project=${id}`)).toEqual(["three", "one", "two"]);
+  expect(await suggested("")).toEqual(["three", "one", "two"]);
+});
+
 test("a repository leaves a change only when its work is safe, or it is said to be no matter", async () => {
   await Bun.write(join(inChange("two"), "work.txt"), "work\n");
   await git(inChange("two"), "add", ".");

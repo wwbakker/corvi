@@ -87,12 +87,12 @@ fn bar_over(p: Palette, it: Bar, mut v: ui.View<Msg>) {
 
 /// What the pointer looks like where it is now.
 fn Model.pointer_shape(m: Model, scene: ui.Scene<Msg>) -> ui.PointerCursor {
-    for one in m.edges() { if scene.eph.drag is .Some(held) && held.owner.key == one.bits { return .ResizeEW } }
+    for (one, shape) in m.edges() { if scene.eph.drag is .Some(held) && held.owner.key == one.bits { return shape } }
     if scene.eph.pointer is .Away { return .Default }
     let (x, y) = (scene.eph.pointer_x, scene.eph.pointer_y)
     let .Some(hit) = scene.pick(.Control, x, y) else { return .Default }
     let id = ui.Id { bits: hit.target.owner.key }
-    if m.edges().contains(id) { return .ResizeEW }
+    for (one, shape) in m.edges() { if one == id { return shape } }
     if scene.a11y.node(id) is .Some(it) && it.role == .TextField { return .Text }
     if id == m.pane_area() { return if m.front() is .Some(at) && m.consoles[at].pane.hover is .Some(_) { .Pointer } else { .Text } }
     for (name, area) in m.pads_on_screen() {
@@ -106,14 +106,17 @@ fn Model.pointer_shape(m: Model, scene: ui.Scene<Msg>) -> ui.PointerCursor {
 }
 
 /// The edges between parts of the window that can be dragged.
-priv fn Model.edges(m: Model) -> Vec<ui.Id> {
-    [under("body/column-edge"), panes_area().child("edge"), under("body/page/behind/sheet/content/files/edge"), panes_area().child("view").child("files").child("edge")]
+priv fn Model.edges(m: Model) -> Vec<(ui.Id, ui.PointerCursor)> {
+    let out: Vec<(ui.Id, ui.PointerCursor)> = []
+    for one in [under("body/column-edge"), panes_area().child("edge"), under("body/page/behind/sheet/content/files/edge"), panes_area().child("view").child("files").child("edge")] { out.push((one, .ResizeEW)) }
+    out.push((m.bench_area(["side", "edge"]), .ResizeNS))
+    out
 }
 
 /// What only scrolls or points leaves the cursor in its rhythm.
 fn Model.is_only_pointing(m: Model, msg: Msg) -> bool {
     match msg {
-        .Listen | .Wake | .Bar(_) | .CarryTab(_) | .Bench(.Over(_)) | .Scroll { .. } => true
+        .Listen | .Wake | .Bar(_) | .CarryTab(_) | .Scroll { .. } => true
         .Press(input) => input is .PointerMove { .. } | .PointerUp { .. } | .Mouse(_)
         .Pad { name, input, room } => {
             let Some(at) = m.paper(name) else { return false }
