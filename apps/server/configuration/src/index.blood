@@ -2,7 +2,7 @@
 namespace corvi_configuration
 
 @derive(Copy, Eq, Show)
-pub enum Reach { Shipped, Workspace, Checkout }
+pub enum Reach { Shipped, Workspace, Project, Checkout }
 
 /// The configuration of a place, with everything that it can name.
 @derive(Eq, Show)
@@ -15,6 +15,7 @@ pub struct Realm {
     workspace: str = ""
     /// The change that a checkout is of.
     change: Option<corvi_changes.Change> = .None
+    project: Option<corvi_changes.ProjectFacts> = .None
 }
 
 pub fn shipped_realm() -> Realm { Realm { of: .Shipped, parts: [shipped_folder()], all: [shipped_folder()] } }
@@ -23,8 +24,12 @@ pub fn workspace_realm(workspace: corvi_settings.Workspace) -> Realm needs { cor
     Realm { of: .Workspace, parts: [folder_of(workspace)], all: workspace_folders(workspace), workspace: workspace.id.clone() }
 }
 
+pub fn project_realm(workspace: corvi_settings.Workspace, project: corvi_changes.ProjectFacts) -> Realm needs { corvi_settings.Settings } {
+    Realm { of: .Project, parts: [folder_of_project(project)], all: project_folders(workspace, .Some(project.clone())), workspace: workspace.id.clone(), project: .Some(project.clone()) }
+}
+
 /// None when the checkout is not there.
-pub fn checkout_realm(change: corvi_changes.Change, repository: str) -> Option<Realm> needs { corvi_settings.Settings, std.sys.Fs } {
+pub fn checkout_realm(change: corvi_changes.Change, repository: str) -> Option<Realm> needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
     let name = corvi_changes.last_part(repository)
     let all = change_folders(change)
     let parts = all.filter { it => it.source == .Repository && it.origin == name }
@@ -47,9 +52,9 @@ pub fn Realm.part_of(realm: Realm, path: str) -> Option<(Folder, str)> {
 
 fn put_texts(mut all: Vec<(str, std.json.Value)>, key: str, texts: [str]) { if texts.len() > 0 { all.push((key.clone(), corvi_base.texts_value(texts))) } }
 
-/// The built-in that a workspace's file has the type and the name of, in whichever folder.
+/// The built-in that a file of a workspace or a project has the type and the name of, in whichever folder.
 fn twin_of(file: ConfigFile, shipped: [ConfigFile]) -> Option<ConfigFile> {
-    if file.source != .Workspace { return .None }
+    if file.source != .Workspace && file.source != .Project { return .None }
     for one in shipped { if is_twin(file, one) { return .Some(one.clone()) } }
     .None
 }
@@ -103,7 +108,7 @@ pub fn index_of(realm: Realm, texts: [Kind]) -> std.json.Value needs { corvi_set
 }
 
 /// Everything that a change sees, each path in the folder it comes from.
-pub fn index_for_change(change: corvi_changes.Change) -> std.json.Value needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+pub fn index_for_change(change: corvi_changes.Change) -> std.json.Value needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
     let all = change_folders(change)
     let known = know(all, corvi_settings.Settings.now().workspace(change.workspace).id)
     known.index(all.map { it => Folder { prefix: "", ..it.clone() } }, [])

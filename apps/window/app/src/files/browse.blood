@@ -118,7 +118,7 @@ fn Model.follow_files(mut m: Model, at: u64) {
     if !m.cabinet.browses[b].config_kind(m.open_path()).is_empty() {
         m.follow_resolved(b)
     }
-    m.follow_checkouts(b)
+    m.follow_config_seen(b)
     for one in m.cabinet.browses[b].mounts.clone() {
         if one.root.repo.is_empty() || m.cabinet.browses[b].is_read_only { continue }
         m.want("/config/actions-folder?${one.root.query()}", .Files, .Config(.HasActions { key: one.root.query() }))

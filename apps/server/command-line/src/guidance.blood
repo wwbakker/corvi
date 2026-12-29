@@ -63,10 +63,10 @@ fn guidance(tool: str, pane: Pane) -> str {
             "under setup, not here."
         ]
         "script" => [
-            "The scripts (shell commands) this change may run: list them, then run one by its key."
+            "The scripts (shell commands) this ${pane.owner()} may run: list them, then run one by its key."
         ]
         "prompt" => [
-            "The prompts this change may send to an agent: list them, then run one by its key."
+            "The prompts this ${pane.owner()} may send to an agent: list them, then run one by its key."
         ]
         "setup" => [
             "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs"

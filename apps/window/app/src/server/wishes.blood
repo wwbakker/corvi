@@ -52,7 +52,7 @@ pub enum Then {
     Notes { change: str }
     Summary { change: str }
     /// What a new idea in a workspace starts from, and the workflows there are.
-    Wizard { workspace: str }
+    Wizard { workspace: str, project: str }
     Recent { path: str }
     IdeaProfiles
     /// Files: a folder of a tree, a file, what git says, patches, shelves, and what came of doing something to them.

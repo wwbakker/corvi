@@ -265,7 +265,7 @@ fn Browse.shown(b: Browse) -> str {
 fn Browse.config_kind(b: Browse, path: str) -> str {
     let .Some((i, file)) = b.spot(path) else { return "" }
     match b.mounts[i].root.tag {
-        "builtin" | "workspace" => corvi_core.kind_of(file)
+        "builtin" | "workspace" | "project" => corvi_core.kind_of(file)
         "checkout" => if corvi_core.is_checkout_config(file) { corvi_core.kind_of(file) } else { "" }
         _ => ""
     }

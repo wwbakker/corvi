@@ -163,7 +163,7 @@ test "a notice is typed once, to an agent at its prompt whose turns are typed" {
         defer std.sync.Shared.release_mutex(move typed)
         let writing: std.sync.Shared<std.sync.Mutex<u64>> = std.sync.Shared.new_mutex(0)
         defer std.sync.Shared.release_mutex(move writing)
-        provide { corvi_settings.Kept(keeper), corvi_base.Telling(room), corvi_event_log.Written(writing), corvi_changes.OnDisk(books) } {
+        provide { corvi_settings.Kept(keeper), corvi_base.Telling(room), corvi_changes.OnDisk(books), corvi_changes.InProjects, corvi_event_log.Written(writing) } {
             let change = corvi_changes.Changes.create(std.json.Value.parse("{\"id\":\"A-1\",\"branch\":\"A-1\",\"createdAt\":\"$NOW\"}")?)?
             let _ = ask(change, [asking("store", ["file", "database"])], .Some(pane("a")))?
             assert answer(change, [choice(1, "database")])?.unread == 1

@@ -37,7 +37,7 @@ priv fn project_row(m: Model, p: Palette, at: u64, says_workspace: bool, mut v: 
             if says_workspace { say(mut v, "workspace", m.workspace_name(one.workspace), 11.5, ui.FACE_REGULAR, p.faint) }
         }
         let names: Vec<str> = []
-        for path in one.repositories { names.push(last_part(path)) }
+        for it in one.repositories { names.push(it.name()) }
         clipped(mut v, "about", "${open_told(m.open_in(at))} · ${if names.is_empty() { "no repositories" } else { std.text.join(names, ", ") }}", 12.0, ui.FACE_REGULAR, p.muted)
     }
 }
@@ -113,18 +113,26 @@ priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     v.col("repositories", ui.Box { gap: 4.0 }) { mut v =>
         say(mut v, "title", "Repositories", 12.0, ui.FACE_REGULAR, p.muted)
         for i in 0..one.repositories.len() {
-            let path = one.repositories[i].clone()
+            let it = one.repositories[i].clone()
+            let is_here = !it.path.is_empty()
             v.row_at("one", i, ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
-                say(mut v, "name", last_part(path), 13.0, ui.FACE_SEMIBOLD, p.text)
-                clipped(mut v, "path", path, 11.5, ui.FACE_REGULAR, p.faint)
-                if !one.is_archived { icon_button(mut v, p, "drop", .Close, "Take ${last_part(path)} out", p.muted, false, .Project(.Edit(.Drop(path.clone())))) }
+                say(mut v, "name", it.name(), 13.0, ui.FACE_SEMIBOLD, p.text)
+                clipped(mut v, "path", if is_here { it.path.clone() } else { it.url.clone() }, 11.5, ui.FACE_REGULAR, p.faint)
+                if one.is_archived { return }
+                if !is_here && it.problem.is_empty() {
+                    let is_busy = m.office.cloning == it.url
+                    button(mut v, p, "clone", if is_busy { "Cloning…" } else { "Clone" }, if m.office.cloning.is_empty() { .Plain } else { .Off }, .Project(.Clone(it.url.clone())))
+                }
+                icon_button(mut v, p, "drop", .Close, "Take ${it.name()} out", p.muted, false, .Project(.Edit(.Drop(it.url.clone()))))
             }
+            if !it.problem.is_empty() { v.row_at("problem", i, ui.Box {}) { mut v => prose(mut v, "text", "${it.name()} is ${it.problem}. Take it out, and add it again.", 11.5, p.warn) } }
+            else if !is_here { v.row_at("absent", i, ui.Box {}) { mut v => say(mut v, "text", "Not on this computer", 11.5, ui.FACE_REGULAR, p.warn) } }
         }
         if one.is_archived { return }
         let offered: u64 = 0
         for i in 0..m.shelf.recent.len() {
             let recent = m.shelf.recent[i].clone()
-            if !recent.is_repo || one.repositories.contains(recent.path) || offered == 4 { continue }
+            if !recent.is_repo || one.repositories.any({ it => it.is_in(recent.path, recent.repository) }) || offered == 4 { continue }
             offered += 1
             check(mut v, p, "recent-$i", "${recent.name}  ·  ${recent.path}", false, .Project(.Edit(.Add(recent.path.clone()))))
         }

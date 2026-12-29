@@ -15,7 +15,7 @@ priv fn window_of(id: str, is_active: bool) -> str {
 }
 
 priv fn record_of(id: str, title: str, more: str) -> str {
-    "{\"id\":\"$id\",\"workspace\":\"oss\",\"path\":\"/p/$id\",\"title\":\"$title\",\"repositories\":[\"/r/web\"],\"archived\":false,\"revision\":\"r1\"$more}"
+    "{\"id\":\"$id\",\"workspace\":\"oss\",\"path\":\"/p/$id\",\"title\":\"$title\",\"repositories\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"$more}"
 }
 
 /// A server with the project Web, which has a terminal.
@@ -67,7 +67,7 @@ test "a repository is added to what the record holds now, and once more when it 
     m.update(.Project(.Edit(.Add("/r/api"))))
     assert m.sent() == "GET /projects/web?workspace=oss \n"
     m.granted(.Office(.Read { key, edit: .Add("/r/api"), is_again: false }), 200, record_of("web", "Web", ""))
-    assert m.sent() == "PATCH /projects/web?workspace=oss {\"revision\":\"r1\",\"repositories\":[\"/r/web\",\"/r/api\"]}\n"
+    assert m.sent() == "PATCH /projects/web?workspace=oss {\"revision\":\"r1\",\"repositories\":[\"https://host/web\",\"/r/api\"]}\n"
     m.granted(.Office(.Edited { key: "project/oss/web", edit: .Add("/r/api"), is_again: false }), 409, "{\"error\":\"changed\"}")
     assert m.notice.is_empty() && m.sent() == "GET /projects/web?workspace=oss \n"
     m.granted(.Office(.Edited { key: "project/oss/web", edit: .Add("/r/api"), is_again: true }), 409, "{\"error\":\"changed\"}")
@@ -211,4 +211,50 @@ test "the suggested repositories are those of the project that is picked, its ow
     m.update(.Pick { choice: .IdeaProject, option: 0 })
     m.follow()
     assert m.sent().contains("GET /repos/recent?workspace=oss \n") && m.suggested().is_empty()
+}
+
+test "a repository that is not on the computer is cloned when asked, one at a time" {
+    let m = on_web(.Overview)
+    let absent = "{\"projects\":[{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[{\"id\":\"host/web\",\"url\":\"https://host/web\"}],\"archived\":false,\"revision\":\"r1\"}]}"
+    m.office_heard(.Listed { workspace: "oss" }, 200, absent)
+    let _ = m.sent()
+    m.update(.Project(.Clone("https://host/web")))
+    m.update(.Project(.Clone("https://host/web")))
+    assert m.sent() == "POST /projects/web/clone?workspace=oss {\"url\":\"https://host/web\"}\n"
+    m.granted(.Office(.Cloned { key: "project/oss/web" }), 409, "{\"error\":\"in the way\"}")
+    assert m.notice == "in the way" && m.office.cloning.is_empty()
+    // An idea in the project cannot start on a repository that is not there.
+    m.update(.NewIdeaIn(0))
+    assert m.repos[0].is_empty()
+}
+
+/// What the server offers for a new change when there is only this workflow.
+priv fn only_workflow(id: str) -> str { "{\"steps\":[],\"planTemplate\":\"\",\"workflows\":[{\"key\":\"$id\",\"id\":\"$id\",\"label\":\"$id\"}],\"defaultWorkflow\":\"$id\"}" }
+
+test "a new idea is offered what its project chose" {
+    let m = with_web()
+    m.update(.NewIdeaIn(0))
+    m.follow()
+    let asked = m.sent()
+    assert asked.contains("GET /wizard?workspace=oss&project=web \n") && asked.contains("GET /harness-profiles?workspace=oss&project=web&repository=")
+    // What the workspace says by itself is another answer.
+    m.granted(.Wizard { workspace: "oss", project: "" }, 200, only_workflow("theirs"))
+    m.granted(.Wizard { workspace: "oss", project: "web" }, 200, only_workflow("ours"))
+    assert m.shelf.wizard.default_workflow == "ours"
+}
+
+test "a project's files are configuration that sees its workspace's, and is seen by its changes" {
+    let m = with_web()
+    m.update(.Go(.Project { at: 0, view: .Files }))
+    m.follow()
+    let asked = m.sent()
+    m.update(.Files(.Focus(.File { path: "flows/fix.workflow.yaml" })))
+    m.follow()
+    asked.push(m.sent())
+    assert asked.contains("GET /config/index?root=project&workspace=oss&project=web&textOf=") && asked.contains("GET /config/index?root=workspace&workspace=oss&textOf=")
+    let b = m.browse() ?? 99
+    let seen = m.seen_from(b, 0)
+    assert seen.len() == 2 && seen[0].contains("root=workspace") && seen[1].contains("root=project")
+    assert m.cabinet.browses[b].config_kind("flows/fix.workflow.yaml") == "workflow" && m.cabinet.browses[b].config_kind(PROJECT_FILE).is_empty()
+    assert m.cabinet.browses[b].is_named("flows/fix.workflow.yaml")
 }

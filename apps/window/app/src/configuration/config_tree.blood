@@ -48,36 +48,42 @@ fn Model.follow_index(mut m: Model, name: str, root: corvi_core.FileRoot) {
     m.want(index_path(root), .Files, .Config(.Index { of: name.clone() }))
 }
 
-/// The names of the indexes that hold what a file in a place of a tree sees, its own place last: its workspace and, in a change,
-/// its checkout. What Corvi ships sees only itself, and nothing else sees that.
+/// The names of the indexes that hold what a file in a place of a tree sees, its own place last: its workspace, and in
+/// a change also the change's project and its checkout. What Corvi ships sees only itself, and nothing else sees that.
 fn Model.seen_from(m: Model, b: u64, i: u64) -> Vec<str> {
     let own = m.cabinet.browses[b].mounts[i].clone()
     if m.cabinet.browses[b].key == "configuration" { return [own.name.clone()] }
     let out: Vec<str> = []
-    if m.workspace_root(own.root.change) is .Some(root) { out.push(root.query()) }
+    for root in m.roots_over(own.root) { out.push(root.query()) }
     out.push(own.root.query())
     out
 }
 
-/// Where the workspace of a change keeps its configuration.
-priv fn Model.workspace_root(m: Model, change: str) -> Option<corvi_core.FileRoot> {
+/// The places whose configuration a checkout or a project sees besides its own, the least specific first.
+priv fn Model.roots_over(m: Model, root: corvi_core.FileRoot) -> Vec<corvi_core.FileRoot> {
+    if root.tag == "project" { return [corvi_core.FileRoot { tag: "workspace", workspace: root.workspace.clone() }] }
+    let out: Vec<corvi_core.FileRoot> = []
     for one in m.changes {
-        if one.id == change && one.workspace < m.workspace_ids.len() { return .Some(corvi_core.FileRoot { tag: "workspace", workspace: m.workspace_ids[one.workspace].clone() }) }
+        if one.id != root.change || one.workspace >= m.workspace_ids.len() { continue }
+        let workspace = m.workspace_ids[one.workspace].clone()
+        out.push(corvi_core.FileRoot { tag: "workspace", workspace: workspace.clone() })
+        if m.project_at(workspace, one.project) is .Some(at) { out.push(project_root(m.projects[at])) }
+        break
     }
-    .None
+    out
 }
 
-/// Have the indexes of the configuration in a change's checkouts: of those that are open in the tree, and all that the open file
-/// sees.
-fn Model.follow_checkouts(mut m: Model, b: u64) {
+/// Have the indexes of the configuration in a project or in a change's checkouts: of those that are open in the tree, and all that
+/// the open file sees.
+fn Model.follow_config_seen(mut m: Model, b: u64) {
     let path = m.open_path()
     let is_config = !m.cabinet.browses[b].config_kind(path).is_empty()
     for one in m.cabinet.browses[b].mounts.clone() {
-        if one.root.tag != "checkout" { continue }
-        let is_seen = is_config && is_within(path, one.name)
-        if is_seen || m.cabinet.browses[b].is_open(one.name) { m.follow_index(one.root.query(), one.root) }
+        if one.root.tag != "checkout" && one.root.tag != "project" { continue }
+        let is_seen = is_config && (one.name.is_empty() || is_within(path, one.name))
+        if is_seen || one.root.tag == "project" || m.cabinet.browses[b].is_open(one.name) { m.follow_index(one.root.query(), one.root) }
         if !is_seen { continue }
-        if m.workspace_root(one.root.change) is .Some(root) { m.follow_index(root.query(), root) }
+        for root in m.roots_over(one.root) { m.follow_index(root.query(), root) }
     }
 }
 

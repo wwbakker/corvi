@@ -2,7 +2,7 @@
 /// made it, and one whose file does not read is listed with what is wrong: its files are somebody's.
 namespace corvi_projects
 
-pub const RECORD: str = "PROJECT.md"
+pub const RECORD: str = corvi_configuration.PROJECT
 
 @derive(Eq, Show)
 pub struct Project {
@@ -10,7 +10,12 @@ pub struct Project {
     workspace: str
     folder: str
     title: str
+    /// Their addresses. An older Corvi wrote folders down, which stay as they are.
     repositories: Vec<str>
+    /// What it chooses in the place of its workspace's settings; empty for nothing.
+    workflow: str = ""
+    user_profile: str = ""
+    subagent_profile: str = ""
     is_archived: bool
     /// Which version of the file this is.
     revision: str
@@ -18,10 +23,27 @@ pub struct Project {
     problem: str = ""
 }
 
-pub fn Project.fields(project: Project) -> Vec<(str, std.json.Value)> {
+/// For who works with a project and does not know how it is kept.
+pub fn Project.facts(project: Project) -> corvi_changes.ProjectFacts {
+    corvi_changes.ProjectFacts {
+        id: project.id.clone(), workspace: project.workspace.clone(), title: project.title.clone(), folder: project.folder.clone(), repositories: project.repositories.clone()
+        workflow: project.workflow.clone(), user_profile: project.user_profile.clone(), subagent_profile: project.subagent_profile.clone()
+    }
+}
+
+fn repository_view(it: corvi_changes.Located) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [("id", corvi_base.text_value(it.id)), ("url", corvi_base.text_value(it.url))]
+    if !it.path.is_empty() { all.push(("path", corvi_base.text_value(it.path))) }
+    if !it.problem.is_empty() { all.push(("problem", corvi_base.text_value(it.problem))) }
+    corvi_base.object_of(all)
+}
+
+pub fn Project.fields(project: Project) -> Vec<(str, std.json.Value)> needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } {
+    let repositories: Vec<std.json.Value> = []
+    for one in project.repositories { repositories.push(repository_view(corvi_changes.locate(project.workspace, one))) }
     let all: Vec<(str, std.json.Value)> = [
         ("id", corvi_base.text_value(project.id)), ("workspace", corvi_base.text_value(project.workspace)), ("path", corvi_base.text_value(project.folder))
-        ("title", corvi_base.text_value(project.title)), ("repositories", corvi_base.texts_value(project.repositories))
+        ("title", corvi_base.text_value(project.title)), ("repositories", corvi_base.list_of(repositories))
         ("archived", corvi_base.flag_value(project.is_archived)), ("revision", corvi_base.text_value(project.revision))
     ]
     if !project.problem.is_empty() { all.push(("problem", corvi_base.text_value(project.problem))) }
@@ -39,28 +61,39 @@ fn folder_of(workspace: str, id: str) -> str needs { corvi_settings.Settings } f
     "${shelf_of(workspace)}/$id"
 }
 
-/// Paths as a record has them: without space around them, `~` written out, and each once.
-fn tidy(paths: [str]) -> Vec<str> needs { corvi_settings.Settings } {
+/// The repositories as a record has them, each once: an address without a login, whoever wrote one there, and what is no
+/// address as it was written.
+fn repositories_in(fields: std.json.Value) -> Vec<str> needs { corvi_settings.Settings } {
     let places = corvi_settings.Settings.places()
     let all: Vec<str> = []
-    for path in paths {
-        let whole = places.expand(path.trim())
-        if !whole.is_empty() && !all.contains(whole) { all.push(whole) }
+    for written in corvi_base.texts_in(corvi_base.field(fields, "repositories") ?? .Null) {
+        let text = places.expand(written.trim())
+        if !text.starts_with("/") && corvi_git.read_address(text) is .Some(address) { text = address.url }
+        if !text.is_empty() && !all.contains(text) { all.push(text) }
     }
     all
 }
 
-fn first_relative(paths: [str]) -> Option<str> {
-    for path in paths { if !path.starts_with("/") { return .Some(path.clone()) } }
-    .None
+/// What is wrong with these as the repositories of a record; empty for nothing.
+fn repositories_problem(all: [str]) -> str {
+    for one in all {
+        if one.starts_with("/") { return "repositories: $one is a folder of one computer. Take it out and add it again, once it has a remote named origin: a repository is named by that address" }
+        if corvi_git.read_address(one).is_none() { return "repositories: $one is not the address of a repository" }
+    }
+    ""
 }
 
 /// Why fields are no record; empty when they are one.
 fn problem_of(fields: std.json.Value) -> str {
     if corvi_base.text_field(fields, "title").is_none() { return "title: required, a text" }
     if corvi_base.field(fields, "archived") is .Some(it) { if !(it is .Bool { .. }) { return "archived: true or false" } }
+    if corvi_base.field(fields, "defaultWorkflow") is .Some(it) { if !it.is_str() { return "defaultWorkflow: a text" } }
+    if corvi_base.field(fields, "harnessProfileDefaults") is .Some(it) {
+        if !it.is_object() { return "harnessProfileDefaults: user and subagents, each a harness profile" }
+        for (name, value) in corvi_base.fields_of(it) { if (name == "user" || name == "subagents") && !value.is_str() { return "harnessProfileDefaults.$name: a text" } }
+    }
     let repositories = corvi_base.field(fields, "repositories") ?? return ""
-    if !(repositories is .List { .. }) || corvi_base.texts_in(repositories).len() != corvi_base.items_in(repositories).len() { return "repositories: a list of paths" }
+    if !(repositories is .List { .. }) || corvi_base.texts_in(repositories).len() != corvi_base.items_in(repositories).len() { return "repositories: a list of addresses" }
     ""
 }
 
@@ -82,8 +115,13 @@ fn project_in(workspace: str, id: str, folder: str, text: str) -> Project needs 
     let title = (corvi_base.text_field(fields, "title") ?? "").trim()
     if !title.is_empty() { project.title = title }
     project.is_archived = corvi_base.flag_field(fields, "archived") ?? false
-    project.repositories = tidy(corvi_base.texts_in(corvi_base.field(fields, "repositories") ?? .Null))
-    if first_relative(project.repositories) is .Some(path) { project.problem = "$RECORD: $path is not an absolute path" }
+    project.workflow = (corvi_base.text_field(fields, "defaultWorkflow") ?? "").trim().clone()
+    let profiles = corvi_base.field(fields, "harnessProfileDefaults") ?? .Null
+    project.user_profile = (corvi_base.text_field(profiles, "user") ?? "").trim().clone()
+    project.subagent_profile = (corvi_base.text_field(profiles, "subagents") ?? "").trim().clone()
+    project.repositories = repositories_in(fields)
+    let problem = repositories_problem(project.repositories)
+    if !problem.is_empty() { project.problem = "$RECORD: $problem" }
     project
 }
 
@@ -135,11 +173,24 @@ fn checked_title(body: std.json.Value) -> str fails { corvi_base.Refusal } {
     title
 }
 
-fn checked_repositories(body: std.json.Value) -> Vec<str> needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
+/// The addresses of the repositories that were sent, each by its address or by a folder of it. What the record has already
+/// may stay.
+fn checked_repositories(body: std.json.Value, now: [str]) -> Vec<str>
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let sent = corvi_base.field(body, "repositories") ?? return []
-    if corvi_base.texts_in(sent).len() != corvi_base.items_in(sent).len() || !(sent is .List { .. }) { fail corvi_base.wrong("\"repositories\" has to be a list of paths") }
-    let all = tidy(corvi_base.texts_in(sent))
-    if first_relative(all) is .Some(path) { fail corvi_base.wrong("a repository is an absolute path, not $path") }
+    if corvi_base.texts_in(sent).len() != corvi_base.items_in(sent).len() || !(sent is .List { .. }) { fail corvi_base.wrong("\"repositories\" has to be a list of addresses or folders") }
+    let all: Vec<str> = []
+    let ids: Vec<str> = []
+    for one in corvi_base.texts_in(sent) {
+        let text = one.trim().clone()
+        if text.is_empty() { continue }
+        let is_kept = now.any({ it => it == text })
+        let address: Option<corvi_git.Address> = if is_kept { corvi_git.read_address(text) } else { .Some(corvi_changes.address_picked(text)?) }
+        let id = if address is .Some(it) { it.id.clone() } else { text.clone() }
+        if ids.contains(id) { continue }
+        ids.push(id)
+        all.push(if is_kept { text.clone() } else if address is .Some(it) { it.url.clone() } else { text.clone() })
+    }
     all
 }
 
@@ -148,9 +199,10 @@ fn save(folder: str, text: str) needs { std.sys.Fs } fails { corvi_base.Refusal 
 }
 
 /// Makes the folder with its record. The id comes from the title, and one that is taken is refused.
-pub fn create(workspace: str, body: std.json.Value) -> Project needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn create(workspace: str, body: std.json.Value) -> Project
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let title = checked_title(body)?
-    let repositories = checked_repositories(body)?
+    let repositories = checked_repositories(body, [])?
     let about = (corvi_base.text_field(body, "about") ?? "").trim()
     let id = corvi_changes.slug(title, 60)
     if id.is_empty() { fail corvi_base.wrong("the title needs a letter or a digit: it names the folder") }
@@ -172,11 +224,14 @@ pub fn create(workspace: str, body: std.json.Value) -> Project needs { corvi_set
 
 /// Sets the fields that were sent, in the file as it is written. Refused when that is no longer the version that was
 /// read before, and when it does not read.
-pub fn edit(workspace: str, id: str, body: std.json.Value) -> Project needs { Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+pub fn edit(workspace: str, id: str, body: std.json.Value) -> Project
+    needs { Desk, corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let folder = folder_of(workspace, id)?
     let fields: Vec<(str, Option<std.json.Value>)> = []
     if corvi_base.field(body, "title").is_some() { fields.push(("title", .Some(corvi_base.text_value(checked_title(body)?)))) }
-    if corvi_base.field(body, "repositories").is_some() { fields.push(("repositories", .Some(corvi_base.texts_value(checked_repositories(body)?)))) }
+    if corvi_base.field(body, "repositories").is_some() {
+        fields.push(("repositories", .Some(corvi_base.texts_value(checked_repositories(body, must_find(workspace, id)?.repositories)?))))
+    }
     if corvi_base.flag_field(body, "archived") is .Some(is_archived) {
         let value: Option<std.json.Value> = if is_archived { .Some(corvi_base.flag_value(true)) } else { .None }
         fields.push(("archived", value))
@@ -196,7 +251,13 @@ pub fn edit(workspace: str, id: str, body: std.json.Value) -> Project needs { De
     })?
 }
 
-/// Tells the changes which projects take new ones.
+/// Tells the other subjects about projects.
 pub layer Known: corvi_changes.Projects needs { corvi_settings.Settings, std.sys.Fs } {
     fn check(workspace: str, project: str) fails { corvi_base.Refusal } { let _ = must_be_open(workspace, project)? }
+
+    fn of(workspace: str) -> Vec<corvi_changes.ProjectFacts> { all_in(workspace).filter { it => !it.is_archived }.map { it => it.facts() } }
+
+    fn find(workspace: str, project: str) -> Option<corvi_changes.ProjectFacts> {
+        if (try must_find(workspace, project)) is .Ok(it) { .Some(it.facts()) } else { .None }
+    }
 }

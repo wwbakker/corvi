@@ -48,8 +48,7 @@ pub struct Change {
 pub struct Project {
     id: str
     title: str
-    /// Where its repositories are.
-    repositories: Vec<str> = []
+    repositories: Vec<corvi_core.ProjectRepository> = []
     /// Its workspace's id, and its folder.
     workspace: str = ""
     path: str = ""

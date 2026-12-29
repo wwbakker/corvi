@@ -1,7 +1,7 @@
 /// The workflow templates and the workflow steps that there are for a change.
 namespace corvi_change_workflow
 
-fn library_of(change: corvi_changes.Change) -> corvi_configuration.Known needs { corvi_settings.Settings, std.sys.Fs } {
+fn library_of(change: corvi_changes.Change) -> corvi_configuration.Known needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
     corvi_configuration.know_workflows(corvi_configuration.change_folders(change))
 }
 
@@ -65,11 +65,12 @@ fn library_value(known: corvi_configuration.Known, workspace: str) -> std.json.V
 fn workspace_of(change: corvi_changes.Change) -> corvi_settings.Workspace needs { corvi_settings.Settings } { corvi_settings.Settings.now().workspace(change.workspace).clone() }
 
 /// What a change can attach, and the steps that it can add.
-pub fn library(change: corvi_changes.Change) -> std.json.Value needs { corvi_settings.Settings, std.sys.Fs } { library_value(library_of(change), workspace_of(change).id) }
+pub fn library(change: corvi_changes.Change) -> std.json.Value needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } { library_value(library_of(change), workspace_of(change).id) }
 
-/// What a new change of a workspace can start with. Its checkouts are not there yet, so they add nothing.
-pub fn templates_for(workspace: corvi_settings.Workspace) -> std.json.Value needs { corvi_settings.Settings, std.sys.Fs } {
-    let known = corvi_configuration.know_workflows(corvi_configuration.workspace_folders(workspace))
+/// What a new change of a workspace, and maybe of a project in it, can start with. Its checkouts are not there yet, so they
+/// add nothing.
+pub fn templates_for(workspace: corvi_settings.Workspace, project: Option<corvi_changes.ProjectFacts>) -> std.json.Value needs { corvi_settings.Settings, std.sys.Fs } {
+    let known = corvi_configuration.know_workflows(corvi_configuration.project_folders(workspace, project))
     let all: Vec<std.json.Value> = []
     for at in offered_templates(known) {
         all.push(corvi_base.object_of([("key", corvi_base.text_value(known.files[at].key())), ("id", corvi_base.text_value(known.files[at].id)), ("label", corvi_base.text_value(known.said[at].label))]))
@@ -77,12 +78,12 @@ pub fn templates_for(workspace: corvi_settings.Workspace) -> std.json.Value need
     corvi_base.list_of(all)
 }
 
-/// The key of the template that a new change of a workspace starts with. When the setting names none that can be used it is
-/// what the setting says, and empty when it says nothing.
-pub fn usual_template(workspace: corvi_settings.Workspace) -> str needs { corvi_settings.Settings, std.sys.Fs } {
-    let named = workspace.scope.workflow.trim().clone()
+/// The key of the template that a new change starts with: what its project chose, or else its workspace. When that names none
+/// that can be used it is what was chosen, and empty when nothing was.
+pub fn usual_template(workspace: corvi_settings.Workspace, project: Option<corvi_changes.ProjectFacts>) -> str needs { corvi_settings.Settings, std.sys.Fs } {
+    let named = corvi_changes.within(workspace, project).scope.workflow.trim().clone()
     if named.is_empty() { return named }
-    let known = corvi_configuration.know_workflows(corvi_configuration.workspace_folders(workspace))
+    let known = corvi_configuration.know_workflows(corvi_configuration.project_folders(workspace, project))
     if (try find_template(known, named)) is .Ok(at) { known.files[at].key() } else { named }
 }
 

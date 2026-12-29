@@ -5,9 +5,11 @@ const PROJECTS: u32 = 200
 const CREATE_PROJECT: u32 = 201
 const PROJECT: u32 = 202
 const EDIT_PROJECT: u32 = 203
+const CLONE_REPOSITORY: u32 = 204
 
-const PROJECT_PATHS: [(str, str, u32); 4] = [
+const PROJECT_PATHS: [(str, str, u32); 5] = [
     ("GET", "/api/projects", PROJECTS), ("POST", "/api/projects", CREATE_PROJECT), ("GET", "/api/projects/:id", PROJECT), ("PATCH", "/api/projects/:id", EDIT_PROJECT)
+    ("POST", "/api/projects/:id/clone", CLONE_REPOSITORY)
 ]
 
 /// The workspace that a request about projects names, by itself or by one of its changes; the first without either.
@@ -30,7 +32,7 @@ fn workspaces_listed(ask: corvi_web.Ask) -> Vec<str> needs { corvi_changes.Chang
     all
 }
 
-fn project_answer(status: u16, project: corvi_projects.Project) -> corvi_web.Answer needs { corvi_base.Commands, corvi_projects.Desk, std.sys.Fs } {
+fn project_answer(status: u16, project: corvi_projects.Project) -> corvi_web.Answer needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } {
     let all = project.fields()
     all.push(("history", corvi_projects.history_of(project)))
     corvi_base.answer_json(status, corvi_base.object_of(all))
@@ -52,6 +54,16 @@ fn answer_project(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
             project_answer(201, project)
         }
         PROJECT => project_answer(200, corvi_projects.must_find(workspace, found.place("id") ?? "")?)
+        CLONE_REPOSITORY => {
+            let project = corvi_projects.must_be_open(workspace, found.place("id") ?? "")?
+            let url = needed(corvi_base.object_body(ask)?, "url")?
+            // Only what the project lists: this is no way to have any address fetched.
+            if !project.repositories.any({ it => it == url }) { fail corvi_base.wrong("$url is not a repository of this project") }
+            let env = corvi_settings.Settings.now().workspace(workspace).scope.env.clone()
+            let _ = provide { corvi_base.InEnvironment(env) } { corvi_changes.clone_here(workspace, url)? }
+            corvi_base.News.announce("projects")
+            project_answer(200, project)
+        }
         _ => {
             let id = found.place("id") ?? ""
             let body = corvi_base.object_body(ask)?

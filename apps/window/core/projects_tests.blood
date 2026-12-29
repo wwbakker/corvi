@@ -1,0 +1,13 @@
+namespace corvi_core
+
+fn repository(url: str) -> ProjectRepository { ProjectRepository { id: "host/shop", url: url.clone(), path: "/code/shop" } }
+
+test "a repository is called what its address ends with" {
+    for url in ["https://host/acme/shop.git", "git@host:acme/shop", "host:shop.git", "file:///srv/shop.git/", "/code/shop"] { std.test.assert_eq(url, repository(url).name(), "shop") }
+}
+
+test "a folder is a project's repository by what the server says it is, and else by where it is" {
+    let shop = repository("https://host/acme/shop.git")
+    assert shop.is_in("/elsewhere/shop", "host/shop") && !shop.is_in("/code/shop", "host/other")
+    assert shop.is_in("/code/shop", "") && !shop.is_in("/code/other", "") && !shop.is_in("", "")
+}

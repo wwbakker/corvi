@@ -1,7 +1,7 @@
-/// Copying what Corvi ships into a workspace, which then has files of its own. Nothing that is there is written over.
+/// Copying what Corvi ships into a workspace or a project, which then has files of its own. Nothing that is there is written over.
 namespace corvi_configuration
 
-/// Whether a file of a workspace is there in the place of one that Corvi ships: of its type and with its name, in
+/// Whether a file of a workspace or a project is there in the place of one that Corvi ships: of its type and with its name, in
 /// whichever folder.
 pub fn is_twin(file: ConfigFile, shipped: ConfigFile) -> bool { file.kind == shipped.kind && corvi_changes.last_part(file.id) == shipped.id }
 
@@ -22,7 +22,7 @@ fn write_new(path: str, text: str) -> bool needs { std.sys.Fs } fails { std.sys.
     true
 }
 
-/// Copies what a workspace does not have yet to the top of its folder, and answers the names. Asked twice, the second
+/// Copies what a folder does not have yet to the top of its folder, and answers the names. Asked twice, the second
 /// time does nothing.
 pub fn copy_missing(folder: Folder) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let (there, _) = read_folder(folder)
@@ -35,7 +35,7 @@ pub fn copy_missing(folder: Folder) -> Vec<str> needs { std.sys.Fs } fails { std
     copied
 }
 
-/// Copies one file, by its name. Refused when the workspace has it: a second one of a name would make that name mean neither.
+/// Copies one file, by its name. Refused when the folder has it: a second one of a name would make that name mean neither.
 pub fn copy_shipped(folder: Folder, name: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
     for one in shipped_files() {
         if one.relative != name { continue }

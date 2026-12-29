@@ -272,14 +272,16 @@ fn Model.take_typed_repository(mut m: Model) {
 
 // --- A new idea
 
-/// Read what the form offers in the workspace it is for.
+/// Read what the form offers in the workspace and the project it is for.
 fn Model.look_up_wizard(mut m: Model) {
-    m.want_wizard(m.idea_workspace())
+    let key = wizard_key(m.idea_workspace(), m.idea_project())
+    m.want_wizard(m.idea_workspace(), m.idea_project())
     // An entry of feedback may have asked for it before.
-    if (try m.shelf.wizards.get(m.idea_workspace())) is .Ok(it) && it != m.shelf.wizard { m.take_wizard(move it) }
+    if (try m.shelf.wizards.get(key)) is .Ok(it) && it != m.shelf.wizard { m.take_wizard(move it) }
     // A repository has profiles of its own; a checkout of the change's own has those that are committed.
     let asked: Vec<str> = []
     if !m.idea_workspace().is_empty() { asked.push("workspace=${corvi_core.escaped(m.idea_workspace())}") }
+    if !m.idea_project().is_empty() { asked.push("project=${corvi_core.escaped(m.idea_project())}") }
     for one in m.repos[0] { asked.push("repository=${corvi_core.escaped(one.path)}") }
     for one in m.repos[0] { if one.location == "new" { asked.push("trackedRepository=${corvi_core.escaped(one.path)}") } }
     let path = "/harness-profiles${if asked.is_empty() { "" } else { "?" }}${std.text.join(asked, "&")}"

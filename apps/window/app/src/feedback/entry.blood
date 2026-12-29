@@ -44,7 +44,7 @@ fn Model.follow_feedback(mut m: Model) {
     m.want_shown(m.entries_path(), .Feedback, .Entries)
     for id in m.shown_workspaces() { m.want("/orchestrator/overview?workspace=${corvi_core.escaped(id)}", .Orchestrators, .Office(.Overview { workspace: id.clone() })) }
     let Some(one) = m.open_entry() else { return }
-    m.want_wizard(one.metadata.workspace)
+    m.want_wizard(one.metadata.workspace, "")
     for name in one.images {
         let path = picture_path(one, name)
         m.want(path, .Never, .EntryPicture { path: path.clone() })
@@ -208,7 +208,7 @@ fn Model.covering(m: Model) -> Option<u64> {
 /// Which of the entry's repositories this project does not have.
 fn Model.uncovered_by(m: Model, project: u64) -> Vec<str> {
     let out: Vec<str> = []
-    if m.open_entry() is .Some(one) { for repo in one.metadata.repositories { if !m.projects[project].repositories.contains(repo.path) { out.push(repo.path.clone()) } } }
+    if m.open_entry() is .Some(one) { for repo in one.metadata.repositories { if !m.projects[project].repositories.any({ it => it.is_in(repo.path, repo.repository) }) { out.push(repo.path.clone()) } } }
     out
 }
 

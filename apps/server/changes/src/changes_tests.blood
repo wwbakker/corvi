@@ -46,7 +46,11 @@ layer Nobody: Sessions {
     fn forget(change: Change) {}
 }
 
-layer AnyProject: Projects { fn check(workspace: str, project: str) fails { corvi_base.Refusal } {} }
+layer AnyProject: Projects {
+    fn check(workspace: str, project: str) fails { corvi_base.Refusal } {}
+    fn of(workspace: str) -> Vec<ProjectFacts> { [] }
+    fn find(workspace: str, project: str) -> Option<ProjectFacts> { .None }
+}
 
 fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
 
@@ -131,7 +135,7 @@ test "a merge that fails stops completing, and doing it again goes on from there
         let bench = Bench.open(root)?
         defer Bench.close(move bench)
         provide {
-            corvi_settings.Kept(bench.keeper), corvi_base.Running(bench.runner), corvi_base.Telling(bench.room), corvi_event_log.Written(bench.writing), OnDisk(bench.books)
+            corvi_settings.Kept(bench.keeper), corvi_base.Running(bench.runner), corvi_base.Telling(bench.room), OnDisk(bench.books), InProjects, corvi_event_log.Written(bench.writing)
             Nobody, AnyProject
         } {
             let paths = [repository(root, "one")?, repository(root, "two")?]
@@ -164,7 +168,7 @@ test "cancelling puts work aside and keeps commits, asks first, and reopening ta
         let bench = Bench.open(root)?
         defer Bench.close(move bench)
         provide {
-            corvi_settings.Kept(bench.keeper), corvi_base.Running(bench.runner), corvi_base.Telling(bench.room), corvi_event_log.Written(bench.writing), OnDisk(bench.books)
+            corvi_settings.Kept(bench.keeper), corvi_base.Running(bench.runner), corvi_base.Telling(bench.room), OnDisk(bench.books), InProjects, corvi_event_log.Written(bench.writing)
             Merging(""), Nobody, AnyProject
         } {
             let made = create(body_of("X-1", [repository(root, "app")?]))?

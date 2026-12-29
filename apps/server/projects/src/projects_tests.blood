@@ -24,3 +24,34 @@ test "a commit names its files, but not endlessly" {
     let many = message_for(named(NAMED + 3))
     assert many.ends_with("f${NAMED - 1}.md\nand 3 more")
 }
+
+/// What a record with these fields says.
+fn record(fields: str) -> Project needs { corvi_settings.Settings } { project_in("home", "shop", "/p/shop", "---\ntitle: Shop\n$fields\n---\n") }
+
+test "a record names repositories by their address, never with a login, and says what is no address" {
+    provide { std.sys.Host } {
+        let keeper = corvi_settings.Keeper.open(corvi_base.places_of([("HOME", "/nowhere")]))
+        defer corvi_settings.Keeper.release(move keeper)
+        provide { corvi_settings.Kept(keeper) } {
+            let good = record("repositories:\n  - https://me:secret@github.com/acme/shop.git\n  - \" https://github.com/acme/shop.git \"\n  - git@github.com:acme/api.git")
+            std.test.assert_eq("addresses", (good.repositories.clone(), good.problem), (["https://github.com/acme/shop.git", "git@github.com:acme/api.git"], ""))
+            let old = record("repositories: [~/code/shop]")
+            std.test.assert_eq("a folder stays", (old.repositories.clone(), old.problem.contains("/nowhere/code/shop is a folder")), (["/nowhere/code/shop"], true))
+            assert record("repositories: [shop]").problem.contains("shop is not the address of a repository")
+        }
+    }
+}
+
+test "a record can choose a workflow and profiles" {
+    provide { std.sys.Host } {
+        let keeper = corvi_settings.Keeper.open(corvi_base.places_of([("HOME", "/nowhere")]))
+        defer corvi_settings.Keeper.release(move keeper)
+        provide { corvi_settings.Kept(keeper) } {
+            let chosen = record("defaultWorkflow: project:flow\nharnessProfileDefaults:\n  user: project:mine")
+            std.test.assert_eq("chosen", (chosen.workflow.clone(), chosen.user_profile.clone(), chosen.subagent_profile.clone(), chosen.problem), ("project:flow", "project:mine", "", ""))
+            assert record("defaultWorkflow: 3").problem.contains("defaultWorkflow")
+            assert record("harnessProfileDefaults: x").problem.contains("harnessProfileDefaults")
+            assert record("harnessProfileDefaults: { user: [1] }").problem.contains("harnessProfileDefaults.user")
+        }
+    }
+}

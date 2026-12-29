@@ -427,3 +427,25 @@ test("an agent does not start without the workflow prompt, and the answer names 
   expect(copied.body).toEqual({ copied: ["workflow.prompt.md"] });
   expect(await made("WF-HAS")).toMatchObject({ ok: true });
 });
+
+test("a project can have a workflow of its own to start with, before that of its workspace", async () => {
+  const { path } = (await api.post("/api/projects", { title: "Shop" })).body;
+  await writeFile(join(path, "ours.workflow.yaml"), REVIEWED.replace("label: Reviewed", "label: Ours"));
+  const record = join(path, "PROJECT.md");
+  const text = await Bun.file(record).text();
+  await writeFile(record, text.replace("title: Shop", "title: Shop\ndefaultWorkflow: project:ours"));
+  const wizard = async (query: string): Promise<{ defaultWorkflow: string; keys: string[] }> => {
+    const { defaultWorkflow, workflows } = (await api.get(`/api/wizard?workspace=alpha${query}`)).body;
+    return { defaultWorkflow, keys: workflows.map(({ key }: { key: string }) => key) };
+  };
+  const own = await wizard("&project=shop");
+  expect(own.defaultWorkflow).toBe("project:ours");
+  expect(own.keys).toContain("project:ours");
+  const other = await wizard("");
+  expect(other.defaultWorkflow).not.toBe("project:ours");
+  expect(other.keys).not.toContain("project:ours");
+  expect((await api.get("/api/wizard?workspace=alpha&project=nowhere")).status).toBe(400);
+
+  const made = await change("WF-OURS", { project: "shop", workflow: "project:ours" });
+  expect((await api.get(`${made}/workflow`)).body.workflow.label).toBe("Ours");
+});

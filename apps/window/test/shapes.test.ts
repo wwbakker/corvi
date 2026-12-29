@@ -134,6 +134,7 @@ const SENT: Readonly<Record<string, string>> = {
   FileMove: "FileMoveBody",
   ShelveRequest: "ShelveBody",
   ProjectCreate: "ProjectCreate",
+  ProjectClone: "ProjectClone",
   ProjectUpdate: "ProjectUpdate",
   ScheduleCreate: "ScheduleCreate",
   ScheduleUpdate: "ScheduleUpdate",

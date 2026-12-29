@@ -20,6 +20,7 @@ pub enum Paperwork {
     Switched
     ScheduleKept
     Ran
+    Cloned { key: str }
     Times { path: str }
     Started
     Status { key: str }
@@ -44,6 +45,8 @@ pub enum ProjectDeed {
     KeepSchedule
     Turn { id: str, on: bool }
     Run(str)
+    /// Get the repository with this address, which is not on the server's computer.
+    Clone(str)
     KeepSettings
     /// Another project for the open change.
     Move
@@ -67,6 +70,8 @@ pub struct Office {
     is_busy: bool = false
     /// The schedule that is being started by hand.
     starting: str = ""
+    /// The repository that is being cloned, by its address.
+    cloning: str = ""
     /// The workspaces whose projects were read.
     read: Vec<str> = []
 }
@@ -198,7 +203,7 @@ fn Model.project_choices(m: Model) -> Vec<Vec<ProjectChoice>> {
 fn Model.suggested(m: Model) -> Vec<corvi_core.Directory> {
     let all: Vec<corvi_core.Directory> = []
     if m.dialog is .None && m.screen is .NewIdea && m.project_at(m.idea_workspace(), m.idea_project()) is .Some(at) {
-        for path in m.projects[at].repositories { all.push(corvi_core.Directory { path: path.clone(), name: last_part(path), is_repo: true }) }
+        for one in m.projects[at].repositories { if !one.path.is_empty() { all.push(corvi_core.Directory { path: one.path.clone(), name: last_part(one.path), is_repo: true, repository: one.id.clone() }) } }
     }
     for one in m.shelf.recent { all.push(one.clone()) }
     let seen: Vec<str> = []
@@ -218,13 +223,13 @@ fn Model.pick_project(mut m: Model, id: str) {
     for i in 0..own.len() { if m.projects[own[i]].id == id { m.picks[Choice.IdeaProject.slot()] = i + 1 } }
 }
 
-/// Start an idea in this project. A draft that was begun keeps its repositories.
+/// Start an idea in this project. A draft that was begun keeps its repositories. One that is not on the computer is left out.
 fn Model.idea_in(mut m: Model, project: u64) {
     if project >= m.projects.len() { return }
     let one = m.projects[project].clone()
     for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == one.workspace { m.picks[Choice.IdeaWorkspace.slot()] = i } }
     m.pick_project(one.id)
-    if m.repos[0].is_empty() { for path in one.repositories { m.repos[0].push(corvi_core.CheckoutSpec { path: path.clone() }) } }
+    if m.repos[0].is_empty() { for it in one.repositories { if !it.path.is_empty() { m.repos[0].push(corvi_core.CheckoutSpec { path: it.path.clone() }) } } }
     m.go(.NewIdea)
 }
 
@@ -282,6 +287,7 @@ priv fn Model.follow_project(mut m: Model, at: u64, view: ProjectView) {
         .Files => {
             let b = m.have_project_tree(at)
             m.follow_tree(b)
+            m.follow_config_seen(b)
         }
         .Schedules => m.want("$of/schedules?$whose", .Projects, .Office(.Schedules { key }))
         .Orchestrator => m.want(orchestrator_path("status", one), .Orchestrators, .Office(.Status { key }))
@@ -359,6 +365,11 @@ priv fn Model.do_paperwork(mut m: Model, deed: ProjectDeed) {
         .Run(id) => {
             m.office.starting = id.clone()
             m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: schedule_path(one, id, "/run") }, then: .Office(.Ran) })
+        }
+        .Clone(url) => if m.office.cloning.is_empty() {
+            m.office.cloning = url.clone()
+            let path = "/projects/${corvi_core.escaped(one.id)}/clone?workspace=${corvi_core.escaped(one.workspace)}"
+            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path, body: std.json.encode(corvi_core.ProjectClone { url: url.clone() }) }, then: .Office(.Cloned { key }) })
         }
         _ => {}
     }
@@ -582,21 +593,21 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
                 return
             }
             let update = corvi_core.ProjectUpdate { revision: it.revision.clone() }
+            // The server knows the address of a folder, and keeps one that it has already.
+            let all: Vec<str> = []
+            for one in it.repositories { all.push(one.url.clone()) }
             match edit {
                 .Archive(on) => update.archived = .Some(on)
-                .Add(path) => if it.repositories.contains(path) { return } else {
-                    let all = it.repositories.clone()
+                .Add(path) => if it.repositories.any({ one => one.is_in(path, "") }) { return } else {
                     all.push(path.clone())
                     update.repositories = .Some(move all)
                 }
                 .AddAll(paths) => {
-                    let all = it.repositories.clone()
-                    for path in paths { if !all.contains(path) { all.push(path.clone()) } }
+                    for path in paths { if !it.repositories.any({ one => one.is_in(path, "") }) { all.push(path.clone()) } }
                     update.repositories = .Some(move all)
                 }
-                .Drop(path) => {
-                    let all = it.repositories.clone()
-                    all.retain({ one => one != path })
+                .Drop(url) => {
+                    all.retain({ one => one != url })
                     update.repositories = .Some(move all)
                 }
             }
@@ -623,6 +634,11 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
         }
         .Ran => {
             m.office.starting = ""
+            if !is_good { m.notice = corvi_core.refusal_of(status, body) }
+            m.outdate(.Projects)
+        }
+        .Cloned { .. } => {
+            m.office.cloning = ""
             if !is_good { m.notice = corvi_core.refusal_of(status, body) }
             m.outdate(.Projects)
         }

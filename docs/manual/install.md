@@ -250,7 +250,7 @@ same checks, each tool with an `operation` field:
   (workspace, machine, change, repositories, harness, agent, session) is filled in by the server,
   and local image paths are copied into the entry.
 - `project`: the workspace's [projects](interface.md#projects): `list` them, `show` one for its folder and
-  repositories, and `create` one, and `schedule.list`, `schedule.create` and `schedule.run` for its
+  repositories, with where each is on this computer, and `create` one, and `schedule.list`, `schedule.create` and `schedule.run` for its
   [schedules](interface.md#schedules). Its files are read and written as files. Also
   `corvi project <list|show|create>` and `corvi project schedule <list|create|run>` on the command line; `corvi change create --project <id>` makes a
   change in one.
@@ -266,7 +266,7 @@ same checks, each tool with an `operation` field:
 The panes of a [project](interface.md#projects)'s agents are no change's, and are offered a different,
 smaller set: `project`, `orchestrator` (`queue`, `status`, `start`, `await`; its description carries the loop
 that [picks up feedback](interface.md#automated-pickup-and-the-orchestrator)), the workspace's `feedback`,
-and `change` to list, show and create. The pane's environment says which it is:
+`script` and `prompt` for the project's own, and `change` to list, show and create. The pane's environment says which it is:
 `CORVI_PROJECT_WORKSPACE` and `CORVI_PROJECT_ID` in a project's terminal, `CORVI_CHANGE_ID`
 in a change's pane, where `CORVI_CHANGE_PROJECT_DIR` is the folder of the change's project. On the
 command line `corvi orchestrator <queue|status|start|await>` works from any shell (`--project <id>`

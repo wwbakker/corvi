@@ -9,13 +9,13 @@ struct Group { name: str, title: str, notes: Vec<str> = [] }
 fn groups() -> Vec<Group> {
     [
         Group { name: "change", title: "this change's record and lifecycle" }
-        Group { name: "script", title: "the scripts this change may run: shell commands, each a <name>.script.md file", notes: [
+        Group { name: "script", title: "the scripts a change or a project may run: shell commands, each a <name>.script.md file", notes: [
             "A repository's scripts are in the change's checkout, under <checkout>/.corvi/ in any folder;"
             "they show up in 'script list' unless their frontmatter says enabled: false, which turns them off."
             "'script files' lists every script file with its problems. Files are made, edited and moved in the"
             "Configuration view (a checkout's in the change's Files tab), or with your own tools."
         ] }
-        Group { name: "prompt", title: "the prompts this change may send to an agent, each a <name>.prompt.md file", notes: [
+        Group { name: "prompt", title: "the prompts a change or a project may send to an agent, each a <name>.prompt.md file", notes: [
             "A repository's prompts are in the change's checkout, under <checkout>/.corvi/ in any folder;"
             "they show up in 'prompt list' unless their frontmatter says enabled: false, which turns them off."
             "'prompt files' lists every prompt file with its problems. Files are made, edited and moved in the"
@@ -112,7 +112,8 @@ fn groups() -> Vec<Group> {
             "A project is a folder with a PROJECT.md: its frontmatter holds the title, the repositories it is"
             "about and whether it is archived; the text below says what it is about. 'project show' prints the folder:"
             "read and write the files there as files. Corvi commits them to the project's own repository once they"
-            "have been quiet for a minute, and never pushes. Give --repositories (or --repository) once for each one."
+            "have been quiet for a minute, and never pushes. Give --repositories (or --repository) once for each one:"
+            "a folder of it, or its address. The record keeps the address."
         ] }
         Group { name: "status", title: "report this host session's agent status", notes: [
             "The session id and incarnation come from the environment (CORVI_SESSION_ID,"

@@ -4,7 +4,7 @@ import { beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { until } from "@corvi/test-support/wait";
 import type { Answer } from "../src/api.ts";
-import { git, repository } from "../src/repositories.ts";
+import { git, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 import {
   type AgentRun,
@@ -32,8 +32,8 @@ const { api } = corvi;
 let shop = "";
 let elsewhere = "";
 beforeAll(async () => {
-  shop = await repository(corvi.root(), "shop");
-  elsewhere = await repository(corvi.root(), "elsewhere");
+  shop = await repositoryWithRemote(corvi.root(), "shop");
+  elsewhere = await repositoryWithRemote(corvi.root(), "elsewhere");
   for (const title of ["Shop", "Empty"])
     expect((await api.post("/api/projects", { title, repositories: [shop] })).status).toBe(201);
 });

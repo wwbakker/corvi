@@ -18,7 +18,7 @@ fn pickup_text(project: corvi_projects.Project, workspace: corvi_settings.Worksp
 
 /// Opens it in front, on the profile of the user's own agents, and answers its window.
 pub fn start_pickup(project: corvi_projects.Project) -> str
-    needs { corvi_harnesses.Trust, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } fails { corvi_base.Refusal } {
+    needs { corvi_changes.Projects, corvi_harnesses.Trust, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } fails { corvi_base.Refusal } {
     let scene = corvi_harnesses.scene_of_project(place_of(project))
     scene.open(corvi_harnesses.Wish { profile: scene.user_key(), prompt: pickup_text(project, corvi_settings.Settings.now().workspace(project.workspace)) })?
 }

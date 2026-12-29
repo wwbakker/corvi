@@ -12,13 +12,44 @@ pub struct ProjectHistory {
     @std.Json(omit_empty) problem: str = ""
 }
 
+/// A repository of a project. `id` is the same for every clone of it, and for every way to write its address.
+@derive(std.Json, Eq, Show)
+pub struct ProjectRepository {
+    id: str = ""
+    /// Its address; a folder in a record of an older Corvi.
+    url: str
+    /// Its clone on the server's computer; empty for none.
+    @std.Json(omit_empty) path: str = ""
+    @std.Json(omit_empty) problem: str = ""
+}
+
+/// `shop` of `https://github.com/acme/shop.git`.
+pub fn ProjectRepository.name(r: ProjectRepository) -> str {
+    let from: u64 = 0
+    let to = r.url.len()
+    while to > 0 && r.url.byte(to - 1) == '/' { to -= 1 }
+    for i in 0..to { if r.url.byte(i) == '/' || r.url.byte(i) == ':' { from = i + 1 } }
+    let name = r.url[from..to].clone()
+    if name.ends_with(".git") && name.len() > 4 { name[0..name.len() - 4].clone() } else { name }
+}
+
+/// Whether it is the repository in a folder, of which the server said which one it is.
+pub fn ProjectRepository.is_in(r: ProjectRepository, path: str, id: str) -> bool {
+    if !id.is_empty() && !r.id.is_empty() { return r.id == id }
+    !path.is_empty() && (r.path == path || r.url == path)
+}
+
+/// The request to clone one that is not there.
+@derive(std.Json, Eq, Show)
+pub struct ProjectClone { url: str }
+
 @derive(std.Json, Eq, Show)
 pub struct ProjectRecord {
     id: str
     workspace: str
     path: str
     title: str
-    repositories: Vec<str>
+    repositories: Vec<ProjectRepository>
     archived: bool
     revision: str
     @std.Json(omit_empty) problem: str = ""

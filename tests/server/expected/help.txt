@@ -16,12 +16,12 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
   change repository remove <name> [--force]
                                       drop a repository by the name repository list prints
 
-  script list                         the scripts this change may run (their keys)
+  script list                         the scripts that may run here (their keys)
   script run <key> [--window <window>]
                                       run one script, optionally in a named window
   script files                        the script files, as written (with their problems)
 
-  prompt list                         the prompts this change may send (their keys)
+  prompt list                         the prompts that may be sent here (their keys)
   prompt run <key> [--window <window>]
                                       send one prompt, optionally into a named window
   prompt files                        the prompt files, as written (with their problems)
@@ -85,7 +85,7 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
   setup workflow-templates list       the workflow template files, as written (with their problems)
   setup workflow-steps list           the workflow step files, as written (with their problems)
 
-  events list [--kind <kind>] [--limit <limit>] [--everything]
+  events list [--kind <kind>] [--limit <limit>] [--everything] [--project <project>] [--workspace <workspace>]
                                       what happened, newest first: agents, terminals, changes, workflows, questions and feedback
 
   feedback create <description> [--kind issue|improvement|idea] [--details <details>] [--tags <tags>] [--images <images>]
@@ -204,11 +204,11 @@ works by hand — it keeps its place and history — and 'workflow on' picks it 
 
 
 === script
-corvi script — the scripts this change may run: shell commands, each a <name>.script.md file
+corvi script — the scripts a change or a project may run: shell commands, each a <name>.script.md file
 
 usage: corvi script <command> [args]
 
-  list                                the scripts this change may run (their keys)
+  list                                the scripts that may run here (their keys)
   run <key> [--window <window>]       run one script, optionally in a named window
   files                               the script files, as written (with their problems)
 
@@ -219,11 +219,11 @@ Configuration view (a checkout's in the change's Files tab), or with your own to
 
 
 === prompt
-corvi prompt — the prompts this change may send to an agent, each a <name>.prompt.md file
+corvi prompt — the prompts a change or a project may send to an agent, each a <name>.prompt.md file
 
 usage: corvi prompt <command> [args]
 
-  list                                the prompts this change may send (their keys)
+  list                                the prompts that may be sent here (their keys)
   run <key> [--window <window>]       send one prompt, optionally into a named window
   files                               the prompt files, as written (with their problems)
 
@@ -430,7 +430,8 @@ usage: corvi project <command> [args]
 A project is a folder with a PROJECT.md: its frontmatter holds the title, the repositories it is
 about and whether it is archived; the text below says what it is about. 'project show' prints the folder:
 read and write the files there as files. Corvi commits them to the project's own repository once they
-have been quiet for a minute, and never pushes. Give --repositories (or --repository) once for each one.
+have been quiet for a minute, and never pushes. Give --repositories (or --repository) once for each one:
+a folder of it, or its address. The record keeps the address.
 
 
 === events
@@ -438,7 +439,7 @@ corvi events — what happened: agents, terminals, changes, workflows, questions
 
 usage: corvi events <command> [args]
 
-  list [--kind <kind>] [--limit <limit>] [--everything]
+  list [--kind <kind>] [--limit <limit>] [--everything] [--project <project>] [--workspace <workspace>]
                                       what happened, newest first: agents, terminals, changes, workflows, questions and feedback
 
 

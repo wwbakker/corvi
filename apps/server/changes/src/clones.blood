@@ -1,0 +1,121 @@
+/// Which repository a folder is of, and where on this computer a repository is. A project names its repositories by their
+/// address, which means the same everywhere; the folder is looked for when it is needed.
+namespace corvi_changes
+
+/// A search is not endless, whatever is on the disk.
+const MOST_FOLDERS: u64 = 2_000
+/// How long it is believed that a repository is not here.
+const ABSENT_MS: u64 = 10_000
+const ABSENT: str = "-"
+/// The field that says which repository something is, in answers.
+pub const IDENTITY: str = "repository"
+
+/// Where the repository in a folder comes from: its `origin`. Git is asked again only when its settings changed. None for a
+/// folder that is no repository of its own, and for one without an origin.
+pub fn origin_of(path: str) -> Option<corvi_git.Address> needs { Changes, corvi_base.Commands, std.sys.Fs } {
+    if !is_there("$path/.git") { return .None }
+    let looks = corvi_base.signature_of("$path/.git/config")
+    let name = "origin of $path"
+    let known = Changes.remembered(name)
+    if known.starts_with("$looks ") { return corvi_git.read_address(known[looks.len() + 1..known.len()]) }
+    let found = corvi_git.origin_of(path)
+    // The settings of a worktree are somewhere else.
+    if looks != "absent" { Changes.remember(name, "$looks ${if found is .Some(it) { it.url.clone() } else { "" }}") }
+    found
+}
+
+/// What tells the repository in a folder from others, wherever they were cloned. One without an origin is only itself.
+pub fn repository_id(path: str) -> str needs { Changes, corvi_base.Commands, std.sys.Fs } {
+    if origin_of(path) is .Some(it) { it.id.clone() } else { std.path.normalize(path) }
+}
+
+/// The same for a repository as a record names it: by its address, or by a folder.
+pub fn identity_of(written: str) -> str needs { Changes, corvi_base.Commands, std.sys.Fs } {
+    if written.starts_with("/") { return repository_id(written) }
+    if corvi_git.read_address(written) is .Some(it) { it.id.clone() } else { written.clone() }
+}
+
+fn is_clone_of(path: str, id: str) -> bool needs { Changes, corvi_base.Commands, std.sys.Fs } { if origin_of(path) is .Some(it) { it.id == id } else { false } }
+
+/// Goes through a folder one level after the other, and not into repositories or hidden folders. It stops after `most` folders.
+fn look_in(folder: str, id: str, most: u64) -> Option<str> needs { Changes, corvi_base.Commands, std.sys.Fs } {
+    let queue: Vec<str> = [folder.clone()]
+    let at: u64 = 0
+    let seen: u64 = 0
+    while at < queue.len() {
+        let here = queue[at].clone()
+        at += 1
+        let names: Vec<str> = []
+        for entry in std.sys.Fs.list(here) ?? [] { if entry.kind == .Dir { names.push(entry.name.clone()) } }
+        names.sort()
+        for name in names {
+            seen += 1
+            if seen > most { return .None }
+            let path = "$here/$name"
+            if is_there("$path/.git") {
+                if is_clone_of(path, id) { return .Some(path) }
+            } else if !name.starts_with(".") { queue.push(path) }
+        }
+    }
+    .None
+}
+
+/// The clone of a repository on this computer: the one that the latest change of the workspace used, or else the first in the
+/// folder where the workspace keeps its repositories. None when there is none.
+pub fn clone_of(workspace: str, address: corvi_git.Address) -> Option<str> needs { Changes, corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } {
+    let workspace = corvi_settings.Settings.now().workspace(workspace)
+    let name = "clone ${workspace.id} ${address.id}"
+    let known = Changes.remembered(name)
+    if known == ABSENT { if !Changes.is_due(name, ABSENT_MS) { return .None } }
+    else if !known.is_empty() && is_clone_of(known, address.id) { return .Some(known) }
+    let used = used_repositories(Changes.all().filter({ it => corvi_settings.Settings.now().workspace(it.workspace).id == workspace.id }))
+    let found = if used.find_index({ it => is_clone_of(it, address.id) }) is .Some(at) { .Some(used[at].clone()) } else { look_in(workspace.scope.repositories, address.id, MOST_FOLDERS) }
+    Changes.remember(name, found ?? ABSENT)
+    if found.is_none() { let _ = Changes.is_due(name, 0) }
+    found
+}
+
+/// A repository of a project, as it is on this computer.
+@derive(Eq, Show)
+pub struct Located {
+    id: str
+    /// As the record of the project has it.
+    url: str
+    /// Its clone here; empty for none.
+    path: str = ""
+    problem: str = ""
+}
+
+/// Finds a repository that a record names. An older Corvi wrote folders down, and one that has no origin is still there.
+pub fn locate(workspace: str, written: str) -> Located needs { Changes, corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } {
+    if written.starts_with("/") {
+        let path = if is_there("$written/.git") { written.clone() } else { "" }
+        return Located { id: repository_id(written), url: written.clone(), path, problem: "a folder of one computer, not the address of a repository" }
+    }
+    let Some(address) = corvi_git.read_address(written) else { return Located { id: written.clone(), url: written.clone(), problem: "not the address of a repository" } }
+    Located { id: address.id.clone(), url: written.clone(), path: clone_of(workspace, address) ?? "" }
+}
+
+/// The address of the repository that somebody picked a folder of. An address is as good.
+pub fn address_picked(picked: str) -> corvi_git.Address needs { Changes, corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let path = corvi_settings.absolute(corvi_settings.Settings.places(), picked) ?? return corvi_git.read_address(picked) ?? fail corvi_base.wrong("\"$picked\" is neither a folder nor the address of a repository")
+    if !is_there("$path/.git") { fail corvi_base.wrong("not a repository: $path") }
+    origin_of(path) ?? fail corvi_base.wrong("$path has no remote named origin that others could clone it from: a project names a repository by that address. Add one first, with git remote add origin <address>")
+}
+
+/// Clones a repository to where the workspace keeps its own, unless it is on this computer already. Answers where it is.
+pub fn clone_here(workspace: str, url: str) -> str needs { Changes, corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let address = corvi_git.read_address(url) ?? fail corvi_base.wrong("not the address of a repository: $url")
+    let workspace = corvi_settings.Settings.now().workspace(workspace)
+    if clone_of(workspace.id, address) is .Some(path) { return path }
+    if !corvi_base.is_path_segment(address.name) { fail corvi_base.wrong("no folder can be named \"${address.name}\"") }
+    let folder = "${workspace.scope.repositories}/${address.name}"
+    let name = "cloning $folder"
+    if !Changes.begin(name) { fail corvi_base.conflict("${address.name} is being cloned already") }
+    defer Changes.done_with(name)
+    if (try std.sys.Fs.lstat(folder)) is .Ok(_) { fail corvi_base.conflict("$folder is already there, and is not a clone of ${address.url}: move it away, or clone the repository somewhere else in ${workspace.scope.repositories}") }
+    if (try std.sys.Fs.make_dir_all(workspace.scope.repositories)) is .Err(error) { fail corvi_base.broken("could not make ${workspace.scope.repositories}: ${corvi_base.io_failure(error)}") }
+    corvi_git.clone_from(address, folder)?
+    Changes.remember("clone ${workspace.id} ${address.id}", folder)
+    folder
+}

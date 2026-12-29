@@ -59,7 +59,7 @@ fn answer_orchestrator(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.
 /// Holds a request until there is something to do for an orchestrator.
 fn attend_orchestrator(mut visit: corvi_web.Visit) -> corvi_web.Reply
     needs {
-        corvi_change_workflow.Starts, corvi_changes.Changes, corvi_feedback.Entries, corvi_orchestrator.Memories, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll
+        corvi_base.Commands, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_feedback.Entries, corvi_orchestrator.Memories, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll
     } {
     let answer: Result<corvi_web.Answer, corvi_base.Refusal> = try {
         let (workspace, project) = (workspace_asked(visit.ask)?, project_asked(visit.ask)?)
@@ -71,7 +71,7 @@ fn attend_orchestrator(mut visit: corvi_web.Visit) -> corvi_web.Reply
 
 fn answer_schedule(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.News, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_harnesses.Trust, corvi_orchestrator.Memories, corvi_settings.Settings
+        corvi_base.Commands, corvi_base.News, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_harnesses.Trust, corvi_orchestrator.Memories, corvi_settings.Settings
         corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     if found.id == SCHEDULE_TIMES {

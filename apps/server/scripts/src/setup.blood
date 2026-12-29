@@ -7,15 +7,16 @@ fn due(all: [Found], change: corvi_changes.Change, made: [str]) -> Vec<Found> {
     let names: Vec<str> = []
     for checkout in change.checkouts { if checkout.is_new && made.any({ it => it == checkout.path }) { names.push(checkout.name()) } }
     if names.is_empty() { return [] }
-    offered(all, change.phase).filter({ it => (if it.does is .Script { it: script } { script.on_create } else { false }) && (it.file.source != .Repository || names.contains(it.file.origin)) })
+    offered(all, .Some(change.phase)).filter({ it => (if it.does is .Script { it: script } { script.on_create } else { false }) && (it.file.source != .Repository || names.contains(it.file.origin)) })
 }
 
 /// Runs them, each in a window of its own, and does not wait for them. Answers those that could not be started, as parts
 /// of what is said about making the checkouts.
 pub fn set_up(stage: Stage, made: [str]) -> Vec<std.json.Value> needs { Terms } {
+    let change = stage.of.change ?? return []
     if made.is_empty() { return [] }
     let failures: Vec<std.json.Value> = []
-    for script in due(read_kind(corvi_configuration.change_folders(stage.change), .Script), stage.change, made) {
+    for script in due(read_kind(stage.of.folders(), .Script), change, made) {
         if (try run_found(stage, script, "")) is .Err(refusal) { failures.push(corvi_changes.result_value("scripts", "${script.label}: ${refusal.message()}")) }
     }
     failures

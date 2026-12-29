@@ -337,7 +337,7 @@
       },
       {
         "name": "script",
-        "description": "The scripts (shell commands) this change may run: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the scripts this change may run (their keys)\n- run (key): run one script, optionally in a named window",
+        "description": "The scripts (shell commands) this change may run: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the scripts that may run here (their keys)\n- run (key): run one script, optionally in a named window",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -370,7 +370,7 @@
       },
       {
         "name": "prompt",
-        "description": "The prompts this change may send to an agent: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the prompts this change may send (their keys)\n- run (key): send one prompt, optionally into a named window",
+        "description": "The prompts this change may send to an agent: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the prompts that may be sent here (their keys)\n- run (key): send one prompt, optionally into a named window",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -484,6 +484,16 @@
             "everything": {
               "type": "boolean",
               "description": "true for every change's events, not only this one's (events.list)"
+            },
+            "project": {
+              "type": "string",
+              "minLength": 1,
+              "description": "only what happened in this project and its changes, by the project's id (events.list)"
+            },
+            "workspace": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the workspace to look in, by its id (default for a project: this pane's own, else the default workspace) (events.list)"
             },
             "change": {
               "type": "string",
@@ -739,7 +749,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "the paths of the repositories it is about (relative to the working directory) (create)"
+              "description": "the repositories it is about: the address each is cloned from, or the path of a clone (relative to the working directory) (create)"
             },
             "about": {
               "type": "string",
@@ -986,6 +996,72 @@
             "change": {
               "type": "string",
               "description": "the change to act on, by id"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "script",
+        "description": "The scripts (shell commands) this project may run: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the scripts that may run here (their keys)\n- run (key): run one script, optionally in a named window",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "list",
+                "run"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the script's key, as script list prints it (run)"
+            },
+            "window": {
+              "type": "string",
+              "description": "the window to run it in (default: the script's own) (run)"
+            },
+            "change": {
+              "type": "string",
+              "description": "a change to act on instead, by id (default: this pane's project)"
+            }
+          },
+          "required": [
+            "operation"
+          ]
+        }
+      },
+      {
+        "name": "prompt",
+        "description": "The prompts this project may send to an agent: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the prompts that may be sent here (their keys)\n- run (key): send one prompt, optionally into a named window",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": [
+                "list",
+                "run"
+              ],
+              "description": "which operation to run; the description lists each one"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the prompt's key, as prompt list prints it (run)"
+            },
+            "window": {
+              "type": "string",
+              "description": "the window to send it to (default: the prompt's own) (run)"
+            },
+            "change": {
+              "type": "string",
+              "description": "a change to act on instead, by id (default: this pane's project)"
             }
           },
           "required": [
@@ -1333,7 +1409,7 @@
       },
       {
         "name": "script",
-        "description": "The scripts (shell commands) this change may run: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the scripts this change may run (their keys)\n- run (key): run one script, optionally in a named window",
+        "description": "The scripts (shell commands) this change may run: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the scripts that may run here (their keys)\n- run (key): run one script, optionally in a named window",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1366,7 +1442,7 @@
       },
       {
         "name": "prompt",
-        "description": "The prompts this change may send to an agent: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the prompts this change may send (their keys)\n- run (key): send one prompt, optionally into a named window",
+        "description": "The prompts this change may send to an agent: list them, then run one by its key.\n\nOperations (required fields in parentheses):\n- list: the prompts that may be sent here (their keys)\n- run (key): send one prompt, optionally into a named window",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1480,6 +1556,16 @@
             "everything": {
               "type": "boolean",
               "description": "true for every change's events, not only this one's (events.list)"
+            },
+            "project": {
+              "type": "string",
+              "minLength": 1,
+              "description": "only what happened in this project and its changes, by the project's id (events.list)"
+            },
+            "workspace": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the workspace to look in, by its id (default for a project: this pane's own, else the default workspace) (events.list)"
             },
             "change": {
               "type": "string",

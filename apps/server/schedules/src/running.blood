@@ -45,7 +45,7 @@ fn unfinished(project: corvi_projects.Project, last: corvi_api.ScheduleRun) -> (
 }
 
 /// Starts an agent for a run, and answers its window.
-fn start_agent(project: corvi_projects.Project, rule: Rule) -> str needs { Running } fails { corvi_base.Refusal } {
+fn start_agent(project: corvi_projects.Project, rule: Rule) -> str needs { Running, corvi_changes.Projects } fails { corvi_base.Refusal } {
     let prompt = prompt_of(project, rule)
     let scene = corvi_harnesses.scene_of_project(place_of(project))
     // It has to say how it goes: the next run looks at whether it is done.
@@ -60,7 +60,7 @@ fn record(project: corvi_projects.Project, kind: str, title: str, detail: str, c
 }
 
 /// Runs a schedule now, for the time `at`. What goes wrong is in the answer, and remembered.
-fn run(project: corvi_projects.Project, id: str, rule: Rule, at: i64, is_manual: bool) -> corvi_api.ScheduleRun needs { Running } fails { corvi_base.Refusal } {
+fn run(project: corvi_projects.Project, id: str, rule: Rule, at: i64, is_manual: bool) -> corvi_api.ScheduleRun needs { Running, corvi_changes.Projects } fails { corvi_base.Refusal } {
     corvi_changes.wait_for(RUNNING)
     defer corvi_changes.Changes.done_with(RUNNING)
     let shelf = shelf_of(project.workspace, project.id)

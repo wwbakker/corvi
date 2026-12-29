@@ -375,7 +375,7 @@ priv fn Sample.make_change(mut s: Sample, body: str) -> Option<str> {
 priv fn Sample.make_project(mut s: Sample, workspace: str, body: str) -> Option<str> {
     let it = (try std.json.decode<corvi_core.ProjectCreate>(body)).ok() ?? return .None
     let id = corvi_core.slug(it.title)
-    let one = corvi_core.ProjectRecord { id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$id", title: it.title.clone(), repositories: it.repositories.clone(), archived: false, revision: "1" }
+    let one = corvi_core.ProjectRecord { id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$id", title: it.title.clone(), repositories: it.repositories.map({ one => sample_repository(last_part(one), true) }), archived: false, revision: "1" }
     s.files.push(MadeFile { root: folder_of_project(one), path: PROJECT_FILE, text: sample_record(one) })
     s.projects.push(one.clone())
     .Some(std.json.encode(one))

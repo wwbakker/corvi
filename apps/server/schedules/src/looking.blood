@@ -41,11 +41,11 @@ bundle Running = {
 }
 
 /// What a run that is due waits for: "slot"; empty for nothing.
-fn held_by(project: corvi_projects.Project, rule: Rule) -> str needs { Asking } fails { corvi_base.Refusal } {
+fn held_by(project: corvi_projects.Project, rule: Rule) -> str needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
     if rule.waits && !corvi_orchestrator.has_slot(project.workspace)? { "slot" } else { "" }
 }
 
-fn run_when_due(project: corvi_projects.Project, id: str, rule: Rule) needs { Running } fails { corvi_base.Refusal } {
+fn run_when_due(project: corvi_projects.Project, id: str, rule: Rule) needs { Running, corvi_base.Commands, corvi_changes.Projects } fails { corvi_base.Refusal } {
     let .Due { at } = look_now(project, id, rule)? else { return }
     // It stays due: a later look finds it again, or a later time in its place.
     if !held_by(project, rule)?.is_empty() { return }
@@ -81,7 +81,7 @@ fn Diary.note(diary: Diary, about: str, done: Result<(), corvi_base.Refusal>) ne
 const LOOKING: str = "schedules"
 
 /// Looks at the schedules of all projects that this server has, and runs what is due.
-pub fn look_at_all(diary: Diary) needs { Running } {
+pub fn look_at_all(diary: Diary) needs { Running, corvi_base.Commands, corvi_changes.Projects } {
     // The last look still starts agents.
     if !corvi_changes.Changes.begin(LOOKING) { return }
     defer corvi_changes.Changes.done_with(LOOKING)

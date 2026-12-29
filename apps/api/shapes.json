@@ -153,13 +153,18 @@
     "POST /api/projects": "ProjectDetail",
     "GET /api/projects/:id": "ProjectDetail",
     "PATCH /api/projects/:id": "ProjectDetail",
+    "POST /api/projects/:id/clone": "ProjectDetail",
     "GET /api/projects/:id/harness-profiles": "HarnessProfileListResponse",
     "GET /api/projects/:id/harness-sessions": "HarnessSessionList",
     "POST /api/projects/:id/harness-window": "OpenedWindow",
+    "GET /api/projects/:id/prompts": ["PromptSummary"],
+    "POST /api/projects/:id/prompts": "RunResult",
     "GET /api/projects/:id/schedules": "ScheduleList",
     "POST /api/projects/:id/schedules": "Schedule",
     "PATCH /api/projects/:id/schedules/:schedule": "Schedule",
     "POST /api/projects/:id/schedules/:schedule/run": "Schedule",
+    "GET /api/projects/:id/scripts": ["ScriptSummary"],
+    "POST /api/projects/:id/scripts": "RunResult",
     "GET /api/projects/:id/terminal": "Url",
     "POST /api/projects/:id/terminal/attachments": "TerminalAttachment",
     "GET /api/projects/:id/terminal/screen": "TerminalScreen",
@@ -244,9 +249,12 @@
     "POST /api/power/disarm": "PowerArmRequest",
     "POST /api/projects": "ProjectCreate",
     "PATCH /api/projects/:id": "ProjectUpdate",
+    "POST /api/projects/:id/clone": "ProjectClone",
     "POST /api/projects/:id/harness-window": "OpenHarnessWindow",
+    "POST /api/projects/:id/prompts": "RunRequest",
     "POST /api/projects/:id/schedules": "ScheduleCreate",
     "PATCH /api/projects/:id/schedules/:schedule": "ScheduleUpdate",
+    "POST /api/projects/:id/scripts": "RunRequest",
     "POST /api/projects/:id/terminal/windows": "WindowActionBody",
     "PUT /api/settings": "unknown",
     "POST /api/terminals/status": "TerminalStatus",
@@ -412,7 +420,8 @@
         ]
       },
       "base?": "string",
-      "target?": "string"
+      "target?": "string",
+      "repository?": "string"
     },
     "CommitRequest": { "message": "string", "files?": { "*": ["string"] } },
     "CommitResult": {
@@ -438,7 +447,7 @@
       "overridden?": ["string"]
     },
     "CompletionReason": { "text": "string", "kind": { "=": ["forceable", "hard"] } },
-    "ConfigFileSource": { "=": ["workspace", "repository"] },
+    "ConfigFileSource": { "=": ["workspace", "project", "repository"] },
     "ConfigFileType": {
       "=": ["script", "prompt", "harness", "subagent", "step", "workflow", "principle", "decision"]
     },
@@ -538,7 +547,7 @@
       "revokedAt?": "string"
     },
     "DevicesResponse": { "devices": ["DeviceView"] },
-    "DirectoryEntry": { "path": "string", "name": "string", "isRepo": "boolean" },
+    "DirectoryEntry": { "path": "string", "name": "string", "isRepo": "boolean", "repository?": "string" },
     "DirectoryListing": { "path": "string", "entries": ["DirectoryEntry"] },
     "EnvironmentItem": {
       "name": "string",
@@ -793,7 +802,7 @@
       "userDefaultNote?": "string",
       "subagentDefaultNote?": "string"
     },
-    "HarnessProfileSource": { "=": ["harness", "workspace", "repository"] },
+    "HarnessProfileSource": { "=": ["harness", "workspace", "project", "repository"] },
     "HarnessProfileSummary": {
       "key": "string",
       "id": "string",
@@ -1078,18 +1087,19 @@
       "workspace": "string",
       "path": "string",
       "title": "string",
-      "repositories": ["string"],
+      "repositories": ["ProjectRepository"],
       "archived": "boolean",
       "revision": "string",
       "problem?": "string"
     },
+    "ProjectClone": { "url": "string" },
     "ProjectCreate": { "title": "string", "repositories?": ["string"], "about?": "string" },
     "ProjectDetail": {
       "id": "string",
       "workspace": "string",
       "path": "string",
       "title": "string",
-      "repositories": ["string"],
+      "repositories": ["ProjectRepository"],
       "archived": "boolean",
       "revision": "string",
       "problem?": "string",
@@ -1101,6 +1111,7 @@
       "problem?": "string"
     },
     "ProjectList": { "projects": ["Project"] },
+    "ProjectRepository": { "id": "string", "url": "string", "path?": "string", "problem?": "string" },
     "ProjectUpdate": {
       "revision": "string",
       "title?": "string",

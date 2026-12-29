@@ -4,7 +4,7 @@ import { beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { until } from "@corvi/test-support/wait";
 import { corviIn, mcpIn } from "../src/cli.ts";
-import { repository } from "../src/repositories.ts";
+import { repository, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 import { agentIn, shellEnv, standInAgents, windowsOf } from "../src/terminals.ts";
 
@@ -76,7 +76,7 @@ const commandsIn = (group: string, help: string): string[] =>
 let shop = "";
 let helps: Record<string, string> = {};
 beforeAll(async () => {
-  shop = await repository(corvi.root(), "shop");
+  shop = await repositoryWithRemote(corvi.root(), "shop");
   await api.post("/api/projects", { title: "Shop", repositories: [shop] });
   helps = Object.fromEntries(
     await Promise.all(

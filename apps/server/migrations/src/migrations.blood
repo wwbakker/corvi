@@ -6,17 +6,17 @@ namespace corvi_migrations
 @derive(Eq, Show)
 pub struct Report { title: str, detail: str }
 
-const NAMES: [str; 8] = [
+const NAMES: [str; 9] = [
     "2026-12-18-scripts-and-prompts", "2026-12-22-change-harness-profiles", "2026-12-22-feedback-repositories"
     "2026-12-22-harness-profile-defaults", "2026-12-22-notes-into-extension", "2026-12-25-without-workers"
-    "2026-12-29-builtins-into-workspaces", "2026-12-29-without-standing-agent"
+    "2026-12-29-builtins-into-workspaces", "2026-12-29-without-standing-agent", "2026-12-29-project-repositories"
 ]
 
 /// Settings of when Corvi could run work in containers and on other computers.
 const OF_WORKERS: [str; 7] = ["machines", "runsOn", "runner", "pools", "poolCooldownSeconds", "containerVariables", "containers"]
 
 fn run(name: str, file: std.json.Value, places: corvi_base.Places, mut reports: Vec<Report>) -> std.json.Value
-    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let config = corvi_settings.read_config(file, places)
     match name {
         "2026-12-18-scripts-and-prompts" => {
@@ -49,6 +49,12 @@ fn run(name: str, file: std.json.Value, places: corvi_base.Places, mut reports: 
         "2026-12-29-without-standing-agent" => {
             for path in schedule_records(places)? { edit_file(path, { it => with_items(it, "runs", { run => without_standing(run) }) })? }
             settings_without(file, ["orchestratorHarnessProfile"])
+        }
+        "2026-12-29-project-repositories" => {
+            for workspace in corvi_base.names_in(places.projects)? {
+                for project in corvi_base.names_in("${places.projects}/$workspace")? { repositories_by_address("${places.projects}/$workspace/$project", places, mut reports)? }
+            }
+            file.clone()
         }
         _ => {
             for folder in change_folders(config)? { without_worker(folder, mut reports)? }
@@ -115,6 +121,33 @@ fn schedule_records(places: corvi_base.Places) -> Vec<str> needs { std.sys.Fs } 
 /// record, the next run would close it.
 fn without_standing(run: std.json.Value) -> std.json.Value {
     if corvi_base.flag_field(run, "standing") == .Some(true) { without(run, ["standing", "endedAt", "window"]) } else { without(run, ["standing", "endedAt"]) }
+}
+
+/// A project named its repositories by their folders, which mean nothing on another computer. Each becomes the address it
+/// was cloned from. One that has none, or is not there now, stays for the user to put right.
+fn repositories_by_address(folder: str, places: corvi_base.Places, mut reports: Vec<Report>)
+    needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let path = "$folder/${corvi_configuration.PROJECT}"
+    let text = corvi_base.read_if_there(path)? ?? return
+    let fields = corvi_configuration.fields_of(text) ?? return
+    let next: Vec<str> = []
+    let is_changed = false
+    for written in corvi_base.texts_in(corvi_base.field(fields, "repositories") ?? .Null) {
+        let one = places.expand(written.trim())
+        let is_repository = one.starts_with("/") && kind_at("$one/.git")?.is_some()
+        let address: Option<corvi_git.Address> = if is_repository { corvi_git.origin_of(one) } else { .None }
+        let now = if address is .Some(it) { it.url.clone() } else { written.clone() }
+        if address.is_some() { is_changed = true } else if one.starts_with("/") {
+            reports.push(Report {
+                title: "A project's repository is still a folder"
+                detail: "$path: $one ${if is_repository { "has no remote named origin" } else { "is not a repository, or is not there" }}. A project names a repository by the address it is cloned from: take it out, and add it again once it has one."
+            })
+        }
+        if !next.contains(now) { next.push(now) }
+    }
+    if !is_changed { return }
+    let written = corvi_configuration.with_front(text, "repositories", .Some(corvi_base.texts_value(next))) ?? return
+    corvi_base.write_with(path, written, std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.mode.to_u32() & 0o777)?
 }
 
 fn with_profile_defaults(file: std.json.Value) -> std.json.Value {
@@ -229,7 +262,7 @@ fn settings_without_workers(file: std.json.Value) -> std.json.Value {
 
 /// Runs what is not done yet, and answers what the user has to know. It never fails: a server that does not start
 /// converts nothing. The file is written once for all of them, so `config.json.bak` is the one from before.
-pub fn migrate() -> Vec<Report> needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+pub fn migrate() -> Vec<Report> needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let places = corvi_settings.Settings.places()
     if corvi_settings.read_file(places.config).is_none() {
         corvi_base.complain("${places.config} cannot be read as a config file: no migration was run.")

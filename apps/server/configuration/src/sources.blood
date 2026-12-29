@@ -1,4 +1,5 @@
-/// Where configuration is: what a workspace has, what the checkouts of a change have, and what Corvi ships to copy.
+/// Where configuration is: what a workspace has, what a project has, what the checkouts of a change have, and what Corvi
+/// ships to copy.
 namespace corvi_configuration
 
 /// A folder that is looked through, and what counts in it.
@@ -9,7 +10,7 @@ pub struct Folder {
     origin_label: str
     /// Empty for what Corvi ships.
     path: str
-    /// Where it is in its checkout, such as `.corvi/`; empty for a workspace.
+    /// Where it is in its checkout, such as `.corvi/`; empty for a workspace and a project.
     prefix: str = ""
     /// `docs/` has only principles and decisions, and no skills; `.corvi/` has all the others.
     is_docs: bool = false
@@ -37,6 +38,11 @@ pub fn folder_of(workspace: corvi_settings.Workspace) -> Folder needs { corvi_se
     Folder { source: .Workspace, origin: workspace.id.clone(), origin_label: workspace.name.clone(), path: workspace_folder(workspace.id) }
 }
 
+/// A project's own folder, all of which can have configuration.
+pub fn folder_of_project(project: corvi_changes.ProjectFacts) -> Folder {
+    Folder { source: .Project, origin: project.id.clone(), origin_label: project.title.clone(), path: project.folder.clone() }
+}
+
 /// The two folders of a checkout.
 pub fn checkout_folders(name: str, path: str) -> Vec<Folder> {
     [
@@ -48,9 +54,16 @@ pub fn checkout_folders(name: str, path: str) -> Vec<Folder> {
 /// What a workspace sees.
 pub fn workspace_folders(workspace: corvi_settings.Workspace) -> Vec<Folder> needs { corvi_settings.Settings } { [folder_of(workspace)] }
 
-/// What a change sees: that, and what its checkouts have.
-pub fn change_folders(change: corvi_changes.Change) -> Vec<Folder> needs { corvi_settings.Settings, std.sys.Fs } {
-    let all = workspace_folders(corvi_settings.Settings.now().workspace(change.workspace))
+/// What a project of a workspace sees; without a project, what the workspace sees.
+pub fn project_folders(workspace: corvi_settings.Workspace, project: Option<corvi_changes.ProjectFacts>) -> Vec<Folder> needs { corvi_settings.Settings } {
+    let all = workspace_folders(workspace)
+    if project is .Some(it) { all.push(folder_of_project(it)) }
+    all
+}
+
+/// What a change sees: what its workspace, its project and its checkouts have.
+pub fn change_folders(change: corvi_changes.Change) -> Vec<Folder> needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+    let all = project_folders(corvi_settings.Settings.now().workspace(change.workspace), corvi_changes.project_of(change))
     for checkout in change.checkouts {
         let path = change.place_of(checkout)
         if !(std.sys.Fs.exists(path) ?? false) { continue }
@@ -85,6 +98,8 @@ fn Walk.into(mut walk: Walk, folder: Folder, inside: str, depth: u64) needs { st
     let here = if inside.is_empty() { folder.path.clone() } else { "${folder.path}/$inside" }
     let entries = std.sys.Fs.list(here) ?? []
     entries.sort_by_key({ it => it.name.clone() })
+    // A repository that was cloned into a project has configuration for itself, not for the project.
+    if folder.source == .Project && !inside.is_empty() && entries.any({ it => it.name == ".git" }) { return }
     if folder.has_skills() && !inside.is_empty() {
         for entry in entries {
             if entry.name == SKILL && walk.is_file("$here/$SKILL", entry.kind) {

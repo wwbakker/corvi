@@ -51,7 +51,9 @@ priv fn Model.ground_path(m: Model, b: u64, one: corvi_core.Ground) -> str {
         let .Some((i, _)) = m.cabinet.browses[b].spot(m.open_path()) else { return "" }
         return joined(m.cabinet.browses[b].mounts[i].name, one.path)
     }
-    if one.source == "repository" { joined(one.origin, one.path) } else { "" }
+    if one.source == "repository" { return joined(one.origin, one.path) }
+    for mount in m.cabinet.browses[b].mounts { if one.source == "project" && mount.root.tag == "project" { return joined(mount.name, one.path) } }
+    ""
 }
 
 /// The rows on screen: with a filter, what matches and what it is under; else what is not folded away.

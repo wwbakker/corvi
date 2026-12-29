@@ -49,6 +49,12 @@ fn Context.change(context: Context) -> str fails { Failure } {
 /// A path under that change.
 fn Context.of_change(context: Context, rest: str) -> str fails { Failure } { "/changes/${encoded(context.change()?)}$rest" }
 
+/// An address of what the pane works in: a change, also one that is named in the pane of a project, or else its project.
+fn Context.of_owner(context: Context, rest: str) -> str fails { Failure } {
+    if context.role is .Project { workspace, id } { return "/projects/${encoded(id)}$rest${query([("workspace", workspace.clone())])}" }
+    context.of_change(rest)?
+}
+
 /// A path as the caller sees it, whole.
 fn Context.path(context: Context, path: str) -> str { std.path.normalize(if path.starts_with("/") { path.clone() } else { "${context.folder}/$path" }) }
 

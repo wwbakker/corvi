@@ -63,10 +63,17 @@ fn Model.want(mut m: Model, path: str, topic: corvi_core.Topic, move then: Then)
     m.wishes.push(Wish { request: corvi_core.Request.read(path), then: move then })
 }
 
-/// Read what a workspace offers for a new change. An idea and an entry ask the same, so either has what the other asked for.
-fn Model.want_wizard(mut m: Model, workspace: str) {
-    m.want("/wizard${if workspace.is_empty() { "" } else { "?workspace=${corvi_core.escaped(workspace)}" }}", .Changes, .Wizard { workspace: workspace.clone() })
+/// Read what a workspace, or a project of it, offers for a new change. An idea and an entry ask the same, so either has what
+/// the other asked for.
+fn Model.want_wizard(mut m: Model, workspace: str, project: str) {
+    let of: Vec<str> = []
+    if !workspace.is_empty() { of.push("workspace=${corvi_core.escaped(workspace)}") }
+    if !project.is_empty() { of.push("project=${corvi_core.escaped(project)}") }
+    m.want("/wizard${if of.is_empty() { "" } else { "?${std.text.join(of, "&")}" }}", .Changes, .Wizard { workspace: workspace.clone(), project: project.clone() })
 }
+
+/// What it said is kept by this name; that of a workspace by itself is its id.
+fn wizard_key(workspace: str, project: str) -> str { if project.is_empty() { workspace.clone() } else { "$workspace/$project" } }
 
 /// What goes by this is old.
 fn Model.outdate(mut m: Model, topic: corvi_core.Topic) {
@@ -125,7 +132,7 @@ fn Model.follow(mut m: Model) {
     for c in m.changes.clone() { if !c.phase.is_over() { m.want("${change_path(c.id)}/summary", .Summaries, .Summary { change: c.id.clone() }) } }
     m.follow_repositories()
     m.follow_branches()
-    if m.dialog == .Some(.NewFeedback) { m.want_wizard(m.new_entry_workspace()) }
+    if m.dialog == .Some(.NewFeedback) { m.want_wizard(m.new_entry_workspace(), "") }
     match m.screen {
         .Change { at, view } => {
             if at >= m.changes.len() { return }
@@ -223,9 +230,9 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
             m.shelf.builds.insert(change.clone(), it.state.clone())
             m.shelf.facts.insert(change.clone(), move it.facts)
         }
-        .Wizard { workspace } => if (try std.json.decode<corvi_core.Wizard>(body)) is .Ok(it) {
-            m.shelf.wizards.insert(workspace.clone(), it.clone())
-            if m.screen is .NewIdea && workspace == m.idea_workspace() { m.take_wizard(move it) }
+        .Wizard { workspace, project } => if (try std.json.decode<corvi_core.Wizard>(body)) is .Ok(it) {
+            m.shelf.wizards.insert(wizard_key(workspace, project), it.clone())
+            if m.screen is .NewIdea && workspace == m.idea_workspace() && project == m.idea_project() { m.take_wizard(move it) }
         }
         .Recent { path } => if path == m.shelf.recent_of && (try std.json.decode<corvi_core.Directories>(body)) is .Ok(it) { m.shelf.recent = move it.entries }
         .IdeaProfiles => if (try std.json.decode<corvi_core.HarnessList>(body)) is .Ok(it) { m.take_profiles(corvi_core.offered(it.all.view_of(), [])) }

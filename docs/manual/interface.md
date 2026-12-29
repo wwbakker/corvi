@@ -217,18 +217,33 @@ project's page is laid out as a change's: its terminals, and beside them one of 
 - **Overview**: `PROJECT.md`, to read and edit, with the project's repositories, its last commit and its
   changes. **New change** opens the wizard with the project and its repositories filled in; a draft you had
   begun keeps what it has, and gets only what it lacks.
-- **Files**: the project's folder, with the file you pick beside it.
+- **Files**: the project's folder, with the file you pick beside it. Scripts, prompts, workflows, profiles and skills in it
+  are [configuration](configuration.md#the-configuration-view) of the project and its changes.
 - **Schedules**: what Corvi starts by itself in this project ([schedules](#schedules)).
 - **Orchestrator**: the pickup of this project's marked feedback, which its agent turns into changes
   ([automated pickup](#automated-pickup-and-the-orchestrator)).
 
-The terminals open in the project's folder, and take shells and agents as a change's do. Scripts, prompts
-and subagents are a change's.
+The terminals open in the project's folder, and take shells and agents as a change's do. Subagents are a change's.
 
 The folder is `~/corvi/projects/<workspace-id>/<project-id>/`, plain files you can open with anything.
-`PROJECT.md` is the whole record: its frontmatter holds `title`, `repositories` and `archived`, and its
-text says what the project is about. The project's agents read it first, and so do those of its changes.
+`PROJECT.md` is the whole record: its text says what the project is about, and its frontmatter holds the rest.
+The project's agents read it first, and so do those of its changes.
 Editing the title there renames the project; the folder keeps its name.
+
+| Field | What it says |
+| --- | --- |
+| `title` | the project's name |
+| `repositories` | the addresses of its repositories |
+| `archived` | `true` for a project that is put away |
+| `defaultWorkflow` | the workflow a new change of the project gets, before the workspace's |
+| `harnessProfileDefaults` | the profiles, `user` for terminals and `subagents`, before the workspace's |
+
+You pick a repository by its folder, and the project keeps the address of its `origin`, without a login that is in it. A
+repository without one is refused. The SSH and the HTTPS address of a repository are the same to Corvi. It finds the clone by
+itself: the one the workspace's changes used last, or else the nearest in the workspace's `repositoriesDirectory`,
+where it does not look in hidden folders or in other repositories. One it cannot find says **Not on this computer**;
+**Clone** puts it there. A folder in a record of an older Corvi became an address where the repository has one, and is
+marked where it has none.
 
 Corvi keeps the folder's history by itself, in a git repository of its own: it commits what changed once
 the files have been left alone for a minute, or after ten minutes when they never are. It never pushes, so
@@ -452,13 +467,13 @@ exit code, and "was stopped" is one that a signal from outside Corvi ended.
 
 The server records the events as one line of JSON each in a file per day
 (in UTC): `~/.local/state/corvi/events/<day>.jsonl`. Only you can read them, since an event can quote an
-agent's last message, and a day is kept for 30 days. A remote workspace's events are kept by its own
+agent's last message, and a day is kept for 30 days. An event of a change says which project the change was in. A remote workspace's events are kept by its own
 server. An agent that reports its status only through the terminal's own escape sequence, not through
 `corvi status`, has no events of its own.
 
 `corvi events list` prints the same: in a change's terminal that change's events, in a project's
 its workspace's, and elsewhere everything. `--everything` lifts that limit, `--change` names another
-change, `--kind` (repeatable) and `--limit` narrow it, and `--json` prints the events as data.
+change, `--project` (with `--workspace`) a project and its changes, `--kind` (repeatable) and `--limit` narrow it, and `--json` prints the events as data.
 
 Which events also notify you is a setting: see [notifications](terminals.md#attention-notifications).
 

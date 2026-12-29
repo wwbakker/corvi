@@ -6,7 +6,7 @@ bundle Asking = {
     corvi_change_workflow.Starts, corvi_changes.Changes, corvi_feedback.Entries, corvi_orchestrator.Memories, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs
 }
 
-fn view(project: corvi_projects.Project, file: File) -> corvi_api.Schedule needs { Asking } {
+fn view(project: corvi_projects.Project, file: File) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } {
     let read = try shelf_of(project.workspace, project.id).read(file.id)
     let memory: Option<Memory> = if read is .Ok(it) { it.clone() } else { .None }
     let view = corvi_api.Schedule {
@@ -32,7 +32,7 @@ fn view(project: corvi_projects.Project, file: File) -> corvi_api.Schedule needs
     view
 }
 
-pub fn list(project: corvi_projects.Project) -> Vec<corvi_api.Schedule> needs { Asking } fails { corvi_base.Refusal } {
+pub fn list(project: corvi_projects.Project) -> Vec<corvi_api.Schedule> needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
     let all: Vec<corvi_api.Schedule> = []
     for file in files_of(project)? { all.push(view(project, file)) }
     all
@@ -49,7 +49,7 @@ fn checked(id: str, text: str) -> File needs { std.sys.Fs } fails { corvi_base.R
 }
 
 /// Makes the file of a schedule, with a name from its title.
-pub fn create(project: corvi_projects.Project, draft: std.json.Value) -> corvi_api.Schedule needs { Asking } fails { corvi_base.Refusal } {
+pub fn create(project: corvi_projects.Project, draft: std.json.Value) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
     check_edit(draft)?
     for name in ["title", "cron", "text"] { if corvi_base.text_field(draft, name).is_none() { fail corvi_base.wrong("\"$name\" is missing") } }
     let id = corvi_changes.slug(corvi_base.text_field(draft, "title") ?? "", 60)
@@ -73,7 +73,7 @@ pub fn create(project: corvi_projects.Project, draft: std.json.Value) -> corvi_a
 }
 
 /// Edits the file, when it is still the version that the edit was made for.
-pub fn edit(project: corvi_projects.Project, id: str, edit: std.json.Value) -> corvi_api.Schedule needs { Asking } fails { corvi_base.Refusal } {
+pub fn edit(project: corvi_projects.Project, id: str, edit: std.json.Value) -> corvi_api.Schedule needs { Asking, corvi_base.Commands } fails { corvi_base.Refusal } {
     check_edit(edit)?
     let revision = corvi_base.text_field(edit, "revision") ?? fail corvi_base.wrong("\"revision\" is missing: it says which version the edit is for")
     let path = path_of(project, id)?
@@ -89,7 +89,7 @@ pub fn edit(project: corvi_projects.Project, id: str, edit: std.json.Value) -> c
 }
 
 /// Runs one because somebody asks for it, which leaves its own times as they are.
-pub fn run_asked(project: corvi_projects.Project, id: str) -> corvi_api.Schedule needs { Running } fails { corvi_base.Refusal } {
+pub fn run_asked(project: corvi_projects.Project, id: str) -> corvi_api.Schedule needs { Running, corvi_base.Commands, corvi_changes.Projects } fails { corvi_base.Refusal } {
     let file = read_file(project, id)?
     let rule = file.rule ?? fail corvi_base.wrong(file.problem)
     let run = run(project, id, rule, std.time.wall_ns(), true)?

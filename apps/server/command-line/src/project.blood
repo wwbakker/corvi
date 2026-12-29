@@ -22,7 +22,7 @@ fn project_operations() -> Vec<Operation> {
             name: "project.create", words: "project create", tool: "project", is_of_change: false, summary: "make a project: a folder with a PROJECT.md and a history of its own"
             takes: [
                 text("title", "the project's title, which names its folder too").filled().needed()
-                words("repositories", "the paths of the repositories it is about (relative to the working directory)")
+                words("repositories", "the repositories it is about: the address each is cloned from, or the path of a clone (relative to the working directory)")
                 text("about", "what it is about, as Markdown: the text of its PROJECT.md")
                 text("workspace", "the workspace's id (default: this pane's own, else the default workspace)")
             ]
@@ -79,8 +79,8 @@ fn run_project(name: str, mut context: Context, given: Given) -> Outcome needs {
             let body: Vec<(str, std.json.Value)> = [("title", str_value(given.text("title") ?? ""))]
             if given.has("repositories") {
                 // The server knows whose home it is.
-                let paths = given.words("repositories").map { it => if it.starts_with("~") { it.clone() } else { context.path(it) } }
-                body.push(("repositories", corvi_base.texts_value(paths)))
+                let named = given.words("repositories").map { it => if it.starts_with("~") || is_address(it) { it.clone() } else { context.path(it) } }
+                body.push(("repositories", corvi_base.texts_value(named)))
             }
             put_text(mut body, "about", given.text("about"))
             let project = context.post("/projects${query(whose)}", object(body))?
@@ -149,15 +149,31 @@ fn project_line(project: std.json.Value) -> str {
     "${shown(project, "id")}\t${shown(project, "title")}${if notes.is_empty() { "" } else { " (${std.text.join(notes, "; ")})" }}\t${shown(project, "path")}"
 }
 
+/// `https://host/name` or `user@host:name`, and no path.
+fn is_address(text: str) -> bool {
+    for i in 0..text.len() {
+        if text.byte(i) == '/' { return false }
+        if text.byte(i) == ':' { return i > 0 }
+    }
+    false
+}
+
+/// The address of a repository, and where it is on the server's computer.
+fn repository_text(one: std.json.Value) -> str {
+    let path = shown(one, "path")
+    let place = if path == shown(one, "url") { "" } else if path.is_empty() { " (not on this computer)" } else { " (in $path)" }
+    "${shown(one, "url")}$place${if corvi_base.text_field(one, "problem") is .Some(problem) { ": $problem" } else { "" }}"
+}
+
 fn project_text(project: std.json.Value) -> str {
     let history = corvi_base.field(project, "history") ?? .Null
     let changed = shown(history, "uncommitted")
     let waiting = if changed.is_empty() || changed == "0" { "" } else { "; $changed changed since" }
     let latest = if corvi_base.field(history, "latest") is .Some(it) { "${shown(it, "hash")} ${shown(it, "at")} ${shown(it, "subject")}" } else { "none yet" }
-    let repositories = corvi_base.texts_in(corvi_base.field(project, "repositories") ?? .Null)
+    let repositories = [repository_text(it) for it in corvi_base.items_field(project, "repositories")]
     let lines: Vec<str> = [
         "id:           ${shown(project, "id")}", "title:        ${shown(project, "title")}", "workspace:    ${shown(project, "workspace")}"
-        "folder:       ${shown(project, "path")}", "repositories: ${if repositories.is_empty() { "-" } else { std.text.join(repositories, ", ") }}"
+        "folder:       ${shown(project, "path")}", "repositories: ${if repositories.is_empty() { "-" } else { std.text.join(repositories, "\n              ") }}"
     ]
     if is_true(project, "archived") { lines.push("archived:     yes") }
     lines.push("last commit:  $latest$waiting")

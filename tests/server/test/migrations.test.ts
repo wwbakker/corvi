@@ -1,6 +1,7 @@
 /** What an earlier Corvi left behind, converted once when the server starts. */
 import { expect, test } from "bun:test";
 import { until } from "@corvi/test-support/wait";
+import { remoteOf, repository, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
 const createdAt = "2025-01-01T12:00:00.000Z";
@@ -105,6 +106,12 @@ const corvi = suite("suite-migrations", {
       }),
     );
     await Bun.write(`${root}/changes/OLD-1/notes.md`, "remember\n");
+    const shop = await repositoryWithRemote(root, "shop");
+    const bare = await repository(root, "bare");
+    await Bun.write(
+      `${root}/projects/home/store/PROJECT.md`,
+      `---\n# mine\ntitle: Store\nrepositories:\n  - ${shop}\n  - ${bare}\n  - /srv/gone\n---\n\nAbout it.\n`,
+    );
   },
 });
 const { api } = corvi;
@@ -121,6 +128,7 @@ const FILES = [
   "workspaces/away/claude.harness.md",
   "changes/OLD-1/subagents/r-1/session.json",
   "workspaces-data/home/schedules/shop/deps.json",
+  "projects/home/store/PROJECT.md",
 ];
 
 test("a server serves what an earlier one left in today's shape", async () => {
@@ -180,12 +188,31 @@ test("each workspace has what Corvi ships as files of its own, and nothing names
 test("what could not be converted is told, once", async () => {
   const told = async (): Promise<{ title: string }[]> =>
     (await api.get("/api/event-log?kind=migration.failed")).body.events;
-  await until(async () => (await told()).length, 3);
+  await until(async () => (await told()).length, 5);
   expect((await told()).map(({ title }) => title).sort()).toEqual([
+    "A project's repository is still a folder",
+    "A project's repository is still a folder",
     'The harness profile "claude" of Away runs only where it is chosen',
     'The script "Tests" was waiting for a slot and was not run',
     "steps/plan.step.md of Home is used now where Corvi's own was chosen",
   ]);
+});
+
+test("a project names its repositories by their address, and one without any stays and is told", async () => {
+  const bare = `${corvi.root()}/repositories/bare`;
+  const url = `file://${remoteOf(corvi.root(), "shop")}`;
+  const text = await corvi.file("projects/home/store/PROJECT.md");
+  expect(text).toContain("# mine\ntitle: Store\n");
+  expect(text).toEndWith("\nAbout it.\n");
+  expect((Bun.YAML.parse(text.split("---")[1] ?? "") as { repositories: string[] }).repositories).toEqual([
+    url,
+    bare,
+    "/srv/gone",
+  ]);
+  const { events } = (await api.get("/api/event-log?kind=migration.failed")).body;
+  const told = events.map(({ detail }: { detail?: string }) => detail ?? "").join("\n");
+  expect(told).toContain(`${bare} has no remote named origin`);
+  expect(told).toContain("/srv/gone is not a repository");
 });
 
 test("each conversion is written down, so that a second start changes nothing", async () => {
@@ -202,6 +229,7 @@ test("each conversion is written down, so that a second start changes nothing", 
     "2026-12-25-without-workers",
     "2026-12-29-builtins-into-workspaces",
     "2026-12-29-without-standing-agent",
+    "2026-12-29-project-repositories",
   ]);
   const read = (): Promise<string[]> => Promise.all(FILES.map((path) => corvi.file(path)));
   const converted = await read();
@@ -209,7 +237,7 @@ test("each conversion is written down, so that a second start changes nothing", 
   expect(await read()).toEqual(converted);
   const { events } = (await api.get("/api/event-log?limit=100")).body;
   const kinds = events.map(({ kind }: { kind: string }) => kind);
-  expect(kinds.filter((kind: string) => kind === "migration.failed")).toHaveLength(3);
+  expect(kinds.filter((kind: string) => kind === "migration.failed")).toHaveLength(5);
 });
 
 test("notes are the change's own file", async () => {

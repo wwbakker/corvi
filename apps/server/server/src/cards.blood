@@ -24,7 +24,7 @@ fn cards() -> Vec<corvi_api.CardInfo> {
 
 fn answer_card(id: u32, change: corvi_changes.Change, found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Errands, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals
+        corvi_base.Commands, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals
         std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
     } fails { corvi_base.Refusal } {
     if id == CARDS {
@@ -63,7 +63,7 @@ fn checkout_at(change: corvi_changes.Change, path: str) -> corvi_changes.Checkou
 
 /// Does what a button of a card asks.
 fn act(card: corvi_api.CardInfo, change: corvi_changes.Change, action: str, path: str)
-    needs { corvi_base.Commands, corvi_calls.Answers, corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
     match card.name {
         "git" => if corvi_changes.run_card(change, action, path)? { set_up_quietly(change, [path.clone()]) }
         "github" => corvi_trackers.github.run_card(change, checkout_at(change, path)?, action)?

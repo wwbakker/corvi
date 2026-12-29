@@ -102,3 +102,51 @@ test "what a workspace does not have is copied, whichever folder it is in, and n
         std.test.assert_eq("one that is not shipped", if (try copy_shipped(folder, "../x")) is .Err(refusal) { refusal is .Missing { .. } } else { false }, true)
     }
 }
+
+fn named_in(files: [ConfigFile], reference: str) -> Match { match_in(files, reference, .None, { _ => true }) }
+
+test "a project is between its repositories and its workspace" {
+    let files: Vec<ConfigFile> = [
+        a_file(.Workspace, "home", "plan.step.md", ""), a_file(.Project, "shop", "plan.step.md", ""), a_file(.Workspace, "home", "check.step.md", ""), a_file(.Project, "shop", "deep/check.step.md", "")
+        a_file(.Repository, "alpha", "plan.step.md", "")
+    ]
+    std.test.assert_eq("the repository first", named_in(files, "plan"), Match.One { at: 4 })
+    std.test.assert_eq("without it the project", match_in(files, "plan", .None, { at => at != 4 }), Match.One { at: 1 })
+    std.test.assert_eq("a name in a folder", named_in(files, "check"), Match.One { at: 3 })
+    std.test.assert_eq("the project's key", named_in(files, "project:plan"), Match.One { at: 1 })
+    std.test.assert_eq("the workspace's key", named_in(files, "workspace:plan"), Match.One { at: 0 })
+    std.test.assert_eq("a key", files[3].key(), "project:deep/check")
+    std.test.assert_eq("hidden", most_specific(files, { _ => true }), [2, 3, 4])
+    std.test.assert_eq("hidden by the project", most_specific(files, { at => at != 4 }), [1, 2, 3])
+}
+
+fn a_skill(source: Source, folder: str) -> SkillFolder {
+    SkillFolder { id: "$folder/review", source, origin: "", path: "", text: .Some("---\nname: review\ndescription: Reviews.\n---\n") }
+}
+
+fn given(folders: Vec<SkillFolder>) -> Vec<str> { skills_in(folders).filter { it => it.is_given() }.map { it => it.key() } }
+
+test "of skills with one name the most specific is given, and of two in one place neither" {
+    std.test.assert_eq("the project's", given([a_skill(.Workspace, "a"), a_skill(.Project, "b")]), ["project:b/review"])
+    std.test.assert_eq("the repository's", given([a_skill(.Workspace, "a"), a_skill(.Project, "b"), a_skill(.Repository, "c")]), ["repository::c/review"])
+    std.test.assert_eq("two in the project", given([a_skill(.Workspace, "a"), a_skill(.Project, "b"), a_skill(.Project, "c")]), ["workspace:a/review"])
+    std.test.assert_eq("two there, and one in a repository", given([a_skill(.Workspace, "a"), a_skill(.Project, "b"), a_skill(.Project, "c"), a_skill(.Repository, "d")]), ["repository::d/review"])
+}
+
+fn names_in(source: Source, root: str) -> Vec<str> needs { std.sys.Fs } {
+    read_folder(Folder { source, origin: "shop", origin_label: "Shop", path: root.clone() }).0.map { it => it.relative.clone() }
+}
+
+test "all of a project's folder counts, but for the repositories that were cloned into it" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-configuration")?
+        defer folder.close_quiet()
+        let root = folder.path().clone()
+        for path in ["PROJECT.md", "top.prompt.md", ".git/no.prompt.md", "notes/deep.principle.md", "shop/.git/HEAD", "shop/no.prompt.md", "linked/.git", "linked/no.prompt.md"] {
+            std.sys.Fs.make_dir_all(std.path.parent("$root/$path") ?? "")?
+            std.sys.Fs.write("$root/$path", std.bytes.of_str("x"))?
+        }
+        std.test.assert_eq("a project", names_in(.Project, root), ["notes/deep.principle.md", "top.prompt.md"])
+        std.test.assert_eq("a workspace has always had them", names_in(.Workspace, root), ["linked/no.prompt.md", "notes/deep.principle.md", "shop/no.prompt.md", "top.prompt.md"])
+    }
+}

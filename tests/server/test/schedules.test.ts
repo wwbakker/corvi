@@ -4,7 +4,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { until, waitFor } from "@corvi/test-support/wait";
 import { agentIn, agentStandIn } from "../src/agents.ts";
-import { repository } from "../src/repositories.ts";
+import { repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
 const corvi = suite("suite-schedules", {
@@ -170,7 +170,7 @@ test("the next times of an expression are answered while it is typed, or that th
 });
 
 test("a run asked for starts an agent on the text, and the next waits until all of that is finished", async () => {
-  const source = await repository(corvi.root(), "deps");
+  const source = await repositoryWithRemote(corvi.root(), "deps");
   const id = await project("Upkeep", "alpha", [source]);
   await byHand(id, "deps", yearly("Update deps"));
   const stream = await corvi.events();
@@ -310,7 +310,7 @@ test("a schedule that was for the standing agent gets a new agent for each run",
 }, 60_000);
 
 test("a schedule that waits for a slot stays due until a change that is worked on makes room", async () => {
-  const source = await repository(corvi.root(), "busy");
+  const source = await repositoryWithRemote(corvi.root(), "busy");
   const id = await project("Busy", "alpha", [source]);
   const entry = await api.post("/api/feedback?workspace=alpha", {
     description: "Keep busy",
