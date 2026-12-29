@@ -1,5 +1,5 @@
 ---
-summary: "Leaving a page with unsaved edits asks Save and leave, Discard and leave, or Stay; there is no auto-save."
+summary: "Leaving a page or closing the window with unsaved edits asks Save and leave, Discard and leave, or Stay; there is no auto-save."
 from:
   - id: joy-and-craft
     because: "Losing work to an accidental click or Back is the kind of friction Corvi must not have."
@@ -15,6 +15,6 @@ reviewed: 2026-12-28
 | A navigation guard asks before leaving with unsaved edits | Auto-save would write decisions the user never made, and dropping the draft loses work. |
 | Three answers: Save and leave, Discard and leave, Stay | "Leave without saving" and "I did not mean to leave" are different intentions. Escape is Stay. |
 | Back and Forward are guarded like clicks | They leave the page just as well. |
-| Not when the window is closed or quit | Nothing asks there yet. |
+| Closing the window, quitting and **Restart now** are guarded too | They lose the draft for good. When nothing is unsaved the window closes at once. |
 
 The guard is `Model.is_held` in `apps/window/app/src/configuration/settings.blood`.

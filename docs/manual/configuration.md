@@ -647,7 +647,7 @@ where it was, and the server's log names it; a conversion that failed is tried a
 start, and is on the **Events** page.
 
 Leaving the settings page with unsaved edits asks first: **Save and leave**, **Discard and leave**, or
-**Stay**. Closing Corvi does not ask, and loses them.
+**Stay**. Closing Corvi and **Restart now** ask the same.
 
 The server validates paths, workspace names/IDs, environment names, and worktree-copy names at
 both scopes. Relative location paths and entries such as `../.ssh` in `worktreeCopy` are refused.

@@ -39,7 +39,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
     - [server-owned-screen](decisions/server-owned-screen.decision.md) — The server keeps the screen of each terminal; a client gets what draws it, and then the bytes as they come. (also: joy-and-craft)
       - [terminal-widths](decisions/terminal-widths.decision.md) — Every terminal counts the columns of a character by grapheme cluster: an emoji takes two, of however many characters it is. (also: joy-and-craft)
   - [terminal-host-in-blood](decisions/terminal-host-in-blood.decision.md) — The terminal host is written in Blood, one small program that each computer builds from source. (also: innovation, simplicity)
-  - [unsaved-changes](decisions/unsaved-changes.decision.md) — Leaving a page with unsaved edits asks Save and leave, Discard and leave, or Stay; there is no auto-save. (also: local-reasoning)
+  - [unsaved-changes](decisions/unsaved-changes.decision.md) — Leaving a page or closing the window with unsaved edits asks Save and leave, Discard and leave, or Stay; there is no auto-save. (also: local-reasoning)
 - **[innovation](innovation.principle.md)** — Corvi exists partly to explore what software development becomes, so trying new ideas and making sweeping changes must stay easy.
   - [android-app-in-blood](decisions/android-app-in-blood.decision.md) — The Android app is written in Blood, with a small Java shell for what Android gives only to Java, and is a paired device like any other. (also: simplicity)
   - [migrations-not-shims](decisions/migrations-not-shims.decision.md) — Migrations, not shims. (also: simplicity)

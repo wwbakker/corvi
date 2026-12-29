@@ -159,6 +159,11 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         mut s,
         { s, mut shell =>
             shell.window(ui.app.MAIN, title, 1280.0, 840.0)
+            // Without this it closes at once.
+            if !s.live.m.unsaved().is_empty() {
+                shell.on_close(.CloseWindow)
+                shell.on_quit(.CloseWindow)
+            }
             for fd in s.handles { shell.fd(fd, .Listen) }
             if s.live.m.next_tick() is .Some(deadline) { shell.at("terminal", deadline, .Wake) }
             if s.live.m.blink.next(s.live.m.now_ns) is .Some(deadline) { shell.at("cursor", deadline, .Wake) }
@@ -179,7 +184,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
     ) {
         if !has_opened && !r.is_open(ui.app.MAIN) { return .Unopened }
         has_opened = true
-        if s.live.m.wants_restart { break }
+        if s.live.m.wants_restart || s.live.m.wants_close { break }
         s.live.m.tick(r.now_ns())
         if s.live.m.blink.turn(s.live.m.now_ns) { r.invalidate(ui.app.MAIN) }
         s.live.m.poll()

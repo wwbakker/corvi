@@ -67,6 +67,32 @@ test "leaving with edits asks first, and the answer decides" {
     assert m.screen == .Events && !m.prefs.is_dirty()
 }
 
+test "closing the window and beginning again ask first too" {
+    for leaving in [Msg.CloseWindow, .Machine(.BeginAgain)] {
+        let m = on_settings(LOCATIONS)
+        m.sets(["changesRoot"], "\"~/x\"")
+        m.update(leaving.clone())
+        assert m.dialog == .Some(.Unsaved) && !m.wants_close && !m.wants_restart
+        m.update(.CloseDialog)
+        assert m.prefs.is_dirty() && !m.wants_close && !m.wants_restart
+        m.update(leaving.clone())
+        m.update(.Setting(.SaveAndLeave))
+        // It is not on the disk yet, and stays open when it does not get there.
+        assert !m.wants_close && !m.wants_restart
+        m.setting_heard(.Saved, 400, "{\"error\":\"no such directory\"}")
+        assert !m.wants_close && !m.wants_restart && m.dialog is .None && m.prefs.problem == "no such directory"
+        m.update(leaving.clone())
+        m.update(.Setting(.SaveAndLeave))
+        m.setting_heard(.Saved, 200, VIEW.replace("~/all", "~/x"))
+        assert m.wants_close || m.wants_restart
+        let other = on_settings(LOCATIONS)
+        other.sets(["changesRoot"], "\"~/x\"")
+        other.update(leaving.clone())
+        other.update(.Setting(.DiscardAndLeave))
+        assert (other.wants_close || other.wants_restart) && other.sent().is_empty()
+    }
+}
+
 test "an integration that is off here has no settings here" {
     let m = on_settings(EXTENSIONS)
     m.update(.Setting(.Scope(.Some(1))))

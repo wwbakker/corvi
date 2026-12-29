@@ -318,6 +318,7 @@ fn Model.is_held(mut m: Model, msg: Msg) -> bool {
     let stays = match msg {
         .Go(to) => m.is_beside(to)
         .Back => m.past.len() == 0 || m.is_beside(m.past[m.past.len() - 1])
+        .CloseWindow | .Machine(.BeginAgain) => false
         .Forward => m.future.len() == 0 || m.is_beside(m.future[m.future.len() - 1])
         _ => true
     }
