@@ -15,6 +15,8 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
             page(m, p, mut v)
         }
         if m.is_narrow() && m.drawer { beside_drawer(m, mut v) }
+        flight_over(m, mut v)
+        // What Corvi has to tell can be read, and pressed, during the flight too.
         lost_banner(m, p, mut v)
         if m.dialog is .Some(dialog) { dialog_over(m, p, dialog, mut v) }
         if !m.notice.is_empty() { notice(m, p, mut v) } else if m.reach is .Away { away(p, mut v) } else if m.habits.called is .Some(call) { called_notice(m, p, call, mut v) } else { update_notice(m, p, mut v) }
@@ -22,7 +24,6 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
         if m.bar is .Some(it) { bar_over(p, it, mut v) }
         if m.leader.is_on && m.dialog is .None { leader_over(m, p, mut v) }
         tip_over(m, p, mut v)
-        flight_over(m, mut v)
     }
     // Blood calls Ctrl `cmd` on Linux.
     v.key(.Space, ui.Mods { ctrl: true }, .Leader(.Toggle))
@@ -237,10 +238,15 @@ priv fn page(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
+/// What every page is in.
+fn page_box(m: Model, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style { opacity: m.page_shown() })
+    v.col("page", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v => body(mut v) }
+}
+
 /// A page with a title, its buttons, and a scrolling body.
 fn titled(m: Model, mut v: ui.View<Msg>, p: Palette, title: str, buttons: |mut ui.View<Msg>| -> (), body: |mut ui.View<Msg>| -> ()) {
-    let st = v.style(ui.Style { opacity: m.page_shown() })
-    v.col("page", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
+    page_box(m, mut v) { mut v =>
         title_bar(m, mut v, p, title) { mut v => buttons(mut v) }
         sheet(mut v, p) { mut v =>
             v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(24.0, 18.0) }) { mut v =>

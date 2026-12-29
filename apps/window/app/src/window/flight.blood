@@ -2,7 +2,10 @@
 /// It goes over the wait for the server. A click or Escape ends it, and so does a key that does something, which it then does.
 namespace corvi_desktop
 
-/// All of it, in milliseconds since the first frame.
+/// How long all of it takes, unless you set another length, and at most.
+const OPENING_MS: u64 = 1000
+const LONGEST_OPENING_MS: u64 = 10_000
+/// The times here are those of a flight of one second, in milliseconds since the first frame. A longer one goes slower as a whole.
 const FLIGHT_MS: f32 = 1000.0
 /// From when until when each part moves. Before the raven there is only the theme's background.
 const RAVEN_MS: (f32, f32) = (120.0, 650.0)
@@ -28,14 +31,14 @@ priv fn passed(ms: f32, part: (f32, f32)) -> f32 {
 /// Slow at both ends.
 priv fn smooth(t: f32) -> f32 { t * t * (3.0 - 2.0 * t) }
 
-/// The window opens. Whether with a flight is remembered on this device.
-fn Model.take_off(mut m: Model) { if !m.has(.OpenAtOnce) { m.flight = .Some(Flight {}) } }
+/// The window opens. How long the flight takes is remembered on this device, and it can be none.
+fn Model.take_off(mut m: Model) { if m.habits.opening_ms > 0 { m.flight = .Some(Flight {}) } }
 
 /// Go on with the flight, over the frame that was just drawn. True while there is another frame to draw.
 fn Model.fly(mut m: Model, scene: ui.Scene<Msg>) -> bool {
     let Some(flight) = m.flight else { return false }
     let began = flight.began_ns ?? m.now_ns
-    let ms = if m.now_ns > began { (m.now_ns - began).to_f32() / 1_000_000.0 } else { 0.0 }
+    let ms = if m.now_ns > began { (m.now_ns - began).to_f32() / 1_000_000.0 * FLIGHT_MS / m.habits.opening_ms.to_f32() } else { 0.0 }
     let nest: Option<Area> = .None
     for icon in ["body/column/brand/raven", "body/rail/open/alone"] {
         if scene.rect_of(under(icon)) is .Some(it) { nest = .Some(Area { x: it.x, y: it.y, w: it.w, h: it.h }) }
@@ -77,7 +80,7 @@ fn raven_at(ms: f32, window: ui.Size, nest: Area) -> Raven {
 priv const LEAN: f32 = -0.65
 priv const BEATS: f32 = 3.0
 
-/// Over everything: the raven, and what a click lands on. Nothing under it is pressed before it can be seen.
+/// Over the column and the page: the raven, and what a click lands on. Nothing under it is pressed before it can be seen.
 fn flight_over(m: Model, mut v: ui.View<Msg>) {
     let Some(flight) = m.flight else { return }
     // A layer that blocks what is under it holds back the keys too. The box in it takes the clicks.

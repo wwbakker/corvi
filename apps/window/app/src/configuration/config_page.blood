@@ -3,7 +3,7 @@
 namespace corvi_desktop
 
 fn configuration_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+    page_box(m, mut v) { mut v =>
         title_bar(m, mut v, p, "Configuration") { mut _v => {} }
         sheet(mut v, p) { mut v =>
             v.col("content", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(12.0) }) { mut v =>

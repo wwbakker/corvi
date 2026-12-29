@@ -161,17 +161,15 @@ pub enum Flag {
     HideList
     /// A file and the built-in it hides are next to each other, rather than one text.
     CompareBeside
-    /// Corvi opens without the raven that flies in.
-    OpenAtOnce
 }
 
-const FLAGS: u64 = 14
+const FLAGS: u64 = 13
 
 fn Flag.slot(f: Flag) -> u64 {
     match f {
         .PlanAsPage => 0, .HideList => 1, .PickupOnly => 2, .CompareBeside => 3, .AsForm => 4
         .HideDocs => 5, .LeaveExtensions => 6, .ConvertAgent => 7, .StartAgent => 8
-        .ScheduleWaits => 9, .FieldsBeside => 10, .FlowAsText => 11, .IdeaRepositories => 12, .OpenAtOnce => 13
+        .ScheduleWaits => 9, .FieldsBeside => 10, .FlowAsText => 11, .IdeaRepositories => 12
     }
 }
 

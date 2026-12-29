@@ -194,6 +194,38 @@ pub fn labelled<Msg>(mut v: ui.View<Msg>, p: Palette, key: str, label: str, help
     }
 }
 
+const KNOB: f32 = 16.0
+
+/// A value on a line, for the pointer and the keyboard, and as it is `said` to a screen reader. Blood's own slider has its own colours, and red is an error here.
+pub fn slider<Msg: std.Clone>(mut v: ui.View<Msg>, p: Palette, key: str, label: str, value: f32, said: str, spec: ui.kit.SliderSpec, on_change: |f32| -> Msg) {
+    let ratio = ui.kit.slider_ratio(value, spec)
+    let at = (spec.width - KNOB) * ratio
+    v.stack(key, ui.Box { w: .Fixed(spec.width), h: .Fixed(24.0) }) { mut v =>
+        let knob = v.scope_id().child("hold")
+        v.button_box("hold", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero() }), on_change(ui.kit.slider_snap(value + spec.step, spec)))
+        v.describe_label(label)
+        v.describe(0, said)
+        v.on_drag { e =>
+            if e.kind is .Cancel { return .None }
+            let to = ui.kit.slider_from_ratio((e.x - e.rect.x - KNOB / 2.0) / (e.rect.w - KNOB), spec)
+            if to == value { .None } else { .Some(on_change(to)) }
+        }
+        for (pressed, steps) in [(ui.KeyIn.Left, -1.0f32), (.Down, -1.0), (.Right, 1.0), (.Up, 1.0), (.PageDown, -10.0), (.PageUp, 10.0)] { v.on_key(pressed, ui.Mods {}, on_change(ui.kit.slider_snap(value + steps * spec.step, spec))) }
+        v.on_key(.Home, ui.Mods {}, on_change(spec.min))
+        v.on_key(.End, ui.Mods {}, on_change(spec.max))
+        v.stack("seen", ui.Box.fill()) { mut v =>
+            v.decorative()
+            v.row("line", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                v.rect("done", ui.Box { w: .Fixed(at + KNOB / 2.0), h: .Fixed(4.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(p.accent) }) })
+                v.rect("rest", ui.Box { w: .Fill, h: .Fixed(4.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(tint(p.text, 0.22)) }) })
+            }
+            v.row("place", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: at, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+                v.rect("knob", ui.Box { w: .Fixed(KNOB), h: .Fixed(KNOB), style: v.style(ui.Style { corners: .Circle, bg: .Some(p.text), focus_for: knob }) })
+            }
+        }
+    }
+}
+
 pub fn menu_item<Msg>(mut v: ui.View<Msg>, p: Palette, name: str, move msg: Msg) {
     let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(9.0, 0.0), text_trim: .Cap, ..ink(13.0, ui.FACE_REGULAR, p.text) })
     v.button_box(name, name, .Fill, .Fixed(28.0), st, move msg)

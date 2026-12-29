@@ -4,7 +4,8 @@
 
 When Corvi opens, its raven flies in and lands on the icon at the top left, and the column and the page follow: a second in all,
 while the server starts behind it. A click or `Escape` ends it at once, and so does a key that does something. **Settings →
-Appearance & Behavior → Appearance** has a switch to open without it.
+Appearance & Behavior → Appearance** has a slider for how long it takes, up to 10 seconds, and **Play** to see it. At 0 Corvi opens
+without it.
 
 ## Navigation
 
@@ -114,7 +115,7 @@ the scopes. Its sections sit in a tree you can filter by name, and the **Global*
 choose the scope you edit. Some sections differ from the rest:
 
 - **Appearance** belongs to this device, not to the config file, and applies at once, with no **Save**:
-  [themes](#themes), [font](#monospace-font), [text size](#text-size), and whether the raven flies in when Corvi opens. The
+  [themes](#themes), [font](#monospace-font), [text size](#text-size), and how long the raven flies in when Corvi opens. The
   font and the raven are for the next time the window opens.
 - **Extensions** has the on/off switches for the scope, and a section for each extension that declares
   settings.
