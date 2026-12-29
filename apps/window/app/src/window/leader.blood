@@ -87,7 +87,7 @@ fn Model.menu_button(m: Model, choice: Choice) -> ui.Id { under(m.menu_place(cho
 /// Where the menu that is open is drawn, for those a key can open.
 priv fn Model.menu_place(m: Model, choice: Choice) -> str {
     match choice {
-        .Workspace => "$LISTED/workspace"
+        .Workspace => "$LISTED/scope"
         .Step | .Phase | .Actions => "body/page/head/header"
         .IdeaWorkspace => "$FIELDS_OF_IDEA/workspace"
         .IdeaHarness => "$FIELDS_OF_IDEA/harnesses/left/harness"
@@ -104,15 +104,16 @@ fn Model.options_of(m: Model, choice: Choice) -> Vec<str> {
     let names: Vec<str> = []
     match choice {
         .Workspace => {
-            names.push("All work")
+            names.push("All")
             for name in m.workspaces { names.push(name.clone()) }
+            for at in m.open_projects() { names.push(m.project_label(at)) }
         }
         .Step => {
             if m.open_change() is .Some(at) { if m.flow_of(at) is .Some(flow) { for (name, _) in flow.moves() { names.push(name.clone()) } } }
         }
         .Phase => for one in PHASES { names.push(one.name()) }
         .Actions => {
-            if m.open_change() is .Some(at) { for one in m.offers(at) { names.push(one.label.clone()) } }
+            if m.open_owner() is .Some(owner) { for one in m.offers(owner) { names.push(one.label.clone()) } }
         }
         .IdeaWorkspace => for name in m.workspaces { names.push(name.clone()) }
         .IdeaHarness | .IdeaSubagents => {
@@ -166,24 +167,10 @@ fn Model.caps(m: Model) -> Vec<KeyCap> {
             m.work_caps(m.change_strip(at, view), mut slots)
             if view is .Files && m.shows_view() { m.files_caps(mut slots) }
         }
-        .Project { at, view } => if at < m.projects.len() {
-            // It has no menus in its title.
-            slots.push(.None)
-            m.work_caps(m.project_strip(at, view), mut slots)
-            if m.shows_view() { m.project_caps(at, view, mut slots) }
-        }
-        .Configuration => m.config_caps(mut slots)
-        .Projects => {
-            slots.push(on_page(under("body/page/title-bar/new"), .Above, .Press(.Show(.NewProject))))
-            for is_archived in [false, true] {
-                let items: Vec<CapItem> = []
-                for at in 0..m.projects.len() {
-                    if m.shown_workspaces().contains(m.projects[at].workspace) && m.projects[at].is_archived == is_archived {
-                        items.push(pressing(under("body/page/behind/sheet/scroll/content").index(at), .Go(.Project { at, view: m.project_view_kept(at) })))
-                    }
-                }
-                slots.push(numbers(.Start, true, move items))
-            }
+        .Places(place) => {
+            slots.push(if m.open_owner() is .Some(_) { .Some(m.menu_cap("", .Actions, .End)) } else { .None })
+            m.work_caps([], mut slots)
+            if m.shows_view() { m.places_caps(place, mut slots) }
         }
         .Feedback { orchestrator: true } => {
             let items: Vec<CapItem> = []
@@ -206,24 +193,17 @@ priv fn number(key: str, place: CapPlace, stays: bool, move items: Vec<CapItem>,
 
 priv fn Model.column_caps(m: Model) -> Vec<KeyCap> {
     let caps: Vec<KeyCap> = [
-        cap("Q", under("$LISTED/changes"), .Rail, .Press(.Go(.Changes)))
-        cap("W", under("$LISTED/ideas/new"), .Rail, .Press(.Go(.NewIdea)))
+        cap("Q", under("$LISTED/places"), .Rail, .Press(.Go(.Places(m.place_kept()))))
+        cap("W", under("$LISTED/changes"), .Rail, .Press(.Go(.Changes)))
+        cap("E", under("$LISTED/work/new"), .Rail, .Press(.NewIdeaHere))
+        m.menu_cap("R", .Workspace, .Rail)
     ]
-    for (key, is_idea) in [("E", true), ("R", false)] {
-        let items: Vec<CapItem> = []
-        if is_idea && (m.screen is .NewIdea || m.paper("idea") is .Some(_)) { items.push(pressing(under("$LISTED/draft"), .Go(.NewIdea))) }
-        for at in m.listed(is_idea) { items.push(pressing(under(if is_idea { "$LISTED/idea-rows" } else { "$LISTED/change-rows" }).index(at), .Go(.Change { at, view: m.view_kept(at) }))) }
-        number(key, .Middle, true, move items, mut caps)
-    }
-    caps.push(m.menu_cap("T", .Workspace, .Rail))
-    caps.push(cap("Y", under("$LISTED/configuration"), .Rail, .Press(.Go(.Configuration))))
-    let pages: Vec<CapItem> = []
-    if m.has_page("azure-devops") { pages.push(pressing(under("$LISTED/azure-devops"), .Go(.AzureDevops))) }
-    if m.has_page("leftovers") { pages.push(pressing(under("$LISTED/leftovers"), .Go(.Leftovers))) }
-    if pages.is_empty() { caps.push(cap("U", under("$LISTED/projects"), .Rail, .Press(.Go(.Projects)))) } else {
-        pages.push(pressing(under("$LISTED/projects"), .Go(.Projects)))
-        number("U", .Middle, false, move pages, mut caps)
-    }
+    let items: Vec<CapItem> = []
+    if m.screen is .NewIdea || m.paper("idea") is .Some(_) { items.push(pressing(under("$LISTED/draft"), .Go(.NewIdea))) }
+    for at in m.listed() { items.push(pressing(under("$LISTED/rows").index(at), .Go(.Change { at, view: m.view_kept(at) }))) }
+    number("T", .Middle, true, move items, mut caps)
+    if m.has_page("azure-devops") { caps.push(cap("Y", under("$LISTED/azure-devops"), .Rail, .Press(.Go(.AzureDevops)))) }
+    if m.has_page("leftovers") { caps.push(cap("U", under("$LISTED/leftovers"), .Rail, .Press(.Go(.Leftovers)))) }
     caps.push(cap("I", under("$LISTED/feedback"), .Rail, .Press(.Go(.Feedback { orchestrator: false }))))
     caps.push(cap("O", under("$LISTED/questions"), .Rail, .Press(.Go(.Questions))))
     caps.push(cap("P", under("$LISTED/events"), .Rail, .Press(.Go(.Events))))
@@ -292,41 +272,37 @@ priv fn Model.repository_caps(m: Model, place: str, mut slots: Vec<Option<KeyCap
     slots.push(numbers(.Start, true, move asks))
 }
 
-/// What is around every view of a change or a project: its terminals, how large the view is, and the strip with the views. What is
-/// in the view comes after that, so these have the same keys in all of them.
+/// What is around every view of a change and of the projects: the terminals, how large the view is, and the strip with the
+/// views when there is one. What is in the view comes after that, so these have the same keys in all of them.
 priv fn Model.work_caps(m: Model, strip: Vec<(str, Icon, bool, Msg)>, mut slots: Vec<Option<KeyCap>>) {
-    let owner = m.open_owner() ?? return
-    let can_open = match owner { .Change(at) => !m.changes[at].phase.is_over(), .Project(at) => !m.projects[at].is_archived }
+    let can_open = if m.open_change() is .Some(at) { !m.changes[at].phase.is_over() } else { !m.open_projects().is_empty() }
     slots.push(if can_open { on_page(under("body/page/head/terminals/new"), .Above, .Press(.Show(.NewTerminal))) } else { .None })
     let tabs: Vec<CapItem> = []
-    for at in m.terminals_of(owner) { tabs.push(pressing(under("body/page/head/terminals").index(at), .Terminal(at))) }
+    for at in m.strip() { tabs.push(pressing(under("body/page/head/terminals").index(at), .Terminal(at))) }
     slots.push(numbers(.Start, false, move tabs))
-    slots.push(m.size_cap())
+    // One that is put away comes back with the key that makes it larger.
+    slots.push(if strip.is_empty() && !m.shows_view() { on_page(under("body/page/work/views/Projects"), .End, .Press(.Arrange(.Both))) } else { m.size_cap() })
+    if strip.is_empty() { return }
     let views: Vec<CapItem> = []
     for (name, _, _, msg) in strip { views.push(pressing(under("body/page/work/views").child(name), msg.clone())) }
     slots.push(numbers(.Start, false, move views))
 }
 
-/// Whether the view of a change or a project is on screen, and not put away for its terminal.
-priv fn Model.shows_view(m: Model) -> bool {
-    let owner = m.open_owner() ?? return false
-    !(m.split_of(m.terminals_of(owner).view_of()) is .TerminalOnly)
-}
+/// Whether the view beside the terminals is on screen, and not put away for them.
+priv fn Model.shows_view(m: Model) -> bool { !(m.split_of(m.strip().view_of()) is .TerminalOnly) }
 
 priv fn Model.size_cap(m: Model) -> Option<KeyCap> {
-    let owner = m.open_owner() ?? return .None
-    let own = m.terminals_of(owner)
-    let split = m.split_of(own.view_of())
+    let own = m.strip()
     if own.is_empty() || !m.shows_view() { return .None }
-    on_page(under("body/page/work/behind/sheet/panes/view/view-head/size"), .Over, .Press(.Arrange(m.size_after(split))))
+    on_page(under("body/page/work/behind/sheet/panes/view/view-head/size"), .Over, .Press(.Arrange(m.size_after(m.split_of(own.view_of())))))
 }
 
 /// The buttons at the top of the list beside a file.
 priv fn list_head(side: str) -> [CapItem; 2] { [pressing(under("$side/tabs/go-to"), .Files(.GoTo)), pressing(under("$side/tabs/hide"), .Flip(.HideList))] }
 
-/// The Files of a change or a project: one key for the whole list, and one for the file beside it.
+/// The Files of a change: one key for the whole list, and one for the file beside it.
 priv fn Model.files_caps(m: Model, mut slots: Vec<Option<KeyCap>>) {
-    let place = m.files_place()
+    let place = FILES_PLACE
     let Some(b) = m.browse() else { return }
     let items: Vec<CapItem> = []
     if m.has(.HideList) { items.push(pressing(under("$place/rail/show"), .Flip(.HideList))) } else {
@@ -345,7 +321,7 @@ priv fn Model.files_caps(m: Model, mut slots: Vec<Option<KeyCap>>) {
 
 /// What the buttons over a tree do, its filter, and the tree.
 priv fn Model.tree_items_of(m: Model, b: u64) -> Vec<CapItem> {
-    let place = "${m.files_place()}/side/tools"
+    let place = "${FILES_PLACE}/side/tools"
     let out: Vec<CapItem> = []
     for (name, msg) in m.tree_tools(b) { out.push(pressing(under("$place/$name"), msg.clone())) }
     out.push(typing_in(under("$place/filter/field")))
@@ -379,34 +355,36 @@ priv fn Model.shown_cap(m: Model) -> Option<KeyCap> {
     .None
 }
 
-/// The same with a key each, where the page has room for that.
-priv fn Model.config_caps(m: Model, mut slots: Vec<Option<KeyCap>>) {
-    let place = m.files_place()
+/// Projects & Workspaces: one key for the tree with all that is over it, one for the buttons of what is beside it, and the
+/// rest for that itself.
+priv fn Model.places_caps(m: Model, place: Place, mut slots: Vec<Option<KeyCap>>) {
     let Some(b) = m.browse() else { return }
-    if m.has(.HideList) {
-        slots.push(.None)
-        slots.push(on_page(under("$place/rail/show"), .Over, .Press(.Flip(.HideList))))
-        for _ in 0..5 { slots.push(.None) }
-    } else {
-        for one in list_head("$place/side") { slots.push(on_page(one.id, .Over, one.deed.clone())) }
-        let tools = m.tree_tools(b)
-        for name in ["file", "folder", "fold"] {
-            let one: Option<KeyCap> = .None
-            for (it, msg) in tools { if it == name { one = on_page(under("$place/side/tools/$name"), .Over, .Press(msg.clone())) } }
-            slots.push(move one)
-        }
-        let filter = under("$place/side/tools/filter/field")
-        slots.push(on_page(filter, .End, .TypeIn(filter)))
-        slots.push(on_page(m.tree_keys(), .End, .TypeIn(m.tree_keys())))
+    let items: Vec<CapItem> = []
+    if m.has(.HideList) { items.push(pressing(under("$FILES_PLACE/rail/show"), .Flip(.HideList))) } else {
+        items.push(pressing(under("$FILES_PLACE/side/tabs/new"), .Show(.NewProject)))
+        for one in list_head("$FILES_PLACE/side") { items.push(one.clone()) }
+        for one in m.tree_items_of(b) { items.push(one.clone()) }
     }
+    slots.push(numbers(.Start, false, move items))
+    let shown = "$FILES_PLACE/shown"
     let head: Vec<CapItem> = []
-    for (id, msg) in m.config_buttons(b, "$place/shown/head") { head.push(pressing(id, msg.clone())) }
+    if place is .Project { at, view } {
+        if at >= m.projects.len() { return }
+        if view is .Overview {
+            for (name, is_page) in [("Edit", false), ("View", true)] { head.push(pressing(under("$shown/head/mode/$name"), if is_page == m.has(.PlanAsPage) { .CloseMenu } else { .Read(.Turn) })) }
+            for (id, msg) in m.save_buttons("$shown/head") { head.push(pressing(id, msg.clone())) }
+        }
+        for (each, name) in PROJECT_VIEWS { head.push(pressing(under("$shown/tabs/$name"), .Go(.Places(.Project { at, view: each })))) }
+        slots.push(numbers(.Start, false, move head))
+        m.project_caps(at, view, shown, mut slots)
+        return
+    }
+    for (id, msg) in m.config_buttons(b, "$shown/head") { head.push(pressing(id, msg.clone())) }
     slots.push(numbers(.Start, false, move head))
     slots.push(m.shown_cap())
 }
 
-priv fn Model.project_caps(m: Model, at: u64, view: ProjectView, mut slots: Vec<Option<KeyCap>>) {
-    let place = "body/page/work/behind/sheet/panes/view"
+priv fn Model.project_caps(m: Model, at: u64, view: ProjectView, place: str, mut slots: Vec<Option<KeyCap>>) {
     let is_archived = m.projects[at].is_archived
     let items: Vec<CapItem> = []
     match view {
@@ -417,7 +395,6 @@ priv fn Model.project_caps(m: Model, at: u64, view: ProjectView, mut slots: Vec<
             for i in m.changes_in(at) { items.push(pressing(under("$facts/changes").index(i), .Go(.Change { at: i, view: m.view_kept(i) }))) }
             slots.push(numbers(.Start, false, move items))
         }
-        .Files => m.files_caps(mut slots)
         .Schedules => {
             if is_archived { return }
             slots.push(on_page(under("$place/scroll/schedules/does/new"), .Above, .Press(.Project(.AskSchedule("")))))

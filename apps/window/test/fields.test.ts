@@ -37,7 +37,8 @@ const bodyOf = (path: string, name: string): string => {
 
 /** What the function that reads such a file asks it for. */
 const asked = (kind: keyof typeof READERS): Fields => {
-  const own = bodyOf(...READERS[kind]);
+  const [path, reader] = READERS[kind];
+  const own = bodyOf(path!, reader!);
   const body = own.includes("reading.timer(")
     ? own + bodyOf("server/configuration/src/cron.blood", "timer")
     : own;

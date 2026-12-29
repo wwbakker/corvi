@@ -138,7 +138,7 @@ pub fn prompt_text(change: corvi_changes.Change, name: str) -> str
             let text = if all[at].does is .Prompt { it } { it.body.clone() } else { "" }
             fill(text, facts_of(subject, subject.checkout_of(all[at].file)), .Person)
         }
-        .None => fail corvi_base.wrong("the workspace has no \"$name\" prompt, which the agent starts on: copy it from Built-in, in Configuration")
+        .None => fail corvi_base.wrong("the workspace has no \"$name\" prompt, which the agent starts on: copy it from Built-in, in Projects & Workspaces")
         .Several { all: places } => {
             let keys: Vec<str> = []
             for at in places { keys.push(all[at].file.key()) }

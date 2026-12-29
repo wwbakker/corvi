@@ -23,4 +23,4 @@ The places are in `apps/server/configuration/src`; a change is put in its projec
 
 ## Rules
 
-- [Configuration: the Configuration view](../../manual/configuration.md#the-configuration-view)
+- [Configuration: the configuration files](../../manual/configuration.md#the-configuration-files)

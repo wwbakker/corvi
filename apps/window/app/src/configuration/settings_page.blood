@@ -402,7 +402,7 @@ priv fn context_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
     if m.prefs.is_new() {
         let is_on = !m.prefs.bare.contains(at)
         check(mut v, p, "builtins", "Copy in Corvi's built-in files", is_on, .Setting(.WithBuiltins(!is_on)))
-        prose(mut v, "builtins-about", "The prompts, workflow, steps and profiles that come with Corvi, as files of this workspace. Without them it starts empty; you can copy each one later, from Built-in in Configuration.", 11.5, p.muted)
+        prose(mut v, "builtins-about", "The prompts, workflow, steps and profiles that come with Corvi, as files of this workspace. Without them it starts empty; you can copy each one later, from Built-in in Projects & Workspaces.", 11.5, p.muted)
     }
     if m.prefs.contexts().len() > 0 { v.row("away", ui.Box {}) { mut v => button(mut v, p, "remove", "Remove this context", .Plain, .Setting(.RemoveContext)) } }
 }

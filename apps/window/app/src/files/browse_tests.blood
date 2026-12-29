@@ -263,5 +263,5 @@ test "a decision in a checkout stands among the reasons of its checkout and its 
     assert m.config_entry(0, "web/docs/principles/files.decision.md") is .Some(_)
     assert m.config.grounds.len() == 2 && m.own_ground() is .Some(_)
     m.update(.Reason(.Open("workspace:principles/simple")))
-    assert m.screen == .Configuration && m.open_path() == "Work/principles/simple.principle.md"
+    assert m.screen == .Places(.File) && m.open_path() == "Work/principles/simple.principle.md"
 }

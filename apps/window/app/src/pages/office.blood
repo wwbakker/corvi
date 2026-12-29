@@ -118,8 +118,8 @@ fn Model.projects_in(m: Model, workspace: str) -> Vec<u64> {
 
 /// The workspaces whose work is on screen, by their ids.
 fn Model.shown_workspaces(m: Model) -> Vec<str> {
-    let picked = m.picked(.Workspace)
-    if picked > 0 && picked <= m.workspace_ids.len() { return [m.workspace_ids[picked - 1].clone()] }
+    let picked = m.page_workspace()
+    if !picked.is_empty() { return [picked] }
     if m.workspace_ids.is_empty() { [""] } else { m.workspace_ids.clone() }
 }
 
@@ -279,7 +279,10 @@ fn Model.follow_office(mut m: Model) {
             m.want("/orchestrator/overview$of", .Orchestrators, .Office(.Overview { workspace: id.clone() }))
             m.want("/orchestrator/settings$of", .Never, .Office(.Settings { workspace: id.clone() }))
         }
-        .Project { at, view } => if at < m.projects.len() { m.follow_project(at, view) }
+        .Places(place) => {
+            if place is .Project { at, view } && at < m.projects.len() { m.follow_project(at, view) }
+            m.follow_schedule_file()
+        }
         _ => {}
     }
 }
@@ -295,30 +298,9 @@ priv fn Model.follow_project(mut m: Model, at: u64, view: ProjectView) {
             let root = project_root(one)
             m.want("/files/read?${root.query()}&file=$PROJECT_FILE", .Projects, .Opened { name: about_name(one), root: root.clone(), file: PROJECT_FILE, is_read_only: one.is_archived })
         }
-        .Files => {
-            let b = m.have_project_tree(at)
-            m.follow_tree(b)
-            m.follow_config_seen(b)
-        }
         .Schedules => m.want("$of/schedules?$whose", .Projects, .Office(.Schedules { key }))
         .Orchestrator => m.want(orchestrator_path("status", one), .Orchestrators, .Office(.Status { key }))
     }
-}
-
-/// Have the tree of a project: its folder, open on its record.
-fn Model.have_project_tree(mut m: Model, at: u64) -> u64 {
-    let one = m.projects[at].clone()
-    let key = m.windows_key(.Project(at))
-    for i in 0..m.cabinet.browses.len() {
-        if m.cabinet.browses[i].key == key {
-            m.cabinet.browses[i].is_read_only = one.is_archived
-            return i
-        }
-    }
-    m.cabinet.browses.push(Browse {
-        key: move key, mounts: [Mount { root: project_root(one) }], is_read_only: one.is_archived, is_tree: true, focus: .File { path: PROJECT_FILE }, cursor: PROJECT_FILE
-    })
-    m.cabinet.browses.len() - 1
 }
 
 // --- What it does
@@ -407,11 +389,7 @@ fn Model.edit_project(mut m: Model, key: str, edit: ProjectEdit, is_again: bool)
     m.wishes.push(Wish { request: corvi_core.Request.read(project_path_of(key)), then: .Office(.Read { key: key.clone(), edit: edit.clone(), is_again }) })
 }
 
-fn Model.new_project_workspace(m: Model) -> str {
-    let shown = m.shown_workspaces()
-    if shown.len() == 1 { return shown[0].clone() }
-    m.workspace_id(m.picked(.ProjectWorkspace))
-}
+fn Model.new_project_workspace(m: Model) -> str { m.workspace_id(m.picked(.ProjectWorkspace)) }
 
 fn Model.post_project(mut m: Model) {
     let title = m.text(.ProjectTitle).trim()
@@ -465,6 +443,63 @@ fn Model.schedules_of(m: Model, at: u64) -> Vec<corvi_core.Schedule> {
 
 /// What files call the computer that has a project's schedules.
 fn Model.machine_of(m: Model, at: u64) -> str { if m.office.schedules.get_view(m.windows_key(.Project(at))) is .Some(found) { found.machine.clone() } else { "" } }
+
+/// The project of the open file, and the path there, when it is a prompt or a script that can run by itself.
+priv fn Model.schedule_file(m: Model) -> Option<(u64, str)> {
+    if !(m.screen is .Places(.File)) { return .None }
+    let b = m.browse()?
+    let path = m.open_path()
+    let (i, file) = m.cabinet.browses[b].spot(path)?
+    let root = m.cabinet.browses[b].mounts[i].root.clone()
+    let kind = m.cabinet.browses[b].config_kind(path)
+    if root.tag != "project" || (kind != "prompt" && kind != "script") { return .None }
+    let at = m.project_at(root.workspace, root.project)?
+    if m.projects[at].is_archived { .None } else { .Some((at, file)) }
+}
+
+/// Know what is approved of the project whose file is open.
+priv fn Model.follow_schedule_file(mut m: Model) {
+    let Some((at, _)) = m.schedule_file() else { return }
+    let one = m.projects[at].clone()
+    m.want("/projects/${corvi_core.escaped(one.id)}/schedules?workspace=${corvi_core.escaped(one.workspace)}", .Projects, .Office(.Schedules { key: m.windows_key(.Project(at)) }))
+}
+
+/// The schedule of the open file, as it was read.
+priv fn Model.file_schedule(m: Model) -> Option<corvi_core.Schedule> {
+    let (at, file) = m.schedule_file()?
+    for one in m.schedules_of(at) { if one.id == file { return .Some(one.clone()) } }
+    .None
+}
+
+/// Whether the open file can be approved as it is saved: it would run on this computer by itself, and you approved the one it
+/// takes the place of, or have the whole text of this one before you.
+fn Model.approves_file(m: Model) -> bool {
+    let Some((at, _)) = m.schedule_file() else { return false }
+    let Some(b) = m.browse() else { return false }
+    let machine = m.machine_of(at)
+    let text = m.words(m.cabinet.browses[b].name_of(m.open_path()))
+    let front = corvi_core.front_of(text) ?? return false
+    if machine.is_empty() || corvi_core.json_flag(front, ["enabled"]) == .Some(false) { return false }
+    let is_timed = !(corvi_core.json_text(front, ["cron"]) ?? "").is_empty() && corvi_core.json_text(front, ["cronRunner"]) == .Some(machine)
+    if !is_timed && corvi_core.json_flag(front, ["onCreate"]) != .Some(true) { return false }
+    // What does not show, such as a mark that turns the order of a line around, is not before you.
+    m.file_schedule() is .Some(one) && one.approved || (m.shows_text(b) && !text.replace("\r\n", "\n").split("\n").any({ line => corvi_core.plainly(line) != line }))
+}
+
+/// The project whose schedules ask to approve the open file, as it is on the disk.
+fn Model.awaits_approval(m: Model) -> Option<u64> {
+    let (at, _) = m.schedule_file()?
+    let one = m.file_schedule()?
+    if one.standing(m.machine_of(at)) is .Unapproved { .Some(at) } else { .None }
+}
+
+/// The version that was saved just now is approved: when another is there by then, the server refuses.
+fn Model.approve_saved(mut m: Model, keep: Keep, revision: str) {
+    let .File { root, file } = keep else { return }
+    let Some(at) = m.project_at(root.workspace, root.project) else { return }
+    let body = std.json.encode(corvi_core.ScheduleApproval { revision: revision.clone() })
+    m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: schedule_path(m.projects[at], file, "/approve"), body }, then: .Office(.Switched) })
+}
 
 /// The one that the dialog edits; none for a new one.
 fn Model.edited_schedule(m: Model) -> Option<corvi_core.Schedule> {
@@ -620,7 +655,7 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
             }
             known.push(it.clone())
             m.adopt_projects(it.workspace, known.view_of())
-            if m.project_at(it.workspace, it.id) is .Some(at) { m.go(.Project { at, view: .Overview }) }
+            if m.project_at(it.workspace, it.id) is .Some(at) { m.go(.Places(.Project { at, view: .Overview })) }
         }
         .One { key } => if is_good && (try std.json.decode<corvi_core.ProjectRecord>(body)) is .Ok(it) && it.history is .Some(history) { m.office.histories.insert(key.clone(), history.clone()) }
         .Read { key, edit, is_again } => {

@@ -374,3 +374,22 @@ test "an entry about another clone of a project's repository is that project's" 
     m.update(.OpenEntry("e1"))
     assert m.open_entry() is .Some(_) && m.uncovered_by(0).is_empty()
 }
+
+priv fn Model.shown_ids(m: Model) -> str {
+    let out = ""
+    for one in m.shelf.entries { if m.shows_entry(one) { out.push("${one.id} ") } }
+    out
+}
+
+test "with a project picked the list has the entries that are all about its repositories" {
+    let web = "{\"path\":\"/elsewhere/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"repository\":\"host/web\"}"
+    let api = web.replace("web", "api")
+    let all: Vec<str> = []
+    for (id, repositories) in [("own", web.clone()), ("both", "$web,$api"), ("none", "")] { all.push(entry_json(id, ",\"description\":\"$id\",\"metadata\":{\"workspace\":\"default\",\"repositories\":[$repositories]}")) }
+    let m = at_feedback(std.text.join(all, ","))
+    m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[{\"id\":\"host/web\",\"url\":\"https://host/web\",\"path\":\"/r/web\"}],\"archived\":false,\"revision\":\"r1\"}]}")
+    assert m.shown_ids() == "own both none "
+    let options = m.options_of(.Workspace)
+    m.update(.Pick { choice: .Workspace, option: options.len() - 1 })
+    assert m.scoped_project() == .Some(0) && m.shown_ids() == "own "
+}

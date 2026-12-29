@@ -29,7 +29,7 @@ priv fn with_web() -> Model {
 
 priv fn on_web(view: ProjectView) -> Model {
     let m = with_web()
-    m.update(.Go(.Project { at: 0, view }))
+    m.update(.Go(.Places(.Project { at: 0, view })))
     m.follow()
     let _ = m.sent()
     m
@@ -46,7 +46,124 @@ test "a project has its own changes and terminals, and is found again when other
     m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("web", "A web", "")},${record_of("api", "Api", "")}]}")
     assert m.open_project() == .Some(0)
     m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[]}")
-    assert m.screen == .Projects
+    assert m.screen == .Places(.File)
+}
+
+test "the terminals of all projects are in one strip, and what is done to one is done to the project in front" {
+    let m = with_web()
+    m.office_heard(.Listed { workspace: "home" }, 200, "{\"projects\":[]}")
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("api", "Api", "")},${record_of("web", "Web", "")}]}")
+    let s = server(window_of("p1", true))
+    let out: Vec<corvi_core.Command> = []
+    s.answered(.Terminals, "", 200, "{\"project/oss/web\":[${window_of("p1", true)}],\"project/oss/api\":[${window_of("p2", false)},${window_of("p3", true)}]}", mut out)
+    m.adopt(s)
+    m.update(.Go(.Places(.File)))
+    let strip = m.strip()
+    assert strip.len() == 3 && m.tab_name(strip[0]) == "Api: L p2" && m.tab_name(strip[2]) == "Web: L p1"
+    m.update(.Terminal(strip[0]))
+    assert m.open_owner() == .Some(.Project(0)) && m.last_project() == .Some(0)
+    let _ = m.sent()
+    m.update(.Toggle(.Actions))
+    assert m.sent().contains("GET /projects/api/scripts?workspace=oss")
+    m.update(.CloseMenu)
+    m.update(.Terminal(strip[2]))
+    assert m.open_owner() == .Some(.Project(1))
+    // A page that is about nothing in particular opens where the last terminal was.
+    m.update(.Go(.Changes))
+    m.update(.Go(.Places(.File)))
+    assert m.open_owner() == .Some(.Project(1))
+    m.update(.Show(.NewTerminal))
+    assert m.picked(.TerminalProject) == 1 && m.new_owner() == .Some(.Project(1))
+    m.update(.Pick { choice: .TerminalProject, option: 0 })
+    assert m.new_owner() == .Some(.Project(0)) && m.sent().contains("GET /projects/api/harness-profiles")
+}
+
+test "the tree has every project and workspace, whatever is picked, and what is archived at its end" {
+    let m = with_web()
+    let old = record_of("old", "Old", "").replace("\"archived\":false", "\"archived\":true")
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[$old,${record_of("web", "Web", "")}]}")
+    m.update(.Pick { choice: .Workspace, option: 1 })
+    m.update(.Go(.Places(.File)))
+    m.follow()
+    let names = ""
+    for one in m.cabinet.browses[m.browse() ?? 99].mounts { names.push("${one.name}${if one.is_fixed { " (fixed)" } else { "" }}, ") }
+    std.test.assert_eq("places", names, "Web (Open), Home, Open, Built-in (fixed), Archived/Old (Open) (fixed), ")
+    // What is open in a project stays open when it is archived, or gets another name.
+    m.update(.Files(.Unfold("Web (Open)")))
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[$old,${record_of("web", "Site", "")}]}")
+    m.follow()
+    assert m.cabinet.browses[m.browse() ?? 99].is_open("Site (Open)")
+}
+
+test "the page beside a project's terminal goes away and comes back" {
+    let m = on_web(.Overview)
+    m.update(.Arrange(.TerminalOnly))
+    let strip = m.places_strip(m.split_of(m.strip().view_of()))
+    assert strip.len() == 1 && !strip[0].2
+    m.update(strip[0].3.clone())
+    assert m.split_of(m.strip().view_of()) is .Both && m.places_strip(.Both)[0].2
+}
+
+test "a project whose name another has too is told apart by its workspace" {
+    let m = with_web()
+    assert m.project_name(0) == "Web" && m.project_label(0) == "Web (Open)"
+    m.office_heard(.Listed { workspace: "home" }, 200, "{\"projects\":[${record_of("web", "Web", "").replace("oss", "home")}]}")
+    assert m.projects.len() == 2 && m.project_name(0) != m.project_name(1)
+    assert m.project_at("oss", "web") != m.project_at("home", "web")
+}
+
+const NIGHTLY: str = "---\nlabel: Nightly\ncron: \"0 3 * * *\"\ncronRunner: desk\n---\nTidy up.\n"
+
+/// The prompt of a project that runs at night, open to edit.
+priv fn on_nightly() -> (Model, str) {
+    let m = with_web()
+    m.update(.Go(.Places(.File)))
+    m.follow()
+    let b = m.browse() ?? 99
+    let root = m.cabinet.browses[b].mounts[0].root.clone()
+    let path = "${m.cabinet.browses[b].mounts[0].name}/nightly.prompt.md"
+    m.update(.Files(.Focus(.File { path })))
+    m.follow()
+    assert m.sent().contains("GET /projects/web/schedules?workspace=oss")
+    m.office_heard(.Schedules { key: m.windows_key(.Project(0)) }, 200, std.json.encode(corvi_core.ScheduleList { machine: "desk", schedules: [] }))
+    let name = m.cabinet.browses[b].shown()
+    m.granted(.Opened { name: name.clone(), root, file: "nightly.prompt.md", is_read_only: false }, 200, std.json.encode(corvi_core.FileContent { tag: "Text", text: NIGHTLY, revision: "r1", bytes: NIGHTLY.len() }))
+    (m, name)
+}
+
+test "a prompt that runs by itself is saved, and approved only when that is asked and it runs here" {
+    let (m, name) = on_nightly()
+    m.update(.Config(.Field { name: "label", value: .Some("\"Every night\"") }))
+    // A form does not show all that the file says.
+    m.update(.Config(.Mode(0)))
+    assert !m.approves_file()
+    m.update(.Config(.Mode(1)))
+    assert m.approves_file()
+    // Nor does a line that hides something.
+    m.update(.Config(.Field { name: "label", value: .Some("\"Every \u{202E}night\"") }))
+    assert !m.approves_file()
+    m.update(.Config(.Field { name: "label", value: .Some("\"Every night\"") }))
+    let _ = m.sent()
+    m.update(.Config(.Save))
+    assert m.sent().starts_with("PUT /files/save")
+    m.granted(.Kept { name: name.clone() }, 200, "{\"revision\":\"r2\"}")
+    assert !m.sent().contains("/approve")
+    m.update(.Config(.Field { name: "label", value: .Some("\"At night\"") }))
+    m.update(.Config(.SaveAndApprove))
+    m.granted(.Kept { name: name.clone() }, 200, "{\"revision\":\"r3\"}")
+    assert m.sent().contains("POST /projects/web/schedules/nightly.prompt.md/approve?workspace=oss {\"revision\":\"r3\"}")
+    // A save that failed approves nothing, nor does the next plain one.
+    m.update(.Config(.Field { name: "label", value: .Some("\"Later\"") }))
+    m.update(.Config(.SaveAndApprove))
+    m.granted(.Kept { name: name.clone() }, 500, "{\"error\":\"Full.\"}")
+    m.update(.Config(.Save))
+    m.granted(.Kept { name: name.clone() }, 200, "{\"revision\":\"r4\"}")
+    assert !m.sent().contains("/approve")
+    // Another computer runs it, or nothing does.
+    m.update(.Config(.Field { name: "cronRunner", value: .Some("\"laptop\"") }))
+    assert !m.approves_file()
+    m.update(.Config(.Field { name: "cronRunner", value: .None }))
+    assert !m.approves_file()
 }
 
 test "a project's terminals are asked for by the project" {
@@ -169,7 +286,7 @@ test "an idea that starts in a project has its workspace and repositories, and a
 
 test "the caps of a workspace are kept when they are numbers, and go back when not" {
     let m = with_web()
-    m.picks[Choice.Workspace.slot()] = 2
+    m.update(.Pick { choice: .Workspace, option: 2 })
     m.update(.Go(.Feedback { orchestrator: true }))
     m.office_heard(.Settings { workspace: "oss" }, 200, "{\"workspace\":\"oss\",\"own\":{\"maxOpen\":4},\"effective\":{\"maxActive\":3,\"maxOpen\":4,\"cooldownSeconds\":60}}")
     assert m.text(.OrchestratorOpen) == "4" && m.text(.OrchestratorActive) == ""
@@ -182,7 +299,7 @@ test "the caps of a workspace are kept when they are numbers, and go back when n
 
 test "a project is made in the workspace that is picked, and opens" {
     let m = with_web()
-    m.picks[Choice.Workspace.slot()] = 2
+    m.update(.Pick { choice: .Workspace, option: 2 })
     m.update(.Show(.NewProject))
     m.update(.Type { field: .ProjectTitle, text: "Api" })
     m.update(.ToggleRepository("/r/api"))
@@ -284,16 +401,18 @@ test "a new idea is offered what its project chose" {
 
 test "a project's files are configuration that sees its workspace's, and is seen by its changes" {
     let m = with_web()
-    m.update(.Go(.Project { at: 0, view: .Files }))
+    m.update(.Go(.Places(.File)))
     m.follow()
     let asked = m.sent()
-    m.update(.Files(.Focus(.File { path: "flows/fix.workflow.yaml" })))
+    let root = m.cabinet.browses[m.browse() ?? 99].mounts[0].name.clone()
+    let flow = "$root/flows/fix.workflow.yaml"
+    m.update(.Files(.Focus(.File { path: flow.clone() })))
     m.follow()
     asked.push(m.sent())
     assert asked.contains("GET /config/index?root=project&workspace=oss&project=web&textOf=") && asked.contains("GET /config/index?root=workspace&workspace=oss&textOf=")
     let b = m.browse() ?? 99
     let seen = m.seen_from(b, 0)
     assert seen.len() == 2 && seen[0].contains("root=workspace") && seen[1].contains("root=project")
-    assert m.cabinet.browses[b].config_kind("flows/fix.workflow.yaml") == "workflow" && m.cabinet.browses[b].config_kind(PROJECT_FILE).is_empty()
-    assert m.cabinet.browses[b].is_named("flows/fix.workflow.yaml")
+    assert m.cabinet.browses[b].config_kind(flow) == "workflow" && m.cabinet.browses[b].config_kind("$root/$PROJECT_FILE").is_empty()
+    assert m.cabinet.browses[b].is_named(flow)
 }

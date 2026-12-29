@@ -22,7 +22,7 @@ const TWO_SERVICES: str = "{\"services\":[{\"name\":\"api\",\"pipeline\":{\"id\"
 
 priv fn on_azure() -> Model {
     let m = with_machine()
-    m.picks[Choice.Workspace.slot()] = 2
+    m.update(.Pick { choice: .Workspace, option: 2 })
     m.update(.Go(.AzureDevops))
     assert m.asked_of("azure") == ["GET /ext/azure-devops/services?workspace=oss&refresh=1"]
     m.granted(.Azure(.List { workspace: "oss" }), 200, TWO_SERVICES)

@@ -12,14 +12,14 @@ fn groups() -> Vec<Group> {
         Group { name: "script", title: "the scripts a change or a project may run: shell commands, each a <name>.script.md file", notes: [
             "A repository's scripts are in the change's checkout, under <checkout>/.corvi/ in any folder;"
             "they show up in 'script list' unless their frontmatter says enabled: false, which turns them off."
-            "'script files' lists every script file with its problems. Files are made, edited and moved in the"
-            "Configuration view (a checkout's in the change's Files tab), or with your own tools."
+            "'script files' lists every script file with its problems. Files are made, edited and moved in the window,"
+            "under Projects & Workspaces (a checkout's in the change's Files tab), or with your own tools."
         ] }
         Group { name: "prompt", title: "the prompts a change or a project may send to an agent, each a <name>.prompt.md file", notes: [
             "A repository's prompts are in the change's checkout, under <checkout>/.corvi/ in any folder;"
             "they show up in 'prompt list' unless their frontmatter says enabled: false, which turns them off."
-            "'prompt files' lists every prompt file with its problems. Files are made, edited and moved in the"
-            "Configuration view (a checkout's in the change's Files tab), or with your own tools."
+            "'prompt files' lists every prompt file with its problems. Files are made, edited and moved in the window,"
+            "under Projects & Workspaces (a checkout's in the change's Files tab), or with your own tools."
         ] }
         Group { name: "terminal", title: "this change's terminal windows, to read", notes: [
             "screen prints a window as text: the rows as they are drawn, with --lines <n> for the scrollback above"
@@ -54,8 +54,8 @@ fn groups() -> Vec<Group> {
             "A profile is one Markdown file (frontmatter: label, harness; body: the initial prompt)."
             "enabled: false turns a profile off: it is not listed here and create refuses it."
             "A profile file is <name>.subagent.md; a repository's are in the change's checkout, under"
-            "<checkout>/.corvi/ in any folder. Files are made and edited in the Configuration view (a"
-            "checkout's in the change's Files tab), or with your own tools."
+            "<checkout>/.corvi/ in any folder. Files are made and edited in the window, under"
+            "Projects & Workspaces (a checkout's in the change's Files tab), or with your own tools."
         ] }
         Group { name: "harness", title: "the programs a pane can run, and the profiles that configure them", notes: [
             "A harness is the program a pane runs; 'harness list' names the ones this server has, the key each"

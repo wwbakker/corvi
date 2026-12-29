@@ -4,15 +4,16 @@
 
 ## Navigation
 
-The left column lists the selected workspace's pages, your ideas and your active changes. The
-workspace switcher sits beside the **Workspace** heading. Each change shows its state as a coloured
+The left column starts with [**Projects & Workspaces**](#projects--workspaces) and **Changes**. Under the heading
+**Changes** are the changes that are not finished, ideas too, the oldest first, and **+** starts a new one. The menu over the
+list picks what you work on: **All**, a workspace, or a project. It filters the list and the pages below it, and a new change
+starts in what is picked. **Projects & Workspaces** always has everything. Each change shows its state as a coloured
 bar, an activity icon (a robot when it has an agent window, green while one is working; click it to
 open that window), its builds (▶) and its [workflow](changes.md#workflows) step, marked when the
 workflow is halted waiting for you. A waiting agent shows as a dot on its change and on its terminal
 tab. **Questions** counts the [questions](#questions) you have not answered, and **Events** lists
 [what happened](#events). **Leftovers**, the directories finished or abandoned changes left in the
-changes root, is listed only while there are any. **Projects** lists
-[what the workspace keeps](#projects) besides its changes.
+changes root, is listed only while there are any. **Projects & Workspaces** has a dot while an agent of a project waits for you.
 
 The bottom row holds Settings, **New feedback** ([Feedback](#feedback)), the power control
 ([Power down when done](terminals.md#power-down-when-done)), the update icon
@@ -20,7 +21,7 @@ The bottom row holds Settings, **New feedback** ([Feedback](#feedback)), the pow
 have started, a restart icon ([terminals](terminals.md#sessions-and-attachment)). Drag the column's
 edge to resize it. On a narrow window it is a drawer with a toggle.
 
-An unfinished wizard appears under **Ideas** as **New idea** or the title you typed; opening it
+An unfinished wizard is at the top of the list as **New idea** or the title you typed; opening it
 restores its draft.
 
 Selecting a change opens its **Plan**. Its views (**Plan**, **Workflow**, **Dashboard**, **Files**)
@@ -44,7 +45,8 @@ Press `Ctrl+Space` and every control you can reach grows a keycap: the column's 
 row on `Z X C V B`. Press one and it does what the control does. The keys follow where controls are,
 so a control that is not there takes no key.
 
-- `E` picks from **Ideas** and `R` from **Changes**. A group with several items is numbered `1`–`9` and
+- In the column `Q` is **Projects & Workspaces**, `W` **Changes**, `E` the **+** for a new change, `R` the menu of what is
+  shown and `T` a change from the list. A group with several items is numbered `1`–`9` and
   `0`; the arrows and `Enter` work too. Picking a change leaves the keys up, so the next key is the
   view or terminal you were on your way to. Opening a terminal or a menu item ends the mode.
 - The keys of a page are dealt out in the order you read it: `A` is at the top, and the next key is on the next
@@ -62,19 +64,19 @@ so a control that is not there takes no key.
   | `H`, then a number | In **Files**: the list, with its tabs, buttons, filter and tree |
   | `J` | In **Files**: the file beside it |
 
-- On a project's page `S`, `D`, `F` and `G` are the same, and `H` onwards is what the open view has.
+- On **Projects & Workspaces** `A`, `S`, `D` and `F` are the same: `A` opens **Actions** at once, and `D` has the terminals of
+  all projects. `G` is the tree with what is over it, by number, `H` the tabs of the project or the buttons of the file, and
+  `J` onwards what is under those.
 - On a new idea, `A` creates it, `S` discards it, `D` is the plan and `F` picks **Idea** or **Repositories**. On
   **Idea**, `G` to `L` go down the form. On **Repositories**, `G` is those used lately, `H` what is over the tree, `J` the
   tree, and `K` and `L` are for what you picked.
-- On the **Configuration** page, `A` to `G` are the buttons over the tree, `H` is the filter, `J` the tree, `K` what can be done
-  with the open file, and `L` the file.
 - `N` and `M` are Back and Forward, the last two of the bottom row; `B` is the restart icon of the terminal host, when it is
   there. `Escape` puts away one layer at a time; `Ctrl+Space` leaves the
   mode outright. The mode does not open while a dialog is open: a dialog has its own keys.
 
 ### Trees
 
-The files of a change, a project and the configuration, and the [directories you pick repositories from](#picking-repositories),
+The files of a change, the tree of **Projects & Workspaces**, and the [directories you pick repositories from](#picking-repositories),
 are trees with the same keys:
 
 | Key | What it does |
@@ -204,21 +206,32 @@ In **View**, web links open where your link setting says, and a link to a headin
 it. Images are shown as links, and a document's own HTML as text, so reading a document never loads or runs
 anything it names.
 
+## Projects & Workspaces
+
+This page has everything that outlives a change: your projects, and the files of each project and workspace. One tree
+lists the projects, the workspaces and what Corvi ships ([Built-in](configuration.md#the-built-in-files)); archived projects
+are together at its end. What you pick opens beside it: a project with its tabs, or a file in the
+[editor](configuration.md#the-configuration-files). The arrow before a project unfolds its files.
+
+Over the page are the terminals of all projects, each named after its project. **+** asks for which project the new one is,
+and offers the one you used last. **Actions** has the prompts and scripts of the project whose terminal is in front, and
+says which one that is. As in a change, the terminal and the rest of the page can be side by side, or either of them alone:
+the button at the right edge puts the page away and brings it back.
+
 ## Projects
 
 A change ends. A **project** is the place for what does not: notes, research, a plan for several
 changes, an agent that keeps working on one subject. It belongs to a workspace, and has a folder of its
 own, a list of repositories it is about, terminals, and changes.
 
-**Projects** lists the workspace's projects, with where agents work or wait in them and how
-many of their changes are open. **New project** asks for a title and, if you like, repositories. A
-project's page is laid out as a change's: its terminals, and beside them one of its views.
+Projects are in [**Projects & Workspaces**](#projects--workspaces), each with a mark while an agent works or waits in it.
+**New project**, over the tree, asks for a title, a workspace and, if you like, repositories. A project has three tabs, and
+its files are under it in the tree. Scripts, prompts, workflows, profiles and skills among them
+are [configuration](configuration.md#the-configuration-files) of the project and its changes.
 
 - **Overview**: `PROJECT.md`, to read and edit, with the project's repositories, its last commit and its
   changes. **New change** opens the wizard with the project and its repositories filled in; a draft you had
   begun keeps what it has, and gets only what it lacks.
-- **Files**: the project's folder, with the file you pick beside it. Scripts, prompts, workflows, profiles and skills in it
-  are [configuration](configuration.md#the-configuration-view) of the project and its changes.
 - **Schedules**: what Corvi starts by itself in this project ([schedules](#schedules)).
 - **Orchestrator**: the pickup of this project's marked feedback, which its agent turns into changes
   ([automated pickup](#automated-pickup-and-the-orchestrator)).
@@ -265,7 +278,7 @@ it back. To delete a project, delete its folder.
 ### Schedules
 
 A **schedule** is a prompt or a script of the project that runs at set times, such as updating the dependencies
-every Monday at nine. **New schedule** on the project's **Schedules** view asks what runs, when, and its text.
+every Monday at nine. **New schedule** on the project's **Schedules** tab asks what runs, when, and its text.
 The view shows when each schedule runs next and how its last run went, turns one off and on, and starts one
 with **Run now**, which leaves its own times as they are.
 
@@ -318,6 +331,9 @@ shows the whole file, or what changed since you approved it last. You get a noti
 - Until then it does not run, with **Run now** neither. The times that pass are not made up for.
 - **New schedule** approves what you write as you save it, and so does **Edit** for a file that was approved. For
   another file, **Edit** only saves: the dialog does not show all of it, so you approve it in the list.
+- The [editor](configuration.md#the-configuration-files) has **Save** and **Save and approve** for a prompt or a script that
+  runs by itself on this computer. The second is there when you approved the file before, or have its whole text in front of
+  you, under **Text**. `Ctrl+S` only saves.
 - A script of the project with [`onCreate`](configuration.md#scripts-and-prompts) needs an approval too, and is in the
   same view.
 - You can approve from another computer, through a [remote workspace](configuration.md#workspaces), which is
@@ -331,8 +347,7 @@ its `project` tool.
 
 ## Feedback
 
-In the workspace section sits **Feedback**, a built-in page always present for every
-workspace. It records issues, improvements and ideas — whether the fix belongs in
+**Feedback** is a page of the column, there for every workspace. It records issues, improvements and ideas — whether the fix belongs in
 a repository, a tool, the process, a harness or Corvi itself — so they can be triaged later.
 
 Write an entry with the feedback icon in the column's bottom row, or with **New** on the page. Only a short description is required; kind (defaulting to `idea` for people and
@@ -350,7 +365,7 @@ new-change wizard, with every other choice; its tree is behind **Browse…** the
 Picking a change fills them in from its repositories — each as a new worktree on the new change's
 own branch, keeping what it starts from and merges into — until you edit them yourself.
 
-The page's list shows the selected workspace's entries newest first, filtered to `open` by default,
+The page's list shows the entries of the picked workspace newest first, or those whose repositories are all of the picked project, filtered to `open` by default,
 with a search box (text anywhere in the id, description, details, tags or comments, case ignored),
 filters for status (`open`, `done`, `dismissed`, `all`), kind, tag and source (`agent` or `user`),
 and a checkbox that keeps only the entries marked for automated pickup.
@@ -483,7 +498,7 @@ halt before a step, or a user step ([workflows](changes.md#workflows)).
 **Events** lists what happened in the workspace, newest first: what agents, subagents,
 terminals, scripts, changes, workflows, questions, feedback and schedules did, when Corvi itself started, and when it could
 not convert what an older version stored.
-Filter by group and by change. Clicking an event opens the terminal it is about, or its change or project
+Filter by group, by change and by project. Clicking an event opens the terminal it is about, or its change or project
 once that terminal is gone. A terminal you closed reads "was closed", one that ended by itself keeps its
 exit code, and "was stopped" is one that a signal from outside Corvi ended.
 

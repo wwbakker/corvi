@@ -2,24 +2,18 @@
 namespace corvi_desktop
 
 fn changes_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    titled(m, mut v, p, "Changes", { mut v => button(mut v, p, "new", "New", .Primary, .Go(.NewIdea)) }) { mut v =>
-        group(m, p, "IDEAS", true, mut v)
-        group(m, p, "ACTIVE CHANGES", false, mut v)
+    titled(m, mut v, p, "Changes", { mut v => button(mut v, p, "new", "New", .Primary, .NewIdeaHere) }) { mut v =>
+        unfinished(m, p, mut v)
         finished(m, p, mut v)
     }
 }
 
-priv fn group(m: Model, p: Palette, title: str, ideas: bool, mut v: ui.View<Msg>) {
-    v.col(title, ui.Box { gap: 10.0 }) { mut v =>
-        say(mut v, "title", title, 13.0, ui.FACE_SEMIBOLD, p.muted)
-        let shown: u64 = 0
-        for i in 0..m.changes.len() {
-            if !m.changes[i].phase.is_over() && (m.changes[i].phase is .Ideation) == ideas && m.shows_workspace(m.changes[i].workspace) {
-                shown += 1
-                change_card(m, p, i, mut v)
-            }
-        }
-        if shown == 0 { say(mut v, "none", "Nothing here in this workspace.", 13.0, ui.FACE_REGULAR, p.muted) }
+priv fn unfinished(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    v.col("unfinished", ui.Box { gap: 10.0 }) { mut v =>
+        say(mut v, "title", "CHANGES", 13.0, ui.FACE_SEMIBOLD, p.muted)
+        let shown = m.listed()
+        for i in shown { change_card(m, p, i, mut v) }
+        if shown.is_empty() { say(mut v, "none", if m.scope_at() is .All { "No changes yet." } else { "No changes in ${m.options_of(.Workspace)[m.scope_option()]}." }, 13.0, ui.FACE_REGULAR, p.muted) }
     }
 }
 
@@ -27,14 +21,14 @@ priv fn group(m: Model, p: Palette, title: str, ideas: bool, mut v: ui.View<Msg>
 priv fn finished(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let ended: Vec<u64> = []
     for i in 0..m.changes.len() {
-        if !m.changes[i].phase.is_over() || !m.shows_workspace(m.changes[i].workspace) { continue }
+        if !m.changes[i].phase.is_over() || !m.shows_change(i) { continue }
         let at = ended.len()
         while at > 0 && m.changes[ended[at - 1]].finished < m.changes[i].finished { at -= 1 }
         ended.insert(at, i) ?? continue
     }
     if ended.len() == 0 { return }
     v.col("finished", ui.Box { gap: 10.0 }) { mut v =>
-        say(mut v, "title", "FINISHED CHANGES", 13.0, ui.FACE_SEMIBOLD, p.muted)
+        say(mut v, "title", "FINISHED", 13.0, ui.FACE_SEMIBOLD, p.muted)
         let all = v.style(ui.Style { pad: ui.Insets.all(6.0), ..card_style(p) })
         v.col("rows", ui.Box { gap: 2.0, style: all }) { mut v =>
             for i in ended { v.row_ix(i, ui.Box {}) { mut v => finished_row(m, p, i, mut v) } }

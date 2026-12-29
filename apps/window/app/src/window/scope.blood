@@ -1,0 +1,183 @@
+/// Whose work is on screen: what is picked over the list of changes, the project that is used, and the terminals of the page.
+namespace corvi_desktop
+
+// --- What is picked
+
+/// All of the work, a workspace or a project, as it is now. One that is gone or archived is no pick, so all of it is shown.
+fn Model.scope_at(m: Model) -> Scope {
+    match m.scope {
+        .All => .All
+        .Workspace(id) => if m.workspace_ids.contains(id) { m.scope.clone() } else { .All }
+        .Project { .. } => if m.scoped_project() is .Some(_) { m.scope.clone() } else { .All }
+    }
+}
+
+/// The project that is picked, by its place.
+fn Model.scoped_project(m: Model) -> Option<u64> {
+    let .Project { workspace, id } = m.scope else { return .None }
+    let at = m.project_at(workspace, id)?
+    if m.projects[at].is_archived { .None } else { .Some(at) }
+}
+
+/// The projects that can be picked, as they are listed: those that are archived are not.
+fn Model.open_projects(m: Model) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..m.projects.len() { if !m.projects[i].is_archived { out.push(i) } }
+    out
+}
+
+/// Its place in the options: all of it, then the workspaces, then the projects.
+fn Model.scope_option(m: Model) -> u64 {
+    match m.scope_at() {
+        .All => 0
+        .Workspace(id) => {
+            for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == id { return i + 1 } }
+            0
+        }
+        .Project { .. } => {
+            let all = m.open_projects()
+            for i in 0..all.len() { if m.scoped_project() == .Some(all[i]) { return 1 + m.workspace_ids.len() + i } }
+            0
+        }
+    }
+}
+
+fn Model.pick_scope(mut m: Model, option: u64) {
+    let count = m.workspace_ids.len()
+    m.scope = .All
+    if option > 0 && option <= count { m.scope = .Workspace(m.workspace_ids[option - 1].clone()) }
+    let all = m.open_projects()
+    if option > count && option - count <= all.len() {
+        let one = m.projects[all[option - count - 1]].clone()
+        m.scope = .Project { workspace: one.workspace, id: one.id }
+    }
+}
+
+/// The workspace of what is picked; empty for all of them.
+fn Model.page_workspace(m: Model) -> str { match m.scope_at() { .All => "", .Workspace(id) => id.clone(), .Project { workspace, .. } => workspace.clone() } }
+
+/// Whether a change is part of what is picked.
+fn Model.shows_change(m: Model, at: u64) -> bool {
+    match m.scope_at() {
+        .All => true
+        .Workspace(id) => m.workspace_id(m.changes[at].workspace) == id
+        .Project { .. } => m.project_of(at) == m.scoped_project()
+    }
+}
+
+/// Whether a project is: one of its workspace, or it is the one.
+fn Model.shows_project(m: Model, at: u64) -> bool {
+    match m.scope_at() {
+        .All => true
+        .Workspace(id) => m.projects[at].workspace == id
+        .Project { .. } => m.scoped_project() == .Some(at)
+    }
+}
+
+/// The projects of a workspace that are picked with it.
+fn Model.shown_projects(m: Model, workspace: str) -> Vec<u64> {
+    let out = m.projects_in(workspace)
+    out.retain({ at => m.shows_project(at) })
+    out
+}
+
+/// Start an idea in what is picked. One that was begun stays where it is.
+fn Model.begin_idea(mut m: Model) {
+    if m.words("idea").trim().is_empty() && m.repos[0].is_empty() {
+        if m.scoped_project() is .Some(at) { return m.idea_in(at) }
+        let workspace = m.page_workspace()
+        for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == workspace { m.pick(.IdeaWorkspace, i) } }
+    }
+    m.go(.NewIdea)
+}
+
+// --- What a project is called
+
+/// With its workspace, for projects of all of them are in one list.
+fn Model.project_label(m: Model, at: u64) -> str { "${m.projects[at].title} (${m.workspace_name(m.projects[at].workspace)})" }
+
+/// In little room: with its workspace only when another has this title too.
+fn Model.project_name(m: Model, at: u64) -> str {
+    let title = m.projects[at].title.clone()
+    for i in m.open_projects() { if i != at && m.projects[i].title == title { return m.project_label(at) } }
+    title
+}
+
+// --- The project that is used
+
+fn Model.project_keyed(m: Model, key: str) -> Option<u64> {
+    for i in 0..m.projects.len() { if m.project_key(i) == key { return .Some(i) } }
+    .None
+}
+
+fn Model.use_project(mut m: Model, at: u64) { if !m.projects[at].is_archived { m.habits.project = m.project_key(at) } }
+
+/// The one that was used last, or the first while none was.
+fn Model.last_project(m: Model) -> Option<u64> {
+    if m.project_keyed(m.habits.project) is .Some(at) && !m.projects[at].is_archived { return .Some(at) }
+    let all = m.open_projects()
+    if all.is_empty() { .None } else { .Some(all[0]) }
+}
+
+// --- The terminals of the page
+
+/// Those in its row: of the open change, or of every project.
+fn Model.strip(m: Model) -> Vec<u64> { m.strip_of(m.screen) }
+
+priv fn Model.strip_of(m: Model, s: Screen) -> Vec<u64> {
+    match s {
+        .Change { at, .. } => m.terminals_of(.Change(at))
+        .Places(_) => {
+            let out: Vec<u64> = []
+            for i in 0..m.terminals.len() { if m.terminals[i].owner is .Project(_) { out.push(i) } }
+            out
+        }
+        _ => []
+    }
+}
+
+/// The one that a page has in front when you come to it.
+fn Model.front_of(m: Model, to: Screen) -> Option<u64> {
+    let all = m.strip_of(to)
+    if to is .Places(place) {
+        // A link to another project is to its terminals too.
+        if place is .Project { at, .. } && place != m.place_kept() && m.active_in(m.terminals_of(.Project(at)).view_of()) is .Some(own) { return .Some(own) }
+        for at in all { if m.terminals[at].window == m.habits.front { return .Some(at) } }
+        if m.last_project() is .Some(at) && m.active_in(m.terminals_of(.Project(at)).view_of()) is .Some(own) { return .Some(own) }
+    }
+    m.active_in(all.view_of())
+}
+
+/// Of these the one that is in front on the server, or else the first.
+priv fn Model.active_in(m: Model, own: [u64]) -> Option<u64> {
+    for at in own { if m.terminals[at].active { return .Some(at) } }
+    if own.is_empty() { .None } else { .Some(own[0]) }
+}
+
+/// What its tab says. Those of a project are among those of others.
+fn Model.tab_name(m: Model, at: u64) -> str { if m.terminals[at].owner is .Project(project) { "${m.project_name(project)}: ${m.terminals[at].name}" } else { m.terminals[at].name.clone() } }
+
+/// Whether an agent of a project waits for you.
+fn Model.project_waits(m: Model) -> bool { m.terminals.any({ one => one.owner is .Project(_) && one.agent && one.agent_state is .Waiting }) }
+
+// --- The project of a new terminal
+
+/// Whose the terminal will be that the dialog starts.
+fn Model.new_owner(m: Model) -> Option<Owner> {
+    if !(m.screen is .Places(_)) { return m.open_owner() }
+    let all = m.open_projects()
+    if all.is_empty() { .None } else { .Some(.Project(all[m.terminal_project_option()])) }
+}
+
+fn Model.terminal_project_option(m: Model) -> u64 {
+    let all = m.open_projects()
+    for i in 0..all.len() { if m.project_key(all[i]) == m.opening.project { return i } }
+    0
+}
+
+fn Model.pick_terminal_project(mut m: Model, option: u64) {
+    let all = m.open_projects()
+    if option >= all.len() { return }
+    m.opening.project = m.project_key(all[option])
+    m.offer()
+}

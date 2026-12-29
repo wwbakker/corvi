@@ -6,7 +6,7 @@ namespace corvi_desktop
 pub const BUILTIN: str = "Built-in"
 
 pub struct Config {
-    /// What the server said of a root's files, by the name of its folder in the tree.
+    /// What the server said of the files of a place, by how that is asked for.
     indexes: Map<str, corvi_core.ConfigIndex> = Map.new()
     /// The files the open one was opened from, the last one to go back to first.
     trail: Vec<str> = []
@@ -40,6 +40,7 @@ pub struct Config {
     /// A file to open once it is known where it is, by its key, and the workspace it is in.
     awaited: str = ""
     awaited_in: str = ""
+    awaited_project: str = ""
 }
 
 /// A file that Corvi ships and that a workspace does not have, and the notice that says so.
@@ -52,9 +53,13 @@ pub enum ConfigDeed {
     /// The form, the text, or the text as a page.
     Mode(u64)
     Save
+    /// Save it, and say that this version may run by itself.
+    SaveAndApprove
     Revert
     Turn { path: str, on: bool }
-    CopyTo { path: str, mount: u64 }
+    CopyTo { path: str, to: corvi_core.FileRoot }
+    /// Ask where to: the menu with every place.
+    AskCopy { path: str, from: HungFrom }
     Compare(str)
     /// Copy in what an agent could not start without.
     CopyLacking
@@ -105,8 +110,16 @@ pub enum ConfigErrand {
 
 /// The path in the tree of the file that is open.
 fn Model.open_path(m: Model) -> str {
-    let .Some(b) = m.browse() else { return "" }
-    if m.cabinet.browses[b].focus is .File { path } { path.clone() } else { "" }
+    // Beside the tree is the project, whatever file was before it.
+    if m.open_project() is .Some(_) { return "" }
+    if m.browse() is .Some(b) { m.cabinet.browses[b].focused() } else { "" }
+}
+
+/// The file on screen with edits that are not saved, by the place of its paper: the one that is open, or a project's record.
+fn Model.edited_here(m: Model) -> Option<u64> {
+    let b = m.browse()?
+    let name = if m.screen is .Places(.Project { at, view: .Overview }) && at < m.projects.len() { about_name(m.projects[at]) } else { m.cabinet.browses[b].name_of(m.open_path()) }
+    if m.is_unkept(name) { m.paper(name) } else { .None }
 }
 
 fn Model.is_unkept(m: Model, name: str) -> bool { if m.paper(name) is .Some(at) { m.papers[at].is_by_hand && !m.papers[at].is_kept() } else { false } }
@@ -148,8 +161,12 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             m.flags[Flag.AsForm.slot()] = mode == 0
             m.flags[Flag.PlanAsPage.slot()] = mode == 2
         }
-        .Save => if m.paper(m.cabinet.browses[b].name_of(open)) is .Some(at) { m.save_paper(at) }
-        .Revert => if m.paper(m.cabinet.browses[b].name_of(open)) is .Some(at) { m.revert_paper(at) }
+        .Save => if m.edited_here() is .Some(at) { m.save_paper(at) }
+        .SaveAndApprove => if m.approves_file() && m.edited_here() is .Some(at) && m.papers[at].sending is .None {
+            m.papers[at].approves = true
+            m.save_paper(at)
+        }
+        .Revert => if m.edited_here() is .Some(at) { m.revert_paper(at) }
         .Turn { path, on } => {
             let name = m.cabinet.browses[b].name_of(path)
             if m.is_unkept(name) {
@@ -162,8 +179,12 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             }
             m.read_config(b, path, .TurnRead { path: path.clone(), on })
         }
-        .CopyTo { path, mount } => {
-            if mount >= m.cabinet.browses[b].mounts.len() { return }
+        .AskCopy { path, from } => m.hang(Hung { key: "copy-to", from, items: m.copy_places(b, path) })
+        .CopyTo { path, to } => {
+            // The places may be others than when it was asked.
+            let found: Option<u64> = .None
+            for i in 0..m.cabinet.browses[b].mounts.len() { if m.cabinet.browses[b].mounts[i].root == to { found = .Some(i) } }
+            let .Some(mount) = found else { return }
             let .Some((i, file)) = m.cabinet.browses[b].spot(path) else { return }
             if m.cabinet.browses[b].mounts[i].root.tag == "builtin" {
                 m.copy_builtin(m.cabinet.browses[b].mounts[mount].root, file, .BuiltinCopied { file: file.clone(), mount })
@@ -414,7 +435,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
         .BuiltinsCopied { name } => {
             m.outdate(.Files)
             m.outdate(.Local)
-            if !is_good { m.notice = "Corvi's built-in files were not copied into $name: ${corvi_core.refusal_of(status, body)} Copy the ones you want from Built-in, in Configuration." }
+            if !is_good { m.notice = "Corvi's built-in files were not copied into $name: ${corvi_core.refusal_of(status, body)} Copy the ones you want from Built-in, in Projects & Workspaces." }
         }
         .Imported { mount } => {
             m.cabinet.work.is_busy = false

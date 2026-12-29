@@ -27,12 +27,12 @@ priv fn Model.serial_of(mut m: Model, window: str) -> u64 {
 }
 
 /// What is on screen, by names that outlast the lists it is in.
-priv struct Held { screen: str, past: Vec<str>, future: Vec<str>, front: str, was_active: str, project: str }
+priv struct Held { screen: str, past: Vec<str>, future: Vec<str>, front: str, was_active: Vec<str>, project: str }
 
 priv fn Model.called(m: Model, s: Screen) -> str {
     match s {
         .Change { at, .. } => if at < m.changes.len() { m.windows_key(.Change(at)) } else { "" }
-        .Project { at, .. } => if at < m.projects.len() { m.windows_key(.Project(at)) } else { "" }
+        .Places(.Project { at, .. }) => if at < m.projects.len() { m.windows_key(.Project(at)) } else { "" }
         _ => ""
     }
 }
@@ -40,11 +40,11 @@ priv fn Model.called(m: Model, s: Screen) -> str {
 priv fn Model.hold(m: Model) -> Held {
     let held = Held {
         screen: m.called(m.screen), past: [], future: [], front: if m.terminal < m.terminals.len() { m.terminals[m.terminal].window.clone() } else { "" }
-        was_active: "", project: m.idea_project()
+        was_active: [], project: m.idea_project()
     }
     for one in m.past { held.past.push(m.called(one)) }
     for one in m.future { held.future.push(m.called(one)) }
-    if m.open_owner() is .Some(owner) { for t in m.terminals { if t.owner == owner && t.active { held.was_active = t.window.clone() } } }
+    for at in m.strip() { if m.terminals[at].active { held.was_active.push(m.terminals[at].window.clone()) } }
     held
 }
 
@@ -55,8 +55,8 @@ priv fn Model.refind(m: Model, s: Screen, name: str) -> Option<Screen> {
             for i in 0..m.changes.len() { if m.changes[i].id == name { return .Some(.Change { at: i, view }) } }
             .None
         }
-        .Project { view, .. } => {
-            for i in 0..m.projects.len() { if m.windows_key(.Project(i)) == name { return .Some(.Project { at: i, view }) } }
+        .Places(.Project { view, .. }) => {
+            for i in 0..m.projects.len() { if m.windows_key(.Project(i)) == name { return .Some(.Places(.Project { at: i, view })) } }
             .None
         }
         _ => .Some(s)
@@ -90,14 +90,20 @@ priv fn Model.resume(mut m: Model, move held: Held) {
     for i in 0..m.terminals.len() { if m.terminals[i].window == held.front { m.terminal = i } }
     m.past = m.refind_all(m.past.view_of(), held.past.view_of())
     m.future = m.refind_all(m.future.view_of(), held.future.view_of())
-    m.screen = m.refind(m.screen, held.screen) ?? (if m.screen is .Project { .. } { Screen.Projects } else { Screen.Changes })
+    m.screen = m.refind(m.screen, held.screen) ?? (if m.screen is .Places(_) { Screen.Places(.File) } else { Screen.Changes })
     m.pick_project(held.project)
-    if m.open_owner() is .Some(owner) {
-        let own = m.terminals_of(owner)
-        // Another window comes to the front when the one that was there has closed.
-        if (m.terminal >= m.terminals.len() || m.terminals[m.terminal].owner != owner) && own.len() > 0 { m.terminal = own[0] }
-        // What came to the front on the server does here too: a new terminal, or one picked in another window.
-        for one in own { if m.terminals[one].active && m.terminals[one].window != held.was_active { m.terminal = one } }
+    // The one that was in front, when it is still there; else one of its project.
+    if m.screen is .Places(_) { m.habits.front = held.front.clone() }
+    let own = m.strip()
+    // Another window comes to the front when the one that was there has closed.
+    if !own.contains(m.terminal) && m.front_of(m.screen) is .Some(at) { m.terminal = at }
+    // What came to the front on the server does here too: a new terminal, or one picked in another window. In another project
+    // than you are at it is no reason to go there.
+    let here = m.open_owner()
+    let last: Option<Owner> = if m.last_project() is .Some(at) { .Some(.Project(at)) } else { .None }
+    for one in own {
+        let owner = m.terminals[one].owner
+        if m.terminals[one].active && !held.was_active.contains(m.terminals[one].window) && (here == .Some(owner) || last == .Some(owner)) { m.terminal = one }
     }
 }
 
@@ -131,7 +137,6 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
         m.workspaces.push(if server.is_lost(w) { "${w.name} (Unavailable)" } else { w.name.clone() })
         m.workspace_ids.push(w.key())
     }
-    m.recall_workspace()
     m.resume(move held)
     m.unshelve()
     if !m.awaited.is_empty() && m.place_of(m.awaited) is .Some(at) {

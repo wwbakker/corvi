@@ -117,11 +117,10 @@ replaces the inherited one whole (a list is replaced, not merged). The record-sh
 for its key and leaves the others inherited. The exception is a secret setting (a Jira token,
 say): its environment variable is a fallback rather than an override, so a stored token wins.
 
-## The Configuration view
+## The configuration files
 
-Scripts, prompts, workflow steps and templates, harness profiles and subagent profiles are files, and the
-sidebar's **Configuration** view is a tree of them, with the open
-file's editor beside the tree. A file's extension says what it is:
+Scripts, prompts, workflow steps and templates, harness profiles and subagent profiles are files. The page
+[**Projects & Workspaces**](interface.md#projects--workspaces) is a tree of them, with the open file's editor beside it. A file's extension says what it is:
 
 | Extension | What it is |
 | --- | --- |
@@ -148,7 +147,7 @@ live:
 A workspace's files can be arranged in folders of your own: `review/strict.step.md` is as much a
 workflow step as one at the top. A file for every workspace is a file in each: there is no place
 above them. A repository's files are the checkout's own, edited in the change's **Files** tab (the
-line under the tree links the active changes' tabs); they do not appear here. Nor do a project's, which you edit in the project's **Files** view. A remote
+line under the tree links the active changes' tabs); they do not appear here. A remote
 workspace's folder is read through its own server, the first time it is opened. The button at the end of
 the tree's top row hides the tree to give the editor its room, and the rail it leaves shows it
 again. Drag the edge between the two to size them. Both are remembered.
@@ -169,7 +168,7 @@ and when files point to what moves (a template's `step:` or `workflow:`, a subag
 `basedOnHarnessProfile:`, a workspace's or a project's setting such as `defaultWorkflow`, or a change's harness
 profile selections) Corvi lists them first: **Move and rewrite** updates them in the same move, keeping the
 form each used; **Move, leave them** leaves them pointing to the old name, marked until they are fixed.
-**Copy to** another place, in a file's menu, copies it there under the same path. A file that
+**Copy to…**, in a file's menu, copies it to the place you pick, a project or a workspace, under the same path. A file that
 does not read is marked with why, as is one whose references do not resolve.
 
 A file opens in an editor with its fields' documentation beside it, and what is wrong with it above. **Form**, **Text** and, for a file that is prose,
@@ -191,7 +190,7 @@ setting can name a built-in.
 
 - **A new workspace** gets a copy of each when you save it, unless you clear **Copy in Corvi's built-in files**
   under Settings › Contexts. The workspace every installation has gets them too.
-- **Copy to** a workspace, in the menu of a built-in, copies that one. A workspace that has a file of that type
+- **Copy to…** in the menu of a built-in, or over the file, copies that one to a workspace or a project. One that has a file of that type
   and name already, in any folder, keeps it, and the copy is refused: delete yours first to start over from the
   built-in.
 - A copy is a file like any other: edit it, move it, turn it off or delete it. A deleted one does not come back.
@@ -311,7 +310,7 @@ keeps working; **Move them**, in the change's Files tab, splits it, as a change 
 
 Every script, prompt, workflow step, workflow template, harness profile and subagent profile has an
 `enabled` field, `true` when absent. **Turn off** and **Turn on**, in a file's right-click menu in
-the Configuration view, write `enabled: false` into the file or take it out, and change nothing
+**Projects & Workspaces**, write `enabled: false` into the file or take it out, and change nothing
 else. A file that is off stays in the tree, dimmed, so it can be turned on again; elsewhere it is
 not offered:
 
@@ -392,7 +391,7 @@ a step file later, never changes the other. The copy remembers its step file or 
 ids such as `feature.plan`). Saving the workflow as a template points to that file or block again while
 it still matches and the template's place can see it; otherwise the steps are written out in full.
 
-Both are files in the [Configuration view](#the-configuration-view) (`.workflow.yaml` and
+Both are [configuration files](#the-configuration-files) (`.workflow.yaml` and
 `.step.md`). A template's `step:` and `workflow:` name a file by its name, its path or its key, and
 a name is looked for in the template's own place first: the checkout's, then the workspace's. A template
 opens on the same graph editor as a change's Workflow tab. `corvi setup workflow-templates list`
@@ -423,7 +422,7 @@ A **harness** is the program a pane runs: `pi`, `opencode`, `claude` (Claude Cod
 CLI, `agy`). A **harness profile** is a named
 environment for one of them: the model and thinking effort, the extra models, the instructions,
 and which extensions, skills, packages and MCP servers a pane starts with. One `.harness.md` file
-per harness profile, in the [Configuration view](#the-configuration-view).
+per harness profile, a [configuration file](#the-configuration-files).
 
 A harness needs no profile: wherever one is chosen, each harness itself is a choice too, as you have it on your
 computer. Its key is `harness:` and its id (`harness:pi`, `harness:claude`).
@@ -621,7 +620,7 @@ that asks for what its harness cannot do is marked with a warning in the tree an
 
 A subagent profile is a template for a visible, persistent agent session inside a change: the
 harness profile it is based on, the model and thinking effort, and the initial prompt. Profiles
-are `.subagent.md` files in the [Configuration view](#the-configuration-view). Only a change has subagents, so a project's
+are `.subagent.md` files, [configuration](#the-configuration-files) too. Only a change has subagents, so a project's
 profiles are for its changes.
 
 The profile Corvi ships (`reviewer`) is turned off: no agent runs a workspace's copy until you turn it on.
@@ -724,8 +723,8 @@ The local `id` is the workspace's identity in this client; `remote.workspace` is
 workspace on the **remote** server, and `remote.url` is that server's published base URL (see
 [local and remote access](#local-and-remote-access)). `remote` and `settings` are mutually
 exclusive: a remote workspace's settings live on the server that hosts it, so Corvi refuses a save
-that carries both. Select it in the switcher like any other workspace — its changes are read
-through the local server's gateway and shown beside the local ones, and **All work** shows both.
+that carries both. Pick it over the list of changes like any other workspace — its changes are read
+through the local server's gateway and shown beside the local ones, and **All** shows both.
 The settings page's editor adds, pairs, edits and removes one; see
 [remote access](install.md#remote-access).
 
@@ -775,7 +774,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://other-machine.tailnet.ts.net/a
 
 A published server whose app is closed answers 502; a server nobody published refuses the connection.
 
-The workspace switcher filters changes and available features. **All work** is a filter, not a
+The menu over the list of changes filters the changes and the available features, by workspace or by project. **All** is no
 workspace. With no configured workspace, Corvi supplies a default. Changes without a recorded
 workspace belong to the first workspace. A direct link can still open a change outside the
 currently selected filter.

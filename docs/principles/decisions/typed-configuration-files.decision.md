@@ -17,4 +17,4 @@ A file's identity is its path in its root without the type extension; a referenc
 
 ## Rules
 
-- [Configuration: the Configuration view](../../manual/configuration.md#the-configuration-view)
+- [Configuration: the configuration files](../../manual/configuration.md#the-configuration-files)

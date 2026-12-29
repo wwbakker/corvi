@@ -19,7 +19,7 @@ priv fn on_change() -> Model {
 
 /// Pick the entry of the change's menu with this name.
 priv fn Model.choose(mut m: Model, name: str) -> bool {
-    let offers = m.offers(0)
+    let offers = m.offers(.Change(0))
     for i in 0..offers.len() {
         if offers[i].label == name {
             m.update(.Pick { choice: .Actions, option: i })
@@ -33,8 +33,8 @@ test "the menu runs scripts and prompts that fit the terminal in front" {
     let m = on_change()
     m.update(.Toggle(.Actions))
     assert m.sent() == "GET /changes/a/scripts \nGET /changes/a/prompts \n"
-    m.granted(.Scripts, 200, "[{\"key\":\"w:t\",\"label\":\"Test\",\"target\":\"active\",\"source\":\"repository\",\"sourceLabel\":\"web\"}]")
-    m.granted(.Prompts, 200, "[{\"key\":\"b:go\",\"label\":\"Go on\",\"target\":\"active\",\"source\":\"builtin\"}]")
+    m.granted(.Scripts { whose: m.shelf.runnables_of.clone() }, 200, "[{\"key\":\"w:t\",\"label\":\"Test\",\"target\":\"active\",\"source\":\"repository\",\"sourceLabel\":\"web\"}]")
+    m.granted(.Prompts { whose: m.shelf.runnables_of.clone() }, 200, "[{\"key\":\"b:go\",\"label\":\"Go on\",\"target\":\"active\",\"source\":\"builtin\"}]")
     assert m.choose("Test — web")
     assert m.sent() == "POST /changes/a/scripts {\"key\":\"w:t\",\"window\":\"w1\"}\n"
     assert m.choose("Go on")

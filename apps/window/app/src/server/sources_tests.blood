@@ -57,7 +57,7 @@ test "a page is about the server of the workspace that is picked" {
     m.follow()
     assert m.goes_out().contains("GET /api/questions ")
     m.granted(.Questions, 200, "{\"changes\":[{\"id\":\"a\",\"title\":\"Here\",\"mode\":\"corvi\",\"questions\":[]}]}")
-    m.picks[Choice.Workspace.slot()] = 2
+    m.update(.Pick { choice: .Workspace, option: 2 })
     m.follow()
     assert m.goes_out().contains("GET /remote/acme/api/questions ") && m.shelf.questions.changes.is_empty()
     // An answer of the page before comes too late.
@@ -67,7 +67,7 @@ test "a page is about the server of the workspace that is picked" {
     m.granted(.Questions, 200, "{\"changes\":[{\"id\":\"a\",\"title\":\"There\",\"mode\":\"corvi\",\"questions\":[]}]}")
     assert m.place_of(m.shelf.questions.changes[0].id) == .Some(1)
     // Back again: what is there now is asked, not what was read then.
-    m.picks[Choice.Workspace.slot()] = 0
+    m.update(.Pick { choice: .Workspace, option: 0 })
     m.follow()
     assert m.goes_out().contains("GET /api/questions ")
 }

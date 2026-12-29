@@ -51,8 +51,8 @@ fn Model.page_source(m: Model) -> str { corvi_core.source_of(m.page_workspace())
 fn Model.shown_source(m: Model) -> str {
     match m.screen {
         .Change { at, .. } => if at < m.changes.len() { corvi_core.source_of(m.changes[at].id) } else { "" }
-        .Project { at, .. } => if at < m.projects.len() { corvi_core.source_of(m.projects[at].workspace) } else { "" }
-        .Settings { .. } | .Configuration => ""
+        .Places(.Project { at, .. }) => if at < m.projects.len() { corvi_core.source_of(m.projects[at].workspace) } else { "" }
+        .Settings { .. } | .Places(.File) => ""
         .NewIdea => corvi_core.source_of(m.idea_workspace())
         _ => m.page_source()
     }

@@ -76,10 +76,10 @@ test "a subagent is opened, closed and told to go on from the dashboard" {
 test "a change has harness profiles of its own, and one that is off is offered only to who has it" {
     let m = with_state("Implementation")
     m.update(.Go(.Change { at: 0, view: .Plan }))
-    let offers = m.offers(0)
+    let offers = m.offers(.Change(0))
     for i in 0..offers.len() { if offers[i].label == "Harness profiles…" { m.carry(i) } }
     assert m.sent().contains("GET /changes/a/harness-profiles?views=0 ")
-    m.granted(.Profiles, 200, "{\"harnessProfiles\":[{\"key\":\"harness:claude\",\"label\":\"Claude\",\"enabled\":false},{\"key\":\"harness:pi\",\"label\":\"Pi\",\"enabled\":false},{\"key\":\"w:mine\",\"label\":\"Mine\"}],\"selection\":{\"userDefault\":\"w:mine\",\"subagentDefault\":\"w:mine\"}}")
+    m.granted(.Profiles { whose: m.opening.asked.clone() }, 200, "{\"harnessProfiles\":[{\"key\":\"harness:claude\",\"label\":\"Claude\",\"enabled\":false},{\"key\":\"harness:pi\",\"label\":\"Pi\",\"enabled\":false},{\"key\":\"w:mine\",\"label\":\"Mine\"}],\"selection\":{\"userDefault\":\"w:mine\",\"subagentDefault\":\"w:mine\"}}")
     assert m.profiles.all.len() == 2 && m.profiles.all[0].told() == "Pi (off)"
     assert m.picked(.ShellProfile) == 0 && m.picked(.SubagentProfile) == 1
     m.update(.Pick { choice: .ShellProfile, option: 2 })

@@ -25,7 +25,7 @@ fn Model.attach(mut m: Model, move picture: Vec<u8>) {
         return
     }
     let .Some(at) = m.front() else { return }
-    let .Some(owner) = m.open_owner() else { return }
+    let owner = m.terminals[m.terminal].owner
     let path = m.owner_path(owner, "terminal/attachments", "name=${corvi_core.escaped("paste-${m.shelf.zone.stamp(m.shelf.now)}.png")}")
     m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path, data: move picture }, then: .Attached { serial: m.consoles[at].serial } })
 }

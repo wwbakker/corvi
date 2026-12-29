@@ -212,8 +212,8 @@ usage: corvi script <command> [args]
 
 A repository's scripts are in the change's checkout, under <checkout>/.corvi/ in any folder;
 they show up in 'script list' unless their frontmatter says enabled: false, which turns them off.
-'script files' lists every script file with its problems. Files are made, edited and moved in the
-Configuration view (a checkout's in the change's Files tab), or with your own tools.
+'script files' lists every script file with its problems. Files are made, edited and moved in the window,
+under Projects & Workspaces (a checkout's in the change's Files tab), or with your own tools.
 
 
 === prompt
@@ -227,8 +227,8 @@ usage: corvi prompt <command> [args]
 
 A repository's prompts are in the change's checkout, under <checkout>/.corvi/ in any folder;
 they show up in 'prompt list' unless their frontmatter says enabled: false, which turns them off.
-'prompt files' lists every prompt file with its problems. Files are made, edited and moved in the
-Configuration view (a checkout's in the change's Files tab), or with your own tools.
+'prompt files' lists every prompt file with its problems. Files are made, edited and moved in the window,
+under Projects & Workspaces (a checkout's in the change's Files tab), or with your own tools.
 
 
 === terminal
@@ -294,8 +294,8 @@ To delegate work:
 A profile is one Markdown file (frontmatter: label, harness; body: the initial prompt).
 enabled: false turns a profile off: it is not listed here and create refuses it.
 A profile file is <name>.subagent.md; a repository's are in the change's checkout, under
-<checkout>/.corvi/ in any folder. Files are made and edited in the Configuration view (a
-checkout's in the change's Files tab), or with your own tools.
+<checkout>/.corvi/ in any folder. Files are made and edited in the window, under
+Projects & Workspaces (a checkout's in the change's Files tab), or with your own tools.
 
 
 === setup

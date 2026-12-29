@@ -136,12 +136,16 @@ fn sample_repository(name: str, is_here: bool) -> corvi_core.ProjectRepository {
 
 fn sample_projects() -> Vec<corvi_core.ProjectRecord> {
     let out: Vec<corvi_core.ProjectRecord> = []
-    for (id, title, repository) in [("the-interface", "The interface", "example-web"), ("reliable-deliveries", "Reliable deliveries", "example-api"), ("tidy-tests", "Tidy tests", "example-web"), ("webhook-docs", "Webhook docs", "example-api")] {
+    // Two workspaces have one of the same name.
+    for (workspace, id, title, repository) in [
+        ("default", "the-interface", "The interface", "example-web"), ("default", "reliable-deliveries", "Reliable deliveries", "example-api"), ("default", "tidy-tests", "Tidy tests", "example-web")
+        ("default", "webhook-docs", "Webhook docs", "example-api"), ("open-source", "tidy-tests", "Tidy tests", "example-web")
+    ] {
         let repositories: Vec<corvi_core.ProjectRepository> = [sample_repository(repository, true)]
         // One that this computer does not have.
         if id == "reliable-deliveries" { repositories.push(sample_repository("example-queue", false)) }
         out.push(corvi_core.ProjectRecord {
-            id: id.clone(), workspace: "default", path: "~/corvi/projects/$id", title: title.clone(), repositories, archived: false, revision: "1"
+            id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$workspace/$id", title: title.clone(), repositories, archived: false, revision: "1"
             history: .Some(corvi_core.ProjectHistory { latest: .Some(corvi_core.Commit { hash: "4be12f0", subject: "Update notes/themes.md", at: "2026-11-20T09:00:00Z" }), uncommitted: 1 })
         })
     }
@@ -201,7 +205,12 @@ fn sample_events() -> Vec<corvi_core.LoggedEvent> {
         ("09:00:00", "change.created", "Screenshot every page was created", "", "PROJ-131")
         ("08:59:12", "server.started", "Corvi started", "", "")
     ] {
-        out.push(corvi_core.LoggedEvent { id: "e${out.len()}", at: "2026-11-20T${time}Z", kind: kind.clone(), workspace: "", change: change.clone(), project: "", window: "", title: title.clone(), detail: detail.clone() })
+        let project = match change {
+            "PROJ-128" => "reliable-deliveries"
+            "PROJ-131" | "PROJ-140" => "the-interface"
+            _ => ""
+        }
+        out.push(corvi_core.LoggedEvent { id: "e${out.len()}", at: "2026-11-20T${time}Z", kind: kind.clone(), workspace: if change.is_empty() { "" } else { "default" }, change: change.clone(), project, window: "", title: title.clone(), detail: detail.clone() })
     }
     out
 }

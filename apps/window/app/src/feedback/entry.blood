@@ -12,6 +12,8 @@ pub fn Model.shows_entry(m: Model, e: corvi_core.FeedbackEntry) -> bool {
     let source = m.picked(.FeedbackSource)
     if source != 0 && e.source != FEEDBACK_SOURCES[source] { return false }
     if !m.triage.tag.is_empty() && !e.tags.contains(m.triage.tag) { return false }
+    // Of a project are the entries it can pick up: those with repositories, and all of them its own.
+    if m.scoped_project() is .Some(at) && (e.metadata.repositories.is_empty() || e.metadata.repositories.any({ one => !m.projects[at].repositories.any({ it => it.is_in(one.path, one.repository) }) })) { return false }
     e.says(m.text(.FeedbackSearch))
 }
 
@@ -239,7 +241,7 @@ fn Model.remember_convert(mut m: Model) { if m.open_entry() is .Some(one) { m.ha
 /// The changes it can be about: those of the workspace on screen.
 fn Model.entry_changes(m: Model) -> Vec<u64> {
     let out: Vec<u64> = []
-    for i in 0..m.changes.len() { if m.shows_workspace(m.changes[i].workspace) || m.open_change() == .Some(i) { out.push(i) } }
+    for i in 0..m.changes.len() { if m.shows_change(i) || m.open_change() == .Some(i) { out.push(i) } }
     out
 }
 

@@ -75,7 +75,7 @@ priv fn Desk.rest_on(mut d: Desk, key: str) {
 }
 
 test "an icon at the foot of the column says what it is once the pointer rests on it" {
-    let d = Desk.opened([.Go(.Projects)])
+    let d = Desk.opened([.Go(.Places(.File))])
     d.m.now_ns = 1_000_000_000
     let tip = place_of("tip/box/says")
     d.rest_on("power")

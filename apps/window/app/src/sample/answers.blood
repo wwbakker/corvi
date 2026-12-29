@@ -131,7 +131,7 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
             let kinds = q.all("kind")
             let change = q.get("change")
             let events: Vec<corvi_core.LoggedEvent> = []
-            for one in sample_events() { if (kinds.is_empty() || kinds.contains(one.kind)) && (change.is_empty() || one.change == change) { events.push(one.clone()) } }
+            for one in sample_events() { if (kinds.is_empty() || kinds.contains(one.kind)) && (change.is_empty() || one.change == change) && (q.get("project").is_empty() || (one.project == q.get("project") && one.workspace == q.get("workspace"))) { events.push(one.clone()) } }
             .Some(std.json.encode(corvi_core.EventPage { events: move events, older: "" }))
         }
         "feedback" => .Some(std.json.encode(corvi_core.FeedbackList { entries: s.entries.clone() }))
@@ -263,12 +263,12 @@ priv fn Sample.read_projects(s: Sample, q: Query) -> Option<str> {
     }
     match q.part(2) {
         "" => {
-            for one in s.projects { if one.id == q.part(1) { return .Some(std.json.encode(one)) } }
+            for one in s.projects { if one.id == q.part(1) && one.workspace == q.get("workspace") { return .Some(std.json.encode(one)) } }
             .None
         }
         "schedules" => .Some(std.json.encode(corvi_core.ScheduleList { machine: "desk-7f3a", schedules: if q.part(1) == "the-interface" { s.schedules.clone() } else { [] } }))
         "harness-profiles" => .Some(offered_profiles())
-        "harness-sessions" => .Some("[]")
+        "harness-sessions" | "scripts" | "prompts" => .Some("[]")
         _ => .None
     }
 }
