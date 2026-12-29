@@ -60,7 +60,8 @@ line for each request that may have changed something. Above 250 MB its oldest l
 ```sh
 bun run app:run                                 # with a server of its own, on your own changes and settings
 bun run app:run --server http://127.0.0.1:43117 # a window on the Corvi that runs there
-bun run sandbox:server                          # a server with files of its own, to try things
+bun run app:try                                 # with a server and files of its own, to try things beside the Corvi you use
+bun run app:try --drawn                         # the same without a server: made-up work, with something on every page
 ```
 
 A terminal is live in one window at a time.
@@ -314,7 +315,7 @@ started with, and is [yours to restart](terminals.md#sessions-and-attachment).
 
 From the same update dialog, you can switch the installed app to any worktree of the Corvi
 repository — including a feature branch worktree, the main checkout, or reinstalling the currently
-running checkout after local edits. Pick the worktree in **Install from worktree** and click
+running checkout after local edits. Pick the worktree in **Another worktree** and click
 **Install** (or **Reinstall** for the current checkout). Corvi runs `bun install` and reinstalls
 the app from that worktree without running `git pull`, and builds the Android app from it as an update does. If global agent extensions (`opencode`,
 `antigravity`) are already installed as symlinks, a checkbox lets you repoint them to the chosen
@@ -323,6 +324,14 @@ worktree in the same step plan.
 While running from a non-default branch or worktree, automatic update checks are disabled, but the
 update icon stays visible in the bottom row so you can always open the dialog and switch back to
 the main checkout.
+
+### Trying another worktree
+
+**Try it**, beside **Install**, opens the Corvi of that worktree without installing it, beside the one you use. It gets a
+window and a server of its own, over an example change in a throwaway folder: terminals and git work in it, and none of your
+changes, settings or terminals are there. Its title and the top of its column say which branch it is. Building it takes some
+minutes the first time, and the dialog says how it goes; you can close that meanwhile. Closing the window
+ends its server and removes the folder. It cannot power the computer off. A worktree from before this existed cannot be tried.
 
 ## Troubleshooting
 

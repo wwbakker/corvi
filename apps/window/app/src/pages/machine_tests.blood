@@ -58,6 +58,45 @@ test "the Android app is put on the phone that is picked, and followed until it 
     assert m.machine.phone_problem == "It is not connected any more." && !m.machine.is_sending
 }
 
+/// An app that has a worktree, and `trial` as the server says it.
+priv fn with_worktree(trial: str) -> str {
+    "{\"eligible\":true,\"behind\":0,\"commits\":[],\"progress\":null,\"restartPending\":false,\"worktrees\":[{\"path\":\"/w\",\"branch\":\"b\",\"main\":false,\"current\":false}]$trial}"
+}
+
+test "a worktree is tried beside this Corvi, and followed until its window opens" {
+    let m = Model.empty()
+    m.machine_heard(.Update, 200, with_worktree(""))
+    m.wishes = []
+    m.update(.Machine(.TryWorktree))
+    m.update(.Machine(.TryWorktree))
+    assert m.sent().trim() == "POST /app/update/try {\"path\":\"/w\"}"
+    m.machine_heard(.Tried, 202, with_worktree(",\"trial\":{\"path\":\"/w\",\"state\":\"building\"}"))
+    assert !m.machine.is_trying && m.page_rhythms() == [(.Update, 1_000_000_000)]
+    let .Some(now) = m.machine.update else { assert false }
+    // It is no update of this one.
+    assert now.is_trying() && !now.is_running() && now.title() == "Corvi is up to date"
+    m.machine_heard(.Update, 200, with_worktree(",\"trial\":{\"path\":\"/w\",\"state\":\"failed\",\"reason\":\"no luck\"}"))
+    let .Some(after) = m.machine.update else { assert false }
+    std.test.assert_eq("told", after.trial_told(), "b cannot be tried: no luck")
+    m.machine_heard(.Tried, 409, "{\"error\":\"Something is built.\"}")
+    assert m.machine.update_problem == "Something is built." && !m.machine.is_trying
+}
+
+test "the update dialog offers to try the worktree that is picked" {
+    let d = Desk.opened([.Machine(.ShowUpdate)])
+    assert d.click("dialog/middle/panel/worktree/both/try")
+    // What is made up has nothing to build: the click arrived.
+    std.test.assert_eq("refused", d.m.machine.update_problem, REFUSED)
+}
+
+test "a window for trying something says so" {
+    let d = Desk.opened([])
+    assert d.w.rect_of(place_of("body/column/brand/trying")) is .None
+    d.m.trying = "a-branch"
+    d.show()
+    assert d.w.rect_of(place_of("body/column/brand/trying")) is .Some(_)
+}
+
 test "a computer that cannot build the Android app does not offer it" {
     let d = Desk.opened([.Machine(.ShowUpdate)])
     assert d.w.rect_of(place_of("dialog/middle/panel/phone")) is .Some(_)

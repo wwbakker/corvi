@@ -1,0 +1,61 @@
+/// How the rows of a tree are drawn and what they do with a key, whatever the tree is of.
+namespace corvi_desktop
+
+/// What a tree says of one of its rows.
+struct RowLook {
+    icon: Icon
+    icon_color: ui.Color
+    face: u8 = ui.FACE_REGULAR
+    color: ui.Color
+    mark: str = ""
+    mark_color: ui.Color
+    /// Its ground, and that under the pointer.
+    ground: ui.Color
+    hover: ui.Color
+    /// It is open beside the tree, or was chosen; and the cursor is on it.
+    is_shown: bool = false
+    is_at: bool = false
+}
+
+/// Around the rows, for the ring of the keyboard, which a list would cut off at its edge.
+const TREE_EDGE: f32 = 4.0
+
+/// One row, with `own` as the buttons at its end. What the row itself does is said after it: in it, that would be on its last part.
+fn tree_line(p: Palette, keys: ui.Id, row: TreeRow, at: u64, look: RowLook, mut v: ui.View<Msg>, own: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style {
+        bg: .Some(if look.is_at && look.ground.a == 0.0 { tint(p.faint, 0.25) } else { look.ground }), hover_bg: .Some(look.hover), radius: 5.0
+        // A ring around the row with the cursor shows that the tree has the keyboard.
+        focus_for: if look.is_at { keys } else { ui.NO_KEY }
+    })
+    v.row_ix(at, ui.Box { h: .Fixed(TREE_ROW), gap: 5.0, align: .Center, style: st, pad: ui.Insets { left: 4.0 + row.depth.to_f32() * 13.0, top: 0.0, right: 4.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.describe(if look.is_shown { ui.SELECTED } else if row.is_open { ui.EXPANDED } else { 0 }, row.name)
+        if row.is_folder { glyph(mut v, "fold", if row.is_open { .ChevronDown } else { .ChevronRight }, 10.0, p.muted) } else { v.spacer("fold", .Fixed(10.0), .Fixed(1.0)) }
+        glyph(mut v, "icon", look.icon, 12.5, look.icon_color)
+        clipped(mut v, "name", row.name, 12.5, look.face, look.color)
+        if !look.mark.is_empty() { say(mut v, "mark", look.mark, 11.0, ui.FACE_MONO, look.mark_color) }
+        own(mut v)
+    }
+}
+
+/// The keys of a tree. Those that change something are only for one that can be changed.
+fn heard_by_tree(e: ui.InputEvent, has_several: bool, can_change: bool, pressed: |ui.KeyIn, ui.Mods| -> Msg, typed: |str| -> Msg) -> ui.Reply<Msg> {
+    match e.kind {
+        .Text { text } => .Send(typed(text))
+        .Key { key: .Space, .. } => if e.mods == (ui.Mods {}) { .Send(typed(" ")) } else { .Pass }
+        .Key { key, .. } => if is_for_tree(key, e.mods, has_several, can_change) { .Send(pressed(key, e.mods)) } else { .Pass }
+        _ => .Pass
+    }
+}
+
+priv fn is_for_tree(key: ui.KeyIn, mods: ui.Mods, has_several: bool, can_change: bool) -> bool {
+    match key {
+        // Enter with Ctrl does what the page is for.
+        .Enter => !(mods.cmd || mods.ctrl)
+        .Up | .Down | .Left | .Right | .Home | .End | .PageUp | .PageDown => !mods.opt
+        .F { n: 10 } => mods.shift
+        .Delete | .F { n: 2 } => can_change
+        .Escape => has_several
+        .Char { ch } => can_change && (mods.cmd || mods.ctrl) && (ch == 'c' || ch == 'x' || ch == 'v' || ch == 'a')
+        _ => false
+    }
+}

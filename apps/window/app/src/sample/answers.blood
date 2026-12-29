@@ -23,7 +23,7 @@ pub struct Sample {
 /// The terminals that were started in it have nothing on them.
 const FRESH: str = "fresh-"
 
-priv const REFUSED: str = "This window shows made-up work: there is nothing to do it to."
+const REFUSED: str = "This window shows made-up work: there is nothing to do it to."
 
 fn Sample.made_up() -> Sample {
     let s = Sample { made: sample_changes(), projects: sample_projects(), questions: sample_questions(), entries: sample_entries(), schedules: sample_schedules(), files: sample_configuration() }
@@ -153,10 +153,10 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
             steps: [corvi_core.IdeaStep { title: "Jira", phase: "issue", extension: corvi_core.JIRA }, corvi_core.IdeaStep { title: "GitHub issue", phase: "repos", extension: corvi_core.GITHUB_ISSUES }]
             workflows: [corvi_core.WorkflowChoice { key: "workspace:feature", id: "feature", label: "Feature" }, corvi_core.WorkflowChoice { key: "workspace:daily", id: "daily", label: "Daily" }]
         }))
-        "repos" => if q.part(1) == "branches" { .Some(std.json.encode(corvi_core.BranchList { branches: ["main", "develop"], default: "main" })) } else {
-            let entries: Vec<corvi_core.Directory> = []
-            for name in ["example-web", "example-api", "example-worker"] { entries.push(corvi_core.Directory { path: "/repositories/$name", name: name.clone(), is_repo: true }) }
-            .Some(std.json.encode(corvi_core.Directories { path: "", entries: move entries }))
+        "repos" => match q.part(1) {
+            "branches" => .Some(std.json.encode(corvi_core.BranchList { branches: ["main", "develop"], default: "main" }))
+            "recent" => .Some(std.json.encode(sample_recent()))
+            _ => .Some(std.json.encode(directories_of(q.get("path"), !q.get("hidden").is_empty()) ?? return .None))
         }
         "schedules" => .Some(std.json.encode(corvi_core.ScheduleTimes { next: ["2026-11-23T09:00:00Z", "2026-11-30T09:00:00Z", "2026-12-07T09:00:00Z"] }))
         _ => .None
@@ -243,7 +243,7 @@ priv fn Sample.read_files(s: Sample, q: Query) -> Option<str> {
         }
         "files/all" => {
             let files: Vec<str> = []
-            for one in s.files { if one.root == root { files.push(one.path.clone()) } }
+            for one in s.files { if one.root == root && !one.path.ends_with("/") { files.push(one.path.clone()) } }
             .Some(std.json.encode(corvi_core.FileList { files: move files, truncated: false }))
         }
         "files/deletion" => .Some(std.json.encode(corvi_core.Deletion { file: q.get("file"), kind: "file", files: 1, lost: [], lost_count: 0, revision: "1" }))
@@ -310,9 +310,40 @@ priv fn Sample.change(mut s: Sample, method: str, q: Query, body: str) -> Option
             s.notes.insert(q.part(3), it.text.clone())
             .Some("{}")
         } else { .None }
-        "files" => if q.part(1) == "save" && (try std.json.decode<corvi_core.FileSave>(body)) is .Ok(it) { s.keep_file(it.root, it.file, it.text) } else { .None }
+        "files" => match q.part(1) {
+            "save" => if (try std.json.decode<corvi_core.FileSave>(body)) is .Ok(it) { s.keep_file(it.root, it.file, it.text) } else { .None }
+            "create" => if (try std.json.decode<corvi_core.FileCreate>(body)) is .Ok(it) { s.make_file(it) } else { .None }
+            "move" | "copy" => if (try std.json.decode<corvi_core.FileMove>(body)) is .Ok(it) { s.place_files(it, q.part(1) == "move") } else { .None }
+            "" => if method == "DELETE" {
+                let (root, path) = (q.root(), q.get("file"))
+                s.files.retain({ one => one.root != root || !is_within(one.path, path) })
+                .Some("{}")
+            } else { .None }
+            _ => .None
+        }
         _ => .None
     }
+}
+
+/// A folder is there by what is in it; one that is made is there by its own name, with a slash at the end.
+priv fn Sample.make_file(mut s: Sample, it: corvi_core.FileCreate) -> Option<str> {
+    if s.files.any({ one => one.root == it.root && is_within(one.path, it.file) }) { return .None }
+    s.files.push(MadeFile { root: it.root.clone(), path: if it.kind == "folder" { "${it.file}/" } else { it.file.clone() }, text: it.content.clone() })
+    .Some(std.json.encode(corvi_core.FilePlaced { file: it.file.clone() }))
+}
+
+/// Move or copy a file, or a folder with all that is in it.
+priv fn Sample.place_files(mut s: Sample, it: corvi_core.FileMove, is_cut: bool) -> Option<str> {
+    let to_root = it.to_root.clone() ?? it.root.clone()
+    if s.files.any({ one => one.root == to_root && is_within(one.path, it.to) }) { return .None }
+    let moved: Vec<MadeFile> = []
+    for one in s.files {
+        if one.root == it.root && is_within(one.path, it.from) { moved.push(MadeFile { root: to_root.clone(), path: "${it.to}${one.path[it.from.len()..one.path.len()]}", text: one.text.clone() }) }
+    }
+    if moved.is_empty() { return .None }
+    if is_cut { s.files.retain({ one => one.root != it.root || !is_within(one.path, it.from) }) }
+    for one in moved { s.files.push(one.clone()) }
+    .Some(std.json.encode(corvi_core.FilePlaced { file: it.to.clone() }))
 }
 
 /// The list of changes that the window reads is made of them.

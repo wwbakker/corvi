@@ -274,6 +274,7 @@ pub enum Msg {
     Habit(HabitDeed)
     Pointed(PointedDeed)
     Files(FileDeed)
+    Disk(DiskDeed)
     Config(ConfigDeed)
     Reason(ReasonDeed)
     /// Something typed or pointed at a text that is edited.
@@ -301,6 +302,8 @@ pub enum Msg {
 
 pub struct Model {
     screen: Screen = Screen.Changes
+    /// What is tried in this window, when it is there for that: a branch. Such a window says so.
+    trying: str = ""
     past: Vec<Screen> = []
     future: Vec<Screen> = []
     look: Look = Look.Dusk
@@ -360,7 +363,7 @@ pub struct Model {
     machine: Machine = Machine {}
     azure: Azure = Azure {}
     prefs: Preferences = Preferences {}
-    walk: Walk = Walk {}
+    disk: Disk = Disk {}
     wishes: Vec<Wish> = []
     plans: Vec<Plan> = []
     shelf: Shelf = Shelf {}
@@ -508,6 +511,7 @@ priv fn Model.arrive(mut m: Model, to: Screen) {
     let was_settings = m.screen is .Settings { .. }
     if from is .Some(owner) { m.keep_split(owner) }
     let kept = m.split_kept(to)
+    if to != m.screen { m.disk.destination = .None }
     m.screen = to
     m.keep_view()
     // What is on this page is only of use when it is of now.
@@ -534,9 +538,9 @@ fn Model.settle(mut m: Model) {
     m.pointed = .None
     m.let_down()
     m.drawer = false
+    if m.dialog is .Some(_) && m.is_browsing() { m.disk.destination = .None }
     m.dialog = .None
     m.notice = ""
-    if m.is_looking() { m.walk.destination = .None }
 }
 
 fn Model.write(mut m: Model, f: Field, move text: str) { m.texts[f.slot()] = move text }
@@ -596,6 +600,7 @@ pub fn Model.update(mut m: Model, move msg: Msg) {
     m.is_told = true
     m.do_as_told(move msg)
     if is_first {
+        m.follow_disk()
         m.is_told = false
         m.be_answered()
     }
@@ -758,6 +763,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .Asked(deed) => m.asked_deed(deed)
         .Habit(deed) => m.habit_deed(deed)
         .Pointed(deed) => m.pointed_deed(deed)
+        .Disk(deed) => m.disk_deed(move deed)
         .Files(deed) => m.file_deed(move deed)
         .Config(deed) => m.config_deed(deed)
         .Reason(deed) => m.reason_deed(deed)
@@ -799,7 +805,7 @@ fn Model.clear_idea(mut m: Model) {
     // The form reads its template again.
     m.shelf.wizard = corvi_core.Wizard {}
     m.shelf.asked.retain({ one => !one.path.starts_with("/wizard") })
-    for f in [Field.IdeaTitle, .IdeaId, .IdeaBranch, .RepositoryPath] { m.write(f, "") }
+    for f in [Field.IdeaTitle, .IdeaId, .IdeaBranch] { m.write(f, "") }
     for c in [Choice.IdeaWorkspace, .IdeaProject, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] { m.picks[c.slot()] = 0 }
     m.flags[Flag.IdeaRepositories.slot()] = false
     m.papers.retain({ one => one.pad.name != "idea" })

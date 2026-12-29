@@ -208,6 +208,7 @@ fn listing_of(files: [MadeFile], root: corvi_core.FileRoot, dir: str) -> corvi_c
         if one.root != root || !(dir.is_empty() || one.path.starts_with("$dir/")) { continue }
         let rest = one.path[from..one.path.len()].clone()
         let name = rest[0..rest.find("/") ?? rest.len()].clone()
+        if name.is_empty() { continue }
         let path = joined(dir, name)
         if path == one.path { own.push(corvi_core.TreeEntry { name, path, kind: "file" }) }
         else if !folders.any({ f => f.path == path }) { folders.push(corvi_core.TreeEntry { name, path, kind: "directory" }) }

@@ -80,6 +80,8 @@ pub enum Then {
     Bench(BenchErrand)
     Issues(IssueErrand)
     Branches { path: str }
+    /// What is in a folder of the disk, for a tree that was asked for in this round.
+    Disk { path: str, round: u64 }
     /// A picture that is stored, to paste its path into this terminal.
     Attached { serial: u64 }
     /// The news tells what it changed.
@@ -223,6 +225,7 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         .Talks(talk) => m.talk_heard(talk, status, body)
         .Machine(errand) => m.machine_heard(errand, status, body)
         .Setting(errand) => m.setting_heard(errand, status, body)
+        .Disk { path, round } => m.disk_heard(path, round, status, body)
         .Config(errand) => m.config_heard(errand, status, body)
         .Bench(errand) => m.bench_heard(errand, status, body)
         .Issues(errand) => m.issue_heard(errand, status, body)

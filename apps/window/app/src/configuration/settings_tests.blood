@@ -143,18 +143,8 @@ test "a context is added and taken away, and the plan template is typed on its p
     assert words_in(m.prefs.own(["planTemplate"])) == .Some("# Plan")
 }
 
-test "a directory is found by walking, and only a port is a port" {
+test "only a port is a port" {
     let m = on_settings(LOCATIONS)
-    let _ = m.sent()
-    m.update(.Setting(.Browse { destination: .Setting(["changesRoot"]), from: "~/all", workspace: "" }))
-    assert m.sent().starts_with("GET /repos?path=~%2Fall") || m.dialog == .Some(.ChooseDirectory)
-    m.setting_heard(.Walked { at: "~/all" }, 200, "{\"path\":\"/home/x/all\",\"entries\":[{\"path\":\"/home/x/all/in\",\"name\":\"in\",\"isRepo\":false}]}")
-    m.update(.Setting(.Walk("/home/x/all/in")))
-    // The answer to where it was is late.
-    m.setting_heard(.Walked { at: "~/all" }, 200, "{\"path\":\"/home/x/all\",\"entries\":[]}")
-    m.setting_heard(.Walked { at: "/home/x/all/in" }, 200, "{\"path\":\"/home/x/all/in\",\"entries\":[]}")
-    m.update(.Setting(.UseDirectory))
-    assert m.dialog is .None && words_in(m.prefs.own(["changesRoot"])) == .Some("/home/x/all/in")
     m.update(.Setting(.Port("70000")))
     assert m.prefs.port == .Some("70000") && corvi_core.json_at(m.prefs.draft, ["remoteAccess"]) is .None
     m.update(.Setting(.Port("7000")))

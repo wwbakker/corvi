@@ -94,7 +94,7 @@ is checked again just before: a file that changed in between stops the shelving 
 
 Selecting a repository's name shows every uncommitted diff in it at once, staged first.
 
-**Files** shows the change folder as one tree: the plan, the workflow, the record, anything else kept
+**Files** shows the change folder as one [tree](interface.md#trees): the plan, the workflow, the record, anything else kept
 there, and each repository as a folder in it. The `.json` files at its top are the change's own records
 and open read-only. A repository's folder itself stays where it is: it is not renamed, moved, copied or
 deleted from here, while what is in it changes like any file. It lists what git would show: tracked files and untracked files that are not ignored, so
@@ -117,7 +117,7 @@ finds `review/files.ts`. Matches in the file's own name and at the starts of wor
 Arrow keys move, and Enter opens the file.
 
 The tree's toolbar makes a **New file** or **New folder** in the folder the cursor is in, and its
-menu (right-click) renames, moves, copies, pastes and deletes. Something already there is never overwritten: the name field says so
+menu (right-click, or `Shift+F10`) renames, moves, copies, pastes and deletes. Something already there is never overwritten: the name field says so
 and stays open. Git lists neither an empty folder nor what it ignores, so a new path git ignores is
 made with a note that the tree will not show it. A copy keeps each file's mode and copies a
 folder's links as links. Files are copied and moved between the change folder and a repository, and

@@ -1,0 +1,38 @@
+/// Where the trees of the window are drawn: which part of it takes their keys, and keeping the cursor of each in sight.
+namespace corvi_desktop
+
+/// Where a page with a tree of files draws it.
+fn Model.files_place(m: Model) -> str { if m.screen is .Configuration { "body/page/behind/sheet/content/files" } else { "body/page/work/behind/sheet/panes/view/files" } }
+
+/// What takes the keys of the page's tree of files.
+fn Model.tree_keys(m: Model) -> ui.Id { under("${m.files_place()}/side/tree") }
+
+/// The rows of a tree, by what takes its keys.
+fn tree_rows_in(keys: ui.Id) -> ui.Id { keys.child("scroll").child("rows") }
+
+/// Scroll the trees to where their cursors went. True when it has to be drawn again.
+fn Model.find_cursors(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
+    let is_new = false
+    if m.browse() is .Some(b) && m.cabinet.browses[b].is_moved {
+        // A folder on the way there may still have to be read.
+        if row_at(m.tree_rows(b), m.cabinet.browses[b].cursor) is .Some(at) {
+            m.cabinet.browses[b].is_moved = false
+            if bring_in_sight(mut scene, m.tree_keys(), at, m.now_ns) { is_new = true }
+        }
+    }
+    if m.is_browsing() && m.disk.is_moved && row_at(m.disk.rows(), m.disk.cursor) is .Some(at) {
+        m.disk.is_moved = false
+        if bring_in_sight(mut scene, m.disk_keys(), at, m.now_ns) { is_new = true }
+    }
+    is_new
+}
+
+priv fn bring_in_sight(mut scene: ui.Scene<Msg>, keys: ui.Id, at: u64, now_ns: u64) -> bool {
+    let list = keys.child("scroll")
+    let Some(sight) = scene.rect_of(list) else { return false }
+    let Some(range) = scene.scroll_range_for(list.bits) else { return false }
+    let top = at.to_f32() * TREE_ROW - scene.scroll_of(list)
+    // With the edge on both sides of it.
+    let by = if top < 0.0 { top } else if top + TREE_ROW + 2.0 * TREE_EDGE > sight.h { top + TREE_ROW + 2.0 * TREE_EDGE - sight.h } else { 0.0 }
+    by != 0.0 && scene.eph.scroll_by(list, by, range.most, now_ns)
+}

@@ -106,5 +106,5 @@ The server follows the events of each remote one, and that tells whether it can 
 | `tests/scripts` | The tests of `scripts/` |
 
 `apps/desktop` installs the app. An installed Corvi updates itself with the commands of the new version, so these keep
-their place and arguments: `bun install`, `bun run app:install`, `apps/desktop/src/install.ts install --in-place
+their place and arguments: `bun install`, `bun run app:install`, `bun run app:try [--build]`, `apps/desktop/src/install.ts install --in-place
 <bundle>`, `scripts/extension.ts install:<agent>` and `apps/android/src/build.ts`.

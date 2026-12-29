@@ -1,0 +1,48 @@
+/// The window's loop over made-up work: what is on screen behaves as in one over a server, and nothing else is there.
+namespace corvi_desktop
+
+pub fn run_made_up(title: str, move m: Model) -> Ended needs { ui.WindowHost, Buttons, ui.desktop.Host } {
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    let s = Live { m: move m }
+    s.m.now_ns = r.now_ns()
+    let has_opened = false
+    r.wake_now()
+    while r.next(
+        mut s,
+        { s, mut shell =>
+            shell.window(ui.app.MAIN, title, 1280.0, 840.0)
+            if s.m.blink.next(s.m.now_ns) is .Some(deadline) { shell.at("cursor", deadline, .Wake) }
+            if s.m.next_tip() is .Some(deadline) { shell.at("tip", deadline, .Wake) }
+        },
+        { _id, s, mut v => draw(s.m, mut v) },
+        { mut s, move msg, mut cmds =>
+            if !(msg is .Wake) { s.is_unsettled = true }
+            s.m.now_ns = ui.WindowHost.now_ns()
+            if !s.m.is_only_pointing(msg) { s.m.blink.wake(s.m.now_ns) }
+            on(mut s.m, move msg, mut cmds)
+        },
+    ) {
+        if !has_opened && !r.is_open(ui.app.MAIN) { return .Unopened }
+        has_opened = true
+        if s.m.wants_close { break }
+        s.m.now_ns = r.now_ns()
+        if s.m.blink.turn(s.m.now_ns) { r.invalidate(ui.app.MAIN) }
+        let window = r.window(ui.app.MAIN)
+        if window != s.window {
+            s.window = window
+            s.is_unsettled = true
+        }
+        if window is .Some(it) { s.m.habits.is_focused = it.focused }
+        let Some(at) = r.find_slot(ui.app.MAIN) else { continue }
+        let Some(slot) = r.take_slot(at) else { continue }
+        let has_changed = s.look(mut slot)
+        if has_changed { slot.session.invalidate() }
+        r.restore_slot(at, move slot)
+        if s.is_unsettled || has_changed {
+            s.is_unsettled = false
+            r.wake_now()
+        }
+    }
+    if has_opened { .Closed } else { .Unopened }
+}
