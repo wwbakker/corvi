@@ -11,7 +11,20 @@ pub struct Change {
     @std.Json(rename: "completedAt", omit_empty) completed_at: str
 }
 
-/// A terminal window of a change.
+@derive(std.Json)
+pub struct Project {
+    id: str
+    workspace: str
+    title: str
+    archived: bool
+    /// What is wrong with its `PROJECT.md`.
+    @std.Json(omit_empty) problem: str
+}
+
+@derive(std.Json)
+pub struct ProjectsAnswer { projects: Vec<Project> }
+
+/// A terminal window of a change or a project.
 @derive(std.Json)
 pub struct Window {
     id: str

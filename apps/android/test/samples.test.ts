@@ -17,6 +17,8 @@ const samples = new Map(
 const held: Readonly<Record<string, Shape>> = {
   CHANGES: ["ChangeWire"],
   TERMINALS: "TerminalsResponse",
+  PROJECT_TERMINALS: "TerminalsResponse",
+  PROJECTS: "ProjectList",
   QUESTIONS: "QuestionsOverview",
   ANSWER_CHOICE: "QuestionsAnswerRequest",
   ANSWER_WORDS: "QuestionsAnswerRequest",

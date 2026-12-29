@@ -1,0 +1,36 @@
+/// What has terminals, and what a notification is about: a change or a project.
+namespace corvi
+
+@derive(Eq, Show)
+pub enum Owner {
+    Change { id: str }
+    Project { workspace: str, id: str }
+}
+
+priv const OF_PROJECT: str = "project/"
+
+/// Its name in the server's list of terminals, which the Java shell knows it by too.
+pub fn Owner.key(owner: Owner) -> str {
+    match owner {
+        .Change { id } => id.clone()
+        .Project { workspace, id } => "$OF_PROJECT$workspace/$id"
+    }
+}
+
+/// None for no name, and for one of a project that does not say which.
+fn owner_of(key: str) -> Option<Owner> {
+    if key.is_empty() { return .None }
+    if !key.starts_with(OF_PROJECT) { return .Some(.Change { id: key.clone() }) }
+    let rest = key[OF_PROJECT.len()..key.len()].clone()
+    let at = (try rest.find("/")).ok()?
+    if at == 0 || at + 1 == rest.len() { return .None }
+    .Some(.Project { workspace: rest[0..at].clone(), id: rest[at + 1..rest.len()].clone() })
+}
+
+/// Where the server has it.
+fn Owner.path(owner: Owner) -> str {
+    match owner {
+        .Change { id } => "/api/changes/${url_encoded(id)}"
+        .Project { workspace, id } => "/api/projects/${url_encoded(workspace)}/${url_encoded(id)}"
+    }
+}

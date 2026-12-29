@@ -1,0 +1,104 @@
+/// Projects: their list, their page and terminals, and the notifications about them.
+namespace corvi
+
+const SHOP: Owner = .Project { workspace: "client", id: "shop" }
+
+/// A model that has read everything.
+priv fn ready() -> Model {
+    let m = Model {}
+    let _ = hears(mut m, .Paired("https://box.ts.net"))
+    let _ = hears(mut m, .Online)
+    let _ = hears(mut m, .Answered(.Changes, 200, CHANGES))
+    let _ = hears(mut m, .Answered(.Terminals, 200, PROJECT_TERMINALS))
+    let _ = hears(mut m, .Answered(.Questions, 200, QUESTIONS))
+    let _ = hears(mut m, .Answered(.Projects, 200, PROJECTS))
+    m
+}
+
+test "projects are listed without the archived ones, and told apart by their workspace" {
+    let m = ready()
+    assert m.projects.map({ it => "${it.workspace}/${it.id}" }) == ["client/shop", "own/shop"]
+    assert m.has_projects_apart()
+    assert m.name_of(SHOP) == "Web shop"
+    assert !m.projects[1].problem.is_empty()
+    assert m.activity(SHOP) == Activity { agents: true, needs_input: 1 }
+    assert m.activity(.Project { workspace: "own", id: "shop" }) == Activity {}
+}
+
+test "projects of one workspace are not told apart by it, whatever is archived in another" {
+    let m = ready()
+    let one = "{\"id\":\"shop\",\"workspace\":\"own\",\"title\":\"Shop\",\"archived\":false}"
+    let put_away = "{\"id\":\"old\",\"workspace\":\"client\",\"title\":\"Old\",\"archived\":true}"
+    let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[$put_away,$one]}"))
+    assert m.projects.len() == 1 && !m.has_projects_apart()
+    let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[]}"))
+    assert !m.has_projects_apart()
+}
+
+test "news of projects reads them again, over all workspaces" {
+    let m = ready()
+    assert hears(mut m, .News("projects")) == [Command.Read(.Projects)]
+    let (_, payload) = encode(.Read(.Projects))
+    let tag = std.bytes.load_u32_le(payload.view_of(), 0)
+    assert std.text.from_utf8_lossy(payload.view_of()[4..payload.len()]) == "/api/projects?workspace=*"
+    let answer = std.bytes.Bytes.new()
+    answer.push_u32_le(tag)
+    answer.push_u32_le(200)
+    answer.push_str("{}")
+    assert event_of(6, answer.view_of()) == Option.Some(Event.Answered(.Projects, 200, "{}"))
+}
+
+test "a project's terminal is reached under its workspace, and Back leaves it for the project" {
+    let m = ready()
+    let _ = does(mut m, .OpenProject { workspace: "client", id: "shop" })
+    assert (m.screen is .Project) && m.open_change().is_empty() && m.can_go_back()
+    let _ = does(mut m, .OpenTerminal("p9"))
+    let out: Vec<Command> = []
+    m.laid_out(Grid { cols: 50, rows: 30 }, mut out)
+    assert out == [Command.Attach { socket: 1, owner: SHOP, session: "p9", grid: Grid { cols: 50, rows: 30 }, delay_ms: 0 }]
+    let (_, target) = encode(out[0])
+    assert std.text.from_utf8_lossy(target.view_of()[8..target.len()]) == "/api/projects/client/shop/terminal/socket?session=p9&cols=50&rows=30"
+    assert m.viewing() == "project/client/shop"
+    assert does(mut m, .Back) == [Command.Detach]
+    assert m.screen is .Project
+    let _ = does(mut m, .Back)
+    assert (m.screen is .Changes) && m.viewing().is_empty()
+}
+
+test "a notification opens its project, also before the list was read" {
+    let m = Model {}
+    let _ = hears(mut m, .Paired("https://box.ts.net"))
+    let _ = hears(mut m, .Opened(.Some(SHOP)))
+    assert (m.screen is .Project) && m.viewing() == "project/client/shop" && m.name_of(SHOP) == "shop"
+    // Unknown as long as the list is, whatever is known of changes, and gone once it was read.
+    let _ = hears(mut m, .Online)
+    let _ = hears(mut m, .Answered(.Changes, 200, "[]"))
+    assert !m.is_settled()
+    let _ = hears(mut m, .Answered(.Projects, 200, "{\"projects\":[]}"))
+    assert m.is_settled() && m.find_project("client", "shop") is .None
+}
+
+test "a notification leaves a terminal for the page of what it is about" {
+    let m = ready()
+    let _ = does(mut m, .OpenProject { workspace: "client", id: "shop" })
+    let _ = does(mut m, .OpenTerminal("p9"))
+    assert hears(mut m, .Opened(.Some(SHOP))) == [Command.Detach]
+    assert m.screen is .Project
+    assert hears(mut m, .Opened(.Some(SHOP))).is_empty() && (m.screen is .Project)
+    let _ = hears(mut m, .Opened(owner_of("new")))
+    assert (m.screen is .Change) && m.viewing() == "new"
+}
+
+test "a key goes to what it names and back" {
+    for owner in [SHOP, Owner.Change { id: "new" }] { assert owner_of(owner.key()) == Option.Some(owner.clone()) }
+    assert event_of(16, std.bytes.of_str("project/client/shop").view_of()) == Option.Some(Event.Opened(.Some(SHOP)))
+    assert event_of(16, []) == Option.Some(Event.Opened(.None))
+    for broken in ["project/", "project/client", "project/client/", "project//shop"] { assert owner_of(broken) is .None }
+}
+
+test "nothing of the projects is left when the phone leaves the server" {
+    let m = ready()
+    let _ = does(mut m, .OpenProject { workspace: "client", id: "shop" })
+    let _ = hears(mut m, .Unpaired(""))
+    assert m.projects.is_empty() && !m.has_projects && m.viewing().is_empty()
+}

@@ -67,6 +67,7 @@ fn draw(m: corvi.Model, fields: Fields, console: Console, space: Space, mut v: u
             .Pair => pair_screen(m, fields, space, mut v)
             .Changes => changes_screen(m, space, mut v)
             .Change => change_screen(m, fields, space, mut v)
+            .Project => project_screen(m, space, mut v)
             .Terminal => terminal_screen(m, console, space, mut v)
             .NewChange => new_change_screen(m, fields, space, mut v)
         }
@@ -132,6 +133,10 @@ priv fn changes_screen(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
                     v.text("ideas", "Ideas", section)
                     for c in m.changes { if c.is_idea() { change_row(m, c, space, mut v) } }
                 }
+            }
+            if !m.projects.is_empty() {
+                v.text("projects", "Projects", section)
+                for p in m.projects { project_row(m, p, space, mut v) }
             }
             v.rect("gap", ui.Box { h: .Fixed(12.0) })
             notices_section(m, space, mut v)
@@ -202,32 +207,57 @@ fn status_of(a: corvi.Activity) -> Vec<(str, u32)> {
 priv fn change_screen(m: corvi.Model, fields: Fields, space: Space, mut v: ui.View<Tap>) {
     let title = v.style(space.type_of(24.0, ui.FACE_SEMIBOLD, TEXT))
     let quiet = v.style(space.type_of(15.0, ui.FACE_REGULAR, MUTED))
-    let section = v.style(space.type_of(13.0, ui.FACE_SEMIBOLD, MUTED))
     top_bar("Changes", space, mut v)
     v.scroll("change", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 16.0, specified: true } }) { mut v =>
         v.col("content", ui.Box { gap: 10.0 }) { mut v =>
             problem(m, space, mut v)
-            match m.find_change(m.open_change) {
+            match m.find_change(m.open_change()) {
                 .None => v.text("gone", if m.is_settled() { "This change is no longer running." } else { "Connecting…" }, quiet)
                 .Some(c) => {
                     v.text("title", c.name(), title)
                     v.text("detail", if c.title.is_empty() { c.phase() } else { "${c.phase()} · ${c.id}" }, quiet)
-                    if m.setup.change == m.open_change {
+                    if m.setup.change == c.id {
                         for i in 0..m.setup.problems.len() { warning(mut v, space, "setup-$i", m.setup.problems[i]) }
                     }
                     questions_section(m, fields, space, mut v)
-                    v.text("terminals", "Terminals", section)
-                    let windows = m.windows.lookup(m.open_change) ?? []
-                    if windows.is_empty() { v.text("none", "No terminals are open.", quiet) }
-                    for w in windows { window_row(w, space, mut v) }
+                    terminals_section(m, space, mut v)
                 }
             }
         }
     }
 }
 
+/// A project's terminals, each one a tap away. Its standing agent is one of them.
+priv fn project_screen(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
+    let quiet = v.style(space.type_of(15.0, ui.FACE_REGULAR, MUTED))
+    top_bar("Changes", space, mut v)
+    v.scroll("project", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 16.0, specified: true } }) { mut v =>
+        v.col("content", ui.Box { gap: 10.0 }) { mut v =>
+            problem(m, space, mut v)
+            let .Project { workspace, id } = m.open else { return }
+            match m.find_project(workspace, id) {
+                .None => v.text("gone", if m.is_settled() { "This project is archived or gone." } else { "Connecting…" }, quiet)
+                .Some(p) => {
+                    v.text("title", p.title, v.style(space.type_of(24.0, ui.FACE_SEMIBOLD, TEXT)))
+                    v.text("detail", "Project · ${p.workspace}", quiet)
+                    if !p.problem.is_empty() { warning(mut v, space, "project-problem", p.problem) }
+                    terminals_section(m, space, mut v)
+                }
+            }
+        }
+    }
+}
+
+/// The terminals of what is open.
+priv fn terminals_section(m: corvi.Model, space: Space, mut v: ui.View<Tap>) {
+    v.text("terminals", "Terminals", v.style(space.type_of(13.0, ui.FACE_SEMIBOLD, MUTED)))
+    let windows = m.windows.lookup(m.open.key()) ?? []
+    if windows.is_empty() { v.text("none", "No terminals are open.", v.style(space.type_of(15.0, ui.FACE_REGULAR, MUTED))) }
+    for w in windows { window_row(w, space, mut v) }
+}
+
 priv fn questions_section(m: corvi.Model, fields: Fields, space: Space, mut v: ui.View<Tap>) {
-    let open = m.open_questions(m.open_change)
+    let open = m.open_questions(m.open_change())
     if open.is_empty() { return }
     let section = v.style(space.type_of(13.0, ui.FACE_SEMIBOLD, MUTED))
     let refused = v.style(space.type_of(14.0, ui.FACE_REGULAR, ERROR))
@@ -384,7 +414,7 @@ priv fn top_bar(to: str, space: Space, mut v: ui.View<Tap>) {
 
 /// The last pane drawn is `pane`; `Live` measures it to fit the terminal.
 priv fn terminal_screen(m: corvi.Model, console: Console, space: Space, mut v: ui.View<Tap>) {
-    top_bar(match m.find_change(m.terminal.change) { .Some(c) => c.name(), .None => m.terminal.change.clone() }, space, mut v)
+    top_bar(m.name_of(m.terminal.owner), space, mut v)
     let quiet = v.style(space.type_of(14.0, ui.FACE_REGULAR, WARN))
     let notice = match m.terminal.link {
         .Lost | .Connecting => if m.is_joining() { "" }
@@ -464,17 +494,30 @@ priv fn change_row(m: corvi.Model, c: corvi.Change, space: Space, mut v: ui.View
     v.col("change-${c.id}", ui.Box { gap: 6.0, style: card }) { mut v =>
         v.text("name", c.name(), name)
         v.text("detail", if c.title.is_empty() { phase } else { "$phase · ${c.id}" }, detail)
-        let status = status_of(m.activity(c.id))
-        if !status.is_empty() {
-            // A row does not wrap, so large text puts the words under each other.
-            if space.has_large_text() {
-                v.col("status", ui.Box {}) { mut v => status_words(status, space, mut v) }
-            } else {
-                v.row("status", ui.Box { gap: 14.0 }) { mut v => status_words(status, space, mut v) }
-            }
-        }
+        status_line(m.activity(.Change { id: c.id.clone() }), space, mut v)
     }
     v.on_click(.Do(.OpenChange(c.id.clone())))
+}
+
+priv fn project_row(m: corvi.Model, p: corvi.Project, space: Space, mut v: ui.View<Tap>) {
+    let card = card_style(mut v)
+    let owner = corvi.Owner.Project { workspace: p.workspace.clone(), id: p.id.clone() }
+    v.col(owner.key(), ui.Box { gap: 6.0, style: card }) { mut v =>
+        v.text("name", p.title, v.style(space.type_of(17.0, ui.FACE_SEMIBOLD, TEXT)))
+        if m.has_projects_apart() { v.text("detail", p.workspace, v.style(space.type_of(13.0, ui.FACE_REGULAR, MUTED))) }
+        if !p.problem.is_empty() { v.text("problem", "PROJECT.md has a problem", v.style(space.type_of(13.0, ui.FACE_MEDIUM, WARN))) }
+        status_line(m.activity(owner), space, mut v)
+    }
+    v.on_click(.Do(.OpenProject { workspace: p.workspace.clone(), id: p.id.clone() }))
+}
+
+/// What the terminals of a row want, when they want something.
+priv fn status_line(a: corvi.Activity, space: Space, mut v: ui.View<Tap>) {
+    let status = status_of(a)
+    if status.is_empty() { return }
+    // A row does not wrap, so large text puts the words under each other.
+    if space.has_large_text() { v.col("status", ui.Box {}) { mut v => status_words(status, space, mut v) } }
+    else { v.row("status", ui.Box { gap: 14.0 }) { mut v => status_words(status, space, mut v) } }
 }
 
 priv fn status_words(status: Vec<(str, u32)>, space: Space, mut v: ui.View<Tap>) {

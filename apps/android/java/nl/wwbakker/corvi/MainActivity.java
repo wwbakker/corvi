@@ -46,8 +46,8 @@ public final class MainActivity extends Activity {
 
     /** Go where a tapped notification leads. */
     private void open(Intent intent) {
-        String change = intent.getStringExtra(Notice.CHANGE);
-        if (change != null) Shell.of(this).open(change);
+        String about = intent.getStringExtra(Notice.ABOUT);
+        if (about != null) Shell.of(this).open(about);
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {

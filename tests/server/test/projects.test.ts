@@ -4,7 +4,15 @@ import { join } from "node:path";
 import { git } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
-const corvi = suite("suite-projects");
+const corvi = suite("suite-projects", {
+  config: {
+    workspaces: [
+      { id: "alpha", name: "Alpha" },
+      { id: "beta", name: "Beta" },
+      { id: "far", name: "Far", remote: { url: "http://127.0.0.1:9", workspace: "default" } },
+    ],
+  },
+});
 const { api } = corvi;
 
 test("a new project is a folder with PROJECT.md and a first commit", async () => {
@@ -91,4 +99,21 @@ test("a folder without the file, a path that leaves the folder and an unknown wo
   await corvi.write(`projects/${workspace}/just-a-folder/notes.md`, "x");
   for (const path of ["just-a-folder", "nothing", "..%2F..%2Fchanges", ".git", "web-shop?workspace=nowhere"])
     expect((await api.get(`/api/projects/${path}`)).status).toBe(404);
+});
+
+test("the projects of all workspaces are listed together, and made in one", async () => {
+  expect((await api.post("/api/projects?workspace=beta", { title: "Web Shop" })).status).toBe(201);
+  // Another server has those of a remote workspace, whatever is in a folder of that name here.
+  await Bun.write(join(corvi.root(), "projects", "far", "left", "PROJECT.md"), "---\ntitle: Left\n---\n");
+  const listed = async (query: string): Promise<string[]> =>
+    (await api.get(`/api/projects${query}`)).body.projects.map(
+      ({ workspace, id }: { workspace: string; id: string }) => `${workspace}/${id}`,
+    );
+  const alpha = await listed("?workspace=alpha");
+  expect(alpha).toContain("alpha/web-shop");
+  expect(await listed("")).toEqual(alpha);
+  expect(await listed("?workspace=beta")).toEqual(["beta/web-shop"]);
+  expect(await listed("?workspace=*")).toEqual([...alpha, "beta/web-shop"]);
+  expect((await api.post("/api/projects?workspace=*", { title: "Nowhere" })).status).toBe(404);
+  expect((await api.get("/api/projects/web-shop?workspace=*")).status).toBe(404);
 });

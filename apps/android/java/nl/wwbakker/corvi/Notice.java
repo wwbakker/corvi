@@ -22,19 +22,27 @@ final class Notice {
     /** The channels: the server decides which notice sounds, and Android how. */
     private static final String SOUND = "sound", SILENT = "silent";
     static final String CONNECTION = "connection";
-    /** The tag of what is said about the app itself; one about a change has a line break in its tag. */
+    /** The tag of what is said about the app itself; any other has a line break in its tag. */
     private static final String UPDATE = "update";
-    /** The change a tapped notification opens. */
-    static final String CHANGE = "change";
+    /** What a tapped notification opens, as {@link #about}. */
+    static final String ABOUT = "about";
     private static final List<String> ABOUT_A_WINDOW = List.of("agent.input", "agent.done", "script.ended");
 
-    final String change;
+    /** The change or project it is about, by its key in the server's list of terminals (`core/owner.blood`
+     * reads it); empty for neither. */
+    final String about;
+    /** Its id, for the user to read. */
+    private final String name;
     private final String kind, window, label, note, reason;
     private final boolean sound;
 
     Notice(String json) throws JSONException {
         JSONObject said = new JSONObject(json);
-        change = said.optString("change");
+        String change = said.optString("change"), project = said.optString("project");
+        // One about both, such as a run that a change held up, leads to the change, as on the desktop.
+        boolean isOfProject = change.isEmpty() && !project.isEmpty();
+        name = isOfProject ? project : change;
+        about = isOfProject ? "project/" + said.optString("workspace") + "/" + project : change;
         kind = said.optString("kind");
         window = said.optString("window");
         label = said.getString("label");
@@ -53,19 +61,19 @@ final class Notice {
 
     /** One for each window: a newer one takes the place of the one before it. */
     private String tag() {
-        return change + "\n" + (window.isEmpty() ? kind : window);
+        return about + "\n" + (window.isEmpty() ? kind : window);
     }
 
     void show(Context context) {
-        Intent open = new Intent(context, MainActivity.class).putExtra(CHANGE, change)
+        Intent open = new Intent(context, MainActivity.class).putExtra(ABOUT, about)
             // Intents that differ only in what they carry are one to Android.
-            .setData(new Uri.Builder().scheme("corvi").authority("change").appendPath(change).build());
+            .setData(new Uri.Builder().scheme("corvi").authority("about").appendPath(about).build());
         String body = body();
         Notification shown = new Notification.Builder(context, sound ? SOUND : SILENT)
             .setSmallIcon(R.drawable.notice)
             .setContentTitle(label)
             .setContentText(body)
-            .setSubText(change.isEmpty() ? null : change)
+            .setSubText(name.isEmpty() ? null : name)
             .setStyle(new Notification.BigTextStyle().bigText(body))
             .setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
             .setAutoCancel(true)
@@ -73,18 +81,18 @@ final class Notice {
         manager(context).notify(tag(), 0, shown);
     }
 
-    /** Take away what was said about a change, because the user is looking at it. */
-    static void clear(Context context, String change) {
+    /** Take away what was said about a change or project, because the user is looking at it. */
+    static void clear(Context context, String about) {
         NotificationManager manager = manager(context);
         for (StatusBarNotification shown : manager.getActiveNotifications())
-            if (shown.getTag() != null && shown.getTag().startsWith(change + "\n")) manager.cancel(shown.getTag(), shown.getId());
+            if (shown.getTag() != null && shown.getTag().startsWith(about + "\n")) manager.cancel(shown.getTag(), shown.getId());
     }
 
     /** About the app itself. Silent: it can wait. */
     static void showUpdate(Context context, String title, String text) {
         makeChannels(context);
-        // About no change, which leads to the list of them.
-        Intent open = new Intent(context, MainActivity.class).putExtra(CHANGE, "").setData(Uri.parse("corvi://update"));
+        // About neither, which leads to the list of them.
+        Intent open = new Intent(context, MainActivity.class).putExtra(ABOUT, "").setData(Uri.parse("corvi://update"));
         manager(context).notify(UPDATE, 0, new Notification.Builder(context, SILENT)
             .setSmallIcon(R.drawable.notice)
             .setContentTitle(title)

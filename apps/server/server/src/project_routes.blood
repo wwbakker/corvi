@@ -22,6 +22,14 @@ fn workspace_asked(ask: corvi_web.Ask) -> str needs { corvi_changes.Changes, cor
     workspace.id
 }
 
+/// The workspaces whose projects are listed: the one that is asked for, or all that are here with `*`.
+fn workspaces_listed(ask: corvi_web.Ask) -> Vec<str> needs { corvi_changes.Changes, corvi_settings.Settings } fails { corvi_base.Refusal } {
+    if ask.query_value("workspace") != .Some("*") { return [workspace_asked(ask)?] }
+    let all: Vec<str> = []
+    for workspace in corvi_settings.Settings.now().workspaces { if workspace.remote.is_none() { all.push(workspace.id.clone()) } }
+    all
+}
+
 fn project_answer(status: u16, project: corvi_projects.Project) -> corvi_web.Answer needs { corvi_base.Commands, corvi_projects.Desk, std.sys.Fs } {
     let all = project.fields()
     all.push(("history", corvi_projects.history_of(project)))
@@ -30,13 +38,13 @@ fn project_answer(status: u16, project: corvi_projects.Project) -> corvi_web.Ans
 
 fn answer_project(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs { corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_projects.Desk, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
+    if found.id == PROJECTS {
+        let all: Vec<std.json.Value> = []
+        for workspace in workspaces_listed(ask)? { for project in corvi_projects.all_in(workspace) { all.push(corvi_base.object_of(project.fields())) } }
+        return good([("projects", corvi_base.list_of(all))])
+    }
     let workspace = workspace_asked(ask)?
     match found.id {
-        PROJECTS => {
-            let all: Vec<std.json.Value> = []
-            for project in corvi_projects.all_in(workspace) { all.push(corvi_base.object_of(project.fields())) }
-            good([("projects", corvi_base.list_of(all))])
-        }
         CREATE_PROJECT => {
             let project = corvi_projects.create(workspace, corvi_base.object_body(ask)?)?
             corvi_projects.begin_history(project)

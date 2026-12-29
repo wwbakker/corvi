@@ -17,6 +17,17 @@ const TERMINALS: str = """
         {"index":2,"id":"w3","label":"zsh","detail":"","icon":"terminal","state":"ok","attention":false,"active":false,"activity":false,"panes":["p3"],"activePane":"p3"}]}
 """
 
+/// The windows of a project are listed under its own key.
+const PROJECT_TERMINALS: str = """
+{"new":[],"project/client/shop":[{"index":0,"id":"w9","label":"Project agent","detail":"","icon":"agent","state":"idle","attention":true,"attentionReason":"input","active":true,"activity":false,"panes":["p9"],"activePane":"p9","standing":"p9"}]}
+"""
+
+const PROJECTS: str = """
+{"projects":[{"id":"shop","workspace":"client","path":"/projects/client/shop","title":"Web shop","repositories":["/code/shop"],"archived":false,"revision":"a1"},
+ {"id":"done","workspace":"client","path":"/projects/client/done","title":"Done","repositories":[],"archived":true,"revision":"b2"},
+ {"id":"shop","workspace":"own","path":"/projects/own/shop","title":"shop","repositories":[],"archived":false,"revision":"c3","problem":"PROJECT.md: title: required, a text"}]}
+"""
+
 const QUESTIONS: str = """
 {"open":1,"changes":[{"id":"new","title":"A newer one","mode":"corvi","questions":[{"id":1,"state":"answered","question":"?","header":"A","options":[{"label":"Yes","description":"It is."},{"label":"No","description":"It is not.","recommended":true}],"createdAt":"2026-12-20","updatedAt":"2026-12-20","answer":{"kind":"option","label":"Yes","at":"2026-12-21"}},{"id":2,"state":"open","question":"Which store?","header":"Store","options":[{"label":"SQLite","description":"One file.","recommended":true},{"label":"Postgres","description":"A server."}],"wait":true,"createdAt":"2026-12-20","updatedAt":"2026-12-20"}]}]}
 """

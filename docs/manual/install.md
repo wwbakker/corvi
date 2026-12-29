@@ -108,10 +108,9 @@ access as you, so revoke a lost device promptly.
 
 ### On an Android phone
 
-The Android app shows the changes in progress, lets you use their terminals, answers their agents'
-questions, makes new changes, and notifies you when an agent needs you. It is not in a store: your computer
-builds it from Corvi's source. That needs a JDK, `zip`
-and the Android SDK with its NDK. `bun apps/android/src/build.ts --check`, in Corvi's folder, names what is missing.
+The Android app shows the changes in progress and the [projects](interface.md#projects), lets you use their
+terminals, answers agents' questions, makes new changes, and notifies you when an agent needs you. It is not
+in a store: your computer builds it from Corvi's source. That needs a JDK, `zip` and the Android SDK with its NDK. `bun apps/android/src/build.ts --check`, in Corvi's folder, names what is missing.
 
 **The first install** goes over USB. Turn on USB debugging in the phone's developer options, connect it, and
 choose **Install on connected phone** in the [update dialog](#updates). The dialog shows this only on a
@@ -145,7 +144,8 @@ both, or Android holds notifications back while the phone sleeps. They come stra
 over Tailscale, so both must be on; what you missed while the phone had no connection follows when it is
 back. Android shows a silent "Connected to Corvi" as long as the app waits for them; you can hide that one
 in Android's settings for the app, under Notifications. Settings → Notifications on the computer says
-[what notifies](terminals.md#attention-notifications), and the phone follows it. The phone stays silent
+[what notifies](terminals.md#attention-notifications), and the phone follows it. A tap opens the change or project
+it is about, with the terminal one tap further, so that it stays on the computer until you open it. The phone stays silent
 while you use Corvi on the computer, and starts two minutes after you last did. Turn them off for this
 phone below the list of changes.
 

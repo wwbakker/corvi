@@ -9,7 +9,7 @@ context: >
   The server can be reached over Tailscale only. Google's push service needs a Google project and a key in
   the app, and sees every message; ntfy needs a second app or a server. The app is not in a store, whose
   rules limit asking to run without battery optimisation.
-reviewed: 2026-12-26
+reviewed: 2026-12-29
 ---
 
 | Decision | Reason and boundary |
@@ -18,6 +18,7 @@ reviewed: 2026-12-26
 | The server decides what notifies, from Settings → Notifications | The same event gives the same notice everywhere; the phone has one switch of its own: on or off. |
 | The event log tells what was not told yet, at each ping and new connection; an id that the client gives back says what was | A phone loses its connection all the time, and an event can reach the log seconds after it happened. Nothing is kept per device. |
 | Notices are held back while a page is used, until two minutes after | A page in sight is not proof of a user: they may have walked off with it open. |
+| A tap opens the page of the change or project, not the terminal | Opening a terminal takes it from the computer and gives it the phone's size, which a user who only looks did not ask for. |
 
 If the app moves to a store, or battery use is a problem, look again at a push service that carries only
 "something happened", with the phone reading the rest from the server.
