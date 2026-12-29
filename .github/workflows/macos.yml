@@ -1,0 +1,65 @@
+# The tests on macOS, where much is another program: the terminal host's poller, libcurl, AppKit and Metal.
+#
+# Apart from CI, since a macOS runner can take very long to come, and GitHub cancels a job that got none in 15 minutes: a
+# pull request waits for one only when it changes what is specific to macOS. Everything else is tested here once it is on
+# main. For another branch: `gh workflow run macOS --ref <branch>`.
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/macos.yml
+      - apps/desktop/src/**
+      - apps/package.lock
+      - apps/server/hooks/src/processes.blood
+      - apps/server/speech/**
+      - apps/server/src/speech*.ts
+      - apps/server/tls/**
+      - apps/window/app/package.blood
+      - apps/window/app/src/window/buttons.*
+      - apps/window/app/src/window/outside.blood
+      - packages/blood/src/**
+      - packages/terminal-host/host/**
+      - packages/terminal-host/src/node/**
+      - scripts/voice-setup.ts
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# As in ci.yml.
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test-macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      # One file at a time in one process: a worker that does not end would hold up the whole run.
+      CORVI_TEST_SERIAL: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: bun install --frozen-lockfile
+      # The compiler, what it built before, and whisper.cpp's smallest model.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/corvi/blood
+            ~/.cache/blood
+            ~/voice-model.bin
+          key: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}
+      - run: bun run test
+      # As `voice` in ci.yml. In this job, so that there is one runner to wait for, and also when a test failed.
+      - if: ${{ !cancelled() }}
+        run: |
+          [ -s ~/voice-model.bin ] || curl -fsSL --retry 3 -o ~/voice-model.bin \
+            https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin
+          bun run voice:setup --model ~/voice-model.bin
+          bun apps/server/src/speech-check.ts ~/voice-model.bin

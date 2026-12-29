@@ -1,4 +1,4 @@
-/** The version of Bun is said once, in `.tool-versions`, and every action of CI is pinned. */
+/** The version of Bun is said once, in `.tool-versions`, every action of CI is pinned, and its filters on paths match. */
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -32,4 +32,16 @@ test("every action is named by its commit, with the release beside it", () => {
   expect(
     uses.filter((line) => !/^uses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/.test(line)),
   ).toEqual([]);
+});
+
+// A filter that matches nothing any more, after a rename, only means that the workflow is not started.
+test("each path that starts the macOS workflow in a pull request is of a file that exists", () => {
+  const { on } = Bun.YAML.parse(read(".github/workflows/macos.yml")) as {
+    on: { pull_request: { paths: string[] } };
+  };
+  const { paths } = on.pull_request;
+  expect(paths.length).toBeGreaterThan(0);
+  const matches = (path: string): boolean =>
+    !new Bun.Glob(path).scanSync({ cwd: root, dot: true }).next().done;
+  expect(paths.filter((path) => !matches(path))).toEqual([]);
 });

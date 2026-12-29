@@ -9,6 +9,7 @@ import { parseTestLog, summarize, type RunInfo } from "../../../scripts/ci-flake
 
 const run = (over: Partial<RunInfo> = {}): RunInfo => ({
   id: 1,
+  workflow: "CI",
   attempt: 1,
   conclusion: "success",
   createdAt: "2026-09-18T12:00:00Z",

@@ -1,7 +1,7 @@
 /**
  * The flake report: what failed in the last CI runs, and what only passed on a later attempt.
  *
- *   bun scripts/ci-flakes.ts                 # the last 25 CI runs
+ *   bun scripts/ci-flakes.ts                 # the last 25 runs of each workflow
  *   bun scripts/ci-flakes.ts --limit=100     # a wider window
  *
  * Needs `gh`, logged in to the repository's host. The run list comes from the API; the test
@@ -17,6 +17,7 @@ import { spawnSync } from "node:child_process";
 
 export interface RunInfo {
   readonly id: number;
+  readonly workflow: string;
   readonly attempt: number;
   readonly conclusion: string;
   readonly createdAt: string;
@@ -152,12 +153,15 @@ export const summarize = (runEvents: readonly RunEvents[]): FlakeReport => {
   };
 };
 
+/** The workflows that run the tests, by name: on Linux, and on macOS. */
+const WORKFLOWS = ["CI", "macOS"];
+
 const usage = (): void => {
   console.log(
     [
       "usage: bun scripts/ci-flakes.ts [--limit=N]",
       "",
-      "  --limit=N   how many CI runs to read (default 25)",
+      "  --limit=N   how many runs of each workflow to read (default 25)",
       "",
       "Needs `gh` in the repository's directory, logged in to the repository's host.",
     ].join("\n"),
@@ -181,12 +185,12 @@ const gh = (args: readonly string[]): string => {
   return result.stdout;
 };
 
-const listRuns = (limit: number): readonly RunInfo[] => {
+const listRuns = (workflow: string, limit: number): readonly RunInfo[] => {
   const runs = JSON.parse(
     gh([
       "run",
       "list",
-      "--workflow=CI",
+      `--workflow=${workflow}`,
       `--limit=${limit}`,
       "--json",
       "databaseId,attempt,conclusion,createdAt,headBranch,displayTitle",
@@ -194,6 +198,7 @@ const listRuns = (limit: number): readonly RunInfo[] => {
   ) as RawRun[];
   return runs.map((run) => ({
     id: run.databaseId,
+    workflow,
     attempt: run.attempt,
     conclusion: run.conclusion,
     createdAt: run.createdAt,
@@ -238,7 +243,9 @@ const printRuns = (label: string, runs: readonly RunInfo[]): void => {
   console.log(`\n${label}`);
   for (const run of runs) {
     const attempt = run.attempt > 1 ? ` attempt ${run.attempt}` : "";
-    console.log(`  #${run.id} ${run.createdAt.slice(0, 10)} ${run.branch}${attempt} — ${run.title}`);
+    console.log(
+      `  #${run.id} ${run.workflow} ${run.createdAt.slice(0, 10)} ${run.branch}${attempt} — ${run.title}`,
+    );
   }
 };
 
@@ -253,7 +260,7 @@ const main = (): number => {
     return 2;
   }
 
-  const runs = listRuns(limit);
+  const runs = WORKFLOWS.flatMap((workflow) => listRuns(workflow, limit));
   if (runs.length === 0) {
     console.log("no CI runs found");
     return 0;

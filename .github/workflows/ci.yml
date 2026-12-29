@@ -1,3 +1,4 @@
+# On Linux. macOS has a workflow of its own (macos.yml), since its runners can take long to come.
 name: CI
 
 on:
@@ -60,26 +61,6 @@ jobs:
           key: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}
       - run: bun run test
 
-  test-macos:
-    # The same on macOS, where much is another program: the terminal host's poller, libcurl, AppKit and Metal.
-    runs-on: macos-latest
-    timeout-minutes: 45
-    env:
-      CORVI_TEST_SERIAL: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .tool-versions
-      - run: bun install --frozen-lockfile
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cache/corvi/blood
-            ~/.cache/blood
-          key: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock') }}
-      - run: bun run test
-
   android:
     # The Android app's Blood code (apps/android): the types of all of it, and the tests of its rules.
     # The APK is not built here: that needs the Android SDK, and the app has no release yet. Its
@@ -108,14 +89,9 @@ jobs:
 
   voice:
     # The program that turns speech into text, which nothing else here builds: set up as the manual says,
-    # on both systems it is for, and given a recording to hear with whisper.cpp's smallest model.
+    # and given a recording to hear with whisper.cpp's smallest model.
     # whisper.cpp is compiled with it, which takes minutes, so a pull request that leaves it alone skips it.
-    name: voice (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
