@@ -69,6 +69,33 @@ test "what the pointer is over that scrolls has a bar, which drags it" {
     assert !(d.m.bar is .Some(it) && it.of == of)
 }
 
+priv fn Desk.rest_on(mut d: Desk, key: str) {
+    let .Some(at) = d.w.rect_of(place_of("body/column/bottom/$key")) else { return }
+    d.send(.Move { x: at.x + 5.0, y: at.y + 5.0 })
+}
+
+test "an icon at the foot of the column says what it is once the pointer rests on it" {
+    let d = Desk.opened([.Go(.Projects)])
+    d.m.now_ns = 1_000_000_000
+    let tip = place_of("tip/box/says")
+    d.rest_on("power")
+    assert d.w.rect_of(tip) is .None && d.m.next_tip() == .Some(1_000_000_000 + TIP_NS)
+    d.m.now_ns += TIP_NS
+    d.show()
+    assert d.w.rect_of(tip) is .Some(_) && d.m.next_tip() is .None
+    // Another one waits again.
+    d.rest_on("back")
+    assert d.w.rect_of(tip) is .None
+    d.m.now_ns += TIP_NS
+    d.show()
+    assert d.w.rect_of(tip) is .Some(_)
+    // It is out of the way of a click, and stays so.
+    assert d.click("body/column/bottom/back")
+    d.m.now_ns += TIP_NS
+    d.show()
+    assert d.m.screen == .Changes && d.w.rect_of(tip) is .None && d.m.next_tip() is .None
+}
+
 test "the pointer says what is under it" {
     let d = on_long_plan()
     let (_, _, r) = d.pad_on_screen()

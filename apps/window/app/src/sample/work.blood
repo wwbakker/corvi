@@ -83,6 +83,11 @@ priv fn made(id: str, title: str, branch: str, phase: Phase, created: str, more:
     }
 }
 
+priv fn ended(move one: MadeChange, at: str) -> MadeChange {
+    one.change.completed_at = at.clone()
+    one
+}
+
 priv struct MadeMore { step: u64 = 0, repositories: Vec<str> = ["example-web"], workspace: str = "default", project: str = "", says: Vec<(str, str)> = [], builds: str = "" }
 
 fn sample_changes() -> Vec<MadeChange> {
@@ -101,6 +106,9 @@ fn sample_changes() -> Vec<MadeChange> {
             step: 3, says: [("agent waits for you", "warn"), ("1 pull request · checks failed", "error"), ("1 pipeline · failed", "error")], builds: "error"
         })
         docs
+        ended(made("PROJ-117", "Keep the scroll of a long list", "list-scroll", .Completed, "2026-11-09T08:20:00Z", MadeMore { step: 4, project: "the-interface" }), "2026-11-11T11:11:00Z")
+        ended(made("PROJ-108", "Sign the webhook's body", "signed-webhook", .Completed, "2026-10-26T13:00:00Z", MadeMore { step: 4, repositories: ["example-api"], project: "reliable-deliveries" }), "2026-11-04T20:48:00Z")
+        ended(made("PROJ-102", "A second theme for print", "print-theme", .Cancelled, "2026-10-20T09:30:00Z", MadeMore { project: "the-interface" }), "2026-10-28T09:26:00Z")
     ]
 }
 
@@ -124,7 +132,7 @@ fn sample_windows() -> Map<str, Vec<corvi_core.Window>> {
 
 fn sample_projects() -> Vec<corvi_core.ProjectRecord> {
     let out: Vec<corvi_core.ProjectRecord> = []
-    for (id, title, repository) in [("the-interface", "The interface", "/repositories/example-web"), ("reliable-deliveries", "Reliable deliveries", "/repositories/example-api")] {
+    for (id, title, repository) in [("the-interface", "The interface", "/repositories/example-web"), ("reliable-deliveries", "Reliable deliveries", "/repositories/example-api"), ("tidy-tests", "Tidy tests", "/repositories/example-web"), ("webhook-docs", "Webhook docs", "/repositories/example-api")] {
         out.push(corvi_core.ProjectRecord {
             id: id.clone(), workspace: "default", path: "~/corvi/projects/$id", title: title.clone(), repositories: [repository.clone()], archived: false, revision: "1"
             history: .Some(corvi_core.ProjectHistory { latest: .Some(corvi_core.Commit { hash: "4be12f0", subject: "Update notes/themes.md", at: "2026-11-20T09:00:00Z" }), uncommitted: 1 })

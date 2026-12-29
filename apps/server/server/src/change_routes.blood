@@ -93,7 +93,7 @@ fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
             return good([("changeIds", corvi_base.texts_value(ids))])
         }
         BROWSE => return corvi_base.answer_json(200, corvi_changes.browse(ask.query_value("workspace") ?? "", ask.query_value("path"), ask.query_value("hidden") == .Some("1"))?)
-        RECENT => return corvi_base.answer_json(200, corvi_changes.recent_repositories(ask.query_value("workspace") ?? ""))
+        RECENT => return corvi_base.answer_json(200, corvi_changes.recent_repositories(ask.query_value("workspace") ?? "", ask.query_value("project") ?? ""))
         BRANCHES => return corvi_base.answer_json(200, corvi_changes.remote_branches(ask.query_value("path") ?? "")?)
         CREATE_CHANGE => {
             let body = corvi_base.object_body(ask)?

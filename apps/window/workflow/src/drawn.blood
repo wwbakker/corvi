@@ -24,6 +24,10 @@ pub fn paint_bench<Msg>(b: Bench, p: Palette, flow: corvi_core.Flow, map: BenchM
         end_box(p, "start", "Start", map.shown(map.start), map.zoom, p.ok, mut v)
         let way = b.way_to_be(flow, map)
         end_box(p, "end", "End", map.shown(map.end), map.zoom, if way is .Some((_, to)) && to.is_empty() { p.accent } else if flow.status == "finished" && !b.is_template { p.ok } else { p.faint }, mut v)
+        if !b.is_locked {
+            let at = map.shown(map.start)
+            v.col("start-knob", set_at(at.middle() - KNOB / 2.0, at.bottom() - KNOB / 2.0)) { mut v => knob(p, mut v) }
+        }
         for i in 0..flow.steps.len() { step_box(b, p, flow, map, i, mut v) }
         if b.grip is .Way { .. } {
             if way is .Some((_, to)) && flow.place(to) is .Some(i) {
@@ -140,9 +144,15 @@ priv fn step_box<Msg>(b: Bench, p: Palette, flow: corvi_core.Flow, map: BenchMap
             if open.len() > 0 { clipped(mut v, "open", "${std.text.join(open, ", ")} → ?", 10.5 * z, ui.FACE_REGULAR, p.warn) }
         }
     }
-    if b.is_locked || b.over != step.id || !(b.grip is .Nothing) { return }
-    let dot = v.style(ui.Style { bg: .Some(p.accent), border_w: 2.0, border: .Some(p.panel), radius: 6.0 })
-    v.col("knob", set_at(at.x + at.w / 2.0 - 6.0, at.y + at.h - 6.0)) { mut v => v.rect("dot", ui.Box { w: .Fixed(12.0), h: .Fixed(12.0), style: dot }) }
+    if !b.is_locked { v.col("knob-${step.id}", set_at(at.middle() - KNOB / 2.0, at.bottom() - KNOB / 2.0)) { mut v => knob(p, mut v) } }
+}
+
+priv const KNOB: f32 = 12.0
+
+/// Where a way out is drawn from.
+priv fn knob<Msg>(p: Palette, mut v: ui.View<Msg>) {
+    let dot = v.style(ui.Style { bg: .Some(p.accent), border_w: 2.0, border: .Some(p.panel), radius: KNOB / 2.0 })
+    v.rect("dot", ui.Box { w: .Fixed(KNOB), h: .Fixed(KNOB), style: dot })
 }
 
 /// The step that is on its way to the drawing, where it would come.
@@ -160,26 +170,20 @@ pub fn carried_step<Msg>(b: Bench, p: Palette, map: BenchMap, mut v: ui.View<Msg
 }
 
 /// What an event on the drawing is read with.
-pub struct BenchEar { priv map: BenchMap, priv flow: corvi_core.Flow, priv over: str, priv is_held: bool }
+pub struct BenchEar { priv map: BenchMap, priv flow: corvi_core.Flow, priv has_knobs: bool, priv is_held: bool }
 
-pub fn Bench.ear(b: Bench, flow: corvi_core.Flow, map: BenchMap) -> BenchEar { BenchEar { map: map.clone(), flow: flow.clone(), over: b.over.clone(), is_held: !(b.grip is .Nothing) } }
+pub fn Bench.ear(b: Bench, flow: corvi_core.Flow, map: BenchMap) -> BenchEar { BenchEar { map: map.clone(), flow: flow.clone(), has_knobs: !b.is_locked, is_held: !(b.grip is .Nothing) } }
 
 /// What an event on the drawing does to it; none when it is not for the drawing.
 pub fn BenchEar.deed(ear: BenchEar, e: ui.InputEvent) -> Option<BenchDeed> {
     let at = ear.map.under(e.x, e.y)
     let many = e.mods.shift || e.mods.ctrl || e.mods.cmd
     let deed: BenchDeed = match e.kind {
-        .Down { button: .Left, .. } => .Press { under: ear.map.hit(ear.flow, at, ear.over), at, many, is_right: false }
-        .Down { button: .Right, .. } => .Press { under: ear.map.hit(ear.flow, at, ear.over), at, many, is_right: true }
-        .Move => if ear.is_held { .Drag(at) } else {
-            // The dot under a step is partly outside it, so the pointer may leave the step for it.
-            let now: str = match ear.map.hit(ear.flow, at, ear.over) { .Step(id) | .Knob(id) => id.clone(), _ => "" }
-            if now == ear.over { return .None }
-            .Over(now)
-        }
-        .Up { button: .Left } => if ear.is_held { .Release { under: ear.map.hit(ear.flow, at, ear.over), at } } else { return .None }
+        .Down { button: .Left, .. } => .Press { under: ear.map.hit(ear.flow, at, ear.has_knobs), at, many, is_right: false }
+        .Down { button: .Right, .. } => .Press { under: ear.map.hit(ear.flow, at, ear.has_knobs), at, many, is_right: true }
+        .Move => if ear.is_held { .Drag(at) } else { return .None }
+        .Up { button: .Left } => if ear.is_held { .Release { under: ear.map.hit(ear.flow, at, ear.has_knobs), at } } else { return .None }
         .Cancel => .LetGo
-        .Leave => if ear.over.is_empty() || ear.is_held { return .None } else { .Over("") }
         .Wheel { dy, .. } => if e.mods.ctrl || e.mods.cmd { .Zoom { larger: dy < 0.0 } } else { return .None }
         .Key { key, .. } => if (key == .Delete || key == .Backspace || key == .Escape || key == .Up || key == .Down) { .Key(key) } else { return .None }
         _ => return .None

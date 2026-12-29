@@ -37,7 +37,8 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "new-idea-written", msgs: [
             .Go(.NewIdea), .Pad { name: "idea", input: .Text("# Search every change\n\n- find a word in all plans"), room: Room {} }
         ] }
-        Scene { name: "new-idea-repositories", msgs: [.Go(.NewIdea), .ToggleRepository("/repositories/example-web"), drawn_menu("body/page/behind/sheet/form/fields/inside/repositories/repositories/picked-0/asks/0 base/button", ["main", "develop", "release/2.4"])] }
+        Scene { name: "new-idea-repositories", msgs: [.Go(.NewIdea), .Flip(.IdeaRepositories), .ToggleRepository("/repositories/example-web"), drawn_menu("body/page/behind/sheet/form/side/fields/inside/repositories/picked-0/asks/0 base/button", ["main", "develop", "release/2.4"])] }
+        Scene { name: "new-idea-project", msgs: [.Go(.NewIdea), .Show(.IdeaProject)] }
         Scene { name: "new-idea-issue", msgs: [.Go(.NewIdea), .Issue(.Ask { tracker: "jira", is_idea: true })] }
         Scene { name: "change-issue", msgs: [change(.Dashboard), .Issue(.Ask { tracker: "github-issues", is_idea: false })] }
         Scene { name: "change-issue-new", msgs: [change(.Dashboard), .Issue(.Ask { tracker: "github-issues", is_idea: false }), .Issue(.New(true))] }
@@ -47,7 +48,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "change-workflow", msgs: [change(.Workflow)] }
         Scene { name: "change-workflow-step", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["review"])))] }
         Scene { name: "change-workflow-add", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Choose(.Tool("builtin:agent-review")))] }
-        Scene { name: "change-workflow-history", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Side(2))] }
+        Scene { name: "change-workflow-history", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.History)] }
         Scene { name: "change-workflow-outcome", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Join { from: "implement", to: "human-review" })] }
         Scene { name: "change-workflow-finish", msgs: [change(.Plan), .Bench(.Ask(.Finish { what: "Finish: approved → the end", outcome: "approved" }))] }
         Scene { name: "change-workflow-save", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Ask(.Save { step: "", steps: [] }))] }

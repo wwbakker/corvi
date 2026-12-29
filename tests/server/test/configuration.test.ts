@@ -125,6 +125,17 @@ test("every typed file has a key and a label, and says what is wrong or off", as
   expect((await entry("harnesses/unread.harness.md"))?.problems).not.toBeEmpty();
 });
 
+test("a workflow without steps says so, and is not offered to a change", async () => {
+  await corvi.write(`${AT}workflow-templates/empty.workflow.yaml`, "label: Empty\nsteps: []\nedges: []\n");
+  expect((await entry("workflow-templates/empty.workflow.yaml"))?.problems?.join()).toContain(
+    "at least one step",
+  );
+  const { templates } = (await api.get(`/api/changes/${CHANGE}/workflow/library`)).body;
+  const keys = templates.map(({ key }: { key: string }) => key);
+  expect(keys).toContain("workspace:workflow-templates/flow");
+  expect(keys).not.toContain("workspace:workflow-templates/empty");
+});
+
 test("a file's text comes only for the types that are asked for", async () => {
   const { files: asked } = await index(`${OF_HOME}&textOf=step`);
   expect(asked.find(({ path }) => path === "workflow-steps/check.step.md")?.text).toBe(step("Check"));

@@ -21,6 +21,7 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
                     .NewProject => new_project(m, p, mut v)
                     .ArchiveProject => archive_project(m, p, mut v)
                     .ChangeProject => change_project(m, p, mut v)
+                    .IdeaProject => idea_project_dialog(m, p, mut v)
                     .ChangeProfiles => change_profiles(m, p, mut v)
                     .Schedule => schedule_dialog(m, p, mut v)
                     .NewFeedback => new_feedback(m, p, mut v)
@@ -122,6 +123,21 @@ priv fn change_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
     if !is_listed { names.push(if m.project_of(at) is .Some(it) { m.projects[it].title.clone() } else { m.changes[at].project.clone() }) }
     labelled(mut v, p, "project", "Project", if own.is_empty() { "This workspace has no projects: make one on the Projects page." } else { "" }) { mut v => select(m, mut v, p, .ChangeProject, .Fill, names.view_of()) }
     actions(m, mut v, p, if m.office.is_busy { "Moving…" } else { "OK" }, if m.office.is_busy { .Off } else { .Primary }, .Project(.Move))
+}
+
+/// Every project of the new idea's workspace: a click picks one.
+priv fn idea_project_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "Project")
+    let own = m.projects_in(m.idea_workspace())
+    v.scroll("scroll", ui.Box { w: .Fill, h: .Fixed(std.f32.min(own.len().to_f32() * 30.0, 420.0)) }) { mut v =>
+        v.col("all", ui.Box { gap: 2.0 }) { mut v =>
+            for i in 0..own.len() { v.row_ix(i, ui.Box {}) { mut v => menu_item(mut v, p, m.projects[own[i]].title, .Pick { choice: .IdeaProject, option: i + 1 }) } }
+        }
+    }
+    v.row("actions", ui.Box {}) { mut v =>
+        push(mut v)
+        button(mut v, p, "cancel", "Cancel", .Plain, .CloseDialog)
+    }
 }
 
 priv fn end_terminal(m: Model, p: Palette, mut v: ui.View<Msg>) {

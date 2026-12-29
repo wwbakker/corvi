@@ -64,17 +64,18 @@ pub struct Bench {
     pub tools: Vec<BenchTool> = []
     priv laid: str = ""
     pub chosen: Chosen = Chosen.Nothing
-    /// Beside the drawing: what is chosen, what can be added, or the history.
-    pub side: u64 = 0
+    /// What happened to the workflow is unfolded.
+    pub has_history: bool = false
     /// How large it is drawn at most: a wide one is made to fit.
     pub zoom: f32 = 1.0
     pub room: ui.Size = ui.Size { w: 0.0, h: 0.0 }
     /// The width of the drawing and what is beside it. With little of it they are under each other.
     pub width: f32 = 1000.0
+    /// The height of what is beside it; nothing until it was measured.
+    pub side_h: f32 = 0.0
     /// Where the drawing is in the window, for what is dragged onto it, and the part of it that is in sight.
     pub corner: Spot = Spot { x: 0.0, y: 0.0 }
     pub sight: Area = Area { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
-    priv over: str = ""
     priv grip: Grip = Grip.Nothing
     /// A step to add that is dragged, and where it is in the window.
     priv carried: Option<(str, Spot)> = Option.None
@@ -98,7 +99,7 @@ pub fn Bench.empty() -> Bench { Bench {} }
 
 /// Draw what is of another now: only how large, and what is beside it, stays as it was.
 pub fn Bench.turn_to(mut b: Bench, of: str) {
-    if b.of != of { b = Bench { of: of.clone(), side: b.side, zoom: b.zoom, room: b.room, width: b.width } }
+    if b.of != of { b = Bench { of: of.clone(), has_history: b.has_history, zoom: b.zoom, room: b.room, width: b.width, side_h: b.side_h } }
 }
 
 /// Whether the template is drawn as it is now, by all that it says; from now on it is.
@@ -194,7 +195,6 @@ pub fn Bench.mend_choice(mut b: Bench) {
 /// Choose something, and show it.
 pub fn Bench.pick_out(mut b: Bench, what: Chosen) {
     b.typing = ""
-    b.side = if what is .Tool(_) { 1 } else { 0 }
     b.chosen = what.clone()
 }
 
@@ -251,8 +251,9 @@ fn Bench.held_with(b: Bench, id: str) -> Vec<str> { if b.is_chosen(id) && b.chos
 /// The way that is being drawn as it would run if it was let go here, and the step it would lead to, or End without a name.
 fn Bench.way_to_be(b: Bench, given: corvi_core.Flow, map: BenchMap) -> Option<(Road, str)> {
     let .Way { from, at } = b.grip else { return .None }
-    let to = match map.hit(given, at, from) {
+    let to = match map.hit(given, at, true) {
         .Step(id) => id
+        .Knob(id) => if id.is_empty() || id == from { return .None } else { id }
         .End => if from.is_empty() { return .None } else { "" }
         _ => return .None
     }

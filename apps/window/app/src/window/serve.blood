@@ -167,6 +167,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
             for fd in s.handles { shell.fd(fd, .Listen) }
             if s.live.m.next_tick() is .Some(deadline) { shell.at("terminal", deadline, .Wake) }
             if s.live.m.blink.next(s.live.m.now_ns) is .Some(deadline) { shell.at("cursor", deadline, .Wake) }
+            if s.live.m.next_tip() is .Some(deadline) { shell.at("tip", deadline, .Wake) }
             if s.live.m.next_poll() is .Some(deadline) { shell.at("poll", deadline, .Wake) }
             if s.listen_ns is .Some(deadline) { shell.at("news", deadline, .Wake) }
             if s.keep_ns is .Some(deadline) { shell.at("memory", deadline, .Wake) }

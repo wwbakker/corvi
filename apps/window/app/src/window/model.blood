@@ -22,7 +22,7 @@ pub enum Screen {
 }
 
 
-@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ArchiveProject, ChangeProject, ChangeProfiles, Schedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, RenameChange, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
+@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ArchiveProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, DeleteEntry, MergeEntries, CoverEntry, EntryPicture, RenameChange, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
 
 /// How a change's page is divided over its terminals and the open view.
 @derive(Copy, Eq, Show) pub enum Split { Both, TerminalOnly, ViewOnly }
@@ -143,6 +143,10 @@ pub enum Flag {
     PickupOnly
     /// A configuration file is shown as a form, and without what its fields are for beside it.
     AsForm
+    /// A workflow is shown as its text, and not as its drawing.
+    FlowAsText
+    /// Beside the new idea's plan are its repositories, and not its other fields.
+    IdeaRepositories
     HideDocs
     /// What the fields are for is beside a principle or a decision, in the place of the tree of reasons.
     FieldsBeside
@@ -159,13 +163,13 @@ pub enum Flag {
     CompareBeside
 }
 
-const FLAGS: u64 = 11
+const FLAGS: u64 = 13
 
 fn Flag.slot(f: Flag) -> u64 {
     match f {
         .PlanAsPage => 0, .HideList => 1, .PickupOnly => 2, .CompareBeside => 3, .AsForm => 4
         .HideDocs => 5, .LeaveExtensions => 6, .ConvertAgent => 7, .StartAgent => 8
-        .ScheduleWaits => 9, .FieldsBeside => 10
+        .ScheduleWaits => 9, .FieldsBeside => 10, .FlowAsText => 11, .IdeaRepositories => 12
     }
 }
 
@@ -274,6 +278,8 @@ pub enum Msg {
     Reason(ReasonDeed)
     /// Something typed or pointed at a text that is edited.
     Hunt(HuntDeed)
+    /// Look for something in the terminal in front.
+    Find(FindDeed)
     Pad { name: str, input: PadInput, room: Room }
     /// It changed on disk while you typed: which of the two stays.
     SettlePaper { name: str, is_mine: bool }
@@ -399,6 +405,7 @@ pub struct Model {
     profiles: corvi_core.Profiles = corvi_core.Profiles {}
     sessions: Vec<corvi_core.AgentSession> = []
     leader: Leader = Leader {}
+    tip: Tip = Tip {}
     habits: Habitual = Habitual {}
     /// What was clicked with the right button, while its menu is open.
     pointed: Option<Pointed> = Option.None
@@ -497,6 +504,8 @@ priv fn Model.arrive(mut m: Model, to: Screen) {
     let from = m.open_owner()
     let was_files = m.screen.is_files()
     let was_settings = m.screen is .Settings { .. }
+    if from is .Some(owner) { m.keep_split(owner) }
+    let kept = m.split_kept(to)
     m.screen = to
     m.keep_view()
     // What is on this page is only of use when it is of now.
@@ -515,6 +524,8 @@ priv fn Model.arrive(mut m: Model, to: Screen) {
     if to.is_files() { m.split = .ViewOnly } else if was_files { m.split = .Both }
     // Another view of the same change shows itself, also when only the terminal was on screen.
     if m.split is .TerminalOnly { m.split = .Both }
+    // One that comes back is as it was left.
+    if kept is .Some(split) && from != m.open_owner() { m.split = split }
 }
 
 fn Model.settle(mut m: Model) {
@@ -557,6 +568,10 @@ priv fn Model.pick(mut m: Model, choice: Choice, option: u64) {
             m.picks[choice.slot()] = option
             m.picks[Choice.IdeaProject.slot()] = 0
             m.recall_start()
+        }
+        .IdeaProject => {
+            m.picks[choice.slot()] = option
+            if m.dialog is .Some(.IdeaProject) { m.dialog = .None }
         }
         .ScheduleRepeat => {
             // The expression starts as what the pickers said.
@@ -746,6 +761,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .Reason(deed) => m.reason_deed(deed)
         .Pad { name, input, room } => m.write_on(name, input, room)
         .Hunt(deed) => m.hunt_deed(deed)
+        .Find(deed) => m.find_deed(deed)
         .SettlePaper { name, is_mine } => m.settle_paper(name, is_mine)
         .Tell(text) => {
             m.settle()
@@ -783,6 +799,7 @@ fn Model.clear_idea(mut m: Model) {
     m.shelf.asked.retain({ one => !one.path.starts_with("/wizard") })
     for f in [Field.IdeaTitle, .IdeaId, .IdeaBranch, .RepositoryPath] { m.write(f, "") }
     for c in [Choice.IdeaWorkspace, .IdeaProject, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] { m.picks[c.slot()] = 0 }
+    m.flags[Flag.IdeaRepositories.slot()] = false
     m.papers.retain({ one => one.pad.name != "idea" })
 }
 

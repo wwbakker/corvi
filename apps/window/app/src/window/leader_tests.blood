@@ -23,7 +23,8 @@ priv fn Desk.lead_with(mut d: Desk, keys: str) {
 priv fn Desk.told(d: Desk) -> str { "${d.m.screen} ${d.m.menu_open()} ${d.m.dialog} ${d.m.split} ${d.m.terminal} ${d.m.has(.HideList)} ${d.m.notice}" }
 
 priv fn led_scenes() -> Vec<Vec<Msg>> {
-    let all: Vec<Vec<Msg>> = []
+    // The scene of this tab has a menu open over it.
+    let all: Vec<Vec<Msg>> = [[.Go(.NewIdea), .Flip(.IdeaRepositories)]]
     for scene in scenes() {
         let d = Desk.opened(scene.msgs)
         if d.m.dialog is .None && d.m.hung is .None { all.push(scene.msgs.clone()) }
@@ -73,6 +74,24 @@ test "a key does what a click on its control does" {
     for one in wrong { all = "$all\n$one" }
     std.test.assert_eq("a key and a click", all, "")
     assert count > 100
+}
+
+test "Back and Forward have their keys on them, and no key lies on an icon that is all its button is" {
+    let d = Desk.opened([.Go(.Projects), .Go(.Change { at: 2, view: .Files })])
+    d.lead_with("")
+    let found: Vec<str> = []
+    for one in d.m.caps() {
+        if !(one.place is .Over) { continue }
+        found.push(one.key.clone())
+        let .Some(at) = d.w.rect_of(one.id) else { assert false; return }
+        let .Some(icon) = d.w.rect_of(one.id.child("icon")) else { assert false; return }
+        let (_, top) = cap_corner(Area { x: at.x, y: at.y, w: at.w, h: at.h }, one.place, 0.0)
+        assert top + CAP <= icon.y
+    }
+    for key in ["Z", "X", "C", "V", "[", "]"] { assert found.contains(key) }
+    d.lead_with("")
+    d.lead_with("[")
+    assert d.m.screen == .Projects
 }
 
 test "a number picks from a group, and the arrows do" {

@@ -17,7 +17,8 @@ fn Desk.show(mut d: Desk) {
     let _ = d.w.step_with(d.m, mut d.shell, ui.OutlineText {}, draw)
     // As the window's loop does: a menu is drawn once it is known where its control is.
     let has_moved = d.m.find_bar(mut d.w)
-    if d.m.find_hung(mut d.w) || has_moved {
+    let has_tip = d.m.find_tip(d.w)
+    if d.m.find_hung(mut d.w) || has_moved || has_tip {
         d.w.invalidate()
         let _ = d.w.step_with(d.m, mut d.shell, ui.OutlineText {}, draw)
     }
@@ -121,6 +122,30 @@ test "a change opens from its row, and its views from the strip" {
     assert d.m.split == .Both
 }
 
+test "the changes that ended have their phases and their dates under each other" {
+    let d = Desk.opened([])
+    let ended: Vec<u64> = []
+    for i in 0..d.m.changes.len() { if d.m.changes[i].phase.is_over() { ended.push(i) } }
+    assert ended.len() > 2
+    for part in ["ended", "when"] {
+        let first: Option<f32> = .None
+        for i in ended {
+            let .Some(at) = d.w.rect_of(place_of("body/page/behind/sheet/scroll/content/finished/rows").index(i).child("row").child(part)) else { assert false; return }
+            if first is .Some(x) { assert at.x == x }
+            first = .Some(at.x)
+        }
+    }
+}
+
+test "a terminal's tab is opened with a click, also where the line of the open one is" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
+    for i in [2u64, 1, 2] {
+        let .Some(at) = d.w.rect_of(place_of("body/page/head/terminals").index(d.m.terminals_of(.Change(2))[i - 1])) else { assert false; return }
+        d.click_at(at.x + 20.0, at.y + at.h - 1.0)
+        assert d.m.terminal == d.m.terminals_of(.Change(2))[i - 1]
+    }
+}
+
 test "the cross on a terminal's tab closes it, and does not select it" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
     let cross = place_of("body/page/head/terminals").index(2).child("tab").child("close")
@@ -209,7 +234,7 @@ test "a theme is worn at once" {
 
 test "Enter on a button of the new idea presses it, and in another field adds no line" {
     let d = Desk.opened([.Go(.NewIdea)])
-    assert d.click("body/page/behind/sheet/form/fields/inside/title/entry/field")
+    assert d.click("body/page/behind/sheet/form/side/fields/inside/title/entry/field")
     d.send(.Commit { text: "Search" })
     d.send(.Key { key: .Enter })
     assert d.m.idea_plan().is_empty()
@@ -234,8 +259,24 @@ test "Files takes the whole page, and the terminal is back after it" {
     assert d.m.split == .Both
 }
 
+fn Desk.is_there(d: Desk, path: str) -> bool { d.w.rect_of(place_of(path)) is .Some(_) }
+
+test "the new idea has its repositories on a tab of their own, and its plan beside both" {
+    let d = Desk.opened([.Go(.NewIdea)])
+    let form = "body/page/behind/sheet/form"
+    let inside = "$form/side/fields/inside"
+    assert d.is_there("$form/plan") && d.is_there("$inside/project") && d.is_there("$inside/title") && !d.is_there("$inside/repositories")
+    assert d.click("$form/side/tabs/Repositories/open")
+    assert d.is_there("$form/plan") && !d.is_there("$inside/project") && d.is_there("$inside/repositories")
+    assert d.click("$inside/repositories/recent-0/box") || d.click("$inside/repositories/recent-0")
+    assert d.m.repos[0].len() == 1 && d.is_there("$form/side/tabs/Repositories · 1/open")
+    assert d.click("$form/side/tabs/Idea/open")
+    // One click picks a project.
+    assert d.click_on(place_of("$inside/project/choices").index(0).child("choice-1")) && !d.m.idea_project().is_empty()
+}
+
 test "every option of the new idea's selects is in the window" {
-    for choice in [Choice.IdeaWorkspace, .IdeaProject, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] {
+    for choice in [Choice.IdeaWorkspace, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] {
         let d = Desk.opened([.Go(.NewIdea)])
         // As tall as the form, which would scroll in less.
         d.send(.Resize { width: 1280.0, height: 1000.0 })
@@ -279,7 +320,7 @@ priv fn Desk.type_in(mut d: Desk, text: str, is_shown: bool) {
 test "what is typed into a field stays in order" {
     for is_shown in [true, false] {
         let d = Desk.opened([.Go(.NewIdea)])
-        assert d.click("body/page/behind/sheet/form/fields/inside/title/entry/field")
+        assert d.click("body/page/behind/sheet/form/side/fields/inside/title/entry/field")
         d.type_in("abcdefghijklmnopqrstuvwxyz", is_shown)
         assert d.m.text(.IdeaTitle) == "abcdefghijklmnopqrstuvwxyz"
     }

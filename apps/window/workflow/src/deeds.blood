@@ -7,10 +7,10 @@ pub enum BenchDeed {
     Drag(Spot)
     Release { under: Under, at: Spot }
     LetGo
-    Over(str)
     Key(ui.KeyIn)
     Choose(Chosen)
-    Side(u64)
+    /// Fold or unfold what happened.
+    History
     Zoom { larger: bool }
     /// A field: its name, and what it says now. Typing in one that is a name of the graph waits for `Keep`.
     Set { name: str, value: str }
@@ -73,13 +73,9 @@ pub fn Bench.heard(mut b: Bench, given: corvi_core.Flow, deed: BenchDeed) -> Ben
         }
         .Release { under, at } => return b.released(flow, under, at)
         .LetGo => b.grip = .Nothing
-        .Over(id) => b.over = id.clone()
         .Key(key) => return b.keyed(flow, key)
         .Choose(what) => b.pick_out(what)
-        .Side(at) => {
-            b.side = at
-            b.typing = ""
-        }
+        .History => b.has_history = !b.has_history
         .Zoom { larger } => {
             let next = b.zoom * if larger { 1.25 } else { 0.8 }
             b.zoom = if next > 1.6 { 1.6 } else if next < 0.3 { 0.3 } else { next }

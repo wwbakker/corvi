@@ -11,10 +11,14 @@ test "the pointer finds steps, their dots, ways and frames where they are drawn"
     let .Some(flow) = b.flow.clone() else { assert false; return }
     let map = b.shape(flow)
     assert map.zoom == 1.0 && map.all.w == 896.0
-    assert map.hit(flow, Spot { x: 20.0, y: 20.0 }, "") == .Step("a")
-    assert map.hit(flow, Spot { x: NODE_W / 2.0, y: map.steps[0].bottom() }, "a") == .Knob("a")
-    assert map.hit(flow, Spot { x: NODE_W / 2.0, y: 110.0 }, "") == .Way(0)
-    assert map.hit(flow, Spot { x: 260.0, y: 60.0 }, "") == .Nothing
+    assert map.hit(flow, Spot { x: 20.0, y: 20.0 }, true) == .Step("a")
+    assert map.hit(flow, Spot { x: NODE_W / 2.0, y: map.steps[0].bottom() }, true) == .Knob("a")
+    // Every step has its dot at any time, and Start too; where nothing can be changed there is only the step.
+    assert map.hit(flow, Spot { x: map.steps[2].middle(), y: map.steps[2].bottom() + 4.0 }, true) == .Knob("c")
+    assert map.hit(flow, Spot { x: map.start.middle(), y: map.start.bottom() + 4.0 }, true) == .Knob("")
+    assert map.hit(flow, Spot { x: NODE_W / 2.0, y: map.steps[0].bottom() - 4.0 }, false) == .Step("a")
+    assert map.hit(flow, Spot { x: NODE_W / 2.0, y: 110.0 }, true) == .Way(0)
+    assert map.hit(flow, Spot { x: 260.0, y: 60.0 }, true) == .Nothing
     // What is on screen leads back to the same place.
     let there = map.point(Spot { x: 33.0, y: 44.0 })
     let back = map.under(there.x, there.y)

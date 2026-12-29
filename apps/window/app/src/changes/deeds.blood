@@ -249,7 +249,10 @@ fn Model.recent_workspace(m: Model) -> Option<str> {
 }
 
 /// Read which repositories were used lately where they are picked. It is said in one place: only the last list is kept.
-fn Model.follow_repositories(mut m: Model) { if m.recent_workspace() is .Some(workspace) { m.want_recent(workspace) } }
+fn Model.follow_repositories(mut m: Model) {
+    let project = if m.dialog is .None && m.screen is .NewIdea { m.idea_project() } else { "" }
+    if m.recent_workspace() is .Some(workspace) { m.want_recent(workspace, project) }
+}
 
 /// Take a repository with these picks, on the change's own branch, or drop it when it was there.
 fn Model.toggle_repository(mut m: Model, path: str) {
@@ -427,11 +430,9 @@ fn repository_picker(m: Model, p: Palette, has_place: bool, mut v: ui.View<Msg>)
                 icon_button(mut v, p, "drop", .Close, "Take ${last_part(path)} out", p.muted, false, .ToggleRepository(path.clone()))
             }
         }
-        for i in 0..m.shelf.recent.len() {
-            let one = m.shelf.recent[i].clone()
-            let is_picked = false
-            for r in m.repos[m.hand()] { if r.path == one.path { is_picked = true } }
-            if is_picked || !one.is_repo { continue }
+        let suggested = m.suggested()
+        for i in 0..suggested.len() {
+            let one = suggested[i].clone()
             check(mut v, p, "recent-$i", "${one.name}  ·  ${one.path}", false, .ToggleRepository(one.path.clone()))
         }
         repository_finder(m, p, m.recent_workspace() ?? "", .TakeRepository, mut v)

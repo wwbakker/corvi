@@ -73,10 +73,12 @@ fn Model.page_on_screen(m: Model) -> Option<(str, ui.Id)> {
         }
         .Configuration => {
             let .Some(b) = m.browse() else { return .None }
+            if !m.reads_or_writes() { return .None }
             return .Some((m.cabinet.browses[b].shown(), m.shown_box(b, ["body", "page", "behind", "sheet", "content", "files", "shown"]).child("page")))
         }
         .Change { view: .Files, .. } | .Project { view: .Files, .. } => {
             let .Some(b) = m.browse() else { return .None }
+            if !m.reads_or_writes() { return .None }
             return .Some((m.cabinet.browses[b].shown(), m.shown_box(b, ["body", "page", "work", "behind", "sheet", "panes", "view", "files", "shown"]).child("page")))
         }
         _ => return .None

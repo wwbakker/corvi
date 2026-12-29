@@ -33,19 +33,25 @@ priv fn finished(m: Model, p: Palette, mut v: ui.View<Msg>) {
         ended.insert(at, i) ?? continue
     }
     if ended.len() == 0 { return }
-    v.col("finished", ui.Box { gap: 6.0 }) { mut v =>
+    v.col("finished", ui.Box { gap: 10.0 }) { mut v =>
         say(mut v, "title", "FINISHED CHANGES", 13.0, ui.FACE_SEMIBOLD, p.muted)
-        for i in ended {
-            let st = v.style(ui.Style { hover_bg: .Some(p.raise), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0) })
-            v.row_ix(i, ui.Box { h: .Fixed(32.0), gap: 12.0, align: .Center, style: st }) { mut v =>
-                v.on_click(.Go(.Change { at: i, view: m.view_kept(i) }))
-                v.describe(0, m.changes[i].title)
-                say(mut v, "id", corvi_core.plain(m.changes[i].id), 13.0, ui.FACE_SEMIBOLD, p.text)
-                clipped(mut v, "title", m.changes[i].title, 13.0, ui.FACE_REGULAR, p.text)
-                pill(mut v, "phase", m.changes[i].phase.name(), m.changes[i].phase.color(p))
-                say(mut v, "when", m.changes[i].finished, 11.5, ui.FACE_REGULAR, p.muted)
-            }
+        let all = v.style(ui.Style { pad: ui.Insets.all(6.0), ..card_style(p) })
+        v.col("rows", ui.Box { gap: 2.0, style: all }) { mut v =>
+            for i in ended { v.row_ix(i, ui.Box {}) { mut v => finished_row(m, p, i, mut v) } }
         }
+    }
+}
+
+/// Its state and its date have a width of their own: a date is not as wide as another of as many characters.
+priv fn finished_row(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { hover_bg: .Some(p.raise), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0) })
+    v.row("row", ui.Box { h: .Fixed(32.0), gap: 12.0, align: .Center, style: st }) { mut v =>
+        v.on_click(.Go(.Change { at, view: m.view_kept(at) }))
+        v.describe(0, m.changes[at].title)
+        say(mut v, "id", corvi_core.plain(m.changes[at].id), 13.0, ui.FACE_SEMIBOLD, p.text)
+        clipped(mut v, "title", m.changes[at].title, 13.0, ui.FACE_REGULAR, p.text)
+        cell(mut v, "ended", 76.0) { mut v => pill(mut v, "phase", m.changes[at].phase.name(), m.changes[at].phase.color(p)) }
+        v.row("when", ui.Box { w: .Fixed(104.0), justify: .End }) { mut v => say(mut v, "text", m.changes[at].finished, 11.5, ui.FACE_REGULAR, p.muted) }
     }
 }
 
@@ -80,26 +86,57 @@ fn idea_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
         sheet(mut v, p) { mut v =>
             v.row("form", ui.Box { w: .Fill, h: .Fill, gap: 18.0, pad: ui.Insets.xy(24.0, 18.0) }) { mut v =>
                 v.col("plan", ui.Box { w: .Fill, h: .Fill }) { mut v => paper_view(m, p, "idea", "# What do you want to change?", mut v) }
-                v.scroll("fields", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                    v.col("inside", ui.Box { gap: 16.0 }) { mut v => idea_fields(m, p, mut v) }
+                v.col("side", ui.Box { w: .Fill, h: .Fill, gap: 14.0, style: v.style(card_style(p)) }) { mut v =>
+                    let shows_repositories = m.has(.IdeaRepositories)
+                    let names = m.idea_tabs()
+                    v.row("tabs", ui.Box { gap: 4.0 }) { mut v =>
+                        tab(mut v, p, names[0], !shows_repositories, if shows_repositories { .Flip(.IdeaRepositories) } else { .CloseMenu })
+                        tab(mut v, p, names[1], shows_repositories, if shows_repositories { .CloseMenu } else { .Flip(.IdeaRepositories) })
+                    }
+                    v.scroll("fields", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                        v.col("inside", ui.Box { gap: 16.0 }) { mut v => if shows_repositories { idea_repositories(m, p, mut v) } else { idea_fields(m, p, mut v) } }
+                    }
                 }
             }
         }
     }
 }
 
+/// What the empty title says: what it will be, as the id and the branch do.
+fn Model.title_hint(m: Model) -> str { if m.idea_name().is_empty() { "named by the plan's first # heading" } else { m.idea_name() } }
+
+/// What is beside the new idea's plan. How many repositories take part is seen from the other tab too.
+fn Model.idea_tabs(m: Model) -> [str; 2] {
+    let count = m.repos[0].len()
+    ["Idea", if count == 0 { "Repositories" } else { "Repositories · $count" }]
+}
+
+priv fn idea_repositories(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    prose(mut v, "help", "Each gets a checkout of its own, unless it is worked on in place.", 12.5, p.muted)
+    repository_picker(m, p, true, mut v)
+}
+
 priv fn idea_fields(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    for (tracker, name) in m.trackers("issue") { issue_field(m, p, tracker, name, mut v) }
+    for phase in ["issue", "repos"] { for (tracker, name) in m.trackers(phase) { issue_field(m, p, tracker, name, mut v) } }
     labelled(mut v, p, "workspace", "Workspace", "Which context this change belongs to.") { mut v =>
         select(m, mut v, p, .IdeaWorkspace, .Fill, m.options_of(.IdeaWorkspace).view_of())
     }
-    labelled(mut v, p, "repositories", "Repositories", "Each gets a checkout of its own, unless it is worked on in place.") { mut v => repository_picker(m, p, true, mut v) }
-    for (tracker, name) in m.trackers("repos") { issue_field(m, p, tracker, name, mut v) }
     labelled(mut v, p, "project", "Project", "The change is listed with it, and its agents are told where its files are.") { mut v =>
-        select(m, mut v, p, .IdeaProject, .Fill, m.options_of(.IdeaProject).view_of())
+        let rows = m.project_choices()
+        v.col("choices", ui.Box { gap: 6.0 }) { mut v =>
+            for r in 0..rows.len() {
+                v.row_ix(r, ui.Box { gap: 6.0 }) { mut v =>
+                    for i in 0..rows[r].len() {
+                        let one = rows[r][i].clone()
+                        button(mut v, p, "choice-$i", one.name, if one.is_on { .Accent } else { .Plain }, one.msg.clone())
+                        if one.is_on { v.describe(ui.SELECTED, one.name) }
+                    }
+                }
+            }
+        }
     }
     labelled(mut v, p, "title", "Title", "Named by the plan's first # heading.") { mut v =>
-        entry(m, mut v, p, .IdeaTitle, "entry", "Title", "named by the plan's first # heading", .Fixed(34.0))
+        entry(m, mut v, p, .IdeaTitle, "entry", "Title", m.title_hint(), .Fixed(34.0))
     }
     v.row("names", ui.Box { gap: 12.0 }) { mut v =>
         v.col("left", ui.Box { w: .Fill }) { mut v =>

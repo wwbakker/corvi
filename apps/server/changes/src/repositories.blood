@@ -42,11 +42,18 @@ fn last_activity(change: Change) -> str {
     last
 }
 
-/// The repositories of the workspace's latest changes, as far as they are still there.
-pub fn recent_repositories(workspace: str) -> std.json.Value needs { Changes, corvi_settings.Settings, std.sys.Fs } {
+/// The repositories of the latest changes, as far as they are still there: of those in this project, or in the whole
+/// workspace when none is named or its changes have none.
+pub fn recent_repositories(workspace: str, project: str) -> std.json.Value needs { Changes, corvi_settings.Settings, std.sys.Fs } {
     let config = corvi_settings.Settings.now()
     let id = config.workspace(workspace).id
     let changes = Changes.all().filter({ it => config.workspace(it.workspace).id == id })
+    let own = latest_repositories(changes.filter({ it => !project.is_empty() && it.project == project }))
+    corvi_base.object_of([("entries", corvi_base.list_of(if own.is_empty() { latest_repositories(changes) } else { own }))])
+}
+
+priv fn latest_repositories(changes: Vec<Change>) -> Vec<std.json.Value> needs { std.sys.Fs } {
+    let changes = changes.clone()
     changes.sort_by_key({ it => last_activity(it) })
     changes.reverse()
     let paths: Vec<str> = []
@@ -58,7 +65,7 @@ pub fn recent_repositories(workspace: str) -> std.json.Value needs { Changes, co
             if is_there("${checkout.path}/.git") { all.push(entry_of(checkout.path, true)) }
         }
     }
-    corvi_base.object_of([("entries", corvi_base.list_of(all))])
+    all
 }
 
 /// The branches that the remotes have now, the default first and then the latest.

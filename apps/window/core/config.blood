@@ -136,7 +136,7 @@ pub fn starter(kind: str, name: str) -> str {
         "script" => "---\nlabel: $name\ntarget: new\nnotify: on-failure\n---\necho \"$name\"\n"
         "prompt" => "---\nlabel: $name\ntarget: active\n---\nWhat to tell the agent.\n"
         "step" => "---\nlabel: $name\nkind: agent\n---\nWhat to do in this step, and when it is done.\n"
-        "workflow" => "label: $name\nstart: plan\nsteps:\n  - id: plan\n    label: Plan\n    kind: agent\n    halt: false\n    instructions: \"\"\n    position:\n      x: 0\n      y: 0\nedges: []\n"
+        "workflow" => "label: $name\nsteps: []\nedges: []\n"
         "principle" => "---\nsummary: What this principle values, in one sentence.\n---\n"
         "decision" => "---\nsummary: What was decided, in one sentence.\nfrom: []\n---\n\n## Trade-off\n\nWhat it costs.\n"
         "skill" => "---\nname: $name\ndescription: What this skill does, and when an agent should use it.\n---\n\nWhat the agent does when it uses this skill.\n"

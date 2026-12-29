@@ -213,15 +213,15 @@ priv fn near(at: Spot, a: Spot, b: Spot) -> f32 {
     (x * x + y * y).sqrt()
 }
 
-/// What is at a place of the workflow. `over` is the step whose knob shows.
-fn BenchMap.hit(b: BenchMap, flow: corvi_core.Flow, at: Spot, over: str) -> Under {
-    if b.start.has_knob(at) { return .Knob("") }
-    for i in 0..b.steps.len() { if flow.steps[i].id == over && b.steps[i].has_knob(at) { return .Knob(over.clone()) } }
+/// What is at a place of the workflow. One that cannot be edited has no knobs.
+fn BenchMap.hit(b: BenchMap, flow: corvi_core.Flow, at: Spot, has_knobs: bool) -> Under {
     // The one that is drawn last is on top.
     for k in 0..b.steps.len() {
         let i = b.steps.len() - 1 - k
+        if has_knobs && b.steps[i].has_knob(at) { return .Knob(flow.steps[i].id.clone()) }
         if b.steps[i].holds(at) { return .Step(flow.steps[i].id.clone()) }
     }
+    if has_knobs && b.start.has_knob(at) { return .Knob("") }
     if b.end.holds(at) { return .End }
     for road in b.roads {
         let .Some(way) = road.way else { continue }

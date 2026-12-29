@@ -80,7 +80,7 @@ fn project_screen(m: Model, p: Palette, at: u64, view: ProjectView, mut v: ui.Vi
             .Overview => overview(m, p, at, split is .ViewOnly, mut v)
             .Files => project_files(m, p, mut v)
             .Schedules => schedules(m, p, at, mut v)
-            .Orchestrator => v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("orchestrator", ui.Box { gap: 12.0 }) { mut v => orchestrator(m, p, at, mut v) } }
+            .Orchestrator => v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("orchestrator", ui.Box { gap: 12.0, style: v.style(card_style(p)) }) { mut v => orchestrator(m, p, at, mut v) } }
         }
     }
 }
@@ -90,11 +90,11 @@ priv fn overview(m: Model, p: Palette, at: u64, is_wide: bool, mut v: ui.View<Ms
     if is_wide {
         v.row("overview", ui.Box { w: .Fill, h: .Fill, gap: 14.0 }) { mut v =>
             record(m, p, at, mut v)
-            v.scroll("facts", ui.Box { w: .Fixed(340.0), h: .Fill }) { mut v => v.col("inside", ui.Box { gap: 12.0 }) { mut v => project_facts(m, p, at, mut v) } }
+            v.scroll("facts", ui.Box { w: .Fixed(340.0), h: .Fill, style: v.style(card_style(p)) }) { mut v => v.col("inside", ui.Box { gap: 12.0 }) { mut v => project_facts(m, p, at, mut v) } }
         }
     } else {
         v.col("overview", ui.Box { w: .Fill, h: .Fill, gap: 12.0 }) { mut v =>
-            v.scroll("facts", ui.Box { w: .Fill, h: .Fixed(300.0) }) { mut v => v.col("inside", ui.Box { gap: 12.0 }) { mut v => project_facts(m, p, at, mut v) } }
+            v.scroll("facts", ui.Box { w: .Fill, h: .Fixed(300.0), style: v.style(card_style(p)) }) { mut v => v.col("inside", ui.Box { gap: 12.0 }) { mut v => project_facts(m, p, at, mut v) } }
             record(m, p, at, mut v)
         }
     }

@@ -20,7 +20,7 @@ fn work_page(m: Model, p: Palette, page: WorkPage, mut v: ui.View<Msg>, head: |m
             if page.has_tabs { terminal_tabs(m, p, page.own.view_of(), split, page.can_open, mut v) }
         }
         v.row("work", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            sheet(mut v, p) { mut v =>
+            sheet_between(mut v, p) { mut v =>
                 v.row("panes", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(12.0) }) { mut v =>
                     if split is .ViewOnly {} else { terminal_pane(m, p, split is .Both, mut v) }
                     if split is .TerminalOnly { return }
@@ -93,11 +93,19 @@ fn change_screen(m: Model, p: Palette, at: u64, view: ChangeView, mut v: ui.View
     }
 }
 
+/// How the tabs around the page look: those of its views, and those of its terminals. The one that is open has a line too.
+priv fn tab_face(p: Palette, on: bool) -> ui.Style {
+    ui.Style { bg: .Some(if on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(if on { p.selection } else { p.nav_hover }), radius: 7.0 }
+}
+
+priv fn tab_line(mut v: ui.View<Msg>, p: Palette, w: ui.Sizing, h: ui.Sizing) {
+    let line = v.style(ui.Style { bg: .Some(p.tab_on), radius: 1.5 })
+    v.rect("line", ui.Box { w, h, style: line })
+}
+
 /// A tab of the strip at the right edge.
 fn view_tab(mut v: ui.View<Msg>, p: Palette, name: str, icon: Icon, on: bool, move msg: Msg) {
-    let st = v.style(ui.Style {
-        bg: .Some(if on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(if on { p.selection } else { p.nav_hover }), radius: 7.0
-    })
+    let st = v.style(tab_face(p, on))
     v.stack(name, ui.Box { h: .Fixed(52.0), style: st }) { mut v =>
         v.on_click(move msg)
         v.describe(if on { ui.SELECTED } else { 0 }, name)
@@ -105,10 +113,7 @@ fn view_tab(mut v: ui.View<Msg>, p: Palette, name: str, icon: Icon, on: bool, mo
             glyph(mut v, "icon", icon, 15.0, if on { p.text } else { p.nav_muted })
             say(mut v, "name", name, 10.0, ui.FACE_REGULAR, if on { p.text } else { p.nav_muted })
         }
-        if on {
-            let line = v.style(ui.Style { bg: .Some(p.tab_on), radius: 1.5 })
-            v.rect("line", ui.Box { w: .Fixed(3.0), h: .Fill, style: line })
-        }
+        if on { tab_line(mut v, p, .Fixed(3.0), .Fill) }
     }
 }
 
@@ -192,8 +197,8 @@ fn Model.move_tab(mut m: Model, from: u64, to: u64) {
 fn Model.tab_style(m: Model, p: Palette, place: u64, on: bool) -> ui.Style {
     let is_target = m.tab_carried is .Some((from, to)) && to == place && from != place
     ui.Style {
-        bg: .Some(if on { p.nav_current } else { ui.Color.clear() }), hover_bg: .Some(if on { p.nav_current } else { p.nav_hover }), radius: 7.0
         border_w: if is_target { 1.0 } else { 0.0 }, border: .Some(p.accent), pad: ui.Insets { left: 10.0, top: 0.0, right: 4.0, bottom: 0.0, specified: true }
+        ..tab_face(p, on)
     }
 }
 
@@ -203,6 +208,8 @@ priv fn terminal_tab(m: Model, p: Palette, at: u64, on: bool, place: u64, widths
     v.row("tab", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, style: st }) { mut v =>
         v.on_click(.Terminal(at))
         v.on_drag { e => tab_dragged(e, widths, place, m.is_carried(place), .Terminal(at)) }
+        let count = widths.len()
+        v.on_input { move e => if m.has_menus() { hung_tab(e, at, place, count) } else { .Pass } }
         v.describe(if on { ui.SELECTED } else { 0 }, m.terminals[at].name)
         glyph(mut v, "icon", if m.terminals[at].agent { .Agent } else { .Terminal }, 13.0, if m.terminals[at].agent { m.terminals[at].agent_state.color(p) } else { p.nav_muted })
         clipped(mut v, "name", m.terminals[at].name, 12.5, ui.FACE_REGULAR, ink)
@@ -214,8 +221,10 @@ priv fn terminal_tab(m: Model, p: Palette, at: u64, on: bool, place: u64, widths
             glyph(mut v, "cross", .Close, 9.0, p.nav_faint)
         }
     }
-    let count = widths.len()
-    v.on_input { move e => if m.has_menus() { hung_tab(e, at, place, count) } else { .Pass } }
+    if on {
+        v.col("under", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => tab_line(mut v, p, .Fill, .Fixed(3.0)) }
+        v.decorative()
+    }
 }
 
 /// What a right click on a tab offers.
@@ -237,7 +246,7 @@ fn terminal_pane(m: Model, p: Palette, has_view: bool, mut v: ui.View<Msg>) {
     let room = m.habits.panes_w - 36.0
     v.col("terminal", ui.Box { w: if has_view && room > 0.0 { .Fixed(room * m.habits.share / 100.0) } else { .Fill }, h: .Fill, style: st }) { mut v =>
         if m.runs() {
-            running_pane(m, mut v)
+            running_pane(m, p, mut v)
             joining(m, p, mut v)
             return
         }

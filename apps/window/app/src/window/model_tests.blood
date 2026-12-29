@@ -106,6 +106,13 @@ test "an idea is named by its plan's heading, and opens" {
     assert m.idea_plan().is_empty()
 }
 
+test "the empty title of an idea says what it will be called" {
+    let m = after([.Go(.NewIdea)])
+    assert m.title_hint().starts_with("named by")
+    m.update(written("# Search every change"))
+    assert m.title_hint() == "Search every change" && m.text(.IdeaTitle).is_empty()
+}
+
 test "an idea without a name is not created" {
     let m = after([.Go(.NewIdea), .CreateIdea])
     assert m.screen == .NewIdea

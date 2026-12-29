@@ -13,7 +13,7 @@ fn events_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
             say(mut v, "kept", "Kept for 30 days.", 12.5, ui.FACE_REGULAR, p.muted)
             button(mut v, p, "notify", "Choose which events notify you", .Quiet, .Go(.Settings { page: NOTIFICATIONS }))
         }
-        v.col("list", ui.Box {}) { mut v =>
+        v.col("list", ui.Box { style: v.style(ui.Style { pad: ui.Insets.xy(14.0, 8.0), ..card_style(p) }) }) { mut v =>
             let day = ""
             for i in 0..m.events.len() {
                 if m.events[i].day != day {
