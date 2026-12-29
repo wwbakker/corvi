@@ -109,8 +109,8 @@ access as you, so revoke a lost device promptly.
 
 ### On an Android phone
 
-The Android app shows the changes in progress and the [projects](interface.md#projects), lets you use their
-terminals, answers agents' questions, makes new changes, and notifies you when an agent needs you. It is not
+The Android app shows the changes in progress and the terminals of your [projects](interface.md#projects), lets you use
+and open those, answers agents' questions, makes new changes, and notifies you when an agent needs you. It is not
 in a store: your computer builds it from Corvi's source. That needs a JDK, `zip` and the Android SDK with its NDK. `bun apps/android/src/build.ts --check`, in Corvi's folder, names what is missing.
 
 **The first install** goes over USB. Turn on USB debugging in the phone's developer options, connect it, and
@@ -145,10 +145,15 @@ both, or Android holds notifications back while the phone sleeps. They come stra
 over Tailscale, so both must be on; what you missed while the phone had no connection follows when it is
 back. Android shows a silent "Connected to Corvi" as long as the app waits for them; you can hide that one
 in Android's settings for the app, under Notifications. Settings → Notifications on the computer says
-[what notifies](terminals.md#attention-notifications), and the phone follows it. A tap opens the change or project
-it is about, with the terminal one tap further, so that it stays on the computer until you open it. The phone stays silent
+[what notifies](terminals.md#attention-notifications), and the phone follows it. A tap opens the change
+it is about, or the terminals at its project, with the terminal one tap further, so that it stays on the computer until you open it. The phone stays silent
 while you use Corvi on the computer, and starts two minutes after you last did. Turn them off for this
 phone below the list of changes.
+
+**Project terminals.** Below the changes, the terminals of all projects are on one screen, grouped by project. **New
+terminal** opens one in the project named above it; tap the project to choose another, which the phone remembers. A
+notification about a project opens this screen with that project first. A prompt or script that needs your approval before
+it [runs by itself](interface.md#schedules) is approved on a computer: the phone only tells you.
 
 **New change.** Give it a title, say what should change, and choose the repositories and a workflow. The
 list holds the repositories you used lately; add another on the computer. With a workflow, an agent starts

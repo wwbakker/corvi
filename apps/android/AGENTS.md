@@ -6,7 +6,7 @@ The Corvi app for Android: a client of a Corvi server's external listener, reach
 It pairs as a device, like a browser on another machine does.
 
 - `core`: the app's rules, in Blood: the API it reads (`wire.blood`), its state and how it changes
-  (`model.blood`, with what has terminals in `owner.blood`, the new-change form in `new_change.blood`, dictation in `voice.blood` and its own update in
+  (`model.blood`, with what has terminals in `owner.blood`, the terminals of all projects in `project_terminals.blood`, the new-change form in `new_change.blood`, dictation in `voice.blood` and its own update in
   `update.blood`), and the
   wire to the Java shell (`shell.blood`). It depends on nothing, so its tests
   run on any machine.

@@ -5,6 +5,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -51,10 +52,13 @@ import okio.ByteString;
 final class Shell implements TerminalInput.Receiver {
     /** The other events are `TerminalLink`'s, `Dictation`'s and `Updater`'s. */
     private static final int PAIRED = 1, UNPAIRED = 2, ONLINE = 3, OFFLINE = 4, NEWS = 5, ANSWERED = 6, PAIR_FAILED = 7,
-        TYPED = 12, KEY = 13, PASTED = 14, NOTICES = 15, OPENED = 16, INSTALLED = 19;
+        TYPED = 12, KEY = 13, PASTED = 14, NOTICES = 15, OPENED = 16, INSTALLED = 19, REMEMBERED = 24;
     private static final int PAIR = 1, READ = 2, FORGET = 3, ATTACH = 4, DETACH = 5, SEND_FRAME = 6, SEND_INPUT = 7, KEYBOARD = 8,
         COPY = 9, PASTE = 10, POST = 11, CONSUMED = 12, VIEWING = 13, SET_NOTICES = 14, DICTATE = 15, STOP_DICTATING = 16,
-        CANCEL_DICTATING = 17, DOWNLOAD_UPDATE = 18, INSTALL_UPDATE = 19, DROP_UPDATE = 20;
+        CANCEL_DICTATING = 17, DOWNLOAD_UPDATE = 18, INSTALL_UPDATE = 19, DROP_UPDATE = 20, REMEMBER = 21;
+
+    /** The project a new terminal is for, by its key. */
+    private static final String PROJECT = "project";
 
     private static final MediaType JSON = MediaType.get("application/json");
     private static final long[] RETRY_MS = {500, 1000, 2000, 5000, 10_000};
@@ -136,11 +140,18 @@ final class Shell implements TerminalInput.Receiver {
         tell(INSTALLED, Updater.installedId(context));
         if (pairing == null) tell(UNPAIRED, "");
         else tell(PAIRED, pairing.address);
+        // Before what a notification opens, which chooses a project too.
+        tell(REMEMBERED, remembered().getString(PROJECT, ""));
         updater.tellAgain();
         tellNotices();
         if (toOpen != null) tell(OPENED, toOpen);
         toOpen = null;
         restart();
+    }
+
+    /** What the app chose and wants to find again, of the server it is paired with. */
+    private SharedPreferences remembered() {
+        return context.getSharedPreferences("remembered", Context.MODE_PRIVATE);
     }
 
     void detach(BloodView detached) {
@@ -191,6 +202,7 @@ final class Shell implements TerminalInput.Receiver {
             if (pairing != null) updater.download(pairing, new String(data, StandardCharsets.UTF_8));
         } else if (command == INSTALL_UPDATE) updater.install(visible ? activity : null);
         else if (command == DROP_UPDATE) updater.cancel();
+        else if (command == REMEMBER) remembered().edit().putString(PROJECT, new String(data, StandardCharsets.UTF_8)).apply();
     }
 
     private void tell(int event, String text) {
@@ -268,6 +280,7 @@ final class Shell implements TerminalInput.Receiver {
     private void forget(String reason) {
         epoch++;
         store.clear();
+        remembered().edit().clear().apply();
         pairing = null;
         terminal.close();
         dictation.cancel();

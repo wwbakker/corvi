@@ -36,8 +36,13 @@ pub struct Window {
     attention: bool
     /// Why an agent waits: "done" or "input".
     @std.Json(rename: "attentionReason", omit_empty) attention_reason: str
+    /// The one in front of its change or project.
+    active: bool
     @std.Json(rename: "activePane") active_pane: str
 }
+
+@derive(std.Json)
+pub struct WindowAction { action: str }
 
 @derive(std.Json)
 pub struct Choice {

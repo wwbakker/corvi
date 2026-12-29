@@ -17,10 +17,11 @@ pub struct Reading {
 pub enum Screen {
     Starting
     Pair
-    /// The first one: the changes, and the projects under them.
+    /// The first one: the changes, and the way to the terminals of the projects.
     Changes
     Change
-    Project
+    /// The terminals of all projects.
+    Projects
     Terminal
     NewChange
 }
@@ -110,6 +111,10 @@ pub enum Event {
     Notices(Notices)
     /// The user tapped a notification about this; none when it was about the app or nothing the app knows.
     Opened(Option<Owner>)
+    /// The project that was chosen before the app was closed.
+    Remembered(Option<Owner>)
+    /// What came of opening a terminal in this project: an HTTP status (0: no word came back) and its body.
+    TerminalMade(u32, str)
     /// An answer for the form of a new change, by the number its question had.
     FormAnswered(FormPart, u32, u32, str)
     /// What came of making a change: an HTTP status (0: no word came back) and its body.
@@ -143,6 +148,10 @@ pub enum Command {
     Resize(Grid)
     /// Answers to a change's questions, as the JSON the server takes.
     SendAnswers { change: str, body: str }
+    /// Open a terminal in a project.
+    MakeTerminal(Owner)
+    /// Keep the chosen project for when the app is opened again.
+    Remember(Owner)
     /// Turn notifications on, asking Android for what they need, or off.
     SetNotices(bool)
     ReadForm { part: FormPart, number: u32, workspace: str }
@@ -167,9 +176,13 @@ pub enum Msg {
     KeepConnected
     Back
     OpenChange(str)
-    OpenProject { workspace: str, id: str }
-    /// A session of the open change or project.
-    OpenTerminal(str)
+    OpenProjects
+    OpenTerminal { owner: Owner, session: str }
+    /// Show the projects to choose from for a new terminal, or put them away.
+    PickProject
+    ChooseProject(Owner)
+    /// Open a terminal in the chosen project.
+    NewTerminal
     /// Take the terminal back from the page that has it.
     TakeOver
     /// Pick a choice of a question of the open change.
@@ -210,7 +223,7 @@ pub struct Model {
     problem: str = ""
     loaded: bool = false
     changes: Vec<Change> = []
-    /// Those that are not archived, by workspace.
+    /// All of them, by workspace.
     projects: Vec<Project> = []
     has_projects: bool = false
     /// The terminals, by the key of their owner.
@@ -221,8 +234,15 @@ pub struct Model {
     reading_terminals: Reading = Reading {}
     reading_questions: Reading = Reading {}
     reading_projects: Reading = Reading {}
-    /// The change or project whose screen is open.
-    open: Owner = .Change { id: "" }
+    /// The change whose screen is open, or the project that a notification opened the terminals at.
+    open: Option<Owner> = .None
+    /// The project that a new terminal is for, as last chosen. It may be gone since; see `chosen_project`.
+    project: Option<Owner> = .None
+    picking_project: bool = false
+    /// The project that a terminal is being opened in.
+    making: Option<Owner> = .None
+    /// Why no terminal was opened.
+    making_problem: str = ""
     /// What was picked for the open change's questions; the recommendation where there is none.
     drafts: Map<u64, Draft> = Map.new()
     /// The question whose own answer is being written; 0 when none is.
@@ -310,7 +330,7 @@ pub fn running(move all: Vec<Change>) -> Vec<Change> {
 
 /// Whether Back does something in the app, rather than leaving it.
 pub fn Model.can_go_back(m: Model) -> bool {
-    (m.screen is .Change) || (m.screen is .Project) || (m.screen is .Terminal) || (m.screen is .NewChange) || m.confirming_disconnect
+    (m.screen is .Change) || (m.screen is .Projects) || (m.screen is .Terminal) || (m.screen is .NewChange) || m.confirming_disconnect
 }
 
 /// The address as a base URL: `https://` unless it names a scheme, without a trailing slash.
@@ -357,8 +377,8 @@ pub fn Model.read_all(mut m: Model, mut out: Vec<Command>) {
     m.read(.Projects, mut out)
 }
 
-/// The id of the open change; empty when a project is open.
-pub fn Model.open_change(m: Model) -> str { if m.open is .Change { id } { id.clone() } else { "" } }
+/// The id of the open change; empty when none is.
+pub fn Model.open_change(m: Model) -> str { if m.open is .Some(.Change { id }) { id.clone() } else { "" } }
 
 priv fn Model.forget_drafts(mut m: Model) {
     m.drafts = Map.new()
@@ -442,7 +462,11 @@ pub fn Model.leave_server(mut m: Model) {
     m.reading_questions = Reading {}
     m.reading_projects = Reading {}
     m.confirming_disconnect = false
-    m.open = .Change { id: "" }
+    m.open = .None
+    m.project = .None
+    m.picking_project = false
+    m.making = .None
+    m.making_problem = ""
     m.forget_drafts()
     m.sending = ""
     m.terminal = Terminal {}
@@ -470,10 +494,7 @@ pub fn Model.store(mut m: Model, r: Resource, body: str) fails { std.json.Bad } 
             m.questions = move by_change
         }
         .Projects => {
-            let all = std.json.decode<ProjectsAnswer>(body)?
-            m.projects = []
-            // No terminal opens in an archived one.
-            for p in all.projects { if !p.archived { m.projects.push(p.clone()) } }
+            m.projects = std.json.decode<ProjectsAnswer>(body)?.projects
             m.has_projects = true
         }
     }
@@ -497,30 +518,28 @@ pub fn Model.name_of(m: Model, owner: Owner) -> str {
     }
 }
 
-/// Whether the listed projects are of several workspaces, so that a title alone may not say which it is.
-pub fn Model.has_projects_apart(m: Model) -> bool {
-    for p in m.projects { if p.workspace != m.projects[0].workspace { return true } }
-    false
-}
-
 /// Whether the list that has what is open is the server's as it is now: what is not in it is really gone.
 pub fn Model.is_settled(m: Model) -> bool {
     let (was_read, reading) = match m.open {
-        .Change { .. } => (m.loaded, m.reading_changes)
-        .Project { .. } => (m.has_projects, m.reading_projects)
+        .Some(.Change { .. }) => (m.loaded, m.reading_changes)
+        _ => (m.has_projects, m.reading_projects)
     }
     was_read && m.online && !reading.in_flight
 }
 
 /// The key of what the user is looking at, which needs no notification; empty when it is none.
 pub fn Model.viewing(m: Model) -> str {
-    if (m.screen is .Change) || (m.screen is .Project) || (m.screen is .Terminal) { m.open.key() } else { "" }
+    match m.screen {
+        .Terminal => m.terminal.owner.key()
+        .Change | .Projects => if m.open is .Some(owner) { owner.key() } else { "" }
+        _ => ""
+    }
 }
 
-fn Owner.screen(owner: Owner) -> Screen { match owner { .Change { .. } => .Change, .Project { .. } => .Project } }
+fn Owner.screen(owner: Owner) -> Screen { match owner { .Change { .. } => .Change, .Project { .. } => .Projects } }
 
 fn Model.show(mut m: Model, owner: Owner) {
-    m.open = owner.clone()
+    m.open = .Some(owner.clone())
     m.forget_drafts()
     m.screen = owner.screen()
 }
@@ -531,14 +550,23 @@ priv fn Model.leave_terminal(mut m: Model, mut out: Vec<Command>) {
     out.push(.Detach)
 }
 
-/// Go where a notification leads: to the change or project, not its terminal, which would take that from
-/// the computer.
+/// Open a terminal; its size follows once the screen it is shown in was laid out.
+fn Model.open_terminal(mut m: Model, owner: Owner, session: str) {
+    m.terminal = Terminal { owner: owner.clone(), session: session.clone(), link: .Opening }
+    m.screen = .Terminal
+}
+
+/// Go where a notification leads: to the change, or the project among the terminals, and not to its terminal,
+/// which would take that from the computer.
 priv fn Model.open_from_notice(mut m: Model, about: Option<Owner>, mut out: Vec<Command>) {
     if (m.screen is .Pair) || (m.screen is .Starting) { return }
     // What was picked for its questions stays.
-    if about is .Some(owner) && owner == m.open && m.screen == owner.screen() { return }
+    if about is .Some(owner) && about == m.open && m.screen == owner.screen() { return }
     m.leave_terminal(mut out)
-    if about is .Some(owner) { m.show(owner) } else { m.screen = .Changes }
+    let .Some(owner) = about else { m.screen = .Changes; return }
+    m.show(owner)
+    // What the user does about it is likely in that project.
+    if owner is .Project { .. } { m.choose_project(owner, mut out) }
 }
 
 /// Attach the open terminal once the grid it is shown in is known.
@@ -665,6 +693,8 @@ priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
         .AnswersSent(status, body) => m.answers_sent(status, body, mut out)
         .Notices(state) => m.notices = state
         .Opened(about) => m.open_from_notice(about, mut out)
+        .Remembered(project) => m.project = move project
+        .TerminalMade(status, body) => m.terminal_made(status, body, mut out)
         .FormAnswered(part, number, status, body) => m.form.answered(part, number, status, body, mut out)
         .ChangeMade(status, body) => m.change_made(status, body, mut out)
         .VoiceStarted(number) => m.voice.started(number)
@@ -723,11 +753,15 @@ priv fn Model.pressed(mut m: Model, msg: Msg, mut out: Vec<Command>) {
         .KeepConnected => m.confirming_disconnect = false
         .ConfirmDisconnect => out.push(.Forget)
         .OpenChange(id) => m.show(.Change { id: id.clone() })
-        .OpenProject { workspace, id } => m.show(.Project { workspace: workspace.clone(), id: id.clone() })
-        .OpenTerminal(session) => {
-            m.terminal = Terminal { owner: m.open.clone(), session: session.clone(), link: .Opening }
-            m.screen = .Terminal
+        .OpenProjects => {
+            m.open = .None
+            m.making_problem = ""
+            m.screen = .Projects
         }
+        .OpenTerminal { owner, session } => m.open_terminal(owner, session)
+        .PickProject => m.picking_project = !m.picking_project
+        .ChooseProject(project) => m.choose_project(project, mut out)
+        .NewTerminal => m.make_terminal(mut out)
         .TakeOver => m.attach(0, mut out)
         .Pick(id, label) => {
             m.drafts.insert(id, Draft.Picked(label.clone()))
@@ -766,14 +800,19 @@ priv fn Model.pressed(mut m: Model, msg: Msg, mut out: Vec<Command>) {
         .InstallUpdate => m.update.install(mut out)
         .Back => match m.screen {
             .Terminal => {
+                let from = m.terminal.owner.screen()
                 m.leave_terminal(mut out)
-                m.screen = m.open.screen()
+                m.screen = from
             }
             .Change => {
                 m.setup = Setup {}
                 m.screen = .Changes
             }
-            .Project | .NewChange => m.screen = .Changes
+            .Projects => {
+                m.picking_project = false
+                m.screen = .Changes
+            }
+            .NewChange => m.screen = .Changes
             _ => m.confirming_disconnect = false
         }
     }

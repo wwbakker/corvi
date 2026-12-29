@@ -131,12 +131,15 @@ priv fn App.reported(mut a: App, code: i32, data: [u8]) {
                 a.console.show(screen, grid)
             }
             let had_terminal = !(a.model.terminal.link is .Closed)
+            let was_terminal = a.model.screen is .Terminal
             let commands: Vec<corvi.Command> = []
             corvi.receive(mut a.model, move event, mut commands)
             a.queue(commands)
             a.console.settle(a.model, mut a.outbox)
             a.follow_model()
             if had_terminal && (a.model.terminal.link is .Closed) { a.keyboard(0) }
+            // A new terminal opens by itself once the server made it.
+            if !was_terminal && (a.model.screen is .Terminal) { a.keyboard(1) }
         }
     }
 }

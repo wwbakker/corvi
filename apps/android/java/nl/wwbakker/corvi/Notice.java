@@ -26,6 +26,8 @@ final class Notice {
     private static final String UPDATE = "update";
     /** What a tapped notification opens, as {@link #about}. */
     static final String ABOUT = "about";
+    /** How the kinds begin that no screen of the app tells of: only the notification does. */
+    private static final String OF_SCHEDULE = "schedule.";
     private static final List<String> ABOUT_A_WINDOW = List.of("agent.input", "agent.done", "script.ended");
 
     /** The change or project it is about, by its key in the server's list of terminals (`core/owner.blood`
@@ -51,7 +53,14 @@ final class Notice {
         sound = said.getBoolean("sound");
     }
 
+    /** Whether the user sees it in the app already. */
+    boolean isOnScreen(Shell shell) {
+        return !kind.startsWith(OF_SCHEDULE) && shell.isShowing(about);
+    }
+
     private String body() {
+        // What runs by itself is approved where its whole text can be read, which is not here.
+        if (kind.equals("schedule.approval")) return note + " Do that in Corvi on a computer.";
         // An event of any other kind carries its own sentence.
         if (!kind.isEmpty() && !ABOUT_A_WINDOW.contains(kind)) return note;
         if (reason.equals("input")) return note.isEmpty() ? "Needs your input" : "Needs your input: " + note;
@@ -81,11 +90,13 @@ final class Notice {
         manager(context).notify(tag(), 0, shown);
     }
 
-    /** Take away what was said about a change or project, because the user is looking at it. */
+    /** Take away what was said about a change or project, because the user is looking at it. What the app does
+     * not show stays until the user puts it away. */
     static void clear(Context context, String about) {
         NotificationManager manager = manager(context);
         for (StatusBarNotification shown : manager.getActiveNotifications())
-            if (shown.getTag() != null && shown.getTag().startsWith(about + "\n")) manager.cancel(shown.getTag(), shown.getId());
+            if (shown.getTag() != null && shown.getTag().startsWith(about + "\n") && !shown.getTag().startsWith(about + "\n" + OF_SCHEDULE))
+                manager.cancel(shown.getTag(), shown.getId());
     }
 
     /** About the app itself. Silent: it can wait. */
