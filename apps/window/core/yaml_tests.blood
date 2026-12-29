@@ -94,3 +94,22 @@ test "a file from Windows reads, and keeps its line ends" {
 test "a text can begin with any letter" {
     std.test.assert_eq("plain", [ yaml_is_plain(it) for it in ["\u{c9}\u{e9}n", "\u{65e5}\u{672c}", "- a", "@b", "-a"]], [true, true, false, false, true])
 }
+
+priv const PLAN_ITEM: str = "{\"id\":\"plan\",\"label\":\"Plan\"}"
+priv const BUILD_ITEM: str = "{\"id\":\"build\",\"label\":\"Build\",\"instructions\":\"Do it.\\n\\n- all\"}"
+priv const LOOK_ITEM: str = "{\"id\":\"look\",\"label\":\"Look\"}"
+priv const LISTED: str = "# Mine\nsteps:\n  # First think\n  - { id: plan, label: Plan } # short\n\n  # Then do\n  - id: build\n    label: Build   # by hand\n    instructions: |\n      Do it.\n\n      - all\n  - id: look\n    label: Look\n# After\nstart: plan\n"
+
+priv fn listed(now: [str]) -> str { yaml_put_items(LISTED, "steps", [PLAN_ITEM, BUILD_ITEM, LOOK_ITEM], now) ?? "no" }
+
+test "a list is written by the items that change" {
+    std.test.assert_eq("same", listed([PLAN_ITEM, BUILD_ITEM, LOOK_ITEM]), LISTED)
+    std.test.assert_eq("one less", listed([PLAN_ITEM, LOOK_ITEM]), LISTED.replace("\n  # Then do\n  - id: build\n    label: Build   # by hand\n    instructions: |\n      Do it.\n\n      - all\n", ""))
+    std.test.assert_eq("a value", listed([PLAN_ITEM, BUILD_ITEM, "{\"id\":\"look\",\"label\":\"See\",\"halt\":true}"]), LISTED.replace("label: Look", "label: See\n    halt: true"))
+    std.test.assert_eq("beside others", listed([PLAN_ITEM, BUILD_ITEM.replace("}", ",\"halt\":true}"), LOOK_ITEM]), LISTED.replace("      - all\n", "      - all\n    halt: true\n"))
+    std.test.assert_eq("on one line", listed([PLAN_ITEM.replace("Plan", "Think"), BUILD_ITEM, LOOK_ITEM]), LISTED.replace("label: Plan }", "label: Think }"))
+    std.test.assert_eq("a new one", listed([PLAN_ITEM, BUILD_ITEM, LOOK_ITEM, "{\"id\":\"end\",\"instructions\":\"A\\nB\"}"]), LISTED.replace("label: Look\n", "label: Look\n  - id: end\n    instructions: |-\n      A\n      B\n"))
+    std.test.assert_eq("in another order", listed([LOOK_ITEM, PLAN_ITEM]), "# Mine\nsteps:\n  - id: look\n    label: Look\n  # First think\n  - { id: plan, label: Plan } # short\n# After\nstart: plan\n")
+    assert yaml_put_items("steps: [a, b]\n", "steps", ["\"a\"", "\"b\""], ["\"a\""]) is .None
+    std.test.assert_eq("at the edge", yaml_put_items("all:\n- a\n- b # two\n", "all", ["\"a\"", "\"b\""], ["\"b\"", "\"c\""]) ?? "no", "all:\n- b # two\n- c\n")
+}

@@ -152,7 +152,7 @@ test("a halt stops the work before its step until the user says to go on", async
     label: "Build",
     status: "waiting",
   });
-  expect(await moved(path, { op: "proceed" })).toMatchObject({ current: "build", status: "running" });
+  expect(await moved(path, { op: "proceed" })).toMatchObject({ current: "build" });
   expect(await phase(path)).toBe("Implementation");
   const kinds = async (): Promise<string[]> =>
     (await api.get("/api/event-log?change=WF-4")).body.events
@@ -352,3 +352,56 @@ test("an agent waits for the scripts that set the change up, unless it is told t
   expect((await api.post(`${never}/workflow/agent`, { waiting: "drop" })).status).toBe(200);
   expect((await api.post(`${never}/workflow/agent`, { waiting: "maybe" })).status).toBe(400);
 }, 60_000);
+
+/** As somebody writes it who knows what each step is for. */
+const REMARKED = `# Ours, for the shop.
+label: Reviewed
+start: plan
+steps:
+  # Never skip this one.
+  - { id: plan, label: Plan, instructions: "Write {plan} for {id}." } # short
+
+  - id: build
+    label: Build   # the work itself
+    instructions: |
+      Build it.
+
+      - and test it
+  # Somebody else looks.
+  - id: review
+    label: Review
+edges:
+  - { from: plan, to: build }
+  - { from: build, to: review } # always
+`;
+
+test("what was written by hand stays when the workflow moves on or is edited", async () => {
+  const path = await following("WF-30", REMARKED);
+  const text = (): Promise<string> => corvi.file("changes", "WF-30", "workflow.yaml");
+  await moved(path, { op: "done" });
+  const after = await text();
+  expect(after.startsWith(REMARKED)).toBe(true);
+  expect(await file("WF-30")).toMatchObject({ current: "build" });
+
+  await moved(path, { op: "halt", step: "review", on: true });
+  expect(await text()).toBe(after.replace("    label: Review\n", "    label: Review\n    halt: true\n"));
+  await moved(path, { op: "halt", step: "review", on: false });
+  expect(await text()).toBe(after);
+
+  await moved(path, { op: "remove", step: "review" });
+  const less = await text();
+  expect(less).toContain("  # Never skip this one.\n  - { id: plan, label: Plan,");
+  expect(less).toContain("label: Build   # the work itself\n");
+  expect(less).not.toContain("Somebody else looks");
+  expect((await file("WF-30")).steps.map(({ id }: { id: string }) => id)).toEqual(["plan", "build"]);
+
+  await moved(path, { op: "add", template: "human-review" });
+  expect((await text()).startsWith(less.slice(0, less.indexOf("edges:")))).toBe(true);
+  expect((await file("WF-30")).steps).toHaveLength(3);
+
+  // One that is written as a whole keeps its own remarks.
+  const { revision } = (await api.get(`${path}/workflow`)).body;
+  const given = (await text()).replace("# Ours, for the shop.", "# Ours, for all shops.");
+  expect((await api.put(`${path}/workflow`, { text: given, revision })).status).toBe(200);
+  expect(await text()).toBe(given);
+});

@@ -164,20 +164,9 @@ pub fn yaml_put(text: str, name: str, value: Option<str>, is_first: bool) -> Opt
     let was = yaml_json(text) ?? return .None
     if was != "null" && !was.starts_with("{") { return .None }
     let lines = text.split("\n")
-    let from: Option<u64> = .None
-    let to: u64 = 0
-    for i in 0..lines.len() {
-        if from is .Some(_) {
-            let line = lines[i].clone()
-            // Blank lines and remarks after the value are not its own.
-            if line.trim().is_empty() || line.starts_with("#") { continue }
-            if key_of(line) is .Some(_) || !(line.starts_with(" ") || line.starts_with("\t") || line.starts_with("-")) { break }
-            to = i + 1
-        } else if key_of(lines[i]) == .Some(name.clone()) {
-            from = .Some(i)
-            to = i + 1
-        }
-    }
+    let place = field_lines(lines, name)
+    let from: Option<u64> = if place is .Some((at, _)) { .Some(at) } else { .None }
+    let to: u64 = if place is .Some((_, end)) { end } else { 0 }
     let written: Option<str> = .None
     if value is .Some(it) {
         let is_flow = false
@@ -214,6 +203,119 @@ pub fn yaml_put(text: str, name: str, value: Option<str>, is_first: bool) -> Opt
     let now = yaml_json(done) ?? return .None
     if !is_same_json(json_at(now, [name.clone()]) ?? "null", value ?? "null") { return .None }
     .Some(done)
+}
+
+/// Where a field of a text stands: the line it starts on, and the one after its last. Blank lines and remarks after the value are not its own.
+priv fn field_lines(lines: [str], name: str) -> Option<(u64, u64)> {
+    let from: Option<u64> = .None
+    let to: u64 = 0
+    for i in 0..lines.len() {
+        if from is .Some(_) {
+            let line = lines[i].clone()
+            if line.trim().is_empty() || line.starts_with("#") { continue }
+            if key_of(line) is .Some(_) || !(line.starts_with(" ") || line.starts_with("\t") || line.starts_with("-")) { break }
+            to = i + 1
+        } else if key_of(lines[i]) == .Some(name.clone()) {
+            from = .Some(i)
+            to = i + 1
+        }
+    }
+    if from is .Some(at) { .Some((at, to)) } else { .None }
+}
+
+priv fn room_of(line: str) -> u64 { line.len() - line.trim_start().len() }
+
+/// One item of a list as it is written, with the remarks that stand above it.
+priv struct Item { above: Vec<str> = [], lines: Vec<str> = [] }
+
+/// The items that lines hold, and how far their dashes are in; none when they are written in another way.
+priv fn items_of(lines: [str]) -> Option<(u64, Vec<Item>)> {
+    let room: Option<u64> = .None
+    let items: Vec<Item> = []
+    let loose: Vec<str> = []
+    for line in lines {
+        let own = line.trim_start()
+        let starts = (own.starts_with("- ") || own == "-") && (room ?? room_of(line)) == room_of(line)
+        if starts {
+            room = .Some(room_of(line))
+            items.push(Item { above: std.mem.take(mut loose), lines: [line.clone()] })
+            continue
+        }
+        let is_remark = own.trim().is_empty() || (own.starts_with("#") && room_of(line) <= (room ?? room_of(line)))
+        if is_remark {
+            loose.push(line.clone())
+            continue
+        }
+        if items.is_empty() { return .None }
+        let last = items.len() - 1
+        items[last].lines.append_cloned(std.mem.take(mut loose))
+        items[last].lines.push(line.clone())
+    }
+    if !loose.is_empty() { return .None }
+    .Some((room ?? return .None, items))
+}
+
+/// The lines of a new item, whose dash is that far in.
+priv fn item_lines(raw: str, room: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    // It is written as the only one of a list, which stands two further in.
+    for line in yaml_block("[$raw]", room).split("\n") { if !(out.is_empty() && line.trim().is_empty()) { out.push(if line.starts_with("  ") { line[2..line.len()].clone() } else { line.clone() }) } }
+    out
+}
+
+/// An item with other values: only the fields that differ are written anew, when it has a line for each.
+priv fn item_put(item: Item, was: str, now: str, room: u64) -> Vec<str> {
+    let first = item.lines[0].trim_start()
+    if first.starts_with("- {") && item.lines.len() == 1 { return ["${" ".repeat(room)}- ${yaml_flow(now)}${remark_of(item.lines[0])}"] }
+    let inside = room + (first.len() - first[1..first.len()].trim_start().len())
+    let text = ""
+    for i in 0..item.lines.len() {
+        let line = item.lines[i].clone()
+        if i > 0 && room_of(line) < inside && !line.trim().is_empty() { return item_lines(now, room) }
+        text.push("${if i > 0 { "\n" } else { "" }}${if line.len() > inside { line[inside..line.len()].clone() } else { "" }}")
+    }
+    let names: Vec<str> = []
+    for (name, _) in json_members(was) { names.push(name.clone()) }
+    for (name, _) in json_members(now) { if !names.contains(name) { names.push(name.clone()) } }
+    for name in names {
+        let next = json_at(now, [name.clone()])
+        if json_at(was, [name.clone()]) == next { continue }
+        text = yaml_put(text, name, next, false) ?? return item_lines(now, room)
+    }
+    let out: Vec<str> = []
+    for line in text.split("\n") { out.push(if line.is_empty() { "" } else if out.is_empty() { "${" ".repeat(room)}-${" ".repeat(inside - room - 1)}$line" } else { "${" ".repeat(inside)}$line" }) }
+    out
+}
+
+/// The text of YAML with a list in it that was one and is now another. An item that stays, stays as it was written, with
+/// the remarks above it; one with the same `id` gets only its other values. None when that cannot be done.
+pub fn yaml_put_items(text: str, name: str, was: [str], now: [str]) -> Option<str> {
+    if now.is_empty() { return .None }
+    let lines = text.split("\n")
+    let (from, to) = field_lines(lines, name) ?? return .None
+    let head = lines[from][(lines[from].find(":") ?? return .None) + 1..lines[from].len()].trim()
+    if !head.is_empty() && !head.starts_with("#") { return .None }
+    let (room, items) = items_of(lines[from + 1..to]) ?? return .None
+    if items.len() != was.len() { return .None }
+    let out: Vec<str> = []
+    for i in 0..from + 1 { out.push(lines[i].clone()) }
+    let used: Vec<u64> = []
+    for one in now {
+        let same: Option<u64> = .None
+        for i in 0..was.len() { if same.is_none() && was[i] == one && !used.contains(i) { same = .Some(i) } }
+        let id = json_at(one, ["id"])
+        let is_other = same.is_none()
+        if is_other && id.is_some() { for i in 0..was.len() { if same.is_none() && json_at(was[i], ["id"]) == id && !used.contains(i) { same = .Some(i) } } }
+        let at = same ?? {
+            out.append_cloned(item_lines(one, room))
+            continue
+        }
+        used.push(at)
+        out.append_cloned(items[at].above)
+        out.append_cloned(if is_other { item_put(items[at], was[at], one, room) } else { items[at].lines.clone() })
+    }
+    for i in to..lines.len() { out.push(lines[i].clone()) }
+    .Some(std.text.join(out, "\n"))
 }
 
 priv fn is_same_json(a: str, b: str) -> bool {

@@ -326,7 +326,9 @@ priv fn lines_of(fields: Vec<(str, str)>) -> str {
 pub fn Flow.template_text(f: Flow) -> str { lines_of(f.fields(true)) }
 
 /// The text of a change's own workflow, with where it stands and what happened in it.
-pub fn Flow.file_text(f: Flow) -> str {
+pub fn Flow.file_text(f: Flow) -> str { lines_of(f.file_fields()) }
+
+priv fn Flow.file_fields(f: Flow) -> Vec<(str, str)> {
     let out = f.fields(false)
     out.push(("current", std.json.encode(f.current)))
     out.push(("status", std.json.encode(f.status)))
@@ -334,23 +336,46 @@ pub fn Flow.file_text(f: Flow) -> str {
     let history: Vec<str> = []
     for one in f.history { history.push(std.json.encode(one)) }
     out.push(("history", json_list(history)))
-    lines_of(out)
+    out
+}
+
+priv fn raw_of(fields: [(str, str)], name: str) -> Option<str> {
+    for (one, raw) in fields { if one == name { return .Some(raw.clone()) } }
+    .None
+}
+
+/// A text with the fields that differ between these. `is_whole` writes a list anew as a whole.
+priv fn fields_put(text: str, was: [(str, str)], now: [(str, str)], is_whole: bool) -> Option<str> {
+    let names: Vec<str> = []
+    for (name, _) in now { names.push(name.clone()) }
+    for (name, _) in was { if !names.contains(name) { names.push(name.clone()) } }
+    let out = text.clone()
+    for name in names {
+        let old = raw_of(was, name)
+        let new = raw_of(now, name)
+        if old == new { continue }
+        let items: Option<str> = .None
+        if !is_whole && old is .Some(before) && new is .Some(after) { if before.starts_with("[") && after.starts_with("[") { items = yaml_put_items(out, name, raws_in(before), raws_in(after)) } }
+        out = items ?? yaml_put(out, name, new, false) ?? return .None
+    }
+    .Some(out)
+}
+
+priv fn raws_in(list: str) -> Vec<str> { json_members(list).map { it => it.1.clone() } }
+
+/// The text of a change's own workflow, which said `was`, with this in it: what did not change stays as it was written, and
+/// so do the remarks around it. `reads` says whether a text says the same as this.
+pub fn Flow.file_text_in(f: Flow, text: str, was: Flow, reads: |str| -> bool) -> str {
+    for is_whole in [false, true] { if fields_put(text, was.file_fields(), f.file_fields(), is_whole) is .Some(done) { if reads(done) { return done } } }
+    f.file_text()
 }
 
 /// A template's text with this graph in it: what did not change stays as it was written, and so do the remarks around it.
 pub fn Flow.put_in(f: Flow, text: str, id: str) -> str {
     let was = flow_in(text, id).flow.fields(true)
     let now = f.fields(true)
-    let out = text.clone()
-    for name in ["label", "instructions", "questions", "subagents", "start", "steps", "edges", "blocks"] {
-        let old: Option<str> = .None
-        for (one, raw) in was { if one == name { old = .Some(raw.clone()) } }
-        let new: Option<str> = .None
-        for (one, raw) in now { if one == name { new = .Some(raw.clone()) } }
-        if old == new { continue }
-        out = yaml_put(out, name, new, false) ?? return f.template_text()
-    }
-    out
+    for is_whole in [false, true] { if fields_put(text, was, now, is_whole) is .Some(done) { if is_whole || flow_in(done, id).flow.fields(true) == now { return done } } }
+    f.template_text()
 }
 
 /// A workflow step file's text.

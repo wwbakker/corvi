@@ -41,8 +41,17 @@ fn of_rules(done: Result<corvi_core.Flow, Stop>) -> Result<corvi_core.Flow, No> 
 
 fn must_be_open(change: corvi_changes.Change) fails { corvi_base.Refusal } { if change.is_finished() { fail corvi_base.conflict("this change is finished: its workflow is a record") } }
 
-/// Writes what `make` makes of the text of the workflow as it is at that moment, and answers how it reads then.
-fn rewrite(change: corvi_changes.Change, make: |str| -> Result<corvi_core.Flow, No>) -> corvi_core.Flow needs { corvi_base.News, corvi_changes.Changes } fails { Stop, corvi_base.Refusal } {
+/// The text of a workflow that is now `flow`. What `base` said already stays as somebody wrote it.
+fn text_from(base: str, flow: corvi_core.Flow) -> str {
+    let anew = flow.file_text()
+    let was = if read_fields(base) is .AFlow { flow } { flow } else { return anew }
+    let wanted = read_text(anew)
+    flow.file_text_in(base, was, { it => read_text(it) == wanted })
+}
+
+/// Writes what `make` makes of the text of the workflow as it is at that moment, and answers how it reads then. It goes
+/// into `given` when that is another text than there was.
+fn rewrite(change: corvi_changes.Change, given: str, make: |str| -> Result<corvi_core.Flow, No>) -> corvi_core.Flow needs { corvi_base.News, corvi_changes.Changes } fails { Stop, corvi_base.Refusal } {
     must_be_open(change)?
     let broken_rule: Option<Stop> = .None
     let written: Option<corvi_core.Flow> = .None
@@ -54,7 +63,7 @@ fn rewrite(change: corvi_changes.Change, make: |str| -> Result<corvi_core.Flow, 
             }
             .Err(.Other { refusal }) => .Err(refusal)
             .Ok(flow) => {
-                let text = flow.file_text()
+                let text = text_from(if given.is_empty() { before } else { given }, flow)
                 // A file that could not be read again would leave the change without its workflow.
                 let read = read_text(text)
                 if read is .AFlow { flow: it } {
@@ -73,7 +82,7 @@ fn rewrite(change: corvi_changes.Change, make: |str| -> Result<corvi_core.Flow, 
 
 /// The same for what the rules should not stop.
 fn rewrite_plainly(change: corvi_changes.Change, make: |str| -> Result<corvi_core.Flow, No>) -> corvi_core.Flow needs { corvi_base.News, corvi_changes.Changes } fails { corvi_base.Refusal } {
-    try { rewrite(change, make)? } catch {
+    try { rewrite(change, "", make)? } catch {
         Stop { message, .. } => fail corvi_base.wrong(message)
         refusal => fail refusal
     }
@@ -113,7 +122,7 @@ pub fn operate(change: corvi_changes.Change, operation: Operation, by: str) -> s
         file = .Some((step_in(known, at), known.files[at].id.clone()))
     }
     let actor = Actor { by: by.clone(), at: corvi_base.now_text() }
-    let after = rewrite(change, { text =>
+    let after = rewrite(change, "", { text =>
         match (try existing(text)) {
             .Err(refusal) => no(refusal)
             .Ok(flow) => {
@@ -129,7 +138,7 @@ pub fn operate(change: corvi_changes.Change, operation: Operation, by: str) -> s
 
 /// Writes a workflow as a whole. With a revision, only when that is the one that was read.
 pub fn replace(change: corvi_changes.Change, text: str, revision: str) needs { corvi_base.News, corvi_changes.Changes } fails { Stop, corvi_base.Refusal } {
-    let _ = rewrite(change, { before =>
+    let _ = rewrite(change, text, { before =>
         if !revision.is_empty() && revision != corvi_changes.revision_of(before) { return no(corvi_base.conflict("the workflow changed since it was read: reload it and edit again")) }
         match read_fields(text) {
             .AFlow { flow } => of_rules(try replaced(if read_text(before) is .AFlow { flow: it } { .Some(it) } else { .None }, flow))
