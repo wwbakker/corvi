@@ -154,6 +154,10 @@
     "GET /api/projects/:id": "ProjectDetail",
     "PATCH /api/projects/:id": "ProjectDetail",
     "POST /api/projects/:id/clone": "ProjectDetail",
+    "PUT /api/projects/:id/remote": "ProjectDetail",
+    "DELETE /api/projects/:id/remote": "ProjectDetail",
+    "POST /api/projects/:id/remote/check": "ProjectDetail",
+    "POST /api/project-imports": "ProjectImported",
     "GET /api/projects/:id/harness-profiles": "HarnessProfileListResponse",
     "GET /api/projects/:id/harness-sessions": "HarnessSessionList",
     "POST /api/projects/:id/harness-window": "OpenedWindow",
@@ -251,6 +255,8 @@
     "POST /api/projects": "ProjectCreate",
     "PATCH /api/projects/:id": "ProjectUpdate",
     "POST /api/projects/:id/clone": "ProjectClone",
+    "PUT /api/projects/:id/remote": "ProjectClone",
+    "POST /api/project-imports": "ProjectClone",
     "POST /api/projects/:id/harness-window": "OpenHarnessWindow",
     "POST /api/projects/:id/prompts": "RunRequest",
     "POST /api/projects/:id/schedules": "ScheduleCreate",
@@ -1111,6 +1117,21 @@
     "ProjectHistory": {
       "latest?": { "hash": "string", "subject": "string", "at": "string" },
       "uncommitted": "number",
+      "problem?": "string",
+      "remote?": "ProjectRemote"
+    },
+    "ProjectImported": {
+      "project": "ProjectDetail",
+      "scripts": ["string"],
+      "profiles": ["string"],
+      "schedules": ["string"]
+    },
+    "ProjectRemote": {
+      "url": "string",
+      "shared": "boolean",
+      "ahead": "number",
+      "behind": "number",
+      "checked?": "string",
       "problem?": "string"
     },
     "ProjectList": { "projects": ["Project"] },

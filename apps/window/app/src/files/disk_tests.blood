@@ -226,7 +226,7 @@ test "typing goes to a name, and the same letter to the next one with it" {
 test "the cursor of a long tree stays in sight" {
     let d = Desk.opened([.Go(.Places(.File)), .Files(.Unfold(BUILTIN)), .Files(.Unfold("Default workspace/prompts")), .Files(.Unfold("Default workspace/principles")), .Files(.Unfold("Default workspace/skills"))])
     d.send(.Resize { width: 1280.0, height: 480.0 })
-    d.lead_with("g8")
+    d.lead_with("g9")
     d.press([.End])
     let b = d.m.browse() ?? 0
     let rows = d.m.tree_rows(b)

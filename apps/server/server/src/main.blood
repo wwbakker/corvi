@@ -4,7 +4,6 @@ namespace corvi_server
 /// How often the config file and the changes are looked at, for when somebody else edits them.
 const LOOK_NS: u64 = 1_500_000_000
 /// How often the files of projects are looked at, for their history.
-const PROJECTS_MS: u64 = 60_000
 /// How often is looked whether a schedule is due.
 const SCHEDULES_MS: u64 = 30_000
 const HOUR_MS: u64 = 3_600_000
@@ -103,7 +102,7 @@ fn attend(move guest: Guest) needs { Machine } {
         corvi_projects.Known, corvi_calls.Remembered(shop.memory), corvi_trackers.Linked, Sent(shop.basket), Finding(shop.basket), Outfits, corvi_harnesses.Trusting(shop.trusting)
         corvi_change_workflow.ByWorkflow, corvi_terminals.InOffice(shop.office), InTerminals, InWindows, InPanes, AtTheBell(shop.hallway, shop.basket), corvi_subagents.AtSwitchboard(shop.switchboard), corvi_subagents.OfSubagents, corvi_change_workflow.InLounge(shop.lounge), corvi_orchestrator.InLedger(shop.ledger), AsUser
         corvi_feedback.OnShelf(shop.shelf), ForEntries
-        corvi_projects.Watching(shop.drawer)
+        corvi_projects.Watching(shop.drawer), Carrying(shop.basket)
         corvi_devices.AtTheDoor(shop.doorkeeper), Second(shop.outside, shop.basket), corvi_voice.InBooth(shop.booth, shop.keeper.places)
         corvi_remotes.Nearby(shop.neighbours), AtWork, corvi_power.AtHand(shop.switch), corvi_updates.InWorkshop(shop.workshop), Front(shop.table)
     } {
@@ -357,6 +356,9 @@ fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher, shop: Shop)
     let schedules_at: u64 = 0
     let seen = ""
     let watch = corvi_terminals.Watch {}
+    let pace = corvi_projects.pace_in(places)
+    // Only a test looks at projects more often than at the rest.
+    let look_ns = std.num.min(LOOK_NS, pace * 1_000_000)
     loop {
         if corvi_web.now_ms() >= forget_at {
             forget_at = corvi_web.now_ms() + HOUR_MS
@@ -365,7 +367,7 @@ fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher, shop: Shop)
             }
         }
         if corvi_web.now_ms() >= projects_at {
-            projects_at = corvi_web.now_ms() + PROJECTS_MS
+            projects_at = corvi_web.now_ms() + pace
             shop.basket.add(.LookAtProjects)
         }
         if corvi_web.now_ms() >= schedules_at {
@@ -373,7 +375,7 @@ fn tend(places: corvi_base.Places, signals: std.sys.SignalWatcher, shop: Shop)
             shop.basket.add(.LookAtSchedules)
             shop.basket.add(.TrimLogs)
         }
-        match (try std.sys.Signals.wait(signals, .Some(LOOK_NS))) {
+        match (try std.sys.Signals.wait(signals, .Some(look_ns))) {
             .Ok(.None) => {
                 corvi_settings.Settings.look()
                 corvi_devices.Devices.look()

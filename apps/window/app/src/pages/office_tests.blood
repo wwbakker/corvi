@@ -443,6 +443,69 @@ test "a repository that is not on the computer is cloned when asked, one at a ti
     assert m.repos[0].is_empty()
 }
 
+const SHARED: str = "{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[],\"archived\":false,\"revision\":\"r1\",\"history\":{\"uncommitted\":0,\"remote\":{\"url\":\"file:///r/web.git\",\"shared\":true,\"ahead\":0,\"behind\":0}}}"
+
+test "a project is shared where the user typed, and why not is told in the dialog" {
+    let m = on_web(.Overview)
+    let _ = m.sent()
+    m.update(.Project(.AskShare))
+    assert m.dialog == .Some(.ShareProject) && m.text(.ProjectAddress).is_empty()
+    // Without an address there is nothing to do.
+    m.update(.Project(.Share))
+    m.update(.Type { field: .ProjectAddress, text: " /r/web.git " })
+    m.update(.Project(.Share))
+    m.update(.Project(.Share))
+    assert m.sent() == "PUT /projects/web/remote?workspace=oss {\"url\":\"/r/web.git\"}\n"
+    m.granted(.Office(.Shared { key: "project/oss/web" }), 409, "{\"error\":\"not of this project\"}")
+    assert m.dialog == .Some(.ShareProject) && m.office.problem == "not of this project" && !m.office.is_busy
+    m.granted(.Office(.Shared { key: "project/oss/web" }), 200, SHARED)
+    assert m.dialog is .None && (m.remote_of(0) is .Some(it) && it.shared)
+    let _ = m.sent()
+    m.update(.Project(.CheckRemote))
+    m.update(.Project(.LeaveRemote))
+    assert m.sent() == "POST /projects/web/remote/check?workspace=oss \nDELETE /projects/web/remote?workspace=oss \n"
+    m.granted(.Office(.Remote { key: "project/oss/web" }), 0, "")
+    assert !m.notice.is_empty()
+    // What is known of it is what the dialog begins with.
+    m.update(.Project(.AskShare))
+    assert m.text(.ProjectAddress) == "file:///r/web.git" && m.office.problem.is_empty()
+}
+
+test "an imported project is shown with what came with it" {
+    let m = on_web(.Overview)
+    m.update(.Show(.ImportProject))
+    m.update(.Type { field: .ProjectAddress, text: "git@host:me/api.git" })
+    let _ = m.sent()
+    m.update(.Project(.Import))
+    m.update(.Project(.Import))
+    assert m.sent() == "POST /project-imports?workspace=oss {\"url\":\"git@host:me/api.git\"}\n"
+    let answer = "{\"project\":${SHARED.replace("web", "api")},\"scripts\":[\"a.script.md\"],\"profiles\":[],\"schedules\":[]}"
+    // Whoever closed the dialog is told, and stays where they are.
+    let away = m.clone()
+    away.update(.CloseDialog)
+    away.granted(.Office(.Imported), 201, answer)
+    assert away.dialog is .None && away.notice.contains("is imported") && away.screen == m.screen
+    m.granted(.Office(.Imported), 400, "{\"error\":\"no PROJECT.md\"}")
+    assert m.dialog == .Some(.ImportProject) && m.office.problem == "no PROJECT.md"
+    m.granted(.Office(.Imported), 201, answer)
+    assert m.dialog == .Some(.ImportedProject) && m.projects.len() == 2
+    let at = m.project_at("oss", "api") ?? 99
+    assert m.screen == .Places(.Project { at, view: .Overview })
+    assert m.office.imported is .Some(it) && it.scripts == ["a.script.md"]
+}
+
+test "how a remote stands is told in words" {
+    let now = std.time.parse_rfc3339("2026-11-20T10:00:00Z")?
+    let one = corvi_core.ProjectRemote { url: "u", shared: true, ahead: 0, behind: 0 }
+    assert one.told(now) == "Checking…" && !one.is_parted()
+    one.checked = "2026-11-20T09:58:00Z"
+    assert one.told(now) == "Up to date · last in touch 2 minutes ago"
+    one.ahead = 1
+    assert one.told(now) == "1 commit to push · last in touch 2 minutes ago"
+    one.behind = 2
+    assert one.told(now) == "1 commit to push · 2 commits to take in · last in touch 2 minutes ago" && one.is_parted()
+}
+
 /// What the server offers for a new change when there is only this workflow.
 priv fn only_workflow(id: str) -> str { "{\"steps\":[],\"planTemplate\":\"\",\"workflows\":[{\"key\":\"$id\",\"id\":\"$id\",\"label\":\"$id\"}],\"defaultWorkflow\":\"$id\"}" }
 

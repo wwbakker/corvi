@@ -85,17 +85,10 @@ pub fn read_address(text: str) -> Option<Address> {
     address(text, after_last(door, "@"), path)
 }
 
-const UNASKED: [(str, str); 4] = [("GIT_TERMINAL_PROMPT", "0"), ("GIT_ASKPASS", ""), ("SSH_ASKPASS", ""), ("SSH_ASKPASS_REQUIRE", "never")]
-
 /// The address of a repository on this disk: where its `origin` is.
 pub fn origin_of(folder: str) -> Option<Address> needs { corvi_base.Commands } { read_address(remote_url(folder, "origin") ?? return .None) }
 
-/// Clones a repository into a folder that is not there yet. Nobody is there to answer git or SSH, so neither may ask: not in a
-/// terminal, and not with a window of the desktop.
+/// Clones a repository into a folder that is not there yet.
 pub fn clone_from(address: Address, folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
-    let words: Vec<str> = ["git", "clone", "--quiet", "--", address.url.clone(), folder.clone()]
-    let env: Vec<(str, str)> = []
-    for one in UNASKED { env.push(one.clone()) }
-    let ran = corvi_base.Commands.run(corvi_base.Order { words, env, seconds: .Some(CLONE_SECONDS) })
-    if !ran.is_ok() { fail corvi_base.wrong(if ran.complaint().is_empty() { "git clone failed" } else { ran.complaint() }) }
+    must_unasked("", ["clone", "--quiet", "--", address.url.clone(), folder.clone()], CLONE_SECONDS)?
 }

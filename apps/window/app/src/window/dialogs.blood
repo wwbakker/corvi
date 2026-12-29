@@ -19,6 +19,9 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
                 v.describe_dialog()
                 match dialog {
                     .NewProject => new_project(m, p, mut v)
+                    .ImportProject => import_project(m, p, mut v)
+                    .ImportedProject => imported_project(m, p, mut v)
+                    .ShareProject => share_project(m, p, mut v)
                     .ArchiveProject => archive_project(m, p, mut v)
                     .ChangeProject => change_project(m, p, mut v)
                     .IdeaProject => idea_project_dialog(m, p, mut v)
@@ -98,6 +101,56 @@ priv fn new_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
     if m.workspace_ids.len() > 1 { labelled(mut v, p, "workspace", "Workspace", "") { mut v => select(m, mut v, p, .ProjectWorkspace, .Fill, m.workspaces.view_of()) } }
     labelled(mut v, p, "about", "Repositories", "Which ones it is about, when it is about any.") { mut v => repository_picker(m, p, false, mut v) }
     actions(m, mut v, p, if m.office.is_busy { "Creating…" } else { "Create project" }, if m.text(.ProjectTitle).trim().is_empty() || m.office.is_busy { .Off } else { .Primary }, .CreateProject)
+}
+
+/// What it means that others can push to a project's repository.
+const WHO_CAN_PUSH: str = "Whoever can push there can change what agents on this computer are told. Nothing in it runs by itself before you approve it here."
+
+priv fn address_of_project(m: Model, p: Palette, hint: str, mut v: ui.View<Msg>) {
+    labelled(mut v, p, "address", "Address of the repository", hint) { mut v => entry(m, mut v, p, .ProjectAddress, "entry", "Address of the repository", "git@github.com:you/project.git", .Fixed(34.0)) }
+}
+
+priv fn import_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "Import project")
+    prose(mut v, "help", "Clones a project that was made on another computer, under the name of its repository. From then on Corvi keeps the two the same: it pushes every commit, and takes in what others push.", 13.0, p.muted)
+    prose(mut v, "means", "All that you and your agents write in the project goes there. $WHO_CAN_PUSH", 13.0, p.text)
+    trouble_with_it(m, p, mut v)
+    address_of_project(m, p, "", mut v)
+    if m.workspace_ids.len() > 1 { labelled(mut v, p, "workspace", "Workspace", "") { mut v => select(m, mut v, p, .ProjectWorkspace, .Fill, m.workspaces.view_of()) } }
+    actions(m, mut v, p, if m.office.is_busy { "Importing…" } else { "Import project" }, if m.text(.ProjectAddress).trim().is_empty() || m.office.is_busy { .Off } else { .Primary }, .Project(.Import))
+}
+
+/// How many files of one kind are named after an import.
+const MOST_NAMED: u64 = 8
+
+priv fn imported_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let Some(it) = m.office.imported.clone() else { return }
+    title(mut v, p, "${it.project.title} is imported")
+    let has_any = !it.scripts.is_empty() || !it.profiles.is_empty() || !it.schedules.is_empty()
+    prose(mut v, "help", if has_any { "These files came with it. Read them before you use them: they run as you, or say how agents start." } else { "No scripts, harness profiles or schedules came with it." }, 13.0, p.muted)
+    for (key, name, files) in [("scripts", "Scripts", it.scripts.clone()), ("profiles", "Harness profiles", it.profiles.clone()), ("schedules", "Schedules, which wait for your approval", it.schedules.clone())] {
+        if files.is_empty() { continue }
+        v.col(key, ui.Box { gap: 4.0 }) { mut v =>
+            say(mut v, "title", name, 12.0, ui.FACE_REGULAR, p.muted)
+            for i in 0..std.num.min(files.len(), MOST_NAMED) { v.row_ix(i, ui.Box {}) { mut v => clipped(mut v, "file", files[i], 12.5, ui.FACE_MONO, p.text) } }
+            if files.len() > MOST_NAMED { say(mut v, "more", "and ${files.len() - MOST_NAMED} more", 12.5, ui.FACE_REGULAR, p.muted) }
+        }
+    }
+    v.row("actions", ui.Box {}) { mut v =>
+        push(mut v)
+        v.key(.Enter, ui.Mods {}, .CloseDialog)
+        button(mut v, p, "do", "OK", .Primary, .CloseDialog)
+    }
+}
+
+priv fn share_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let Some(at) = m.open_project() else { return }
+    title(mut v, p, "Share ${m.projects[at].title} through git")
+    prose(mut v, "help", "Corvi pushes every commit of this project to a repository of yours, and takes in what others push there. It never merges: when both sides have new commits, that is yours to do.", 13.0, p.muted)
+    prose(mut v, "means", "The whole history goes out: all that was ever in a file, a password that was deleted since too. $WHO_CAN_PUSH", 13.0, p.text)
+    trouble_with_it(m, p, mut v)
+    address_of_project(m, p, "An empty one, or one that has this project already.", mut v)
+    actions(m, mut v, p, if m.office.is_busy { "Asking it…" } else { "Share project" }, if m.text(.ProjectAddress).trim().is_empty() || m.office.is_busy { .Off } else { .Primary }, .Project(.Share))
 }
 
 priv fn archive_project(m: Model, p: Palette, mut v: ui.View<Msg>) {

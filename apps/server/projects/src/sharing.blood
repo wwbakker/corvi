@@ -1,0 +1,235 @@
+/// A project on several computers: once the user has its remote used, Corvi keeps the project's repository the same as it.
+/// It never merges. When both sides have commits, that is somebody's to do.
+namespace corvi_projects
+
+/// How often a remote is asked for news, in paces.
+const CHECKED: u64 = 5
+
+/// What is known of a project's remote since the server began.
+@derive(Eq, Show)
+struct Sharing {
+    folder: str
+    /// When it was last tried, and when that last went well.
+    at: u64 = 0
+    level: u64 = 0
+    problem: str = ""
+    /// Whether it was asked again meanwhile.
+    is_asked: bool = false
+}
+
+/// Has a project brought level with its remote while nobody waits for it.
+pub shareable service Couriers {
+    fn send(workspace: str, project: str);
+}
+
+bundle Reaching = { Desk, corvi_base.Commands, corvi_changes.Changes, corvi_changes.Errands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs }
+
+/// How it stands with the remote, for a client; none without one.
+fn remote_of(folder: str) -> Option<std.json.Value> needs { Desk, corvi_base.Commands } {
+    let address = corvi_git.origin_of(folder)?
+    let is_shared = corvi_git.is_shared(folder)
+    let all: Vec<(str, std.json.Value)> = [("url", corvi_base.text_value(address.url)), ("shared", corvi_base.flag_value(is_shared))]
+    let ahead: u64 = 0
+    let behind: u64 = 0
+    if is_shared {
+        let branch = corvi_git.branch(folder) ?? "HEAD"
+        // Nothing of it was pushed yet.
+        let unpushed = corvi_git.count_all(folder)
+        let found = corvi_git.counts(folder, "HEAD...refs/remotes/origin/$branch") ?? (unpushed, 0)
+        ahead = found.0
+        behind = found.1
+    }
+    all.push(("ahead", std.json.Value.from_u64(ahead)))
+    all.push(("behind", std.json.Value.from_u64(behind)))
+    let known = Desk.sharing(folder)
+    if is_shared && known.level > 0 { all.push(("checked", corvi_base.text_value(corvi_base.time_text(std.time.Timestamp { ns: known.level.to_i64() * 1_000_000 })))) }
+    if is_shared && !known.problem.is_empty() { all.push(("problem", corvi_base.text_value(known.problem))) }
+    .Some(corvi_base.object_of(all))
+}
+
+/// Takes in what is new on the remote, and pushes what is new here. Answers whether files changed here.
+fn bring_level(folder: str) -> bool needs { Desk, corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let branch = corvi_git.branch(folder) ?? fail corvi_base.wrong("no branch is checked out here")
+    if corvi_git.head(folder).is_none() { fail corvi_base.wrong("nothing is committed here yet") }
+    corvi_git.fetch_origin(folder)?
+    let theirs = "refs/remotes/origin/$branch"
+    if !corvi_git.has_ref(folder, theirs) {
+        if !corvi_git.origin_branches(folder).is_empty() { fail corvi_base.conflict("the remote has no branch $branch any more") }
+        corvi_git.push_origin(folder, branch)?
+        return false
+    }
+    let (ahead, behind) = corvi_git.counts(folder, "HEAD...$theirs") ?? fail corvi_base.wrong("git cannot compare this with the remote")
+    if ahead > 0 && behind > 0 { fail corvi_base.conflict("Both this computer and the remote have new commits. Merge them with: git merge origin/$branch") }
+    if ahead > 0 { corvi_git.push_origin(folder, branch)? }
+    if behind == 0 { return false }
+    let problem = Desk.alone({ => step_forward(folder, theirs) })
+    if !problem.is_empty() { fail corvi_base.conflict(problem) }
+    true
+}
+
+fn step_forward(folder: str, to: str) -> str needs { corvi_base.Commands, std.sys.Fs } {
+    let done: Result<str, corvi_base.Refusal> = try {
+        if corvi_git.in_progress(corvi_git.must_be_repository(folder)?) is .Some(what) { return "git is in the middle of $what here: Corvi goes on once that is finished" }
+        match corvi_git.fast_forward_alone(folder, to)? { .LeftAlone { reason } => reason.clone(), _ => "" }
+    }
+    match done {
+        .Ok(why) => why
+        .Err(refusal) => refusal.message()
+    }
+}
+
+/// Brings one project level, when its remote is used. Answers whether there is something new to show.
+fn share(workspace: str, folder: str) -> bool needs { Reaching } {
+    if !corvi_git.is_shared(folder) { return false }
+    let name = "sharing $folder"
+    if !corvi_changes.Changes.begin(name) {
+        // Who is at it now may have looked before this was committed, or be done already: then it is its turn at the next look.
+        Desk.keep_sharing(Sharing { is_asked: true, at: 0, ..Desk.sharing(folder) })
+        return false
+    }
+    defer corvi_changes.Changes.done_with(name)
+    let before = Desk.sharing(folder)
+    let head = corvi_git.head(folder)
+    let is_level = remote_of(folder)
+    let env = corvi_settings.Settings.now().workspace(workspace).scope.env.clone()
+    let has_files = false
+    loop {
+        Desk.keep_sharing(Sharing { is_asked: false, ..Desk.sharing(folder) })
+        let done: Result<bool, corvi_base.Refusal> = try { provide { corvi_base.InEnvironment(env) } { bring_level(folder)? } }
+        let now = corvi_base.clock_ms()
+        let next = Desk.sharing(folder)
+        next.at = now
+        match done {
+            .Ok(is_moved) => {
+                has_files = has_files || is_moved
+                next.level = now
+                next.problem = ""
+            }
+            .Err(refusal) => next.problem = refusal.message()
+        }
+        Desk.keep_sharing(next)
+        if !next.is_asked { break }
+    }
+    // Profiles and skills may have come along.
+    if has_files { corvi_changes.Errands.make_harnesses_again() }
+    has_files || Desk.sharing(folder).problem != before.problem || corvi_git.head(folder) != head || remote_of(folder) != is_level
+}
+
+fn tell(has_files: bool) needs { corvi_base.News } {
+    corvi_base.News.announce("projects")
+    if has_files { corvi_base.News.announce("changes") }
+}
+
+/// Brings one project level because that was asked for: who asked is told when it is done.
+pub fn share_now(workspace: str, id: str) needs { Reaching, corvi_base.News } {
+    let Ok(project) = try must_find(workspace, id) else { return }
+    let before = corvi_git.head(project.folder)
+    let _ = share(workspace, project.folder)
+    tell(corvi_git.head(project.folder) != before)
+}
+
+/// Has the remote asked for news as the project is opened, unless that was done a moment ago.
+pub fn ask_when_opened(project: Project) needs { Couriers, Desk, corvi_base.Commands, corvi_settings.Settings, std.sys.Clock } {
+    if !corvi_git.is_shared(project.folder) { return }
+    if corvi_base.clock_ms() >= Desk.sharing(project.folder).at + pace_in(corvi_settings.Settings.places()) { Couriers.send(project.workspace, project.id) }
+}
+
+/// Brings every project level whose turn it is, one after the other.
+pub fn share_all() needs { Reaching, corvi_base.News } {
+    if !corvi_changes.Changes.begin("sharing projects") { return }
+    defer corvi_changes.Changes.done_with("sharing projects")
+    let every = CHECKED * pace_in(corvi_settings.Settings.places())
+    for workspace in corvi_settings.Settings.now().workspaces {
+        if workspace.remote.is_some() { continue }
+        for project in all_in(workspace.id) {
+            if corvi_base.clock_ms() < Desk.sharing(project.folder).at + every { continue }
+            if share(workspace.id, project.folder) { tell(true) }
+        }
+    }
+}
+
+/// Has the remote at this address used from now on. One with commits of something else is refused, and nothing changes.
+pub fn use_remote(project: Project, url: str) needs { Reaching } fails { corvi_base.Refusal } {
+    let address = corvi_git.read_address(url) ?? fail corvi_base.wrong("\"$url\" is not the address of a repository")
+    let folder = project.folder.clone()
+    let name = "sharing $folder"
+    if !corvi_changes.Changes.begin(name) { fail corvi_base.conflict("Corvi is asking the remote of ${project.title} for news: try again in a moment") }
+    defer corvi_changes.Changes.done_with(name)
+    corvi_git.ensure_repository(folder)?
+    let branch = corvi_git.branch(folder) ?? fail corvi_base.wrong("no branch is checked out in $folder")
+    if corvi_git.head(folder).is_none() { fail corvi_base.wrong("nothing of ${project.title} is committed yet, so there is nothing to share") }
+    let before = corvi_git.remote_url(folder, "origin")
+    corvi_git.set_origin(folder, .Some(address.url.clone()))?
+    let env = corvi_settings.Settings.now().workspace(project.workspace).scope.env.clone()
+    let looked: Result<(), corvi_base.Refusal> = try {
+        provide { corvi_base.InEnvironment(env) } { corvi_git.fetch_origin(folder)? }
+        let branches = corvi_git.origin_branches(folder)
+        if !branches.is_empty() && !(branches.contains(branch) && corvi_git.are_related(folder, "HEAD", "refs/remotes/origin/$branch")) {
+            fail corvi_base.conflict("${address.url} has commits already that are not of this project. Take an empty repository, or import that one as a project of its own")
+        }
+        corvi_git.set_shared(folder, true)?
+    }
+    if looked is .Err(refusal) {
+        corvi_git.set_origin(folder, before)?
+        fail refusal
+    }
+    Desk.keep_sharing(Sharing { folder })
+}
+
+/// Leaves the remote alone from now on. What was pushed stays there, and git here still knows where it is.
+pub fn leave_remote(project: Project) needs { Desk, corvi_base.Commands } fails { corvi_base.Refusal } {
+    corvi_git.set_shared(project.folder, false)?
+    Desk.keep_sharing(Sharing { folder: project.folder.clone() })
+}
+
+/// What came with an imported project that can tell this computer what to do.
+pub struct Brought { scripts: Vec<str>, profiles: Vec<str>, schedules: Vec<str> }
+
+fn brought_in(folder: str) -> Brought needs { corvi_base.Commands, std.sys.Fs } {
+    let all = Brought { scripts: [], profiles: [], schedules: [] }
+    for path in corvi_git.all_tracked(folder) {
+        let is_script = path.ends_with(".script.md")
+        if is_script { all.scripts.push(path.clone()) }
+        if path.ends_with(".harness.md") { all.profiles.push(path.clone()) }
+        if !is_script && !path.ends_with(".prompt.md") { continue }
+        // A link can lead to anything on this computer.
+        if !((try std.sys.Fs.lstat("$folder/$path")) is .Ok(it) && it.kind == .File) { continue }
+        if (try corvi_base.read_if_there("$folder/$path")) is .Ok(.Some(text)) && corvi_configuration.has_field(text, "cron") { all.schedules.push(path.clone()) }
+    }
+    all
+}
+
+/// Clones a project of another computer into this workspace, under the name of its repository, and has its remote used.
+pub fn import(workspace: str, url: str) -> (Project, Brought) needs { Reaching } fails { corvi_base.Refusal } {
+    let address = corvi_git.read_address(url) ?? fail corvi_base.wrong("\"$url\" is not the address of a repository")
+    let id = corvi_changes.slug(address.name, 60)
+    if id.is_empty() { fail corvi_base.wrong("no project can be named after ${address.url}") }
+    let folder = folder_of(workspace, id)?
+    let taken = corvi_base.conflict("there is already a folder $folder: a project is imported under the name of its repository")
+    let shelf = shelf_of(workspace)
+    // No project's name begins with a dot, so nobody takes it for one before it is whole.
+    let coming = "$shelf/.importing-$id"
+    let name = "importing $folder"
+    if !corvi_changes.Changes.begin(name) { fail corvi_base.conflict("${address.name} is being imported already") }
+    defer corvi_changes.Changes.done_with(name)
+    if (try std.sys.Fs.lstat(folder)) is .Ok(_) { fail taken }
+    if (try std.sys.Fs.make_dir_all(shelf)) is .Err(error) { fail corvi_base.broken("could not make $shelf: ${corvi_base.io_failure(error)}") }
+    // Left by an import that was cut off.
+    let _ = try std.sys.Fs.remove_tree(coming)
+    let env = corvi_settings.Settings.now().workspace(workspace).scope.env.clone()
+    let cloned: Result<(), corvi_base.Refusal> = try {
+        provide { corvi_base.InEnvironment(env) } { corvi_git.clone_from(address, coming)? }
+        let record = try std.sys.Fs.lstat("$coming/$RECORD")
+        if !(record is .Ok(it) && it.kind == .File) { fail corvi_base.wrong("${address.url} has no $RECORD, so it is no project of Corvi") }
+        corvi_git.set_shared(coming, true)?
+        if (try std.sys.Fs.rename(coming, folder)) is .Err(error) { fail corvi_base.broken("could not make $folder: ${corvi_base.io_failure(error)}") }
+    }
+    if cloned is .Err(refusal) {
+        let _ = try std.sys.Fs.remove_tree(coming)
+        fail refusal
+    }
+    let now = corvi_base.clock_ms()
+    Desk.keep_sharing(Sharing { folder: folder.clone(), at: now, level: now })
+    corvi_changes.Errands.make_harnesses_again()
+    (must_find(workspace, id)?, brought_in(folder))
+}

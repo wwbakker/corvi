@@ -10,6 +10,8 @@ test "every screen is one message away" {
     for scene in scenes() {
         let to: Screen = .Changes
         for msg in scene.msgs { if msg is .Go(screen) { to = screen } else if to is .Places(_) && msg is .Files(.Focus(_)) { to = .Places(.File) } }
+        // What was imported is shown.
+        if scene.msgs.any({ msg => msg == .Project(.Import) }) { to = .Places(.Project { at: 2, view: .Overview }) }
         // Unsaved edits hold it up, and ask.
         assert after(scene.msgs).screen == to || after(scene.msgs).dialog == .Some(.Unsaved)
     }

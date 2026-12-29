@@ -1,0 +1,64 @@
+/// The remote of a repository that Corvi keeps. Nobody is there to answer git or SSH, so neither may ask: not in a terminal,
+/// and not with a window of the desktop. Nothing here merges, and nothing is pushed over what is there.
+namespace corvi_git
+
+const UNASKED: [(str, str); 4] = [("GIT_TERMINAL_PROMPT", "0"), ("GIT_ASKPASS", ""), ("SSH_ASKPASS", ""), ("SSH_ASKPASS_REQUIRE", "never")]
+/// How long another computer may take to answer.
+const REMOTE_SECONDS: u64 = 60
+/// In the repository's own configuration, which no clone takes along: the user has this remote used.
+const SHARED: str = "corvi.shared"
+
+/// Runs git for something that asks another computer, or fails with what git said. A clone is not cut off when the server
+/// stops, as half of one would be left behind.
+fn must_unasked(folder: str, args: [str], seconds: u64) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let words: Vec<str> = ["git"]
+    for arg in args { words.push(arg.clone()) }
+    let env: Vec<(str, str)> = []
+    for one in UNASKED { env.push(one.clone()) }
+    let ran = corvi_base.Commands.run(corvi_base.Order { words, folder: folder.clone(), env, seconds: .Some(seconds), is_only_reading: args[0] != "clone" })
+    if ran.is_ok() { return }
+    let said: Vec<str> = []
+    for one in lines_of(ran.complaint()) { if !one.starts_with("hint:") { said.push(one.clone()) } }
+    fail corvi_base.wrong(if said.is_empty() { "git did not get an answer from the remote" } else { std.text.join(said, " ") })
+}
+
+pub fn is_shared(folder: str) -> bool needs { corvi_base.Commands } { line(folder, ["config", "--local", "--get", SHARED]) == Option.Some("true") }
+
+pub fn set_shared(folder: str, is_shared: bool) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    if is_shared { let _ = must(folder, ["config", "--local", SHARED, "true"])? } else if line(folder, ["config", "--local", "--get", SHARED]).is_some() { let _ = must(folder, ["config", "--local", "--unset-all", SHARED])? }
+}
+
+/// Has `origin` lead there; nowhere without an address.
+pub fn set_origin(folder: str, url: Option<str>) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let is_there = remotes(folder).contains("origin")
+    let args: Vec<str> = match url {
+        .Some(url) => if is_there { ["remote", "set-url", "origin", url.clone()] } else { ["remote", "add", "origin", url.clone()] }
+        .None => {
+            if !is_there { return }
+            ["remote", "remove", "origin"]
+        }
+    }
+    let _ = must(folder, args)?
+}
+
+pub fn fetch_origin(folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    must_unasked(folder, ["fetch", "--quiet", "--prune", "--no-tags", "--no-recurse-submodules", "origin"], REMOTE_SECONDS)?
+}
+
+/// Pushes what is committed to the branch of this name.
+pub fn push_origin(folder: str, branch: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    must_unasked(folder, ["-c", "core.hooksPath=/dev/null", "push", "--quiet", "--no-recurse-submodules", "--set-upstream", "origin", "HEAD:refs/heads/$branch"], REMOTE_SECONDS)?
+}
+
+/// The branches of `origin`, as they were at the last fetch.
+pub fn origin_branches(folder: str) -> Vec<str> needs { corvi_base.Commands } {
+    let all: Vec<str> = []
+    for one in lines_of(run(folder, ["for-each-ref", "--format=%(refname)", "refs/remotes/origin"]).out) {
+        let name = one["refs/remotes/origin/".len()..one.len()].clone()
+        if name != "HEAD" { all.push(name) }
+    }
+    all
+}
+
+/// Whether both grew out of one commit.
+pub fn are_related(folder: str, one: str, other: str) -> bool needs { corvi_base.Commands } { run(folder, ["merge-base", one.clone(), other.clone()]).is_ok() }

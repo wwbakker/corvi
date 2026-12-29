@@ -259,14 +259,31 @@ where it does not look in hidden folders or in other repositories. One it cannot
 marked where it has none.
 
 Corvi keeps the folder's history by itself, in a git repository of its own: it commits what changed once
-the files have been left alone for a minute, or after ten minutes when they never are. It never pushes, so
-the history stays on this computer.
+the files have been left alone for a minute, or after ten minutes when they never are. A file you save in Corvi
+is committed at once. The history stays on this computer, unless you share the project.
 
 - The history keeps what was in a file after you delete it, a password you pasted too.
 - A repository you clone into the folder would be recorded as a link, not as its files: add it to the
   project's `.gitignore`.
 - A new file over 50 MB is not committed, nor is anything else until you move it away or ignore it. The
   Overview says so.
+
+**Share a project** to have it on several computers, or outside this one. **Share…** on the Overview asks for the
+address of a repository, which has to be empty or have this project already. From then on Corvi pushes every commit there,
+and takes in what others pushed: when it starts, when you open the project, before a push, and every five minutes.
+
+- The whole history goes out: all that was ever in a file, a password you deleted since too.
+- Whoever can push there can change what agents on your computers are told. A prompt or script does not run
+  [by itself](#schedules) before you approve it on the computer that would run it.
+- Corvi never merges. When both sides have new commits it stops pushing and taking in, goes on committing, and says so on
+  the Overview. **Open terminal** there, merge, and Corvi goes on by itself.
+- Git cannot ask you for a password: use an SSH key, or a credential helper that has the login. What git says when the
+  repository refuses or cannot be reached is on the Overview, and Corvi tries again at the next check.
+- **Stop sharing** leaves the repository as it is, and Corvi no longer looks at it.
+
+**Import…**, over the tree, clones a shared project from its repository into a workspace, under the name of the
+repository. One without a `PROJECT.md` is refused. It then lists the scripts, harness profiles and schedules that came with
+it: read them before you use them.
 
 **Archive** puts a project away: its files stay to be read, no terminal opens in it, and its changes are
 left as they are. Close its terminals first. **Take out of the archive** brings

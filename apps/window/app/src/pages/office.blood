@@ -21,6 +21,11 @@ pub enum Paperwork {
     ScheduleKept
     Ran
     Cloned { key: str }
+    Imported
+    /// The remote was set.
+    Shared { key: str }
+    /// It is not used any more, or asked once more.
+    Remote { key: str }
     Times { path: str }
     Started
     Status { key: str }
@@ -51,6 +56,13 @@ pub enum ProjectDeed {
     ReadSchedule(str)
     /// Get the repository with this address, which is not on the server's computer.
     Clone(str)
+    /// Clone the project whose address was typed.
+    Import
+    /// Open the dialog that asks where to share the project.
+    AskShare
+    Share
+    LeaveRemote
+    CheckRemote
     KeepSettings
     /// Another project for the open change.
     Move
@@ -78,6 +90,8 @@ pub struct Office {
     starting: str = ""
     /// The repository that is being cloned, by its address.
     cloning: str = ""
+    /// What came with the project that was imported last.
+    imported: Option<corvi_core.ProjectImported> = .None
     /// The workspaces whose projects were read.
     read: Vec<str> = []
 }
@@ -318,6 +332,15 @@ fn Model.project_deed(mut m: Model, deed: ProjectDeed) {
             m.dialog = .Some(.ArchiveProject)
         }
         .AskSchedule(id) => m.ask_schedule(id)
+        .AskShare => {
+            let Some(at) = m.open_project() else { return }
+            m.settle()
+            m.office.problem = ""
+            m.office.is_busy = false
+            // Git may know one that is not used.
+            m.write(.ProjectAddress, if m.remote_of(at) is .Some(it) { it.url.clone() } else { "" })
+            m.dialog = .Some(.ShareProject)
+        }
         _ => m.do_paperwork(deed)
     }
 }
@@ -326,6 +349,7 @@ priv fn Model.do_paperwork(mut m: Model, deed: ProjectDeed) {
     match deed {
         .Move => return m.move_change()
         .KeepSettings => return m.keep_settings()
+        .Import => return m.import_project()
         _ => {}
     }
     let Some(at) = m.open_project() else { return }
@@ -365,6 +389,15 @@ priv fn Model.do_paperwork(mut m: Model, deed: ProjectDeed) {
             m.office.starting = id.clone()
             m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: schedule_path(one, id, "/run") }, then: .Office(.Ran) })
         }
+        .Share => {
+            let url = m.text(.ProjectAddress).trim()
+            if url.is_empty() || m.office.is_busy { return }
+            m.office.is_busy = true
+            m.office.problem = ""
+            m.wishes.push(Wish { request: corvi_core.Request { method: "PUT", path: remote_path(one, ""), body: std.json.encode(corvi_core.ProjectClone { url }) }, then: .Office(.Shared { key }) })
+        }
+        .LeaveRemote => m.wishes.push(Wish { request: corvi_core.Request { method: "DELETE", path: remote_path(one, "") }, then: .Office(.Remote { key }) })
+        .CheckRemote => m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: remote_path(one, "/check") }, then: .Office(.Remote { key }) })
         .Clone(url) => if m.office.cloning.is_empty() {
             m.office.cloning = url.clone()
             let path = "/projects/${corvi_core.escaped(one.id)}/clone?workspace=${corvi_core.escaped(one.workspace)}"
@@ -379,6 +412,13 @@ priv fn project_path_of(key: str) -> str {
     for part in key.split("/") { parts.push(part.clone()) }
     if parts.len() != 3 { return "/projects" }
     "/projects/${corvi_core.escaped(parts[2])}?workspace=${corvi_core.escaped(parts[1])}"
+}
+
+priv fn remote_path(one: Project, under: str) -> str { "/projects/${corvi_core.escaped(one.id)}/remote$under?workspace=${corvi_core.escaped(one.workspace)}" }
+
+/// Where a project is shared, as far as that was read.
+fn Model.remote_of(m: Model, at: u64) -> Option<corvi_core.ProjectRemote> {
+    if m.office.histories.get_view(m.windows_key(.Project(at))) is .Some(history) { history.remote.clone() } else { .None }
 }
 
 priv fn schedule_path(one: Project, id: str, under: str) -> str {
@@ -404,6 +444,31 @@ fn Model.post_project(mut m: Model) {
         request: corvi_core.Request { method: "POST", path: "/projects?workspace=${corvi_core.escaped(workspace)}", body: std.json.encode(corvi_core.ProjectCreate { title, repositories }) }
         then: .Office(.Made)
     })
+}
+
+priv fn Model.import_project(mut m: Model) {
+    let url = m.text(.ProjectAddress).trim()
+    if url.is_empty() || m.office.is_busy { return }
+    m.office.is_busy = true
+    m.office.problem = ""
+    let path = "/project-imports?workspace=${corvi_core.escaped(m.new_project_workspace())}"
+    m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path, body: std.json.encode(corvi_core.ProjectClone { url }) }, then: .Office(.Imported) })
+}
+
+/// Show a project that is there from now on.
+priv fn Model.show_new_project(mut m: Model, it: corvi_core.ProjectRecord) {
+    m.outdate(.Projects)
+    let known: Vec<corvi_core.ProjectRecord> = []
+    for one in m.projects {
+        if one.workspace == it.workspace && one.id != it.id {
+            known.push(corvi_core.ProjectRecord {
+                id: one.id.clone(), workspace: one.workspace.clone(), path: one.path.clone(), title: one.title.clone(), repositories: one.repositories.clone(), archived: one.is_archived, revision: "", problem: one.problem.clone()
+            })
+        }
+    }
+    known.push(it.clone())
+    m.adopt_projects(it.workspace, known.view_of())
+    if m.project_at(it.workspace, it.id) is .Some(at) { m.go(.Places(.Project { at, view: .Overview })) }
 }
 
 priv fn Model.move_change(mut m: Model) {
@@ -656,18 +721,40 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
             m.settle()
             m.write(.ProjectTitle, "")
             m.repos[1] = []
-            m.outdate(.Projects)
-            let known: Vec<corvi_core.ProjectRecord> = []
-            for one in m.projects {
-                if one.workspace == it.workspace {
-                    known.push(corvi_core.ProjectRecord {
-                        id: one.id.clone(), workspace: one.workspace.clone(), path: one.path.clone(), title: one.title.clone(), repositories: one.repositories.clone(), archived: one.is_archived, revision: "", problem: one.problem.clone()
-                    })
-                }
+            m.show_new_project(it)
+        }
+        .Imported => {
+            m.office.is_busy = false
+            let Ok(it) = try std.json.decode<corvi_core.ProjectImported>(body) else {
+                m.office.problem = corvi_core.refusal_of(status, body)
+                // One that takes long goes on after the dialog was closed.
+                if !(m.dialog is .Some(.ImportProject)) { m.notice = m.office.problem.clone() }
+                return
             }
-            known.push(it.clone())
-            m.adopt_projects(it.workspace, known.view_of())
-            if m.project_at(it.workspace, it.id) is .Some(at) { m.go(.Places(.Project { at, view: .Overview })) }
+            it.project.workspace = m.known_as(it.project.workspace)
+            let was_waited_for = m.dialog is .Some(.ImportProject)
+            if was_waited_for { m.settle() }
+            m.office.imported = .Some(it.clone())
+            // Who went on with something else is not taken from it.
+            if !was_waited_for {
+                m.outdate(.Projects)
+                m.notice = "${it.project.title} is imported."
+                return
+            }
+            m.show_new_project(it.project)
+            m.dialog = .Some(.ImportedProject)
+        }
+        .Shared { key } | .Remote { key } => {
+            let is_asked = what is .Shared { .. }
+            if is_asked { m.office.is_busy = false }
+            m.outdate(.Projects)
+            if !is_good {
+                let why = corvi_core.refusal_of(status, body)
+                if is_asked && m.dialog is .Some(.ShareProject) { m.office.problem = why } else { m.notice = why }
+                return
+            }
+            if is_asked && m.dialog is .Some(.ShareProject) { m.settle() }
+            if (try std.json.decode<corvi_core.ProjectRecord>(body)) is .Ok(it) && it.history is .Some(history) { m.office.histories.insert(key.clone(), history.clone()) }
         }
         .One { key } => if is_good && (try std.json.decode<corvi_core.ProjectRecord>(body)) is .Ok(it) && it.history is .Some(history) { m.office.histories.insert(key.clone(), history.clone()) }
         .Read { key, edit, is_again } => {

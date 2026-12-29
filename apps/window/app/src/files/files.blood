@@ -34,6 +34,7 @@ fn places_view(m: Model, p: Palette, place: Place, mut v: ui.View<Msg>) {
             v.col("side", ui.Box { w: .Fixed(m.side_w), h: .Fill, gap: 6.0, style: v.style(list_style(p)) }) { mut v =>
                 v.row("tabs", ui.Box { h: .Fixed(30.0), align: .Center }) { mut v =>
                     button(mut v, p, "new", "New project", .Plain, .Show(.NewProject))
+                    button(mut v, p, "import", "Import…", .Quiet, .Show(.ImportProject))
                     push(mut v)
                     icon_button(mut v, p, "go-to", .Search, "Go to file…", p.muted, false, .Files(.GoTo))
                     icon_button(mut v, p, "hide", .Back, "Hide the list", p.muted, false, .Flip(.HideList))

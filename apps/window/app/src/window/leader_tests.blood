@@ -235,11 +235,11 @@ test "a number types in a field, opens a menu, and goes to a tree" {
     d.lead_with("l1")
     assert d.m.menu_open() == .Some(.IdeaHarness) && d.m.leader.is_on
     let c = Desk.opened([.Go(.Places(.File)), .Go(.Places(.File))])
-    c.lead_with("g6")
+    c.lead_with("g7")
     c.send(.Key { key: .Home })
     let b = c.m.browse() ?? 0
     assert c.m.cabinet.browses[b].cursor == c.m.tree_rows(b)[0].path
-    c.lead_with("g7")
+    c.lead_with("g8")
     c.send(.Commit { text: "sharpen" })
     assert c.m.text(.FileFilter) == "sharpen"
 }

@@ -74,7 +74,7 @@ fn attend_orchestrator(mut visit: corvi_web.Visit) -> corvi_web.Reply
 fn answer_schedule(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
         corvi_base.Commands, corvi_base.News, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_harnesses.Trust, corvi_orchestrator.Memories, corvi_settings.Settings
-        corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
+        corvi_projects.Couriers, corvi_projects.Desk, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     if found.id == SCHEDULE_TIMES {
         return good([("next", corvi_base.texts_value(corvi_schedules.next_times(ask.query_value("cron") ?? "", TIMES_SHOWN)?))])
@@ -89,6 +89,7 @@ fn answer_schedule(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
         APPROVE_SCHEDULE => (200, corvi_schedules.approve(project, schedule, corvi_base.object_body(ask)?)?)
         _ => (200, corvi_schedules.run_asked(project, schedule)?)
     }
+    if found.id == CREATE_SCHEDULE || found.id == EDIT_SCHEDULE { keep_saved(project.workspace, project.id, view.id) }
     if found.id != RUN_SCHEDULE { corvi_base.News.announce("projects") }
     corvi_base.answer_json(status, value_of(view))
 }

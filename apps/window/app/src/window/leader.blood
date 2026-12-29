@@ -362,6 +362,7 @@ priv fn Model.places_caps(m: Model, place: Place, mut slots: Vec<Option<KeyCap>>
     let items: Vec<CapItem> = []
     if m.has(.HideList) { items.push(pressing(under("$FILES_PLACE/rail/show"), .Flip(.HideList))) } else {
         items.push(pressing(under("$FILES_PLACE/side/tabs/new"), .Show(.NewProject)))
+        items.push(pressing(under("$FILES_PLACE/side/tabs/import"), .Show(.ImportProject)))
         for one in list_head("$FILES_PLACE/side") { items.push(one.clone()) }
         for one in m.tree_items_of(b) { items.push(one.clone()) }
     }

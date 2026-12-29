@@ -81,6 +81,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "leftovers", msgs: [.Go(.Leftovers), .Machine(.Unfold("example-api-2f4c"))] }
         Scene { name: "projects", msgs: [.Go(.Places(.File))] }
         Scene { name: "project", msgs: [.Go(.Places(.Project { at: 1, view: .Overview }))] }
+        Scene { name: "project-parted", msgs: [.Go(.Places(.Project { at: 0, view: .Overview }))] }
         Scene { name: "project-files", msgs: [.Go(.Places(.Project { at: 1, view: .Overview })), .Files(.Unfold("The interface (Default workspace)")), .Files(.Focus(.File { path: "The interface (Default workspace)/notes/themes.md" }))] }
         Scene { name: "project-terminals", msgs: project_terminals() }
         Scene { name: "project-new-terminal", msgs: [.Go(.Places(.Project { at: 1, view: .Overview })), .Show(.NewTerminal)] }
@@ -111,6 +112,9 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "settings-devices", msgs: [.Go(.Settings { page: 12 })] }
         Scene { name: "unsaved", msgs: [.Go(.Settings { page: 1 }), .Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }), .Go(.Changes)] }
         Scene { name: "new-project", msgs: [.Go(.Places(.File)), .Show(.NewProject)] }
+        Scene { name: "import-project", msgs: [.Go(.Places(.File)), .Show(.ImportProject)] }
+        Scene { name: "imported-project", msgs: [.Go(.Places(.File)), .Show(.ImportProject), .Type { field: .ProjectAddress, text: "git@github.com:example/their-shop.git" }, .Project(.Import)] }
+        Scene { name: "share-project", msgs: [.Go(.Places(.Project { at: 0, view: .Overview })), .Project(.AskShare)] }
         Scene { name: "new-feedback", msgs: [change(.Plan), .Show(.NewFeedback)] }
         Scene { name: "new-terminal", msgs: [change(.Plan), .Show(.NewTerminal)] }
         Scene { name: "deploy", msgs: [.Go(.AzureDevops), .Azure(.Ask { service: "example-api", version: "", environment: "" })] }

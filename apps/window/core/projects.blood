@@ -4,12 +4,44 @@ namespace corvi_core
 @derive(std.Json, Eq, Show)
 pub struct Commit { hash: str, subject: str, at: str }
 
+/// Where a project is shared, and how it stands there.
+@derive(std.Json, Eq, Show)
+pub struct ProjectRemote {
+    url: str
+    /// Whether Corvi uses it: git may know a remote that the user did not set here.
+    shared: bool
+    /// Commits to push, and to take in.
+    ahead: u64
+    behind: u64
+    /// When it was last the same or taken in.
+    @std.Json(omit_empty) checked: str = ""
+    @std.Json(omit_empty) problem: str = ""
+}
+
+/// Whether both sides have commits, which somebody has to merge.
+pub fn ProjectRemote.is_parted(r: ProjectRemote) -> bool { r.ahead > 0 && r.behind > 0 }
+
+pub fn ProjectRemote.told(r: ProjectRemote, now: std.time.Timestamp) -> str {
+    let parts: Vec<str> = []
+    for (count, what) in [(r.ahead, "to push"), (r.behind, "to take in")] { if count > 0 { parts.push("$count ${if count == 1 { "commit" } else { "commits" }} $what") } }
+    if parts.is_empty() {
+        if !r.problem.is_empty() { parts.push("Nothing to push") } else { parts.push(if r.checked.is_empty() { "Checking…" } else { "Up to date" }) }
+    }
+    if !r.checked.is_empty() { parts.push("last in touch ${age(r.checked, now)}") }
+    std.text.join(parts, " · ")
+}
+
+/// A project that was cloned, and what came with it that can tell this computer what to do.
+@derive(std.Json, Eq, Show)
+pub struct ProjectImported { project: ProjectRecord, scripts: Vec<str>, profiles: Vec<str>, schedules: Vec<str> }
+
 /// How a project's files stand in the history that Corvi keeps of them.
 @derive(std.Json, Eq, Show)
 pub struct ProjectHistory {
     @std.Json(omit_empty) latest: Option<Commit> = Option.None
     uncommitted: u64 = 0
     @std.Json(omit_empty) problem: str = ""
+    @std.Json(omit_empty) remote: Option<ProjectRemote> = Option.None
 }
 
 /// A repository of a project. `id` is the same for every clone of it, and for every way to write its address.
@@ -39,7 +71,7 @@ pub fn ProjectRepository.is_in(r: ProjectRepository, path: str, id: str) -> bool
     !path.is_empty() && (r.path == path || r.url == path)
 }
 
-/// The request to clone one that is not there.
+/// The request to clone one that is not there, to use a remote, or to import a project.
 @derive(std.Json, Eq, Show)
 pub struct ProjectClone { url: str }
 

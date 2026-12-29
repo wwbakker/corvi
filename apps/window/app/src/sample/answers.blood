@@ -302,9 +302,11 @@ priv fn Sample.change(mut s: Sample, method: str, q: Query, body: str) -> Option
             match q.under(2) {
                 "terminal/windows" => s.act(whose, body)
                 "harness-window" => s.start_agent(whose, body)
+                "remote" | "remote/check" => s.change_remote(method, q, body)
                 _ => if method == "PATCH" && q.part(2) == "schedules" { s.keep_schedule(q.part(3), body) } else { .None }
             }
         }
+        "project-imports" => s.import_project(q.get("workspace"), body)
         "feedback" => if q.part(1).is_empty() { s.make_entry(body) } else if method == "PATCH" && q.part(2).is_empty() { s.mark_entry(q.part(1), body) } else { .None }
         "ext" => if q.part(1) == "notes" && (try std.json.decode<corvi_core.Text>(body)) is .Ok(it) {
             s.notes.insert(q.part(3), it.text.clone())
@@ -370,6 +372,28 @@ priv fn Sample.make_change(mut s: Sample, body: str) -> Option<str> {
     s.made.push(MadeChange { change: change.clone(), step: 0, says: [], builds: "" })
     s.list_changes()
     .Some(std.json.encode(corvi_core.Provisioned { change, provision: [] }))
+}
+
+priv fn Sample.import_project(mut s: Sample, workspace: str, body: str) -> Option<str> {
+    let it = (try std.json.decode<corvi_core.ProjectClone>(body)).ok() ?? return .None
+    let id = corvi_core.ProjectRepository { url: it.url.clone() }.name()
+    let history = corvi_core.ProjectHistory { latest: .Some(corvi_core.Commit { hash: "91c2d07", subject: "Update PROJECT.md", at: "2026-11-20T08:00:00Z" }), remote: .Some(corvi_core.ProjectRemote { url: it.url.clone(), ..sample_remote(id) }) }
+    let project = corvi_core.ProjectRecord { id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$id", title: "Their shop", repositories: [], archived: false, revision: "1", history: .Some(history) }
+    s.files.push(MadeFile { root: folder_of_project(project), path: PROJECT_FILE, text: sample_record(project) })
+    s.projects.push(project.clone())
+    .Some(std.json.encode(corvi_core.ProjectImported { project, scripts: ["scripts/deploy.script.md", "nightly.script.md"], profiles: ["careful.harness.md"], schedules: ["nightly.script.md"] }))
+}
+
+priv fn Sample.change_remote(mut s: Sample, method: str, q: Query, body: str) -> Option<str> {
+    for one in mut s.projects {
+        if one.id != q.part(1) || one.workspace != q.get("workspace") { continue }
+        let history = one.history.clone() ?? corvi_core.ProjectHistory {}
+        if method == "PUT" { history.remote = .Some(corvi_core.ProjectRemote { url: ((try std.json.decode<corvi_core.ProjectClone>(body)).ok() ?? return .None).url, ..sample_remote(one.id) }) }
+        if method == "DELETE" && history.remote is .Some(it) { history.remote = .Some(corvi_core.ProjectRemote { url: it.url.clone(), shared: false, ahead: 0, behind: 0 }) }
+        one.history = .Some(history)
+        return .Some(std.json.encode(one))
+    }
+    .None
 }
 
 priv fn Sample.make_project(mut s: Sample, workspace: str, body: str) -> Option<str> {

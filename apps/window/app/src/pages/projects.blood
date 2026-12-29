@@ -82,6 +82,10 @@ priv fn record(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
 priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let one = m.projects[at].clone()
     if !one.problem.is_empty() { prose(mut v, "problem", "PROJECT.md could not be read as the project's record: ${one.problem}", 13.0, p.error) }
+    // What is wrong between two computers is not left for the end.
+    let remote = m.remote_of(at)
+    let is_first = if remote is .Some(it) { !it.problem.is_empty() } else { false }
+    if is_first { v.col("remote", ui.Box { gap: 6.0 }) { mut v => remote_facts(m, p, remote, one.is_archived, mut v) } }
     v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
         button(mut v, p, "new", "New change", if one.is_archived { .Off } else { .Primary }, .NewIdeaIn(at))
         if one.is_archived { button(mut v, p, "archive", "Take out of the archive", .Plain, .Project(.Edit(.Archive(false)))) } else { button(mut v, p, "archive", "Archive…", .Plain, .Project(.AskArchive)) }
@@ -131,6 +135,31 @@ priv fn project_facts(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     if m.office.histories.get_view(m.windows_key(.Project(at))) is .Some(history) {
         prose(mut v, "history", history.told(m.shelf.now), 12.0, p.muted)
         if !history.problem.is_empty() { prose(mut v, "uncommitted", "Not committed: ${history.problem}", 12.0, p.error) }
+        if !is_first { v.col("remote", ui.Box { gap: 6.0 }) { mut v => remote_facts(m, p, remote, one.is_archived, mut v) } }
+    }
+}
+
+/// Where the project is shared, whether it is the same there, and what is wrong.
+priv fn remote_facts(m: Model, p: Palette, remote: Option<corvi_core.ProjectRemote>, is_archived: bool, mut v: ui.View<Msg>) {
+    say(mut v, "title", "Shared through git", 12.0, ui.FACE_REGULAR, p.muted)
+    let is_used = if remote is .Some(it) { it.shared } else { false }
+    let .Some(it) = remote else {
+        prose(mut v, "none", "Its files and their history are only on this computer.", 12.5, p.muted)
+        if !is_archived { v.row("does", ui.Box {}) { mut v => button(mut v, p, "share", "Share…", .Plain, .Project(.AskShare)) } }
+        return
+    }
+    clipped(mut v, "url", it.url, 12.0, ui.FACE_MONO, p.text)
+    if !is_used {
+        prose(mut v, "none", "Git knows this repository, and Corvi neither pushes to it nor asks it for news.", 12.5, p.muted)
+        if !is_archived { v.row("does", ui.Box {}) { mut v => button(mut v, p, "share", "Share…", .Plain, .Project(.AskShare)) } }
+        return
+    }
+    prose(mut v, "told", it.told(m.shelf.now), 12.0, if it.is_parted() { p.warn } else { p.muted })
+    if !it.problem.is_empty() { prose(mut v, "problem", if it.is_parted() { it.problem.clone() } else { "Not in touch: ${it.problem}" }, 12.0, p.error) }
+    v.row("does", ui.Box { gap: 8.0 }) { mut v =>
+        if it.is_parted() && !is_archived { button(mut v, p, "terminal", "Open terminal", .Primary, .Show(.NewTerminal)) }
+        button(mut v, p, "check", if it.problem.is_empty() { "Check now" } else { "Try again" }, .Plain, .Project(.CheckRemote))
+        button(mut v, p, "leave", "Stop sharing", .Quiet, .Project(.LeaveRemote))
     }
 }
 

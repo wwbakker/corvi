@@ -59,6 +59,7 @@ const READ: Readonly<Record<string, string>> = {
   ApplyResult: "ApplyShelfResult",
   ProjectList: "ProjectList",
   ProjectRecord: "ProjectDetail",
+  ProjectImported: "ProjectImported",
   ScheduleList: "ScheduleList",
   ScheduleTimes: "ScheduleTimes",
   Overview: "OrchestratorOverview",

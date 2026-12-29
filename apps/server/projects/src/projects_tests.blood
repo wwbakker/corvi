@@ -2,13 +2,14 @@ namespace corvi_projects
 
 test "files are committed once they are left alone, or have waited long enough" {
     let seen = Watched { folder: "/p" }.after("one", 1_000)
-    assert !seen.is_due(1_000 + QUIET_MS - 1)
-    assert seen.is_due(1_000 + QUIET_MS)
+    let pace = USUAL_PACE_MS
+    assert !seen.is_due(1_000 + pace - 1, pace)
+    assert seen.is_due(1_000 + pace, pace)
     // Work goes on: the wait starts over, but not without end.
     let again = seen.after("two", 50_000)
-    assert !again.is_due(1_000 + QUIET_MS)
-    assert again.is_due(50_000 + QUIET_MS)
-    assert again.after("three", 1_000 + LONGEST_MS - 1).is_due(1_000 + LONGEST_MS)
+    assert !again.is_due(1_000 + pace, pace)
+    assert again.is_due(50_000 + pace, pace)
+    assert again.after("three", 1_000 + LONGEST * pace - 1).is_due(1_000 + LONGEST * pace, pace)
     std.test.assert_eq("nothing waits", again.after("", 60_000), Watched { folder: "/p" })
 }
 

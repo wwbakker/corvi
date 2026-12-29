@@ -25,7 +25,7 @@ fn announce_files(root: corvi_files.Root) needs { corvi_base.News, corvi_changes
 }
 
 fn answer_file(id: u32, ask: corvi_web.Ask) -> corvi_web.Answer
-    needs { corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Errands, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Errands, corvi_projects.Couriers, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     match id {
         LIST_FILES => {
             let all = corvi_files.list(corvi_files.asked_root(ask)?, ask.query_value("dir") ?? "")?
@@ -55,9 +55,11 @@ fn answer_file(id: u32, ask: corvi_web.Ask) -> corvi_web.Answer
 
 /// What is asked for in a body.
 fn change_file(id: u32, root: corvi_files.Root, body: std.json.Value) -> corvi_web.Answer
-    needs { corvi_base.Commands, corvi_changes.Changes, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_projects.Couriers, corvi_projects.Desk, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     if id == SAVE_FILE {
-        let revision = corvi_files.save(root, needed(body, "file")?, needed(body, "text")?, corvi_base.text_field(body, "baseRevision"))?
+        let file = needed(body, "file")?
+        let revision = corvi_files.save(root, file, needed(body, "text")?, corvi_base.text_field(body, "baseRevision"))?
+        if root is .Project { workspace, project } { keep_saved(workspace, project, std.path.normalize(file)) }
         return good([("revision", corvi_base.text_value(revision))])
     }
     if id == CREATE_FILE {

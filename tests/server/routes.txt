@@ -130,11 +130,15 @@ GET /api/pages
 GET /api/power
 POST /api/power/arm
 POST /api/power/disarm
+POST /api/project-imports
 GET /api/projects
 POST /api/projects
 GET /api/projects/:id
 PATCH /api/projects/:id
 POST /api/projects/:id/clone
+DELETE /api/projects/:id/remote
+PUT /api/projects/:id/remote
+POST /api/projects/:id/remote/check
 GET /api/projects/:id/harness-profiles
 GET /api/projects/:id/harness-sessions
 POST /api/projects/:id/harness-window

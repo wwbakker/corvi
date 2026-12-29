@@ -146,6 +146,16 @@ fn repository_text(one: std.json.Value) -> str {
     "${shown(one, "url")}$place${if corvi_base.text_field(one, "problem") is .Some(problem) { ": $problem" } else { "" }}"
 }
 
+/// Where the project is shared, and what the user should know of that.
+fn remote_text(remote: std.json.Value) -> str {
+    if !is_true(remote, "shared") { return "${shown(remote, "url")} (not used by Corvi)" }
+    let parts: Vec<str> = []
+    if shown(remote, "ahead") != "0" { parts.push("${shown(remote, "ahead")} to push") }
+    if shown(remote, "behind") != "0" { parts.push("${shown(remote, "behind")} to take in") }
+    if corvi_base.text_field(remote, "problem") is .Some(problem) { parts.push(problem) }
+    if parts.is_empty() { shown(remote, "url") } else { "${shown(remote, "url")} (${std.text.join(parts, "; ")})" }
+}
+
 fn project_text(project: std.json.Value) -> str {
     let history = corvi_base.field(project, "history") ?? .Null
     let changed = shown(history, "uncommitted")
@@ -159,6 +169,7 @@ fn project_text(project: std.json.Value) -> str {
     if is_true(project, "archived") { lines.push("archived:     yes") }
     lines.push("last commit:  $latest$waiting")
     if corvi_base.text_field(history, "problem") is .Some(problem) { lines.push("not committed: $problem") }
+    if corvi_base.field(history, "remote") is .Some(remote) { lines.push("remote:       ${remote_text(remote)}") }
     if corvi_base.text_field(project, "problem") is .Some(problem) { lines.push("problem:      $problem") }
     std.text.join(lines, "\n")
 }
