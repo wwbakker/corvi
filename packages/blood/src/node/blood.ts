@@ -35,10 +35,11 @@ const RELEASES: Readonly<Record<string, { readonly target: string; readonly sha2
 /** Something the person who builds can do something about. */
 export class Refusal extends Error {}
 
+/** Run it to its end, and answer what a `quiet` one said. */
 const run = async (
   command: readonly string[],
   options: { readonly cwd: string; readonly env?: NodeJS.ProcessEnv; readonly quiet?: boolean },
-): Promise<void> => {
+): Promise<string> => {
   const [program = "", ...args] = command;
   const output = options.quiet === true ? "pipe" : "inherit";
   const child = spawn(program, args, {
@@ -53,10 +54,10 @@ const run = async (
     child.once("error", reject);
     child.once("close", resolve);
   });
+  const text = Buffer.concat(said).toString();
   if (code !== 0)
-    throw new Refusal(
-      `${basename(program)} ${args.join(" ")} failed (${code})\n${Buffer.concat(said).toString()}`.trim(),
-    );
+    throw new Refusal(`${basename(program)} ${args.join(" ")} failed (${code})\n${text}`.trim());
+  return text;
 };
 
 const installed = (): string => join(homedir(), ".blood", "toolchains", `v${BLOOD_VERSION}`, "blood");
@@ -102,8 +103,9 @@ const downloaded = async (): Promise<string> => {
   return compiler;
 };
 
-/** Run Blood in `cwd`. It fails with what Blood said, which a `quiet` one says nowhere else. `inside` is a
- * command that runs the compiler given after it, such as a sandbox with a library the build needs. */
+/** Run Blood in `cwd`. It fails with what Blood said, which a `quiet` one says nowhere else, except that Blood compiles
+ * without its caches: that works, but takes the full time on every build. `inside` is a command that runs the compiler
+ * given after it, such as a sandbox with a library the build needs. */
 export const runBlood = async (
   args: readonly string[],
   options: {
@@ -114,9 +116,11 @@ export const runBlood = async (
   },
 ): Promise<void> => {
   const compiler = existsSync(installed()) ? installed() : await downloaded();
-  await run([...(options.inside ?? []), compiler, ...args], {
+  const said = await run([...(options.inside ?? []), compiler, ...args], {
     ...options,
     // By name: a newer Blood refuses a checkout that names an old one, unless it is told to trust it.
     env: { ...(options.env ?? process.env), BLOOD_TOOLCHAIN: BLOOD_VERSION },
   });
+  const slow = said.split("\n").find((line) => line.includes("compiler caches disabled"));
+  if (slow !== undefined) console.error(slow);
 };
