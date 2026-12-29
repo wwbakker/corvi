@@ -178,8 +178,8 @@ notification names its server. Notifications need an open window, or
 **Settings → Notifications** says, per kind of [event](interface.md#events) and per workspace, how it
 tells you: not at all, with a message inside Corvi, or with a desktop notification, silent or with
 sound. An agent that needs your input, an agent that asks a [question](interface.md#questions), an agent
-that is done and a script that ended notify with sound unless you say otherwise, a scheduled run that
-failed without one; every other kind is off.
+that is done, a script that ended and a [schedule](interface.md#schedules) that needs your approval notify with
+sound unless you say otherwise, a scheduled run that failed without one; every other kind is off.
 A remote workspace's own server decides for its events. **Play a sound** turns all sound off at once.
 
 ## Power down when done

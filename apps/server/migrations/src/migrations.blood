@@ -6,10 +6,11 @@ namespace corvi_migrations
 @derive(Eq, Show)
 pub struct Report { title: str, detail: str }
 
-const NAMES: [str; 9] = [
+const NAMES: [str; 10] = [
     "2026-12-18-scripts-and-prompts", "2026-12-22-change-harness-profiles", "2026-12-22-feedback-repositories"
     "2026-12-22-harness-profile-defaults", "2026-12-22-notes-into-extension", "2026-12-25-without-workers"
     "2026-12-29-builtins-into-workspaces", "2026-12-29-without-standing-agent", "2026-12-29-project-repositories"
+    "2026-12-29-schedules-into-prompts"
 ]
 
 /// Settings of when Corvi could run work in containers and on other computers.
@@ -53,6 +54,15 @@ fn run(name: str, file: std.json.Value, places: corvi_base.Places, mut reports: 
         "2026-12-29-project-repositories" => {
             for workspace in corvi_base.names_in(places.projects)? {
                 for project in corvi_base.names_in("${places.projects}/$workspace")? { repositories_by_address("${places.projects}/$workspace/$project", places, mut reports)? }
+            }
+            file.clone()
+        }
+        "2026-12-29-schedules-into-prompts" => {
+            for workspace in corvi_base.names_in(places.projects)? {
+                for project in corvi_base.names_in("${places.projects}/$workspace")? {
+                    let memories = "${places.workspaces_data}/$workspace/schedules/$project"
+                    schedules_into_prompts("${places.projects}/$workspace/$project", memories, config.machine, mut reports)?
+                }
             }
             file.clone()
         }
@@ -267,9 +277,55 @@ fn settings_without_workers(file: std.json.Value) -> std.json.Value {
     corvi_base.with_field(next, "devices", corvi_base.list_of(corvi_base.items_field(next, "devices").filter { it => corvi_base.text_field(it, "role") != .Some("worker") }))
 }
 
+const OF_SCHEDULE: str = ".schedule.md"
+
+/// A schedule was a kind of file of its own, and is a prompt with a `cron` now. This computer ran it, so it is the one that
+/// does. The user approves each once.
+fn schedules_into_prompts(folder: str, memories: str, machine: str, mut reports: Vec<Report>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names = corvi_base.names_in(folder)?
+    names.sort()
+    for name in names {
+        if !name.ends_with(OF_SCHEDULE) || kind_at("$folder/$name")? != .Some(.File) { continue }
+        let id = name[0..name.len() - OF_SCHEDULE.len()].clone()
+        let text = std.text.from_utf8_lossy(std.sys.Fs.read("$folder/$name")?)
+        let .Some(next) = as_prompt(text, machine) else {
+            reports.push(Report { title: "The schedule $id was left as it is, and does not run", detail: "$folder/$name: its frontmatter does not read as YAML. Correct it, and rename it to $id.prompt.md with a label, a cron and a cronRunner." })
+            continue
+        }
+        let to = prompt_beside(folder, id, next)?
+        corvi_base.write_with("$folder/$to", next, 0o644)?
+        // Its times go on from where they were, and its last runs stay in the list.
+        if kind_at("$memories/$id.json")? is .Some(_) { std.sys.Fs.rename("$memories/$id.json", "$memories/${to.replace("%", "%25")}.json")? }
+        std.sys.Fs.remove("$folder/$name")?
+        if corvi_base.text_field(corvi_configuration.fields_of(text) ?? .Null, "timezone") is .Some(zone) {
+            reports.push(Report { title: "The schedule $id was for the time zone $zone", detail: "$folder/$to: its times are those of this computer now. Change its cron when that is another zone." })
+        }
+    }
+}
+
+fn as_prompt(text: str, machine: str) -> Option<str> {
+    let title = corvi_base.text_field(corvi_configuration.fields_of(text)?, "title") ?? ""
+    let next = corvi_configuration.with_front(text, "label", .Some(corvi_base.text_value(title)))?
+    next = corvi_configuration.with_front(next, "cronRunner", .Some(corvi_base.text_value(machine)))?
+    for old in ["title", "timezone", "agent"] { next = corvi_configuration.with_front(next, old, .None)? }
+    .Some(next)
+}
+
+/// A name for a prompt that nothing has, or that has this text because an earlier try stopped after it.
+fn prompt_beside(folder: str, id: str, text: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let name = "$id.prompt.md"
+    let count: u64 = 1
+    loop {
+        let there = corvi_base.read_if_there("$folder/$name")? ?? return name
+        if there == text { return name }
+        count += 1
+        name = "$id-$count.prompt.md"
+    }
+}
+
 /// Runs what is not done yet, and answers what the user has to know. It never fails: a server that does not start
 /// converts nothing. The file is written once for all of them, so `config.json.bak` is the one from before.
-pub fn migrate() -> Vec<Report> needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+pub fn migrate() -> Vec<Report> needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
     let places = corvi_settings.Settings.places()
     if corvi_settings.read_file(places.config).is_none() {
         corvi_base.complain("${places.config} cannot be read as a config file: no migration was run.")
@@ -277,8 +333,10 @@ pub fn migrate() -> Vec<Report> needs { corvi_base.Commands, corvi_settings.Sett
     }
     let reports: Vec<Report> = []
     let done: Vec<str> = []
+    let machine = corvi_settings.machine_name(std.sys.Env.hostname() ?? "", std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(corvi_base.new_id())))[0..4].clone())
     let written = try corvi_settings.Settings.edit({ file =>
-        let next = file.clone()
+        // Files say by its name which computer runs them, so it has one from its first start.
+        let next = corvi_settings.with_machine(file, machine)
         for name in NAMES {
             let before = corvi_settings.migrations_in(next)
             if before.contains(name) { continue }

@@ -1,0 +1,26 @@
+/// When something runs by itself, as its file says it.
+namespace corvi_configuration
+
+fn cron_problem(cron: str) -> str { match (try read_cron(cron)) { .Ok(_) => "", .Err(refusal) => refusal.message() } }
+
+fn reasons<T>(read: Result<T, Vec<str>>) -> str { match read { .Ok(_) => "", .Err(all) => std.text.join(all, "; ") } }
+
+test "what is wrong with a cron is said" {
+    std.test.assert_eq("words", cron_problem("@daily"), "cron: needs $CRON_FIELDS")
+    std.test.assert_eq("range", cron_problem("0 24 * * *"), "cron: a number for the hour is out of range")
+    std.test.assert_eq("never", cron_problem("0 0 31 2 *"), "cron: this day never comes")
+    std.test.assert_eq("tabs", cron_problem("0\t9 * * 1-5"), "")
+}
+
+test "a prompt and a script say when they run, where, and all that is wrong with it" {
+    let read = read_prompt("---\nlabel: Daily\ncron: \"0 9 * * *\"\ncronRunner: desk-1a2b\nwaitForSlot: true\n---\nLook around.\n")
+    std.test.assert_eq("read", if read is .Ok(it) { it.timer.clone() } else { Timer {} }, Timer { cron: "0 9 * * *", runner: "desk-1a2b", waits: true })
+    std.test.assert_eq("in a change", reasons(read_script("---\nlabel: A\ncron: 0 9 * * *\nphases: [Verification]\n---\nls\n")), "phases: does not go with cron, which runs in a project and not in a change")
+    std.test.assert_eq("nothing to run", reasons(read_script("---\nlabel: A\ncron: 0 9 * * *\n---\n")), "the text is empty: it is what runs")
+    std.test.assert_eq("a star", reasons(read_prompt("---\nlabel: A\ncron: * * * * *\n---\nx")), "$UNREADABLE (a cron that starts with * needs quotes)")
+}
+
+test "a cron does nothing outside a project, or without a computer" {
+    let timer = Timer { cron: "0 9 * * *", runner: "desk" }
+    std.test.assert_eq("counts", [timer.warnings(.Workspace).len(), timer.warnings(.Repository).len(), timer.warnings(.Project).len(), Timer { cron: "0 9 * * *" }.warnings(.Project).len(), Timer {}.warnings(.Workspace).len()], [1, 1, 0, 1, 0])
+}

@@ -24,7 +24,10 @@ struct Shelf { folder: str }
 
 fn shelf_of(workspace: str, project: str) -> Shelf needs { corvi_settings.Settings } { Shelf { folder: "${corvi_settings.Settings.places().workspaces_data}/$workspace/schedules/$project" } }
 
-fn Shelf.path(shelf: Shelf, id: str) -> str { "${shelf.folder}/$id$RECORD_ENDING" }
+/// The start of the names of its files: a path has no place in a name.
+fn Shelf.stem(shelf: Shelf, id: str) -> str { "${shelf.folder}/${corvi_scripts.file_name_of(id)}" }
+
+fn Shelf.path(shelf: Shelf, id: str) -> str { "${shelf.stem(id)}$RECORD_ENDING" }
 
 /// None of one that was not seen before. That a file does not read is a refusal: as a new one its times would count again.
 fn Shelf.read(shelf: Shelf, id: str) -> Option<Memory> needs { std.sys.Fs } fails { corvi_base.Refusal } {
@@ -74,12 +77,12 @@ fn began_at(run: corvi_api.ScheduleRun) -> str { if run.started_at.is_empty() { 
 /// A run of a schedule.
 struct Place { id: str, run: corvi_api.ScheduleRun }
 
-/// The runs that an agent in this window was started for, the last first.
+/// The runs that were started in this window, the last first.
 fn Shelf.runs_in(shelf: Shelf, window: str) -> Vec<Place> needs { std.sys.Fs } {
     let all: Vec<Place> = []
     for name in corvi_base.names_in(shelf.folder) ?? [] {
         if !name.ends_with(RECORD_ENDING) { continue }
-        let id = name[0..name.len() - RECORD_ENDING.len()].clone()
+        let id = corvi_scripts.path_in_name(name[0..name.len() - RECORD_ENDING.len()].clone())
         let memory = ((try shelf.read(id)).ok() ?? .None) ?? continue
         for run in memory.runs { if run.window == window { all.push(Place { id: id.clone(), run: run.clone() }) } }
     }
@@ -102,7 +105,7 @@ pub fn note_change(workspace: str, project: str, window: str, change: str) -> bo
     false
 }
 
-fn Shelf.claim_path(shelf: Shelf, id: str, at: i64) -> str { "${shelf.folder}/$id$CLAIM${at / 1_000_000}" }
+fn Shelf.claim_path(shelf: Shelf, id: str, at: i64) -> str { "${shelf.stem(id)}$CLAIM${at / 1_000_000}" }
 
 /// Takes the run that is due at a time, for one caller only, whichever server that is in. Answers whether the caller has
 /// it. It is marked as done before it is, so a server that stops halfway loses it, and never does it twice.
@@ -125,19 +128,19 @@ fn Shelf.claim(shelf: Shelf, id: str, at: i64) -> bool needs { corvi_changes.Cha
         }
     })?
     // Those of earlier runs, which this schedule is past.
-    for name in corvi_base.names_in(shelf.folder) ?? [] { if name.starts_with("$id$CLAIM") && "${shelf.folder}/$name" != path { let _ = try std.sys.Fs.remove("${shelf.folder}/$name") } }
+    for name in corvi_base.names_in(shelf.folder) ?? [] { if "${shelf.folder}/$name".starts_with("${shelf.stem(id)}$CLAIM") && "${shelf.folder}/$name" != path { let _ = try std.sys.Fs.remove("${shelf.folder}/$name") } }
     is_ours
 }
 
 fn Shelf.forget(shelf: Shelf, id: str) needs { std.sys.Fs } {
-    for name in corvi_base.names_in(shelf.folder) ?? [] { if name == "$id$RECORD_ENDING" || name.starts_with("$id$CLAIM") { let _ = try std.sys.Fs.remove("${shelf.folder}/$name") } }
+    for name in corvi_base.names_in(shelf.folder) ?? [] { if "${shelf.folder}/$name" == shelf.path(id) || "${shelf.folder}/$name".starts_with("${shelf.stem(id)}$CLAIM") { let _ = try std.sys.Fs.remove("${shelf.folder}/$name") } }
 }
 
 /// Forgets the schedules that are not there any more: one that is made later with the same name is a new one.
 fn Shelf.keep(shelf: Shelf, ids: [str]) needs { std.sys.Fs } {
     for name in corvi_base.names_in(shelf.folder) ?? [] {
         if !name.ends_with(RECORD_ENDING) { continue }
-        let id = name[0..name.len() - RECORD_ENDING.len()].clone()
+        let id = corvi_scripts.path_in_name(name[0..name.len() - RECORD_ENDING.len()].clone())
         if !ids.any({ it => it == id }) { shelf.forget(id) }
     }
 }

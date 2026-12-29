@@ -14,7 +14,7 @@ const KINDS: [(str, str); 19] = [
 ]
 
 /// What only the whole file has. The lists among them are read one by one, so that a wrong item costs only itself.
-const OF_THE_FILE: [str; 4] = ["devices", "remoteAccess", "migrations", "workspaces"]
+const OF_THE_FILE: [str; 5] = ["devices", "machineName", "remoteAccess", "migrations", "workspaces"]
 
 fn is_known(key: str) -> bool {
     for (name, _) in KINDS { if name == key { return true } }
@@ -87,6 +87,7 @@ pub fn problems(next: std.json.Value, places: corvi_base.Places) -> Vec<str> {
     if !next.is_object() { return ["the settings have to be a JSON object"] }
     let found = scope_problems(next, places)
     if corvi_base.field(next, "remoteAccess").is_some() && remote_access_in(next).is_none() { found.push("remoteAccess must name a port between 1 and 65535") }
+    if corvi_base.field(next, MACHINE) is .Some(name) { if !(name is .Str { .. }) || machine_in(next).contains("\n") { found.push("$MACHINE has to be a name for this computer") } }
     let seen: Vec<str> = []
     for one in corvi_base.items_field(next, "workspaces") {
         let id = (corvi_base.text_field(one, "id") ?? "").trim().clone()
@@ -233,5 +234,7 @@ fn saved(next: std.json.Value, stored: std.json.Value) -> std.json.Value {
         all.push(("workspaces", it))
     }
     for key in ["devices", "migrations"] { if corvi_base.field(stored, key) is .Some(it) { all.push((key.clone(), it)) } }
+    // Files name it, so it is changed and never lost.
+    if machine_in(next).is_empty() && corvi_base.field(stored, MACHINE) is .Some(it) { corvi_base.put(mut all, MACHINE, it) }
     pruned(corvi_base.object_of(all)) ?? corvi_base.object_of([])
 }

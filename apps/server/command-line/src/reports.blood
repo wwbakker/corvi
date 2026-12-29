@@ -7,7 +7,7 @@ const MOST_EVENTS: i64 = 500
 fn kinds() -> Vec<str> {
     [
         "agent.working", "agent.input", "agent.done", "subagent.created", "subagent.replied", "terminal.opened", "terminal.ended", "script.ended", "change.created", "change.phase", "change.completed", "change.cancelled"
-        "change.reopened", "workflow.step", "workflow.halted", "question.asked", "question.answered", "feedback.created", "feedback.converted", "schedule.started", "schedule.skipped", "schedule.failed", "server.started", "migration.failed"
+        "change.reopened", "workflow.step", "workflow.halted", "question.asked", "question.answered", "feedback.created", "feedback.converted", "schedule.approval", "schedule.started", "schedule.skipped", "schedule.failed", "server.started", "migration.failed"
     ]
 }
 

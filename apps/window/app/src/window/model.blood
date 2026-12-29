@@ -52,6 +52,7 @@ pub enum Choice {
     FlowTemplate
     ProjectWorkspace
     ChangeProject
+    ScheduleKind
     ScheduleRepeat
     ScheduleWeekday
     ShellProfile
@@ -65,7 +66,7 @@ pub enum Choice {
     NewKind
 }
 
-const CHOICES: u64 = 33
+const CHOICES: u64 = 34
 
 fn Choice.slot(c: Choice) -> u64 {
     match c {
@@ -74,7 +75,7 @@ fn Choice.slot(c: Choice) -> u64 {
         .IdeaWorkspace => 8, .IdeaProject => 9, .IdeaHarness => 10, .IdeaSubagents => 11, .IdeaWorkflow => 12
         .EntryKind => 13, .EntryChange => 14, .TerminalKind => 15, .TerminalPlace => 16
         .PipelineBranch => 18, .Worktree => 19, .Phone => 20, .TerminalSession => 21, .FlowTemplate => 22
-        .ProjectWorkspace => 23, .ChangeProject => 24, .ScheduleRepeat => 25, .ScheduleWeekday => 26, .ShellProfile => 28, .SubagentProfile => 29, .NewKind => 31, .FeedbackTag => 32
+        .ProjectWorkspace => 23, .ChangeProject => 24, .ScheduleRepeat => 25, .ScheduleWeekday => 26, .ShellProfile => 28, .SubagentProfile => 29, .NewKind => 31, .FeedbackTag => 32, .ScheduleKind => 33
     }
 }
 
@@ -101,7 +102,6 @@ pub enum Field {
     ScheduleTime
     ScheduleDay
     ScheduleCron
-    ScheduleZone
     OrchestratorActive
     OrchestratorOpen
     OrchestratorCooldown
@@ -118,7 +118,7 @@ pub enum Field {
     ReplaceText
 }
 
-const FIELDS: u64 = 34
+const FIELDS: u64 = 33
 
 fn Field.slot(f: Field) -> u64 {
     match f {
@@ -127,9 +127,9 @@ fn Field.slot(f: Field) -> u64 {
         .FeedbackSearch => 9, .SettingsFilter => 10, .DeviceName => 11
         .MergeSearch => 14, .ChangeName => 15, .RepositoryPath => 16
         .FileName => 17, .FileFilter => 18, .FileQuery => 19
-        .ScheduleTitle => 20, .ScheduleTime => 21, .ScheduleDay => 22, .ScheduleCron => 23, .ScheduleZone => 24
+        .ScheduleTitle => 20, .ScheduleTime => 21, .ScheduleDay => 22, .ScheduleCron => 23, .IssueTitle => 24
         .OrchestratorActive => 25, .OrchestratorOpen => 26, .OrchestratorCooldown => 27, .PipelineBranch => 28, .PairingCode => 29, .ReasonFilter => 30, .FlowId => 31
-        .IssueFilter => 32, .IssueTitle => 33, .FindText => 12, .ReplaceText => 13
+        .IssueFilter => 32, .FindText => 12, .ReplaceText => 13
     }
 }
 
@@ -152,6 +152,8 @@ pub enum Flag {
     LeaveExtensions
     /// A schedule waits while the workspace has as many changes working as it may.
     ScheduleWaits
+    /// This computer runs it from now on, and not the one that does now.
+    ScheduleHere
     StartAgent
     /// The same for a change that is made of feedback.
     ConvertAgent
@@ -161,13 +163,13 @@ pub enum Flag {
     CompareBeside
 }
 
-const FLAGS: u64 = 13
+const FLAGS: u64 = 14
 
 fn Flag.slot(f: Flag) -> u64 {
     match f {
         .PlanAsPage => 0, .HideList => 1, .PickupOnly => 2, .CompareBeside => 3, .AsForm => 4
         .HideDocs => 5, .LeaveExtensions => 6, .ConvertAgent => 7, .StartAgent => 8
-        .ScheduleWaits => 9, .FieldsBeside => 10, .FlowAsText => 11, .IdeaRepositories => 12
+        .ScheduleWaits => 9, .FieldsBeside => 10, .FlowAsText => 11, .IdeaRepositories => 12, .ScheduleHere => 13
     }
 }
 

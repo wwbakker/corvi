@@ -45,6 +45,10 @@ pub enum ProjectDeed {
     KeepSchedule
     Turn { id: str, on: bool }
     Run(str)
+    /// This version of it was read, and may run by itself.
+    Approve { id: str, revision: str }
+    /// Show the whole file of a schedule in the list, or put it away.
+    ReadSchedule(str)
     /// Get the repository with this address, which is not on the server's computer.
     Clone(str)
     KeepSettings
@@ -57,7 +61,9 @@ pub struct Times { next: Vec<str> = [], problem: str = "" }
 
 pub struct Office {
     histories: Map<str, corvi_core.ProjectHistory> = Map.new()
-    schedules: Map<str, Vec<corvi_core.Schedule>> = Map.new()
+    schedules: Map<str, corvi_core.ScheduleList> = Map.new()
+    /// The schedule whose file is shown in the list because somebody asked.
+    reading: str = ""
     /// By the path that asked for them.
     times: Map<str, Times> = Map.new()
     statuses: Map<str, corvi_core.OrchestratorStatus> = Map.new()
@@ -364,9 +370,15 @@ priv fn Model.do_paperwork(mut m: Model, deed: ProjectDeed) {
         .KeepSchedule => m.keep_schedule(at)
         .Turn { id, on } => for s in m.schedules_of(at) {
             if s.id != id { continue }
-            let body = std.json.encode(corvi_core.ScheduleSwitch { revision: s.revision.clone(), enabled: on })
+            let body = std.json.encode(corvi_core.ScheduleSwitch { revision: s.revision.clone(), enabled: on, approve: s.approved })
             m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: schedule_path(one, id, ""), body }, then: .Office(.Switched) })
         }
+        .Approve { id, revision } => {
+            m.office.reading = ""
+            let body = std.json.encode(corvi_core.ScheduleApproval { revision: revision.clone() })
+            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: schedule_path(one, id, "/approve"), body }, then: .Office(.Switched) })
+        }
+        .ReadSchedule(id) => m.office.reading = if m.office.reading == id { "" } else { id.clone() }
         .Run(id) => {
             m.office.starting = id.clone()
             m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: schedule_path(one, id, "/run") }, then: .Office(.Ran) })
@@ -447,8 +459,25 @@ fn Model.ask_project(mut m: Model, at: u64) {
 
 fn Model.schedules_of(m: Model, at: u64) -> Vec<corvi_core.Schedule> {
     let out: Vec<corvi_core.Schedule> = []
-    if m.office.schedules.get_view(m.windows_key(.Project(at))) is .Some(found) { for one in found { out.push(one.clone()) } }
+    if m.office.schedules.get_view(m.windows_key(.Project(at))) is .Some(found) { for one in found.schedules { out.push(one.clone()) } }
     out
+}
+
+/// What files call the computer that has a project's schedules.
+fn Model.machine_of(m: Model, at: u64) -> str { if m.office.schedules.get_view(m.windows_key(.Project(at))) is .Some(found) { found.machine.clone() } else { "" } }
+
+/// The one that the dialog edits; none for a new one.
+fn Model.edited_schedule(m: Model) -> Option<corvi_core.Schedule> {
+    let at = m.open_project()?
+    for one in m.schedules_of(at) { if one.id == m.office.schedule { return .Some(one.clone()) } }
+    .None
+}
+
+/// Whether what the dialog keeps is for this computer to run, so that keeping it is approving it.
+fn Model.approves_schedule(m: Model) -> bool {
+    let Some(at) = m.open_project() else { return false }
+    let Some(one) = m.edited_schedule() else { return true }
+    m.has(.ScheduleHere) || !(one.standing(m.machine_of(at)) is .Elsewhere | .Nowhere)
 }
 
 /// When the schedule in the dialog runs.
@@ -459,21 +488,21 @@ fn Model.timing(m: Model) -> corvi_core.Timing {
     }
 }
 
-fn Model.times_path(m: Model) -> str {
-    let zone = m.text(.ScheduleZone).trim()
-    "/schedules/next?cron=${corvi_core.escaped(m.timing().expression())}${if zone.is_empty() { "" } else { "&timezone=${corvi_core.escaped(zone)}" }}"
-}
+fn Model.times_path(m: Model) -> str { "/schedules/next?cron=${corvi_core.escaped(m.timing().expression())}" }
+
+/// What a schedule can be, and how the dialog says it.
+const SCHEDULE_KINDS: [(str, str); 2] = [("prompt", "A prompt for an agent"), ("script", "A script")]
 
 priv fn Model.ask_schedule(mut m: Model, id: str) {
     let Some(at) = m.open_project() else { return }
     let timing = corvi_core.Timing {}
-    let (title, text, zone, waits) = ("", "", "", false)
+    let (title, text, waits, kind): (str, str, bool, u64) = ("", "", false, 0)
     for one in m.schedules_of(at) {
         if one.id != id { continue }
         timing = corvi_core.timing_of(one.cron)
         title = one.title.clone()
         text = one.text.clone()
-        zone = one.timezone.clone()
+        kind = if one.kind == "script" { 1 } else { 0 }
         waits = one.waits ?? false
     }
     m.settle()
@@ -481,7 +510,8 @@ priv fn Model.ask_schedule(mut m: Model, id: str) {
     m.office.problem = ""
     m.office.is_busy = false
     m.write(.ScheduleTitle, title)
-    m.write(.ScheduleZone, zone)
+    m.picks[Choice.ScheduleKind.slot()] = kind
+    m.flags[Flag.ScheduleHere.slot()] = false
     m.write(.ScheduleTime, timing.time.clone())
     m.write(.ScheduleDay, timing.month_day.clone())
     m.write(.ScheduleCron, timing.cron.clone())
@@ -498,20 +528,16 @@ fn Model.is_schedule_complete(m: Model) -> bool { !m.text(.ScheduleTitle).trim()
 priv fn Model.keep_schedule(mut m: Model, at: u64) {
     if !m.is_schedule_complete() || m.office.is_busy { return }
     let one = m.projects[at].clone()
-    let zone = m.text(.ScheduleZone).trim()
+    let approve = m.approves_schedule()
     let (title, cron, text, waits) = (m.text(.ScheduleTitle).trim(), m.timing().expression(), m.words("schedule"), m.has(.ScheduleWaits))
-    let request = corvi_core.Request {
-        method: "POST", path: "/projects/${corvi_core.escaped(one.id)}/schedules?workspace=${corvi_core.escaped(one.workspace)}"
-        body: std.json.encode(corvi_core.ScheduleCreate { title: title.clone(), cron: cron.clone(), text: text.clone(), timezone: zone.clone(), waits })
-    }
-    for s in m.schedules_of(at) {
-        if s.id != m.office.schedule { continue }
-        request = corvi_core.Request {
-            method: "PATCH", path: schedule_path(one, s.id, "")
-            body: std.json.encode(corvi_core.ScheduleUpdate {
-                revision: s.revision.clone(), title: title.clone(), cron: cron.clone(), text: text.clone(), timezone: if zone.is_empty() { .None } else { .Some(zone.clone()) }, waits
-            })
-        }
+    let request = if m.edited_schedule() is .Some(s) {
+        let runner = if m.has(.ScheduleHere) { m.machine_of(at) } else { "" }
+        let body = std.json.encode(corvi_core.ScheduleUpdate { revision: s.revision.clone(), title: title.clone(), cron: cron.clone(), text: text.clone(), runner, waits, approve })
+        corvi_core.Request { method: "PATCH", path: schedule_path(one, s.id, ""), body }
+    } else {
+        let kind = SCHEDULE_KINDS[m.picked(.ScheduleKind)].0.clone()
+        let body = std.json.encode(corvi_core.ScheduleCreate { kind, title: title.clone(), cron: cron.clone(), text: text.clone(), waits, approve })
+        corvi_core.Request { method: "POST", path: "/projects/${corvi_core.escaped(one.id)}/schedules?workspace=${corvi_core.escaped(one.workspace)}", body }
     }
     m.office.is_busy = true
     m.office.problem = ""
@@ -631,7 +657,7 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
                 r.window = m.known_as(r.window)
                 for i in 0..r.changes.len() { r.changes[i] = m.known_as(r.changes[i]) }
             } }
-            m.office.schedules.insert(key.clone(), move it.schedules)
+            m.office.schedules.insert(key.clone(), move it)
         }
         .Switched => {
             if !is_good { m.notice = corvi_core.refusal_of(status, body) }

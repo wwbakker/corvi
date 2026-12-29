@@ -146,3 +146,12 @@ pub fn prompt_text(change: corvi_changes.Change, name: str) -> str
         }
     }
 }
+
+/// The text of a prompt of a project, to start an agent with.
+pub fn text_for(subject: Subject, prompt: corvi_configuration.Prompt) -> str { fill(prompt.body, facts_of(subject, ""), .Person) }
+
+/// Runs a script of a project that nobody asked for now, in a terminal behind what is on screen. Answers its window.
+pub fn run_behind(stage: Stage, script: corvi_configuration.Script, key: str) -> str needs { Terms } fails { corvi_base.Refusal } {
+    let text = fill(script.body, facts_of(stage.of, ""), .Shell)
+    corvi_terminals.Terminals.open(stage.place, dressed(stage.place, opening_of(corvi_configuration.Script { on_create: false, ..script.clone() }, key, text)))?
+}

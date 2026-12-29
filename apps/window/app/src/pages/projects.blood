@@ -167,29 +167,46 @@ priv fn schedules(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         v.col("schedules", ui.Box { gap: 10.0 }) { mut v =>
             v.row("does", ui.Box {}) { mut v => button(mut v, p, "new", "New schedule", if is_archived { .Off } else { .Primary }, .Project(.AskSchedule(""))) }
             if m.office.schedules.get_view(m.windows_key(.Project(at))) is .None { say(mut v, "none", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
-            else if all.is_empty() { prose(mut v, "none", "No schedules yet. A schedule gives an agent of this project work at set times, such as updating the dependencies every Monday. It runs while Corvi does: a time that passed meanwhile is made up for once Corvi is back.", 13.0, p.muted) }
-            for i in 0..all.len() { v.row_ix(i, ui.Box {}) { mut v => schedule_row(m, p, all[i], is_archived, mut v) } }
+            else if all.is_empty() { prose(mut v, "none", "No schedules yet. A schedule is a prompt or a script of this project that runs at set times, such as updating the dependencies every Monday. It runs while Corvi does: a time that passed meanwhile is made up for once Corvi is back.", 13.0, p.muted) }
+            for i in 0..all.len() { v.row_ix(i, ui.Box {}) { mut v => schedule_row(m, p, all[i], m.machine_of(at), is_archived, mut v) } }
         }
     }
 }
 
-priv fn schedule_row(m: Model, p: Palette, s: corvi_core.Schedule, is_archived: bool, mut v: ui.View<Msg>) {
+/// When it runs, and what keeps it from that.
+priv fn when_told(m: Model, s: corvi_core.Schedule, machine: str, is_archived: bool) -> str {
+    let when = if s.cron.is_empty() { "When a change of this project gets a checkout" } else { corvi_core.timing_of(s.cron).told() }
+    let next = if is_archived { "does not run in an archived project" } else {
+        match s.standing(machine) {
+            .Ready | .Broken => if !s.waiting.is_empty() { "due, waits for a free slot" } else if !s.next.is_empty() { "next ${m.shelf.zone.moment(s.next)}" } else { "" }
+            .Unapproved => "not before you approve it"
+            .Off => "turned off"
+            .Elsewhere => "runs on ${s.runner}, and not on this computer"
+            .Nowhere => "runs nowhere: it names no computer"
+        }
+    }
+    if next.is_empty() { when } else { "$when · $next" }
+}
+
+priv fn schedule_row(m: Model, p: Palette, s: corvi_core.Schedule, machine: str, is_archived: bool, mut v: ui.View<Msg>) {
+    let standing = s.standing(machine)
+    let is_shown = !is_archived && !(standing is .Broken) && (standing is .Unapproved || m.office.reading == s.id)
     card(mut v, p, "schedule") { mut v =>
         v.row("top", ui.Box { gap: 8.0, align: .Center }) { mut v =>
             clipped(mut v, "title", s.title, 14.0, ui.FACE_SEMIBOLD, if s.enabled { p.text } else { p.muted })
-            if !s.problem.is_empty() { return }
-            if !is_archived {
-                check(mut v, p, "on", "On", s.enabled, .Project(.Turn { id: s.id.clone(), on: !s.enabled }))
-                button(mut v, p, "run", if m.office.starting == s.id { "Starting…" } else { "Run now" }, if m.office.starting.is_empty() { .Plain } else { .Off }, .Project(.Run(s.id.clone())))
-                button(mut v, p, "edit", "Edit…", .Plain, .Project(.AskSchedule(s.id.clone())))
-            }
+            if standing is .Broken || is_archived { return }
+            if standing is .Unapproved { say(mut v, "asks", "Needs approval", 12.5, ui.FACE_SEMIBOLD, p.warn) }
+            check(mut v, p, "on", "On", s.enabled, .Project(.Turn { id: s.id.clone(), on: !s.enabled }))
+            if !s.approved && !(standing is .Unapproved) { button(mut v, p, "read", if is_shown { "Put away" } else { "Review…" }, .Plain, .Project(.ReadSchedule(s.id.clone()))) }
+            if s.approved && !s.cron.is_empty() { button(mut v, p, "run", if m.office.starting == s.id { "Starting…" } else { "Run now" }, if m.office.starting.is_empty() { .Plain } else { .Off }, .Project(.Run(s.id.clone()))) }
+            if !s.cron.is_empty() { button(mut v, p, "edit", "Edit…", .Plain, .Project(.AskSchedule(s.id.clone()))) }
         }
-        if s.problem.is_empty() {
-            let when = "${corvi_core.timing_of(s.cron).told()}${if s.timezone.is_empty() { "" } else { " (${s.timezone})" }}"
-            let next = if !s.waiting.is_empty() { "due, waits for a free slot" }
-                else if !s.next.is_empty() { "next ${m.shelf.zone.moment(s.next)}" } else if is_archived { "does not run in an archived project" } else { "turned off" }
-            say(mut v, "when", "$when · $next", 12.5, ui.FACE_REGULAR, p.muted)
-        } else { prose(mut v, "problem", "${s.file} does not run: ${s.problem}.${if s.cron.is_empty() { " Correct it in the Files view." } else { "" }}", 12.5, p.error) }
+        if standing is .Broken { prose(mut v, "problem", "${s.id} does not run: ${s.problem}. Correct it in the Files view.", 12.5, p.error) }
+        else {
+            prose(mut v, "when", when_told(m, s, machine, is_archived), 12.5, p.muted)
+            clipped(mut v, "file", s.id, 12.0, ui.FACE_MONO, p.faint)
+        }
+        if is_shown { to_approve(m, p, s, mut v) }
         if s.runs.len() == 0 {
             say(mut v, "last", "has not run yet", 12.5, ui.FACE_REGULAR, p.muted)
             return
@@ -197,17 +214,49 @@ priv fn schedule_row(m: Model, p: Palette, s: corvi_core.Schedule, is_archived: 
         let run = s.runs[0].clone()
         v.row("last", ui.Box { gap: 6.0, align: .Center }) { mut v =>
             clipped(mut v, "told", "last run ${run.outcome} ${corvi_core.age(run.at, m.shelf.now)}${if run.detail.is_empty() { "" } else { ": ${run.detail}" }}", 12.5, ui.FACE_REGULAR, if run.outcome == "failed" { p.error } else { p.muted })
-            for t in m.terminals { if !run.window.is_empty() && t.window == run.window { button(mut v, p, "agent", "Open its agent", .Quiet, .Project(.ShowWindow(run.window.clone()))) } }
+            for t in m.terminals { if !run.window.is_empty() && t.window == run.window { button(mut v, p, "agent", if s.kind == "script" { "Open its terminal" } else { "Open its agent" }, .Quiet, .Project(.ShowWindow(run.window.clone()))) } }
             for i in 0..run.changes.len() { button(mut v, p, "change-$i", corvi_core.plain(run.changes[i]), .Quiet, .Project(.ShowChange(run.changes[i].clone()))) }
         }
     }
 }
 
+/// The whole file, with what changed since it was approved last, and the button that approves this version of it.
+priv fn to_approve(m: Model, p: Palette, s: corvi_core.Schedule, mut v: ui.View<Msg>) {
+    let is_known = !s.approved_content.is_empty()
+    let told = if is_known { "It changed since you approved it. A line with − is gone, and one with + is new." } else { "This is the whole file. Approve it when all of it may run by itself, as you, on this computer." }
+    prose(mut v, "told", told, 12.5, p.muted)
+    let st = v.style(ui.Style { pad: ui.Insets.xy(12.0, 9.0), ..well_style(p) })
+    v.col("content", ui.Box { style: st }) { mut v =>
+        let lines = corvi_core.compare_lines(if is_known { s.approved_content.clone() } else { s.content.clone() }, s.content)
+        for i in 0..lines.len() {
+            let (side, line) = lines[i].clone()
+            if i + 1 == lines.len() && line.is_empty() { continue }
+            let (mark, color) = match side { .Both => (" ", if is_known { p.muted } else { p.text }), .Left => ("−", p.error), .Right => ("+", p.ok) }
+            v.row_ix(i, ui.Box { gap: 8.0 }) { mut v =>
+                if is_known { say(mut v, "mark", mark, 12.5, ui.FACE_MONO, color) }
+                let mono = v.style(ink(12.5, ui.FACE_MONO, color))
+                let shown = corvi_core.plainly(line)
+                v.text_box("line", if shown.is_empty() { " " } else { shown }, .Fill, .Hug, mono)
+            }
+        }
+    }
+    v.row("approval", ui.Box {}) { mut v => button(mut v, p, "approve", "Approve", .Primary, .Project(.Approve { id: s.id.clone(), revision: s.revision.clone() })) }
+}
+
 fn schedule_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let is_new = m.office.schedule.is_empty()
+    let edited = m.edited_schedule()
+    let is_new = edited is .None
+    let is_script = m.picked(.ScheduleKind) == 1
     title(mut v, p, if is_new { "New schedule" } else { "Edit schedule" })
-    prose(mut v, "help", "Each time, an agent of this project gets the text below, in the background. It starts without what earlier runs knew, and makes a change when the work belongs in one. A run is skipped until the one before it is finished: its agent, and the changes it made.", 12.5, p.muted)
+    let help = if is_script { "Each time, the script below runs in a terminal of this project, in the background. A run is skipped while the one before it still runs." }
+        else { "Each time, an agent of this project gets the text below, in the background. It starts without what earlier runs knew, and makes a change when the work belongs in one. A run is skipped until the one before it is finished: its agent, and the changes it made." }
+    prose(mut v, "help", help, 12.5, p.muted)
     trouble_with_it(m, p, mut v)
+    if is_new {
+        let kinds: Vec<str> = []
+        for (_, name) in SCHEDULE_KINDS { kinds.push(name.clone()) }
+        labelled(mut v, p, "kind", "What runs", "") { mut v => select(m, mut v, p, .ScheduleKind, .Fill, kinds.view_of()) }
+    }
     labelled(mut v, p, "name", "Title", "") { mut v => entry(m, mut v, p, .ScheduleTitle, "entry", "Title", "Update dependencies", .Fixed(34.0)) }
     let repeats: Vec<str> = []
     for one in corvi_core.REPEATS { repeats.push(one.label()) }
@@ -218,18 +267,23 @@ fn schedule_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
         if repeat is .Month { labelled(mut v, p, "month-day", "Day of the month", "") { mut v => entry(m, mut v, p, .ScheduleDay, "entry", "Day of the month", "1", .Fixed(34.0)) } }
         if repeat is .Cron { labelled(mut v, p, "cron", "Expression", "") { mut v => entry(m, mut v, p, .ScheduleCron, "entry", "Expression", "minute hour day month weekday", .Fixed(34.0)) } }
         else { labelled(mut v, p, "time", "Time", "") { mut v => entry(m, mut v, p, .ScheduleTime, "entry", "Time", "09:00", .Fixed(34.0)) } }
-        labelled(mut v, p, "zone", "Time zone", "") { mut v => entry(m, mut v, p, .ScheduleZone, "entry", "Time zone", "this computer's", .Fixed(34.0)) }
     }
     if m.office.times.get_view(m.times_path()) is .Some(times) {
         let next: Vec<str> = []
         for one in times.next { next.push(m.shelf.zone.moment(one.clone())) }
         prose(mut v, "next", if times.problem.is_empty() { "Next: ${std.text.join(next, " · ")}" } else { times.problem }, 12.5, if times.problem.is_empty() { p.muted } else { p.error })
     } else { say(mut v, "next", "Next: …", 12.5, ui.FACE_REGULAR, p.muted) }
-    say(mut v, "asks-title", "What the agent is asked", 12.5, ui.FACE_REGULAR, p.muted)
-    v.col("asks", ui.Box { h: .Fixed(150.0) }) { mut v => paper_view(m, p, "schedule", "Update every dependency to its latest version…", mut v) }
+    say(mut v, "asks-title", if is_script { "The commands" } else { "What the agent is asked" }, 12.5, ui.FACE_REGULAR, p.muted)
+    v.col("asks", ui.Box { h: .Fixed(150.0) }) { mut v => paper_view(m, p, "schedule", if is_script { "bun update" } else { "Update every dependency to its latest version…" }, mut v) }
     check(mut v, p, "waits", "Wait while the workspace has its maximum of changes working", m.has(.ScheduleWaits), .Flip(.ScheduleWaits))
+    if edited is .Some(one) && m.open_project() is .Some(at) {
+        let machine = m.machine_of(at)
+        if one.standing(machine) is .Elsewhere | .Nowhere {
+            check(mut v, p, "here", if one.runner.is_empty() { "Run it on this computer, $machine" } else { "Run it on this computer, $machine, and no longer on ${one.runner}" }, m.has(.ScheduleHere), .Flip(.ScheduleHere))
+        }
+    }
     // Enter is a new line in the text, so the button alone keeps it.
-    let label = if m.office.is_busy { "Saving…" } else if is_new { "Create schedule" } else { "Save" }
+    let label = if m.office.is_busy { "Saving…" } else if is_new { "Create and approve" } else if m.approves_schedule() { "Save and approve" } else { "Save" }
     v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
         push(mut v)
         button(mut v, p, "cancel", "Cancel", .Plain, .CloseDialog)

@@ -143,6 +143,7 @@ POST /api/projects/:id/prompts
 GET /api/projects/:id/schedules
 POST /api/projects/:id/schedules
 PATCH /api/projects/:id/schedules/:schedule
+POST /api/projects/:id/schedules/:schedule/approve
 POST /api/projects/:id/schedules/:schedule/run
 GET /api/projects/:id/scripts
 POST /api/projects/:id/scripts

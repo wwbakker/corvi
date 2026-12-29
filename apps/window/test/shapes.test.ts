@@ -139,6 +139,7 @@ const SENT: Readonly<Record<string, string>> = {
   ScheduleCreate: "ScheduleCreate",
   ScheduleUpdate: "ScheduleUpdate",
   ScheduleSwitch: "ScheduleUpdate",
+  ScheduleApproval: "ScheduleApproval",
   OrchestratorValues: "OrchestratorSettingsPatch",
   SubagentSend: "SubagentSendRequest",
   PowerTargets: "PowerArmRequest",

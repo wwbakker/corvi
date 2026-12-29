@@ -17,6 +17,11 @@ pub fn set_up(stage: Stage, made: [str]) -> Vec<std.json.Value> needs { Terms } 
     if made.is_empty() { return [] }
     let failures: Vec<std.json.Value> = []
     for script in due(read_kind(stage.of.folders(), .Script), change, made) {
+        // Nobody clicks on it, and the project can come from somebody else.
+        if script.file.source == .Project && stage.of.project is .Some(project) && !is_approved(project, script.file.relative, script.file.text) {
+            failures.push(corvi_changes.result_value("scripts", "${script.label} did not run: it needs your approval, on the Schedules tab of ${project.title}"))
+            continue
+        }
         if (try run_found(stage, script, "")) is .Err(refusal) { failures.push(corvi_changes.result_value("scripts", "${script.label}: ${refusal.message()}")) }
     }
     failures

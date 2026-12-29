@@ -250,9 +250,9 @@ same checks, each tool with an `operation` field:
   (workspace, machine, change, repositories, harness, agent, session) is filled in by the server,
   and local image paths are copied into the entry.
 - `project`: the workspace's [projects](interface.md#projects): `list` them, `show` one for its folder and
-  repositories, with where each is on this computer, and `create` one, and `schedule.list`, `schedule.create` and `schedule.run` for its
+  repositories, with where each is on this computer, and `create` one, and `schedule.list` and `schedule.run` for its
   [schedules](interface.md#schedules). Its files are read and written as files. Also
-  `corvi project <list|show|create>` and `corvi project schedule <list|create|run>` on the command line; `corvi change create --project <id>` makes a
+  `corvi project <list|show|create>` and `corvi project schedule <list|run>` on the command line; `corvi change create --project <id>` makes a
   change in one.
 - `inbox`: the questions for you, only in a pane of a change whose workflow said `questions: corvi` when
   the pane opened ([workflows](changes.md#questions)). `ask` posts one to four questions, each with a

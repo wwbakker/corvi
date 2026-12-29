@@ -1,0 +1,64 @@
+/// What the user approved to run by itself. A project can come from another computer, and is pulled without asking, so a file
+/// of it that nobody clicks on runs only when somebody here read it as it is now.
+///
+/// What is kept is on this computer, beside the other data of the workspace and never in the project.
+namespace corvi_scripts
+
+@derive(std.Json, Eq, Show)
+struct Approval {
+    /// The text that was approved, and what tells it from another; empty for none yet.
+    @std.Json(omit_empty) revision: str = ""
+    @std.Json(omit_empty) text: str = ""
+    @std.Json(omit_empty) at: str = ""
+    /// The text that the user was asked about last, so that they are asked once.
+    @std.Json(omit_empty) asked: str = ""
+}
+
+/// The name of a file for the path of another: `/` and `%` written as in an address.
+pub fn file_name_of(path: str) -> str { path.replace("%", "%25").replace("/", "%2F") }
+
+/// The path that such a name is of.
+pub fn path_in_name(name: str) -> str { name.replace("%2F", "/").replace("%25", "%") }
+
+fn approval_path(project: corvi_changes.ProjectFacts, file: str) -> str needs { corvi_settings.Settings } {
+    "${corvi_settings.Settings.places().workspaces_data}/${project.workspace}/approvals/${project.id}/${file_name_of(file)}.json"
+}
+
+/// One that does not read approves nothing.
+fn approval_of(project: corvi_changes.ProjectFacts, file: str) -> Approval needs { corvi_settings.Settings, std.sys.Fs } {
+    let text = (corvi_base.read_if_there(approval_path(project, file)) ?? .None) ?? return Approval {}
+    std.json.decode<Approval>(text) ?? Approval {}
+}
+
+fn keep_approval(project: corvi_changes.ProjectFacts, file: str, approval: Approval) needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let path = approval_path(project, file)
+    let done: Result<(), std.sys.IoError> = try {
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+        corvi_base.write_private(path, corvi_base.pretty(std.json.Value.parse(std.json.encode(approval)) ?? .Null))?
+    }
+    if done is .Err(error) { fail corvi_base.broken("could not write $path: ${corvi_base.io_failure(error)}") }
+}
+
+/// Whether the user approved this text of a file of a project, by its path there.
+pub fn is_approved(project: corvi_changes.ProjectFacts, file: str, text: str) -> bool needs { corvi_settings.Settings, std.sys.Fs } {
+    approval_of(project, file).revision == corvi_changes.revision_of(text)
+}
+
+/// The text of a file as it was approved last; empty when it never was.
+pub fn approved_text(project: corvi_changes.ProjectFacts, file: str) -> str needs { corvi_settings.Settings, std.sys.Fs } { approval_of(project, file).text.clone() }
+
+/// The user read this text, and lets it run by itself.
+pub fn approve(project: corvi_changes.ProjectFacts, file: str, text: str) needs { corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let revision = corvi_changes.revision_of(text)
+    keep_approval(project, file, Approval { asked: revision.clone(), revision, text: text.clone(), at: corvi_base.now_text() })?
+}
+
+/// Whether the user still has to be asked about this text. After this they were.
+pub fn asks_first(project: corvi_changes.ProjectFacts, file: str, text: str) -> bool needs { corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let approval = approval_of(project, file)
+    let revision = corvi_changes.revision_of(text)
+    if approval.revision == revision || approval.asked == revision { return false }
+    approval.asked = revision
+    keep_approval(project, file, approval)?
+    true
+}

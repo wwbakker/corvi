@@ -45,6 +45,8 @@ pub struct Config {
     workspaces: Vec<Workspace>
     devices: Vec<Device>
     remote_access: RemoteAccess
+    /// What files call this computer when they name the one that runs them. Empty only while the file cannot be written.
+    machine: str
     /// The conversions of old files that are done.
     migrations: Vec<str>
     /// What this version of Corvi does not know.
@@ -111,6 +113,25 @@ fn remote_access_in(file: std.json.Value) -> Option<RemoteAccess> {
     if port < 1 || port > 65_535 { .None } else { .Some(RemoteAccess { enabled, port: port.to_u16() }) }
 }
 
+/// The field with the name of this computer.
+const MACHINE: str = "machineName"
+
+fn machine_in(file: std.json.Value) -> str { (corvi_base.text_field(file, MACHINE) ?? "").trim().clone() }
+
+/// A name that no other computer is likely to have: what it is called, and a few characters that `random` says.
+pub fn machine_name(host: str, random: str) -> str {
+    let name = ""
+    for c in host.lower().chars() {
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') { name.push_char(c) } else if !name.is_empty() && !name.ends_with("-") { name.push("-") }
+    }
+    while name.ends_with("-") { name = name[0..name.len() - 1].clone() }
+    if name.is_empty() { name = "computer" }
+    "$name-$random"
+}
+
+/// The file with this name for the computer, when it has none yet.
+pub fn with_machine(file: std.json.Value, name: str) -> std.json.Value { if machine_in(file).is_empty() { corvi_base.with_field(file, MACHINE, corvi_base.text_value(name)) } else { file.clone() } }
+
 pub fn migrations_in(file: std.json.Value) -> Vec<str> { corvi_base.texts_in(corvi_base.field(file, "migrations") ?? .Null) }
 
 /// What is in effect with this file.
@@ -125,7 +146,7 @@ pub fn read_config(file: std.json.Value, places: corvi_base.Places) -> Config {
     Config {
         scope, workspaces, devices: devices_in(file)
         remote_access: remote_access_in(file) ?? RemoteAccess { enabled: false, port: REMOTE_PORT }
-        migrations: migrations_in(file), unknown: corvi_base.fields_of(file).filter { it => !is_known(it.0) }
+        machine: machine_in(file), migrations: migrations_in(file), unknown: corvi_base.fields_of(file).filter { it => !is_known(it.0) }
     }
 }
 

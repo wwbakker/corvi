@@ -329,7 +329,7 @@ test "what is typed into a field stays in order" {
 }
 
 test "Ctrl+Enter confirms a dialog with a text of several lines, and Enter does not" {
-    let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies"))])
+    let d = Desk.opened([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies.prompt.md"))])
     assert d.click("dialog/middle/panel/asks/paper/pad")
     d.send(.Key { key: .Enter })
     assert d.m.dialog == .Some(.Schedule) && d.m.words("schedule").contains("\n")

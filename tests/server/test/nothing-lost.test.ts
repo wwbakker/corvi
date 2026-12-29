@@ -148,15 +148,6 @@ test("a number that is too large for a setting is refused", async () => {
   expect((await api.get("/api/orchestrator/status?workspace=main")).status).toBeLessThan(500);
 });
 
-test("a time zone is known by its name in any letters, and by its distance", async () => {
-  const first = async (zone: string): Promise<string> =>
-    (await api.get(`/api/schedules/next?cron=0+9+*+*+*&timezone=${encodeURIComponent(zone)}`)).body.next[0];
-  expect(await first("utc")).toEndWith("T09:00:00.000Z");
-  expect(await first("asia/tokyo")).toEndWith("T00:00:00.000Z");
-  expect(await first("+02:00")).toEndWith("T07:00:00.000Z");
-  expect(await first("-03:30")).toEndWith("T12:30:00.000Z");
-});
-
 test("what happens to a change is in the log of its own workspace only", async () => {
   await idea("ELSEWHERE", { workspace: "other" });
   await corvi.write(

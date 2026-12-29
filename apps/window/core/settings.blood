@@ -108,7 +108,7 @@ pub const LEVELS: [(str, str); 4] = [
 
 pub struct EventKind { id: str, label: str, level: str }
 
-pub const EVENT_KINDS: [EventKind; 24] = [
+pub const EVENT_KINDS: [EventKind; 25] = [
     EventKind { id: "agent.working", label: "Agent starts working", level: "off" }
     EventKind { id: "agent.input", label: "Agent needs your input", level: "sound" }
     EventKind { id: "agent.done", label: "Agent is done", level: "sound" }
@@ -128,7 +128,8 @@ pub const EVENT_KINDS: [EventKind; 24] = [
     EventKind { id: "question.answered", label: "Questions answered", level: "off" }
     EventKind { id: "feedback.created", label: "Feedback created", level: "off" }
     EventKind { id: "feedback.converted", label: "Feedback became a change", level: "off" }
-    EventKind { id: "schedule.started", label: "Schedule started an agent", level: "off" }
+    EventKind { id: "schedule.approval", label: "Schedule needs your approval", level: "sound" }
+    EventKind { id: "schedule.started", label: "Schedule started", level: "off" }
     EventKind { id: "schedule.skipped", label: "Scheduled run skipped", level: "off" }
     EventKind { id: "schedule.failed", label: "Scheduled run failed", level: "silent" }
     EventKind { id: "server.started", label: "Corvi started", level: "off" }

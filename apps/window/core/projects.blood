@@ -91,48 +91,77 @@ pub struct ScheduleRun {
     @std.Json(omit_empty) detail: str = ""
 }
 
+/// A prompt or a script of a project that runs by itself.
 @derive(std.Json, Eq, Show)
 pub struct Schedule {
+    /// The path of its file in the folder of the project.
     id: str
-    file: str
+    /// "prompt" or "script".
+    kind: str
     title: str
-    cron: str
-    @std.Json(omit_empty) timezone: str = ""
+    /// Empty for a script that only makes new checkouts ready.
+    @std.Json(omit_empty) cron: str = ""
+    /// The computer that runs it.
+    @std.Json(rename: "cronRunner", omit_empty) runner: str = ""
+    @std.Json(rename: "onCreate", omit_empty) sets_up: Option<bool> = Option.None
     @std.Json(rename: "waitForSlot", omit_empty) waits: Option<bool> = Option.None
     enabled: bool
     text: str
+    /// The whole file, which is what is approved.
+    content: str
     revision: str
+    approved: bool
+    @std.Json(rename: "approvedContent", omit_empty) approved_content: str = ""
     @std.Json(omit_empty) problem: str = ""
     @std.Json(omit_empty) next: str = ""
     @std.Json(omit_empty) waiting: str = ""
     runs: Vec<ScheduleRun>
 }
 
+/// `machine` is what files call the computer that answers.
 @derive(std.Json)
-pub struct ScheduleList { schedules: Vec<Schedule> }
+pub struct ScheduleList { machine: str = "", schedules: Vec<Schedule> = [] }
+
+/// Whether a schedule runs on a computer, or what keeps it from that.
+@derive(Copy, Eq, Show) pub enum ScheduleStanding { Ready, Unapproved, Broken, Off, Elsewhere, Nowhere }
+
+pub fn Schedule.standing(s: Schedule, machine: str) -> ScheduleStanding {
+    if !s.problem.is_empty() { return .Broken }
+    if !s.enabled { return .Off }
+    let is_here = (s.sets_up ?? false) || (!s.runner.is_empty() && s.runner == machine)
+    if is_here { return if s.approved { .Ready } else { .Unapproved } }
+    if s.runner.is_empty() { .Nowhere } else { .Elsewhere }
+}
 
 @derive(std.Json, Eq, Show)
 pub struct ScheduleCreate {
+    kind: str
     title: str
     cron: str
     text: str
-    timezone: str
     @std.Json(rename: "waitForSlot") waits: bool
+    /// The user wrote it here, so they have read it.
+    approve: bool
 }
 
-/// All that the dialog has of a schedule. No time zone is written as null, which takes it out of the file.
+/// All that the dialog has of a schedule. `runner` is empty when that stays as it is.
 @derive(std.Json, Eq, Show)
 pub struct ScheduleUpdate {
     revision: str
     title: str
     cron: str
     text: str
-    timezone: Option<str>
+    @std.Json(rename: "cronRunner", omit_empty) runner: str = ""
     @std.Json(rename: "waitForSlot") waits: bool
+    approve: bool
 }
 
 @derive(std.Json, Eq, Show)
-pub struct ScheduleSwitch { revision: str, enabled: bool }
+pub struct ScheduleSwitch { revision: str, enabled: bool, approve: bool }
+
+/// The version that the user read and approves.
+@derive(std.Json, Eq, Show)
+pub struct ScheduleApproval { revision: str }
 
 @derive(std.Json)
 pub struct ScheduleTimes { next: Vec<str> }

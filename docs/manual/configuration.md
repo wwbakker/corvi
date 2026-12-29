@@ -77,7 +77,8 @@ workspace's `settings`, where it overrides the global one key by key. The settin
 - `notifications`: how each kind of [event](interface.md#events) tells you, by its name, as in
   `{"agent.done": "toast", "change.completed": "silent"}`. A level is `off`, `toast` (a message
   inside Corvi only), `silent` (a desktop notification without sound) or `sound` (one with sound).
-  Absent, `agent.input`, `agent.done` and `script.ended` are `sound` and every other kind is `off`. A
+  Absent, `agent.input`, `agent.done`, `script.ended`, `question.asked` and `schedule.approval` are `sound`,
+  `schedule.failed` is `silent` and every other kind is `off`. A
   workspace overrides the kinds it names and inherits the rest. The names are the ones
   `corvi events list` prints.
 - `contextMenu`: whether right-clicking a link, a terminal or its tab shows a menu. Absent means yes.
@@ -98,6 +99,8 @@ Top-level and machine-level — not settings, and with no workspace override —
 - `remoteAccess`: the external (remote-access) listener: `enabled` (off by default) and `port`
   (default `4110`). It is a second loopback listener an authenticated client on the tailnet can
   reach; see [local and remote access](#local-and-remote-access).
+- `machineName`: what a [schedule](interface.md#schedules) calls this computer in its `cronRunner`. Corvi makes
+  one at its first start, such as `desk-7f3a`; change it in **Settings → Remote → This computer**.
 - `devices`: the devices paired to this machine, each with only a hash of its token. A device is
   this machine's trust, so it is not a workspace's; manage them under Settings → Remote → Devices.
 
@@ -232,6 +235,7 @@ A script's fields:
 | `notify` | `true`, `false` (the default) or `on-failure` |
 | `keepOpen` | keep its window when the command ends |
 | `onCreate` | also run it when a change gets a fresh worktree (`target: new` only) |
+| `cron`, `cronRunner`, `waitForSlot` | run it at set times: see [schedules](interface.md#schedules) |
 | `enabled` | `false` turns it off |
 
 A prompt's fields:
@@ -243,7 +247,11 @@ A prompt's fields:
 | `start` | what a started window runs: required for `new`, the fallback for `agent` with none running |
 | `submit` | press Enter after pasting; without it the text waits in the agent's editor |
 | `phases` | the change phases it is offered in; every phase when absent |
+| `cron`, `cronRunner`, `waitForSlot` | run it at set times: see [schedules](interface.md#schedules) |
 | `enabled` | `false` turns it off |
+
+`cron` does something only in a project's folder. In a workspace or a repository it is marked as a mistake, and so
+is `cron` together with `phases`.
 
 A script for the window you are on runs only in a plain shell, and a prompt for it only into an
 agent: elsewhere the menu shows it disabled, saying why, and the CLI's run is refused.
@@ -286,6 +294,7 @@ repository, and reaches it with `{checkout}` (`cd {checkout} && …`).
 - A checkout used in place, or a worktree that was already there, is not set up: run the script from the
   menu.
 - A checkout that fails does not hold back the others.
+- A project's own script runs here only once you [approved](interface.md#approval) it.
 - A script that is turned off, or not offered in the new change's phase, does not run. One that cannot
   start is reported with the change's other setup problems.
 

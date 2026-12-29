@@ -211,6 +211,28 @@ pub fn compare_lines(left: str, right: str) -> Vec<(Side, str)> {
     out
 }
 
+priv fn hex_of(number: u32) -> str {
+    let out = ""
+    let rest = number
+    loop {
+        let digit = (rest % 16).to_u64()
+        out = "${"0123456789abcdef"[digit..digit + 1]}$out"
+        rest /= 16
+        if rest == 0 { return out }
+    }
+}
+
+/// A line without anything that hides in it: what turns the direction of the text, takes no room or steers a terminal is
+/// written out, so that someone who approves a text has seen all of it.
+pub fn plainly(line: str) -> str {
+    let out = ""
+    for code: u32 in line.chars() {
+        let hides = (code < 0x20 && code != 0x09) || (code >= 0x7F && code <= 0x9F) || code == 0xAD || code == 0x61C || (code >= 0x200B && code <= 0x200F) || (code >= 0x2028 && code <= 0x202E) || (code >= 0x2060 && code <= 0x206F) || code == 0xFEFF || (code >= 0xE0000 && code <= 0xE007F)
+        if hides { out.push("‹${hex_of(code)}›") } else { out.push_scalar(code) }
+    }
+    out
+}
+
 // --- What a harness profile comes to
 
 /// Something a session gets or not: `state` is "included" or "excluded", and `origin` says by whom.

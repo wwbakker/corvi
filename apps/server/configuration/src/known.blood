@@ -42,8 +42,8 @@ fn wrong(problems: Vec<str>) -> Said { Said { problems: problems.clone() } }
 fn said_of(file: ConfigFile) -> Said {
     if !file.is_readable { return wrong(["cannot read this file"]) }
     match file.kind {
-        .Script => match read_script(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on }, .Err(reasons) => wrong(reasons) }
-        .Prompt => match read_prompt(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on }, .Err(reasons) => wrong(reasons) }
+        .Script => match read_script(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on, warnings: it.timer.warnings(file.source) }, .Err(reasons) => wrong(reasons) }
+        .Prompt => match read_prompt(file.text) { .Ok(it) => Said { read: .Else, label: it.label.clone(), is_off: !it.is_on, warnings: it.timer.warnings(file.source) }, .Err(reasons) => wrong(reasons) }
         .Harness | .Subagent => match read_profile(file.text, file.kind == .Subagent) { .Ok(it) => Said { label: it.label.clone(), is_off: !it.is_on, read: .AProfile { it } }, .Err(reasons) => wrong(reasons) }
         .Step => {
             let (step, reasons) = corvi_core.step_in(file.text)

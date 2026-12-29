@@ -74,23 +74,51 @@ test "a repository is added to what the record holds now, and once more when it 
     assert m.notice == "changed"
 }
 
-test "a schedule is edited in pickers, and kept with what the dialog holds" {
+/// The answer with one prompt of the project, for each day of the week, with these fields too.
+fn one_prompt(more: str) -> str {
+    "{\"machine\":\"desk\",\"schedules\":[{\"id\":\"deps.prompt.md\",\"kind\":\"prompt\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"enabled\":true,\"text\":\"Update\",\"content\":\"all\",\"revision\":\"s1\",\"runs\":[],$more}]}"
+}
+
+test "a schedule is edited in pickers, and kept and approved with what the dialog holds" {
     let m = on_web(.Schedules)
-    m.office_heard(.Schedules { key: "project/oss/web" }, 200, "{\"schedules\":[{\"id\":\"deps\",\"file\":\"deps.schedule.md\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"timezone\":\"Europe/Amsterdam\",\"enabled\":true,\"text\":\"Update\",\"revision\":\"s1\",\"runs\":[]}]}")
-    m.update(.Project(.AskSchedule("deps")))
+    m.office_heard(.Schedules { key: "project/oss/web" }, 200, one_prompt("\"cronRunner\":\"desk\",\"approved\":true"))
+    m.update(.Project(.AskSchedule("deps.prompt.md")))
     assert m.timing().told() == "Every weekday at 07:30" && m.words("schedule") == "Update"
     m.follow()
-    assert m.sent() == "GET /schedules/next?cron=30%207%20%2A%20%2A%201-5&timezone=Europe%2FAmsterdam \n"
+    assert m.sent() == "GET /schedules/next?cron=30%207%20%2A%20%2A%201-5 \n"
     // The expression starts as what the pickers said.
     m.update(.Pick { choice: .ScheduleRepeat, option: 4 })
     assert m.text(.ScheduleCron) == "30 7 * * 1-5"
-    m.update(.Type { field: .ScheduleZone, text: "" })
     m.update(.Project(.KeepSchedule))
-    assert m.sent() == "PATCH /projects/web/schedules/deps?workspace=oss {\"revision\":\"s1\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"text\":\"Update\",\"timezone\":null,\"waitForSlot\":false}\n"
+    assert m.sent() == "PATCH /projects/web/schedules/deps.prompt.md?workspace=oss {\"revision\":\"s1\",\"title\":\"Deps\",\"cron\":\"30 7 * * 1-5\",\"text\":\"Update\",\"waitForSlot\":false,\"approve\":true}\n"
     m.granted(.Office(.ScheduleKept), 400, "{\"error\":\"no such time\"}")
     assert m.dialog == .Some(.Schedule) && m.office.problem == "no such time" && !m.office.is_busy
     m.granted(.Office(.ScheduleKept), 200, "{}")
     assert m.dialog is .None
+}
+
+test "a schedule of another computer is approved only when this one takes it over" {
+    let m = on_web(.Schedules)
+    m.office_heard(.Schedules { key: "project/oss/web" }, 200, one_prompt("\"cronRunner\":\"laptop\",\"approved\":false"))
+    m.update(.Project(.AskSchedule("deps.prompt.md")))
+    assert !m.approves_schedule()
+    m.update(.Flip(.ScheduleHere))
+    assert m.approves_schedule()
+    m.update(.Project(.KeepSchedule))
+    let sent = m.sent()
+    assert sent.contains("\"cronRunner\":\"desk\"") && sent.contains("\"approve\":true")
+}
+
+test "turning a schedule off keeps its approval, and gives none to one without" {
+    let m = on_web(.Schedules)
+    for (approved, id) in [("true", "deps.prompt.md"), ("false", "deps.prompt.md")] {
+        m.office_heard(.Schedules { key: "project/oss/web" }, 200, one_prompt("\"cronRunner\":\"desk\",\"approved\":$approved"))
+        m.update(.Project(.Turn { id: id.clone(), on: false }))
+        assert m.sent() == "PATCH /projects/web/schedules/deps.prompt.md?workspace=oss {\"revision\":\"s1\",\"enabled\":false,\"approve\":$approved}\n"
+    }
+    // The version that was on screen, whatever is in the list by now.
+    m.update(.Project(.Approve { id: "deps.prompt.md", revision: "s0" }))
+    assert m.sent() == "POST /projects/web/schedules/deps.prompt.md/approve?workspace=oss {\"revision\":\"s0\"}\n"
 }
 
 test "a new schedule needs a title and a text" {
@@ -100,8 +128,9 @@ test "a new schedule needs a title and a text" {
     m.update(.Project(.KeepSchedule))
     assert m.sent() == ""
     m.write_on("schedule", .Text("Tidy up"), Room { w: 500.0, h: 200.0 })
+    m.update(.Pick { choice: .ScheduleKind, option: 1 })
     m.update(.Project(.KeepSchedule))
-    assert m.sent().starts_with("POST /projects/web/schedules?workspace=oss {\"title\":\"Tidy\",\"cron\":\"0 9 * * 1\",\"text\":\"Tidy up\"")
+    assert m.sent().starts_with("POST /projects/web/schedules?workspace=oss {\"kind\":\"script\",\"title\":\"Tidy\",\"cron\":\"0 9 * * 1\",\"text\":\"Tidy up\"")
 }
 
 test "a change goes to another project of its workspace, and out of one" {

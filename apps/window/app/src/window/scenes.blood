@@ -75,7 +75,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "project", msgs: [.Go(.Project { at: 1, view: .Overview })] }
         Scene { name: "project-files", msgs: [.Go(.Project { at: 1, view: .Files })] }
         Scene { name: "project-schedules", msgs: [.Go(.Project { at: 1, view: .Schedules })] }
-        Scene { name: "schedule", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies"))] }
+        Scene { name: "schedule", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies.prompt.md"))] }
         Scene { name: "project-orchestrator", msgs: [.Go(.Project { at: 1, view: .Orchestrator })] }
         Scene { name: "feedback", msgs: [.Go(.Feedback { orchestrator: false })] }
         Scene { name: "feedback-entry", msgs: [.Go(.Feedback { orchestrator: false }), .OpenEntry("halted-row")] }

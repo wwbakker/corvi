@@ -131,9 +131,20 @@ test "an orchestrator's setting is a number, or empty for the global one" {
     assert slots_told(1, 3, 4, .Some(5), 2) == "1 of 3 working · 4 of 5 open · 2 queued"
 }
 
-test "a time zone that is taken out of a schedule is written as null" {
-    let edit = ScheduleUpdate { revision: "r", title: "t", cron: "0 9 * * 1", text: "x", timezone: .None, waits: false }
-    assert std.json.encode(edit).contains("\"timezone\":null")
+test "what keeps a schedule from running here is said" {
+    let one = Schedule { id: "a.prompt.md", kind: "prompt", title: "A", cron: "0 9 * * 1", runner: "desk", enabled: true, text: "x", content: "x", revision: "r", approved: false, runs: [] }
+    assert one.standing("desk") is .Unapproved && one.standing("laptop") is .Elsewhere
+    assert (Schedule { approved: true, ..one.clone() }).standing("desk") is .Ready
+    assert (Schedule { runner: "", ..one.clone() }).standing("desk") is .Nowhere && (Schedule { runner: "", ..one.clone() }).standing("") is .Nowhere
+    assert (Schedule { enabled: false, ..one.clone() }).standing("desk") is .Off && (Schedule { problem: "p", ..one.clone() }).standing("desk") is .Broken
+    assert (Schedule { cron: "", runner: "", sets_up: .Some(true), ..one.clone() }).standing("desk") is .Unapproved
+}
+
+test "nothing hides in a text that somebody approves" {
+    assert plainly("rm \u{202E}x\x1b[8m\ty\u{200B}") == "rm ‹202e›x‹1b›[8m\ty‹200b›" && plainly("naïve — ok") == "naïve — ok"
+}
+
+test "a project's edit has only what is edited" {
     assert std.json.encode(ProjectUpdate { revision: "r", archived: .Some(false) }) == "{\"revision\":\"r\",\"archived\":false}"
     assert std.json.encode(ProjectMove { project: .None }) == "{\"project\":null}"
 }

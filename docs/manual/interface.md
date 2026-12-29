@@ -264,48 +264,69 @@ it back. To delete a project, delete its folder.
 
 ### Schedules
 
-A **schedule** gives an agent of the project work at set times, such as updating the dependencies every
-Monday at nine. **New schedule** on the project's **Schedules** view asks when, and what the agent is asked.
+A **schedule** is a prompt or a script of the project that runs at set times, such as updating the dependencies
+every Monday at nine. **New schedule** on the project's **Schedules** view asks what runs, when, and its text.
 The view shows when each schedule runs next and how its last run went, turns one off and on, and starts one
 with **Run now**, which leaves its own times as they are.
 
-Each run opens a terminal of the project with a new agent, on the workspace's default user harness profile. It
-knows nothing of earlier runs, and is closed as the next run starts. It opens behind what is on screen, in the
-project's folder. For work on a repository's code the
-agent makes a change in the project with an agent of its own, on the workspace's `defaultWorkflow` unless the
-text names another. The view links to the agent and to the changes it made.
+A prompt opens a terminal of the project with a new agent, on the workspace's default user harness profile,
+whatever `target`, `start` and `submit` say. It knows nothing of earlier runs. For work on a repository's code
+the agent makes a change in the project with an agent of its own, on the project's `defaultWorkflow` unless the
+text names another. A script runs in a terminal of its own, and follows its `notify` and `keepOpen`. Both open
+behind what is on screen, in the project's folder, and are closed as the next run starts. The view links to the
+terminal and to the changes that a run made.
 
-- A run is skipped until the one before it is finished: its agent has stopped, and the changes it made are
-  completed or cancelled. An agent that waits for your input is not finished.
+- A run is skipped until the one before it is finished: its script or agent has stopped, and the changes it made
+  are completed or cancelled. An agent that waits for your input is not finished.
 - Schedules run while Corvi does. When a time passed while Corvi was closed or the computer slept, one run
   starts once it is back, however many times passed. Corvi does not wake the computer.
-- A schedule that is new, gets other times, or is turned on counts from then. In an archived project none
-  runs.
+- A schedule that is new, gets other times, is turned on or is approved counts from then. In an archived project
+  none runs.
 - A run starts on time, also when `orchestratorMaxActive` changes are working. With `waitForSlot` it waits
   until fewer are. The changes it makes count as any other.
 - A run that cannot start is not tried again. You get a notification, and the view says why.
 
-A schedule is a file in the project's folder itself, not in a folder in it: `<name>.schedule.md`. Delete the
-file to delete the schedule.
+A schedule is any prompt or script in the project's folder, or in a folder in it, with a `cron`. Delete the file
+to delete the schedule.
 
 ```markdown
 ---
-title: Update dependencies
+label: Update dependencies
 cron: 0 9 * * 1
+cronRunner: desk-7f3a
 ---
 Update every dependency to its latest version. Read the release notes of the major versions first.
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `title` | What it is called. Required |
-| `cron` | When: minute, hour, day of the month, month and day of the week. Required. Quote one that starts with `*` |
-| `timezone` | The time zone of `cron`, such as `Europe/Amsterdam`. The computer's own when left out |
+| `cron` | When: minute, hour, day of the month, month and day of the week. Quote one that starts with `*` |
+| `cronRunner` | The name of the one computer that runs it, by that computer's clock. Without it, nothing runs it by itself |
 | `waitForSlot` | `true` waits while `orchestratorMaxActive` changes are working |
-| `enabled` | `false` turns it off |
 
-`corvi project schedule <list|create|run>` does the same from a shell, and a change's or a project's agent has
-it in its `project` tool.
+The other fields are those of any [prompt or script](configuration.md#scripts-and-prompts). A computer's name is in
+**Settings → Remote → This computer**; **New schedule** fills in the one you are on. On another computer, **Edit** has a
+box to run it there instead.
+
+#### Approval
+
+A project can come from another computer, and somebody else can change it. Therefore nothing in it runs by itself
+until you have approved the file, on the computer that runs it. The Schedules view says **Needs approval** and
+shows the whole file, or what changed since you approved it last. You get a notification, once for each version.
+
+- An approval is for the file exactly as it is. After any change it needs another one.
+- Until then it does not run, with **Run now** neither. The times that pass are not made up for.
+- What you write in the dialog of a schedule is approved as you save it.
+- A script of the project with [`onCreate`](configuration.md#scripts-and-prompts) needs an approval too, and is in the
+  same view.
+- You can approve from another computer, through a [remote workspace](configuration.md#workspaces), which is
+  paired. No command and no tool of an agent approves.
+
+An approval is about one file. It does not cover another file that a script starts, or the harness profile that an
+agent gets.
+
+`corvi project schedule <list|run>` lists and runs them from a shell, and a change's or a project's agent has it in
+its `project` tool.
 
 ## Feedback
 

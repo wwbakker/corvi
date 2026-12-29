@@ -262,10 +262,18 @@ test.concurrent("a project has its schedules and its queue", async () => {
   await said(["project", "create", "Second", "--about", "More."]);
   expect(await said(["project", "list"])).toContain("Second");
   expect(await said(["project", "show", "shop"])).toContain(join(corvi.root(), "projects"));
-  const schedule = ["project", "schedule", "create", "Tidy", "--cron", "0 0 1 1 *", "--text", "Tidy up."];
-  await said([...schedule, "--project", "shop"]);
-  expect(await said(["project", "schedule", "list", "shop"])).toContain("tidy");
-  await said(["project", "schedule", "run", "tidy", "--project", "shop"]);
+  // An agent makes one by writing its file, and only the user can approve it.
+  const made = await api.post("/api/projects/shop/schedules", {
+    title: "Tidy",
+    cron: "0 0 1 1 *",
+    text: "Tidy up.",
+  });
+  expect(await said(["project", "schedule", "list", "shop"])).toContain("needs the user's approval");
+  const schedule = ["project", "schedule", "run", "tidy.prompt.md", "--project", "shop"];
+  expect((await run(schedule)).code).not.toBe(0);
+  const { revision } = made.body;
+  await api.post("/api/projects/shop/schedules/tidy.prompt.md/approve", { revision });
+  await said(schedule);
 
   const repositories = [{ path: shop, location: "new", branch: { kind: "change" } }];
   const { id } = (await api.post("/api/feedback", { description: "Pick me", repositories })).body;

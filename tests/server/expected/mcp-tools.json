@@ -473,7 +473,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, workflow.step, workflow.halted, question.asked, question.answered, feedback.created, feedback.converted, schedule.started, schedule.skipped, schedule.failed, server.started, migration.failed) (events.list)"
+              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, workflow.step, workflow.halted, question.asked, question.answered, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, migration.failed) (events.list)"
             },
             "limit": {
               "type": "integer",
@@ -711,7 +711,7 @@
     "tools": [
       {
         "name": "project",
-        "description": "The Corvi project this pane belongs to is shop, and your working directory is its folder. Read PROJECT.md there before anything else: it says what the project is about, and names its repositories. What you write in this folder is kept: documentation, notes, anything that must outlast this session. Corvi commits it for you once it has been quiet for a minute, and never pushes it, so do not commit it yourself. Files that are not worth keeping go in .gitignore. A project is a long-lived folder of a workspace, beside its changes: list them, show one for its folder and read its files there, or create one. A schedule of a project (schedule.list, schedule.create, schedule.run) starts an agent of it at set times: make one only when the user asks for it.\n\nOperations (required fields in parentheses):\n- list: the workspace's projects, each with its folder\n- show: a project's folder, repositories and last commit; its files are read as files\n- create (title): make a project: a folder with a PROJECT.md and a history of its own\n- schedule.list: a project's schedules: when each runs next and how its last run went\n- schedule.create (title, cron, text): make a schedule: at its times an agent of the project gets its text. It is a file, <name>.schedule.md in the project's folder: edit or delete that to change it\n- schedule.run (schedule): run a schedule now, whatever its times: refused while an earlier run is not finished (its agent, or a change it made)",
+        "description": "The Corvi project this pane belongs to is shop, and your working directory is its folder. Read PROJECT.md there before anything else: it says what the project is about, and names its repositories. What you write in this folder is kept: documentation, notes, anything that must outlast this session. Corvi commits it for you once it has been quiet for a minute, and never pushes it, so do not commit it yourself. Files that are not worth keeping go in .gitignore. A project is a long-lived folder of a workspace, beside its changes: list them, show one for its folder and read its files there, or create one. A prompt or a script in a project's folder with a `cron` and a `cronRunner` runs by itself at those times, on the computer with that name (schedule.list, schedule.run). Write one only when the user asks for it: it runs once they approved the file as it is, and only they can.\n\nOperations (required fields in parentheses):\n- list: the workspace's projects, each with its folder\n- show: a project's folder, repositories and last commit; its files are read as files\n- create (title): make a project: a folder with a PROJECT.md and a history of its own\n- schedule.list: a project's schedules, which are its prompts and scripts with a cron: when each runs next, how its last run went, and which wait for the user's approval\n- schedule.run (schedule): run a schedule now, whatever its times: refused while an earlier run is not finished (its agent or script, or a change it made), and before the user approved its file",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -722,7 +722,6 @@
                 "show",
                 "create",
                 "schedule.list",
-                "schedule.create",
                 "schedule.run"
               ],
               "description": "which operation to run; the description lists each one"
@@ -733,7 +732,7 @@
             },
             "workspace": {
               "type": "string",
-              "description": "the workspace's id (default: this pane's own, else the default workspace) (list, show, create, schedule.list, schedule.create, schedule.run)"
+              "description": "the workspace's id (default: this pane's own, else the default workspace) (list, show, create, schedule.list, schedule.run)"
             },
             "id": {
               "type": "string",
@@ -742,7 +741,7 @@
             "title": {
               "type": "string",
               "minLength": 1,
-              "description": "create: the project's title, which names its folder too; schedule.create: what it is called: it names the file"
+              "description": "the project's title, which names its folder too (create)"
             },
             "repositories": {
               "type": "array",
@@ -757,30 +756,12 @@
             },
             "project": {
               "type": "string",
-              "description": "the project's id (default: this pane's own project, or its change's) (schedule.list, schedule.create, schedule.run)"
-            },
-            "cron": {
-              "type": "string",
-              "minLength": 1,
-              "description": "when: minute, hour, day of the month, month, day of the week (0 9 * * 1 is Mondays at nine) (schedule.create)"
-            },
-            "text": {
-              "type": "string",
-              "minLength": 1,
-              "description": "what the agent is asked, as Markdown. It can make a change for it (schedule.create)"
-            },
-            "timezone": {
-              "type": "string",
-              "description": "the time zone of the times, such as Europe/Amsterdam (default: the computer's) (schedule.create)"
-            },
-            "waitForSlot": {
-              "type": "boolean",
-              "description": "true to wait while the workspace has as many changes working as orchestratorMaxActive allows (default: start on time) (schedule.create)"
+              "description": "the project's id (default: this pane's own project, or its change's) (schedule.list, schedule.run)"
             },
             "schedule": {
               "type": "string",
               "minLength": 1,
-              "description": "the schedule's id, as project schedule list prints it (schedule.run)"
+              "description": "the schedule's id, as project schedule list prints it: the path of its file (schedule.run)"
             }
           },
           "required": [
@@ -1545,7 +1526,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, workflow.step, workflow.halted, question.asked, question.answered, feedback.created, feedback.converted, schedule.started, schedule.skipped, schedule.failed, server.started, migration.failed) (events.list)"
+              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, workflow.step, workflow.halted, question.asked, question.answered, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, migration.failed) (events.list)"
             },
             "limit": {
               "type": "integer",
